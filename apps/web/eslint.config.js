@@ -78,6 +78,23 @@ export default defineConfig([
     },
   },
   {
+    // Rendering components take props and call callbacks. Data access stays in
+    // api/ and model/ files, pages, and the app layer (frontend-engineer.md, rule 1).
+    files: ['src/**/*.tsx'],
+    ignores: ['src/app/**', 'src/**/*-page.tsx', 'src/**/*.test.tsx', 'src/shared/testing/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: '@tanstack/react-query', message: 'Use a hook from the slice model, or move this to the page.' },
+            { name: '@/shared/api', message: 'Call the API from an api/ or model/ file, not a component.' },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // shadcn/ui files export variants and hooks next to their components by design
     files: ['src/shared/ui/**/*.tsx'],
     rules: {

@@ -1,31 +1,28 @@
-import { createBrowserRouter, RouterProvider } from "react-router-dom"
+import { QueryClientProvider } from "@tanstack/react-query"
+import { RouterProvider } from "react-router-dom"
+
 import { Toaster } from "@/shared/ui/toast"
+import { createApp } from "./create-app"
 import { ThemeProvider } from "./providers/theme-provider"
 import { SidebarConfigProvider } from "./providers/sidebar-config-provider"
-import { RootFallback, RootLayout } from "./router/root-layout"
-import { routes } from "./router/routes"
 
-const router = createBrowserRouter([
-  {
-    element: <RootLayout />,
-    HydrateFallback: RootFallback,
-    children: routes,
-  },
-])
+type AppInstance = ReturnType<typeof createApp>
 
-export function App() {
+export function App({ app }: { app: AppInstance }) {
   return (
     <div
       className="font-sans antialiased"
       style={{ fontFamily: "var(--font-inter)" }}
     >
-      <ThemeProvider defaultTheme="system" storageKey="job-assistant-theme">
-        <SidebarConfigProvider>
-          <Toaster>
-            <RouterProvider router={router} />
-          </Toaster>
-        </SidebarConfigProvider>
-      </ThemeProvider>
+      <QueryClientProvider client={app.queryClient}>
+        <ThemeProvider defaultTheme="system" storageKey="job-assistant-theme">
+          <SidebarConfigProvider>
+            <Toaster>
+              <RouterProvider router={app.router} />
+            </Toaster>
+          </SidebarConfigProvider>
+        </ThemeProvider>
+      </QueryClientProvider>
     </div>
   )
 }

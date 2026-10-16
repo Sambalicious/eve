@@ -1,13 +1,12 @@
 
-import { EllipsisVertical, LogOut } from "lucide-react"
-import { Link } from "react-router-dom"
+import { EllipsisVertical } from "lucide-react"
 
+import { SignOutMenuItem } from "@/features/sign-out"
 import { Logo } from "@/shared/ui/logo"
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
-  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
@@ -76,13 +75,7 @@ export function NavUser({
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              <DropdownMenuItem
-                className="cursor-pointer"
-                render={<Link to="/sign-in" />}
-              >
-                <LogOut />
-                Log out
-              </DropdownMenuItem>
+              <SignOutMenuItem />
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>

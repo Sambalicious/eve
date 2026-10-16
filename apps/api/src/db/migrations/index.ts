@@ -1,0 +1,11 @@
+import type { Migration } from "kysely/migration"
+
+import * as dashboardAuth from "./0001-dashboard-auth.js"
+
+/**
+ * Every migration, in order. Listing them statically keeps the compiled
+ * output free of filesystem lookups. Never rename or reorder an entry.
+ */
+export const migrations: Record<string, Migration> = {
+  "0001-dashboard-auth": dashboardAuth,
+}
