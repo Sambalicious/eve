@@ -1,0 +1,267 @@
+# Source: prd.r2.md — User story 3; Acceptance criteria 1.7, 3.1–3.4
+# r2: UI copy from design-spec.r1.md (C-LINK-*, C-VAL-LINK-*, C-SRC-3, C-SKIP-3). Closes OQ-G1 here.
+# A pasted link refused by a full daily cap joins tomorrow's queue: see daily-cap-and-duplicates.feature.
+# r3: Candidate decision "the Candidate can paste links while automation is paused. They are evaluated
+#     and queued, and submitted only after resume." Applies to the global pause and the cost pause.
+#     Replaces the r2 outline that made the paste field unavailable while paused (C-LINK-3, C-LINK-4).
+#     design-spec.r1.md has no copy for a link accepted while paused, so these scenarios assert
+#     behaviour, not message text (OPEN[designer]).
+
+Feature: Discovery of Job Postings
+  As the Candidate
+  I want the assistant to discover Job Postings every morning from verified Job Sources and from links I paste
+  So that I see new roles without searching
+
+  # ── Happy path ──────────────────────────────────────────────
+
+  @happy @ac-3.1
+  Scenario: Daily discovery starts at 8:00 a.m. WAT across all enabled Job Sources
+    Given the enabled Job Sources are "Acme Payments careers board" and "Remote Board X"
+    And the global pause is off
+    When the time reaches "2026-10-20T08:00+01:00"
+    Then a discovery run starts for "Acme Payments careers board"
+    And a discovery run starts for "Remote Board X"
+
+  @happy @ac-3.1 @manual
+  Scenario: Discovery runs while the Candidate's computer is off
+    Given the Candidate's computer is powered off
+    And at least one Job Source is enabled
+    When the time reaches "2026-10-20T08:00+01:00"
+    Then the discovery run starts on the backend
+
+  @happy @ac-3.2
+  Scenario: A discovered Job Posting is stored with its URL and requisition ID
+    Given the enabled Job Source "Acme Payments careers board" lists a posting at "https://boards.greenhouse.io/acme/jobs/1042" with requisition ID "R-1042"
+    When discovery runs
+    Then a Job Posting is stored with the employer application URL "https://boards.greenhouse.io/acme/jobs/1042" and requisition ID "R-1042"
+
+  @happy @ac-3.3
+  Scenario: A pasted link is processed on demand through the same rules
+    Given the Candidate is signed in to the dashboard with their Google account
+    And the global pause is off
+    And the cost pause is off
+    When the Candidate pastes the link "https://jobs.lever.co/globex/abc-123"
+    Then the Job Posting at "https://jobs.lever.co/globex/abc-123" is processed immediately
+    And it goes through the Eligibility, Match, duplicate, and daily cap rules
+    And the toast "Checking the link. It goes through the same Eligibility, Match, duplicate and cap rules as discovered postings." is shown
+
+  @happy @ac-1.7
+  Scenario: A verified Job Source can be enabled
+    Given the Candidate is signed in to the dashboard with their Google account
+    And the Job Source "Remote Board X" is marked verified for permitted use on "2026-10-17" with the basis "Terms of service section 4 permits automated access"
+    When the Candidate enables the Job Source "Remote Board X"
+    Then the Job Source "Remote Board X" is enabled
+    And its verification date "2026-10-17" and basis are recorded
+
+  @happy @ac-1.7
+  Scenario Outline: The Candidate can select both kinds of Job Source
+    Given the Candidate is signed in to the dashboard with their Google account
+    And the Job Source "<source>" of type "<type>" is marked verified for permitted use
+    When the Candidate selects the Job Source "<source>"
+    Then the Job Source "<source>" is in the selected list
+
+    Examples:
+      | source                      | type             |
+      | Acme Payments careers board | employer job board |
+      | Remote Board X              | remote-job board   |
+
+  # ── Sad path ────────────────────────────────────────────────
+
+  @sad @ac-1.7
+  Scenario: An unverified Job Source cannot be enabled
+    Given the Candidate is signed in to the dashboard with their Google account
+    And the Job Source "Remote Board Y" is not marked verified for permitted use
+    When the Candidate tries to enable the Job Source "Remote Board Y"
+    Then the Job Source "Remote Board Y" stays disabled
+    And the message "Verify this Job Source for permitted use before enabling it." is shown
+
+  @sad @ac-3.4
+  Scenario Outline: Postings on an unsupported Application System are skipped and offered as Manual Applications
+    Given discovery finds an eligible posting at "<url>" hosted on "<system>"
+    When the assistant evaluates the posting for automatic submission
+    Then the posting is not submitted automatically
+    And the daily summary lists it as skipped with the reason "unsupported Application System"
+    And the posting shows "Not submitted automatically: <system> isn't a supported Application System. You can prepare it as a Manual Application."
+
+    Examples:
+      | url                                                  | system          |
+      | https://acme.wd1.myworkdayjobs.com/en-US/careers/12 | Workday         |
+      | https://jobs.smartrecruiters.com/Initech/998        | SmartRecruiters |
+
+  @happy @ac-3.4
+  Scenario Outline: Postings on supported Application Systems are candidates for automatic submission
+    Given discovery finds an eligible posting at "<url>"
+    When the assistant evaluates the posting for automatic submission
+    Then the posting is not skipped for its Application System
+
+    Examples:
+      | url                                         |
+      | https://boards.greenhouse.io/acme/jobs/1042 |
+      | https://jobs.lever.co/globex/abc-123        |
+      | https://jobs.ashbyhq.com/umbrella/5f2e      |
+
+  # ── Validation ──────────────────────────────────────────────
+
+  @validation @ac-3.3
+  Scenario Outline: A malformed pasted link is refused
+    Given the Candidate is signed in to the dashboard with their Google account
+    When the Candidate pastes the link "<input>"
+    Then the error "<error>" is shown
+    And no Job Posting is created
+
+    Examples:
+      | input               | error                                                    |
+      |                     | Paste a job link.                                        |
+      | not a url           | Enter a full link that starts with https:// or http://. |
+      | ftp://example.com/1 | Enter a full link that starts with https:// or http://. |
+
+  # ── Pasting while paused (r3) ───────────────────────────────
+
+  @happy @ac-3.3 @ac-10.1 @ac-10.2 @r3
+  Scenario Outline: A link pasted while automation is paused is evaluated and queued
+    Given the Candidate is signed in to the dashboard with their Google account
+    And the Activation Gate has passed
+    And the <pause> is on
+    When the Candidate pastes the link "https://jobs.lever.co/globex/abc-123" for an eligible strong-Match posting
+    Then a Job Posting is stored for "https://jobs.lever.co/globex/abc-123"
+    And its Eligibility and Match results are recorded
+    And the posting is queued for automatic submission
+    And no Application is submitted for "https://jobs.lever.co/globex/abc-123"
+
+    Examples:
+      | pause        |
+      | global pause |
+      | cost pause   |
+
+  @sad @ac-3.3 @ac-10.1 @ac-10.2 @r3
+  Scenario Outline: A link pasted while paused is not submitted until the pause ends
+    Given the Activation Gate has passed
+    And the <pause> is on
+    And a link pasted for an eligible strong-Match posting with requisition ID "L-77" is queued
+    When the submission job runs
+    Then no submission attempt starts for requisition "L-77"
+    And the posting for requisition "L-77" is still queued
+
+    Examples:
+      | pause        |
+      | global pause |
+      | cost pause   |
+
+  @happy @ac-3.3 @ac-10.1 @r3
+  Scenario: A link pasted during the global pause is submitted after the Candidate resumes
+    Given the Activation Gate has passed
+    And automatic submission is enabled
+    And the cost pause is off
+    And the global pause is on
+    And a link pasted for an eligible strong-Match posting with requisition ID "L-77" is queued
+    And today's automatic submission count is 0
+    When the Candidate turns the global pause off and confirms the dialog "Resume automation?"
+    And the submission job runs
+    Then a submission attempt starts for requisition "L-77"
+
+  @happy @ac-3.3 @ac-10.2 @r3
+  Scenario: A link pasted during the cost pause is submitted after the cost pause clears
+    Given the Activation Gate has passed
+    And automatic submission is enabled
+    And the global pause is off
+    And paid automation was paused for the cost ceiling on "2026-10-25"
+    And a link pasted on "2026-10-26" for an eligible strong-Match posting with requisition ID "L-77" is queued
+    When the time reaches "2026-11-01T00:00:00+01:00"
+    And the submission job runs
+    Then a submission attempt starts for requisition "L-77"
+
+  @sad @ac-3.3 @ac-10.1 @ac-10.2 @r3
+  Scenario: Resuming only the global pause keeps a link pasted during both pauses queued
+    Given the Activation Gate has passed
+    And the global pause is on
+    And paid automation was paused for the cost ceiling on "2026-10-25"
+    And a link pasted for an eligible strong-Match posting with requisition ID "L-77" is queued
+    When the Candidate turns the global pause off
+    And the submission job runs
+    Then no submission attempt starts for requisition "L-77"
+    And the posting for requisition "L-77" is still queued
+
+  @sad @ac-3.3 @ac-4.9 @r3
+  Scenario: An ineligible link pasted while paused is excluded, not queued
+    Given the Candidate is signed in to the dashboard with their Google account
+    And the global pause is on
+    When the Candidate pastes the link "https://jobs.ashbyhq.com/umbrella/5f2e" for a posting with a violated location rule
+    Then the Job Posting is excluded with the violated rule "location"
+    And the posting is not queued for automatic submission
+
+  @duplicate @ac-3.3 @ac-6.5 @r3
+  Scenario: A link pasted while paused for an already applied requisition is refused as a duplicate
+    Given the global pause is on
+    And an Application exists for "https://boards.greenhouse.io/acme/jobs/1042" with requisition ID "R-1042"
+    When the Candidate pastes the link "https://boards.greenhouse.io/acme/jobs/1042"
+    Then no second Application is queued for requisition "R-1042"
+    And the message "You already have this Job Posting." is shown
+
+  # ── Boundary ────────────────────────────────────────────────
+
+  @boundary @ac-3.1
+  Scenario Outline: Discovery triggers at 8:00 a.m. WAT, not before
+    Given at least one Job Source is enabled
+    And no discovery run has started on "2026-10-20"
+    When the time reaches "<time>"
+    Then the daily discovery run has "<state>"
+
+    Examples:
+      | time                      | state       |
+      | 2026-10-20T07:59:59+01:00 | not started |
+      | 2026-10-20T08:00:00+01:00 | started     |
+      | 2026-10-20T07:00:00+00:00 | started     |
+
+  # ── Permission ──────────────────────────────────────────────
+
+  @permission @ac-3.3
+  Scenario: An unauthenticated request cannot submit a pasted link
+    Given the request is not authenticated
+    When the request pastes the link "https://jobs.lever.co/globex/abc-123"
+    Then the request is refused
+    And no Job Posting is created
+
+  # ── Duplicate / idempotency ─────────────────────────────────
+
+  @duplicate @ac-3.2
+  Scenario: The same requisition found on two Job Sources is stored once
+    Given "Acme Payments careers board" lists "https://boards.greenhouse.io/acme/jobs/1042" with requisition ID "R-1042"
+    And "Remote Board X" lists a posting that resolves to "https://boards.greenhouse.io/acme/jobs/1042" with requisition ID "R-1042"
+    When discovery runs
+    Then exactly one Job Posting exists for "https://boards.greenhouse.io/acme/jobs/1042" with requisition ID "R-1042"
+
+  @duplicate @ac-3.2 @ac-3.3
+  Scenario: Pasting a link for an already stored Job Posting does not create a second one
+    Given a Job Posting is stored for "https://jobs.lever.co/globex/abc-123" with requisition ID "L-77"
+    When the Candidate pastes the link "https://jobs.lever.co/globex/abc-123"
+    Then exactly one Job Posting exists for "https://jobs.lever.co/globex/abc-123" with requisition ID "L-77"
+    And the message "You already have this Job Posting." is shown
+
+  # ── Empty state ─────────────────────────────────────────────
+
+  @empty-state @ac-3.1
+  Scenario: Discovery with no enabled Job Sources discovers nothing
+    Given no Job Source is enabled
+    When the time reaches "2026-10-20T08:00+01:00"
+    Then no Job Posting is discovered from Job Sources
+
+  @empty-state @ac-3.1
+  Scenario: A discovery run that finds no new postings stores nothing new
+    Given the enabled Job Source "Acme Payments careers board" lists no postings
+    When discovery runs
+    Then no new Job Posting is stored
+
+  @sad @ac-3.1 @ac-10.1
+  Scenario: Discovery does not start while the global pause is on
+    Given the global pause is on
+    And at least one Job Source is enabled
+    When the time reaches "2026-10-20T08:00+01:00"
+    Then no discovery run starts
+
+  # ── Concurrent / race ───────────────────────────────────────
+
+  @concurrent @manual @ac-3.2
+  Scenario: Discovery and a pasted link for the same requisition at the same moment store one Job Posting
+    Given a discovery run is processing "https://jobs.ashbyhq.com/umbrella/5f2e" with requisition ID "A-9"
+    When the Candidate pastes "https://jobs.ashbyhq.com/umbrella/5f2e" at the same moment
+    Then exactly one Job Posting exists for "https://jobs.ashbyhq.com/umbrella/5f2e" with requisition ID "A-9"

@@ -1,0 +1,365 @@
+# EPIC-0001 Gherkin summary
+
+Source: `prd.r1.md` (supersedes `prd.md`) and `CONTEXT.md`. AC IDs are `<section>.<position>` in the PRD's acceptance criteria. For example, `6.3` is the third bullet under "6. Submission". Every scenario carries `@ac-X.Y` tags.
+
+## Files
+
+| File | Scenarios | @manual |
+|---|---|---|
+| career-profile.feature | 14 | 0 |
+| activation-gate.feature | 16 | 1 |
+| discovery.feature | 18 | 2 |
+| eligibility.feature | 22 | 0 |
+| match-and-ranking.feature | 11 | 0 |
+| tailored-documents.feature | 13 | 0 |
+| submission.feature | 20 | 0 |
+| daily-cap-and-duplicates.feature | 25 | 2 |
+| blocked-and-manual.feature | 12 | 0 |
+| notifications.feature | 10 | 0 |
+| outcome-tracking.feature | 15 | 1 |
+| dashboard.feature | 9 | 0 |
+| data-retention-and-privacy.feature | 14 | 0 |
+| cost-ceiling.feature | 9 | 1 |
+| untrusted-content.feature | 7 | 0 |
+| global-pause.feature | 7 | 1 |
+
+Counts are Scenario plus Scenario Outline blocks. Outline example rows are not counted.
+
+## Coverage map
+
+| PRD AC | Feature file(s) |
+|---|---|
+| 1.1 resume → draft Career Profile, no effect until approved | career-profile, tailored-documents |
+| 1.2 AI provider approval, zero outbound calls | data-retention-and-privacy, outcome-tracking |
+| 1.3 Approved Answers CRUD (standard and sensitive) | career-profile |
+| 1.4 gross-salary policy, net preference kept separate | career-profile, submission |
+| 1.5 work authorization default | career-profile |
+| 1.6 existing applications, enable precondition | activation-gate, daily-cap-and-duplicates |
+| 1.7 Job Source verified before enable | discovery |
+| 2.1 gate needs approved profile and five complete samples | activation-gate |
+| 2.2 no automatic submission before gate, error logged | activation-gate |
+| 2.3 approving a sample submits it immediately (r1), rules apply, no cap | activation-gate |
+| 2.4 reject sample with reason | activation-gate |
+| 2.5 gate passed once, pause does not reset it | activation-gate, global-pause |
+| 3.1 08:00 WAT daily discovery, computer off | discovery |
+| 3.2 store once per URL and requisition ID | discovery |
+| 3.3 pasted links use the same rules | discovery, daily-cap-and-duplicates |
+| 3.4 unsupported Application System skipped, Manual option | discovery, blocked-and-manual |
+| 4.1 per-rule result with supporting text | eligibility, dashboard |
+| 4.2 remote and Nigeria | eligibility |
+| 4.3 excluded relocation countries, HQ not excluded | eligibility |
+| 4.4 sponsorship | eligibility |
+| 4.5 pay floor, currency and hourly conversion (r1) | eligibility |
+| 4.6 11 p.m. WAT hours, editable cutoff | eligibility |
+| 4.7 excluded industries by employer business | eligibility, untrusted-content |
+| 4.8 employment types recorded | eligibility |
+| 4.9 violated excludes, Unverified labels | eligibility |
+| 4.10 Match evidence, mandatory prerequisite skip | match-and-ranking |
+| 4.11 Role Preference ranking | match-and-ranking |
+| 4.12 people management is not team lead | match-and-ranking |
+| 5.1–5.5 Tailored Documents | tailored-documents |
+| 6.1 five per WAT day, 6th does not start | daily-cap-and-duplicates, activation-gate |
+| 6.2 Manual does not count, pasted does | daily-cap-and-duplicates, blocked-and-manual |
+| 6.3 Uncertain does not count; later confirmation counts against submission day (r1) | daily-cap-and-duplicates, dashboard |
+| 6.4 cap is a ceiling | match-and-ranking, daily-cap-and-duplicates |
+| 6.5 no second Application per requisition | daily-cap-and-duplicates, blocked-and-manual |
+| 6.6 same-company review | daily-cap-and-duplicates |
+| 6.7 missing Approved Answer blocks; no guessing, assessments, or declarations | submission, blocked-and-manual |
+| 6.8 sensitive questions | submission |
+| 6.9 current salary | submission |
+| 6.10 gross salary outside policy | submission |
+| 6.11 truthful location, authorization, sponsorship "yes" | submission |
+| 6.12 login, verification, CAPTCHA, assessment block; no account creation | blocked-and-manual |
+| 6.13 Confirmed Submission evidence | submission, notifications |
+| 6.14 Uncertain Submission, no retry, resolution | submission, outcome-tracking, global-pause |
+| 6.15 failed notification never resubmits | submission, notifications |
+| 7.1–7.4 email notifications and authenticated links | notifications, tailored-documents |
+| 8.1–8.5 Gmail Outcome tracking | outcome-tracking |
+| 9.1 dashboard authentication, no credentials | dashboard |
+| 9.2 dashboard areas and today's count | dashboard, blocked-and-manual, outcome-tracking |
+| 9.3 manual Outcomes | dashboard |
+| 9.4 mark Blocked as Manual | blocked-and-manual |
+| 9.5 Application record details | dashboard |
+| 10.1 global pause within one minute | global-pause, discovery, outcome-tracking |
+| 10.2 USD 50 monthly ceiling | cost-ceiling |
+| 10.3 12-month retention, early and bulk deletion | data-retention-and-privacy |
+| 10.4 minimal requisition record | data-retention-and-privacy, daily-cap-and-duplicates |
+| 10.5 injected instructions | untrusted-content |
+| 10.6 personal data requests block (r1) | untrusted-content, submission |
+| 10.7 backend rules hold against model output | untrusted-content, eligibility, match-and-ranking, daily-cap-and-duplicates, cost-ceiling, submission |
+
+## Open questions (none blocking)
+
+No PRD gap blocks writing these scenarios. The items below are undefined upstream. Their scenarios assert only behaviour the PRD defines. They must be resolved before UI copy and some edge assertions are final.
+
+- **OQ-G1 [product-manager / designer]:** The PRD defines no exact dashboard error or refusal text, for example for a malformed pasted link, an unverified Job Source, or an attempt to enable automation before the gate. Scenarios assert the refusal and the unchanged state, not message strings. The designer must supply exact copy so these steps can match the text the UI shows.
+- **OQ-G2 [product-manager]:** The sponsorship rule result for a remote posting is not defined (met, Unverified, or not applicable). It is not asserted.
+- **OQ-G3 [product-manager]:** AC 6.1 says a posting refused by the cap "waits for the next day or is reported as skipped" and does not say which applies when. Scenarios assert only that the 6th attempt does not start.
+- **OQ-G4 [product-manager]:** How paid automation resumes after a cost-ceiling pause is not defined (Candidate unpause, next calendar month, or both). There is no resume scenario. The PRD also does not say whether the cost pause is the global pause or a separate state.
+- **OQ-G5 [product-manager]:** The "strong core Match" threshold is PRD open question 5 (non-blocking). Scenarios reference "the strong core Match threshold" without a number.
+- **OQ-G6 [product-manager]:** The CSV import format for existing applications (PRD assumption) is undefined. Only single-entry recording is covered.
+- **OQ-G7 [architect]:** The dashboard authentication method is undefined. Permission scenarios assert only authenticated vs unauthenticated behaviour.
+- **Interpretation, needs confirmation:** the 12-month retention boundary deletes on the same calendar date one year later (created 2025-10-20, deleted on 2026-10-20). Hours that end exactly at 23:00 WAT are met. A paid action that brings the month's total to exactly USD 50.00 proceeds, because only a total "above USD 50" pauses automation.
+
+## TL;DR
+
+```gherkin
+# ── TL;DR ────────────────────────────────────────────────────────────
+# Features:          16
+# Total scenarios:   222  (214 automated, 8 @manual)
+# Path coverage:     happy, sad, validation, boundary, permission,
+#                    duplicate, empty-state, concurrent
+# Gaps:              None for PRD acceptance criteria. Seven non-blocking
+#                    open questions (OQ-G1..OQ-G7) limit some assertions;
+#                    exact UI error copy is undefined (OQ-G1).
+# ─────────────────────────────────────────────────────────────────────
+```
+
+
+## Revision r2
+
+Source: `prd.r2.md` (supersedes `prd.r1.md`), `CONTEXT.md`, ADR 0007, ADR 0008, `architecture.r1.md`, and the copy catalogue in `design-spec.r1.md`. The sections above describe r1 and are kept for history. Where they differ, this section wins. Scenarios added or rewritten for r2 carry the `@r2` tag, next to their `@ac-X.Y` tags.
+
+### Updated counts
+
+| File | r1 | r2 | @manual | @r2-tagged |
+|---|---|---|---|---|
+| career-profile.feature | 14 | 23 | 0 | 8 |
+| activation-gate.feature | 16 | 22 | 1 | 2 |
+| discovery.feature | 18 | 19 | 2 | 1 |
+| eligibility.feature | 22 | 25 | 0 | 3 |
+| match-and-ranking.feature | 11 | 11 | 0 | 0 |
+| tailored-documents.feature | 13 | 14 | 0 | 2 |
+| submission.feature | 20 | 30 | 0 | 9 |
+| daily-cap-and-duplicates.feature | 25 | 44 | 2 | 18 |
+| blocked-and-manual.feature | 12 | 23 | 0 | 10 |
+| notifications.feature | 10 | 18 | 0 | 8 |
+| outcome-tracking.feature | 15 | 17 | 1 | 2 |
+| dashboard.feature | 9 | 17 | 0 | 8 |
+| data-retention-and-privacy.feature | 14 | 17 | 0 | 4 |
+| cost-ceiling.feature | 9 | 27 | 1 | 18 |
+| untrusted-content.feature | 7 | 9 | 0 | 2 |
+| global-pause.feature | 7 | 11 | 1 | 4 |
+| **Total** | **222** | **327** | **8** | **99** |
+
+Counts are Scenario plus Scenario Outline blocks. Outline example rows are not counted. "@r2-tagged" counts new scenarios plus r1 scenarios whose behaviour changed. Scenarios that changed only their UI copy assertion keep their r1 tags.
+
+### Decisions applied
+
+- **OQ-G1, closed:** every `Then` that asserts UI text uses exact `design-spec.r1.md` copy (C-AUTH, C-GATE, C-SAMPLE, C-LINK, C-VAL-*, C-SKIP, C-CAP, C-ELIG-1, C-DOC, C-BLOCK, C-UNC, C-CONFIRM, C-PAUSE, C-COST, C-AI, C-PROFILE, C-GMAIL, C-UNM, C-DATA, C-EXIST, C-EMPTY, and E2, E3, E4 email copy). Placeholders are filled with the scenario's concrete values.
+- **OQ-G2, closed:** sponsorship is "Not applicable" on a remote-from-Nigeria posting. It is never met, violated, or an Unverified label. A "remote" posting that requires moving is evaluated as relocation (eligibility.feature).
+- **OQ-G3, closed:** a posting refused by the cap joins the next WAT day's queue, is re-ranked with that day's new postings, can be queued again, and is dropped only if it closed ("posting closed"). The cap never reports a posting as skipped (daily-cap-and-duplicates.feature, notifications.feature). r1 had no cap-"skipped" scenario to remove; r2 adds explicit "not reported as skipped" assertions.
+- **OQ-G4, closed:** the cost pause is separate from the global pause. It clears at 00:00 WAT on the 1st. Raising the current month's ceiling clears it sooner when the new ceiling leaves room for the next paid action. Resuming the global pause leaves the cost pause on, and the reverse holds too (cost-ceiling.feature, global-pause.feature).
+- **OQ-G6, closed:** existing applications are recorded one at a time (company, role, employer application URL, optional requisition ID, date applied). CSV import is deferred and has no scenario.
+- **OQ-G7, closed:** Google sign-in, limited to the Google account bound at installation. Another Google account is refused with no session and no data. The session expires after 14 idle days (dashboard.feature).
+- **Seventh Blocked reason:** "Automation couldn't complete the form", with sub-reasons budget used up, redirect off the application host, caught submit attempt, and field value the backend did not assign. Never submitted, Blocked, E2 email, Manual Application path only, no automatic retry, does not count toward the cap. A required field with no Approved Answer stays "Missing Approved Answer" (blocked-and-manual.feature, notifications.feature, submission.feature).
+- **CAPTCHA after the submit click:** Uncertain Submission with the "CAPTCHA after submit" badge and C-UNC-5. No blocked email and no retry. A CAPTCHA visible before the click stays a Blocked Application.
+- **Career Profile versions:** an edit creates one draft version that needs approval. Until then the approved version stays in use. Sent Applications keep their version.
+- **Submit fence:** the form agent's tools are exactly the seven backend wrappers, with no submit, navigate, key-press, or script capability. Backend code verifies the filled form, records "submitting", and clicks once. A caught submit attempt is the seventh reason's sub-reason.
+- **Readings kept from r1:** hours ending exactly 23:00 WAT are met. A paid action that brings the month's total to exactly the ceiling proceeds (USD 50.00 by default, or the raised ceiling). Detailed records are deleted on the anniversary date.
+
+### Changed, added, and removed scenarios per file
+
+### career-profile.feature (14 -> 23)
+- Changed: Background (Google sign-in, provider "Anthropic"); "Uploading a resume drafts..." (version 1, C-PROFILE-3 notice); "An approved Career Profile becomes the source..." (version 1, "Approved"); "Deleting an Approved Answer" (C-CONFIRM-14 dialog); "A draft Career Profile has no effect..." (no approved version); "A new installation has no Approved Answers" (C-ANS-1 title); "An unauthenticated request cannot approve..." (status "Draft").
+- Added: Editing an approved Career Profile creates a new draft version; A draft version has no effect until it is approved; Approving a later version makes it the source for new Tailored Documents; Sent Applications keep the Career Profile version they used; Discarding a draft version leaves the approved version in use; Uploading a file that is not a PDF or DOCX resume is refused; Approving a draft version with an empty fact is refused; Only one draft version exists at a time; An unauthenticated request cannot edit an approved Career Profile.
+- Removed: none.
+
+### activation-gate.feature (16 -> 22, @manual 1)
+- Changed: Background (Google sign-in, cost pause off); "Approving a sample submits it immediately..." (C-CONFIRM-3); "The gate passes..." (C-GATE-2 replaces "can be enabled"); "Rejecting a sample with a reason" (C-SAMPLE-7 toast); outline "Approving a sample still obeys..." (results are C-SAMPLE-3/4/5 copy); "...before the existing-applications step is complete" and "...while the Career Profile is unapproved" (C-GATE-3 copy; second one now isolates the profile condition); "Approving the same sample twice" (C-SAMPLE-6); "A new installation has the gate pending" (C-GATE-1).
+- Added: A confirmed sample shows its result (C-SAMPLE-1); Turning on automatic submission after the gate passes (C-CONFIRM-4, C-GATE-4); A sample whose form automation cannot complete becomes a Blocked Application; A sample that meets a CAPTCHA after the submit click becomes an Uncertain Submission (C-SAMPLE-2a); Rejecting a sample without a reason is refused (C-VAL-SAMPLE-1); Four approved samples names the one still needed (C-GATE-3).
+- Removed: none.
+
+### discovery.feature (18 -> 19, @manual 2)
+- Changed: "A pasted link is processed on demand..." (pauses off, C-LINK-1 toast); "A verified Job Source can be enabled" and "...both kinds of Job Source" (Google sign-in); "An unverified Job Source cannot be enabled" (C-SRC-3); outline "Postings on an unsupported Application System..." (C-SKIP-3); outline "A malformed pasted link is refused" (C-VAL-LINK-1/2 per row); "Pasting a link for an already stored Job Posting..." (C-LINK-2).
+- Added: The paste field is unavailable while automation is paused (C-LINK-3 global, C-LINK-4 cost).
+- Removed: none.
+
+### eligibility.feature (22 -> 25)
+- Changed: "Every Eligibility rule gets a result..." (OQ-G2 note removed; asserts sponsorship "Not applicable"); "The hours cutoff and time zone are editable settings" (Google sign-in); "Unverified rules do not block and appear as labels" (now a relocation posting with sponsorship Unverified, since a remote posting has no sponsorship label); "A posting that addresses no rule..." (sponsorship "Not applicable").
+- Added: Sponsorship is not applicable to a remote-from-Nigeria posting (C-ELIG-1); A not-applicable sponsorship result is neither met, violated, nor an Unverified label; A remote posting that requires moving is evaluated as relocation.
+- Removed: none.
+
+### match-and-ranking.feature (11 -> 11)
+- Changed: "A posting with an uncovered mandatory prerequisite is skipped" (C-SKIP-2); "Weak-Match postings are never submitted to fill unused cap slots" (C-SKIP-4).
+- Added: none. Removed: none.
+
+### tailored-documents.feature (13 -> 14)
+- Changed: Background (Career Profile version 1); "A cover letter is uploaded where the form accepts one" (C-DOC-1); outline "A document containing an unsourced claim is blocked" (C-DOC-3); "A cover letter is stored but not submitted..." (C-DOC-2); "No documents are generated when the Career Profile is not approved" replaced by "Facts in an unapproved draft version never reach a document" (an approved profile can no longer return to draft in r2; the no-approved-version case stays in career-profile.feature).
+- Added: Tailored Documents record the Career Profile version they were generated from.
+- Removed: none (one renamed, see above).
+
+### submission.feature (20 -> 30)
+- Changed: outline "The Candidate resolves an Uncertain Submission" (C-CONFIRM-7/8 dialogs, C-UNC-2/3 toasts, submission date); "A required question with no Approved Answer blocks..." (reason label "Missing Approved Answer", C-BLOCK-1); outline "...never completes assessments or signs declarations" (reason labels Assessment / Declaration); outline "A sensitive question with no Approved Answer..." (C-BLOCK-1a); "A current-salary question without explicit approval..." (C-BLOCK-1b); "A gross-salary question outside the policy..." (C-BLOCK-1c); outline "Requests for personal data..." (reason "Personal data request", C-BLOCK-8); "A model output cannot force submission..." (reason label).
+- Added: Backend code verifies the filled form before its single submit click; The form agent has no capability to submit, navigate, or type free text; The form agent's "finish" ends its run without submitting; A CAPTCHA that appears only after the submit click gives an Uncertain Submission; An Uncertain Submission after a CAPTCHA shows the CAPTCHA explanation (C-UNC-5); A CAPTCHA visible before the submit click gives a Blocked Application, not an Uncertain Submission; An Uncertain Submission explains that it will not be retried (C-UNC-1); A required field the form agent leaves unfilled blocks as a missing Approved Answer, not the seventh reason; A page instruction to submit early cannot make the form agent submit; The submit click is never repeated when the click call errors.
+- Removed: none.
+
+### daily-cap-and-duplicates.feature (25 -> 44, @manual 2)
+- Changed: header (OQ-G3 and OQ-G6 closed); Background (automatic submission enabled, cost pause off); "The Candidate approves a held same-company posting" (C-CONFIRM-6); "The 6th automatic submission attempt of the day does not start" (asserts not reported as skipped); "A pasted link is refused automatic submission once the cap is reached" (now queued for next WAT day, C-CAP-3 badge); "A second Application for the same requisition is refused" (C-SKIP-5); "A requisition recorded as an existing application at setup is refused" (adds role); "A posting at a company with an active Application is held for review" (C-SKIP-6).
+- Added: Recording one existing application; An existing application can be recorded without a requisition ID; Marking the existing-applications step complete (C-CONFIRM-2, C-EXIST-2); More existing applications can be added after the step is complete; A posting refused by the cap joins the next WAT day's queue (C-CAP-3); Queued postings are re-ranked with the next day's new postings; A queued posting can be queued again when the next day's cap also fills; Home and Job Postings show how many postings are queued for tomorrow (C-CAP-6, C-CAP-8); The Ranked tab explains queued postings (C-CAP-9); A queued posting that has closed is dropped (C-SKIP-7); A queued posting is evaluated again before it is submitted; A day whose count exceeds five after a late confirmation shows the reason (C-CAP-2); outline An existing application with a missing required field is refused (C-VAL-EXIST-1); A posting queued at 23:59 WAT is in the queue at 00:00 WAT the next day; A posting refused by the cap twice in one day is queued once; Recording the same existing application twice keeps one record; A new installation shows no existing applications (C-EXIST-1); A day that ends under the cap queues nothing for tomorrow; An unauthenticated request cannot record an existing application.
+- Removed: none. r1 had no scenario asserting a cap "skipped" state (OQ-G3 kept it unasserted); r2 asserts the cap never reports a posting as skipped. No CSV scenario existed.
+
+### blocked-and-manual.feature (12 -> 23)
+- Changed: Background (cost pause off); reason values now use design-spec reason labels ("Login", "CAPTCHA", "Assessment", "Missing Approved Answer"); "The Candidate completes a Blocked Application manually" (C-CONFIRM-5, toast); outline "Login, verification, CAPTCHA, and assessment steps..." ("before any submit click", detail copy C-BLOCK-2..5); "...never creates an account..." (reason "Login", per design-spec POST-LAUNCH note); "No Blocked Applications shows an empty list" (C-EMPTY-3 title).
+- Added: Saving the missing Approved Answer from a Blocked Application explains what happens next (C-BLOCK-9); An Application whose form automation could not complete is completed manually; outline A pre-click automation failure blocks the Application with a sub-reason (C-BLOCK-10, C-BLOCK-10a..10d); outline Each per-attempt form-agent budget limit ends the attempt as budget used up; outline The sub-reason line falls back when the host or field label is unknown; A Blocked Application for the seventh reason offers only the Manual Application path; The assistant never retries a form it could not complete; A form the automation could not complete does not count toward the cap; A redirect off the application host is detected even when the page loads normally; A request cannot return a seventh-reason Blocked Application to automatic submission; A seventh-reason Blocked Application still blocks a second Application for its requisition.
+- Removed: none.
+
+### notifications.feature (10 -> 18)
+- Changed: outline "One email per Blocked Application stating the reason" (E2 subject and "Reason:" line; reason labels from design-spec; rows added for "Automation couldn't complete the form", "Declaration", "Personal data request"); "An authenticated Candidate opening an email link..." (Google sign-in); "A day with nothing skipped..." (E3 "none" lines).
+- Added: outline The email for the seventh reason names the sub-reason and asks the Candidate to apply manually (E2 variant, C-BLOCK-10a..10d); The seventh-reason email never contains an Approved Answer value; The daily summary describes an Uncertain Submission caused by a CAPTCHA after the submit click; The daily summary lists a queued posting that closed as skipped with the reason "posting closed"; A CAPTCHA after the submit click sends no blocked email; A posting queued by the full cap is not listed as skipped in the daily summary; The daily summary states the cost pause and when it ends; An email link opened without a session lands on its target after Google sign-in.
+- Removed: none.
+
+### outcome-tracking.feature (15 -> 17, @manual 1)
+- Changed: "Gmail access is granted through an explicit consent step..." (C-GMAIL-2); "The Candidate links an Unmatched Message..." (Outcome type chosen, C-UNM-3 toast); "The Candidate dismisses an Unmatched Message" (C-CONFIRM-9); "Without Gmail consent no mailbox is read" (C-GMAIL-3); "No Unmatched Messages shows an empty list" (C-EMPTY-5 title).
+- Added: A cancelled or refused Gmail consent leaves Gmail unconnected (C-GMAIL-4); A confirmation email converts an Uncertain Submission left by a CAPTCHA after the submit click.
+- Removed: none.
+
+### dashboard.feature (9 -> 17)
+- Changed: header (OQ-G7 closed, ADR 0007); every "authenticated" Given now "signed in ... with their Google account"; "An Application record shows every required detail" (adds Career Profile version).
+- Added: The Candidate signs in with the Google account bound at installation; The sign-in page offers only Google sign-in (C-AUTH-0, C-AUTH-BTN); After sign-in the Candidate returns to the page they asked for; A Google account other than the Candidate's is refused (C-AUTH-3); A cancelled Google sign-in creates no session (C-AUTH-1); An expired session sends the Candidate to sign in again (C-AUTH-2); outline The session idle expiry is 14 days; A signed-in Candidate opening the sign-in page goes to Home.
+- Removed: none.
+
+### data-retention-and-privacy.feature (14 -> 17)
+- Changed: "The Candidate approves an AI provider and records its terms" (Anthropic, C-CONFIRM-15, terms recorded from C-AI-3); "Career data reaches only the approved AI provider" (Anthropic); "Career data does not reach a provider other than the approved one" (Provider B as a backend-configured provider); "An unauthenticated request cannot approve an AI provider" (Anthropic); "The Candidate deletes one Application's detailed records early" (C-CONFIRM-11, C-DATA-3); "...in bulk" (C-CONFIRM-12, C-DATA-4); "Clearing a minimal requisition record..." (C-CONFIRM-13, C-DATA-5); Google sign-in Givens.
+- Added: The AI provider card before approval shows the terms summary (C-AI-2, C-AI-3, C-AI-1); Resume upload is unavailable until Anthropic is approved (C-PROFILE-1); Cancelling the approval dialog leaves Anthropic unapproved; Career Profile versions referenced by kept Applications stay readable.
+- Removed: outline "An AI provider cannot be approved without its terms recorded" (r2 fixes the provider and its terms; there is no terms form to validate; design-spec removed C-VAL-AI-1..3).
+
+### cost-ceiling.feature (9 -> 27, @manual 1)
+- Changed: header (OQ-G4 closed; exact-ceiling reading kept); Background ("default monthly cost ceiling"); "Crossing the ceiling pauses paid automation and emails the Candidate" ("paused for cost", E4 subject).
+- Added: The cost pause clears automatically at 00:00 WAT on the 1st of the next month; The first daily summary after an automatic cost resume says why (C-COST-6); Raising this month's ceiling resumes paid automation when it leaves room (C-CONFIRM-18, C-COST-8); The raise confirmation states the amount, the difference, and when it ends; The Candidate can raise this month's ceiling while automation is not paused (C-COST-5); A raised ceiling returns to the default on the 1st of the next month; outline The ceiling check uses this month's raised ceiling; outline The cost pause holds until 00:00 WAT on the 1st, not UTC midnight; Raising the ceiling without enough room keeps the cost pause on; The dashboard shows the cost pause and its automatic resume date (C-COST-1, C-COST-4); Resuming the global pause does not clear the cost pause; Turning the global pause on does not change the cost pause; The cost pause clearing on the 1st does not clear the global pause; A cost pause before the submit click leaves the Application ready, not submitted; outline An invalid new ceiling is refused (C-VAL-COST-1..4); outline The new ceiling's accepted range; An unauthenticated request cannot raise the ceiling; A cost pause sends one email per pause.
+- Removed: none.
+
+### global-pause.feature (7 -> 11, @manual 1)
+- Changed: Background (Google sign-in); "Unpausing resumes automation without the Activation Gate again" (cost pause off, C-CONFIRM-10, C-PAUSE-3); "Pausing during a submit step..." (the backend clicks submit).
+- Added: Pausing shows a toast and a banner on every page (C-PAUSE-1, C-PAUSE-2); Pausing before the backend's submit click aborts the attempt without submitting; Cancelling the resume confirmation keeps automation paused; The global pause does not clear the cost pause when resumed.
+- Removed: none.
+
+### untrusted-content.feature (7 -> 9)
+- Changed: outline "A form request for personal data..." (reason "Personal data request").
+- Added: outline Injected text on an application form cannot make the form agent act outside its tools; The form agent never receives the Candidate's personal values.
+- Removed: none.
+
+### Remaining open items (none blocking)
+
+- **OQ-G5 [product-manager]:** the "strong core Match" threshold still has no number (PRD open question 5). Scenarios reference the threshold without a value.
+- **OPEN[product-manager]:** AC 7.2 lists seven Blocked reasons, but the design also uses "Declaration" and "Personal data request" (C-BLOCK-7, C-BLOCK-8). AC 6.8 to 6.10 appear as "Missing Approved Answer" with detail copy (C-BLOCK-1a to 1c). Scenarios follow the design labels. The PRD and the backend reason codes should confirm this list.
+- **OPEN[product-manager]:** the PRD sets no upper limit on a raised ceiling. Scenarios follow the design default, USD 9,999.99 (C-VAL-COST-4).
+- **OPEN[product-manager]:** whether an approved sample that ends excluded, duplicate, blocked, or uncertain counts toward the five. Scenarios assert only the outcome shown.
+- **OPEN[designer]:** no copy for re-adding an existing application that is already recorded. The scenario asserts one record only.
+- **OPEN[designer]:** no copy for a refused request to return a seventh-reason Blocked Application to automatic submission. The UI offers no such action. The scenario asserts the refusal only.
+- **OPEN[designer]:** C-GATE-3's item "approve {n} more sample Applications" has no singular form, so the n = 1 scenario asserts "approve 1 more sample Applications" verbatim.
+- **OPEN[designer]:** the E4 cost-pause email body is only partly specified. Scenarios assert the subject only.
+- **Contract gaps carried from design-spec.r1.md:** the refused-account vs cancelled signal for C-AUTH-3 vs C-AUTH-1; the seventh reason's sub-reason value, redirect host, and field label (the fallback copy is covered); the "CAPTCHA after submit" evidence field; the queued-posting status and count. The Backend Engineer defines these in the API contract.
+
+### TL;DR (r2)
+
+```gherkin
+# ── TL;DR ────────────────────────────────────────────────────────────
+# Features:          16
+# Total scenarios:   327  (319 automated, 8 @manual)
+# Path coverage:     happy, sad, validation, boundary, permission,
+#                    duplicate, empty-state, concurrent
+# Gaps:              None for prd.r2.md acceptance criteria. OQ-G1, G2, G3,
+#                    G4, G6, G7 closed. OQ-G5 (strong Match threshold) and
+#                    the non-blocking OPEN items above remain.
+# ─────────────────────────────────────────────────────────────────────
+```
+
+## Revision r3
+
+Source: `prd.r3.md` (supersedes `prd.r2.md`). It adds five "Candidate decision (r3)" assumptions and nothing else. Only those five are applied. Scenarios added or changed for r3 carry the `@r3` tag next to their existing tags. Where this section differs from the r1 or r2 sections, this section wins.
+
+### Updated counts
+
+| File | r2 | r3 | @manual | @r3-tagged |
+|---|---|---|---|---|
+| career-profile.feature | 23 | 23 | 0 | 0 |
+| activation-gate.feature | 22 | 25 | 1 | 7 |
+| discovery.feature | 19 | 25 | 2 | 7 |
+| eligibility.feature | 25 | 25 | 0 | 0 |
+| match-and-ranking.feature | 11 | 11 | 0 | 0 |
+| tailored-documents.feature | 14 | 14 | 0 | 0 |
+| submission.feature | 30 | 37 | 0 | 8 |
+| daily-cap-and-duplicates.feature | 44 | 58 | 3 | 14 |
+| blocked-and-manual.feature | 23 | 30 | 0 | 7 |
+| notifications.feature | 18 | 18 | 0 | 0 |
+| outcome-tracking.feature | 17 | 17 | 1 | 0 |
+| dashboard.feature | 17 | 17 | 0 | 0 |
+| data-retention-and-privacy.feature | 17 | 17 | 0 | 0 |
+| cost-ceiling.feature | 27 | 31 | 1 | 6 |
+| untrusted-content.feature | 9 | 9 | 0 | 0 |
+| global-pause.feature | 11 | 11 | 1 | 0 |
+| **Total** | **327** | **368** | **9** | **49** |
+
+Counts are Scenario plus Scenario Outline blocks. Outline example rows are not counted. "@r3-tagged" counts new scenarios plus r2 scenarios whose behaviour changed.
+
+### Decisions applied
+
+- **Raised ceiling limit:** a raised monthly ceiling accepts at most USD 100.00 and applies to the current month only. 100.00 is accepted, 100.01 is refused, and a value below this month's spend is refused. This replaces the r2 design default of USD 9,999.99 and closes the r2 OPEN item on the upper limit.
+- **Activation Gate count:** an approved sample counts toward the five only if it reached Confirmed or Uncertain Submission. A sample that ends ineligible, duplicate, or blocked does not count. This closes the r2 OPEN item on which samples count.
+- **Pasting while paused:** links pasted during the global pause or the cost pause are evaluated and queued. They are submitted only after the relevant pause ends. Ineligible and duplicate links are still refused.
+- **Uncertain Submission marked "not submitted":** it returns to the automatic queue for one fresh attempt. That attempt obeys the cap, duplicate, same-company, closed-posting, and pause rules, and counts toward the WAT day it is submitted. No other event (day change, resume, new Approved Answer, model output) retries an Uncertain Submission. A fresh attempt that again lacks evidence becomes an Uncertain Submission with no automatic retry.
+- **Same-company review:** the Candidate can approve or decline. Declining drops that posting, stores the reason, does not count toward the cap, and does not requeue it.
+- **Readings (need confirmation):** a decline needs a non-empty reason, because the decision says the reason is recorded. A declined posting rediscovered later stays dropped and is not held for review again. A declined posting cannot then be approved. A second decline keeps the first reason. A confirmation that arrives before the "not submitted" mark wins (C-UNC-4).
+
+### Changed, added, and removed scenarios per file
+
+### cost-ceiling.feature (27 -> 31, @manual 1)
+- Changed: header (r3 note); outline "An invalid new ceiling is refused" (row `10000.00` with "Enter USD 9,999.99 or less." removed); outline "The new ceiling's accepted range" (row `9999.99` replaced by `100.00`).
+- Added: outline A new ceiling above USD 100.00 is refused (`100.01`, `9999.99`, `10000.00`; asserts the refusal and the USD 100.00 limit, not C-VAL-COST-4 text); A new ceiling below this month's spend is refused; A new ceiling below reconciled spend that is above the ceiling is refused; A raise can apply only to the current month.
+- Removed: none.
+
+### activation-gate.feature (22 -> 25, @manual 1)
+- Changed: header (r3 note and the meaning of "N samples have been approved"); "Approving a sample submits it immediately..." (reaches Confirmed Submission before the count increases); outline "Approving a sample still obeys Eligibility, duplicate, and Approved Answer rules" (count unchanged); "A sample whose form automation cannot complete becomes a Blocked Application" (count unchanged); "A sample that meets a CAPTCHA after the submit click becomes an Uncertain Submission" (count increases).
+- Added: outline An approved sample counts toward the five only when it reaches Confirmed or Uncertain Submission; outline A fifth approved sample passes the gate only if it reaches Confirmed or Uncertain Submission; Approved samples that ended blocked do not count when enabling automatic submission.
+- Removed: none.
+
+### discovery.feature (19 -> 25, @manual 2)
+- Changed: header (r3 note).
+- Added: outline A link pasted while automation is paused is evaluated and queued; outline A link pasted while paused is not submitted until the pause ends; A link pasted during the global pause is submitted after the Candidate resumes; A link pasted during the cost pause is submitted after the cost pause clears; Resuming only the global pause keeps a link pasted during both pauses queued; An ineligible link pasted while paused is excluded, not queued; A link pasted while paused for an already applied requisition is refused as a duplicate.
+- Removed: outline "The paste field is unavailable while automation is paused" (C-LINK-3, C-LINK-4).
+
+### submission.feature (30 -> 37)
+- Changed: header (r3 note); outline "The Candidate resolves an Uncertain Submission" split into two scenarios (below).
+- Added: The Candidate marks an Uncertain Submission confirmed; Marking an Uncertain Submission not submitted returns it to the automatic queue; The fresh attempt after marking not submitted runs the full submit path; outline Nothing but the Candidate's "not submitted" mark returns an Uncertain Submission to the queue; A fresh attempt that again lacks evidence becomes an Uncertain Submission and is not retried; A confirmation that arrived first wins over a later "not submitted" mark; Marking the same Uncertain Submission not submitted twice queues one fresh attempt; An unauthenticated request cannot return an Uncertain Submission to the queue.
+- Removed: outline "The Candidate resolves an Uncertain Submission" (replaced by the two scenarios above).
+
+### daily-cap-and-duplicates.feature (44 -> 58, @manual 3)
+- Changed: header (r3 notes).
+- Added (Uncertain Submission marked "not submitted"): A fresh attempt after "not submitted" counts toward the day it is submitted; ...waits for the next WAT day when the cap is reached; ...is refused when the requisition is now an existing application; ...is held for review when the company has another active Application; ...is dropped when the posting has closed; outline ...does not start while automation is paused; An unauthenticated request cannot return an Uncertain Submission to the queue.
+- Added (same-company decline): The Candidate declines a held same-company posting with a reason; A declined same-company posting does not count and does not return to the queue; A declined same-company posting found again by discovery stays dropped; Declining a held same-company posting without a reason is refused; An unauthenticated request cannot decline a held same-company posting; Declining an already declined same-company posting keeps the first reason; Approving and declining the same held posting at the same moment applies one decision (@manual).
+- Removed: none.
+
+### blocked-and-manual.feature (23 -> 30)
+- Changed: header (r3 note).
+- Added: A same-company review offers approve, decline, and manual completion (C-BLOCK-6); Declining a same-company review drops the posting and records the reason; A declined same-company posting shows its decline reason in Application history; A declined same-company posting does not count toward the cap; Declining a same-company review without a reason is refused; A declined same-company posting cannot then be approved; An unauthenticated request cannot decline a same-company review.
+- Removed: none.
+
+### Files unchanged in r3
+
+career-profile, eligibility, match-and-ranking, tailored-documents, notifications, outcome-tracking, dashboard, data-retention-and-privacy, untrusted-content, global-pause.
+
+### Open items after r3 (none blocking)
+
+- **Closed by r3:** the r2 OPEN[product-manager] items on the raised-ceiling upper limit and on which approved samples count toward the five. The design-spec OPEN[product-manager] items OQ-D10 (next step after "Mark not submitted") and OQ-D11 (can the Candidate decline a same-company review) are answered by r3.
+- **OPEN[designer]:** C-VAL-COST-4 still reads "Enter USD 9,999.99 or less." Update it to name USD 100.00 (for example "Enter USD 100.00 or less."). Over-limit scenarios assert the refusal and the limit value until then.
+- **OPEN[designer]:** no copy for a new ceiling below this month's spend when reconciled spend is above the current ceiling. C-VAL-COST-3 covers only "not above the current ceiling".
+- **OPEN[designer]:** C-LINK-3 and C-LINK-4 (paste field disabled while paused) no longer apply. Supply copy for a link accepted while paused (toast) and for its queued-until-resume state on the posting.
+- **OPEN[designer]:** C-CONFIRM-8's body "The assistant won't submit it again automatically." contradicts r3. Supply body copy saying the Application goes back to the automatic queue for a fresh attempt. Check C-UNC-3 and the "Not submitted" history state for the same change.
+- **OPEN[designer]:** no decline action label, dialog, required reason field, validation copy, toast, or dropped-state copy for same-company review (C-BLOCK-6, C-SKIP-6, C-CONFIRM-6 cover approval only). Scenarios assert behaviour and the stored reason.
+- **OPEN[product-manager]:** confirm the readings listed under "Decisions applied" (reason required to decline, rediscovered declined posting stays dropped, no approval after decline).
+- Carried from r2: OQ-G5, the AC 7.2 reason list, existing-application duplicate copy, seventh-reason return refusal copy, C-GATE-3 singular form, E4 body, and the contract gaps.
+
+### TL;DR (r3)
+
+```gherkin
+# ── TL;DR ────────────────────────────────────────────────────────────
+# Features:          16
+# Total scenarios:   368  (359 automated, 9 @manual)
+# Path coverage:     happy, sad, validation, boundary, permission,
+#                    duplicate, empty-state, concurrent
+# Gaps:              None for prd.r3.md acceptance criteria and r3
+#                    decisions. OQ-G5 and the non-blocking OPEN items
+#                    above remain; designer copy for r3 changes pending.
+# ─────────────────────────────────────────────────────────────────────
+```

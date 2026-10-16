@@ -1,0 +1,177 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, readlink, rm, writeFile, access } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+
+const skills = {
+  triage: [
+    'READY_BUG',
+    'READY_FEATURE',
+    'DUPLICATE',
+    'NEEDS_INFORMATION',
+    'BLOCKED',
+    'DECLINED',
+  ],
+  'code-review': ['PASS', 'CHANGES_REQUIRED', 'BLOCKED'],
+  'factory-loop': ['controller', 'three global repair waves', 'independent'],
+};
+
+for (const [name, verdicts] of Object.entries(skills)) {
+  test(`${name}: portable skill with an explicit handoff`, async () => {
+    const source = await readFile(new URL(`./${name}/SKILL.md`, import.meta.url), 'utf8');
+    const frontmatter = source.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
+    assert.ok(frontmatter, 'YAML frontmatter must be first');
+    assert.match(frontmatter[1], new RegExp(`^name: ${name}$`, 'm'));
+    assert.match(frontmatter[1], /^description: "[^"\n]+"$/m);
+    assert.match(source, /read-only/i);
+    assert.match(source, /^#{2,3} .*TL;DR.*$/m);
+    for (const verdict of verdicts) {
+      assert.ok(source.includes(verdict), `Missing disposition: ${verdict}`);
+    }
+    assert.doesNotMatch(source, /\b(?:TODO|TBD)\b/, 'Resolve placeholders before publishing');
+    assert.match(source, /BLOCKER\[agent-name\]/);
+    assert.doesNotMatch(source, /[^\x00-\x7F]/, 'Keep the shared definitions ASCII');
+  });
+}
+
+test('usage links and package rules include the shared skills', async () => {
+  const root = new URL('../../', import.meta.url);
+  const readme = await readFile(new URL('README.md', root), 'utf8');
+  const packageJson = JSON.parse(await readFile(new URL('package.json', root), 'utf8'));
+  assert.ok(packageJson.files.includes('.agents/'));
+  for (const name of Object.keys(skills)) {
+    assert.ok(readme.includes(`.agents/skills/${name}/SKILL.md`));
+  }
+});
+
+test('factory integration references executable roles and controller', async () => {
+  const root = new URL('../../', import.meta.url);
+  const packageJson = JSON.parse(await readFile(new URL('package.json', root), 'utf8'));
+  assert.ok(packageJson.files.includes('factory/'));
+  assert.ok(packageJson.files.includes('AGENTS.md'));
+  const orchestrator = await readFile(new URL('AGENTS.md', root), 'utf8');
+  assert.match(orchestrator, /\.agents\/skills\/factory-loop\/SKILL\.md/);
+  assert.match(orchestrator, /dispatch a fresh independent reviewer/);
+  const protocol = await readFile(new URL('factory/PROTOCOL.md', root), 'utf8');
+  assert.match(protocol, /local attestations/);
+  assert.match(protocol, /publish/);
+  for (const name of ['backend-engineer', 'frontend-engineer', 'qa', 'release-manager']) {
+    const role = await readFile(new URL(`.agents/${name}.md`, root), 'utf8');
+    assert.match(role, /factory-loop\/SKILL\.md/);
+    assert.doesNotMatch(role, /No full implementations|Do not write full implementations/);
+  }
+});
+
+test('factory policy keeps assessments opt-in without weakening verification or pinned runs', async () => {
+  const root = new URL('../../', import.meta.url);
+  const orchestrator = await readFile(new URL('AGENTS.md', root), 'utf8');
+  const policy = orchestrator.split('## Role activation policy\n')[1]?.split('\n## ')[0];
+  assert.ok(policy, 'Role selection needs one authoritative policy');
+  for (const role of ['growth', 'data-analyst', 'release-manager']) assert.ok(policy.includes(`\`${role}\``));
+  assert.match(policy, /disabled by default/);
+  assert.match(policy, /only when the user explicitly requests/);
+  assert.match(policy, /"full pipeline" request uses enabled defaults/);
+  assert.match(policy, /Omit disabled tasks and their dependency edges/);
+  assert.match(policy, /QA, Security, and fresh independent code review remain mandatory/);
+  assert.match(policy, /Existing active pinned runs retain their graph/);
+  assert.match(policy, /VERIFIED/);
+  assert.match(policy, /PRODUCTION_READY/);
+  for (const path of ['README.md', '.agents/rules/02-no-pipeline-jump.md',
+    '.agents/skills/factory-loop/SKILL.md', '.agents/skills/code-review/SKILL.md',
+    'factory/PROTOCOL.md', 'factory/EXTERNAL.md']) {
+    const source = await readFile(new URL(path, root), 'utf8');
+    assert.match(source, /role activation policy/, `${path} must reference the policy`);
+  }
+  const prompt = orchestrator.split('## Invoking the full pipeline')[1].split('```')[1];
+  assert.match(prompt, /Use AGENTS.md role defaults/);
+  assert.doesNotMatch(prompt, /Invoke.*(?:Growth|Data Analyst|Release Manager)/);
+});
+
+test('agent-agnostic cost policy has one authority and short role references', async () => {
+  const root = new URL('../../', import.meta.url);
+  const source = await readFile(new URL('AGENTS.md', root), 'utf8');
+  const policy = source.split('## Cost reporting policy\n')[1]?.split('\n## ')[0];
+  assert.ok(policy);
+  for (const term of ['every coding agent and client', 'whole-feature', 'Before coding', 'planning',
+    'tests', 'QA', 'Security', 'independent review', 'retries', 'pricing', 'uncertainty',
+    'Estimate unavailable', 'Actual cost unavailable', 'subtotal', 'source references',
+    'model downgrades', 'skipped checks', 'provider', 'schema 1', 'immutable']) {
+    assert.ok(policy.includes(term), `Missing cost-policy obligation: ${term}`);
+  }
+  for (const path of ['.agents/backend-engineer.md', '.agents/frontend-engineer.md', '.agents/devops.md',
+    '.agents/skills/factory-loop/SKILL.md', 'README.md', 'factory/PROTOCOL.md', 'factory/EXTERNAL.md']) {
+    const doc = await readFile(new URL(path, root), 'utf8');
+    assert.match(doc, /cost reporting policy/, `${path} must reference the authority`);
+  }
+  const loop = await readFile(new URL('.agents/skills/factory-loop/SKILL.md', root), 'utf8');
+  assert.match(loop, /missing telemetry does not block dispatch or\ncompletion/);
+  assert.match(loop, /Explicit strict and legacy schema 1 runs still require reservations/);
+  assert.doesNotMatch(loop, /Reserve invocation, token, and cost capacity before dispatch/);
+});
+
+test('opt-in agent definitions and client links remain usable', async () => {
+  const root = new URL('../../', import.meta.url);
+  for (const [definition, link] of [
+    ['.agents/skills/growth.md', '.claude/skills/growth.md'],
+    ['.agents/data-analyst.md', '.claude/agents/data-analyst.md'],
+    ['.agents/release-manager.md', '.claude/agents/release-manager.md'],
+  ]) {
+    const source = await readFile(new URL(definition, root), 'utf8');
+    assert.match(source, /Disabled by default under `AGENTS.md` role activation policy/);
+    assert.match(source, /Invoke only when the\s+user explicitly requests/);
+    assert.match(source, /## Inputs/);
+    assert.match(source, /## Output format/);
+    assert.equal(await readlink(new URL(link, root)), `../../${definition}`);
+    assert.equal(await readFile(new URL(link, root), 'utf8'), source);
+  }
+});
+
+test('release assessment distinguishes unrequested plans from required evidence', async () => {
+  const source = await readFile(new URL('../release-manager.md', import.meta.url), 'utf8');
+  assert.match(source, /This opt-in does not enable Growth or Data Analyst/);
+  for (const section of ['GTM readiness', 'Measurement readiness']) {
+    const body = source.split(`### ${section}\n`)[1].split('\n### ')[0];
+    assert.match(body, /no approved required check needs this assessment/);
+    assert.match(body, /Not assessed \(not requested\)/);
+    assert.match(body, /missing required evidence as blocked/);
+  }
+  assert.match(source, /Keep approved required checks and unresolved blockers binding/);
+  assert.match(source, /scope\s+conflict for a user decision/);
+});
+
+test('installer includes controller, preserves files, and force avoids nested copies', async () => {
+  const root = new URL('../../', import.meta.url);
+  const destination = await mkdtemp(join(tmpdir(), 'factory-install-'));
+  const install = (...args) => {
+    const result = spawnSync('bash', [fileURLToPath(new URL('install.sh', root)), destination, ...args], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+  };
+  try {
+    install();
+    const source = await readFile(new URL('factory/cli.mjs', root), 'utf8');
+    assert.equal(await readFile(join(destination, 'factory/cli.mjs'), 'utf8'), source);
+    await access(join(destination, 'AGENTS.md'));
+    await access(join(destination, 'factory/PROTOCOL.md'));
+    await access(join(destination, '.agents/skills/factory-loop/SKILL.md'));
+    await writeFile(join(destination, 'factory/cli.mjs'), 'local customization\n');
+    install();
+    assert.equal(await readFile(join(destination, 'factory/cli.mjs'), 'utf8'), 'local customization\n');
+    install('--force');
+    assert.equal(await readFile(join(destination, 'factory/cli.mjs'), 'utf8'), source);
+    await assert.rejects(access(join(destination, 'factory/factory')), { code: 'ENOENT' });
+    await assert.rejects(access(join(destination, '.agents/.agents')), { code: 'ENOENT' });
+  } finally {
+    await rm(destination, { recursive: true, force: true });
+  }
+});
+
+test('controller help is callable without a run or side effects', () => {
+  const cli = fileURLToPath(new URL('../../factory/cli.mjs', import.meta.url));
+  const result = spawnSync(process.execPath, [cli, '--help'], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Usage:/);
+  assert.match(result.stdout, /does not launch agents/);
+});

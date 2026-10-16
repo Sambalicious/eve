@@ -1,0 +1,20 @@
+{
+  "name": "job-assistant",
+  "private": true,
+  "packageManager": "pnpm@10.14.0",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "factory": "node factory/cli.mjs",
+    "factory:test": "node --test factory/*.test.mjs .agents/skills/skills.test.mjs"
+  },
+  "devDependencies": {
+    "turbo": "^2.11.8"
+  }
+}
