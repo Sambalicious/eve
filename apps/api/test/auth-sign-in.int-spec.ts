@@ -271,6 +271,89 @@ describe("Private dashboard: Google sign-in", () => {
     })
   })
 
+  // QA-F1: every redirect site keeps Location on PUBLIC_ORIGIN for dot-segment escapes.
+  describe("return path cannot leave PUBLIC_ORIGIN (QA-F1)", () => {
+    const DOT_SEGMENT_ESCAPES = [
+      "/.//evil.com",
+      "/..//evil.com",
+      "/a/..//evil.com",
+      "/%2e//evil.com",
+      "/%2e%2e//evil.com",
+      "/v1/../..//evil.com",
+      "/dashboard/../..//evil.com",
+    ]
+
+    function expectOnPublicOrigin(location: string): URL {
+      const url = new URL(location)
+      expect(url.origin).toBe(PUBLIC_ORIGIN)
+      return url
+    }
+
+    function expectCarriedNextOnPublicOrigin(location: string): void {
+      const next = expectOnPublicOrigin(location).searchParams.get("next") ?? ""
+      expect(new URL(next, PUBLIC_ORIGIN).origin).toBe(PUBLIC_ORIGIN)
+      expect(next).toBe("/dashboard")
+    }
+
+    it.each(DOT_SEGMENT_ESCAPES)("start while signed in redirects on-origin for %s", async (next) => {
+      const { sessionCookie } = await browser.signIn(candidate)
+      const response = await browser
+        .http()
+        .get(`/v1/auth/google/start?next=${encodeURIComponent(next)}`)
+        .set("cookie", `${SESSION_COOKIE}=${sessionCookie}`)
+        .expect(302)
+      expect(expectOnPublicOrigin(response.headers.location as string).pathname).toBe("/dashboard")
+    })
+
+    it.each(DOT_SEGMENT_ESCAPES)("callback success redirects on-origin for %s", async (next) => {
+      const { location } = await browser.signIn(candidate, next)
+      expect(location).toBe(`${PUBLIC_ORIGIN}/dashboard`)
+    })
+
+    it.each(DOT_SEGMENT_ESCAPES)("cancelled callback carries an on-origin next for %s", async (next) => {
+      const started = await browser.startSignIn(next)
+      const response = await browser
+        .callback(google.cancel(started.authorizationUrl), started.attemptCookie)
+        .expect(302)
+      expectCarriedNextOnPublicOrigin(response.headers.location as string)
+    })
+
+    it.each(DOT_SEGMENT_ESCAPES)("refused callback carries an on-origin next for %s", async (next) => {
+      const started = await browser.startSignIn(next)
+      const response = await browser
+        .callback(
+          google.approve(started.authorizationUrl, {
+            sub: OTHER_SUB,
+            email: OTHER_EMAIL,
+            email_verified: true,
+          }),
+          started.attemptCookie
+        )
+        .expect(302)
+      expectCarriedNextOnPublicOrigin(response.headers.location as string)
+    })
+
+    it.each(DOT_SEGMENT_ESCAPES)("failed start carries an on-origin next for %s", async (next) => {
+      const isolatedApp = await createTestApp({ databaseUrl: database.url, clock })
+      const { http, HttpResponse } = await import("msw")
+      google.server.use(
+        http.get("https://accounts.google.com/.well-known/openid-configuration", () =>
+          HttpResponse.error()
+        )
+      )
+      try {
+        const response = await new Browser(isolatedApp, google)
+          .http()
+          .get(`/v1/auth/google/start?next=${encodeURIComponent(next)}`)
+          .expect(302)
+        expectCarriedNextOnPublicOrigin(response.headers.location as string)
+      } finally {
+        google.server.resetHandlers()
+        await isolatedApp.close()
+      }
+    })
+  })
+
   // dashboard.feature @duplicate @ac-9.1 "A signed-in Candidate opening the sign-in page goes to Home"
   it("A signed-in Candidate opening the sign-in page goes to Home", async () => {
     const { sessionCookie } = await browser.signIn(candidate)

@@ -1,5 +1,6 @@
 import { Controller, Get, HttpCode, HttpStatus, Inject, Post, Query, Req, Res } from "@nestjs/common"
 import {
+  DEFAULT_RETURN_PATH,
   SIGN_IN_PAGE_PATH,
   type SignInError,
 } from "@job-assistant/contracts"
@@ -37,10 +38,10 @@ export class AuthController {
     const outcome = await this.signIn.start(next, request.cookies[SESSION_COOKIE])
     switch (outcome.kind) {
       case "already-signed-in":
-        return this.redirect(reply, outcome.returnPath)
+        return this.redirectWithinDashboard(reply, outcome.returnPath)
       case "redirect-to-google":
         reply.setCookie(SIGN_IN_ATTEMPT_COOKIE, outcome.attemptId, signInAttemptCookieOptions)
-        return this.redirect(reply, outcome.googleUrl.href)
+        return this.sendRedirect(reply, outcome.googleUrl)
       case "failed":
         return this.redirectToSignIn(reply, "failed", outcome.returnPath)
       default: {
@@ -61,7 +62,7 @@ export class AuthController {
     if (outcome.kind === "signed-in") {
       await this.sessions.end(request.cookies[SESSION_COOKIE])
       reply.setCookie(SESSION_COOKIE, outcome.sessionId, sessionCookieOptions)
-      return this.redirect(reply, outcome.returnPath)
+      return this.redirectWithinDashboard(reply, outcome.returnPath)
     }
     return this.redirectToSignIn(reply, outcome.error, outcome.returnPath, outcome.email)
   }
@@ -82,11 +83,20 @@ export class AuthController {
     const params = new URLSearchParams({ error })
     if (email) params.set("email", email)
     params.set("next", returnPath)
-    this.redirect(reply, `${SIGN_IN_PAGE_PATH}?${params.toString()}`)
+    this.redirectWithinDashboard(reply, `${SIGN_IN_PAGE_PATH}?${params.toString()}`)
   }
 
-  private redirect(reply: FastifyReply, location: string): void {
-    const absolute = new URL(location, this.config.publicOrigin)
-    reply.header("cache-control", "no-store").redirect(absolute.href, HttpStatus.FOUND)
+  /**
+   * Second line of defence behind toSafeReturnPath: a dashboard redirect whose
+   * Location would resolve off PUBLIC_ORIGIN goes to the default page instead.
+   */
+  private redirectWithinDashboard(reply: FastifyReply, path: string): void {
+    const target = new URL(path, this.config.publicOrigin)
+    const onOrigin = target.origin === this.config.publicOrigin
+    this.sendRedirect(reply, onOrigin ? target : new URL(DEFAULT_RETURN_PATH, this.config.publicOrigin))
+  }
+
+  private sendRedirect(reply: FastifyReply, location: URL): void {
+    reply.header("cache-control", "no-store").redirect(location.href, HttpStatus.FOUND)
   }
 }

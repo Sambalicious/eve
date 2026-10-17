@@ -14,10 +14,21 @@ export function toSafeReturnPath(candidate: unknown): string {
   if (typeof candidate !== "string") return DEFAULT_RETURN_PATH
   if (!isSyntacticallySafe(candidate)) return DEFAULT_RETURN_PATH
 
-  const resolved = new URL(candidate, PLACEHOLDER_ORIGIN)
-  if (resolved.origin !== PLACEHOLDER_ORIGIN) return DEFAULT_RETURN_PATH
-  if (!isDashboardPath(resolved.pathname)) return DEFAULT_RETURN_PATH
+  const normalised = normaliseOnPlaceholderOrigin(candidate)
+  if (normalised === undefined) return DEFAULT_RETURN_PATH
+  // URL parsing collapses dot segments ("/.//x", "/%2e%2e//x") after the raw
+  // checks ran, so the result must pass the same rules again and resolve to itself.
+  if (!isSyntacticallySafe(normalised)) return DEFAULT_RETURN_PATH
+  if (normaliseOnPlaceholderOrigin(normalised) !== normalised) return DEFAULT_RETURN_PATH
 
+  return normalised
+}
+
+/** Path, query, and hash of `path` resolved on a fixed origin, or undefined if it leaves that origin or is not a dashboard path. */
+function normaliseOnPlaceholderOrigin(path: string): string | undefined {
+  const resolved = new URL(path, PLACEHOLDER_ORIGIN)
+  if (resolved.origin !== PLACEHOLDER_ORIGIN) return undefined
+  if (!isDashboardPath(resolved.pathname)) return undefined
   return `${resolved.pathname}${resolved.search}${resolved.hash}`
 }
 
