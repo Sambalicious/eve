@@ -985,3 +985,12 @@ test('unfinished optional gates prevent final actual even when required gates ar
   h.complete('optional-review', { usage: observed(1) });
   assert.equal(costs(h).actual_cost_usd, 5);
 });
+
+test('no elapsed deadline by default; an explicit elapsed_ms still stops the run', () => {
+  const open = createRun(exampleInput, { now: 0 });
+  assert.equal(open.budget.elapsed_ms, null);
+  assert.notEqual(report(open, { now: 365 * 24 * 60 * 60 * 1000 }).status, 'STOPPED');
+  const limited = createRun({ ...exampleInput, budget: { elapsed_ms: 1000 } }, { now: 0 });
+  assert.equal(report(limited, { now: 1000 }).status, 'STOPPED');
+  assert.throws(() => createRun({ ...exampleInput, budget: { elapsed_ms: 0 } }, { now: 0 }), /elapsed_ms/);
+});
