@@ -3,6 +3,8 @@
 Date: 2026-10-16
 Status: Accepted (Candidate decision, 2026-10-16)
 
+Amended 2026-10-18 (Candidate decision, from slice 2 review CR2-05). See "Amendment 2026-10-18" below; it supersedes the credential and error-strategy bullets.
+
 Amended by ADR 0008 (Proposed): one agent, the form agent, has tools. They are backend-written wrappers over Playwright MCP that accept Approved Answer keys only and cannot submit, navigate, or type model-written text. Every other agent stays tool-less.
 
 ## Context
@@ -27,3 +29,15 @@ ADR 0001 runs Mastra inside a NestJS backend on the Fastify adapter. The officia
 - The zero-outbound test is straightforward: with no approved provider, the gateway has no client.
 - Mastra memory, Studio, and server features go unused in production.
 - **Unverified:** whether a Mastra `Agent` accepts a model instance built at runtime from a database credential. An engineering spike must confirm it first. If not, the gateway calls the provider SDK directly behind the same port.
+
+## Amendment 2026-10-18
+
+Candidate decision after the slice 2 code review (CR2-05). The code as built is the rule:
+
+- **Credential location.** The Anthropic API key lives only in the server's environment (`ANTHROPIC_API_KEY`). It is never stored in the database, entered in the dashboard, logged, returned by the API, or passed to the extraction child process. This replaces "stored encrypted in Postgres" and "no provider key lives in environment variables".
+- **The gate is still in code.** The gateway builds no client unless an approved-provider record with recorded terms exists, so the zero-outbound guarantee doesn't depend on whether the key is configured. A test counts outbound requests with the key set and approval absent, and expects zero.
+- **Host is fixed.** The Anthropic base URL is a code constant (`https://api.anthropic.com/v1`, SEC-202); no environment variable can redirect it.
+- **Error strategy.** Structured output uses Mastra's `fallback` strategy with a private sentinel value, not `strict`. A schema failure becomes an invalid-output result that backend code handles, and the model's raw output never reaches logs (the `strict` error carries it in `details.value`).
+- **Spend.** Each call's token usage is recorded in `ai_call`. Reserving estimated cost before each call, and the monthly ceiling, belong to the cost-ceiling slice.
+
+Rejected alternative: entering the key in the dashboard with encrypted database storage. It adds a key-management surface, and a database compromise would expose the key alongside career data.

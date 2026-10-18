@@ -151,7 +151,8 @@ _Avoid_: Orphan email
 - A sample marked "not submitted" after an Uncertain Submission stops counting toward the Activation Gate's five.
 - Marking an Uncertain Submission "not submitted" returns it to the automatic queue. Nothing else retries an Uncertain Submission.
 - A same-company review can be approved or declined.
-- The AI provider is Anthropic. No career data is sent until the Candidate approves its terms in the dashboard.
+- The AI provider is Anthropic. Its API key lives only in the server environment, never in the database or dashboard.
+- Resumes over 20 PDF pages or 60,000 characters are refused, and the message names the reason. No career data is sent until the Candidate approves its terms in the dashboard.
 
 ### Discovery and schedule
 

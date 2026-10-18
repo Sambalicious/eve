@@ -188,6 +188,8 @@ One Candidate per installation. The Candidate lives in Nigeria and works as a se
 - Candidate decision (r3, confirmed from Gherkin): if a confirmation arrives before the Candidate marks an Uncertain Submission "not submitted", the confirmation wins and nothing is retried.
 - Candidate decision (r3, 2026-10-17): during a cost-ceiling pause, pasted links are saved but not evaluated. Evaluation, which is a paid AI call, waits until the cost pause ends. During a global pause only, pasted links are evaluated and queued as before.
 - Candidate decision (r3, 2026-10-17): a sample that counted toward the Activation Gate's five as an Uncertain Submission stops counting if the Candidate later marks it "not submitted".
+- Candidate decision (r3, 2026-10-18): the Anthropic API key lives only in the server environment, never in the database or dashboard (ADR 0006 amendment).
+- Candidate decision (r3, 2026-10-18): resume limits stay at 20 PDF pages and 60,000 characters of text, plus the DOCX size limits. A refused file's message names the reason: too many pages, too long, or unreadable.
 - After the Candidate adds a missing Approved Answer, the Blocked Application can go back to automatic submission and count toward the cap on the day it is submitted.
 - The daily summary goes out once per WAT day, after that day's discovery and submissions finish.
 - Notifications go to the Candidate's personal Gmail address from a separate sending account set up during installation.
