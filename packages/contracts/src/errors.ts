@@ -17,6 +17,8 @@ export const apiErrorCodeSchema = z.enum([
   "resume_file_invalid",
   "resume_unreadable",
   "resume_drafting_in_progress",
+  // v1.2.0: QA-F2
+  "resume_storage_unavailable",
   "career_profile_draft_exists",
   "ai_provider_not_configured",
   "career_profile_fact_empty",

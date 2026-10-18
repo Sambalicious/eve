@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, stat } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readdir, rm, stat } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -504,3 +504,39 @@ describe("no career data or key in logs", () => {
     expect(all).not.toContain("SYNTHETIC-KEY-SENTINEL")
   })
 })
+
+// QA-F2: on the compose stack the resume volume was not writable by the api user.
+describe("resume storage unavailable (QA-F2)", () => {
+  it("answers 503 resume_storage_unavailable, records storage_error, and never calls Anthropic", async () => {
+    const readOnlyDir = join(storageDir, "read-only")
+    await mkdir(readOnlyDir, { mode: 0o755 })
+    await chmod(readOnlyDir, 0o555)
+    const unwritable = await createTestApp({ databaseUrl: database.url, clock, config: { resumeStorageDir: join(readOnlyDir, "resumes") } })
+    try {
+      const unwritableBrowser = new Browser(unwritable, google)
+      const signedIn = await signInCandidate(unwritableBrowser)
+      await signedIn.post("/v1/ai-provider/approval").send({ termsCheckedOn: "2026-10-16" }).expect(200)
+      anthropic.replyWithObject(faithfulExtraction)
+      outbound.reset() // sign-in above talked to the fake Google; count only the upload from here
+      const response = await signedIn
+        .post("/v1/career-profile/resume")
+        .attach("resume", buildPdf(), { filename: "ada-okafor-resume.pdf", contentType: PDF_TYPE })
+        .expect(503)
+      expect(response.body).toEqual({
+        error: { code: "resume_storage_unavailable", message: "Couldn't save your resume on the server. Nothing was sent to Anthropic. Try again later." },
+      })
+      await unwritable.get(CareerProfileService).settled()
+      expect(anthropic.requests).toHaveLength(0)
+      expect(outbound.urls).toEqual([])
+      expect(await database.db.selectFrom("ai_call").selectAll().execute()).toEqual([])
+      const [row] = await database.db.selectFrom("resume_upload").selectAll().execute()
+      expect(row).toMatchObject({ status: "failed", failure_reason: "storage_error" })
+      const profile = careerProfileResponseSchema.parse((await signedIn.get("/v1/career-profile").expect(200)).body)
+      expect(profile.drafting).toMatchObject({ status: "failed", failureReason: "storage_error" })
+    } finally {
+      await unwritable.close()
+      await chmod(readOnlyDir, 0o755)
+    }
+  })
+})
+

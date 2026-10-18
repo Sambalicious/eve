@@ -1,6 +1,6 @@
 # EPIC-0001 API contract handoff, slices 1 and 2
 
-Owner: Backend Engineer. Version `v1.1.0`. Source of truth for types and schemas: `packages/contracts` (`@job-assistant/contracts`). Import constants and schemas from that package; do not retype them.
+Owner: Backend Engineer. Version `v1.2.0`. Source of truth for types and schemas: `packages/contracts` (`@job-assistant/contracts`). Import constants and schemas from that package; do not retype them.
 
 Scope: slice 1 (health, Google sign-in, session, logout, global auth rule) and slice 2 (AI provider approval, Career Profile, Approved Answers, salary answers, work authorization). Every /v1 endpoint follows the rules in "Authentication" and "Error format".
 
@@ -62,6 +62,7 @@ Schema: `apiErrorResponseSchema` (strict, no extra keys). Error bodies never car
 | `resume_file_invalid` | 422 | `Upload a PDF or DOCX resume up to 5 MB.` | `C-VAL-PROFILE-1`: not a PDF or DOCX by content, empty, over 5 MB, or not in the `resume` part. |
 | `resume_unreadable` | 422 | `Couldn't draft a Career Profile from this file.` | `C-PROFILE-4`: a valid PDF or DOCX with no usable text (for example a scan). |
 | `resume_drafting_in_progress` | 409 | `A Career Profile is already being drafted from your resume.` | Upload or draft save while drafting runs. |
+| `resume_storage_unavailable` | 503 | `Couldn't save your resume on the server. Nothing was sent to Anthropic. Try again later.` | The server could not write the uploaded file (for example its storage volume is not writable). A server fault, not a problem with the file. Nothing is sent to Anthropic; the attempt shows as `drafting.status = "failed"`, `failureReason: "storage_error"`. |
 | `career_profile_draft_exists` | 409 | `A draft version already exists. Approve or discard it first.` | Resume upload while a draft version exists. |
 | `career_profile_fact_empty` | 422 | `Enter the fact or remove it.` | `C-VAL-PROFILE-2`: approving a draft with an empty fact. |
 | `approved_answer_value_empty` | 422 | `Enter an answer.` | `C-VAL-ANS-1`. |
@@ -193,7 +194,7 @@ Both 401 responses also send `Set-Cookie: __Host-ja_session=; ...` to clear the 
 ```
 
 - `inUse`: the approved version new Tailored Documents use (`C-PROFILE-5`, `C-PROFILE-7`). `draft`: the one draft, if any (`C-PROFILE-3`, `C-PROFILE-6`). `history`: every version, newest first, status `draft` / `approved` / `replaced`.
-- `drafting`: `{ status: "drafting" | "failed", filename, startedAt, failureReason }` while a resume is being drafted (`C-PROFILE-2`) or after the latest attempt failed (`C-PROFILE-4`, "Try again" = upload again). `failureReason` is one of `not_approved`, `not_configured`, `provider_error`, `invalid_output`, `no_verified_facts`, `timed_out`. Poll this endpoint (for example every 2 s) while `status` is `drafting`. Resolves the design-spec drafting/failure gap.
+- `drafting`: `{ status: "drafting" | "failed", filename, startedAt, failureReason }` while a resume is being drafted (`C-PROFILE-2`) or after the latest attempt failed (`C-PROFILE-4`, "Try again" = upload again). `failureReason` is one of `not_approved`, `not_configured`, `provider_error`, `invalid_output`, `no_verified_facts`, `timed_out`, `storage_error` (v1.2.0: the server could not store the file, and Anthropic was not called). Poll this endpoint (for example every 2 s) while `status` is `drafting`. Resolves the design-spec drafting/failure gap.
 - `sourceQuote` on a fact or section is the resume text it came from. `null` means the Candidate wrote or edited it. `droppedFactCount` counts facts the model proposed whose quote is not in the resume; the backend removed them.
 
 ### `GET /v1/career-profile/versions/{version}`
@@ -207,7 +208,7 @@ Both 401 responses also send `Set-Cookie: __Host-ja_session=; ...` to clear the 
 - **Auth required:** yes, plus `x-csrf-token`. Constant: `CAREER_PROFILE_RESUME_PATH`.
 - **Request body:** `multipart/form-data` with exactly one part named `resume` (`RESUME_FILE_FIELD`) holding a PDF or DOCX up to 5 MB (`RESUME_MAX_BYTES`). Do not set `Content-Type` yourself; let the browser add the boundary. No other fields.
 - **Success response:** `202`, `careerProfileResponseSchema` with `drafting.status = "drafting"`. Drafting runs in the background; poll `GET /v1/career-profile`.
-- **Error responses:** `409 ai_provider_not_approved`, `503 ai_provider_not_configured`, `409 career_profile_draft_exists`, `409 resume_drafting_in_progress`, `415 unsupported_media_type`, `422 resume_file_invalid`, `422 resume_unreadable`, `401`, `403`.
+- **Error responses:** `409 ai_provider_not_approved`, `503 ai_provider_not_configured`, `503 resume_storage_unavailable`, `409 career_profile_draft_exists`, `409 resume_drafting_in_progress`, `415 unsupported_media_type`, `422 resume_file_invalid`, `422 resume_unreadable`, `401`, `403`.
 - **Notes:** the type is decided from the file's bytes, not its name or `Content-Type`. Approval is checked before the file is read, so nothing is stored or sent when Anthropic is not approved. Disable the drop zone and show `C-PROFILE-1` when `GET /v1/ai-provider` has `approval: null`. Only the resume text goes to Anthropic.
 
 ### `PUT /v1/career-profile/draft`
@@ -313,3 +314,4 @@ This closes the two contract gaps in `design-spec.r1.md` F0: the start URL and h
 |---|---|---|
 | v1.0.0 | 2026-10-16 | First contract: health, Google sign-in start and callback, session, logout, global auth and CSRF rules, error envelope, sign-in page query values. |
 | v1.1.0 | 2026-10-17 | Slice 2. Added `GET /v1/ai-provider`, `POST /v1/ai-provider/approval`, Career Profile endpoints (`GET`, `GET versions/{n}`, `POST resume`, `PUT draft`, `POST draft/approve`, `DELETE draft`), Approved Answers CRUD, salary cards, candidate settings. Added error codes `bad_request`, `unsupported_media_type`, `payload_too_large` (CR-05, SEC-006: client errors were 500) and 10 slice 2 codes. `not_found` now also covers unknown ids. `toSafeReturnPath` decodes percent-escapes before its checks (CR-01); the `next` carried to `/sign-in` is re-checked (CR-02, SEC-005). Additive for clients except that `ApiErrorCode` has new members, so exhaustive maps over it must add them. |
+| v1.2.0 | 2026-10-18 | QA-F2. Added error `resume_storage_unavailable` (503) for a resume the server cannot store, and drafting `failureReason` `storage_error`. That failure was previously `500 internal_error` with `failureReason: "provider_error"`, although Anthropic was never called. Additive: exhaustive maps over `ApiErrorCode` and over `failureReason` must add the new members. |

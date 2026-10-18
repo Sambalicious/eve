@@ -105,9 +105,11 @@ export class CareerProfileService implements OnApplicationBootstrap, OnApplicati
     try {
       await storeResume(this.config.resumeStorageDir, id, resume.mediaType, resume.bytes)
     } catch (error) {
-      this.logger.error(`Could not store resume ${id}: ${error instanceof Error ? error.name : "unknown"}`)
-      await this.repository.finishUpload(id, { status: "failed", reason: "provider_error" }, this.clock.now())
-      throw new ApiException("internal_error")
+      // A server fault (QA-F2: unwritable volume), not an AI provider failure. Only the
+      // errno code is logged: the path and message could carry the uploaded name.
+      this.logger.error(`Could not store resume ${id}: ${errnoCode(error)}`)
+      await this.repository.finishUpload(id, { status: "failed", reason: "storage_error" }, this.clock.now())
+      throw new ApiException("resume_storage_unavailable")
     }
     const task = this.runDrafting(id, resume.text).finally(() => this.inFlight.delete(task))
     this.inFlight.add(task)
@@ -209,6 +211,11 @@ export class CareerProfileService implements OnApplicationBootstrap, OnApplicati
         .catch(() => undefined)
     }
   }
+}
+
+function errnoCode(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code
+  return typeof code === "string" ? code : error instanceof Error ? error.name : "unknown"
 }
 
 function hasEmptyFact(sections: readonly StoredSection[]): boolean {

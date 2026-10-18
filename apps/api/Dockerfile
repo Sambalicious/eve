@@ -22,6 +22,10 @@ WORKDIR /app
 COPY --from=build --chown=node:node /out/node_modules ./node_modules
 COPY --from=build --chown=node:node /out/package.json ./package.json
 COPY --from=build --chown=node:node /repo/apps/api/dist ./dist
+# Resume storage (RESUME_STORAGE_DIR). Created here, owned by the runtime user and
+# owner-only, so a fresh named volume mounted on it inherits node:node 0700 (QA-F2:
+# without it Docker created the volume root:root 755 and every upload failed EACCES).
+RUN mkdir -p /data/resumes && chown node:node /data/resumes && chmod 0700 /data/resumes
 USER node
 EXPOSE 3000
 CMD ["node", "dist/main.api.js"]
