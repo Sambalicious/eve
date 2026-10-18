@@ -112,6 +112,58 @@ describe("Career Profile (career-profile.feature)", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeVisible()
   }, 15000)
 
+  describe("QA-F2 (contract v1.2.0): the server can't store the resume", () => {
+    const UPLOAD_FAILED = "Couldn't upload your resume. Nothing changed. Try again."
+    const FILE_BLAMED = "Couldn't draft a Career Profile from this file."
+
+    it("shows C-ERR-2 inline for 503 resume_storage_unavailable, not C-PROFILE-4, and the drop zone stays usable", async () => {
+      const { user, api } = openSignedIn("/profile", approvedState())
+      api.failNextUploadStorage()
+
+      await user.upload(await waitForFileInput(), resume("ada-okafor-resume.pdf"))
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(UPLOAD_FAILED)
+      expect(screen.queryByText(FILE_BLAMED)).not.toBeInTheDocument()
+      expect(api.state.drafting).toMatchObject({ status: "failed", failureReason: "storage_error" })
+      expect(api.state.versions).toEqual([])
+      expect(fileInput()).toBeEnabled()
+
+      // The next upload succeeds once storage works again; the refusal clears.
+      await user.upload(fileInput(), resume("ada-okafor-resume.pdf"))
+      expect(await screen.findByText("Drafting your Career Profile from ada-okafor-resume.pdf…")).toBeVisible()
+      expect(screen.queryByText(UPLOAD_FAILED)).not.toBeInTheDocument()
+      expect(api.requestsTo("POST", "/v1/career-profile/resume")).toHaveLength(2)
+    })
+
+    it("shows C-ERR-2 with Try again for a failed attempt with failureReason storage_error", async () => {
+      openSignedIn("/profile", {
+        ...approvedState(),
+        drafting: {
+          status: "failed",
+          filename: "cv.pdf",
+          startedAt: "2026-10-18T09:00:00.000Z",
+          failureReason: "storage_error",
+        },
+      })
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(UPLOAD_FAILED)
+      expect(screen.queryByText(FILE_BLAMED)).not.toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Try again" })).toBeVisible()
+    })
+
+    it.each(["not_approved", "not_configured", "provider_error", "invalid_output", "no_verified_facts", "timed_out"] as const)(
+      "keeps C-PROFILE-4 for failureReason %s",
+      async (failureReason) => {
+        openSignedIn("/profile", {
+          ...approvedState(),
+          drafting: { status: "failed", filename: "cv.pdf", startedAt: "2026-10-18T09:00:00.000Z", failureReason },
+        })
+
+        expect(await screen.findByRole("alert")).toHaveTextContent(FILE_BLAMED)
+      }
+    )
+  })
+
   it("shows C-ERR-4 when drafting runs past the polling limit", async () => {
     openSignedIn("/profile", {
       ...approvedState(),

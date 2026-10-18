@@ -14,6 +14,10 @@ import { isAcceptableResume } from "./resume-file"
  * (design-spec, Errors). The catalogue has copy for the first three. The
  * others have no design copy, so the contract's exact message is shown
  * (OPEN[designer] in the frontend report).
+ *
+ * `resume_storage_unavailable` (503, contract v1.2.0) has no design copy either.
+ * It is a 5xx action failure, so it keeps the generic C-ERR-2 below rather
+ * than the contract message (OPEN[designer] in the frontend rerun report).
  */
 const UPLOAD_REFUSALS: Partial<Record<ApiErrorCode, string>> = {
   resume_file_invalid: careerProfileCopy.wrongFile,

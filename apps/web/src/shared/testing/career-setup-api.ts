@@ -48,7 +48,7 @@ import { http, HttpResponse, type JsonBodyType } from "msw"
 import { apiErrorResponse, TEST_CSRF_TOKEN } from "./contract-handlers"
 
 /**
- * An in-memory stand-in for the slice 2 API (api-contract.md v1.1.0): AI
+ * An in-memory stand-in for the slice 2 API (api-contract.md v1.2.0): AI
  * provider approval, Career Profile, Approved Answers, salary, and candidate
  * settings. It follows the contract's status codes, error codes, CSRF rule and
  * version rules, and parses every response body with the contract schema
@@ -137,6 +137,8 @@ export function createCareerSetupApi(initial: Partial<CareerSetupState> = {}) {
   const requests: RecordedRequest[] = []
   /** What the next resume upload turns into once its background drafting finishes. */
   let nextDraft: CareerProfileSection[] | "fails" = [brightwaveSection()]
+  /** v1.2.0: the next upload can't be stored; the backend records storage_error and answers 503. */
+  let nextUploadStorageFails = false
   let idCounter = 0
   const newId = () => `00000000-0000-4000-8000-${String(++idCounter).padStart(12, "0")}`
 
@@ -216,6 +218,12 @@ export function createCareerSetupApi(initial: Partial<CareerSetupState> = {}) {
       await record(request, { file: file?.filename ?? null, fields: parts.map((part) => part.name) })
       if (!file?.filename || file.size === 0 || file.size > RESUME_MAX_BYTES || !looksLikeResume(file.filename)) {
         return apiErrorResponse("resume_file_invalid")
+      }
+      if (nextUploadStorageFails) {
+        nextUploadStorageFails = false
+        const startedAt = new Date().toISOString()
+        state.drafting = { status: "failed", filename: file.filename, startedAt, failureReason: "storage_error" }
+        return apiErrorResponse("resume_storage_unavailable")
       }
       state.drafting = { status: "drafting", filename: file.filename, startedAt: new Date().toISOString(), failureReason: null }
       return respond(careerProfileResponseSchema, profileBody(), 202)
@@ -390,6 +398,10 @@ export function createCareerSetupApi(initial: Partial<CareerSetupState> = {}) {
     /** Makes the next upload's background drafting fail (C-PROFILE-4). */
     failNextDraft: () => {
       nextDraft = "fails"
+    },
+    /** Makes the next upload fail to be stored: 503 resume_storage_unavailable, failureReason storage_error (QA-F2). */
+    failNextUploadStorage: () => {
+      nextUploadStorageFails = true
     },
     requestsTo: (method: string, path: string) => requests.filter((r) => r.method === method && r.path === path),
   }

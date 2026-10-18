@@ -8,6 +8,7 @@ export type {
   ProfileVersionStatus,
   ProfileVersionSummary,
   ResumeDrafting,
+  ResumeDraftingFailure,
 } from "./model/career-profile"
 export { emptyFactIds } from "./model/career-profile"
 export {

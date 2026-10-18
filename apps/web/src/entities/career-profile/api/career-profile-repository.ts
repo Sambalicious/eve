@@ -60,6 +60,7 @@ function toCareerProfile(body: CareerProfileResponse): CareerProfile {
       status: body.drafting.status,
       filename: body.drafting.filename,
       startedAt: body.drafting.startedAt,
+      failureReason: body.drafting.failureReason,
     },
     history: body.history.map(({ version, status, createdAt, approvedAt }) => ({
       version,

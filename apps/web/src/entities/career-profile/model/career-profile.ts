@@ -1,5 +1,10 @@
 /** Career Profile as the dashboard uses it (CONTEXT.md: Career Profile). */
 
+import type { ResumeDrafting as ResumeDraftingBody } from "@job-assistant/contracts"
+
+/** Why a drafting attempt failed, from the contract (`storage_error` since v1.2.0). */
+export type ResumeDraftingFailure = NonNullable<ResumeDraftingBody["failureReason"]>
+
 export type ProfileVersionStatus = "draft" | "approved" | "replaced"
 
 export type ProfileSectionKind = "experience" | "education" | "skills" | "summary" | "other"
@@ -37,6 +42,8 @@ export interface ResumeDrafting {
   readonly status: "drafting" | "failed"
   readonly filename: string
   readonly startedAt: string
+  /** Why the attempt failed; null while drafting. `storage_error`: the server couldn't store the file. */
+  readonly failureReason: ResumeDraftingFailure | null
 }
 
 export interface CareerProfile {
