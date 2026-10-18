@@ -123,7 +123,7 @@ export class CareerProfileService implements OnApplicationBootstrap, OnApplicati
 
   async saveDraft(request: SaveCareerProfileDraftRequest): Promise<CareerProfileVersion> {
     const row = await this.repository.inVersionLock(async (trx) => {
-      if ((await this.repository.latestUpload())?.status === "drafting") throw new ApiException("resume_drafting_in_progress")
+      if ((await this.repository.latestUpload(trx))?.status === "drafting") throw new ApiException("resume_drafting_in_progress")
       const draft = await this.repository.findDraft(trx)
       const base = draft ?? (await this.repository.findApproved(trx))
       const sections = applyDraftEdits(base?.sections ?? [], request, randomUUID)

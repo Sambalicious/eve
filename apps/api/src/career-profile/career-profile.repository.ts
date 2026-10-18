@@ -24,8 +24,13 @@ export class CareerProfileRepository {
     return this.db.selectFrom("career_profile_version").selectAll().where("version", "=", version).executeTakeFirst()
   }
 
-  latestUpload(): Promise<ResumeUploadRow | undefined> {
-    return this.db.selectFrom("resume_upload").selectAll().orderBy("started_at", "desc").orderBy("id", "desc").limit(1).executeTakeFirst()
+  /**
+   * Inside `inVersionLock`, pass its `trx`: a query on the pool from there waits
+   * for a second connection while holding the lock, and with the pool busy with
+   * other lock waiters that never comes (CR2-01).
+   */
+  latestUpload(db: Transaction<Database> | Kysely<Database> = this.db): Promise<ResumeUploadRow | undefined> {
+    return db.selectFrom("resume_upload").selectAll().orderBy("started_at", "desc").orderBy("id", "desc").limit(1).executeTakeFirst()
   }
 
   /** Runs `work` holding the version lock, so concurrent saves and approvals queue. */
