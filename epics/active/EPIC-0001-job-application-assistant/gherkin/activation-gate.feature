@@ -7,6 +7,17 @@
 #     "The approved sample count" is the number of samples counting toward the five. In Givens,
 #     "N samples have been approved" means N approved samples that reached Confirmed or Uncertain
 #     Submission.
+# r4: C-GATE-3 singular form from design-spec.r2.md ("approve 1 more sample Application" when one is
+#     missing). Candidate decision (r3, 2026-10-17) "a sample that counted toward the Activation Gate's
+#     five as an Uncertain Submission stops counting if the Candidate later marks it 'not submitted'."
+#     Resolves design-spec OQ-D19. design-spec.r2.md has no copy for the count dropping, so those
+#     scenarios assert the count and the gate state, not a message (OPEN[designer]). Before the gate
+#     passes nothing is submitted automatically, so what the "fresh attempt" means for a sample marked
+#     not submitted is not defined and is not asserted (OPEN[product-manager]).
+# r4b: copy from design-spec.r3.md F2: a sample's "Mark not submitted" opens C-CONFIRM-8s (not
+#     C-CONFIRM-8), the toast is C-SAMPLE-11 (before-gate or after-gate form, not C-UNC-3), the status
+#     line is C-UNC-10, and the Approved-tab row shows C-SAMPLE-12 with the "Doesn't count" badge.
+#     C-UNC-10 promises no further attempt (design default for OQ-D23); no retry is asserted either way.
 
 Feature: Activation Gate
   As the Candidate
@@ -173,7 +184,7 @@ Feature: Activation Gate
       | the form has a required question "Notice period" with no Approved Answer | not passed |
       | an existing application is recorded for requisition "R-3002"            | not passed |
 
-  @boundary @ac-2.1 @r3
+  @boundary @ac-2.1 @r3 @r4
   Scenario: Approved samples that ended blocked do not count when enabling automatic submission
     Given the Career Profile is approved
     And the Candidate has marked the existing-applications step complete
@@ -181,7 +192,7 @@ Feature: Activation Gate
     And 3 approved samples ended as Blocked Applications
     When the Candidate tries to enable automatic submission
     Then automatic submission stays disabled
-    And the message "Automatic submission can't be turned on yet. Still needed: approve 1 more sample Applications." is shown
+    And the message "Automatic submission can't be turned on yet. Still needed: approve 1 more sample Application." is shown
 
   @sad @ac-1.6
   Scenario: Automatic submission cannot be enabled before the existing-applications step is complete
@@ -228,19 +239,78 @@ Feature: Activation Gate
       | 5        | 0        | enabled  |
       | 5        | 2        | enabled  |
 
-  @boundary @ac-2.1
+  @boundary @ac-2.1 @r4
   Scenario: Four approved samples names the one still needed
     Given the Career Profile is approved
     And the Candidate has marked the existing-applications step complete
     And 4 samples have been approved
     When the Candidate tries to enable automatic submission
-    Then the message "Automatic submission can't be turned on yet. Still needed: approve 1 more sample Applications." is shown
+    Then the message "Automatic submission can't be turned on yet. Still needed: approve 1 more sample Application." is shown
 
   @boundary @ac-2.5
   Scenario: Passing the gate is a one-time event
     Given the Activation Gate passed on "2026-10-21T14:30+01:00"
     When the Candidate approves another sample on "2026-10-25"
     Then the Activation Gate passed timestamp is still "2026-10-21T14:30+01:00"
+
+  # ── Uncertain sample marked "not submitted" (r4) ────────────
+
+  @sad @ac-2.1 @ac-6.14 @r4
+  Scenario: An Uncertain Submission sample stops counting when the Candidate marks it not submitted
+    Given the Activation Gate has not passed
+    And 3 samples have been approved
+    And the approved sample for requisition "R-2003" at "Initech" is an Uncertain Submission
+    And the sample for requisition "R-2003" is one of the 3 counted samples
+    When the Candidate marks the Application for requisition "R-2003" "not submitted" on "2026-10-20" and confirms the dialog "Mark this sample as not submitted?"
+    Then the approved sample count is 2
+    And the sample for requisition "R-2003" no longer counts toward the five
+    And the toast "Marked as not submitted. This sample no longer counts toward the 5. 2 of 5 samples approved." is shown
+
+  @sad @ac-2.1 @ac-6.14 @r4
+  Scenario: A sample marked not submitted shows why it no longer counts
+    Given the approved sample for requisition "R-2003" at "Initech" was an Uncertain Submission
+    And the Candidate marked it "not submitted" on "2026-10-20"
+    When the Candidate opens the Approved tab of the Activation Gate
+    Then the sample row for requisition "R-2003" shows the badge "Doesn't count" with "You marked this sample not submitted on 20 Oct 2026, so it no longer counts toward the 5."
+    And the Application for requisition "R-2003" shows the badge "Not submitted" with "You marked this sample not submitted on 20 Oct 2026. It doesn't count toward the 5, and the assistant won't send it again on its own. You can still apply on the employer site yourself."
+
+  @sad @ac-2.1 @ac-2.5 @r4
+  Scenario: Marking a counted Uncertain sample not submitted before the gate passes leaves the gate pending
+    Given the Career Profile is approved
+    And the Candidate has marked the existing-applications step complete
+    And 4 samples have been approved
+    And the approved sample for requisition "R-2004" at "Initech" is an Uncertain Submission and is one of the 4 counted samples
+    When the Candidate marks the Application for requisition "R-2004" "not submitted" and confirms the dialog "Mark this sample as not submitted?"
+    And the Candidate tries to enable automatic submission
+    Then automatic submission stays disabled
+    And the approved sample count is 3
+    And the message "Automatic submission can't be turned on yet. Still needed: approve 2 more sample Applications." is shown
+
+  @happy @ac-2.1 @ac-6.14 @r4
+  Scenario: A confirmed Uncertain sample keeps counting
+    Given 3 samples have been approved
+    And the approved sample for requisition "R-2003" at "Initech" is an Uncertain Submission and is one of the 3 counted samples
+    When the Candidate marks the Application for requisition "R-2003" "confirmed" and confirms the dialog "Mark as confirmed?"
+    Then the approved sample count is still 3
+    And the Application for requisition "R-2003" is a Confirmed Submission
+
+  @sad @ac-2.1 @r4
+  Scenario: The not-submitted dialog for a sample says the count will drop before the Candidate confirms
+    Given the Activation Gate has not passed
+    And 4 samples have been approved
+    And the approved sample for requisition "R-2004" at "Initech" is an Uncertain Submission and is one of the 4 counted samples
+    When the Candidate selects "Mark not submitted" on the Uncertain Submission for requisition "R-2004"
+    Then the dialog "Mark this sample as not submitted?" shows "Do this only if you're sure Initech didn't receive it. It will stop counting toward the 5, so you'll need 2 more sample Applications to pass the Activation Gate."
+    And the approved sample count is still 4
+
+  @boundary @ac-2.5 @r4
+  Scenario: Marking a counted Uncertain sample not submitted after the gate passed does not undo the gate
+    Given the Activation Gate passed on "2026-10-21T14:30+01:00"
+    And the approved sample for requisition "R-2003" at "Initech" was an Uncertain Submission counted toward the gate
+    When the Candidate marks the Application for requisition "R-2003" "not submitted" on "2026-10-23" and confirms the dialog "Mark this sample as not submitted?"
+    Then the Activation Gate passed timestamp is still "2026-10-21T14:30+01:00"
+    And automatic submission stays in its current state
+    And the toast "Marked as not submitted. It no longer counts as a sample, but the Activation Gate stays passed." is shown
 
   # ── Permission ──────────────────────────────────────────────
 

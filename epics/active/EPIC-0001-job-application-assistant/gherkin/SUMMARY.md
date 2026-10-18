@@ -363,3 +363,150 @@ career-profile, eligibility, match-and-ranking, tailored-documents, notification
 #                    above remain; designer copy for r3 changes pending.
 # ─────────────────────────────────────────────────────────────────────
 ```
+
+## Revision r4
+
+Sources: every "Candidate decision" line in `prd.r3.md`, including the 2026-10-17 and 2026-10-18 lines; `design-spec.r2.md`; `CONTEXT.md`; `api-contract.md` v1.2.1; and the slice 2 reports `qa-report.md` (proposed gaps), `code-review.r2.md` (CR2-02, CR2-03) and `security-review.md` (SEC-203). The 2026-10-18 decision on the Anthropic API key (server environment only) is not observable Candidate behaviour, so it adds no scenario. New or changed scenarios carry `@r4`. Where this section differs from r1 to r3, this section wins.
+
+### Updated counts
+
+| File | r3 | r4 | @manual | @r4-tagged |
+|---|---|---|---|---|
+| career-profile.feature | 23 | 43 | 0 | 20 |
+| activation-gate.feature | 25 | 29 | 1 | 6 |
+| discovery.feature | 25 | 31 | 2 | 11 |
+| eligibility.feature | 25 | 25 | 0 | 0 |
+| match-and-ranking.feature | 11 | 11 | 0 | 0 |
+| tailored-documents.feature | 14 | 14 | 0 | 0 |
+| submission.feature | 37 | 37 | 0 | 1 |
+| daily-cap-and-duplicates.feature | 58 | 58 | 3 | 0 |
+| blocked-and-manual.feature | 30 | 30 | 0 | 0 |
+| notifications.feature | 18 | 18 | 0 | 0 |
+| outcome-tracking.feature | 17 | 17 | 1 | 0 |
+| dashboard.feature | 17 | 17 | 0 | 0 |
+| data-retention-and-privacy.feature | 17 | 17 | 0 | 0 |
+| cost-ceiling.feature | 31 | 34 | 1 | 3 |
+| untrusted-content.feature | 9 | 9 | 0 | 0 |
+| global-pause.feature | 11 | 11 | 1 | 0 |
+| **Total** | **368** | **401** | **9** | **41** |
+
+Counts are Scenario plus Scenario Outline blocks. Outline example rows are not counted. "@r4-tagged" counts new scenarios plus earlier scenarios whose behaviour or asserted copy changed. Four of the new career-profile outlines are two alternatives (`@option-dropped`, `@option-flagged`). After the product decision below, two are deleted and the total becomes 399.
+
+### Decisions and inputs applied
+
+- **Copy now out of date (design-spec.r2.md):** `C-GATE-3` uses the singular "approve 1 more sample Application" when one sample is missing. The toast after "not submitted" is the rewritten `C-UNC-3`: "Marked as not submitted. It doesn't count toward the cap. It's back in the queue for one more attempt."
+- **Pasted links during a cost pause (2026-10-17):** the link is saved but not evaluated, and no paid AI call is made, until the cost pause ends (00:00 WAT on the 1st, or a raise that leaves room). It is then evaluated under the usual Eligibility, Match, duplicate, cap and ceiling rules. During the global pause only, the link is evaluated and queued as in r3, with `C-LINK-5` and `C-LINK-8`. During both pauses it is saved and not evaluated. This resolves design-spec OQ-D22 against its default.
+- **Uncertain sample marked "not submitted" (2026-10-17):** an approved Activation Gate sample that counted as an Uncertain Submission stops counting once the Candidate marks it "not submitted". Confirming it keeps it counted. If the gate had already passed, the pass stays recorded (AC 2.5, one-time event). This resolves design-spec OQ-D19.
+- **Resume limits (2026-10-18):** a PDF of more than 20 pages is refused as "too many pages". Extracted text over 60,000 characters is refused as "too long". A file with no usable text, or a DOCX that breaches a v1.2.1 parsing limit (more than 200 zip entries, more than 20 MB uncompressed in total, more than 8 MB in one entry, a compression ratio above 100:1 for an entry over 1 MB, or parsing over 5 s or 384 MB), is refused as "unreadable". Each refusal names its reason, stores nothing and sends nothing to Anthropic. Exactly 20 pages, 60,000 characters and 5,242,880 bytes are accepted.
+- **QA gaps:** facts or sections whose quote is not in the resume are dropped and counted. Drafting failures show `C-PROFILE-4` with "Try again", and "Try again" can then draft. A storage failure shows the generic `C-ERR-2` "Couldn't upload your resume. Nothing changed. Try again.", not `C-PROFILE-4`, and makes no Anthropic call.
+- **Fact-to-quote consistency (CR2-02, SEC-203):** grounded in AC 1.1, the Goals line in `prd.r3.md` ("zero invented skills, metrics, dates, titles, or qualifications") and `CONTEXT.md`. A drafted fact is kept only when its text is supported by its quote: every number, date, title, employer and other proper noun in the text appears in the quote after normalisation. Rephrasing is allowed. A section's title, employer and dates must appear in, or match, the section quote. The Candidate sees each section's quote beside its heading and each fact's quote beside the fact. A fact the Candidate wrote or edited has no quote and is not checked against one.
+- **Salary amounts (CR2-03):** any amount with at most 2 decimals is accepted on all three salary cards, including 0.07, 0.29 and 4800.10. Three decimals (4800.105, 0.075) and a negative amount are refused, and the card keeps its previous value.
+
+### Changed, added, and removed scenarios per file
+
+### career-profile.feature (23 -> 43)
+- Changed: header (r4 sources and readings).
+- Added (sad): A drafted fact whose quote is not in the resume is dropped and counted; A drafted section whose own quote is not in the resume is dropped with all its facts; Drafting that fails shows the failure state with "Try again"; "Try again" after a drafting failure drafts the Career Profile; Drafting that keeps no verified fact shows the failure state with "Try again"; A storage failure shows the generic upload error and makes no Anthropic call; After a storage failure the failed attempt still shows the generic upload error with "Try again".
+- Added (fact-to-quote): A drafted fact that rephrases its quote without adding claims is kept; A drafted section whose title, employer and dates match its quote is kept; Each section and each fact shows its source quote on review; A fact the Candidate writes or edits has no source quote and is not checked against one; outline Option A (recommended): a drafted fact whose text the quote does not support is dropped and counted (qualification, number, employer, dates, title); outline Option A (recommended): a drafted section whose heading the section quote does not support is dropped with its facts (title, employer, dates); outline Option B: the same fact cases flagged for review, approval blocked until edited or removed; outline Option B: the same section cases flagged for review.
+- Added (validation): outline A resume that breaches a resume limit is refused with its reason and sent nowhere (9 rows); A refused resume names its reason, not only that drafting failed; outline A salary amount with more than 2 decimals or below zero is refused.
+- Added (boundary): outline A resume exactly at a limit is accepted; outline A salary amount with at most 2 decimals is accepted (0.07, 0.29, 4800.10 on every card).
+- Removed: none.
+
+### activation-gate.feature (25 -> 29, @manual 1)
+- Changed: header (r4 notes); "Approved samples that ended blocked do not count when enabling automatic submission" and "Four approved samples names the one still needed" (singular `C-GATE-3`).
+- Added: An Uncertain Submission sample stops counting when the Candidate marks it not submitted; Marking a counted Uncertain sample not submitted before the gate passes leaves the gate pending (asserts `C-GATE-3` "approve 2 more sample Applications"); A confirmed Uncertain sample keeps counting; Marking a counted Uncertain sample not submitted after the gate passed does not undo the gate.
+- Removed: none.
+
+### discovery.feature (25 -> 31, @manual 2)
+- Changed: header (r4 note); "A link pasted during the global pause only is evaluated and queued" (was an outline over both pauses, now global pause only); "A link pasted during the global pause only is not submitted until the Candidate resumes" (was an outline over both pauses); "A link saved during the cost pause is evaluated when the cost pause clears, then submitted" (was "...pasted during the cost pause is submitted after the cost pause clears"); "Resuming only the global pause leaves a link pasted during both pauses unevaluated" (was "...keeps ... queued"); "An ineligible link pasted during the global pause only is excluded, not queued" (cost pause now off).
+- Added: A link pasted during the global pause only shows the global-pause toast and queued line (`C-LINK-5`, `C-LINK-8`); A link pasted during the cost pause is saved but not evaluated; A link pasted during both pauses is saved but not evaluated; A link saved during the cost pause that turns out ineligible is excluded after the pause ends; Pasting an already stored link during the cost pause does not create a second Job Posting; A link pasted during the global pause only and queued is not released by the cost pause clearing alone.
+- Removed: outline "A link pasted while automation is paused is evaluated and queued" and outline "A link pasted while paused is not submitted until the pause ends" (both replaced by the global-only and cost-pause scenarios above).
+
+### cost-ceiling.feature (31 -> 34, @manual 1)
+- Changed: header (r4 note).
+- Added: The cost pause holds the Eligibility and Match check of a pasted link; Raising the ceiling with room releases saved pasted links for evaluation; Evaluating saved pasted links after the cost pause still obeys the ceiling.
+- Removed: none.
+
+### submission.feature (37 -> 37)
+- Changed: header (r4 note); "Marking an Uncertain Submission not submitted returns it to the automatic queue" (r2 `C-UNC-3` toast).
+- Added: none. Removed: none.
+
+### Files unchanged in r4
+
+eligibility, match-and-ranking, tailored-documents, daily-cap-and-duplicates, blocked-and-manual, notifications, outcome-tracking, dashboard, data-retention-and-privacy, untrusted-content, global-pause.
+
+### Open items after r4 (none blocking)
+
+Updated in r4b: items resolved by the 2026-10-18 decisions and `design-spec.r3.md` are removed.
+
+- **Closed by r4:** r3 OPEN[designer] items on `C-GATE-3` singular, C-VAL-COST-4, C-LINK paste-while-paused copy, C-CONFIRM-8 body and decline copy are supplied in design-spec.r2.md. Design-spec OQ-D19 and OQ-D22 are answered by the 2026-10-17 decisions.
+- **OPEN[product-manager]:** a quote copied from an instruction line inside the resume (SEC-203 case B) can name every claim it "supports", so the consistency rule does not catch it. The remaining control is the Candidate's review beside the quote. Not asserted. Decide whether the backend should also reject quotes that read as instructions.
+- **OPEN[product-manager]:** confirm the design default for OQ-D23: a sample marked "not submitted" gets no further attempt. Scenarios assert only the `C-UNC-10` status line ("won't send it again on its own"), not the absence of a retry.
+- **OPEN[designer] (minor):** E4's rewritten "What still works" line exists in design-spec.r3.md but no scenario asserts the E4 body (cost-ceiling.feature asserts the subject only, unchanged since r2).
+- **Contract notes for backend-engineer (not gaps in the Gherkin):** `api-contract.md` v1.2.1 maps every limit breach to `resume_unreadable` with one message. `C-PROFILE-4a` to `4d` need a reason the dashboard can read (design-spec.r3.md F1 contract gap). The pasted-link "Waiting to be checked" state needs a posting status (design-spec.r3.md F3 contract gap). The contract says salary "amount > 0, at most 2 decimals" and the maximum 100,000,000 comes from design-spec.r3.md.
+- Carried from r3: OQ-G5 (strong Match threshold), the AC 7.2 reason list, and the contract gaps listed earlier.
+
+### TL;DR (r4)
+
+```gherkin
+# ── TL;DR ────────────────────────────────────────────────────────────
+# Features:          16
+# Total scenarios:   401  (392 automated, 9 @manual); 399 after the
+#                    drop-vs-flag decision removes one option pair
+# Path coverage:     happy, sad, validation, boundary, permission,
+#                    duplicate, empty-state, concurrent
+# Gaps:              None for prd.r3.md acceptance criteria and dated
+#                    decisions. OPEN[product-manager]: drop vs flag
+#                    (recommend drop), instruction-line quotes, gate
+#                    sample after "not submitted", zero salary amount.
+#                    OPEN[designer] copy for the r4 behaviours.
+# ─────────────────────────────────────────────────────────────────────
+```
+
+## Revision r4b
+
+Sources: the "Candidate decision (r3, 2026-10-18)" lines in `prd.r3.md` (unsupported facts and headings are dropped and counted, never flagged; salary amounts greater than zero with at most 2 decimals) and `design-spec.r3.md`, authoritative for copy. Only `@r4` scenarios changed; no other scenario moved. Where this section differs from r4, this section wins.
+
+| File | r4 | r4b | @manual | @r4-tagged |
+|---|---|---|---|---|
+| career-profile.feature | 43 | 41 | 0 | 18 |
+| activation-gate.feature | 29 | 31 | 1 | 8 |
+| discovery.feature | 31 | 33 | 2 | 13 |
+| cost-ceiling.feature | 34 | 34 | 1 | 3 |
+| submission.feature | 37 | 37 | 0 | 1 |
+| Other 11 files (unchanged) | 227 | 227 | 5 | 0 |
+| **Total** | **401** | **403** | **9** | **43** |
+
+### career-profile.feature (43 -> 41)
+- Removed: the two `@option-flagged` outlines (flagged fact, flagged heading).
+- Changed: the two `@option-dropped` outlines lose the option tag and the "Option A (recommended)" prefix, keep `@r4`, and assert `C-PROFILE-23`. A dropped heading drops its 3 facts and counts all of them.
+- Changed copy: the dropped-quote fact and section scenarios assert `C-PROFILE-23` (the section case counts 2). Kept facts show the `C-PROFILE-Q1` label "From your resume"; the section heading and fact quotes appear under `C-PROFILE-Q1`; an edited fact shows `C-PROFILE-Q2` "Written by you".
+- Changed copy: an Anthropic drafting error and its retry assert `C-PROFILE-11`; drafting with no verified fact asserts `C-PROFILE-4e`. `C-PROFILE-4` now means "no usable text" only.
+- Changed copy: the storage failure scenarios assert `C-PROFILE-10` and `C-PROFILE-10a` with "Try again", on upload and after reload, not the generic `C-ERR-2`.
+- Changed copy: the resume-limit outline asserts `C-PROFILE-4a` (21 pages), `4b` (60,001 characters), `4c` (each DOCX zip limit), `4d` (over 5 s, plus a new row for over 384 MB) and `C-PROFILE-4` (scan), with "Choose another file". The "names its reason" scenario asserts `C-PROFILE-4a`.
+- Changed: the salary refusal outline asserts `C-VAL-SAL-1` (empty, "forty"), `C-VAL-SAL-2` (0.00, 0, -1.00), `C-VAL-SAL-3` (4800.105, 0.075) and `C-VAL-SAL-4` (100000000.01). The accepted outline adds 100000000.
+
+### activation-gate.feature (29 -> 31)
+- Changed: a sample marked "not submitted" confirms `C-CONFIRM-8s` "Mark this sample as not submitted?" and asserts the `C-SAMPLE-11` toast, in its before-gate form ("2 of 5 samples approved") or after-gate form.
+- Added: A sample marked not submitted shows why it no longer counts (`C-SAMPLE-12` with "Doesn't count", `C-UNC-10` with "Not submitted"); The not-submitted dialog for a sample says the count will drop before the Candidate confirms (`C-CONFIRM-8s` body, "2 more sample Applications").
+
+### discovery.feature (31 -> 33)
+- Changed: a link pasted during the cost pause shows "Waiting to be checked" and never "Checking". During both pauses it shows the `C-LINK-7` toast and the same badge. After only the global pause ends, it shows `C-LINK-10a`.
+- Added: A link pasted during the cost pause shows the saved-link toast and waiting line (`C-LINK-6`, `C-LINK-10`); The Ranked tab says how many saved links are not checked yet (`C-LINK-11`).
+
+### Unchanged in r4b
+cost-ceiling.feature, submission.feature, and the 11 files unchanged in r4.
+
+### TL;DR (r4b)
+
+```gherkin
+# ── TL;DR ────────────────────────────────────────────────────────────
+# Features:          16
+# Total scenarios:   403  (394 automated, 9 @manual)
+# Path coverage:     happy, sad, validation, boundary, permission,
+#                    duplicate, empty-state, concurrent
+# Gaps:              None for prd.r3.md acceptance criteria and dated
+#                    decisions. OPEN: instruction-line quotes and OQ-D23
+#                    confirmation (product-manager); E4 body unasserted.
+# ─────────────────────────────────────────────────────────────────────
+```

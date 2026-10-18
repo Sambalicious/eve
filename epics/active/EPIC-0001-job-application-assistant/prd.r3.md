@@ -190,6 +190,8 @@ One Candidate per installation. The Candidate lives in Nigeria and works as a se
 - Candidate decision (r3, 2026-10-17): a sample that counted toward the Activation Gate's five as an Uncertain Submission stops counting if the Candidate later marks it "not submitted".
 - Candidate decision (r3, 2026-10-18): the Anthropic API key lives only in the server environment, never in the database or dashboard (ADR 0006 amendment).
 - Candidate decision (r3, 2026-10-18): resume limits stay at 20 PDF pages and 60,000 characters of text, plus the DOCX size limits. A refused file's message names the reason: too many pages, too long, or unreadable.
+- Candidate decision (r3, 2026-10-18): a drafted fact or section heading whose text isn't supported by its quote (every number, date, title, employer and proper noun must appear in the quote) is dropped before the Candidate sees the draft, and counted. It is not shown flagged for review.
+- Candidate decision (r3, 2026-10-18): salary amounts must be greater than zero, with at most 2 decimals.
 - After the Candidate adds a missing Approved Answer, the Blocked Application can go back to automatic submission and count toward the cap on the day it is submitted.
 - The daily summary goes out once per WAT day, after that day's discovery and submissions finish.
 - Notifications go to the Candidate's personal Gmail address from a separate sending account set up during installation.

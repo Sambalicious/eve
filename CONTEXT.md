@@ -152,7 +152,9 @@ _Avoid_: Orphan email
 - Marking an Uncertain Submission "not submitted" returns it to the automatic queue. Nothing else retries an Uncertain Submission.
 - A same-company review can be approved or declined.
 - The AI provider is Anthropic. Its API key lives only in the server environment, never in the database or dashboard.
-- Resumes over 20 PDF pages or 60,000 characters are refused, and the message names the reason. No career data is sent until the Candidate approves its terms in the dashboard.
+- Resumes over 20 PDF pages or 60,000 characters are refused, and the message names the reason.
+- A drafted fact or heading not supported by its quote is dropped and counted, never shown for approval.
+- Salary amounts must be greater than zero with at most 2 decimals. No career data is sent until the Candidate approves its terms in the dashboard.
 
 ### Discovery and schedule
 
