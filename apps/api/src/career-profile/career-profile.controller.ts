@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put, Req } from "@nestjs/common"
+import { Body, Controller, Delete, Get, Header, HttpCode, Logger, Param, Post, Put, Req } from "@nestjs/common"
 import {
   type CareerProfileResponse,
   type CareerProfileVersion,
@@ -15,13 +15,15 @@ import { parseRequest } from "../http/parse-body.js"
 import { CareerProfileService } from "./career-profile.service.js"
 import { sniffResumeType } from "./resume-file-type.js"
 import { displayFilename } from "./resume-storage.js"
-import { extractResumeText } from "./resume-text.js"
+import { runResumeExtraction } from "./resume-text.js"
 
 const versionSchema = z.coerce.number().int().positive().max(1_000_000)
 const discardQuerySchema = z.object({ version: z.coerce.number().int().positive().optional() }).strict()
 
 @Controller("v1/career-profile")
 export class CareerProfileController {
+  private readonly logger = new Logger(CareerProfileController.name)
+
   constructor(private readonly service: CareerProfileService) {}
 
   @Get()
@@ -57,9 +59,13 @@ export class CareerProfileController {
     if (bytes.length === 0 || bytes.length > RESUME_MAX_BYTES) throw new ApiException("resume_file_invalid")
     const mediaType = sniffResumeType(bytes)
     if (!mediaType) throw new ApiException("resume_file_invalid")
-    const text = await extractResumeText(mediaType, bytes)
-    if (text === undefined) throw new ApiException("resume_unreadable")
-    return this.service.draftFromResume({ filename: displayFilename(file.filename), mediaType, bytes, text })
+    // Bounded child process (SEC-201). The reason names a limit, never file content.
+    const extraction = await runResumeExtraction(mediaType, bytes)
+    if (!extraction.ok) {
+      this.logger.log(`Resume refused as unreadable: ${extraction.reason}`)
+      throw new ApiException("resume_unreadable")
+    }
+    return this.service.draftFromResume({ filename: displayFilename(file.filename), mediaType, bytes, text: extraction.text })
   }
 
   /** Creates the draft from the approved version, or replaces the draft's content. */

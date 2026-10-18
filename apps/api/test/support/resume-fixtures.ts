@@ -47,8 +47,11 @@ export function buildPdf(lines: readonly string[] = SYNTHETIC_RESUME_LINES): Buf
   return Buffer.from(body, "latin1")
 }
 
-/** A minimal WordprocessingML document, one paragraph per line. */
-export function buildDocx(lines: readonly string[] = SYNTHETIC_RESUME_LINES): Buffer {
+/** A minimal WordprocessingML document, one paragraph per line, plus optional extra zip entries. */
+export function buildDocx(
+  lines: readonly string[] = SYNTHETIC_RESUME_LINES,
+  extraEntries: readonly (readonly [string, string])[] = []
+): Buffer {
   const xmlEscape = (text: string) => text.replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[c] ?? c)
   const paragraphs = lines.map((line) => `<w:p><w:r><w:t xml:space="preserve">${xmlEscape(line)}</w:t></w:r></w:p>`).join("")
   return buildZip([
@@ -64,6 +67,7 @@ export function buildDocx(lines: readonly string[] = SYNTHETIC_RESUME_LINES): Bu
       "word/document.xml",
       `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${paragraphs}</w:body></w:document>`,
     ],
+    ...extraEntries,
   ])
 }
 
