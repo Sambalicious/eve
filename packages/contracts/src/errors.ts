@@ -8,6 +8,21 @@ export const apiErrorCodeSchema = z.enum([
   "not_found",
   "service_unavailable",
   "internal_error",
+  // v1.1.0: client errors (CR-05, SEC-006)
+  "bad_request",
+  "unsupported_media_type",
+  "payload_too_large",
+  // v1.1.0: AI provider, Career Profile, Approved Answers
+  "ai_provider_not_approved",
+  "resume_file_invalid",
+  "resume_unreadable",
+  "resume_drafting_in_progress",
+  "career_profile_draft_exists",
+  "ai_provider_not_configured",
+  "career_profile_fact_empty",
+  "approved_answer_value_empty",
+  "approved_answer_question_empty",
+  "approved_answer_exists",
 ])
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>
 

@@ -1,4 +1,5 @@
 import "@testing-library/jest-dom/vitest"
+import { File as NodeFile } from "node:buffer"
 import { cleanup, configure } from "@testing-library/react"
 import { afterAll, afterEach, beforeAll } from "vitest"
 
@@ -9,9 +10,11 @@ import { server } from "./server"
 // (turbo runs the api's container tests at the same time).
 configure({ asyncUtilTimeout: 5000 })
 
-beforeAll(() => {
+beforeAll(async () => {
   installMatchMedia()
   server.listen({ onUnhandledFrame: "error" })
+  // After listen: MSW wraps fetch, and the bridge must run before MSW reads the body.
+  await installMultipartFetchBridge()
 })
 afterEach(() => {
   cleanup()
@@ -32,4 +35,26 @@ function installMatchMedia() {
     removeListener: () => undefined,
     dispatchEvent: () => false,
   })
+}
+
+/**
+ * Vitest 5's jsdom fetch bridge sends a jsdom File inside FormData with a
+ * wrong content-length, so the request never reaches MSW. Browsers have no
+ * such problem. This rebuilds a jsdom multipart body with Node's FormData and
+ * File, same field names, file names, types and bytes, before fetch sends it.
+ * Nothing else about the request changes and MSW still intercepts it.
+ */
+async function installMultipartFetchBridge() {
+  // Node's own FormData, reached through a Response because jsdom replaces the global.
+  const NodeFormData = (await new Response(new URLSearchParams()).formData()).constructor as typeof FormData
+  const jsdomFetch = globalThis.fetch
+  globalThis.fetch = async (input, init) => {
+    if (!(init?.body instanceof FormData)) return jsdomFetch(input, init)
+    const body = new NodeFormData()
+    for (const [name, value] of init.body.entries()) {
+      if (typeof value === "string") body.append(name, value)
+      else body.append(name, new NodeFile([await value.arrayBuffer()], value.name, { type: value.type }))
+    }
+    return jsdomFetch(input, { ...init, body })
+  }
 }

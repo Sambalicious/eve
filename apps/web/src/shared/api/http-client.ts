@@ -17,9 +17,17 @@ export class ApiError extends Error {
   }
 }
 
-type ApiRequest =
-  | { method?: "GET" }
-  | { method: "POST" | "PUT" | "PATCH" | "DELETE"; csrfToken: string }
+/**
+ * A state-changing request. It carries the CSRF token and at most one body:
+ * `json` is sent as `application/json`; `formData` as multipart, with the
+ * boundary chosen by the browser.
+ */
+type MutationRequest = {
+  method: "POST" | "PUT" | "PATCH" | "DELETE"
+  csrfToken: string
+} & ({ json?: never; formData?: never } | { json: unknown } | { formData: FormData })
+
+type ApiRequest = { method?: "GET" } | MutationRequest
 
 /**
  * Sends a request to the API on the dashboard's own origin, with the session
@@ -35,6 +43,7 @@ export async function apiRequest(
     credentials: "same-origin",
     cache: "no-store",
     headers: buildHeaders(request),
+    body: buildBody(request),
   })
   if (!response.ok) throw await toApiError(response)
   return response
@@ -45,10 +54,24 @@ export function isUnauthorizedError(error: unknown): error is ApiError {
   return error instanceof ApiError && error.status === 401
 }
 
+/** True when the API refused the request with this contract error code. */
+export function hasErrorCode(error: unknown, code: ApiErrorCode): error is ApiError {
+  return error instanceof ApiError && error.code === code
+}
+
 function buildHeaders(request: ApiRequest): Headers {
   const headers = new Headers({ accept: "application/json" })
   if ("csrfToken" in request) headers.set(CSRF_HEADER, request.csrfToken)
+  if ("json" in request && request.json !== undefined) {
+    headers.set("content-type", "application/json")
+  }
   return headers
+}
+
+function buildBody(request: ApiRequest): BodyInit | undefined {
+  if ("formData" in request && request.formData) return request.formData
+  if ("json" in request && request.json !== undefined) return JSON.stringify(request.json)
+  return undefined
 }
 
 async function toApiError(response: Response): Promise<ApiError> {

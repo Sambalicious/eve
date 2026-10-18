@@ -83,9 +83,10 @@ describe("concurrency", () => {
 })
 
 describe("worker queue", () => {
-  it("pg-boss starts against the same database and installs its schema", async () => {
+  it("pg-boss starts as the runtime role against the schema the owner installed", async () => {
     const errors: Error[] = []
-    const boss = new PgBoss(database.url)
+    // Runtime role, migrate: false, exactly as the worker starts it (SEC-001).
+    const boss = new PgBoss({ connectionString: database.url, migrate: false })
     boss.on("error", (error: Error) => errors.push(error))
     await boss.start()
     await boss.stop({ graceful: true, close: true })
@@ -100,14 +101,18 @@ describe("worker queue", () => {
 
 describe("migrate CLI", () => {
   it("applies migrations to an empty database via the shared migrator", async () => {
-    await sql`create database cli_target`.execute(database.db)
-    const url = new URL(database.url)
-    url.pathname = "/cli_target"
-    const target = createDatabase(url.toString())
+    const target = `cli_target_${Date.now()}`
+    const admin = createDatabase(database.adminUrl)
+    await sql`create database ${sql.id(target)}`.execute(admin)
+    const url = new URL(database.adminUrl)
+    url.pathname = `/${target}`
+    const targetDb = createDatabase(url.toString())
     try {
-      expect(await migrateToLatest(target)).toEqual(["0001-dashboard-auth"])
+      expect(await migrateToLatest(targetDb)).toEqual(["0001-dashboard-auth", "0002-career-profile"])
     } finally {
-      await target.destroy()
+      await targetDb.destroy()
+      await sql`drop database ${sql.id(target)}`.execute(admin)
+      await admin.destroy()
     }
   })
 })

@@ -29,6 +29,12 @@ describe("toSafeReturnPath", () => {
     ["API root", "/v1"],
     ["sign-in loop", "/sign-in?next=/dashboard"],
     ["over-long", `/${"a".repeat(2048)}`],
+    ["percent-encoded API path (CR-01)", "/%76%31/session"],
+    ["partly encoded API path (CR-01)", "/v%31/session"],
+    ["encoded API root (CR-01)", "/%76%31"],
+    ["encoded sign-in page (CR-01)", "/sign-%69n"],
+    ["encoded slash after sign-in (CR-01)", "/sign-in%2Fx"],
+    ["malformed percent escape", "/dash%zzboard"],
   ])("falls back to /dashboard for %s", (_label, input) => {
     expect(toSafeReturnPath(input)).toBe("/dashboard")
   })

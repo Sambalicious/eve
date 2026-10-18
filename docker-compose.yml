@@ -25,14 +25,32 @@ services:
       timeout: 3s
       retries: 20
 
+  # SEC-001: the image's superuser is used only here, to create the owner and runtime roles.
+  provision-roles:
+    <<: *api-image
+    command: ["node", "dist/db/provision-roles.cli.js"]
+    environment:
+      ADMIN_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      POSTGRES_DB: ${POSTGRES_DB:?set in .env}
+      DB_OWNER_ROLE: ${DB_OWNER_ROLE:?set in .env}
+      DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD:?set in .env}
+      DB_RUNTIME_ROLE: ${DB_RUNTIME_ROLE:?set in .env}
+      DB_RUNTIME_PASSWORD: ${DB_RUNTIME_PASSWORD:?set in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  # Migrations and the pg-boss schema, as the owner role. Grants DML to the runtime role.
   migrate:
     <<: *api-image
     command: ["node", "dist/db/migrate.cli.js"]
     environment:
-      DATABASE_URL: ${DATABASE_URL:?set in .env}
+      DATABASE_URL: ${MIGRATION_DATABASE_URL:?set in .env}
+      RUNTIME_DATABASE_ROLE: ${DB_RUNTIME_ROLE:?set in .env}
     depends_on:
-      postgres:
-        condition: service_healthy
+      provision-roles:
+        condition: service_completed_successfully
     restart: "no"
 
   api:
@@ -45,6 +63,13 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?set in .env}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?set in .env}
       CANDIDATE_GOOGLE_SUB: ${CANDIDATE_GOOGLE_SUB:?set in .env}
+      # Read from the environment only; never stored in the database or shown in the dashboard.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-haiku-5-5}
+      MASTRA_TELEMETRY_DISABLED: "1"
+      RESUME_STORAGE_DIR: /data/resumes
+    volumes:
+      - resume-data:/data/resumes
     ports:
       - "127.0.0.1:${API_HOST_PORT:-3000}:3000"
     depends_on:
@@ -62,3 +87,4 @@ services:
 
 volumes:
   postgres-data:
+  resume-data:

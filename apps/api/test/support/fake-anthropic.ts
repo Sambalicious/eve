@@ -1,0 +1,112 @@
+import { http, HttpResponse } from "msw"
+import type { SetupServer } from "msw/node"
+
+export const ANTHROPIC_MESSAGES_URL = "https://api.anthropic.com/v1/messages"
+
+export type AnthropicRequest = Readonly<{ apiKey: string | null; body: Record<string, unknown> }>
+
+type Reply =
+  | { kind: "object"; value: unknown; usage?: { input: number; output: number } }
+  | { kind: "text"; text: string }
+  | { kind: "status"; status: number }
+  | { kind: "hang" }
+
+/**
+ * Stands in for Anthropic's Messages endpoint only, on the shared MSW server.
+ * Records every request so tests can count them, and replies with what the
+ * test queued. Every other outbound request is counted by OutboundRecorder.
+ */
+export class FakeAnthropic {
+  readonly requests: AnthropicRequest[] = []
+  private replies: Reply[] = []
+  private hanging: (() => void)[] = []
+
+  constructor(private readonly server: SetupServer) {}
+
+  install(): void {
+    this.server.use(
+      http.post(ANTHROPIC_MESSAGES_URL, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>
+        this.requests.push({ apiKey: request.headers.get("x-api-key"), body })
+        return this.respond(body)
+      })
+    )
+  }
+
+  replyWithObject(value: unknown, usage = { input: 1200, output: 300 }): void {
+    this.replies.push({ kind: "object", value, usage })
+  }
+
+  replyWithText(text: string): void {
+    this.replies.push({ kind: "text", text })
+  }
+
+  replyWithStatus(status: number): void {
+    this.replies.push({ kind: "status", status })
+  }
+
+  replyByHanging(): void {
+    this.replies.push({ kind: "hang" })
+  }
+
+  /** Ends every held request with an error. */
+  release(): void {
+    for (const end of this.hanging.splice(0)) end()
+  }
+
+  reset(): void {
+    this.release()
+    this.requests.length = 0
+    this.replies = []
+  }
+
+  /** Text of the user message in a recorded request (the resume text sent). */
+  static promptOf(request: AnthropicRequest): string {
+    const messages = request.body.messages as { content: unknown }[] | undefined
+    return JSON.stringify(messages ?? [])
+  }
+
+  private async respond(body: Record<string, unknown>): Promise<Response> {
+    const reply = this.replies.shift()
+    if (!reply) return HttpResponse.json({ type: "error", error: { type: "api_error", message: "no reply queued" } }, { status: 500 })
+    if (reply.kind === "status") {
+      return HttpResponse.json({ type: "error", error: { type: "overloaded_error", message: "x" } }, { status: reply.status })
+    }
+    if (reply.kind === "hang") {
+      // Held until release() or reset(), so a test can end the wait instead of the timeout.
+      return new Promise<Response>((resolve) => {
+        this.hanging.push(() => resolve(HttpResponse.json({ type: "error", error: { type: "api_error", message: "released" } }, { status: 500 })))
+      })
+    }
+    const text = reply.kind === "object" ? JSON.stringify(reply.value) : reply.text
+    const usage = reply.kind === "object" ? reply.usage : undefined
+    return HttpResponse.json({
+      id: "msg_fake",
+      type: "message",
+      role: "assistant",
+      model: body.model,
+      content: [{ type: "text", text }],
+      stop_reason: "end_turn",
+      stop_sequence: null,
+      usage: { input_tokens: usage?.input ?? 50, output_tokens: usage?.output ?? 10 },
+    })
+  }
+}
+
+/** Counts every request that leaves the process (anything not to loopback). */
+export class OutboundRecorder {
+  readonly urls: string[] = []
+
+  constructor(server: SetupServer) {
+    server.events.on("request:start", ({ request }) => {
+      const { hostname } = new URL(request.url)
+      if (hostname !== "127.0.0.1" && hostname !== "localhost" && hostname !== "::1" && hostname !== "[::1]") {
+        this.urls.push(`${request.method} ${request.url}`)
+      }
+    })
+  }
+
+  reset(): void {
+    this.urls.length = 0
+  }
+}

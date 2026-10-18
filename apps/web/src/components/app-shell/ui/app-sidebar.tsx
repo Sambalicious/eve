@@ -1,10 +1,17 @@
 
 import * as React from "react"
-import { LayoutDashboard } from "lucide-react"
+import {
+  LayoutDashboard,
+  MessageSquareText,
+  Settings,
+  ShieldCheck,
+  UserRoundCheck,
+} from "lucide-react"
 import { Link } from "react-router-dom"
 import { Logo } from "@/shared/ui/logo"
 
-import { NavMain } from "./nav-main"
+import { useCareerProfileBadge } from "../model/use-career-profile-badge"
+import { NavMain, type NavItem } from "./nav-main"
 import { NavUser } from "./nav-user"
 import {
   Sidebar,
@@ -16,27 +23,38 @@ import {
   SidebarMenuItem,
 } from "@/shared/ui/sidebar"
 
-const data = {
-  user: {
-    name: "Candidate",
-    email: "",
-    avatar: "",
-  },
-  navGroups: [
+const user = {
+  name: "Candidate",
+  email: "",
+  avatar: "",
+}
+
+/**
+ * Navigation groups from design-spec.r2 (Navigation). Only routes that exist
+ * are listed; the Needs you and Work groups and the other Setup items arrive
+ * with their slices.
+ */
+function useNavGroups(): { label: string; items: NavItem[] }[] {
+  const careerProfileBadge = useCareerProfileBadge()
+  return [
     {
       label: "Overview",
+      items: [{ title: "Dashboard", url: "/dashboard", icon: LayoutDashboard }],
+    },
+    {
+      label: "Setup",
       items: [
-        {
-          title: "Dashboard",
-          url: "/dashboard",
-          icon: LayoutDashboard,
-        },
+        { title: "Career Profile", url: "/profile", icon: UserRoundCheck, badge: careerProfileBadge },
+        { title: "Approved Answers", url: "/answers", icon: MessageSquareText },
+        { title: "Settings", url: "/settings", icon: Settings },
+        { title: "Data and privacy", url: "/privacy", icon: ShieldCheck },
       ],
     },
-  ],
+  ]
 }
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
+  const navGroups = useNavGroups()
   return (
     <Sidebar {...props}>
       <SidebarHeader>
@@ -55,12 +73,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        {data.navGroups.map((group) => (
+        {navGroups.map((group) => (
           <NavMain key={group.label} label={group.label} items={group.items} />
         ))}
       </SidebarContent>
       <SidebarFooter>
-                <NavUser user={data.user} />
+        <NavUser user={user} />
       </SidebarFooter>
     </Sidebar>
   )

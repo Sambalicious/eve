@@ -1,23 +1,19 @@
-import { createDatabase } from "./create-database.js"
-import { migrateToLatest } from "./migrator.js"
+import { migrateAndGrant } from "./migrate-and-grant.js"
 
+/** DATABASE_URL is the migration owner role; RUNTIME_DATABASE_ROLE receives DML grants (SEC-001). */
 const databaseUrl = process.env.DATABASE_URL
-if (!databaseUrl) {
-  process.stderr.write("DATABASE_URL is required\n")
+const runtimeRole = process.env.RUNTIME_DATABASE_ROLE
+if (!databaseUrl || !runtimeRole) {
+  process.stderr.write("DATABASE_URL and RUNTIME_DATABASE_ROLE are required\n")
   process.exit(1)
 }
 
-const db = createDatabase(databaseUrl)
 try {
-  const applied = await migrateToLatest(db)
+  const applied = await migrateAndGrant(databaseUrl, runtimeRole)
   process.stdout.write(
-    applied.length > 0
-      ? `Applied migrations: ${applied.join(", ")}\n`
-      : "No pending migrations\n"
+    applied.length > 0 ? `Applied migrations: ${applied.join(", ")}\n` : "No pending migrations\n"
   )
 } catch (error) {
   process.stderr.write(`${error instanceof Error ? error.message : "Migration failed"}\n`)
   process.exitCode = 1
-} finally {
-  await db.destroy()
 }

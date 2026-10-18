@@ -8,6 +8,8 @@ import {
 } from "@job-assistant/contracts"
 import { http, HttpResponse } from "msw"
 
+import { freshInstallationHandlers } from "./career-setup-api"
+
 /** A CSRF token shaped like the contract's: base64url, 43 characters. */
 export const TEST_CSRF_TOKEN = "dGVzdC1jc3JmLXRva2VuLWZvci12aXRlc3QtcnVucy0"
 
@@ -20,6 +22,19 @@ const ERROR_MESSAGES = {
   not_found: "Not found.",
   service_unavailable: "The service is unavailable. Try again shortly.",
   internal_error: "Something went wrong.",
+  bad_request: "The request is not valid.",
+  unsupported_media_type: "The request body type is not supported.",
+  payload_too_large: "The request body is too large.",
+  ai_provider_not_approved: "Approve Anthropic before uploading your resume.",
+  ai_provider_not_configured: "The Anthropic API key isn't configured on the server.",
+  resume_file_invalid: "Upload a PDF or DOCX resume up to 5 MB.",
+  resume_unreadable: "Couldn't draft a Career Profile from this file.",
+  resume_drafting_in_progress: "A Career Profile is already being drafted from your resume.",
+  career_profile_draft_exists: "A draft version already exists. Approve or discard it first.",
+  career_profile_fact_empty: "Enter the fact or remove it.",
+  approved_answer_value_empty: "Enter an answer.",
+  approved_answer_question_empty: "Enter the question as the form asks it.",
+  approved_answer_exists: "An Approved Answer for this question already exists. Edit it instead.",
 } as const satisfies Record<ApiErrorCode, string>
 
 const ERROR_STATUS = {
@@ -29,6 +44,19 @@ const ERROR_STATUS = {
   not_found: 404,
   service_unavailable: 503,
   internal_error: 500,
+  bad_request: 400,
+  unsupported_media_type: 415,
+  payload_too_large: 413,
+  ai_provider_not_approved: 409,
+  ai_provider_not_configured: 503,
+  resume_file_invalid: 422,
+  resume_unreadable: 422,
+  resume_drafting_in_progress: 409,
+  career_profile_draft_exists: 409,
+  career_profile_fact_empty: 422,
+  approved_answer_value_empty: 422,
+  approved_answer_question_empty: 422,
+  approved_answer_exists: 409,
 } as const satisfies Record<ApiErrorCode, number>
 
 export function apiErrorResponse(code: ApiErrorCode) {
@@ -58,5 +86,8 @@ export const logoutEndpoint = http.post(LOGOUT_PATH, ({ request }) => {
   return new HttpResponse(null, { status: 204 })
 })
 
-/** Default handlers: an unauthenticated browser, as on first visit. */
-export const defaultHandlers = [noSession, logoutEndpoint]
+/**
+ * Default handlers: an unauthenticated browser, as on first visit. Slice 2
+ * reads answer as a new installation once a test signs in.
+ */
+export const defaultHandlers = [noSession, logoutEndpoint, ...freshInstallationHandlers]

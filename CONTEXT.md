@@ -147,7 +147,8 @@ _Avoid_: Orphan email
 - After a cost-ceiling pause, paid automation resumes on the 1st of the next month, or sooner if the Candidate raises that month's ceiling.
 - A raised monthly ceiling is at most USD 100.00, for the current month only.
 - An approved sample counts toward the Activation Gate's five only if it reached Confirmed or Uncertain Submission.
-- Links pasted while paused are evaluated and queued, then submitted after resume.
+- Links pasted during a global pause are evaluated and queued, then submitted after resume. During a cost-ceiling pause they are saved but not evaluated until the cost pause ends.
+- A sample marked "not submitted" after an Uncertain Submission stops counting toward the Activation Gate's five.
 - Marking an Uncertain Submission "not submitted" returns it to the automatic queue. Nothing else retries an Uncertain Submission.
 - A same-company review can be approved or declined.
 - The AI provider is Anthropic. No career data is sent until the Candidate approves its terms in the dashboard.

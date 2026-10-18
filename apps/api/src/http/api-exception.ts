@@ -8,6 +8,19 @@ const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   not_found: HttpStatus.NOT_FOUND,
   service_unavailable: HttpStatus.SERVICE_UNAVAILABLE,
   internal_error: HttpStatus.INTERNAL_SERVER_ERROR,
+  bad_request: HttpStatus.BAD_REQUEST,
+  unsupported_media_type: HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+  payload_too_large: HttpStatus.PAYLOAD_TOO_LARGE,
+  ai_provider_not_approved: HttpStatus.CONFLICT,
+  resume_file_invalid: HttpStatus.UNPROCESSABLE_ENTITY,
+  resume_unreadable: HttpStatus.UNPROCESSABLE_ENTITY,
+  resume_drafting_in_progress: HttpStatus.CONFLICT,
+  career_profile_draft_exists: HttpStatus.CONFLICT,
+  ai_provider_not_configured: HttpStatus.SERVICE_UNAVAILABLE,
+  career_profile_fact_empty: HttpStatus.UNPROCESSABLE_ENTITY,
+  approved_answer_value_empty: HttpStatus.UNPROCESSABLE_ENTITY,
+  approved_answer_question_empty: HttpStatus.UNPROCESSABLE_ENTITY,
+  approved_answer_exists: HttpStatus.CONFLICT,
 }
 
 /** Message text for each error code. These strings are part of the API contract. */
@@ -19,6 +32,19 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   not_found: "Not found.",
   service_unavailable: "The service is unavailable. Try again shortly.",
   internal_error: "Something went wrong.",
+  bad_request: "The request is not valid.",
+  unsupported_media_type: "The request body type is not supported.",
+  payload_too_large: "The request body is too large.",
+  ai_provider_not_approved: "Approve Anthropic before uploading your resume.",
+  resume_file_invalid: "Upload a PDF or DOCX resume up to 5 MB.",
+  resume_unreadable: "Couldn't draft a Career Profile from this file.",
+  resume_drafting_in_progress: "A Career Profile is already being drafted from your resume.",
+  career_profile_draft_exists: "A draft version already exists. Approve or discard it first.",
+  ai_provider_not_configured: "The Anthropic API key isn't configured on the server.",
+  career_profile_fact_empty: "Enter the fact or remove it.",
+  approved_answer_value_empty: "Enter an answer.",
+  approved_answer_question_empty: "Enter the question as the form asks it.",
+  approved_answer_exists: "An Approved Answer for this question already exists. Edit it instead.",
 }
 
 /** An HTTP error carrying a contract error code. The filter renders it. */

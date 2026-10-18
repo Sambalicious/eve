@@ -15,6 +15,13 @@ const envSchema = z.object({
   GOOGLE_CLIENT_SECRET: z.string().min(1),
   /** ID token `sub` of the Google account bound to the Candidate at installation (ADR 0007). */
   CANDIDATE_GOOGLE_SUB: z.string().min(1),
+  /** Anthropic API key from the environment only (Candidate decision). Optional so the
+   * dashboard still runs; drafting then fails with `ai_provider_not_configured`. */
+  ANTHROPIC_API_KEY: z.string().trim().min(1).optional(),
+  /** Cheapest current model: platform.claude.com/docs/en/about-claude/models/overview (2026-10-17). */
+  ANTHROPIC_MODEL: z.string().trim().min(1).default("claude-haiku-5-5"),
+  /** Directory for uploaded resumes. Created with 0700 if missing. */
+  RESUME_STORAGE_DIR: z.string().trim().min(1).default("/data/resumes"),
 })
 
 export type AppConfig = Readonly<{
@@ -26,7 +33,27 @@ export type AppConfig = Readonly<{
   googleClientId: string
   googleClientSecret: string
   candidateGoogleSub: string
+  anthropic: AnthropicConfig
+  resumeStorageDir: string
 }>
+
+/**
+ * The key is held in a closure, so serialising or logging the config never
+ * reveals it: JSON.stringify and util.inspect see only `apiKeyConfigured`.
+ */
+export type AnthropicConfig = Readonly<{
+  model: string
+  apiKeyConfigured: boolean
+  readApiKey(): string | undefined
+}>
+
+export function anthropicConfig(apiKey: string | undefined, model: string): AnthropicConfig {
+  return Object.freeze({
+    model,
+    apiKeyConfigured: apiKey !== undefined,
+    readApiKey: () => apiKey,
+  })
+}
 
 export class InvalidConfigError extends Error {
   constructor(readonly invalidKeys: readonly string[]) {
@@ -52,5 +79,7 @@ export function parseConfig(env: Readonly<Record<string, string | undefined>>): 
     googleClientId: parsed.GOOGLE_CLIENT_ID,
     googleClientSecret: parsed.GOOGLE_CLIENT_SECRET,
     candidateGoogleSub: parsed.CANDIDATE_GOOGLE_SUB,
+    anthropic: anthropicConfig(parsed.ANTHROPIC_API_KEY, parsed.ANTHROPIC_MODEL),
+    resumeStorageDir: parsed.RESUME_STORAGE_DIR,
   }
 }

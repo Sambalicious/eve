@@ -1,0 +1,36 @@
+/**
+ * Dates in West Africa Time, as the design spec requires everywhere
+ * ("20 Oct 2026", "20 Oct 2026, 10:15 WAT"). The cap counts WAT days, so the
+ * dashboard never shows browser-local time.
+ */
+const WAT_TIME_ZONE = "Africa/Lagos"
+
+const dateFormat = new Intl.DateTimeFormat("en-GB", {
+  timeZone: WAT_TIME_ZONE,
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+})
+
+const timeFormat = new Intl.DateTimeFormat("en-GB", {
+  timeZone: WAT_TIME_ZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+})
+
+/** "16 Oct 2026" for an ISO timestamp or a `YYYY-MM-DD` date. */
+export function formatWatDate(value: string): string {
+  return dateFormat.format(toDate(value))
+}
+
+/** "20 Oct 2026, 10:15 WAT". */
+export function formatWatDateTime(value: string): string {
+  const date = toDate(value)
+  return `${dateFormat.format(date)}, ${timeFormat.format(date)} WAT`
+}
+
+/** A bare `YYYY-MM-DD` is a calendar date; read it at noon WAT so no zone moves it a day. */
+function toDate(value: string): Date {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T12:00:00+01:00`) : new Date(value)
+}

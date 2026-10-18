@@ -1,7 +1,10 @@
 import { type DynamicModule, Module } from "@nestjs/common"
 import { APP_FILTER } from "@nestjs/core"
 
+import { AiModule } from "./ai/ai.module.js"
+import { AnswersModule } from "./answers/answers.module.js"
 import { AuthModule } from "./auth/auth.module.js"
+import { CareerProfileModule } from "./career-profile/career-profile.module.js"
 import { ConfigModule } from "./config/config.module.js"
 import type { AppConfig } from "./config/env.js"
 import { DatabaseModule } from "./db/database.module.js"
@@ -21,6 +24,9 @@ export class AppModule {
         DatabaseModule,
         HealthModule,
         AuthModule,
+        AiModule,
+        AnswersModule,
+        CareerProfileModule,
       ],
       providers: [{ provide: APP_FILTER, useClass: ApiExceptionFilter }],
     }

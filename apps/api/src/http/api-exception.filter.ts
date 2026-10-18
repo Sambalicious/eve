@@ -10,6 +10,14 @@ import type { ApiErrorCode, ApiErrorResponse } from "@job-assistant/contracts"
 import type { FastifyReply } from "fastify"
 
 import { API_ERROR_MESSAGES, ApiException } from "./api-exception.js"
+
+/** Client errors Fastify or Nest raise before a handler runs, mapped to contract codes (CR-05). */
+const CLIENT_ERROR_CODES: ReadonlyMap<number, ApiErrorCode> = new Map([
+  [HttpStatus.BAD_REQUEST, "bad_request"],
+  [HttpStatus.NOT_FOUND, "not_found"],
+  [HttpStatus.PAYLOAD_TOO_LARGE, "payload_too_large"],
+  [HttpStatus.UNSUPPORTED_MEDIA_TYPE, "unsupported_media_type"],
+])
 import { SESSION_COOKIE, clearCookieOptions } from "../auth/cookies.js"
 
 /** Renders every error as the contract envelope. Never echoes internal details. */
@@ -31,12 +39,29 @@ export class ApiExceptionFilter implements ExceptionFilter {
     if (exception instanceof ApiException) {
       return { status: exception.getStatus(), code: exception.code }
     }
-    if (exception instanceof HttpException && exception.getStatus() === HttpStatus.NOT_FOUND) {
-      return { status: HttpStatus.NOT_FOUND, code: "not_found" }
+    const clientStatus = clientErrorStatus(exception)
+    const clientCode = clientStatus === undefined ? undefined : CLIENT_ERROR_CODES.get(clientStatus)
+    if (clientStatus !== undefined && clientCode !== undefined) {
+      this.logger.debug?.(`Client error ${clientStatus}: ${clientCode}`)
+      return { status: clientStatus, code: clientCode }
     }
     this.logger.error(
       exception instanceof Error ? `${exception.name}: ${exception.message}` : "Unknown error"
     )
     return { status: HttpStatus.INTERNAL_SERVER_ERROR, code: "internal_error" }
   }
+}
+
+/**
+ * The 4xx status of an error a client caused: Nest's HttpException, or a Fastify
+ * error carrying `statusCode` (malformed JSON, unsupported media type, body limit).
+ */
+function clientErrorStatus(exception: unknown): number | undefined {
+  const status =
+    exception instanceof HttpException
+      ? exception.getStatus()
+      : exception instanceof Error && "statusCode" in exception && typeof exception.statusCode === "number"
+        ? exception.statusCode
+        : undefined
+  return status !== undefined && status >= 400 && status < 500 ? status : undefined
 }

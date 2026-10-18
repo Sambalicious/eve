@@ -1,8 +1,8 @@
-# EPIC-0001 API contract handoff, slice 1 (foundation)
+# EPIC-0001 API contract handoff, slices 1 and 2
 
-Owner: Backend Engineer. Version `v1.0.0`. Source of truth for types and schemas: `packages/contracts` (`@job-assistant/contracts`). Import constants and schemas from that package; do not retype them.
+Owner: Backend Engineer. Version `v1.1.0`. Source of truth for types and schemas: `packages/contracts` (`@job-assistant/contracts`). Import constants and schemas from that package; do not retype them.
 
-Scope is slice 1 only: health, Google sign-in, session, logout, and the global auth rule. Every later /v1 endpoint inherits the rules in "Authentication" and "Error format".
+Scope: slice 1 (health, Google sign-in, session, logout, global auth rule) and slice 2 (AI provider approval, Career Profile, Approved Answers, salary answers, work authorization). Every /v1 endpoint follows the rules in "Authentication" and "Error format".
 
 ## Base URL
 
@@ -51,9 +51,24 @@ Schema: `apiErrorResponseSchema` (strict, no extra keys). Error bodies never car
 | `unauthenticated` | 401 | `Sign in to continue.` | No session cookie on a guarded route. |
 | `session_expired` | 401 | `Your session ended. Sign in with Google again to continue where you left off.` | A session cookie the server no longer holds: idle-expired, logged out, or never issued. The row is deleted and the cookie cleared. |
 | `csrf_invalid` | 403 | `The request is missing a valid CSRF token.` | State-changing request on a guarded route with a missing or wrong `x-csrf-token`. Checked after the session. |
-| `not_found` | 404 | `Not found.` | Unknown route. |
+| `not_found` | 404 | `Not found.` | Unknown route, or an id or version that does not exist. A malformed id is also 404. |
 | `service_unavailable` | 503 | `The service is unavailable. Try again shortly.` | `GET /v1/health` when Postgres does not answer. |
 | `internal_error` | 500 | `Something went wrong.` | Any unhandled server error. Details go to the server log only. |
+| `bad_request` | 400 | `The request is not valid.` | Malformed JSON, or a body, query or field that fails the endpoint's schema. Strict schemas: unknown keys are refused. |
+| `unsupported_media_type` | 415 | `The request body type is not supported.` | A body content type the endpoint does not read (for example JSON on the resume upload). |
+| `payload_too_large` | 413 | `The request body is too large.` | A JSON body over 1 MiB. |
+| `ai_provider_not_approved` | 409 | `Approve Anthropic before uploading your resume.` | Resume upload before Anthropic is approved. Same text as `C-PROFILE-1`. Nothing is stored or sent. |
+| `ai_provider_not_configured` | 503 | `The Anthropic API key isn't configured on the server.` | Resume upload when the server has no `ANTHROPIC_API_KEY`. |
+| `resume_file_invalid` | 422 | `Upload a PDF or DOCX resume up to 5 MB.` | `C-VAL-PROFILE-1`: not a PDF or DOCX by content, empty, over 5 MB, or not in the `resume` part. |
+| `resume_unreadable` | 422 | `Couldn't draft a Career Profile from this file.` | `C-PROFILE-4`: a valid PDF or DOCX with no usable text (for example a scan). |
+| `resume_drafting_in_progress` | 409 | `A Career Profile is already being drafted from your resume.` | Upload or draft save while drafting runs. |
+| `career_profile_draft_exists` | 409 | `A draft version already exists. Approve or discard it first.` | Resume upload while a draft version exists. |
+| `career_profile_fact_empty` | 422 | `Enter the fact or remove it.` | `C-VAL-PROFILE-2`: approving a draft with an empty fact. |
+| `approved_answer_value_empty` | 422 | `Enter an answer.` | `C-VAL-ANS-1`. |
+| `approved_answer_question_empty` | 422 | `Enter the question as the form asks it.` | `C-VAL-ANS-2`. |
+| `approved_answer_exists` | 409 | `An Approved Answer for this question already exists. Edit it instead.` | A second answer for the same question. |
+
+Client errors (4xx) are logged at debug level only, never as errors (CR-05, SEC-006).
 
 Both 401 responses also send `Set-Cookie: __Host-ja_session=; ...` to clear the cookie.
 
@@ -128,6 +143,139 @@ Both 401 responses also send `Set-Cookie: __Host-ja_session=; ...` to clear the 
 - **Error responses:** `401 unauthenticated`, `401 session_expired`, `403 csrf_invalid`.
 - **Notes:** after logout the cookie is cleared, so a repeat call returns `401 unauthenticated` (or `401 session_expired` if a client replays the old cookie). Design spec F0 marks a "Sign out" item 📌 POST-LAUNCH, so the UI need not call this in slice 1. It exists for session hygiene and the security review.
 
+### `GET /v1/ai-provider`
+
+- **Auth required:** yes. Constant: `AI_PROVIDER_PATH`. `cache-control: no-store`.
+- **Success response:** `200`, `aiProviderResponseSchema`:
+
+```json
+{
+  "provider": "anthropic",
+  "name": "Anthropic",
+  "terms": {
+    "checkedOn": "2026-10-16",
+    "trainingLine": "Training: Anthropic doesn't train on API inputs and outputs by default. Thumbs-up or thumbs-down feedback is kept for 5 years and may be used.",
+    "retentionLine": "Retention: inputs and outputs are deleted within 30 days, except content flagged under Anthropic's Usage Policy, which can be kept up to 2 years.",
+    "whatsSentLine": "What's sent: your resume, Career Profile, Approved Answers and Job Posting analysis that includes career data. Nothing goes to Anthropic until you approve.",
+    "trainingTermsUrl": "https://privacy.anthropic.com/en/articles/7996868-is-my-data-used-for-model-training",
+    "retentionTermsUrl": "https://privacy.anthropic.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data"
+  },
+  "approval": null
+}
+```
+
+- `approval` after approving: `{ "approvedAt": "<ISO>", "termsCheckedOn": "2026-10-16", "trainingLine", "retentionLine", "whatsSentLine" }`, the lines recorded at approval.
+- **Notes:** the backend serves the terms summary and its checked date (resolves the design-spec gap on `C-AI-3`/`C-AI-4`). The same text is exported as `ANTHROPIC_TERMS`. The API key is never returned; there is no endpoint to set it (it comes from `ANTHROPIC_API_KEY` on the server).
+
+### `POST /v1/ai-provider/approval`
+
+- **Auth required:** yes, plus `x-csrf-token`. Constant: `AI_PROVIDER_APPROVAL_PATH`.
+- **Request body:** `approveAiProviderRequestSchema`: `{ "termsCheckedOn": "2026-10-16" }`. Any other date or any extra key is `400 bad_request` (a stale dashboard cannot approve terms it did not show).
+- **Success response:** `200`, same body as `GET /v1/ai-provider` with `approval` set. Approving again keeps the first record.
+- **Error responses:** `400`, `401`, `403`.
+- **Notes:** send it only after the `C-CONFIRM-15` dialog is confirmed. Cancelling sends nothing, so nothing is recorded.
+
+### `GET /v1/career-profile`
+
+- **Auth required:** yes. Constant: `CAREER_PROFILE_PATH`. `cache-control: no-store`.
+- **Success response:** `200`, `careerProfileResponseSchema`:
+
+```json
+{
+  "inUse": { "version": 1, "status": "approved", "source": "resume", "createdAt": "…", "approvedAt": "…", "droppedFactCount": 0,
+             "sections": [ { "id": "…", "kind": "experience", "title": "Senior Frontend Engineer", "organization": "Brightwave Ltd", "period": "2021-2024",
+                             "sourceQuote": "Brightwave Ltd, Senior Frontend Engineer, 2021-2024",
+                             "facts": [ { "id": "…", "text": "Led a team of 4 frontend engineers at Brightwave Ltd, 2021-2024", "sourceQuote": "Led a team of 4 frontend engineers at Brightwave Ltd, 2021-2024" } ] } ] },
+  "draft": null,
+  "drafting": null,
+  "history": [ { "version": 1, "status": "approved", "source": "resume", "createdAt": "…", "approvedAt": "…" } ]
+}
+```
+
+- `inUse`: the approved version new Tailored Documents use (`C-PROFILE-5`, `C-PROFILE-7`). `draft`: the one draft, if any (`C-PROFILE-3`, `C-PROFILE-6`). `history`: every version, newest first, status `draft` / `approved` / `replaced`.
+- `drafting`: `{ status: "drafting" | "failed", filename, startedAt, failureReason }` while a resume is being drafted (`C-PROFILE-2`) or after the latest attempt failed (`C-PROFILE-4`, "Try again" = upload again). `failureReason` is one of `not_approved`, `not_configured`, `provider_error`, `invalid_output`, `no_verified_facts`, `timed_out`. Poll this endpoint (for example every 2 s) while `status` is `drafting`. Resolves the design-spec drafting/failure gap.
+- `sourceQuote` on a fact or section is the resume text it came from. `null` means the Candidate wrote or edited it. `droppedFactCount` counts facts the model proposed whose quote is not in the resume; the backend removed them.
+
+### `GET /v1/career-profile/versions/{version}`
+
+- **Auth required:** yes. Helper: `careerProfileVersionPath(n)`.
+- **Success response:** `200`, `careerProfileVersionSchema` (read-only view for "Version history" and "Career Profile version {n}" links).
+- **Error responses:** `401`, `404` (unknown or malformed version).
+
+### `POST /v1/career-profile/resume`
+
+- **Auth required:** yes, plus `x-csrf-token`. Constant: `CAREER_PROFILE_RESUME_PATH`.
+- **Request body:** `multipart/form-data` with exactly one part named `resume` (`RESUME_FILE_FIELD`) holding a PDF or DOCX up to 5 MB (`RESUME_MAX_BYTES`). Do not set `Content-Type` yourself; let the browser add the boundary. No other fields.
+- **Success response:** `202`, `careerProfileResponseSchema` with `drafting.status = "drafting"`. Drafting runs in the background; poll `GET /v1/career-profile`.
+- **Error responses:** `409 ai_provider_not_approved`, `503 ai_provider_not_configured`, `409 career_profile_draft_exists`, `409 resume_drafting_in_progress`, `415 unsupported_media_type`, `422 resume_file_invalid`, `422 resume_unreadable`, `401`, `403`.
+- **Notes:** the type is decided from the file's bytes, not its name or `Content-Type`. Approval is checked before the file is read, so nothing is stored or sent when Anthropic is not approved. Disable the drop zone and show `C-PROFILE-1` when `GET /v1/ai-provider` has `approval: null`. Only the resume text goes to Anthropic.
+
+### `PUT /v1/career-profile/draft`
+
+- **Auth required:** yes, plus `x-csrf-token`. Constant: `CAREER_PROFILE_DRAFT_PATH`.
+- **Request body:** `saveCareerProfileDraftRequestSchema`: the full list of sections and facts as they should be. Send `id` for existing sections and facts; omit it for new ones. Omitted facts are removed. Fact text may be empty here (max 1000 chars); approval refuses it.
+- **Success response:** `200`, `careerProfileVersionSchema` of the draft. With no draft, creates version n+1 from the version in use ("Save draft"). With a draft, replaces its content (one draft at a time, no new version).
+- **Error responses:** `400`, `409 resume_drafting_in_progress`, `401`, `403`.
+- **Notes:** works without Anthropic approval and sends nothing to a provider. Editing a fact's text clears its `sourceQuote`.
+
+### `POST /v1/career-profile/draft/approve`
+
+- **Auth required:** yes, plus `x-csrf-token`. Constant: `CAREER_PROFILE_DRAFT_APPROVE_PATH`.
+- **Request body:** `{ "version": <draft version> }` (`approveCareerProfileDraftRequestSchema`). Send after `C-CONFIRM-1` (version 1) or `C-CONFIRM-16` (later versions).
+- **Success response:** `200`, `careerProfileResponseSchema`. The draft becomes `approved`; the previous approved version becomes `replaced`.
+- **Error responses:** `422 career_profile_fact_empty` (draft unchanged), `404` (no draft with that version), `400`, `401`, `403`.
+
+### `DELETE /v1/career-profile/draft?version={n}`
+
+- **Auth required:** yes, plus `x-csrf-token`.
+- **Success response:** `204`. Deletes the draft (`C-CONFIRM-17`); the approved version stays in use. `version` is optional; when given it must match the draft.
+- **Error responses:** `404`, `400`, `401`, `403`.
+
+### `GET /v1/approved-answers`
+
+- **Auth required:** yes. Constant: `APPROVED_ANSWERS_PATH`.
+- **Success response:** `200`, `{ "answers": ApprovedAnswer[] }` (`approvedAnswersResponseSchema`). Empty list on a new installation (`C-ANS-1`).
+- `ApprovedAnswer` is one of:
+  - `{ id, group: "standard", topic: "notice_period" | "start_date" | "skill_years" | "profile_links" | "relocation_willingness", skill: string | null, value, updatedAt }` (`skill` only for `skill_years`)
+  - `{ id, group: "sensitive", topic: "demographic" | "disability" | "veteran_status", value, updatedAt }`
+  - `{ id, group: "custom", question, value, updatedAt }`
+
+### `POST /v1/approved-answers`
+
+- **Auth required:** yes, plus `x-csrf-token`.
+- **Request body:** `createApprovedAnswerRequestSchema`, for example `{ "group": "standard", "topic": "skill_years", "skill": "React", "value": "7" }`. Values are trimmed and stored as entered (max 2000 chars). `skill` is required for `skill_years` and refused elsewhere.
+- **Success response:** `201`, the `ApprovedAnswer`.
+- **Error responses:** `422 approved_answer_value_empty`, `422 approved_answer_question_empty`, `409 approved_answer_exists` (same topic, same skill, or the same custom question ignoring case and spaces), `400`, `401`, `403`.
+
+### `PATCH /v1/approved-answers/{id}` and `DELETE /v1/approved-answers/{id}`
+
+- **Auth required:** yes, plus `x-csrf-token`. Helper: `approvedAnswerPath(id)`.
+- **PATCH body:** `{ "value": "2 weeks" }`. `200` with the updated answer. Topic and question cannot change; delete and re-create instead.
+- **DELETE:** `204` (after `Delete this Approved Answer?`).
+- **Error responses:** `404`, `422 approved_answer_value_empty`, `400`, `401`, `403`.
+
+### `GET /v1/salary` and the three salary cards
+
+- **Auth required:** yes (writes need `x-csrf-token`). Constants: `SALARY_PATH`, `GROSS_SALARY_POLICY_PATH`, `CURRENT_SALARY_PATH`, `PREFERRED_NET_PAY_PATH`.
+- **GET response:** `200`, `salaryResponseSchema`:
+
+```json
+{
+  "grossSalaryPolicy": { "amount": 48000, "currency": "USD", "period": "year", "display": "USD 48,000 per year" },
+  "currentSalary": null,
+  "preferredNetPay": { "amount": 5000, "currency": "USD", "period": "month_net", "display": "USD 5,000 per month net" }
+}
+```
+
+- `PUT /v1/salary/gross-salary-policy` and `PUT /v1/salary/current-salary`: body `{ "amount": 48000, "currency": "USD", "period": "year" | "month" }` (`currency` defaults to `USD`, amount > 0, at most 2 decimals). `PUT /v1/salary/preferred-net-pay`: body `{ "amount": 5000, "currency": "USD" }`; the period is always `month_net`. Each returns `200` with the full salary response. `DELETE` on each path clears that card and returns the full salary response.
+- **Notes:** the net preference is stored apart from gross figures and has its own period value, so it can never be read as, or written into, a gross figure (AC 1.4). A gross request with `period: "month_net"` is `400`.
+
+### `GET /v1/candidate-settings` and `PUT /v1/candidate-settings/work-authorization`
+
+- **Auth required:** yes (PUT needs `x-csrf-token`). Constants: `CANDIDATE_SETTINGS_PATH`, `WORK_AUTHORIZATION_PATH`.
+- **GET response:** `200`, `{ "workAuthorization": "none outside Nigeria" }` until changed (`DEFAULT_WORK_AUTHORIZATION`).
+- **PUT body:** `{ "workAuthorization": "Nigeria and Canada" }` (1 to 200 chars after trimming). `200` with the new value.
+
 ### Every other `/v1` route (later slices)
 
 - **Auth required:** yes, enforced by a global guard. A new controller is protected without opting in; only `@Public()` opts out.
@@ -154,6 +302,9 @@ This closes the two contract gaps in `design-spec.r1.md` F0: the start URL and h
 - On any `401` from the API: if `code` is `session_expired`, go to `/sign-in?next=<current path and hash>&reason=expired`; if `unauthenticated`, go to `/sign-in?next=<current path and hash>`.
 - Signed-in user on `/sign-in`: either check `GET /v1/session` and redirect to `/dashboard`, or navigate to `start`, which redirects an active session to `next` without a second session.
 - Cookies use the `__Host-` prefix, so they need `Secure`. Chrome and Firefox accept `Secure` cookies on `http://localhost`; Safari may not, so test local sign-in in Chrome or Firefox or over HTTPS. Use `localhost`, not `127.0.0.1` or a LAN IP, in local development.
+- Slice 2: a resume upload is accepted with `202` and drafted in the background. Poll `GET /v1/career-profile` while `drafting.status` is `drafting`. Show `C-PROFILE-4` with "Try again" when it is `failed`.
+- Slice 2: the setup checklist can derive its Anthropic, Career Profile and Approved Answers items from `GET /v1/ai-provider` (`approval`), `GET /v1/career-profile` (`inUse`), and `GET /v1/approved-answers`.
+- Slice 2: `contract-handlers.ts` in `apps/web` must list every `ApiErrorCode`. A patch adding the new codes is in the backend report.
 - Vite dev: proxy `/v1` to the api process (for example `server.proxy: { "/v1": "http://localhost:3000" }`) and set the api's `PUBLIC_ORIGIN` to the Vite origin, so redirects land on the Vite server. Register `<PUBLIC_ORIGIN>/v1/auth/google/callback` in the Google OAuth client.
 
 ## Changelog
@@ -161,3 +312,4 @@ This closes the two contract gaps in `design-spec.r1.md` F0: the start URL and h
 | Version | Date | Changes |
 |---|---|---|
 | v1.0.0 | 2026-10-16 | First contract: health, Google sign-in start and callback, session, logout, global auth and CSRF rules, error envelope, sign-in page query values. |
+| v1.1.0 | 2026-10-17 | Slice 2. Added `GET /v1/ai-provider`, `POST /v1/ai-provider/approval`, Career Profile endpoints (`GET`, `GET versions/{n}`, `POST resume`, `PUT draft`, `POST draft/approve`, `DELETE draft`), Approved Answers CRUD, salary cards, candidate settings. Added error codes `bad_request`, `unsupported_media_type`, `payload_too_large` (CR-05, SEC-006: client errors were 500) and 10 slice 2 codes. `not_found` now also covers unknown ids. `toSafeReturnPath` decodes percent-escapes before its checks (CR-01); the `next` carried to `/sign-in` is re-checked (CR-02, SEC-005). Additive for clients except that `ApiErrorCode` has new members, so exhaustive maps over it must add them. |

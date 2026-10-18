@@ -3,7 +3,7 @@ import type { NestFastifyApplication } from "@nestjs/platform-fastify"
 import { Test } from "@nestjs/testing"
 
 import { AppModule } from "../../src/app.module.js"
-import type { AppConfig } from "../../src/config/env.js"
+import { type AppConfig, anthropicConfig } from "../../src/config/env.js"
 import { configureHttpApp, createFastifyAdapter } from "../../src/http/create-http-app.js"
 import { CLOCK } from "../../src/shared/clock.js"
 import type { TestClock } from "./test-clock.js"
@@ -17,8 +17,18 @@ export const CANDIDATE_EMAIL = "ada.okafor@gmail.com"
 export const OTHER_SUB = "100000000000000000999"
 export const OTHER_EMAIL = "someone.else@gmail.com"
 
-export function testConfig(databaseUrl: string): AppConfig {
+/** Synthetic key; MSW checks it arrives as x-api-key. Never a real key. */
+export const TEST_ANTHROPIC_KEY = "sk-ant-test-0000-SYNTHETIC-KEY-SENTINEL"
+export const TEST_ANTHROPIC_MODEL = "claude-haiku-5-5"
+
+export function testConfig(
+  databaseUrl: string,
+  overrides: Partial<Pick<AppConfig, "anthropic" | "resumeStorageDir">> = {}
+): AppConfig {
   return {
+    anthropic: anthropicConfig(TEST_ANTHROPIC_KEY, TEST_ANTHROPIC_MODEL),
+    resumeStorageDir: overrides.resumeStorageDir ?? "/nonexistent-resume-dir",
+    ...overrides,
     nodeEnv: "test",
     host: "127.0.0.1",
     port: 0,
@@ -38,9 +48,10 @@ export async function createTestApp(options: {
   databaseUrl: string
   clock: TestClock
   extraControllers?: Type[]
+  config?: Partial<Pick<AppConfig, "anthropic" | "resumeStorageDir">>
 }): Promise<INestApplication> {
   const moduleRef = await Test.createTestingModule({
-    imports: [AppModule.forRoot(testConfig(options.databaseUrl))],
+    imports: [AppModule.forRoot(testConfig(options.databaseUrl, options.config))],
     controllers: options.extraControllers ?? [],
   })
     .overrideProvider(CLOCK)

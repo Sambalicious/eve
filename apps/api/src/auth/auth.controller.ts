@@ -3,6 +3,7 @@ import {
   DEFAULT_RETURN_PATH,
   SIGN_IN_PAGE_PATH,
   type SignInError,
+  toSafeReturnPath,
 } from "@job-assistant/contracts"
 import type { FastifyReply, FastifyRequest } from "fastify"
 
@@ -82,7 +83,7 @@ export class AuthController {
   ): void {
     const params = new URLSearchParams({ error })
     if (email) params.set("email", email)
-    params.set("next", returnPath)
+    params.set("next", toSafeReturnPath(returnPath))
     this.redirectWithinDashboard(reply, `${SIGN_IN_PAGE_PATH}?${params.toString()}`)
   }
 

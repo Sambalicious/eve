@@ -1,6 +1,7 @@
 import type { Migration } from "kysely/migration"
 
 import * as dashboardAuth from "./0001-dashboard-auth.js"
+import * as careerProfile from "./0002-career-profile.js"
 
 /**
  * Every migration, in order. Listing them statically keeps the compiled
@@ -8,4 +9,5 @@ import * as dashboardAuth from "./0001-dashboard-auth.js"
  */
 export const migrations: Record<string, Migration> = {
   "0001-dashboard-auth": dashboardAuth,
+  "0002-career-profile": careerProfile,
 }

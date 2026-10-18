@@ -1,0 +1,21 @@
+import { grantRuntimeAccess } from "./database-roles.js"
+import { createDatabase } from "./create-database.js"
+import { JOB_QUEUE_SCHEMA, installJobQueueSchema } from "./job-queue-schema.js"
+import { migrateToLatest } from "./migrator.js"
+
+/**
+ * The migration step, run as the owner role: application migrations, the pg-boss
+ * schema, then DML grants for the runtime role on everything that exists.
+ * Returns the application migrations applied.
+ */
+export async function migrateAndGrant(ownerDatabaseUrl: string, runtimeRole: string): Promise<string[]> {
+  const db = createDatabase(ownerDatabaseUrl)
+  try {
+    const applied = await migrateToLatest(db)
+    await installJobQueueSchema(ownerDatabaseUrl)
+    await grantRuntimeAccess(db, runtimeRole, ["public", JOB_QUEUE_SCHEMA])
+    return applied
+  } finally {
+    await db.destroy()
+  }
+}

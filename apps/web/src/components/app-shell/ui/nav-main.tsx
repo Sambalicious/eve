@@ -1,119 +1,44 @@
-
-import { ChevronRight, type LucideIcon } from "lucide-react"
+import type { LucideIcon } from "lucide-react"
 import { Link, useLocation } from "react-router-dom"
 
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/shared/ui/collapsible"
 import {
   SidebarGroup,
   SidebarGroupLabel,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
 } from "@/shared/ui/sidebar"
 
-export function NavMain({
-  label,
-  items,
-}: {
-  label: string
-  items: {
-    title: string
-    url: string
-    icon?: LucideIcon
-    isActive?: boolean
-    items?: {
-      title: string
-      url: string
-      isActive?: boolean
-    }[]
-  }[]
-}) {
-  const location = useLocation()
+export interface NavItem {
+  title: string
+  url: string
+  icon: LucideIcon
+  /** Short status shown next to the item, such as "Draft". Included in the link's name. */
+  badge?: string | null
+}
 
-  // Check if any subitem is active to determine if parent should be open
-  const shouldBeOpen = (item: (typeof items)[0]) => {
-    if (item.isActive) return true
-    return (
-      item.items?.some((subItem) => location.pathname === subItem.url) || false
-    )
-  }
+export function NavMain({ label, items }: { label: string; items: NavItem[] }) {
+  const location = useLocation()
 
   return (
     <SidebarGroup>
       <SidebarGroupLabel>{label}</SidebarGroupLabel>
       <SidebarMenu>
         {items.map((item) => (
-          <Collapsible
-            key={item.title}
-            defaultOpen={shouldBeOpen(item)}
-            className="group/collapsible"
-            render={<SidebarMenuItem />}
-          >
-            {item.items?.length ? (
-              <>
-                <CollapsibleTrigger
-                  render={
-                    <SidebarMenuButton
-                      tooltip={item.title}
-                      className="cursor-pointer"
-                    />
-                  }
-                >
-                  {item.icon && <item.icon />}
-                  <span>{item.title}</span>
-                  <ChevronRight className="ml-auto transition-transform duration-200 group-data-open/collapsible:rotate-90" />
-                </CollapsibleTrigger>
-                <CollapsibleContent>
-                  <SidebarMenuSub>
-                    {item.items?.map((subItem) => (
-                      <SidebarMenuSubItem key={subItem.title}>
-                        <SidebarMenuSubButton
-                          className="cursor-pointer"
-                          isActive={location.pathname === subItem.url}
-                          render={
-                            <Link
-                              to={subItem.url}
-                              target={
-                                item.title === "Auth Pages" ||
-                                item.title === "Errors"
-                                  ? "_blank"
-                                  : undefined
-                              }
-                              rel={
-                                item.title === "Auth Pages" ||
-                                item.title === "Errors"
-                                  ? "noopener noreferrer"
-                                  : undefined
-                              }
-                            />
-                          }
-                        >
-                          <span>{subItem.title}</span>
-                        </SidebarMenuSubButton>
-                      </SidebarMenuSubItem>
-                    ))}
-                  </SidebarMenuSub>
-                </CollapsibleContent>
-              </>
-            ) : (
-              <SidebarMenuButton
-                tooltip={item.title}
-                className="cursor-pointer"
-                isActive={location.pathname === item.url}
-                render={<Link to={item.url} />}
-              >
-                {item.icon && <item.icon />}
-                <span>{item.title}</span>
-              </SidebarMenuButton>
-            )}
-          </Collapsible>
+          <SidebarMenuItem key={item.title}>
+            <SidebarMenuButton
+              tooltip={item.badge ? `${item.title}, ${item.badge}` : item.title}
+              className="cursor-pointer"
+              isActive={location.pathname === item.url}
+              render={<Link to={item.url} />}
+            >
+              <item.icon aria-hidden="true" />
+              <span>{item.title}</span>
+              {item.badge && <span className="sr-only">, {item.badge}</span>}
+            </SidebarMenuButton>
+            {item.badge && <SidebarMenuBadge aria-hidden="true">{item.badge}</SidebarMenuBadge>}
+          </SidebarMenuItem>
         ))}
       </SidebarMenu>
     </SidebarGroup>

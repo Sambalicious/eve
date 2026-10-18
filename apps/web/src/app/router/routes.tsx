@@ -8,6 +8,10 @@ import { RequireSession } from "./require-session"
 const pages = {
   signIn: async () => (await import("@/pages/sign-in")).SignInPage,
   dashboard: async () => (await import("@/pages/dashboard")).DashboardPage,
+  profile: async () => (await import("@/pages/profile")).ProfilePage,
+  answers: async () => (await import("@/pages/answers")).AnswersPage,
+  settings: async () => (await import("@/pages/settings")).SettingsPage,
+  privacy: async () => (await import("@/pages/privacy")).PrivacyPage,
   internalServerError: async () =>
     (await import("@/pages/internal-server-error")).InternalServerErrorPage,
   notFound: async () => (await import("@/pages/not-found")).NotFoundPage,
@@ -34,6 +38,10 @@ export const routes: RouteObject[] = [
     children: [
       { path: "/", element: <Navigate to="dashboard" replace /> },
       { path: "/dashboard", lazy: page(pages.dashboard) },
+      { path: "/profile", lazy: page(pages.profile) },
+      { path: "/answers", lazy: page(pages.answers) },
+      { path: "/settings", lazy: page(pages.settings) },
+      { path: "/privacy", lazy: page(pages.privacy) },
       { path: "/errors/internal-server-error", lazy: page(pages.internalServerError) },
       { path: "*", lazy: page(pages.notFound) },
     ],

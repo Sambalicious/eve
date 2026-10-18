@@ -1,36 +1,85 @@
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql"
+import { randomUUID } from "node:crypto"
+
 import { type Kysely, sql } from "kysely"
+import { inject } from "vitest"
 
 import { createDatabase } from "../../src/db/create-database.js"
-import { migrateToLatest } from "../../src/db/migrator.js"
+import { type DatabaseRoles, grantDatabaseAccess } from "../../src/db/database-roles.js"
 import type { Database } from "../../src/db/schema.js"
+import { TEMPLATE_DATABASE, rolesFor, urlFor } from "./postgres-cluster.js"
 
-const POSTGRES_IMAGE = "postgres:17-alpine"
+export { urlFor } from "./postgres-cluster.js"
 
 export type TestDatabase = Readonly<{
-  container: StartedPostgreSqlContainer
+  /** Roles and the database name this file's database was provisioned with. */
+  roles: DatabaseRoles
+  /** Least-privilege runtime role: what the api and worker use (SEC-001). */
   url: string
+  /** Migration owner role. */
+  ownerUrl: string
+  /** Bootstrap superuser, connected to this file's database. Tests use it only to provision and inspect. */
+  adminUrl: string
+  /** Owner connection, for test setup and assertions. */
   db: Kysely<Database>
   truncateAll(): Promise<void>
+  /** Closes the owner pool and drops the database. Fails if a connection is still open. */
   stop(): Promise<void>
 }>
 
-/** A fresh Postgres 17 container with every migration applied. One per test file. */
+/** Serialises CREATE DATABASE … TEMPLATE across test files sharing the cluster. */
+const TEMPLATE_LOCK_KEY = 72_000_101
+
+/**
+ * A fresh, migrated database for one test file: a copy of the run's template
+ * on the shared container (see postgres.global-setup.ts), with the same owner
+ * and runtime roles and database-level grants as production.
+ */
 export async function startMigratedDatabase(): Promise<TestDatabase> {
-  const container = await new PostgreSqlContainer(POSTGRES_IMAGE).start()
-  const url = container.getConnectionUri()
-  const db = createDatabase(url)
-  await migrateToLatest(db)
+  const clusterUrl = inject("postgresAdminUrl")
+  const name = `ja_test_${randomUUID().replaceAll("-", "")}`
+  const roles = rolesFor(name)
+  await withAdmin(clusterUrl, async (admin) => {
+    await sql`select pg_advisory_lock(${TEMPLATE_LOCK_KEY})`.execute(admin)
+    try {
+      await sql`create database ${sql.id(name)} template ${sql.id(TEMPLATE_DATABASE)}`.execute(admin)
+    } finally {
+      await sql`select pg_advisory_unlock(${TEMPLATE_LOCK_KEY})`.execute(admin)
+    }
+  })
+  const adminUrl = urlFor(clusterUrl, undefined, name)
+  await withAdmin(adminUrl, (admin) => grantDatabaseAccess(admin, roles))
+  const ownerUrl = urlFor(clusterUrl, roles.owner, name)
+  const db = createDatabase(ownerUrl)
+  let ownerPoolOpen = true
   return {
-    container,
-    url,
+    roles,
+    url: urlFor(clusterUrl, roles.runtime, name),
+    ownerUrl,
+    adminUrl,
     db,
     truncateAll: async () => {
-      await sql`truncate dashboard_session, sign_in_attempt`.execute(db)
+      const tables = await sql<{ tablename: string }>`
+        select tablename from pg_tables where schemaname = 'public' and tablename not like 'kysely_%'`.execute(db)
+      const names = tables.rows.map((row) => sql.id(row.tablename))
+      if (names.length > 0) await sql`truncate ${sql.join(names)} cascade`.execute(db)
     },
     stop: async () => {
-      await db.destroy()
-      await container.stop()
+      if (ownerPoolOpen) {
+        ownerPoolOpen = false
+        await db.destroy()
+      }
+      // Without FORCE: Postgres waits up to 5 s for closing sessions, then refuses
+      // if any connection is still open, so a leaked pool fails the file loudly.
+      await withAdmin(clusterUrl, (admin) => sql`drop database ${sql.id(name)}`.execute(admin))
     },
+  }
+}
+
+async function withAdmin<T>(url: string, work: (admin: Kysely<unknown>) => Promise<T>): Promise<T> {
+  const admin = createDatabase(url) as unknown as Kysely<unknown>
+  try {
+    return await work(admin)
+  } finally {
+    await admin.destroy()
   }
 }

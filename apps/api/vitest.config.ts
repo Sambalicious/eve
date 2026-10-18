@@ -16,6 +16,8 @@ export default defineConfig({
           include: ["src/**/*.int-spec.ts", "test/**/*.int-spec.ts"],
           testTimeout: INTEGRATION_TIMEOUT_MS,
           hookTimeout: INTEGRATION_TIMEOUT_MS,
+          // One Postgres container per run; each file gets its own database from a template.
+          globalSetup: ["test/support/postgres.global-setup.ts"],
         },
       },
     ],

@@ -132,7 +132,7 @@ describe("Private dashboard: unauthenticated requests", () => {
     expect(handled).toEqual([])
   })
 
-  it("refuses an unknown /v1 route without revealing whether it exists", async () => {
+  it("answers an unknown /v1 route with the not_found envelope", async () => {
     const response = await browser.http().get("/v1/does-not-exist").expect(404)
     expect(response.body).toEqual({ error: { code: "not_found", message: "Not found." } })
   })

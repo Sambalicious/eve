@@ -44,4 +44,21 @@ describe("parseConfig", () => {
   it("rejects a non-http public origin", () => {
     expect(() => parseConfig({ ...validEnv, PUBLIC_ORIGIN: "ftp://x" })).toThrow(/PUBLIC_ORIGIN/)
   })
+
+  it("defaults the model to the cheapest current Claude model and works without a key", () => {
+    const config = parseConfig(validEnv)
+    expect(config.anthropic.model).toBe("claude-haiku-5-5")
+    expect(config.anthropic.apiKeyConfigured).toBe(false)
+    expect(config.anthropic.readApiKey()).toBeUndefined()
+  })
+
+  it("never exposes the Anthropic key when the config is serialised or inspected", async () => {
+    const key = "sk-ant-api03-SECRET-SENTINEL-1234567890"
+    const config = parseConfig({ ...validEnv, ANTHROPIC_API_KEY: key })
+    const { inspect } = await import("node:util")
+    expect(config.anthropic.readApiKey()).toBe(key)
+    expect(JSON.stringify(config)).not.toContain("SECRET-SENTINEL")
+    expect(inspect(config, { depth: 10 })).not.toContain("SECRET-SENTINEL")
+    expect(config.anthropic.apiKeyConfigured).toBe(true)
+  })
 })

@@ -51,9 +51,24 @@ function hasUnsafeCharacter(candidate: string): boolean {
   return false
 }
 
-function isDashboardPath(pathname: string): boolean {
+/**
+ * Fastify routes percent-encoded paths to the decoded route (CR-01: "/%76%31/session"
+ * reaches /v1/session), so the rule applies to the decoded pathname. A malformed
+ * escape is refused rather than guessed at.
+ */
+function isDashboardPath(encodedPathname: string): boolean {
+  const pathname = decodePathname(encodedPathname)
+  if (pathname === undefined) return false
   const isApi = pathname === "/v1" || pathname.startsWith("/v1/")
   const isSignIn =
     pathname === SIGN_IN_PAGE_PATH || pathname.startsWith(`${SIGN_IN_PAGE_PATH}/`)
   return !isApi && !isSignIn
+}
+
+function decodePathname(pathname: string): string | undefined {
+  try {
+    return decodeURIComponent(pathname)
+  } catch {
+    return undefined
+  }
 }
