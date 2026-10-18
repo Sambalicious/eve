@@ -1,6 +1,6 @@
-import type { INestApplication } from "@nestjs/common"
+import { type INestApplication, Logger } from "@nestjs/common"
 import { type Kysely, sql } from "kysely"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { type MockInstance, afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 
 import { createDatabase } from "../src/db/create-database.js"
 import { JobQueue } from "../src/worker/job-queue.js"
@@ -23,6 +23,17 @@ afterAll(async () => {
   await admin?.destroy()
   await database?.stop()
 })
+
+/** application_name of the transaction the QA-O8 test holds open. */
+const HELD_TRANSACTION_APP = "qa-o8-held-transaction"
+/** application_name of the pool whose idle connection the server ends. */
+const IDLE_POOL_APP = "idle-pool-connection-loss"
+
+function withApplicationName(url: string, name: string): string {
+  const tagged = new URL(url)
+  tagged.searchParams.set("application_name", name)
+  return tagged.toString()
+}
 
 /** What Postgres does to every session on shutdown or restart: FATAL 57P01 on idle connections. */
 async function terminateRuntimeConnections(): Promise<number> {
@@ -59,16 +70,25 @@ async function waitForNoConnectionsFrom(role: string, label: string): Promise<vo
 // A database restart ends every pooled connection. That must not crash the api or worker.
 describe("losing database connections", () => {
   it("an idle pooled connection ended by the server is not an uncaught exception, and the pool recovers", async () => {
-    const db = createDatabase(database.url)
+    // Tagged so the test ends exactly this pool's session, in this file's database.
+    const db = createDatabase(withApplicationName(database.url, IDLE_POOL_APP))
+    const warnings = vi.spyOn(Logger.prototype, "warn")
     try {
       await sql`select 1`.execute(db)
+      const pid = await waitForOwnSession(IDLE_POOL_APP, "idle")
       const seen = await uncaughtDuring(async () => {
-        expect(await terminateRuntimeConnections()).toBe(1)
+        expect(await terminateBackend(pid)).toBe(true)
       })
       expect(seen).toEqual([])
+      // The server side being gone (pg_stat_activity) does not mean this process has read
+      // the FATAL from the socket yet. A query sent before that goes to the dead client
+      // and fails with 57P01 (reproduced 28/40 straight after a terminate). Recovery is
+      // asserted once the pool's own idle-error listener has discarded the client.
+      await waitForWarning(warnings, "Idle database connection closed: 57P01")
       const { rows } = await sql<{ one: number }>`select 1 as one`.execute(db)
       expect(rows[0]?.one).toBe(1)
     } finally {
+      warnings.mockRestore()
       await db.destroy()
     }
   })
@@ -80,10 +100,19 @@ describe("losing database connections", () => {
     try {
       const browser = new Browser(app, google)
       const candidate = await signInCandidate(browser)
-      const seen = await uncaughtDuring(async () => {
-        expect(await terminateRuntimeConnections()).toBeGreaterThan(0)
-      })
-      expect(seen).toEqual([])
+      const warnings = vi.spyOn(Logger.prototype, "warn")
+      try {
+        let ended = 0
+        const seen = await uncaughtDuring(async () => {
+          ended = await terminateRuntimeConnections()
+          expect(ended).toBeGreaterThan(0)
+        })
+        expect(seen).toEqual([])
+        // Requests are sent once the api's pool has handled every ended connection (see the idle test).
+        await waitForWarnings(warnings, /^(Idle database connection closed|Database connection closed while in use): 57P01$/, ended)
+      } finally {
+        warnings.mockRestore()
+      }
       await candidate.get("/v1/session").expect(200)
       await browser.http().get("/v1/health").expect(200)
     } finally {
@@ -97,10 +126,19 @@ describe("losing database connections", () => {
     await queue.onApplicationBootstrap()
     try {
       await queue.boss.createQueue("connection-loss-probe")
-      const seen = await uncaughtDuring(async () => {
-        expect(await terminateRuntimeConnections()).toBeGreaterThan(0)
-      })
-      expect(seen).toEqual([])
+      const errors = vi.spyOn(Logger.prototype, "error")
+      try {
+        let ended = 0
+        const seen = await uncaughtDuring(async () => {
+          ended = await terminateRuntimeConnections()
+          expect(ended).toBeGreaterThan(0)
+        })
+        expect(seen).toEqual([])
+        // pg-boss reports each ended pool connection through JobQueue's error listener.
+        await waitForWarnings(errors, /^pg-boss: terminating connection due to administrator command$/, ended)
+      } finally {
+        errors.mockRestore()
+      }
       const id = await queue.boss.send("connection-loss-probe", {})
       const [job] = await queue.boss.fetch("connection-loss-probe")
       expect(job?.id).toBe(id)
@@ -108,4 +146,77 @@ describe("losing database connections", () => {
       await queue.onApplicationShutdown()
     }
   })
+
+  // QA-O8: a client checked out by a transaction has no pool-level listener.
+  it("a connection held by an open transaction and ended by the server is not an uncaught exception", async () => {
+    const db = createDatabase(database.url)
+    try {
+      let releaseTransaction: () => void = () => undefined
+      const held = new Promise<void>((resolve) => (releaseTransaction = resolve))
+      const transaction = db
+        .transaction()
+        .execute(async (trx) => {
+          // Tags this session so the test ends exactly this backend, in this file's database.
+          await sql`set local application_name = ${sql.lit(HELD_TRANSACTION_APP)}`.execute(trx)
+          await held
+          await sql`select 1`.execute(trx)
+        })
+        .then(
+          () => "committed",
+          (error: Error) => `failed: ${error.message}`
+        )
+      // The held transaction is released in `finally` whatever happens, so a failed
+      // assertion can't leave db.destroy() waiting on it (that turned a miss into a hang).
+      try {
+        const pid = await waitForOwnSession(HELD_TRANSACTION_APP, "idle in transaction")
+        const seen = await uncaughtDuring(async () => {
+          expect(await terminateBackend(pid)).toBe(true)
+        })
+        expect(seen).toEqual([])
+      } finally {
+        releaseTransaction()
+      }
+      expect(await transaction).toMatch(/^failed:/)
+      const { rows } = await sql<{ one: number }>`select 1 as one`.execute(db)
+      expect(rows[0]?.one).toBe(1)
+    } finally {
+      await db.destroy()
+    }
+  })
 })
+
+/**
+ * The backend pid of this test's own session: the one session in this file's
+ * database, for the runtime role, with the given application_name and state. Every
+ * integration file shares the cluster and the runtime role name, so filtering by
+ * role alone picked up other files' sessions.
+ */
+async function waitForOwnSession(applicationName: string, state: "idle" | "idle in transaction"): Promise<number> {
+  for (let attempt = 0; attempt < 250; attempt++) {
+    const { rows } = await sql<{ pid: number }>`select pid from pg_stat_activity
+      where datname = ${database.roles.database} and usename = ${database.roles.runtime.name}
+        and application_name = ${applicationName} and state = ${state}`.execute(admin)
+    if (rows.length === 1) return rows[0]!.pid
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  throw new Error(`this test's ${state} session (${applicationName}) did not appear`)
+}
+
+/** Waits until the product logged `message`, i.e. its pool listener has handled the event. */
+async function waitForWarning(log: MockInstance, message: string): Promise<void> {
+  await waitForWarnings(log, new RegExp(`^${message.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`), 1)
+}
+
+/** Waits until the product logged a line matching `pattern` at least `count` times. */
+async function waitForWarnings(log: MockInstance, pattern: RegExp, count: number): Promise<void> {
+  for (let attempt = 0; attempt < 250; attempt++) {
+    if (log.mock.calls.filter((call) => pattern.test(String(call[0]))).length >= count) return
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  throw new Error(`the pool reported ${pattern} fewer than ${count} time(s)`)
+}
+
+async function terminateBackend(pid: number): Promise<boolean> {
+  const { rows } = await sql<{ ended: boolean }>`select pg_terminate_backend(${pid}) as ended`.execute(admin)
+  return rows[0]?.ended === true
+}

@@ -26,5 +26,12 @@ export {
   uploadResume,
 } from "./api/career-profile-repository"
 export { careerProfileCopy } from "./model/copy"
-export { ProfileSections } from "./ui/profile-sections"
+export {
+  draftingFailureProblem,
+  uploadRefusalProblem,
+  type ResumeProblem,
+  type UploadRefusal,
+} from "./model/resume-problem"
+export { ResumeProblemAlert } from "./ui/resume-problem-alert"
+export { DroppedItemsLine, ProfileSections } from "./ui/profile-sections"
 export { VersionStatusBadge } from "./ui/version-status-badge"

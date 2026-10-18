@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest"
 import { File as NodeFile } from "node:buffer"
 import { cleanup, configure } from "@testing-library/react"
-import { afterAll, afterEach, beforeAll } from "vitest"
+import { afterAll, afterEach, beforeAll, vi } from "vitest"
 
 import { server } from "./server"
 
@@ -18,6 +18,8 @@ beforeAll(async () => {
 })
 afterEach(() => {
   cleanup()
+  // A test that faked timers to skip a delay gets real ones back, even if it failed.
+  vi.useRealTimers()
   server.resetHandlers()
   localStorage.clear()
 })

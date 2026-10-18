@@ -45,14 +45,14 @@ describe("route guard", () => {
     renderApp("/dashboard")
 
     await screen.findByRole("button", { name: "Sign in with Google" })
-    expect(screen.queryByRole("heading", { name: "Dashboard" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "Home" })).not.toBeInTheDocument()
   })
 
   it("renders the requested page for a signed-in Candidate", async () => {
     server.use(signedInSession)
     const { currentPath } = renderApp("/dashboard")
 
-    expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeVisible()
+    expect(await screen.findByRole("heading", { name: "Home" })).toBeVisible()
     expect(currentPath()).toBe("/dashboard")
   })
 
@@ -74,12 +74,12 @@ describe("route guard", () => {
           : HttpResponse.json({ csrfToken: TEST_CSRF_TOKEN })
       })
     )
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderApp("/dashboard")
 
     await user.click(await screen.findByRole("button", { name: "Try again" }))
 
-    expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeVisible()
+    expect(await screen.findByRole("heading", { name: "Home" })).toBeVisible()
   })
 })
 
@@ -88,7 +88,7 @@ describe("sign-in page for a signed-in Candidate", () => {
     server.use(signedInSession)
     const { currentPath } = renderApp("/sign-in?next=%2Fblocked")
 
-    await screen.findByRole("heading", { name: "Dashboard" })
+    await screen.findByRole("heading", { name: "Home" })
     expect(currentPath()).toBe(DEFAULT_RETURN_PATH)
   })
 })
@@ -102,7 +102,7 @@ describe("401 from an API call", () => {
   async function signedInAt(path: string) {
     server.use(signedInSession)
     const view = renderApp(path)
-    await screen.findByRole("heading", { name: "Dashboard" })
+    await screen.findByRole("heading", { name: "Home" })
     return view
   }
 
@@ -138,7 +138,7 @@ describe("401 from an API call", () => {
     await app.queryClient.invalidateQueries({ queryKey: sessionQueryKey })
 
     await waitFor(() => expect(currentPath()).toBe(signInPath("/dashboard", "expired")))
-    expect(screen.queryByRole("heading", { name: "Dashboard" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "Home" })).not.toBeInTheDocument()
   })
 
   it("a non-401 error leaves the Candidate where they are", async () => {
@@ -148,6 +148,6 @@ describe("401 from an API call", () => {
     await app.queryClient.prefetchQuery(probeQuery)
 
     expect(currentPath()).toBe("/dashboard")
-    expect(screen.getByRole("heading", { name: "Dashboard" })).toBeVisible()
+    expect(screen.getByRole("heading", { name: "Home" })).toBeVisible()
   })
 })

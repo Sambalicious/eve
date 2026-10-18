@@ -16,8 +16,24 @@ export const SYNTHETIC_RESUME_LINES = [
   "Skills: React, TypeScript, Node.js, GraphQL",
 ] as const
 
-/** A one-page PDF 1.4 whose text layer holds `lines`, with a valid xref table. */
-export function buildPdf(lines: readonly string[] = SYNTHETIC_RESUME_LINES): Buffer {
+/**
+ * A one-page PDF 1.4 whose text layer holds `lines`, with a valid xref table.
+ * `padToBytes` adds a comment line after the header so the file is exactly that size.
+ */
+export function buildPdf(lines: readonly string[] = SYNTHETIC_RESUME_LINES, options: { padToBytes?: number } = {}): Buffer {
+  if (options.padToBytes !== undefined) {
+    let padding = 0
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const size = buildPdfWithPadding(lines, padding).length
+      if (size === options.padToBytes) return buildPdfWithPadding(lines, padding)
+      padding += options.padToBytes - size
+    }
+    throw new Error(`could not pad the PDF to ${options.padToBytes} bytes`)
+  }
+  return buildPdfWithPadding(lines, 0)
+}
+
+function buildPdfWithPadding(lines: readonly string[], padding: number): Buffer {
   const escape = (text: string) => text.replace(/[\\()]/g, (c) => `\\${c}`)
   const stream = [
     "BT",
@@ -34,7 +50,7 @@ export function buildPdf(lines: readonly string[] = SYNTHETIC_RESUME_LINES): Buf
     `<< /Length ${Buffer.byteLength(stream, "latin1")} >>\nstream\n${stream}\nendstream`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
   ]
-  let body = "%PDF-1.4\n"
+  let body = padding > 0 ? `%PDF-1.4\n%${"x".repeat(Math.max(padding - 2, 0))}\n` : "%PDF-1.4\n"
   const offsets: number[] = []
   objects.forEach((object, index) => {
     offsets.push(Buffer.byteLength(body, "latin1"))
@@ -68,6 +84,21 @@ export function buildDocx(
       `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${paragraphs}</w:body></w:document>`,
     ],
     ...extraEntries,
+  ])
+}
+
+/** A DOCX whose `word/document.xml` body is exactly `bodyXml`. */
+export function buildRawDocx(bodyXml: string): Buffer {
+  return buildZip([
+    [
+      "[Content_Types].xml",
+      '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    ],
+    [
+      "_rels/.rels",
+      '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    ],
+    ["word/document.xml", `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${bodyXml}</w:body></w:document>`],
   ])
 }
 

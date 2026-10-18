@@ -1,13 +1,15 @@
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { ArrowLeft, Info } from "lucide-react"
-import { Link, useSearchParams } from "react-router-dom"
+import { useSearchParams } from "react-router-dom"
 
 import { AppShell } from "@/components/app-shell"
 import { aiProviderQueryOptions } from "@/entities/ai-provider"
 import {
   careerProfileCopy,
   careerProfileQueryOptions,
+  draftingFailureProblem,
+  DroppedItemsLine,
   profileVersionQueryOptions,
   ProfileSections,
   VersionStatusBadge,
@@ -22,6 +24,8 @@ import { formatWatDate } from "@/shared/lib/format-wat"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { Alert, AlertDescription } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
+import { ButtonLink } from "@/shared/ui/button-link"
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/shared/ui/empty"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
 import { Skeleton } from "@/shared/ui/skeleton"
 import { canUploadResume, toProfileView } from "../model/profile-view"
@@ -65,9 +69,16 @@ function CareerProfileContent({ profile, isAiProviderApproved }: { profile: Care
 
   return (
     <>
-      {profile.drafting && <DraftingStatus drafting={profile.drafting} />}
+      {profile.drafting?.status === "drafting" && (
+        <DraftingStatus filename={profile.drafting.filename} startedAt={profile.drafting.startedAt} />
+      )}
       {canUploadResume(profile) && (
-        <ResumeDropZone isAiProviderApproved={isAiProviderApproved} isRetry={profile.drafting?.status === "failed"} />
+        <ResumeDropZone
+          isAiProviderApproved={isAiProviderApproved}
+          draftingFailure={
+            profile.drafting?.status === "failed" ? draftingFailureProblem(profile.drafting.failureReason) : null
+          }
+        />
       )}
       {view.kind === "first-draft" && <FirstDraft draft={view.draft} />}
       {view.kind === "approved" &&
@@ -112,6 +123,7 @@ function FirstDraft({ draft }: { draft: ProfileVersion }) {
     <section aria-label={careerProfileCopy.versionLabel(draft.version)} className="flex flex-col gap-4">
       <VersionHeader version={draft} />
       <Notice>{careerProfileCopy.draftNotice}</Notice>
+      <DroppedItemsLine count={draft.droppedFactCount} />
       <ProfileSections
         sections={draft.sections}
         invalidFactIds={approval.refusedFactIds}
@@ -158,6 +170,7 @@ function LaterDraft({ draft, inUse, onEdit }: { draft: ProfileVersion; inUse: Pr
         </p>
       )}
       <Notice>{careerProfileCopy.draftVersionNotice(draft.version)}</Notice>
+      <DroppedItemsLine count={draft.droppedFactCount} />
       <div className="flex flex-wrap gap-2">
         <ApproveDraftButton
           draft={draft}
@@ -193,22 +206,20 @@ function EditMode({ version, onClose }: { version: ProfileVersion; onClose: () =
 /** One version, read-only, from "Version history" or a "Career Profile version {n}" link. */
 function ReadOnlyVersion({ version }: { version: number }) {
   const query = useQuery(profileVersionQueryOptions(version))
+  if (hasErrorCode(query.error, "not_found")) return <VersionNotFound version={version} />
   return (
     <section aria-label={careerProfileCopy.versionLabel(version)} className="flex flex-col gap-4">
       <div>
-        {/* OPEN[designer]: no copy for leaving the read-only version view */}
-        <Button variant="ghost" size="sm" render={<Link to="/profile" />}>
+        <ButtonLink variant="ghost" size="sm" to="/profile">
           <ArrowLeft aria-hidden="true" />
-          {careerProfileCopy.pageTitle}
-        </Button>
+          {careerProfileCopy.backToProfile}
+        </ButtonLink>
       </div>
-      {hasErrorCode(query.error, "not_found") ? (
-        // C-ERR-3's text names only Applications and Job Postings, so only its title is used (OPEN[designer]).
-        <p className="text-sm font-medium">Not found</p>
-      ) : query.isError ? (
+      {query.isError ? (
         <LoadErrorAlert onRetry={() => void query.refetch()} />
       ) : query.data ? (
         <>
+          <DroppedItemsLine count={query.data.droppedFactCount} />
           <VersionHeader version={query.data} />
           <ProfileSections sections={query.data.sections} />
         </>
@@ -216,6 +227,26 @@ function ReadOnlyVersion({ version }: { version: number }) {
         <ProfileSkeleton />
       )}
     </section>
+  )
+}
+
+/** C-PROFILE-16: an empty state with one action back to the page. */
+function VersionNotFound({ version }: { version: number }) {
+  const copy = careerProfileCopy.versionNotFound
+  return (
+    <Empty className="border">
+      <EmptyHeader>
+        <EmptyTitle>
+          <h2 className="text-base font-semibold">{copy.title}</h2>
+        </EmptyTitle>
+        <EmptyDescription>{copy.text(version)}</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <ButtonLink variant="outline" to="/profile">
+          {copy.action}
+        </ButtonLink>
+      </EmptyContent>
+    </Empty>
   )
 }
 

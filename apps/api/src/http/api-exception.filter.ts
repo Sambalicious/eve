@@ -31,7 +31,8 @@ export class ApiExceptionFilter implements ExceptionFilter {
     if (code === "unauthenticated" || code === "session_expired") {
       reply.clearCookie(SESSION_COOKIE, clearCookieOptions)
     }
-    const body: ApiErrorResponse = { error: { code, message: API_ERROR_MESSAGES[code] } }
+    const reason = exception instanceof ApiException && code === "resume_unreadable" ? exception.reason : undefined
+    const body: ApiErrorResponse = { error: { code, message: API_ERROR_MESSAGES[code], ...(reason ? { reason } : {}) } }
     reply.status(status).send(body)
   }
 

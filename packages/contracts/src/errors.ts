@@ -28,13 +28,26 @@ export const apiErrorCodeSchema = z.enum([
 ])
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>
 
-/** The single error envelope used across the API. It never carries domain data. */
+/**
+ * Why a resume was refused with `resume_unreadable` (v1.3.0, Candidate decision
+ * 2026-10-18). The dashboard picks C-PROFILE-4a (`pages`), 4b (`characters`), 4c
+ * (`docx_limits`), 4d (`parse_limits`) or C-PROFILE-4 (`no_text`).
+ */
+export const resumeRefusalReasonSchema = z.enum(["pages", "characters", "docx_limits", "parse_limits", "no_text"])
+export type ResumeRefusalReason = z.infer<typeof resumeRefusalReasonSchema>
+
+/**
+ * The single error envelope used across the API. It never carries domain data.
+ * `reason` is present only on `resume_unreadable` (v1.3.0) and names a limit,
+ * never file content.
+ */
 export const apiErrorResponseSchema = z
   .object({
     error: z
       .object({
         code: apiErrorCodeSchema,
         message: z.string(),
+        reason: resumeRefusalReasonSchema.optional(),
       })
       .strict(),
   })

@@ -18,7 +18,7 @@ const provider = (approved: boolean): AiProvider => ({
     ? { approvedAt: "2026-10-16T09:00:00Z", termsCheckedOn: "2026-10-16", trainingLine: "t", retentionLine: "r" }
     : null,
 })
-const v: ProfileVersion = { version: 1, status: "draft", createdAt: "2026-10-16T09:00:00Z", approvedAt: null, sections: [] }
+const v: ProfileVersion = { version: 1, status: "draft", createdAt: "2026-10-16T09:00:00Z", approvedAt: null, sections: [], droppedFactCount: 0 }
 const profile = (patch: Partial<CareerProfile> = {}): CareerProfile => ({
   inUse: null,
   draft: null,

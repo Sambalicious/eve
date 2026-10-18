@@ -2,18 +2,25 @@ import {
   apiErrorResponseSchema,
   CSRF_HEADER,
   type ApiErrorCode,
+  type ResumeRefusalReason,
 } from "@job-assistant/contracts"
 
-/** An error response from the API. `code` is null when the body is not the contract envelope. */
+/**
+ * An error response from the API. `code` is null when the body is not the
+ * contract envelope. `reason` is the contract's refusal reason, sent only with
+ * `resume_unreadable` (v1.3.0); null otherwise.
+ */
 export class ApiError extends Error {
   readonly status: number
   readonly code: ApiErrorCode | null
+  readonly reason: ResumeRefusalReason | null
 
-  constructor(status: number, code: ApiErrorCode | null, message: string) {
+  constructor(status: number, code: ApiErrorCode | null, message: string, reason: ResumeRefusalReason | null = null) {
     super(message)
     this.name = "ApiError"
     this.status = status
     this.code = code
+    this.reason = reason
   }
 }
 
@@ -80,6 +87,6 @@ async function toApiError(response: Response): Promise<ApiError> {
   if (!envelope.success) {
     return new ApiError(response.status, null, `HTTP ${response.status}`)
   }
-  const { code, message } = envelope.data.error
-  return new ApiError(response.status, code, message)
+  const { code, message, reason } = envelope.data.error
+  return new ApiError(response.status, code, message, reason ?? null)
 }

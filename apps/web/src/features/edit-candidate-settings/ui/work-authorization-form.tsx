@@ -13,8 +13,13 @@ const HELP =
   "Location and work authorization questions are answered truthfully from these settings. Sponsorship need is always answered Yes."
 /** Read-only line from the Settings screen inventory. */
 const SPONSORSHIP_LINE = "Sponsorship need: always answered Yes"
-/** OPEN[designer]: no catalogue copy for an empty work authorization. */
-const EMPTY_ERROR = "Enter your work authorization."
+/**
+ * C-VAL-SET-1 and C-VAL-SET-2. The field has no `maxLength`: a pasted value
+ * would be cut silently, so the limit is explained instead (contract: at most
+ * 200 characters after trimming).
+ */
+const EMPTY_ERROR = 'Enter where you\'re authorized to work, for example "none outside Nigeria".'
+const TOO_LONG_ERROR = "Keep it under 200 characters."
 
 /**
  * Settings, "Location and work authorization". Slice 2 has only the work
@@ -28,13 +33,15 @@ export function WorkAuthorizationForm({ workAuthorization }: { workAuthorization
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (value.trim() === "") {
-      setError(EMPTY_ERROR)
+    const trimmed = value.trim()
+    const problem = trimmed === "" ? EMPTY_ERROR : trimmed.length > WORK_AUTHORIZATION_MAX ? TOO_LONG_ERROR : null
+    if (problem) {
+      setError(problem)
       document.getElementById(id)?.focus()
       return
     }
     setError(null)
-    save(value.trim())
+    save(trimmed)
   }
 
   return (
@@ -54,7 +61,6 @@ export function WorkAuthorizationForm({ workAuthorization }: { workAuthorization
             <Input
               id={id}
               value={value}
-              maxLength={WORK_AUTHORIZATION_MAX}
               aria-invalid={error ? true : undefined}
               aria-describedby={`${id}-help${error ? ` ${id}-error` : ""}`}
               onChange={(event) => setValue(event.target.value)}

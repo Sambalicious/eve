@@ -4,6 +4,7 @@ import {
   SESSION_PATH,
   type ApiErrorCode,
   type ApiErrorResponse,
+  type ResumeRefusalReason,
   type SessionResponse,
 } from "@job-assistant/contracts"
 import { http, HttpResponse } from "msw"
@@ -61,8 +62,9 @@ const ERROR_STATUS = {
   approved_answer_exists: 409,
 } as const satisfies Record<ApiErrorCode, number>
 
-export function apiErrorResponse(code: ApiErrorCode) {
-  const body: ApiErrorResponse = { error: { code, message: ERROR_MESSAGES[code] } }
+/** The contract error envelope. `reason` is only valid with `resume_unreadable` (v1.3.0). */
+export function apiErrorResponse(code: ApiErrorCode, reason?: ResumeRefusalReason) {
+  const body: ApiErrorResponse = { error: { code, message: ERROR_MESSAGES[code], ...(reason && { reason }) } }
   return HttpResponse.json(body, { status: ERROR_STATUS[code] })
 }
 

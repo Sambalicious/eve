@@ -1,10 +1,10 @@
 import { useId, useRef, useState, type DragEvent } from "react"
-import { CircleAlert, Lock, Upload } from "lucide-react"
-import { Link } from "react-router-dom"
+import { Lock, Upload } from "lucide-react"
 
-import { careerProfileCopy } from "@/entities/career-profile"
+import { careerProfileCopy, ResumeProblemAlert, type ResumeProblem } from "@/entities/career-profile"
 import { cn } from "@/shared/lib/utils"
 import { Button } from "@/shared/ui/button"
+import { ButtonLink } from "@/shared/ui/button-link"
 import { ButtonSpinner } from "@/shared/ui/button-spinner"
 import { RESUME_ACCEPT } from "../model/resume-file"
 import { useUploadResume } from "../model/use-upload-resume"
@@ -12,21 +12,24 @@ import { useUploadResume } from "../model/use-upload-resume"
 interface ResumeDropZoneProps {
   /** False until Anthropic is approved: the zone is unavailable and shows C-PROFILE-1. */
   isAiProviderApproved: boolean
-  /** After a failed drafting attempt the button reads "Try again" (C-PROFILE-4's action). */
-  isRetry?: boolean
+  /** The last drafting attempt's failure, shown until the next upload replaces it. */
+  draftingFailure?: ResumeProblem | null
 }
 
 /**
  * Drop or pick a PDF or DOCX resume. Disabled with C-PROFILE-1 until Anthropic
- * is approved, so nothing can be sent before then. Refusals stay inline.
+ * is approved, so nothing can be sent before then. Refusals and drafting
+ * failures stay inline; the button's retry label comes from the problem shown
+ * (C-PROFILE-UP-1).
  */
-export function ResumeDropZone({ isAiProviderApproved, isRetry = false }: ResumeDropZoneProps) {
+export function ResumeDropZone({ isAiProviderApproved, draftingFailure = null }: ResumeDropZoneProps) {
   const inputId = useId()
   const errorId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
   const [isDragOver, setIsDragOver] = useState(false)
   const { upload, isUploading, refusal } = useUploadResume()
   const isAvailable = isAiProviderApproved && !isUploading
+  const problem = refusal ?? (isUploading ? null : draftingFailure)
 
   const pick = (files: FileList | null) => {
     const file = files?.[0]
@@ -47,10 +50,9 @@ export function ResumeDropZone({ isAiProviderApproved, isRetry = false }: Resume
           <Lock aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
           {careerProfileCopy.uploadDisabled}
         </p>
-        <Button variant="outline" size="sm" render={<Link to="/privacy#ai-provider" />}>
-          {/* OPEN[designer]: no copy for this link; reuses C-AI-1's action label */}
-          Review and approve
-        </Button>
+        <ButtonLink variant="outline" size="sm" to="/privacy#ai-provider">
+          {careerProfileCopy.reviewAndApprove}
+        </ButtonLink>
       </div>
     )
   }
@@ -77,11 +79,10 @@ export function ResumeDropZone({ isAiProviderApproved, isRetry = false }: Resume
           accept={RESUME_ACCEPT}
           className="sr-only"
           disabled={!isAvailable}
-          aria-describedby={refusal ? errorId : undefined}
+          aria-describedby={problem ? errorId : undefined}
           aria-invalid={refusal ? true : undefined}
           onChange={(event) => pick(event.target.files)}
         />
-        {/* OPEN[designer]: "Choose resume" and "Uploading…" are not in the catalogue */}
         <Button
           variant="outline"
           aria-busy={isUploading}
@@ -89,18 +90,13 @@ export function ResumeDropZone({ isAiProviderApproved, isRetry = false }: Resume
           onClick={() => inputRef.current?.click()}
         >
           {isUploading && <ButtonSpinner />}
-          {isUploading ? "Uploading…" : isRetry ? careerProfileCopy.tryAgain : "Choose resume"}
+          {isUploading ? careerProfileCopy.uploading : (problem?.retryLabel ?? careerProfileCopy.chooseResume)}
         </Button>
         <label htmlFor={inputId} className="text-muted-foreground">
-          {careerProfileCopy.wrongFile}
+          {careerProfileCopy.dropZoneText}
         </label>
       </div>
-      {refusal && (
-        <p id={errorId} role="alert" className="flex items-start gap-2 text-sm text-destructive-text">
-          <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          {refusal}
-        </p>
-      )}
+      {problem && <ResumeProblemAlert id={errorId} problem={problem} />}
     </div>
   )
 }

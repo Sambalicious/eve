@@ -26,9 +26,10 @@ export function VersionHistory({ history }: { history: readonly ProfileVersionSu
             </Link>
             <VersionStatusBadge status={entry.status} />
             <span className="text-xs text-muted-foreground tabular-nums">
-              {/* OPEN[designer]: "Created" and "Approved" labels are taken from the spec's prose, not the catalogue */}
-              Created {formatWatDate(entry.createdAt)}
-              {entry.approvedAt && ` · Approved ${formatWatDate(entry.approvedAt)}`}
+              {careerProfileCopy.historyDates(
+                formatWatDate(entry.createdAt),
+                entry.approvedAt && formatWatDate(entry.approvedAt)
+              )}
             </span>
           </li>
         ))}

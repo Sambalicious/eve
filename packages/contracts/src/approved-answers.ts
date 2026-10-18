@@ -86,11 +86,22 @@ export const updateApprovedAnswerRequestSchema = z.object({ value: answerValue }
 export type UpdateApprovedAnswerRequest = z.infer<typeof updateApprovedAnswerRequestSchema>
 
 const currency = z.string().regex(/^[A-Z]{3}$/)
-const amount = z
-  .number()
-  .positive()
-  .max(100_000_000)
-  .refine((value) => Math.round(value * 100) === value * 100, "At most two decimal places")
+/** Highest salary amount on any card (design-spec.r3.md C-VAL-SAL-4). */
+export const SALARY_AMOUNT_MAX = 100_000_000
+
+/**
+ * Greater than 0, at most 2 decimals, at most 100,000,000 (CR2-03, decision
+ * 2026-10-18). The decimal check is exact: it reads the number's shortest
+ * round-trip decimal form (what `String(n)` prints, which is also what JSON
+ * carries), not `n * 100`, which binary floats get wrong for 13% of cent values
+ * (0.07 * 100 = 7.000000000000001).
+ */
+export function isValidSalaryAmount(value: number): boolean {
+  if (!Number.isFinite(value) || value <= 0 || value > SALARY_AMOUNT_MAX) return false
+  return /^\d+(\.\d{1,2})?$/.test(String(value))
+}
+
+const amount = z.number().refine(isValidSalaryAmount, "Greater than 0, at most 2 decimals, at most 100,000,000")
 
 /** A gross figure: the gross-salary policy or the current salary. */
 export const grossSalarySchema = z

@@ -6,31 +6,39 @@ import {
   careerProfileQueryKey,
   discardDraft,
   saveDraft,
+  type CareerProfile,
   type DraftContent,
 } from "@/entities/career-profile"
 import { ensureCsrfToken } from "@/entities/session"
 import { hasErrorCode } from "@/shared/api"
 import { toastActionFailed, toastSuccess } from "@/shared/lib/action-failed"
+import { toast } from "@/shared/ui/toast"
 
-/** "Save draft": creates version n+1 from the version in use, or updates the one draft. */
+/**
+ * "Save draft": creates version n+1 from the version in use, or updates the
+ * one draft. A save refused while drafting runs shows C-PROFILE-14 as an error
+ * toast, and the editor keeps the edits (design-spec.r3 F1).
+ */
 export function useSaveDraft({ onSaved }: { onSaved: () => void }) {
   const queryClient = useQueryClient()
-  const [refusal, setRefusal] = useState<string | null>(null)
   const mutation = useMutation({
     mutationFn: async (content: DraftContent) => saveDraft(content, await ensureCsrfToken(queryClient)),
-    onMutate: () => setRefusal(null),
     onSuccess: async (draft) => {
       await queryClient.invalidateQueries({ queryKey: careerProfileQueryKey })
       toastSuccess(careerProfileCopy.draftSaved(draft.version))
       onSaved()
     },
     onError: (error) => {
-      // A rule refusal stays inline; the contract message is the only copy for it.
-      if (hasErrorCode(error, "resume_drafting_in_progress")) return setRefusal(error.message)
+      if (hasErrorCode(error, "resume_drafting_in_progress")) {
+        const filename = queryClient.getQueryData<CareerProfile>(careerProfileQueryKey)?.drafting?.filename ?? null
+        toast.add({ title: careerProfileCopy.stillDrafting(filename), type: "error", priority: "high" })
+        void queryClient.invalidateQueries({ queryKey: careerProfileQueryKey })
+        return
+      }
       toastActionFailed("save the draft")
     },
   })
-  return { save: mutation.mutate, isSaving: mutation.isPending, refusal }
+  return { save: mutation.mutate, isSaving: mutation.isPending }
 }
 
 /** "Discard draft" after C-CONFIRM-17. The approved version stays in use. */

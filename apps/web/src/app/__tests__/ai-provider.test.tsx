@@ -46,11 +46,15 @@ describe("AI provider approval (data-retention-and-privacy.feature, @ac-1.2)", (
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus())
     await confirmDialog(user, "Approve Anthropic?", "Approve Anthropic")
 
-    expect(
-      await screen.findByText(
-        `Anthropic approved on 18 Oct 2026. ${ANTHROPIC_TERMS.trainingLine} ${ANTHROPIC_TERMS.retentionLine}`
-      )
-    ).toBeVisible()
+    // C-AI-5 (r3): the date line, then each recorded line as stored, with no added labels.
+    const approvedLine = await screen.findByText("Anthropic approved on 18 Oct 2026.")
+    const lines = [...approvedLine.parentElement!.children].map((line) => line.textContent)
+    expect(lines).toEqual([
+      "Anthropic approved on 18 Oct 2026.",
+      ANTHROPIC_TERMS.trainingLine,
+      ANTHROPIC_TERMS.retentionLine,
+    ])
+    expect(document.body.textContent).not.toMatch(/Training: Training:|Retention: Retention:/)
     expect(screen.queryByRole("button", { name: "Approve Anthropic" })).not.toBeInTheDocument()
     expect(api.requestsTo("POST", "/v1/ai-provider/approval")).toEqual([
       { method: "POST", path: "/v1/ai-provider/approval", body: { termsCheckedOn: "2026-10-16" } },
@@ -128,7 +132,7 @@ describe("AI provider approval (data-retention-and-privacy.feature, @ac-1.2)", (
   it("an approved card is shown on revisit with no approve button", async () => {
     openSignedIn("/privacy", approvedState())
 
-    expect(await screen.findByText(/^Anthropic approved on 16 Oct 2026\./)).toBeVisible()
+    expect(await screen.findByText("Anthropic approved on 16 Oct 2026.")).toBeVisible()
     expect(screen.queryByRole("button", { name: "Approve Anthropic" })).not.toBeInTheDocument()
   })
 })

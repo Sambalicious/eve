@@ -77,6 +77,7 @@ function toProfileVersion(body: CareerProfileVersion): ProfileVersion {
     status: body.status,
     createdAt: body.createdAt,
     approvedAt: body.approvedAt,
+    droppedFactCount: body.droppedFactCount,
     sections: body.sections.map((section) => ({
       id: section.id,
       kind: section.kind,

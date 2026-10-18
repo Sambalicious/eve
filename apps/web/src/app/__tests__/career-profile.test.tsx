@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event"
 import { http } from "msw"
 import { describe, expect, it } from "vitest"
 
+import { DRAFTING_POLL_MS } from "@/entities/career-profile"
 import {
   apiErrorResponse,
   approvedState,
@@ -11,13 +12,43 @@ import {
   brightwaveSection,
   server,
   version,
+  type CareerSetupState,
 } from "@/shared/testing"
-import { confirmDialog, findDialog, findToast, openSignedIn } from "./career-setup-helpers"
+import { advance, confirmDialog, findDialog, findToast, openSignedIn } from "./career-setup-helpers"
 
 const DRAFT_NOTICE =
   "This is a draft. Nothing in it is used for documents or answers until you approve it. Check every fact: documents can only claim what's here."
 const FACT_5 = "Led a team of 5 frontend engineers at Brightwave Ltd, 2021–2024"
 const WRONG_FILE = "Upload a PDF or DOCX resume up to 5 MB."
+const FILE_BLAMED = "Couldn't draft a Career Profile from this file."
+const NO_TEXT =
+  "Couldn't draft a Career Profile from this file. It has no text the assistant can read, which usually means it's a scan or an image. Upload a PDF or DOCX with selectable text."
+const TOO_MANY_PAGES =
+  "This PDF has more than 20 pages, the limit for a resume, so nothing was sent. Upload a shorter version without portfolios or case studies."
+const TOO_MANY_CHARACTERS =
+  "This resume has more than 60,000 characters of text, so nothing was sent. Cut it down to the roles and facts you want employers to see, then upload it again."
+const DOCX_LIMITS =
+  "This Word file is too big to open safely once unpacked, so nothing was sent. Large images or embedded files usually cause this. Remove them or save it as a PDF, then upload it again."
+const PARSE_LIMITS =
+  "This file took too long to read, so nothing was sent. Save it again as a PDF from your word processor, then upload it again."
+const NO_VERIFIED_FACTS =
+  "Couldn't draft a Career Profile from this resume. Anthropic's reply had no facts the assistant could match to your resume text. Try again, or upload a version with plainer formatting."
+const PROVIDER_FAILED =
+  "Couldn't reach Anthropic to draft your Career Profile, so no draft was made. Your file is fine. Try again in a few minutes."
+const NOT_CONFIGURED =
+  "Resume drafting isn't set up on the server yet: the Anthropic API key is missing. Nothing was sent. Add the key to the server's environment, then try again."
+const STORAGE_FAILED = "Couldn't save your resume on the server. Nothing was sent to Anthropic. Try again later."
+const STORAGE_DETAIL =
+  "Your file is fine. The server's storage needs fixing, so another try may fail the same way until it is."
+const dropped = (d: number) =>
+  `The assistant left out ${d} fact(s) or heading(s) it couldn't match to your resume: the quoted text wasn't in your resume, or it didn't contain every number, date, title, employer and name they stated. If something from your resume is missing below, add it with Edit Career Profile.`
+
+const failedAttempt = (failureReason: NonNullable<CareerSetupState["drafting"]>["failureReason"]) => ({
+  status: "failed" as const,
+  filename: "ada-okafor-resume.pdf",
+  startedAt: "2026-10-18T09:00:00.000Z",
+  failureReason,
+})
 
 const resume = (name: string, bytes = 2048) => new File([new Uint8Array(bytes)], name)
 
@@ -40,7 +71,7 @@ describe("Career Profile (career-profile.feature)", () => {
 
   describe("@happy @ac-1.1 Uploading a resume drafts a Career Profile awaiting approval", () => {
     it("uploads the PDF as multipart, shows the drafting line, then version 1 as a draft with source quotes", async () => {
-      const { user, api } = openSignedIn("/profile", approvedState())
+      const { user, api } = openSignedIn("/profile", approvedState(), { fakeTimers: true })
 
       await user.upload(await waitForFileInput(), resume("ada-okafor-resume.pdf"))
 
@@ -50,7 +81,9 @@ describe("Career Profile (career-profile.feature)", () => {
       ])
 
       act(() => api.finishDrafting())
-      expect(await screen.findByText(DRAFT_NOTICE, {}, { timeout: 8000 })).toBeVisible()
+      // The next 5 s poll picks up the result.
+      await advance(DRAFTING_POLL_MS)
+      expect(await screen.findByText(DRAFT_NOTICE)).toBeVisible()
       const draft = screen.getByRole("region", { name: "Version 1" })
       expect(within(draft).getByText("Draft", { selector: '[data-slot="badge"]' })).toBeVisible()
       expect(within(draft).getByText(BRIGHTWAVE_FACT, { selector: "p" })).toBeVisible()
@@ -58,7 +91,7 @@ describe("Career Profile (career-profile.feature)", () => {
       expect(within(draft).getByText("cut checkout page load time by 38%")).toBeVisible()
       expect(within(draft).getByRole("button", { name: "Approve Career Profile" })).toBeVisible()
       expect(api.state.versions.map((v) => [v.version, v.status])).toEqual([[1, "draft"]])
-    }, 15000)
+    })
 
     it("accepts a DOCX resume too", async () => {
       const { user, api } = openSignedIn("/profile", approvedState())
@@ -78,7 +111,7 @@ describe("Career Profile (career-profile.feature)", () => {
     ])("refuses %s with C-VAL-PROFILE-1 and creates no Career Profile", async (name, bytes) => {
       const { api } = openSignedIn("/profile", approvedState())
       // A picker that ignores `accept` (drag and drop, "All files" in the OS dialog).
-      const user = userEvent.setup({ applyAccept: false })
+      const user = userEvent.setup({ applyAccept: false, delay: null })
 
       await user.upload(await waitForFileInput(), resume(name, bytes))
 
@@ -98,70 +131,306 @@ describe("Career Profile (career-profile.feature)", () => {
     })
   })
 
-  it("C-PROFILE-4 when drafting fails, with Try again to upload again", async () => {
-    const { user, api } = openSignedIn("/profile", approvedState())
-    api.failNextDraft()
+  describe("drafting failures (design-spec.r3 F1, failureReason table)", () => {
+    it("@sad @r4 Drafting that fails shows the failure state with \"Try again\"", async () => {
+      const { user, api } = openSignedIn("/profile", approvedState(), { fakeTimers: true })
+      api.failNextDraft("provider_error")
 
-    await user.upload(await waitForFileInput(), resume("ada-okafor-resume.pdf"))
-    await screen.findByText(/^Drafting your Career Profile/)
-    act(() => api.finishDrafting())
+      await user.upload(await waitForFileInput(), resume("ada-okafor-resume.pdf"))
+      await screen.findByText(/^Drafting your Career Profile/)
+      act(() => api.finishDrafting())
+      // The next 5 s poll picks up the result.
+      await advance(DRAFTING_POLL_MS)
 
-    expect(
-      await screen.findByText("Couldn't draft a Career Profile from this file.", {}, { timeout: 8000 })
-    ).toBeVisible()
-    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible()
-  }, 15000)
+      expect(await screen.findByText(PROVIDER_FAILED)).toBeVisible()
+      expect(screen.getByRole("button", { name: "Try again" })).toBeVisible()
+      expect(api.state.versions).toEqual([])
+    })
 
-  describe("QA-F2 (contract v1.2.0): the server can't store the resume", () => {
-    const UPLOAD_FAILED = "Couldn't upload your resume. Nothing changed. Try again."
-    const FILE_BLAMED = "Couldn't draft a Career Profile from this file."
+    it("@sad @r4 \"Try again\" after a drafting failure drafts the Career Profile", async () => {
+      const { user, api } = openSignedIn(
+        "/profile",
+        { ...approvedState(), drafting: failedAttempt("provider_error") },
+        { fakeTimers: true }
+      )
 
-    it("shows C-ERR-2 inline for 503 resume_storage_unavailable, not C-PROFILE-4, and the drop zone stays usable", async () => {
+      expect(await screen.findByText(PROVIDER_FAILED)).toBeVisible()
+      await user.click(screen.getByRole("button", { name: "Try again" }))
+      await user.upload(fileInput(), resume("ada-okafor-resume.pdf"))
+      await screen.findByText("Drafting your Career Profile from ada-okafor-resume.pdf…")
+      act(() => api.finishDrafting())
+      // The next 5 s poll picks up the result.
+      await advance(DRAFTING_POLL_MS)
+
+      expect(await screen.findByText(DRAFT_NOTICE)).toBeVisible()
+      expect(screen.queryByText(PROVIDER_FAILED)).not.toBeInTheDocument()
+      expect(api.state.versions.map((v) => [v.version, v.status])).toEqual([[1, "draft"]])
+    })
+
+    it("@sad @r4 Drafting that keeps no verified fact shows the failure state with \"Try again\"", async () => {
+      const { user, api } = openSignedIn("/profile", approvedState(), { fakeTimers: true })
+      api.failNextDraft("no_verified_facts")
+
+      await user.upload(await waitForFileInput(), resume("ada-okafor-resume.pdf"))
+      await screen.findByText(/^Drafting your Career Profile/)
+      act(() => api.finishDrafting())
+      // The next 5 s poll picks up the result.
+      await advance(DRAFTING_POLL_MS)
+
+      expect(await screen.findByText(NO_VERIFIED_FACTS)).toBeVisible()
+      expect(screen.getByRole("button", { name: "Try again" })).toBeVisible()
+      expect(api.state.versions).toEqual([])
+    })
+
+    it.each([
+      ["provider_error", PROVIDER_FAILED, "Try again"],
+      ["timed_out", PROVIDER_FAILED, "Try again"],
+      ["invalid_output", NO_VERIFIED_FACTS, "Try again"],
+      ["no_verified_facts", NO_VERIFIED_FACTS, "Try again"],
+      ["draft_exists", NO_VERIFIED_FACTS, "Try again"],
+      ["not_configured", NOT_CONFIGURED, "Try again"],
+      ["not_approved", "Approve Anthropic before uploading your resume.", "Choose resume"],
+    ] as const)("failureReason %s shows its copy and %s", async (failureReason, message, button) => {
+      openSignedIn("/profile", { ...approvedState(), drafting: failedAttempt(failureReason) })
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(message)
+      expect(screen.getByRole("button", { name: button })).toBeVisible()
+      // No drafting failure blames the file: C-PROFILE-4 is only for a refused upload.
+      expect(screen.queryByText(FILE_BLAMED)).not.toBeInTheDocument()
+    })
+  })
+
+  describe("storage failure (QA-O3, C-PROFILE-10 and C-PROFILE-10a)", () => {
+    it("@sad @r4 A storage failure shows the storage error and makes no Anthropic call", async () => {
       const { user, api } = openSignedIn("/profile", approvedState())
       api.failNextUploadStorage()
 
       await user.upload(await waitForFileInput(), resume("ada-okafor-resume.pdf"))
 
-      expect(await screen.findByRole("alert")).toHaveTextContent(UPLOAD_FAILED)
-      expect(screen.queryByText(FILE_BLAMED)).not.toBeInTheDocument()
+      const alert = await screen.findByRole("alert")
+      expect(alert).toHaveTextContent(STORAGE_FAILED)
+      expect(within(alert).getByText(STORAGE_DETAIL)).toBeVisible()
+      expect(screen.getByRole("button", { name: "Try again" })).toBeVisible()
+      expect(screen.queryByText(FILE_BLAMED, { exact: false })).not.toBeInTheDocument()
       expect(api.state.drafting).toMatchObject({ status: "failed", failureReason: "storage_error" })
       expect(api.state.versions).toEqual([])
-      expect(fileInput()).toBeEnabled()
 
-      // The next upload succeeds once storage works again; the refusal clears.
+      // Once storage works again, the next upload drafts and the error clears.
       await user.upload(fileInput(), resume("ada-okafor-resume.pdf"))
       expect(await screen.findByText("Drafting your Career Profile from ada-okafor-resume.pdf…")).toBeVisible()
-      expect(screen.queryByText(UPLOAD_FAILED)).not.toBeInTheDocument()
-      expect(api.requestsTo("POST", "/v1/career-profile/resume")).toHaveLength(2)
+      expect(screen.queryByText(STORAGE_FAILED)).not.toBeInTheDocument()
     })
 
-    it("shows C-ERR-2 with Try again for a failed attempt with failureReason storage_error", async () => {
+    it("@sad @r4 After a storage failure the failed attempt still shows the storage error with \"Try again\"", async () => {
+      openSignedIn("/profile", { ...approvedState(), drafting: failedAttempt("storage_error") })
+
+      const alert = await screen.findByRole("alert")
+      expect(alert).toHaveTextContent(STORAGE_FAILED)
+      expect(within(alert).getByText(STORAGE_DETAIL)).toBeVisible()
+      expect(screen.getByRole("button", { name: "Try again" })).toBeVisible()
+      expect(screen.queryByText(FILE_BLAMED, { exact: false })).not.toBeInTheDocument()
+    })
+  })
+
+  describe("@validation @r4 A resume that breaches a resume limit is refused with its reason and sent nowhere", () => {
+    it.each([
+      ["pages", TOO_MANY_PAGES],
+      ["characters", TOO_MANY_CHARACTERS],
+      ["docx_limits", DOCX_LIMITS],
+      ["parse_limits", PARSE_LIMITS],
+      ["no_text", NO_TEXT],
+    ] as const)("reason %s shows its refusal with \"Choose another file\"", async (reason, message) => {
+      const { user, api } = openSignedIn("/profile", approvedState())
+      api.refuseNextUpload(reason)
+
+      await user.upload(await waitForFileInput(), resume("ada-okafor-resume.pdf"))
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(message)
+      expect(screen.getByRole("button", { name: "Choose another file" })).toBeVisible()
+      expect(api.state.drafting).toBeNull()
+      expect(api.state.versions).toEqual([])
+    })
+
+    it("@r4 A refused resume names its reason, not only that drafting failed", async () => {
+      const { user, api } = openSignedIn("/profile", approvedState())
+      api.refuseNextUpload("pages")
+
+      await user.upload(await waitForFileInput(), resume("ada-okafor-resume.pdf"))
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(TOO_MANY_PAGES)
+      expect(screen.queryByText(FILE_BLAMED, { exact: false })).not.toBeInTheDocument()
+    })
+
+    it("falls back to C-PROFILE-4's first sentence when the API sends no reason", async () => {
+      const { user, api } = openSignedIn("/profile", approvedState())
+      api.refuseNextUpload()
+
+      await user.upload(await waitForFileInput(), resume("ada-okafor-resume.pdf"))
+
+      const alert = await screen.findByRole("alert")
+      expect(alert.textContent).toBe(FILE_BLAMED)
+      expect(screen.getByRole("button", { name: "Choose another file" })).toBeVisible()
+    })
+  })
+
+  describe("source quotes and dropped items (F1 step 3c, CR2-02)", () => {
+    const SECTION_QUOTE = "Brightwave Ltd, Senior Frontend Engineer, 2021-2024"
+    const FACT_QUOTE = "Led a team of 4 frontend engineers at Brightwave Ltd, 2021-2024"
+    const quotedSection = () => ({
+      ...brightwaveSection(),
+      sourceQuote: SECTION_QUOTE,
+      facts: [{ id: "fact-team", text: BRIGHTWAVE_FACT, sourceQuote: FACT_QUOTE }],
+    })
+
+    it("@happy @r4 Each section and each fact shows its source quote on review", async () => {
+      openSignedIn("/profile", { ...approvedState(), versions: [version(1, "draft", [quotedSection()])] })
+
+      const section = await screen.findByRole("region", { name: "Senior Frontend Engineer" })
+      const quotes = within(section).getAllByRole("figure")
+      expect(quotes).toHaveLength(2)
+      // The figure's name is the visible label, and the quote follows it.
+      expect(quotes[0]).toHaveAccessibleName("From your resume")
+      expect(quotes[0]).toHaveTextContent(`From your resume${SECTION_QUOTE}`)
+      expect(quotes[1]).toHaveAccessibleName("From your resume")
+      expect(quotes[1]).toHaveTextContent(`From your resume${FACT_QUOTE}`)
+      // The heading's quote sits with the heading, before the facts.
+      expect(within(section).getByRole("heading", { name: "Senior Frontend Engineer" }).compareDocumentPosition(quotes[0]))
+        .toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      expect(within(section).queryByText("Written by you")).not.toBeInTheDocument()
+      // No sr-only duplicate of the label is read out.
+      expect(within(section).queryByText(/From your resume:/)).not.toBeInTheDocument()
+      // No "Check this" badges: unsupported facts are dropped, never flagged.
+      expect(screen.queryByText(/Check this/i)).not.toBeInTheDocument()
+    })
+
+    it("@happy @r4 A fact the Candidate writes or edits shows \"Written by you\" where the quote would be", async () => {
+      const { user } = openSignedIn("/profile", { ...approvedState(), versions: [version(1, "approved", [quotedSection()])] })
+
+      await user.click(await screen.findByRole("button", { name: "Edit Career Profile" }))
+      const field = screen.getByRole("textbox", { name: "Senior Frontend Engineer at Brightwave Ltd, fact 1" })
+      await user.clear(field)
+      await user.type(field, FACT_5)
+      await user.click(screen.getByRole("button", { name: "Save draft" }))
+
+      await screen.findByText(/^Version 2 is a draft\./)
+      const fact = screen.getByText(FACT_5, { selector: "p" }).closest("li") as HTMLElement
+      expect(within(fact).getByText("Written by you")).toBeVisible()
+      expect(within(fact).queryByRole("figure")).not.toBeInTheDocument()
+      // The section heading kept its quote.
+      expect(screen.getByRole("region", { name: "Senior Frontend Engineer" })).toHaveTextContent(SECTION_QUOTE)
+    })
+
+    it("shows \"Written by you\" for a heading with no quote", async () => {
       openSignedIn("/profile", {
         ...approvedState(),
-        drafting: {
-          status: "failed",
-          filename: "cv.pdf",
-          startedAt: "2026-10-18T09:00:00.000Z",
-          failureReason: "storage_error",
-        },
+        versions: [version(1, "draft", [{ ...quotedSection(), sourceQuote: null }])],
       })
 
-      expect(await screen.findByRole("alert")).toHaveTextContent(UPLOAD_FAILED)
-      expect(screen.queryByText(FILE_BLAMED)).not.toBeInTheDocument()
-      expect(screen.getByRole("button", { name: "Try again" })).toBeVisible()
+      const section = await screen.findByRole("region", { name: "Senior Frontend Engineer" })
+      expect(within(section).getAllByText("Written by you")).toHaveLength(1)
+      expect(within(section).getAllByRole("figure")).toHaveLength(1)
     })
 
-    it.each(["not_approved", "not_configured", "provider_error", "invalid_output", "no_verified_facts", "timed_out"] as const)(
-      "keeps C-PROFILE-4 for failureReason %s",
-      async (failureReason) => {
-        openSignedIn("/profile", {
-          ...approvedState(),
-          drafting: { status: "failed", filename: "cv.pdf", startedAt: "2026-10-18T09:00:00.000Z", failureReason },
-        })
+    it("@sad @r4 A drafted fact whose quote is not in the resume is dropped and counted", async () => {
+      const { user, api } = openSignedIn("/profile", approvedState(), { fakeTimers: true })
+      api.draftNextWith([quotedSection()], 1)
 
-        expect(await screen.findByRole("alert")).toHaveTextContent(FILE_BLAMED)
-      }
-    )
+      await user.upload(await waitForFileInput(), resume("ada-okafor-resume.pdf"))
+      await screen.findByText(/^Drafting your Career Profile/)
+      act(() => api.finishDrafting())
+      // The next 5 s poll picks up the result.
+      await advance(DRAFTING_POLL_MS)
+
+      const notice = await screen.findByText(DRAFT_NOTICE)
+      const line = screen.getByText(dropped(1))
+      expect(line).toBeVisible()
+      // Under the draft notice, in reading order, and not announced as an alert.
+      expect(notice.compareDocumentPosition(line)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      expect(line.closest('[role="alert"],[role="status"]')).toBeNull()
+      for (const quote of screen.getAllByRole("figure")) expect(quote).toHaveAccessibleName("From your resume")
+    })
+
+    it("@sad @r4 A drafted section whose own quote is not in the resume is dropped with all its facts", async () => {
+      openSignedIn("/profile", {
+        ...approvedState(),
+        versions: [{ ...version(1, "draft", [quotedSection()]), droppedFactCount: 2 }],
+      })
+
+      expect(await screen.findByText(dropped(2))).toBeVisible()
+    })
+
+    it("@happy @r4 A version with 0 dropped facts shows no dropped line", async () => {
+      openSignedIn("/profile", { ...approvedState(), versions: [version(1, "draft", [quotedSection()])] })
+
+      await screen.findByText(DRAFT_NOTICE)
+      expect(screen.queryByText(/^The assistant left out/)).not.toBeInTheDocument()
+    })
+
+    it("shows the dropped line under a later draft's notice too", async () => {
+      openSignedIn("/profile", {
+        ...approvedState(),
+        versions: [version(1, "approved"), { ...version(2, "draft"), droppedFactCount: 3 }],
+      })
+
+      expect(await screen.findByText(dropped(3))).toBeVisible()
+    })
+
+    it("shows the dropped line in the read-only view of that version, and not for one with 0", async () => {
+      const { user } = openSignedIn("/profile?version=1", {
+        ...approvedState(),
+        versions: [{ ...version(1, "replaced"), droppedFactCount: 4 }, version(2, "approved")],
+      })
+
+      const view = await screen.findByRole("region", { name: "Version 1" })
+      expect(await within(view).findByText(dropped(4))).toBeVisible()
+
+      await user.click(within(view).getByRole("link", { name: "Back to Career Profile" }))
+      await user.click(await screen.findByRole("link", { name: "Version 2" }))
+      const view2 = await screen.findByRole("region", { name: "Version 2" })
+      await within(view2).findByText(BRIGHTWAVE_FACT, { selector: "p" })
+      expect(within(view2).queryByText(/^The assistant left out/)).not.toBeInTheDocument()
+    })
+  })
+
+  describe("upload refused by a state rule", () => {
+    it("503 ai_provider_not_configured shows C-PROFILE-12", async () => {
+      const { user } = openSignedIn("/profile", approvedState())
+      server.use(http.post("/v1/career-profile/resume", () => apiErrorResponse("ai_provider_not_configured")))
+
+      await user.upload(await waitForFileInput(), resume("ada-okafor-resume.pdf"))
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(NOT_CONFIGURED)
+    })
+
+    it("409 resume_drafting_in_progress shows C-PROFILE-14 with the filename once the page catches up", async () => {
+      const { user, api } = openSignedIn("/profile", approvedState())
+      server.use(
+        http.post("/v1/career-profile/resume", () => {
+          // Another tab started drafting a moment ago.
+          api.state.drafting = { status: "drafting", filename: "cv-2026.pdf", startedAt: new Date().toISOString(), failureReason: null }
+          return apiErrorResponse("resume_drafting_in_progress")
+        })
+      )
+
+      await user.upload(await waitForFileInput(), resume("ada-okafor-resume.pdf"))
+
+      expect(await screen.findByText("Drafting your Career Profile from cv-2026.pdf…")).toBeVisible()
+    })
+
+    it("409 career_profile_draft_exists shows C-PROFILE-15 with \"Go to the draft\"", async () => {
+      const { user, api } = openSignedIn("/profile", approvedState())
+      server.use(
+        http.post("/v1/career-profile/resume", () => {
+          api.state.versions.push(version(1, "draft"))
+          return apiErrorResponse("career_profile_draft_exists")
+        })
+      )
+
+      await user.upload(await waitForFileInput(), resume("ada-okafor-resume.pdf"))
+
+      // The refetch brings the draft in, so the page shows it and the drop zone goes away.
+      expect(await screen.findByText(DRAFT_NOTICE)).toBeVisible()
+    })
   })
 
   it("shows C-ERR-4 when drafting runs past the polling limit", async () => {
@@ -261,6 +530,23 @@ describe("Career Profile (career-profile.feature)", () => {
         { id: "fact-team", text: BRIGHTWAVE_FACT },
         { text: "Mentored 3 junior engineers" },
       ])
+    })
+
+    it("a save refused while drafting runs shows C-PROFILE-14 as a toast and keeps the edits", async () => {
+      const { user, api } = openSignedIn("/profile", { ...approvedState(), versions: [version(1, "approved")] })
+      server.use(http.put("/v1/career-profile/draft", () => apiErrorResponse("resume_drafting_in_progress")))
+
+      await user.click(await screen.findByRole("button", { name: "Edit Career Profile" }))
+      const field = screen.getByRole("textbox", { name: "Senior Frontend Engineer at Brightwave Ltd, fact 1" })
+      await user.clear(field)
+      await user.type(field, FACT_5)
+      await user.click(screen.getByRole("button", { name: "Save draft" }))
+
+      expect(
+        await findToast("Your Career Profile is still being drafted. Wait for it to finish, then try again.")
+      ).toBeVisible()
+      expect(screen.getByRole("textbox", { name: "Senior Frontend Engineer at Brightwave Ltd, fact 1" })).toHaveValue(FACT_5)
+      expect(api.state.versions).toHaveLength(1)
     })
 
     it("Cancel leaves edit mode without saving", async () => {
@@ -423,26 +709,40 @@ describe("Career Profile (career-profile.feature)", () => {
       expect(within(view).queryByRole("button", { name: /Approve|Edit|Discard/ })).not.toBeInTheDocument()
     })
 
-    it("shows Not found for a version that doesn't exist", async () => {
-      openSignedIn("/profile?version=9", { ...approvedState(), versions: [version(1, "approved")] })
+    it("shows C-PROFILE-16 for a version that doesn't exist, with a way back", async () => {
+      const { user, currentPath } = openSignedIn("/profile?version=9", { ...approvedState(), versions: [version(1, "approved")] })
 
-      expect(await screen.findByText("Not found")).toBeVisible()
+      expect(await screen.findByRole("heading", { name: "Version not found" })).toBeVisible()
+      expect(screen.getByText("Career Profile version 9 doesn't exist.")).toBeVisible()
+      await user.click(screen.getByRole("link", { name: "Back to Career Profile" }))
+      expect(currentPath()).toBe("/profile")
     })
   })
 
   it("shows C-ERR-1 with Try again when the profile fails to load", async () => {
-    const { user } = openSignedIn("/profile", approvedState())
+    const { user } = openSignedIn("/profile", approvedState(), { fakeTimers: true })
     let isDown = true
-    server.use(http.get("/v1/career-profile", () => (isDown ? apiErrorResponse("service_unavailable") : undefined)))
+    let attempts = 0
+    server.use(
+      http.get("/v1/career-profile", () => {
+        attempts += 1
+        return isDown ? apiErrorResponse("service_unavailable") : undefined
+      })
+    )
 
-    // 5xx is retried twice (1 s, then 2 s) before the page shows the error.
-    const retry = await screen.findByRole("button", { name: "Try again" }, { timeout: 8000 })
+    // 5xx is retried twice, after React Query's 1 s and 2 s backoff, before the page shows the error.
+    await waitFor(() => expect(attempts).toBe(1))
+    await advance(1000)
+    await waitFor(() => expect(attempts).toBe(2))
+    await advance(2000)
+    const retry = await screen.findByRole("button", { name: "Try again" })
     expect(screen.getByText("Couldn't load this page.")).toBeVisible()
+    expect(attempts).toBe(3)
     isDown = false
     await user.click(retry)
 
     expect(await screen.findByRole("button", { name: "Choose resume" })).toBeVisible()
-  }, 15000)
+  })
 
   it("marks the Career Profile nav item Draft until a version is approved", async () => {
     openSignedIn("/profile", { ...approvedState(), versions: [version(1, "draft")] })

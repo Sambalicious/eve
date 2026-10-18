@@ -55,8 +55,9 @@ function AnswerRow({ answer, onEdit, onDelete }: { answer: ApprovedAnswer; onEdi
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="text-sm font-medium [overflow-wrap:anywhere]">{label}</span>
         <span className="text-sm whitespace-pre-line [overflow-wrap:anywhere]">{answer.value}</span>
-        {/* OPEN[designer]: "Last edited" label is from the inventory, not the catalogue */}
-        <span className="text-xs text-muted-foreground tabular-nums">Last edited {formatWatDate(answer.updatedAt)}</span>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {approvedAnswerCopy.lastEdited(formatWatDate(answer.updatedAt))}
+        </span>
       </div>
       <div className="flex shrink-0 gap-1">
         <Button variant="ghost" size="sm" aria-label={`${approvedAnswerCopy.edit} ${label}`} onClick={onEdit}>

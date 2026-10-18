@@ -35,6 +35,12 @@ export interface ProfileVersionSummary {
 
 export interface ProfileVersion extends ProfileVersionSummary {
   readonly sections: readonly ProfileSection[]
+  /**
+   * Facts and headings the backend left out of this version when drafting it:
+   * quote not in the resume, or quote not supporting the text. A dropped
+   * heading's facts are each counted (contract v1.3.0). Shown as C-PROFILE-23.
+   */
+  readonly droppedFactCount: number
 }
 
 /** The latest resume drafting attempt, while it runs or after it failed. */

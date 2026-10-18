@@ -2,8 +2,12 @@ import { Injectable, type OnApplicationBootstrap, type OnApplicationShutdown } f
 
 import { Heartbeat } from "../shared/heartbeat.js"
 
-/** In the container's tmp; written by the worker, read by `worker-healthcheck.cli.js`. */
-export const WORKER_HEARTBEAT_FILE = "/tmp/worker-heartbeat"
+/**
+ * In a directory the image creates for the runtime user (node:node 0700), not the
+ * shared /tmp (SEC-211). Written by the worker, read by `worker-healthcheck.cli.js`.
+ */
+export const WORKER_HEARTBEAT_DIR = "/app/run"
+export const WORKER_HEARTBEAT_FILE = `${WORKER_HEARTBEAT_DIR}/worker-heartbeat`
 export const WORKER_HEARTBEAT_INTERVAL_MS = 5_000
 export const WORKER_HEARTBEAT_MAX_AGE_MS = 30_000
 

@@ -1,48 +1,49 @@
 import { useState } from "react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
-
-import { careerProfileCopy, careerProfileQueryKey, uploadResume } from "@/entities/career-profile"
-import { ensureCsrfToken } from "@/entities/session"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ApiErrorCode } from "@job-assistant/contracts"
 
+import {
+  careerProfileQueryKey,
+  careerProfileQueryOptions,
+  uploadRefusalProblem,
+  uploadResume,
+  type ResumeProblem,
+  type UploadRefusal,
+} from "@/entities/career-profile"
+import { ensureCsrfToken } from "@/entities/session"
 import { ApiError } from "@/shared/api"
-import { actionFailedMessage } from "@/shared/lib/action-failed"
 import { isAcceptableResume } from "./resume-file"
 
-/**
- * Refusals the backend returns for a rule, shown inline next to the drop zone
- * (design-spec, Errors). The catalogue has copy for the first three. The
- * others have no design copy, so the contract's exact message is shown
- * (OPEN[designer] in the frontend report).
- *
- * `resume_storage_unavailable` (503, contract v1.2.0) has no design copy either.
- * It is a 5xx action failure, so it keeps the generic C-ERR-2 below rather
- * than the contract message (OPEN[designer] in the frontend rerun report).
- */
-const UPLOAD_REFUSALS: Partial<Record<ApiErrorCode, string>> = {
-  resume_file_invalid: careerProfileCopy.wrongFile,
-  payload_too_large: careerProfileCopy.wrongFile,
-  unsupported_media_type: careerProfileCopy.wrongFile,
-  ai_provider_not_approved: careerProfileCopy.uploadDisabled,
-  resume_unreadable: careerProfileCopy.draftingFailed,
+/** Contract error codes the drop zone explains with its own copy (design-spec.r3 F1). */
+const REFUSAL_KINDS: Partial<Record<ApiErrorCode, UploadRefusal["kind"]>> = {
+  resume_file_invalid: "wrong_file",
+  payload_too_large: "wrong_file",
+  unsupported_media_type: "wrong_file",
+  resume_storage_unavailable: "storage_unavailable",
+  ai_provider_not_approved: "not_approved",
+  ai_provider_not_configured: "not_configured",
+  resume_drafting_in_progress: "drafting_in_progress",
+  career_profile_draft_exists: "draft_exists",
 }
-const CONTRACT_MESSAGE_REFUSALS: readonly ApiErrorCode[] = [
-  "ai_provider_not_configured",
-  "career_profile_draft_exists",
-  "resume_drafting_in_progress",
-]
 
-/** Sends a resume for drafting. Other failures show C-ERR-2 inline, where the Candidate is looking. */
-export function useUploadResume() {
+/**
+ * Sends a resume for drafting. Every failure stays inline under the drop zone,
+ * including 5xx (design-spec.r3 Errors, resume upload exception). The hook
+ * keeps what was refused and turns it into copy against the latest profile, so
+ * C-PROFILE-15 names the draft once the 409's refetch brings it in.
+ */
+export function useUploadResume(): { upload: (file: File) => void; isUploading: boolean; refusal: ResumeProblem | null } {
   const queryClient = useQueryClient()
-  const [refusal, setRefusal] = useState<string | null>(null)
+  const [refusal, setRefusal] = useState<UploadRefusal | null>(null)
+  const { data: profile } = useQuery(careerProfileQueryOptions())
 
   const mutation = useMutation({
     mutationFn: async (file: File) => uploadResume(file, await ensureCsrfToken(queryClient)),
     onMutate: () => setRefusal(null),
     onSuccess: (profile) => queryClient.setQueryData(careerProfileQueryKey, profile),
     onError: (error) => {
-      setRefusal(refusalMessage(error))
+      setRefusal(toUploadRefusal(error))
+      // A state refusal means the page is stale: refetch so C-PROFILE-14 and C-PROFILE-15 can name the filename or draft.
       if (error instanceof ApiError && error.status === 409) {
         void queryClient.invalidateQueries({ queryKey: careerProfileQueryKey })
       }
@@ -51,19 +52,22 @@ export function useUploadResume() {
 
   const upload = (file: File) => {
     if (!isAcceptableResume(file)) {
-      setRefusal(careerProfileCopy.wrongFile)
+      setRefusal({ kind: "wrong_file" })
       return
     }
     mutation.mutate(file)
   }
 
-  return { upload, isUploading: mutation.isPending, refusal }
+  return {
+    upload,
+    isUploading: mutation.isPending,
+    refusal: refusal && uploadRefusalProblem(refusal, profile),
+  }
 }
 
-function refusalMessage(error: unknown): string {
-  if (!(error instanceof ApiError) || error.code === null) return actionFailedMessage("upload your resume")
-  const mapped = UPLOAD_REFUSALS[error.code]
-  if (mapped) return mapped
-  if (CONTRACT_MESSAGE_REFUSALS.includes(error.code)) return error.message
-  return actionFailedMessage("upload your resume")
+export function toUploadRefusal(error: unknown): UploadRefusal {
+  if (!(error instanceof ApiError) || error.code === null) return { kind: "failed", action: "upload your resume" }
+  if (error.code === "resume_unreadable") return { kind: "unreadable", reason: error.reason }
+  const kind = REFUSAL_KINDS[error.code]
+  return kind && kind !== "unreadable" && kind !== "failed" ? { kind } : { kind: "failed", action: "upload your resume" }
 }
