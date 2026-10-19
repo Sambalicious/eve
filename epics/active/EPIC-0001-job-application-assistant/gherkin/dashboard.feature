@@ -2,15 +2,17 @@
 # r2 (closes OQ-G7): ADR 0007 — sign in with Google, accepted only for the Google account bound to the
 #     Candidate at installation; server-side session with a 14-day idle expiry; email links carry no token.
 #     Sign-in copy C-AUTH-0..3 from design-spec.r1.md.
+# r5: prd.r4.md AC 9.2 removes Unmatched Messages from the MVP dashboard. The only email credential is the
+#     Gmail SMTP app password, held in the server environment (AC 7.6); there is no Gmail token.
 
 Feature: Private dashboard
   As the Candidate
-  I want a private dashboard for settings, documents, Blocked Applications, Unmatched Messages, history, and manual Outcomes
+  I want a private dashboard for settings, documents, Blocked Applications, Uncertain Submissions, history, and manual Outcomes
   So that I can manage everything in one place
 
   # ── Happy path ──────────────────────────────────────────────
 
-  @happy @ac-9.2
+  @happy @ac-9.2 @r5
   Scenario Outline: The authenticated dashboard shows each area
     Given the Candidate is signed in to the dashboard with their Google account
     When the Candidate opens "<area>"
@@ -23,8 +25,13 @@ Feature: Private dashboard
       | documents             |
       | Blocked Applications  |
       | Uncertain Submissions |
-      | Unmatched Messages    |
       | Application history   |
+
+  @happy @ac-9.2 @r5
+  Scenario: The MVP dashboard has no Unmatched Messages area
+    Given the Candidate is signed in to the dashboard with their Google account
+    When the Candidate opens the navigation
+    Then the navigation lists no "Unmatched Messages" area
 
   @happy @ac-9.2
   Scenario: The dashboard shows today's automatic submission count against the cap
@@ -81,7 +88,7 @@ Feature: Private dashboard
 
   # ── Permission ──────────────────────────────────────────────
 
-  @permission @ac-9.1
+  @permission @ac-9.1 @r5
   Scenario Outline: Unauthenticated requests receive no data
     Given the request is not authenticated
     When the request asks for "<area>"
@@ -94,15 +101,14 @@ Feature: Private dashboard
       | Career Profile        |
       | documents             |
       | Blocked Applications  |
-      | Unmatched Messages    |
       | Application history   |
       | Approved Answers      |
 
-  @permission @ac-9.1
+  @permission @ac-9.1 @ac-7.6 @r5
   Scenario: The dashboard holds no credentials
     Given the dashboard application bundle is built for deployment
     When the bundle is inspected for secrets
-    Then it contains no AI provider key, Gmail token, email service credential, or hosting credential
+    Then it contains no AI provider key, SMTP app password, or hosting credential
 
   @permission @ac-9.1 @r2
   Scenario: A Google account other than the Candidate's is refused

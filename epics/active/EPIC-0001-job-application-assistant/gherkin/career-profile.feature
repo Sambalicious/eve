@@ -18,7 +18,7 @@
 #       case, spacing). Rephrasing is allowed. An unsupported fact or heading is dropped and counted
 #       (r4b, see below). A quote copied from an instruction line inside the resume (SEC-203 case B) can contain every
 #       name the invented fact uses, so this rule does not catch it; the Candidate's review of each
-#       fact beside its quote is the remaining control (OPEN[product-manager], not asserted).
+#       fact beside its quote is the control (closed in r5 by prd.r4.md AC 10.6, not asserted).
 #     - Resume limits: PDF at most 20 pages, extracted text at most 60,000 characters, plus the DOCX
 #       limits in api-contract.md v1.2.1. The refusal names the reason: too many pages, too long, or
 #       unreadable.
@@ -39,6 +39,21 @@
 #       edited text: C-PROFILE-Q2 "Written by you".
 #     - Salary, first match wins: C-VAL-SAL-1 (empty or not a number), C-VAL-SAL-2 (zero or negative),
 #       C-VAL-SAL-3 (more than 2 decimals), C-VAL-SAL-4 (over 100,000,000).
+# r5: prd.r4.md. New @r5 tags use r4 AC numbering (1.4 is the first-draft rule).
+#     - OQ-D8 (AC 1.4): the first drafted Career Profile is approved as drafted; it offers no edit before
+#       approval, and edits after approval create version 2. Once a Career Profile exists the resume
+#       cannot be replaced to redraft it.
+#     - draft_exists (QA-2B-03, api-contract.md v1.3.0): when a draft is saved while a resume is being
+#       drafted, the resume isn't used. The draft view shows C-PROFILE-17 (info, not an error) with
+#       "Discard draft", which opens C-CONFIRM-17. The notice goes when the draft is discarded or
+#       approved, or a new upload starts. Discarding a first draft leaves no Career Profile, so uploading
+#       again is allowed under OQ-D8. OPEN[product-manager]: with no Career Profile yet, a draft save
+#       during the first drafting is an edit before approval, which AC 1.4 rules out; the backend still
+#       accepts it (CR2-06 race), so the scenario states the save was accepted and asserts the notice.
+#     - SEC-213: a capitalised title, skill or employer that opens a fact or follows a colon (or a period)
+#       is a claim like any other and must appear in the quote; it is dropped and counted otherwise. A
+#       common opening verb such as "Led" or "Built" is not a claim, so a supported fact that starts with
+#       one is kept.
 # AC 1.2 (AI provider approval) lives in data-retention-and-privacy.feature.
 # AC 1.6 (existing applications) lives in daily-cap-and-duplicates.feature and activation-gate.feature.
 # AC 1.7 (Job Source verification) lives in discovery.feature.
@@ -326,6 +341,112 @@ Feature: Career Profile and Approved Answers setup
       | Engineering Manager      | Brightwave Ltd | 2021-2024 | title    |
       | Senior Frontend Engineer | Brightwave Inc | 2021-2024 | employer |
       | Senior Frontend Engineer | Brightwave Ltd | 2019-2024 | dates    |
+
+  # ── SEC-213: claims at a sentence start or after a colon (r5) ─
+
+  @sad @ac-1.1 @r5
+  Scenario Outline: An invented claim at a sentence start or after a colon is dropped and counted
+    Given no Career Profile exists
+    And the quote "<quote>" appears in the resume "ada-okafor-resume.pdf"
+    And the drafting model proposes 5 facts, one of them "<fact>" quoting "<quote>"
+    When the Candidate uploads the resume "ada-okafor-resume.pdf"
+    Then the fact "<fact>" is not in the draft
+    And the draft records 1 dropped fact
+    And the draft shows "The assistant left out 1 fact(s) or heading(s) it couldn't match to your resume: the quoted text wasn't in your resume, or it didn't contain every number, date, title, employer and name they stated. If something from your resume is missing below, add it with Edit Career Profile."
+
+    Examples:
+      | fact                                                                           | quote                                                           | position       | invented |
+      | Director of 4 frontend engineers at Brightwave Ltd, 2021-2024                  | Led a team of 4 frontend engineers at Brightwave Ltd, 2021-2024 | sentence start | title    |
+      | Kubernetes clusters run by a team of 4 frontend engineers at Brightwave Ltd    | Led a team of 4 frontend engineers at Brightwave Ltd, 2021-2024 | sentence start | skill    |
+      | Employer: Google                                                               | Led a team of 4 frontend engineers at Brightwave Ltd, 2021-2024 | after a colon  | employer |
+      | Led a team of 4 frontend engineers at Brightwave Ltd. Google acquired the team | Led a team of 4 frontend engineers at Brightwave Ltd, 2021-2024 | after a period | employer |
+
+  @happy @ac-1.1 @r5
+  Scenario Outline: A supported fact that opens with a common verb is kept
+    Given no Career Profile exists
+    And the quote "<quote>" appears in the resume "ada-okafor-resume.pdf"
+    And the drafting model proposes the fact "<fact>" quoting "<quote>"
+    When the Candidate uploads the resume "ada-okafor-resume.pdf"
+    Then the draft contains the fact "<fact>"
+    And the draft records 0 dropped facts
+
+    Examples:
+      | fact                                                  | quote                                                             |
+      | Led 4 frontend engineers at Brightwave Ltd, 2021-2024 | Led a team of 4 frontend engineers at Brightwave Ltd, 2021-2024   |
+      | Built a React merchant dashboard at Brightwave Ltd    | Built a React and TypeScript merchant dashboard at Brightwave Ltd |
+      | Mentored 6 junior developers                          | Mentored 6 junior developers across two squads                    |
+      | Stack: React and TypeScript                           | Built a React and TypeScript merchant dashboard at Brightwave Ltd |
+
+  # ── Resume not used because edits were saved first (r5) ─────
+
+  @sad @ac-1.1 @r5
+  Scenario: A draft saved while the resume is being drafted means the resume isn't used
+    Given no Career Profile exists
+    And the Candidate uploaded the resume "ada-okafor-resume.pdf" and drafting is in progress
+    When a Career Profile draft save from the Candidate is accepted before drafting finishes
+    And drafting finishes
+    Then Career Profile version 1 holds the Candidate's saved draft
+    And no fact drafted from "ada-okafor-resume.pdf" is in version 1
+    And the draft view shows "Your resume ada-okafor-resume.pdf wasn't used, because you saved edits first. To draft from the resume instead, discard this draft and upload the resume again." with the action "Discard draft"
+    And the page shows no drafting failure alert
+
+  @sad @ac-1.1 @r5
+  Scenario: The resume-not-used notice is still shown after a reload
+    Given Career Profile version 1 is a draft the Candidate saved while "ada-okafor-resume.pdf" was being drafted
+    When the Candidate reloads the Career Profile page
+    Then the draft view shows "Your resume ada-okafor-resume.pdf wasn't used, because you saved edits first. To draft from the resume instead, discard this draft and upload the resume again." with the action "Discard draft"
+
+  @happy @ac-1.1 @r5
+  Scenario: "Discard draft" on the resume-not-used notice lets the Candidate draft from the resume
+    Given Career Profile version 1 is a draft the Candidate saved while "ada-okafor-resume.pdf" was being drafted
+    When the Candidate selects "Discard draft" on the notice and confirms the dialog "Discard draft version 1?"
+    Then no Career Profile version exists
+    And the notice "Your resume ada-okafor-resume.pdf wasn't used" is no longer shown
+    And the Candidate can upload the resume "ada-okafor-resume.pdf" again
+
+  @happy @ac-1.1 @r5
+  Scenario Outline: The resume-not-used notice goes away
+    Given Career Profile version 1 is a draft the Candidate saved while "ada-okafor-resume.pdf" was being drafted
+    When <action>
+    Then the notice "Your resume ada-okafor-resume.pdf wasn't used" is no longer shown
+
+    Examples:
+      | action                                                                                  |
+      | the Candidate approves the draft and confirms the dialog "Approve your Career Profile?" |
+      | the Candidate discards the draft and uploads "ada-okafor-resume.pdf" again              |
+
+  @boundary @ac-1.1 @r5
+  Scenario: The resume-not-used notice without a stored filename
+    Given Career Profile version 1 is a draft the Candidate saved while a resume with no stored filename was being drafted
+    When the Candidate opens the Career Profile page
+    Then the draft view shows "Your resume wasn't used, because you saved edits first. To draft from the resume instead, discard this draft and upload the resume again." with the action "Discard draft"
+
+  # ── First draft and resume replacement (r5, OQ-D8) ──────────
+
+  @sad @ac-1.4 @r5
+  Scenario: The first drafted Career Profile offers no edit before approval
+    Given a draft Career Profile version 1 was drafted from the resume "ada-okafor-resume.pdf"
+    And no Career Profile version is approved
+    When the Candidate opens the Career Profile
+    Then "Approve Career Profile" is offered
+    And no "Edit Career Profile" action is offered
+
+  @sad @ac-1.4 @r5
+  Scenario: An approved Career Profile cannot be redrafted from a new resume
+    Given Career Profile version 1 is approved
+    And no draft version exists
+    When the Candidate opens the Career Profile
+    Then no resume upload is offered
+    And "Edit Career Profile" is offered
+
+  @sad @ac-1.4 @r5
+  Scenario: A resume upload while a draft version exists is refused
+    Given Career Profile version 1 is approved
+    And Career Profile version 2 is a draft
+    When a resume upload for "ada-okafor-resume-2026.pdf" is attempted
+    Then the upload is refused with "You already have draft version 2. Approve or discard it before uploading a new resume." and the link "Go to the draft"
+    And no request is sent to Anthropic
+    And Career Profile version 2 is unchanged
 
   # ── Validation ──────────────────────────────────────────────
 

@@ -11,13 +11,14 @@
 #     missing). Candidate decision (r3, 2026-10-17) "a sample that counted toward the Activation Gate's
 #     five as an Uncertain Submission stops counting if the Candidate later marks it 'not submitted'."
 #     Resolves design-spec OQ-D19. design-spec.r2.md has no copy for the count dropping, so those
-#     scenarios assert the count and the gate state, not a message (OPEN[designer]). Before the gate
-#     passes nothing is submitted automatically, so what the "fresh attempt" means for a sample marked
-#     not submitted is not defined and is not asserted (OPEN[product-manager]).
+#     scenarios assert the count and the gate state, not a message. (Both r4 open items are closed: the
+#     copy arrived in design-spec.r3.md, and the attempt question is answered in r5 below.)
 # r4b: copy from design-spec.r3.md F2: a sample's "Mark not submitted" opens C-CONFIRM-8s (not
 #     C-CONFIRM-8), the toast is C-SAMPLE-11 (before-gate or after-gate form, not C-UNC-3), the status
 #     line is C-UNC-10, and the Approved-tab row shows C-SAMPLE-12 with the "Doesn't count" badge.
 #     C-UNC-10 promises no further attempt (design default for OQ-D23); no retry is asserted either way.
+# r5: prd.r4.md AC 2.6 and Candidate decision (r4, OQ-D23): "a sample marked 'not submitted' before the gate
+#     passes gets no further attempt. The assistant never sends it again on its own." Now asserted.
 
 Feature: Activation Gate
   As the Candidate
@@ -293,6 +294,22 @@ Feature: Activation Gate
     When the Candidate marks the Application for requisition "R-2003" "confirmed" and confirms the dialog "Mark as confirmed?"
     Then the approved sample count is still 3
     And the Application for requisition "R-2003" is a Confirmed Submission
+
+  @sad @ac-2.6 @ac-6.14 @r5
+  Scenario Outline: A sample marked not submitted before the gate passes gets no further attempt
+    Given the Activation Gate has not passed
+    And the approved sample for requisition "R-2003" at "Initech" was an Uncertain Submission
+    And the Candidate marked it "not submitted" on "2026-10-20"
+    When <event>
+    Then no submission attempt starts for requisition "R-2003"
+    And the Application for requisition "R-2003" is not queued for automatic submission
+
+    Examples:
+      | event                                                             |
+      | the submission job runs on "2026-10-21"                           |
+      | the Activation Gate passes on "2026-10-22"                        |
+      | the Candidate turns automatic submission on after the gate passes |
+      | the Candidate turns the global pause off after a global pause     |
 
   @sad @ac-2.1 @r4
   Scenario: The not-submitted dialog for a sample says the count will drop before the Candidate confirms

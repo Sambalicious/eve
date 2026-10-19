@@ -18,6 +18,7 @@
 #     design-spec.r2.md ("They're queued and sent after the pause ends.") assumes evaluation during
 #     the pause, so it is not asserted (OPEN[designer]). Discovery-side scenarios live in
 #     discovery.feature.
+# r5: prd.r4.md AC 10.1 removes Gmail processing from the paused activities.
 
 Feature: Monthly cost ceiling
   As the Candidate
@@ -199,14 +200,14 @@ Feature: Monthly cost ceiling
     Then the global pause is on
     And the cost pause is on
 
-  @sad @ac-10.2 @ac-10.1 @r2
+  @sad @ac-10.2 @ac-10.1 @r2 @r5
   Scenario: The cost pause clearing on the 1st does not clear the global pause
     Given the global pause is on
     And paid automation was paused for the cost ceiling on "2026-10-25"
     When the time reaches "2026-11-01T00:00:00+01:00"
     Then the cost pause is off
     And the global pause is on
-    And no discovery, document generation, submission, or Gmail processing runs
+    And no discovery, document generation, or submission runs
 
   @sad @ac-10.2 @ac-3.3 @r4
   Scenario: The cost pause holds the Eligibility and Match check of a pasted link

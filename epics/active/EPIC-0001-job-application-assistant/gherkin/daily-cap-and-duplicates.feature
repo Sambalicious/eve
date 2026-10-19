@@ -14,6 +14,8 @@
 # r3: Candidate decision "a same-company review can be approved or declined. Declining drops that
 #     posting and records the reason." design-spec.r1.md has no decline action, dialog, reason field, or
 #     dropped-state copy, so decline scenarios assert behaviour and the stored reason (OPEN[designer]).
+# r5: prd.r4.md. The assistant reads no confirmation email in the MVP, so the late confirmation across
+#     midnight is the Candidate marking the Application confirmed.
 
 Feature: Daily cap and duplicate prevention
   As the Candidate
@@ -397,10 +399,10 @@ Feature: Daily cap and duplicate prevention
     Then the posting for requisition "R-7007" is in the WAT day "2026-10-21" queue
     And it may start an automatic submission when it is reached in the ranking
 
-  @boundary @ac-6.3
+  @boundary @ac-6.3 @r5
   Scenario: A late confirmation counts against the WAT submission day across midnight
     Given an Uncertain Submission was submitted at "2026-10-20T23:58+01:00"
-    When a confirmation email for it arrives at "2026-10-21T00:05+01:00"
+    When the Candidate marks it confirmed at "2026-10-21T00:05+01:00"
     Then it counts against the WAT day "2026-10-20"
 
   @boundary @ac-6.5

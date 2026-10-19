@@ -13,6 +13,11 @@
 #     "Approve submission" and "Mark completed manually". design-spec.r1.md has no decline action label,
 #     dialog, reason field, or dropped-state copy, so scenarios assert behaviour (OPEN[designer]).
 #     Queue and cap effects of a decline live in daily-cap-and-duplicates.feature.
+# r5: prd.r4.md confirms the spec defaults. OQ-D16 (AC 6.12): the assistant never creates an account; a
+#     step that asks for one blocks with the reason "Login", and automated account creation is in the
+#     Future backlog. OQ-D14 (AC 6.15): custom screening questions are answered only from
+#     custom-question Approved Answers; one with no Approved Answer blocks as "Missing Approved Answer".
+#     The r3 OPEN[designer] note above is resolved by design-spec.r2.md and later (decline copy).
 
 Feature: Blocked Applications and Manual Applications
   As the Candidate
@@ -156,6 +161,40 @@ Feature: Blocked Applications and Manual Applications
     When the assistant reaches that step
     Then no account is created
     And the Application is a Blocked Application with the reason "Login"
+
+  @sad @ac-6.12 @r5
+  Scenario: A form that requires a new account blocks as "Login" even when account creation looks automatable
+    Given the Application form for requisition "NW-55" requires "Create an account" with only an email and a password field
+    When the assistant reaches that step
+    Then no account is created
+    And no password is generated or entered
+    And the Application is a Blocked Application with the reason "Login"
+    And the Candidate can complete it as a Manual Application from the prepared documents
+
+  @happy @ac-6.15 @ac-1.3 @r5
+  Scenario: A custom screening question is answered from its custom-question Approved Answer
+    Given a custom-question Approved Answer exists for "Why do you want to work at Northwind Health?" with the value "I want to build patient-facing tools that ship weekly."
+    And the form asks the required question "Why do you want to work at Northwind Health?"
+    When the assistant fills the Application form
+    Then that question's field contains "I want to build patient-facing tools that ship weekly."
+
+  @sad @ac-6.15 @ac-6.7 @r5
+  Scenario: A custom screening question with no custom-question Approved Answer blocks the Application
+    Given no custom-question Approved Answer exists for "What is your favourite design system and why?"
+    And the form asks the required question "What is your favourite design system and why?"
+    When the assistant fills the Application form
+    Then the Application is a Blocked Application with the reason "Missing Approved Answer"
+    And no answer is entered for that question
+    And the form is not submitted
+
+  @sad @ac-6.15 @ac-10.8 @r5
+  Scenario: A model-written answer is never used for a custom screening question
+    Given no custom-question Approved Answer exists for "Describe a project you are proud of."
+    And the form asks the required question "Describe a project you are proud of."
+    And the model output proposes an answer drawn from the Career Profile
+    When the assistant fills the Application form
+    Then no answer is entered for that question
+    And the Application is a Blocked Application with the reason "Missing Approved Answer"
 
   @sad @ac-6.12 @ac-6.1
   Scenario: A Blocked Application does not count toward the cap

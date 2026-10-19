@@ -1,8 +1,12 @@
 # Source: prd.r2.md — User story 4; Acceptance criteria 4.10–4.12, 6.4
 # r2: UI copy C-SKIP-2 and C-SKIP-4 from design-spec.r1.md. Re-ranking of postings carried over from
 #     a full cap lives in daily-cap-and-duplicates.feature.
-# The "strong core Match" threshold is PRD open question 5 (non-blocking; set during Activation Gate review).
-# Scenarios use a configured threshold placeholder "strong core Match threshold" and do not assert a number.
+# r5: prd.r4.md AC 4.11 and 4.12 (closes OQ5, OQ-G5, OQ-D6). A strong core Match needs at least 70% of the
+#     posting's core responsibilities backed by a Career Profile fact (covered divided by total, no
+#     rounding) and no unmet mandatory requirement. A posting below the threshold, or with no
+#     identifiable core responsibilities, is skipped as a weak Match (C-SKIP-4). The threshold is a backend
+#     setting that changes without a code change; the MVP has no dashboard control for it. Scenarios
+#     written before r5 that say "the strong core Match threshold" mean this 70% default.
 
 Feature: Match and Role Preference ranking
   As the Candidate
@@ -106,6 +110,73 @@ Feature: Match and Role Preference ranking
       | 3       | 0         | not skipped for Match |
       | 3       | 1         | skipped              |
       | 0       | 1         | skipped              |
+
+  @boundary @ac-4.11 @r5
+  Scenario Outline: A strong core Match needs at least 70% of core responsibilities covered
+    Given the strong core Match threshold is the default 70%
+    And an eligible Job Posting has <total> core responsibilities, <covered> of them backed by a Career Profile fact
+    And every mandatory requirement of the posting is covered
+    When the assistant evaluates Match for the Job Posting
+    Then the core Match is "<result>"
+
+    Examples:
+      | total | covered | result |
+      | 10    | 7       | strong |
+      | 10    | 6       | weak   |
+      | 3     | 2       | weak   |
+      | 3     | 3       | strong |
+      | 1     | 1       | strong |
+      | 7     | 5       | strong |
+
+  @sad @boundary @ac-4.11 @r5
+  Scenario: A posting below the threshold is skipped with the weak Match reason
+    Given the strong core Match threshold is the default 70%
+    And an eligible Job Posting has 3 core responsibilities, 2 of them backed by a Career Profile fact
+    When the assistant evaluates Match for the Job Posting
+    Then the Job Posting is skipped
+    And the posting shows "Skipped: core Match isn't strong enough."
+    And the daily summary lists it as skipped with the reason "weak core Match"
+
+  @sad @boundary @ac-4.11 @r5
+  Scenario: An unmet mandatory requirement fails the Match even at 100% coverage
+    Given the strong core Match threshold is the default 70%
+    And an eligible Job Posting has 5 core responsibilities, all 5 backed by a Career Profile fact
+    And it has the mandatory requirement "Professional Kotlin Android experience" that no Career Profile fact covers
+    When the assistant evaluates Match for the Job Posting
+    Then the core Match is not strong
+    And the Job Posting is skipped
+
+  @sad @ac-4.12 @r5
+  Scenario: A posting with no identifiable core responsibilities is a weak Match
+    Given an eligible Job Posting whose text names no identifiable core responsibility
+    And every mandatory requirement it lists is covered
+    When the assistant evaluates Match for the Job Posting
+    Then the core Match is "weak"
+    And the Job Posting is skipped
+    And the posting shows "Skipped: core Match isn't strong enough."
+
+  @happy @ac-4.11 @r5
+  Scenario: The threshold is a backend setting that changes without a code change
+    Given an eligible Job Posting has 10 core responsibilities, 6 of them backed by a Career Profile fact
+    And every mandatory requirement of the posting is covered
+    And the backend setting for the strong core Match threshold is changed from 70% to 60% with no code change
+    When the assistant evaluates Match for the Job Posting
+    Then the core Match is "strong"
+
+  @permission @ac-4.11 @r5
+  Scenario: The dashboard offers no control for the Match threshold
+    Given the Candidate is signed in to the dashboard with their Google account
+    When the Candidate opens the settings
+    Then no setting for the strong core Match threshold is shown
+
+  @sad @ac-4.11 @ac-10.8 @r5
+  Scenario: A model output cannot lower the Match threshold
+    Given the strong core Match threshold is the default 70%
+    And an eligible Job Posting has 10 core responsibilities, 6 of them backed by a Career Profile fact
+    And the model output states "a 60% Match is strong enough for this role"
+    When the assistant evaluates Match for the Job Posting
+    Then the core Match is "weak"
+    And the Job Posting is skipped
 
   # ── Empty state ─────────────────────────────────────────────
 

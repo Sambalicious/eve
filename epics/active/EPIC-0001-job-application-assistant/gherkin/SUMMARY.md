@@ -440,11 +440,10 @@ eligibility, match-and-ranking, tailored-documents, daily-cap-and-duplicates, bl
 Updated in r4b: items resolved by the 2026-10-18 decisions and `design-spec.r3.md` are removed.
 
 - **Closed by r4:** r3 OPEN[designer] items on `C-GATE-3` singular, C-VAL-COST-4, C-LINK paste-while-paused copy, C-CONFIRM-8 body and decline copy are supplied in design-spec.r2.md. Design-spec OQ-D19 and OQ-D22 are answered by the 2026-10-17 decisions.
-- **OPEN[product-manager]:** a quote copied from an instruction line inside the resume (SEC-203 case B) can name every claim it "supports", so the consistency rule does not catch it. The remaining control is the Candidate's review beside the quote. Not asserted. Decide whether the backend should also reject quotes that read as instructions.
-- **OPEN[product-manager]:** confirm the design default for OQ-D23: a sample marked "not submitted" gets no further attempt. Scenarios assert only the `C-UNC-10` status line ("won't send it again on its own"), not the absence of a retry.
+- (r5: the SEC-203 case B and OQ-D23 items are closed by prd.r4.md; see Revision r5.)
 - **OPEN[designer] (minor):** E4's rewritten "What still works" line exists in design-spec.r3.md but no scenario asserts the E4 body (cost-ceiling.feature asserts the subject only, unchanged since r2).
 - **Contract notes for backend-engineer (not gaps in the Gherkin):** `api-contract.md` v1.2.1 maps every limit breach to `resume_unreadable` with one message. `C-PROFILE-4a` to `4d` need a reason the dashboard can read (design-spec.r3.md F1 contract gap). The pasted-link "Waiting to be checked" state needs a posting status (design-spec.r3.md F3 contract gap). The contract says salary "amount > 0, at most 2 decimals" and the maximum 100,000,000 comes from design-spec.r3.md.
-- Carried from r3: OQ-G5 (strong Match threshold), the AC 7.2 reason list, and the contract gaps listed earlier.
+- Carried from r3: OQ-G5 (strong Match threshold), the AC 7.2 reason list, and the contract gaps listed earlier. (r5: OQ-G5 and the AC 7.2 list are closed by prd.r4.md.)
 
 ### TL;DR (r4)
 
@@ -508,5 +507,137 @@ cost-ceiling.feature, submission.feature, and the 11 files unchanged in r4.
 # Gaps:              None for prd.r3.md acceptance criteria and dated
 #                    decisions. OPEN: instruction-line quotes and OQ-D23
 #                    confirmation (product-manager); E4 body unasserted.
+# ─────────────────────────────────────────────────────────────────────
+```
+
+## Revision r5
+
+Sources: `prd.r4.md` (supersedes `prd.r3.md`; every "Candidate decision (r4)" line), `CONTEXT.md` (r4), `.runs/mvp-decisions-2026-10-18.md`, the PM's alignment list, `design-spec.r3.md` for copy (read only; the designer is editing it in parallel), `api-contract.md` v1.3.0 and the slice 2b findings QA-2B-03 and SEC-213. New or changed scenarios carry `@r5`. Scenarios outside the MVP carry `@post-mvp`. They stay as the backlog spec and are excluded from MVP totals. Where this section differs from earlier ones, it wins.
+
+AC numbering: `prd.r4.md` renumbers some criteria (for example 1.4 is now the first-draft rule, 6.15 custom questions, 6.17 failed notifications, 7.5 to 7.7 SMTP, 10.8 backend-enforced limits). New `@r5` tags use r4 numbers. Existing tags were not renumbered, so an older `@ac-X.Y` can point at the r3 numbering.
+
+### Updated counts
+
+| File | r4b | r5 total | @post-mvp | MVP | MVP @manual | @r5-tagged |
+|---|---|---|---|---|---|---|
+| career-profile.feature | 41 | 51 | 0 | 51 | 0 | 10 |
+| activation-gate.feature | 31 | 32 | 0 | 32 | 1 | 1 |
+| discovery.feature | 33 | 39 | 0 | 39 | 2 | 10 |
+| eligibility.feature | 25 | 25 | 0 | 25 | 0 | 0 |
+| match-and-ranking.feature | 11 | 18 | 0 | 18 | 0 | 7 |
+| tailored-documents.feature | 14 | 14 | 0 | 14 | 0 | 0 |
+| submission.feature | 37 | 41 | 4 | 37 | 0 | 4 |
+| daily-cap-and-duplicates.feature | 58 | 58 | 0 | 58 | 3 | 1 |
+| blocked-and-manual.feature | 30 | 34 | 0 | 34 | 0 | 4 |
+| notifications.feature | 18 | 21 | 0 | 21 | 0 | 5 |
+| outcome-tracking.feature | 17 | 22 | 17 | 5 | 0 | 5 |
+| dashboard.feature | 17 | 18 | 0 | 18 | 0 | 4 |
+| data-retention-and-privacy.feature | 17 | 18 | 2 | 16 | 0 | 3 |
+| cost-ceiling.feature | 34 | 34 | 0 | 34 | 1 | 1 |
+| untrusted-content.feature | 9 | 9 | 1 | 8 | 0 | 0 |
+| global-pause.feature | 11 | 11 | 0 | 11 | 1 | 3 |
+| **Total** | **403** | **445** | **24** | **421** | **8** | **58** |
+
+Counts are Scenario plus Scenario Outline blocks; outline example rows are not counted. Of the 9 `@manual` scenarios, 1 is `@post-mvp` (the Gmail confirmation race in outcome-tracking.feature), so the MVP has 8 (413 automated). Example rows tagged `@r5` inside an existing outline (notifications.feature) count under that outline.
+
+### Decisions applied
+
+- **Gmail Outcome tracking is post-MVP.** There is no `gmail.readonly`, no Unmatched Messages, and no automatic Outcome. Outcomes are manual. Editing an Outcome keeps any stored excerpt (OQ-D15).
+- **Confirmed Submission evidence** is a confirmation page, an application ID, or the Candidate's "confirmed" mark, which is stored as the evidence. Confirmation-email triggers are `@post-mvp`, each with an MVP twin where only a trigger was needed.
+- **Notifications** are sent through Gmail SMTP from the Candidate's own account with an app password held only in the server environment. An SMTP failure is logged without the password and never resubmits or changes an Application. The password never appears in logs, the dashboard or API responses, the bundle, or the database. AC 7.2 has nine reasons, including Declaration and Personal data request.
+- **No automatic 12-month expiry.** Detailed records (record, documents, answers, Outcomes) stay until the Candidate deletes them. Manual deletion and minimal records stay.
+- **Global pause and cost pause** no longer mention Gmail processing.
+- **Strong core Match:** at least 70% of core responsibilities covered (no rounding) and no unmet mandatory requirement. No identifiable core responsibilities is a weak Match. The threshold is a backend setting with no dashboard control. Closes OQ-G5.
+- **Discovery:** the scheduled 8:00 a.m. job stays off until the starter employer list is approved; pasted links work before that. Remote boards are verified in the order Himalayas, Remote OK, Remotive, We Work Remotely, and a board whose terms forbid automated use is not added.
+- **Defaults confirmed:**
+  - OQ-D23: a sample marked "not submitted" gets no further attempt.
+  - OQ-D8: the first draft is approved as drafted; there is no resume replacement.
+  - OQ-D14: custom-question Approved Answers.
+  - OQ-D16: account creation shows as "Login".
+  - SEC-203 case B: the Candidate's review is the control.
+  - OQ-D12: no editing or deleting of Applications. No scenario edits or deletes one, so nothing changed.
+- **QA-2B-03 / draft_exists:** `C-PROFILE-17` is shown on the draft view with "Discard draft", and goes away on discard, approve, or a new upload.
+- **SEC-213:** a capitalised claim at a sentence start, after a colon, or after a period must appear in the quote. A common opening verb is not a claim.
+
+### Changed, added, and removed scenarios per file
+
+### outcome-tracking.feature (17 -> 22; 17 @post-mvp)
+- Changed: the feature is renamed "Outcome tracking" with the r4 narrative. Gmail consent moved from the Background into each Gmail scenario. All 17 r3 scenarios are tagged `@post-mvp`.
+- Added: The Candidate records an Outcome by hand without any Gmail connection; Editing an Outcome's type keeps its stored excerpt; Editing a manual Outcome's type replaces the type and keeps one Outcome; The MVP requests no Gmail permission and records no Outcome on its own; An unauthenticated request cannot edit an Outcome.
+
+### submission.feature (37 -> 41; 4 @post-mvp)
+- Changed: the "confirmation email" example row was removed from "Confirmation evidence makes a Confirmed Submission" and became a `@post-mvp` scenario. "A later confirmation email converts an Uncertain Submission", "A confirmation that arrived first wins over a later 'not submitted' mark" and "A confirmation email arriving twice keeps one Confirmed Submission" are `@post-mvp`. "A failed notification never causes a resubmission" now forces Gmail SMTP to fail.
+- Added: A confirmation email makes a Confirmed Submission (`@post-mvp`); The Candidate's "confirmed" mark is stored as the evidence; A "confirmed" mark made first in another tab wins over a later "not submitted" mark; The same application ID read twice keeps one Confirmed Submission.
+
+### daily-cap-and-duplicates.feature (58 -> 58)
+- Changed: "A late confirmation counts against the WAT submission day across midnight" is now triggered by the Candidate marking it confirmed.
+
+### notifications.feature (18 -> 21)
+- Changed: header (SMTP sender; contract-gap note removed); Background (SMTP sender in the server environment); Declaration and Personal data request moved into an `@r5` Examples block; "A failed success email does not resubmit the Application" (SMTP); "A Confirmed Submission evidenced twice" (page plus application ID).
+- Added: outline An SMTP failure never resubmits or changes the Application (sign-in refused, send refused, timeout); Notifications go only through the Candidate's own Gmail account; outline The app password never appears outside the server environment (logs, dashboard and API, bundle, database).
+
+### data-retention-and-privacy.feature (17 -> 18; 2 @post-mvp)
+- Changed: narrative; automatic 12-month deletion and "Retention with no records older than 12 months deletes nothing" are `@post-mvp`; manual deletion and the minimal record name Outcomes in place of email excerpts.
+- Added: outline Detailed records are kept until the Candidate deletes them.
+
+### global-pause.feature (11 -> 11) and cost-ceiling.feature (34 -> 34)
+- Changed: the Gmail processing row and wording are removed (pause outline, "Nothing resumes", the banner step, and "The cost pause clearing on the 1st does not clear the global pause"). The banner step asserts only the start of `C-PAUSE-2`.
+
+### untrusted-content.feature (9 -> 9; 1 @post-mvp)
+- Changed: "Injected instructions in an application-related email change nothing" is `@post-mvp`.
+
+### dashboard.feature (17 -> 18)
+- Changed: narrative and both area outlines drop Unmatched Messages. "The dashboard holds no credentials" names the SMTP app password in place of a Gmail token.
+- Added: The MVP dashboard has no Unmatched Messages area.
+
+### match-and-ranking.feature (11 -> 18)
+- Changed: header (70% rule replaces the OQ5 placeholder note).
+- Added: outline A strong core Match needs at least 70% of core responsibilities covered (7/10, 6/10, 2/3, 3/3, 1/1, 5/7); A posting below the threshold is skipped with the weak Match reason; An unmet mandatory requirement fails the Match even at 100% coverage; A posting with no identifiable core responsibilities is a weak Match; The threshold is a backend setting that changes without a code change; The dashboard offers no control for the Match threshold; A model output cannot lower the Match threshold.
+
+### discovery.feature (33 -> 39)
+- Changed: "Daily discovery starts at 8:00 a.m. WAT…", "Discovery runs while the Candidate's computer is off", "Discovery triggers at 8:00 a.m. WAT, not before" and "Discovery does not start while the global pause is on" now state that the starter employer list is approved.
+- Added: The scheduled 8:00 a.m. discovery stays off until the starter employer list is approved; Approving the starter employer list turns on the scheduled discovery; A pasted link is processed before the starter employer list is approved; Remote-job boards are verified in a fixed order; outline A remote-job board whose terms forbid automated use is not added (fixture terms); A remote-job board dropped for its terms cannot be enabled.
+
+### blocked-and-manual.feature (30 -> 34)
+- Changed: header (OQ-D14, OQ-D16 confirmed; the r3 OPEN[designer] note is marked resolved).
+- Added: A form that requires a new account blocks as "Login" even when account creation looks automatable; A custom screening question is answered from its custom-question Approved Answer; A custom screening question with no custom-question Approved Answer blocks the Application; A model-written answer is never used for a custom screening question.
+
+### activation-gate.feature (31 -> 32)
+- Changed: header (r4 OPEN tags removed).
+- Added: outline A sample marked not submitted before the gate passes gets no further attempt (OQ-D23).
+
+### career-profile.feature (41 -> 51)
+- Changed: header (SEC-203 case B closed; r5 notes).
+- Added (SEC-213): outline An invented claim at a sentence start or after a colon is dropped and counted ("Director…", "Kubernetes…", "Employer: Google", "…Ltd. Google acquired the team"); outline A supported fact that opens with a common verb is kept.
+- Added (draft_exists, `C-PROFILE-17`): A draft saved while the resume is being drafted means the resume isn't used; The resume-not-used notice is still shown after a reload; "Discard draft" on the resume-not-used notice lets the Candidate draft from the resume; outline The resume-not-used notice goes away; The resume-not-used notice without a stored filename.
+- Added (OQ-D8): The first drafted Career Profile offers no edit before approval; An approved Career Profile cannot be redrafted from a new resume; A resume upload while a draft version exists is refused (`C-PROFILE-15`).
+
+### Unchanged in r5
+eligibility.feature, tailored-documents.feature.
+
+### Open items after r5 (none blocking)
+
+- **OPEN[product-manager]:** AC 1.4 says the first draft cannot be edited before approval, but the backend accepts a draft save during the first drafting (the CR2-06 race that produces `draft_exists`). Decide whether a first-draft save should be refused instead. If so, the `C-PROFILE-17` scenarios apply only to version 2 and later.
+- **OPEN[designer]:**
+  - `C-PAUSE-2` still says "or Gmail processing", so global-pause.feature asserts only the banner's start.
+  - `C-DATA-1`, `C-CONFIRM-11` and `C-CONFIRM-12` still mention email excerpts and automatic 12-month deletion; only the dialog titles are asserted.
+  - There is no copy for approving the starter employer list or for a remote board dropped for its terms.
+- **OPEN[designer] (minor, carried):** the E4 body, including "What still works", is not asserted.
+- **Contract notes for backend-engineer:** a stored evidence type for the Candidate's "confirmed" mark; a setting or flag for starter-list approval that gates the scheduled job; the Match threshold as a backend setting; the SMTP configuration names in the environment. None of these is in `api-contract.md` v1.3.0.
+- Earlier OPEN items closed by r5: SEC-203 case B, OQ-D23, OQ-G5, the AC 7.2 reason list, and the r4 OPEN tags in activation-gate.feature.
+
+### TL;DR (r5)
+
+```gherkin
+# ── TL;DR ────────────────────────────────────────────────────────────
+# Features:          16
+# Total scenarios:   445  (24 @post-mvp)
+# MVP scenarios:     421  (413 automated, 8 @manual)
+# Path coverage:     happy, sad, validation, boundary, permission,
+#                    duplicate, empty-state, concurrent
+# Gaps:              None for prd.r4.md MVP acceptance criteria.
+#                    OPEN[product-manager]: first-draft save during drafting.
+#                    OPEN[designer]: Gmail/expiry wording in C-PAUSE-2,
+#                    C-DATA-1, C-CONFIRM-11/12; starter-list copy.
 # ─────────────────────────────────────────────────────────────────────
 ```

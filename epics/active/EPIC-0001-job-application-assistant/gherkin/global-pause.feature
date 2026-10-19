@@ -3,6 +3,10 @@
 #     A pause before the backend's submit click aborts the attempt cleanly; a pause after it waits for
 #     evidence and never retries (architecture.r1.md journey 2). UI copy from design-spec.r1.md
 #     (C-PAUSE-1..3, C-CONFIRM-10).
+# r5: prd.r4.md AC 10.1 "A global pause stops discovery, document generation, and submission within one
+#     minute" (Gmail processing removed; the MVP has none). The banner keeps design-spec.r3.md C-PAUSE-2
+#     verbatim, which still names Gmail processing, so the banner step asserts only its start
+#     (OPEN[designer]: drop "or Gmail processing" from C-PAUSE-2).
 
 Feature: Global pause
   As the Candidate
@@ -15,7 +19,7 @@ Feature: Global pause
 
   # ── Happy path ──────────────────────────────────────────────
 
-  @happy @ac-10.1
+  @happy @ac-10.1 @r5
   Scenario Outline: The global pause stops each automated activity within one minute
     Given the global pause is off
     And <activity> is in progress
@@ -27,20 +31,19 @@ Feature: Global pause
       | discovery           |
       | document generation |
       | submission          |
-      | Gmail processing    |
 
-  @happy @ac-10.1 @r2
+  @happy @ac-10.1 @r2 @r5
   Scenario: Pausing shows a toast and a banner on every page
     Given the global pause is off
     When the Candidate turns the global pause on
     Then the toast "Automation paused. Running work stops within a minute." is shown
-    And every page shows the banner "Automation is paused. No discovery, document generation, submission or Gmail processing runs until you resume."
+    And every page shows a banner starting "Automation is paused. No discovery, document generation, submission"
 
-  @happy @ac-10.1
+  @happy @ac-10.1 @r5
   Scenario: Nothing resumes until the Candidate unpauses
     Given the global pause is on since "2026-10-20T09:00+01:00"
     When the time reaches "2026-10-21T08:00+01:00"
-    Then no discovery, document generation, submission, or Gmail processing has started since the pause
+    Then no discovery, document generation, or submission has started since the pause
 
   @happy @ac-10.1 @ac-2.5
   Scenario: Unpausing resumes automation without the Activation Gate again

@@ -19,6 +19,16 @@
 #     "Checking". Toasts: C-LINK-6 (cost pause only), C-LINK-7 (both pauses). Ranked-tab notice C-LINK-11.
 #     The r4 note above about C-LINK-6/7 and "Checking" is superseded. "Checking" is shown only once the
 #     cost pause ends and a check is actually running.
+# r5: prd.r4.md AC 1.8 to 1.10 and 3.1 to 3.2. The scheduled 8:00 a.m. discovery job stays off until the
+#     Candidate approves the starter employer list (20 to 30 remote-friendly companies on Greenhouse,
+#     Lever or Ashby). Before that, pasted links work as usual. Scenarios that rely on the scheduled
+#     8:00 a.m. run now state that the list is approved. Remote-job boards are verified in the order
+#     Himalayas, Remote OK, Remotive, We Work Remotely; a board whose terms forbid automated access or use
+#     is not added. design-spec.r3.md has no copy for the list approval or the dropped board, so those
+#     scenarios assert behaviour (OPEN[designer]). Running discovery against the draft list in
+#     development and test environments is an engineering arrangement and has no scenario.
+#     The terms in the "forbid automated use" outline are test fixtures, not findings about the real
+#     boards; the real verification result for each board is recorded on its Job Source.
 
 Feature: Discovery of Job Postings
   As the Candidate
@@ -27,17 +37,19 @@ Feature: Discovery of Job Postings
 
   # ── Happy path ──────────────────────────────────────────────
 
-  @happy @ac-3.1
+  @happy @ac-3.1 @r5
   Scenario: Daily discovery starts at 8:00 a.m. WAT across all enabled Job Sources
-    Given the enabled Job Sources are "Acme Payments careers board" and "Remote Board X"
+    Given the Candidate has approved the starter employer list
+    And the enabled Job Sources are "Acme Payments careers board" and "Remote Board X"
     And the global pause is off
     When the time reaches "2026-10-20T08:00+01:00"
     Then a discovery run starts for "Acme Payments careers board"
     And a discovery run starts for "Remote Board X"
 
-  @happy @ac-3.1 @manual
+  @happy @ac-3.1 @manual @r5
   Scenario: Discovery runs while the Candidate's computer is off
-    Given the Candidate's computer is powered off
+    Given the Candidate has approved the starter employer list
+    And the Candidate's computer is powered off
     And at least one Job Source is enabled
     When the time reaches "2026-10-20T08:00+01:00"
     Then the discovery run starts on the backend
@@ -127,6 +139,61 @@ Feature: Discovery of Job Postings
       |                     | Paste a job link.                                        |
       | not a url           | Enter a full link that starts with https:// or http://. |
       | ftp://example.com/1 | Enter a full link that starts with https:// or http://. |
+
+  # ── Starter employer list and remote boards (r5) ───────────
+
+  @sad @ac-3.2 @ac-1.10 @r5
+  Scenario: The scheduled 8:00 a.m. discovery stays off until the starter employer list is approved
+    Given the starter employer list has not been approved
+    And at least one Job Source is enabled
+    And the global pause is off
+    When the time reaches "2026-10-20T08:00+01:00"
+    Then no scheduled discovery run starts
+
+  @happy @ac-3.2 @ac-1.10 @r5
+  Scenario: Approving the starter employer list turns on the scheduled discovery
+    Given the starter employer list has not been approved
+    And at least one Job Source is enabled
+    And the global pause is off
+    When the Candidate approves the starter employer list on "2026-10-19"
+    And the time reaches "2026-10-20T08:00+01:00"
+    Then a scheduled discovery run starts
+
+  @happy @ac-3.2 @ac-3.4 @r5
+  Scenario: A pasted link is processed before the starter employer list is approved
+    Given the Candidate is signed in to the dashboard with their Google account
+    And the starter employer list has not been approved
+    And the global pause is off
+    And the cost pause is off
+    When the Candidate pastes the link "https://jobs.lever.co/globex/abc-123"
+    Then the Job Posting at "https://jobs.lever.co/globex/abc-123" is processed immediately
+    And it goes through the Eligibility, Match, duplicate, and daily cap rules
+
+  @happy @ac-1.9 @r5
+  Scenario: Remote-job boards are verified in a fixed order
+    Given no remote-job board has been verified
+    When the remote-job boards are verified for permitted automated use
+    Then they are verified in the order "Himalayas", "Remote OK", "Remotive", "We Work Remotely"
+
+  @sad @ac-1.9 @r5
+  Scenario Outline: A remote-job board whose terms forbid automated use is not added
+    Given the terms of "<board>" <terms>
+    When "<board>" is verified for permitted automated use
+    Then "<board>" is <result> as a Job Source
+
+    Examples:
+      | board            | terms                                         | result    |
+      | Himalayas        | permit automated access to its job listings   | added     |
+      | Remote OK        | forbid automated access to its job listings   | not added |
+      | Remotive         | forbid automated use of its job listings      | not added |
+      | We Work Remotely | permit automated access to its job listings   | added     |
+
+  @sad @ac-1.9 @ac-1.8 @r5
+  Scenario: A remote-job board dropped for its terms cannot be enabled
+    Given the Candidate is signed in to the dashboard with their Google account
+    And "Remote OK" was not added because its terms forbid automated use
+    When the Candidate looks for "Remote OK" among the Job Sources to enable
+    Then "Remote OK" is not offered as a Job Source
 
   # ── Pasting while paused (r3) ───────────────────────────────
 
@@ -293,9 +360,10 @@ Feature: Discovery of Job Postings
 
   # ── Boundary ────────────────────────────────────────────────
 
-  @boundary @ac-3.1
+  @boundary @ac-3.1 @r5
   Scenario Outline: Discovery triggers at 8:00 a.m. WAT, not before
-    Given at least one Job Source is enabled
+    Given the Candidate has approved the starter employer list
+    And at least one Job Source is enabled
     And no discovery run has started on "2026-10-20"
     When the time reaches "<time>"
     Then the daily discovery run has "<state>"
@@ -345,9 +413,10 @@ Feature: Discovery of Job Postings
     When discovery runs
     Then no new Job Posting is stored
 
-  @sad @ac-3.1 @ac-10.1
+  @sad @ac-3.1 @ac-10.1 @r5
   Scenario: Discovery does not start while the global pause is on
-    Given the global pause is on
+    Given the Candidate has approved the starter employer list
+    And the global pause is on
     And at least one Job Source is enabled
     When the time reaches "2026-10-20T08:00+01:00"
     Then no discovery run starts

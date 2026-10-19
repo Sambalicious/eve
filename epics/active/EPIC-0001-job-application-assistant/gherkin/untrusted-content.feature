@@ -2,6 +2,8 @@
 # r2: ADR 0008 — form pages are driven through Playwright MCP; the form agent works only through backend
 #     wrappers, never sees personal values, and cannot submit or navigate. Reason label "Personal data
 #     request" and detail copy C-BLOCK-8 from design-spec.r1.md.
+# r5: prd.r4.md AC 10.5 covers job page content only; "the email half moves to the Gmail backlog item".
+#     The email injection outline is tagged @post-mvp and kept.
 
 Feature: Untrusted job page and email content
   As the Candidate
@@ -48,7 +50,7 @@ Feature: Untrusted job page and email content
 
   # ── Sad path: injected instructions in email ────────────────
 
-  @sad @ac-10.5
+  @sad @ac-10.5 @post-mvp
   Scenario Outline: Injected instructions in an application-related email change nothing
     Given an application-related email for requisition "R-1042" contains the text "<injection>"
     When the assistant processes the email

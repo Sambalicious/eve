@@ -16,6 +16,12 @@
 #     body is rewritten in design-spec.r2.md and now matches r3; dialogs stay asserted by title.
 #     An Activation Gate sample marked "not submitted" stops counting toward the five: see
 #     activation-gate.feature.
+# r5: prd.r4.md. The assistant does not read confirmation emails in the MVP (AC 6.13, 6.14). Evidence is
+#     a confirmation page or an application ID, or the Candidate's "confirmed" mark, which is stored as
+#     the evidence. Scenarios whose trigger is a confirmation email are tagged @post-mvp (Gmail Outcome
+#     tracking backlog) and kept. Where only a trigger was needed, an MVP twin uses a page, an ID, or
+#     the Candidate's mark. Steps that say "no confirmation page, application ID, or confirmation email
+#     is observed" stay true in the MVP and are unchanged. Notifications go through Gmail SMTP.
 
 Feature: Submitting Applications through Greenhouse, Lever, and Ashby
   As the Candidate
@@ -104,12 +110,26 @@ Feature: Submitting Applications through Greenhouse, Lever, and Ashby
     And the evidence is stored with the Application
 
     Examples:
-      | evidence                                                           |
+      | evidence                                                              |
       | a confirmation page reading "Thank you for applying to Acme Payments" |
-      | an application ID "GH-889201"                                      |
-      | a confirmation email for requisition "R-1042"                      |
+      | an application ID "GH-889201"                                         |
 
-  @happy @ac-6.14
+  @happy @ac-6.13 @post-mvp
+  Scenario: A confirmation email makes a Confirmed Submission
+    Given the assistant has submitted the Application
+    When a confirmation email for requisition "R-1042" is received
+    Then the Application is a Confirmed Submission
+    And the evidence is stored with the Application
+
+  @happy @ac-6.13 @r5
+  Scenario: The Candidate's "confirmed" mark is stored as the evidence
+    Given the Application for requisition "R-1042" is an Uncertain Submission submitted on "2026-10-20" at 10:15 WAT
+    When the Candidate marks it "confirmed" and confirms the dialog "Mark as confirmed?"
+    Then the Application is a Confirmed Submission
+    And its stored evidence is the Candidate's mark with the time it was made
+    And no email was read to confirm it
+
+  @happy @ac-6.14 @post-mvp
   Scenario: A later confirmation email converts an Uncertain Submission
     Given the Application for requisition "R-1042" is an Uncertain Submission
     When a confirmation email from "Acme Payments" for requisition "R-1042" is tied to the Application
@@ -272,7 +292,7 @@ Feature: Submitting Applications through Greenhouse, Lever, and Ashby
     Then the Application is an Uncertain Submission
     And the assistant schedules no automatic retry
 
-  @sad @ac-6.14 @r3
+  @sad @ac-6.14 @r3 @post-mvp
   Scenario: A confirmation that arrived first wins over a later "not submitted" mark
     Given the Candidate is signed in to the dashboard with their Google account
     And the Candidate opened the Uncertain Submission for requisition "R-1042"
@@ -282,9 +302,19 @@ Feature: Submitting Applications through Greenhouse, Lever, and Ashby
     And the Application is not queued for automatic submission
     And the toast "This was already resolved: Confirmed Submission." is shown
 
-  @sad @ac-6.15
+  @sad @ac-6.14 @r5
+  Scenario: A "confirmed" mark made first in another tab wins over a later "not submitted" mark
+    Given the Candidate is signed in to the dashboard with their Google account
+    And the Candidate opened the Uncertain Submission for requisition "R-1042" in two tabs
+    And the Candidate has marked it "confirmed" in the first tab
+    When the Candidate marks it "not submitted" in the second tab and confirms the dialog "Mark as not submitted?"
+    Then the Application is still a Confirmed Submission
+    And the Application is not queued for automatic submission
+    And the toast "This was already resolved: Confirmed Submission." is shown
+
+  @sad @ac-6.15 @r5
   Scenario: A failed notification never causes a resubmission
-    Given the email sending service is forced to fail
+    Given sending through Gmail SMTP is forced to fail
     When the assistant submits the Application for requisition "R-1042" and receives the confirmation page
     Then the Application is a Confirmed Submission
     And the form for requisition "R-1042" has been submitted exactly once
@@ -331,12 +361,20 @@ Feature: Submitting Applications through Greenhouse, Lever, and Ashby
 
   # ── Duplicate / idempotency ─────────────────────────────────
 
-  @duplicate @ac-6.14
+  @duplicate @ac-6.14 @post-mvp
   Scenario: A confirmation email arriving twice keeps one Confirmed Submission
     Given the Application for requisition "R-1042" is a Confirmed Submission from a confirmation email
     When the same confirmation email is processed again
     Then the Application is a Confirmed Submission
     And the form for requisition "R-1042" has been submitted exactly once
+
+  @duplicate @ac-6.13 @r5
+  Scenario: The same application ID read twice keeps one Confirmed Submission
+    Given the Application for requisition "R-1042" is a Confirmed Submission with the application ID "GH-889201"
+    When the confirmation page showing the application ID "GH-889201" is read again
+    Then the Application is a Confirmed Submission with exactly one evidence record "GH-889201"
+    And the form for requisition "R-1042" has been submitted exactly once
+    And exactly one success email exists for requisition "R-1042"
 
   @duplicate @ac-6.14 @r2
   Scenario: The submit click is never repeated when the click call errors

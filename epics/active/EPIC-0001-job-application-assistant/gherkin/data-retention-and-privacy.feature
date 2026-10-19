@@ -2,10 +2,16 @@
 # r2: Candidate decision "AI provider is Anthropic (paid API, cheapest model)". There is no provider
 #     picker or free-text terms form: approving records the terms summary exactly as shown (C-AI-3).
 #     UI copy from design-spec.r1.md (C-AI-*, C-CONFIRM-11/12/13/15, C-DATA-*).
+# r5: prd.r4.md Candidate decision (r4, 2026-10-18) "the automatic 12-month expiry job is deferred to
+#     after the MVP. The manual deletion controls ... stay." AC 10.3: detailed records are the
+#     Application record, documents, answers and Outcomes, and stay until the Candidate deletes them.
+#     The two automatic-expiry scenarios are tagged @post-mvp and kept as the backlog spec. Manual
+#     deletion scenarios stay in the MVP with "email excerpts" replaced by "Outcomes". Dialog titles are
+#     unchanged; their bodies still mention email excerpts in design-spec.r3.md and are not asserted.
 
 Feature: AI provider approval, data retention, and deletion
   As the Candidate
-  I want career data to reach only an AI provider I approved, and detailed records to expire after 12 months
+  I want career data to reach only an AI provider I approved, and to delete detailed records when I choose
   So that my personal data is processed and kept only on my terms
 
   # ── AI provider approval: happy path ────────────────────────
@@ -82,7 +88,7 @@ Feature: AI provider approval, data retention, and deletion
 
   # ── Retention: happy path ───────────────────────────────────
 
-  @happy @boundary @ac-10.3
+  @happy @boundary @ac-10.3 @post-mvp
   Scenario Outline: Detailed records are deleted automatically 12 months after creation
     Given the Application for requisition "R-1042" at "Acme Payments" was created on "2025-10-20"
     And it has detailed records: Application record, documents, answers, and email excerpts
@@ -95,12 +101,12 @@ Feature: AI provider approval, data retention, and deletion
       | 2026-10-20 | deleted  |
       | 2026-10-21 | deleted  |
 
-  @happy @ac-10.3
+  @happy @ac-10.3 @r5
   Scenario: The Candidate deletes one Application's detailed records early
     Given the Candidate is signed in to the dashboard with their Google account
     And the Application for requisition "R-1042" was created on "2026-10-01"
     When the Candidate deletes the detailed records of that Application on "2026-10-16" and confirms the dialog "Delete detailed records?"
-    Then its Application record, documents, answers, and email excerpts are deleted
+    Then its Application record, documents, answers, and Outcomes are deleted
     And the Application shows the minimal record view with "Detailed records were deleted on 16 Oct 2026. This minimal record still blocks duplicate Applications."
 
   @happy @ac-10.3
@@ -111,12 +117,12 @@ Feature: AI provider approval, data retention, and deletion
     Then the detailed records of "R-1042", "L-77", and "A-9" are deleted
     And the toast "Detailed records deleted for 3 Application(s)." is shown
 
-  @happy @ac-10.4
+  @happy @ac-10.4 @r5
   Scenario: A minimal requisition record remains after detailed deletion
     Given the Application for requisition "R-1042" at "Acme Payments" with URL "https://boards.greenhouse.io/acme/jobs/1042" has final status "rejected"
     When its detailed records are deleted
     Then a minimal requisition record remains with company "Acme Payments", URL "https://boards.greenhouse.io/acme/jobs/1042", requisition ID "R-1042", its date, and final status "rejected"
-    And the minimal record contains no document, answer, or email excerpt
+    And the minimal record contains no document, answer, or Outcome
 
   @happy @ac-10.4
   Scenario: Clearing a minimal requisition record stops it blocking duplicates
@@ -131,6 +137,20 @@ Feature: AI provider approval, data retention, and deletion
     And Career Profile version 2 is approved
     When the Candidate opens the Application record for requisition "R-1042"
     Then the record links to Career Profile version 1, read-only
+
+  @happy @boundary @ac-10.3 @r5
+  Scenario Outline: Detailed records are kept until the Candidate deletes them
+    Given the Application for requisition "R-1042" at "Acme Payments" was created on "2025-10-20"
+    And it has detailed records: Application record, documents, answers, and Outcomes
+    And the Candidate has not deleted them
+    When the date reaches "<date>"
+    Then the detailed records are kept
+
+    Examples:
+      | date       |
+      | 2026-10-19 |
+      | 2026-10-20 |
+      | 2027-10-21 |
 
   # ── Permission ──────────────────────────────────────────────
 
@@ -151,7 +171,7 @@ Feature: AI provider approval, data retention, and deletion
 
   # ── Empty state ─────────────────────────────────────────────
 
-  @empty-state @ac-10.3
+  @empty-state @ac-10.3 @post-mvp
   Scenario: Retention with no records older than 12 months deletes nothing
     Given every Application was created after "2025-10-20"
     When retention runs on "2026-10-20"
