@@ -299,18 +299,29 @@ describe("drafting finishes after a draft appeared (CR2-06)", () => {
     // The model call is in flight once Anthropic holds it (drafting sends it in the background).
     await anthropic.waitForHeld()
     // The race: a draft lands while the model call is in flight (here written
-    // directly, as the save endpoint refuses while drafting).
+    // directly, as the save endpoint refuses while drafting). It is strictly newer
+    // than the upload, as it always is in this race (QA-2B-01: equal timestamps hid it).
+    const uploadStartedAt = clock.now()
+    clock.set(new Date(uploadStartedAt.getTime() + 60_000))
     await database.db
       .insertInto("career_profile_version")
       .values({ version: 1, status: "draft", source: "edit", resume_upload_id: null, sections: JSON.stringify([]), created_at: clock.now(), approved_at: null })
       .execute()
     anthropic.releaseHeld()
     await app.get(CareerProfileService).settled()
-    const body = await profile()
-    expect(body.drafting).toMatchObject({ status: "failed", failureReason: "draft_exists" })
+    // GET /v1/career-profile reports the failed attempt (contract v1.3.0).
+    const response = await candidate.get("/v1/career-profile").expect(200)
+    const body = careerProfileResponseSchema.parse(response.body)
+    expect(body.drafting).toEqual({
+      status: "failed",
+      filename: "ada-okafor-resume.pdf",
+      startedAt: uploadStartedAt.toISOString(),
+      failureReason: "draft_exists",
+    })
     expect(body.draft).toMatchObject({ version: 1, source: "edit" })
     const [call] = await database.db.selectFrom("ai_call").selectAll().execute()
     expect(call?.status).toBe("succeeded")
+    clock.set(uploadStartedAt)
   })
 })
 
