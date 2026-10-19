@@ -23,8 +23,16 @@ const BODY_SIZE = 10.5
 const HEADING_SIZE = 12.5
 const NAME_SIZE = 18
 
-export async function renderPdf(content: DocumentContent, contact: ContactHeader): Promise<Buffer> {
-  const pdf = new PDFDocument({ size: "A4", margin: MARGIN, info: { Title: titleOf(content), Producer: "job-assistant" } })
+/** `compress: false` and `kerning: true` exist for tests: an uncompressed content stream, and the old kerned output. */
+export type RenderPdfOptions = Readonly<{ compress?: boolean; kerning?: boolean }>
+
+export async function renderPdf(content: DocumentContent, contact: ContactHeader, options: RenderPdfOptions = {}): Promise<Buffer> {
+  const pdf = new PDFDocument({
+    size: "A4",
+    margin: MARGIN,
+    compress: options.compress ?? true,
+    info: { Title: titleOf(content), Producer: "job-assistant" },
+  })
   const chunks: Buffer[] = []
   pdf.on("data", (chunk: Buffer) => chunks.push(chunk))
   const done = new Promise<Buffer>((resolve, reject) => {
@@ -33,7 +41,9 @@ export async function renderPdf(content: DocumentContent, contact: ContactHeader
   })
   const width = pdf.page.width - MARGIN * 2
   const text = (value: string, font: string, size: number, gapAfter: number) => {
-    pdf.font(font).fontSize(size).text(pdfSafe(value), { width, lineGap: 1.5 })
+    pdf.font(font).fontSize(size)
+    if (options.kerning !== true) withoutKerning(pdf)
+    pdf.text(pdfSafe(value), { width, lineGap: 1.5 })
     pdf.moveDown(gapAfter)
   }
   text(contact.name, "Helvetica-Bold", NAME_SIZE, 0.1)
@@ -100,6 +110,19 @@ export async function renderDocx(content: DocumentContent, contact: ContactHeade
   return Packer.toBuffer(document)
 }
 
+/**
+ * F-QA4-03: pdfkit applies the AFM kerning pairs of the standard fonts by
+ * writing each pair as a separate text run with an offset ("T" -120 "ype").
+ * pdf.js joins them, but pypdf-style extractors (and some ATS parsers) read
+ * "T ypeScript". pdfkit has no switch for standard fonts, so the current font's
+ * pair table is emptied: widths for line breaking then match the emitted text,
+ * and every word is written as one run.
+ */
+function withoutKerning(pdf: PDFKit.PDFDocument): void {
+  const font = (pdf as unknown as { _font?: { font?: { kernPairs?: Record<string, number> } } })._font?.font
+  if (font?.kernPairs && Object.keys(font.kernPairs).length > 0) font.kernPairs = {}
+}
+
 /** The PDF's text, as a reader or ATS would select it, whitespace collapsed. */
 export async function extractPdfText(pdf: Buffer): Promise<string> {
   const document = await getDocumentProxy(new Uint8Array(pdf))
@@ -152,4 +175,43 @@ function collapse(text: string): string {
 
 function titleOf(content: DocumentContent): string {
   return content.kind === "resume" ? "Resume" : "Cover letter"
+}
+
+/**
+ * Word integrity, the second check (F-QA4-03). Reads the uncompressed content
+ * stream the way a strict extractor does: every TJ array element that is
+ * followed by a positioning number is treated as a word boundary. Returns the
+ * fragments where a number sits inside a word (letter on both sides).
+ */
+export function splitWordsInContent(uncompressedPdf: Buffer): string[] {
+  const source = uncompressedPdf.toString("latin1")
+  const splits: string[] = []
+  for (const match of source.matchAll(/\[((?:<[0-9a-fA-F]*>\s*-?\d*\.?\d*\s*)+)\]\s*TJ/g)) {
+    const parts = [...(match[1] ?? "").matchAll(/<([0-9a-fA-F]*)>\s*(-?\d*\.?\d*)/g)]
+    for (let index = 0; index < parts.length - 1; index++) {
+      const left = hexText(parts[index]?.[1] ?? "")
+      const offset = parts[index]?.[2] ?? ""
+      const right = hexText(parts[index + 1]?.[1] ?? "")
+      if (offset !== "" && Number(offset) !== 0 && /\p{L}$/u.test(left) && /^\p{L}/u.test(right)) {
+        splits.push(`${left.slice(-12)}|${right.slice(0, 12)}`)
+      }
+    }
+  }
+  return splits
+}
+
+/** The word-integrity check over a rendered, uncompressed PDF: no word of the source is split. */
+export function wordIntegrity(uncompressedPdf: Buffer, content: DocumentContent, contact: ContactHeader): PdfTextCheck {
+  const splits = splitWordsInContent(uncompressedPdf)
+  if (splits.length === 0) return { ok: true }
+  // Report the source words that were split, so the failure names real text.
+  const words = plainTextOf(content, contact).flatMap((line) => pdfSafe(line).split(/\s+/))
+  const missing = [...new Set(splits.map((split) => words.find((word) => word.includes(split.replace("|", ""))) ?? split))]
+  return { ok: false, missing }
+}
+
+function hexText(hex: string): string {
+  let out = ""
+  for (let index = 0; index + 1 < hex.length; index += 2) out += String.fromCharCode(Number.parseInt(hex.slice(index, index + 2), 16))
+  return out
 }

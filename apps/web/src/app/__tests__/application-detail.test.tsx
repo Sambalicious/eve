@@ -89,6 +89,17 @@ describe("Application detail: Documents viewer (F5)", () => {
     expect(within(region).getByText("Built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd")).toBeInTheDocument()
   })
 
+  it("a preview that can't load shows C-DOC-16 with Try again, and the downloads stay", async () => {
+    const app = readyApplication()
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+    server.use(http.get("/v1/applications/:id/documents/resume.pdf", () => apiErrorResponse("internal_error")))
+
+    const region = await documentsRegion()
+    expect(await within(region).findByRole("alert")).toHaveTextContent("The preview couldn't load. The downloads below still work.")
+    expect(within(region).getByRole("button", { name: "Try again" })).toBeVisible()
+    expect(within(region).getByRole("link", { name: "Download PDF, Resume" })).toBeVisible()
+  })
+
   it("revokes the preview's blob: URL when leaving the page", async () => {
     const app = readyApplication()
     const { user } = openDocuments(`/applications/${app.id}`, { applications: [app] })
@@ -187,9 +198,16 @@ describe("Application detail: generating documents", () => {
 
     expect(await screen.findByText("Prepared for you")).toBeVisible()
     expect(screen.queryByText(/Career Profile version/)).not.toBeInTheDocument()
+    expect(
+      screen.getByText("No documents yet. Generate a resume and cover letter for this posting from your approved Career Profile.")
+    ).toBeVisible()
+    expect(within(await documentsRegion()).getByText("No resume for this Application yet.")).toBeVisible()
     await user.click(screen.getByRole("button", { name: "Generate documents" }))
 
-    expect(await screen.findByRole("status")).toHaveTextContent("Generating")
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Writing your resume and cover letter. This usually takes under a minute."
+    )
+    expect(screen.getByText("Generating")).toBeVisible()
     await advance(5000)
     expect(await screen.findByText("Career Profile version 1")).toBeVisible()
     expect(await screen.findByRole("link", { name: "Download PDF, Resume" })).toBeVisible()
@@ -202,18 +220,90 @@ describe("Application detail: generating documents", () => {
 
     await user.click(await screen.findByRole("button", { name: "Generate documents" }))
 
-    expect(await screen.findByText(/^Add your name to your contact details before generating documents\./)).toBeVisible()
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Add your name to your contact details before generating documents. Nothing was sent. Add contact details"
+    )
     await user.click(screen.getByRole("link", { name: "Add contact details" }))
     expect(currentPath()).toBe("/settings#contact")
     expect(await screen.findByRole("region", { name: "Contact details" })).toBeVisible()
   })
 
-  it("a failed generation says why and offers Generate again", async () => {
-    const app = readyApplication({ state: "documents_failed", failure: "no_career_profile", careerProfileVersion: null, documents: [] })
+  it("storage_error shows C-DOC-28 with its muted line and Generate again, which regenerates", async () => {
+    const app = readyApplication({ state: "documents_failed", failure: "storage_error", careerProfileVersion: null, documents: [] })
+    const { user, api } = openDocuments(`/applications/${app.id}`, { applications: [app] })
+
+    expect(await screen.findByText("Couldn't save your documents on the server. Nothing was lost; try again later.")).toBeVisible()
+    expect(
+      screen.getByText(
+        "Your Career Profile and this posting are fine. The server's storage needs fixing, so another try may fail the same way until it is."
+      )
+    ).toBeVisible()
+    expect(screen.getByText("Not generated")).toBeVisible()
+    expect(screen.getAllByRole("button", { name: /Generate/ })).toHaveLength(1)
+    await user.click(screen.getByRole("button", { name: "Generate again" }))
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Writing your resume and cover letter.")
+    expect(api.requests).toEqual([{ method: "POST", path: `/v1/applications/${app.id}/documents/generate`, body: null }])
+  })
+
+  it("interrupted shows C-DOC-29 with Generate again", async () => {
+    const app = readyApplication({ state: "documents_failed", failure: "interrupted", careerProfileVersion: null, documents: [] })
     openDocuments(`/applications/${app.id}`, { applications: [app] })
 
-    expect(await screen.findByText("Documents weren't generated: approve your Career Profile first.")).toBeVisible()
+    expect(
+      await screen.findByText("Documents weren't generated: the server restarted while they were being written. Nothing was lost.")
+    ).toBeVisible()
     expect(screen.getByRole("button", { name: "Generate again" })).toBeVisible()
+  })
+
+  it.each([
+    ["not_approved", "Documents weren't generated: Anthropic isn't approved, so nothing was sent.", { link: "Review and approve", href: "/privacy#ai-provider" }],
+    ["no_career_profile", "Documents weren't generated: you don't have an approved Career Profile yet.", { link: "Go to Career Profile", href: "/profile" }],
+    [
+      "not_configured",
+      "Documents weren't generated: the Anthropic API key is missing on the server, so nothing was sent. Add it to the server's environment, then generate again.",
+      null,
+    ],
+    ["provider_error", "Documents weren't generated: Anthropic didn't answer. Try again in a few minutes.", "generate"],
+    [
+      "invalid_output",
+      "Documents weren't generated: Anthropic's reply couldn't be turned into a resume and cover letter, so nothing was kept. Generate again.",
+      "generate",
+    ],
+    ["timed_out", "Documents weren't generated: Anthropic took too long. Try again in a few minutes.", "generate"],
+    [
+      "render_check_failed",
+      "Documents weren't generated: the PDF's text didn't match what was written, so it wasn't kept. Generate again.",
+      "generate",
+    ],
+    [null, "Documents weren't generated. Generate again.", "generate"],
+  ] as const)("failure %s shows its C-DOC line and action", async (failure, line, action) => {
+    const app = readyApplication({ state: "documents_failed", failure, careerProfileVersion: null, documents: [] })
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+
+    expect(await screen.findByText(line)).toBeVisible()
+    if (action === "generate") expect(screen.getByRole("button", { name: "Generate again" })).toBeVisible()
+    else expect(screen.queryByRole("button", { name: /Generate/ })).not.toBeInTheDocument()
+    if (action && typeof action === "object") expect(screen.getByRole("link", { name: action.link })).toHaveAttribute("href", action.href)
+  })
+
+  it("the button reads Starting… while the request is in flight (C-DOC-13)", async () => {
+    const app = readyApplication({ state: "prepared", careerProfileVersion: null, documents: [] })
+    let release: () => void = () => undefined
+    const { user } = openDocuments(`/applications/${app.id}`, { applications: [app] })
+    server.use(
+      http.post("/v1/applications/:id/documents/generate", async () => {
+        await new Promise<void>((resolve) => (release = resolve))
+        return apiErrorResponse("internal_error")
+      })
+    )
+
+    await user.click(await screen.findByRole("button", { name: "Generate documents" }))
+    const busy = await screen.findByRole("button", { name: "Starting…" })
+    expect(busy).toBeDisabled()
+    expect(busy).toHaveAttribute("aria-busy", "true")
+    release()
+    expect(await screen.findByRole("button", { name: "Generate documents" })).toBeEnabled()
   })
 
   it("a server failure starting generation toasts C-ERR-2", async () => {
@@ -239,7 +329,9 @@ describe("Prepare documents from a ranked posting", () => {
     const posting = rankedPosting({ match: strongMatch() })
     const { user, api, currentPath } = openDocuments(`/postings/${posting.id}`, { rankedPostingIds: [posting.id] }, { discovery: { postings: [posting] } })
 
-    await user.click(await screen.findByRole("button", { name: "Prepare documents" }))
+    const prepare = await screen.findByRole("button", { name: "Prepare documents for Senior Frontend Engineer at Acme Payments" })
+    expect(prepare).toHaveTextContent("Prepare documents")
+    await user.click(prepare)
 
     expect(await screen.findByRole("button", { name: "Generate documents" })).toBeVisible()
     expect(currentPath()).toBe(`/applications/${api.state.applications[0].id}`)
@@ -255,7 +347,7 @@ describe("Prepare documents from a ranked posting", () => {
       { discovery: { postings: [posting] } }
     )
 
-    await user.click(await screen.findByRole("button", { name: "Prepare documents" }))
+    await user.click(await screen.findByRole("button", { name: /^Prepare documents/ }))
 
     await waitFor(() => expect(currentPath()).toBe(`/applications/${existing.id}`))
     expect(api.state.applications).toHaveLength(1)
@@ -266,14 +358,14 @@ describe("Prepare documents from a ranked posting", () => {
     openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
 
     await screen.findByText("Skipped: core Match isn't strong enough.")
-    expect(screen.queryByRole("button", { name: "Prepare documents" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /^Prepare documents/ })).not.toBeInTheDocument()
   })
 
   it("the backend's application_not_eligible refusal shows its message", async () => {
     const posting = rankedPosting()
     const { user } = openDocuments(`/postings/${posting.id}`, { rankedPostingIds: [] }, { discovery: { postings: [posting] } })
 
-    await user.click(await screen.findByRole("button", { name: "Prepare documents" }))
+    await user.click(await screen.findByRole("button", { name: /^Prepare documents/ }))
     expect(await findToast("Only a ranked Job Posting with a strong Match can become an Application.")).toBeInTheDocument()
   })
 })

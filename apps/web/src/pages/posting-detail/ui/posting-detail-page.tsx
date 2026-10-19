@@ -102,7 +102,7 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
         </div>
         {posting.status === "ranked" && (
           <div>
-            <PrepareDocumentsButton jobPostingId={posting.id} />
+            <PrepareDocumentsButton jobPostingId={posting.id} role={posting.title} company={posting.company} />
           </div>
         )}
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr_auto_1fr]">

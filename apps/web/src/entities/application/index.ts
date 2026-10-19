@@ -9,7 +9,7 @@ export type {
   TailoredDocument,
 } from "./model/application"
 export { applicationName } from "./model/application"
-export { applicationCopy, coverLetterLine, documentFailureLine } from "./model/copy"
+export { applicationCopy, coverLetterLine, failureCopy, type FailureAction, type FailureCopy } from "./model/copy"
 export {
   applicationQueryOptions,
   applicationsQueryKey,

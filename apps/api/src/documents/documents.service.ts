@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto"
 import { rm } from "node:fs/promises"
 import { join, resolve } from "node:path"
 
-import { Inject, Injectable, Logger } from "@nestjs/common"
+import { Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common"
 import type {
   ApplicationDetail,
   ApplicationSummary,
@@ -38,12 +38,12 @@ import {
 import { type ContactHeader, type DocumentContent, type DocumentKind, plainTextOf } from "./document-model.js"
 import { readDocumentFile, storeDocumentFile } from "./document-storage.js"
 import { DocumentsRepository, type StoredDocument } from "./documents.repository.js"
-import { renderDocx, renderPdf, verifyPdfText } from "./render.js"
+import { renderDocx, renderPdf, verifyPdfText, wordIntegrity } from "./render.js"
 
 export type GenerationOutcome = "ready" | "blocked" | "failed" | "busy"
 
 @Injectable()
-export class DocumentsService {
+export class DocumentsService implements OnApplicationBootstrap {
   private readonly logger = new Logger(DocumentsService.name)
   private readonly inFlight = new Set<Promise<unknown>>()
 
@@ -53,6 +53,22 @@ export class DocumentsService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(CLOCK) private readonly clock: Clock
   ) {}
+
+  /**
+   * F-QA4-02: one api process runs every generation, so at startup nothing can
+   * be generating. Rows left in "generating" by a restart become retryable.
+   * If the api ever runs as several replicas, move generation to a pg-boss job.
+   */
+  async onApplicationBootstrap(): Promise<void> {
+    // The api must still boot (and /v1/health answer 503) when the database is down, so a failed reset is
+    // only logged. Retry is then refused for those rows until the next restart with a reachable database.
+    try {
+      const reset = await this.repository.resetInterrupted(this.clock.now())
+      if (reset > 0) this.logger.warn(`Reset ${reset} Application(s) interrupted while generating documents`)
+    } catch (error) {
+      this.logger.error(`Could not reset interrupted generations: ${error instanceof Error ? error.name : "unknown"}`)
+    }
+  }
 
   /** Scope item 1: only a ranked (eligible, strong-Match) Job Posting becomes an Application, once per requisition. */
   async createApplication(jobPostingId: string): Promise<CreateApplicationResponse> {
@@ -177,24 +193,39 @@ export class DocumentsService {
     for (const [kind, content] of documents) {
       const pdf = await renderPdf(content, contact)
       const check = await verifyPdfText(pdf, content, contact)
-      if (!check.ok) {
+      // Second check (F-QA4-03): the same layout, uncompressed, has no word split by a positioning offset.
+      const words = wordIntegrity(await renderPdf(content, contact, { compress: false }), content, contact)
+      if (!check.ok || !words.ok) {
         await this.repository.markFailed(id, "render_check_failed", now())
         return "failed"
       }
       const docx = await renderDocx(content, contact)
       const fileId = randomUUID()
-      stored.push({
-        kind,
-        content,
-        pdfStorageName: await storeDocumentFile(this.config.documentStorageDir, fileId, "pdf", pdf),
-        docxStorageName: await storeDocumentFile(this.config.documentStorageDir, fileId, "docx", docx),
-        pdfSha256: sha256(pdf),
-        docxSha256: sha256(docx),
-      })
+      try {
+        stored.push({
+          kind,
+          content,
+          pdfStorageName: await storeDocumentFile(this.config.documentStorageDir, fileId, "pdf", pdf),
+          docxStorageName: await storeDocumentFile(this.config.documentStorageDir, fileId, "docx", docx),
+          pdfSha256: sha256(pdf),
+          docxSha256: sha256(docx),
+        })
+      } catch (error) {
+        // F-QA4-01: a file-system failure (EACCES, ENOSPC, EROFS) is not a provider error.
+        this.logger.error(`Storing a Tailored Document failed: ${error instanceof Error && "code" in error ? String(error.code) : "unknown"}`)
+        await this.removeFiles([...stored.flatMap((done) => [done.pdfStorageName, done.docxStorageName]), `${fileId}.pdf`])
+        await this.repository.markFailed(id, "storage_error", now())
+        return "failed"
+      }
     }
     const replaced = await this.repository.recordDocuments(id, profile.version, stored, now())
-    await Promise.all(replaced.map((name) => rm(join(resolve(this.config.documentStorageDir), name), { force: true }).catch(() => undefined)))
+    await this.removeFiles(replaced)
     return "ready"
+  }
+
+  private async removeFiles(names: readonly string[]): Promise<void> {
+    const root = resolve(this.config.documentStorageDir)
+    await Promise.all(names.map((name) => rm(join(root, name), { force: true }).catch(() => undefined)))
   }
 
   async download(id: string, kind: DocumentKindValue, format: DocumentFormatValue): Promise<{ bytes: Buffer; filename: string }> {

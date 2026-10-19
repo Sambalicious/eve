@@ -7,9 +7,9 @@ import { ButtonSpinner } from "@/shared/ui/button-spinner"
 import { useGenerateDocuments } from "../model/use-generate-documents"
 
 /**
- * "Generate documents" / "Generate again". OPEN[designer] FE4-6: the spec has
- * no label for starting or retrying generation; these are the plain verbs.
- * A missing name shows the contract message with a link to Settings > Contact details.
+ * C-DOC-13: "Generate documents" (loading "Starting…") on the first run,
+ * "Generate again" after a failure or block. A missing name shows C-DOC-30
+ * with the C-DOC-31 link to Settings > Contact details.
  */
 export function GenerateDocumentsButton({ applicationId, isRetry }: { applicationId: string; isRetry: boolean }) {
   const [contactMissing, setContactMissing] = useState(false)
@@ -26,13 +26,13 @@ export function GenerateDocumentsButton({ applicationId, isRetry }: { applicatio
         variant={isRetry ? "outline" : "default"}
       >
         {isStarting && <ButtonSpinner />}
-        {isRetry ? "Generate again" : "Generate documents"}
+        {isStarting ? applicationCopy.starting : isRetry ? applicationCopy.generateAgain : applicationCopy.generate}
       </Button>
       {contactMissing && (
         <p role="alert" className="text-sm text-destructive-text">
           {applicationCopy.contactMissing}{" "}
           <Link to="/settings#contact" className="underline underline-offset-4">
-            Add contact details
+            {applicationCopy.addContactDetails}
           </Link>
         </p>
       )}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { type ContactHeader, type CoverLetterContent, type ResumeContent, plainTextOf } from "./document-model.js"
-import { extractPdfText, renderDocx, renderPdf, verifyPdfText } from "./render.js"
+import { extractPdfText, renderDocx, renderPdf, splitWordsInContent, verifyPdfText, wordIntegrity } from "./render.js"
 
 const CONTACT: ContactHeader = { name: "Ada Okafor", lines: ["Lagos, Nigeria", "ada@example.com"] }
 
@@ -89,5 +89,30 @@ describe("DOCX rendering (AC 5.2)", () => {
     expect(xml.match(/<w:pStyle w:val="Heading1"\/>/g)?.length).toBe(4)
     expect(xml).not.toMatch(/<w:cols w:num="[2-9]"/)
     expect(xml).not.toContain("<w:tbl>")
+  })
+})
+
+describe("repair wave 1: words stay whole for every extractor (F-QA4-03)", () => {
+  const KERNED: ResumeContent = {
+    ...RESUME,
+    summary: [{ text: "TypeScript Team Tomás University, AVA Wave Yoyo LTA", factIds: ["F1"] }],
+  }
+
+  it("no text-showing operator splits a word with a kerning adjustment", async () => {
+    const pdf = await renderPdf(KERNED, CONTACT, { compress: false })
+    expect(splitWordsInContent(pdf)).toEqual([])
+  })
+
+  it("the word-integrity check passes on every rendered document", async () => {
+    for (const content of [RESUME, LETTER, KERNED]) {
+      expect(await verifyPdfText(await renderPdf(content, CONTACT), content, CONTACT)).toEqual({ ok: true })
+      expect(wordIntegrity(await renderPdf(content, CONTACT, { compress: false }), content, CONTACT)).toEqual({ ok: true })
+    }
+  })
+
+  it("the word-integrity check catches a kerned PDF", async () => {
+    const kerned = await renderPdf(KERNED, CONTACT, { compress: false, kerning: true })
+    const check = wordIntegrity(kerned, KERNED, CONTACT)
+    expect(check.ok).toBe(false)
   })
 })

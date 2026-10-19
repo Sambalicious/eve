@@ -72,7 +72,7 @@ function DocumentsTable({ rows }: { rows: readonly DocumentsListRow[] }) {
               <TableHead>Application</TableHead>
               <TableHead>{applicationCopy.tabs.resume}</TableHead>
               <TableHead>{applicationCopy.tabs.cover_letter}</TableHead>
-              <TableHead>Cover letter status</TableHead>
+              <TableHead>{applicationCopy.coverLetterStatusHeader}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -108,7 +108,7 @@ function DocumentsTable({ rows }: { rows: readonly DocumentsListRow[] }) {
               </dd>
               {coverLetterShort(row) && (
                 <>
-                  <dt className="text-muted-foreground">Cover letter status</dt>
+                  <dt className="text-muted-foreground">{applicationCopy.coverLetterStatusHeader}</dt>
                   <dd>{coverLetterShort(row)}</dd>
                 </>
               )}

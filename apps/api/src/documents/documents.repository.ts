@@ -97,6 +97,20 @@ export class DocumentsRepository {
     return Number(result.numUpdatedRows) > 0
   }
 
+  /**
+   * F-QA4-02: generation runs inside the api process, so a row still in
+   * "generating" when the api starts was cut off by a restart. It becomes a
+   * retryable failure. Returns how many rows were reset.
+   */
+  async resetInterrupted(at: Date): Promise<number> {
+    const result = await this.db
+      .updateTable("application")
+      .set({ state: "documents_failed", failure: "interrupted", updated_at: at })
+      .where("state", "=", "generating")
+      .executeTakeFirst()
+    return Number(result.numUpdatedRows)
+  }
+
   async markFailed(id: string, failure: string, at: Date): Promise<void> {
     await this.db.updateTable("application").set({ state: "documents_failed", failure, updated_at: at }).where("id", "=", id).execute()
   }

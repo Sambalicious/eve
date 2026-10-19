@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, stat } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readdir, rm, stat } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -351,3 +351,49 @@ describe("access", () => {
     await candidate.put("/v1/candidate-settings/contact").send({ fullName: "Ada", lines: ["a", "b", "c", "d", "e"] }).expect(400)
   })
 })
+
+describe("repair wave 1: storage failure and restart (F-QA4-01, F-QA4-02)", () => {
+  it("an unwritable document directory is recorded as storage_error, not provider_error", async () => {
+    const locked = join(storage, "locked")
+    await mkdir(locked, { mode: 0o500 })
+    const lockedApp = await createTestApp({ databaseUrl: database.url, clock, config: { documentStorageDir: join(locked, "documents") } })
+    try {
+      await setup()
+      anthropic.replyWithObject(GOOD)
+      const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+      await lockedApp.get(DocumentsService).generate(await startGeneratingRow(application.id))
+      const row = await database.db.selectFrom("application").selectAll().where("id", "=", application.id).executeTakeFirstOrThrow()
+      expect(row).toMatchObject({ state: "documents_failed", failure: "storage_error" })
+      expect(await database.db.selectFrom("tailored_document").select("id").where("application_id", "=", application.id).execute()).toEqual([])
+    } finally {
+      await lockedApp.close()
+      await chmod(locked, 0o700)
+    }
+  })
+
+  it("an Application left in generating by a restart is reset to interrupted on startup, and retry regenerates", async () => {
+    await setup()
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    await database.db.updateTable("application").set({ state: "generating" }).where("id", "=", application.id).execute()
+
+    // A new api process starts (the old one died mid-generation).
+    const restarted = await createTestApp({ databaseUrl: database.url, clock, config: { documentStorageDir: join(storage, "documents") } })
+    try {
+      const after = await database.db.selectFrom("application").selectAll().where("id", "=", application.id).executeTakeFirstOrThrow()
+      expect(after).toMatchObject({ state: "documents_failed", failure: "interrupted" })
+    } finally {
+      await restarted.close()
+    }
+    const summary = applicationDetailSchema.parse((await candidate.get(`/v1/applications/${application.id}`).expect(200)).body)
+    expect(summary).toMatchObject({ state: "documents_failed", failure: "interrupted" })
+
+    anthropic.replyWithObject(GOOD)
+    expect(await generate(application.id)).toMatchObject({ state: "documents_ready", failure: null })
+    expect(anthropic.requests).toHaveLength(1)
+  })
+})
+
+async function startGeneratingRow(id: string): Promise<string> {
+  await database.db.updateTable("application").set({ state: "generating" }).where("id", "=", id).execute()
+  return id
+}

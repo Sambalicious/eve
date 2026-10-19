@@ -12,6 +12,8 @@ export type DocumentFailure =
   | "timed_out"
   | "no_career_profile"
   | "render_check_failed"
+  | "storage_error"
+  | "interrupted"
 
 export type CoverLetterStatus = "not_submitted" | "uploaded" | "no_field"
 

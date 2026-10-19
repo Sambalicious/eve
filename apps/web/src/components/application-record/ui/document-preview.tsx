@@ -27,9 +27,9 @@ export function DocumentPreview({ document, title }: { document: TailoredDocumen
           </a>
         </div>
       ) : pdf.isError ? (
-        // OPEN[designer] FE4-4: no copy for a preview that couldn't load; downloads still work.
+        // C-DOC-16.
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border p-4 text-sm">
-          The preview couldn't load. The downloads below still work.
+          {applicationCopy.previewFailed}
           <Button variant="outline" size="sm" onClick={pdf.retry}>
             Try again
           </Button>

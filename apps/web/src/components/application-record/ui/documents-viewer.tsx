@@ -61,10 +61,10 @@ export function DocumentsViewer({
                     <DocumentPreview document={document} title={`${applicationCopy.tabs[kind]}, ${name}`} />
                   </>
                 ) : (
-                  // OPEN[designer] FE4-5: no copy for a tab with no document (not generated yet, or blocked).
+                  // C-DOC-15.
                   <p className="flex items-center gap-2 text-sm text-muted-foreground">
                     <FileText aria-hidden="true" className="size-4 shrink-0" />
-                    No {kind === "resume" ? "resume" : "cover letter"} for this Application.
+                    {applicationCopy.emptyTab(kind)}
                   </p>
                 )}
               </TabsContent>

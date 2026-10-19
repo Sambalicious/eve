@@ -36,6 +36,10 @@ export const documentFailureSchema = z.enum([
   "timed_out",
   "no_career_profile",
   "render_check_failed",
+  /** v1.5.1: the rendered files could not be written (disk full, permissions). The model call succeeded. */
+  "storage_error",
+  /** v1.5.1: the api restarted while generating. Generate again to retry. */
+  "interrupted",
 ])
 
 export const tailoredDocumentSchema = z

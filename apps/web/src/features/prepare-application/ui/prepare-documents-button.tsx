@@ -1,21 +1,30 @@
 import { FileText } from "lucide-react"
 
+import { applicationCopy } from "@/entities/application"
 import { Button } from "@/shared/ui/button"
 import { ButtonSpinner } from "@/shared/ui/button-spinner"
 import { usePrepareApplication } from "../model/use-prepare-application"
 
-/**
- * "Prepare documents" on a ranked posting. OPEN[designer] FE4-8: the spec only
- * names "Prepare as Manual Application" (unsupported systems, which also marks
- * it manual, slice 5); there's no label for preparing an automatic one. The
- * label says what this slice does: create the Application and open it.
- */
-export function PrepareDocumentsButton({ jobPostingId }: { jobPostingId: string }) {
+/** C-DOC-11: "Prepare documents" on a ranked posting, named "Prepare documents for {role} at {company}" when both are known. */
+export function PrepareDocumentsButton({
+  jobPostingId,
+  role,
+  company,
+}: {
+  jobPostingId: string
+  role: string | null
+  company: string | null
+}) {
   const { prepare, isPreparing } = usePrepareApplication()
   return (
-    <Button onClick={() => prepare(jobPostingId)} aria-busy={isPreparing} disabled={isPreparing}>
+    <Button
+      onClick={() => prepare(jobPostingId)}
+      aria-busy={isPreparing}
+      disabled={isPreparing}
+      aria-label={role && company ? applicationCopy.prepareFor(role, company) : undefined}
+    >
       {isPreparing ? <ButtonSpinner /> : <FileText aria-hidden="true" />}
-      Prepare documents
+      {applicationCopy.prepare}
     </Button>
   )
 }
