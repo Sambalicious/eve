@@ -119,15 +119,27 @@ export class DocumentsRepository {
    * A blocked document (AC 5.3): earlier documents are removed so nothing
    * stale can be downloaded, and the Application does not proceed.
    */
-  async markBlocked(id: string, version: number, kind: DocumentKind, claim: string, at: Date): Promise<void> {
-    await this.db.transaction().execute(async (trx) => {
-      await trx.deleteFrom("tailored_document").where("application_id", "=", id).execute()
+  async markBlocked(id: string, version: number, kind: DocumentKind, claim: string, at: Date): Promise<string[]> {
+    return this.db.transaction().execute(async (trx) => {
+      // SEC-408: return the removed rows' storage names so the caller deletes the files.
+      const removed = await trx
+        .deleteFrom("tailored_document")
+        .where("application_id", "=", id)
+        .returning(["pdf_storage_name", "docx_storage_name"])
+        .execute()
       await trx
         .updateTable("application")
         .set({ state: "documents_blocked", career_profile_version: version, blocked_document: kind, blocked_claim: claim, failure: null, updated_at: at })
         .where("id", "=", id)
         .execute()
+      return removed.flatMap((row) => [row.pdf_storage_name, row.docx_storage_name])
     })
+  }
+
+  /** Every storage name a tailored_document row references (SEC-408 startup sweep). */
+  async referencedStorageNames(): Promise<Set<string>> {
+    const rows = await this.db.selectFrom("tailored_document").select(["pdf_storage_name", "docx_storage_name"]).execute()
+    return new Set(rows.flatMap((row) => [row.pdf_storage_name, row.docx_storage_name]))
   }
 
   /** Replaces both documents and marks the Application ready, in one transaction. Returns the storage names it replaced. */

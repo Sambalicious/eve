@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto"
-import { rm } from "node:fs/promises"
+import { readdir, rm } from "node:fs/promises"
 import { join, resolve } from "node:path"
 
 import { Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common"
@@ -34,9 +34,10 @@ import {
   generatedDocumentsSchema,
   toCoverLetterContent,
   toResumeContent,
+  withoutContactFacts,
 } from "./document-generation.js"
 import { type ContactHeader, type DocumentContent, type DocumentKind, plainTextOf } from "./document-model.js"
-import { readDocumentFile, storeDocumentFile } from "./document-storage.js"
+import { STORAGE_NAME, readDocumentFile, storeDocumentFile } from "./document-storage.js"
 import { DocumentsRepository, type StoredDocument } from "./documents.repository.js"
 import { renderDocx, renderPdf, verifyPdfText, wordIntegrity } from "./render.js"
 
@@ -65,6 +66,8 @@ export class DocumentsService implements OnApplicationBootstrap {
     try {
       const reset = await this.repository.resetInterrupted(this.clock.now())
       if (reset > 0) this.logger.warn(`Reset ${reset} Application(s) interrupted while generating documents`)
+      const swept = await this.sweepOrphans()
+      if (swept > 0) this.logger.warn(`Removed ${swept} Tailored Document file(s) with no record`)
     } catch (error) {
       this.logger.error(`Could not reset interrupted generations: ${error instanceof Error ? error.name : "unknown"}`)
     }
@@ -160,7 +163,8 @@ export class DocumentsService implements OnApplicationBootstrap {
       return "failed"
     }
     const posting = await this.repository.findPosting(application.job_posting_id)
-    const sections = profile.sections as StoredSection[]
+    const contact = await this.contactHeader()
+    const sections = withoutContactFacts(profile.sections as StoredSection[], contact)
     const target = { company: application.company, roleTitle: application.role_title, text: posting?.posting_text ?? "" }
     const result = await this.gateway.generateObject({
       purpose: GENERATION_PURPOSE,
@@ -182,13 +186,12 @@ export class DocumentsService implements OnApplicationBootstrap {
       ["cover_letter", toCoverLetterContent(result.object.coverLetter, target)],
     ]
     for (const [kind, content] of documents) {
-      const validation = validateDocument(content, facts, kind === "cover_letter" ? letterTarget : null)
+      const validation = validateDocument(content, facts, kind === "cover_letter" ? letterTarget : null, contact)
       if (!validation.ok) {
-        await this.repository.markBlocked(id, profile.version, kind, validation.claim, now())
+        await this.removeFiles(await this.repository.markBlocked(id, profile.version, kind, validation.claim, now()))
         return "blocked"
       }
     }
-    const contact = await this.contactHeader()
     const stored: StoredDocument[] = []
     for (const [kind, content] of documents) {
       const pdf = await renderPdf(content, contact)
@@ -218,9 +221,36 @@ export class DocumentsService implements OnApplicationBootstrap {
         return "failed"
       }
     }
-    const replaced = await this.repository.recordDocuments(id, profile.version, stored, now())
+    const written = stored.flatMap((done) => [done.pdfStorageName, done.docxStorageName])
+    let replaced: string[]
+    try {
+      replaced = await this.repository.recordDocuments(id, profile.version, stored, now())
+    } catch (error) {
+      // SEC-408: the transaction rolled back, so nothing references the new files.
+      await this.removeFiles(written)
+      throw error
+    }
     await this.removeFiles(replaced)
     return "ready"
+  }
+
+  /**
+   * SEC-408: at startup (no generation can be running), remove stored files
+   * named `<uuid>.pdf|docx` that no tailored_document row references, such as
+   * files written by a generation a restart cut off. Other files are left alone.
+   */
+  private async sweepOrphans(): Promise<number> {
+    const root = resolve(this.config.documentStorageDir)
+    let names: string[]
+    try {
+      names = await readdir(root)
+    } catch {
+      return 0
+    }
+    const referenced = await this.repository.referencedStorageNames()
+    const orphans = names.filter((name) => STORAGE_NAME.test(name) && !referenced.has(name))
+    await this.removeFiles(orphans)
+    return orphans.length
   }
 
   private async removeFiles(names: readonly string[]): Promise<void> {

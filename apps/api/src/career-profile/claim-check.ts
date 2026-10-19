@@ -118,6 +118,8 @@ export const OPENING_WORDS: ReadonlySet<string> = new Set([
   // Function words that open a rephrased sentence.
   "a", "an", "the", "this", "that", "these", "those", "in", "on", "at", "for", "from", "with", "by", "as", "over",
   "under", "across", "after", "before", "during", "since", "while", "and", "also", "both", "then", "using", "via",
+  // Cover-letter courtesy openers; they carry no claim.
+  "thank", "thanks", "dear", "please", "i'm", "i've",
   // Openers that describe rather than name: "Skilled in …", "Experienced in …",
   // "Responsible for …", "Joined …", "Promoted to …" (what follows still has to match).
   "skilled", "experienced", "proficient", "familiar", "fluent", "certified", "responsible", "joined", "promoted",
@@ -128,6 +130,12 @@ const NUMBER_WORD = new RegExp(
   `\\b(?:(${Object.keys(TENS).join("|")})(?:[-\\s]+(${Object.keys(UNITS).slice(0, 9).join("|")}))?|(${Object.keys(UNITS).join("|")}))\\b`,
   "gi"
 )
+/** Count words that are claims even without a digit (SEC-405): "a hundred", "dozens of", "a score of". */
+const COUNT_WORD = /\b(?:a|an|one|several|many|some)?\s*(hundreds?|thousands?|dozens?|scores?|millions?|billions?)\b/gi
+const COUNT_VALUE: Readonly<Record<string, string>> = {
+  hundred: "100", hundreds: "100+", thousand: "1000", thousands: "1000+", dozen: "12", dozens: "12+", score: "20",
+  scores: "20+", million: "1000000", millions: "1000000+", billion: "1000000000", billions: "1000000000+",
+}
 const DIGITS = /(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s*(k|thousand|million|bn|billion|m|b)\b)?/gi
 const ONGOING = /\b((?:19|20)\d{2})\s*(?:-|to|until|till)\s*(present|current|now|today|date|ongoing)\b/gi
 /** "co-" joins the next word ("co-founded", "co-led") so "co" isn't read as "company" (CR-02). */
@@ -216,6 +224,11 @@ function tokenise(raw: string, options: { monthsAnyCase?: boolean } = {}): Token
     spans.push({ start: offset, token: number(formatNumber(value)) })
     return " ".repeat(match.length)
   })
+  // SEC-405: count words left after DIGITS ("400 thousand" is already a number there).
+  text = text.replace(COUNT_WORD, (match: string, word: string, offset: number) => {
+    spans.push({ start: offset, token: number(COUNT_VALUE[word.toLowerCase()] ?? word.toLowerCase()) })
+    return " ".repeat(match.length)
+  })
   text = text.replace(NUMBER_WORD, (match: string, tens: string | undefined, unit: string | undefined, single: string | undefined, offset: number) => {
     const value = tens ? (TENS[tens.toLowerCase()] ?? 0) + (unit ? (UNITS[unit.toLowerCase()] ?? 0) : 0) : (UNITS[(single ?? "").toLowerCase()] ?? 0)
     spans.push({ start: offset, token: { ...number(String(value)), fromWord: true } })
@@ -269,10 +282,33 @@ function isSentenceStart(text: string, offset: number): boolean {
  */
 const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu
 
+/** Latin small capitals (U+1D00 block and a few in IPA Extensions) to the capital letters they look like (SEC-406). */
+const SMALL_CAPITALS: Readonly<Record<string, string>> = {
+  ᴀ: "A", ʙ: "B", ᴄ: "C", ᴅ: "D", ᴇ: "E", ꜰ: "F", ɢ: "G", ʜ: "H", ɪ: "I", ᴊ: "J", ᴋ: "K", ʟ: "L", ᴍ: "M",
+  ɴ: "N", ᴏ: "O", ᴘ: "P", ꞯ: "Q", ʀ: "R", ꜱ: "S", ᴛ: "T", ᴜ: "U", ᴠ: "V", ᴡ: "W", ʏ: "Y", ᴢ: "Z",
+}
+const SMALL_CAPITAL = new RegExp(`[${Object.keys(SMALL_CAPITALS).join("")}]`, "gu")
+
+/** Any Unicode decimal digit (Arabic-Indic ٤, Devanagari ४, ...) to its ASCII digit (SEC-405). */
+export function asciiDigits(text: string): string {
+  return text.replace(/\p{Nd}/gu, (digit) => {
+    if (/[0-9]/.test(digit)) return digit
+    const code = digit.codePointAt(0) ?? 0
+    // Every Unicode Nd block is a run of ten consecutive code points, 0 to 9.
+    for (let zero = code; zero > code - 10; zero--) {
+      if (!/\p{Nd}/u.test(String.fromCodePoint(zero - 1))) return String(code - zero)
+    }
+    return digit
+  })
+}
+
 function foldAccents(text: string): string {
-  return text
-    .replace(INVISIBLE, "")
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .replace(/[\u2010-\u2015\u2212]/g, "-")
+  return asciiDigits(
+    text
+      .replace(INVISIBLE, "")
+      .replace(SMALL_CAPITAL, (char) => SMALL_CAPITALS[char] ?? char)
+      .normalize("NFKD")
+      .replace(/\p{M}/gu, "")
+      .replace(/[\u2010-\u2015\u2212]/g, "-")
+  )
 }

@@ -116,3 +116,27 @@ describe("repair wave 1: words stay whole for every extractor (F-QA4-03)", () =>
     expect(check.ok).toBe(false)
   })
 })
+
+describe("repair wave 2: control characters never reach a stored file (SEC-407)", () => {
+  const EVIL: ResumeContent = { ...RESUME, summary: [{ text: "Built\u0000 a dash\u0001board\u001F fast\u0085.", factIds: ["F1"] }] }
+  const EVIL_CONTACT: ContactHeader = { name: "Ada\u0007 Okafor", lines: ["ada@example.com\u0000"] }
+
+  it("the DOCX XML is well-formed: no XML-forbidden characters", async () => {
+    const docx = await renderDocx(EVIL, EVIL_CONTACT)
+    const JSZip = (await import("jszip")).default
+    const xml = await (await JSZip.loadAsync(docx)).file("word/document.xml")!.async("string")
+    // eslint-disable-next-line no-control-regex
+    expect(xml).not.toMatch(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/)
+    const mammoth = await import("mammoth")
+    expect((await mammoth.extractRawText({ buffer: docx })).value).toContain("Built a dashboard fast.")
+  })
+
+  it("the PDF and its text check agree on the cleaned text", async () => {
+    expect(await verifyPdfText(await renderPdf(EVIL, EVIL_CONTACT), EVIL, EVIL_CONTACT)).toEqual({ ok: true })
+  })
+
+  it("Arabic-Indic digits are kept as digits in the PDF, not dropped (SEC-405)", async () => {
+    const digits: ResumeContent = { ...RESUME, summary: [{ text: "Mentored ٦ developers", factIds: ["F3"] }] }
+    expect(await extractPdfText(await renderPdf(digits, CONTACT))).toContain("Mentored 6 developers")
+  })
+})

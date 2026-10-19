@@ -2,6 +2,7 @@ import { AlignmentType, Document, HeadingLevel, Packer, Paragraph, TextRun } fro
 import PDFDocument from "pdfkit"
 import { extractText, getDocumentProxy } from "unpdf"
 
+import { asciiDigits } from "../career-profile/claim-check.js"
 import { type ContactHeader, type DocumentContent, type DocumentLine, plainTextOf } from "./document-model.js"
 
 /**
@@ -80,10 +81,10 @@ export async function renderPdf(content: DocumentContent, contact: ContactHeader
 }
 
 export async function renderDocx(content: DocumentContent, contact: ContactHeader): Promise<Buffer> {
-  const body = (value: string, bold = false) => new Paragraph({ children: [new TextRun({ text: value, bold })], spacing: { after: 80 } })
+  const body = (value: string, bold = false) => new Paragraph({ children: [new TextRun({ text: docxSafe(value), bold })], spacing: { after: 80 } })
   const heading = (value: string) => new Paragraph({ text: value, heading: HeadingLevel.HEADING_1, spacing: { before: 200, after: 80 } })
   const children: Paragraph[] = [
-    new Paragraph({ children: [new TextRun({ text: contact.name, bold: true, size: NAME_SIZE * 2 })], alignment: AlignmentType.LEFT }),
+    new Paragraph({ children: [new TextRun({ text: docxSafe(contact.name), bold: true, size: NAME_SIZE * 2 })], alignment: AlignmentType.LEFT }),
     ...contact.lines.map((line) => body(line)),
   ]
   if (content.kind === "cover_letter") {
@@ -154,13 +155,29 @@ export async function verifyPdfText(pdf: Buffer, content: DocumentContent, conta
   return missing.length === 0 ? { ok: true } : { ok: false, missing }
 }
 
+/**
+ * C0/C1 control characters other than tab and newline are not allowed in XML
+ * 1.0 and would make word/document.xml malformed (SEC-407). Removed from every
+ * rendered string, in both formats, so the PDF check and the DOCX agree.
+ */
+// eslint-disable-next-line no-control-regex
+const CONTROLS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g
+
+export function stripControls(text: string): string {
+  return text.replace(CONTROLS, "")
+}
+
+function docxSafe(text: string): string {
+  return stripControls(text)
+}
+
 /** Windows-1252 characters Helvetica can draw beyond Latin-1. */
 const WIN_ANSI_EXTRA = new Set("€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ")
 
 /** Keeps Windows-1252 text as is and reduces anything else to its base letters (or drops it). */
 export function pdfSafe(text: string): string {
   let out = ""
-  for (const char of text.replace(/\p{Default_Ignorable_Code_Point}/gu, "")) {
+  for (const char of asciiDigits(stripControls(text)).replace(/\p{Default_Ignorable_Code_Point}/gu, "")) {
     const code = char.codePointAt(0) ?? 0
     if ((code >= 0x20 && code <= 0x7e) || (code >= 0xa0 && code <= 0xff) || WIN_ANSI_EXTRA.has(char)) out += char
     else if (char === "\t" || char === "\n") out += " "

@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, readdir, rm, stat } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -9,8 +9,9 @@ import {
   createApplicationResponseSchema,
   documentsListResponseSchema,
 } from "@job-assistant/contracts"
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { DocumentsRepository } from "../src/documents/documents.repository.js"
 import { DocumentsService } from "../src/documents/documents.service.js"
 import { extractPdfText } from "../src/documents/render.js"
 import { Browser } from "./support/browser.js"
@@ -397,3 +398,54 @@ async function startGeneratingRow(id: string): Promise<string> {
   await database.db.updateTable("application").set({ state: "generating" }).where("id", "=", id).execute()
   return id
 }
+
+describe("repair wave 2: no orphan files (SEC-408)", () => {
+  const filesOnDisk = async () => (await readdir(join(storage, "documents")).catch(() => [] as string[])).filter((name) => /\.(pdf|docx)$/.test(name))
+  const rowFiles = async () =>
+    (await database.db.selectFrom("tailored_document").select(["pdf_storage_name", "docx_storage_name"]).execute()).flatMap((row) => [row.pdf_storage_name, row.docx_storage_name])
+
+  it("a regeneration that ends blocked removes the earlier documents' files", async () => {
+    await setup()
+    anthropic.replyWithObject(GOOD)
+    anthropic.replyWithObject({ ...GOOD, resume: { ...GOOD.resume, skills: [{ text: "10 years of Kubernetes experience", factIds: ["F1"] }] } })
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    await generate(application.id)
+    const first = await rowFiles()
+    expect(first).toHaveLength(4)
+    expect((await generate(application.id)).state).toBe("documents_blocked")
+    const onDisk = await filesOnDisk()
+    expect(first.some((name) => onDisk.includes(name))).toBe(false)
+  })
+
+  it("a database failure after the files are written removes them", async () => {
+    await setup()
+    anthropic.replyWithObject(GOOD)
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    const before = await filesOnDisk()
+    const spy = vi.spyOn(app.get(DocumentsRepository), "recordDocuments").mockRejectedValueOnce(new Error("connection terminated"))
+    try {
+      await generate(application.id)
+    } finally {
+      spy.mockRestore()
+    }
+    expect(await filesOnDisk()).toEqual(before)
+  })
+
+  it("at startup, files with no tailored_document row are removed and referenced files are kept", async () => {
+    await setup()
+    anthropic.replyWithObject(GOOD)
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    await generate(application.id)
+    const kept = await rowFiles()
+    const orphan = `${crypto.randomUUID()}.pdf`
+    await writeFile(join(storage, "documents", orphan), "%PDF-orphan", { mode: 0o600 })
+    const unrelated = "notes.txt"
+    await writeFile(join(storage, "documents", unrelated), "keep me", { mode: 0o600 })
+    const restarted = await createTestApp({ databaseUrl: database.url, clock, config: { documentStorageDir: join(storage, "documents") } })
+    await restarted.close()
+    const onDisk = await readdir(join(storage, "documents"))
+    expect(onDisk).not.toContain(orphan)
+    expect(onDisk).toContain(unrelated)
+    for (const name of kept) expect(onDisk).toContain(name)
+  })
+})

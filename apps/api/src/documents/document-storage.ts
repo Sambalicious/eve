@@ -3,7 +3,8 @@ import { join, resolve, sep } from "node:path"
 
 export type DocumentFormat = "pdf" | "docx"
 
-const STORAGE_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(pdf|docx)$/
+/** `<uuid>.pdf|docx`, the only names the server writes or reads. */
+export const STORAGE_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(pdf|docx)$/
 
 /**
  * Writes a rendered Tailored Document as `<uuid>.pdf|docx` under `directory`:

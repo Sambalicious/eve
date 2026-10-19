@@ -4,8 +4,10 @@ import {
   GENERATION_SYSTEM_PROMPT,
   buildGenerationPrompt,
   emphasisThemes,
+  generatedDocumentsSchema,
   toCoverLetterContent,
   toResumeContent,
+  withoutContactFacts,
 } from "./document-generation.js"
 
 const SECTIONS = [
@@ -87,5 +89,43 @@ describe("model output to structured content", () => {
 
   it("a missing company gives a generic greeting", () => {
     expect(toCoverLetterContent({ paragraphs: [] }, { ...POSTING, company: null }).greeting).toBe("Dear Hiring Team,")
+  })
+})
+
+describe("repair wave 2: facts with contact details are never sent (SEC-401)", () => {
+  const CONTACT = { name: "Ada Okafor", lines: ["ada@example.com", "+234 800 000 0000"] }
+  it("drops facts holding an email, a phone or a contact value before the prompt", () => {
+    const sections = [
+      {
+        ...SECTIONS[0]!,
+        facts: [
+          ...SECTIONS[0]!.facts,
+          { id: "F7", text: "Contact: ada@example.com", sourceQuote: null },
+          { id: "F8", text: "Mobile +234 800 000 0000", sourceQuote: null },
+          { id: "F9", text: "Reach me on (415) 555-0134", sourceQuote: null },
+        ],
+      },
+    ]
+    const kept = withoutContactFacts(sections, CONTACT)
+    expect(kept[0]?.facts.map((fact) => fact.id)).toEqual(["F1", "F3", "F4"])
+    expect(buildGenerationPrompt(kept, POSTING, [])).not.toMatch(/ada@example|800 000|555-0134/)
+  })
+})
+
+describe("repair wave 2: control characters are invalid model output (SEC-407)", () => {
+  it.each(["\u0000", "\u0001", "\u001F", "\u007F", "\u0085"])("a line with U+%s fails the schema", (char) => {
+    const output = {
+      resume: { summary: [{ text: `Built it${char}`, factIds: ["F1"] }], experience: [], skills: [], education: [] },
+      coverLetter: { paragraphs: [{ text: "I built it.", factIds: ["F1"] }] },
+    }
+    expect(generatedDocumentsSchema.safeParse(output).success).toBe(false)
+  })
+
+  it("tabs and newlines are allowed", () => {
+    const output = {
+      resume: { summary: [{ text: "Built\tit\nwell", factIds: ["F1"] }], experience: [], skills: [], education: [] },
+      coverLetter: { paragraphs: [{ text: "I built it.", factIds: ["F1"] }] },
+    }
+    expect(generatedDocumentsSchema.safeParse(output).success).toBe(true)
   })
 })

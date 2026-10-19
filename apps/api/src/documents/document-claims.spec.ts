@@ -117,3 +117,90 @@ describe("every claim maps to a Career Profile fact (AC 5.3)", () => {
     expect(validateDocument(resume("Staff Engineer at Brightwave Ltd", ["F9"]), FACTS)).toMatchObject({ ok: false, reason: "unknown_fact" })
   })
 })
+
+describe("repair wave 2: the target employer and role only as a whole phrase in an addressing context (SEC-403)", () => {
+  const PROBE_FACTS = new Map([["F1", "Built a React and TypeScript merchant dashboard used by 40 merchants. Frontend Developer, Brightwave Ltd, 2021-2024"]])
+  const TARGET = { employer: "Acme Payments", roleTitle: "Senior Frontend Engineer" }
+  const letter = (text: string, factIds: string[], greeting = "Dear Hiring Team at Acme Payments,"): CoverLetterContent => ({
+    kind: "cover_letter",
+    greeting,
+    paragraphs: [{ text, factIds }],
+    closing: "Kind regards,",
+  })
+
+  it.each([
+    ["As a Senior Frontend Engineer at Brightwave Ltd I built a React and TypeScript merchant dashboard used by 40 merchants", ["F1"]],
+    ["I have worked as a Senior Engineer for Acme Payments", []],
+    ["I am a senior engineer", ["F1"]],
+    ["I am an AWS Certified Staff Engineer with 10 years of Kubernetes and a PhD", []],
+    ["I was a Senior Frontend Engineer at Acme Payments for three years", ["F1"]],
+    ["I have worked at Acme Payments before", ["F1"]],
+  ])("blocked: %s", (text, factIds) => {
+    expect(validateDocument(letter(text, factIds), PROBE_FACTS, TARGET)).toMatchObject({ ok: false })
+  })
+
+  it.each([
+    ["I am applying for the Senior Frontend Engineer role at Acme Payments.", []],
+    ["I am applying for the Senior Frontend Engineer role at Acme Payments. I built a React and TypeScript merchant dashboard used by 40 merchants.", ["F1"]],
+    ["I'm excited to apply for the Senior Frontend Engineer position at Acme Payments.", []],
+    ["I would welcome the chance to join Acme Payments as a Senior Frontend Engineer.", []],
+    ["Thank you for considering my application to Acme Payments.", []],
+    ["I built a React and TypeScript merchant dashboard used by 40 merchants, which is the kind of work the Senior Frontend Engineer role at Acme Payments involves.", ["F1"]],
+  ])("passes: %s", (text, factIds) => {
+    expect(validateDocument(letter(text, factIds), PROBE_FACTS, TARGET)).toEqual({ ok: true })
+  })
+
+  it.each(["Dear Hiring Team at Acme Payments,", "Dear Acme Payments hiring team,", "Dear Hiring Team,"])("a salutation naming the employer passes: %s", (greeting) => {
+    expect(validateDocument(letter("I built a React and TypeScript merchant dashboard used by 40 merchants.", ["F1"], greeting), PROBE_FACTS, TARGET)).toEqual({ ok: true })
+  })
+
+  it("part of the role title is not evidence: 'Senior' alone in a claim is blocked", () => {
+    expect(validateDocument(letter("I am a Senior developer applying to Acme Payments.", ["F1"]), PROBE_FACTS, TARGET)).toMatchObject({ ok: false })
+  })
+})
+
+describe("repair wave 2: contact details never appear in a document line (SEC-401)", () => {
+  const CONTACT = { name: "Ada Okafor", lines: ["Lagos, Nigeria", "12 Admiralty Way, Lekki", "ada@example.com", "+234 800 000 0000"] }
+  it.each([
+    "Reach me at ada@example.com about the React dashboard.",
+    "Call +234 800 000 0000 to discuss the merchant dashboard.",
+    "Email someone.else@mail.co for references on the dashboard.",
+    "Phone (415) 555-0134 for the merchant dashboard.",
+  ])("a line with an email or phone is blocked: %s", (text) => {
+    expect(validateDocument(resume(text, ["F1"]), FACTS, null, CONTACT)).toMatchObject({ ok: false, reason: "contact_detail" })
+  })
+
+  it("a line with the Candidate's own street address is blocked", () => {
+    const facts = new Map([...FACTS, ["F1", "Built a React dashboard from 12 Admiralty Way, Lekki"]])
+    expect(validateDocument(resume("Built a React dashboard from 12 Admiralty Way, Lekki.", ["F1"]), facts, null, CONTACT)).toMatchObject({ ok: false, reason: "contact_detail" })
+  })
+
+  it("a city or country alone is not a contact detail", () => {
+    const facts = new Map([...FACTS, ["F1", "Built a React dashboard in Lagos, Nigeria"]])
+    expect(validateDocument(resume("Built a React dashboard in Lagos, Nigeria.", ["F1"]), facts, null, CONTACT)).toEqual({ ok: true })
+  })
+
+  it("dates and ranges are not phone numbers", () => {
+    expect(validateDocument(resume("Senior Frontend Engineer at Brightwave Ltd, 2021–2024", ["F2"]), FACTS, null, CONTACT)).toEqual({ ok: true })
+  })
+})
+
+describe("repair wave 2: more number forms and small capitals (SEC-405, SEC-406)", () => {
+  it.each([
+    "Mentored a hundred junior developers",
+    "Mentored dozens of junior developers",
+    "Mentored a dozen junior developers",
+    "Mentored ٦ junior developers and ٤٠٠ more",
+    "Mentored ६ junior developers and a score of others",
+  ])("blocked: %s", (text) => {
+    expect(validateDocument(resume(text, ["F3"]), FACTS)).toMatchObject({ ok: false })
+  })
+
+  it("Arabic-Indic digits matching the fact pass", () => {
+    expect(validateDocument(resume("Mentored ٦ junior developers", ["F3"]), FACTS)).toEqual({ ok: true })
+  })
+
+  it.each(["Built the dashboard at ɢᴏᴏɢʟᴇ", "Built the dashboard at sᴛʀɪᴘᴇ"])("small capitals are a proper noun: %s", (text) => {
+    expect(validateDocument(resume(text, ["F1"]), FACTS)).toMatchObject({ ok: false })
+  })
+})
