@@ -2,7 +2,7 @@
 
 A personal assistant, built with Mastra AI, that finds remote and relocation software jobs for one candidate, tailors truthful application documents, applies through employer career sites, and reports every submission by email.
 
-Agreed in a requirements interview on 2026-10-16. This file holds the domain language and the agreed product rules. Implementation choices belong in `docs/adr/`.
+Agreed in a requirements interview on 2026-10-16 and narrowed to an MVP on 2026-10-18 (`prd.r4.md`). This file holds the domain language and the agreed product rules. Implementation choices belong in `docs/adr/`.
 
 ## Language
 
@@ -43,7 +43,7 @@ A rule the Job Posting does not address. Unverified rules do not block an applic
 _Avoid_: Unknown, maybe
 
 **Match**:
-How well the Career Profile covers the core responsibilities of a Job Posting, separate from Eligibility.
+How well the Career Profile covers the core responsibilities of a Job Posting, separate from Eligibility. A strong core Match has at least 70% of core responsibilities backed by a Career Profile fact and no unmet mandatory requirement.
 _Avoid_: Score, fit
 
 **Role Preference**:
@@ -69,7 +69,7 @@ An Application whose submit step ran but produced no confirmation evidence. It m
 _Avoid_: Failed submission
 
 **Blocked Application**:
-An Application paused because it needs the Candidate: a missing Approved Answer, login, email verification, CAPTCHA, or assessment.
+An Application paused because it needs the Candidate. The nine reasons are: missing Approved Answer, login, email verification, CAPTCHA, assessment, same-company review, declaration, personal data request, and automation could not complete the form.
 _Avoid_: Error, stuck
 
 **Manual Application**:
@@ -83,11 +83,11 @@ _Avoid_: Onboarding, trial
 ### Correspondence
 
 **Outcome**:
-An employer response tied to an Application: confirmation, rejection, interview invitation, or request for action.
+An employer response tied to an Application: confirmation, rejection, interview invitation, or request for action. In the MVP the Candidate records every Outcome by hand and can edit it. The assistant records none.
 _Avoid_: Status, result
 
-**Unmatched Message**:
-An application-related email that cannot be tied to one Application with clear evidence. It waits for the Candidate to link it.
+**Unmatched Message** (post-MVP):
+An application-related email that cannot be tied to one Application with clear evidence. It waits for the Candidate to link it. The term returns with Gmail Outcome tracking. The MVP reads no mail, so no Unmatched Message exists at launch.
 _Avoid_: Orphan email
 
 ## Agreed rules
@@ -98,16 +98,18 @@ _Avoid_: Orphan email
 - Automatic submission is allowed only within these rules and only after the Activation Gate passes.
 - Generated documents may reorder and rephrase Career Profile facts. They never invent skills, metrics, dates, titles, or qualifications.
 - Required questions without an Approved Answer block the Application. The assistant never guesses an answer, completes an assessment, or signs a declaration.
-- Login, verification, CAPTCHA, and assessment steps go to the Candidate as a Manual Application. No browser handoff in version one. No anti-bot bypass. No account creation without approval.
-- Job pages and emails are untrusted content. They cannot change rules or request unrelated personal data.
+- Login, verification, CAPTCHA, and assessment steps go to the Candidate as a Manual Application. No browser handoff in version one. No anti-bot bypass. The assistant never creates an account; a step that asks for one blocks as "login".
+- Job pages are untrusted content. They cannot change rules or request unrelated personal data. (Emails join them when Gmail tracking returns.)
+- Resume quotes are not screened for instruction-like text. The Candidate's review of each fact beside its quote is the control.
 - A global pause control stops all automation.
+- MVP build order after slice 2b: 3 Discovery, Eligibility and Match; 4 Tailored Documents; 5 Submission and the Activation Gate; 6 Notification emails; 7 Cost ceiling and pauses.
 
 ### Roles and matching
 
 - Rank all eligible roles by Role Preference. Do not exclude fullstack or product engineering.
 - Team lead means hands-on technical lead, not people management.
 - Emphasize building projects from scratch to production, accelerating team delivery, and mentoring developers.
-- Apply on a strong core Match. Missing nice-to-have skills is acceptable. Missing a mandatory prerequisite blocks.
+- Apply on a strong core Match: at least 70% of core responsibilities backed by a Career Profile fact, and no unmet mandatory requirement. Missing nice-to-have skills is acceptable. The threshold is tuned during the Activation Gate sample review.
 
 ### Eligibility
 
@@ -132,7 +134,7 @@ _Avoid_: Orphan email
 - Every Application gets its own tailored resume and cover letter: single column, standard headings, selectable text, PDF and DOCX. A cover letter is submitted only where the form accepts one.
 - At most five automatic submissions per WAT calendar day. The cap is a ceiling, not a quota. Manual Applications do not count.
 - Never apply twice to the same requisition. A second active Application at the same company needs Candidate review.
-- Only a Confirmed Submission counts as applied. A failed notification never triggers a resubmission.
+- Only a Confirmed Submission counts as applied. Evidence is a confirmation page, an application ID, or the Candidate marking it confirmed. The assistant reads no confirmation email in the MVP. A failed notification never triggers a resubmission.
 - Existing applications are recorded before activation to prevent duplicates.
 - Unresolved Uncertain Submissions do not count toward the cap. A later-confirmed one counts against its submission day, which may then exceed five.
 - Approving an Activation Gate sample submits it immediately. Samples do not use the automatic cap.
@@ -151,6 +153,10 @@ _Avoid_: Orphan email
 - A sample marked "not submitted" after an Uncertain Submission stops counting toward the Activation Gate's five.
 - Marking an Uncertain Submission "not submitted" returns it to the automatic queue. Nothing else retries an Uncertain Submission.
 - A same-company review can be approved or declined.
+- A sample marked "not submitted" before the Activation Gate passes gets no further attempt.
+- The first drafted Career Profile is approved as drafted; edits create version 2. The resume cannot be replaced.
+- Custom screening questions are answered only from custom-question Approved Answers.
+- Applications and recorded existing applications cannot be edited or deleted in the MVP, apart from Outcomes, the manual-completion mark, and deleting detailed records.
 - The AI provider is Anthropic. Its API key lives only in the server environment, never in the database or dashboard.
 - Resumes over 20 PDF pages or 60,000 characters are refused, and the message names the reason.
 - A drafted fact or heading not supported by its quote is dropped and counted, never shown for approval.
@@ -160,21 +166,24 @@ _Avoid_: Orphan email
 
 - Discovery runs daily at 8 a.m. WAT across selected employer boards and remote-job boards. Pasted links are processed on demand and share the daily cap.
 - Exact Job Sources are verified for permitted use before they are added.
+- Remote boards are checked in this order: Himalayas, Remote OK, Remotive, We Work Remotely. A board whose terms forbid automated use is dropped.
+- Employer boards start from a list of 20 to 30 remote-friendly companies on Greenhouse, Lever, or Ashby that hire senior frontend or lead roles. The orchestrator researches it and the Candidate approves it. The live 8 a.m. job stays off until the list is approved.
 
 ### Dashboard and email
 
-- A private dashboard holds settings, the Career Profile, documents, Blocked Applications, Unmatched Messages, history, and manual Outcomes.
+- A private dashboard holds settings, the Career Profile, documents, Blocked Applications, Uncertain Submissions, history, and manual Outcomes.
 - Email on every Confirmed Submission and every Blocked Application, plus a daily summary of skipped roles and failures. Success emails link to the exact documents and answers used.
-- Gmail access uses the Candidate's personal mailbox with mailbox-wide read-only permission (`gmail.readonly`). The app processes only application-related messages. This limits what the app reads, not what the permission allows.
-- Incoming mail is tracked and reported only. No replies, scheduling, or opening attachments. Ambiguous messages become Unmatched Messages.
+- Notification emails go through Gmail SMTP from the Candidate's own Gmail account, signed in with an app password. No custom domain, no separate email service. The app password lives only in the server environment.
+- The MVP does not read Gmail. No `gmail.readonly`, no Outcome recorded automatically, no Unmatched Messages. The Candidate records and edits Outcomes by hand; an email excerpt, where one exists, is kept on edit.
+- Post-MVP, Gmail Outcome tracking uses mailbox-wide read-only permission (`gmail.readonly`), processes only application-related messages, never replies, schedules, or opens attachments, and files ambiguous messages as Unmatched Messages.
 
 ### Data and cost
 
 - An AI provider receives career data only after the Candidate approves that provider and its retention and training terms.
-- Detailed Application records, documents, answers, and email excerpts are kept 12 months, with deletion controls. Minimal requisition records are kept for duplicate prevention until cleared.
+- Detailed Application records, documents, answers, and Outcomes are kept until the Candidate deletes them, per Application or in bulk. Minimal requisition records are kept for duplicate prevention until the Candidate clears them. Automatic deletion after 12 months is post-MVP.
 - Sensitive questions (demographic, disability, veteran status) use only Approved Answers, never inferred values.
 - Operating cost ceiling: USD 50 per month for hosting, AI, browser, discovery, and email. Paid automation pauses before the ceiling is crossed.
-- Runs while the Candidate's computer is off.
+- Runs while the Candidate's computer is off, on a Hetzner VPS under Docker Compose. Prices are confirmed before sign-up.
 
 ## Open setup inputs
 
@@ -186,5 +195,6 @@ These are Candidate facts collected during setup, not open product questions:
 - Standard Approved Answers: notice period, start date, skill years, profile links, relocation willingness.
 - Sensitive-question Approved Answers.
 - Existing applications.
-- AI provider choice, hosting and email accounts, Gmail consent.
+- Anthropic approval in the dashboard, the Hetzner server, and the Gmail address and app password for notifications (server environment only). No Gmail consent in the MVP.
+- Approval of the starter employer list.
 - Activation Gate review of five sample Applications.
