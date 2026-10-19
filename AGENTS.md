@@ -185,6 +185,10 @@ Your idea
 8. After QA and Security, dispatch a fresh independent reviewer with `.agents/skills/code-review/SKILL.md`. Pass the actual candidate, approved requirements, complete contracts/Gherkin, repository rules, and current test evidence. Resolve blockers through the same bounded repair loop; the implementer cannot act as this reviewer.
 9. Finish with verification and review results and any unresolved blockers. Only when explicitly requested, invoke Release Manager after all enabled outputs and required gates, including independent code review, are ready. Pass those outputs and the role selection. Unrequested Growth and Data assessments are not required inputs unless an approved check requires them. Route blockers from any stage through the Revision loop, capped at 3 global revision rounds.
 
+## Unattended runs
+
+Before any overnight or "keep going without me" run, follow `.agents/rules/11-unattended-runs.md`. It requires a 30-minute watchdog, run deadlines, a progress log in `.runs/morning-summary.md`, stall replacement and parking, and cleanup of leftover processes.
+
 ## Handoff rules
 
 - Every agent ends with a **TL;DR** section. When passing context to a downstream agent, pass the TL;DR plus any section that agent specifically needs — not the full output of every upstream agent.
