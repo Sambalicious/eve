@@ -7,14 +7,19 @@ const TYPOGRAPHIC: Readonly<Record<string, string>> = {
   "\u00A0": " ", "\u2022": " ", "\u00B7": " ",
 }
 
+/** Code points that render as nothing; dropped so they can't split a word (SEC-219). */
+const DEFAULT_IGNORABLE = /\p{Default_Ignorable_Code_Point}/gu
+
 /**
- * The form both the resume text and a quote are compared in: Unicode NFKC,
+ * The form both the resume text and a quote are compared in: invisible code
+ * points removed, Unicode NFKC,
  * typographic dashes and quotes as ASCII, all whitespace collapsed, lower case.
  * Extraction breaks lines and spaces differently per format, so only those are
  * forgiven; every word and number must still match.
  */
 export function normaliseForQuote(text: string): string {
   return text
+    .replace(DEFAULT_IGNORABLE, "")
     .normalize("NFKC")
     .replace(/[\u2010-\u2014\u2212\u2018\u2019\u201A\u201C-\u201E\u00A0\u2022\u00B7]/g, (c) => TYPOGRAPHIC[c] ?? c)
     .replace(/\s+/g, " ")

@@ -28,6 +28,7 @@ export class AiCallRepository {
     purpose: string
     model: string
     resumeUploadId: string | null
+    jobPostingId?: string | null
     startedAt: Date
   }): Promise<void> {
     await this.db
@@ -39,6 +40,7 @@ export class AiCallRepository {
         model: call.model,
         status: "started",
         resume_upload_id: call.resumeUploadId,
+        job_posting_id: call.jobPostingId ?? null,
         started_at: call.startedAt,
       })
       .execute()

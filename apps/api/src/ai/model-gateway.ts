@@ -4,7 +4,7 @@ import { Inject, Injectable } from "@nestjs/common"
 import type { z } from "zod"
 
 import { APP_CONFIG } from "../config/config.module.js"
-import type { AppConfig } from "../config/env.js"
+import type { SharedRuntimeConfig } from "../config/env.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { AiCallRepository, NO_USAGE } from "./ai-call.repository.js"
 import { AiProviderRepository } from "./ai-provider.repository.js"
@@ -18,6 +18,7 @@ export type GatewayRequest<Schema extends z.ZodType> = Readonly<{
   maxOutputTokens: number
   timeoutMs: number
   resumeUploadId?: string
+  jobPostingId?: string
 }>
 
 /** Why no object came back. Each value is safe to store and show. */
@@ -39,7 +40,7 @@ export class ModelGateway {
     private readonly approvals: AiProviderRepository,
     private readonly calls: AiCallRepository,
     @Inject(MODEL_CLIENT) private readonly client: ModelClient,
-    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Inject(APP_CONFIG) private readonly config: SharedRuntimeConfig,
     @Inject(CLOCK) private readonly clock: Clock
   ) {}
 
@@ -56,6 +57,7 @@ export class ModelGateway {
       purpose: request.purpose,
       model: this.config.anthropic.model,
       resumeUploadId: request.resumeUploadId ?? null,
+      jobPostingId: request.jobPostingId ?? null,
       startedAt: this.clock.now(),
     })
     const abort = new AbortController()

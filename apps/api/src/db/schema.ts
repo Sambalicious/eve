@@ -42,6 +42,7 @@ export interface AiCallTable {
   cache_read_input_tokens: number | null
   cache_creation_input_tokens: number | null
   resume_upload_id: string | null
+  job_posting_id: Generated<string | null>
   started_at: Date
   finished_at: Date | null
 }
@@ -120,6 +121,108 @@ export interface CandidateSettingTable {
   updated_at: Generated<Date>
 }
 
+export interface ControlStateTable {
+  singleton: Generated<boolean>
+  global_paused: Generated<boolean>
+  cost_paused: Generated<boolean>
+}
+
+export interface EvaluationSettingTable {
+  singleton: Generated<boolean>
+  /** numeric(4,3): pg returns a string. */
+  match_threshold: ColumnType<string, string | undefined, string>
+  hours_cutoff: Generated<string>
+  hours_time_zone: Generated<string>
+  updated_at: Generated<Date>
+}
+
+export interface EmployerListStateTable {
+  singleton: Generated<boolean>
+  approved_at: Date | null
+}
+
+export interface EmployerBoardTable {
+  id: string
+  position: number
+  company: string
+  application_system: "greenhouse" | "lever" | "ashby"
+  board_token: string
+  flag: "crypto" | null
+  note: string | null
+  last_read_at: Date | null
+}
+
+export type RemoteBoardKey = "himalayas" | "remoteok" | "remotive" | "weworkremotely"
+
+export interface RemoteBoardTable {
+  key: RemoteBoardKey
+  name: string
+  position: number
+  /** `date` column. */
+  verified_on: Date | string | null
+  verification_basis: string | null
+  enabled: Generated<boolean>
+  available: boolean
+  unavailable_reason: string | null
+  attribution_name: string
+  attribution_url: string
+  last_read_at: Date | null
+}
+
+export type JobPostingStatus = "checking" | "waiting_to_be_checked" | "ranked" | "excluded" | "skipped" | "evaluation_failed"
+
+export interface JobPostingTable {
+  id: string
+  application_url: string
+  requisition_id: string
+  apply_url: string
+  application_system: string
+  apply_mode: "automatic" | "manual"
+  origin: "employer_board" | "remote_board" | "pasted_link"
+  employer_board_id: string | null
+  remote_board_key: RemoteBoardKey | null
+  attribution_name: string | null
+  attribution_url: string | null
+  title: string | null
+  company: string | null
+  posting_text: Generated<string>
+  structured: ColumnType<Record<string, unknown>, string | undefined, string>
+  status: JobPostingStatus
+  skip_reason: string | null
+  skip_detail: string | null
+  evaluation_failure: string | null
+  role_family: string | null
+  discovered_at: Date
+  evaluated_at: Date | null
+}
+
+export interface EligibilityResultTable {
+  job_posting_id: string
+  arrangement: "remote" | "relocation" | "onsite"
+  relocation_country: string | null
+  employment_type: "direct" | "employer_of_record" | "contract" | null
+  rules: ColumnType<StoredRule[], string, string>
+  eligible: boolean
+  normalized_monthly_max_usd: ColumnType<string | null, string | null, string | null>
+  fx_rate_date: Date | string | null
+  evaluated_at: Date
+}
+
+export type StoredRule = { rule: string; result: string; quote: string | null }
+export type StoredMatchItem = { group: "core" | "mandatory" | "nice_to_have"; text: string; factId: string | null }
+
+export interface MatchEvidenceTable {
+  job_posting_id: string
+  career_profile_version: number
+  verdict: "strong" | "weak"
+  weak_reason: string | null
+  covered_count: number
+  total_count: number
+  threshold: ColumnType<string, string, string>
+  items: ColumnType<StoredMatchItem[], string, string>
+  evaluated_at: Date
+}
+
 export interface Database {
   dashboard_session: DashboardSessionTable
   sign_in_attempt: SignInAttemptTable
@@ -131,4 +234,12 @@ export interface Database {
   gross_salary_answer: GrossSalaryAnswerTable
   preferred_net_pay: PreferredNetPayTable
   candidate_setting: CandidateSettingTable
+  control_state: ControlStateTable
+  evaluation_setting: EvaluationSettingTable
+  employer_list_state: EmployerListStateTable
+  employer_board: EmployerBoardTable
+  remote_board: RemoteBoardTable
+  job_posting: JobPostingTable
+  eligibility_result: EligibilityResultTable
+  match_evidence: MatchEvidenceTable
 }

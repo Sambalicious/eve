@@ -1,0 +1,55 @@
+import { Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common"
+
+import { DiscoveryPipeline, DISCOVERY_TIME_ZONE } from "../discovery/discovery-pipeline.js"
+import { PostingEvaluator } from "../discovery/posting-evaluator.js"
+import { JobQueue } from "./job-queue.js"
+
+export const DISCOVERY_DAILY_QUEUE = "discovery.daily"
+export const EVALUATE_POSTING_QUEUE = "evaluate.posting"
+/** 08:00 every day, Africa/Lagos (AC 3.1). */
+export const DISCOVERY_CRON = "0 8 * * *"
+
+/**
+ * Registers the discovery jobs in the worker. `discovery.daily` uses the
+ * singleton policy, so at most one run is active at a time. The schedule is
+ * always registered; the handler itself checks the global pause and the
+ * employer-list approval, so the run is a no-op until the Candidate approves
+ * (AC 3.2) and resumes on its own once they do.
+ */
+@Injectable()
+export class DiscoveryJobs implements OnApplicationBootstrap {
+  private readonly logger = new Logger(DiscoveryJobs.name)
+
+  constructor(
+    private readonly queue: JobQueue,
+    private readonly pipeline: DiscoveryPipeline,
+    private readonly evaluator: PostingEvaluator
+  ) {}
+
+  async onApplicationBootstrap(): Promise<void> {
+    const { boss } = this.queue
+    await boss.createQueue(DISCOVERY_DAILY_QUEUE, { policy: "singleton", retryLimit: 0 })
+    await boss.createQueue(EVALUATE_POSTING_QUEUE, { policy: "standard", retryLimit: 2, retryDelay: 60, retryBackoff: true })
+    await boss.schedule(DISCOVERY_DAILY_QUEUE, DISCOVERY_CRON, null, { tz: DISCOVERY_TIME_ZONE })
+    await boss.work(DISCOVERY_DAILY_QUEUE, async () => {
+      await this.runDiscovery()
+    })
+    await boss.work<{ postingId: string }>(EVALUATE_POSTING_QUEUE, async (jobs) => {
+      for (const job of jobs) await this.evaluator.evaluate(job.data.postingId)
+    })
+  }
+
+  async runDiscovery(): Promise<void> {
+    const summary = await this.pipeline.runDaily()
+    if (!summary.started) {
+      this.logger.log(`Discovery not started: ${summary.reason}`)
+      return
+    }
+    for (const postingId of summary.postingIdsToEvaluate) {
+      await this.queue.boss.send(EVALUATE_POSTING_QUEUE, { postingId }, { singletonKey: postingId })
+    }
+    this.logger.log(
+      `Discovery: ${summary.sourcesRead} sources read, ${summary.sourcesFailed} failed, ${summary.stored} new, ${summary.alreadyStored} already stored`
+    )
+  }
+}

@@ -1,0 +1,109 @@
+import { describe, expect, it } from "vitest"
+
+import { type MatchInput, evaluateMatch } from "./match.js"
+import { classifyRoleFamily, rankPostings } from "./ranking.js"
+
+const FACTS = new Set(["F1", "F2", "F3", "F4"])
+
+function items(total: number, covered: number) {
+  return Array.from({ length: total }, (_, index) => ({ text: `Responsibility ${index + 1}`, factId: index < covered ? "F1" : null }))
+}
+
+function match(partial: Partial<MatchInput>, threshold = 0.7) {
+  return evaluateMatch({ core: [], mandatory: [], niceToHave: [], ...partial }, FACTS, threshold)
+}
+
+describe("strong core Match (AC 4.10, 4.11)", () => {
+  it.each([
+    [10, 7, "strong"],
+    [10, 6, "weak"],
+    [3, 2, "weak"],
+    [3, 3, "strong"],
+    [1, 1, "strong"],
+    [7, 5, "strong"],
+  ])("%i core responsibilities with %i covered is %s", (total, covered, verdict) => {
+    expect(match({ core: items(total, covered) }).verdict).toBe(verdict)
+  })
+
+  it("reports covered, total, threshold and the coverage reason", () => {
+    const result = match({ core: items(3, 2) })
+    expect(result).toMatchObject({ coveredCount: 2, totalCount: 3, threshold: 0.7, weakReason: "coverage_below_threshold" })
+  })
+
+  it("one uncovered mandatory prerequisite fails the Match even at 100% coverage", () => {
+    const result = match({ core: items(5, 5), mandatory: [{ text: "Professional Kotlin Android experience", factId: null }] })
+    expect(result.verdict).toBe("weak")
+    expect(result.weakReason).toBe("unmet_mandatory")
+    expect(result.unmetMandatory).toEqual(["Professional Kotlin Android experience"])
+  })
+
+  it.each([
+    [3, 0, "strong"],
+    [3, 1, "weak"],
+    [0, 1, "weak"],
+  ])("%i covered and %i uncovered mandatory prerequisites", (covered, uncovered, verdict) => {
+    const mandatory = [...items(covered, covered), ...Array.from({ length: uncovered }, () => ({ text: "Clearance", factId: null }))]
+    expect(match({ core: items(1, 1), mandatory }).verdict).toBe(verdict)
+  })
+
+  it("the unmet-mandatory reason wins when coverage is also low", () => {
+    expect(match({ core: items(3, 1), mandatory: [{ text: "Clearance", factId: null }] }).weakReason).toBe("unmet_mandatory")
+  })
+
+  it("no identifiable core responsibilities is weak", () => {
+    const result = match({ core: [] })
+    expect(result.verdict).toBe("weak")
+    expect(result.weakReason).toBe("no_core_responsibilities")
+  })
+
+  it("missing nice-to-have skills never weaken the Match", () => {
+    expect(match({ core: items(2, 2), niceToHave: [{ text: "GraphQL", factId: null }] }).verdict).toBe("strong")
+  })
+
+  it("a fact ID that is not in the approved Career Profile counts as not covered", () => {
+    const result = match({ core: [{ text: "Build React features", factId: "F99" }] })
+    expect(result.core[0]?.factId).toBeNull()
+    expect(result.verdict).toBe("weak")
+  })
+
+  it("the threshold is a setting: 6 of 10 is strong at 60%", () => {
+    expect(match({ core: items(10, 6) }, 0.6).verdict).toBe("strong")
+  })
+
+  it("never rounds: 69.99% fails a 70% threshold", () => {
+    const core = items(10_000, 6_999)
+    expect(match({ core }).verdict).toBe("weak")
+  })
+})
+
+describe("Role Preference ranking (AC 4.11, 4.12)", () => {
+  it.each([
+    ["Senior Frontend Engineer", [], "senior_frontend"],
+    ["Frontend Tech Lead", ["Lead the frontend team", "Write production React code"], "technical_lead"],
+    ["Fullstack Engineer", [], "fullstack"],
+    ["Product Engineer", [], "product_engineering"],
+    ["Staff Software Engineer, Frontend", [], "senior_frontend"],
+  ])("%s is %s", (title, core, family) => {
+    expect(classifyRoleFamily(title, core)).toBe(family)
+  })
+
+  it("a people-management role is never a hands-on technical lead", () => {
+    const family = classifyRoleFamily("Engineering Manager", ["hiring, performance reviews, and line management of 12 engineers"])
+    expect(family).toBe("people_management")
+  })
+
+  it("ranks senior frontend and technical lead above fullstack and product engineering, keeping all of them", () => {
+    const ranked = rankPostings([
+      { id: "umbrella", family: "product_engineering", coverage: 0.9, discoveredAt: new Date("2026-10-20T07:00:00Z") },
+      { id: "initech", family: "fullstack", coverage: 0.9, discoveredAt: new Date("2026-10-20T07:00:00Z") },
+      { id: "acme", family: "senior_frontend", coverage: 0.7, discoveredAt: new Date("2026-10-20T07:00:00Z") },
+      { id: "globex", family: "technical_lead", coverage: 0.8, discoveredAt: new Date("2026-10-20T07:00:00Z") },
+    ])
+    expect(ranked.slice(0, 2).sort()).toEqual(["acme", "globex"])
+    expect(ranked.slice(2).sort()).toEqual(["initech", "umbrella"])
+  })
+
+  it("an empty list ranks to an empty list", () => {
+    expect(rankPostings([])).toEqual([])
+  })
+})

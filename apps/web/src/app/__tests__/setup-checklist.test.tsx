@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
-import { approvedState, version } from "@/shared/testing"
+import { approvedState, createDiscoveryApi, draftSources, server, version } from "@/shared/testing"
 import { openSignedIn } from "./career-setup-helpers"
 
 function checklistRows() {
@@ -14,7 +14,7 @@ describe("setup checklist on Home (F1)", () => {
     openSignedIn("/dashboard")
 
     const card = await screen.findByRole("region", { name: "Set up Job Assistant" })
-    expect(within(card).getByText("0 of 3 done")).toBeVisible()
+    expect(within(card).getByText("0 of 4 done")).toBeVisible()
     const [ai, profile, answers] = checklistRows()
     expect(ai).toHaveTextContent("Approve Anthropic as your AI provider")
     expect(within(ai).getByRole("link", { name: "Start: Approve Anthropic as your AI provider" })).toHaveAttribute(
@@ -33,13 +33,16 @@ describe("setup checklist on Home (F1)", () => {
   it("marks done items and offers Continue for a draft", async () => {
     openSignedIn("/dashboard", { ...approvedState(), versions: [version(1, "draft")] })
 
-    await screen.findByText("1 of 3 done")
+    await screen.findByText("1 of 4 done")
     const [ai, profile] = checklistRows()
     expect(ai).toHaveTextContent("Done")
     expect(within(profile).getByRole("link", { name: /^Continue: Upload your resume/ })).toHaveAttribute("href", "/profile")
   })
 
-  it("hides once Anthropic, the Career Profile and Approved Answers with a gross-salary policy are done", async () => {
+  it("hides once Anthropic, the Career Profile, Approved Answers with a gross-salary policy and the employer list are done", async () => {
+    const draft = draftSources()
+    const approvedList = { ...draft, employerList: { ...draft.employerList, status: "approved" as const, approvedAt: "2026-10-19T09:00:00.000Z" }, scheduledDiscoveryOn: true }
+    server.use(...createDiscoveryApi({ sources: approvedList }).handlers)
     openSignedIn("/dashboard", {
       ...approvedState(),
       versions: [version(1, "approved")],
@@ -69,13 +72,15 @@ describe("setup checklist on Home (F1)", () => {
 })
 
 describe("navigation", () => {
-  it("lists the slice 2 Setup screens and opens them", async () => {
+  it("lists the Work and Setup screens and opens them", async () => {
     const { user, currentPath } = openSignedIn("/dashboard")
 
     await screen.findByRole("heading", { name: "Home" })
     for (const [name, path] of [
+      ["Job Postings", "/postings"],
       ["Career Profile", "/profile"],
       ["Approved Answers", "/answers"],
+      ["Job Sources", "/sources"],
       ["Settings", "/settings"],
       ["Data and privacy", "/privacy"],
     ]) {
@@ -84,5 +89,34 @@ describe("navigation", () => {
       expect(currentPath()).toBe(path)
       expect(document.title).toBe(`${name} · Job Assistant`)
     }
+  })
+})
+
+describe("Home discovery (F3, C-SRC-8)", () => {
+  it("while the employer list waits: C-SRC-8 with Review the list, checklist item 5 Start, and Add a job link", async () => {
+    const { user, currentPath } = openSignedIn("/dashboard")
+
+    expect(await screen.findByText(/^Daily discovery is off until you approve the employer list\./)).toBeVisible()
+    expect(screen.queryByText("Next discovery: 08:00 WAT")).not.toBeInTheDocument()
+    const sources = checklistRows()[3]
+    expect(sources).toHaveTextContent("Choose and verify Job Sources, and approve the employer list")
+    expect(within(sources).getByRole("link", { name: /^Start: Choose and verify Job Sources/ })).toHaveAttribute("href", "/sources")
+    expect(screen.getByRole("region", { name: "Add a job link" })).toBeVisible()
+    await user.click(screen.getByRole("link", { name: "Review the list" }))
+    expect(currentPath()).toBe("/sources#employer-list")
+  })
+
+  it("once approved: Next discovery: 08:00 WAT, and item 5 is done", async () => {
+    const draft = draftSources()
+    server.use(
+      ...createDiscoveryApi({
+        sources: { ...draft, employerList: { ...draft.employerList, status: "approved", approvedAt: "2026-10-19T09:00:00.000Z" }, scheduledDiscoveryOn: true },
+      }).handlers
+    )
+    openSignedIn("/dashboard")
+
+    expect(await screen.findByText("Next discovery: 08:00 WAT")).toBeVisible()
+    expect(screen.queryByText(/Daily discovery is off/)).not.toBeInTheDocument()
+    expect(checklistRows()[3]).toHaveTextContent("Done")
   })
 })

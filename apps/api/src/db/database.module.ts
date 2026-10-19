@@ -8,7 +8,7 @@ import {
 import type { Kysely } from "kysely"
 
 import { APP_CONFIG } from "../config/config.module.js"
-import type { AppConfig } from "../config/env.js"
+import type { SharedRuntimeConfig } from "../config/env.js"
 import { createDatabase } from "./create-database.js"
 import type { Database } from "./schema.js"
 
@@ -29,7 +29,7 @@ class DatabaseLifecycle implements OnApplicationShutdown {
     {
       provide: DATABASE,
       inject: [APP_CONFIG],
-      useFactory: (config: AppConfig) => createDatabase(config.databaseUrl),
+      useFactory: (config: SharedRuntimeConfig) => createDatabase(config.databaseUrl),
     },
     DatabaseLifecycle,
   ],

@@ -8,6 +8,7 @@ import { CareerProfileModule } from "./career-profile/career-profile.module.js"
 import { ConfigModule } from "./config/config.module.js"
 import type { AppConfig } from "./config/env.js"
 import { DatabaseModule } from "./db/database.module.js"
+import { DiscoveryModule } from "./discovery/discovery.module.js"
 import { HealthModule } from "./health/health.module.js"
 import { ApiExceptionFilter } from "./http/api-exception.filter.js"
 import { ClockModule } from "./shared/clock.js"
@@ -27,6 +28,7 @@ export class AppModule {
         AiModule,
         AnswersModule,
         CareerProfileModule,
+        DiscoveryModule,
       ],
       providers: [{ provide: APP_FILTER, useClass: ApiExceptionFilter }],
     }

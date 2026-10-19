@@ -16,3 +16,12 @@ export {
   type CareerSetupApi,
   type CareerSetupState,
 } from "./career-setup-api"
+export {
+  createDiscoveryApi,
+  draftSources,
+  postingId,
+  rankedPosting,
+  strongMatch,
+  type DiscoveryApi,
+  type DiscoveryState,
+} from "./discovery-api"

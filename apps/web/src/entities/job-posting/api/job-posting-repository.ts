@@ -1,0 +1,88 @@
+import {
+  JOB_POSTING_LINKS_PATH,
+  JOB_POSTINGS_PATH,
+  jobPostingDetailSchema,
+  jobPostingsResponseSchema,
+  pasteJobLinkResponseSchema,
+  type JobPostingDetail as JobPostingDetailBody,
+  type JobPostingSummary,
+} from "@job-assistant/contracts"
+
+import { apiRequest } from "@/shared/api"
+import type { JobPosting, JobPostingDetail, JobPostingList, PostingsTab } from "../model/job-posting"
+
+export async function fetchJobPostings(tab: PostingsTab): Promise<JobPostingList> {
+  const response = await apiRequest(`${JOB_POSTINGS_PATH}?tab=${tab}`)
+  const body = jobPostingsResponseSchema.parse(await response.json())
+  return { postings: body.postings.map(toJobPosting), waitingToBeCheckedCount: body.waitingToBeCheckedCount }
+}
+
+export async function fetchJobPosting(id: string): Promise<JobPostingDetail> {
+  const response = await apiRequest(`${JOB_POSTINGS_PATH}/${encodeURIComponent(id)}`)
+  return toJobPostingDetail(jobPostingDetailSchema.parse(await response.json()))
+}
+
+/** `created: false` means the link resolved to a stored Job Posting (C-LINK-2). */
+export async function pasteJobLink(
+  url: string,
+  csrfToken: string
+): Promise<{ created: boolean; posting: JobPosting }> {
+  const response = await apiRequest(JOB_POSTING_LINKS_PATH, { method: "POST", csrfToken, json: { url } })
+  const body = pasteJobLinkResponseSchema.parse(await response.json())
+  return { created: body.created, posting: toJobPosting(body.posting) }
+}
+
+function toJobPosting(body: JobPostingSummary): JobPosting {
+  return {
+    id: body.id,
+    title: body.title,
+    company: body.company,
+    applicationUrl: body.applicationUrl,
+    requisitionId: body.requisitionId,
+    applicationSystem: body.applicationSystem,
+    applyUrl: body.applyUrl,
+    isManual: body.applyMode === "manual",
+    attribution: body.attribution && { name: body.attribution.name, url: body.attribution.url },
+    status: body.status,
+    skipReason: body.skipReason,
+    skipDetail: body.skipDetail,
+    evaluationFailure: body.evaluationFailure,
+    roleFamily: body.roleFamily,
+    rank: body.rank,
+    unverifiedLabels: [...body.unverifiedLabels],
+    coverage: body.match && { covered: body.match.coveredCount, total: body.match.totalCount },
+    discoveredAt: body.discoveredAt,
+  }
+}
+
+function toJobPostingDetail(body: JobPostingDetailBody): JobPostingDetail {
+  const { eligibility, match } = body
+  return {
+    ...toJobPosting(body),
+    postingText: body.postingText,
+    employmentType: body.employmentType,
+    eligibility: eligibility && {
+      arrangement: eligibility.arrangement,
+      relocationCountry: eligibility.relocationCountry,
+      rules: eligibility.rules.map((r) => ({ rule: r.rule, result: r.result, quote: r.quote })),
+      normalizedMonthlyMaxUsd: eligibility.normalizedMonthlyMaxUsd,
+      fxRateDate: eligibility.fxRateDate,
+      evaluatedAt: eligibility.evaluatedAt,
+    },
+    match: match && {
+      verdict: match.verdict,
+      weakReason: match.weakReason,
+      covered: match.coveredCount,
+      total: match.totalCount,
+      thresholdPercent: match.thresholdPercent,
+      careerProfileVersion: match.careerProfileVersion,
+      coreResponsibilities: match.coreResponsibilities.map(toItem),
+      mandatoryPrerequisites: match.mandatoryPrerequisites.map(toItem),
+      niceToHave: match.niceToHave.map(toItem),
+    },
+  }
+}
+
+function toItem(item: { text: string; factId: string | null; factText: string | null }) {
+  return { text: item.text, factId: item.factId, factText: item.factText }
+}
