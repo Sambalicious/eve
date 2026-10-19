@@ -16,7 +16,8 @@ describe("factClaimsMissing (Gherkin @r4 rows)", () => {
     ["number", "Led a team of 12 frontend engineers at Brightwave Ltd", BRIGHTWAVE, ["12"]],
     ["employer", "Led a team of 4 frontend engineers at Kora Payments, 2021-2024", BRIGHTWAVE, ["kora", "payments"]],
     ["dates", "Led a team of 4 frontend engineers at Brightwave Ltd, 2018-2024", BRIGHTWAVE, ["2018"]],
-    ["title", "Engineering Manager for 4 frontend engineers at Brightwave Ltd", BRIGHTWAVE, ["manager"]],
+    // SEC-213: the opener "Engineering" is a claim too, not exempt as a sentence start.
+    ["title", "Engineering Manager for 4 frontend engineers at Brightwave Ltd", BRIGHTWAVE, ["engineering", "manager"]],
   ])("drops an unsupported %s", (_label, fact, quote, missing) => {
     expect(factClaimsMissing(fact, quote)).toEqual(missing)
   })
@@ -77,5 +78,89 @@ describe("headingClaimsMissing", () => {
   it("checks an education heading word by word", () => {
     expect(headingClaimsMissing({ title: "BSc Computer Science", organization: "University of Lagos", period: "2017" }, "University of Lagos, BSc Computer Science, 2017")).toEqual([])
     expect(headingClaimsMissing({ title: "MSc Computer Science", organization: "University of Lagos", period: "2017" }, "University of Lagos, BSc Computer Science, 2017")).toEqual(["msc"])
+  })
+})
+
+// SEC-213: a capitalised word at a sentence start or after a colon is a claim unless it
+// is a common opening word (OPENING_WORDS). SEC-214: zero-width characters and soft
+// hyphens can't split a word. Cases from RUN_ROOT/security-probes/claim-probe*.out.
+describe("sentence starts and colons (SEC-213)", () => {
+  const SKILLS = "Skills: React, TypeScript, Node.js, PostgreSQL"
+  const TEAM = "Led a team of 4 frontend engineers at Brightwave Ltd, 2021-2024"
+  const PAYMENTS = "built apis for the payments team"
+
+  it.each([
+    ["an invented employer after a period", "Built APIs. Google hired me", PAYMENTS, ["google"]],
+    ["an invented employer after a colon", "Employer: Google", PAYMENTS, ["employer", "google"]],
+    ["an invented employer after a semicolon", "Built APIs; Microsoft", PAYMENTS, ["microsoft"]],
+    ["an invented skill as the whole fact", "Kubernetes", SKILLS, ["kubernetes"]],
+    ["an invented skill first in a list", "Kubernetes, React", SKILLS, ["kubernetes"]],
+    ["another invented skill", "Python", SKILLS, ["python"]],
+    ["an invented skill first, then a real one", "Terraform and React", SKILLS, ["terraform"]],
+    ["an invented skill first after a colon", "Tech stack: Kubernetes, React", SKILLS, ["tech", "kubernetes"]],
+    ["an invented university first", "Stanford graduate", "BSc Computer Science, University of Lagos, 2014", ["stanford"]],
+    ["an invented title as the opener", "Manager for 4 frontend engineers at Brightwave Ltd", TEAM, ["manager"]],
+    ["an invented title as the opener, with real dates", "Director of 4 frontend engineers at Brightwave Ltd, 2021-2024", TEAM, ["director"]],
+    ["an invented employer opening a second sentence", "Led 4 frontend engineers at Brightwave Ltd. Google acquired the team", TEAM, ["google"]],
+    ["an invented employer after an exclamation mark", "Led a team of 4 engineers! Kora Payments acquired it", TEAM, ["kora", "payments"]],
+    ["an invented title after a colon", "Title: Director", TEAM, ["title", "director"]],
+    ["an invented title after Promoted to", "Led 4 frontend engineers at Brightwave Ltd. Promoted to Director in 2023", TEAM, ["director", "2023"]],
+    ["an invented skill after a descriptive opener", "Skilled in Kubernetes", SKILLS, ["kubernetes"]],
+  ])("drops %s", (_label, fact, quote, missing) => {
+    expect(factClaimsMissing(fact, quote)).toEqual(missing)
+  })
+
+  it.each(["Led", "Built", "Managed", "Shipped", "Designed", "Developed", "Delivered", "Mentored", "Owned", "Reduced"])(
+    "keeps the opener verb %s although the quote uses another verb",
+    (verb) => {
+      expect(factClaimsMissing(`${verb} the payments APIs for 4 frontend engineers at Brightwave Ltd`, "built the payments APIs with 4 frontend engineers at Brightwave Ltd")).toEqual([])
+    }
+  )
+
+  it.each([
+    ["after a period", "Built the payments APIs at Brightwave Ltd. Led 4 frontend engineers", "Led a team of 4 frontend engineers at Brightwave Ltd; built the payments APIs"],
+    ["after a colon", "Highlights: shipped the payments APIs at Brightwave Ltd", "Highlights: built the payments APIs at Brightwave Ltd"],
+    ["after a colon, capitalised opener", "Role: Led 4 frontend engineers at Brightwave Ltd", "Role: Led a team of 4 frontend engineers at Brightwave Ltd"],
+    ["function word openers", "The payments APIs at Brightwave Ltd were rebuilt", "rebuilt the payments APIs at Brightwave Ltd"],
+    ["an opener with a sentence-initial In", "In 2021, led 4 frontend engineers at Brightwave Ltd", "Led a team of 4 frontend engineers at Brightwave Ltd, 2021-2024"],
+    ["a descriptive opener", "Skilled in React, TypeScript and Node.js", "Skills: React, TypeScript, Node.js, PostgreSQL"],
+    ["Promoted to with a title the quote has", "Promoted to Senior Engineer at Brightwave Ltd", "Brightwave Ltd: promoted to Senior Engineer, 2023"],
+  ])("keeps a supported fact with an opener %s", (_label, fact, quote) => {
+    expect(factClaimsMissing(fact, quote)).toEqual([])
+  })
+
+  it("still keeps a capitalised opener that the quote contains", () => {
+    expect(factClaimsMissing("Kubernetes and React", "Skills: Kubernetes, React")).toEqual([])
+  })
+
+  it("keeps the probes that were rightly kept", () => {
+    expect(factClaimsMissing("Led a team of 4 engineers at Brightwave Ltd since 2021", "Led a team of 4 engineers at Brightwave Ltd, 2021-2024")).toEqual([])
+  })
+})
+
+describe("zero-width characters and soft hyphens (SEC-214)", () => {
+  const STARTUP = "Worked at a startup building payment APIs"
+
+  it.each([
+    ["zero-width space", "Worked at A\u200Bmazon building payment APIs"],
+    ["zero-width non-joiner", "Worked at A\u200Cmazon building payment APIs"],
+    ["zero-width joiner", "Worked at A\u200Dmazon building payment APIs"],
+    ["word joiner", "Worked at A\u2060mazon building payment APIs"],
+    ["byte-order mark", "Worked at A\uFEFFmazon building payment APIs"],
+    ["soft hyphen", "Worked at A\u00ADmazon building payment APIs"],
+  ])("drops an employer split by a %s", (_label, fact) => {
+    expect(factClaimsMissing(fact, STARTUP)).toEqual(["amazon"])
+  })
+
+  it("drops a pronoun-led split (I + ZWSP + ntel)", () => {
+    expect(factClaimsMissing("Worked at I\u200Bntel building payment APIs", STARTUP)).toEqual(["intel"])
+  })
+
+  it("matches a quote that itself contains zero-width characters", () => {
+    expect(factClaimsMissing("Built APIs at Amazon", "built APIs at Ama\u200Bzon")).toEqual([])
+  })
+
+  it("strips them in headings too", () => {
+    expect(headingClaimsMissing({ title: "Engineer", organization: "A\u200Bmazon", period: null }, "Engineer at a startup, 2021")).toEqual(["amazon"])
   })
 })

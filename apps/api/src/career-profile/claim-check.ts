@@ -17,14 +17,19 @@
  *   present, current, now, today, date or ongoing is the claim "present". A fact
  *   that says "2021-Present" against a quote "2021-2024" is dropped.
  * - Facts: every word that contains an upper-case letter (proper nouns, titles,
- *   employers, acronyms such as AWS, PhD, iOS). The first word of each sentence is
- *   exempt unless it is an acronym or has inner capitals, because a fact may start
- *   with a different verb ("Shipped" for "built"). The pronoun "I" is exempt.
+ *   employers, acronyms such as AWS, PhD, iOS). That includes the first word of the
+ *   fact and of every sentence or clause (after . ! ? ; :), except a word on the
+ *   fixed OPENING_WORDS list below, which a fact may start with although its quote
+ *   uses another word ("Shipped" for "built"). The pronoun "I" is exempt. (SEC-213:
+ *   exempting every sentence-initial word let "Director of…", "Kubernetes" and
+ *   "Employer: Google" through.)
  * - Headings: every word of the title and employer (lower case too, minus short
  *   stopwords and generic section labels such as "Skills" or "Summary"), and every
  *   number, month and ongoing marker in the dates.
  *
  * Normalisation applied to both sides before comparing:
+ * - Zero-width characters (U+200B-U+200D, U+2060, U+FEFF) and soft hyphens (U+00AD)
+ *   are removed first, so they can't split a word into harmless fragments (SEC-214).
  * - Unicode NFKD with combining marks removed, so "Société" = "Societe" (PDF
  *   extraction often drops accents); typographic dashes become "-".
  * - Case-insensitive comparison; words are compared whole, never as substrings,
@@ -69,6 +74,46 @@ const GENERIC_SECTION_WORDS = new Set([
   "qualifications", "achievements", "employment", "history", "career", "objective", "interests", "awards",
   "publications", "volunteering", "volunteer", "tools", "technologies", "overview", "additional", "information",
 ])
+/**
+ * Words a fact may open with (at its start, or after . ! ? ; :) although its quote
+ * doesn't contain them. Only these are exempt from the capitalised-word rule there;
+ * every other capitalised opener (a title, skill, employer, school) must be in the
+ * quote (SEC-213).
+ *
+ * Why this list and no more: CV bullets open with an action verb, and a model
+ * rephrasing a bullet swaps the verb ("Shipped" for "built", "Led" for "managed"),
+ * which carries no claim. The rest are function words that start a rephrased
+ * sentence ("The", "In 2021,", "As", "With"). Titles such as "Lead", "Manager",
+ * "Director" and "Head", and nouns such as "Engineer", are deliberately absent:
+ * they are claims. Verbs that double as titles or skills ("Lead", "Architect",
+ * "Program") are left out for the same reason. A real verb that isn't listed only
+ * causes a false drop when the quote uses a different verb; the Candidate sees the
+ * dropped count and can add the fact back.
+ */
+export const OPENING_WORDS: ReadonlySet<string> = new Set([
+  // Action verbs, past tense, as CV bullets use them.
+  "accelerated", "achieved", "added", "administered", "advised", "analysed", "analyzed", "assisted", "audited",
+  "automated", "built", "championed", "co-founded", "collaborated", "configured", "consolidated", "contributed",
+  "coordinated", "created", "cut", "debugged", "decreased", "defined", "delivered", "deployed", "designed",
+  "developed", "directed", "doubled", "drove", "enabled", "engineered", "established", "expanded", "facilitated",
+  "founded", "grew", "guided", "handled", "helped", "hired", "implemented", "improved", "increased", "integrated",
+  "introduced", "launched", "led", "maintained", "managed", "mentored", "migrated", "modernised", "modernized",
+  "monitored", "negotiated", "optimised", "optimized", "organised", "organized", "oversaw", "owned", "partnered",
+  "pioneered", "planned", "presented", "produced", "prototyped", "published", "raised", "rebuilt", "redesigned",
+  "reduced", "refactored", "replaced", "resolved", "restructured", "reviewed", "revamped", "rewrote", "ran", "saved",
+  "scaled", "secured", "served", "set", "shipped", "simplified", "spearheaded", "standardised", "standardized",
+  "started", "streamlined", "strengthened", "supervised", "supported", "taught", "tested", "trained", "transformed",
+  "tripled", "upgraded", "wrote", "worked",
+  // Verbs that open qualification and award facts.
+  "awarded", "completed", "earned", "graduated", "held", "holds", "obtained", "received", "studied",
+  // Function words that open a rephrased sentence.
+  "a", "an", "the", "this", "that", "these", "those", "in", "on", "at", "for", "from", "with", "by", "as", "over",
+  "under", "across", "after", "before", "during", "since", "while", "and", "also", "both", "then", "using", "via",
+  // Openers that describe rather than name: "Skilled in …", "Experienced in …",
+  // "Responsible for …", "Joined …", "Promoted to …" (what follows still has to match).
+  "skilled", "experienced", "proficient", "familiar", "fluent", "certified", "responsible", "joined", "promoted",
+])
+
 const PRESENT = "present"
 const NUMBER_WORD = new RegExp(
   `\\b(?:(${Object.keys(TENS).join("|")})(?:[-\\s]+(${Object.keys(UNITS).slice(0, 9).join("|")}))?|(${Object.keys(UNITS).join("|")}))\\b`,
@@ -87,7 +132,10 @@ export function factClaimsMissing(fact: string, quote: string): string[] {
     if (!claim.isWord) return claim.value !== "1" || !claim.fromWord
     if (claim.value === "i") return false
     if (!claim.capitalised) return false
-    return !claim.sentenceStart || claim.acronymLike
+    // At a sentence start or after a colon, only a listed opening word or a generic
+    // section label ("Skills: React") is exempt (SEC-213).
+    const exemptOpener = OPENING_WORDS.has(claim.value) || GENERIC_SECTION_WORDS.has(claim.value)
+    return !(claim.sentenceStart && !claim.acronymLike && exemptOpener)
   })
   return missing(claims.map((claim) => claim.value), support)
 }
@@ -180,8 +228,12 @@ function isSentenceStart(text: string, offset: number): boolean {
   return before === "" || /[.!?;:]$/.test(before)
 }
 
+/** Zero-width characters and the soft hyphen: invisible, and they split words (SEC-214). */
+const INVISIBLE = /[\u200B-\u200D\u2060\uFEFF\u00AD]/g
+
 function foldAccents(text: string): string {
   return text
+    .replace(INVISIBLE, "")
     .normalize("NFKD")
     .replace(/\p{M}/gu, "")
     .replace(/[\u2010-\u2015\u2212]/g, "-")
