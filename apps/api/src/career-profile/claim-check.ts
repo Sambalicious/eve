@@ -228,8 +228,12 @@ function isSentenceStart(text: string, offset: number): boolean {
   return before === "" || /[.!?;:]$/.test(before)
 }
 
-/** Zero-width characters and the soft hyphen: invisible, and they split words (SEC-214). */
-const INVISIBLE = /[\u200B-\u200D\u2060\uFEFF\u00AD]/g
+/**
+ * Every default-ignorable code point: zero-width characters, the soft hyphen,
+ * bidi controls, invisible operators, tag characters and the rest. They render
+ * as nothing and split words (SEC-214, SEC-219).
+ */
+const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu
 
 function foldAccents(text: string): string {
   return text

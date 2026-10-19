@@ -1,9 +1,12 @@
 import { useQuery } from "@tanstack/react-query"
-import { CircleAlert } from "lucide-react"
+import { CalendarClock, CircleAlert } from "lucide-react"
+import { Link } from "react-router-dom"
 
 import { AppShell } from "@/components/app-shell"
 import { SetupChecklist, useSetupItems } from "@/components/setup-checklist"
 import { aiProviderCopy, aiProviderQueryOptions } from "@/entities/ai-provider"
+import { jobSourceCopy, jobSourcesQueryOptions } from "@/entities/job-source"
+import { AddJobLink } from "@/features/paste-job-link"
 import { Alert, AlertTitle } from "@/shared/ui/alert"
 import { ButtonLink } from "@/shared/ui/button-link"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
@@ -16,15 +19,17 @@ const HOME_DESCRIPTION = "What needs you, and what was sent today."
 const SETUP_DONE = "Setup is done. Nothing needs you right now."
 
 /**
- * Home (`/dashboard`). This build has the C-AI-1 alert and the setup checklist
- * only; Home's status, cap and spend cards come with later slices. Until then,
- * a finished checklist leaves C-HOME-2, which the design reserves for exactly
- * this build.
+ * Home (`/dashboard`). This build has the C-AI-1 alert, the setup checklist,
+ * the discovery line (C-SRC-8 or "Next discovery: 08:00 WAT") and Add a job
+ * link. The automation status, cap and spend cards come with later slices, so
+ * the discovery line stands alone until then, and a finished checklist still
+ * leaves C-HOME-2, which the design reserves for this build.
  */
 export function DashboardPage() {
   useDocumentTitle(HOME_TITLE)
   const setup = useSetupItems()
   const aiProvider = useQuery(aiProviderQueryOptions())
+  const sources = useQuery(jobSourcesQueryOptions())
   const isSetupDone = setup.items?.every((item) => item.state === "done") ?? false
   return (
     <AppShell title={HOME_TITLE} description={HOME_DESCRIPTION}>
@@ -50,7 +55,30 @@ export function DashboardPage() {
         ) : (
           <Skeleton aria-hidden="true" className="h-40 w-full" />
         )}
+        {sources.data && <DiscoveryLine isOn={sources.data.scheduledDiscoveryOn} />}
+        <div className="max-w-xl">
+          <AddJobLink />
+        </div>
       </div>
     </AppShell>
+  )
+}
+
+/** C-SRC-8 with "Review the list" while the employer list waits; "Next discovery: 08:00 WAT" once approved. */
+function DiscoveryLine({ isOn }: { isOn: boolean }) {
+  return (
+    <p className="flex items-start gap-2 text-sm">
+      <CalendarClock aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+      {isOn ? (
+        <span>{jobSourceCopy.nextDiscovery}</span>
+      ) : (
+        <span>
+          {jobSourceCopy.discoveryOff}{" "}
+          <Link to="/sources#employer-list" className="underline underline-offset-4">
+            {jobSourceCopy.reviewTheList}
+          </Link>
+        </span>
+      )}
+    </p>
   )
 }

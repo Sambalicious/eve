@@ -1,0 +1,239 @@
+import { z } from "zod"
+
+/** v1.4.0 (slice 3): Job Sources, the employer list, Job Postings, Eligibility and Match. */
+export const JOB_SOURCES_PATH = "/v1/job-sources"
+export const EMPLOYER_LIST_APPROVE_PATH = "/v1/job-sources/employer-list/approve"
+export const JOB_POSTINGS_PATH = "/v1/job-postings"
+export const JOB_POSTING_LINKS_PATH = "/v1/job-postings/links"
+export const ELIGIBILITY_SETTINGS_PATH = "/v1/eligibility-settings"
+
+export const applicationSystemSchema = z.enum(["greenhouse", "lever", "ashby"])
+export type ApplicationSystem = z.infer<typeof applicationSystemSchema>
+
+export const remoteBoardKeySchema = z.enum(["himalayas", "remoteok", "remotive", "weworkremotely"])
+export type RemoteBoardKey = z.infer<typeof remoteBoardKeySchema>
+
+export const employerListCompanySchema = z
+  .object({
+    id: z.uuid(),
+    position: z.int().positive(),
+    company: z.string(),
+    applicationSystem: applicationSystemSchema,
+    boardToken: z.string(),
+    boardUrl: z.url(),
+    /** Set for companies the Candidate must decide on at approval (crypto). */
+    flag: z.enum(["crypto"]).nullable(),
+    note: z.string().nullable(),
+  })
+  .strict()
+
+export const employerListSchema = z
+  .object({
+    status: z.enum(["draft", "approved"]),
+    approvedAt: z.iso.datetime({ offset: true }).nullable(),
+    companies: z.array(employerListCompanySchema),
+  })
+  .strict()
+
+export const remoteBoardSchema = z
+  .object({
+    key: remoteBoardKeySchema,
+    name: z.string(),
+    /** Fixed verification order (AC 1.9): Himalayas 1, Remote OK 2, Remotive 3, We Work Remotely 4. */
+    order: z.int().positive(),
+    verifiedOn: z.iso.date().nullable(),
+    verificationBasis: z.string().nullable(),
+    enabled: z.boolean(),
+    /** False while the board needs something only the Candidate can obtain (Remotive: written permission). */
+    available: z.boolean(),
+    unavailableReason: z.string().nullable(),
+    attributionName: z.string(),
+    attributionUrl: z.url(),
+  })
+  .strict()
+
+export const jobSourcesResponseSchema = z
+  .object({
+    employerList: employerListSchema,
+    remoteBoards: z.array(remoteBoardSchema),
+    /** True once the employer list is approved: the 08:00 Africa/Lagos run is on (C-SRC-8 otherwise). */
+    scheduledDiscoveryOn: z.boolean(),
+  })
+  .strict()
+export type JobSourcesResponse = z.infer<typeof jobSourcesResponseSchema>
+
+export const verifyJobSourceRequestSchema = z
+  .object({ verifiedOn: z.iso.date(), basis: z.string().trim().min(1).max(2000) })
+  .strict()
+export type VerifyJobSourceRequest = z.infer<typeof verifyJobSourceRequestSchema>
+
+export const setJobSourceEnabledRequestSchema = z.object({ enabled: z.boolean() }).strict()
+export type SetJobSourceEnabledRequest = z.infer<typeof setJobSourceEnabledRequestSchema>
+
+export const ruleResultSchema = z.enum(["met", "unverified", "violated", "not_applicable"])
+export const ruleNameSchema = z.enum(["location", "sponsorship", "pay", "hours", "industry"])
+export type RuleNameValue = z.infer<typeof ruleNameSchema>
+
+export const jobPostingStatusSchema = z.enum([
+  /** Stored; evaluation is queued or running ("Checking"). */
+  "checking",
+  /** Saved during the cost pause, not evaluated yet ("Waiting to be checked"). */
+  "waiting_to_be_checked",
+  /** Eligible with a strong core Match; on the Ranked tab. */
+  "ranked",
+  /** Not eligible: a rule is violated (C-SKIP-1). */
+  "excluded",
+  /** Skipped by a pre-filter or the Match (C-SKIP-2, 3, 4, 4a). */
+  "skipped",
+  /** The evaluation could not run or finish (see `evaluationFailure`). */
+  "evaluation_failed",
+])
+export type JobPostingStatus = z.infer<typeof jobPostingStatusSchema>
+
+export const skipReasonSchema = z.enum([
+  "unsupported_application_system",
+  "not_software_role",
+  "violated_rule",
+  "uncovered_mandatory_prerequisite",
+  "weak_core_match",
+  "no_core_responsibilities",
+])
+export type SkipReason = z.infer<typeof skipReasonSchema>
+
+export const evaluationFailureSchema = z.enum([
+  "not_approved",
+  "not_configured",
+  "provider_error",
+  "invalid_output",
+  "timed_out",
+  "no_career_profile",
+  "posting_unavailable",
+])
+
+export const roleFamilySchema = z.enum([
+  "senior_frontend",
+  "technical_lead",
+  "fullstack",
+  "product_engineering",
+  "people_management",
+  "other",
+])
+
+export const employmentTypeSchema = z.enum(["direct", "employer_of_record", "contract"])
+
+export const jobPostingSummarySchema = z
+  .object({
+    id: z.uuid(),
+    title: z.string().nullable(),
+    company: z.string().nullable(),
+    applicationUrl: z.url(),
+    requisitionId: z.string(),
+    /** "Greenhouse", "Lever", "Ashby", or the detected name of another system (C-SKIP-3 `{system}`). */
+    applicationSystem: z.string(),
+    /** Where the Apply action starts. For Himalayas this is the API's applicationLink, never an ATS link. */
+    applyUrl: z.url(),
+    /** `manual`: never submitted automatically (unsupported system, or a board whose terms require it). */
+    applyMode: z.enum(["automatic", "manual"]),
+    origin: z.enum(["employer_board", "remote_board", "pasted_link"]),
+    /** Board credit the dashboard must show with a followed link, e.g. "via Himalayas". */
+    attribution: z.object({ name: z.string(), url: z.url() }).strict().nullable(),
+    status: jobPostingStatusSchema,
+    skipReason: skipReasonSchema.nullable(),
+    /** For `violated_rule`: the first violated rule in AC order. For `uncovered_mandatory_prerequisite`: the requirement text. */
+    skipDetail: z.string().nullable(),
+    evaluationFailure: evaluationFailureSchema.nullable(),
+    roleFamily: roleFamilySchema.nullable(),
+    /** 1-based Role Preference rank among `ranked` postings; null otherwise. */
+    rank: z.int().positive().nullable(),
+    unverifiedLabels: z.array(ruleNameSchema),
+    match: z
+      .object({ coveredCount: z.int().nonnegative(), totalCount: z.int().nonnegative() })
+      .strict()
+      .nullable(),
+    discoveredAt: z.iso.datetime({ offset: true }),
+  })
+  .strict()
+export type JobPostingSummary = z.infer<typeof jobPostingSummarySchema>
+
+export const jobPostingsResponseSchema = z
+  .object({ postings: z.array(jobPostingSummarySchema), waitingToBeCheckedCount: z.int().nonnegative() })
+  .strict()
+export type JobPostingsResponse = z.infer<typeof jobPostingsResponseSchema>
+
+export const jobPostingsQuerySchema = z
+  .object({ tab: z.enum(["ranked", "skipped", "all"]).default("all") })
+  .strict()
+
+export const eligibilityRuleSchema = z
+  .object({
+    rule: ruleNameSchema,
+    result: ruleResultSchema,
+    /** Verbatim posting text (or the structured field shown as text); null means "The posting doesn't say." */
+    quote: z.string().nullable(),
+  })
+  .strict()
+
+const matchItemSchema = z
+  .object({
+    text: z.string(),
+    /** Approved Career Profile fact ID, or null for "Not covered". */
+    factId: z.string().nullable(),
+    factText: z.string().nullable(),
+  })
+  .strict()
+
+export const matchResultSchema = z
+  .object({
+    verdict: z.enum(["strong", "weak"]),
+    weakReason: z.enum(["unmet_mandatory", "coverage_below_threshold", "no_core_responsibilities"]).nullable(),
+    coveredCount: z.int().nonnegative(),
+    totalCount: z.int().nonnegative(),
+    /** Threshold in force, as a whole percent (70 by default). Read-only: there is no endpoint to change it. */
+    thresholdPercent: z.int().min(1).max(100),
+    careerProfileVersion: z.int().positive(),
+    coreResponsibilities: z.array(matchItemSchema),
+    mandatoryPrerequisites: z.array(matchItemSchema),
+    niceToHave: z.array(matchItemSchema),
+  })
+  .strict()
+
+export const jobPostingDetailSchema = jobPostingSummarySchema
+  .extend({
+    postingText: z.string(),
+    employmentType: employmentTypeSchema.nullable(),
+    eligibility: z
+      .object({
+        arrangement: z.enum(["remote", "relocation", "onsite"]),
+        relocationCountry: z.string().nullable(),
+        rules: z.array(eligibilityRuleSchema),
+        /** Monthly gross maximum in USD with 2 decimals, e.g. "2000.27"; null when pay is undisclosed or unconvertible. */
+        normalizedMonthlyMaxUsd: z.string().nullable(),
+        /** Publication date of the rate used for non-USD pay. */
+        fxRateDate: z.iso.date().nullable(),
+        evaluatedAt: z.iso.datetime({ offset: true }),
+      })
+      .strict()
+      .nullable(),
+    match: matchResultSchema.nullable(),
+  })
+  .strict()
+export type JobPostingDetail = z.infer<typeof jobPostingDetailSchema>
+
+export const pasteJobLinkRequestSchema = z.object({ url: z.string().max(2048) }).strict()
+export type PasteJobLinkRequest = z.infer<typeof pasteJobLinkRequestSchema>
+
+export const pasteJobLinkResponseSchema = z
+  .object({
+    /** False when the link resolved to an already stored Job Posting (C-LINK-2). */
+    created: z.boolean(),
+    posting: jobPostingSummarySchema,
+  })
+  .strict()
+export type PasteJobLinkResponse = z.infer<typeof pasteJobLinkResponseSchema>
+
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+
+export const eligibilitySettingsSchema = z
+  .object({ hoursCutoff: hhmm, hoursTimeZone: z.string().min(1).max(64) })
+  .strict()
+export type EligibilitySettings = z.infer<typeof eligibilitySettingsSchema>

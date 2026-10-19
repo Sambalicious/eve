@@ -25,6 +25,11 @@ export const apiErrorCodeSchema = z.enum([
   "approved_answer_value_empty",
   "approved_answer_question_empty",
   "approved_answer_exists",
+  // v1.4.0: slice 3 discovery
+  "job_link_empty",
+  "job_link_invalid",
+  "job_source_not_verified",
+  "job_source_unavailable",
 ])
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>
 

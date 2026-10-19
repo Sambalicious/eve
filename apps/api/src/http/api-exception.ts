@@ -22,6 +22,10 @@ const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   approved_answer_value_empty: HttpStatus.UNPROCESSABLE_ENTITY,
   approved_answer_question_empty: HttpStatus.UNPROCESSABLE_ENTITY,
   approved_answer_exists: HttpStatus.CONFLICT,
+  job_link_empty: HttpStatus.UNPROCESSABLE_ENTITY,
+  job_link_invalid: HttpStatus.UNPROCESSABLE_ENTITY,
+  job_source_not_verified: HttpStatus.CONFLICT,
+  job_source_unavailable: HttpStatus.CONFLICT,
 }
 
 /** Message text for each error code. These strings are part of the API contract. */
@@ -47,6 +51,10 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   approved_answer_value_empty: "Enter an answer.",
   approved_answer_question_empty: "Enter the question as the form asks it.",
   approved_answer_exists: "An Approved Answer for this question already exists. Edit it instead.",
+  job_link_empty: "Paste a job link.",
+  job_link_invalid: "Enter a full link that starts with https:// or http://.",
+  job_source_not_verified: "Verify this Job Source for permitted use before enabling it.",
+  job_source_unavailable: "This Job Source can't be enabled until the Candidate has the board's written permission.",
 }
 
 /** An HTTP error carrying a contract error code. The filter renders it. */

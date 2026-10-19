@@ -1,8 +1,10 @@
 
 import * as React from "react"
 import {
+  BriefcaseBusiness,
   LayoutDashboard,
   MessageSquareText,
+  Rss,
   Settings,
   ShieldCheck,
   UserRoundCheck,
@@ -42,10 +44,15 @@ function useNavGroups(): { label: string; items: NavItem[] }[] {
       items: [{ title: "Home", url: "/dashboard", icon: LayoutDashboard }],
     },
     {
+      label: "Work",
+      items: [{ title: "Job Postings", url: "/postings", icon: BriefcaseBusiness }],
+    },
+    {
       label: "Setup",
       items: [
         { title: "Career Profile", url: "/profile", icon: UserRoundCheck, badge: careerProfileBadge },
         { title: "Approved Answers", url: "/answers", icon: MessageSquareText },
+        { title: "Job Sources", url: "/sources", icon: Rss },
         { title: "Settings", url: "/settings", icon: Settings },
         { title: "Data and privacy", url: "/privacy", icon: ShieldCheck },
       ],

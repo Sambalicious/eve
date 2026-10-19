@@ -1,0 +1,136 @@
+import { Link } from "react-router-dom"
+
+import {
+  AttributionLink,
+  evaluationFailureLine,
+  jobPostingCopy,
+  ManualApplicationBadge,
+  PostingStatusBadge,
+  roleFamilyLabel,
+  skipLine,
+  UnverifiedLabels,
+  type JobPosting,
+} from "@/entities/job-posting"
+import { postingName } from "../model/posting-name"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/shared/ui/table"
+
+/**
+ * Posting table (md and up) and card list (below 768px). The first cell holds
+ * the link to the detail page; rows aren't focusable. Each row shows its skip
+ * or failure reason in place, so the Skipped tab explains itself.
+ */
+export function PostingList({ postings, showRank }: { postings: readonly JobPosting[]; showRank: boolean }) {
+  return (
+    <>
+      <div
+        className="hidden overflow-x-auto rounded-xl border md:block"
+        tabIndex={0}
+        role="region"
+        aria-label="Job Postings, scrolls horizontally"
+      >
+        <Table>
+          <TableHeader>
+            <TableRow>
+              {showRank && <TableHead className="w-12">Rank</TableHead>}
+              <TableHead>Role</TableHead>
+              <TableHead className="hidden lg:table-cell">{jobPostingCopy.roleFamilyLabel}</TableHead>
+              <TableHead>Eligibility</TableHead>
+              <TableHead>Match</TableHead>
+              <TableHead className="hidden lg:table-cell">{jobPostingCopy.applicationSystemLabel}</TableHead>
+              <TableHead>Status</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {postings.map((posting) => (
+              <TableRow key={posting.id} className="[&>td]:align-top">
+                {showRank && <TableCell className="tabular-nums">{posting.rank ?? ""}</TableCell>}
+                <TableCell className="max-w-[28rem] min-w-56 whitespace-normal">
+                  <PostingTitle posting={posting} />
+                </TableCell>
+                <TableCell className="hidden whitespace-normal lg:table-cell">
+                  {posting.roleFamily ? roleFamilyLabel[posting.roleFamily] : ""}
+                </TableCell>
+                <TableCell className="min-w-40 whitespace-normal">
+                  <EligibilitySummary posting={posting} />
+                </TableCell>
+                <TableCell className="tabular-nums">{coverageText(posting)}</TableCell>
+                <TableCell className="hidden max-w-40 whitespace-normal [overflow-wrap:anywhere] lg:table-cell">
+                  {posting.applicationSystem}
+                </TableCell>
+                <TableCell className="min-w-48 whitespace-normal">
+                  <StatusCell posting={posting} />
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+      <ul className="flex flex-col gap-3 md:hidden" aria-label="Job Postings">
+        {postings.map((posting) => (
+          <li key={posting.id} className="flex flex-col gap-2 rounded-xl border p-4">
+            <div className="flex items-start gap-3">
+              {showRank && posting.rank !== null && (
+                <span className="shrink-0 text-sm font-semibold tabular-nums">
+                  <span className="sr-only">Rank </span>
+                  {posting.rank}
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <PostingTitle posting={posting} />
+              </div>
+            </div>
+            <EligibilitySummary posting={posting} />
+            {posting.coverage && <p className="text-sm tabular-nums">Match: {coverageText(posting)}</p>}
+            <StatusCell posting={posting} />
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
+function PostingTitle({ posting }: { posting: JobPosting }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <Link
+        to={`/postings/${posting.id}`}
+        className="font-medium underline-offset-4 [overflow-wrap:anywhere] hover:underline"
+      >
+        {postingName(posting)}
+      </Link>
+      {posting.attribution && <AttributionLink attribution={posting.attribution} />}
+    </div>
+  )
+}
+
+function EligibilitySummary({ posting }: { posting: JobPosting }) {
+  if (posting.status === "checking" || posting.status === "waiting_to_be_checked" || posting.status === "evaluation_failed") {
+    return null
+  }
+  // Only postings that passed Eligibility get a summary; an excluded row's reason line names the violated rule.
+  if (posting.status === "excluded") return null
+  if (posting.skipReason === "unsupported_application_system" || posting.skipReason === "not_software_role") return null
+  return <UnverifiedLabels labels={posting.unverifiedLabels} />
+}
+
+function StatusCell({ posting }: { posting: JobPosting }) {
+  const reason =
+    posting.status === "evaluation_failed" && posting.evaluationFailure
+      ? evaluationFailureLine[posting.evaluationFailure]
+      : skipLine(posting.skipReason, posting.skipDetail, posting.applicationSystem)
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <div className="flex flex-wrap gap-1">
+        <PostingStatusBadge posting={posting} />
+        {posting.isManual && <ManualApplicationBadge />}
+      </div>
+      {reason && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{reason}</p>}
+    </div>
+  )
+}
+
+function coverageText(posting: JobPosting): string {
+  return posting.coverage
+    ? `${posting.coverage.covered.toLocaleString("en-US")} of ${posting.coverage.total.toLocaleString("en-US")}`
+    : ""
+}

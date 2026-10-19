@@ -37,6 +37,9 @@ export type AppConfig = Readonly<{
   resumeStorageDir: string
 }>
 
+/** The part of the config shared by the api and the worker: what ModelGateway and DatabaseModule read. */
+export type SharedRuntimeConfig = Pick<AppConfig, "databaseUrl" | "anthropic">
+
 /**
  * The key is held in a closure, so serialising or logging the config never
  * reveals it: JSON.stringify and util.inspect see only `apiKeyConfigured`.

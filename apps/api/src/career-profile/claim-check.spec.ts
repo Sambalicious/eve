@@ -164,3 +164,24 @@ describe("zero-width characters and soft hyphens (SEC-214)", () => {
     expect(headingClaimsMissing({ title: "Engineer", organization: "A\u200Bmazon", period: null }, "Engineer at a startup, 2021")).toEqual(["amazon"])
   })
 })
+
+describe("every default-ignorable code point (SEC-219)", () => {
+  const STARTUP = "Worked at a startup building payment APIs"
+
+  it.each([
+    ["invisible times U+2062", "\u2062"],
+    ["right-to-left override U+202E", "\u202E"],
+    ["left-to-right isolate U+2066", "\u2066"],
+    ["left-to-right mark U+200E", "\u200E"],
+    ["Arabic letter mark U+061C", "\u061C"],
+    ["Mongolian vowel separator U+180E", "\u180E"],
+    ["tag letter U+E0041", "\u{E0041}"],
+    ["musical symbol begin beam U+1D173", "\u{1D173}"],
+  ])("drops an employer split by %s", (_label, char) => {
+    expect(factClaimsMissing(`Worked at A${char}mazon building payment APIs`, STARTUP)).toEqual(["amazon"])
+  })
+
+  it("matches a quote that itself contains a default-ignorable character", () => {
+    expect(factClaimsMissing("Built APIs at Amazon", "built APIs at Ama\u2066zon")).toEqual([])
+  })
+})

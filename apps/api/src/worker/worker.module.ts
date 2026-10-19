@@ -1,17 +1,33 @@
 import { type DynamicModule, Module } from "@nestjs/common"
 
+import { ConfigModule } from "../config/config.module.js"
+import type { SharedRuntimeConfig } from "../config/env.js"
+import { DatabaseModule } from "../db/database.module.js"
+import { DiscoveryWorkerModule } from "../discovery/discovery.module.js"
+import { ClockModule } from "../shared/clock.js"
+import { DiscoveryJobs } from "./discovery-jobs.js"
 import { JobQueue, WORKER_CONFIG } from "./job-queue.js"
 import { WorkerHeartbeat } from "./worker-heartbeat.js"
 import type { WorkerConfig } from "./worker.config.js"
 
-/** The `worker` process: queued and scheduled jobs (none in slice 1). */
+/**
+ * The worker gets only the shared config: the database URL (DatabaseModule) and the
+ * Anthropic settings (ModelGateway). Dashboard OAuth secrets are never loaded here.
+ * Discovery's providers inject nothing else from APP_CONFIG.
+ */
+function workerAppConfig(config: WorkerConfig): SharedRuntimeConfig {
+  return { databaseUrl: config.databaseUrl, anthropic: config.anthropic }
+}
+
+/** The `worker` process: scheduled and queued jobs (slice 3: discovery and posting evaluation). */
 @Module({})
 export class WorkerModule {
   static forRoot(config: WorkerConfig): DynamicModule {
     return {
       module: WorkerModule,
+      imports: [ConfigModule.forRoot(workerAppConfig(config)), ClockModule, DatabaseModule, DiscoveryWorkerModule],
       // JobQueue first: Nest runs bootstrap hooks in order, so the heartbeat starts after pg-boss.
-      providers: [{ provide: WORKER_CONFIG, useValue: config }, JobQueue, WorkerHeartbeat],
+      providers: [{ provide: WORKER_CONFIG, useValue: config }, JobQueue, DiscoveryJobs, WorkerHeartbeat],
       exports: [JobQueue],
     }
   }

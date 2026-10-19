@@ -1,8 +1,8 @@
-# EPIC-0001 API contract handoff, slices 1 and 2
+# EPIC-0001 API contract handoff, slices 1 to 3
 
-Owner: Backend Engineer. Version `v1.3.0`. Source of truth for types and schemas: `packages/contracts` (`@job-assistant/contracts`). Import constants and schemas from that package; do not retype them.
+Owner: Backend Engineer. Version `v1.4.0`. Source of truth for types and schemas: `packages/contracts` (`@job-assistant/contracts`). Import constants and schemas from that package; do not retype them.
 
-Scope: slice 1 (health, Google sign-in, session, logout, global auth rule) and slice 2 (AI provider approval, Career Profile, Approved Answers, salary answers, work authorization). Every /v1 endpoint follows the rules in "Authentication" and "Error format".
+Scope: slice 1 (health, Google sign-in, session, logout, global auth rule), slice 2 (AI provider approval, Career Profile, Approved Answers, salary answers, work authorization) and slice 3 (Job Sources, the employer list, discovery, pasted links, Eligibility, Match and ranking). Every /v1 endpoint follows the rules in "Authentication" and "Error format".
 
 ## Base URL
 
@@ -84,6 +84,10 @@ No other error code carries `reason`.
 | `approved_answer_value_empty` | 422 | `Enter an answer.` | `C-VAL-ANS-1`. |
 | `approved_answer_question_empty` | 422 | `Enter the question as the form asks it.` | `C-VAL-ANS-2`. |
 | `approved_answer_exists` | 409 | `An Approved Answer for this question already exists. Edit it instead.` | A second answer for the same question. |
+| `job_link_empty` | 422 | `Paste a job link.` | v1.4.0, `C-VAL-LINK-1`: `POST /v1/job-postings/links` with an empty or blank `url`. Nothing is created. |
+| `job_link_invalid` | 422 | `Enter a full link that starts with https:// or http://.` | v1.4.0, `C-VAL-LINK-2`: a `url` that is not an absolute http(s) URL, or carries a user name or password. Nothing is created. |
+| `job_source_not_verified` | 409 | `Verify this Job Source for permitted use before enabling it.` | v1.4.0, `C-SRC-3`: enabling a remote board that has no verification date and basis. It stays disabled. |
+| `job_source_unavailable` | 409 | `This Job Source can't be enabled until the Candidate has the board's written permission.` | v1.4.0: enabling or verifying a board the orchestrator marked unavailable (Remotive: its terms section 8 require written permission). |
 
 Client errors (4xx) are logged at debug level only, never as errors (CR-05, SEC-006).
 
@@ -294,6 +298,125 @@ Both 401 responses also send `Set-Cookie: __Host-ja_session=; ...` to clear the 
 - **GET response:** `200`, `{ "workAuthorization": "none outside Nigeria" }` until changed (`DEFAULT_WORK_AUTHORIZATION`).
 - **PUT body:** `{ "workAuthorization": "Nigeria and Canada" }` (1 to 200 chars after trimming). `200` with the new value.
 
+### Slice 3: Job Sources, discovery, Eligibility and Match (v1.4.0)
+
+Schemas and path constants live in `packages/contracts/src/discovery.ts`: `JOB_SOURCES_PATH`, `EMPLOYER_LIST_APPROVE_PATH`, `JOB_POSTINGS_PATH`, `JOB_POSTING_LINKS_PATH`, `ELIGIBILITY_SETTINGS_PATH`. Every route below needs a session; every non-GET also needs `x-csrf-token`. Unauthenticated calls get `401` and the handler does not run (`discovery.feature` "An unauthenticated request cannot submit a pasted link": nothing is created). Every response sends `cache-control: no-store`.
+
+#### `GET /v1/job-sources`
+
+- **Auth required:** yes.
+- **Success:** `200`, `JobSourcesResponse` (`jobSourcesResponseSchema`):
+  ```json
+  {
+    "employerList": {
+      "status": "draft",
+      "approvedAt": null,
+      "companies": [
+        { "id": "uuid", "position": 1, "company": "Railway", "applicationSystem": "ashby", "boardToken": "railway",
+          "boardUrl": "https://api.ashbyhq.com/posting-api/job-board/railway?includeCompensation=true", "flag": null, "note": null }
+      ]
+    },
+    "remoteBoards": [
+      { "key": "himalayas", "name": "Himalayas", "order": 1, "verifiedOn": "2026-10-19", "verificationBasis": "Terms clauses 30A and 113 ...",
+        "enabled": false, "available": true, "unavailableReason": null, "attributionName": "Himalayas", "attributionUrl": "https://himalayas.app" }
+    ],
+    "scheduledDiscoveryOn": false
+  }
+  ```
+- `employerList.companies`: the 28 researched companies in researched order (`position`). `flag: "crypto"` marks Phantom, Consensys and Coinbase for the Candidate's decision at approval; `note` is a short research note or null. `boardUrl` is the public API URL the backend reads (show it as text, `C-SRC-5` card).
+- `employerList.status`: `draft` until approved, then `approved` with `approvedAt`. `C-SRC-6` or `C-SRC-7` (`{n}` is `companies.length`).
+- `remoteBoards`: always four, in the AC 1.9 order (`order` 1 to 4: Himalayas, Remote OK, Remotive, We Work Remotely). `verifiedOn`/`verificationBasis` feed `C-SRC-2` or `C-SRC-4`. `available: false` (Remotive) means the board cannot be enabled or verified until the Candidate has written permission; show `unavailableReason`, and do not offer the Enabled switch.
+- `scheduledDiscoveryOn`: false until the employer list is approved. Home shows `C-SRC-8` while false and "Next discovery: 08:00 WAT" when true.
+- **Errors:** `401`.
+
+#### `POST /v1/job-sources/employer-list/approve`
+
+- **Auth required:** yes, with `x-csrf-token`. **Body:** none (an empty JSON object is accepted).
+- **Success:** `200`, `JobSourcesResponse` with `employerList.status: "approved"` and `scheduledDiscoveryOn: true`. Toast `C-SRC-9`.
+- **Idempotent:** approving again returns `200` and keeps the first `approvedAt`.
+- **Side effect:** the worker's 08:00 Africa/Lagos `discovery.daily` run starts reading the listed boards from the next 08:00. The list's companies cannot be edited through the API in v1.4.0.
+- **Errors:** `401`, `403 csrf_invalid`.
+
+#### `PUT /v1/job-sources/remote-boards/{key}/verification`
+
+- **Auth required:** yes, with `x-csrf-token`. `key`: `himalayas`, `remoteok`, `remotive`, `weworkremotely`; anything else is `404 not_found`.
+- **Body:** `VerifyJobSourceRequest` `{ "verifiedOn": "2026-10-17", "basis": "Terms of service section 4 permits automated access" }`. `verifiedOn` is a `YYYY-MM-DD` date; `basis` is 1 to 2,000 characters after trimming. Both required (Mark verified dialog).
+- **Success:** `200`, `JobSourcesResponse`.
+- **Errors:** `400 bad_request` (missing or invalid field, unknown key), `404 not_found`, `409 job_source_unavailable` (Remotive), `401`, `403`.
+
+#### `PUT /v1/job-sources/remote-boards/{key}/enabled`
+
+- **Auth required:** yes, with `x-csrf-token`.
+- **Body:** `{ "enabled": true }`.
+- **Success:** `200`, `JobSourcesResponse`.
+- **Errors:** `409 job_source_not_verified` (`C-SRC-3`, board stays disabled), `409 job_source_unavailable`, `404 not_found`, `400`, `401`, `403`. Disabling always succeeds.
+- **Note:** the database also refuses an enabled board that is unverified or unavailable.
+
+#### `GET /v1/job-postings?tab={ranked|skipped|all}`
+
+- **Auth required:** yes. `tab` defaults to `all`; any other value is `400 bad_request`.
+- **Success:** `200`, `JobPostingsResponse`: `{ "postings": JobPostingSummary[], "waitingToBeCheckedCount": 0 }`.
+  - `ranked`: status `ranked`, ordered by `rank` (Role Preference, then Match coverage, then discovery time).
+  - `skipped`: statuses `excluded` and `skipped`, newest first.
+  - `all`: every status, newest first.
+  - At most 500 rows, newest first. No pagination in v1.4.0.
+- `waitingToBeCheckedCount`: postings saved during the cost pause and not yet checked (`C-LINK-11`).
+- `JobPostingSummary` (`jobPostingSummarySchema`):
+
+  | Field | Type | Notes |
+  |---|---|---|
+  | `id` | uuid | |
+  | `title`, `company` | string or null | null for a pasted link the backend could not read |
+  | `applicationUrl`, `requisitionId` | string | The requisition key (AC 3.2). `requisitionId` falls back to the Application System's posting ID, or to the normalised URL for a non-ATS link. |
+  | `applicationSystem` | string | `Greenhouse`, `Lever`, `Ashby`, or a detected name (`Workday`, `SmartRecruiters`, `Himalayas`, ...). `C-SKIP-3` `{system}`. |
+  | `applyUrl` | url | Where "Apply" starts. For Himalayas this is the API's `applicationLink`, exactly; never replace it with an ATS link. |
+  | `applyMode` | `automatic` or `manual` | `manual`: never submitted automatically (unsupported system, or a board whose terms require it). |
+  | `origin` | `employer_board`, `remote_board`, `pasted_link` | |
+  | `attribution` | `{ name, url }` or null | Remote boards only. Show "via {name}" as a followed link to `url` wherever the posting is shown (Himalayas, Remote OK, We Work Remotely terms). |
+  | `status` | `checking`, `waiting_to_be_checked`, `ranked`, `excluded`, `skipped`, `evaluation_failed` | "Checking", "Waiting to be checked", Ranked tab, Skipped and excluded tab. |
+  | `skipReason` | `unsupported_application_system`, `not_software_role`, `violated_rule`, `uncovered_mandatory_prerequisite`, `weak_core_match`, `no_core_responsibilities`, or null | `C-SKIP-3`, (none), `C-SKIP-1`, `C-SKIP-2`, `C-SKIP-4`, `C-SKIP-4a`. |
+  | `skipDetail` | string or null | `violated_rule`: the first violated rule in AC order (`location`, `sponsorship`, `pay`, `hours`, `industry`). `uncovered_mandatory_prerequisite`: the requirement text. `unsupported_application_system`: the system name. |
+  | `evaluationFailure` | `not_approved`, `not_configured`, `provider_error`, `invalid_output`, `timed_out`, `no_career_profile`, `posting_unavailable`, or null | Set with status `evaluation_failed`. |
+  | `roleFamily` | `senior_frontend`, `technical_lead`, `fullstack`, `product_engineering`, `people_management`, `other`, or null | People-management roles are never `technical_lead` (AC 4.12). |
+  | `rank` | positive int or null | Only for `ranked`. |
+  | `unverifiedLabels` | rule names | "Unverified: {rule}" labels. Never includes a not-applicable sponsorship. |
+  | `match` | `{ coveredCount, totalCount }` or null | Row coverage. |
+  | `discoveredAt` | ISO datetime | |
+- **Errors:** `400`, `401`.
+
+#### `GET /v1/job-postings/{id}`
+
+- **Auth required:** yes. A malformed or unknown id is `404 not_found`.
+- **Success:** `200`, `JobPostingDetail`: every summary field, plus:
+  - `postingText`: the stored posting text (untrusted; render as text, never HTML).
+  - `employmentType`: `direct`, `employer_of_record`, `contract`, or null (AC 4.8).
+  - `eligibility`: null until evaluated, else `{ arrangement: "remote"|"relocation"|"onsite", relocationCountry, rules, normalizedMonthlyMaxUsd, fxRateDate, evaluatedAt }`. `rules` is always five entries in the order location, sponsorship, pay, hours, industry: `{ rule, result: "met"|"unverified"|"violated"|"not_applicable", quote }`. `quote` null means "The posting doesn't say." Sponsorship on a remote posting is `not_applicable` with `quote: null` (`C-ELIG-1`). `normalizedMonthlyMaxUsd` is a 2-decimal string such as `"2000.27"` ("Normalized: USD 2,000.27 per month gross"), or null when pay is undisclosed or in a currency the rate table lacks. `fxRateDate` is the rate table's date for non-USD pay.
+  - `match`: null until evaluated, else `{ verdict: "strong"|"weak", weakReason: "unmet_mandatory"|"coverage_below_threshold"|"no_core_responsibilities"|null, coveredCount, totalCount, thresholdPercent, careerProfileVersion, coreResponsibilities, mandatoryPrerequisites, niceToHave }`. Each item is `{ text, factId, factText }`; `factId: null` is "Not covered". `thresholdPercent` is the threshold used for this evaluation (70 by default) for `C-MATCH-1` and `C-MATCH-4`. Coverage percent for `C-MATCH-2` is `floor(coveredCount * 100 / totalCount)`, computed by the dashboard for display only; the verdict is the backend's. `weakReason` picks `C-MATCH-3`, `C-MATCH-4` or `C-MATCH-5`.
+- **Errors:** `401`, `404`.
+
+#### `POST /v1/job-postings/links`
+
+- **Auth required:** yes, with `x-csrf-token`.
+- **Body:** `{ "url": "https://jobs.lever.co/globex/abc-123" }` (at most 2,048 characters). A body without a string `url` is `400 bad_request`.
+- **Success:**
+  - `201`, `{ "created": true, "posting": JobPostingSummary }`: stored. Toast `C-LINK-1` (or the pause variants). The posting's status is `checking` while the evaluation runs in the background, `waiting_to_be_checked` during the cost pause, or `skipped` at once for an unsupported Application System or a non-software title. Poll `GET /v1/job-postings/{id}` while `checking`.
+  - `200`, `{ "created": false, "posting": JobPostingSummary }`: the link resolves to a stored Job Posting (`C-LINK-2`, link "View it" to `posting.id`). Nothing is fetched or evaluated. Tracking parameters, `www.`, a trailing slash and `/apply` are ignored when matching.
+- **Errors:** `422 job_link_empty` (`C-VAL-LINK-1`), `422 job_link_invalid` (`C-VAL-LINK-2`), `400`, `401`, `403`.
+- **Notes:** Greenhouse, Lever and Ashby links are read through their public APIs, never the job page. Other links are stored as Manual Application candidates (`C-SKIP-3`). The evaluation is one metered Anthropic call behind the provider approval; with no approval or no approved Career Profile the posting becomes `evaluation_failed` with the reason and nothing is sent. During the global pause only, links are evaluated as usual (r3).
+
+#### `GET /v1/eligibility-settings` and `PUT /v1/eligibility-settings`
+
+- **Auth required:** yes (PUT needs `x-csrf-token`).
+- **GET:** `200`, `{ "hoursCutoff": "23:00", "hoursTimeZone": "Africa/Lagos" }`.
+- **PUT body:** the same shape, strict. `hoursCutoff` is `HH:MM` 24-hour; `hoursTimeZone` is an IANA zone. `200` with the stored values. Applies to evaluations after the change (AC 4.6).
+- **Errors:** `400 bad_request` (bad time, unknown zone, or any extra key such as `matchThreshold`: the Match threshold has no endpoint, AC 4.11), `401`, `403`.
+
+#### Backend-only behaviour (no endpoint)
+
+- **Scheduled discovery:** pg-boss queue `discovery.daily`, singleton policy, cron `0 8 * * *` in `Africa/Lagos`. Each run does nothing while the global pause is on or until the employer list is approved; otherwise it reads each listed employer board and each enabled, verified, available remote board at most once per Africa/Lagos day, with backoff on 429 and 5xx, and queues `evaluate.posting` for new postings.
+- **Match threshold:** `evaluation_setting.match_threshold`, default `0.700`. Change it in SQL (`update evaluation_setting set match_threshold = 0.6`); no code change, no endpoint, and posting text or model output cannot change it.
+- **Pay:** monthly gross maximum in USD; yearly / 12, hourly x 40 x 52 / 12; non-USD at the fixed ECB rate table dated 2026-10-16 in `apps/api/src/discovery/fx-rates.ts`. Floor USD 2,000.00.
+
 ### Every other `/v1` route (later slices)
 
 - **Auth required:** yes, enforced by a global guard. A new controller is protected without opting in; only `@Public()` opts out.
@@ -323,6 +446,8 @@ This closes the two contract gaps in `design-spec.r1.md` F0: the start URL and h
 - Slice 2: a resume upload is accepted with `202` and drafted in the background. Poll `GET /v1/career-profile` while `drafting.status` is `drafting`. Show `C-PROFILE-4` with "Try again" when it is `failed`.
 - Slice 2: the setup checklist can derive its Anthropic, Career Profile and Approved Answers items from `GET /v1/ai-provider` (`approval`), `GET /v1/career-profile` (`inUse`), and `GET /v1/approved-answers`.
 - Slice 2: `contract-handlers.ts` in `apps/web` must list every `ApiErrorCode`. A patch adding the new codes is in the backend report.
+- Slice 3: `contract-handlers.ts` in `apps/web` must list the four new `ApiErrorCode` members. A patch is in `.runs/slice-03/levers/backend/` if web typecheck needs it.
+- Slice 3: show board credit (`attribution`) as a normal followed link (no `rel="nofollow"`), as Remote OK's terms require.
 - Vite dev: proxy `/v1` to the api process (for example `server.proxy: { "/v1": "http://localhost:3000" }`) and set the api's `PUBLIC_ORIGIN` to the Vite origin, so redirects land on the Vite server. Register `<PUBLIC_ORIGIN>/v1/auth/google/callback` in the Google OAuth client.
 
 ## Changelog
@@ -334,3 +459,4 @@ This closes the two contract gaps in `design-spec.r1.md` F0: the start URL and h
 | v1.2.0 | 2026-10-18 | QA-F2. Added error `resume_storage_unavailable` (503) for a resume the server cannot store, and drafting `failureReason` `storage_error`. That failure was previously `500 internal_error` with `failureReason: "provider_error"`, although Anthropic was never called. Additive: exhaustive maps over `ApiErrorCode` and over `failureReason` must add the new members. |
 | v1.2.1 | 2026-10-18 | SEC-201 and SEC-202. No new endpoints, codes or fields. `resume_unreadable` now also covers files refused by the parsing limits (PDF pages, DOCX entries, uncompressed size and compression ratio, parse time and memory); such files used to stall the api. Anthropic requests always go to `https://api.anthropic.com/v1`; the `ANTHROPIC_BASE_URL` environment variable is ignored. |
 | v1.3.0 | 2026-10-18 | Slice 2b. `resume_unreadable` carries `reason`: `pages`, `characters`, `docx_limits`, `parse_limits` or `no_text`; a heap-limit abort during parsing is `parse_limits`, not `no_text`. New drafting `failureReason` `draft_exists` (CR2-06), replacing a misleading `provider_error`. `droppedFactCount` now covers facts and headings whose quote doesn't support their claims, as well as quotes not found in the resume (CR2-02, SEC-203); a dropped heading's facts are counted. Salary amounts: exact 2-decimal check, maximum 100,000,000, also enforced by the database (CR2-03). Additive: exhaustive maps over `failureReason` must add `draft_exists`; `ApiErrorCode` is unchanged. |
+| v1.4.0 | 2026-10-19 | Slice 3. Added `GET /v1/job-sources`, `POST /v1/job-sources/employer-list/approve`, `PUT /v1/job-sources/remote-boards/{key}/verification`, `PUT /v1/job-sources/remote-boards/{key}/enabled`, `GET /v1/job-postings`, `GET /v1/job-postings/{id}`, `POST /v1/job-postings/links`, `GET` and `PUT /v1/eligibility-settings`. New error codes `job_link_empty`, `job_link_invalid` (422), `job_source_not_verified`, `job_source_unavailable` (409). Closes the design-spec contract gaps for the Match counts, threshold and weak reason, the normalised monthly pay, the pause-wait status (`waiting_to_be_checked`) and the Job Source locator (`boardUrl`). Additive, but exhaustive maps over `ApiErrorCode` must add the four codes. |

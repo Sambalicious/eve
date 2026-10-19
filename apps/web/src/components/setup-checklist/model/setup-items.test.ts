@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import type { AiProvider } from "@/entities/ai-provider"
 import type { CareerProfile, ProfileVersion } from "@/entities/career-profile"
+import type { JobSources } from "@/entities/job-source"
 import { deriveSetupItems, type SetupData } from "./setup-items"
 
 const provider = (approved: boolean): AiProvider => ({
@@ -27,9 +28,15 @@ const profile = (patch: Partial<CareerProfile> = {}): CareerProfile => ({
   ...patch,
 })
 const noSalary = { grossSalaryPolicy: null, currentSalary: null, preferredNetPay: null }
-const base: SetupData = { aiProvider: provider(false), careerProfile: profile(), answers: [], salary: noSalary }
+const sources = (approvedAt: string | null, enabled = false): JobSources => ({
+  employerList: { approvedAt, companies: [] },
+  remoteBoards: [{ key: "himalayas", name: "Himalayas", verification: { on: "2026-10-19", basis: "b" }, enabled, unavailableReason: null }],
+  scheduledDiscoveryOn: approvedAt !== null,
+})
+const base: SetupData = { aiProvider: provider(false), careerProfile: profile(), answers: [], salary: noSalary, jobSources: sources(null) }
 
-const states = (data: SetupData) => deriveSetupItems(data).map((item) => item.state)
+const states = (data: SetupData) => deriveSetupItems(data).slice(0, 3).map((item) => item.state)
+const sourcesState = (data: SetupData) => deriveSetupItems(data)[3].state
 
 describe("setup checklist", () => {
   it("on first run asks to approve Anthropic, and the profile item waits for it", () => {
@@ -47,5 +54,11 @@ describe("setup checklist", () => {
     const policy = { kind: "gross", amount: 48000, currency: "USD", period: "year", display: "USD 48,000 per year" } as const
     expect(states({ ...base, answers: [answer] })[2]).toBe("continue")
     expect(states({ ...base, answers: [answer], salary: { ...noSalary, grossSalaryPolicy: policy } })[2]).toBe("done")
+  })
+
+  it("item 5: Start, Continue once a remote board is enabled, Done once the employer list is approved", () => {
+    expect(sourcesState(base)).toBe("start")
+    expect(sourcesState({ ...base, jobSources: sources(null, true) })).toBe("continue")
+    expect(sourcesState({ ...base, jobSources: sources("2026-10-19T09:00:00Z") })).toBe("done")
   })
 })

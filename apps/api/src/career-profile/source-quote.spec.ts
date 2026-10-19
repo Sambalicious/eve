@@ -21,6 +21,14 @@ describe("quoteAppearsIn", () => {
   })
 
   it.each([
+    ["U+2062", "Led a team of 4 front\u2062end engineers"],
+    ["U+202E", "Led a team of 4 front\u202Eend engineers"],
+    ["U+2066", "Led a team of 4 front\u2066end engineers"],
+  ])("ignores a default-ignorable code point (%s) inside a quote (SEC-219)", (_label, quote) => {
+    expect(quoteAppearsIn(quote, resume)).toBe(true)
+  })
+
+  it.each([
     ["a changed number", "Led a team of 5 frontend engineers"],
     ["an invented employer", "Senior Frontend Engineer at Google"],
     ["a too-short quote", "Ltd"],
