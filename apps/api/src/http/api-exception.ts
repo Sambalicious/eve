@@ -26,6 +26,9 @@ const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   job_link_invalid: HttpStatus.UNPROCESSABLE_ENTITY,
   job_source_not_verified: HttpStatus.CONFLICT,
   job_source_unavailable: HttpStatus.CONFLICT,
+  application_not_eligible: HttpStatus.CONFLICT,
+  contact_details_missing: HttpStatus.CONFLICT,
+  document_not_available: HttpStatus.NOT_FOUND,
 }
 
 /** Message text for each error code. These strings are part of the API contract. */
@@ -55,6 +58,9 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   job_link_invalid: "Enter a full link that starts with https:// or http://.",
   job_source_not_verified: "Verify this Job Source for permitted use before enabling it.",
   job_source_unavailable: "This Job Source can't be enabled until the Candidate has the board's written permission.",
+  application_not_eligible: "Only a ranked Job Posting with a strong Match can become an Application.",
+  contact_details_missing: "Add your name to your contact details before generating documents.",
+  document_not_available: "This document isn't available.",
 }
 
 /** An HTTP error carrying a contract error code. The filter renders it. */

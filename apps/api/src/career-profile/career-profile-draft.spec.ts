@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { buildVerifiedSections } from "./career-profile-draft.js"
+import { EXTRACTION_SYSTEM_PROMPT, buildVerifiedSections } from "./career-profile-draft.js"
 import { normaliseForQuote } from "./source-quote.js"
 
 const resumeText = normaliseForQuote(
@@ -166,5 +166,11 @@ describe("buildVerifiedSections claim check", () => {
   it("keeps the section quote on a kept section", () => {
     const result = buildVerifiedSections({ sections: [brightwave([kept])] }, resume, newId)
     expect(result.sections[0]?.sourceQuote).toBe("Brightwave Ltd, Senior Frontend Engineer, 2021-2024")
+  })
+})
+
+describe("QA-2B-05: the drafting prompt asks the model to keep the resume's opening verb", () => {
+  it("names the rule", () => {
+    expect(EXTRACTION_SYSTEM_PROMPT).toMatch(/keep the resume's own opening verb/i)
   })
 })

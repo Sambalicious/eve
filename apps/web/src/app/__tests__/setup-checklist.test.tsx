@@ -75,6 +75,7 @@ describe("navigation", () => {
   // One screen per test: a six-page walk in one test outran the 5 s timeout under load.
   it.each([
     ["Job Postings", "/postings"],
+    ["Documents", "/documents"],
     ["Career Profile", "/profile"],
     ["Approved Answers", "/answers"],
     ["Job Sources", "/sources"],

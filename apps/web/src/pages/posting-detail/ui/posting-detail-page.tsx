@@ -21,6 +21,7 @@ import {
   skipLine,
   type JobPostingDetail,
 } from "@/entities/job-posting"
+import { PrepareDocumentsButton } from "@/features/prepare-application"
 import { hasErrorCode } from "@/shared/api"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { Alert, AlertTitle } from "@/shared/ui/alert"
@@ -99,6 +100,11 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
           {posting.attribution && <AttributionLink attribution={posting.attribution} />}
           <EmployerPageLink href={posting.applyUrl} />
         </div>
+        {posting.status === "ranked" && (
+          <div>
+            <PrepareDocumentsButton jobPostingId={posting.id} />
+          </div>
+        )}
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr_auto_1fr]">
           <Fact label={jobPostingCopy.applicationSystemLabel} value={posting.applicationSystem} />
           <Fact label={jobPostingCopy.requisitionLabel} value={posting.requisitionId} mono />

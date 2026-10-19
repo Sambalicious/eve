@@ -1,0 +1,126 @@
+import { z } from "zod"
+
+/** v1.5.0 (slice 4): Applications in the prepared state and Tailored Documents. */
+export const APPLICATIONS_PATH = "/v1/applications"
+export const applicationPath = (id: string) => `/v1/applications/${id}`
+export const applicationDocumentsGeneratePath = (id: string) => `/v1/applications/${id}/documents/generate`
+export const documentDownloadPath = (applicationId: string, kind: DocumentKindValue, format: DocumentFormatValue) =>
+  `/v1/applications/${applicationId}/documents/${kind === "cover_letter" ? "cover-letter" : "resume"}.${format}`
+export const DOCUMENTS_PATH = "/v1/documents"
+export const CANDIDATE_CONTACT_PATH = "/v1/candidate-settings/contact"
+
+export const documentKindSchema = z.enum(["resume", "cover_letter"])
+export type DocumentKindValue = z.infer<typeof documentKindSchema>
+export const documentFormatSchema = z.enum(["pdf", "docx"])
+export type DocumentFormatValue = z.infer<typeof documentFormatSchema>
+
+export const applicationStateSchema = z.enum([
+  /** Created from a ranked posting; no documents yet. */
+  "prepared",
+  /** Documents are being generated. */
+  "generating",
+  /** Both documents passed validation and were rendered. */
+  "documents_ready",
+  /** A document had a claim with no matching Career Profile fact (C-DOC-3). The Application does not proceed. */
+  "documents_blocked",
+  /** Generation could not run or finish (see `failure`). */
+  "documents_failed",
+])
+export type ApplicationStateValue = z.infer<typeof applicationStateSchema>
+
+export const documentFailureSchema = z.enum([
+  "not_approved",
+  "not_configured",
+  "provider_error",
+  "invalid_output",
+  "timed_out",
+  "no_career_profile",
+  "render_check_failed",
+])
+
+export const tailoredDocumentSchema = z
+  .object({
+    kind: documentKindSchema,
+    careerProfileVersion: z.int().positive(),
+    createdAt: z.iso.datetime({ offset: true }),
+    /** Relative download paths; always http(s)-free, same origin. */
+    pdfUrl: z.string().startsWith("/v1/"),
+    docxUrl: z.string().startsWith("/v1/"),
+    /** The rendered text in reading order, for an accessible preview next to the PDF. */
+    previewText: z.array(z.string()),
+  })
+  .strict()
+export type TailoredDocument = z.infer<typeof tailoredDocumentSchema>
+
+export const applicationSummarySchema = z
+  .object({
+    id: z.uuid(),
+    jobPostingId: z.uuid(),
+    company: z.string().nullable(),
+    roleTitle: z.string().nullable(),
+    requisitionId: z.string(),
+    applicationUrl: z.string(),
+    state: applicationStateSchema,
+    /** "Career Profile version {n}" in the Application header; null until documents are generated. */
+    careerProfileVersion: z.int().positive().nullable(),
+    /** Set with `documents_blocked`: which document was blocked (C-DOC-3 `{resume or cover letter}`). */
+    blockedDocument: documentKindSchema.nullable(),
+    /** Set with `documents_blocked`: the unsourced claim (C-DOC-3 optional line `Claim: "{claim}"`). */
+    blockedClaim: z.string().nullable(),
+    failure: documentFailureSchema.nullable(),
+    /**
+     * Cover letter upload status for C-DOC-1/C-DOC-2. Always `not_submitted` in v1.5.0:
+     * submission is slice 5, which sets `uploaded` or `no_field`.
+     */
+    coverLetterStatus: z.enum(["not_submitted", "uploaded", "no_field"]),
+    createdAt: z.iso.datetime({ offset: true }),
+    updatedAt: z.iso.datetime({ offset: true }),
+  })
+  .strict()
+export type ApplicationSummary = z.infer<typeof applicationSummarySchema>
+
+export const applicationDetailSchema = applicationSummarySchema
+  .extend({
+    /** Only documents that passed validation. A blocked document has no entry and no download. */
+    documents: z.array(tailoredDocumentSchema),
+  })
+  .strict()
+export type ApplicationDetail = z.infer<typeof applicationDetailSchema>
+
+export const applicationsResponseSchema = z.object({ applications: z.array(applicationSummarySchema) }).strict()
+export type ApplicationsResponse = z.infer<typeof applicationsResponseSchema>
+
+export const createApplicationRequestSchema = z.object({ jobPostingId: z.uuid() }).strict()
+export type CreateApplicationRequest = z.infer<typeof createApplicationRequestSchema>
+
+export const createApplicationResponseSchema = z
+  .object({
+    /** False when an Application already exists for this requisition; the existing one is returned. */
+    created: z.boolean(),
+    application: applicationSummarySchema,
+  })
+  .strict()
+export type CreateApplicationResponse = z.infer<typeof createApplicationResponseSchema>
+
+export const documentsListRowSchema = z
+  .object({
+    applicationId: z.uuid(),
+    company: z.string().nullable(),
+    roleTitle: z.string().nullable(),
+    requisitionId: z.string(),
+    coverLetterStatus: z.enum(["not_submitted", "uploaded", "no_field"]),
+    resume: tailoredDocumentSchema.omit({ previewText: true }).nullable(),
+    coverLetter: tailoredDocumentSchema.omit({ previewText: true }).nullable(),
+  })
+  .strict()
+export const documentsListResponseSchema = z.object({ rows: z.array(documentsListRowSchema) }).strict()
+export type DocumentsListResponse = z.infer<typeof documentsListResponseSchema>
+
+export const CONTACT_LINE_MAX = 120
+export const candidateContactSchema = z
+  .object({
+    fullName: z.string().trim().min(1).max(120),
+    lines: z.array(z.string().trim().min(1).max(CONTACT_LINE_MAX)).max(4),
+  })
+  .strict()
+export type CandidateContact = z.infer<typeof candidateContactSchema>

@@ -185,3 +185,61 @@ describe("every default-ignorable code point (SEC-219)", () => {
     expect(factClaimsMissing("Built APIs at Amazon", "built APIs at Ama\u2066zon")).toEqual([])
   })
 })
+
+describe("QA-2B-05: QA's 12 faithful rewordings are kept", () => {
+  const ECS = "• Led the migration of 14 services from Heroku to AWS ECS, cutting hosting costs by 31%"
+  const GO = "Built route-optimisation APIs in Go serving 40,000 daily deliveries across 5 cities"
+  const MENTOR = "Mentored 6 engineers; 3 were promoted to senior within 18 months"
+  const SKILLS = "Skills: TypeScript, Go, Node.js, React, PostgreSQL, Redis, Kafka"
+  it.each([
+    ["Moved 14 services from Heroku to AWS ECS, cutting hosting costs by 31%", ECS],
+    ["Migrated 14 services from Heroku to AWS ECS", ECS],
+    ["Architected the move of 14 services from Heroku to AWS ECS", ECS],
+    ["Cutting hosting costs by 31%, led a migration from Heroku to AWS ECS", ECS],
+    ["Wrote route-optimisation APIs in Go for 40,000 daily deliveries", GO],
+    ["Authored route-optimisation APIs in Go", GO],
+    ["Go APIs for route optimisation, serving 40,000 daily deliveries across 5 cities", GO],
+    ["Route-optimisation APIs in Go serve 40,000 daily deliveries", GO],
+    ["Coached 6 engineers, 3 of whom were promoted to senior within 18 months", MENTOR],
+    ["Six engineers mentored, three promoted to senior within 18 months", MENTOR],
+    ["Skills: TypeScript, Go and React", SKILLS],
+    ["Uses TypeScript, Go and React daily", SKILLS],
+  ])("%s", (fact, quote) => {
+    expect(factClaimsMissing(fact, quote)).toEqual([])
+  })
+
+  it.each(["Spearheaded", "Championed", "Streamlined", "Partnered", "Orchestrated", "Owns", "Leads", "Builds", "Maintains", "Delivers"])(
+    "%s is a listed opener",
+    (verb) => {
+      expect(factClaimsMissing(`${verb} the payments dashboard rebuild`, "built the payments dashboard rebuild")).toEqual([])
+    }
+  )
+
+  it.each(["Architect", "Lead", "Director", "Manager", "Principal", "Staff", "Head"])("%s stays a claim (title, not verb)", (title) => {
+    expect(factClaimsMissing(`${title} of the payments dashboard rebuild`, "built the payments dashboard rebuild")).not.toEqual([])
+  })
+})
+
+describe("CR-01: a lower-case month followed by a year is a date claim", () => {
+  it("'joined in june 2021' against 'joined january 2021' drops the month", () => {
+    expect(factClaimsMissing("Joined Brightwave in june 2021", "joined Brightwave january 2021")).toEqual(["6"])
+  })
+
+  it("a lower-case month and year in the quote supports the capitalised fact", () => {
+    expect(factClaimsMissing("Joined Brightwave in June 2021", "joined Brightwave in june 2021")).toEqual([])
+  })
+
+  it("lower-case 'may' without a year is still a word", () => {
+    expect(factClaimsMissing("Shipped what we may need", "built what we may need")).toEqual([])
+  })
+})
+
+describe("CR-02: Co-founded is an opener, and 'co' before a hyphen is not 'company'", () => {
+  it("'Co-founded a startup' against 'Started a startup' is kept", () => {
+    expect(factClaimsMissing("Co-founded a payments startup", "Started a payments startup")).toEqual([])
+  })
+
+  it("'Co-founded Acme' still needs Acme in the quote", () => {
+    expect(factClaimsMissing("Co-founded Acme", "Started a payments startup")).toEqual(["acme"])
+  })
+})

@@ -22,6 +22,8 @@ const envSchema = z.object({
   ANTHROPIC_MODEL: z.string().trim().min(1).default("claude-haiku-5-5"),
   /** Directory for uploaded resumes. Created with 0700 if missing. */
   RESUME_STORAGE_DIR: z.string().trim().min(1).default("/data/resumes"),
+  /** Directory for rendered Tailored Documents. Created with 0700 if missing (slice 4). */
+  DOCUMENT_STORAGE_DIR: z.string().trim().min(1).default("/data/documents"),
 })
 
 export type AppConfig = Readonly<{
@@ -35,6 +37,7 @@ export type AppConfig = Readonly<{
   candidateGoogleSub: string
   anthropic: AnthropicConfig
   resumeStorageDir: string
+  documentStorageDir: string
 }>
 
 /** The part of the config shared by the api and the worker: what ModelGateway and DatabaseModule read. */
@@ -84,5 +87,6 @@ export function parseConfig(env: Readonly<Record<string, string | undefined>>): 
     candidateGoogleSub: parsed.CANDIDATE_GOOGLE_SUB,
     anthropic: anthropicConfig(parsed.ANTHROPIC_API_KEY, parsed.ANTHROPIC_MODEL),
     resumeStorageDir: parsed.RESUME_STORAGE_DIR,
+    documentStorageDir: parsed.DOCUMENT_STORAGE_DIR,
   }
 }

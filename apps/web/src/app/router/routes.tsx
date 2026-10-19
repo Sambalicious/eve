@@ -13,6 +13,8 @@ const pages = {
   postings: async () => (await import("@/pages/postings")).PostingsPage,
   postingDetail: async () => (await import("@/pages/posting-detail")).PostingDetailPage,
   jobSources: async () => (await import("@/pages/job-sources")).JobSourcesPage,
+  applicationDetail: async () => (await import("@/pages/application-detail")).ApplicationDetailPage,
+  documents: async () => (await import("@/pages/documents")).DocumentsPage,
   settings: async () => (await import("@/pages/settings")).SettingsPage,
   privacy: async () => (await import("@/pages/privacy")).PrivacyPage,
   internalServerError: async () =>
@@ -46,6 +48,8 @@ export const routes: RouteObject[] = [
       { path: "/postings", lazy: page(pages.postings) },
       { path: "/postings/:postingId", lazy: page(pages.postingDetail) },
       { path: "/sources", lazy: page(pages.jobSources) },
+      { path: "/applications/:applicationId", lazy: page(pages.applicationDetail) },
+      { path: "/documents", lazy: page(pages.documents) },
       { path: "/settings", lazy: page(pages.settings) },
       { path: "/privacy", lazy: page(pages.privacy) },
       { path: "/errors/internal-server-error", lazy: page(pages.internalServerError) },

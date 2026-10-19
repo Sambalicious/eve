@@ -1,8 +1,8 @@
-# EPIC-0001 API contract handoff, slices 1 to 3
+# EPIC-0001 API contract handoff, slices 1 to 4
 
-Owner: Backend Engineer. Version `v1.4.0`. Source of truth for types and schemas: `packages/contracts` (`@job-assistant/contracts`). Import constants and schemas from that package; do not retype them.
+Owner: Backend Engineer. Version `v1.5.0`. Source of truth for types and schemas: `packages/contracts` (`@job-assistant/contracts`). Import constants and schemas from that package; do not retype them.
 
-Scope: slice 1 (health, Google sign-in, session, logout, global auth rule), slice 2 (AI provider approval, Career Profile, Approved Answers, salary answers, work authorization) and slice 3 (Job Sources, the employer list, discovery, pasted links, Eligibility, Match and ranking). Every /v1 endpoint follows the rules in "Authentication" and "Error format".
+Scope: slice 1 (health, Google sign-in, session, logout, global auth rule), slice 2 (AI provider approval, Career Profile, Approved Answers, salary answers, work authorization), slice 3 (Job Sources, the employer list, discovery, pasted links, Eligibility, Match and ranking) and slice 4 (Applications in the prepared state, Tailored Documents, contact details). Every /v1 endpoint follows the rules in "Authentication" and "Error format".
 
 ## Base URL
 
@@ -88,6 +88,9 @@ No other error code carries `reason`.
 | `job_link_invalid` | 422 | `Enter a full link that starts with https:// or http://.` | v1.4.0, `C-VAL-LINK-2`: a `url` that is not an absolute http(s) URL, or carries a user name or password. Nothing is created. |
 | `job_source_not_verified` | 409 | `Verify this Job Source for permitted use before enabling it.` | v1.4.0, `C-SRC-3`: enabling a remote board that has no verification date and basis. It stays disabled. |
 | `job_source_unavailable` | 409 | `This Job Source can't be enabled until the Candidate has the board's written permission.` | v1.4.0: enabling or verifying a board the orchestrator marked unavailable (Remotive: its terms section 8 require written permission). |
+| `application_not_eligible` | 409 | `Only a ranked Job Posting with a strong Match can become an Application.` | v1.5.0: `POST /v1/applications` for a posting whose status is not `ranked`. |
+| `contact_details_missing` | 409 | `Add your name to your contact details before generating documents.` | v1.5.0: `POST /v1/applications/{id}/documents/generate` before `fullName` is set. Nothing is sent to the model. |
+| `document_not_available` | 404 | `This document isn't available.` | v1.5.0: downloading a document that doesn't exist or whose Application is not `documents_ready` (including blocked). |
 
 Client errors (4xx) are logged at debug level only, never as errors (CR-05, SEC-006).
 
@@ -417,6 +420,59 @@ Schemas and path constants live in `packages/contracts/src/discovery.ts`: `JOB_S
 - **Match threshold:** `evaluation_setting.match_threshold`, default `0.700`. Change it in SQL (`update evaluation_setting set match_threshold = 0.6`); no code change, no endpoint, and posting text or model output cannot change it.
 - **Pay:** monthly gross maximum in USD; yearly / 12, hourly x 40 x 52 / 12; non-USD at the fixed ECB rate table dated 2026-10-16 in `apps/api/src/discovery/fx-rates.ts`. Floor USD 2,000.00.
 
+### Slice 4: Applications and Tailored Documents (v1.5.0)
+
+Schemas and path helpers live in `packages/contracts/src/documents.ts`: `APPLICATIONS_PATH`, `applicationPath(id)`, `applicationDocumentsGeneratePath(id)`, `documentDownloadPath(id, kind, format)`, `DOCUMENTS_PATH`, `CANDIDATE_CONTACT_PATH`. Every route needs a session; every non-GET also needs `x-csrf-token`. Unauthenticated calls get `401` and nothing runs (`tailored-documents.feature` "An unauthenticated request cannot download a Tailored Document"). JSON responses send `cache-control: no-store`. The MVP has one Candidate, so a signed-in session owns every Application.
+
+#### `GET /v1/candidate-settings/contact` and `PUT /v1/candidate-settings/contact`
+
+- **Body / response:** `CandidateContact` `{ "fullName": "Ada Okafor", "lines": ["Lagos, Nigeria", "ada@example.com", "+234 800 000 0000"] }`. `fullName` 1 to 120 characters after trimming; `lines` 0 to 4 entries of 1 to 120 characters. GET returns `{ "fullName": "", "lines": [] }` until set.
+- **Use:** the name and lines head every resume and cover letter. They are inserted by the backend after generation and are never sent to the model.
+- **Errors:** `400 bad_request`, `401`, `403`.
+
+#### `POST /v1/applications`
+
+- **Body:** `{ "jobPostingId": "uuid" }`.
+- **Success:** `201 { "created": true, "application": ApplicationSummary }` in state `prepared`; `200 { "created": false, "application": … }` when the requisition already has an Application (one per application URL + requisition ID; CONTEXT "never apply twice").
+- **Errors:** `409 application_not_eligible` (the posting's status is not `ranked`: only an eligible, strong-Match posting can become an Application), `404 not_found`, `400`, `401`, `403`.
+
+#### `GET /v1/applications` and `GET /v1/applications/{id}`
+
+- **List:** `200 { "applications": ApplicationSummary[] }`, newest first, at most 500.
+- **Detail:** `200 ApplicationDetail` = summary + `documents: TailoredDocument[]`. A malformed or unknown id is `404 not_found`.
+- `ApplicationSummary` (`applicationSummarySchema`):
+
+  | Field | Type | Notes |
+  |---|---|---|
+  | `id`, `jobPostingId` | uuid | |
+  | `company`, `roleTitle` | string or null | Copied from the posting. |
+  | `requisitionId`, `applicationUrl` | string | The requisition key. |
+  | `state` | `prepared`, `generating`, `documents_ready`, `documents_blocked`, `documents_failed` | Poll the detail while `generating`. |
+  | `careerProfileVersion` | int or null | "Career Profile version {n}" in the header (AC 5.1 r2). Set once generation reads the approved version. |
+  | `blockedDocument` | `resume`, `cover_letter` or null | With `documents_blocked`: `C-DOC-3` `{resume or cover letter}`. |
+  | `blockedClaim` | string or null | With `documents_blocked`: the document line with the unsourced claim, for the optional `C-DOC-3` line `Claim: "{claim}"`. Closes the design-spec contract gap. |
+  | `failure` | `not_approved`, `not_configured`, `provider_error`, `invalid_output`, `timed_out`, `no_career_profile`, `render_check_failed`, or null | With `documents_failed`. |
+  | `coverLetterStatus` | `not_submitted`, `uploaded`, `no_field` | Always `not_submitted` in v1.5.0. Slice 5 sets `uploaded` (`C-DOC-1`) or `no_field` (`C-DOC-2`). |
+  | `createdAt`, `updatedAt` | ISO datetime | |
+- `TailoredDocument`: `{ kind: "resume"|"cover_letter", careerProfileVersion, createdAt, pdfUrl, docxUrl, previewText: string[] }`. `pdfUrl`/`docxUrl` are same-origin `/v1/...` paths. `previewText` is the rendered text in reading order (contact header first), for an accessible text preview alongside the inline PDF. Only documents that passed validation are listed; a blocked document has no entry and no download.
+
+#### `POST /v1/applications/{id}/documents/generate`
+
+- **Body:** none. Generates or regenerates both documents.
+- **Success:** `202 ApplicationSummary`, usually in `generating`. The work runs in the background; poll `GET /v1/applications/{id}`. If a generation is already running, the current summary is returned and nothing new starts.
+- **Behaviour:** one metered Anthropic call (`ai_call.purpose = "tailored_documents"`) behind the provider approval. Only the approved Career Profile version's facts are sent, each with its ID; contact details are not. Emphasis themes (from scratch to production, speeding up delivery, mentoring) are offered to the model only when facts support them. Every line must cite fact IDs and every skill, number, date, title, employer and qualification in it must appear in those facts; otherwise the document is blocked (`documents_blocked`, earlier documents removed) and the Application does not proceed. Passing documents are rendered to PDF and DOCX (one column; headings Summary, Experience, Skills, Education), the PDF text is extracted and compared with the source, and files are stored owner-only.
+- **Errors:** `409 contact_details_missing` (no `fullName` set; nothing is sent), `404 not_found`, `401`, `403`.
+
+#### `GET /v1/applications/{id}/documents/{resume|cover-letter}.{pdf|docx}`
+
+- **Success:** `200` with the file. Headers: `content-type: application/pdf` or `application/vnd.openxmlformats-officedocument.wordprocessingml.document`; `content-disposition: attachment; filename="Resume - Acme Payments - R-1042.pdf"` (ASCII only); `x-content-type-options: nosniff`; `cache-control: private, no-store`; `content-security-policy: sandbox; default-src 'none'`. For an inline preview, fetch the PDF and show it from a `blob:` URL.
+- **Errors:** `404 document_not_available` (no document, or the Application is not `documents_ready`, including blocked), `404 not_found` (bad id or file name), `401`.
+
+#### `GET /v1/documents`
+
+- **Success:** `200 { "rows": [ { applicationId, company, roleTitle, requisitionId, coverLetterStatus, resume, coverLetter } ] }`. `resume`/`coverLetter` are `TailoredDocument` without `previewText`, or null. Only Applications with at least one document appear; an empty list is `C-DOC-4`.
+- **Errors:** `401`.
+
 ### Every other `/v1` route (later slices)
 
 - **Auth required:** yes, enforced by a global guard. A new controller is protected without opting in; only `@Public()` opts out.
@@ -460,3 +516,4 @@ This closes the two contract gaps in `design-spec.r1.md` F0: the start URL and h
 | v1.2.1 | 2026-10-18 | SEC-201 and SEC-202. No new endpoints, codes or fields. `resume_unreadable` now also covers files refused by the parsing limits (PDF pages, DOCX entries, uncompressed size and compression ratio, parse time and memory); such files used to stall the api. Anthropic requests always go to `https://api.anthropic.com/v1`; the `ANTHROPIC_BASE_URL` environment variable is ignored. |
 | v1.3.0 | 2026-10-18 | Slice 2b. `resume_unreadable` carries `reason`: `pages`, `characters`, `docx_limits`, `parse_limits` or `no_text`; a heap-limit abort during parsing is `parse_limits`, not `no_text`. New drafting `failureReason` `draft_exists` (CR2-06), replacing a misleading `provider_error`. `droppedFactCount` now covers facts and headings whose quote doesn't support their claims, as well as quotes not found in the resume (CR2-02, SEC-203); a dropped heading's facts are counted. Salary amounts: exact 2-decimal check, maximum 100,000,000, also enforced by the database (CR2-03). Additive: exhaustive maps over `failureReason` must add `draft_exists`; `ApiErrorCode` is unchanged. |
 | v1.4.0 | 2026-10-19 | Slice 3. Added `GET /v1/job-sources`, `POST /v1/job-sources/employer-list/approve`, `PUT /v1/job-sources/remote-boards/{key}/verification`, `PUT /v1/job-sources/remote-boards/{key}/enabled`, `GET /v1/job-postings`, `GET /v1/job-postings/{id}`, `POST /v1/job-postings/links`, `GET` and `PUT /v1/eligibility-settings`. New error codes `job_link_empty`, `job_link_invalid` (422), `job_source_not_verified`, `job_source_unavailable` (409). Closes the design-spec contract gaps for the Match counts, threshold and weak reason, the normalised monthly pay, the pause-wait status (`waiting_to_be_checked`) and the Job Source locator (`boardUrl`). Additive, but exhaustive maps over `ApiErrorCode` must add the four codes. |
+| v1.5.0 | 2026-10-19 | Slice 4. Added `GET`/`PUT /v1/candidate-settings/contact`, `GET`/`POST /v1/applications`, `GET /v1/applications/{id}`, `POST /v1/applications/{id}/documents/generate`, `GET /v1/applications/{id}/documents/{resume\|cover-letter}.{pdf\|docx}`, `GET /v1/documents`. New error codes `application_not_eligible`, `contact_details_missing` (409), `document_not_available` (404). Closes the design-spec `C-DOC-3` claim gap (`blockedClaim`). Additive, but exhaustive maps over `ApiErrorCode` must add the three codes. |

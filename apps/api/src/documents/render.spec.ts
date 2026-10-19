@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest"
+
+import { type ContactHeader, type CoverLetterContent, type ResumeContent, plainTextOf } from "./document-model.js"
+import { extractPdfText, renderDocx, renderPdf, verifyPdfText } from "./render.js"
+
+const CONTACT: ContactHeader = { name: "Ada Okafor", lines: ["Lagos, Nigeria", "ada@example.com"] }
+
+const RESUME: ResumeContent = {
+  kind: "resume",
+  summary: [{ text: "Senior Frontend Engineer who builds products from scratch to production.", factIds: ["F1", "F2"] }],
+  experience: [
+    {
+      heading: { text: "Senior Frontend Engineer, Brightwave Ltd, 2021–2024", factIds: ["F2"] },
+      bullets: [
+        { text: "Built a React and TypeScript merchant dashboard from scratch to production.", factIds: ["F1"] },
+        { text: "Cut the release cycle from 2 weeks to 3 days.", factIds: ["F4"] },
+        { text: "Mentored 6 junior developers.", factIds: ["F3"] },
+      ],
+    },
+  ],
+  skills: [{ text: "React, TypeScript", factIds: ["F1"] }],
+  education: [{ text: "BSc Computer Science, University of Lagos, 2016", factIds: ["F5"] }],
+}
+
+const LETTER: CoverLetterContent = {
+  kind: "cover_letter",
+  greeting: "Dear Hiring Team at Acme Payments,",
+  paragraphs: [
+    { text: "I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd.", factIds: ["F1"] },
+    { text: "I cut our release cycle from 2 weeks to 3 days and mentored 6 junior developers.", factIds: ["F3", "F4"] },
+  ],
+  closing: "Kind regards,",
+}
+
+describe("PDF rendering (AC 5.2)", () => {
+  it.each([
+    ["resume", RESUME],
+    ["cover letter", LETTER],
+  ] as const)("the %s PDF has selectable text that matches the source, in order", async (_name, content) => {
+    const pdf = await renderPdf(content, CONTACT)
+    expect(pdf.subarray(0, 5).toString("latin1")).toBe("%PDF-")
+    const text = await extractPdfText(pdf)
+    for (const line of plainTextOf(content, CONTACT)) expect(text).toContain(line.replace(/\s+/g, " "))
+    expect(await verifyPdfText(pdf, content, CONTACT)).toEqual({ ok: true })
+  })
+
+  it("the resume uses the standard headings in order", async () => {
+    const text = await extractPdfText(await renderPdf(RESUME, CONTACT))
+    const positions = ["Summary", "Experience", "Skills", "Education"].map((heading) => text.indexOf(heading))
+    expect(positions.every((position) => position >= 0)).toBe(true)
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions)
+  })
+
+  it("verification fails when the PDF does not contain the source text", async () => {
+    const pdf = await renderPdf(RESUME, CONTACT)
+    const other: ResumeContent = { ...RESUME, skills: [{ text: "Kubernetes, Rust", factIds: ["F1"] }] }
+    expect(await verifyPdfText(pdf, other, CONTACT)).toEqual({ ok: false, missing: ["Kubernetes, Rust"] })
+  })
+
+  it("long text wraps onto more pages without losing words", async () => {
+    const bullets = Array.from({ length: 80 }, (_, index) => ({ text: `Delivered feature number ${index + 1} for the merchant dashboard on time.`, factIds: ["F1"] }))
+    const long: ResumeContent = { ...RESUME, experience: [{ heading: RESUME.experience[0]!.heading, bullets }] }
+    const pdf = await renderPdf(long, CONTACT)
+    expect(await verifyPdfText(pdf, long, CONTACT)).toEqual({ ok: true })
+  })
+
+  it("renders accented and typographic characters", async () => {
+    const accented: ResumeContent = { ...RESUME, summary: [{ text: "Engineer at Société Générale — “quoted” and naïve café.", factIds: ["F2"] }] }
+    expect(await verifyPdfText(await renderPdf(accented, CONTACT), accented, CONTACT)).toEqual({ ok: true })
+  })
+})
+
+describe("DOCX rendering (AC 5.2)", () => {
+  it.each([
+    ["resume", RESUME],
+    ["cover letter", LETTER],
+  ] as const)("the %s DOCX is a Word file containing the source text", async (_name, content) => {
+    const docx = await renderDocx(content, CONTACT)
+    expect(docx.subarray(0, 2).toString("latin1")).toBe("PK")
+    const mammoth = await import("mammoth")
+    const { value } = await mammoth.extractRawText({ buffer: docx })
+    for (const line of plainTextOf(content, CONTACT)) expect(value).toContain(line)
+  })
+
+  it("the resume headings are Word headings, in one column", async () => {
+    const docx = await renderDocx(RESUME, CONTACT)
+    const JSZip = (await import("jszip")).default
+    const xml = await (await JSZip.loadAsync(docx)).file("word/document.xml")!.async("string")
+    expect(xml.match(/<w:pStyle w:val="Heading1"\/>/g)?.length).toBe(4)
+    expect(xml).not.toMatch(/<w:cols w:num="[2-9]"/)
+    expect(xml).not.toContain("<w:tbl>")
+  })
+})

@@ -104,6 +104,15 @@ export const OPENING_WORDS: ReadonlySet<string> = new Set([
   "scaled", "secured", "served", "set", "shipped", "simplified", "spearheaded", "standardised", "standardized",
   "started", "streamlined", "strengthened", "supervised", "supported", "taught", "tested", "trained", "transformed",
   "tripled", "upgraded", "wrote", "worked",
+  // QA-2B-05 (2026-10-19): more past-tense CV verbs. "Architected" is a verb; the
+  // title "Architect" stays a claim, as do "Lead", "Manager", "Principal", "Staff", "Head".
+  "architected", "authored", "coached", "moved", "orchestrated", "drafted", "evangelised", "evangelized",
+  "formalised", "formalized", "instrumented", "investigated", "mapped", "measured", "modelled",
+  "modeled", "operated", "ported", "productionised", "productionized", "rolled", "shaped", "solved",
+  "sped", "steered", "tracked", "translated", "unified", "unblocked", "validated", "wired",
+  // Present tense, for a current role or a skills line ("Uses TypeScript daily").
+  "uses", "builds", "leads", "owns", "maintains", "delivers", "designs", "develops", "manages", "mentors",
+  "runs", "ships", "supports", "works", "writes", "coaches", "drives", "partners",
   // Verbs that open qualification and award facts.
   "awarded", "completed", "earned", "graduated", "held", "holds", "obtained", "received", "studied",
   // Function words that open a rephrased sentence.
@@ -121,16 +130,39 @@ const NUMBER_WORD = new RegExp(
 )
 const DIGITS = /(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s*(k|thousand|million|bn|billion|m|b)\b)?/gi
 const ONGOING = /\b((?:19|20)\d{2})\s*(?:-|to|until|till)\s*(present|current|now|today|date|ongoing)\b/gi
-const TOKEN = /[\p{L}\p{N}][\p{L}\p{N}+#]*/gu
+/** "co-" joins the next word ("co-founded", "co-led") so "co" isn't read as "company" (CR-02). */
+const TOKEN = /(?:[Cc][Oo]-(?=\p{L}))?[\p{L}\p{N}][\p{L}\p{N}+#]*/gu
 
 type Claim = Readonly<{ value: string; isWord: boolean; capitalised: boolean; acronymLike: boolean; sentenceStart: boolean }>
 
+/**
+ * Lower-case words that are still claims in a Tailored Document (slice 4, AC
+ * 5.3): skills, titles and qualifications a model could add without a capital
+ * ("10 years of kubernetes", "staff engineer", "certified"). Capitalised words
+ * and numbers are claims anyway; this list only closes the lower-case gap.
+ */
+export const DOCUMENT_CLAIM_WORDS: ReadonlySet<string> = new Set([
+  // Titles and seniority.
+  "staff", "principal", "lead", "senior", "junior", "head", "director", "manager", "vp", "cto", "ceo", "founder",
+  "architect", "intern", "chief", "president",
+  // Qualifications.
+  "certified", "certification", "certificate", "degree", "bachelor", "bachelors", "master", "masters", "phd",
+  "doctorate", "bsc", "msc", "mba", "diploma", "licensed",
+  // Skills and tools commonly written in lower case.
+  "kubernetes", "k8s", "docker", "terraform", "ansible", "aws", "gcp", "azure", "rust", "golang", "go", "python",
+  "java", "kotlin", "swift", "scala", "ruby", "rails", "php", "laravel", "django", "flask", "c++", "c#", "dotnet",
+  "react", "typescript", "javascript", "node", "nodejs", "vue", "angular", "svelte", "nextjs", "graphql", "redux",
+  "postgres", "postgresql", "mysql", "mongodb", "redis", "kafka", "elasticsearch", "spark", "hadoop", "linux",
+  "android", "ios", "flutter", "solidity", "blockchain", "ml", "ai", "tensorflow", "pytorch", "sql", "nosql",
+])
+
 /** Claims in a fact that its quote does not support, in order of first appearance. Empty means keep. */
-export function factClaimsMissing(fact: string, quote: string): string[] {
+export function factClaimsMissing(fact: string, quote: string, options: { documentWords?: boolean } = {}): string[] {
   const support = supportOf(quote)
   const claims = tokenise(fact).filter((claim) => {
     if (!claim.isWord) return claim.value !== "1" || !claim.fromWord
     if (claim.value === "i") return false
+    if (options.documentWords && DOCUMENT_CLAIM_WORDS.has(claim.value)) return true
     if (!claim.capitalised) return false
     // At a sentence start or after a colon, only a listed opening word or a generic
     // section label ("Skills: React") is exempt (SEC-213).
@@ -177,6 +209,8 @@ function tokenise(raw: string, options: { monthsAnyCase?: boolean } = {}): Token
     spans.push({ start: offset + match.length - 1, token: { value: PRESENT, isWord: false, capitalised: false, acronymLike: false, sentenceStart: false } })
     return " ".repeat(match.length)
   })
+  // CR-01: read "month year" before DIGITS blanks the year, so "june 2021" is still a date.
+  const beforeDigits = text
   text = text.replace(DIGITS, (match: string, whole: string, fraction: string | undefined, magnitude: string | undefined, offset: number) => {
     const value = Number(`${whole.replaceAll(",", "")}${fraction ?? ""}`) * (magnitude ? (MAGNITUDES[magnitude.toLowerCase()] ?? 1) : 1)
     spans.push({ start: offset, token: number(formatNumber(value)) })
@@ -194,7 +228,7 @@ function tokenise(raw: string, options: { monthsAnyCase?: boolean } = {}): Token
     const lower = word.toLowerCase()
     const capitalised = /\p{Lu}/u.test(word)
     const month = MONTHS[lower]
-    const followedByYear = /^\s+(?:19|20)\d{2}\b/.test(text.slice(offset + word.length))
+    const followedByYear = /^\s+(?:19|20)\d{2}\b/.test(beforeDigits.slice(offset + word.length))
     if (month !== undefined && (capitalised || followedByYear || options.monthsAnyCase)) {
       spans.push({ start: offset, token: number(String(month)) })
       continue

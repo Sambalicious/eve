@@ -509,7 +509,7 @@ describe("Work authorization (career-profile.feature, @ac-1.5)", () => {
     const field = await screen.findByRole("textbox", { name: "Work authorization" })
     await user.clear(field)
     await user.type(field, "Nigeria and Canada")
-    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    await user.click(within(screen.getByRole("region", { name: "Location and work authorization" })).getByRole("button", { name: "Save changes" }))
 
     expect(await findToast("Saved.")).toBeVisible()
     expect(api.state.workAuthorization).toBe("Nigeria and Canada")
@@ -523,7 +523,7 @@ describe("Work authorization (career-profile.feature, @ac-1.5)", () => {
 
     const field = await screen.findByRole("textbox", { name: "Work authorization" })
     await user.clear(field)
-    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    await user.click(within(screen.getByRole("region", { name: "Location and work authorization" })).getByRole("button", { name: "Save changes" }))
 
     expect(screen.getByRole("alert")).toHaveTextContent('Enter where you\'re authorized to work, for example "none outside Nigeria".')
     expect(api.requests).toEqual([])
@@ -537,7 +537,7 @@ describe("Work authorization (career-profile.feature, @ac-1.5)", () => {
     await user.click(field)
     await user.paste("N".repeat(201))
     expect(field).toHaveValue("N".repeat(201))
-    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    await user.click(within(screen.getByRole("region", { name: "Location and work authorization" })).getByRole("button", { name: "Save changes" }))
 
     expect(screen.getByRole("alert")).toHaveTextContent("Keep it under 200 characters.")
     expect(api.requests).toEqual([])

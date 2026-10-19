@@ -1,0 +1,94 @@
+import {
+  APPLICATIONS_PATH,
+  applicationDetailSchema,
+  applicationDocumentsGeneratePath,
+  applicationPath,
+  applicationSummarySchema,
+  applicationsResponseSchema,
+  createApplicationResponseSchema,
+  DOCUMENTS_PATH,
+  documentsListResponseSchema,
+  type ApplicationDetail as ApplicationDetailBody,
+  type ApplicationSummary,
+  type DocumentsListResponse,
+  type TailoredDocument as TailoredDocumentBody,
+} from "@job-assistant/contracts"
+
+import { apiRequest } from "@/shared/api"
+import type { Application, ApplicationDetail, DocumentFiles, DocumentsListRow } from "../model/application"
+
+export async function fetchApplications(): Promise<Application[]> {
+  const response = await apiRequest(APPLICATIONS_PATH)
+  return applicationsResponseSchema.parse(await response.json()).applications.map(toApplication)
+}
+
+export async function fetchApplication(id: string): Promise<ApplicationDetail> {
+  const response = await apiRequest(applicationPath(encodeURIComponent(id)))
+  return toDetail(applicationDetailSchema.parse(await response.json()))
+}
+
+/** `created: false` means the requisition already had an Application; it is returned. */
+export async function createApplication(
+  jobPostingId: string,
+  csrfToken: string
+): Promise<{ created: boolean; application: Application }> {
+  const response = await apiRequest(APPLICATIONS_PATH, { method: "POST", csrfToken, json: { jobPostingId } })
+  const body = createApplicationResponseSchema.parse(await response.json())
+  return { created: body.created, application: toApplication(body.application) }
+}
+
+export async function generateDocuments(id: string, csrfToken: string): Promise<Application> {
+  const response = await apiRequest(applicationDocumentsGeneratePath(encodeURIComponent(id)), { method: "POST", csrfToken })
+  return toApplication(applicationSummarySchema.parse(await response.json()))
+}
+
+export async function fetchDocumentsList(): Promise<DocumentsListRow[]> {
+  const response = await apiRequest(DOCUMENTS_PATH)
+  return documentsListResponseSchema.parse(await response.json()).rows.map(toRow)
+}
+
+/**
+ * Fetches a document with the session cookie and returns its bytes as a Blob.
+ * The preview shows it from a `blob:` URL, as the contract advises.
+ */
+export async function fetchDocumentBlob(url: string): Promise<Blob> {
+  const response = await apiRequest(url)
+  return response.blob()
+}
+
+function toApplication(body: ApplicationSummary): Application {
+  return {
+    id: body.id,
+    jobPostingId: body.jobPostingId,
+    company: body.company,
+    roleTitle: body.roleTitle,
+    requisitionId: body.requisitionId,
+    applicationUrl: body.applicationUrl,
+    state: body.state,
+    careerProfileVersion: body.careerProfileVersion,
+    blocked: body.state === "documents_blocked" && body.blockedDocument ? { document: body.blockedDocument, claim: body.blockedClaim } : null,
+    failure: body.failure,
+    coverLetterStatus: body.coverLetterStatus,
+    createdAt: body.createdAt,
+  }
+}
+
+function toDetail(body: ApplicationDetailBody): ApplicationDetail {
+  return { ...toApplication(body), documents: body.documents.map((d) => ({ ...toFiles(d), previewText: [...d.previewText] })) }
+}
+
+function toFiles(d: Omit<TailoredDocumentBody, "previewText">): DocumentFiles {
+  return { kind: d.kind, careerProfileVersion: d.careerProfileVersion, createdAt: d.createdAt, pdfUrl: d.pdfUrl, docxUrl: d.docxUrl }
+}
+
+function toRow(row: DocumentsListResponse["rows"][number]): DocumentsListRow {
+  return {
+    applicationId: row.applicationId,
+    company: row.company,
+    roleTitle: row.roleTitle,
+    requisitionId: row.requisitionId,
+    coverLetterStatus: row.coverLetterStatus,
+    resume: row.resume && toFiles(row.resume),
+    coverLetter: row.coverLetter && toFiles(row.coverLetter),
+  }
+}

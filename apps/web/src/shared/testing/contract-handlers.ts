@@ -11,6 +11,7 @@ import { http, HttpResponse } from "msw"
 
 import { freshInstallationHandlers } from "./career-setup-api"
 import { freshDiscoveryHandlers } from "./discovery-api"
+import { freshDocumentsHandlers } from "./documents-api"
 
 /** A CSRF token shaped like the contract's: base64url, 43 characters. */
 export const TEST_CSRF_TOKEN = "dGVzdC1jc3JmLXRva2VuLWZvci12aXRlc3QtcnVucy0"
@@ -42,6 +43,9 @@ const ERROR_MESSAGES = {
   job_link_invalid: "Enter a full link that starts with https:// or http://.",
   job_source_not_verified: "Verify this Job Source for permitted use before enabling it.",
   job_source_unavailable: "This Job Source can't be enabled until the Candidate has the board's written permission.",
+  application_not_eligible: "Only a ranked Job Posting with a strong Match can become an Application.",
+  contact_details_missing: "Add your name to your contact details before generating documents.",
+  document_not_available: "This document isn't available.",
 } as const satisfies Record<ApiErrorCode, string>
 
 const ERROR_STATUS = {
@@ -69,6 +73,9 @@ const ERROR_STATUS = {
   job_link_invalid: 422,
   job_source_not_verified: 409,
   job_source_unavailable: 409,
+  application_not_eligible: 409,
+  contact_details_missing: 409,
+  document_not_available: 404,
 } as const satisfies Record<ApiErrorCode, number>
 
 /** The contract error envelope. `reason` is only valid with `resume_unreadable` (v1.3.0). */
@@ -103,4 +110,4 @@ export const logoutEndpoint = http.post(LOGOUT_PATH, ({ request }) => {
  * Default handlers: an unauthenticated browser, as on first visit. Slice 2
  * reads answer as a new installation once a test signs in.
  */
-export const defaultHandlers = [noSession, logoutEndpoint, ...freshInstallationHandlers, ...freshDiscoveryHandlers]
+export const defaultHandlers = [noSession, logoutEndpoint, ...freshInstallationHandlers, ...freshDiscoveryHandlers, ...freshDocumentsHandlers]

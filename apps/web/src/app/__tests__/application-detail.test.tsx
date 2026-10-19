@@ -1,0 +1,279 @@
+import { screen, waitFor, within } from "@testing-library/react"
+import { http } from "msw"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+import { apiErrorResponse, rankedPosting, readyApplication, server, strongMatch, tailoredDocument } from "@/shared/testing"
+import { advance, findToast } from "./career-setup-helpers"
+import { openDocuments } from "./documents-helpers"
+
+const created: Blob[] = []
+beforeEach(() => {
+  created.length = 0
+  // jsdom has no object URLs; record what the preview turned into one.
+  URL.createObjectURL = vi.fn((blob: Blob) => {
+    created.push(blob)
+    return `blob:http://localhost/${created.length}`
+  })
+  URL.revokeObjectURL = vi.fn()
+})
+afterEach(() => {
+  // @ts-expect-error restore jsdom's absence
+  delete URL.createObjectURL
+  // @ts-expect-error restore jsdom's absence
+  delete URL.revokeObjectURL
+})
+
+function documentsRegion() {
+  return screen.findByRole("region", { name: "Documents" })
+}
+
+describe("Application detail: header and evidence (slice 4 parts)", () => {
+  it("shows the name, Prepared for you, Career Profile version, requisition, employment type, Eligibility and Match", async () => {
+    const posting = rankedPosting({ match: strongMatch(), unverifiedLabels: ["hours"] })
+    const app = readyApplication({ jobPostingId: posting.id })
+    openDocuments(`/applications/${app.id}`, { applications: [app] }, { discovery: { postings: [posting] } })
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Senior Frontend Engineer at Acme Payments" })).toBeVisible()
+    expect(document.title).toBe("Senior Frontend Engineer at Acme Payments · Job Assistant")
+    expect(screen.getByText("Prepared for you")).toBeVisible()
+    expect(screen.getByText("Career Profile version 1")).toBeVisible()
+    expect(screen.getByText("R-1042")).toBeVisible()
+    expect(await screen.findByText("Direct employment")).toBeVisible()
+    expect(screen.getByText("Unverified: hours")).toBeVisible()
+    expect(await screen.findByRole("region", { name: "Eligibility" })).toBeVisible()
+    expect(screen.getByRole("region", { name: "Match" })).toBeVisible()
+    expect(screen.getByRole("link", { name: /Open employer page/ })).toHaveAttribute("href", app.applicationUrl)
+  })
+
+  it("shows nothing for slice 5-7 sections (no Evidence, Answers or Outcomes)", async () => {
+    const app = readyApplication()
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+
+    await documentsRegion()
+    for (const name of ["Evidence", "Answers", "Outcomes"]) {
+      expect(screen.queryByRole("region", { name })).not.toBeInTheDocument()
+      expect(screen.queryByRole("heading", { name })).not.toBeInTheDocument()
+    }
+  })
+
+  it("an unknown id shows C-ERR-3 with Back to Documents", async () => {
+    openDocuments("/applications/30000000-0000-4000-8000-999999999999")
+
+    expect(await screen.findByRole("heading", { name: "Not found" })).toBeVisible()
+    expect(screen.getByText("This Application doesn't exist or its records were cleared.")).toBeVisible()
+    expect(screen.getByRole("link", { name: "Back to Documents" })).toHaveAttribute("href", "/documents")
+  })
+})
+
+describe("Application detail: Documents viewer (F5)", () => {
+  it("Resume tab: inline PDF preview from a blob: URL of the authenticated download, and both downloads", async () => {
+    const app = readyApplication()
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+
+    const region = await documentsRegion()
+    expect(within(region).getByRole("tab", { name: "Resume" })).toHaveAttribute("aria-selected", "true")
+    const frame = await within(region).findByTitle("Resume, Senior Frontend Engineer at Acme Payments")
+    expect(frame.tagName).toBe("IFRAME")
+    expect(frame).toHaveAttribute("src", "blob:http://localhost/1")
+    expect(created[0].type).toBe("application/pdf")
+    expect(await created[0].text()).toMatch(/^%PDF-/)
+    expect(within(region).getByRole("link", { name: "Download PDF, Resume" })).toHaveAttribute(
+      "href",
+      `/v1/applications/${app.id}/documents/resume.pdf`
+    )
+    expect(within(region).getByRole("link", { name: "Download DOCX, Resume" })).toHaveAttribute(
+      "href",
+      `/v1/applications/${app.id}/documents/resume.docx`
+    )
+    // The text version is plain text from the contract's previewText.
+    expect(within(region).getByText("Built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd")).toBeInTheDocument()
+  })
+
+  it("revokes the preview's blob: URL when leaving the page", async () => {
+    const app = readyApplication()
+    const { user } = openDocuments(`/applications/${app.id}`, { applications: [app] })
+
+    await within(await documentsRegion()).findByTitle(/^Resume,/)
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled()
+    await user.click(screen.getByRole("link", { name: "Job Postings" }))
+
+    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:http://localhost/1"))
+  })
+
+  it("Cover letter tab shows its own preview and downloads, and no upload line before submission", async () => {
+    const app = readyApplication()
+    const { user } = openDocuments(`/applications/${app.id}`, { applications: [app] })
+
+    const region = await documentsRegion()
+    await user.click(within(region).getByRole("tab", { name: "Cover letter" }))
+
+    expect(await within(region).findByTitle("Cover letter, Senior Frontend Engineer at Acme Payments")).toBeVisible()
+    expect(within(region).getByRole("link", { name: "Download PDF, Cover letter" })).toHaveAttribute(
+      "href",
+      `/v1/applications/${app.id}/documents/cover-letter.pdf`
+    )
+    expect(within(region).queryByText("Uploaded with the Application.")).not.toBeInTheDocument()
+    expect(within(region).queryByText(/^Not uploaded\./)).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ["uploaded", "Uploaded with the Application."],
+    ["no_field", "Not uploaded. The form had no cover letter field. Stored here for your records."],
+  ] as const)("cover letter status %s shows its line (C-DOC-1 / C-DOC-2)", async (coverLetterStatus, line) => {
+    const app = readyApplication({ coverLetterStatus })
+    const { user } = openDocuments(`/applications/${app.id}`, { applications: [app] })
+
+    const region = await documentsRegion()
+    await user.click(within(region).getByRole("tab", { name: "Cover letter" }))
+    expect(await within(region).findByText(line)).toBeVisible()
+  })
+
+  it("#cover-letter opens the Cover letter tab and focuses its heading", async () => {
+    const app = readyApplication()
+    openDocuments(`/applications/${app.id}#cover-letter`, { applications: [app] })
+
+    const region = await documentsRegion()
+    expect(within(region).getByRole("tab", { name: "Cover letter" })).toHaveAttribute("aria-selected", "true")
+    await waitFor(() => expect(within(region).getByRole("heading", { level: 3, name: "Cover letter" })).toHaveFocus())
+  })
+
+  it("never renders document HTML: the text version shows markup as text", async () => {
+    const app = readyApplication()
+    app.documents = [{ ...tailoredDocument(app.id, "resume"), previewText: ['<img src=x onerror="alert(1)">', "<b>Bold</b>"] }]
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+
+    const region = await documentsRegion()
+    expect(within(region).getByText('<img src=x onerror="alert(1)">')).toBeInTheDocument()
+    expect(region.querySelector("img, b")).toBeNull()
+  })
+})
+
+describe("Application detail: blocked document (C-DOC-3)", () => {
+  it("shows Document blocked with the claim, and offers no download for the blocked resume", async () => {
+    const app = readyApplication({
+      state: "documents_blocked",
+      blockedDocument: "resume",
+      blockedClaim: "Led a team of 12 engineers at Brightwave Ltd",
+      documents: [],
+    })
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("Document blocked")
+    expect(alert).toHaveTextContent(
+      "The resume included a claim with no matching Career Profile fact, so this Application didn't go ahead."
+    )
+    expect(alert).toHaveTextContent('Claim: "Led a team of 12 engineers at Brightwave Ltd"')
+    const region = await documentsRegion()
+    expect(within(region).queryByRole("link", { name: /Download/ })).not.toBeInTheDocument()
+    expect(within(region).queryByTitle(/Resume,/)).not.toBeInTheDocument()
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
+  })
+
+  it("a blocked cover letter names the cover letter and omits the claim line when there is none", async () => {
+    const app = readyApplication({ state: "documents_blocked", blockedDocument: "cover_letter", blockedClaim: null, documents: [] })
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("The cover letter included a claim")
+    expect(alert).not.toHaveTextContent("Claim:")
+  })
+})
+
+describe("Application detail: generating documents", () => {
+  it("a prepared Application generates its documents, polls while Generating, then shows them with the version", async () => {
+    const app = readyApplication({ state: "prepared", careerProfileVersion: null, documents: [] })
+    const { user, api } = openDocuments(`/applications/${app.id}`, { applications: [app] }, { fakeTimers: true })
+
+    expect(await screen.findByText("Prepared for you")).toBeVisible()
+    expect(screen.queryByText(/Career Profile version/)).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Generate documents" }))
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Generating")
+    await advance(5000)
+    expect(await screen.findByText("Career Profile version 1")).toBeVisible()
+    expect(await screen.findByRole("link", { name: "Download PDF, Resume" })).toBeVisible()
+    expect(api.requests).toEqual([{ method: "POST", path: `/v1/applications/${app.id}/documents/generate`, body: null }])
+  })
+
+  it("without a name: shows the contact_details_missing message with a link to Settings > Contact details", async () => {
+    const app = readyApplication({ state: "prepared", careerProfileVersion: null, documents: [] })
+    const { user, currentPath } = openDocuments(`/applications/${app.id}`, { applications: [app], contact: { fullName: "", lines: [] } })
+
+    await user.click(await screen.findByRole("button", { name: "Generate documents" }))
+
+    expect(await screen.findByText(/^Add your name to your contact details before generating documents\./)).toBeVisible()
+    await user.click(screen.getByRole("link", { name: "Add contact details" }))
+    expect(currentPath()).toBe("/settings#contact")
+    expect(await screen.findByRole("region", { name: "Contact details" })).toBeVisible()
+  })
+
+  it("a failed generation says why and offers Generate again", async () => {
+    const app = readyApplication({ state: "documents_failed", failure: "no_career_profile", careerProfileVersion: null, documents: [] })
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+
+    expect(await screen.findByText("Documents weren't generated: approve your Career Profile first.")).toBeVisible()
+    expect(screen.getByRole("button", { name: "Generate again" })).toBeVisible()
+  })
+
+  it("a server failure starting generation toasts C-ERR-2", async () => {
+    const app = readyApplication({ state: "prepared", careerProfileVersion: null, documents: [] })
+    const { user } = openDocuments(`/applications/${app.id}`, { applications: [app] })
+    server.use(http.post("/v1/applications/:id/documents/generate", () => apiErrorResponse("internal_error")))
+
+    await user.click(await screen.findByRole("button", { name: "Generate documents" }))
+    expect(await findToast("Couldn't generate the documents. Nothing changed. Try again.")).toBeInTheDocument()
+  })
+
+  it("ready documents offer no Generate button", async () => {
+    const app = readyApplication()
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+
+    await documentsRegion()
+    expect(screen.queryByRole("button", { name: /Generate/ })).not.toBeInTheDocument()
+  })
+})
+
+describe("Prepare documents from a ranked posting", () => {
+  it("creates the Application and opens it", async () => {
+    const posting = rankedPosting({ match: strongMatch() })
+    const { user, api, currentPath } = openDocuments(`/postings/${posting.id}`, { rankedPostingIds: [posting.id] }, { discovery: { postings: [posting] } })
+
+    await user.click(await screen.findByRole("button", { name: "Prepare documents" }))
+
+    expect(await screen.findByRole("button", { name: "Generate documents" })).toBeVisible()
+    expect(currentPath()).toBe(`/applications/${api.state.applications[0].id}`)
+    expect(api.requests).toEqual([{ method: "POST", path: "/v1/applications", body: { jobPostingId: posting.id } }])
+  })
+
+  it("an existing Application for the requisition opens instead of a second one", async () => {
+    const posting = rankedPosting()
+    const existing = readyApplication({ jobPostingId: posting.id })
+    const { user, api, currentPath } = openDocuments(
+      `/postings/${posting.id}`,
+      { applications: [existing], rankedPostingIds: [posting.id] },
+      { discovery: { postings: [posting] } }
+    )
+
+    await user.click(await screen.findByRole("button", { name: "Prepare documents" }))
+
+    await waitFor(() => expect(currentPath()).toBe(`/applications/${existing.id}`))
+    expect(api.state.applications).toHaveLength(1)
+  })
+
+  it("is offered only on ranked postings", async () => {
+    const posting = rankedPosting({ status: "skipped", rank: null, skipReason: "weak_core_match" })
+    openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
+
+    await screen.findByText("Skipped: core Match isn't strong enough.")
+    expect(screen.queryByRole("button", { name: "Prepare documents" })).not.toBeInTheDocument()
+  })
+
+  it("the backend's application_not_eligible refusal shows its message", async () => {
+    const posting = rankedPosting()
+    const { user } = openDocuments(`/postings/${posting.id}`, { rankedPostingIds: [] }, { discovery: { postings: [posting] } })
+
+    await user.click(await screen.findByRole("button", { name: "Prepare documents" }))
+    expect(await findToast("Only a ranked Job Posting with a strong Match can become an Application.")).toBeInTheDocument()
+  })
+})
