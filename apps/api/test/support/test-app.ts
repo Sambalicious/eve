@@ -25,11 +25,12 @@ export const TEST_ANTHROPIC_MODEL = "claude-haiku-5-5"
 
 export function testConfig(
   databaseUrl: string,
-  overrides: Partial<Pick<AppConfig, "anthropic" | "resumeStorageDir">> = {}
+  overrides: Partial<Pick<AppConfig, "anthropic" | "resumeStorageDir" | "documentStorageDir">> = {}
 ): AppConfig {
   return {
     anthropic: anthropicConfig(TEST_ANTHROPIC_KEY, TEST_ANTHROPIC_MODEL),
     resumeStorageDir: overrides.resumeStorageDir ?? "/nonexistent-resume-dir",
+    documentStorageDir: overrides.documentStorageDir ?? "/nonexistent-document-dir",
     ...overrides,
     nodeEnv: "test",
     host: "127.0.0.1",
@@ -50,7 +51,7 @@ export async function createTestApp(options: {
   databaseUrl: string
   clock: TestClock
   extraControllers?: Type[]
-  config?: Partial<Pick<AppConfig, "anthropic" | "resumeStorageDir">>
+  config?: Partial<Pick<AppConfig, "anthropic" | "resumeStorageDir" | "documentStorageDir">>
 }): Promise<INestApplication> {
   const moduleRef = await Test.createTestingModule({
     imports: [AppModule.forRoot(testConfig(options.databaseUrl, options.config))],

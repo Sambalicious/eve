@@ -19,6 +19,7 @@ export type GatewayRequest<Schema extends z.ZodType> = Readonly<{
   timeoutMs: number
   resumeUploadId?: string
   jobPostingId?: string
+  applicationId?: string
 }>
 
 /** Why no object came back. Each value is safe to store and show. */
@@ -58,6 +59,7 @@ export class ModelGateway {
       model: this.config.anthropic.model,
       resumeUploadId: request.resumeUploadId ?? null,
       jobPostingId: request.jobPostingId ?? null,
+      applicationId: request.applicationId ?? null,
       startedAt: this.clock.now(),
     })
     const abort = new AbortController()

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { refusalReasonFor } from "./refusal-reason.js"
+import { KNOWN_EXTRACTION_REASONS, type KnownExtractionReason, REFUSAL_REASON_BY_KNOWN, refusalReasonFor } from "./refusal-reason.js"
 
 // The dashboard picks C-PROFILE-4a..4d / C-PROFILE-4 from this value (design-spec.r3.md).
 describe("refusalReasonFor", () => {
@@ -22,5 +22,18 @@ describe("refusalReasonFor", () => {
     ["child_failed", "no_text"],
   ] as const)("%s -> %s", (internal, reason) => {
     expect(refusalReasonFor(internal)).toBe(reason)
+  })
+})
+
+describe("CR-03: the map is typed by the known reason union", () => {
+  it("maps every known extraction reason explicitly", () => {
+    for (const reason of KNOWN_EXTRACTION_REASONS) {
+      expect(REFUSAL_REASON_BY_KNOWN[reason]).toMatch(/^(pages|characters|docx_limits|parse_limits|no_text)$/)
+    }
+  })
+
+  it("is a total map over the union", () => {
+    const total: Record<KnownExtractionReason, string> = REFUSAL_REASON_BY_KNOWN
+    expect(Object.keys(total).sort()).toEqual([...KNOWN_EXTRACTION_REASONS].sort())
   })
 })

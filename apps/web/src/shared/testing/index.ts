@@ -25,3 +25,12 @@ export {
   type DiscoveryApi,
   type DiscoveryState,
 } from "./discovery-api"
+export {
+  applicationId,
+  createDocumentsApi,
+  readyApplication,
+  tailoredDocument,
+  TINY_PDF,
+  type DocumentsApi,
+  type DocumentsState,
+} from "./documents-api"

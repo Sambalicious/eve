@@ -104,40 +104,119 @@ export const OPENING_WORDS: ReadonlySet<string> = new Set([
   "scaled", "secured", "served", "set", "shipped", "simplified", "spearheaded", "standardised", "standardized",
   "started", "streamlined", "strengthened", "supervised", "supported", "taught", "tested", "trained", "transformed",
   "tripled", "upgraded", "wrote", "worked",
+  // QA-2B-05 (2026-10-19): more past-tense CV verbs. "Architected" is a verb; the
+  // title "Architect" stays a claim, as do "Lead", "Manager", "Principal", "Staff", "Head".
+  "architected", "authored", "coached", "moved", "orchestrated", "drafted", "evangelised", "evangelized",
+  "formalised", "formalized", "instrumented", "investigated", "mapped", "measured", "modelled",
+  "modeled", "operated", "ported", "productionised", "productionized", "rolled", "shaped", "solved",
+  "sped", "steered", "tracked", "translated", "unified", "unblocked", "validated", "wired",
+  // Present tense, for a current role or a skills line ("Uses TypeScript daily").
+  "uses", "builds", "leads", "owns", "maintains", "delivers", "designs", "develops", "manages", "mentors",
+  "runs", "ships", "supports", "works", "writes", "coaches", "drives", "partners",
   // Verbs that open qualification and award facts.
   "awarded", "completed", "earned", "graduated", "held", "holds", "obtained", "received", "studied",
   // Function words that open a rephrased sentence.
   "a", "an", "the", "this", "that", "these", "those", "in", "on", "at", "for", "from", "with", "by", "as", "over",
   "under", "across", "after", "before", "during", "since", "while", "and", "also", "both", "then", "using", "via",
+  // Cover-letter courtesy openers; they carry no claim.
+  "thank", "thanks", "dear", "please", "i'm", "i've",
   // Openers that describe rather than name: "Skilled in …", "Experienced in …",
   // "Responsible for …", "Joined …", "Promoted to …" (what follows still has to match).
   "skilled", "experienced", "proficient", "familiar", "fluent", "certified", "responsible", "joined", "promoted",
+  // F-QA4-07 (2026-10-19): sentence openers in cover-letter prose. Possessives and
+  // pronouns, and discourse adverbs. None is a title, employer, skill or
+  // qualification; every later capitalised word in the sentence is still a claim.
+  "my", "our", "their", "its", "we", "it", "they", "there", "here", "what", "which", "when", "where",
+  "earlier", "recently", "notably", "ultimately", "previously", "additionally", "together", "today", "most",
+  "currently", "later", "now", "finally", "overall", "initially", "subsequently", "meanwhile", "however",
+  "moreover", "furthermore", "similarly", "likewise", "besides", "still", "yet", "so", "but", "because",
+  "although", "though", "outside", "beyond", "beside", "throughout", "within", "through", "alongside",
 ])
+
+/**
+ * F-QA4-07: a sentence-initial gerund is exempt only when it restates a verb from
+ * the cited facts ("Mentoring …" citing "Mentored 6 engineers"). The verb must be
+ * on OPENING_WORDS, so "Managing" or "Architecting" without that verb in the facts
+ * is still a claim.
+ */
+function restatesSupportedVerb(word: string, support: ReadonlySet<string>): boolean {
+  if (!word.endsWith("ing") || word.length < 6) return false
+  const stem = word.slice(0, -3)
+  for (const verb of support) if (verb !== word && verb.startsWith(stem) && OPENING_WORDS.has(verb)) return true
+  return false
+}
 
 const PRESENT = "present"
 const NUMBER_WORD = new RegExp(
   `\\b(?:(${Object.keys(TENS).join("|")})(?:[-\\s]+(${Object.keys(UNITS).slice(0, 9).join("|")}))?|(${Object.keys(UNITS).join("|")}))\\b`,
   "gi"
 )
+/** Count words that are claims even without a digit (SEC-405): "a hundred", "dozens of", "a score of". */
+const COUNT_WORD = /\b(?:a|an|one|several|many|some)?\s*(hundreds?|thousands?|dozens?|scores?|millions?|billions?)\b/gi
+const COUNT_VALUE: Readonly<Record<string, string>> = {
+  hundred: "100", hundreds: "100+", thousand: "1000", thousands: "1000+", dozen: "12", dozens: "12+", score: "20",
+  scores: "20+", million: "1000000", millions: "1000000+", billion: "1000000000", billions: "1000000000+",
+}
 const DIGITS = /(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s*(k|thousand|million|bn|billion|m|b)\b)?/gi
 const ONGOING = /\b((?:19|20)\d{2})\s*(?:-|to|until|till)\s*(present|current|now|today|date|ongoing)\b/gi
-const TOKEN = /[\p{L}\p{N}][\p{L}\p{N}+#]*/gu
+/** "co-" joins the next word ("co-founded", "co-led") so "co" isn't read as "company" (CR-02). */
+const TOKEN = /(?:[Cc][Oo]-(?=\p{L}))?[\p{L}\p{N}][\p{L}\p{N}+#]*/gu
 
 type Claim = Readonly<{ value: string; isWord: boolean; capitalised: boolean; acronymLike: boolean; sentenceStart: boolean }>
 
+/**
+ * Lower-case words that are still claims in a Tailored Document (slice 4, AC
+ * 5.3): skills, titles and qualifications a model could add without a capital
+ * ("10 years of kubernetes", "staff engineer", "certified"). Capitalised words
+ * and numbers are claims anyway; this list only closes the lower-case gap.
+ */
+/** Titles and seniority words: claims in a document line. */
+export const TITLE_WORDS: ReadonlySet<string> = new Set([
+  "staff", "principal", "lead", "senior", "junior", "head", "director", "manager", "vp", "cto", "ceo", "founder",
+  "architect", "intern", "chief", "president",
+])
+
+/** Qualification words: claims in a document line, and never part of a role or employer name (SEC-410). */
+export const QUALIFICATION_WORDS: ReadonlySet<string> = new Set([
+  "certified", "certification", "certificate", "degree", "bachelor", "bachelors", "master", "masters", "phd",
+  "doctorate", "bsc", "msc", "mba", "diploma", "licensed",
+])
+
+export const DOCUMENT_CLAIM_WORDS: ReadonlySet<string> = new Set([
+  ...TITLE_WORDS,
+  ...QUALIFICATION_WORDS,
+  // Skills and tools commonly written in lower case.
+  "kubernetes", "k8s", "docker", "terraform", "ansible", "aws", "gcp", "azure", "rust", "golang", "go", "python",
+  "java", "kotlin", "swift", "scala", "ruby", "rails", "php", "laravel", "django", "flask", "c++", "c#", "dotnet",
+  "react", "typescript", "javascript", "node", "nodejs", "vue", "angular", "svelte", "nextjs", "graphql", "redux",
+  "postgres", "postgresql", "mysql", "mongodb", "redis", "kafka", "elasticsearch", "spark", "hadoop", "linux",
+  "android", "ios", "flutter", "solidity", "blockchain", "ml", "ai", "tensorflow", "pytorch", "sql", "nosql",
+])
+
 /** Claims in a fact that its quote does not support, in order of first appearance. Empty means keep. */
-export function factClaimsMissing(fact: string, quote: string): string[] {
+export function factClaimsMissing(fact: string, quote: string, options: { documentWords?: boolean } = {}): string[] {
   const support = supportOf(quote)
   const claims = tokenise(fact).filter((claim) => {
     if (!claim.isWord) return claim.value !== "1" || !claim.fromWord
     if (claim.value === "i") return false
+    if (options.documentWords && DOCUMENT_CLAIM_WORDS.has(claim.value)) return true
     if (!claim.capitalised) return false
     // At a sentence start or after a colon, only a listed opening word or a generic
     // section label ("Skills: React") is exempt (SEC-213).
-    const exemptOpener = OPENING_WORDS.has(claim.value) || GENERIC_SECTION_WORDS.has(claim.value)
+    const exemptOpener = OPENING_WORDS.has(claim.value) || GENERIC_SECTION_WORDS.has(claim.value) || restatesSupportedVerb(claim.value, support)
     return !(claim.sentenceStart && !claim.acronymLike && exemptOpener)
   })
   return missing(claims.map((claim) => claim.value), support)
+}
+
+/** True when the text states a number, a count, a month or a date range in any form claim-check reads (SEC-410). */
+export function statesNumber(text: string): boolean {
+  return tokenise(text).some((claim) => !claim.isWord)
+}
+
+/** The claim-check words of `text`, lower case, after its normalisation (SEC-410). */
+export function claimWords(text: string): string[] {
+  return tokenise(text).filter((claim) => claim.isWord).map((claim) => claim.value)
 }
 
 /** Claims in a section heading that its quote does not support. Empty means keep. */
@@ -177,9 +256,16 @@ function tokenise(raw: string, options: { monthsAnyCase?: boolean } = {}): Token
     spans.push({ start: offset + match.length - 1, token: { value: PRESENT, isWord: false, capitalised: false, acronymLike: false, sentenceStart: false } })
     return " ".repeat(match.length)
   })
+  // CR-01: read "month year" before DIGITS blanks the year, so "june 2021" is still a date.
+  const beforeDigits = text
   text = text.replace(DIGITS, (match: string, whole: string, fraction: string | undefined, magnitude: string | undefined, offset: number) => {
     const value = Number(`${whole.replaceAll(",", "")}${fraction ?? ""}`) * (magnitude ? (MAGNITUDES[magnitude.toLowerCase()] ?? 1) : 1)
     spans.push({ start: offset, token: number(formatNumber(value)) })
+    return " ".repeat(match.length)
+  })
+  // SEC-405: count words left after DIGITS ("400 thousand" is already a number there).
+  text = text.replace(COUNT_WORD, (match: string, word: string, offset: number) => {
+    spans.push({ start: offset, token: number(COUNT_VALUE[word.toLowerCase()] ?? word.toLowerCase()) })
     return " ".repeat(match.length)
   })
   text = text.replace(NUMBER_WORD, (match: string, tens: string | undefined, unit: string | undefined, single: string | undefined, offset: number) => {
@@ -194,7 +280,7 @@ function tokenise(raw: string, options: { monthsAnyCase?: boolean } = {}): Token
     const lower = word.toLowerCase()
     const capitalised = /\p{Lu}/u.test(word)
     const month = MONTHS[lower]
-    const followedByYear = /^\s+(?:19|20)\d{2}\b/.test(text.slice(offset + word.length))
+    const followedByYear = /^\s+(?:19|20)\d{2}\b/.test(beforeDigits.slice(offset + word.length))
     if (month !== undefined && (capitalised || followedByYear || options.monthsAnyCase)) {
       spans.push({ start: offset, token: number(String(month)) })
       continue
@@ -235,10 +321,33 @@ function isSentenceStart(text: string, offset: number): boolean {
  */
 const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu
 
+/** Latin small capitals (U+1D00 block and a few in IPA Extensions) to the capital letters they look like (SEC-406). */
+const SMALL_CAPITALS: Readonly<Record<string, string>> = {
+  ᴀ: "A", ʙ: "B", ᴄ: "C", ᴅ: "D", ᴇ: "E", ꜰ: "F", ɢ: "G", ʜ: "H", ɪ: "I", ᴊ: "J", ᴋ: "K", ʟ: "L", ᴍ: "M",
+  ɴ: "N", ᴏ: "O", ᴘ: "P", ꞯ: "Q", ʀ: "R", ꜱ: "S", ᴛ: "T", ᴜ: "U", ᴠ: "V", ᴡ: "W", ʏ: "Y", ᴢ: "Z",
+}
+const SMALL_CAPITAL = new RegExp(`[${Object.keys(SMALL_CAPITALS).join("")}]`, "gu")
+
+/** Any Unicode decimal digit (Arabic-Indic ٤, Devanagari ४, ...) to its ASCII digit (SEC-405). */
+export function asciiDigits(text: string): string {
+  return text.replace(/\p{Nd}/gu, (digit) => {
+    if (/[0-9]/.test(digit)) return digit
+    const code = digit.codePointAt(0) ?? 0
+    // Every Unicode Nd block is a run of ten consecutive code points, 0 to 9.
+    for (let zero = code; zero > code - 10; zero--) {
+      if (!/\p{Nd}/u.test(String.fromCodePoint(zero - 1))) return String(code - zero)
+    }
+    return digit
+  })
+}
+
 function foldAccents(text: string): string {
-  return text
-    .replace(INVISIBLE, "")
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .replace(/[\u2010-\u2015\u2212]/g, "-")
+  return asciiDigits(
+    text
+      .replace(INVISIBLE, "")
+      .replace(SMALL_CAPITAL, (char) => SMALL_CAPITALS[char] ?? char)
+      .normalize("NFKD")
+      .replace(/\p{M}/gu, "")
+      .replace(/[\u2010-\u2015\u2212]/g, "-")
+  )
 }

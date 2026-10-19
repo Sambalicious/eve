@@ -14,3 +14,8 @@ export function toastActionFailed(action: string): void {
 export function toastSuccess(title: string): void {
   toast.add({ title, type: "success" })
 }
+
+/** An error toast (role="alert") with a refusal the API explained, such as a contract error message. */
+export function toastError(title: string): void {
+  toast.add({ title, type: "error", priority: "high" })
+}

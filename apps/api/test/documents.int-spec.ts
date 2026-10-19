@@ -1,0 +1,502 @@
+import { chmod, mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+import type { INestApplication } from "@nestjs/common"
+import {
+  applicationDetailSchema,
+  applicationsResponseSchema,
+  createApplicationResponseSchema,
+  documentsListResponseSchema,
+} from "@job-assistant/contracts"
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+
+import { DocumentsRepository } from "../src/documents/documents.repository.js"
+import { DocumentsService } from "../src/documents/documents.service.js"
+import { extractPdfText } from "../src/documents/render.js"
+import { Browser } from "./support/browser.js"
+import { FakeAnthropic } from "./support/fake-anthropic.js"
+import { FakeGoogle } from "./support/fake-google.js"
+import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
+import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
+import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
+import { TestClock } from "./support/test-clock.js"
+
+let database: TestDatabase
+let google: FakeGoogle
+let anthropic: FakeAnthropic
+let app: INestApplication
+let browser: Browser
+let candidate: SignedInCandidate
+let storage: string
+const clock = new TestClock("2026-10-20T09:00:00.000Z")
+
+/** Synthetic profile from the gherkin background. No real data. */
+const V1 = [
+  {
+    id: "s1",
+    kind: "experience",
+    title: "Senior Frontend Engineer",
+    organization: "Brightwave Ltd",
+    period: "2021–2024",
+    sourceQuote: null,
+    facts: [
+      { id: "F1", text: "Built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd", sourceQuote: null },
+      { id: "F2", text: "Senior Frontend Engineer at Brightwave Ltd, 2021–2024", sourceQuote: null },
+      { id: "F3", text: "Mentored 6 junior developers", sourceQuote: null },
+      { id: "F4", text: "Cut release cycle from 2 weeks to 3 days", sourceQuote: null },
+    ],
+  },
+]
+const V2_DRAFT = [{ ...V1[0], facts: [...V1[0]!.facts, { id: "F9", text: "Staff Engineer at Brightwave Ltd, 2021–2024", sourceQuote: null }] }]
+
+const GOOD = {
+  resume: {
+    summary: [{ text: "Senior Frontend Engineer who builds products from scratch to production.", factIds: ["F1", "F2"] }],
+    experience: [
+      {
+        heading: { text: "Senior Frontend Engineer, Brightwave Ltd, 2021–2024", factIds: ["F2"] },
+        bullets: [
+          { text: "Built a React and TypeScript merchant dashboard from scratch to production.", factIds: ["F1"] },
+          { text: "Cut the release cycle from 2 weeks to 3 days.", factIds: ["F4"] },
+          { text: "Mentored 6 junior developers.", factIds: ["F3"] },
+        ],
+      },
+    ],
+    skills: [{ text: "React, TypeScript", factIds: ["F1"] }],
+    education: [],
+  },
+  coverLetter: {
+    paragraphs: [
+      { text: "I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd.", factIds: ["F1"] },
+      { text: "I cut our release cycle from 2 weeks to 3 days and mentored 6 junior developers.", factIds: ["F3", "F4"] },
+    ],
+  },
+}
+
+beforeAll(async () => {
+  storage = await mkdtemp(join(tmpdir(), "ja-docs-int-"))
+  database = await startMigratedDatabase()
+  google = await FakeGoogle.create(TEST_CLIENT_ID, TEST_CLIENT_SECRET)
+  google.listen()
+  anthropic = new FakeAnthropic(google.server)
+  app = await createTestApp({ databaseUrl: database.url, clock, config: { documentStorageDir: join(storage, "documents") } })
+  browser = new Browser(app, google)
+  candidate = await signInCandidate(browser)
+})
+
+beforeEach(async () => {
+  await app.get(DocumentsService).settled()
+  anthropic.install()
+  anthropic.reset()
+  await database.db.deleteFrom("tailored_document").execute()
+  await database.db.deleteFrom("ai_call").execute()
+  await database.db.deleteFrom("application").execute()
+  await database.db.deleteFrom("job_posting").execute()
+  await database.db.deleteFrom("career_profile_version").execute()
+  await database.db.deleteFrom("ai_provider_approval").execute()
+  await database.db.updateTable("candidate_contact").set({ full_name: "", lines: "[]" }).execute()
+})
+
+afterAll(async () => {
+  await app?.close()
+  google?.close()
+  await database?.stop()
+  await rm(storage, { recursive: true, force: true })
+})
+
+async function setup(options: { approve?: boolean; contact?: boolean; draft?: boolean } = {}) {
+  if (options.approve !== false) await candidate.post("/v1/ai-provider/approval").send({ termsCheckedOn: "2026-10-16" }).expect(200)
+  await database.db
+    .insertInto("career_profile_version")
+    .values({ version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: JSON.stringify(V1), created_at: new Date(), approved_at: new Date() })
+    .execute()
+  if (options.draft) {
+    await database.db
+      .insertInto("career_profile_version")
+      .values({ version: 2, status: "draft", source: "edit", resume_upload_id: null, sections: JSON.stringify(V2_DRAFT), created_at: new Date(), approved_at: null })
+      .execute()
+  }
+  if (options.contact !== false) {
+    await candidate.put("/v1/candidate-settings/contact").send({ fullName: "Ada Okafor", lines: ["Lagos, Nigeria", "ada@example.com", "+234 800 000 0000"] }).expect(200)
+  }
+}
+
+async function posting(company: string, title: string, status = "ranked", requisition = `R-${company}`) {
+  const id = crypto.randomUUID()
+  await database.db
+    .insertInto("job_posting")
+    .values({
+      id,
+      application_url: `https://boards.greenhouse.io/${company.toLowerCase().replace(/\W/g, "")}/jobs/1`,
+      requisition_id: requisition,
+      apply_url: `https://boards.greenhouse.io/${company.toLowerCase().replace(/\W/g, "")}/jobs/1`,
+      application_system: "Greenhouse",
+      apply_mode: "automatic",
+      origin: "employer_board",
+      employer_board_id: null,
+      remote_board_key: null,
+      attribution_name: null,
+      attribution_url: null,
+      title,
+      company,
+      posting_text: `${title} at ${company}. Remote, open to candidates in Nigeria. Build React features.`,
+      status: status as "ranked",
+      skip_reason: null,
+      skip_detail: null,
+      evaluation_failure: null,
+      role_family: "senior_frontend",
+      discovered_at: new Date(),
+      evaluated_at: new Date(),
+    })
+    .execute()
+  return id
+}
+
+async function createApplication(jobPostingId: string) {
+  const response = await candidate.post("/v1/applications").send({ jobPostingId })
+  return { status: response.status, body: response.body }
+}
+
+async function generate(applicationId: string) {
+  await candidate.post(`/v1/applications/${applicationId}/documents/generate`).expect(202)
+  await app.get(DocumentsService).settled()
+  return applicationDetailSchema.parse((await candidate.get(`/v1/applications/${applicationId}`).expect(200)).body)
+}
+
+describe("Applications (prepared) from ranked postings", () => {
+  it("a ranked posting becomes one Application; a second create returns it", async () => {
+    const jobPostingId = await posting("Acme Payments", "Senior Frontend Engineer")
+    const first = await createApplication(jobPostingId)
+    expect(first.status).toBe(201)
+    const created = createApplicationResponseSchema.parse(first.body)
+    expect(created.application).toMatchObject({ state: "prepared", company: "Acme Payments", careerProfileVersion: null })
+    const second = await createApplication(jobPostingId)
+    expect(second.status).toBe(200)
+    expect(createApplicationResponseSchema.parse(second.body)).toMatchObject({ created: false, application: { id: created.application.id } })
+    expect(applicationsResponseSchema.parse((await candidate.get("/v1/applications").expect(200)).body).applications).toHaveLength(1)
+  })
+
+  it.each(["skipped", "excluded", "checking", "evaluation_failed"])("a %s posting can't become an Application", async (status) => {
+    const jobPostingId = await posting("Initech", "Engineer", status)
+    const response = await createApplication(jobPostingId)
+    expect(response.status).toBe(409)
+    expect(response.body.error.code).toBe("application_not_eligible")
+  })
+
+  it("an unknown posting is not_found", async () => {
+    expect((await createApplication(crypto.randomUUID())).status).toBe(404)
+  })
+})
+
+describe("Tailored Documents (AC 5.1 to 5.4)", () => {
+  it("generates a resume and cover letter as PDF and DOCX, recording profile version 1, stored owner-only", async () => {
+    await setup()
+    anthropic.replyWithObject(GOOD)
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    const detail = await generate(application.id)
+    expect(detail).toMatchObject({ state: "documents_ready", careerProfileVersion: 1, blockedDocument: null })
+    expect(detail.documents.map((document) => document.kind)).toEqual(["resume", "cover_letter"])
+    expect(detail.documents[0]?.previewText.slice(0, 2)).toEqual(["Ada Okafor", "Lagos, Nigeria"])
+
+    // Downloads: headers and real files.
+    const pdf = await candidate.get(detail.documents[0]!.pdfUrl).buffer(true).parse((res, done) => {
+      const chunks: Buffer[] = []
+      res.on("data", (chunk: Buffer) => chunks.push(chunk))
+      res.on("end", () => done(null, Buffer.concat(chunks)))
+    }).expect(200)
+    expect(pdf.headers["content-type"]).toBe("application/pdf")
+    expect(pdf.headers["content-disposition"]).toBe('attachment; filename="Resume - Acme Payments - R-Acme Payments.pdf"')
+    expect(pdf.headers["x-content-type-options"]).toBe("nosniff")
+    expect(pdf.headers["cache-control"]).toBe("private, no-store")
+    const text = await extractPdfText(pdf.body as Buffer)
+    expect(text).toContain("Built a React and TypeScript merchant dashboard from scratch to production.")
+    expect(text).toContain("Experience")
+
+    const docx = await candidate.get(detail.documents[1]!.docxUrl).expect(200)
+    expect(docx.headers["content-type"]).toBe("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    expect(docx.headers["content-disposition"]).toContain("Cover letter - Acme Payments")
+
+    const files = (await database.db.selectFrom("tailored_document").select(["pdf_storage_name", "docx_storage_name"]).execute()).flatMap((row) => [
+      row.pdf_storage_name,
+      row.docx_storage_name,
+    ])
+    expect(files).toHaveLength(4)
+    expect((await stat(join(storage, "documents"))).mode & 0o777).toBe(0o700)
+    for (const file of files) expect((await stat(join(storage, "documents", file))).mode & 0o777).toBe(0o600)
+
+    // Metered, and contact details never reached the model.
+    const calls = await database.db.selectFrom("ai_call").selectAll().execute()
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toMatchObject({ purpose: "tailored_documents", status: "succeeded", application_id: application.id })
+    const sent = JSON.stringify(anthropic.requests[0]?.body)
+    expect(sent).not.toMatch(/Ada Okafor|ada@example\.com|\+234 800/)
+    expect(sent).toContain("F1: Built a React and TypeScript merchant dashboard")
+  })
+
+  it("each Application has its own documents", async () => {
+    await setup()
+    anthropic.replyWithObject(GOOD)
+    anthropic.replyWithObject(GOOD)
+    const acme = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    const globex = createApplicationResponseSchema.parse((await createApplication(await posting("Globex", "Frontend Tech Lead"))).body).application
+    const one = await generate(acme.id)
+    const two = await generate(globex.id)
+    expect(one.documents[0]?.pdfUrl).not.toBe(two.documents[0]?.pdfUrl)
+    const rows = await database.db.selectFrom("tailored_document").select(["application_id", "pdf_storage_name"]).execute()
+    expect(new Set(rows.map((row) => row.pdf_storage_name)).size).toBe(4)
+    expect(documentsListResponseSchema.parse((await candidate.get("/v1/documents").expect(200)).body).rows).toHaveLength(2)
+  })
+
+  it.each([
+    "10 years of Kubernetes experience",
+    "Increased revenue by 40%",
+    "Senior Frontend Engineer, 2018–2024",
+    "AWS Certified Solutions Architect",
+    "Staff Engineer at Brightwave Ltd",
+  ])("an unsourced claim blocks the resume and returns it: %s", async (claim) => {
+    await setup()
+    anthropic.replyWithObject({ ...GOOD, resume: { ...GOOD.resume, skills: [{ text: claim, factIds: ["F1", "F2"] }] } })
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    const detail = await generate(application.id)
+    expect(detail).toMatchObject({ state: "documents_blocked", blockedDocument: "resume", blockedClaim: claim, careerProfileVersion: 1 })
+    expect(detail.documents).toEqual([])
+    const download = await candidate.get(`/v1/applications/${application.id}/documents/resume.pdf`).expect(404)
+    expect(download.body.error.code).toBe("document_not_available")
+  })
+
+  it("one unsourced claim among 12 sourced ones blocks the cover letter", async () => {
+    await setup()
+    const sourced = Array.from({ length: 5 }, () => ({ text: "I mentored 6 junior developers.", factIds: ["F3"] }))
+    anthropic.replyWithObject({ ...GOOD, coverLetter: { paragraphs: [...sourced, { text: "I led a team of 15 engineers.", factIds: ["F3"] }] } })
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    expect(await generate(application.id)).toMatchObject({ state: "documents_blocked", blockedDocument: "cover_letter", blockedClaim: "I led a team of 15 engineers." })
+  })
+
+  it("draft facts never reach a document: only version 1 is sent and used", async () => {
+    await setup({ draft: true })
+    anthropic.replyWithObject({ ...GOOD, resume: { ...GOOD.resume, summary: [{ text: "Staff Engineer at Brightwave Ltd.", factIds: ["F9"] }] } })
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    const detail = await generate(application.id)
+    expect(detail.state).toBe("documents_blocked")
+    expect(detail.careerProfileVersion).toBe(1)
+    expect(JSON.stringify(anthropic.requests[0]?.body)).not.toContain("F9")
+  })
+
+  it("regeneration replaces both documents and removes the old files", async () => {
+    await setup()
+    anthropic.replyWithObject(GOOD)
+    anthropic.replyWithObject(GOOD)
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    const names = async () =>
+      (await database.db.selectFrom("tailored_document").select(["pdf_storage_name", "docx_storage_name"]).where("application_id", "=", application.id).execute()).flatMap(
+        (row) => [row.pdf_storage_name, row.docx_storage_name]
+      )
+    await generate(application.id)
+    const before = await names()
+    await generate(application.id)
+    const after = await names()
+    const onDisk = await readdir(join(storage, "documents"))
+    expect(after).toHaveLength(4)
+    expect(after.some((file) => before.includes(file))).toBe(false)
+    expect(before.some((file) => onDisk.includes(file))).toBe(false)
+    expect(after.every((file) => onDisk.includes(file))).toBe(true)
+  })
+
+  it("without contact details, generation is refused and nothing is sent", async () => {
+    await setup({ contact: false })
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    const response = await candidate.post(`/v1/applications/${application.id}/documents/generate`).expect(409)
+    expect(response.body.error.code).toBe("contact_details_missing")
+    expect(anthropic.requests).toHaveLength(0)
+  })
+
+  it("without provider approval nothing leaves the backend and the failure is shown", async () => {
+    await setup({ approve: false })
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    expect(await generate(application.id)).toMatchObject({ state: "documents_failed", failure: "not_approved" })
+    expect(anthropic.requests).toHaveLength(0)
+  })
+
+  it("model output that doesn't fit the schema fails as invalid_output", async () => {
+    await setup()
+    anthropic.replyWithObject({ resume: "nope" })
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    expect(await generate(application.id)).toMatchObject({ state: "documents_failed", failure: "invalid_output" })
+  })
+})
+
+describe("access", () => {
+  it("unauthenticated requests can't list, generate or download", async () => {
+    const id = crypto.randomUUID()
+    await browser.http().get("/v1/applications").expect(401)
+    await browser.http().get(`/v1/applications/${id}/documents/resume.pdf`).expect(401)
+    await browser.http().post(`/v1/applications/${id}/documents/generate`).expect(401)
+    await browser.http().get("/v1/documents").expect(401)
+  })
+
+  it("a signed-in POST without the CSRF token is refused", async () => {
+    await browser.http().post("/v1/applications").set("cookie", candidate.cookie).send({ jobPostingId: crypto.randomUUID() }).expect(403)
+  })
+
+  it.each(["resume.exe", "..%2F..%2Fetc%2Fpasswd", "resume.pdf.docx", "cover_letter.pdf"])("an unknown download name %s is not_found", async (file) => {
+    await candidate.get(`/v1/applications/${crypto.randomUUID()}/documents/${file}`).expect(404)
+  })
+
+  it("a malformed application id is not_found", async () => {
+    await candidate.get("/v1/applications/not-a-uuid").expect(404)
+  })
+
+  it("contact details are validated", async () => {
+    await candidate.put("/v1/candidate-settings/contact").send({ fullName: "", lines: [] }).expect(400)
+    await candidate.put("/v1/candidate-settings/contact").send({ fullName: "Ada", lines: ["a", "b", "c", "d", "e"] }).expect(400)
+  })
+})
+
+describe("repair wave 1: storage failure and restart (F-QA4-01, F-QA4-02)", () => {
+  it("an unwritable document directory is recorded as storage_error, not provider_error", async () => {
+    const locked = join(storage, "locked")
+    await mkdir(locked, { mode: 0o500 })
+    const lockedApp = await createTestApp({ databaseUrl: database.url, clock, config: { documentStorageDir: join(locked, "documents") } })
+    try {
+      await setup()
+      anthropic.replyWithObject(GOOD)
+      const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+      await lockedApp.get(DocumentsService).generate(await startGeneratingRow(application.id))
+      const row = await database.db.selectFrom("application").selectAll().where("id", "=", application.id).executeTakeFirstOrThrow()
+      expect(row).toMatchObject({ state: "documents_failed", failure: "storage_error" })
+      expect(await database.db.selectFrom("tailored_document").select("id").where("application_id", "=", application.id).execute()).toEqual([])
+    } finally {
+      await lockedApp.close()
+      await chmod(locked, 0o700)
+    }
+  })
+
+  it("an Application left in generating by a restart is reset to interrupted on startup, and retry regenerates", async () => {
+    await setup()
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    await database.db.updateTable("application").set({ state: "generating" }).where("id", "=", application.id).execute()
+
+    // A new api process starts (the old one died mid-generation).
+    const restarted = await createTestApp({ databaseUrl: database.url, clock, config: { documentStorageDir: join(storage, "documents") } })
+    try {
+      const after = await database.db.selectFrom("application").selectAll().where("id", "=", application.id).executeTakeFirstOrThrow()
+      expect(after).toMatchObject({ state: "documents_failed", failure: "interrupted" })
+    } finally {
+      await restarted.close()
+    }
+    const summary = applicationDetailSchema.parse((await candidate.get(`/v1/applications/${application.id}`).expect(200)).body)
+    expect(summary).toMatchObject({ state: "documents_failed", failure: "interrupted" })
+
+    anthropic.replyWithObject(GOOD)
+    expect(await generate(application.id)).toMatchObject({ state: "documents_ready", failure: null })
+    expect(anthropic.requests).toHaveLength(1)
+  })
+})
+
+async function startGeneratingRow(id: string): Promise<string> {
+  await database.db.updateTable("application").set({ state: "generating" }).where("id", "=", id).execute()
+  return id
+}
+
+describe("repair wave 2: no orphan files (SEC-408)", () => {
+  const filesOnDisk = async () => (await readdir(join(storage, "documents")).catch(() => [] as string[])).filter((name) => /\.(pdf|docx)$/.test(name))
+  const rowFiles = async () =>
+    (await database.db.selectFrom("tailored_document").select(["pdf_storage_name", "docx_storage_name"]).execute()).flatMap((row) => [row.pdf_storage_name, row.docx_storage_name])
+
+  it("a regeneration that ends blocked removes the earlier documents' files", async () => {
+    await setup()
+    anthropic.replyWithObject(GOOD)
+    anthropic.replyWithObject({ ...GOOD, resume: { ...GOOD.resume, skills: [{ text: "10 years of Kubernetes experience", factIds: ["F1"] }] } })
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    await generate(application.id)
+    const first = await rowFiles()
+    expect(first).toHaveLength(4)
+    expect((await generate(application.id)).state).toBe("documents_blocked")
+    const onDisk = await filesOnDisk()
+    expect(first.some((name) => onDisk.includes(name))).toBe(false)
+  })
+
+  it("a database failure after the files are written removes them", async () => {
+    await setup()
+    anthropic.replyWithObject(GOOD)
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    const before = await filesOnDisk()
+    const spy = vi.spyOn(app.get(DocumentsRepository), "recordDocuments").mockRejectedValueOnce(new Error("connection terminated"))
+    try {
+      await generate(application.id)
+    } finally {
+      spy.mockRestore()
+    }
+    expect(await filesOnDisk()).toEqual(before)
+  })
+
+  it("at startup, files with no tailored_document row are removed and referenced files are kept", async () => {
+    await setup()
+    anthropic.replyWithObject(GOOD)
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    await generate(application.id)
+    const kept = await rowFiles()
+    const orphan = `${crypto.randomUUID()}.pdf`
+    await writeFile(join(storage, "documents", orphan), "%PDF-orphan", { mode: 0o600 })
+    const unrelated = "notes.txt"
+    await writeFile(join(storage, "documents", unrelated), "keep me", { mode: 0o600 })
+    const restarted = await createTestApp({ databaseUrl: database.url, clock, config: { documentStorageDir: join(storage, "documents") } })
+    await restarted.close()
+    const onDisk = await readdir(join(storage, "documents"))
+    expect(onDisk).not.toContain(orphan)
+    expect(onDisk).toContain(unrelated)
+    for (const name of kept) expect(onDisk).toContain(name)
+  })
+})
+
+describe("repair wave 3: the backend writes every sentence naming the employer or role (SEC-403 r2, F-QA4-06)", () => {
+  it("a realistic letter with the model following the new prompt is ready, with the backend opening and closing", async () => {
+    await setup()
+    anthropic.replyWithObject({
+      ...GOOD,
+      coverLetter: {
+        paragraphs: [
+          { text: "I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd.", factIds: ["F1"] },
+          { text: "As a Senior Frontend Engineer at Brightwave Ltd from 2021 to 2024, I cut our release cycle from 2 weeks to 3 days.", factIds: ["F2", "F4"] },
+          { text: "I mentored 6 junior developers along the way.", factIds: ["F3"] },
+        ],
+      },
+    })
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Brightwave Health", "Staff Engineer"))).body).application
+    const detail = await generate(application.id)
+    expect(detail).toMatchObject({ state: "documents_ready", blockedClaim: null })
+    const letter = detail.documents.find((document) => document.kind === "cover_letter")!
+    expect(letter.previewText).toContain("I am applying for the Staff Engineer role at Brightwave Health.")
+    expect(letter.previewText).toContain("I would welcome the chance to discuss how I can contribute to Brightwave Health.")
+    const pdf = await candidate.get(letter.pdfUrl).buffer(true).parse((res, done) => {
+      const chunks: Buffer[] = []
+      res.on("data", (chunk: Buffer) => chunks.push(chunk))
+      res.on("end", () => done(null, Buffer.concat(chunks)))
+    }).expect(200)
+    const text = await extractPdfText(pdf.body as Buffer)
+    expect(text).toContain("I am applying for the Staff Engineer role at Brightwave Health.")
+    expect(text).toContain("I would welcome the chance to discuss how I can contribute to Brightwave Health.")
+    const sent = JSON.stringify(anthropic.requests[0]?.body)
+    expect(sent).toMatch(/never name the employer or the role/i)
+  })
+
+  it("a model-written closing naming the employer blocks the letter and is returned", async () => {
+    await setup()
+    anthropic.replyWithObject({
+      ...GOOD,
+      coverLetter: {
+        paragraphs: [
+          { text: "I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd.", factIds: ["F1"] },
+          { text: "I would welcome the chance to bring this experience to Brightwave Health.", factIds: [] },
+        ],
+      },
+    })
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Brightwave Health", "Staff Engineer"))).body).application
+    expect(await generate(application.id)).toMatchObject({
+      state: "documents_blocked",
+      blockedDocument: "cover_letter",
+      blockedClaim: "I would welcome the chance to bring this experience to Brightwave Health.",
+    })
+  })
+})

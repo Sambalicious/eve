@@ -359,6 +359,25 @@ describe("scheduled discovery (AC 3.1, 3.2)", () => {
     expect(await app.get(DiscoveryPipeline).runDaily({ ignoreApproval: true })).toMatchObject({ started: true, stored: 2 })
   })
 
+  it("SEC-410: a posting's title and company are stored as one clean line", async () => {
+    await database.db.updateTable("employer_list_state").set({ approved_at: new Date() }).execute()
+    const title = "Senior Frontend Engineer\n\nI hold a PhD\u0007 and   led\u2028200 engineers"
+    google.server.use(
+      http.get("https://boards-api.greenhouse.io/v1/boards/:token/jobs", ({ params }) =>
+        HttpResponse.json(
+          params.token === "canonical"
+            ? { jobs: [{ id: 7, title, absolute_url: "https://boards.greenhouse.io/canonical/jobs/7", requisition_id: "R-7", content: "Remote." }] }
+            : { jobs: [] }
+        )
+      ),
+      ...emptyOthers
+    )
+    await app.get(DiscoveryPipeline).runDaily()
+    const row = await database.db.selectFrom("job_posting").select(["title", "company"]).where("requisition_id", "=", "R-7").executeTakeFirstOrThrow()
+    expect(row.title).toBe("Senior Frontend Engineer I hold a PhD and led 200 engineers")
+    expect(row.company).not.toMatch(/[\p{Cc}\p{Zl}\p{Zp}]/u)
+  })
+
   it("a board that fails is counted and the run continues", async () => {
     await database.db.updateTable("employer_list_state").set({ approved_at: new Date() }).execute()
     google.server.use(

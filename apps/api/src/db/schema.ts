@@ -43,6 +43,7 @@ export interface AiCallTable {
   cache_creation_input_tokens: number | null
   resume_upload_id: string | null
   job_posting_id: Generated<string | null>
+  application_id: Generated<string | null>
   started_at: Date
   finished_at: Date | null
 }
@@ -223,6 +224,44 @@ export interface MatchEvidenceTable {
   evaluated_at: Date
 }
 
+export interface CandidateContactTable {
+  singleton: Generated<boolean>
+  full_name: Generated<string>
+  lines: ColumnType<string[], string | undefined, string>
+  updated_at: Generated<Date>
+}
+
+export type ApplicationState = "prepared" | "generating" | "documents_ready" | "documents_blocked" | "documents_failed"
+
+export interface ApplicationTable {
+  id: string
+  job_posting_id: string
+  application_url: string
+  requisition_id: string
+  company: string | null
+  role_title: string | null
+  state: ApplicationState
+  career_profile_version: number | null
+  blocked_document: "resume" | "cover_letter" | null
+  blocked_claim: string | null
+  failure: string | null
+  created_at: Date
+  updated_at: Date
+}
+
+export interface TailoredDocumentTable {
+  id: string
+  application_id: string
+  kind: "resume" | "cover_letter"
+  career_profile_version: number
+  content: ColumnType<Record<string, unknown>, string, string>
+  pdf_storage_name: string
+  docx_storage_name: string
+  pdf_sha256: string
+  docx_sha256: string
+  created_at: Date
+}
+
 export interface Database {
   dashboard_session: DashboardSessionTable
   sign_in_attempt: SignInAttemptTable
@@ -242,4 +281,7 @@ export interface Database {
   job_posting: JobPostingTable
   eligibility_result: EligibilityResultTable
   match_evidence: MatchEvidenceTable
+  candidate_contact: CandidateContactTable
+  application: ApplicationTable
+  tailored_document: TailoredDocumentTable
 }

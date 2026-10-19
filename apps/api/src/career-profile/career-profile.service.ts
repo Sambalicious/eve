@@ -23,8 +23,14 @@ import { applyDraftEdits } from "./draft-edits.js"
 import { storeResume } from "./resume-storage.js"
 import { normaliseForQuote } from "./source-quote.js"
 
-const EXTRACTION_TIMEOUT_MS = 90_000
-const EXTRACTION_MAX_OUTPUT_TOKENS = 8_000
+/**
+ * Every section and fact repeats a verbatim sourceQuote, so the reply is often
+ * several times the resume's length. 8,000 tokens cut off a two-page resume
+ * mid-JSON (invalid_output). The timeout covers the larger reply at roughly
+ * 250 output tokens per second and stays inside the dashboard's polling window.
+ */
+const EXTRACTION_TIMEOUT_MS = 240_000
+const EXTRACTION_MAX_OUTPUT_TOKENS = 32_000
 
 export type AcceptedResume = Readonly<{ filename: string; mediaType: ResumeMediaType; bytes: Buffer; text: string }>
 

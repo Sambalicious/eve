@@ -1,0 +1,344 @@
+import { createHash, randomUUID } from "node:crypto"
+import { readdir, rm } from "node:fs/promises"
+import { join, resolve } from "node:path"
+
+import { Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common"
+import type {
+  ApplicationDetail,
+  ApplicationSummary,
+  ApplicationsResponse,
+  CandidateContact,
+  CreateApplicationResponse,
+  DocumentFormatValue,
+  DocumentKindValue,
+  DocumentsListResponse,
+  TailoredDocument,
+} from "@job-assistant/contracts"
+import { documentDownloadPath } from "@job-assistant/contracts"
+import type { Selectable } from "kysely"
+
+import { ModelGateway } from "../ai/model-gateway.js"
+import { APP_CONFIG } from "../config/config.module.js"
+import type { AppConfig } from "../config/env.js"
+import type { ApplicationTable, StoredSection, TailoredDocumentTable } from "../db/schema.js"
+import { ApiException } from "../http/api-exception.js"
+import { CLOCK, type Clock } from "../shared/clock.js"
+import { validateDocument } from "./document-claims.js"
+import {
+  GENERATION_MAX_OUTPUT_TOKENS,
+  GENERATION_PURPOSE,
+  GENERATION_SYSTEM_PROMPT,
+  GENERATION_TIMEOUT_MS,
+  buildGenerationPrompt,
+  emphasisThemes,
+  generatedDocumentsSchema,
+  toCoverLetterContent,
+  toResumeContent,
+  withoutContactFacts,
+} from "./document-generation.js"
+import { type ContactHeader, type DocumentContent, type DocumentKind, plainTextOf } from "./document-model.js"
+import { STORAGE_NAME, readDocumentFile, storeDocumentFile } from "./document-storage.js"
+import { DocumentsRepository, type StoredDocument } from "./documents.repository.js"
+import { renderDocx, renderPdf, verifyPdfText, wordIntegrity } from "./render.js"
+
+export type GenerationOutcome = "ready" | "blocked" | "failed" | "busy"
+
+@Injectable()
+export class DocumentsService implements OnApplicationBootstrap {
+  private readonly logger = new Logger(DocumentsService.name)
+  private readonly inFlight = new Set<Promise<unknown>>()
+
+  constructor(
+    private readonly repository: DocumentsRepository,
+    private readonly gateway: ModelGateway,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Inject(CLOCK) private readonly clock: Clock
+  ) {}
+
+  /**
+   * F-QA4-02: one api process runs every generation, so at startup nothing can
+   * be generating. Rows left in "generating" by a restart become retryable.
+   * If the api ever runs as several replicas, move generation to a pg-boss job.
+   */
+  async onApplicationBootstrap(): Promise<void> {
+    // The api must still boot (and /v1/health answer 503) when the database is down, so a failed reset is
+    // only logged. Retry is then refused for those rows until the next restart with a reachable database.
+    try {
+      const reset = await this.repository.resetInterrupted(this.clock.now())
+      if (reset > 0) this.logger.warn(`Reset ${reset} Application(s) interrupted while generating documents`)
+      const swept = await this.sweepOrphans()
+      if (swept > 0) this.logger.warn(`Removed ${swept} Tailored Document file(s) with no record`)
+    } catch (error) {
+      this.logger.error(`Could not reset interrupted generations: ${error instanceof Error ? error.name : "unknown"}`)
+    }
+  }
+
+  /** Scope item 1: only a ranked (eligible, strong-Match) Job Posting becomes an Application, once per requisition. */
+  async createApplication(jobPostingId: string): Promise<CreateApplicationResponse> {
+    const posting = await this.repository.findPosting(jobPostingId)
+    if (!posting) throw new ApiException("not_found")
+    if (posting.status !== "ranked") throw new ApiException("application_not_eligible")
+    const result = await this.repository.createOnce(posting, this.clock.now())
+    const row = await this.repository.findApplication(result.id)
+    if (!row) throw new ApiException("internal_error")
+    return { created: result.created, application: summaryOf(row) }
+  }
+
+  async list(): Promise<ApplicationsResponse> {
+    return { applications: (await this.repository.listApplications()).map(summaryOf) }
+  }
+
+  async detail(id: string): Promise<ApplicationDetail> {
+    const row = await this.repository.findApplication(id)
+    if (!row) throw new ApiException("not_found")
+    const documents = await this.repository.listDocuments([id])
+    const contact = await this.contactHeader()
+    return { ...summaryOf(row), documents: sortKinds(documents).map((document) => documentView(document, contact)) }
+  }
+
+  async documentsList(): Promise<DocumentsListResponse> {
+    const applications = await this.repository.listApplications()
+    const documents = await this.repository.listDocuments(applications.map((row) => row.id))
+    const rows = applications.flatMap((application) => {
+      const own = documents.filter((document) => document.application_id === application.id)
+      if (own.length === 0) return []
+      const view = (kind: DocumentKind) => {
+        const document = own.find((candidate) => candidate.kind === kind)
+        if (!document) return null
+        const { kind: documentKind, careerProfileVersion, createdAt, pdfUrl, docxUrl } = documentView(document, null)
+        return { kind: documentKind, careerProfileVersion, createdAt, pdfUrl, docxUrl }
+      }
+      return [
+        {
+          applicationId: application.id,
+          company: application.company,
+          roleTitle: application.role_title,
+          requisitionId: application.requisition_id,
+          coverLetterStatus: "not_submitted" as const,
+          resume: view("resume"),
+          coverLetter: view("cover_letter"),
+        },
+      ]
+    })
+    return { rows }
+  }
+
+  /**
+   * AC 5.1 to 5.4. Starts generation in the background and returns the
+   * Application in "generating". Contact details must be set first, because
+   * documents can't be rendered without the header.
+   */
+  async startGeneration(id: string): Promise<ApplicationSummary> {
+    const row = await this.repository.findApplication(id)
+    if (!row) throw new ApiException("not_found")
+    const contact = await this.repository.readContact()
+    if (contact.full_name.trim() === "") throw new ApiException("contact_details_missing")
+    if (!(await this.repository.startGenerating(id, this.clock.now()))) {
+      return summaryOf(row)
+    }
+    const task = this.generate(id)
+      .catch((error: unknown) => {
+        this.logger.error(`Document generation failed: ${error instanceof Error ? error.name : "unknown"}`)
+        return this.repository.markFailed(id, "provider_error", this.clock.now())
+      })
+      .finally(() => this.inFlight.delete(task))
+    this.inFlight.add(task)
+    const started = await this.repository.findApplication(id)
+    return summaryOf(started ?? row)
+  }
+
+  /** Waits for generations started by this process. Used by tests. */
+  async settled(): Promise<void> {
+    await Promise.allSettled([...this.inFlight])
+  }
+
+  /** The generation itself. Assumes the Application is in "generating". */
+  async generate(id: string): Promise<GenerationOutcome> {
+    const now = () => this.clock.now()
+    const application = await this.repository.findApplication(id)
+    if (!application) return "failed"
+    const profile = await this.repository.approvedProfile()
+    if (!profile) {
+      await this.repository.markFailed(id, "no_career_profile", now())
+      return "failed"
+    }
+    const posting = await this.repository.findPosting(application.job_posting_id)
+    const contact = await this.contactHeader()
+    const sections = withoutContactFacts(profile.sections as StoredSection[], contact)
+    const target = { company: application.company, roleTitle: application.role_title, text: posting?.posting_text ?? "" }
+    const result = await this.gateway.generateObject({
+      purpose: GENERATION_PURPOSE,
+      system: GENERATION_SYSTEM_PROMPT,
+      prompt: buildGenerationPrompt(sections, target, emphasisThemes(sections)),
+      schema: generatedDocumentsSchema,
+      maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
+      timeoutMs: GENERATION_TIMEOUT_MS,
+      applicationId: id,
+    })
+    if (!result.ok) {
+      await this.repository.markFailed(id, result.failure, now())
+      return "failed"
+    }
+    const facts = new Map(sections.flatMap((section) => factsOf(section)))
+    const letterTarget = { employer: application.company ?? "", roleTitle: application.role_title ?? "" }
+    const documents: Array<[DocumentKind, DocumentContent]> = [
+      ["resume", toResumeContent(result.object.resume)],
+      ["cover_letter", toCoverLetterContent(result.object.coverLetter, target)],
+    ]
+    for (const [kind, content] of documents) {
+      const validation = validateDocument(content, facts, kind === "cover_letter" ? letterTarget : null, contact)
+      if (!validation.ok) {
+        await this.removeFiles(await this.repository.markBlocked(id, profile.version, kind, validation.claim, now()))
+        return "blocked"
+      }
+    }
+    const stored: StoredDocument[] = []
+    for (const [kind, content] of documents) {
+      const pdf = await renderPdf(content, contact)
+      const check = await verifyPdfText(pdf, content, contact)
+      // Second check (F-QA4-03): the same layout, uncompressed, has no word split by a positioning offset.
+      const words = wordIntegrity(await renderPdf(content, contact, { compress: false }), content, contact)
+      if (!check.ok || !words.ok) {
+        await this.repository.markFailed(id, "render_check_failed", now())
+        return "failed"
+      }
+      const docx = await renderDocx(content, contact)
+      const fileId = randomUUID()
+      try {
+        stored.push({
+          kind,
+          content,
+          pdfStorageName: await storeDocumentFile(this.config.documentStorageDir, fileId, "pdf", pdf),
+          docxStorageName: await storeDocumentFile(this.config.documentStorageDir, fileId, "docx", docx),
+          pdfSha256: sha256(pdf),
+          docxSha256: sha256(docx),
+        })
+      } catch (error) {
+        // F-QA4-01: a file-system failure (EACCES, ENOSPC, EROFS) is not a provider error.
+        this.logger.error(`Storing a Tailored Document failed: ${error instanceof Error && "code" in error ? String(error.code) : "unknown"}`)
+        await this.removeFiles([...stored.flatMap((done) => [done.pdfStorageName, done.docxStorageName]), `${fileId}.pdf`])
+        await this.repository.markFailed(id, "storage_error", now())
+        return "failed"
+      }
+    }
+    const written = stored.flatMap((done) => [done.pdfStorageName, done.docxStorageName])
+    let replaced: string[]
+    try {
+      replaced = await this.repository.recordDocuments(id, profile.version, stored, now())
+    } catch (error) {
+      // SEC-408: the transaction rolled back, so nothing references the new files.
+      await this.removeFiles(written)
+      throw error
+    }
+    await this.removeFiles(replaced)
+    return "ready"
+  }
+
+  /**
+   * SEC-408: at startup (no generation can be running), remove stored files
+   * named `<uuid>.pdf|docx` that no tailored_document row references, such as
+   * files written by a generation a restart cut off. Other files are left alone.
+   */
+  private async sweepOrphans(): Promise<number> {
+    const root = resolve(this.config.documentStorageDir)
+    let names: string[]
+    try {
+      names = await readdir(root)
+    } catch {
+      return 0
+    }
+    const referenced = await this.repository.referencedStorageNames()
+    const orphans = names.filter((name) => STORAGE_NAME.test(name) && !referenced.has(name))
+    await this.removeFiles(orphans)
+    return orphans.length
+  }
+
+  private async removeFiles(names: readonly string[]): Promise<void> {
+    const root = resolve(this.config.documentStorageDir)
+    await Promise.all(names.map((name) => rm(join(root, name), { force: true }).catch(() => undefined)))
+  }
+
+  async download(id: string, kind: DocumentKindValue, format: DocumentFormatValue): Promise<{ bytes: Buffer; filename: string }> {
+    const application = await this.repository.findApplication(id)
+    if (!application || application.state !== "documents_ready") throw new ApiException("document_not_available")
+    const document = await this.repository.findDocument(id, kind)
+    if (!document) throw new ApiException("document_not_available")
+    const bytes = await readDocumentFile(this.config.documentStorageDir, format === "pdf" ? document.pdf_storage_name : document.docx_storage_name)
+    return { bytes, filename: downloadName(application, kind, format) }
+  }
+
+  async contact(): Promise<CandidateContact> {
+    const row = await this.repository.readContact()
+    return { fullName: row.full_name, lines: row.lines }
+  }
+
+  async updateContact(contact: CandidateContact): Promise<CandidateContact> {
+    await this.repository.updateContact(contact.fullName, contact.lines, this.clock.now())
+    return this.contact()
+  }
+
+  private async contactHeader(): Promise<ContactHeader> {
+    const row = await this.repository.readContact()
+    return { name: row.full_name, lines: row.lines }
+  }
+}
+
+function factsOf(section: StoredSection): Array<[string, string]> {
+  // A section's heading (title, employer, dates) supports its facts' claims too.
+  const heading = [section.title, section.organization, section.period].filter(Boolean).join(", ")
+  return section.facts.map((fact) => [fact.id, heading === "" ? fact.text : `${fact.text}. ${heading}`])
+}
+
+function summaryOf(row: Selectable<ApplicationTable>): ApplicationSummary {
+  return {
+    id: row.id,
+    jobPostingId: row.job_posting_id,
+    company: row.company,
+    roleTitle: row.role_title,
+    requisitionId: row.requisition_id,
+    applicationUrl: row.application_url,
+    state: row.state,
+    careerProfileVersion: row.career_profile_version,
+    blockedDocument: row.blocked_document,
+    blockedClaim: row.blocked_claim,
+    failure: row.failure as ApplicationSummary["failure"],
+    coverLetterStatus: "not_submitted",
+    createdAt: row.created_at.toISOString(),
+    updatedAt: row.updated_at.toISOString(),
+  }
+}
+
+function documentView(row: Selectable<TailoredDocumentTable>, contact: ContactHeader | null): TailoredDocument {
+  const content = row.content as unknown as DocumentContent
+  return {
+    kind: row.kind,
+    careerProfileVersion: row.career_profile_version,
+    createdAt: row.created_at.toISOString(),
+    pdfUrl: documentDownloadPath(row.application_id, row.kind, "pdf"),
+    docxUrl: documentDownloadPath(row.application_id, row.kind, "docx"),
+    previewText: contact === null ? [] : plainTextOf(content, contact),
+  }
+}
+
+function sortKinds<Row extends Selectable<TailoredDocumentTable>>(rows: readonly Row[]): Row[] {
+  return [...rows].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "resume" ? -1 : 1))
+}
+
+function sha256(bytes: Buffer): string {
+  return createHash("sha256").update(bytes).digest("hex")
+}
+
+/** ASCII-only download name, e.g. "Resume - Acme Payments - R-1042.pdf". */
+export function downloadName(application: Pick<ApplicationTable, "company" | "requisition_id">, kind: DocumentKind, format: DocumentFormatValue): string {
+  const label = kind === "resume" ? "Resume" : "Cover letter"
+  const safe = (text: string) =>
+    text
+      .normalize("NFKD")
+      .replace(/[^\x20-\x7e]/g, "")
+      .replace(/["\\/:*?<>|;]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 60)
+  const parts = [label, safe(application.company ?? ""), safe(application.requisition_id)].filter((part) => part !== "")
+  return `${parts.join(" - ")}.${format}`
+}

@@ -1,0 +1,32 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { join, resolve, sep } from "node:path"
+
+export type DocumentFormat = "pdf" | "docx"
+
+/** `<uuid>.pdf|docx`, the only names the server writes or reads. */
+export const STORAGE_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(pdf|docx)$/
+
+/**
+ * Writes a rendered Tailored Document as `<uuid>.pdf|docx` under `directory`:
+ * directory 0700, file 0600, created exclusively. Same rules as stored resumes.
+ */
+export async function storeDocumentFile(directory: string, id: string, format: DocumentFormat, bytes: Buffer): Promise<string> {
+  const name = `${id}.${format}`
+  const target = pathOf(directory, name)
+  await mkdir(resolve(directory), { recursive: true, mode: 0o700 })
+  await writeFile(target, bytes, { flag: "wx", mode: 0o600 })
+  return name
+}
+
+/** Reads a stored document by the name the server chose. Any other name is refused. */
+export async function readDocumentFile(directory: string, name: string): Promise<Buffer> {
+  return readFile(pathOf(directory, name))
+}
+
+function pathOf(directory: string, name: string): string {
+  if (!STORAGE_NAME.test(name)) throw new Error("Invalid document storage name")
+  const root = resolve(directory)
+  const target = resolve(join(root, name))
+  if (!target.startsWith(root + sep)) throw new Error("Invalid document storage name")
+  return target
+}

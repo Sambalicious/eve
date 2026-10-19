@@ -2,6 +2,7 @@
 import * as React from "react"
 import {
   BriefcaseBusiness,
+  FileText,
   LayoutDashboard,
   MessageSquareText,
   Rss,
@@ -45,7 +46,10 @@ function useNavGroups(): { label: string; items: NavItem[] }[] {
     },
     {
       label: "Work",
-      items: [{ title: "Job Postings", url: "/postings", icon: BriefcaseBusiness }],
+      items: [
+        { title: "Job Postings", url: "/postings", icon: BriefcaseBusiness },
+        { title: "Documents", url: "/documents", icon: FileText },
+      ],
     },
     {
       label: "Setup",

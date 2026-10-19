@@ -27,6 +27,9 @@ COPY --from=build --chown=node:node /repo/apps/api/dist ./dist
 # owner-only, so a fresh named volume mounted on it inherits node:node 0700 (QA-F2:
 # without it Docker created the volume root:root 755 and every upload failed EACCES).
 RUN mkdir -p /data/resumes && chown node:node /data/resumes && chmod 0700 /data/resumes
+# Tailored Document storage (DOCUMENT_STORAGE_DIR), same rules as resumes (F-QA4-01:
+# without it /data is root-owned and every generation failed EACCES).
+RUN mkdir -p /data/documents && chown node:node /data/documents && chmod 0700 /data/documents
 # Worker heartbeat directory (SEC-211): owned by the runtime user, not the shared /tmp.
 RUN mkdir -p /app/run && chown node:node /app/run && chmod 0700 /app/run
 USER node

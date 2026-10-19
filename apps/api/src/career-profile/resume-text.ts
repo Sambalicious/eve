@@ -5,6 +5,8 @@ import { promisify } from "node:util"
 
 import type { ResumeMediaType } from "@job-assistant/contracts"
 
+import type { KnownExtractionReason } from "./refusal-reason.js"
+
 /** Below this the file holds no usable text (a scanned image, an empty page). */
 const MIN_TEXT_LENGTH = 40
 /** Well above any resume; bounds the prompt. */
@@ -47,15 +49,8 @@ export const EXTRACTION_LIMITS: ExtractionLimits = {
 
 /** Why extraction gave no text. Safe to log: it never contains file content. */
 export type ExtractionRefusal =
-  | "timeout"
-  | "memory_limit"
-  | "heap_limit"
-  | "startup_timeout"
-  | "output_limit"
-  | "child_failed"
-  | "too_short"
-  | "too_long"
-  | (string & {}) // a parser reason from the child, such as "too_many_pages" or "compression_ratio"
+  | KnownExtractionReason
+  | (string & {}) // a pdf.js exception name from the child; see refusal-reason.ts
 
 export type ExtractionOutcome = Readonly<{ ok: true; text: string }> | Readonly<{ ok: false; reason: ExtractionRefusal }>
 

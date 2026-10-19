@@ -1,0 +1,199 @@
+import { useQuery } from "@tanstack/react-query"
+import { useEffect } from "react"
+import { FileQuestion, TriangleAlert } from "lucide-react"
+import { Link, useLocation, useParams } from "react-router-dom"
+
+import { AppShell } from "@/components/app-shell"
+import { DocumentBlockedAlert, DocumentsViewer } from "@/components/application-record"
+import { EligibilityPanel, MatchPanel } from "@/components/posting-evidence"
+import {
+  applicationCopy,
+  applicationName,
+  applicationQueryOptions,
+  ApplicationStatusBadge,
+  failureCopy,
+  type ApplicationDetail,
+  type DocumentKind,
+} from "@/entities/application"
+import { employmentTypeLabel, EmployerPageLink, jobPostingCopy, jobPostingQueryOptions, UnverifiedLabels } from "@/entities/job-posting"
+import { GenerateDocumentsButton } from "@/features/generate-documents"
+import { hasErrorCode } from "@/shared/api"
+import { formatWatDate } from "@/shared/lib/format-wat"
+import { useDocumentTitle } from "@/shared/lib/use-document-title"
+import { Alert, AlertDescription, AlertTitle } from "@/shared/ui/alert"
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/shared/ui/breadcrumb"
+import { ButtonLink } from "@/shared/ui/button-link"
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/shared/ui/empty"
+import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
+import { Skeleton } from "@/shared/ui/skeleton"
+
+/**
+ * Application detail (`/applications/:applicationId`), the parts slice 4
+ * supports: header (status, dates, "Career Profile version {n}"), Unverified
+ * labels, Eligibility and Match (read from the Job Posting the Application
+ * came from), employment type, and Documents with `#resume` / `#cover-letter`.
+ * Evidence, Answers, Outcomes and "how it was sent" need slices 5 to 7 and
+ * show nothing yet.
+ *
+ * The breadcrumb parent is Job Postings: `/applications` (the history list)
+ * comes with slice 5.
+ */
+export function ApplicationDetailPage() {
+  const { applicationId = "" } = useParams()
+  const query = useQuery({
+    ...applicationQueryOptions(applicationId),
+    retry: (count, error) => !hasErrorCode(error, "not_found") && count < 3,
+  })
+  const app = query.data
+  const name = app ? applicationName(app) : "Application"
+  useDocumentTitle(name)
+
+  if (hasErrorCode(query.error, "not_found")) return <NotFound />
+  return (
+    <AppShell>
+      <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-4 px-4 lg:px-6">
+        <Breadcrumb>
+          <BreadcrumbList>
+            <BreadcrumbItem>
+              <BreadcrumbLink render={<Link to="/documents" />}>{applicationCopy.documentsPageTitle}</BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem className="min-w-0">
+              <BreadcrumbPage className="truncate">{app ? name : "…"}</BreadcrumbPage>
+            </BreadcrumbItem>
+          </BreadcrumbList>
+        </Breadcrumb>
+        {query.isError ? (
+          <LoadErrorAlert onRetry={() => void query.refetch()} />
+        ) : app ? (
+          <ApplicationRecord app={app} />
+        ) : (
+          <div className="flex flex-col gap-3" aria-hidden="true">
+            <Skeleton className="h-8 w-2/3" />
+            <Skeleton className="h-40 w-full" />
+          </div>
+        )}
+      </div>
+    </AppShell>
+  )
+}
+
+function ApplicationRecord({ app }: { app: ApplicationDetail }) {
+  const posting = useQuery(jobPostingQueryOptions(app.jobPostingId))
+  const initialTab = useHashTab()
+  useFocusHash(app.state === "documents_ready")
+  const canGenerate = app.state === "prepared" || app.state === "documents_blocked"
+  return (
+    <>
+      <header className="flex flex-col gap-2">
+        <h1 tabIndex={-1} className="text-2xl font-bold tracking-tight [overflow-wrap:anywhere]">
+          {applicationName(app)}
+        </h1>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+          <ApplicationStatusBadge state={app.state} />
+          {app.careerProfileVersion !== null && <span>{applicationCopy.profileVersion(app.careerProfileVersion)}</span>}
+          <span className="text-muted-foreground">
+            Created <time dateTime={app.createdAt}>{formatWatDate(app.createdAt)}</time>
+          </span>
+          <EmployerPageLink href={app.applicationUrl} />
+        </div>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm sm:max-w-xl">
+          <dt className="text-muted-foreground">{jobPostingCopy.requisitionLabel}</dt>
+          <dd className="min-w-0 font-mono text-[13px] [overflow-wrap:anywhere]">{app.requisitionId}</dd>
+          {posting.data?.employmentType && (
+            <>
+              <dt className="text-muted-foreground">{jobPostingCopy.employmentTypeLabel}</dt>
+              <dd>{employmentTypeLabel[posting.data.employmentType]}</dd>
+            </>
+          )}
+        </dl>
+        {posting.data && posting.data.unverifiedLabels.length > 0 && <UnverifiedLabels labels={posting.data.unverifiedLabels} />}
+      </header>
+      {app.blocked && <DocumentBlockedAlert document={app.blocked.document} claim={app.blocked.claim} />}
+      {app.state === "documents_failed" ? (
+        <FailureAlert app={app} />
+      ) : (
+        canGenerate && <GenerateDocumentsButton applicationId={app.id} isRetry={app.state !== "prepared"} />
+      )}
+      {app.state === "generating" && (
+        <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
+          {applicationCopy.writing}
+        </p>
+      )}
+      {app.state === "prepared" && <p className="text-sm text-muted-foreground">{applicationCopy.noDocumentsYet}</p>}
+      <div className="grid gap-4 xl:grid-cols-12">
+        <div className="flex min-w-0 flex-col gap-4 xl:col-span-7">
+          <DocumentsViewer
+            documents={app.documents}
+            coverLetterStatus={app.coverLetterStatus}
+            initialTab={initialTab}
+            name={applicationName(app)}
+          />
+        </div>
+        <div className="flex min-w-0 flex-col gap-4 xl:col-span-5">
+          {posting.data?.eligibility && <EligibilityPanel eligibility={posting.data.eligibility} />}
+          {posting.data?.match && <MatchPanel match={posting.data.match} />}
+        </div>
+      </div>
+    </>
+  )
+}
+
+/** C-DOC-20 to C-DOC-29 (C-DOC-27 for an unknown reason), with the action each one names. */
+function FailureAlert({ app }: { app: ApplicationDetail }) {
+  const copy = failureCopy(app.failure)
+  return (
+    <Alert>
+      <TriangleAlert aria-hidden="true" />
+      <AlertTitle className="font-normal [overflow-wrap:anywhere]">{copy.line}</AlertTitle>
+      <AlertDescription className="flex flex-col items-start gap-3 text-pretty [&_p:not(:last-child)]:mb-0">
+        {copy.detail && <p>{copy.detail}</p>}
+        {copy.action.kind === "generate" && <GenerateDocumentsButton applicationId={app.id} isRetry />}
+        {copy.action.kind === "link" && (
+          <ButtonLink to={copy.action.to} variant="outline">
+            {copy.action.label}
+          </ButtonLink>
+        )}
+      </AlertDescription>
+    </Alert>
+  )
+}
+
+function useHashTab(): DocumentKind {
+  const { hash } = useLocation()
+  return hash === "#cover-letter" ? "cover_letter" : "resume"
+}
+
+/** With `#resume` or `#cover-letter`, scroll to that section and focus its heading (design-spec Accessibility). */
+function useFocusHash(isReady: boolean) {
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (!isReady || (hash !== "#resume" && hash !== "#cover-letter")) return
+    const heading = document.getElementById(hash.slice(1))
+    heading?.scrollIntoView?.({ block: "start" })
+    heading?.focus()
+  }, [hash, isReady])
+}
+
+function NotFound() {
+  return (
+    <AppShell>
+      <div className="px-4 lg:px-6">
+        <Empty className="border">
+          <EmptyHeader>
+            <EmptyMedia variant="icon" className="size-10 rounded-full">
+              <FileQuestion aria-hidden="true" className="size-6" />
+            </EmptyMedia>
+            <EmptyTitle>
+              <h1 className="text-base font-semibold">{applicationCopy.notFound.title}</h1>
+            </EmptyTitle>
+            <EmptyDescription>{applicationCopy.notFound.text}</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <ButtonLink to="/documents">Back to Documents</ButtonLink>
+          </EmptyContent>
+        </Empty>
+      </div>
+    </AppShell>
+  )
+}

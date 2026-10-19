@@ -68,8 +68,11 @@ services:
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-haiku-5-5}
       MASTRA_TELEMETRY_DISABLED: "1"
       RESUME_STORAGE_DIR: /data/resumes
+      DOCUMENT_STORAGE_DIR: /data/documents
     volumes:
       - resume-data:/data/resumes
+      # Tailored Documents (F-QA4-01); the image creates the directory node:node 0700.
+      - document-data:/data/documents
     ports:
       - "127.0.0.1:${API_HOST_PORT:-3000}:3000"
     depends_on:
@@ -107,3 +110,4 @@ services:
 volumes:
   postgres-data:
   resume-data:
+  document-data:

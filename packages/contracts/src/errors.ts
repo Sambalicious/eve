@@ -30,6 +30,10 @@ export const apiErrorCodeSchema = z.enum([
   "job_link_invalid",
   "job_source_not_verified",
   "job_source_unavailable",
+  // v1.5.0: slice 4 Tailored Documents
+  "application_not_eligible",
+  "contact_details_missing",
+  "document_not_available",
 ])
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>
 
