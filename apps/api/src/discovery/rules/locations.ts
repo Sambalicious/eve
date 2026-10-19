@@ -41,6 +41,16 @@ export function countriesIn(folded: string): string[] {
   return [...new Set(found.map(([, country]) => country))]
 }
 
+/** The country whose name or city begins `folded` (lower case), or null. "react server components" is null. */
+export function countryAtStart(folded: string): string | null {
+  for (const [country, names] of PLACES) {
+    for (const name of names) {
+      if (new RegExp(`^${escape(name)}([^a-z]|$)`).test(folded)) return country
+    }
+  }
+  return null
+}
+
 export function isExcludedCountry(country: string): boolean {
   return EXCLUDED_RELOCATION_COUNTRIES.includes(country)
 }

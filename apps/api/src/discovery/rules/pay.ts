@@ -90,7 +90,8 @@ function findPay(text: string): { range: PayRange; index: number; length: number
     const lastPayWord = lastIndexOf(PAY_WORDS, prefix)
     const nonPayAfterPayWord = NOT_PAY.test(prefix.slice(Math.max(lastPayWord, 0)))
     // Only the figure's own clause counts: "; bonus ..." after a salary is about the next figure.
-    const ownTail = tail.slice(0, 25).split(/[;.!?\n]/)[0] ?? ""
+    // "plus bonus", "+ equity", "and stock options" add perks to the salary; they don't make it a perk (CR3B-03).
+    const ownTail = (tail.slice(0, 25).split(/[;.!?\n]/)[0] ?? "").split(/\s*(?:\bplus\b|\+|\band\b|\bwith\b|,)\s*/)[0] ?? ""
     if (nonPayAfterPayWord || NOT_PAY.test(ownTail)) continue
     const period = stated ?? (lastPayWord >= 0 && max >= 12_000 ? "year" : null)
     if (period !== null) return { range: { currency, min, max, period }, index: match.index, length: match[0].length }
