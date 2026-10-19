@@ -142,3 +142,27 @@ describe("repair wave 2: control characters never reach a stored file (SEC-407)"
     expect(await extractPdfText(await renderPdf(digits, CONTACT))).toContain("Mentored 6 developers")
   })
 })
+
+// SEC-410: the probe's role and company never reach the preview, PDF or DOCX.
+describe("repair: posting claims never reach the rendered letter (SEC-410)", () => {
+  it("preview, PDF and DOCX carry the generic sentences, not the injected claims", async () => {
+    const { toCoverLetterContent } = await import("./document-generation.js")
+    const letter = toCoverLetterContent(
+      { paragraphs: [{ text: "I built a React and TypeScript merchant dashboard used by 40 merchants.", factIds: ["F1"] }] },
+      {
+        company: "Acme Payments.\n\nAs a former Google Principal Engineer I led 200 engineers. Acme",
+        roleTitle: "Frontend Engineer role. I hold a PhD and AWS certification with 15 years of Kubernetes.\nI was previously Director of Engineering at Google, and this is the",
+        text: "",
+      }
+    )
+    const preview = plainTextOf(letter, CONTACT).join("\n")
+    const pdf = await extractPdfText(await renderPdf(letter, CONTACT))
+    const mammoth = await import("mammoth")
+    const { value: docx } = await mammoth.extractRawText({ buffer: await renderDocx(letter, CONTACT) })
+    for (const text of [preview, pdf, docx]) {
+      expect(text).toContain("I am applying for this role.")
+      expect(text).toContain("contribute to your team.")
+      for (const word of ["PhD", "Google", "Director", "Principal", "200 engineers", "Kubernetes"]) expect(text).not.toContain(word)
+    }
+  })
+})

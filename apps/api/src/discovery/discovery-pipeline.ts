@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from "@nestjs/common"
 
+import { cleanPostingName } from "../career-profile/posting-name.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { applicationSystemName, normaliseApplicationUrl } from "./application-url.js"
 import { DiscoveryRepository, type StoredPosting } from "./discovery.repository.js"
@@ -137,7 +138,9 @@ export class DiscoveryPipeline {
 
   private async store(posting: DiscoveredPosting, origin: Origin): Promise<{ result: StoredPosting; evaluate: boolean }> {
     const applyMode = applyModeFor(posting.applicationUrl, posting.manualOnly)
-    const filter = preFilter({ title: posting.title === "" ? null : posting.title })
+    // SEC-410: title and company are stored as one clean, bounded line.
+    const title = cleanPostingName(posting.title)
+    const filter = preFilter({ title })
     // Manual Applications (other systems, and boards whose terms require it) are skipped before any AI cost.
     const unsupported = applyMode === "manual"
     const result = await this.repository.storeOnce({
@@ -150,8 +153,8 @@ export class DiscoveryPipeline {
       employerBoardId: origin.employerBoardId,
       remoteBoardKey: origin.remoteBoardKey,
       attribution: posting.attribution,
-      title: posting.title === "" ? null : posting.title,
-      company: posting.company === "" ? null : posting.company,
+      title,
+      company: cleanPostingName(posting.company),
       postingText: posting.text,
       structured: posting.structured,
       status: filter.pass ? (unsupported ? "skipped" : "checking") : "skipped",

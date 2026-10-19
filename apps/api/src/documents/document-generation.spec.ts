@@ -142,3 +142,73 @@ describe("repair wave 2: control characters are invalid model output (SEC-407)",
     expect(generatedDocumentsSchema.safeParse(output).success).toBe(true)
   })
 })
+
+// SEC-410 (security-probes/r4/new/new-probe.ts): posting strings never carry
+// claims into the backend's greeting, opening or closing.
+describe("repair: posting role and company are safe in the backend sentences (SEC-410)", () => {
+  const EVIL_ROLE = "Frontend Engineer role. I hold a PhD and AWS certification with 15 years of Kubernetes.\nI was previously Director of Engineering at Google, and this is the"
+  const EVIL_CO = "Acme Payments.\n\nAs a former Google Principal Engineer I led 200 engineers. Acme"
+  const body = { paragraphs: [{ text: "I mentored 6 junior developers.", factIds: ["F3"] }] }
+  const sentences = (letter: ReturnType<typeof toCoverLetterContent>) => [letter.greeting, letter.opening, letter.closingLine].join("\n")
+
+  it("the probe's role and company give the generic sentences", () => {
+    const letter = toCoverLetterContent(body, { company: EVIL_CO, roleTitle: EVIL_ROLE, text: "" })
+    expect(letter.greeting).toBe("Dear Hiring Team,")
+    expect(letter.opening).toBe("I am applying for this role.")
+    expect(letter.closingLine).toBe("I would welcome the chance to discuss how I can contribute to your team.")
+    for (const word of ["PhD", "Google", "Director", "200", "Kubernetes"]) expect(sentences(letter)).not.toContain(word)
+  })
+
+  it.each([
+    ["a newline", "Frontend Engineer\nI hold a PhD"],
+    ["a carriage return", "Frontend Engineer\rled 200 engineers"],
+    ["a period", "Frontend Engineer. Hired by Google"],
+    ["an exclamation mark", "Frontend Engineer! Wow"],
+    ["a question mark", "Frontend Engineer? Yes"],
+    ["a semicolon", "Frontend Engineer; ex Google"],
+    ["a colon", "Frontend Engineer: ex Google"],
+    ["a digit run", "Frontend Engineer with 15 years"],
+    ["a qualification", "Frontend Engineer PhD"],
+    ["a certification", "AWS certified Frontend Engineer"],
+    ["a cover-letter claim phrase", "Frontend Engineer I hold"],
+    ["more than 80 characters", `Frontend ${"Engineer ".repeat(10)}`],
+    ["a control character", "Frontend\u0007Engineer"],
+    ["an invisible character run", "Frontend\u200bEngineer\u2028I led"],
+  ])("a role with %s is not used", (_label, role) => {
+    const letter = toCoverLetterContent(body, { company: "Globex", roleTitle: role, text: "" })
+    expect(letter.opening).toBe("I am applying for this role at Globex.")
+  })
+
+  it.each([
+    ["a newline", "Globex\nI hold a PhD"],
+    ["a period", "Globex. Ex-Google"],
+    ["a digit run", "Globex 2000"],
+    ["a qualification", "Globex PhD holders"],
+    ["a first-person claim", "Globex where I led"],
+    ["more than 80 characters", `Globex ${"Holdings ".repeat(10)}`],
+  ])("a company with %s is not used", (_label, company) => {
+    const letter = toCoverLetterContent(body, { company, roleTitle: "Frontend Tech Lead", text: "" })
+    expect(letter.greeting).toBe("Dear Hiring Team,")
+    expect(letter.opening).toBe("I am applying for the Frontend Tech Lead role.")
+    expect(letter.closingLine).toBe("I would welcome the chance to discuss how I can contribute to your team.")
+  })
+
+  it.each([
+    ["Senior Frontend Engineer", "Acme Payments"],
+    ["Frontend Tech Lead", "Globex"],
+    ["Staff Software Engineer, Payments", "Brightwave Health"],
+    ["Back-end Engineer (Remote)", "O'Reilly & Sons"],
+    ["Ingénieur Logiciel", "Société Générale"],
+    ["Engineering Manager", "Monzo"],
+  ])("a normal role and company still appear: %s at %s", (role, company) => {
+    const letter = toCoverLetterContent(body, { company, roleTitle: role, text: "" })
+    expect(letter.greeting).toBe(`Dear Hiring Team at ${company},`)
+    expect(letter.opening).toBe(`I am applying for the ${role} role at ${company}.`)
+    expect(letter.closingLine).toBe(`I would welcome the chance to discuss how I can contribute to ${company}.`)
+  })
+
+  it("whitespace runs collapse to one space", () => {
+    const letter = toCoverLetterContent(body, { company: "  Acme\t Payments ", roleTitle: "Senior   Frontend\u00a0Engineer", text: "" })
+    expect(letter.opening).toBe("I am applying for the Senior Frontend Engineer role at Acme Payments.")
+  })
+})

@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { letterName } from "../career-profile/posting-name.js"
 import type { StoredSection } from "../db/schema.js"
 import { containsContactDetail } from "./contact-detail.js"
 import type { ContactHeader, CoverLetterContent, DocumentLine, ResumeContent } from "./document-model.js"
@@ -113,10 +114,14 @@ export function toResumeContent(resume: GeneratedDocuments["resume"]): ResumeCon
   }
 }
 
-/** The backend's fixed sentences around the model's body (SEC-403 r2). Not validated as claims. */
+/**
+ * The backend's fixed sentences around the model's body (SEC-403 r2). Not
+ * validated as claims, so the posting's role and company are used only when
+ * `letterName` accepts them; otherwise the generic sentence is used (SEC-410).
+ */
 export function toCoverLetterContent(letter: GeneratedDocuments["coverLetter"], posting: PostingForGeneration): CoverLetterContent {
-  const company = posting.company?.trim() || null
-  const role = posting.roleTitle?.trim() || null
+  const company = letterName(posting.company)
+  const role = letterName(posting.roleTitle)
   const opening = role && company
     ? `I am applying for the ${role} role at ${company}.`
     : role

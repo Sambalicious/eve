@@ -123,7 +123,28 @@ export const OPENING_WORDS: ReadonlySet<string> = new Set([
   // Openers that describe rather than name: "Skilled in …", "Experienced in …",
   // "Responsible for …", "Joined …", "Promoted to …" (what follows still has to match).
   "skilled", "experienced", "proficient", "familiar", "fluent", "certified", "responsible", "joined", "promoted",
+  // F-QA4-07 (2026-10-19): sentence openers in cover-letter prose. Possessives and
+  // pronouns, and discourse adverbs. None is a title, employer, skill or
+  // qualification; every later capitalised word in the sentence is still a claim.
+  "my", "our", "their", "its", "we", "it", "they", "there", "here", "what", "which", "when", "where",
+  "earlier", "recently", "notably", "ultimately", "previously", "additionally", "together", "today", "most",
+  "currently", "later", "now", "finally", "overall", "initially", "subsequently", "meanwhile", "however",
+  "moreover", "furthermore", "similarly", "likewise", "besides", "still", "yet", "so", "but", "because",
+  "although", "though", "outside", "beyond", "beside", "throughout", "within", "through", "alongside",
 ])
+
+/**
+ * F-QA4-07: a sentence-initial gerund is exempt only when it restates a verb from
+ * the cited facts ("Mentoring …" citing "Mentored 6 engineers"). The verb must be
+ * on OPENING_WORDS, so "Managing" or "Architecting" without that verb in the facts
+ * is still a claim.
+ */
+function restatesSupportedVerb(word: string, support: ReadonlySet<string>): boolean {
+  if (!word.endsWith("ing") || word.length < 6) return false
+  const stem = word.slice(0, -3)
+  for (const verb of support) if (verb !== word && verb.startsWith(stem) && OPENING_WORDS.has(verb)) return true
+  return false
+}
 
 const PRESENT = "present"
 const NUMBER_WORD = new RegExp(
@@ -149,13 +170,21 @@ type Claim = Readonly<{ value: string; isWord: boolean; capitalised: boolean; ac
  * ("10 years of kubernetes", "staff engineer", "certified"). Capitalised words
  * and numbers are claims anyway; this list only closes the lower-case gap.
  */
-export const DOCUMENT_CLAIM_WORDS: ReadonlySet<string> = new Set([
-  // Titles and seniority.
+/** Titles and seniority words: claims in a document line. */
+export const TITLE_WORDS: ReadonlySet<string> = new Set([
   "staff", "principal", "lead", "senior", "junior", "head", "director", "manager", "vp", "cto", "ceo", "founder",
   "architect", "intern", "chief", "president",
-  // Qualifications.
+])
+
+/** Qualification words: claims in a document line, and never part of a role or employer name (SEC-410). */
+export const QUALIFICATION_WORDS: ReadonlySet<string> = new Set([
   "certified", "certification", "certificate", "degree", "bachelor", "bachelors", "master", "masters", "phd",
   "doctorate", "bsc", "msc", "mba", "diploma", "licensed",
+])
+
+export const DOCUMENT_CLAIM_WORDS: ReadonlySet<string> = new Set([
+  ...TITLE_WORDS,
+  ...QUALIFICATION_WORDS,
   // Skills and tools commonly written in lower case.
   "kubernetes", "k8s", "docker", "terraform", "ansible", "aws", "gcp", "azure", "rust", "golang", "go", "python",
   "java", "kotlin", "swift", "scala", "ruby", "rails", "php", "laravel", "django", "flask", "c++", "c#", "dotnet",
@@ -174,10 +203,20 @@ export function factClaimsMissing(fact: string, quote: string, options: { docume
     if (!claim.capitalised) return false
     // At a sentence start or after a colon, only a listed opening word or a generic
     // section label ("Skills: React") is exempt (SEC-213).
-    const exemptOpener = OPENING_WORDS.has(claim.value) || GENERIC_SECTION_WORDS.has(claim.value)
+    const exemptOpener = OPENING_WORDS.has(claim.value) || GENERIC_SECTION_WORDS.has(claim.value) || restatesSupportedVerb(claim.value, support)
     return !(claim.sentenceStart && !claim.acronymLike && exemptOpener)
   })
   return missing(claims.map((claim) => claim.value), support)
+}
+
+/** True when the text states a number, a count, a month or a date range in any form claim-check reads (SEC-410). */
+export function statesNumber(text: string): boolean {
+  return tokenise(text).some((claim) => !claim.isWord)
+}
+
+/** The claim-check words of `text`, lower case, after its normalisation (SEC-410). */
+export function claimWords(text: string): string[] {
+  return tokenise(text).filter((claim) => claim.isWord).map((claim) => claim.value)
 }
 
 /** Claims in a section heading that its quote does not support. Empty means keep. */

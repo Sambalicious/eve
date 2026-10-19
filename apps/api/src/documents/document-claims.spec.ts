@@ -265,3 +265,74 @@ describe("repair wave 2: more number forms and small capitals (SEC-405, SEC-406)
     expect(validateDocument(resume(text, ["F1"]), FACTS)).toMatchObject({ ok: false })
   })
 })
+
+// F-QA4-07 (qa-report.r4.md, logs/qa/r4-false-blocks.json): a capitalised first
+// word that carries no claim must not block a natural body line. Facts and lines
+// are QA's realistic CV (qa-e2e/fixtures.mts realCvReply, run4.mts R4-N), with the
+// section heading appended as documents.service factsOf does.
+describe("repair: natural sentence openers in cover-letter body lines (F-QA4-07)", () => {
+  const PAYSTACK = "Staff Software Engineer, Paystack-like Payments Ltd, Jun 2021 – Present"
+  const QA_FACTS = new Map([
+    ["M14", `Led the migration of 14 services from Heroku to AWS ECS, cutting hosting costs by 31%. ${PAYSTACK}`],
+    ["WH", `Designed an idempotent webhook pipeline handling about 2.5 million events per day. ${PAYSTACK}`],
+    ["MEN", `Mentored 6 engineers, 3 of whom were promoted to senior within 18 months. ${PAYSTACK}`],
+    ["P95", "Reduced p95 latency from 820 ms to 190 ms with Redis caching and query tuning. Senior Backend Engineer, Kobo Logistics, Mar 2018 – May 2021"],
+    ["SHIP", "Shipped React and Node.js features for US fintech clients. Software Engineer, Andela, 2015–2018"],
+    ["SK", "TypeScript, Go, Node.js, React, PostgreSQL, Redis, Kafka. Skills"],
+    ["BENG", "BEng Electrical Engineering, Second Class Upper. BEng Electrical Engineering, Obafemi Awolowo University, 2010–2015"],
+    ["AWS", "AWS Certified Solutions Architect – Associate, 2022. Certifications"],
+  ])
+  const TB = { employer: "Brightwave Health", roleTitle: "Senior Frontend Engineer" }
+  const letter = (text: string, factIds: string[]): CoverLetterContent => ({
+    kind: "cover_letter",
+    greeting: "Dear Hiring Team at Brightwave Health,",
+    opening: "I am applying for the Senior Frontend Engineer role at Brightwave Health.",
+    paragraphs: [{ text, factIds }],
+    closingLine: "I would welcome the chance to discuss how I can contribute to Brightwave Health.",
+    closing: "Kind regards,",
+  })
+
+  it.each([
+    // QA's 8 realistic lines (3 were blocked on d95ee20).
+    ["My strongest work has been in payments infrastructure, where I led the migration of 14 services from Heroku to AWS ECS.", "M14"],
+    ["I care about reliability: I designed an idempotent webhook pipeline handling about 2.5 million events per day.", "WH"],
+    ["Mentoring matters to me; I mentored 6 engineers and 3 were promoted to senior within 18 months.", "MEN"],
+    ["I enjoy hard performance problems, and I cut p95 latency from 820 ms to 190 ms with Redis caching and query tuning.", "P95"],
+    ["Earlier, I shipped React and Node.js features for US fintech clients.", "SHIP"],
+    ["I work across TypeScript, Go, Node.js, React, PostgreSQL, Redis and Kafka.", "SK"],
+    ["I hold a BEng in Electrical Engineering, Second Class Upper.", "BENG"],
+    ["I am an AWS Certified Solutions Architect – Associate (2022).", "AWS"],
+    // QA's wider probe openers.
+    ["Recently, I led the migration of 14 services from Heroku to AWS ECS.", "M14"],
+    ["Most recently, I led the migration of 14 services from Heroku to AWS ECS.", "M14"],
+    ["Notably, I reduced p95 latency from 820 ms to 190 ms.", "P95"],
+    ["Ultimately, 3 of the 6 engineers I mentored were promoted to senior.", "MEN"],
+    ["My proudest result: I cut p95 latency from 820 ms to 190 ms.", "P95"],
+    ["Previously, I shipped React and Node.js features for US fintech clients.", "SHIP"],
+    ["Our webhook pipeline handled about 2.5 million events per day.", "WH"],
+    ["This pipeline handled about 2.5 million events per day.", "WH"],
+    ["During that time I mentored 6 engineers.", "MEN"],
+  ])("passes: %s", (text, factId) => {
+    expect(validateDocument(letter(text, [factId]), QA_FACTS, TB)).toEqual({ ok: true })
+  })
+
+  it.each([
+    // A capitalised word after the first word is still a claim.
+    ["My Google team led the migration of 14 services from Heroku to AWS ECS.", "M14", ["google"]],
+    ["Recently, Google hired me after I led the migration of 14 services.", "M14", ["google"]],
+    ["Earlier, as Head of Engineering, I shipped React and Node.js features.", "SHIP", ["head", "engineering"]],
+    ["Mentoring at Stripe, I mentored 6 engineers.", "MEN", ["stripe"]],
+    ["Notably, I was promoted to Director within 18 months.", "MEN", ["director"]],
+    ["Our CTO role: I led the migration of 14 services.", "M14", ["cto"]],
+    // Titles and employers are never openers, and lower-case title words stay claims.
+    ["Director of the migration of 14 services from Heroku to AWS ECS.", "M14", ["director"]],
+    ["Stripe engineers and I led the migration of 14 services.", "M14", ["stripe"]],
+    ["Principal work: I led the migration of 14 services.", "M14", ["principal"]],
+    ["Ultimately, as a principal engineer I led the migration of 14 services.", "M14", ["principal"]],
+    // A gerund only restates its own fact's verb: "Kubernetesing" or "Managing" are claims.
+    ["Managing 6 engineers, I mentored them.", "MEN", ["managing"]],
+    ["Architecting the webhook pipeline, I designed it.", "WH", ["architecting"]],
+  ])("blocked: %s", (text, factId, unsupported) => {
+    expect(validateDocument(letter(text, [factId]), QA_FACTS, TB)).toMatchObject({ ok: false, reason: "unsupported_claim", unsupported })
+  })
+})
