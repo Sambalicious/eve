@@ -1,3 +1,4 @@
+import { isWebUrl } from "../application-url.js"
 import type { EmploymentType, StructuredFields } from "../rules/eligibility.js"
 
 /** One posting as a Job Source reports it, before it is stored or evaluated. */
@@ -53,6 +54,28 @@ export function decodeEntities(text: string): string {
     .replace(/&quot;/g, '"')
     .replace(/&#39;|&apos;/g, "'")
     .replace(/&nbsp;/g, " ")
-    .replace(/&#(\d+);/g, (_m, code: string) => String.fromCodePoint(Number.parseInt(code, 10)))
+    .replace(/&#(\d{1,10});/g, (_m, code: string) => codePoint(Number.parseInt(code, 10)))
+    .replace(/&#x([0-9a-f]{1,8});/gi, (_m, code: string) => codePoint(Number.parseInt(code, 16)))
     .replace(/&amp;/g, "&")
+}
+
+/** A character for a numeric reference; out-of-range values and surrogates become U+FFFD instead of throwing (SEC-304). */
+function codePoint(value: number): string {
+  const valid = Number.isInteger(value) && value >= 0 && value <= 0x10ffff && !(value >= 0xd800 && value <= 0xdfff)
+  return valid ? String.fromCodePoint(value) : "\uFFFD"
+}
+
+/**
+ * Keeps only postings whose application, apply and attribution URLs are http(s)
+ * (SEC-301). One bad posting is dropped; the rest of the board is kept.
+ */
+export function onlyWebUrls(postings: readonly DiscoveredPosting[]): DiscoveredPosting[] {
+  return postings.filter(
+    (posting) => isWebUrl(posting.applicationUrl) && isWebUrl(posting.applyUrl) && (posting.attribution === null || isWebUrl(posting.attribution.url))
+  )
+}
+
+/** The first http(s) URL among the candidates, or undefined. */
+export function firstWebUrl(...candidates: ReadonlyArray<string | null | undefined>): string | undefined {
+  return candidates.find((candidate): candidate is string => typeof candidate === "string" && isWebUrl(candidate))
 }

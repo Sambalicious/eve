@@ -59,7 +59,19 @@ export type EligibilityDecision = Readonly<{
 }>
 
 const RELOCATION = /\b(relocat(e|ion|ing)|must (move|be willing to move) to|move to|moving to)\b/
-const REMOTE = /\b(remote|work from (home|anywhere)|distributed|home[- ]based)\b/
+/** A positive remote statement. "Distributed systems" or "remote" inside a negation is not one. */
+const REMOTE = /\b(remote|work from (home|anywhere)|fully distributed|distributed (team|company)|home[- ]based)\b/
+/** Onsite and office floors that win over any remote reading (SEC-302). */
+const ONSITE = [
+  /\b(not|isn't|is not|no)( a| an)? (fully )?remote\b/,
+  /\bremote (work )?(is )?not (possible|available|offered|an option)\b/,
+  /\b(on-?site|in-?person|in the office|in office|office-based|office based)\b/,
+  /\b\d+ days? (a|per) week\b/,
+  /\bdays? (a|per) week in\b/,
+  /\bbased (in|at|out of) (our|the) [a-z .'-]*office\b/,
+  /\b(our|the) [a-z .'-]+ office\b(?! (is|are) optional)/,
+  /\b[a-z]+ office, \d/,
+]
 const NIGERIA = /\b(nigeria|nigerian|lagos|abuja)\b/
 const NIGERIA_REFUSED = [
   /\b(cannot|can't|can ?not|unable to|do not|don't|not able to|won't|will not) (hire|employ|accept|consider)\b[^.;]*\b(nigeria|lagos)\b/,
@@ -148,10 +160,21 @@ function findRelocation(sentences: readonly string[], structured: StructuredFiel
   return null
 }
 
+/**
+ * Remote or not, decided in code (SEC-302). Structured board fields come first.
+ * Then any onsite or office floor in the text means not remote, whatever the
+ * model says. Otherwise a positive remote statement in the text makes it
+ * remote. The model can only narrow: "onsite" or "relocation" turns a remote
+ * reading off, and "remote" alone never turns one on. Hybrid with office days
+ * counts as onsite for sponsorship.
+ */
 function isRemote(input: EligibilityInput): boolean {
   if (input.structured.workplace === "remote") return true
   if (input.structured.workplace !== null) return false
-  return REMOTE.test(foldForKeywords(input.postingText)) || input.facts.workArrangement === "remote"
+  const sentences = sentencesOf(input.postingText).map(foldForKeywords)
+  if (sentences.some((sentence) => ONSITE.some((pattern) => pattern.test(sentence)))) return false
+  if (input.facts.workArrangement === "onsite" || input.facts.workArrangement === "relocation") return false
+  return sentences.some((sentence) => REMOTE.test(sentence))
 }
 
 function locationForRelocation(relocation: Relocation): RuleOutcome {

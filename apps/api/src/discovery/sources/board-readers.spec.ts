@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
 import { readEmployerBoard } from "./ats-readers.js"
 import { lookUpAtsPosting } from "./ats-lookup.js"
 import { BoardReadError, createBoardHttp } from "./board-http.js"
+import { decodeEntities, htmlToText } from "./discovered-posting.js"
 import { readRemoteBoard, resolveThroughAts } from "./remote-boards.js"
 
 const server = setupServer()
@@ -246,5 +247,86 @@ describe("remote boards", () => {
 describe("MSW guard", () => {
   it("an unmocked board request fails instead of reaching the network", async () => {
     await expect(boardHttp.getJson("https://api.ashbyhq.com/posting-api/job-board/not-mocked")).rejects.toBeInstanceOf(BoardReadError)
+  })
+})
+
+describe("repair wave 2: unsafe URLs and bad entities (SEC-301, SEC-304)", () => {
+  it.each(["data:text/html,<script>alert(1)</script>", "javascript:alert(1)", "file:///etc/passwd", "ftp://jobs.example/1"])(
+    "a Himalayas posting whose applicationLink is %s is dropped, the rest kept",
+    async (link) => {
+      server.use(
+        http.get("https://himalayas.app/jobs/api", () =>
+          HttpResponse.json({
+            jobs: [
+              { title: "Bad", companyName: "Evil", applicationLink: link },
+              { title: "Good", companyName: "Fine", applicationLink: "https://himalayas.app/companies/fine/jobs/good" },
+            ],
+          })
+        )
+      )
+      const postings = await readRemoteBoard(boardHttp, "himalayas")
+      expect(postings.map((posting) => posting.title)).toEqual(["Good"])
+    }
+  )
+
+  it("a Remote OK posting with a data: url is dropped", async () => {
+    server.use(
+      http.get("https://remoteok.com/api", () =>
+        HttpResponse.json([
+          { legal: "notice" },
+          { id: "1", position: "Bad", company: "Evil", url: "data:text/html,x" },
+          { id: "2", position: "Good", company: "Fine", url: "https://remoteok.com/remote-jobs/2" },
+        ])
+      )
+    )
+    expect((await readRemoteBoard(boardHttp, "remoteok")).map((posting) => posting.title)).toEqual(["Good"])
+  })
+
+  it("a Greenhouse job with a javascript: absolute_url is dropped", async () => {
+    server.use(
+      http.get("https://boards-api.greenhouse.io/v1/boards/evil/jobs", () =>
+        HttpResponse.json({
+          jobs: [
+            { id: 1, title: "Bad", absolute_url: "javascript:alert(1)" },
+            { id: 2, title: "Good", absolute_url: "https://boards.greenhouse.io/evil/jobs/2" },
+          ],
+        })
+      )
+    )
+    const postings = await readEmployerBoard(boardHttp, { company: "Evil", applicationSystem: "greenhouse", boardToken: "evil" })
+    expect(postings.map((posting) => posting.title)).toEqual(["Good"])
+  })
+
+  it("a Lever job with a data: applyUrl keeps its https hostedUrl as the apply link", async () => {
+    server.use(
+      http.get("https://api.lever.co/v0/postings/evil", () =>
+        HttpResponse.json([{ id: "a", text: "Job", hostedUrl: "https://jobs.lever.co/evil/a", applyUrl: "data:text/html,x" }])
+      )
+    )
+    const [posting] = await readEmployerBoard(boardHttp, { company: "Evil", applicationSystem: "lever", boardToken: "evil" })
+    expect(posting?.applyUrl).toBe("https://jobs.lever.co/evil/a")
+  })
+
+  it.each(["&#99999999;", "&#55296;", "&#x110000;", "&#xD800;"])("an out-of-range character reference %s does not throw", (entity) => {
+    expect(htmlToText(`a ${entity} b`)).toBe("a \uFFFD b")
+  })
+
+  it("a valid hex reference is decoded", () => {
+    expect(decodeEntities("caf&#xE9; &#233;")).toBe("café é")
+  })
+
+  it("a bad entity in one Greenhouse job keeps the rest of the board", async () => {
+    server.use(
+      http.get("https://boards-api.greenhouse.io/v1/boards/ent/jobs", () =>
+        HttpResponse.json({
+          jobs: [
+            { id: 1, title: "Odd", absolute_url: "https://boards.greenhouse.io/ent/jobs/1", content: "x &#99999999; y" },
+            { id: 2, title: "Fine", absolute_url: "https://boards.greenhouse.io/ent/jobs/2", content: "ok" },
+          ],
+        })
+      )
+    )
+    const postings = await readEmployerBoard(boardHttp, { company: "Ent", applicationSystem: "greenhouse", boardToken: "ent" })
+    expect(postings.map((posting) => posting.title)).toEqual(["Odd", "Fine"])
   })
 })

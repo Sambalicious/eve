@@ -2,7 +2,15 @@ import { z } from "zod"
 
 import { type AtsLocator, locateAts, normaliseApplicationUrl } from "../application-url.js"
 import { type BoardHttp, BoardReadError } from "./board-http.js"
-import { type DiscoveredPosting, EMPTY_STRUCTURED, decodeEntities, employmentTypeFrom, htmlToText } from "./discovered-posting.js"
+import {
+  type DiscoveredPosting,
+  EMPTY_STRUCTURED,
+  decodeEntities,
+  employmentTypeFrom,
+  firstWebUrl,
+  htmlToText,
+  onlyWebUrls,
+} from "./discovered-posting.js"
 import { joinText, payFrom, readEmployerBoard } from "./ats-readers.js"
 
 /**
@@ -15,9 +23,13 @@ export async function lookUpAtsPosting(http: BoardHttp, url: string): Promise<Di
   const locator = locateAts(url)
   if (!locator) return null
   try {
-    if (locator.system === "greenhouse") return await greenhouseJob(http, locator)
-    if (locator.system === "lever") return await leverJob(http, locator)
-    return await ashbyJob(http, locator)
+    const posting =
+      locator.system === "greenhouse"
+        ? await greenhouseJob(http, locator)
+        : locator.system === "lever"
+          ? await leverJob(http, locator)
+          : await ashbyJob(http, locator)
+    return posting && onlyWebUrls([posting]).length === 1 ? posting : null
   } catch (error) {
     if (error instanceof BoardReadError && error.reason === "http_status" && error.status === 404) return null
     throw error
@@ -36,7 +48,7 @@ export function findAtsUrl(text: string): string | null {
 const greenhouseJobSchema = z.object({
   id: z.number(),
   title: z.string(),
-  absolute_url: z.string().url(),
+  absolute_url: z.string(),
   requisition_id: z.string().nullish(),
   content: z.string().nullish(),
   location: z.object({ name: z.string().nullish() }).nullish(),
@@ -74,8 +86,8 @@ async function greenhouseJob(http: BoardHttp, locator: AtsLocator): Promise<Disc
 const leverJobSchema = z.object({
   id: z.string(),
   text: z.string(),
-  hostedUrl: z.string().url(),
-  applyUrl: z.string().url().nullish(),
+  hostedUrl: z.string(),
+  applyUrl: z.string().nullish(),
   workplaceType: z.string().nullish(),
   descriptionPlain: z.string().nullish(),
   additionalPlain: z.string().nullish(),
@@ -94,7 +106,7 @@ async function leverJob(http: BoardHttp, locator: AtsLocator): Promise<Discovere
   return {
     applicationUrl: normaliseApplicationUrl(job.hostedUrl),
     requisitionId: job.id,
-    applyUrl: job.applyUrl ?? job.hostedUrl,
+    applyUrl: firstWebUrl(job.applyUrl, job.hostedUrl) ?? job.hostedUrl,
     title: job.text,
     company: locator.board,
     text: joinText(job.text, location ? `Location: ${location}` : null, job.descriptionPlain ?? null, lists, job.additionalPlain ?? null),

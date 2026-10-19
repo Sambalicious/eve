@@ -1,23 +1,20 @@
 import { type RuleOutcome, foldForKeywords, sentencesOf } from "./rule-result.js"
 
 /**
- * AC 4.7 keyword floor. Judged by the employer's business, never the role title,
- * so "Gamified Learning" in a title does not match. A match on the model's
- * business summary or in a sentence that describes the employer violates,
- * whatever else the model said.
+ * AC 4.7 keyword floor. A match on the model's business summary, or any
+ * sentence of the posting text with one of these terms, violates whatever the
+ * model said (SEC-303). The terms name a business, not a role feature, so
+ * "Gamified Learning" or "gaming" alone does not match.
  */
 const EXCLUDED_BUSINESS: readonly RegExp[] = [
-  /\badult (content|entertainment|video|site)s?\b/,
+  /\badult (content|entertainment|video|site|films?|streaming)s?\b/,
   /\bporn(ography|ographic)?\b/,
   /\b(video ?games?|mobile games?|game studio|games studio|gaming (platform|company|studio))\b/,
   /\bonline gaming\b/,
   /\besports?\b/,
   /\b(casino|igaming|i-gaming|gambling|lottery|slot games?|poker)\b/,
-  /\b(sports ?betting|betting|bookmaker|sportsbook|wagering)\b/,
+  /\b(sports ?betting|betting|bookmaker|sportsbook|wager(s|ing|ed)?|bets)\b/,
 ]
-
-/** Phrases that mark a sentence as describing the employer, not the role. */
-const EMPLOYER_SENTENCE = /\b(we are|we're|is an?|is the|company|our (platform|business|products?|studio)|builds|operates|headquarter)/
 
 export function evaluateIndustry(input: Readonly<{
   postingText: string
@@ -36,8 +33,7 @@ export function evaluateIndustry(input: Readonly<{
 
 function employerSentenceMatch(text: string): string | null {
   for (const sentence of sentencesOf(text)) {
-    const folded = foldForKeywords(sentence)
-    if (EXCLUDED_BUSINESS.some((pattern) => pattern.test(folded)) && EMPLOYER_SENTENCE.test(folded)) return sentence
+    if (EXCLUDED_BUSINESS.some((pattern) => pattern.test(foldForKeywords(sentence)))) return sentence
   }
   return null
 }

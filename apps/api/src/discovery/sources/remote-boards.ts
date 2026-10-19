@@ -5,7 +5,7 @@ import type { RemoteBoardKey } from "../../db/schema.js"
 import { type BoardHttp, BoardReadError } from "./board-http.js"
 import { lookUpAtsPosting, findAtsUrl } from "./ats-lookup.js"
 import { payFrom } from "./ats-readers.js"
-import { type DiscoveredPosting, EMPTY_STRUCTURED, decodeEntities, employmentTypeFrom, htmlToText } from "./discovered-posting.js"
+import { type DiscoveredPosting, EMPTY_STRUCTURED, decodeEntities, employmentTypeFrom, htmlToText, onlyWebUrls } from "./discovered-posting.js"
 
 /**
  * Remote-board adapters (scope "Orchestrator decisions", 2026-10-19). Each reads
@@ -30,10 +30,8 @@ export const REMOTE_BOARD_URLS: Readonly<Record<RemoteBoardKey, string>> = {
 export type Attribution = Readonly<{ name: string; url: string }>
 
 export async function readRemoteBoard(http: BoardHttp, key: RemoteBoardKey): Promise<DiscoveredPosting[]> {
-  if (key === "himalayas") return readHimalayas(http)
-  if (key === "remoteok") return readRemoteOk(http)
-  if (key === "weworkremotely") return readWeWorkRemotely(http)
-  return readRemotive(http)
+  const read = { himalayas: readHimalayas, remoteok: readRemoteOk, weworkremotely: readWeWorkRemotely, remotive: readRemotive }[key]
+  return onlyWebUrls(await read(http))
 }
 
 const himalayasSchema = z.object({
@@ -41,7 +39,7 @@ const himalayasSchema = z.object({
     z.object({
       title: z.string(),
       companyName: z.string(),
-      applicationLink: z.string().url(),
+      applicationLink: z.string(),
       guid: z.string().nullish(),
       locationRestrictions: z.array(z.string()).nullish(),
       minSalary: z.number().nullish(),
@@ -85,8 +83,8 @@ const remoteOkJobSchema = z.object({
   id: z.union([z.string(), z.number()]),
   position: z.string(),
   company: z.string(),
-  url: z.string().url(),
-  apply_url: z.string().url().nullish(),
+  url: z.string(),
+  apply_url: z.string().nullish(),
   location: z.string().nullish(),
   salary_min: z.number().nullish(),
   salary_max: z.number().nullish(),
@@ -155,7 +153,7 @@ const remotiveSchema = z.object({
   jobs: z.array(
     z.object({
       id: z.number(),
-      url: z.string().url(),
+      url: z.string(),
       title: z.string(),
       company_name: z.string(),
       candidate_required_location: z.string().nullish(),

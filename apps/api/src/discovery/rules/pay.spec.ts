@@ -158,3 +158,19 @@ describe("repair wave 1: compact period suffixes (F-QA3-02)", () => {
     expect(evaluatePay({ structured: null, quote: "Pay: USD 13,000/month", postingText: text }, RATES).result).toBe("met")
   })
 })
+
+describe("repair wave 2: a non-pay word in the next clause does not drop the salary (security probe N)", () => {
+  it.each([
+    ["Base salary USD 1,000 per month; bonus up to USD 3,000 per month.", "violated", "1000.00"],
+    ["Salary USD 2,500 per month. Equity worth USD 900 per month.", "met", "2500.00"],
+  ])("%s", (text, result, monthly) => {
+    const pay = evaluatePay({ structured: null, quote: null, postingText: `Remote. ${text}` }, RATES)
+    expect(pay.result).toBe(result)
+    expect(pay.normalizedMonthlyMaxUsd).toBe(monthly)
+  })
+
+  it("the model's bonus quote is not used", () => {
+    const postingText = "Remote. Base salary USD 1,000 per month; bonus up to USD 3,000 per month."
+    expect(evaluatePay({ structured: null, quote: "bonus up to USD 3,000 per month", postingText }, RATES).result).toBe("violated")
+  })
+})

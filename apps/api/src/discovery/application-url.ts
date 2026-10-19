@@ -9,8 +9,14 @@ export type AtsLocator =
 
 const TRACKING = /^(utm_|gh_src$|gh_jid$|lever-source|source$|ref$|src$)/i
 
-/** Lower-case host, no default port, no fragment, no tracking parameters, no trailing slash. */
+/**
+ * Lower-case host, no default port, no fragment, no tracking parameters, no
+ * trailing slash. Anything that is not an http(s) URL is returned unchanged,
+ * so `isWebUrl` still refuses it downstream (SEC-301) and one bad value never
+ * throws for the whole board.
+ */
 export function normaliseApplicationUrl(raw: string): string {
+  if (!isWebUrl(raw)) return raw
   const url = new URL(raw)
   url.hash = ""
   url.hostname = url.hostname.toLowerCase().replace(/^www\./, "")
@@ -90,8 +96,19 @@ export function checkPastedLink(raw: string): LinkCheck {
   } catch {
     return { ok: false, code: "job_link_invalid" }
   }
-  if ((url.protocol !== "https:" && url.protocol !== "http:") || url.hostname === "" || url.username !== "" || url.password !== "") {
+  if (!isWebUrl(url.toString()) || url.username !== "" || url.password !== "") {
     return { ok: false, code: "job_link_invalid" }
   }
   return { ok: true, url: url.toString() }
+}
+
+/** True only for an absolute http: or https: URL with a host. data:, javascript:, file: and the rest are refused (SEC-301). */
+export function isWebUrl(raw: string): boolean {
+  if (raw !== raw.trim()) return false
+  try {
+    const url = new URL(raw)
+    return (url.protocol === "https:" || url.protocol === "http:") && url.hostname !== ""
+  } catch {
+    return false
+  }
 }

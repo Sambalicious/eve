@@ -3,15 +3,27 @@ import { z } from "zod"
 import { normaliseApplicationUrl } from "../application-url.js"
 import type { PayRange } from "../rules/pay.js"
 import { type BoardHttp, BoardReadError } from "./board-http.js"
-import { type DiscoveredPosting, EMPTY_STRUCTURED, decodeEntities, employmentTypeFrom, htmlToText } from "./discovered-posting.js"
+import {
+  type DiscoveredPosting,
+  EMPTY_STRUCTURED,
+  decodeEntities,
+  employmentTypeFrom,
+  firstWebUrl,
+  htmlToText,
+  onlyWebUrls,
+} from "./discovered-posting.js"
 
 /** The employer board readers (architecture r1, "Why the job board APIs matter"). Public GET APIs only. */
 export type EmployerBoardRef = Readonly<{ company: string; applicationSystem: "greenhouse" | "lever" | "ashby"; boardToken: string }>
 
 export async function readEmployerBoard(http: BoardHttp, board: EmployerBoardRef): Promise<DiscoveredPosting[]> {
-  if (board.applicationSystem === "greenhouse") return readGreenhouse(http, board)
-  if (board.applicationSystem === "lever") return readLever(http, board)
-  return readAshby(http, board)
+  const postings =
+    board.applicationSystem === "greenhouse"
+      ? await readGreenhouse(http, board)
+      : board.applicationSystem === "lever"
+        ? await readLever(http, board)
+        : await readAshby(http, board)
+  return onlyWebUrls(postings)
 }
 
 export function boardUrl(board: Pick<EmployerBoardRef, "applicationSystem" | "boardToken">): string {
@@ -26,7 +38,7 @@ const greenhouseSchema = z.object({
     z.object({
       id: z.number(),
       title: z.string(),
-      absolute_url: z.string().url(),
+      absolute_url: z.string(),
       requisition_id: z.string().nullish(),
       content: z.string().nullish(),
       location: z.object({ name: z.string().nullish() }).nullish(),
@@ -57,8 +69,8 @@ const leverSchema = z.array(
   z.object({
     id: z.string(),
     text: z.string(),
-    hostedUrl: z.string().url(),
-    applyUrl: z.string().url().nullish(),
+    hostedUrl: z.string(),
+    applyUrl: z.string().nullish(),
     workplaceType: z.string().nullish(),
     country: z.string().nullish(),
     descriptionPlain: z.string().nullish(),
@@ -79,7 +91,7 @@ async function readLever(http: BoardHttp, board: EmployerBoardRef): Promise<Disc
     return {
       applicationUrl: normaliseApplicationUrl(job.hostedUrl),
       requisitionId: job.id,
-      applyUrl: job.applyUrl ?? job.hostedUrl,
+      applyUrl: firstWebUrl(job.applyUrl, job.hostedUrl) ?? job.hostedUrl,
       title: job.text,
       company: board.company,
       text: joinText(job.text, location ? `Location: ${location}` : null, job.descriptionPlain ?? null, lists, job.additionalPlain ?? null),
@@ -100,8 +112,8 @@ const ashbySchema = z.object({
     z.object({
       id: z.string(),
       title: z.string(),
-      jobUrl: z.string().url(),
-      applyUrl: z.string().url().nullish(),
+      jobUrl: z.string(),
+      applyUrl: z.string().nullish(),
       isRemote: z.boolean().nullish(),
       workplaceType: z.string().nullish(),
       employmentType: z.string().nullish(),
@@ -136,7 +148,7 @@ async function readAshby(http: BoardHttp, board: EmployerBoardRef): Promise<Disc
       return {
         applicationUrl: normaliseApplicationUrl(job.jobUrl),
         requisitionId: job.id,
-        applyUrl: job.applyUrl ?? job.jobUrl,
+        applyUrl: firstWebUrl(job.applyUrl, job.jobUrl) ?? job.jobUrl,
         title: job.title,
         company: board.company,
         text: joinText(job.title, job.location ? `Location: ${job.location}` : null, job.descriptionPlain ?? null),

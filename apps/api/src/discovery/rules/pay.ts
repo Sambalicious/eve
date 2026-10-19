@@ -89,7 +89,9 @@ function findPay(text: string): { range: PayRange; index: number; length: number
     const stated = statedPeriod(tail)
     const lastPayWord = lastIndexOf(PAY_WORDS, prefix)
     const nonPayAfterPayWord = NOT_PAY.test(prefix.slice(Math.max(lastPayWord, 0)))
-    if (nonPayAfterPayWord || NOT_PAY.test(tail.slice(0, 25))) continue
+    // Only the figure's own clause counts: "; bonus ..." after a salary is about the next figure.
+    const ownTail = tail.slice(0, 25).split(/[;.!?\n]/)[0] ?? ""
+    if (nonPayAfterPayWord || NOT_PAY.test(ownTail)) continue
     const period = stated ?? (lastPayWord >= 0 && max >= 12_000 ? "year" : null)
     if (period !== null) return { range: { currency, min, max, period }, index: match.index, length: match[0].length }
   }
