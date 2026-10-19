@@ -6,6 +6,19 @@
 #     Replaces the r2 outline that made the paste field unavailable while paused (C-LINK-3, C-LINK-4).
 #     design-spec.r1.md has no copy for a link accepted while paused, so these scenarios assert
 #     behaviour, not message text (OPEN[designer]).
+# r4: Candidate decision (r3, 2026-10-17) "during a cost-ceiling pause, pasted links are saved but not
+#     evaluated. Evaluation, which is a paid AI call, waits until the cost pause ends. During a global
+#     pause only, pasted links are evaluated and queued as before." Resolves design-spec OQ-D22 against
+#     its default. The global-pause-only case uses C-LINK-5 and C-LINK-8 from design-spec.r2.md. For the
+#     cost pause, C-LINK-6, C-LINK-7, C-LINK-8a, C-LINK-8b and C-LINK-9 still say the link is checked now,
+#     so cost-pause scenarios assert behaviour and the "Checking" status that OQ-D22 names for this
+#     answer, not toast or line text (OPEN[designer]). Storing a pasted URL once (AC 3.2) is not
+#     evaluation, so an already stored URL is still recognised during the cost pause (reading).
+# r4b: copy from design-spec.r3.md F3 (authoritative). A link saved during the cost pause shows the
+#     badge "Waiting to be checked" with C-LINK-10, or C-LINK-10a after only the global pause ends, never
+#     "Checking". Toasts: C-LINK-6 (cost pause only), C-LINK-7 (both pauses). Ranked-tab notice C-LINK-11.
+#     The r4 note above about C-LINK-6/7 and "Checking" is superseded. "Checking" is shown only once the
+#     cost pause ends and a check is actually running.
 
 Feature: Discovery of Job Postings
   As the Candidate
@@ -117,35 +130,80 @@ Feature: Discovery of Job Postings
 
   # ── Pasting while paused (r3) ───────────────────────────────
 
-  @happy @ac-3.3 @ac-10.1 @ac-10.2 @r3
-  Scenario Outline: A link pasted while automation is paused is evaluated and queued
+  @happy @ac-3.3 @ac-10.1 @r3 @r4
+  Scenario: A link pasted during the global pause only is evaluated and queued
     Given the Candidate is signed in to the dashboard with their Google account
     And the Activation Gate has passed
-    And the <pause> is on
+    And the global pause is on
+    And the cost pause is off
     When the Candidate pastes the link "https://jobs.lever.co/globex/abc-123" for an eligible strong-Match posting
     Then a Job Posting is stored for "https://jobs.lever.co/globex/abc-123"
     And its Eligibility and Match results are recorded
     And the posting is queued for automatic submission
     And no Application is submitted for "https://jobs.lever.co/globex/abc-123"
 
-    Examples:
-      | pause        |
-      | global pause |
-      | cost pause   |
+  @happy @ac-3.3 @ac-10.1 @r4
+  Scenario: A link pasted during the global pause only shows the global-pause toast and queued line
+    Given the Candidate is signed in to the dashboard with their Google account
+    And the global pause is on
+    And the cost pause is off
+    When the Candidate pastes the link "https://jobs.lever.co/globex/abc-123" for an eligible strong-Match posting
+    Then the toast "Checking the link. Automation is paused, so if it qualifies it waits in the queue until you resume." is shown
+    And after evaluation the posting shows the badge "Queued until you resume" with "Pasted while automation was paused. It's eligible and queued, and goes into the normal queue when you resume automation."
 
-  @sad @ac-3.3 @ac-10.1 @ac-10.2 @r3
-  Scenario Outline: A link pasted while paused is not submitted until the pause ends
+  @sad @ac-3.3 @ac-10.2 @r4
+  Scenario: A link pasted during the cost pause is saved but not evaluated
+    Given the Candidate is signed in to the dashboard with their Google account
+    And the Activation Gate has passed
+    And the global pause is off
+    And paid automation was paused for the cost ceiling on "2026-10-25"
+    When the Candidate pastes the link "https://jobs.lever.co/globex/abc-123" on "2026-10-26"
+    Then a Job Posting is stored for "https://jobs.lever.co/globex/abc-123"
+    And no Eligibility or Match result is recorded for it
+    And no paid AI call is made for it
+    And the posting shows the badge "Waiting to be checked"
+    And the posting does not show the status "Checking"
+    And the posting is not queued for automatic submission
+
+  @sad @ac-3.3 @ac-10.2 @r4
+  Scenario: A link pasted during the cost pause shows the saved-link toast and waiting line
+    Given the Candidate is signed in to the dashboard with their Google account
+    And the global pause is off
+    And paid automation was paused for the cost ceiling on "2026-10-25"
+    When the Candidate pastes the link "https://jobs.lever.co/globex/abc-123" on "2026-10-26"
+    Then the toast "Link saved. Checking it is a paid AI call, so it waits until the cost pause ends on 1 Nov 2026 or you raise this month's ceiling." is shown
+    And the posting shows the badge "Waiting to be checked" with "Saved on 26 Oct 2026 while paid automation was paused for cost. It hasn't been checked for Eligibility or Match yet. That happens on 1 Nov 2026, or sooner if you raise this month's ceiling."
+
+  @sad @ac-3.3 @ac-10.2 @r4
+  Scenario: The Ranked tab says how many saved links are not checked yet
+    Given the Candidate is signed in to the dashboard with their Google account
+    And paid automation was paused for the cost ceiling on "2026-10-25"
+    And 2 links were pasted and saved unevaluated during the cost pause
+    When the Candidate opens the Ranked tab of Job Postings
+    Then the notice "2 saved link(s) aren't checked yet. They're checked when the cost pause ends, then ranked with the rest." is shown with the link "See them"
+    And neither saved link is listed on the Ranked tab
+
+  @sad @ac-3.3 @ac-10.1 @ac-10.2 @r4
+  Scenario: A link pasted during both pauses is saved but not evaluated
+    Given the Candidate is signed in to the dashboard with their Google account
+    And the global pause is on
+    And paid automation was paused for the cost ceiling on "2026-10-25"
+    When the Candidate pastes the link "https://jobs.lever.co/globex/abc-123" on "2026-10-26"
+    Then a Job Posting is stored for "https://jobs.lever.co/globex/abc-123"
+    And no Eligibility or Match result is recorded for it
+    And no paid AI call is made for it
+    And the toast "Link saved. It's checked when the cost pause ends, and it can't be submitted until you also resume automation." is shown
+    And the posting shows the badge "Waiting to be checked"
+
+  @sad @ac-3.3 @ac-10.1 @r3 @r4
+  Scenario: A link pasted during the global pause only is not submitted until the Candidate resumes
     Given the Activation Gate has passed
-    And the <pause> is on
+    And the global pause is on
+    And the cost pause is off
     And a link pasted for an eligible strong-Match posting with requisition ID "L-77" is queued
     When the submission job runs
     Then no submission attempt starts for requisition "L-77"
     And the posting for requisition "L-77" is still queued
-
-    Examples:
-      | pause        |
-      | global pause |
-      | cost pause   |
 
   @happy @ac-3.3 @ac-10.1 @r3
   Scenario: A link pasted during the global pause is submitted after the Candidate resumes
@@ -159,32 +217,68 @@ Feature: Discovery of Job Postings
     And the submission job runs
     Then a submission attempt starts for requisition "L-77"
 
-  @happy @ac-3.3 @ac-10.2 @r3
-  Scenario: A link pasted during the cost pause is submitted after the cost pause clears
+  @happy @ac-3.3 @ac-10.2 @r3 @r4
+  Scenario: A link saved during the cost pause is evaluated when the cost pause clears, then submitted
     Given the Activation Gate has passed
     And automatic submission is enabled
     And the global pause is off
     And paid automation was paused for the cost ceiling on "2026-10-25"
-    And a link pasted on "2026-10-26" for an eligible strong-Match posting with requisition ID "L-77" is queued
+    And a link for an eligible strong-Match posting with requisition ID "L-77" was pasted and saved unevaluated on "2026-10-26"
+    And today's automatic submission count on "2026-11-01" is 0
     When the time reaches "2026-11-01T00:00:00+01:00"
-    And the submission job runs
+    Then the posting for requisition "L-77" is evaluated through the Eligibility, Match, duplicate, and daily cap rules
+    And the posting for requisition "L-77" is queued for automatic submission
+    When the submission job runs
     Then a submission attempt starts for requisition "L-77"
 
-  @sad @ac-3.3 @ac-10.1 @ac-10.2 @r3
-  Scenario: Resuming only the global pause keeps a link pasted during both pauses queued
+  @sad @ac-3.3 @ac-4.9 @ac-10.2 @r4
+  Scenario: A link saved during the cost pause that turns out ineligible is excluded after the pause ends
+    Given the global pause is off
+    And paid automation was paused for the cost ceiling on "2026-10-25"
+    And the link "https://jobs.ashbyhq.com/umbrella/5f2e" for a posting with a violated location rule was pasted and saved unevaluated on "2026-10-26"
+    When the time reaches "2026-11-01T00:00:00+01:00"
+    Then the Job Posting is excluded with the violated rule "location"
+    And the posting is not queued for automatic submission
+
+  @duplicate @ac-3.2 @ac-3.3 @ac-10.2 @r4
+  Scenario: Pasting an already stored link during the cost pause does not create a second Job Posting
+    Given the Candidate is signed in to the dashboard with their Google account
+    And paid automation was paused for the cost ceiling on "2026-10-25"
+    And a Job Posting is stored for "https://jobs.lever.co/globex/abc-123"
+    When the Candidate pastes the link "https://jobs.lever.co/globex/abc-123"
+    Then exactly one Job Posting exists for "https://jobs.lever.co/globex/abc-123"
+    And the message "You already have this Job Posting." is shown
+    And no paid AI call is made for it
+
+  @sad @ac-3.3 @ac-10.1 @ac-10.2 @r3 @r4
+  Scenario: Resuming only the global pause leaves a link pasted during both pauses unevaluated
     Given the Activation Gate has passed
     And the global pause is on
     And paid automation was paused for the cost ceiling on "2026-10-25"
-    And a link pasted for an eligible strong-Match posting with requisition ID "L-77" is queued
+    And a link for an eligible strong-Match posting with requisition ID "L-77" was pasted and saved unevaluated on "2026-10-26"
     When the Candidate turns the global pause off
+    And the submission job runs
+    Then no Eligibility or Match result is recorded for requisition "L-77"
+    And no submission attempt starts for requisition "L-77"
+    And the posting for requisition "L-77" shows the badge "Waiting to be checked" with "Saved on 26 Oct 2026. It's still waiting for the cost pause to end on 1 Nov 2026, or for you to raise this month's ceiling. Resuming automation doesn't check it."
+
+  @sad @ac-3.3 @ac-10.1 @ac-10.2 @r4
+  Scenario: A link pasted during the global pause only and queued is not released by the cost pause clearing alone
+    Given the Activation Gate has passed
+    And the global pause is on
+    And the cost pause is off
+    And a link pasted for an eligible strong-Match posting with requisition ID "L-77" is queued
+    And paid automation was later paused for the cost ceiling on "2026-10-27"
+    When the time reaches "2026-11-01T00:00:00+01:00"
     And the submission job runs
     Then no submission attempt starts for requisition "L-77"
     And the posting for requisition "L-77" is still queued
 
-  @sad @ac-3.3 @ac-4.9 @r3
-  Scenario: An ineligible link pasted while paused is excluded, not queued
+  @sad @ac-3.3 @ac-4.9 @r3 @r4
+  Scenario: An ineligible link pasted during the global pause only is excluded, not queued
     Given the Candidate is signed in to the dashboard with their Google account
     And the global pause is on
+    And the cost pause is off
     When the Candidate pastes the link "https://jobs.ashbyhq.com/umbrella/5f2e" for a posting with a violated location rule
     Then the Job Posting is excluded with the violated rule "location"
     And the posting is not queued for automatic submission

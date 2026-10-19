@@ -132,7 +132,7 @@ describe("return to the requested page", () => {
   })
 
   it("shows the loading label while the browser opens Google", async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const { button } = await openSignIn("?next=%2Fblocked")
     const form = button.closest("form")
     form?.addEventListener("submit", (event) => event.preventDefault())

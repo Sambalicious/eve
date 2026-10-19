@@ -190,8 +190,9 @@ export class CareerProfileService implements OnApplicationBootstrap, OnApplicati
         return
       }
       await this.repository.inVersionLock(async (trx) => {
+        // A draft saved while the model call ran wins; this is not a provider failure (CR2-06).
         if (await this.repository.findDraft(trx)) {
-          await this.repository.finishUpload(uploadId, { status: "failed", reason: "provider_error" }, this.clock.now(), trx)
+          await this.repository.finishUpload(uploadId, { status: "failed", reason: "draft_exists" }, this.clock.now(), trx)
           return
         }
         await this.repository.insertDraft(trx, {

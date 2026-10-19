@@ -29,12 +29,14 @@ export function AiProviderCard({ provider }: { provider: AiProvider }) {
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {approval ? (
-          <p className="flex gap-2 text-sm">
+          <div className="flex gap-2 text-sm">
             <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success-text" />
-            <span>
-              {aiProviderCopy.approved(formatWatDate(approval.approvedAt), approval.trainingLine, approval.retentionLine)}
-            </span>
-          </p>
+            <div className="flex max-w-[72ch] flex-col gap-1">
+              <p>{aiProviderCopy.approved(formatWatDate(approval.approvedAt))}</p>
+              <p>{approval.trainingLine}</p>
+              <p>{approval.retentionLine}</p>
+            </div>
+          </div>
         ) : (
           <>
             <ul className="flex max-w-[72ch] flex-col gap-2 text-sm">

@@ -1,8 +1,7 @@
 import { CircleCheck } from "lucide-react"
-import { Link } from "react-router-dom"
 
 import { Badge } from "@/shared/ui/badge"
-import { Button } from "@/shared/ui/button"
+import { ButtonLink } from "@/shared/ui/button-link"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card"
 import type { SetupItem } from "../model/setup-items"
 
@@ -10,9 +9,12 @@ import type { SetupItem } from "../model/setup-items"
 const STATE_LABELS = {
   start: "Start",
   continue: "Continue",
-  "needs-anthropic": "Needs Anthropic approved first",
+  "needs-anthropic": "Needs Anthropic approved first", // C-SETUP-2
 } as const
 const REQUIRED_TAG = "Required for automatic submission"
+/** C-SETUP-1: {total} is the number of items the card shows. */
+const TITLE = "Set up Job Assistant"
+const progress = (done: number, total: number) => `${done} of ${total} done`
 
 /**
  * The first-run checklist (F1). Slice 2 shows the three items it can derive;
@@ -25,13 +27,11 @@ export function SetupChecklist({ items }: { items: readonly SetupItem[] }) {
     <Card role="region" aria-labelledby="setup-checklist-heading">
       <CardHeader>
         <CardTitle>
-          {/* OPEN[designer]: the checklist card has no title copy; the inventory name is used */}
           <h2 id="setup-checklist-heading" className="text-base font-semibold">
-            Setup checklist
+            {TITLE}
           </h2>
         </CardTitle>
-        {/* OPEN[designer]: copy is "{n} of 7 done"; slice 2 has 3 items, so the total is the item count */}
-        <CardDescription className="tabular-nums">{`${doneCount} of ${items.length} done`}</CardDescription>
+        <CardDescription className="tabular-nums">{progress(doneCount, items.length)}</CardDescription>
       </CardHeader>
       <CardContent>
         <ol className="flex flex-col divide-y">
@@ -68,14 +68,14 @@ function SetupItemAction({ item }: { item: SetupItem }) {
     case "start":
     case "continue":
       return (
-        <Button
+        <ButtonLink
           variant="outline"
           size="sm"
           aria-label={`${STATE_LABELS[item.state]}: ${item.label}`}
-          render={<Link to={item.href} />}
+          to={item.href}
         >
           {STATE_LABELS[item.state]}
-        </Button>
+        </ButtonLink>
       )
     default: {
       const exhaustive: never = item.state

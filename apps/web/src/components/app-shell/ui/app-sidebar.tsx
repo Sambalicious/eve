@@ -39,7 +39,7 @@ function useNavGroups(): { label: string; items: NavItem[] }[] {
   return [
     {
       label: "Overview",
-      items: [{ title: "Dashboard", url: "/dashboard", icon: LayoutDashboard }],
+      items: [{ title: "Home", url: "/dashboard", icon: LayoutDashboard }],
     },
     {
       label: "Setup",

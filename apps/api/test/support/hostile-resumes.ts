@@ -43,6 +43,36 @@ export function flateBombPdf(megabytes: number): Buffer {
   ])
 }
 
+/**
+ * A PDF whose pages each hold the given lines, laid out in columns of tiny text so
+ * every line sits inside the page box (pdf.js drops text that runs off the page).
+ */
+export function textPdf(pages: readonly (readonly string[])[]): Buffer {
+  const escape = (line: string) => line.replace(/[\\()]/g, (c) => `\\${c}`)
+  // Columns of 2 pt text, 110 lines tall, so a page holds about 2,000 short lines inside its box.
+  const contents = pages.map((lines) => {
+    const ops = ["BT", "/F1 2 Tf"]
+    lines.forEach((line, i) => {
+      const column = Math.floor(i / 110)
+      const row = i % 110
+      ops.push(`1 0 0 1 ${10 + column * 30} ${780 - row * 7} Tm (${escape(line)}) Tj`)
+    })
+    ops.push("ET")
+    return Buffer.from(ops.join("\n"))
+  })
+  const kids = pages.map((_, i) => `${4 + i * 2} 0 R`).join(" ")
+  const objects: (string | Buffer)[] = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ]
+  contents.forEach((content, i) => {
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`)
+    objects.push(Buffer.concat([Buffer.from(`<< /Length ${content.length} >>\nstream\n`), content, Buffer.from("\nendstream")]))
+  })
+  return pdf(objects)
+}
+
 /** A PDF with `pages` pages of real text: far more than a resume. */
 export function manyPagesPdf(pages: number): Buffer {
   const content = Buffer.from("BT /F1 11 Tf 50 780 Td (Led a team of 4 frontend engineers at Brightwave Ltd, 2021-2024) Tj ET")

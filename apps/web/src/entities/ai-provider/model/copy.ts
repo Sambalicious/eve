@@ -1,4 +1,4 @@
-/** AI provider copy from design-spec.r2.md, copy catalogue C-AI-*. Exact strings. */
+/** AI provider copy from design-spec.r3.md, copy catalogue C-AI-*. Exact strings. */
 export const aiProviderCopy = {
   homeAlert:
     "Anthropic isn't approved yet, so no career data is processed. Resume drafting, documents and matching wait until you approve it.", // C-AI-1
@@ -9,12 +9,10 @@ export const aiProviderCopy = {
   retentionTerms: "Retention terms",
   approveButton: "Approve Anthropic",
   /**
-   * C-AI-5. The recorded lines already start with "Training:" and "Retention:"
-   * and end with a full stop, so the template prints them as recorded instead
-   * of repeating the label. See OPEN[designer] in the frontend report.
+   * C-AI-5 (r3): "Anthropic approved on {date}." then the recorded
+   * `trainingLine` and `retentionLine`, each on its own line, exactly as stored.
    */
-  approved: (date: string, trainingLine: string, retentionLine: string) =>
-    `Anthropic approved on ${date}. ${trainingLine} ${retentionLine}`,
+  approved: (date: string) => `Anthropic approved on ${date}.`,
   confirm: {
     title: "Approve Anthropic?",
     body: "Your resume, Career Profile, Approved Answers and Job Posting analysis will be sent to Anthropic under the terms shown. These terms are recorded with your approval.",

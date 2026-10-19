@@ -3,6 +3,8 @@ import type { NestFastifyApplication } from "@nestjs/platform-fastify"
 import { Test } from "@nestjs/testing"
 
 import { AppModule } from "../../src/app.module.js"
+import { EXTRACTION_CHILD } from "../../src/career-profile/resume-text.js"
+import { TEST_EXTRACTION_CHILD } from "./extraction-child.js"
 import { type AppConfig, anthropicConfig } from "../../src/config/env.js"
 import { configureHttpApp, createFastifyAdapter } from "../../src/http/create-http-app.js"
 import { CLOCK } from "../../src/shared/clock.js"
@@ -56,6 +58,8 @@ export async function createTestApp(options: {
   })
     .overrideProvider(CLOCK)
     .useValue(options.clock)
+    .overrideProvider(EXTRACTION_CHILD)
+    .useValue(TEST_EXTRACTION_CHILD)
     .compile()
   const app = moduleRef.createNestApplication<NestFastifyApplication>(createFastifyAdapter())
   await configureHttpApp(app)

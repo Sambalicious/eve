@@ -1,6 +1,7 @@
 # One image, two processes (ADR 0004). Build from the repository root:
 #   docker build -f apps/api/Dockerfile .
 # Run with command ["node", "dist/main.api.js"] or ["node", "dist/main.worker.js"].
+# node:22 tracks the latest 22.x, which satisfies engines ">=22.13" (CR2-04).
 FROM node:22-bookworm-slim AS base
 RUN npm install --global pnpm@10.14.0
 WORKDIR /repo
@@ -26,6 +27,8 @@ COPY --from=build --chown=node:node /repo/apps/api/dist ./dist
 # owner-only, so a fresh named volume mounted on it inherits node:node 0700 (QA-F2:
 # without it Docker created the volume root:root 755 and every upload failed EACCES).
 RUN mkdir -p /data/resumes && chown node:node /data/resumes && chmod 0700 /data/resumes
+# Worker heartbeat directory (SEC-211): owned by the runtime user, not the shared /tmp.
+RUN mkdir -p /app/run && chown node:node /app/run && chmod 0700 /app/run
 USER node
 EXPOSE 3000
 CMD ["node", "dist/main.api.js"]

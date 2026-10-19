@@ -214,3 +214,42 @@ describe("work authorization (AC 1.5)", () => {
     expect((await candidate.get("/v1/candidate-settings").expect(200)).body.workAuthorization).toBe("none outside Nigeria")
   })
 })
+
+// career-profile.feature @r4 salary outlines (CR2-03, decision 2026-10-18).
+describe("salary amounts with at most 2 decimals (@r4)", () => {
+  const cards = [
+    ["gross-salary policy", "/v1/salary/gross-salary-policy", { period: "year" }, "grossSalaryPolicy"],
+    ["current salary", "/v1/salary/current-salary", { period: "month" }, "currentSalary"],
+    ["preferred net pay", "/v1/salary/preferred-net-pay", {}, "preferredNetPay"],
+  ] as const
+
+  for (const [card, path, extra, field] of cards) {
+    it.each([0.07, 0.29, 4800.1, 0.01, 4800])(`stores %s on the ${card} card exactly`, async (amount) => {
+      const response = await candidate.put(path).send({ amount, ...extra }).expect(200)
+      expect(response.body[field].amount).toBe(amount)
+      const read = await candidate.get("/v1/salary").expect(200)
+      expect(read.body[field].amount).toBe(amount)
+    })
+
+    it.each([0, 0.0, -1, 4800.105, 0.075, 100_000_000.01])(`refuses %s on the ${card} card and keeps the previous value`, async (amount) => {
+      await candidate.put(path).send({ amount: 1234.5, ...extra }).expect(200)
+      const response = await candidate.put(path).send({ amount, ...extra }).expect(400)
+      expect(response.body.error.code).toBe("bad_request")
+      expect((await candidate.get("/v1/salary").expect(200)).body[field].amount).toBe(1234.5)
+    })
+  }
+
+  it("accepts the maximum, 100,000,000", async () => {
+    await candidate.put("/v1/salary/preferred-net-pay").send({ amount: 100_000_000 }).expect(200)
+  })
+
+  it("the database refuses an amount not above zero or over the maximum, whatever the caller", async () => {
+    const now = new Date()
+    await expect(
+      database.db.insertInto("preferred_net_pay").values({ amount: "0.00", currency: "USD", updated_at: now }).execute()
+    ).rejects.toThrow(/check/)
+    await expect(
+      database.db.insertInto("gross_salary_answer").values({ kind: "current_salary", amount: "100000000.01", currency: "USD", period: "year", updated_at: now }).execute()
+    ).rejects.toThrow(/check/)
+  })
+})

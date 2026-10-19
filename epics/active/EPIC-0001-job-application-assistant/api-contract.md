@@ -1,6 +1,6 @@
 # EPIC-0001 API contract handoff, slices 1 and 2
 
-Owner: Backend Engineer. Version `v1.2.1`. Source of truth for types and schemas: `packages/contracts` (`@job-assistant/contracts`). Import constants and schemas from that package; do not retype them.
+Owner: Backend Engineer. Version `v1.3.0`. Source of truth for types and schemas: `packages/contracts` (`@job-assistant/contracts`). Import constants and schemas from that package; do not retype them.
 
 Scope: slice 1 (health, Google sign-in, session, logout, global auth rule) and slice 2 (AI provider approval, Career Profile, Approved Answers, salary answers, work authorization). Every /v1 endpoint follows the rules in "Authentication" and "Error format".
 
@@ -45,6 +45,22 @@ Every error from every `/v1` endpoint, including unknown routes, uses this body 
 ```
 
 Schema: `apiErrorResponseSchema` (strict, no extra keys). Error bodies never carry domain data.
+
+v1.3.0: `resume_unreadable` also carries `reason` (schema `resumeRefusalReasonSchema`), which names the limit and never file content:
+
+```json
+{ "error": { "code": "resume_unreadable", "message": "Couldn't draft a Career Profile from this file.", "reason": "pages" } }
+```
+
+| `reason` | Meaning | Dashboard copy |
+|---|---|---|
+| `pages` | PDF over 20 pages | `C-PROFILE-4a` |
+| `characters` | Extracted text over 60,000 characters | `C-PROFILE-4b` |
+| `docx_limits` | DOCX over 200 zip entries, 20 MB uncompressed in total, 8 MB in one entry, or a compression ratio over 100:1 for an entry over 1 MB | `C-PROFILE-4c` |
+| `parse_limits` | Text extraction passed 5 s, 384 MB resident memory, or its 128 MB heap | `C-PROFILE-4d` |
+| `no_text` | No usable text (under 40 characters, a scan, or a file the parsers can't read) | `C-PROFILE-4` |
+
+No other error code carries `reason`.
 
 | `code` | HTTP | `message` (exact) | When |
 |---|---|---|---|
@@ -194,8 +210,9 @@ Both 401 responses also send `Set-Cookie: __Host-ja_session=; ...` to clear the 
 ```
 
 - `inUse`: the approved version new Tailored Documents use (`C-PROFILE-5`, `C-PROFILE-7`). `draft`: the one draft, if any (`C-PROFILE-3`, `C-PROFILE-6`). `history`: every version, newest first, status `draft` / `approved` / `replaced`.
-- `drafting`: `{ status: "drafting" | "failed", filename, startedAt, failureReason }` while a resume is being drafted (`C-PROFILE-2`) or after the latest attempt failed (`C-PROFILE-4`, "Try again" = upload again). `failureReason` is one of `not_approved`, `not_configured`, `provider_error`, `invalid_output`, `no_verified_facts`, `timed_out`, `storage_error` (v1.2.0: the server could not store the file, and Anthropic was not called). Poll this endpoint (for example every 2 s) while `status` is `drafting`. Resolves the design-spec drafting/failure gap.
-- `sourceQuote` on a fact or section is the resume text it came from. `null` means the Candidate wrote or edited it. `droppedFactCount` counts facts the model proposed whose quote is not in the resume; the backend removed them.
+- `drafting`: `{ status: "drafting" | "failed", filename, startedAt, failureReason }` while a resume is being drafted (`C-PROFILE-2`) or after the latest attempt failed (`C-PROFILE-4`, "Try again" = upload again). `failureReason` is one of `not_approved`, `not_configured`, `provider_error`, `invalid_output`, `no_verified_facts`, `timed_out`, `storage_error` (v1.2.0: the server could not store the file, and Anthropic was not called), `draft_exists` (v1.3.0: Anthropic answered, but a draft version was saved meanwhile; that draft is kept). Copy (design-spec.r3.md): `storage_error` → `C-PROFILE-10` + `C-PROFILE-10a`; `provider_error`, `timed_out` → `C-PROFILE-11`; `not_configured` → `C-PROFILE-12`; `not_approved` → `C-PROFILE-1`; `invalid_output`, `no_verified_facts` and any other value → `C-PROFILE-4e`. Poll this endpoint (for example every 2 s) while `status` is `drafting`. Resolves the design-spec drafting/failure gap.
+- `sourceQuote` on a fact or section is the resume text it came from. `null` means the Candidate wrote or edited it. Show a section's quote beside its heading and a fact's quote beside the fact (`C-PROFILE-Q1`); `null` shows `C-PROFILE-Q2`.
+- `droppedFactCount` (v1.3.0) counts every drafted fact the backend removed, for either reason: its quote is not in the resume, or its text names a number, date, title, employer or proper noun its quote doesn't contain. A section heading is checked the same way (its title, employer and dates against the section quote); a dropped heading drops all its facts, and each one is counted. Rephrasing is allowed. The check is backend code; see `apps/api/src/career-profile/claim-check.ts` for the normalisation rules. Show `C-PROFILE-23` when it is above 0.
 
 ### `GET /v1/career-profile/versions/{version}`
 
@@ -268,7 +285,7 @@ Both 401 responses also send `Set-Cookie: __Host-ja_session=; ...` to clear the 
 }
 ```
 
-- `PUT /v1/salary/gross-salary-policy` and `PUT /v1/salary/current-salary`: body `{ "amount": 48000, "currency": "USD", "period": "year" | "month" }` (`currency` defaults to `USD`, amount > 0, at most 2 decimals). `PUT /v1/salary/preferred-net-pay`: body `{ "amount": 5000, "currency": "USD" }`; the period is always `month_net`. Each returns `200` with the full salary response. `DELETE` on each path clears that card and returns the full salary response.
+- `PUT /v1/salary/gross-salary-policy` and `PUT /v1/salary/current-salary`: body `{ "amount": 48000, "currency": "USD", "period": "year" | "month" }` (`currency` defaults to `USD`; amount is a JSON number greater than 0, with at most 2 decimals, and at most 100,000,000: `SALARY_AMOUNT_MAX`, `isValidSalaryAmount`). v1.3.0: the decimal check is exact, so every cent value is accepted (0.07, 0.29 and 4800.10 used to be refused). A refused amount is `400 bad_request` and the card keeps its previous value. `PUT /v1/salary/preferred-net-pay`: body `{ "amount": 5000, "currency": "USD" }`; the period is always `month_net`. Each returns `200` with the full salary response. `DELETE` on each path clears that card and returns the full salary response.
 - **Notes:** the net preference is stored apart from gross figures and has its own period value, so it can never be read as, or written into, a gross figure (AC 1.4). A gross request with `period: "month_net"` is `400`.
 
 ### `GET /v1/candidate-settings` and `PUT /v1/candidate-settings/work-authorization`
@@ -316,3 +333,4 @@ This closes the two contract gaps in `design-spec.r1.md` F0: the start URL and h
 | v1.1.0 | 2026-10-17 | Slice 2. Added `GET /v1/ai-provider`, `POST /v1/ai-provider/approval`, Career Profile endpoints (`GET`, `GET versions/{n}`, `POST resume`, `PUT draft`, `POST draft/approve`, `DELETE draft`), Approved Answers CRUD, salary cards, candidate settings. Added error codes `bad_request`, `unsupported_media_type`, `payload_too_large` (CR-05, SEC-006: client errors were 500) and 10 slice 2 codes. `not_found` now also covers unknown ids. `toSafeReturnPath` decodes percent-escapes before its checks (CR-01); the `next` carried to `/sign-in` is re-checked (CR-02, SEC-005). Additive for clients except that `ApiErrorCode` has new members, so exhaustive maps over it must add them. |
 | v1.2.0 | 2026-10-18 | QA-F2. Added error `resume_storage_unavailable` (503) for a resume the server cannot store, and drafting `failureReason` `storage_error`. That failure was previously `500 internal_error` with `failureReason: "provider_error"`, although Anthropic was never called. Additive: exhaustive maps over `ApiErrorCode` and over `failureReason` must add the new members. |
 | v1.2.1 | 2026-10-18 | SEC-201 and SEC-202. No new endpoints, codes or fields. `resume_unreadable` now also covers files refused by the parsing limits (PDF pages, DOCX entries, uncompressed size and compression ratio, parse time and memory); such files used to stall the api. Anthropic requests always go to `https://api.anthropic.com/v1`; the `ANTHROPIC_BASE_URL` environment variable is ignored. |
+| v1.3.0 | 2026-10-18 | Slice 2b. `resume_unreadable` carries `reason`: `pages`, `characters`, `docx_limits`, `parse_limits` or `no_text`; a heap-limit abort during parsing is `parse_limits`, not `no_text`. New drafting `failureReason` `draft_exists` (CR2-06), replacing a misleading `provider_error`. `droppedFactCount` now covers facts and headings whose quote doesn't support their claims, as well as quotes not found in the resume (CR2-02, SEC-203); a dropped heading's facts are counted. Salary amounts: exact 2-decimal check, maximum 100,000,000, also enforced by the database (CR2-03). Additive: exhaustive maps over `failureReason` must add `draft_exists`; `ApiErrorCode` is unchanged. |

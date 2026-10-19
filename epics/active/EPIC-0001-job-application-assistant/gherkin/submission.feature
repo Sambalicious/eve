@@ -12,6 +12,10 @@
 #     Uncertain Submission. Cap, duplicate, and pause rules for the fresh attempt live in
 #     daily-cap-and-duplicates.feature. C-CONFIRM-8's body ("The assistant won't submit it again
 #     automatically.") contradicts r3, so the dialog is asserted by title only (OPEN[designer]).
+# r4: the toast after "not submitted" uses the rewritten C-UNC-3 from design-spec.r2.md. C-CONFIRM-8's
+#     body is rewritten in design-spec.r2.md and now matches r3; dialogs stay asserted by title.
+#     An Activation Gate sample marked "not submitted" stops counting toward the five: see
+#     activation-gate.feature.
 
 Feature: Submitting Applications through Greenhouse, Lever, and Ashby
   As the Candidate
@@ -120,13 +124,13 @@ Feature: Submitting Applications through Greenhouse, Lever, and Ashby
     And the toast "Marked as a Confirmed Submission. It counts toward 20 Oct 2026." is shown
     And the Application is not queued for automatic submission
 
-  @happy @ac-6.14 @r3
+  @happy @ac-6.14 @r3 @r4
   Scenario: Marking an Uncertain Submission not submitted returns it to the automatic queue
     Given the Application for requisition "R-1042" is an Uncertain Submission submitted on "2026-10-20" at 10:15 WAT
     When the Candidate marks it "not submitted" and confirms the dialog "Mark as not submitted?"
     Then the Application is no longer an Uncertain Submission
     And the Application is queued for a fresh automatic submission attempt
-    And the toast "Marked as not submitted. It doesn't count toward the cap." is shown
+    And the toast "Marked as not submitted. It doesn't count toward the cap. It's back in the queue for one more attempt." is shown
 
   @happy @ac-6.13 @ac-6.14 @r3
   Scenario: The fresh attempt after marking not submitted runs the full submit path

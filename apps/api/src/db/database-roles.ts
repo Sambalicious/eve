@@ -40,6 +40,7 @@ export async function grantDatabaseAccess(admin: AnyDatabase, roles: DatabaseRol
 
   await sql`alter database ${database} owner to ${owner}`.execute(admin)
   await sql`alter schema public owner to ${owner}`.execute(admin)
+  await transferExistingObjects(admin, roles.owner.name)
   await sql`revoke create on schema public from public`.execute(admin)
   await sql`revoke all on database ${database} from public`.execute(admin)
   await sql`grant connect, temporary on database ${database} to ${runtime}`.execute(admin)
@@ -50,6 +51,41 @@ export async function grantDatabaseAccess(admin: AnyDatabase, roles: DatabaseRol
   await sql`alter default privileges for role ${owner} grant select, insert, update, delete on tables to ${runtime}`.execute(admin)
   await sql`alter default privileges for role ${owner} grant usage, select on sequences to ${runtime}`.execute(admin)
   await sql`alter default privileges for role ${owner} grant execute on functions to ${runtime}`.execute(admin)
+}
+
+/**
+ * CR2-09: a slice 1 installation ran migrations as the image's superuser, so its
+ * tables, sequences and functions (and `kysely_migration`) belong to that role and
+ * the owner role could neither migrate nor grant on them. This hands every object
+ * in the application schemas to the owner role. It is scoped to `public` and
+ * `pgboss` on purpose: `REASSIGN OWNED BY <superuser>` would also try to move
+ * objects that role owns in other databases and system catalogs. A fresh database
+ * has nothing to transfer, so this is safe to run every time.
+ */
+async function transferExistingObjects(admin: AnyDatabase, ownerName: string): Promise<void> {
+  const owner = sql.id(ownerName)
+  const relations = await sql<{ schema: string; name: string; kind: string }>`
+    select n.nspname as schema, c.relname as name, c.relkind as kind
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname in ('public', 'pgboss') and c.relkind in ('r', 'p', 'v', 'm', 'S', 'f')
+      and pg_get_userbyid(c.relowner) <> ${ownerName}
+      and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype in ('a', 'i', 'e'))`.execute(admin)
+  for (const relation of relations.rows) {
+    const target = sql.id(relation.schema, relation.name)
+    const kind = relation.kind === "S" ? sql.raw("sequence") : relation.kind === "v" ? sql.raw("view") : relation.kind === "m" ? sql.raw("materialized view") : sql.raw("table")
+    await sql`alter ${kind} ${target} owner to ${owner}`.execute(admin)
+  }
+  const functions = await sql<{ signature: string }>`
+    select p.oid::regprocedure::text as signature
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname in ('public', 'pgboss') and pg_get_userbyid(p.proowner) <> ${ownerName}
+      and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')`.execute(admin)
+  for (const fn of functions.rows) {
+    await sql`alter routine ${sql.raw(fn.signature)} owner to ${owner}`.execute(admin)
+  }
+  const schemas = await sql<{ name: string }>`
+    select nspname as name from pg_namespace where nspname = 'pgboss' and pg_get_userbyid(nspowner) <> ${ownerName}`.execute(admin)
+  for (const schema of schemas.rows) await sql`alter schema ${sql.id(schema.name)} owner to ${owner}`.execute(admin)
 }
 
 /** Run by the owner after migrations: grants on objects that already existed, minus bookkeeping tables. */

@@ -16,17 +16,17 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/sha
 import { FieldError, FieldLabel } from "@/shared/ui/field"
 import { Input } from "@/shared/ui/input"
 import { NativeSelect } from "@/shared/ui/native-select"
-import { parseAmount } from "../model/amount"
+import { checkAmount } from "../model/amount"
 import { useClearSalaryCard, useSaveGrossSalary, useSaveNetPay } from "../model/use-salary-card"
 
-/**
- * OPEN[designer]: the spec asks for a currency select defaulting to USD but
- * lists no currencies. These are the ones this Candidate's postings use.
- */
-const CURRENCIES = ["USD", "EUR", "GBP", "CAD", "NGN"] as const
-
-/** OPEN[designer]: no catalogue copy for an invalid amount. */
-const INVALID_AMOUNT = "Enter an amount like 48000 or 4000.50."
+/** Currency options in design-spec.r3 order (F1 step 4), each shown as "{code}, {name}"; USD is the default. */
+const CURRENCIES = [
+  ["USD", "US dollar"],
+  ["EUR", "euro"],
+  ["GBP", "British pound"],
+  ["CAD", "Canadian dollar"],
+  ["NGN", "Nigerian naira"],
+] as const
 
 /**
  * The Salary group: three separate cards, never one form, so the preferred net
@@ -41,7 +41,7 @@ export function SalaryCards({ salary }: { salary: SalaryAnswers }) {
         title={approvedAnswerCopy.grossCardTitle}
         help={approvedAnswerCopy.grossHelp}
         figure={salary.grossSalaryPolicy}
-        emptyText={null}
+        emptyText={approvedAnswerCopy.grossEmpty}
       />
       <GrossCard
         card="currentSalary"
@@ -66,7 +66,7 @@ function GrossCard({
   title: string
   help: string
   figure: GrossSalary | null
-  emptyText: string | null
+  emptyText: string
 }) {
   const [isEditing, setIsEditing] = useState(false)
   const { save, isSaving } = useSaveGrossSalary(card, () => setIsEditing(false))
@@ -112,7 +112,7 @@ function NetCard({ figure }: { figure: PreferredNetPay | null }) {
           onSave={({ amount, currency }) => save({ amount, currency })}
         />
       ) : (
-        <FigureView card="preferredNetPay" display={figure?.display ?? null} emptyText={null} onEdit={() => setIsEditing(true)} />
+        <FigureView card="preferredNetPay" display={figure?.display ?? null} emptyText={approvedAnswerCopy.netEmpty} onEdit={() => setIsEditing(true)} />
       )}
     </SalaryCardFrame>
   )
@@ -155,7 +155,7 @@ function FigureView({
 }: {
   card: SalaryCard
   display: string | null
-  emptyText: string | null
+  emptyText: string
   onEdit: () => void
 }) {
   const { clear, isClearing } = useClearSalaryCard(card, () => undefined)
@@ -164,8 +164,7 @@ function FigureView({
       {display ? (
         <p className="text-lg font-semibold tabular-nums [overflow-wrap:anywhere]">{display}</p>
       ) : (
-        // OPEN[designer]: no copy for an empty gross-salary policy or net card; an em dash would read as data.
-        emptyText && <p className="text-sm text-muted-foreground">{emptyText}</p>
+        <p className="text-sm text-muted-foreground">{emptyText}</p>
       )}
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" size="sm" disabled={isClearing} onClick={onEdit}>
@@ -207,21 +206,25 @@ function AmountForm({
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    const amount = parseAmount(amountText)
-    if (amount === null) {
-      setError(INVALID_AMOUNT)
+    const result = checkAmount(amountText)
+    if (!result.ok) {
+      setError(result.error)
       document.getElementById(`${id}-amount`)?.focus()
       return
     }
     setError(null)
+    const { amount } = result
     onSave(period.kind === "choice" ? { amount, currency, period: chosenPeriod } : { amount, currency })
   }
 
-  const currencies = CURRENCIES.includes(currency as (typeof CURRENCIES)[number]) ? CURRENCIES : [currency, ...CURRENCIES]
+  // A stored code outside the list goes last, as its code alone, so editing never changes it silently.
+  const currencyOptions: (readonly [string, string])[] = CURRENCIES.some(([code]) => code === currency)
+    ? [...CURRENCIES]
+    : [...CURRENCIES, [currency, currency]]
 
   return (
     <form noValidate onSubmit={submit} className="flex flex-col gap-3">
-      <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-2">
+      <div className="flex flex-col gap-3">
         <div className="flex min-w-0 flex-col gap-1.5">
           <FieldLabel htmlFor={`${id}-amount`}>Amount</FieldLabel>
           <Input
@@ -238,9 +241,9 @@ function AmountForm({
         <div className="flex flex-col gap-1.5">
           <FieldLabel htmlFor={`${id}-currency`}>Currency</FieldLabel>
           <NativeSelect id={`${id}-currency`} value={currency} onChange={(event) => setCurrency(event.target.value)}>
-            {currencies.map((code) => (
+            {currencyOptions.map(([code, name]) => (
               <option key={code} value={code}>
-                {code}
+                {code === name ? code : `${code}, ${name}`}
               </option>
             ))}
           </NativeSelect>

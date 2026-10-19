@@ -10,6 +10,7 @@ type Reply =
   | { kind: "text"; text: string }
   | { kind: "status"; status: number }
   | { kind: "hang" }
+  | { kind: "held"; value: unknown }
 
 /**
  * Stands in for Anthropic's Messages endpoint only, on the shared MSW server.
@@ -20,6 +21,7 @@ export class FakeAnthropic {
   readonly requests: AnthropicRequest[] = []
   private replies: Reply[] = []
   private hanging: (() => void)[] = []
+  private held: (() => void)[] = []
 
   constructor(private readonly server: SetupServer) {}
 
@@ -49,6 +51,30 @@ export class FakeAnthropic {
     this.replies.push({ kind: "hang" })
   }
 
+  /** Holds the next request until `releaseHeld()`, then answers with `value`. */
+  replyWithObjectWhenReleased(value: unknown): void {
+    this.replies.push({ kind: "held", value })
+  }
+
+  /** Answers every request held by `replyWithObjectWhenReleased`. */
+  releaseHeld(): void {
+    for (const answer of this.held.splice(0)) answer()
+  }
+
+  /**
+   * Resolves once `count` requests are being held. Drafting sends its request in the
+   * background after the upload returns 202, so under load it can arrive after the
+   * test moves on; releasing before it arrives would leave it held until the
+   * extraction timeout.
+   */
+  async waitForHeld(count = 1, timeoutMs = 10_000): Promise<void> {
+    const deadline = Date.now() + timeoutMs
+    while (this.held.length < count) {
+      if (Date.now() > deadline) throw new Error(`expected ${count} held Anthropic request(s), have ${this.held.length}`)
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+  }
+
   /** Ends every held request with an error. */
   release(): void {
     for (const end of this.hanging.splice(0)) end()
@@ -56,6 +82,7 @@ export class FakeAnthropic {
 
   reset(): void {
     this.release()
+    this.releaseHeld()
     this.requests.length = 0
     this.replies = []
   }
@@ -72,14 +99,26 @@ export class FakeAnthropic {
     if (reply.kind === "status") {
       return HttpResponse.json({ type: "error", error: { type: "overloaded_error", message: "x" } }, { status: reply.status })
     }
+    if (reply.kind === "held") {
+      return new Promise<Response>((resolve) => {
+        this.held.push(() => resolve(this.objectResponse(body, reply.value)))
+      })
+    }
     if (reply.kind === "hang") {
       // Held until release() or reset(), so a test can end the wait instead of the timeout.
       return new Promise<Response>((resolve) => {
         this.hanging.push(() => resolve(HttpResponse.json({ type: "error", error: { type: "api_error", message: "released" } }, { status: 500 })))
       })
     }
-    const text = reply.kind === "object" ? JSON.stringify(reply.value) : reply.text
-    const usage = reply.kind === "object" ? reply.usage : undefined
+    if (reply.kind === "object") return this.objectResponse(body, reply.value, reply.usage)
+    return this.textResponse(body, reply.text)
+  }
+
+  private objectResponse(body: Record<string, unknown>, value: unknown, usage?: { input: number; output: number }): Response {
+    return this.textResponse(body, JSON.stringify(value), usage)
+  }
+
+  private textResponse(body: Record<string, unknown>, text: string, usage?: { input: number; output: number }): Response {
     return HttpResponse.json({
       id: "msg_fake",
       type: "message",

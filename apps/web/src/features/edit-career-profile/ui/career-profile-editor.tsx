@@ -1,5 +1,5 @@
 import { useId, useReducer, useRef } from "react"
-import { CircleAlert, Plus, X } from "lucide-react"
+import { Plus, X } from "lucide-react"
 
 import { careerProfileCopy, type ProfileSection } from "@/entities/career-profile"
 import { Button } from "@/shared/ui/button"
@@ -27,7 +27,7 @@ interface CareerProfileEditorProps {
  */
 export function CareerProfileEditor({ sections, onClose }: CareerProfileEditorProps) {
   const [state, dispatch] = useReducer(draftEditorReducer, sections, startEditing)
-  const { save, isSaving, refusal } = useSaveDraft({ onSaved: onClose })
+  const { save, isSaving } = useSaveDraft({ onSaved: onClose })
   const nextKey = useRef(0)
 
   return (
@@ -48,12 +48,6 @@ export function CareerProfileEditor({ sections, onClose }: CareerProfileEditorPr
           onAdd={() => dispatch({ type: "add", sectionId: entry.section.id, key: `new-${nextKey.current++}` })}
         />
       ))}
-      {refusal && (
-        <p role="alert" className="flex items-start gap-2 text-sm text-destructive-text">
-          <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          {refusal}
-        </p>
-      )}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" aria-busy={isSaving} disabled={isSaving}>
           {isSaving && <ButtonSpinner />}

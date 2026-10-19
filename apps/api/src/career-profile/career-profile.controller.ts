@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Header, HttpCode, Logger, Param, Post, Put, Req } from "@nestjs/common"
+import { Body, Controller, Delete, Get, Header, HttpCode, Inject, Logger, Param, Post, Put, Req } from "@nestjs/common"
 import {
   type CareerProfileResponse,
   type CareerProfileVersion,
@@ -15,7 +15,8 @@ import { parseRequest } from "../http/parse-body.js"
 import { CareerProfileService } from "./career-profile.service.js"
 import { sniffResumeType } from "./resume-file-type.js"
 import { displayFilename } from "./resume-storage.js"
-import { runResumeExtraction } from "./resume-text.js"
+import { refusalReasonFor } from "./refusal-reason.js"
+import { EXTRACTION_CHILD, EXTRACTION_LIMITS, type ExtractionChild, runResumeExtraction } from "./resume-text.js"
 
 const versionSchema = z.coerce.number().int().positive().max(1_000_000)
 const discardQuerySchema = z.object({ version: z.coerce.number().int().positive().optional() }).strict()
@@ -24,7 +25,10 @@ const discardQuerySchema = z.object({ version: z.coerce.number().int().positive(
 export class CareerProfileController {
   private readonly logger = new Logger(CareerProfileController.name)
 
-  constructor(private readonly service: CareerProfileService) {}
+  constructor(
+    private readonly service: CareerProfileService,
+    @Inject(EXTRACTION_CHILD) private readonly extractionChild: ExtractionChild
+  ) {}
 
   @Get()
   @Header("cache-control", "no-store")
@@ -60,10 +64,10 @@ export class CareerProfileController {
     const mediaType = sniffResumeType(bytes)
     if (!mediaType) throw new ApiException("resume_file_invalid")
     // Bounded child process (SEC-201). The reason names a limit, never file content.
-    const extraction = await runResumeExtraction(mediaType, bytes)
+    const extraction = await runResumeExtraction(mediaType, bytes, EXTRACTION_LIMITS, this.extractionChild)
     if (!extraction.ok) {
       this.logger.log(`Resume refused as unreadable: ${extraction.reason}`)
-      throw new ApiException("resume_unreadable")
+      throw ApiException.resumeUnreadable(refusalReasonFor(extraction.reason))
     }
     return this.service.draftFromResume({ filename: displayFilename(file.filename), mediaType, bytes, text: extraction.text })
   }

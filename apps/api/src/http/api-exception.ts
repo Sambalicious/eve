@@ -1,5 +1,5 @@
 import { HttpException, HttpStatus } from "@nestjs/common"
-import type { ApiErrorCode } from "@job-assistant/contracts"
+import type { ApiErrorCode, ResumeRefusalReason } from "@job-assistant/contracts"
 
 const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   unauthenticated: HttpStatus.UNAUTHORIZED,
@@ -51,7 +51,15 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
 
 /** An HTTP error carrying a contract error code. The filter renders it. */
 export class ApiException extends HttpException {
-  constructor(readonly code: ApiErrorCode) {
+  constructor(
+    readonly code: ApiErrorCode,
+    /** Only on `resume_unreadable` (contract v1.3.0). */
+    readonly reason?: ResumeRefusalReason
+  ) {
     super(API_ERROR_MESSAGES[code], STATUS_BY_CODE[code])
+  }
+
+  static resumeUnreadable(reason: ResumeRefusalReason): ApiException {
+    return new ApiException("resume_unreadable", reason)
   }
 }

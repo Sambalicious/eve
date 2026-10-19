@@ -5,7 +5,7 @@ import { approvedState, version } from "@/shared/testing"
 import { openSignedIn } from "./career-setup-helpers"
 
 function checklistRows() {
-  const card = screen.getByRole("region", { name: "Setup checklist" })
+  const card = screen.getByRole("region", { name: "Set up Job Assistant" })
   return within(card).getAllByRole("listitem")
 }
 
@@ -13,7 +13,7 @@ describe("setup checklist on Home (F1)", () => {
   it("first run: approve Anthropic is next, and the profile item waits for it", async () => {
     openSignedIn("/dashboard")
 
-    const card = await screen.findByRole("region", { name: "Setup checklist" })
+    const card = await screen.findByRole("region", { name: "Set up Job Assistant" })
     expect(within(card).getByText("0 of 3 done")).toBeVisible()
     const [ai, profile, answers] = checklistRows()
     expect(ai).toHaveTextContent("Approve Anthropic as your AI provider")
@@ -24,6 +24,8 @@ describe("setup checklist on Home (F1)", () => {
     expect(profile).toHaveTextContent("Upload your resume and approve your Career Profile")
     expect(profile).toHaveTextContent("Required for automatic submission")
     expect(profile).toHaveTextContent("Needs Anthropic approved first")
+    // Start is a link with the link role, not a button (CR2-08).
+    expect(within(ai).queryByRole("button")).not.toBeInTheDocument()
     expect(within(profile).queryByRole("link")).not.toBeInTheDocument()
     expect(within(answers).getByRole("link", { name: /^Start: Add Approved Answers/ })).toHaveAttribute("href", "/answers")
   })
@@ -58,9 +60,10 @@ describe("setup checklist on Home (F1)", () => {
       },
     })
 
-    await screen.findByRole("heading", { name: "Dashboard" })
+    await screen.findByRole("heading", { name: "Home" })
     await screen.findByRole("link", { name: "Career Profile" })
-    expect(screen.queryByRole("region", { name: "Setup checklist" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("region", { name: "Set up Job Assistant" })).not.toBeInTheDocument()
+    expect(screen.getByText("Setup is done. Nothing needs you right now.")).toBeVisible()
     expect(screen.queryByText(/Anthropic isn't approved yet/)).not.toBeInTheDocument()
   })
 })
@@ -69,7 +72,7 @@ describe("navigation", () => {
   it("lists the slice 2 Setup screens and opens them", async () => {
     const { user, currentPath } = openSignedIn("/dashboard")
 
-    await screen.findByRole("heading", { name: "Dashboard" })
+    await screen.findByRole("heading", { name: "Home" })
     for (const [name, path] of [
       ["Career Profile", "/profile"],
       ["Approved Answers", "/answers"],

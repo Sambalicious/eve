@@ -1,10 +1,11 @@
-import { useId, useRef, useState, type FormEvent } from "react"
+import { useId, useRef, useState, type FormEvent, type ReactNode } from "react"
 
 import {
   answerLabel,
   approvedAnswerCopy,
   SENSITIVE_TOPIC_LABELS,
   STANDARD_TOPIC_LABELS,
+  type ApprovedAnswer,
   type SensitiveTopic,
   type StandardTopic,
 } from "@/entities/approved-answer"
@@ -13,12 +14,16 @@ import { ButtonSpinner } from "@/shared/ui/button-spinner"
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/shared/ui/field"
 import { Input } from "@/shared/ui/input"
 import { NativeSelect } from "@/shared/ui/native-select"
+import { RadioGroup, RadioGroupItem } from "@/shared/ui/radio-group"
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/shared/ui/sheet"
 import { Textarea } from "@/shared/ui/textarea"
 import {
+  findSameQuestion,
+  formTopic,
   initialAnswerForm,
   toNewAnswer,
   validateAnswerForm,
+  valueToSend,
   type AnswerFormErrors,
   type AnswerFormValues,
   type AnswerSheetMode,
@@ -31,6 +36,10 @@ interface ApprovedAnswerSheetProps {
   /** Topics already answered; they are left out of the topic list (skill years can repeat). */
   answeredStandardTopics: readonly StandardTopic[]
   answeredSensitiveTopics: readonly SensitiveTopic[]
+  /** Every answer, so C-ANS-6's "Edit it" can open the one the backend says already exists. */
+  answers: readonly ApprovedAnswer[]
+  /** Switches the sheet to editing `answer` (C-ANS-6 "Edit it"). */
+  onEditExisting: (answer: ApprovedAnswer) => void
 }
 
 const GROUP_TITLES = { standard: "Standard", sensitive: "Sensitive", custom: "Custom questions" } as const
@@ -60,6 +69,8 @@ function AnswerForm({
   onClose,
   answeredStandardTopics,
   answeredSensitiveTopics,
+  answers,
+  onEditExisting,
 }: Omit<ApprovedAnswerSheetProps, "mode"> & { mode: AnswerSheetMode }) {
   const standardOptions = (Object.keys(STANDARD_TOPIC_LABELS) as StandardTopic[]).filter(
     (topic) => topic === "skill_years" || !answeredStandardTopics.includes(topic)
@@ -95,12 +106,24 @@ function AnswerForm({
     }
     save(
       mode.kind === "edit"
-        ? { kind: "edit", id: mode.answer.id, value: values.value }
+        ? { kind: "edit", id: mode.answer.id, value: valueToSend(formTopic(mode, values), values.value) }
         : { kind: "create", answer: toNewAnswer(mode.group, values) }
     )
   }
 
-  const topic = group === "standard" && mode.kind === "create" ? values.standardTopic : undefined
+  const topic = mode.kind === "create" && group === "standard" ? values.standardTopic : undefined
+  // C-ANS-6's link: the answer already holding this question, when the list has it.
+  const existing =
+    errors.topic && mode.kind === "create" ? findSameQuestion(answers, toNewAnswer(mode.group, values)) : null
+  const editExisting = existing && (
+    <button
+      type="button"
+      className="w-fit text-sm text-foreground underline underline-offset-4"
+      onClick={() => onEditExisting(existing)}
+    >
+      {approvedAnswerCopy.editExisting}
+    </button>
+  )
 
   return (
     <form ref={formRef} noValidate onSubmit={submit} className="flex flex-1 flex-col gap-4">
@@ -114,6 +137,7 @@ function AnswerForm({
             value={values.standardTopic}
             options={standardOptions.map((t) => [t, STANDARD_TOPIC_LABELS[t]])}
             error={errors.topic}
+            after={editExisting}
             onChange={(standardTopic) => set({ standardTopic: standardTopic as StandardTopic })}
           />
         )}
@@ -123,6 +147,7 @@ function AnswerForm({
             options={sensitiveOptions.map((t) => [t, SENSITIVE_TOPIC_LABELS[t]])}
             error={errors.topic}
             help={approvedAnswerCopy.sensitiveHelp}
+            after={editExisting}
             onChange={(sensitiveTopic) => set({ sensitiveTopic: sensitiveTopic as SensitiveTopic })}
           />
         )}
@@ -132,6 +157,7 @@ function AnswerForm({
             multiline
             value={values.question}
             error={errors.question ?? errors.topic}
+            after={editExisting}
             maxLength={500}
             onChange={(question) => set({ question })}
           />
@@ -140,7 +166,7 @@ function AnswerForm({
           <TextField label="Skill" value={values.skill} error={errors.skill} maxLength={100} onChange={(skill) => set({ skill })} />
         )}
         <ValueField
-          topic={mode.kind === "edit" && mode.answer.group === "standard" ? mode.answer.topic : topic}
+          topic={formTopic(mode, values)}
           value={values.value}
           error={errors.value}
           onChange={(value) => set({ value })}
@@ -168,12 +194,14 @@ function TopicSelect({
   options,
   error,
   help,
+  after,
   onChange,
 }: {
   value: string
   options: [string, string][]
   error?: string
   help?: string
+  after?: ReactNode
   onChange: (value: string) => void
 }) {
   const id = useId()
@@ -198,15 +226,16 @@ function TopicSelect({
       </NativeSelect>
       {help && <FieldDescription id={helpId}>{help}</FieldDescription>}
       {error && <FieldError id={errorId}>{error}</FieldError>}
+      {after}
     </Field>
   )
 }
 
 /**
- * The value input matched to the topic (design-spec, Approved Answer sheet):
- * date for start date, number for skill years, text otherwise. Profile links
- * and relocation willingness stay free text: the spec names a URL list and a
- * radio group but defines no options or list copy (OPEN[designer]).
+ * The value input matched to the topic (design-spec.r3 F1 step 4): date for
+ * start date, number for skill years, a one-link-per-line textarea with
+ * C-ANS-9 for profile links, the C-ANS-10 radio group for relocation, and a
+ * textarea otherwise.
  */
 function ValueField({
   topic,
@@ -214,24 +243,71 @@ function ValueField({
   error,
   onChange,
 }: {
-  topic: StandardTopic | "" | undefined
+  topic: StandardTopic | null
   value: string
   error?: string
   onChange: (value: string) => void
 }) {
-  if (topic === "start_date") {
-    return <TextField label="Answer" type="date" value={value} error={error} onChange={onChange} />
+  switch (topic) {
+    case "start_date":
+      return <TextField label="Answer" type="date" value={value} error={error} onChange={onChange} />
+    case "skill_years":
+      return <TextField label="Answer" type="number" inputMode="decimal" min={0} value={value} error={error} onChange={onChange} />
+    case "profile_links":
+      return (
+        <TextField
+          label="Answer"
+          multiline
+          help={approvedAnswerCopy.profileLinksHelp}
+          value={value}
+          error={error}
+          maxLength={2000}
+          onChange={onChange}
+        />
+      )
+    case "relocation_willingness":
+      return <RelocationField value={value} error={error} onChange={onChange} />
+    default:
+      return <TextField label="Answer" multiline value={value} error={error} maxLength={2000} onChange={onChange} />
   }
-  if (topic === "skill_years") {
-    return <TextField label="Answer" type="number" inputMode="decimal" min={0} value={value} error={error} onChange={onChange} />
-  }
-  return <TextField label="Answer" multiline value={value} error={error} maxLength={2000} onChange={onChange} />
+}
+
+/** C-ANS-10: legend and two options; the stored value is the option label. */
+function RelocationField({ value, error, onChange }: { value: string; error?: string; onChange: (value: string) => void }) {
+  const id = useId()
+  const legendId = `${id}-legend`
+  const errorId = `${id}-error`
+  return (
+    <Field data-invalid={error ? true : undefined}>
+      <span id={legendId} className="text-sm font-medium">
+        {approvedAnswerCopy.relocationLegend}{" "}
+        <span className="text-xs font-normal text-muted-foreground">Required</span>
+      </span>
+      <RadioGroup
+        aria-labelledby={legendId}
+        aria-describedby={error ? errorId : undefined}
+        aria-invalid={error ? true : undefined}
+        value={value}
+        onValueChange={(next) => onChange(String(next))}
+      >
+        {approvedAnswerCopy.relocationOptions.map((option) => (
+          <label key={option} className="flex items-center gap-2 text-sm">
+            <RadioGroupItem value={option} />
+            {option}
+          </label>
+        ))}
+      </RadioGroup>
+      {error && <FieldError id={errorId}>{error}</FieldError>}
+    </Field>
+  )
 }
 
 interface TextFieldProps {
   label: string
   value: string
   error?: string
+  help?: string
+  after?: ReactNode
   multiline?: boolean
   type?: "text" | "date" | "number"
   inputMode?: "decimal"
@@ -240,14 +316,15 @@ interface TextFieldProps {
   onChange: (value: string) => void
 }
 
-function TextField({ label, value, error, multiline, type = "text", onChange, ...rest }: TextFieldProps) {
+function TextField({ label, value, error, help, after, multiline, type = "text", onChange, ...rest }: TextFieldProps) {
   const id = useId()
   const errorId = `${id}-error`
+  const helpId = `${id}-help`
   const common = {
     id,
     value,
     "aria-invalid": error ? true : undefined,
-    "aria-describedby": error ? errorId : undefined,
+    "aria-describedby": [help && helpId, error && errorId].filter(Boolean).join(" ") || undefined,
     "aria-required": true,
   } as const
   return (
@@ -260,7 +337,9 @@ function TextField({ label, value, error, multiline, type = "text", onChange, ..
       ) : (
         <Input {...common} type={type} {...rest} onChange={(event) => onChange(event.target.value)} />
       )}
+      {help && <FieldDescription id={helpId}>{help}</FieldDescription>}
       {error && <FieldError id={errorId}>{error}</FieldError>}
+      {after}
     </Field>
   )
 }

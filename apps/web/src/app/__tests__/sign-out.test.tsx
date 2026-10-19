@@ -15,9 +15,9 @@ import {
 
 async function openAccountMenu() {
   server.use(signedInSession)
-  const user = userEvent.setup()
+  const user = userEvent.setup({ delay: null })
   const view = renderApp("/dashboard")
-  await screen.findByRole("heading", { name: "Dashboard" })
+  await screen.findByRole("heading", { name: "Home" })
   await user.click(screen.getByRole("button", { name: /candidate/i }))
   const signOut = await screen.findByRole("menuitem", { name: "Sign out" })
   return { ...view, user, signOut }

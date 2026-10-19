@@ -41,6 +41,7 @@ import {
   type PreferredNetPay,
   type ResumeDrafting,
   type SalaryResponse,
+  type ResumeRefusalReason,
   type SaveCareerProfileDraftRequest,
 } from "@job-assistant/contracts"
 import { http, HttpResponse, type JsonBodyType } from "msw"
@@ -57,6 +58,8 @@ import { apiErrorResponse, TEST_CSRF_TOKEN } from "./contract-handlers"
  * Tests read `state` to assert what the backend recorded, and `requests` to
  * assert what the dashboard sent.
  */
+type ResumeDraftingFailure = NonNullable<ResumeDrafting["failureReason"]>
+
 export interface CareerSetupState {
   approval: AiProviderResponse["approval"]
   versions: CareerProfileVersion[]
@@ -136,7 +139,11 @@ export function createCareerSetupApi(initial: Partial<CareerSetupState> = {}) {
   }
   const requests: RecordedRequest[] = []
   /** What the next resume upload turns into once its background drafting finishes. */
-  let nextDraft: CareerProfileSection[] | "fails" = [brightwaveSection()]
+  let nextDraft:
+    | { kind: "draft"; sections: CareerProfileSection[]; droppedFactCount: number }
+    | { kind: "fails"; reason: ResumeDraftingFailure } = { kind: "draft", sections: [brightwaveSection()], droppedFactCount: 0 }
+  /** v1.3.0: the next upload is refused as `resume_unreadable`, with this reason (or none, as an older API sends). */
+  let nextUploadUnreadable: { reason: ResumeRefusalReason | undefined } | null = null
   /** v1.2.0: the next upload can't be stored; the backend records storage_error and answers 503. */
   let nextUploadStorageFails = false
   let idCounter = 0
@@ -172,11 +179,14 @@ export function createCareerSetupApi(initial: Partial<CareerSetupState> = {}) {
   /** Ends background drafting the way the backend does when the model call returns. */
   const finishDrafting = () => {
     if (state.drafting?.status !== "drafting") return
-    if (nextDraft === "fails") {
-      state.drafting = { ...state.drafting, status: "failed", failureReason: "invalid_output" }
+    if (nextDraft.kind === "fails") {
+      state.drafting = { ...state.drafting, status: "failed", failureReason: nextDraft.reason }
       return
     }
-    state.versions.push(version(1 + state.versions.length, "draft", nextDraft))
+    state.versions.push({
+      ...version(1 + state.versions.length, "draft", nextDraft.sections),
+      droppedFactCount: nextDraft.droppedFactCount,
+    })
     state.drafting = null
   }
 
@@ -218,6 +228,11 @@ export function createCareerSetupApi(initial: Partial<CareerSetupState> = {}) {
       await record(request, { file: file?.filename ?? null, fields: parts.map((part) => part.name) })
       if (!file?.filename || file.size === 0 || file.size > RESUME_MAX_BYTES || !looksLikeResume(file.filename)) {
         return apiErrorResponse("resume_file_invalid")
+      }
+      if (nextUploadUnreadable) {
+        const { reason } = nextUploadUnreadable
+        nextUploadUnreadable = null
+        return apiErrorResponse("resume_unreadable", reason)
       }
       if (nextUploadStorageFails) {
         nextUploadStorageFails = false
@@ -395,9 +410,17 @@ export function createCareerSetupApi(initial: Partial<CareerSetupState> = {}) {
     requests,
     handlers,
     finishDrafting,
-    /** Makes the next upload's background drafting fail (C-PROFILE-4). */
-    failNextDraft: () => {
-      nextDraft = "fails"
+    /** Makes the next upload's background drafting fail with `reason` (default `invalid_output`). */
+    failNextDraft: (reason: ResumeDraftingFailure = "invalid_output") => {
+      nextDraft = { kind: "fails", reason }
+    },
+    /** The next drafting succeeds with these sections, recording `droppedFactCount` left out. */
+    draftNextWith: (sections: CareerProfileSection[], droppedFactCount = 0) => {
+      nextDraft = { kind: "draft", sections, droppedFactCount }
+    },
+    /** The next upload is refused with 422 `resume_unreadable` and `reason` (omit it to send none). */
+    refuseNextUpload: (reason?: ResumeRefusalReason) => {
+      nextUploadUnreadable = { reason }
     },
     /** Makes the next upload fail to be stored: 503 resume_storage_unavailable, failureReason storage_error (QA-F2). */
     failNextUploadStorage: () => {

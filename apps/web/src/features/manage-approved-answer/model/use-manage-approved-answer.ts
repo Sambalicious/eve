@@ -76,8 +76,7 @@ function toFieldErrors(error: unknown): AnswerFormErrors | null {
     case "approved_answer_question_empty":
       return { question: approvedAnswerCopy.emptyQuestion }
     case "approved_answer_exists":
-      // No catalogue copy for a duplicate question: the contract's message is shown (OPEN[designer]).
-      return { topic: error.message }
+      return { topic: approvedAnswerCopy.answerExists } // C-ANS-6
     default:
       return null
   }

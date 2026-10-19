@@ -103,22 +103,22 @@ async function uploadHostile(bytes: Buffer, filename: string, contentType: strin
 
 // SEC-201: a hostile file under the 5 MB limit is refused in bounded time and memory, and the api keeps serving.
 describe("hostile resumes (SEC-201)", () => {
-  const cases: [string, () => Buffer, string, string][] = [
-    ["the reviewer's paragraph bomb DOCX (4 million empty paragraphs, 397 KB)", () => paragraphBombDocx(4_000_000), "bomb.docx", DOCX_TYPE],
-    ["a zip bomb DOCX (1 GB of text, about 1000:1)", () => zipBombDocx(1024), "zip-bomb.docx", DOCX_TYPE],
-    ["a zip bomb DOCX that lies about its uncompressed size", () => zipBombDocx(1024, { lieAboutSize: true }), "liar.docx", DOCX_TYPE],
-    ["a PDF whose stream inflates to 2 GB", () => flateBombPdf(2048), "flate.pdf", PDF_TYPE],
-    ["a 3000-page PDF", () => manyPagesPdf(3000), "pages.pdf", PDF_TYPE],
+  const cases: [string, () => Buffer, string, string, string][] = [
+    ["the reviewer's paragraph bomb DOCX (4 million empty paragraphs, 397 KB)", () => paragraphBombDocx(4_000_000), "bomb.docx", DOCX_TYPE, "docx_limits"],
+    ["a zip bomb DOCX (1 GB of text, about 1000:1)", () => zipBombDocx(1024), "zip-bomb.docx", DOCX_TYPE, "docx_limits"],
+    ["a zip bomb DOCX that lies about its uncompressed size", () => zipBombDocx(1024, { lieAboutSize: true }), "liar.docx", DOCX_TYPE, "docx_limits"],
+    ["a PDF whose stream inflates to 2 GB", () => flateBombPdf(2048), "flate.pdf", PDF_TYPE, "parse_limits"],
+    ["a 3000-page PDF", () => manyPagesPdf(3000), "pages.pdf", PDF_TYPE, "pages"],
   ]
 
-  it.each(cases)("refuses %s with resume_unreadable while /v1/health keeps answering", async (_label, build, filename, contentType) => {
+  it.each(cases)("refuses %s with resume_unreadable while /v1/health keeps answering", async (_label, build, filename, contentType, reason) => {
     // Built before measuring: generating a 1 GB bomb is test cost, not api cost.
     const bytes = build()
     expect(bytes.length).toBeLessThan(5 * 1024 * 1024)
     const result = await uploadHostile(bytes, filename, contentType)
 
     expect(result.response.status).toBe(422)
-    expect(result.response.body).toEqual({ error: { code: "resume_unreadable", message: "Couldn't draft a Career Profile from this file." } })
+    expect(result.response.body).toEqual({ error: { code: "resume_unreadable", message: "Couldn't draft a Career Profile from this file.", reason } })
     expect(result.elapsedMs).toBeLessThan(MAX_REFUSAL_MS)
     expect(result.health.failures).toEqual([])
     expect(result.health.latencies.length).toBeGreaterThan(0)

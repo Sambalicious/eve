@@ -71,6 +71,9 @@ export const resumeDraftingFailureSchema = z.enum([
   "timed_out",
   // v1.2.0 (QA-F2): the server could not store the file; nothing was sent to Anthropic.
   "storage_error",
+  // v1.3.0 (CR2-06): Anthropic answered, but a draft version appeared meanwhile; the
+  // existing draft is kept and nothing replaced it.
+  "draft_exists",
 ])
 
 /** Latest resume drafting attempt while it runs or after it failed (C-PROFILE-2, C-PROFILE-4). */

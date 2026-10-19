@@ -270,7 +270,7 @@ describe("upload validation", () => {
 
   it("refuses a PDF with no readable text with C-PROFILE-4", async () => {
     const response = await upload(buildPdf(["Hi"]), "scan.pdf").expect(422)
-    expect(response.body).toEqual({ error: { code: "resume_unreadable", message: "Couldn't draft a Career Profile from this file." } })
+    expect(response.body).toEqual({ error: { code: "resume_unreadable", message: "Couldn't draft a Career Profile from this file.", reason: "no_text" } })
     expect(outbound.urls).toEqual([])
   })
 
@@ -287,6 +287,41 @@ describe("upload validation", () => {
     anthropic.release()
     await app.get(CareerProfileService).settled()
     expect((await profile()).drafting).toMatchObject({ status: "failed", failureReason: "provider_error" })
+  })
+})
+
+// CR2-06: a draft that appears while drafting runs is not an Anthropic failure.
+describe("drafting finishes after a draft appeared (CR2-06)", () => {
+  it("records draft_exists, keeps the existing draft, and meters the call as succeeded", async () => {
+    await approveAnthropic()
+    anthropic.replyWithObjectWhenReleased(faithfulExtraction)
+    await upload(buildPdf(), "ada-okafor-resume.pdf").expect(202)
+    // The model call is in flight once Anthropic holds it (drafting sends it in the background).
+    await anthropic.waitForHeld()
+    // The race: a draft lands while the model call is in flight (here written
+    // directly, as the save endpoint refuses while drafting). It is strictly newer
+    // than the upload, as it always is in this race (QA-2B-01: equal timestamps hid it).
+    const uploadStartedAt = clock.now()
+    clock.set(new Date(uploadStartedAt.getTime() + 60_000))
+    await database.db
+      .insertInto("career_profile_version")
+      .values({ version: 1, status: "draft", source: "edit", resume_upload_id: null, sections: JSON.stringify([]), created_at: clock.now(), approved_at: null })
+      .execute()
+    anthropic.releaseHeld()
+    await app.get(CareerProfileService).settled()
+    // GET /v1/career-profile reports the failed attempt (contract v1.3.0).
+    const response = await candidate.get("/v1/career-profile").expect(200)
+    const body = careerProfileResponseSchema.parse(response.body)
+    expect(body.drafting).toEqual({
+      status: "failed",
+      filename: "ada-okafor-resume.pdf",
+      startedAt: uploadStartedAt.toISOString(),
+      failureReason: "draft_exists",
+    })
+    expect(body.draft).toMatchObject({ version: 1, source: "edit" })
+    const [call] = await database.db.selectFrom("ai_call").selectAll().execute()
+    expect(call?.status).toBe("succeeded")
+    clock.set(uploadStartedAt)
   })
 })
 

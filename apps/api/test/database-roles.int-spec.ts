@@ -2,7 +2,7 @@ import { type Kysely, sql } from "kysely"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
 import { createDatabase } from "../src/db/create-database.js"
-import { provisionDatabaseRoles } from "../src/db/database-roles.js"
+import { grantDatabaseAccess } from "../src/db/database-roles.js"
 import { migrateAndGrant } from "../src/db/migrate-and-grant.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 
@@ -99,9 +99,13 @@ describe("least-privilege runtime role (SEC-001)", () => {
   })
 
   it("provisioning and migration are safe to run again", async () => {
+    // Database-level steps only. The shared ja_owner/ja_runtime roles are altered by
+    // the cluster setup once; re-running ALTER ROLE here races other files' role
+    // changes ("tuple concurrently updated"). Re-provisioning roles is covered with
+    // file-owned roles in slice1-upgrade.int-spec.ts.
     const admin = createDatabase(database.adminUrl)
     try {
-      await provisionDatabaseRoles(admin, database.roles)
+      await grantDatabaseAccess(admin, database.roles)
     } finally {
       await admin.destroy()
     }

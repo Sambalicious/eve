@@ -54,6 +54,8 @@ export function AnswersPage() {
         onClose={() => setSheet(null)}
         answeredStandardTopics={answeredTopics(groupAnswers(answers.data ?? [])).standard}
         answeredSensitiveTopics={answeredTopics(groupAnswers(answers.data ?? [])).sensitive}
+        answers={answers.data ?? []}
+        onEditExisting={(answer) => setSheet({ kind: "edit", answer })}
       />
       <DeleteAnswerDialog answer={deleting} onClose={() => setDeleting(null)} />
     </AppShell>

@@ -1,4 +1,4 @@
-/** Approved Answers copy from design-spec.r2.md, copy catalogue. Exact strings. */
+/** Approved Answers copy from design-spec.r3.md, copy catalogue. Exact strings. */
 export const approvedAnswerCopy = {
   pageTitle: "Approved Answers",
   emptyTitle: "No Approved Answers yet", // C-ANS-1
@@ -11,7 +11,17 @@ export const approvedAnswerCopy = {
   netHelp: "Your target take-home pay. Kept for reference and never entered into a gross-salary field.", // C-ANS-4
   currentHelp: "Leave empty to keep it private. Forms that require it will be blocked.", // C-ANS-5
   currentEmpty: "Not approved. Forms that require it will be blocked.",
+  grossEmpty: "No policy yet. Forms that ask for expected gross salary will be blocked.", // C-ANS-7
+  netEmpty: "Not set. It's only for your reference, so nothing is blocked without it.", // C-ANS-8
   emptyValue: "Enter an answer.", // C-VAL-ANS-1
+  emptySkill: "Enter the skill.", // C-VAL-ANS-3
+  badLink: "Enter each link on its own line, starting with https:// or http://.", // C-VAL-ANS-4
+  answerExists: "You already have an Approved Answer for this question. Edit that one instead.", // C-ANS-6
+  editExisting: "Edit it", // C-ANS-6 link
+  profileLinksHelp: "One link per line, for example your GitHub and LinkedIn.", // C-ANS-9
+  relocationLegend: "Are you willing to relocate?", // C-ANS-10
+  relocationOptions: ["Yes, with employer visa sponsorship", "No"], // C-ANS-10
+  lastEdited: (date: string) => `Last edited ${date}`, // C-ANS-11
   emptyQuestion: "Enter the question as the form asks it.", // C-VAL-ANS-2
   confirmDelete: {
     title: "Delete this Approved Answer?",

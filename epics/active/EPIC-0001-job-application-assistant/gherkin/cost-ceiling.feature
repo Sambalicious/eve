@@ -12,6 +12,12 @@
 #     month only." Replaces the design default of USD 9,999.99. C-VAL-COST-4 in design-spec.r1.md still
 #     reads "Enter USD 9,999.99 or less.", so over-limit scenarios assert the refusal and the limit value
 #     USD 100.00, not the message text (OPEN[designer]). A new ceiling below this month's spend is refused.
+# r4: Candidate decision (r3, 2026-10-17) "during a cost-ceiling pause, pasted links are saved but not
+#     evaluated. Evaluation, which is a paid AI call, waits until the cost pause ends." The cost pause
+#     stops pasted-link evaluation like any other paid action. E4's "What still works" line in
+#     design-spec.r2.md ("They're queued and sent after the pause ends.") assumes evaluation during
+#     the pause, so it is not asserted (OPEN[designer]). Discovery-side scenarios live in
+#     discovery.feature.
 
 Feature: Monthly cost ceiling
   As the Candidate
@@ -201,6 +207,38 @@ Feature: Monthly cost ceiling
     Then the cost pause is off
     And the global pause is on
     And no discovery, document generation, submission, or Gmail processing runs
+
+  @sad @ac-10.2 @ac-3.3 @r4
+  Scenario: The cost pause holds the Eligibility and Match check of a pasted link
+    Given paid automation was paused for the cost ceiling on "2026-10-25"
+    And the global pause is off
+    When the Candidate pastes the link "https://jobs.lever.co/globex/abc-123" on "2026-10-26"
+    Then the link is saved
+    And no paid "AI" action starts for that link
+    And October 2026 spend is unchanged
+
+  @happy @ac-10.2 @ac-3.3 @r4
+  Scenario: Raising the ceiling with room releases saved pasted links for evaluation
+    Given the Candidate is signed in to the dashboard with their Google account
+    And October 2026 spend is "USD 49.80"
+    And paid automation was paused for the cost ceiling on "2026-10-25"
+    And the global pause is off
+    And the link "https://jobs.lever.co/globex/abc-123" was pasted and saved unevaluated on "2026-10-26"
+    When the Candidate raises this month's ceiling to "60.00" and confirms the dialog "Raise this month's ceiling to USD 60.00?"
+    Then the cost pause is off
+    And the Job Posting for "https://jobs.lever.co/globex/abc-123" is evaluated through the Eligibility, Match, duplicate, and daily cap rules
+
+  @sad @ac-10.2 @ac-3.3 @r4
+  Scenario: Evaluating saved pasted links after the cost pause still obeys the ceiling
+    Given October 2026 spend is "USD 59.70"
+    And this month's ceiling was raised to "USD 60.00" for October 2026
+    And the cost pause is off
+    And two links were pasted and saved unevaluated during the cost pause
+    And each link's Eligibility and Match check is estimated at "USD 0.20"
+    When the saved links are evaluated
+    Then exactly one link's check proceeds
+    And paid automation is paused for cost before October 2026 spend goes above "USD 60.00"
+    And the link that was not checked stays saved and unevaluated
 
   @sad @ac-10.2 @r2
   Scenario: A cost pause before the submit click leaves the Application ready, not submitted

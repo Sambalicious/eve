@@ -34,6 +34,32 @@ describe("apiRequest", () => {
     expect(csrf).toBeNull()
   })
 
+  it("keeps the resume refusal reason from the error envelope", async () => {
+    server.use(
+      http.post("/v1/thing", () =>
+        HttpResponse.json(
+          { error: { code: "resume_unreadable", message: "Couldn't draft a Career Profile from this file.", reason: "pages" } },
+          { status: 422 }
+        )
+      )
+    )
+
+    const error = await apiRequest("/v1/thing", { method: "POST", csrfToken: "t" }).catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({ status: 422, code: "resume_unreadable", reason: "pages" })
+  })
+
+  it("has a null reason when the envelope carries none", async () => {
+    server.use(
+      http.get("/v1/thing", () =>
+        HttpResponse.json({ error: { code: "not_found", message: "Not found." } }, { status: 404 })
+      )
+    )
+
+    await expect(apiRequest("/v1/thing")).rejects.toMatchObject({ code: "not_found", reason: null })
+  })
+
   it("turns the contract error envelope into an ApiError", async () => {
     server.use(
       http.get("/v1/thing", () =>

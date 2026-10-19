@@ -22,10 +22,21 @@ export function toVersion(row: VersionRow): CareerProfileVersion {
   return { ...toSummary(row), sections: row.sections, droppedFactCount: row.rejected_fact_count }
 }
 
-/** Shows the latest upload while it drafts, and after it failed until a newer draft exists. */
+/**
+ * The latest upload while it drafts, and after it failed.
+ *
+ * Rule for a failed attempt when a draft newer than the upload exists:
+ * - `draft_exists` is always shown. It means exactly that a newer draft won the
+ *   race, so that draft is always newer; hiding it on that ground would hide it
+ *   every time (QA-2B-01, api-contract.md v1.3.0 lists it as a reported reason).
+ * - Any other failure is hidden. The newer draft came from the Candidate editing
+ *   after the failed upload, so the failure no longer describes the profile they
+ *   are working on.
+ */
 export function toDrafting(upload: ResumeUploadRow | undefined, draft: VersionRow | undefined): ResumeDrafting | null {
   if (!upload || upload.status === "drafted") return null
-  if (upload.status === "failed" && draft && draft.created_at > upload.started_at) return null
+  const supersededByNewerDraft = upload.status === "failed" && draft !== undefined && draft.created_at > upload.started_at
+  if (supersededByNewerDraft && upload.failure_reason !== "draft_exists") return null
   const reason = resumeDraftingFailureSchema.safeParse(upload.failure_reason)
   return {
     status: upload.status,
