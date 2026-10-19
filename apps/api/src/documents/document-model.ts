@@ -30,12 +30,23 @@ export type ResumeContent = Readonly<{
   education: readonly DocumentLine[]
 }>
 
+/**
+ * Every sentence that names the posting's employer or role is backend text
+ * (SEC-403 r2): greeting, opening, closing line and sign-off are fixed
+ * templates and are not validated as claims. `paragraphs` are the model's body
+ * and must never name the employer or role. `opening`/`closingLine` are null
+ * only in content stored before v1.5.2.
+ */
 export type CoverLetterContent = Readonly<{
   kind: "cover_letter"
-  /** "Dear Hiring Team at Acme," style greeting. No claim. */
+  /** "Dear Hiring Team at Acme," style greeting. */
   greeting: string
+  /** "I am applying for the {role} role at {employer}." */
+  opening: string | null
   paragraphs: readonly DocumentLine[]
-  /** "Kind regards," style closing. The name is added from the contact header. */
+  /** "I would welcome the chance to discuss how I can contribute to {employer}." */
+  closingLine: string | null
+  /** "Kind regards," sign-off. The name is added from the contact header. */
   closing: string
 }>
 
@@ -51,7 +62,16 @@ export type ContactHeader = Readonly<{
 export function plainTextOf(content: DocumentContent, contact: ContactHeader): string[] {
   const header = [contact.name, ...contact.lines]
   if (content.kind === "cover_letter") {
-    return [...header, content.greeting, ...content.paragraphs.map((line) => line.text), content.closing, contact.name]
+    const backend = (text: string | null | undefined) => (text ? [text] : [])
+    return [
+      ...header,
+      content.greeting,
+      ...backend(content.opening),
+      ...content.paragraphs.map((line) => line.text),
+      ...backend(content.closingLine),
+      content.closing,
+      contact.name,
+    ]
   }
   const out = [...header]
   if (content.summary.length > 0) out.push("Summary", ...content.summary.map((line) => line.text))

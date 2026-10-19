@@ -81,14 +81,27 @@ describe("model output to structured content", () => {
     expect(resume.experience[0]?.bullets[0]?.factIds).toEqual(["F3"])
   })
 
-  it("builds a cover letter with backend greeting and closing, not model ones", () => {
+  it("builds a cover letter with backend greeting, opening, closing line and sign-off around the model's body", () => {
     const letter = toCoverLetterContent({ paragraphs: [{ text: "I mentored 6 junior developers.", factIds: ["F3"] }] }, POSTING)
     expect(letter.greeting).toBe("Dear Hiring Team at Globex,")
+    expect(letter.opening).toBe("I am applying for the Frontend Tech Lead role at Globex.")
+    expect(letter.paragraphs.map((line) => line.text)).toEqual(["I mentored 6 junior developers."])
+    expect(letter.closingLine).toBe("I would welcome the chance to discuss how I can contribute to Globex.")
     expect(letter.closing).toBe("Kind regards,")
   })
 
-  it("a missing company gives a generic greeting", () => {
-    expect(toCoverLetterContent({ paragraphs: [] }, { ...POSTING, company: null }).greeting).toBe("Dear Hiring Team,")
+  it("a missing company or role gives generic backend sentences", () => {
+    const none = toCoverLetterContent({ paragraphs: [] }, { ...POSTING, company: null, roleTitle: null })
+    expect(none.greeting).toBe("Dear Hiring Team,")
+    expect(none.opening).toBe("I am applying for this role.")
+    expect(none.closingLine).toBe("I would welcome the chance to discuss how I can contribute to your team.")
+    expect(toCoverLetterContent({ paragraphs: [] }, { ...POSTING, roleTitle: null }).opening).toBe("I am applying for this role at Globex.")
+  })
+
+  it("the prompt tells the model never to name the employer or role, and to write body paragraphs only (SEC-403 r2)", () => {
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/never name the employer or the role/i)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/body paragraphs only/i)
+    expect(GENERATION_SYSTEM_PROMPT).not.toMatch(/greeting, no closing and no signature/)
   })
 })
 

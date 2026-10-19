@@ -25,6 +25,8 @@ const RESUME: ResumeContent = {
 const LETTER: CoverLetterContent = {
   kind: "cover_letter",
   greeting: "Dear Hiring Team at Acme Payments,",
+  opening: "I am applying for the Senior Frontend Engineer role at Acme Payments.",
+  closingLine: "I would welcome the chance to discuss how I can contribute to Acme Payments.",
   paragraphs: [
     { text: "I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd.", factIds: ["F1"] },
     { text: "I cut our release cycle from 2 weeks to 3 days and mentored 6 junior developers.", factIds: ["F3", "F4"] },

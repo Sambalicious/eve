@@ -53,7 +53,9 @@ export async function renderPdf(content: DocumentContent, contact: ContactHeader
 
   if (content.kind === "cover_letter") {
     text(content.greeting, "Helvetica", BODY_SIZE, 0.6)
+    if (content.opening) text(content.opening, "Helvetica", BODY_SIZE, 0.6)
     for (const paragraph of content.paragraphs) text(paragraph.text, "Helvetica", BODY_SIZE, 0.6)
+    if (content.closingLine) text(content.closingLine, "Helvetica", BODY_SIZE, 0.6)
     text(content.closing, "Helvetica", BODY_SIZE, 0.2)
     text(contact.name, "Helvetica", BODY_SIZE, 0)
   } else {
@@ -88,7 +90,15 @@ export async function renderDocx(content: DocumentContent, contact: ContactHeade
     ...contact.lines.map((line) => body(line)),
   ]
   if (content.kind === "cover_letter") {
-    children.push(body(""), body(content.greeting), ...content.paragraphs.map((paragraph) => body(paragraph.text)), body(content.closing), body(contact.name))
+    children.push(
+      body(""),
+      body(content.greeting),
+      ...(content.opening ? [body(content.opening)] : []),
+      ...content.paragraphs.map((paragraph) => body(paragraph.text)),
+      ...(content.closingLine ? [body(content.closingLine)] : []),
+      body(content.closing),
+      body(contact.name)
+    )
   } else {
     const section = (title: string, lines: readonly DocumentLine[]) => {
       if (lines.length === 0) return

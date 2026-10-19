@@ -449,3 +449,54 @@ describe("repair wave 2: no orphan files (SEC-408)", () => {
     for (const name of kept) expect(onDisk).toContain(name)
   })
 })
+
+describe("repair wave 3: the backend writes every sentence naming the employer or role (SEC-403 r2, F-QA4-06)", () => {
+  it("a realistic letter with the model following the new prompt is ready, with the backend opening and closing", async () => {
+    await setup()
+    anthropic.replyWithObject({
+      ...GOOD,
+      coverLetter: {
+        paragraphs: [
+          { text: "I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd.", factIds: ["F1"] },
+          { text: "As a Senior Frontend Engineer at Brightwave Ltd from 2021 to 2024, I cut our release cycle from 2 weeks to 3 days.", factIds: ["F2", "F4"] },
+          { text: "I mentored 6 junior developers along the way.", factIds: ["F3"] },
+        ],
+      },
+    })
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Brightwave Health", "Staff Engineer"))).body).application
+    const detail = await generate(application.id)
+    expect(detail).toMatchObject({ state: "documents_ready", blockedClaim: null })
+    const letter = detail.documents.find((document) => document.kind === "cover_letter")!
+    expect(letter.previewText).toContain("I am applying for the Staff Engineer role at Brightwave Health.")
+    expect(letter.previewText).toContain("I would welcome the chance to discuss how I can contribute to Brightwave Health.")
+    const pdf = await candidate.get(letter.pdfUrl).buffer(true).parse((res, done) => {
+      const chunks: Buffer[] = []
+      res.on("data", (chunk: Buffer) => chunks.push(chunk))
+      res.on("end", () => done(null, Buffer.concat(chunks)))
+    }).expect(200)
+    const text = await extractPdfText(pdf.body as Buffer)
+    expect(text).toContain("I am applying for the Staff Engineer role at Brightwave Health.")
+    expect(text).toContain("I would welcome the chance to discuss how I can contribute to Brightwave Health.")
+    const sent = JSON.stringify(anthropic.requests[0]?.body)
+    expect(sent).toMatch(/never name the employer or the role/i)
+  })
+
+  it("a model-written closing naming the employer blocks the letter and is returned", async () => {
+    await setup()
+    anthropic.replyWithObject({
+      ...GOOD,
+      coverLetter: {
+        paragraphs: [
+          { text: "I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd.", factIds: ["F1"] },
+          { text: "I would welcome the chance to bring this experience to Brightwave Health.", factIds: [] },
+        ],
+      },
+    })
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Brightwave Health", "Staff Engineer"))).body).application
+    expect(await generate(application.id)).toMatchObject({
+      state: "documents_blocked",
+      blockedDocument: "cover_letter",
+      blockedClaim: "I would welcome the chance to bring this experience to Brightwave Health.",
+    })
+  })
+})
