@@ -98,3 +98,6 @@ storybook-static
 private/
 *.docx
 *.pdf
+
+# Playwright MCP page snapshots
+.playwright-mcp/
