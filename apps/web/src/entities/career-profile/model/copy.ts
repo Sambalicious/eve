@@ -41,6 +41,10 @@ export const careerProfileCopy = {
   draftExists: (n: number) =>
     `You already have draft version ${n}. Approve or discard it before uploading a new resume.`, // C-PROFILE-15
   goToDraft: "Go to the draft", // C-PROFILE-15 link
+  resumeNotUsed: (filename: string | null) =>
+    filename
+      ? `Your resume ${filename} wasn't used, because you saved edits first. To draft from the resume instead, discard this draft and upload the resume again.`
+      : "Your resume wasn't used, because you saved edits first. To draft from the resume instead, discard this draft and upload the resume again.", // C-PROFILE-17
   tryAgain: "Try again",
   approved: (date: string) => `Approved on ${date}. Tailored Documents use only these facts.`, // C-PROFILE-5
   wrongFile: "Upload a PDF or DOCX resume up to 5 MB.", // C-VAL-PROFILE-1
@@ -84,9 +88,14 @@ export const careerProfileCopy = {
     body: `New Tailored Documents will use version ${n} only. Applications already sent keep the version they used.`,
     confirm: `Approve version ${n}`,
   }), // C-CONFIRM-16
+  /**
+   * C-CONFIRM-17. Its body names version n-1 as staying in use. Version 1 has
+   * no earlier version, so its discard (reachable only from C-PROFILE-17) shows
+   * the title alone. See OPEN[designer] in the frontend report.
+   */
   confirmDiscard: (n: number) => ({
     title: `Discard draft version ${n}?`,
-    body: `Your edits are deleted. Version ${n - 1} stays in use.`,
+    body: n > 1 ? `Your edits are deleted. Version ${n - 1} stays in use.` : "",
     confirm: "Discard draft",
   }), // C-CONFIRM-17
 } as const

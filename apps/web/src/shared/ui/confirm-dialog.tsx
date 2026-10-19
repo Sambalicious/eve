@@ -16,6 +16,7 @@ interface ConfirmDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   title: string
+  /** Empty for a confirmation whose title says everything. */
   body: string
   confirmLabel: string
   /** Shown on the confirm button while `isPending`, for example "Approving…". */
@@ -47,7 +48,7 @@ export function ConfirmDialog({
       <AlertDialogContent initialFocus={cancelRef}>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{body}</AlertDialogDescription>
+          {body && <AlertDialogDescription>{body}</AlertDialogDescription>}
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel ref={cancelRef} disabled={isPending}>

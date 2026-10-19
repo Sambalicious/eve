@@ -8,8 +8,9 @@ import { aiProviderQueryOptions } from "@/entities/ai-provider"
 import {
   careerProfileCopy,
   careerProfileQueryOptions,
-  draftingFailureProblem,
   DroppedItemsLine,
+  dropZoneDraftingFailure,
+  resumeNotUsedFilename,
   profileVersionQueryOptions,
   ProfileSections,
   VersionStatusBadge,
@@ -73,14 +74,9 @@ function CareerProfileContent({ profile, isAiProviderApproved }: { profile: Care
         <DraftingStatus filename={profile.drafting.filename} startedAt={profile.drafting.startedAt} />
       )}
       {canUploadResume(profile) && (
-        <ResumeDropZone
-          isAiProviderApproved={isAiProviderApproved}
-          draftingFailure={
-            profile.drafting?.status === "failed" ? draftingFailureProblem(profile.drafting.failureReason) : null
-          }
-        />
+        <ResumeDropZone isAiProviderApproved={isAiProviderApproved} draftingFailure={dropZoneDraftingFailure(profile)} />
       )}
-      {view.kind === "first-draft" && <FirstDraft draft={view.draft} />}
+      {view.kind === "first-draft" && <FirstDraft draft={view.draft} resumeNotUsed={resumeNotUsedFilename(profile)} />}
       {view.kind === "approved" &&
         (isEditing ? (
           <EditMode version={view.inUse} onClose={() => setIsEditing(false)} />
@@ -91,7 +87,12 @@ function CareerProfileContent({ profile, isAiProviderApproved }: { profile: Care
         (isEditing ? (
           <EditMode version={view.draft} onClose={() => setIsEditing(false)} />
         ) : (
-          <LaterDraft draft={view.draft} inUse={view.inUse} onEdit={() => setIsEditing(true)} />
+          <LaterDraft
+            draft={view.draft}
+            inUse={view.inUse}
+            resumeNotUsed={resumeNotUsedFilename(profile)}
+            onEdit={() => setIsEditing(true)}
+          />
         ))}
       {!isEditing && <VersionHistory history={profile.history} />}
     </>
@@ -116,13 +117,32 @@ function Notice({ children }: { children: string }) {
   )
 }
 
+/**
+ * C-PROFILE-17 (QA-2B-03): an info notice, not an error. A resume finished
+ * drafting after the Candidate had saved a draft, so it wasn't used. Its
+ * "Discard draft" opens C-CONFIRM-17. `filename` is "" when the API gave none.
+ */
+function ResumeNotUsedNotice({ filename, draftVersion }: { filename: string; draftVersion: number }) {
+  const text = careerProfileCopy.resumeNotUsed(filename || null)
+  return (
+    <Alert role="status" aria-label={text}>
+      <Info aria-hidden="true" />
+      <AlertDescription className="flex flex-col items-start gap-1 text-foreground">
+        <span>{text}</span>
+        <DiscardDraftButton version={draftVersion} appearance="link" />
+      </AlertDescription>
+    </Alert>
+  )
+}
+
 /** Version 1, drafted from the resume: "Draft" badge, C-PROFILE-3, "Approve Career Profile". */
-function FirstDraft({ draft }: { draft: ProfileVersion }) {
+function FirstDraft({ draft, resumeNotUsed }: { draft: ProfileVersion; resumeNotUsed: string | null }) {
   const approval = useApproveCareerProfile(draft)
   return (
     <section aria-label={careerProfileCopy.versionLabel(draft.version)} className="flex flex-col gap-4">
       <VersionHeader version={draft} />
       <Notice>{careerProfileCopy.draftNotice}</Notice>
+      {resumeNotUsed !== null && <ResumeNotUsedNotice filename={resumeNotUsed} draftVersion={draft.version} />}
       <DroppedItemsLine count={draft.droppedFactCount} />
       <ProfileSections
         sections={draft.sections}
@@ -159,7 +179,17 @@ function ApprovedVersion({ inUse, onEdit }: { inUse: ProfileVersion; onEdit: () 
 }
 
 /** Version n > 1: C-PROFILE-6, C-PROFILE-7, "Approve version {n}", "Discard draft". */
-function LaterDraft({ draft, inUse, onEdit }: { draft: ProfileVersion; inUse: ProfileVersion; onEdit: () => void }) {
+function LaterDraft({
+  draft,
+  inUse,
+  resumeNotUsed,
+  onEdit,
+}: {
+  draft: ProfileVersion
+  inUse: ProfileVersion
+  resumeNotUsed: string | null
+  onEdit: () => void
+}) {
   const approval = useApproveCareerProfile(draft)
   return (
     <section aria-label={careerProfileCopy.versionLabel(draft.version)} className="flex flex-col gap-4">
@@ -170,6 +200,7 @@ function LaterDraft({ draft, inUse, onEdit }: { draft: ProfileVersion; inUse: Pr
         </p>
       )}
       <Notice>{careerProfileCopy.draftVersionNotice(draft.version)}</Notice>
+      {resumeNotUsed !== null && <ResumeNotUsedNotice filename={resumeNotUsed} draftVersion={draft.version} />}
       <DroppedItemsLine count={draft.droppedFactCount} />
       <div className="flex flex-wrap gap-2">
         <ApproveDraftButton

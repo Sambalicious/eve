@@ -86,6 +86,29 @@ export function uploadRefusalProblem(refusal: UploadRefusal, profile: CareerProf
   }
 }
 
+/**
+ * The resume whose drafting lost the race to a saved draft (`draft_exists`):
+ * the draft view shows C-PROFILE-17 for it. Returns the filename ("" when the
+ * API gave none), or null when there is no such attempt or no draft to show it
+ * on. A new upload replaces `drafting`, so the notice goes with it.
+ */
+export function resumeNotUsedFilename(profile: CareerProfile): string | null {
+  const { drafting, draft } = profile
+  if (!draft || drafting?.status !== "failed" || drafting.failureReason !== "draft_exists") return null
+  return drafting.filename
+}
+
+/**
+ * The drafting failure the drop zone shows, or null. `draft_exists` is never a
+ * drop-zone failure: while its draft exists the draft view explains it
+ * (C-PROFILE-17), and once that draft is discarded nothing failed.
+ */
+export function dropZoneDraftingFailure(profile: CareerProfile): ResumeProblem | null {
+  const { drafting } = profile
+  if (drafting?.status !== "failed" || drafting.failureReason === "draft_exists") return null
+  return draftingFailureProblem(drafting.failureReason)
+}
+
 /** Copy for a drafting attempt that failed after the 202, by `failureReason`. */
 export function draftingFailureProblem(reason: ResumeDraftingFailure | null): ResumeProblem {
   switch (reason) {
@@ -101,7 +124,8 @@ export function draftingFailureProblem(reason: ResumeDraftingFailure | null): Re
         link: { label: copy.reviewAndApprove, to: "/privacy#ai-provider" },
       })
     default:
-      // invalid_output, no_verified_facts, draft_exists, null and any later value (design-spec.r3 F1 table).
+      // invalid_output, no_verified_facts, null and any later value (design-spec.r3 F1 table).
+      // draft_exists never reaches here from the page: see dropZoneDraftingFailure.
       return problem(copy.noVerifiedFacts, copy.tryAgain)
   }
 }

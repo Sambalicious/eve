@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest"
 
 import type { CareerProfile, ProfileVersion } from "./career-profile"
 import { careerProfileCopy } from "./copy"
-import { draftingFailureProblem, uploadRefusalProblem } from "./resume-problem"
+import {
+  draftingFailureProblem,
+  dropZoneDraftingFailure,
+  resumeNotUsedFilename,
+  uploadRefusalProblem,
+} from "./resume-problem"
 
 const emptyProfile: CareerProfile = { inUse: null, draft: null, drafting: null, history: [] }
 const draft2: ProfileVersion = {
@@ -60,5 +65,32 @@ describe("C-PROFILE-23", () => {
   it("groups large counts with a thousands separator", () => {
     expect(careerProfileCopy.dropped(1284)).toMatch(/^The assistant left out 1,284 fact\(s\) or heading\(s\)/)
     expect(careerProfileCopy.dropped(1)).toMatch(/^The assistant left out 1 fact\(s\)/)
+  })
+})
+
+describe("draft_exists (QA-2B-03)", () => {
+  const failed = (failureReason: "draft_exists" | "provider_error", filename = "cv.pdf") =>
+    ({ status: "failed", filename, startedAt: "2026-10-18T09:00:00Z", failureReason }) as const
+
+  it("is a draft-view notice with the filename while the draft exists, never a drop-zone failure", () => {
+    const profile = { ...emptyProfile, draft: draft2, drafting: failed("draft_exists") }
+    expect(resumeNotUsedFilename(profile)).toBe("cv.pdf")
+    expect(dropZoneDraftingFailure(profile)).toBeNull()
+  })
+
+  it("passes an empty filename through, for C-PROFILE-17's no-filename form", () => {
+    expect(resumeNotUsedFilename({ ...emptyProfile, draft: draft2, drafting: failed("draft_exists", "") })).toBe("")
+  })
+
+  it("shows nowhere once the draft is gone", () => {
+    const profile = { ...emptyProfile, drafting: failed("draft_exists") }
+    expect(resumeNotUsedFilename(profile)).toBeNull()
+    expect(dropZoneDraftingFailure(profile)).toBeNull()
+  })
+
+  it("leaves every other failure to the drop zone", () => {
+    const profile = { ...emptyProfile, drafting: failed("provider_error") }
+    expect(resumeNotUsedFilename(profile)).toBeNull()
+    expect(dropZoneDraftingFailure(profile)?.message).toMatch(/^Couldn't reach Anthropic/)
   })
 })

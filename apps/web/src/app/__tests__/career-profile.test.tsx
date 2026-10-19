@@ -187,7 +187,6 @@ describe("Career Profile (career-profile.feature)", () => {
       ["timed_out", PROVIDER_FAILED, "Try again"],
       ["invalid_output", NO_VERIFIED_FACTS, "Try again"],
       ["no_verified_facts", NO_VERIFIED_FACTS, "Try again"],
-      ["draft_exists", NO_VERIFIED_FACTS, "Try again"],
       ["not_configured", NOT_CONFIGURED, "Try again"],
       ["not_approved", "Approve Anthropic before uploading your resume.", "Choose resume"],
     ] as const)("failureReason %s shows its copy and %s", async (failureReason, message, button) => {
@@ -197,6 +196,106 @@ describe("Career Profile (career-profile.feature)", () => {
       expect(screen.getByRole("button", { name: button })).toBeVisible()
       // No drafting failure blames the file: C-PROFILE-4 is only for a refused upload.
       expect(screen.queryByText(FILE_BLAMED)).not.toBeInTheDocument()
+    })
+  })
+
+  describe("QA-2B-03: a resume not used because edits were saved first (C-PROFILE-17)", () => {
+    const notUsed = (filename: string) =>
+      filename
+        ? `Your resume ${filename} wasn't used, because you saved edits first. To draft from the resume instead, discard this draft and upload the resume again.`
+        : "Your resume wasn't used, because you saved edits first. To draft from the resume instead, discard this draft and upload the resume again."
+    const draftExists = (filename = "ada-okafor-resume.pdf") => ({ ...failedAttempt("draft_exists"), filename })
+
+    it("shows C-PROFILE-17 on a later draft under C-PROFILE-6, and its Discard draft opens C-CONFIRM-17", async () => {
+      const { user, api } = openSignedIn("/profile", {
+        ...approvedState(),
+        versions: [version(1, "approved"), version(2, "draft")],
+        drafting: draftExists(),
+      })
+
+      const notice = await screen.findByRole("status", { name: /^Your resume ada-okafor-resume\.pdf wasn't used/ })
+      expect(notice).toHaveTextContent(notUsed("ada-okafor-resume.pdf"))
+      const draftNotice = screen.getByText(/^Version 2 is a draft\./)
+      const firstFact = screen.getByText(BRIGHTWAVE_FACT, { selector: "p" })
+      expect(draftNotice.compareDocumentPosition(notice)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      expect(notice.compareDocumentPosition(firstFact)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      // An info notice, not the failure alert, and not the drop zone.
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+      expect(screen.queryByText(NO_VERIFIED_FACTS)).not.toBeInTheDocument()
+
+      await user.click(within(notice).getByRole("button", { name: "Discard draft" }))
+      const dialog = await findDialog("Discard draft version 2?")
+      expect(dialog).toHaveTextContent("Your edits are deleted. Version 1 stays in use.")
+      await confirmDialog(user, "Discard draft version 2?", "Discard draft")
+
+      // Discarded: the notice goes, and the leftover draft_exists attempt shows nowhere else.
+      expect(await screen.findByRole("button", { name: "Edit Career Profile" })).toBeVisible()
+      expect(screen.queryByText(/wasn't used, because you saved edits first/)).not.toBeInTheDocument()
+      expect(screen.queryByText(NO_VERIFIED_FACTS)).not.toBeInTheDocument()
+      expect(api.state.versions.map((v) => [v.version, v.status])).toEqual([[1, "approved"]])
+    })
+
+    it("shows the no-filename C-PROFILE-17 on a first draft under C-PROFILE-3, and Discard draft opens the confirm", async () => {
+      const { user, api } = openSignedIn("/profile", {
+        ...approvedState(),
+        versions: [version(1, "draft")],
+        drafting: draftExists(""),
+      })
+
+      const notice = await screen.findByRole("status", { name: /^Your resume wasn't used/ })
+      expect(notice).toHaveTextContent(notUsed(""))
+      expect(screen.getByText(DRAFT_NOTICE).compareDocumentPosition(notice)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+
+      await user.click(within(notice).getByRole("button", { name: "Discard draft" }))
+      await findDialog("Discard draft version 1?")
+      await confirmDialog(user, "Discard draft version 1?", "Discard draft")
+
+      // Back to the empty page: the drop zone is offered, with no failure from the draft_exists attempt.
+      expect(await screen.findByRole("button", { name: "Choose resume" })).toBeVisible()
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+      expect(api.state.versions).toEqual([])
+    })
+
+    it("goes away once the draft is approved", async () => {
+      const { user } = openSignedIn("/profile", {
+        ...approvedState(),
+        versions: [version(1, "approved"), version(2, "draft")],
+        drafting: draftExists(),
+      })
+
+      await screen.findByRole("status", { name: /wasn't used, because you saved edits first/ })
+      await user.click(screen.getByRole("button", { name: "Approve version 2" }))
+      await confirmDialog(user, "Approve version 2?", "Approve version 2")
+
+      expect(await findToast("Version 2 approved. New Tailored Documents use it.")).toBeVisible()
+      expect(screen.queryByText(/wasn't used, because you saved edits first/)).not.toBeInTheDocument()
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    })
+
+    it("does not show while a new upload is drafting", async () => {
+      openSignedIn("/profile", {
+        ...approvedState(),
+        versions: [version(1, "approved"), version(2, "draft")],
+        drafting: { status: "drafting", filename: "cv-2.pdf", startedAt: new Date().toISOString(), failureReason: null },
+      })
+
+      await screen.findByText(/^Version 2 is a draft\./)
+      expect(screen.queryByText(/wasn't used, because you saved edits first/)).not.toBeInTheDocument()
+    })
+
+    it.each([
+      ["provider_error", PROVIDER_FAILED],
+      ["no_verified_facts", NO_VERIFIED_FACTS],
+      ["storage_error", STORAGE_FAILED],
+    ] as const)("a %s failure with no draft still shows in the drop zone on the page", async (failureReason, message) => {
+      openSignedIn("/profile", { ...approvedState(), drafting: failedAttempt(failureReason) })
+
+      const alert = await screen.findByRole("alert")
+      expect(alert).toHaveTextContent(message)
+      // The alert belongs to the drop zone: it describes the file input.
+      expect(document.querySelector<HTMLInputElement>('input[type="file"]')).toHaveAttribute("aria-describedby", alert.id)
+      expect(screen.getByRole("button", { name: "Try again" })).toBeVisible()
+      expect(screen.queryByText(/wasn't used, because you saved edits first/)).not.toBeInTheDocument()
     })
   })
 

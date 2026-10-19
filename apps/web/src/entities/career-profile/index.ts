@@ -28,6 +28,8 @@ export {
 export { careerProfileCopy } from "./model/copy"
 export {
   draftingFailureProblem,
+  dropZoneDraftingFailure,
+  resumeNotUsedFilename,
   uploadRefusalProblem,
   type ResumeProblem,
   type UploadRefusal,

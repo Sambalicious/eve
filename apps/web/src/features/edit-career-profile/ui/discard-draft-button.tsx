@@ -3,13 +3,21 @@ import { Button } from "@/shared/ui/button"
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog"
 import { useDiscardDraft } from "../model/use-edit-career-profile"
 
-/** "Discard draft" with C-CONFIRM-17 (destructive). Shown for draft versions after version 1. */
-export function DiscardDraftButton({ version }: { version: number }) {
+/**
+ * "Discard draft" with C-CONFIRM-17 (destructive). The outline button sits in
+ * a later draft's actions; the link appearance is C-PROFILE-17's action, which
+ * also offers it on a first draft (QA-2B-03).
+ */
+export function DiscardDraftButton({ version, appearance = "button" }: { version: number; appearance?: "button" | "link" }) {
   const { isConfirming, setIsConfirming, discard, isDiscarding } = useDiscardDraft(version)
   const copy = careerProfileCopy.confirmDiscard(version)
   return (
     <>
-      <Button variant="outline" onClick={() => setIsConfirming(true)}>
+      <Button
+        variant={appearance === "link" ? "link" : "outline"}
+        className={appearance === "link" ? "h-auto p-0" : undefined}
+        onClick={() => setIsConfirming(true)}
+      >
         {careerProfileCopy.discardDraft}
       </Button>
       <ConfirmDialog
