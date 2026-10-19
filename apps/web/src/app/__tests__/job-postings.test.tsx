@@ -1,10 +1,10 @@
-import { screen, within } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
 import { apiErrorResponse, rankedPosting, server, strongMatch } from "@/shared/testing"
 import { JOB_POSTINGS_PATH } from "@job-assistant/contracts"
 import { http } from "msw"
-import { findToast } from "./career-setup-helpers"
+import { advance, findToast } from "./career-setup-helpers"
 import { openDiscovery } from "./discovery-helpers"
 
 async function table() {
@@ -131,13 +131,30 @@ describe("Job Postings list (F4)", () => {
     expect(currentPath()).toBe("/postings?tab=all")
   })
 
-  it("shows C-ERR-1 with Try again when the list fails to load", async () => {
-    openDiscovery("/postings")
-    // After the fake: later handlers take precedence.
-    server.use(http.get(JOB_POSTINGS_PATH, () => apiErrorResponse("internal_error")))
+  it("shows C-ERR-1 with Try again when the list fails to load, and Try again reloads it", async () => {
+    // Faked timers skip React Query's 1 s + 2 s retry backoff instead of waiting for it in real time.
+    const { user } = openDiscovery("/postings", { postings: [rankedPosting({ title: "Senior Frontend Engineer", company: "Acme" })] }, { fakeTimers: true })
+    let isDown = true
+    let attempts = 0
+    // After the fake: later handlers take precedence. Falls through to the fake once the API is back.
+    server.use(
+      http.get(JOB_POSTINGS_PATH, () => {
+        attempts += 1
+        return isDown ? apiErrorResponse("internal_error") : undefined
+      })
+    )
 
-    expect(await screen.findByText("Couldn't load this page.", {}, { timeout: 8000 })).toBeVisible()
-    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible()
+    await waitFor(() => expect(attempts).toBe(1))
+    await advance(1000)
+    await waitFor(() => expect(attempts).toBe(2))
+    await advance(2000)
+    const retry = await screen.findByRole("button", { name: "Try again" })
+    expect(screen.getByText("Couldn't load this page.")).toBeVisible()
+    expect(attempts).toBe(3)
+    isDown = false
+    await user.click(retry)
+
+    expect(await within(await table()).findByRole("link", { name: "Senior Frontend Engineer at Acme" })).toBeVisible()
   })
 })
 

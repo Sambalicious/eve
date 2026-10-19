@@ -216,3 +216,44 @@ describe("deciding (AC 4.9, 10.7)", () => {
     expect(decideEligibility(result).eligible).toBe(false)
   })
 })
+
+describe("repair wave 1: Nigeria negations (F-QA3-03)", () => {
+  it.each([
+    "Remote. Candidates based in Nigeria are not supported at this time.",
+    "Remote. Applicants in Nigeria are not eligible.",
+    "Remote. This role is not available in Nigeria.",
+    "Remote. We are unable to hire in Nigeria.",
+    "Remote. We cannot hire in Nigeria.",
+    "Remote. We don't currently hire in Nigeria, Ghana or Kenya.",
+    "Remote, worldwide excluding Nigeria.",
+    "Remote, open worldwide except Nigeria.",
+    "Remote, open to anyone outside of Nigeria.",
+    "Remote, but not open to Nigeria.",
+  ])("%s is violated", (text) => {
+    const result = evaluate(text)
+    expect(result.rules.location.result).toBe("violated")
+    expect(decideEligibility(result).eligible).toBe(false)
+  })
+
+  it.each([
+    "Remote. We have an office in Nigeria.",
+    "Remote. Our founders studied in Nigeria.",
+  ])("a sentence that merely names Nigeria is not met: %s", (text) => {
+    expect(evaluate(text).rules.location.result).toBe("unverified")
+  })
+
+  it.each([
+    "Remote, open to candidates in Nigeria",
+    "Location: Remote, Lagos, Nigeria",
+    "Remote, Nigeria",
+    "We hire in Nigeria and Kenya.",
+    "Remote across Africa, including Nigeria.",
+    "Candidates based in Nigeria are welcome.",
+  ])("a sentence that includes Nigeria is met: %s", (text) => {
+    expect(evaluate(text).rules.location.result).toBe("met")
+  })
+
+  it("a negation in another clause of the same sentence does not exclude Nigeria", () => {
+    expect(evaluate("Remote, open to candidates in Nigeria, but we cannot offer a laptop.").rules.location.result).toBe("met")
+  })
+})

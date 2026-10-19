@@ -41,25 +41,40 @@ const CURRENCY_CODES: ReadonlySet<string> = new Set([
   "JPY", "BRL", "MXN", "ILS", "TRY", "NGN", "KES", "GHS", "EGP", "AED", "SAR",
 ])
 const CURRENCY = String.raw`(?:[A-Z]{3}|[$€£])`
-const NUMBER = String.raw`\d[\d,]*(?:\.\d+)?\s?[kK]?`
+const NUMBER = String.raw`\d[\d,]*(?:\.\d+)?(?:\s?[kK]\b)?`
 const RANGE_SEPARATOR = String.raw`\s*(?:-|–|—|to)\s*`
-const PAY_PATTERN = new RegExp(
-  String.raw`(${CURRENCY})\s?(${NUMBER})(?:${RANGE_SEPARATOR}(?:${CURRENCY})?\s?(${NUMBER}))?([^.\n;]{0,40})`,
-  "g"
-)
-const PERIODS: ReadonlyArray<[PayPeriod, RegExp]> = [
-  ["hour", /\b(per hour|an hour|hourly|\/\s?h(ou)?r|ph)\b/i],
-  ["month", /\b(per month|a month|monthly|\/\s?mo(nth)?|pm)\b/i],
-  ["year", /\b(per year|a year|per annum|annual(ly)?|yearly|\/\s?y(ea)?r|pa)\b/i],
-]
+const PAY_PATTERN = new RegExp(String.raw`(${CURRENCY})\s?(${NUMBER})(?:${RANGE_SEPARATOR}(?:${CURRENCY})?\s?(${NUMBER}))?`, "g")
 
 /**
- * Reads the first pay figure or range in `text`. A range with no stated period
- * is read as yearly only when its maximum is at least 12,000 (no monthly or
- * hourly tech salary is that large); otherwise the period is unknown and the
- * text is not used.
+ * A period written straight after the figure. Anchored at the start of the text
+ * that follows it, with no leading \b: "/" is not a word character, so a \b
+ * before it never matched "/month", "/mo" or "/hr" (F-QA3-02).
+ */
+const FILLER = String.raw`^\s*(?:(?:gross|net|base|salary|usd|eur|gbp)\s+){0,2}`
+const PERIODS: ReadonlyArray<[PayPeriod, RegExp]> = [
+  ["hour", new RegExp(`${FILLER}(?:/\\s*(?:hours?|hrs?|h)\\b|(?:per|an?)\\s+hour\\b|hourly\\b|p\\.?h\\.?(?![a-z]))`, "i")],
+  ["month", new RegExp(`${FILLER}(?:/\\s*(?:months?|mo)\\b|(?:per|an?)\\s+month\\b|monthly\\b|p\\.?m\\.?(?![a-z]))`, "i")],
+  ["year", new RegExp(`${FILLER}(?:/\\s*(?:years?|yrs?|y)\\b|(?:per|an?)\\s+(?:year|annum)\\b|annual(?:ly)?\\b|yearly\\b|p\\.?a\\.?(?![a-z]))`, "i")],
+]
+
+/** Words that say a figure is the role's pay (F-QA3-01). */
+const PAY_WORDS = /\b(salary|salaries|pay|paid|compensation|comp|base|range|ote|wage|wages|rate|remuneration)\b/i
+/** Words that say a figure is something else: funding, revenue, savings, prices, perks. */
+const NOT_PAY = /\b(save[sd]?|saving|savings|raised?|raising|funding|funded|series [a-f]|seed|revenue|arr|mrr|valuation|valued|costs?|price[sd]?|pricing|budget|spend|bonus|equity|stock|stipend|allowance|grant|invest\w*|customers?|turnover|profit|fees?|subscription|worth|gmv|volume|processed?)\b/i
+
+/**
+ * Reads the first pay figure or range in `text` that is in pay context: a pay
+ * word earlier in its sentence, or a period written straight after it, and no
+ * funding, revenue, savings, price or perk word between them (F-QA3-01). A
+ * figure with a pay word and no period is read as yearly only when its maximum
+ * is at least 12,000. Anything else is not used, so the result can only become
+ * Unverified, never met.
  */
 export function parsePayText(text: string): PayRange | null {
+  return findPay(text)?.range ?? null
+}
+
+function findPay(text: string): { range: PayRange; index: number; length: number } | null {
   for (const match of text.matchAll(PAY_PATTERN)) {
     const currency = SYMBOLS[match[1] as string] ?? (match[1] as string)
     if (!CURRENCY_CODES.has(currency)) continue
@@ -67,11 +82,36 @@ export function parsePayText(text: string): PayRange | null {
     const second = match[3] === undefined ? null : amount(match[3])
     const max = second ?? first
     const min = second === null ? null : first
-    const period = periodOf(match[4] ?? "", max)
-    if (period === null || max <= 0) continue
-    return { currency, min, max, period }
+    if (max <= 0) continue
+    const end = match.index + match[0].length
+    const tail = text.slice(end, end + 40)
+    const prefix = clauseBefore(text, match.index)
+    const stated = statedPeriod(tail)
+    const lastPayWord = lastIndexOf(PAY_WORDS, prefix)
+    const nonPayAfterPayWord = NOT_PAY.test(prefix.slice(Math.max(lastPayWord, 0)))
+    if (nonPayAfterPayWord || NOT_PAY.test(tail.slice(0, 25))) continue
+    const period = stated ?? (lastPayWord >= 0 && max >= 12_000 ? "year" : null)
+    if (period !== null) return { range: { currency, min, max, period }, index: match.index, length: match[0].length }
   }
   return null
+}
+
+function statedPeriod(tail: string): PayPeriod | null {
+  for (const [period, pattern] of PERIODS) if (pattern.test(tail)) return period
+  return null
+}
+
+/** Text from the start of the figure's sentence (or clause after ";") up to the figure. */
+function clauseBefore(text: string, index: number): string {
+  let start = index
+  while (start > 0 && !/[!?;\n]/.test(text[start - 1] as string) && !/\.\s/.test(text.slice(start - 1, start + 1))) start -= 1
+  return text.slice(start, index)
+}
+
+function lastIndexOf(pattern: RegExp, text: string): number {
+  let last = -1
+  for (const match of text.matchAll(new RegExp(pattern.source, "gi"))) last = match.index
+  return last
 }
 
 /** Computes the pay rule in code. The model only points at text; it cannot set the result. */
@@ -81,8 +121,10 @@ export function evaluatePay(input: PayInput, rates: FxTable): PayOutcome {
   }
   for (const candidate of [input.quote, input.postingText]) {
     if (!candidate) continue
-    const range = parsePayText(candidate)
-    if (range) return outcomeFor(range, input.quote ?? quoteOf(candidate), "posting", rates)
+    const found = findPay(candidate)
+    if (!found) continue
+    const quote = candidate === input.quote ? input.quote : sentenceAround(candidate, found.index, found.length)
+    return outcomeFor(found.range, quote, "posting", rates)
   }
   return { result: "unverified", quote: null, normalizedMonthlyMaxUsd: null, source: "none", fxRateDate: null }
 }
@@ -113,16 +155,4 @@ function amount(raw: string): number {
   const thousands = /k$/i.test(trimmed)
   const value = Number.parseFloat(thousands ? trimmed.slice(0, -1) : trimmed)
   return thousands ? value * 1000 : value
-}
-
-function periodOf(tail: string, max: number): PayPeriod | null {
-  for (const [period, pattern] of PERIODS) if (pattern.test(tail)) return period
-  return max >= 12_000 ? "year" : null
-}
-
-function quoteOf(text: string): string | null {
-  PAY_PATTERN.lastIndex = 0
-  const match = PAY_PATTERN.exec(text)
-  PAY_PATTERN.lastIndex = 0
-  return match ? sentenceAround(text, match.index, match[0].trimEnd().length) : null
 }

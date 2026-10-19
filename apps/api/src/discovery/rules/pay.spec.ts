@@ -78,3 +78,83 @@ describe("pay floor USD 2,000 per month gross (AC 4.5)", () => {
     expect(FX_RATES.usdPerUnit.EUR).toBeCloseTo(1.1253, 4)
   })
 })
+
+describe("repair wave 1: pay only from pay context (F-QA3-01)", () => {
+  const scan = (text: string) => evaluatePay({ structured: null, quote: null, postingText: text }, RATES)
+
+  it.each([
+    ["Our customers save $50,000 per year. Pay: USD 1,500 per month.", "violated", "1500.00"],
+    ["We raised USD 40,000,000 last year. Salary USD 1,200 per month.", "violated", "1200.00"],
+    ["Our ARR passed USD 3,000,000 a year. Compensation: USD 1,000–1,800 per month.", "violated", "1800.00"],
+    ["Salary USD 1,200 per month, plus a USD 20,000 signing bonus.", "violated", "1200.00"],
+  ])("ignores non-pay figures: %s", (text, result, monthly) => {
+    const pay = scan(text)
+    expect(pay.result).toBe(result)
+    expect(pay.normalizedMonthlyMaxUsd).toBe(monthly)
+  })
+
+  it.each([
+    "Our customers save $50,000 per year.",
+    "We raised $5M in our Series A.",
+    "We raised USD 40,000,000 last year.",
+    "Remote. USD 24,000.",
+    "Our product costs USD 99 per month.",
+  ])("no confident pay figure is Unverified, never met: %s", (text) => {
+    const pay = scan(text)
+    expect(pay.result).toBe("unverified")
+    expect(pay.normalizedMonthlyMaxUsd).toBeNull()
+  })
+
+  it.each([
+    ["Pay range: USD 60,000 - 80,000", "met"],
+    ["Base salary USD 20,000", "violated"],
+    ["OTE $90k", "met"],
+    ["Remote. USD 24,000/yr.", "met"],
+  ])("pay words or an explicit period make a figure count: %s", (text, result) => {
+    expect(scan(text).result).toBe(result)
+  })
+
+  it("a model quote that is a non-pay figure is not used", () => {
+    const pay = evaluatePay({ structured: null, quote: "We raised $5M", postingText: "We raised $5M. Salary USD 1,200 per month." }, RATES)
+    expect(pay.result).toBe("violated")
+  })
+})
+
+describe("repair wave 1: compact period suffixes (F-QA3-02)", () => {
+  it.each([
+    ["USD 13,000/month", "month", 13_000],
+    ["USD 13,000 / month", "month", 13_000],
+    ["USD 2,000/mo", "month", 2_000],
+    ["USD 2,000 /mo", "month", 2_000],
+    ["$5,000/month", "month", 5_000],
+    ["USD 11.54/hr", "hour", 11.54],
+    ["USD 11.54 / hr", "hour", 11.54],
+    ["USD 30/h", "hour", 30],
+    ["USD 30 /h", "hour", 30],
+    ["USD 24000/yr", "year", 24_000],
+    ["USD 24,000 / yr", "year", 24_000],
+    ["USD 24,000/year", "year", 24_000],
+    ["USD 24,000 / year", "year", 24_000],
+    ["$24k/yr", "year", 24_000],
+    ["USD 24,000 p.a.", "year", 24_000],
+  ])("%s is %s", (text, period, max) => {
+    expect(parsePayText(text)).toMatchObject({ period, max })
+  })
+
+  it.each([
+    ["Pay: USD 13,000/month", "met", "13000.00"],
+    ["Pay: USD 11.54/hr", "met", "2000.27"],
+    ["Pay: USD 11.53/hr", "violated", "1998.53"],
+    ["Pay: USD 2,000/mo", "met", "2000.00"],
+    ["Pay: USD 1,999/mo", "violated", "1999.00"],
+  ])("%s is %s at %s a month", (text, result, monthly) => {
+    const pay = payFrom(text)
+    expect(pay.result).toBe(result)
+    expect(pay.normalizedMonthlyMaxUsd).toBe(monthly)
+  })
+
+  it("the model quote 'USD 13,000/month' is monthly", () => {
+    const text = "Remote. Pay: USD 13,000/month."
+    expect(evaluatePay({ structured: null, quote: "Pay: USD 13,000/month", postingText: text }, RATES).result).toBe("met")
+  })
+})

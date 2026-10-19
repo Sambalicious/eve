@@ -72,23 +72,22 @@ describe("setup checklist on Home (F1)", () => {
 })
 
 describe("navigation", () => {
-  it("lists the Work and Setup screens and opens them", async () => {
+  // One screen per test: a six-page walk in one test outran the 5 s timeout under load.
+  it.each([
+    ["Job Postings", "/postings"],
+    ["Career Profile", "/profile"],
+    ["Approved Answers", "/answers"],
+    ["Job Sources", "/sources"],
+    ["Settings", "/settings"],
+    ["Data and privacy", "/privacy"],
+  ])("lists %s in the nav and opens it at %s", async (name, path) => {
     const { user, currentPath } = openSignedIn("/dashboard")
 
     await screen.findByRole("heading", { name: "Home" })
-    for (const [name, path] of [
-      ["Job Postings", "/postings"],
-      ["Career Profile", "/profile"],
-      ["Approved Answers", "/answers"],
-      ["Job Sources", "/sources"],
-      ["Settings", "/settings"],
-      ["Data and privacy", "/privacy"],
-    ]) {
-      await user.click(screen.getByRole("link", { name }))
-      expect(await screen.findByRole("heading", { level: 1, name })).toBeVisible()
-      expect(currentPath()).toBe(path)
-      expect(document.title).toBe(`${name} · Job Assistant`)
-    }
+    await user.click(screen.getByRole("link", { name }))
+    expect(await screen.findByRole("heading", { level: 1, name })).toBeVisible()
+    expect(currentPath()).toBe(path)
+    expect(document.title).toBe(`${name} · Job Assistant`)
   })
 })
 

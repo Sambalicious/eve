@@ -65,6 +65,15 @@ const NIGERIA_REFUSED = [
   /\b(cannot|can't|can ?not|unable to|do not|don't|not able to|won't|will not) (hire|employ|accept|consider)\b[^.;]*\b(nigeria|lagos)\b/,
   /\b(excluding|except|not including|not open to|not available in|outside of)\b[^.;]*\b(nigeria|lagos)\b/,
 ]
+/** A negation in a clause that names Nigeria excludes it (F-QA3-03). */
+const NIGERIA_NEGATION =
+  /\b(not|no|never|cannot|can't|can ?not|unable|don't|do not|doesn't|does not|won't|will not|aren't|isn't|excluding|excluded|exclude|except|outside( of)?|other than|barring|besides|apart from|unsupported|ineligible|restricted|prohibited|unavailable)\b/
+/** Words that say a clause includes Nigeria. */
+const NIGERIA_INCLUSION =
+  /\b(open to|including|includes|include|welcome[sd]?|eligible|accepted|accept|hire|hiring|hires|considered|consider|available|based in|located in|living in|residing in|work from|from anywhere in|candidates in|applicants in|anywhere in)\b/
+/** A bare location list ("Remote, Lagos, Nigeria", "Location: Nigeria"). */
+const LOCATION_LIST = /^(location: ?)?((remote|hybrid|on-?site|lagos|abuja|nigeria|africa|emea|kenya|ghana|south africa|worldwide|global)[ ,/|()-]*)+$/
+
 const WORLDWIDE = /\b(anywhere in the world|worldwide|work from anywhere|globally|global remote|any country)\b/
 const RESTRICTED_REGION = String.raw`(u\.?s\.?a?|united states|america|north america|americas|canada|uk|u\.k\.|united kingdom|eu|e\.u\.|europe|european union|latam|latin america|apac|asia|india|germany|france|spain|portugal|poland|ireland|netherlands|australia|brazil|mexico|philippines)`
 const RESTRICTIONS = [
@@ -153,7 +162,7 @@ function locationForRelocation(relocation: Relocation): RuleOutcome {
 function locationForRemote(sentences: readonly string[], input: EligibilityInput): RuleOutcome {
   for (const sentence of sentences) {
     const folded = foldForKeywords(sentence)
-    if (NIGERIA_REFUSED.some((pattern) => pattern.test(folded))) return { result: "violated", quote: sentence }
+    if (NIGERIA_REFUSED.some((pattern) => pattern.test(folded)) || nigeriaNegated(folded)) return { result: "violated", quote: sentence }
   }
   const restrictions = input.structured.locationRestrictions
   if (restrictions && restrictions.length > 0) {
@@ -162,8 +171,7 @@ function locationForRemote(sentences: readonly string[], input: EligibilityInput
     return { result: nigeria ? "met" : "violated", quote: label }
   }
   for (const sentence of sentences) {
-    const folded = foldForKeywords(sentence)
-    if (NIGERIA.test(folded)) return { result: "met", quote: sentence }
+    if (nigeriaIncluded(foldForKeywords(sentence))) return { result: "met", quote: sentence }
   }
   for (const sentence of sentences) {
     const folded = foldForKeywords(sentence)
@@ -171,6 +179,30 @@ function locationForRemote(sentences: readonly string[], input: EligibilityInput
   }
   const worldwide = sentences.find((sentence) => WORLDWIDE.test(foldForKeywords(sentence)))
   return { result: "unverified", quote: worldwide ?? input.facts.locationQuote }
+}
+
+/**
+ * Clauses of a folded sentence, split on ";", "but", "however" and commas that
+ * start a new clause. A list of places ("Nigeria, Ghana or Kenya") stays with
+ * its clause because a comma followed by a place name does not split.
+ */
+function clausesOf(folded: string): string[] {
+  return folded
+    .split(/;|\bbut\b|\bhowever\b|,(?=\s*(?:we|you|they|this|the role|it|and we|which|although|though)\b)/)
+    .map((clause) => clause.trim())
+    .filter((clause) => clause !== "")
+}
+
+/** True when a clause names Nigeria and is negated (F-QA3-03). */
+function nigeriaNegated(folded: string): boolean {
+  return clausesOf(folded).some((clause) => NIGERIA.test(clause) && NIGERIA_NEGATION.test(clause))
+}
+
+/** True only when a clause positively includes Nigeria; merely naming it is not enough. */
+function nigeriaIncluded(folded: string): boolean {
+  return clausesOf(folded).some(
+    (clause) => NIGERIA.test(clause) && !NIGERIA_NEGATION.test(clause) && (NIGERIA_INCLUSION.test(clause) || LOCATION_LIST.test(clause))
+  )
 }
 
 function sponsorship(sentences: readonly string[]): RuleOutcome {
