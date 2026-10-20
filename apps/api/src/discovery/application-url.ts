@@ -19,7 +19,7 @@ export function normaliseApplicationUrl(raw: string): string {
   if (!isWebUrl(raw)) return raw
   const url = new URL(raw)
   url.hash = ""
-  url.hostname = url.hostname.toLowerCase().replace(/^www\./, "")
+  url.hostname = url.hostname.toLowerCase().replace(/^(www\.)+/, "")
   if ((url.protocol === "https:" && url.port === "443") || (url.protocol === "http:" && url.port === "80")) url.port = ""
   url.protocol = "https:"
   for (const key of [...url.searchParams.keys()]) if (TRACKING.test(key)) url.searchParams.delete(key)

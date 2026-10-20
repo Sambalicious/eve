@@ -1368,8 +1368,11 @@ describe("work authorization from the ATS schema or an Approved Answer only (sco
     await database.db.updateTable("job_posting").set({ application_system: system, apply_url: `https://${host}/acme/${id}` }).where("id", "=", (await row(id)).job_posting_id).execute()
     expect(await service().submit(id, "automatic")).toEqual({ result: "blocked" })
     // The standard sponsorship question comes first and is page text too on Lever/Ashby.
-    expect(await blockedRow(id)).toEqual({ reason: "missing_approved_answer", question: "Will you now or in the future require visa sponsorship?", clicks: 0 })
-    expect((await row(id)).blocked_detail).toContain("(as shown on the page)")
+    // CR5D-01: a page-read work question is manual-only, so no question is stored and no "Add Approved Answer" is offered.
+    expect(await blockedRow(id)).toEqual({ reason: "missing_approved_answer", question: null, clicks: 0 })
+    expect((await row(id)).blocked_detail).toContain('"Will you now or in the future require visa sponsorship?" (as shown on the page)')
+    expect((await row(id)).blocked_detail).toContain("complete this one manually")
+    expect(submissionSchema.parse((await candidate.get(`/v1/applications/${id}/submission`).expect(200)).body)).toMatchObject({ blockedReason: "missing_approved_answer", blockedQuestion: null })
     expect(forms.filled.filter((item) => item.ref === "wa" || item.ref === "sponsor")).toEqual([])
   })
 
@@ -1390,7 +1393,7 @@ describe("work authorization from the ATS schema or an Approved Answer only (sco
     expect(await service().submit(id, "automatic")).toEqual({ result: "blocked" })
     expect(forms.clicks).toEqual([])
     expect(forms.filled.filter((item) => item.ref === "wa" || item.ref === "sponsor")).toEqual([])
-    expect(await row(id)).toMatchObject({ blocked_reason: "missing_approved_answer", attempt_id: null })
+    expect(await row(id)).toMatchObject({ blocked_reason: "missing_approved_answer", attempt_id: null, blocked_question: null })
     expect((await row(id)).blocked_detail).toContain("complete this one manually")
   })
 
@@ -1422,12 +1425,14 @@ describe("work authorization from the ATS schema or an Approved Answer only (sco
     expect(forms.clicks).toHaveLength(1)
   })
 
-  it("Greenhouse field with no schema match blocks with the page label as the question", async () => {
+  it("Greenhouse field with no schema match blocks for manual completion, quoting the page label (CR5D-01: no blocked question)", async () => {
     await passGate()
     forms.use({ host: APPLY_HOST, controls: [...STANDARD_FORM, workAuth(NIGERIA, { fieldName: "question_unmatched", fieldId: "question_unmatched" })] })
     const { id } = await queued()
     expect(await service().submit(id, "automatic")).toEqual({ result: "blocked" })
-    expect(await blockedRow(id)).toEqual({ reason: "missing_approved_answer", question: NIGERIA, clicks: 0 })
+    expect(await blockedRow(id)).toEqual({ reason: "missing_approved_answer", question: null, clicks: 0 })
+    expect((await row(id)).blocked_detail).toContain(`"${NIGERIA}" (as shown on the page)`)
+    expect((await row(id)).blocked_detail).toContain("complete this one manually")
   })
 
   it("a blocked schema question shows the schema text, not the page label", async () => {

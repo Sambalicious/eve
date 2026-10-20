@@ -130,6 +130,22 @@ describe("Blocked Applications (/blocked)", () => {
     expect(within(c).getByRole("link", { name: "Download cover letter" })).toBeVisible()
   })
 
+  it("CR5D-01: a page-read work question (no blockedQuestion) is manual-only; a non-work missing answer still offers Add Approved Answer", async () => {
+    const work =
+      'The form asks "Will you now or in the future require visa sponsorship?" (as shown on the page). Work-authorization answers are used only on questions read from the employer\'s Greenhouse API, so complete this one manually. Nothing was entered.'
+    openSubmission("/blocked", [
+      entry(blocked("missing_approved_answer", work, { blockedQuestion: null }), { roleTitle: "Lever role" }),
+      entry(blocked("missing_approved_answer", VUE, { blockedQuestion: VUE_QUESTION }), { roleTitle: "Vue role" }),
+    ])
+    const manual = await card("Lever role at Acme Payments")
+    expect(manual).toHaveTextContent(work)
+    expect(within(manual).queryByRole("button", { name: "Add Approved Answer" })).not.toBeInTheDocument()
+    expect(within(manual).getByRole("button", { name: "Mark completed manually" })).toBeVisible()
+    expect(within(manual).getByRole("link", { name: "Open employer form(opens in a new tab)" })).toBeVisible()
+    const other = await card("Vue role at Acme Payments")
+    expect(within(other).getByRole("button", { name: "Add Approved Answer" })).toBeVisible()
+  })
+
   it("same-company review: C-BLOCK-6 detail, approve (C-CONFIRM-6) queues it", async () => {
     const detail = "You have an active Application at Northwind Health for Senior Frontend Engineer. Approve this one to submit it under the normal rules."
     const app = entry(blocked("same_company_review", detail), { company: "Northwind Health", roleTitle: "Staff Engineer", requisitionId: "NW-55" })

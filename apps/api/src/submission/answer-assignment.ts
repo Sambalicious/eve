@@ -65,7 +65,14 @@ export type AssignmentBlock = Readonly<{
   /** The Candidate-facing detail line (design-spec C-BLOCK-*), quoting the form's own label. */
   detail: string
   field: string
+  /** CR5D-01: no Approved Answer can ever fill this field, so the card offers only the Manual Application path (no blocked question is stored). */
+  manualOnly?: true
 }>
+
+/** The question a Blocked card offers to answer: none for a manual-only block (CR5D-01). */
+export function blockedQuestion(block: AssignmentBlock): string | null {
+  return block.manualOnly ? null : block.field
+}
 
 export type Assignment = Readonly<{
   answers: readonly FieldAnswer[]
@@ -226,6 +233,17 @@ export function answerFor(pageField: FormField, sources: AnswerSources): Outcome
   const missing = (detail: string): AssignmentBlock | "skip" =>
     field.required ? { reason: "missing_approved_answer", detail, field: field.label } : "skip"
   const askedFor = `The form asks "${field.label}" and you have no Approved Answer for it. Nothing was guessed.`
+  // CR5D-01: a work question read from the page is never answered by code, so it blocks for manual completion only.
+  // OPEN[designer]: no C-BLOCK line for this case; the detail extends C-BLOCK-1 with the page-text marker.
+  const manualWork = (): AssignmentBlock | "skip" =>
+    field.required
+      ? {
+          reason: "missing_approved_answer",
+          detail: `The form asks "${field.label}" (as shown on the page). Work-authorization answers are used only on questions read from the employer's Greenhouse API, so complete this one manually. Nothing was entered.`,
+          field: field.label,
+          manualOnly: true,
+        }
+      : "skip"
   // A free question code could not answer: the form agent may pick an approved key for it.
   const free = (): Outcome => {
     if (!field.required) return "skip"
@@ -250,9 +268,7 @@ export function answerFor(pageField: FormField, sources: AnswerSources): Outcome
   const customRecord = customAnswerRecord(field.label, sources.answers)
   // Late review of 705dede (c7c/e7b): a saved work answer fills only a Greenhouse field matched to the
   // API schema by name or id, whose schema text is the saved question. A page-read label never decides it.
-  if (customRecord && isWorkAnswer(customRecord) && !schema) {
-    return missing(`The form asks "${field.label}" (as shown on the page). Your saved work-authorization answer is used only on questions read from the employer's Greenhouse API, so complete this one manually. Nothing was entered.`)
-  }
+  if (customRecord && isWorkAnswer(customRecord) && !schema) return manualWork()
   const custom = customRecord?.value ?? null
   if (PERSONAL_DATA.test(label)) {
     if (custom !== null) return value(custom, "approved_answer_custom")
@@ -285,8 +301,8 @@ export function answerFor(pageField: FormField, sources: AnswerSources): Outcome
   } else if (pageWorkQuestion(field)) {
     // SEC-513: a label whose sources disagree or hide content never matches an Approved Answer.
     if (custom !== null && !labelTampered(field, sources.workAuthorization)) return work(custom, "approved_answer_custom")
-    // OPEN[designer]: C-BLOCK-1 reused, with the label marked as page text.
-    return missing(`The form asks "${field.label}" (as shown on the page) and you have no Approved Answer for it. Nothing was guessed.`)
+    // CR5D-01: a saved answer for this label would be a work answer, which page text never uses, so offer no Approved Answer.
+    return manualWork()
   }
   if (CURRENT_SALARY.test(label)) {
     if (sources.currentSalary) return value(salaryText(sources.currentSalary, " gross"), "salary_current")

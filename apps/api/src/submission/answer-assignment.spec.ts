@@ -429,6 +429,8 @@ describe("work questions route by source: schema, exact Approved Answer, or bloc
   const NIGERIA = "Are you legally authorized to work in Nigeria?"
   const TOGO = "Are you legally authorized to work in Nigeria and Togo?"
   const custom = (question: string, value: string): AnswerSources => ({ ...SOURCES, answers: [...SOURCES.answers, { group: "custom", topic: null, skill: null, question, value }] })
+  const PAGE_WORK_DETAIL = (label: string) =>
+    `The form asks "${label}" (as shown on the page). Work-authorization answers are used only on questions read from the employer's Greenhouse API, so complete this one manually. Nothing was entered.`
   const one = (f: FormField, sources: AnswerSources = SOURCES) => {
     const result = assignAnswers([f], sources)
     return result.block ?? result.answers[0]
@@ -455,10 +457,12 @@ describe("work questions route by source: schema, exact Approved Answer, or bloc
     ["unmatched Greenhouse field", { fieldName: "question_77", fieldId: "question_77" }],
     ["DOM-only label, no label check", {}],
   ])("%s: a pure-Nigeria page question blocks, marked as page text", (_name, extra) => {
+    // CR5D-01: a saved answer can never be used here, so the block is manual-only (no "Add Approved Answer").
     expect(one(field(NIGERIA, { ...select, ...extra }))).toEqual({
       reason: "missing_approved_answer",
       field: NIGERIA,
-      detail: `The form asks "${NIGERIA}" (as shown on the page) and you have no Approved Answer for it. Nothing was guessed.`,
+      manualOnly: true,
+      detail: PAGE_WORK_DETAIL(NIGERIA),
     })
   })
 
@@ -469,8 +473,8 @@ describe("work questions route by source: schema, exact Approved Answer, or bloc
   it("late 705dede review: an exact saved work answer never fills a page-read work question (Lever, Ashby, DOM-only); the Candidate completes it manually", () => {
     for (const [label, saved] of [[NIGERIA, "  are you legally AUTHORIZED to work in nigeria? "], [TOGO, TOGO]] as const) {
       const outcome = one(field(label, select), custom(saved, "Yes"))
-      expect(outcome).toMatchObject({ reason: "missing_approved_answer", field: label })
-      expect(JSON.stringify(outcome)).toMatch(/complete this one manually/)
+      // CR5D-01: the same manual-only block and detail as with no saved answer.
+      expect(outcome).toEqual({ reason: "missing_approved_answer", field: label, manualOnly: true, detail: PAGE_WORK_DETAIL(label) })
     }
   })
 

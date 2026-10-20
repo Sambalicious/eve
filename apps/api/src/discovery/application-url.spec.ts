@@ -55,6 +55,9 @@ describe("normaliseApplicationUrl is idempotent (SEC-511)", () => {
     ["https://h.com/x/apply/apply", "https://h.com/x"],
     ["https://h.com/x/", "https://h.com/x"],
     ["https://h.com//", "https://h.com/"],
+    // CR5D-03: every leading "www." goes in one pass, so normalising twice changes nothing.
+    ["https://www.www.example.com/jobs/1", "https://example.com/jobs/1"],
+    ["https://WWW.www.Example.com/jobs/1", "https://example.com/jobs/1"],
   ])("%s -> %s", (raw, expected) => {
     expect(normaliseApplicationUrl(raw)).toBe(expected)
   })

@@ -6,7 +6,7 @@ import { APP_CONFIG } from "../config/config.module.js"
 import type { AppConfig } from "../config/env.js"
 import type { BlockedReason, BlockedSubReason } from "../db/schema.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
-import { type AnswerSources, type FieldAnswer, type FormField, type SchemaQuestion, answerFor, answeredWorkFields, assignAnswers, planAnswers } from "./answer-assignment.js"
+import { type AnswerSources, type FieldAnswer, type FormField, type SchemaQuestion, answerFor, answeredWorkFields, assignAnswers, blockedQuestion, planAnswers } from "./answer-assignment.js"
 import { BrowserMutex } from "./browser-mutex.js"
 import { FormAgentRunner } from "./form-agent/form-agent-runner.js"
 import { FORM_SESSION_FACTORY, type EvidenceStage, type FormRead, type FormSession, type FormSessionFactory, OffOriginError, type PageAfterSubmit } from "./form-session.js"
@@ -196,7 +196,7 @@ export class SubmissionService {
       if (!agentReady) {
         // No agent: code alone decides, and the first unanswerable field in form order is the reason.
         const only = assignAnswers(controls, sources)
-        if (only.block) return await this.blockBeforeClaim(applicationId, only.block.reason, only.block.detail, only.block.field)
+        if (only.block) return await this.blockBeforeClaim(applicationId, only.block.reason, only.block.detail, blockedQuestion(only.block))
       }
       const assignment = { answers: [...plan.answers], coverLetterField: plan.coverLetterField }
 
@@ -229,7 +229,7 @@ export class SubmissionService {
         const unfilled = plan.leftovers.find((item) => !agent.assigned.some((answer) => answer.ref === item.field.ref))
         if (unfilled) {
           // submission.feature: a required field the agent leaves unfilled is a missing Approved Answer, not the seventh reason.
-          await this.repository.block(applicationId, attemptId, { reason: unfilled.block.reason, detail: unfilled.block.detail, question: unfilled.block.field }, this.clock.now())
+          await this.repository.block(applicationId, attemptId, { reason: unfilled.block.reason, detail: unfilled.block.detail, question: blockedQuestion(unfilled.block) }, this.clock.now())
           return { result: "blocked" }
         }
       }
