@@ -12,8 +12,10 @@ import { type AnswerSources, type FormField, answerFor } from "./answer-assignme
  */
 export function previewAnswers(fields: readonly FormField[], sources: AnswerSources): FormAnswer[] {
   const rows: FormAnswer[] = []
-  for (const field of fields) {
-    const outcome = answerFor(field, sources)
+  for (const pageField of fields) {
+    const outcome = answerFor(pageField, sources)
+    // The question shown is the schema's text when backend code matched one, else the page label.
+    const field = pageField.schemaQuestion ? { ...pageField, label: pageField.schemaQuestion.text } : pageField
     if (outcome === "skip") continue
     if ("leftover" in outcome) rows.push(missing(field, outcome.leftover.reason))
     else if ("reason" in outcome) rows.push(missing(field, outcome.reason))

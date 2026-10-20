@@ -6,12 +6,13 @@ import { APP_CONFIG } from "../config/config.module.js"
 import type { AppConfig } from "../config/env.js"
 import type { BlockedReason, BlockedSubReason } from "../db/schema.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
-import { type AnswerSources, type FieldAnswer, assignAnswers, planAnswers } from "./answer-assignment.js"
+import { type AnswerSources, type FieldAnswer, type FormField, type SchemaQuestion, answerFor, answeredWorkFields, assignAnswers, planAnswers } from "./answer-assignment.js"
 import { BrowserMutex } from "./browser-mutex.js"
 import { FormAgentRunner } from "./form-agent/form-agent-runner.js"
 import { FORM_SESSION_FACTORY, type EvidenceStage, type FormRead, type FormSession, type FormSessionFactory, OffOriginError, type PageAfterSubmit } from "./form-session.js"
 import { type RoleFamily, rankPostings } from "../discovery/rules/ranking.js"
 import { captchaVisible, detectPageBlock, judgeResult } from "./page-rules.js"
+import { QUESTION_SCHEMAS, type QuestionSchemaSource, attachSchema } from "./question-schema.js"
 import { type ClaimRefusal, DAILY_CAP, SubmissionRepository } from "./submission.repository.js"
 import { nextWatDay, watDay } from "./wat-day.js"
 
@@ -41,6 +42,8 @@ const INCOMPLETE_DETAIL = {
       ? `The form sent the browser to ${host}, which isn't the employer's application site.`
       : "The form sent the browser away from the employer's application site.",
   submitAttempt: "Something on the page tried to submit the form early. The assistant stopped it.",
+  fieldChanged: (label: string | null) =>
+    label ? `The "${label}" question changed on the page after it was answered, so it didn't submit.` : "A question changed on the page after it was answered, so it didn't submit.",
   mismatch: (label: string | null) =>
     label ? `The "${label}" field didn't hold the value the assistant set, so it didn't submit.` : "A field didn't hold the value the assistant set, so it didn't submit.",
   noSubmitControl: "The assistant couldn't find exactly one submit button on the form.",
@@ -70,7 +73,8 @@ export class SubmissionService {
     private readonly formAgent: FormAgentRunner,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(CLOCK) private readonly clock: Clock,
-    private readonly mutex: BrowserMutex
+    private readonly mutex: BrowserMutex,
+    @Inject(QUESTION_SCHEMAS) private readonly schemas: QuestionSchemaSource
   ) {}
 
   /**
@@ -183,11 +187,14 @@ export class SubmissionService {
       const pageBlock = detectPageBlock(page.text)
       if (pageBlock) return await this.blockBeforeClaim(applicationId, pageBlock.reason, pageBlock.detail, null)
       const sources = await this.answerSources()
-      const plan = planAnswers(page.controls, sources)
+      // Scope 05d: the employer's question schema, fetched by backend code outside the browser.
+      const schema = await this.schemas.forPosting({ applicationSystem: target.applicationSystem, applyUrl })
+      const controls = attachSchema(page.controls, schema)
+      const plan = planAnswers(controls, sources)
       const agentReady = plan.block === null && plan.leftovers.length > 0 && (await this.formAgent.available())
       if (!agentReady) {
         // No agent: code alone decides, and the first unanswerable field in form order is the reason.
-        const only = assignAnswers(page.controls, sources)
+        const only = assignAnswers(controls, sources)
         if (only.block) return await this.blockBeforeClaim(applicationId, only.block.reason, only.block.detail, only.block.field)
       }
       const assignment = { answers: [...plan.answers], coverLetterField: plan.coverLetterField }
@@ -225,7 +232,8 @@ export class SubmissionService {
           return { result: "blocked" }
         }
       }
-      const textBeforeClick = await this.verify(session, applicationHost, assignment.answers, files)
+      const work = { fields: answeredWorkFields(controls, sources), schema, sources }
+      const textBeforeClick = await this.verify(session, applicationHost, assignment.answers, files, work)
       await this.saveEvidence(session, applicationId, "pre_submit")
       await this.checkpointPause()
 
@@ -282,10 +290,10 @@ export class SubmissionService {
     if (!posting || posting.apply_mode !== "automatic") return "not_ready"
     const control = await this.repository.readControl()
     if (control.global_paused || control.cost_paused) return "paused"
-    return this.mutex.withLock(() => this.readFormInSession(applicationId, posting.apply_url))
+    return this.mutex.withLock(() => this.readFormInSession(applicationId, posting.apply_url, posting.application_system))
   }
 
-  private async readFormInSession(applicationId: string, applyUrl: string): Promise<"read" | "browser_unavailable" | "off_origin"> {
+  private async readFormInSession(applicationId: string, applyUrl: string, applicationSystem: string): Promise<"read" | "browser_unavailable" | "off_origin"> {
     let session: FormSession
     try {
       session = await this.sessions.create(applicationId)
@@ -295,7 +303,8 @@ export class SubmissionService {
     try {
       const page = await session.open(applyUrl)
       if (page.host !== new URL(applyUrl).host) return "off_origin"
-      await this.repository.saveFormRead(applicationId, page.host, page.controls, this.clock.now())
+      const schema = await this.schemas.forPosting({ applicationSystem, applyUrl })
+      await this.repository.saveFormRead(applicationId, page.host, attachSchema(page.controls, schema), this.clock.now())
       return "read"
     } catch (error) {
       if (error instanceof OffOriginError) return "off_origin"
@@ -375,11 +384,13 @@ export class SubmissionService {
     session: FormSession,
     host: string,
     answers: readonly FieldAnswer[],
-    files: Readonly<Record<"resume" | "cover_letter", string | null>>
+    files: Readonly<Record<"resume" | "cover_letter", string | null>>,
+    work: Readonly<{ fields: readonly FormField[]; schema: readonly SchemaQuestion[] | null; sources: AnswerSources }>
   ): Promise<string> {
     const { form, values } = await session.readValues()
     if (form.host !== host) throw new IncompleteError("redirect", INCOMPLETE_DETAIL.redirect(form.host))
     if (form.guardTripped) throw new IncompleteError("submit_attempt", INCOMPLETE_DETAIL.submitAttempt)
+    this.verifyWorkFields(form.controls, answers, work)
     const expected = new Map(answers.map((answer) => [answer.ref, answer.kind === "value" ? answer.value : baseName(files[answer.document] ?? "")]))
     for (const control of form.controls) {
       const actual = values[control.ref] ?? ""
@@ -390,6 +401,27 @@ export class SubmissionService {
     if (detectPageBlock(form.text)) throw new IncompleteError(null, INCOMPLETE_DETAIL.noSubmitControl)
     if (form.submitControls !== 1) throw new IncompleteError(null, INCOMPLETE_DETAIL.noSubmitControl)
     return form.text
+  }
+
+  /**
+   * SEC-514: every answered work-authorization or sponsorship field must still
+   * have the name and id it had when it was answered, and the fresh read must
+   * still give the same answer. Otherwise nothing is clicked.
+   */
+  private verifyWorkFields(
+    fresh: readonly FormField[],
+    answers: readonly FieldAnswer[],
+    work: Readonly<{ fields: readonly FormField[]; schema: readonly SchemaQuestion[] | null; sources: AnswerSources }>
+  ): void {
+    const reread = attachSchema(fresh, work.schema)
+    for (const before of work.fields) {
+      const now = reread.find((control) => control.ref === before.ref)
+      const changed = (reason: string | null) => new IncompleteError("value_mismatch", INCOMPLETE_DETAIL.fieldChanged(reason))
+      if (!now || (now.fieldName ?? "") !== (before.fieldName ?? "") || (now.fieldId ?? "") !== (before.fieldId ?? "")) throw changed(before.schemaQuestion?.text ?? null)
+      const want = answers.find((answer) => answer.ref === before.ref)
+      const outcome = answerFor(now, work.sources)
+      if (!want || want.kind !== "value" || typeof outcome !== "object" || !("kind" in outcome) || outcome.kind !== "value" || outcome.value !== want.value) throw changed(before.schemaQuestion?.text ?? null)
+    }
   }
 
   private async documentPaths(applicationId: string): Promise<Record<"resume" | "cover_letter", string | null>> {

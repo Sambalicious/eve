@@ -16,6 +16,7 @@ import { FORM_SESSION_FACTORY } from "../src/submission/form-session.js"
 import { SubmissionJobs } from "../src/worker/submission-jobs.js"
 import { WorkerHeartbeat } from "../src/worker/worker-heartbeat.js"
 import { WorkerModule } from "../src/worker/worker.module.js"
+import { QUESTION_SCHEMAS } from "../src/submission/question-schema.js"
 import { FakeAtsForms, STANDARD_FORM } from "./support/fake-ats-form.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { createTestApp } from "./support/test-app.js"
@@ -74,6 +75,8 @@ async function bootWorker(): Promise<INestApplicationContext> {
     .useValue(clock)
     .overrideProvider(FORM_SESSION_FACTORY)
     .useValue(forms)
+    .overrideProvider(QUESTION_SCHEMAS)
+    .useValue(forms.questionSchemas)
     .compile()
   await moduleRef.init()
   return moduleRef

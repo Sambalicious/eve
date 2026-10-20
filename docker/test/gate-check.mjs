@@ -29,6 +29,15 @@ await db.query("update control_state set global_paused = false, cost_paused = fa
 await db.query(`insert into career_profile_version (version, status, source, resume_upload_id, sections, created_at, approved_at)
   values (1, 'approved', 'edit', null, '[]', now(), now()) on conflict do nothing`)
 
+// Scope 05d: the fixture Greenhouse host publishes no question schema, so the
+// sponsorship question is answered from the Candidate's exact Approved Answer.
+const SPONSOR_Q = "Will you now or in the future require sponsorship for employment visa status?"
+await db.query(
+  `insert into approved_answer (id, answer_group, topic, skill, question, answer_key, value, created_at, updated_at)
+   values ($1, 'custom', null, null, $2, $3, 'Yes', now(), now()) on conflict (answer_key) do nothing`,
+  [randomUUID(), SPONSOR_Q, `custom:${SPONSOR_Q.toLowerCase()}`]
+)
+
 // A dashboard session as sign-in would create it: the cookie carries the token, the database only its hash.
 const token = randomBytes(32).toString("base64url")
 const csrf = randomBytes(32).toString("base64url")

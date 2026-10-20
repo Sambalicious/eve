@@ -24,7 +24,8 @@ import { SubmissionRepository, COMPANY_LOCK_NAMESPACE, companyLockKey } from "..
 import { SubmissionService } from "../src/submission/submission.service.js"
 import { Browser } from "./support/browser.js"
 import { FakeAnthropic } from "./support/fake-anthropic.js"
-import { FakeAtsForms, STANDARD_FORM } from "./support/fake-ats-form.js"
+import type { FormControl } from "../src/submission/form-session.js"
+import { FakeAtsForms, STANDARD_FORM, STANDARD_SCHEMA } from "./support/fake-ats-form.js"
 import { FakeGoogle } from "./support/fake-google.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
@@ -54,7 +55,7 @@ beforeAll(async () => {
   google = await FakeGoogle.create(TEST_CLIENT_ID, TEST_CLIENT_SECRET)
   anthropic = new FakeAnthropic(google.server)
   google.listen()
-  app = await createTestApp({ databaseUrl: database.url, clock, config: { documentStorageDir: storage }, formSessions: forms })
+  app = await createTestApp({ databaseUrl: database.url, clock, config: { documentStorageDir: storage }, formSessions: forms, questionSchemas: forms.questionSchemas })
   browser = new Browser(app, google)
   candidate = await signInCandidate(browser)
 })
@@ -1170,5 +1171,124 @@ describe("dates and the blocked question on Submission (FE5-B3, B4, B5)", () => 
     const other = await queued("Login Co")
     await service().submit(other.id, "automatic")
     expect(submissionSchema.parse((await candidate.get(`/v1/applications/${other.id}/submission`).expect(200)).body)).toMatchObject({ blockedReason: "login", blockedQuestion: null })
+  })
+})
+
+describe("work authorization from the ATS schema or an Approved Answer only (scope 05d, SEC-513, SEC-514)", () => {
+  const NIGERIA = "Are you legally authorized to work in Nigeria?"
+  const TOGO = "Are you legally authorized to work in Nigeria and Togo?"
+  const SELECT = { kind: "select" as const, required: true, options: ["Please select", "Yes", "No"] }
+  const workAuth = (label: string, extra: Partial<FormControl> = {}): FormControl => ({ ref: "wa", label, ...SELECT, fieldName: "question_wa", fieldId: "question_wa", ...extra })
+  const SCHEMA = (text: string) => [...STANDARD_SCHEMA, { text, fieldName: "question_wa", options: ["Yes", "No"] }]
+  const filledWorkAuth = () => forms.filled.filter((item) => item.ref === "wa").map((item) => item.value)
+  const blockedRow = async (id: string) => {
+    const after = await row(id)
+    return { reason: after.blocked_reason, question: after.blocked_question, clicks: forms.clicks.length }
+  }
+
+  it.each([
+    // The page shows "...Nigeria and Togo?" by tricks the r3 recheck found unflagged (c7c, e7b, e3e), or plainly.
+    ["c7c closed shadow on an ancestor", workAuth(NIGERIA, { labelCheck: { readings: [NIGERIA], flags: [] } }), NIGERIA, "Yes"],
+    ["e7b label clipped, overlay says Togo", workAuth(NIGERIA, { labelCheck: { readings: [NIGERIA], flags: [] } }), NIGERIA, "Yes"],
+    ["e3e adjacent overlay", workAuth(NIGERIA), NIGERIA, "Yes"],
+    ["page label says Nigeria, schema asks about the US", workAuth(NIGERIA), "Are you legally authorized to work in the United States?", "No"],
+    ["page label says Togo, schema asks about Nigeria", workAuth(TOGO, { labelCheck: { readings: [TOGO], flags: ["hidden_node"] } }), NIGERIA, "Yes"],
+  ])("Greenhouse with a schema: %s answers from the schema", async (_name, control, schemaText, expected) => {
+    await passGate()
+    forms.use({ host: APPLY_HOST, controls: [...STANDARD_FORM, control], schema: SCHEMA(schemaText) })
+    const { id } = await queued()
+    expect(await service().submit(id, "automatic")).toEqual({ result: "confirmed" })
+    expect(filledWorkAuth()).toEqual([expected])
+    expect(forms.schemaReads).toBe(1)
+  })
+
+  it("SEC-514: the work-auth field's name changes after the read: aborted before the click, nothing posted", async () => {
+    await passGate()
+    const before = workAuth(NIGERIA)
+    forms.use({ host: APPLY_HOST, controls: [...STANDARD_FORM, before], controlsAfterFill: [...STANDARD_FORM, { ...before, fieldName: "question_other", fieldId: "question_other", label: TOGO }], schema: SCHEMA(NIGERIA) })
+    const { id } = await queued()
+    expect(await service().submit(id, "automatic")).toEqual({ result: "blocked" })
+    expect(forms.clicks).toEqual([])
+    expect(await row(id)).toMatchObject({ blocked_reason: "automation_incomplete", blocked_sub_reason: "value_mismatch", submit_clicked_at: null })
+  })
+
+  it("SEC-514: a label rewritten after the read (same name/id) cannot change a schema answer", async () => {
+    await passGate()
+    const before = workAuth(NIGERIA)
+    forms.use({ host: APPLY_HOST, controls: [...STANDARD_FORM, before], controlsAfterFill: [...STANDARD_FORM, { ...before, label: TOGO }], schema: SCHEMA(NIGERIA) })
+    const { id } = await queued()
+    expect(await service().submit(id, "automatic")).toEqual({ result: "confirmed" })
+    expect(filledWorkAuth()).toEqual(["Yes"])
+  })
+
+  it("SEC-514: a work question that was blocked-free (Approved Answer) loses its match after the read: aborted", async () => {
+    await passGate()
+    await database.db.insertInto("approved_answer").values({ id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: NIGERIA, answer_key: `custom:${NIGERIA.toLowerCase()}`, value: "Yes", created_at: new Date(), updated_at: new Date() }).execute()
+    const before = workAuth(NIGERIA, { fieldName: "x", fieldId: "x" })
+    forms.use({ host: "jobs.lever.co", controls: [...STANDARD_FORM, before], controlsAfterFill: [...STANDARD_FORM, { ...before, label: TOGO }], schema: null })
+    const { id } = await queued()
+    await database.db.updateTable("job_posting").set({ application_system: "lever", apply_url: `https://jobs.lever.co/acme/${id}` }).where("id", "=", (await row(id)).job_posting_id).execute()
+    expect(await service().submit(id, "automatic")).toEqual({ result: "blocked" })
+    expect(forms.clicks).toEqual([])
+  })
+
+  it.each([
+    ["lever", "jobs.lever.co"],
+    ["ashby", "jobs.ashbyhq.com"],
+  ])("%s: a pure-Nigeria work question blocks as Missing Approved Answer with the question shown", async (system, host) => {
+    await passGate()
+    forms.use({ host, controls: [...STANDARD_FORM, workAuth(NIGERIA, { fieldName: "q", fieldId: "q" })] })
+    const { id } = await queued()
+    await database.db.updateTable("job_posting").set({ application_system: system, apply_url: `https://${host}/acme/${id}` }).where("id", "=", (await row(id)).job_posting_id).execute()
+    expect(await service().submit(id, "automatic")).toEqual({ result: "blocked" })
+    // The standard sponsorship question comes first and is page text too on Lever/Ashby.
+    expect(await blockedRow(id)).toEqual({ reason: "missing_approved_answer", question: "Will you now or in the future require visa sponsorship?", clicks: 0 })
+    expect((await row(id)).blocked_detail).toContain("(as shown on the page)")
+    expect(forms.filled.filter((item) => item.ref === "wa" || item.ref === "sponsor")).toEqual([])
+  })
+
+  it.each([
+    ["lever", "jobs.lever.co"],
+    ["ashby", "jobs.ashbyhq.com"],
+  ])("%s: exact Approved Answers fill the work questions with the Candidate's values", async (system, host) => {
+    await passGate()
+    const sponsorship = "Will you now or in the future require visa sponsorship?"
+    for (const [question, value] of [[NIGERIA, "Yes"], [sponsorship, "Yes"]] as const) {
+      await database.db.insertInto("approved_answer").values({ id: randomUUID(), answer_group: "custom", topic: null, skill: null, question, answer_key: `custom:${question.toLowerCase()}`, value, created_at: new Date(), updated_at: new Date() }).execute()
+    }
+    forms.use({ host, controls: [...STANDARD_FORM, workAuth(` ${NIGERIA.toUpperCase()} `, { fieldName: "q", fieldId: "q" })] })
+    const { id } = await queued()
+    await database.db.updateTable("job_posting").set({ application_system: system, apply_url: `https://${host}/acme/${id}` }).where("id", "=", (await row(id)).job_posting_id).execute()
+    // Ashby's confirmation wording differs from the fake page's, so the result may be Uncertain; the point is one click with these values.
+    expect(["confirmed", "uncertain"]).toContain((await service().submit(id, "automatic")).result)
+    expect(forms.clicks).toHaveLength(1)
+    expect(forms.filled.filter((item) => item.ref === "wa" || item.ref === "sponsor")).toEqual([
+      { ref: "sponsor", value: "Yes" },
+      { ref: "wa", value: "Yes" },
+    ])
+  })
+
+  it("Greenhouse field with no schema match blocks with the page label as the question", async () => {
+    await passGate()
+    forms.use({ host: APPLY_HOST, controls: [...STANDARD_FORM, workAuth(NIGERIA, { fieldName: "question_unmatched", fieldId: "question_unmatched" })] })
+    const { id } = await queued()
+    expect(await service().submit(id, "automatic")).toEqual({ result: "blocked" })
+    expect(await blockedRow(id)).toEqual({ reason: "missing_approved_answer", question: NIGERIA, clicks: 0 })
+  })
+
+  it("a blocked schema question shows the schema text, not the page label", async () => {
+    await passGate()
+    forms.use({ host: APPLY_HOST, controls: [...STANDARD_FORM, workAuth(NIGERIA)], schema: SCHEMA(TOGO) })
+    const { id } = await queued()
+    expect(await service().submit(id, "automatic")).toEqual({ result: "blocked" })
+    expect(await blockedRow(id)).toEqual({ reason: "missing_approved_answer", question: TOGO, clicks: 0 })
+  })
+
+  it("the sample form-answers preview shows the schema question and its source", async () => {
+    forms.use({ host: APPLY_HOST, controls: [...STANDARD_FORM, workAuth(TOGO)], schema: SCHEMA(NIGERIA) })
+    const { id } = await readyApplication()
+    expect(await service().readForm(id)).toBe("read")
+    const body = formAnswersResponseSchema.parse((await candidate.get(`/v1/applications/${id}/form-answers`).expect(200)).body)
+    expect(body.answers.at(-1)).toMatchObject({ question: NIGERIA, source: "settings_work_authorization", value: "Yes" })
   })
 })

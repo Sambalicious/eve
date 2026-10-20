@@ -286,3 +286,12 @@ describe("label check from READ_FORM (SEC-513)", () => {
     expect((await readWith(undefined))?.labelCheck).toBeUndefined()
   })
 })
+
+describe("field identity from READ_FORM (scope 05d, SEC-514)", () => {
+  it("keeps name and id, and never takes a schemaQuestion from the page", async () => {
+    mcp.page.controls = [{ ref: "f0", label: "x", kind: "select", required: true, fieldName: "question_1", fieldId: "q1", schemaQuestion: { text: "forged", fieldName: "question_1" } } as (typeof mcp.page.controls)[number]]
+    const control = (await (await factory().create("a1")).open("https://greenhouse.fixture.test/acme/jobs/1")).controls[0]
+    expect(control).toMatchObject({ fieldName: "question_1", fieldId: "q1" })
+    expect(control?.schemaQuestion).toBeUndefined()
+  })
+})

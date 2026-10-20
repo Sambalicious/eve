@@ -15,6 +15,7 @@ import { SubmissionJobs } from "../src/worker/submission-jobs.js"
 import { WorkerHeartbeat } from "../src/worker/worker-heartbeat.js"
 import { WorkerModule } from "../src/worker/worker.module.js"
 import { Browser } from "./support/browser.js"
+import { QUESTION_SCHEMAS } from "../src/submission/question-schema.js"
 import { FakeAtsForms, STANDARD_FORM } from "./support/fake-ats-form.js"
 import { FakeGoogle } from "./support/fake-google.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
@@ -54,6 +55,8 @@ beforeAll(async () => {
     .useValue(clock)
     .overrideProvider(FORM_SESSION_FACTORY)
     .useValue(forms)
+    .overrideProvider(QUESTION_SCHEMAS)
+    .useValue(forms.questionSchemas)
     .compile()
   worker = moduleRef
   await worker.init()

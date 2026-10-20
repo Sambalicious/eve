@@ -5,7 +5,9 @@ import type { BrowserConfig } from "../worker/worker.config.js"
 import { BrowserMutex } from "./browser-mutex.js"
 import { createPlaywrightFormSessions } from "./browser/create-form-sessions.js"
 import { FormAgentRunner } from "./form-agent/form-agent-runner.js"
+import { createBoardHttp } from "../discovery/sources/board-http.js"
 import { FORM_SESSION_FACTORY, unavailableFormSessions } from "./form-session.js"
+import { QUESTION_SCHEMAS, type QuestionSchemaSource, createGreenhouseQuestionSchemas } from "./question-schema.js"
 import { SampleController } from "./sample.controller.js"
 import { SampleRepository } from "./sample.repository.js"
 import { SampleService } from "./sample.service.js"
@@ -35,6 +37,7 @@ import { SubmissionStateService } from "./submission-state.service.js"
     SampleService,
     SampleSubmissionQueue,
     { provide: FORM_SESSION_FACTORY, useValue: unavailableFormSessions },
+    { provide: QUESTION_SCHEMAS, useFactory: () => createGreenhouseQuestionSchemas(createBoardHttp()) },
   ],
   exports: [SubmissionService],
 })
@@ -48,7 +51,8 @@ export class SubmissionModule {}
  */
 @Module({})
 export class SubmissionWorkerModule {
-  static forRoot(browser: BrowserConfig | null): DynamicModule {
+  /** `questionSchemas` replaces the Greenhouse schema reader (compose fixture checks only). */
+  static forRoot(browser: BrowserConfig | null, options: Readonly<{ questionSchemas?: QuestionSchemaSource }> = {}): DynamicModule {
     return {
       module: SubmissionWorkerModule,
       imports: [AiModule],
@@ -61,6 +65,7 @@ export class SubmissionWorkerModule {
         SampleService,
         SampleSubmissionRunner,
         { provide: FORM_SESSION_FACTORY, useFactory: () => (browser ? createPlaywrightFormSessions(browser) : unavailableFormSessions) },
+        { provide: QUESTION_SCHEMAS, useFactory: () => options.questionSchemas ?? createGreenhouseQuestionSchemas(createBoardHttp()) },
       ],
       exports: [SubmissionService, SampleService, SampleSubmissionRunner, SubmissionRepository],
     }

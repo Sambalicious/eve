@@ -285,7 +285,17 @@ export interface ApplicationFormReadTable {
   read_at: Date
 }
 
-export type StoredFormControl = { ref: string; label: string; kind: "text" | "textarea" | "select" | "radio" | "checkbox" | "file"; required: boolean; options?: string[] }
+export type StoredFormControl = {
+  ref: string
+  label: string
+  kind: "text" | "textarea" | "select" | "radio" | "checkbox" | "file"
+  required: boolean
+  options?: string[]
+  fieldName?: string
+  fieldId?: string
+  /** The ATS schema question backend code matched to this control (scope 05d). */
+  schemaQuestion?: { text: string; fieldName: string; options?: string[] }
+}
 
 export type SubmissionState =
   | "queued"

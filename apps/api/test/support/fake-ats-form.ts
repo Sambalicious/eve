@@ -1,4 +1,6 @@
+import type { SchemaQuestion } from "../../src/submission/answer-assignment.js"
 import type { FormControl, FormRead, FormSession, FormSessionFactory, PageAfterSubmit } from "../../src/submission/form-session.js"
+import type { QuestionSchemaSource } from "../../src/submission/question-schema.js"
 
 /**
  * An in-process fake Greenhouse/Lever/Ashby form behind the FormSession seam.
@@ -30,6 +32,10 @@ export type FakeFormSpec = Readonly<{
   onClick?: () => Promise<void> | void
   /** Called when the page opens, to hold a session open (concurrency tests). */
   onOpen?: () => Promise<void> | void
+  /** The employer's question schema as the ATS API would return it (scope 05d). Default: STANDARD_SCHEMA. Null: none. */
+  schema?: readonly SchemaQuestion[] | null
+  /** The page rewrites its controls after the first fill (labels or name/id changed after the read, SEC-514). */
+  controlsAfterFill?: readonly FormControl[]
 }>
 
 export class FakeAtsForms implements FormSessionFactory {
@@ -38,6 +44,18 @@ export class FakeAtsForms implements FormSessionFactory {
   readonly filled: Array<Readonly<{ ref: string; value: string }>> = []
   readonly attached: Array<Readonly<{ ref: string; path: string }>> = []
   opened = 0
+  /** Schema reads by backend code (scope 05d). */
+  schemaReads = 0
+  /** The fake ATS question API, keyed to the current spec. */
+  readonly questionSchemas: QuestionSchemaSource = {
+    forPosting: async ({ applicationSystem }) => {
+      this.schemaReads += 1
+      // As the real reader: only Greenhouse publishes a question schema.
+      if (applicationSystem !== "greenhouse") return null
+      const schema = this.spec?.schema
+      return schema === undefined ? STANDARD_SCHEMA : schema
+    },
+  }
   /** Sessions created and not yet closed, and the most ever open at once (SEC-503). */
   active = 0
   maxActive = 0
@@ -48,6 +66,7 @@ export class FakeAtsForms implements FormSessionFactory {
     this.filled.length = 0
     this.attached.length = 0
     this.opened = 0
+    this.schemaReads = 0
     this.active = 0
     this.maxActive = 0
   }
@@ -63,7 +82,7 @@ export class FakeAtsForms implements FormSessionFactory {
     const read = (): FormRead => ({
       host,
       text: spec.text ?? "Apply for this job",
-      controls: spec.controls,
+      controls: fills > 0 && spec.controlsAfterFill ? spec.controlsAfterFill : spec.controls,
       submitControls: spec.submitControls ?? 1,
       guardTripped: spec.guardTrips === true && fills > 0,
     })
@@ -112,5 +131,8 @@ export const STANDARD_FORM: readonly FormControl[] = [
   { ref: "phone", label: "Phone", kind: "text", required: true },
   { ref: "resume", label: "Resume/CV", kind: "file", required: true },
   { ref: "location", label: "Where are you currently located?", kind: "text", required: true },
-  { ref: "sponsor", label: "Will you now or in the future require visa sponsorship?", kind: "select", required: true },
+  { ref: "sponsor", label: "Will you now or in the future require visa sponsorship?", kind: "select", required: true, fieldName: "question_sponsor", fieldId: "question_sponsor" },
 ]
+
+/** Greenhouse's schema for STANDARD_FORM: the sponsorship question, matched to its control by name. */
+export const STANDARD_SCHEMA: readonly SchemaQuestion[] = [{ text: "Will you now or in the future require visa sponsorship?", fieldName: "question_sponsor", options: ["Yes", "No"] }]

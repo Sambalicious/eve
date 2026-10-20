@@ -9,6 +9,7 @@ import { type AppConfig, anthropicConfig } from "../../src/config/env.js"
 import { configureHttpApp, createFastifyAdapter } from "../../src/http/create-http-app.js"
 import { CLOCK } from "../../src/shared/clock.js"
 import { FORM_SESSION_FACTORY, type FormSessionFactory, unavailableFormSessions } from "../../src/submission/form-session.js"
+import { QUESTION_SCHEMAS, type QuestionSchemaSource, noQuestionSchemas } from "../../src/submission/question-schema.js"
 import type { TestClock } from "./test-clock.js"
 
 export const TEST_CLIENT_ID = "test-client.apps.googleusercontent.com"
@@ -55,6 +56,8 @@ export async function createTestApp(options: {
   config?: Partial<Pick<AppConfig, "anthropic" | "resumeStorageDir" | "documentStorageDir">>
   /** Slice 5: the browser seam. Defaults to no browser, as in the api process. */
   formSessions?: FormSessionFactory
+  /** Scope 05d: the ATS question schema reader. Defaults to none; tests never reach a real ATS API. */
+  questionSchemas?: QuestionSchemaSource
 }): Promise<INestApplication> {
   const moduleRef = await Test.createTestingModule({
     imports: [AppModule.forRoot(testConfig(options.databaseUrl, options.config))],
@@ -66,6 +69,8 @@ export async function createTestApp(options: {
     .useValue(TEST_EXTRACTION_CHILD)
     .overrideProvider(FORM_SESSION_FACTORY)
     .useValue(options.formSessions ?? unavailableFormSessions)
+    .overrideProvider(QUESTION_SCHEMAS)
+    .useValue(options.questionSchemas ?? noQuestionSchemas)
     .compile()
   const app = moduleRef.createNestApplication<NestFastifyApplication>(createFastifyAdapter())
   await configureHttpApp(app)

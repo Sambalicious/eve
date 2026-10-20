@@ -131,7 +131,7 @@ export const READ_FORM = `() => {
         const set = el.closest("fieldset");
         const label = set ? labelText(set.querySelector("legend")) : labelOf(el);
         radios.set(name, { ref, options: [] });
-        result.controls.push({ ref, label, kind: "radio", required: el.required, options: radios.get(name).options, labelCheck: checkOf(el, true) });
+        result.controls.push({ ref, label, kind: "radio", required: el.required, options: radios.get(name).options, labelCheck: checkOf(el, true), fieldName: el.name || "", fieldId: "" });
         result.values[ref] = "";
       }
       const group = radios.get(name);
@@ -145,7 +145,7 @@ export const READ_FORM = `() => {
     const ref = "f" + n++;
     el.setAttribute("data-ja-ref", ref);
     const kind = type === "select" ? "select" : type === "textarea" ? "textarea" : type === "checkbox" ? "checkbox" : type === "file" ? "file" : "text";
-    const control = { ref, label: labelOf(el), kind, required: el.required || el.getAttribute("aria-required") === "true", labelCheck: checkOf(el, false) };
+    const control = { ref, label: labelOf(el), kind, required: el.required || el.getAttribute("aria-required") === "true", labelCheck: checkOf(el, false), fieldName: el.name || "", fieldId: el.id || "" };
     if (kind === "select") control.options = [...el.options].map((o) => o.text.trim()).filter((t) => t !== "").slice(0, 200);
     result.controls.push(control);
     result.values[ref] = kind === "select" ? (el.selectedIndex > 0 || (el.selectedIndex === 0 && el.options[0].value !== "") ? el.options[el.selectedIndex].text.trim() : "")

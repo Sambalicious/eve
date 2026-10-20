@@ -234,6 +234,9 @@ function parseRawForm(value: unknown): RawForm {
           required: control.required === true,
           ...(options ? { options } : {}),
           ...parseLabelCheck(control.labelCheck),
+          // Identity only; a schemaQuestion the page wrote is never read.
+          ...(typeof control.fieldName === "string" ? { fieldName: control.fieldName.slice(0, 200) } : {}),
+          ...(typeof control.fieldId === "string" ? { fieldId: control.fieldId.slice(0, 200) } : {}),
         },
       ]
     }),

@@ -68,6 +68,8 @@ describe("READ_FORM label check (SEC-513)", () => {
   it("returns readings and flags for every control and is still one fixed script", () => {
     expect(READ_FORM).toContain("labelCheck: checkOf(el, false)")
     expect(READ_FORM).toContain("labelCheck: checkOf(el, true)")
+    // Scope 05d: name and id for the schema match and the SEC-514 identity check.
+    expect(READ_FORM).toContain('fieldName: el.name || "", fieldId: el.id || ""')
     for (const flag of ["hidden_node", "interactive_role", "nested_control", "shadow", "pseudo_content", "offscreen_source", "aria_override", "opaque_content"]) expect(READ_FORM).toContain(`"${flag}"`)
     expect(() => new Function(`return (${READ_FORM})`)).not.toThrow()
   })

@@ -16,7 +16,15 @@ export type FormField = Readonly<{
   options?: readonly string[]
   /** SEC-513: the other readings of the label and READ_FORM's tamper flags, when the browser read them. */
   labelCheck?: LabelCheck
+  /** The control's name and id attributes, read by READ_FORM. Used to match the question schema and to detect a swapped field (SEC-514). */
+  fieldName?: string
+  fieldId?: string
+  /** The employer's question as backend code fetched it from the ATS API, matched to this control by name or id. Never page text. */
+  schemaQuestion?: SchemaQuestion
 }>
+
+/** One field of a question schema the ATS publishes (Greenhouse job board API `questions=true`). */
+export type SchemaQuestion = Readonly<{ text: string; fieldName: string; options?: readonly string[] }>
 
 /**
  * SEC-513: what READ_FORM saw besides `label`. `readings` are the rendered
@@ -187,11 +195,14 @@ export type AnswerSource =
   | "document_resume"
   | "document_cover_letter"
 
-export type SourcedAnswer = FieldAnswer & Readonly<{ source: AnswerSource }>
+export type SourcedAnswer = FieldAnswer & Readonly<{ source: AnswerSource; /** A work-authorization or sponsorship answer (identity re-checked before the click, SEC-514). */ work?: true }>
 export type Outcome = SourcedAnswer | AssignmentBlock | Readonly<{ leftover: AssignmentBlock }> | "skip"
 
 /** One field's outcome with its source; `planAnswers` and `assignAnswers` drop the source. */
-export function answerFor(field: FormField, sources: AnswerSources): Outcome {
+export function answerFor(pageField: FormField, sources: AnswerSources): Outcome {
+  // A schema-matched control is asked by the schema's text, never by its rendered label.
+  const schema = pageField.schemaQuestion
+  const field: FormField = schema ? { ...pageField, label: schema.text } : pageField
   const label = normalise(field.label)
   const value = (text: string, source: AnswerSource): SourcedAnswer => ({ ref: field.ref, kind: "value", value: text, source })
   const contact = (text: string) => value(text, "settings_contact")
@@ -228,16 +239,24 @@ export function answerFor(field: FormField, sources: AnswerSources): Outcome {
       field: field.label,
     }
   }
-  // SEC-513: a work question whose label sources disagree or hide content is never answered.
-  if (labelTampered(field, sources.workAuthorization)) return missing(askedFor)
-  const workQuestion = classifyWorkQuestion(label, sources.workAuthorization)
-  if (workQuestion === "sponsorship") return value("Yes", "rule_sponsorship")
-  if (workQuestion === "authorized") return value("Yes", "settings_work_authorization")
-  if (workQuestion === "not_authorized") return value("No", "settings_work_authorization")
-  if (workQuestion === "unclear") {
-    if (custom !== null) return value(custom, "approved_answer_custom")
-    // Hard block, never an agent leftover: a wrong answer here is a false legal statement.
-    return missing(askedFor)
+  // Scope 05d: work authorization and sponsorship are answered only from the
+  // fetched schema's text or an exact custom Approved Answer; never from page text.
+  const work = (text: string, source: AnswerSource): SourcedAnswer => ({ ...value(text, source), work: true })
+  if (schema) {
+    const workQuestion = classifyWorkQuestion(label, sources.workAuthorization)
+    if (workQuestion === "sponsorship") return work("Yes", "rule_sponsorship")
+    if (workQuestion === "authorized") return work("Yes", "settings_work_authorization")
+    if (workQuestion === "not_authorized") return work("No", "settings_work_authorization")
+    if (workQuestion === "unclear") {
+      if (custom !== null) return work(custom, "approved_answer_custom")
+      // Hard block, never an agent leftover: a wrong answer here is a false legal statement.
+      return missing(askedFor)
+    }
+  } else if (pageWorkQuestion(field)) {
+    // SEC-513: a label whose sources disagree or hide content never matches an Approved Answer.
+    if (custom !== null && !labelTampered(field, sources.workAuthorization)) return work(custom, "approved_answer_custom")
+    // OPEN[designer]: C-BLOCK-1 reused, with the label marked as page text.
+    return missing(`The form asks "${field.label}" (as shown on the page) and you have no Approved Answer for it. Nothing was guessed.`)
   }
   if (CURRENT_SALARY.test(label)) {
     if (sources.currentSalary) return value(salaryText(sources.currentSalary, " gross"), "salary_current")
@@ -267,6 +286,24 @@ export function answerFor(field: FormField, sources: AnswerSources): Outcome {
   }
   // AC 6.15: anything else is a custom question, answered only from a custom Approved Answer key.
   return free()
+}
+
+/** The fields answered with a work-authorization or sponsorship answer; their identity is re-read before the click (SEC-514). */
+export function answeredWorkFields(fields: readonly FormField[], sources: AnswerSources): readonly FormField[] {
+  return fields.filter((field) => {
+    const outcome = answerFor(field, sources)
+    return typeof outcome === "object" && "work" in outcome && outcome.work === true
+  })
+}
+
+/** True when the label or any other reading of it asks about work authorization or sponsorship. Detection only: it never chooses a value. */
+export function pageWorkQuestion(field: FormField): boolean {
+  return [field.label, ...(field.labelCheck?.readings ?? [])].some((text) => mentionsWork(text))
+}
+
+function mentionsWork(text: string): boolean {
+  const folded = normalise(text).replace(/[\u0370-\u03ff\u0400-\u052f]/g, (ch) => LOOK_ALIKES[ch] ?? ch)
+  return AUTHORIZATION.test(folded) || SPONSORSHIP.test(folded) || /\b(visa|work permit|work authori[sz]ation|right to work)\b/.test(folded)
 }
 
 function withoutSource(answer: SourcedAnswer): FieldAnswer {

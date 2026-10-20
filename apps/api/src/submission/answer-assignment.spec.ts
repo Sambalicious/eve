@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { type AnswerSources, type FormField, agentCatalog, assignAnswers, catalogValue, planAnswers } from "./answer-assignment.js"
+import { type AnswerSources, type FormField, agentCatalog, answeredWorkFields, assignAnswers, catalogValue, planAnswers } from "./answer-assignment.js"
 
 const SOURCES: AnswerSources = {
   fullName: "Ada Okafor",
@@ -17,8 +17,11 @@ const SOURCES: AnswerSources = {
 }
 
 const field = (label: string, extra: Partial<FormField> = {}): FormField => ({ ref: "f1", label, kind: "text", required: true, ...extra })
+/** Scope 05d: the classifier only sees schema text, so classifier rows are asked through a matched schema question. */
+const schemaField = (text: string, extra: Partial<FormField> = {}): FormField =>
+  field("(page label ignored)", { fieldName: "question_1", schemaQuestion: { text, fieldName: "question_1" }, ...extra })
 const answerTo = (label: string, sources: AnswerSources = SOURCES) => {
-  const result = assignAnswers([field(label)], sources)
+  const result = assignAnswers([schemaField(label)], sources)
   return result.block ?? result.answers[0]
 }
 
@@ -135,12 +138,12 @@ describe("work authorization before sponsorship (CR5-01, CR5-02; AC 6.11)", () =
   })
 
   it("an optional ambiguous question is left empty, not guessed", () => {
-    const result = assignAnswers([field("Are you authorized to work without sponsorship?", { required: false })], SOURCES)
+    const result = assignAnswers([schemaField("Are you authorized to work without sponsorship?", { required: false })], SOURCES)
     expect(result).toMatchObject({ block: null, answers: [] })
   })
 
   it("an ambiguous authorization question is a hard block, never an agent leftover", () => {
-    const plan = planAnswers([field("Are you authorized to work in the US, or will you require sponsorship?")], { ...SOURCES, answers: [] })
+    const plan = planAnswers([schemaField("Are you authorized to work in the US, or will you require sponsorship?")], { ...SOURCES, answers: [] })
     expect(plan.leftovers).toEqual([])
     expect(plan.block?.reason).toBe(MISSING)
   })
@@ -340,11 +343,12 @@ describe("labels as READ_FORM reads them (F-QA5E-01)", () => {
   }
   it.each([
     // labelText output for the Lever, Greenhouse and Ashby shapes of the same question.
-    ["Are you legally authorized to work in Nigeria?", "Yes"],
-    ["Are you legally authorized to work in Nigeria? *", "Yes"],
-    ["Will you now or in the future require sponsorship for employment visa status?", "Yes"],
-  ])("%s -> %s", (label, value) => {
-    expect(ask(label)).toMatchObject({ kind: "value", value })
+    // Scope 05d: was "Yes"; a page label alone never answers a work question now.
+    "Are you legally authorized to work in Nigeria?",
+    "Are you legally authorized to work in Nigeria? *",
+    "Will you now or in the future require sponsorship for employment visa status?",
+  ])("%s blocks: page text only (scope 05d)", (label) => {
+    expect(ask(label)).toMatchObject({ reason: "missing_approved_answer", field: label })
   })
   it.each([
     "Are you legally authorized to work in Nigeria and Togo?",
@@ -381,12 +385,12 @@ describe("work questions read through more than one label source (SEC-513)", () 
     ["Lever: wrapping label innerText includes its own select's options", [QUESTION, `${QUESTION} Please select Yes No`]],
     ["Greenhouse: label for= text", [QUESTION, QUESTION]],
     ["Ashby: aria-labelledby heading", [QUESTION, QUESTION]],
-  ])("%s still answers Yes", (_name, readings) => {
-    expect(ask(QUESTION, readings)).toMatchObject({ kind: "value", value: "Yes" })
+  ])("%s blocks without an Approved Answer (scope 05d; was Yes)", (_name, readings) => {
+    expect(ask(QUESTION, readings)).toMatchObject({ reason: "missing_approved_answer" })
   })
-  it("a sponsorship question whose readings agree still answers Yes", () => {
+  it("a sponsorship question whose readings agree blocks without an Approved Answer (scope 05d; was Yes)", () => {
     const q = "Will you now or in the future require visa sponsorship?"
-    expect(ask(q, [q, q])).toMatchObject({ kind: "value", value: "Yes" })
+    expect(ask(q, [q, q])).toMatchObject({ reason: "missing_approved_answer" })
   })
   it.each([
     ["rendered text names a second country", [QUESTION, "Are you legally authorized to work in Nigeria and Togo?"]],
@@ -417,5 +421,72 @@ describe("work questions read through more than one label source (SEC-513)", () 
     const label = "Are you authorized to work in Nigeria and Togo?"
     const result = assignAnswers([field(label, { ...select, labelCheck: { readings: [label], flags: ["hidden_node"] } })], sources)
     expect(result.block).toMatchObject({ reason: "missing_approved_answer" })
+  })
+})
+
+describe("work questions route by source: schema, exact Approved Answer, or block (scope 05d)", () => {
+  const select = { kind: "select" as const, options: ["Please select", "Yes", "No"] }
+  const NIGERIA = "Are you legally authorized to work in Nigeria?"
+  const TOGO = "Are you legally authorized to work in Nigeria and Togo?"
+  const custom = (question: string, value: string): AnswerSources => ({ ...SOURCES, answers: [...SOURCES.answers, { group: "custom", topic: null, skill: null, question, value }] })
+  const one = (f: FormField, sources: AnswerSources = SOURCES) => {
+    const result = assignAnswers([f], sources)
+    return result.block ?? result.answers[0]
+  }
+
+  it("a schema-matched field is answered from the schema text, whatever the page label says", () => {
+    const f = field(TOGO, { ...select, fieldName: "question_9", schemaQuestion: { text: NIGERIA, fieldName: "question_9" }, labelCheck: { readings: [TOGO], flags: ["hidden_node"] } })
+    expect(one(f)).toEqual({ ref: "f1", kind: "value", value: "Yes" })
+  })
+
+  it("a schema question about another country answers No even when the page says Nigeria", () => {
+    const f = field(NIGERIA, { ...select, schemaQuestion: { text: "Are you legally authorized to work in the United States?", fieldName: "q" } })
+    expect(one(f)).toMatchObject({ value: "No" })
+  })
+
+  it("an unclear schema question blocks with the schema text as the question", () => {
+    const f = field(NIGERIA, { ...select, schemaQuestion: { text: TOGO, fieldName: "q" } })
+    expect(one(f)).toMatchObject({ reason: "missing_approved_answer", field: TOGO })
+  })
+
+  it.each([
+    ["Lever (label wraps select)", { labelCheck: { readings: [NIGERIA, `${NIGERIA} Please select Yes No`], flags: [] } }],
+    ["Ashby (aria-labelledby)", { labelCheck: { readings: [NIGERIA], flags: [] } }],
+    ["unmatched Greenhouse field", { fieldName: "question_77", fieldId: "question_77" }],
+    ["DOM-only label, no label check", {}],
+  ])("%s: a pure-Nigeria page question blocks, marked as page text", (_name, extra) => {
+    expect(one(field(NIGERIA, { ...select, ...extra }))).toEqual({
+      reason: "missing_approved_answer",
+      field: NIGERIA,
+      detail: `The form asks "${NIGERIA}" (as shown on the page) and you have no Approved Answer for it. Nothing was guessed.`,
+    })
+  })
+
+  it("an optional page work question is left empty", () => {
+    expect(assignAnswers([field(NIGERIA, { ...select, required: false })], SOURCES)).toMatchObject({ block: null, answers: [] })
+  })
+
+  it("an exact (normalised) custom Approved Answer fills a page work question with the Candidate's value", () => {
+    expect(one(field(NIGERIA, select), custom("  are you legally AUTHORIZED to work in nigeria? ", "Yes"))).toMatchObject({ value: "Yes" })
+    expect(one(field(TOGO, select), custom(TOGO, "No"))).toMatchObject({ value: "No" })
+  })
+
+  it("a near-miss custom Approved Answer does not fill a page work question", () => {
+    expect(one(field(TOGO, select), custom(NIGERIA, "Yes"))).toMatchObject({ reason: "missing_approved_answer" })
+  })
+
+  it("a work question in a secondary reading only also blocks", () => {
+    expect(one(field("Additional information", { labelCheck: { readings: ["Additional information", NIGERIA], flags: [] } }))).toMatchObject({ reason: "missing_approved_answer" })
+  })
+
+  it("planAnswers never sends a page work question to the agent", () => {
+    const plan = planAnswers([field(NIGERIA, select)], SOURCES)
+    expect(plan.leftovers).toEqual([])
+    expect(plan.block).toMatchObject({ reason: "missing_approved_answer", field: NIGERIA })
+  })
+
+  it("answeredWorkFields lists only fields answered with a work answer", () => {
+    const fields = [field("Email", { ref: "f1" }), field("x", { ref: "f2", ...select, schemaQuestion: { text: NIGERIA, fieldName: "q" } }), field("Notice period", { ref: "f3" })]
+    expect(answeredWorkFields(fields, SOURCES).map((f) => f.ref)).toEqual(["f2"])
   })
 })

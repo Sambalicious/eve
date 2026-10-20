@@ -1,7 +1,19 @@
-import type { FieldKind, LabelCheck } from "./answer-assignment.js"
+import type { FieldKind, LabelCheck, SchemaQuestion } from "./answer-assignment.js"
 
 /** One control of the application form, read by backend code (architecture r1 journey 2 step 3). Values are never sent to a model. */
-export type FormControl = Readonly<{ ref: string; label: string; kind: FieldKind; required: boolean; options?: readonly string[]; labelCheck?: LabelCheck }>
+export type FormControl = Readonly<{
+  ref: string
+  label: string
+  kind: FieldKind
+  required: boolean
+  options?: readonly string[]
+  labelCheck?: LabelCheck
+  /** The control's name and id attributes (schema match, SEC-514 identity check). */
+  fieldName?: string
+  fieldId?: string
+  /** Set only by backend code (`attachSchema`), from the ATS API; never read from the page. */
+  schemaQuestion?: SchemaQuestion
+}>
 
 export type FormRead = Readonly<{
   /** Top-level page origin host after the call. */

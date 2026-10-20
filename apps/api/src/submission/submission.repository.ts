@@ -81,7 +81,18 @@ export class SubmissionRepository {
 
   /** Replaces the recorded form controls for one Application. */
   async saveFormRead(applicationId: string, host: string, controls: readonly FormControl[], at: Date): Promise<void> {
-    const stored = JSON.stringify(controls.map(({ ref, label, kind, required, options }) => ({ ref, label, kind, required, ...(options ? { options: [...options] } : {}) })))
+    const stored = JSON.stringify(
+      controls.map(({ ref, label, kind, required, options, fieldName, fieldId, schemaQuestion }) => ({
+        ref,
+        label,
+        kind,
+        required,
+        ...(options ? { options: [...options] } : {}),
+        ...(fieldName ? { fieldName } : {}),
+        ...(fieldId ? { fieldId } : {}),
+        ...(schemaQuestion ? { schemaQuestion: { text: schemaQuestion.text, fieldName: schemaQuestion.fieldName, ...(schemaQuestion.options ? { options: [...schemaQuestion.options] } : {}) } } : {}),
+      }))
+    )
     await this.db
       .insertInto("application_form_read")
       .values({ application_id: applicationId, host, controls: stored, read_at: at })
