@@ -12,6 +12,7 @@ import {
 import { SalaryCards } from "@/features/edit-salary-policy"
 import { ApprovedAnswerSheet, DeleteAnswerDialog, type AnswerSheetMode } from "@/features/manage-approved-answer"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
+import { useScrollToHash } from "@/shared/lib/use-scroll-to-hash"
 import { Button } from "@/shared/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/shared/ui/empty"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
@@ -26,6 +27,7 @@ export function AnswersPage() {
   const salary = useQuery(salaryQueryOptions())
   const [sheet, setSheet] = useState<AnswerSheetMode | null>(null)
   const [deleting, setDeleting] = useState<ApprovedAnswer | null>(null)
+  useScrollToHash(answers.isSuccess && salary.isSuccess)
 
   return (
     <AppShell title={approvedAnswerCopy.pageTitle}>
@@ -102,13 +104,14 @@ function AnswerGroupsView({
         onEdit={onEdit}
         onDelete={onDelete}
       />
-      <section aria-labelledby="salary-heading" className="flex flex-col gap-3">
+      <section id="salary" aria-labelledby="salary-heading" className="flex scroll-mt-4 flex-col gap-3">
         <h2 id="salary-heading" className="text-lg font-semibold">
           Salary
         </h2>
         {salaryCards}
       </section>
       <AnswerSection
+        anchor="sensitive"
         title="Sensitive"
         help={approvedAnswerCopy.sensitiveHelp}
         answers={groups.sensitive}

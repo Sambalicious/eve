@@ -108,7 +108,7 @@ describe("migrate CLI", () => {
     url.pathname = `/${target}`
     const targetDb = createDatabase(url.toString())
     try {
-      expect(await migrateToLatest(targetDb)).toEqual(["0001-dashboard-auth", "0002-career-profile", "0003-salary-amount-max", "0004-discovery", "0005-applications-documents", "0006-submission"])
+      expect(await migrateToLatest(targetDb)).toEqual(["0001-dashboard-auth", "0002-career-profile", "0003-salary-amount-max", "0004-discovery", "0005-applications-documents", "0006-submission", "0007-submission-review"])
     } finally {
       await targetDb.destroy()
       await sql`drop database ${sql.id(target)}`.execute(admin)

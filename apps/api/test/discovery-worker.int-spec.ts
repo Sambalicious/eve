@@ -71,4 +71,8 @@ describe("worker submission job (slice 5, ADR 0005)", () => {
     expect(queue.rows).toEqual([{ name: SUBMISSION_DAILY_QUEUE, policy: "singleton", retry_limit: 0 }])
     expect(await worker.get(SubmissionJobs).runSubmissions()).toEqual({ submitted: 0, carriedOver: 0, stoppedBy: "gate_not_passed" })
   })
+
+  it("the daily sample step prepares nothing without an approved Career Profile and opens no browser", async () => {
+    expect(await worker.get(SubmissionJobs).runSamples()).toEqual({ prepared: { created: 0, stoppedBy: "career_profile_not_approved" }, formsRead: 0 })
+  })
 })

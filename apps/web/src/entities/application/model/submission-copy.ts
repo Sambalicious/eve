@@ -54,7 +54,7 @@ export const submissionCopy = {
     doesntCount: "Doesn't count",
     captchaAfterSubmit: "CAPTCHA after submit",
     sample: "Sample",
-    // OPEN[designer] FE5-1: the status vocabulary has no badge for a first-attempt queued Application. Used "Queued".
+    /** C-QUEUE-1 badge. */
     queued: "Queued",
   },
   /** "How it was sent" (F9 column; plain text). */
@@ -64,6 +64,8 @@ export const submissionCopy = {
     navTitle: "Activation Gate",
     progress: (n: number) => `${n} of 5 samples approved`,
     rows: { careerProfile: "Career Profile approved", existingApplications: "Existing applications marked complete", samples: "5 samples approved" },
+    /** C-GATE-7: this build has no `/existing-applications` screen, so the row gets this line and no link (C-GATE-6 is for when it exists). */
+    existingApplicationsLater: "You'll record existing applications on their own screen, coming in a later update.",
     /** C-GATE-1. */
     before:
       "Automatic submission stays off until you approve your Career Profile, mark existing applications complete, and approve 5 sample Applications.",
@@ -102,8 +104,27 @@ export const submissionCopy = {
       text: "The assistant prepares samples from eligible Job Postings once your Career Profile is approved and a Job Source is enabled or you paste a link.",
       action: "Go to Career Profile",
     },
-    // OPEN[designer] FE5-2: no empty copy for the Approved and Rejected tabs. Used these.
-    emptyTab: { approved: "No approved samples yet.", rejected: "No rejected samples." },
+    /** C-EMPTY-7, C-EMPTY-8. */
+    emptyTab: {
+      approved: {
+        title: "No approved samples",
+        text: "Samples you approve and submit show up here, with whether each one counts toward the 5.",
+      },
+      rejected: {
+        title: "No rejected samples",
+        text: "If you reject a sample, it shows up here with your reason. Nothing is sent for a rejected sample.",
+      },
+    },
+    // OPEN[designer]: the spec has no copy for an explicit "Prepare samples" action, its pending label or its results. Used these.
+    prepare: {
+      action: "Prepare samples",
+      pending: "Preparing…",
+      created: (n: number) => (n === 1 ? "Prepared 1 sample for your review." : `Prepared ${n} samples for your review.`),
+      noCandidates: "No more samples right now. The assistant needs eligible, strong-Match Job Postings with documents ready.",
+      paused: "Automation is paused, so no samples were prepared. Resume automation, then try again.",
+      careerProfile: "Approve your Career Profile first. Samples are prepared from it.",
+      nothingNeeded: "No new samples are needed right now.",
+    },
   },
   sample: {
     approve: "Approve and submit",
@@ -129,8 +150,17 @@ export const submissionCopy = {
     alreadyDone: "This sample was already approved. It was submitted once.",
     counts: (n: number) => `This counts toward the 5. ${n} of 5 samples approved.`,
     doesntCount: (n: number) => `This sample doesn't count toward the 5 because it wasn't submitted. ${n} of 5 samples approved.`,
-    // OPEN[designer] FE5-3: no copy for `result: not_submitted` (no browser available or paused; the sample stays awaiting review).
-    notStarted: "Not submitted. The assistant couldn't start the submission right now, so this sample is still awaiting review. Try again later.",
+    /** C-SAMPLE-13. */
+    notSent: {
+      title: "Not sent yet.",
+      text: (company: string) =>
+        `The assistant can't submit right now, so nothing went to ${company}. This sample is still waiting for your review and doesn't count toward the 5. Try again later.`,
+      paused: (company: string) =>
+        `Automation is paused, so nothing went to ${company}. This sample is still waiting for your review. Approve it again after you resume automation.`,
+    },
+    /** C-SAMPLE-3a. */
+    excludedUnnamed: "Not submitted. This Job Posting breaks one of your Eligibility rules. Open its Eligibility panel to see which.",
+    seeEligibility: "See Eligibility",
     /** C-SAMPLE-7. */
     rejectedToast: "Sample rejected. It wasn't submitted and doesn't count toward the 5.",
     /** C-SAMPLE-11. */
@@ -141,9 +171,21 @@ export const submissionCopy = {
     /** C-SAMPLE-12. */
     markedNotSubmittedLine: (date: string) => `You marked this sample not submitted on ${formatWatDate(date)}, so it no longer counts toward the 5.`,
     rejectReasonLabel: "Reason:",
-    formAnswers: "Form answers",
-    // BLOCKER[backend-engineer] FE5-B2: the contract has no form answers for a sample; OPEN[designer] for this line.
-    formAnswersUnavailable: "The answers this form will receive aren't shown yet. They come from your Approved Answers and Settings.",
+    /** C-SAMPLE-14 to C-SAMPLE-17 and the panel's column headers. */
+    formAnswers: {
+      title: "Form answers",
+      help: (company: string) => `What the assistant will type into each field of ${company}'s form. It fills nothing that isn't listed here.`,
+      columns: { question: "Question", answer: "Answer", source: "Source" },
+      hidden: "Hidden. Sensitive answers aren't shown here.",
+      hiddenSr: "Answer hidden because it's sensitive.",
+      noApprovedAnswer: "No Approved Answer",
+      empty: "This form asks nothing beyond your documents.",
+      // OPEN[designer]: no copy for a form the worker hasn't read yet (`available: false`). Used this line.
+      notRead: "The form hasn't been read yet; it's read at the next 09:00 run.",
+    },
+    /** C-SAMPLE-8. */
+    missingAnswerWarning: (question: string) =>
+      `This form has a required question with no Approved Answer: "${question}". Approving will block the Application instead of submitting it.`,
     jobPosting: "Job Posting",
   },
   /** C-VAL-SAMPLE-1, C-VAL-DECLINE-1, C-VAL-DECLINE-2. */
@@ -215,10 +257,12 @@ export const submissionCopy = {
     },
     /** C-BLOCK-11, C-BLOCK-12a/b/d. */
     declinedToast: (role: string, company: string) => `Declined ${role} at ${company}. It won't be submitted.`,
-    // BLOCKER[backend-engineer] FE5-B4: no decline date in the contract, so C-BLOCK-12a and C-BLOCK-12d use their dateless forms.
-    alreadyDeclined: "This posting was already declined. The first reason is kept.",
+    /** C-BLOCK-12a and C-BLOCK-12d; the dateless form only when the backend has no decline date (declined before v1.7.0). */
+    alreadyDeclined: (date: string | null) =>
+      date ? `This posting was already declined on ${formatWatDate(date)}. The first reason is kept.` : "This posting was already declined. The first reason is kept.",
     alreadyApproved: "This posting was already approved for submission, so it can't be declined now.",
-    approveRefusedDeclined: "You declined this posting, so it can't be approved.",
+    approveRefusedDeclined: (date: string | null) =>
+      date ? `You declined this posting on ${formatWatDate(date)}, so it can't be approved.` : "You declined this posting, so it can't be approved.",
     /** C-EMPTY-3. */
     empty: {
       title: "No Blocked Applications",
@@ -262,6 +306,8 @@ export const submissionCopy = {
     notSubmittedToast: "Marked as not submitted. It doesn't count toward the cap. It's back in the queue for one more attempt.",
     notSubmittedFinalToast: "Marked as not submitted. The assistant won't try it again.",
     alreadyResolved: (status: string) => `This was already resolved: ${status}.`,
+    /** C-UNC-4a. */
+    alreadyResolvedUnknown: "This was already resolved somewhere else. The page now shows its current status.",
     /** C-EMPTY-4. */
     empty: { title: "No Uncertain Submissions", text: "If a form is submitted without confirmation, it waits here for you to check." },
   },
@@ -273,6 +319,8 @@ export const submissionCopy = {
     observed: (at: string) => `Observed ${formatWatDateTime(at)}`,
     submittedOn: (at: string) => `Submitted ${formatWatDateTime(at)}`,
     /** C-UNC-6, C-UNC-9, C-UNC-10, C-BLOCK-13. */
+    /** C-QUEUE-1 line. */
+    queued: "Waiting in today's automatic queue. The assistant sends it under the daily cap, duplicate, same-company, closed-posting and pause rules.",
     queuedAgain: (date: string) =>
       `You marked this not submitted on ${formatWatDate(date)}. It's back in the automatic queue for one more attempt, under the usual cap, duplicate, same-company, closed-posting and pause rules.`,
     notSubmittedFinal: "Not submitted. The assistant won't try this one again. You can still apply on the employer site yourself.",

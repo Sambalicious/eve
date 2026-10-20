@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
-import { awaitingSample, rankedPosting, submission, submissionStatus } from "@/shared/testing"
+import { awaitingSample, formAnswer, rankedPosting, server, submission, submissionStatus } from "@/shared/testing"
 import { findToast } from "./career-setup-helpers"
 import { entry, openSubmission } from "./submission-helpers"
 
@@ -52,14 +52,20 @@ describe("Activation Gate (/activation)", () => {
 
   it("a sample marked not submitted shows 'Doesn't count' with C-SAMPLE-12", async () => {
     const { user } = openSubmission("/activation?tab=approved", [
-      entry(submission({ kind: "sample", state: "not_submitted", sample: { state: "approved", rejectReason: null, counts: false } }), {
-        roleTitle: "Marked one",
-        updatedAt: "2026-10-20T09:00:00.000Z",
-      }),
+      entry(
+        submission({
+          kind: "sample",
+          state: "not_submitted",
+          markedNotSubmittedAt: "2026-10-18T09:00:00.000Z",
+          sample: { state: "approved", rejectReason: null, counts: false },
+        }),
+        // The row's last change is later; the line uses the mark date (FE5-B3).
+        { roleTitle: "Marked one", updatedAt: "2026-10-20T09:00:00.000Z" }
+      ),
     ])
     void user
     const panel = await screen.findByRole("tabpanel")
-    await waitFor(() => expect(panel).toHaveTextContent("You marked this sample not submitted on 20 Oct 2026, so it no longer counts toward the 5."))
+    await waitFor(() => expect(panel).toHaveTextContent("You marked this sample not submitted on 18 Oct 2026, so it no longer counts toward the 5."))
     expect(within(panel).getByText("Not submitted")).toBeVisible()
   })
 
@@ -100,6 +106,83 @@ describe("Activation Gate (/activation)", () => {
     openSubmission("/activation", [], { status: submissionStatus({ countingSamples: 0, careerProfileApproved: false }) })
     expect(await screen.findByText("No samples yet")).toBeVisible()
     expect(screen.getByRole("link", { name: "Go to Career Profile" })).toHaveAttribute("href", "/profile")
+  })
+})
+
+describe("Activation Gate: sample lists from the v1.7.0 endpoints", () => {
+  it("each tab is one GET /v1/samples request; no per-Application Submission reads (FE5-B1)", async () => {
+    const paths: string[] = []
+    server.events.on("request:start", ({ request }) => void paths.push(new URL(request.url).pathname + new URL(request.url).search))
+    const a = entry(awaitingSample(), { roleTitle: "Awaiting one" })
+    openSubmission("/activation", [a, entry(awaitingSample(), { roleTitle: "Awaiting two" })])
+    expect(await screen.findByRole("tab", { name: "Awaiting review (2)" })).toBeVisible()
+    server.events.removeAllListeners()
+    for (const state of ["awaiting_review", "approved", "rejected"]) expect(paths).toContain(`/v1/samples?state=${state}`)
+    expect(paths.filter((p) => p.endsWith("/submission"))).toEqual([])
+    expect(paths.some((p) => p.startsWith("/v1/applications?") || p === "/v1/applications")).toBe(false)
+  })
+
+  it("a row shows the Application System, the Match summary and Unverified labels from the samples row", async () => {
+    const a = entry(awaitingSample(), { roleTitle: "Rich row" })
+    openSubmission("/activation", [a], { sampleRows: { [a.app.id]: { applicationSystem: "Lever", match: { coveredCount: 4, totalCount: 5 }, unverifiedLabels: ["pay"] } } })
+    const panel = await screen.findByRole("tabpanel")
+    expect(await within(panel).findByText("Lever")).toBeVisible()
+    expect(within(panel).getByText("4 of 5 core responsibilities backed by a fact (80%).")).toBeVisible()
+    expect(within(panel).getByText("Unverified: pay")).toBeVisible()
+  })
+
+  it.each([
+    ["approved", "No approved samples", "Samples you approve and submit show up here, with whether each one counts toward the 5."],
+    ["rejected", "No rejected samples", "If you reject a sample, it shows up here with your reason. Nothing is sent for a rejected sample."],
+  ])("an empty %s tab shows its empty state (C-EMPTY-7, C-EMPTY-8)", async (tab, title, text) => {
+    openSubmission(`/activation?tab=${tab}`, [entry(awaitingSample(), { roleTitle: "Only awaiting" })])
+    const panel = await screen.findByRole("tabpanel")
+    expect(await within(panel).findByText(title)).toBeVisible()
+    expect(within(panel).getByText(text)).toBeVisible()
+  })
+
+  it("the existing-applications row has no link and shows C-GATE-7 while incomplete", async () => {
+    openSubmission("/activation", [], { status: submissionStatus({ existingApplicationsCompletedAt: null }) })
+    expect(await screen.findByText("You'll record existing applications on their own screen, coming in a later update.")).toBeVisible()
+    expect(screen.getByText("Existing applications marked complete").closest("a")).toBeNull()
+  })
+
+  it("the existing-applications row shows no C-GATE-7 once complete", async () => {
+    openSubmission("/activation", [], { status: submissionStatus() })
+    await screen.findByText("Existing applications marked complete")
+    expect(screen.queryByText(/coming in a later update/)).not.toBeInTheDocument()
+  })
+
+  it("an empty Awaiting tab offers Prepare samples; the new samples appear with a toast", async () => {
+    const a = entry(submission(), { roleTitle: "Fresh posting" })
+    const { user, api } = openSubmission("/activation", [a], { nextPrepare: () => ({ result: { created: 1, stoppedBy: null }, sampleIds: [a.app.id] }) })
+    expect(await screen.findByText("No samples yet")).toBeVisible()
+    await user.click(screen.getByRole("button", { name: "Prepare samples" }))
+    expect(await findToast("Prepared 1 sample for your review.")).toBeVisible()
+    expect(await screen.findByRole("tab", { name: "Awaiting review (1)" })).toBeVisible()
+    expect(screen.getByRole("link", { name: "Review sample, Fresh posting at Acme Payments" })).toBeVisible()
+    expect(api.requests.filter((r) => r.path === "/v1/samples/prepare")).toHaveLength(1)
+  })
+
+  it.each([
+    ["no_candidates", "No more samples right now. The assistant needs eligible, strong-Match Job Postings with documents ready."],
+    ["paused", "Automation is paused, so no samples were prepared. Resume automation, then try again."],
+  ] as const)("Prepare samples that adds none (%s) says why", async (stoppedBy, message) => {
+    const { user } = openSubmission("/activation", [], { nextPrepare: () => ({ result: { created: 0, stoppedBy }, sampleIds: [] }) })
+    await user.click(await screen.findByRole("button", { name: "Prepare samples" }))
+    expect(await findToast(message)).toBeVisible()
+  })
+
+  it("no Prepare samples before the Career Profile is approved, or after the gate passed", async () => {
+    openSubmission("/activation", [], { status: submissionStatus({ careerProfileApproved: false }) })
+    expect(await screen.findByRole("link", { name: "Go to Career Profile" })).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Prepare samples" })).not.toBeInTheDocument()
+  })
+
+  it("no Prepare samples after the gate passed", async () => {
+    openSubmission("/activation", [], { status: submissionStatus({ countingSamples: 5, gatePassedAt: "2026-10-21T13:30:00.000Z" }) })
+    expect(await screen.findByText("No samples yet")).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Prepare samples" })).not.toBeInTheDocument()
   })
 })
 
@@ -175,5 +258,104 @@ describe("Sample review (/activation/:applicationId)", () => {
     expect(api.state.submissions[app.app.id].sample).toMatchObject({ state: "rejected", rejectReason: "Cover letter overstates team size" })
     expect(await screen.findByText("Cover letter overstates team size")).toBeVisible()
     expect(screen.queryByRole("button", { name: "Approve and submit" })).not.toBeInTheDocument()
+  })
+})
+
+describe("Sample review: form answers panel (C-SAMPLE-14 to 17)", () => {
+  function open(answers: Parameters<typeof formAnswer>[0][] | null) {
+    const posting = rankedPosting()
+    const app = entry(awaitingSample(), { jobPostingId: posting.id, company: "Acme Payments" })
+    const formAnswers = answers ? { [app.app.id]: { available: true, readAt: "2026-10-20T08:00:00.000Z", answers: answers.map(formAnswer) } } : {}
+    return openSubmission(`/activation/${app.app.id}`, [app], { formAnswers }, { postings: [posting] })
+  }
+  const panel = async () => (await screen.findByRole("heading", { name: "Form answers" })).closest('[data-slot="card"]') as HTMLElement
+
+  it("lists each planned answer in form order with its source, under C-SAMPLE-15", async () => {
+    open([
+      { question: "Email", source: "settings_contact", value: "ada@example.test" },
+      { question: "Will you need sponsorship?", source: "rule_sponsorship", value: "Yes" },
+      { question: "Where are you based?", source: "settings_location", value: "Lagos, Nigeria" },
+      { question: "Resume", source: "document_resume", value: null },
+    ])
+    const p = await panel()
+    expect(p).toHaveTextContent("What the assistant will type into each field of Acme Payments's form. It fills nothing that isn't listed here.")
+    const rows = await within(p).findAllByRole("row")
+    expect(rows.slice(1).map((r) => r.querySelector("td")?.textContent)).toEqual([
+      "Question:Email",
+      "Question:Will you need sponsorship?",
+      "Question:Where are you based?",
+      "Question:Resume",
+    ])
+    expect(rows[2]).toHaveTextContent("Rule: sponsorship is always Yes")
+    expect(rows[3]).toHaveTextContent("Settings: location")
+    expect(rows[4]).toHaveTextContent("Resume (PDF)")
+  })
+
+  it("a redacted sensitive answer shows C-SAMPLE-16 with no reveal control and no value", async () => {
+    open([{ question: "Gender", source: "approved_answer_sensitive", value: null, redacted: true }])
+    const p = await panel()
+    expect(await within(p).findByText("Answer hidden because it's sensitive.")).toBeInTheDocument()
+    expect(within(p).getByText("Hidden. Sensitive answers aren't shown here.")).toBeVisible()
+    expect(within(p).queryByRole("button")).not.toBeInTheDocument()
+  })
+
+  it("a required question with no Approved Answer shows 'No Approved Answer' and C-SAMPLE-8 above the action bar", async () => {
+    open([{ question: "Years of Vue.js?", source: "missing", value: null, blockedReason: "missing_approved_answer" }])
+    expect(await within(await panel()).findByText("No Approved Answer")).toBeVisible()
+    expect(
+      await screen.findByText('This form has a required question with no Approved Answer: "Years of Vue.js?". Approving will block the Application instead of submitting it.')
+    ).toBeVisible()
+  })
+
+  it("no planned answers: C-SAMPLE-17", async () => {
+    open([])
+    expect(await within(await panel()).findByText("This form asks nothing beyond your documents.")).toBeVisible()
+  })
+
+  it("a form not read yet (available: false) says when it will be read", async () => {
+    open(null)
+    expect(await within(await panel()).findByText("The form hasn't been read yet; it's read at the next 09:00 run.")).toBeVisible()
+  })
+})
+
+describe("Sample review: results with new copy", () => {
+  async function approve(user: ReturnType<typeof openSubmission>["user"]) {
+    await user.click(await screen.findByRole("button", { name: "Approve and submit" }))
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Approve and submit" }))
+  }
+  function open(status = submissionStatus(), posting = rankedPosting()) {
+    const app = entry(awaitingSample(), { jobPostingId: posting.id, company: "Acme Payments" })
+    return openSubmission(`/activation/${app.app.id}`, [app], { status }, { postings: [posting] })
+  }
+
+  it("not_submitted: C-SAMPLE-13, the action bar comes back and the sample can be approved again", async () => {
+    const { user, api } = open()
+    api.state.nextSampleResult = () => ({ result: "not_submitted", submission: {} })
+    await approve(user)
+    expect(await screen.findByText("Not sent yet.")).toBeVisible()
+    expect(
+      screen.getByText("The assistant can't submit right now, so nothing went to Acme Payments. This sample is still waiting for your review and doesn't count toward the 5. Try again later.")
+    ).toBeVisible()
+    // The confirm dialog closes after the result arrives; the page is inert until it has gone.
+    expect(await screen.findByRole("button", { name: "Approve and submit" })).toBeVisible()
+  })
+
+  it("not_submitted while paused: C-SAMPLE-13's paused text", async () => {
+    const { user, api } = open(submissionStatus({ globalPaused: true }))
+    api.state.nextSampleResult = () => ({ result: "not_submitted", submission: {} })
+    await approve(user)
+    expect(
+      await screen.findByText("Automation is paused, so nothing went to Acme Payments. This sample is still waiting for your review. Approve it again after you resume automation.")
+    ).toBeVisible()
+  })
+
+  it("excluded with no violated rule on the posting: C-SAMPLE-3a with See Eligibility, never a generic {rule}", async () => {
+    const posting = rankedPosting()
+    const { user, api } = open(submissionStatus(), posting)
+    api.state.nextSampleResult = () => ({ result: "excluded", submission: { state: "not_submitted" } })
+    await approve(user)
+    expect(await screen.findByText("Not submitted. This Job Posting breaks one of your Eligibility rules. Open its Eligibility panel to see which.")).toBeVisible()
+    expect(await screen.findByRole("link", { name: "See Eligibility" })).toHaveAttribute("href", `/postings/${posting.id}`)
+    expect(screen.queryByText(/violated Eligibility rule: Eligibility/)).not.toBeInTheDocument()
   })
 })

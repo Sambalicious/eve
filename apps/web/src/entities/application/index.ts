@@ -25,21 +25,38 @@ export type {
   BlockedReason,
   BlockedSubReason,
   EvidenceKind,
+  FormAnswer,
+  FormAnswers,
+  FormAnswerSource,
+  MissingAnswerTarget,
+  PrepareSamplesResult,
   GateRequirement,
   SampleResult,
   SampleResultKind,
+  SampleRow,
   SampleState,
   Submission,
   SubmissionListView,
   SubmissionRow,
   SubmissionState,
   SubmissionStatus,
+  SubmissionSummary,
 } from "./model/submission"
-export { missingAnswerQuestion, missingGateRequirements } from "./model/submission"
+export { missingAnswerTarget, missingGateRequirements } from "./model/submission"
 export { blockedReasonLabel, evidenceLabel, subReasonFallback, submissionCopy } from "./model/submission-copy"
-export { submissionListQueryOptions, submissionQueryKey, submissionQueryOptions, submissionStatusQueryOptions, SUBMITTING_POLL_MS } from "./model/submission-query"
+export {
+  formAnswersQueryOptions,
+  samplesQueryOptions,
+  submissionListQueryOptions,
+  submissionQueryKey,
+  submissionQueryOptions,
+  submissionStatusQueryOptions,
+  submissionSummaryQueryOptions,
+  SUBMITTING_POLL_MS,
+} from "./model/submission-query"
 export {
   approveSample,
+  prepareSamples,
   setAutomaticSubmission,
   submitAction,
   submitReasonAction,
@@ -48,4 +65,3 @@ export {
 } from "./api/submission-repository"
 export { SubmissionStatusBadge } from "./ui/submission-status-badge"
 export { CaptchaAfterSubmitBadge } from "./ui/submission-status-badge"
-export { useSamples, type SampleRow } from "./model/use-samples"

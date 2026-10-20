@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { ruleNameSchema } from "./discovery.js"
 import { applicationSummarySchema } from "./documents.js"
 
 /** v1.6.0 (slice 5): submission, Activation Gate, daily cap, existing applications. */
@@ -79,6 +80,8 @@ export const submissionSchema = z
     blockedSubReason: blockedSubReasonSchema.nullable(),
     /** The Candidate-facing detail line, quoting the form's label (C-BLOCK-*), or null. Never an Approved Answer value. */
     blockedDetail: z.string().nullable(),
+    /** v1.7.0: with `missing_approved_answer`, the question exactly as the form asked it (C-BLOCK-1); otherwise null. */
+    blockedQuestion: z.string().nullable(),
     blockedAt: z.iso.datetime({ offset: true }).nullable(),
     /** Set when the cap refused today's slot: the WAT day it is queued for (C-CAP-3). */
     queuedForWatDay: z.iso.date().nullable(),
@@ -92,6 +95,10 @@ export const submissionSchema = z
       .strict()
       .nullable(),
     declinedReason: z.string().nullable(),
+    /** v1.7.0: when the same-company review was declined (C-BLOCK-12a, 12d, 13). */
+    declinedAt: z.iso.datetime({ offset: true }).nullable(),
+    /** v1.7.0: when the Candidate last marked an Uncertain Submission not submitted (C-UNC-6, C-UNC-10, C-SAMPLE-12). */
+    markedNotSubmittedAt: z.iso.datetime({ offset: true }).nullable(),
     manualCompletedAt: z.iso.datetime({ offset: true }).nullable(),
   })
   .strict()
@@ -186,3 +193,98 @@ export const submissionListRowSchema = z.object({ application: applicationSummar
 export type SubmissionListRow = z.infer<typeof submissionListRowSchema>
 export const submissionListResponseSchema = z.object({ rows: z.array(submissionListRowSchema) }).strict()
 export type SubmissionListResponse = z.infer<typeof submissionListResponseSchema>
+
+/**
+ * v1.7.0: Activation Gate samples. `POST /v1/samples/prepare` makes eligible,
+ * strong-Match, ranked Applications with ready documents into samples awaiting
+ * review, only as many as the five still need (the worker also runs it daily).
+ * `GET /v1/samples?state=…` lists them with what each row shows (design F2 step 2).
+ */
+export const SAMPLES_PATH = "/v1/samples"
+export const SAMPLES_PREPARE_PATH = "/v1/samples/prepare"
+export const sampleStateSchema = z.enum(["awaiting_review", "approved", "rejected"])
+export type SampleStateValue = z.infer<typeof sampleStateSchema>
+export const samplesPath = (state: SampleStateValue) => `${SAMPLES_PATH}?state=${state}`
+
+export const sampleRowSchema = z
+  .object({
+    application: applicationSummarySchema,
+    submission: submissionSchema,
+    applicationSystem: z.string(),
+    /** Match summary (C-MATCH-2); null when the posting has no Match on record. */
+    match: z.object({ coveredCount: z.int().nonnegative(), totalCount: z.int().nonnegative() }).strict().nullable(),
+    unverifiedLabels: z.array(ruleNameSchema),
+  })
+  .strict()
+export type SampleRow = z.infer<typeof sampleRowSchema>
+export const samplesResponseSchema = z.object({ rows: z.array(sampleRowSchema) }).strict()
+export type SamplesResponse = z.infer<typeof samplesResponseSchema>
+
+/** Why preparation added fewer samples than the five need (null when it added what was needed or nothing was needed). */
+export const prepareSamplesResultSchema = z
+  .object({
+    created: z.int().nonnegative(),
+    stoppedBy: z.enum(["gate_passed", "paused", "career_profile_not_approved", "no_candidates"]).nullable(),
+  })
+  .strict()
+export type PrepareSamplesResult = z.infer<typeof prepareSamplesResultSchema>
+
+/** v1.7.0: `GET /v1/submissions/summary`, one request for Home's Needs you list and the sidebar badges. */
+export const SUBMISSIONS_SUMMARY_PATH = "/v1/submissions/summary"
+export const submissionSummarySchema = z
+  .object({
+    samples: z.object({ awaitingReview: z.int().nonnegative(), approved: z.int().nonnegative(), rejected: z.int().nonnegative() }).strict(),
+    /** Blocked Applications except same-company review holds. */
+    blocked: z.int().nonnegative(),
+    held: z.int().nonnegative(),
+    uncertain: z.int().nonnegative(),
+  })
+  .strict()
+export type SubmissionSummary = z.infer<typeof submissionSummarySchema>
+
+/**
+ * v1.7.0: `GET /v1/applications/{id}/form-answers`, what the form will receive
+ * (C-SAMPLE-14 to 17), planned by the same backend answer assignment the
+ * submission uses. Read from the live form only in the worker; the api returns
+ * the plan recorded when the form was last read, or `available: false`.
+ */
+export const formAnswerSourceSchema = z.enum([
+  "approved_answer_standard",
+  "approved_answer_custom",
+  "approved_answer_skill",
+  "approved_answer_sensitive",
+  "salary_gross_policy",
+  "salary_current",
+  "settings_contact",
+  "settings_location",
+  "settings_work_authorization",
+  "rule_sponsorship",
+  "document_resume",
+  "document_cover_letter",
+  /** A required question no Approved Answer covers (shown as "No Approved Answer"). */
+  "missing",
+])
+export type FormAnswerSource = z.infer<typeof formAnswerSourceSchema>
+export const formAnswerSchema = z
+  .object({
+    /** The question exactly as the form asks it. */
+    question: z.string(),
+    source: formAnswerSourceSchema,
+    /** Null when `redacted` (sensitive), for a document, or when the field blocks. */
+    value: z.string().nullable(),
+    redacted: z.boolean(),
+    /** Set when this field blocks submission (`source: missing`): the Blocked reason it would get. */
+    blockedReason: blockedReasonSchema.nullable(),
+  })
+  .strict()
+export type FormAnswer = z.infer<typeof formAnswerSchema>
+export const formAnswersResponseSchema = z
+  .object({
+    /** False until the worker has read this Application's form; the panel then has no rows to show. */
+    available: z.boolean(),
+    readAt: z.iso.datetime({ offset: true }).nullable(),
+    answers: z.array(formAnswerSchema),
+  })
+  .strict()
+export type FormAnswersResponse = z.infer<typeof formAnswersResponseSchema>
+export const formAnswersPath = (id: string) => `/v1/applications/${id}/form-answers`

@@ -4,6 +4,8 @@ const sc = submissionCopy.sample
 
 /** What the page shows after an approval: C-SAMPLE-1 to 6, with C-SAMPLE-9 or 10 under it, and the link it names. */
 export interface SampleOutcome {
+  /** Only C-SAMPLE-13 has a title. */
+  readonly title: string | null
   readonly line: string
   readonly countLine: string | null
   readonly link: { readonly label: string; readonly to: string } | null
@@ -16,32 +18,40 @@ interface Context {
   /** The violated rule's label for C-SAMPLE-3, when the posting is loaded. */
   readonly violatedRule: string | null
   readonly submission: Submission | undefined
+  /** The posting detail, where C-SAMPLE-3a's "See Eligibility" goes. */
+  readonly postingPath: string
+  /** Automation is paused: C-SAMPLE-13's paused text. */
+  readonly paused: boolean
 }
 
 export function sampleOutcome(result: SampleResult, ctx: Context): SampleOutcome {
   const n = result.countingSamples
-  if (result.alreadyDone) return { line: sc.alreadyDone, countLine: null, link: null, tone: "neutral" }
+  if (result.alreadyDone) return { title: null, line: sc.alreadyDone, countLine: null, link: null, tone: "neutral" }
   switch (result.result) {
     case "confirmed": {
       const evidence = ctx.submission?.evidence ? evidenceLabel[ctx.submission.evidence.kind] : evidenceLabel.confirmation_page
-      return { line: sc.confirmed(ctx.company, evidence, n), countLine: null, link: null, tone: "success" }
+      return { title: null, line: sc.confirmed(ctx.company, evidence, n), countLine: null, link: null, tone: "success" }
     }
     case "uncertain":
       return {
+        title: null,
         line: ctx.submission?.captchaAfterSubmit ? sc.uncertainCaptcha : sc.uncertain,
         countLine: sc.counts(n),
         link: { label: sc.resolveIt, to: "/uncertain" },
         tone: "warning",
       }
     case "excluded":
-      // OPEN[designer] FE5-7: C-SAMPLE-3 needs {rule}; when the posting's violated rule is unknown the label "Eligibility" stands in.
-      return { line: sc.excluded(ctx.violatedRule ?? "Eligibility"), countLine: sc.doesntCount(n), link: null, tone: "neutral" }
+      // C-SAMPLE-3 names the rule; C-SAMPLE-3a when the posting doesn't say which rule is violated.
+      return ctx.violatedRule
+        ? { title: null, line: sc.excluded(ctx.violatedRule), countLine: sc.doesntCount(n), link: null, tone: "neutral" }
+        : { title: null, line: sc.excludedUnnamed, countLine: sc.doesntCount(n), link: { label: sc.seeEligibility, to: ctx.postingPath }, tone: "neutral" }
     case "duplicate":
-      return { line: sc.duplicate(ctx.requisitionId), countLine: sc.doesntCount(n), link: null, tone: "neutral" }
+      return { title: null, line: sc.duplicate(ctx.requisitionId), countLine: sc.doesntCount(n), link: null, tone: "neutral" }
     case "blocked":
     case "held": {
       const reason = ctx.submission?.blocked?.reason ?? (result.result === "held" ? "same_company_review" : null)
       return {
+        title: null,
         line: sc.blocked(reason ? blockedReasonLabel[reason] : submissionCopy.status.blocked),
         countLine: sc.doesntCount(n),
         link: { label: sc.openBlocked, to: "/blocked" },
@@ -49,6 +59,12 @@ export function sampleOutcome(result: SampleResult, ctx: Context): SampleOutcome
       }
     }
     case "not_submitted":
-      return { line: sc.notStarted, countLine: null, link: null, tone: "neutral" }
+      return {
+        title: sc.notSent.title,
+        line: ctx.paused ? sc.notSent.paused(ctx.company) : sc.notSent.text(ctx.company),
+        countLine: null,
+        link: null,
+        tone: "warning",
+      }
   }
 }

@@ -114,7 +114,7 @@ export function planAnswers(fields: readonly FormField[], sources: AnswerSources
     }
     if ("reason" in outcome) return { answers, leftovers, block: outcome, coverLetterField }
     if (outcome.kind === "document" && outcome.document === "cover_letter") coverLetterField = true
-    answers.push(outcome)
+    answers.push(withoutSource(outcome))
   }
   return { answers, leftovers, block: null, coverLetterField }
 }
@@ -129,7 +129,7 @@ export function assignAnswers(fields: readonly FormField[], sources: AnswerSourc
     if ("leftover" in outcome) return { answers, block: outcome.leftover, coverLetterField }
     if ("reason" in outcome) return { answers, block: outcome, coverLetterField }
     if (outcome.kind === "document" && outcome.document === "cover_letter") coverLetterField = true
-    answers.push(outcome)
+    answers.push(withoutSource(outcome))
   }
   return { answers, block: null, coverLetterField }
 }
@@ -164,11 +164,29 @@ function catalogRecords(sources: AnswerSources): ReadonlyArray<CatalogEntry & { 
   })
 }
 
-type Outcome = FieldAnswer | AssignmentBlock | Readonly<{ leftover: AssignmentBlock }> | "skip"
+/** Where a planned value comes from (contract `FormAnswerSource`, sample review). */
+export type AnswerSource =
+  | "approved_answer_standard"
+  | "approved_answer_custom"
+  | "approved_answer_skill"
+  | "approved_answer_sensitive"
+  | "salary_gross_policy"
+  | "salary_current"
+  | "settings_contact"
+  | "settings_location"
+  | "settings_work_authorization"
+  | "rule_sponsorship"
+  | "document_resume"
+  | "document_cover_letter"
 
-function answerFor(field: FormField, sources: AnswerSources): Outcome {
+export type SourcedAnswer = FieldAnswer & Readonly<{ source: AnswerSource }>
+export type Outcome = SourcedAnswer | AssignmentBlock | Readonly<{ leftover: AssignmentBlock }> | "skip"
+
+/** One field's outcome with its source; `planAnswers` and `assignAnswers` drop the source. */
+export function answerFor(field: FormField, sources: AnswerSources): Outcome {
   const label = normalise(field.label)
-  const value = (text: string): FieldAnswer => ({ ref: field.ref, kind: "value", value: text })
+  const value = (text: string, source: AnswerSource): SourcedAnswer => ({ ref: field.ref, kind: "value", value: text, source })
+  const contact = (text: string) => value(text, "settings_contact")
   const missing = (detail: string): AssignmentBlock | "skip" =>
     field.required ? { reason: "missing_approved_answer", detail, field: field.label } : "skip"
   const askedFor = `The form asks "${field.label}" and you have no Approved Answer for it. Nothing was guessed.`
@@ -176,8 +194,8 @@ function answerFor(field: FormField, sources: AnswerSources): Outcome {
   const free = (): Outcome => (field.required ? { leftover: { reason: "missing_approved_answer", detail: askedFor, field: field.label } } : "skip")
 
   if (field.kind === "file") {
-    if (COVER_LETTER.test(label)) return { ref: field.ref, kind: "document", document: "cover_letter" }
-    if (RESUME.test(label)) return { ref: field.ref, kind: "document", document: "resume" }
+    if (COVER_LETTER.test(label)) return { ref: field.ref, kind: "document", document: "cover_letter", source: "document_cover_letter" }
+    if (RESUME.test(label)) return { ref: field.ref, kind: "document", document: "resume", source: "document_resume" }
     return free()
   }
   if (DECLARATION.test(label)) {
@@ -188,13 +206,13 @@ function answerFor(field: FormField, sources: AnswerSources): Outcome {
   }
   const custom = customAnswer(field.label, sources.answers)
   if (PERSONAL_DATA.test(label)) {
-    if (custom !== null) return value(custom)
+    if (custom !== null) return value(custom, "approved_answer_custom")
     return { reason: "personal_data_request", detail: `The form asks for "${field.label}", which a job application doesn't need. Nothing was entered.`, field: field.label }
   }
   for (const [topic, pattern] of SENSITIVE) {
     if (!pattern.test(label)) continue
     const answer = sources.answers.find((item) => item.group === "sensitive" && item.topic === topic)
-    if (answer) return value(answer.value)
+    if (answer) return value(answer.value, "approved_answer_sensitive")
     // AC 6.8: a sensitive question with no Approved Answer blocks even when it is voluntary.
     return {
       reason: "missing_approved_answer",
@@ -202,44 +220,48 @@ function answerFor(field: FormField, sources: AnswerSources): Outcome {
       field: field.label,
     }
   }
-  if (SPONSORSHIP.test(label)) return value("Yes")
-  if (AUTHORIZED.test(label)) return value(authorizedIn(label, sources.workAuthorization) ? "Yes" : "No")
+  if (SPONSORSHIP.test(label)) return value("Yes", "rule_sponsorship")
+  if (AUTHORIZED.test(label)) return value(authorizedIn(label, sources.workAuthorization) ? "Yes" : "No", "settings_work_authorization")
   if (CURRENT_SALARY.test(label)) {
-    if (sources.currentSalary) return value(salaryText(sources.currentSalary, " gross"))
+    if (sources.currentSalary) return value(salaryText(sources.currentSalary, " gross"), "salary_current")
     return missing("The form asks for your current salary and you haven't approved a current-salary answer.")
   }
   if (EXPECTED_SALARY.test(label)) {
-    if (sources.grossSalaryPolicy && policyCovers(label, sources.grossSalaryPolicy)) return value(salaryText(sources.grossSalaryPolicy, ""))
+    if (sources.grossSalaryPolicy && policyCovers(label, sources.grossSalaryPolicy)) return value(salaryText(sources.grossSalaryPolicy, ""), "salary_gross_policy")
     return missing(`The form asks "${field.label}", which your gross-salary policy doesn't cover.`)
   }
-  if (FIRST_NAME.test(label)) return nonEmpty(sources.fullName.split(/\s+/)[0], value, missing, askedFor)
-  if (LAST_NAME.test(label)) return nonEmpty(sources.fullName.split(/\s+/).slice(1).join(" "), value, missing, askedFor)
-  if (EMAIL.test(label)) return nonEmpty(sources.contactLines.find((line) => /\S+@\S+\.\S+/.test(line)), value, missing, askedFor)
-  if (PHONE.test(label)) return nonEmpty(sources.contactLines.find((line) => /\d[\d\s()+-]{6,}\d/.test(line) && !/@/.test(line)), value, missing, askedFor)
-  if (LOCATION.test(label)) return nonEmpty(locationLine(sources.contactLines), value, missing, askedFor)
-  if (FULL_NAME.test(label)) return nonEmpty(sources.fullName, value, missing, askedFor)
-  if (custom !== null) return value(custom)
+  if (FIRST_NAME.test(label)) return nonEmpty(sources.fullName.split(/\s+/)[0], contact, missing, askedFor)
+  if (LAST_NAME.test(label)) return nonEmpty(sources.fullName.split(/\s+/).slice(1).join(" "), contact, missing, askedFor)
+  if (EMAIL.test(label)) return nonEmpty(sources.contactLines.find((line) => /\S+@\S+\.\S+/.test(line)), contact, missing, askedFor)
+  if (PHONE.test(label)) return nonEmpty(sources.contactLines.find((line) => /\d[\d\s()+-]{6,}\d/.test(line) && !/@/.test(line)), contact, missing, askedFor)
+  if (LOCATION.test(label)) return nonEmpty(locationLine(sources.contactLines), (text) => value(text, "settings_location"), missing, askedFor)
+  if (FULL_NAME.test(label)) return nonEmpty(sources.fullName, contact, missing, askedFor)
+  if (custom !== null) return value(custom, "approved_answer_custom")
   const skill = SKILL_YEARS.exec(label)
   if (skill) {
     const name = normalise(skill[1] ?? skill[2] ?? "")
     const answer = sources.answers.find((item) => item.topic === "skill_years" && normalise(item.skill ?? "") === name)
-    return answer ? value(answer.value) : free()
+    return answer ? value(answer.value, "approved_answer_skill") : free()
   }
   for (const [topic, pattern] of STANDARD) {
     if (!pattern.test(label)) continue
     const answer = sources.answers.find((item) => item.group === "standard" && item.topic === topic)
-    return answer ? value(answer.value) : free()
+    return answer ? value(answer.value, "approved_answer_standard") : free()
   }
   // AC 6.15: anything else is a custom question, answered only from a custom Approved Answer key.
   return free()
 }
 
+function withoutSource(answer: SourcedAnswer): FieldAnswer {
+  return answer.kind === "value" ? { ref: answer.ref, kind: "value", value: answer.value } : { ref: answer.ref, kind: "document", document: answer.document }
+}
+
 function nonEmpty(
   text: string | undefined,
-  value: (text: string) => FieldAnswer,
+  value: (text: string) => SourcedAnswer,
   missing: (detail: string) => AssignmentBlock | "skip",
   detail: string
-): FieldAnswer | AssignmentBlock | "skip" {
+): SourcedAnswer | AssignmentBlock | "skip" {
   return text && text.trim() !== "" ? value(text.trim()) : missing(detail)
 }
 

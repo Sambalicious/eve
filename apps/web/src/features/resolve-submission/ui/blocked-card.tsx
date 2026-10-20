@@ -6,7 +6,8 @@ import {
   applicationName,
   blockedReasonLabel,
   documentDownloadUrl,
-  missingAnswerQuestion,
+  missingAnswerTarget,
+  type MissingAnswerTarget,
   subReasonFallback,
   submissionCopy,
   type SubmissionRow,
@@ -25,8 +26,12 @@ const REASON_MAX = 500
 
 interface BlockedCardProps {
   row: SubmissionRow
-  /** Opens the Approved Answer sheet pre-filled with `question`; calls `onSaved` after a save. */
-  onAddAnswer: (question: string, onSaved: () => void) => void
+  /**
+   * "Add Approved Answer" (F6, FE5-4): a Custom question opens the sheet
+   * pre-filled and calls `onSaved` after a save; a sensitive or salary target
+   * opens that section of `/answers`.
+   */
+  onAddAnswer: (target: MissingAnswerTarget, onSaved: () => void) => void
 }
 
 /**
@@ -41,7 +46,7 @@ export function BlockedCard({ row, onAddAnswer }: BlockedCardProps) {
   const blocked = submission.blocked
   if (!blocked) return null
   const actions = blockedActions(blocked.reason)
-  const question = missingAnswerQuestion(blocked.detail)
+  const answerTarget = missingAnswerTarget(blocked)
   const hasDocs = application.state === "documents_ready"
   const isSeventh = blocked.reason === "automation_incomplete"
   const name = applicationName(application)
@@ -95,8 +100,8 @@ export function BlockedCard({ row, onAddAnswer }: BlockedCardProps) {
             <Button size="sm" variant="outline" onClick={() => card.setDialog("decline")}>{c.declinePosting}</Button>
           </>
         )}
-        {actions.addAnswer && question && !card.answerSaved && (
-          <Button size="sm" onClick={() => onAddAnswer(question, card.onAnswerSaved)}>{c.addAnswer}</Button>
+        {actions.addAnswer && answerTarget && !card.answerSaved && (
+          <Button size="sm" onClick={() => onAddAnswer(answerTarget, card.onAnswerSaved)}>{c.addAnswer}</Button>
         )}
         {actions.employerForm && <ExternalButton href={application.applicationUrl} label={c.openEmployerForm} />}
         {actions.downloads && hasDocs && (

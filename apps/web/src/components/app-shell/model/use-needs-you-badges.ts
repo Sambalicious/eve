@@ -1,22 +1,24 @@
 import { useQuery } from "@tanstack/react-query"
 
-import { submissionListQueryOptions, submissionStatusQueryOptions, useSamples, type SubmissionRow } from "@/entities/application"
+import { submissionStatusQueryOptions, submissionSummaryQueryOptions } from "@/entities/application"
 
 /**
- * Sidebar counts for the Needs you group (design-spec Navigation): Blocked
- * Applications (same-company holds included) and Uncertain Submissions from
- * one `attention` request, and samples awaiting review until the gate
- * passes. A zero count shows no badge.
+ * Sidebar counts for the Needs you group (design-spec Navigation), from one
+ * summary request: Blocked Applications (same-company holds included),
+ * Uncertain Submissions, and samples awaiting review until the gate passes.
+ * A zero count shows no badge.
  */
 export function useNeedsYouBadges(): { samples: string | null; blocked: string | null; uncertain: string | null } {
-  const { data } = useQuery(submissionListQueryOptions("attention"))
+  const { data } = useQuery(submissionSummaryQueryOptions())
   const status = useQuery(submissionStatusQueryOptions())
-  const { awaiting } = useSamples()
-  const samples = status.data && status.data.gatePassedAt === null && awaiting.length > 0 ? String(awaiting.length) : null
-  return { samples, blocked: count(data, "blocked"), uncertain: count(data, "uncertain") }
+  const gatePending = status.data !== undefined && status.data.gatePassedAt === null
+  return {
+    samples: gatePending ? badge(data?.samples.awaitingReview) : null,
+    blocked: badge(data && data.blocked + data.held),
+    uncertain: badge(data?.uncertain),
+  }
 }
 
-function count(rows: SubmissionRow[] | undefined, state: "blocked" | "uncertain"): string | null {
-  const n = rows?.filter((row) => row.submission.state === state).length ?? 0
-  return n > 0 ? String(n) : null
+function badge(n: number | undefined): string | null {
+  return n ? String(n) : null
 }

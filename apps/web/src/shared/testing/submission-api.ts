@@ -1,6 +1,14 @@
 import {
   AUTOMATIC_SUBMISSION_PATH,
   CSRF_HEADER,
+  formAnswersResponseSchema,
+  prepareSamplesResultSchema,
+  SAMPLES_PATH,
+  SAMPLES_PREPARE_PATH,
+  sampleStateSchema,
+  samplesResponseSchema,
+  SUBMISSIONS_SUMMARY_PATH,
+  submissionSummarySchema,
   REASON_MAX,
   reasonRequestSchema,
   sampleResultSchema,
@@ -12,7 +20,10 @@ import {
   submissionSchema,
   submissionStatusSchema,
   type ApplicationDetail,
+  type FormAnswersResponse,
+  type PrepareSamplesResult,
   type SampleResult,
+  type SampleRow,
   type Submission,
   type SubmissionStatus,
 } from "@job-assistant/contracts"
@@ -22,7 +33,7 @@ import { apiErrorResponse, TEST_CSRF_TOKEN } from "./contract-handlers"
 import type { DocumentsApi } from "./documents-api"
 
 /**
- * An in-memory stand-in for the slice 5 API (api-contract.md v1.6.1), layered
+ * An in-memory stand-in for the slice 5 API (api-contract.md v1.7.0), layered
  * on the slice 4 fake so Applications and their Submissions share one store.
  * Every JSON body is parsed with the contract schema before it is sent. The
  * fake decides nothing the backend decides: a sample approval returns
@@ -34,6 +45,12 @@ export interface SubmissionApiState {
   submissions: Record<string, Submission>
   /** What the next sample approval ends as; updates the Submission and count. */
   nextSampleResult: (id: string) => { result: SampleResult["result"]; submission: Partial<Submission> }
+  /** Form answers per Application ID; missing means the form hasn't been read (`available: false`). */
+  formAnswers: Record<string, FormAnswersResponse>
+  /** Extra sample-row fields per Application ID (defaults: Greenhouse, no Match, no Unverified labels). */
+  sampleRows: Record<string, Partial<Pick<SampleRow, "applicationSystem" | "match" | "unverifiedLabels">>>
+  /** What the next `POST /v1/samples/prepare` answers; it makes `sampleIds` awaiting samples. */
+  nextPrepare: () => { result: PrepareSamplesResult; sampleIds: string[] }
 }
 
 const NOW = "2026-10-20T09:15:00.000Z"
@@ -50,10 +67,13 @@ export function submission(overrides: Partial<Submission> = {}): Submission {
     blockedReason: null,
     blockedSubReason: null,
     blockedDetail: null,
+    blockedQuestion: null,
     blockedAt: null,
     queuedForWatDay: null,
     sample: null,
     declinedReason: null,
+    declinedAt: null,
+    markedNotSubmittedAt: null,
     manualCompletedAt: null,
     ...overrides,
   }
@@ -67,6 +87,16 @@ export const uncertain = (o: Partial<Submission> = {}) =>
 
 export const blocked = (reason: NonNullable<Submission["blockedReason"]>, detail: string | null, o: Partial<Submission> = {}) =>
   submission({ state: "blocked", kind: "automatic", blockedReason: reason, blockedDetail: detail, blockedAt: NOW, ...o })
+
+/** A planned form answer for `state.formAnswers` (C-SAMPLE-14 to 17). */
+export const formAnswer = (o: Partial<FormAnswersResponse["answers"][number]> = {}): FormAnswersResponse["answers"][number] => ({
+  question: "Email",
+  source: "settings_contact",
+  value: "ada@example.test",
+  redacted: false,
+  blockedReason: null,
+  ...o,
+})
 
 export function submissionStatus(overrides: Partial<SubmissionStatus> = {}): SubmissionStatus {
   return {
@@ -93,6 +123,9 @@ export function createSubmissionApi(documents: DocumentsApi, initial: Partial<Su
       result: "confirmed",
       submission: { state: "confirmed", submittedAt: NOW, submittedWatDay: "2026-10-20", evidence: { kind: "confirmation_page", text: "Thanks for applying", observedAt: NOW } },
     }),
+    formAnswers: {},
+    sampleRows: {},
+    nextPrepare: () => ({ result: { created: 0, stoppedBy: "no_candidates" }, sampleIds: [] }),
     ...initial,
   }
   const requests = documents.requests
@@ -155,6 +188,44 @@ export function createSubmissionApi(documents: DocumentsApi, initial: Partial<Su
         .map((a) => ({ application: summary(a), submission: state.submissions[a.id] }))
       return respond(submissionListResponseSchema, { rows })
     }),
+    http.get(SUBMISSIONS_SUMMARY_PATH, () => {
+      const all = Object.values(state.submissions)
+      const sample = (st: string) => all.filter((s) => s.sample?.state === st).length
+      const held = all.filter((s) => s.state === "blocked" && s.blockedReason === "same_company_review").length
+      return respond(submissionSummarySchema, {
+        samples: { awaitingReview: sample("awaiting_review"), approved: sample("approved"), rejected: sample("rejected") },
+        blocked: all.filter((s) => s.state === "blocked").length - held,
+        held,
+        uncertain: all.filter((s) => s.state === "uncertain").length,
+      })
+    }),
+    http.get(SAMPLES_PATH, ({ request }) => {
+      const wanted = sampleStateSchema.safeParse(new URL(request.url).searchParams.get("state"))
+      if (!wanted.success) return apiErrorResponse("bad_request")
+      const rows = documents.state.applications
+        .filter((a) => state.submissions[a.id]?.sample?.state === wanted.data)
+        .map((a) => ({
+          application: summary(a),
+          submission: state.submissions[a.id],
+          applicationSystem: "Greenhouse",
+          match: null,
+          unverifiedLabels: [],
+          ...state.sampleRows[a.id],
+        }))
+      return respond(samplesResponseSchema, { rows })
+    }),
+    http.post(SAMPLES_PREPARE_PATH, ({ request }) => {
+      if (csrfRefused(request)) return apiErrorResponse("csrf_invalid")
+      record(request, null)
+      const next = state.nextPrepare()
+      for (const id of next.sampleIds) Object.assign(sub(id), { kind: "sample", sample: { state: "awaiting_review", rejectReason: null, counts: false } })
+      return respond(prepareSamplesResultSchema, next.result)
+    }),
+    http.get("/v1/applications/:id/form-answers", ({ params }) => {
+      const id = String(params.id)
+      if (!app(id)) return apiErrorResponse("not_found")
+      return respond(formAnswersResponseSchema, state.formAnswers[id] ?? { available: false, readAt: null, answers: [] })
+    }),
     http.get("/v1/applications/:id/submission", ({ params }) => {
       const id = String(params.id)
       if (!app(id)) return apiErrorResponse("not_found")
@@ -187,7 +258,7 @@ export function createSubmissionApi(documents: DocumentsApi, initial: Partial<Su
     action("/v1/applications/:id/queue", (s) => {
       if (s.state === "queued") return
       if (s.state === "blocked" && s.blockedReason === "automation_incomplete") return apiErrorResponse("automation_incomplete_not_requeueable")
-      Object.assign(s, { state: "queued", kind: "automatic", blockedReason: null, blockedSubReason: null, blockedDetail: null, blockedAt: null })
+      Object.assign(s, { state: "queued", kind: "automatic", blockedReason: null, blockedSubReason: null, blockedDetail: null, blockedQuestion: null, blockedAt: null })
     }),
     action("/v1/applications/:id/mark-confirmed", (s) => {
       if (s.state === "confirmed") return
@@ -202,7 +273,7 @@ export function createSubmissionApi(documents: DocumentsApi, initial: Partial<Su
         s.sample = { ...s.sample, counts: false }
         state.status = { ...state.status, countingSamples: state.status.countingSamples - 1 }
       }
-      Object.assign(s, { state: fresh ? "queued" : "not_submitted" })
+      Object.assign(s, { state: fresh ? "queued" : "not_submitted", markedNotSubmittedAt: NOW })
     }),
     action("/v1/applications/:id/manual-complete", (s) => {
       if (s.state === "manual") return
@@ -213,14 +284,14 @@ export function createSubmissionApi(documents: DocumentsApi, initial: Partial<Su
       if (s.state === "declined") return apiErrorResponse("posting_declined")
       if (s.state === "queued") return
       if (s.state !== "blocked" || s.blockedReason !== "same_company_review") return apiErrorResponse("application_state_conflict")
-      Object.assign(s, { state: "queued", blockedReason: null, blockedDetail: null, blockedAt: null })
+      Object.assign(s, { state: "queued", blockedReason: null, blockedDetail: null, blockedQuestion: null, blockedAt: null })
     }),
     action("/v1/applications/:id/same-company/decline", (s, _id, body) => {
       if (s.state === "declined") return
       if (s.state !== "blocked" || s.blockedReason !== "same_company_review") return apiErrorResponse("application_state_conflict")
       const reason = readReason(body)
       if (typeof reason !== "string") return reason
-      Object.assign(s, { state: "declined", declinedReason: reason })
+      Object.assign(s, { state: "declined", declinedReason: reason, declinedAt: NOW, blockedReason: null, blockedDetail: null, blockedQuestion: null })
     }, true),
   ]
   return { state, requests, handlers }
@@ -239,6 +310,10 @@ export const freshSubmissionHandlers = [
     HttpResponse.json(submissionStatusSchema.parse(submissionStatus({ countingSamples: 0, careerProfileApproved: false, existingApplicationsCompletedAt: null })))
   ),
   http.get(SUBMISSIONS_PATH, () => HttpResponse.json(submissionListResponseSchema.parse({ rows: [] }))),
+  http.get(SUBMISSIONS_SUMMARY_PATH, () =>
+    HttpResponse.json(submissionSummarySchema.parse({ samples: { awaitingReview: 0, approved: 0, rejected: 0 }, blocked: 0, held: 0, uncertain: 0 }))
+  ),
+  http.get(SAMPLES_PATH, () => HttpResponse.json(samplesResponseSchema.parse({ rows: [] }))),
   // Slice 4 tests' Applications have not entered submission.
   http.get("/v1/applications/:id/submission", () => HttpResponse.json(submissionSchema.parse(submission()))),
 ]

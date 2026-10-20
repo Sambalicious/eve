@@ -5,6 +5,8 @@ import { type Kysely, type Transaction, sql } from "kysely"
 
 import { DATABASE } from "../db/database.module.js"
 import type { BlockedReason, BlockedSubReason, Database, EvidenceKind } from "../db/schema.js"
+import type { AnswerSources } from "./answer-assignment.js"
+import type { FormControl } from "./form-session.js"
 
 export const DAILY_CAP = 5
 
@@ -57,6 +59,33 @@ export class SubmissionRepository {
       this.db.selectFrom("gross_salary_answer").select(["kind", "amount", "currency", "period"]).execute(),
     ])
     return { contact, setting, answers, salaries }
+  }
+
+  /** The Candidate's answers, salary and settings in the shape answer assignment reads. */
+  async loadAnswerSources(): Promise<AnswerSources> {
+    const { contact, setting, answers, salaries } = await this.answerSources()
+    const salary = (kind: "gross_salary_policy" | "current_salary") => {
+      const row = salaries.find((item) => item.kind === kind)
+      return row ? { amount: row.amount, currency: row.currency, period: row.period } : null
+    }
+    return {
+      fullName: contact.full_name,
+      contactLines: contact.lines,
+      workAuthorization: setting?.work_authorization ?? "none outside Nigeria",
+      answers: answers.map((row) => ({ group: row.answer_group, topic: row.topic, skill: row.skill, question: row.question, value: row.value })),
+      grossSalaryPolicy: salary("gross_salary_policy"),
+      currentSalary: salary("current_salary"),
+    }
+  }
+
+  /** Replaces the recorded form controls for one Application. */
+  async saveFormRead(applicationId: string, host: string, controls: readonly FormControl[], at: Date): Promise<void> {
+    const stored = JSON.stringify(controls.map(({ ref, label, kind, required, options }) => ({ ref, label, kind, required, ...(options ? { options: [...options] } : {}) })))
+    await this.db
+      .insertInto("application_form_read")
+      .values({ application_id: applicationId, host, controls: stored, read_at: at })
+      .onConflict((oc) => oc.column("application_id").doUpdateSet({ host, controls: stored, read_at: at }))
+      .execute()
   }
 
   async logEvent(applicationId: string | null, kind: string, detail: string | null, at: Date, db: Db = this.db): Promise<void> {
@@ -208,7 +237,7 @@ export class SubmissionRepository {
   async block(
     applicationId: string,
     attemptId: string | null,
-    block: Readonly<{ reason: BlockedReason; subReason?: BlockedSubReason | null; detail: string | null }>,
+    block: Readonly<{ reason: BlockedReason; subReason?: BlockedSubReason | null; detail: string | null; question?: string | null }>,
     at: Date
   ): Promise<void> {
     await this.db.transaction().execute(async (trx) => {
@@ -219,6 +248,8 @@ export class SubmissionRepository {
           blocked_reason: block.reason,
           blocked_sub_reason: block.subReason ?? null,
           blocked_detail: block.detail,
+          // FE5-B5: the Missing Approved Answer question as the form asked it.
+          blocked_question: block.reason === "missing_approved_answer" ? (block.question ?? null) : null,
           blocked_at: at,
           submitted_wat_day: null,
           updated_at: at,

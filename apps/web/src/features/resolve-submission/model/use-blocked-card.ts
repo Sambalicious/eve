@@ -1,6 +1,7 @@
 import { useRef, useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
 
-import { applicationName, submissionCopy, type SubmissionRow } from "@/entities/application"
+import { applicationName, submissionCopy, submissionQueryOptions, type SubmissionRow } from "@/entities/application"
 import { toastError, toastSuccess } from "@/shared/lib/action-failed"
 import { useSubmissionAction } from "./use-submission-action"
 
@@ -21,6 +22,7 @@ export function useBlockedCard(row: SubmissionRow) {
   const company = application.company ?? applicationName(application)
   const close = () => setDialog(null)
   const sentReason = useRef("")
+  const queryClient = useQueryClient()
 
   const manual = useSubmissionAction({
     failure: "mark this completed manually",
@@ -35,7 +37,12 @@ export function useBlockedCard(row: SubmissionRow) {
     onRefused: (error) => {
       close()
       if (error.code !== "posting_declined") return false
-      setInline(submissionCopy.blocked.approveRefusedDeclined)
+      // Declined in another tab: this row predates it, so read the decline date from the current Submission (C-BLOCK-12d).
+      setInline(submissionCopy.blocked.approveRefusedDeclined(submission.declinedAt))
+      void queryClient
+        .fetchQuery({ ...submissionQueryOptions(application.id), staleTime: 0 })
+        .then((current) => current.declinedAt && setInline(submissionCopy.blocked.approveRefusedDeclined(current.declinedAt)))
+        .catch(() => undefined)
       return true
     },
   })
@@ -45,7 +52,7 @@ export function useBlockedCard(row: SubmissionRow) {
       close()
       // A second decline keeps the first reason (contract), so a different stored reason means C-BLOCK-12a.
       if (after.state !== "declined") toastError(submissionCopy.blocked.alreadyApproved)
-      else if (after.declinedReason !== null && after.declinedReason !== sentReason.current) toastError(submissionCopy.blocked.alreadyDeclined)
+      else if (after.declinedReason !== null && after.declinedReason !== sentReason.current) toastError(submissionCopy.blocked.alreadyDeclined(after.declinedAt))
       else toastSuccess(submissionCopy.blocked.declinedToast(role, company))
     },
     onRefused: (error) => {

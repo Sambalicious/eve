@@ -119,6 +119,17 @@ describe("Uncertain Submissions (/uncertain)", () => {
     expect(api.state.submissions[app.app.id].state).toBe("confirmed")
   })
 
+  it("a 409 without the current status shows C-UNC-4a and the card leaves on refetch", async () => {
+    const app = entry(uncertain(), { roleTitle: "Gone role" })
+    const { user, api } = openSubmission("/uncertain", [app])
+    const dialog = await openDialog(user, "Gone role at Acme Payments", "Mark confirmed")
+    // Marked manually in another tab: the backend refuses with application_state_conflict.
+    api.state.submissions[app.app.id] = { ...api.state.submissions[app.app.id], state: "manual" }
+    await user.click(within(dialog).getByRole("button", { name: "Mark confirmed" }))
+    expect(await findToast("This was already resolved somewhere else. The page now shows its current status.")).toBeVisible()
+    expect(await screen.findByText("No Uncertain Submissions")).toBeVisible()
+  })
+
   it("a network failure shows C-ERR-2 and the card stays", async () => {
     const app = entry(uncertain(), { roleTitle: "Fail role" })
     const { user } = openSubmission("/uncertain", [app])

@@ -71,13 +71,22 @@ describe("Application detail: submission states (slice 5)", () => {
   })
 
   it("queued again: badge and C-UNC-6 with the marked date", async () => {
-    const app = entry(submission({ state: "queued", kind: "automatic", attemptNumber: 1 }), { updatedAt: "2026-10-20T11:00:00.000Z" })
+    const app = entry(submission({ state: "queued", kind: "automatic", attemptNumber: 1, markedNotSubmittedAt: "2026-10-19T11:00:00.000Z" }), { updatedAt: "2026-10-20T11:00:00.000Z" })
     openSubmission(`/applications/${app.app.id}`, [app])
     expect(await screen.findByText("Queued again")).toBeVisible()
     expect(
       screen.getByText(
-        "You marked this not submitted on 20 Oct 2026. It's back in the automatic queue for one more attempt, under the usual cap, duplicate, same-company, closed-posting and pause rules."
+        "You marked this not submitted on 19 Oct 2026. It's back in the automatic queue for one more attempt, under the usual cap, duplicate, same-company, closed-posting and pause rules."
       )
+    ).toBeVisible()
+  })
+
+  it("queued, first attempt: badge and line C-QUEUE-1", async () => {
+    const app = entry(submission({ state: "queued", kind: "automatic", attemptNumber: 0 }))
+    openSubmission(`/applications/${app.app.id}`, [app])
+    expect(await screen.findByText("Queued")).toBeVisible()
+    expect(
+      screen.getByText("Waiting in today's automatic queue. The assistant sends it under the daily cap, duplicate, same-company, closed-posting and pause rules.")
     ).toBeVisible()
   })
 
@@ -94,21 +103,21 @@ describe("Application detail: submission states (slice 5)", () => {
     ["automatic", "Not submitted. The assistant won't try this one again. You can still apply on the employer site yourself."],
     [
       "sample",
-      "You marked this sample not submitted on 20 Oct 2026. It doesn't count toward the 5, and the assistant won't send it again on its own. You can still apply on the employer site yourself.",
+      "You marked this sample not submitted on 19 Oct 2026. It doesn't count toward the 5, and the assistant won't send it again on its own. You can still apply on the employer site yourself.",
     ],
   ] as const)("not submitted (%s) shows its final line", async (kind, line) => {
-    const app = entry(submission({ state: "not_submitted", kind, attemptNumber: 2 }), { updatedAt: "2026-10-20T11:00:00.000Z" })
+    const app = entry(submission({ state: "not_submitted", kind, attemptNumber: 2, markedNotSubmittedAt: "2026-10-19T11:00:00.000Z" }), { updatedAt: "2026-10-20T11:00:00.000Z" })
     openSubmission(`/applications/${app.app.id}`, [app])
     expect(await screen.findByText(line)).toBeVisible()
     expect(screen.getByText("Not submitted")).toBeVisible()
   })
 
   it("declined at same-company review: C-BLOCK-13 with the stored reason as plain text", async () => {
-    const app = entry(submission({ state: "declined", kind: "automatic", declinedReason: "Already in process with <b>Northwind</b> Health" }), {
+    const app = entry(submission({ state: "declined", kind: "automatic", declinedReason: "Already in process with <b>Northwind</b> Health", declinedAt: "2026-10-19T11:00:00.000Z" }), {
       updatedAt: "2026-10-20T11:00:00.000Z",
     })
     openSubmission(`/applications/${app.app.id}`, [app])
-    expect(await screen.findByText("You declined this at same-company review on 20 Oct 2026.")).toBeVisible()
+    expect(await screen.findByText("You declined this at same-company review on 19 Oct 2026.")).toBeVisible()
     expect(screen.getByText("Your reason:")).toBeVisible()
     expect(screen.getByText("Already in process with <b>Northwind</b> Health")).toBeVisible()
     expect(screen.getByText("Declined")).toBeVisible()

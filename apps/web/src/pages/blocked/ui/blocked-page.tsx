@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { useQueries, useQuery } from "@tanstack/react-query"
 import { Hand } from "lucide-react"
+import { useNavigate } from "react-router-dom"
 
 import { AppShell } from "@/components/app-shell"
 import { approvedAnswersQueryOptions } from "@/entities/approved-answer"
@@ -24,6 +25,7 @@ export function BlockedPage() {
   const [blockedQuery, heldQuery] = useQueries({ queries: [submissionListQueryOptions("blocked"), submissionListQueryOptions("held")] })
   const answers = useQuery(approvedAnswersQueryOptions())
   const [sheet, setSheet] = useState<{ mode: AnswerSheetMode; onSaved: () => void } | null>(null)
+  const navigate = useNavigate()
   const isError = blockedQuery.isError || heldQuery.isError
   const rows = blockedQuery.data && heldQuery.data ? [...blockedQuery.data, ...heldQuery.data] : null
 
@@ -53,7 +55,11 @@ export function BlockedPage() {
                   <li key={row.application.id} className="min-w-0">
                     <BlockedCard
                       row={row}
-                      onAddAnswer={(question, onSaved) => setSheet({ mode: { kind: "create", group: "custom", question }, onSaved })}
+                      onAddAnswer={(target, onSaved) =>
+                        target.kind === "custom"
+                          ? setSheet({ mode: { kind: "create", group: "custom", question: target.question }, onSaved })
+                          : void navigate(`/answers#${target.kind}`)
+                      }
                     />
                   </li>
                 ))}

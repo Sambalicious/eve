@@ -16,10 +16,10 @@ const g = submissionCopy.gate
 export function GateStatusCard({ status }: { status: SubmissionStatus }) {
   const n = Math.min(status.countingSamples, status.requiredSamples)
   const rows = [
-    { label: g.rows.careerProfile, done: status.careerProfileApproved, to: "/profile" },
-    // The Existing applications screen isn't in this slice, so its row has no link yet (FE5-6).
-    { label: g.rows.existingApplications, done: status.existingApplicationsCompletedAt !== null, to: null },
-    { label: g.rows.samples, done: status.countingSamples >= status.requiredSamples, to: null },
+    { label: g.rows.careerProfile, done: status.careerProfileApproved, to: "/profile", note: null },
+    // This build has no `/existing-applications` screen: plain row with C-GATE-7 under it, never a link (C-GATE-6 is for later).
+    { label: g.rows.existingApplications, done: status.existingApplicationsCompletedAt !== null, to: null, note: g.existingApplicationsLater },
+    { label: g.rows.samples, done: status.countingSamples >= status.requiredSamples, to: null, note: null },
   ]
   return (
     <Card>
@@ -36,7 +36,7 @@ export function GateStatusCard({ status }: { status: SubmissionStatus }) {
         </div>
         <ul className="flex flex-col gap-2 text-sm">
           {rows.map((row) => (
-            <li key={row.label} className="flex items-center gap-2">
+            <li key={row.label} className="grid grid-cols-[auto_1fr] items-center gap-x-2 gap-y-0.5">
               {row.done ? (
                 <CircleCheck aria-label="Done" className="size-4 shrink-0 text-success-text" />
               ) : (
@@ -49,6 +49,7 @@ export function GateStatusCard({ status }: { status: SubmissionStatus }) {
                   {row.label}
                 </Link>
               )}
+              {row.note && !row.done && <p className="col-start-2 text-muted-foreground">{row.note}</p>}
             </li>
           ))}
         </ul>

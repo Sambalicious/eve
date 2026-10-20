@@ -14,8 +14,7 @@ const MANUAL_PATH: BlockedActions = { addAnswer: false, employerForm: true, down
 export function blockedActions(reason: BlockedReason): BlockedActions {
   switch (reason) {
     case "missing_approved_answer":
-      // OPEN[designer] FE5-4: F6 names only "Add Approved Answer" here; the Manual Application path is offered too,
-      // because a sensitive or salary block (C-BLOCK-1a..1c) has no custom question to add.
+      // F6 (FE5-4): every Missing Approved Answer card also offers the Manual Application path.
       return { ...MANUAL_PATH, addAnswer: true }
     case "same_company_review":
       return { addAnswer: false, employerForm: false, downloads: false, sameCompany: true, manual: true }

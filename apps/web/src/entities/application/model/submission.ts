@@ -46,11 +46,17 @@ export interface Submission {
     readonly subReason: BlockedSubReason | null
     /** The backend's detail line, quoting the form's own label. */
     readonly detail: string | null
+    /** Missing Approved Answer only: the question exactly as the form asked it (C-BLOCK-1). */
+    readonly question: string | null
     readonly at: string | null
   } | null
   readonly queuedForWatDay: string | null
   readonly sample: { readonly state: SampleState; readonly rejectReason: string | null; readonly counts: boolean } | null
   readonly declinedReason: string | null
+  /** When the same-company review was declined; a second decline keeps the first date (C-BLOCK-12a, 12d, 13). */
+  readonly declinedAt: string | null
+  /** When the Candidate last marked it not submitted (C-UNC-6, C-UNC-10, C-SAMPLE-12). */
+  readonly markedNotSubmittedAt: string | null
   readonly manualCompletedAt: string | null
 }
 
@@ -98,12 +104,76 @@ export function missingGateRequirements(status: SubmissionStatus): GateRequireme
 }
 
 /**
- * The question a Missing Approved Answer block quotes (C-BLOCK-1), read from
- * the backend's detail line. Null for the sensitive, current-salary and
- * gross-salary forms (C-BLOCK-1a to 1c) and for any other text.
- * The contract carries the question only inside `blockedDetail` (FE5-B5).
+ * Which Approved Answer a Missing Approved Answer block needs (F6, FE5-4):
+ * a Custom question for C-BLOCK-1, the Sensitive section for C-BLOCK-1a, the
+ * Salary section for C-BLOCK-1b and 1c. The backend states which form it
+ * used only in the detail line, so this reads the line's fixed opening or
+ * ending; the question itself comes from `blockedQuestion`.
  */
-export function missingAnswerQuestion(detail: string | null): string | null {
-  const match = detail ? /^The form asks "(.+)" and you have no Approved Answer for it\. Nothing was guessed\.$/s.exec(detail) : null
-  return match ? match[1] : null
+export type MissingAnswerTarget =
+  | { readonly kind: "custom"; readonly question: string }
+  | { readonly kind: "sensitive" }
+  | { readonly kind: "salary" }
+
+export function missingAnswerTarget(blocked: NonNullable<Submission["blocked"]>): MissingAnswerTarget | null {
+  if (blocked.reason !== "missing_approved_answer") return null
+  const detail = blocked.detail ?? ""
+  if (detail.startsWith("The form asks a sensitive question")) return { kind: "sensitive" }
+  if (detail.startsWith("The form asks for your current salary") || detail.endsWith("which your gross-salary policy doesn't cover.")) return { kind: "salary" }
+  return blocked.question ? { kind: "custom", question: blocked.question } : null
+}
+
+/** One Activation Gate sample row (F2 step 2). */
+export interface SampleRow {
+  readonly application: Application
+  readonly submission: Submission
+  readonly applicationSystem: string
+  /** Match summary for C-MATCH-2; null when the posting has no Match on record. */
+  readonly match: { readonly covered: number; readonly total: number } | null
+  readonly unverifiedLabels: readonly ("location" | "sponsorship" | "pay" | "hours" | "industry")[]
+}
+
+/** Home's Needs you list and the sidebar badges, in one request. */
+export interface SubmissionSummary {
+  readonly samples: { readonly awaitingReview: number; readonly approved: number; readonly rejected: number }
+  /** Blocked Applications except same-company review holds. */
+  readonly blocked: number
+  readonly held: number
+  readonly uncertain: number
+}
+
+export interface PrepareSamplesResult {
+  readonly created: number
+  readonly stoppedBy: "gate_passed" | "paused" | "career_profile_not_approved" | "no_candidates" | null
+}
+
+export type FormAnswerSource =
+  | "approved_answer_standard"
+  | "approved_answer_custom"
+  | "approved_answer_skill"
+  | "approved_answer_sensitive"
+  | "salary_gross_policy"
+  | "salary_current"
+  | "settings_contact"
+  | "settings_location"
+  | "settings_work_authorization"
+  | "rule_sponsorship"
+  | "document_resume"
+  | "document_cover_letter"
+  | "missing"
+
+/** One planned answer, in form order (C-SAMPLE-14 to 17). */
+export interface FormAnswer {
+  readonly question: string
+  readonly source: FormAnswerSource
+  /** Null when redacted, for a document, or when the field blocks. */
+  readonly value: string | null
+  readonly redacted: boolean
+  readonly blockedReason: BlockedReason | null
+}
+
+/** False `available`: the worker hasn't read this form yet, so there is no plan to show. */
+export interface FormAnswers {
+  readonly available: boolean
+  readonly answers: readonly FormAnswer[]
 }

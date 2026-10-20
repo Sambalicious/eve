@@ -270,7 +270,20 @@ export interface ApplicationTable {
   declined_reason: Generated<string | null>
   manual_completed_at: Generated<Date | null>
   queued_for_wat_day: Generated<string | null>
+  // Migration 0007.
+  declined_at: Generated<Date | null>
+  marked_not_submitted_at: Generated<Date | null>
+  blocked_question: Generated<string | null>
 }
+
+export interface ApplicationFormReadTable {
+  application_id: string
+  host: string
+  controls: ColumnType<StoredFormControl[], string, string>
+  read_at: Date
+}
+
+export type StoredFormControl = { ref: string; label: string; kind: "text" | "textarea" | "select" | "radio" | "checkbox" | "file"; required: boolean; options?: string[] }
 
 export type SubmissionState =
   | "queued"
@@ -366,6 +379,7 @@ export interface Database {
   match_evidence: MatchEvidenceTable
   candidate_contact: CandidateContactTable
   application: ApplicationTable
+  application_form_read: ApplicationFormReadTable
   tailored_document: TailoredDocumentTable
   submission_day: SubmissionDayTable
   existing_application: ExistingApplicationTable

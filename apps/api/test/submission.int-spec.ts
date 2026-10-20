@@ -4,7 +4,16 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import type { INestApplication } from "@nestjs/common"
-import { sampleResultSchema, submissionListResponseSchema, submissionSchema, submissionStatusSchema } from "@job-assistant/contracts"
+import {
+  formAnswersResponseSchema,
+  prepareSamplesResultSchema,
+  sampleResultSchema,
+  samplesResponseSchema,
+  submissionListResponseSchema,
+  submissionSchema,
+  submissionStatusSchema,
+  submissionSummarySchema,
+} from "@job-assistant/contracts"
 import { sql } from "kysely"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
@@ -716,5 +725,185 @@ describe("GET /v1/submissions list by submission state (no N+1 for the web)", ()
     expect((await candidate.get("/v1/submissions?view=everything").expect(400)).body.error.code).toBe("bad_request")
     await candidate.get("/v1/submissions").expect(400)
     await browser.http().get("/v1/submissions?view=blocked").expect(401)
+  })
+})
+
+describe("Activation Gate samples: preparation, lists, summary (FE5-B1, activation-gate.feature AC 2.1)", () => {
+  /** A ready Application whose posting is eligible with a strong Match (the sample criteria). */
+  async function candidateApplication(company: string, options: { verdict?: "strong" | "weak"; eligible?: boolean; coverage?: number; unverified?: boolean } = {}) {
+    const application = await readyApplication(company)
+    const { job_posting_id } = await row(application.id)
+    const rules = [{ rule: "location", result: options.unverified ? "unverified" : "met", quote: null }]
+    await database.db.insertInto("eligibility_result").values({ job_posting_id, arrangement: "remote", relocation_country: null, employment_type: "direct", rules: JSON.stringify(rules), eligible: options.eligible ?? true, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: new Date() }).execute()
+    const strong = (options.verdict ?? "strong") === "strong"
+    await database.db.insertInto("match_evidence").values({ job_posting_id, career_profile_version: 1, verdict: strong ? "strong" : "weak", weak_reason: strong ? null : "coverage_below_threshold", covered_count: options.coverage ?? 8, total_count: 10, threshold: "0.700", items: "[]", evaluated_at: new Date() }).execute()
+    return application
+  }
+  const approveProfile = () =>
+    database.db.insertInto("career_profile_version").values({ version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: "[]", created_at: new Date(), approved_at: new Date() }).execute()
+  const prepare = async () => prepareSamplesResultSchema.parse((await candidate.post("/v1/samples/prepare").expect(200)).body)
+  const samples = async (state: string) => samplesResponseSchema.parse((await candidate.get(`/v1/samples?state=${state}`).expect(200)).body).rows
+
+  beforeEach(async () => {
+    await database.db.deleteFrom("eligibility_result").execute()
+    await database.db.deleteFrom("match_evidence").execute()
+  })
+
+  it("prepares only eligible, strong-Match, ranked, documents-ready Applications, best-ranked first, up to the five needed", async () => {
+    await approveProfile()
+    const picked: Array<{ id: string }> = []
+    for (let index = 0; index < 6; index += 1) picked.push(await candidateApplication(`Company ${index}`, { coverage: 10 - index }))
+    const weak = await candidateApplication("Weak Co", { verdict: "weak" })
+    const ineligible = await candidateApplication("Excluded Co", { eligible: false })
+    expect(await prepare()).toEqual({ created: 5, stoppedBy: null })
+    const awaiting = await samples("awaiting_review")
+    expect(awaiting.map((item) => item.application.id).sort()).toEqual(picked.slice(0, 5).map((item) => item.id).sort())
+    expect(awaiting.find((item) => item.application.id === picked[0]!.id)).toMatchObject({ applicationSystem: "greenhouse", match: { coveredCount: 10, totalCount: 10 }, unverifiedLabels: [], submission: { sample: { state: "awaiting_review" } } })
+    for (const other of [picked[5]!, weak, ineligible]) expect((await row(other.id)).sample_state).toBeNull()
+    expect(await prepare()).toEqual({ created: 0, stoppedBy: null })
+  })
+
+  it("counts approved samples toward the five: with 3 counting and 1 awaiting, it adds 1", async () => {
+    await approveProfile()
+    for (let index = 0; index < 3; index += 1) {
+      const { id } = await readyApplication(`Done ${index}`)
+      await database.db.updateTable("application").set({ sample_state: "approved", sample_counts: true, submission_state: "confirmed", submission_kind: "sample" }).where("id", "=", id).execute()
+    }
+    await candidateApplication("Waiting Co")
+    await prepare()
+    await candidateApplication("Next Co")
+    await candidateApplication("Spare Co", { coverage: 7 })
+    expect(await prepare()).toEqual({ created: 1, stoppedBy: null })
+    expect((await samples("awaiting_review")).map((item) => item.application.company).sort()).toEqual(["Next Co", "Waiting Co"])
+  })
+
+  it("skips duplicates and a second Application at the same company; unverified labels are listed", async () => {
+    await approveProfile()
+    const duplicate = await candidateApplication("Dup Co")
+    await database.db.insertInto("existing_application").values({ id: randomUUID(), company: "Dup Co", role_title: "x", application_url: duplicate.url, requisition_id: duplicate.requisition, applied_on: "2026-09-30", created_at: new Date() }).execute()
+    await candidateApplication("Twin Co", { coverage: 9 })
+    await candidateApplication("twin co", { coverage: 8 })
+    await candidateApplication("Unverified Co", { unverified: true, coverage: 7 })
+    expect(await prepare()).toEqual({ created: 2, stoppedBy: "no_candidates" })
+    const awaiting = await samples("awaiting_review")
+    expect(awaiting.map((item) => item.application.company).sort()).toEqual(["Twin Co", "Unverified Co"])
+    expect(awaiting.find((item) => item.application.company === "Unverified Co")!.unverifiedLabels).toEqual(["location"])
+  })
+
+  it("prepares nothing while paused, without an approved Career Profile, or once the gate passed", async () => {
+    await candidateApplication("Acme")
+    expect(await prepare()).toEqual({ created: 0, stoppedBy: "career_profile_not_approved" })
+    await approveProfile()
+    await database.db.updateTable("control_state").set({ global_paused: true }).execute()
+    expect(await prepare()).toEqual({ created: 0, stoppedBy: "paused" })
+    await database.db.updateTable("control_state").set({ global_paused: false }).execute()
+    await passGate()
+    expect(await prepare()).toEqual({ created: 0, stoppedBy: "gate_passed" })
+    expect(await samples("awaiting_review")).toEqual([])
+  })
+
+  it("two concurrent preparations create the needed samples once", async () => {
+    await approveProfile()
+    for (let index = 0; index < 7; index += 1) await candidateApplication(`Race ${index}`)
+    const [one, two] = await Promise.all([candidate.post("/v1/samples/prepare"), candidate.post("/v1/samples/prepare")])
+    expect(one.body.created + two.body.created).toBe(5)
+    expect(await samples("awaiting_review")).toHaveLength(5)
+  })
+
+  it("lists approved and rejected samples by state, and the summary counts everything in one request", async () => {
+    await approveProfile()
+    const a = await candidateApplication("A Co")
+    const b = await candidateApplication("B Co")
+    await prepare()
+    await candidate.post(`/v1/applications/${a.id}/sample/approve`).expect(200)
+    await candidate.post(`/v1/applications/${b.id}/sample/reject`).send({ reason: "Too junior" }).expect(200)
+    const blocked = await readyApplication("Blocked Co")
+    await database.db.updateTable("application").set({ submission_state: "blocked", blocked_reason: "login", submission_kind: "automatic" }).where("id", "=", blocked.id).execute()
+    const held = await readyApplication("Held Co")
+    await database.db.updateTable("application").set({ submission_state: "blocked", blocked_reason: "same_company_review", submission_kind: "automatic" }).where("id", "=", held.id).execute()
+    expect((await samples("approved")).map((item) => item.application.id)).toEqual([a.id])
+    expect((await samples("rejected"))[0]).toMatchObject({ application: { id: b.id }, submission: { sample: { rejectReason: "Too junior" } } })
+    const summary = submissionSummarySchema.parse((await candidate.get("/v1/submissions/summary").expect(200)).body)
+    expect(summary).toEqual({ samples: { awaitingReview: 0, approved: 1, rejected: 1 }, blocked: 1, held: 1, uncertain: 0 })
+    expect((await candidate.get("/v1/samples?state=bogus").expect(400)).body.error.code).toBe("bad_request")
+  })
+
+  it("signed out: samples, summary, prepare and form answers are 401", async () => {
+    await browser.http().get("/v1/samples?state=approved").expect(401)
+    await browser.http().get("/v1/submissions/summary").expect(401)
+    await browser.http().post("/v1/samples/prepare").expect(401)
+    await browser.http().get("/v1/applications/00000000-0000-4000-8000-000000000000/form-answers").expect(401)
+  })
+})
+
+describe("sample form answers (FE5-B2, AC 2.1, C-SAMPLE-14 to 17)", () => {
+  it("before the form is read there are no answers; reading it records controls only and lists every planned answer", async () => {
+    await database.db.insertInto("approved_answer").values({ id: randomUUID(), answer_group: "sensitive", topic: "veteran_status", skill: null, question: null, answer_key: "sensitive:veteran_status", value: "I am not a veteran", created_at: new Date(), updated_at: new Date() }).execute()
+    forms.use({ host: APPLY_HOST, controls: [...STANDARD_FORM, { ref: "vet", label: "Are you a protected veteran?", kind: "select", required: false }, { ref: "q", label: "Describe a project you are proud of.", kind: "textarea", required: true }] })
+    const { id } = await readyApplication()
+    expect(formAnswersResponseSchema.parse((await candidate.get(`/v1/applications/${id}/form-answers`).expect(200)).body)).toEqual({ available: false, readAt: null, answers: [] })
+    expect(await service().readForm(id)).toBe("read")
+    expect(forms.filled).toEqual([])
+    expect(forms.clicks).toEqual([])
+    const response = await candidate.get(`/v1/applications/${id}/form-answers`).expect(200)
+    const body = formAnswersResponseSchema.parse(response.body)
+    expect(body.available).toBe(true)
+    expect(body.readAt).toBe("2026-10-20T09:00:00.000Z")
+    expect(body.answers.map((item) => [item.question, item.source, item.value])).toEqual([
+      ["First name", "settings_contact", "Ada"],
+      ["Last name", "settings_contact", "Okafor"],
+      ["Email", "settings_contact", "ada@example.com"],
+      ["Phone", "settings_contact", "+234 800 000 0000"],
+      ["Resume/CV", "document_resume", null],
+      ["Where are you currently located?", "settings_location", "Lagos, Nigeria"],
+      ["Will you now or in the future require visa sponsorship?", "rule_sponsorship", "Yes"],
+      ["Are you a protected veteran?", "approved_answer_sensitive", null],
+      ["Describe a project you are proud of.", "missing", null],
+    ])
+    expect(body.answers[7]).toMatchObject({ redacted: true })
+    expect(body.answers[8]).toMatchObject({ blockedReason: "missing_approved_answer" })
+    expect(JSON.stringify(response.body)).not.toContain("not a veteran")
+  })
+
+  it("an unknown Application is 404; a form that left the application host is not recorded", async () => {
+    await candidate.get(`/v1/applications/${randomUUID()}/form-answers`).expect(404)
+    forms.use({ host: "evil.example", controls: STANDARD_FORM })
+    const { id } = await readyApplication()
+    expect(await service().readForm(id)).toBe("off_origin")
+    expect(formAnswersResponseSchema.parse((await candidate.get(`/v1/applications/${id}/form-answers`).expect(200)).body).available).toBe(false)
+  })
+})
+
+describe("dates and the blocked question on Submission (FE5-B3, B4, B5)", () => {
+  it("records when an Uncertain Submission was marked not submitted", async () => {
+    await passGate()
+    forms.use({ host: APPLY_HOST, controls: STANDARD_FORM, afterSubmit: "" })
+    const { id } = await queued()
+    await service().submit(id, "automatic")
+    clock.set("2026-10-20T15:00:00.000Z")
+    const marked = submissionSchema.parse((await candidate.post(`/v1/applications/${id}/mark-not-submitted`).expect(200)).body)
+    expect(marked).toMatchObject({ state: "queued", markedNotSubmittedAt: "2026-10-20T15:00:00.000Z" })
+  })
+
+  it("records the decline date once; a second decline keeps the first", async () => {
+    const { id } = await readyApplication("Held Co")
+    await database.db.updateTable("application").set({ submission_state: "blocked", blocked_reason: "same_company_review", submission_kind: "automatic" }).where("id", "=", id).execute()
+    clock.set("2026-10-20T11:00:00.000Z")
+    await candidate.post(`/v1/applications/${id}/same-company/decline`).send({ reason: "Already talking to them" }).expect(200)
+    clock.set("2026-10-20T12:00:00.000Z")
+    const again = submissionSchema.parse((await candidate.post(`/v1/applications/${id}/same-company/decline`).send({ reason: "Other" }).expect(200)).body)
+    expect(again).toMatchObject({ state: "declined", declinedAt: "2026-10-20T11:00:00.000Z" })
+  })
+
+  it("a Missing Approved Answer block carries the question; other reasons have none", async () => {
+    await passGate()
+    forms.use({ host: APPLY_HOST, controls: [...STANDARD_FORM, { ref: "q", label: "Describe a project you are proud of.", kind: "text", required: true }] })
+    const { id } = await queued()
+    await service().submit(id, "automatic")
+    expect(submissionSchema.parse((await candidate.get(`/v1/applications/${id}/submission`).expect(200)).body)).toMatchObject({ blockedReason: "missing_approved_answer", blockedQuestion: "Describe a project you are proud of." })
+    forms.use({ host: APPLY_HOST, text: "Sign in to continue. Email Password", controls: STANDARD_FORM })
+    const other = await queued("Login Co")
+    await service().submit(other.id, "automatic")
+    expect(submissionSchema.parse((await candidate.get(`/v1/applications/${other.id}/submission`).expect(200)).body)).toMatchObject({ blockedReason: "login", blockedQuestion: null })
   })
 })

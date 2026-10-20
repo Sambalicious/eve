@@ -7,7 +7,8 @@ import { SUBMISSIONS_PATH } from "@job-assistant/contracts"
 import { findToast } from "./career-setup-helpers"
 import { entry, openSubmission } from "./submission-helpers"
 
-const VUE = 'The form asks "How many years of Vue.js experience do you have?" and you have no Approved Answer for it. Nothing was guessed.'
+const VUE_QUESTION = "How many years of Vue.js experience do you have?"
+const VUE = `The form asks "${VUE_QUESTION}" and you have no Approved Answer for it. Nothing was guessed.`
 const C_BLOCK_10 =
   "The assistant stopped before the submit button, so the employer received nothing. Apply yourself with the prepared documents, then mark it completed manually. The assistant won't try this form again."
 
@@ -81,13 +82,13 @@ describe("Blocked Applications (/blocked)", () => {
     expect(await card("Fallback role at Acme Payments")).toHaveTextContent(line)
   })
 
-  it("Missing Approved Answer: Add Approved Answer opens the sheet pre-filled; saving shows C-BLOCK-9 and queues it", async () => {
-    const app = entry(blocked("missing_approved_answer", VUE), { roleTitle: "Vue role" })
+  it("Missing Approved Answer: Add Approved Answer opens the sheet pre-filled from blockedQuestion; saving shows C-BLOCK-9 and queues it", async () => {
+    const app = entry(blocked("missing_approved_answer", VUE, { blockedQuestion: VUE_QUESTION }), { roleTitle: "Vue role" })
     const { user, api } = openSubmission("/blocked", [app])
 
     await user.click(within(await card("Vue role at Acme Payments")).getByRole("button", { name: "Add Approved Answer" }))
     const sheet = await screen.findByRole("dialog")
-    expect(within(sheet).getByLabelText(/Question/)).toHaveValue("How many years of Vue.js experience do you have?")
+    expect(within(sheet).getByLabelText(/Question/)).toHaveValue(VUE_QUESTION)
     await user.type(within(sheet).getByLabelText(/Answer/), "3")
     await user.click(within(sheet).getByRole("button", { name: "Save answer" }))
 
@@ -97,12 +98,36 @@ describe("Blocked Applications (/blocked)", () => {
     await waitFor(() => expect(api.state.submissions[app.app.id].state).toBe("queued"))
   })
 
-  it("sensitive and salary blocks (C-BLOCK-1a to 1c) show their line with no Add Approved Answer", async () => {
-    const line = "The form asks for your current salary and you haven't approved a current-salary answer."
-    openSubmission("/blocked", [entry(blocked("missing_approved_answer", line), { roleTitle: "Salary role" })])
-    const c = await card("Salary role at Acme Payments")
+  it("the question comes from blockedQuestion, not from parsing the detail line (FE5-B5)", async () => {
+    // A detail line in no known sentence form still pre-fills the Custom question.
+    const app = entry(blocked("missing_approved_answer", "Some other wording", { blockedQuestion: "Notice period in weeks?" }), { roleTitle: "Wording role" })
+    const { user } = openSubmission("/blocked", [app])
+    await user.click(within(await card("Wording role at Acme Payments")).getByRole("button", { name: "Add Approved Answer" }))
+    expect(within(await screen.findByRole("dialog")).getByLabelText(/Question/)).toHaveValue("Notice period in weeks?")
+  })
+
+  it.each([
+    ["sensitive (C-BLOCK-1a)", 'The form asks a sensitive question, "Gender", and you have no Approved Answer for it. Nothing was inferred.', "Gender", "/answers#sensitive"],
+    ["current salary (C-BLOCK-1b)", "The form asks for your current salary and you haven't approved a current-salary answer.", "Current salary", "/answers#salary"],
+    ["gross-salary policy (C-BLOCK-1c)", 'The form asks "Expected salary in EUR", which your gross-salary policy doesn\'t cover.', "Expected salary in EUR", "/answers#salary"],
+  ])("%s: Add Approved Answer opens that section of /answers; the Manual path is there too (FE5-4)", async (_name, line, question, target) => {
+    const { user, currentPath } = openSubmission("/blocked", [entry(blocked("missing_approved_answer", line, { blockedQuestion: question }), { roleTitle: "Answer role" })])
+    const c = await card("Answer role at Acme Payments")
     expect(c).toHaveTextContent(line)
-    expect(within(c).queryByRole("button", { name: "Add Approved Answer" })).not.toBeInTheDocument()
+    expect(within(c).getByRole("button", { name: "Mark completed manually" })).toBeVisible()
+    expect(within(c).getByRole("link", { name: "Open employer form(opens in a new tab)" })).toBeVisible()
+    expect(within(c).getByRole("link", { name: "Download resume" })).toBeVisible()
+    await user.click(within(c).getByRole("button", { name: "Add Approved Answer" }))
+    await waitFor(() => expect(currentPath()).toBe(target))
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
+
+  it("a plain Missing Approved Answer card offers the Manual path beside Add Approved Answer (FE5-4)", async () => {
+    openSubmission("/blocked", [entry(blocked("missing_approved_answer", VUE, { blockedQuestion: VUE_QUESTION }), { roleTitle: "Plain role" })])
+    const c = await card("Plain role at Acme Payments")
+    expect(within(c).getByRole("button", { name: "Add Approved Answer" })).toBeVisible()
+    expect(within(c).getByRole("button", { name: "Mark completed manually" })).toBeVisible()
+    expect(within(c).getByRole("link", { name: "Download cover letter" })).toBeVisible()
   })
 
   it("same-company review: C-BLOCK-6 detail, approve (C-CONFIRM-6) queues it", async () => {
@@ -154,14 +179,27 @@ describe("Blocked Applications (/blocked)", () => {
     expect(within(dialog).getByText("Keep the reason under 500 characters.")).toBeVisible()
   })
 
-  it("approve after a decline elsewhere is refused inline (C-BLOCK-12d, dateless form)", async () => {
+  it("approve after a decline elsewhere is refused inline with the decline date (C-BLOCK-12d)", async () => {
     const app = entry(blocked("same_company_review", "x"), { roleTitle: "Stale role" })
     const { user, api } = openSubmission("/blocked", [app])
     const c = await card("Stale role at Acme Payments")
-    api.state.submissions[app.app.id] = { ...api.state.submissions[app.app.id], state: "declined", declinedReason: "first" }
+    api.state.submissions[app.app.id] = { ...api.state.submissions[app.app.id], state: "declined", declinedReason: "first", declinedAt: "2026-10-18T10:00:00.000Z" }
     await user.click(within(c).getByRole("button", { name: "Approve submission" }))
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Approve submission" }))
-    expect(await within(c).findByRole("alert")).toHaveTextContent("You declined this posting, so it can't be approved.")
+    await waitFor(() => expect(within(c).getByRole("alert")).toHaveTextContent("You declined this posting on 18 Oct 2026, so it can't be approved."))
+  })
+
+  it("a second decline keeps the first reason: C-BLOCK-12a with the first decline date", async () => {
+    const app = entry(blocked("same_company_review", "x"), { company: "Northwind Health", roleTitle: "Twice role" })
+    const { user, api } = openSubmission("/blocked", [app])
+    const c = await card("Twice role at Northwind Health")
+    await user.click(within(c).getByRole("button", { name: "Decline posting" }))
+    // Another tab declined it first.
+    api.state.submissions[app.app.id] = { ...api.state.submissions[app.app.id], state: "declined", declinedReason: "first reason", declinedAt: "2026-10-18T10:00:00.000Z" }
+    const dialog = await screen.findByRole("alertdialog")
+    await user.type(within(dialog).getByRole("textbox"), "second reason")
+    await user.click(within(dialog).getByRole("button", { name: "Decline posting" }))
+    expect(await findToast("This posting was already declined on 18 Oct 2026. The first reason is kept.")).toBeVisible()
   })
 
   it("a network failure shows C-ERR-2 and the card stays", async () => {

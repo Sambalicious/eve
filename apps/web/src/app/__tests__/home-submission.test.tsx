@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
-import { awaitingSample, blocked, submissionStatus, uncertain } from "@/shared/testing"
+import { awaitingSample, blocked, server, submissionStatus, uncertain } from "@/shared/testing"
 import { entry, openSubmission } from "./submission-helpers"
 
 const C_GATE_1 =
@@ -66,5 +66,17 @@ describe("Home: automation status, today's cap and Needs you", () => {
   it("while paused the status card reads 'Paused'", async () => {
     openSubmission("/dashboard", [], { status: submissionStatus({ globalPaused: true }) })
     expect(await screen.findByRole("heading", { name: "Paused" })).toBeVisible()
+  })
+
+  it("counts come from one GET /v1/submissions/summary; no per-Application reads and no list fetch (FE5-B1)", async () => {
+    const paths: string[] = []
+    server.events.on("request:start", ({ request }) => void paths.push(new URL(request.url).pathname + new URL(request.url).search))
+    openSubmission("/dashboard", [entry(awaitingSample(), { roleTitle: "S" }), entry(blocked("login", "x"), { roleTitle: "B" })])
+    expect(await within(await needsYou()).findByRole("link", { name: "Blocked Applications, 1" })).toBeVisible()
+    server.events.removeAllListeners()
+    expect(paths).toContain("/v1/submissions/summary")
+    expect(paths.filter((p) => p.endsWith("/submission"))).toEqual([])
+    expect(paths.filter((p) => p.startsWith("/v1/submissions?"))).toEqual([])
+    expect(paths.filter((p) => p.startsWith("/v1/samples"))).toEqual([])
   })
 })

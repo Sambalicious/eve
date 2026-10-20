@@ -44,7 +44,7 @@ export interface Application {
   readonly failure: DocumentFailure | null
   readonly coverLetterStatus: CoverLetterStatus
   readonly createdAt: string
-  /** Last change to the row; stands in for the "marked not submitted" date (FE5-B3). */
+  /** Last change to the row. */
   readonly updatedAt: string
 }
 

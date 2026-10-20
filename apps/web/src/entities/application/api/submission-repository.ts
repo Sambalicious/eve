@@ -1,5 +1,13 @@
 import {
   AUTOMATIC_SUBMISSION_PATH,
+  formAnswersPath,
+  formAnswersResponseSchema,
+  prepareSamplesResultSchema,
+  SAMPLES_PREPARE_PATH,
+  samplesPath,
+  samplesResponseSchema,
+  SUBMISSIONS_SUMMARY_PATH,
+  submissionSummarySchema,
   manualCompletePath,
   queueApplicationPath,
   markConfirmedPath,
@@ -18,7 +26,18 @@ import {
 } from "@job-assistant/contracts"
 
 import { apiRequest } from "@/shared/api"
-import type { SampleResult, Submission, SubmissionListView, SubmissionRow, SubmissionStatus } from "../model/submission"
+import type {
+  FormAnswers,
+  PrepareSamplesResult,
+  SampleResult,
+  SampleRow,
+  SampleState,
+  Submission,
+  SubmissionListView,
+  SubmissionRow,
+  SubmissionStatus,
+  SubmissionSummary,
+} from "../model/submission"
 import { toApplication } from "./application-repository"
 
 const submissionPath = (id: string) => `/v1/applications/${encodeURIComponent(id)}/submission`
@@ -44,6 +63,33 @@ export async function fetchSubmissionList(view: SubmissionListView): Promise<Sub
   return submissionListResponseSchema
     .parse(await response.json())
     .rows.map((row) => ({ application: toApplication(row.application), submission: toSubmission(row.submission) }))
+}
+
+export async function fetchSamples(state: SampleState): Promise<SampleRow[]> {
+  const response = await apiRequest(samplesPath(state))
+  return samplesResponseSchema.parse(await response.json()).rows.map((row) => ({
+    application: toApplication(row.application),
+    submission: toSubmission(row.submission),
+    applicationSystem: row.applicationSystem,
+    match: row.match ? { covered: row.match.coveredCount, total: row.match.totalCount } : null,
+    unverifiedLabels: row.unverifiedLabels,
+  }))
+}
+
+export async function fetchSubmissionSummary(): Promise<SubmissionSummary> {
+  const response = await apiRequest(SUBMISSIONS_SUMMARY_PATH)
+  return submissionSummarySchema.parse(await response.json())
+}
+
+export async function prepareSamples(csrfToken: string): Promise<PrepareSamplesResult> {
+  const response = await apiRequest(SAMPLES_PREPARE_PATH, { method: "POST", csrfToken })
+  return prepareSamplesResultSchema.parse(await response.json())
+}
+
+export async function fetchFormAnswers(id: string): Promise<FormAnswers> {
+  const response = await apiRequest(formAnswersPath(enc(id)))
+  const body = formAnswersResponseSchema.parse(await response.json())
+  return { available: body.available, answers: body.answers }
 }
 
 export async function approveSample(id: string, csrfToken: string): Promise<SampleResult> {
@@ -95,11 +141,13 @@ export function toSubmission(body: SubmissionBody): Submission {
     evidence: body.evidence,
     captchaAfterSubmit: body.captchaAfterSubmit,
     blocked: body.blockedReason
-      ? { reason: body.blockedReason, subReason: body.blockedSubReason, detail: body.blockedDetail, at: body.blockedAt }
+      ? { reason: body.blockedReason, subReason: body.blockedSubReason, detail: body.blockedDetail, question: body.blockedQuestion, at: body.blockedAt }
       : null,
     queuedForWatDay: body.queuedForWatDay,
     sample: body.sample,
     declinedReason: body.declinedReason,
+    declinedAt: body.declinedAt,
+    markedNotSubmittedAt: body.markedNotSubmittedAt,
     manualCompletedAt: body.manualCompletedAt,
   }
 }

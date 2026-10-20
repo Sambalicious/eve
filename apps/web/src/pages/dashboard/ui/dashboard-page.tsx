@@ -5,7 +5,7 @@ import { Link } from "react-router-dom"
 import { AppShell } from "@/components/app-shell"
 import { SetupChecklist, useSetupItems } from "@/components/setup-checklist"
 import { AutomationStatusCard, NeedsYouList, TodaysCapCard } from "@/components/submission-overview"
-import { submissionListQueryOptions, submissionStatusQueryOptions, useSamples } from "@/entities/application"
+import { submissionStatusQueryOptions, submissionSummaryQueryOptions } from "@/entities/application"
 import { aiProviderCopy, aiProviderQueryOptions } from "@/entities/ai-provider"
 import { jobSourceCopy, jobSourcesQueryOptions } from "@/entities/job-source"
 import { AddJobLink } from "@/features/paste-job-link"
@@ -32,11 +32,14 @@ export function DashboardPage() {
   const aiProvider = useQuery(aiProviderQueryOptions())
   const sources = useQuery(jobSourcesQueryOptions())
   const status = useQuery(submissionStatusQueryOptions())
-  const attention = useQuery(submissionListQueryOptions("attention"))
-  const samples = useSamples()
+  const summary = useQuery(submissionSummaryQueryOptions())
   const isSetupDone = setup.items?.every((item) => item.state === "done") ?? false
-  const count = (state: "blocked" | "uncertain") => attention.data?.filter((row) => row.submission.state === state).length ?? 0
-  const nothingNeedsYou = count("blocked") + count("uncertain") + samples.awaiting.length === 0
+  const blocked = summary.data ? summary.data.blocked + summary.data.held : 0
+  const uncertain = summary.data?.uncertain ?? 0
+  const awaitingSamples = summary.data?.samples.awaitingReview ?? 0
+  // C-HOME-2 rule: only when samples awaiting review, Blocked and Uncertain are all zero (and no C-NOTIFY-1 alert, which
+  // this build doesn't have yet). Unknown counts are not zero.
+  const nothingNeedsYou = summary.data !== undefined && blocked + uncertain + awaitingSamples === 0
   return (
     <AppShell title={HOME_TITLE} description={HOME_DESCRIPTION}>
       <div className="flex flex-col gap-4 px-4 lg:px-6">
@@ -55,8 +58,6 @@ export function DashboardPage() {
         {setup.isError ? (
           <LoadErrorAlert onRetry={setup.retry} />
         ) : isSetupDone ? (
-          // OPEN[designer] FE5-9: C-HOME-2 is for a build without the status, cap and spend cards; this one lacks only
-          // the spend card. Kept, but only while nothing needs the Candidate, so it never contradicts Needs you.
           nothingNeedsYou && <p className="text-sm text-muted-foreground">{SETUP_DONE}</p>
         ) : setup.items ? (
           <SetupChecklist items={setup.items} />
@@ -69,7 +70,7 @@ export function DashboardPage() {
               {sources.data && <DiscoveryLine isOn={sources.data.scheduledDiscoveryOn} />}
             </AutomationStatusCard>
             <TodaysCapCard status={status.data} />
-            <NeedsYouList samples={status.data.gatePassedAt ? null : samples.awaiting.length} blocked={count("blocked")} uncertain={count("uncertain")} />
+            <NeedsYouList samples={status.data.gatePassedAt ? null : awaitingSamples} blocked={blocked} uncertain={uncertain} />
           </div>
         ) : (
           sources.data && <DiscoveryLine isOn={sources.data.scheduledDiscoveryOn} />

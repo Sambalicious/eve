@@ -183,7 +183,7 @@ export class SubmissionStateService {
       }
       await trx
         .updateTable("application")
-        .set({ submission_state: "queued", submission_kind: "automatic", blocked_reason: null, blocked_sub_reason: null, blocked_detail: null, blocked_at: null, updated_at: this.clock.now() })
+        .set({ submission_state: "queued", submission_kind: "automatic", blocked_reason: null, blocked_sub_reason: null, blocked_detail: null, blocked_question: null, blocked_at: null, updated_at: this.clock.now() })
         .where("id", "=", id)
         .execute()
     })
@@ -229,6 +229,7 @@ export class SubmissionStateService {
           submitted_wat_day: null,
           attempt_id: null,
           captcha_after_submit: false,
+          marked_not_submitted_at: now,
           updated_at: now,
         })
         .where("id", "=", id)
@@ -263,7 +264,7 @@ export class SubmissionStateService {
       if (row.submission_state !== "blocked" || row.blocked_reason !== "same_company_review") throw new ApiException("application_state_conflict")
       await trx
         .updateTable("application")
-        .set({ submission_state: "queued", submission_kind: "automatic", blocked_reason: null, blocked_detail: null, blocked_at: null, updated_at: this.clock.now() })
+        .set({ submission_state: "queued", submission_kind: "automatic", blocked_reason: null, blocked_detail: null, blocked_question: null, blocked_at: null, updated_at: this.clock.now() })
         .where("id", "=", id)
         .execute()
     })
@@ -280,7 +281,7 @@ export class SubmissionStateService {
       if (row.submission_state !== "blocked" || row.blocked_reason !== "same_company_review") throw new ApiException("application_state_conflict")
       await trx
         .updateTable("application")
-        .set({ submission_state: "declined", declined_reason: text, blocked_reason: null, blocked_detail: null, updated_at: this.clock.now() })
+        .set({ submission_state: "declined", declined_reason: text, declined_at: this.clock.now(), blocked_reason: null, blocked_detail: null, blocked_question: null, updated_at: this.clock.now() })
         .where("id", "=", id)
         .execute()
     })
@@ -386,10 +387,13 @@ export function submissionOf(row: ApplicationRow): Submission {
     blockedReason: row.blocked_reason,
     blockedSubReason: row.blocked_sub_reason,
     blockedDetail: row.blocked_detail,
+    blockedQuestion: row.blocked_question,
     blockedAt: iso(row.blocked_at),
     queuedForWatDay: row.queued_for_wat_day,
     sample: row.sample_state ? { state: row.sample_state, rejectReason: row.sample_reject_reason, counts: row.sample_counts } : null,
     declinedReason: row.declined_reason,
+    declinedAt: iso(row.declined_at),
+    markedNotSubmittedAt: iso(row.marked_not_submitted_at),
     manualCompletedAt: iso(row.manual_completed_at),
   }
 }

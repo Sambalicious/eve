@@ -63,10 +63,9 @@ export function useUncertainCard(row: SubmissionRow, status: SubmissionStatus | 
   }
 }
 
-/** `application_state_conflict`: resolved in another tab; the list refetches and the card leaves (C-UNC-4). */
+/** `application_state_conflict`: resolved in another tab. The 409 doesn't carry the status, so C-UNC-4a; the list refetches. */
 function resolvedElsewhere(close: () => void): boolean {
   close()
-  // OPEN[designer] FE5-5: a 409 doesn't say which status won, so C-UNC-4 can't name it. Used the generic status word.
-  toastError(u.alreadyResolved("it's no longer an Uncertain Submission"))
+  toastError(u.alreadyResolvedUnknown)
   return true
 }

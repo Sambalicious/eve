@@ -167,14 +167,14 @@ export class SubmissionService implements OnApplicationBootstrap {
       const page = await session.open(posting.apply_url)
       if (page.host !== applicationHost) throw new IncompleteError("redirect", INCOMPLETE_DETAIL.redirect(page.host))
       const pageBlock = detectPageBlock(page.text)
-      if (pageBlock) return await this.blockBeforeClaim(applicationId, pageBlock.reason, pageBlock.detail)
+      if (pageBlock) return await this.blockBeforeClaim(applicationId, pageBlock.reason, pageBlock.detail, null)
       const sources = await this.answerSources()
       const plan = planAnswers(page.controls, sources)
       const agentReady = plan.block === null && plan.leftovers.length > 0 && (await this.formAgent.available())
       if (!agentReady) {
         // No agent: code alone decides, and the first unanswerable field in form order is the reason.
         const only = assignAnswers(page.controls, sources)
-        if (only.block) return await this.blockBeforeClaim(applicationId, only.block.reason, only.block.detail)
+        if (only.block) return await this.blockBeforeClaim(applicationId, only.block.reason, only.block.detail, only.block.field)
       }
       const assignment = { answers: [...plan.answers], coverLetterField: plan.coverLetterField }
 
@@ -205,7 +205,7 @@ export class SubmissionService implements OnApplicationBootstrap {
         const unfilled = plan.leftovers.find((item) => !agent.assigned.some((answer) => answer.ref === item.field.ref))
         if (unfilled) {
           // submission.feature: a required field the agent leaves unfilled is a missing Approved Answer, not the seventh reason.
-          await this.repository.block(applicationId, attemptId, { reason: unfilled.block.reason, detail: unfilled.block.detail }, this.clock.now())
+          await this.repository.block(applicationId, attemptId, { reason: unfilled.block.reason, detail: unfilled.block.detail, question: unfilled.block.field }, this.clock.now())
           return { result: "blocked" }
         }
       }
@@ -252,6 +252,36 @@ export class SubmissionService implements OnApplicationBootstrap {
     }
   }
 
+  /**
+   * Reads a sample's application form without filling or clicking anything, and
+   * records its controls (labels, kinds, required flags, options; never values)
+   * so the sample review can show every planned answer (AC 2.1). Pause is
+   * honoured; a page off the application host is not recorded.
+   */
+  async readForm(applicationId: string): Promise<"read" | "paused" | "not_ready" | "browser_unavailable" | "off_origin"> {
+    const posting = await this.repository.findPostingForApplication(applicationId)
+    if (!posting || posting.apply_mode !== "automatic") return "not_ready"
+    const control = await this.repository.readControl()
+    if (control.global_paused || control.cost_paused) return "paused"
+    let session: FormSession
+    try {
+      session = await this.sessions.create(applicationId)
+    } catch {
+      return "browser_unavailable"
+    }
+    try {
+      const page = await session.open(posting.apply_url)
+      if (page.host !== new URL(posting.apply_url).host) return "off_origin"
+      await this.repository.saveFormRead(applicationId, page.host, page.controls, this.clock.now())
+      return "read"
+    } catch (error) {
+      if (error instanceof OffOriginError) return "off_origin"
+      throw error
+    } finally {
+      await session.close().catch(() => undefined)
+    }
+  }
+
   /** Evidence files (snapshot, screenshot) are recorded by name; a failure to save never blocks or repeats the click. */
   private async saveEvidence(session: FormSession, applicationId: string, stage: EvidenceStage): Promise<void> {
     try {
@@ -262,8 +292,8 @@ export class SubmissionService implements OnApplicationBootstrap {
     }
   }
 
-  private async blockBeforeClaim(applicationId: string, reason: BlockedReason, detail: string): Promise<SubmitOutcome> {
-    await this.repository.block(applicationId, null, { reason, detail }, this.clock.now())
+  private async blockBeforeClaim(applicationId: string, reason: BlockedReason, detail: string, question: string | null): Promise<SubmitOutcome> {
+    await this.repository.block(applicationId, null, { reason, detail, question }, this.clock.now())
     return { result: "blocked" }
   }
 
@@ -346,20 +376,8 @@ export class SubmissionService implements OnApplicationBootstrap {
     return { resume: path("resume"), cover_letter: path("cover_letter") }
   }
 
-  private async answerSources(): Promise<AnswerSources> {
-    const { contact, setting, answers, salaries } = await this.repository.answerSources()
-    const salary = (kind: "gross_salary_policy" | "current_salary") => {
-      const row = salaries.find((item) => item.kind === kind)
-      return row ? { amount: row.amount, currency: row.currency, period: row.period } : null
-    }
-    return {
-      fullName: contact.full_name,
-      contactLines: contact.lines,
-      workAuthorization: setting?.work_authorization ?? "none outside Nigeria",
-      answers: answers.map((row) => ({ group: row.answer_group, topic: row.topic, skill: row.skill, question: row.question, value: row.value })),
-      grossSalaryPolicy: salary("gross_salary_policy"),
-      currentSalary: salary("current_salary"),
-    }
+  private answerSources(): Promise<AnswerSources> {
+    return this.repository.loadAnswerSources()
   }
 }
 

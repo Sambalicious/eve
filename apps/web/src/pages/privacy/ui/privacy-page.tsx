@@ -1,11 +1,10 @@
-import { useEffect } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { useLocation } from "react-router-dom"
 
 import { AppShell } from "@/components/app-shell"
 import { aiProviderQueryOptions } from "@/entities/ai-provider"
 import { AiProviderCard } from "@/features/approve-ai-provider"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
+import { useScrollToHash } from "@/shared/lib/use-scroll-to-hash"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
 import { Skeleton } from "@/shared/ui/skeleton"
 
@@ -31,13 +30,4 @@ export function PrivacyPage() {
       </div>
     </AppShell>
   )
-}
-
-/** With a hash such as `#ai-provider`, scroll to that section once it has rendered. */
-function useScrollToHash(isReady: boolean) {
-  const { hash } = useLocation()
-  useEffect(() => {
-    if (!isReady || !hash) return
-    document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView?.({ block: "start" })
-  }, [hash, isReady])
 }

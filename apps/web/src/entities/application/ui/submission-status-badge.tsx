@@ -1,4 +1,4 @@
-import { Ban, CalendarClock, CircleCheck, CircleQuestionMark, CircleSlash, Hand, LoaderCircle, RotateCcw, ShieldAlert, UserRound } from "lucide-react"
+import { Ban, CalendarClock, CircleCheck, CircleQuestionMark, CircleSlash, Hand, ListOrdered, LoaderCircle, RotateCcw, ShieldAlert, UserRound } from "lucide-react"
 
 import { Badge } from "@/shared/ui/badge"
 import { submissionCopy } from "../model/submission-copy"
@@ -38,7 +38,7 @@ export function SubmissionStatusBadge({ submission }: { submission: Submission }
     case "queued":
       if (submission.queuedForWatDay) return <Badge variant="info"><CalendarClock aria-hidden="true" />{s.queuedForTomorrow}</Badge>
       if (submission.attemptNumber >= 1) return <Badge variant="info"><RotateCcw aria-hidden="true" />{s.queuedAgain}</Badge>
-      return <Badge variant="info"><RotateCcw aria-hidden="true" />{s.queued}</Badge>
+      return <Badge variant="info"><ListOrdered aria-hidden="true" />{s.queued}</Badge>
   }
 }
 

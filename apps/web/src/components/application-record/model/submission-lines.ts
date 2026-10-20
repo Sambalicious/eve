@@ -11,20 +11,23 @@ export function howSent(submission: Submission): string | null {
 }
 
 /**
- * The status line under the header: C-UNC-6 (queued again), C-CAP-3 (queued
- * for tomorrow), C-UNC-9 or C-UNC-10 (not submitted), C-BLOCK-13 (declined,
- * with the reason shown separately). The "marked" date is the Application's
- * last change: the contract has no mark date (FE5-B3).
+ * The status line under the header: C-QUEUE-1 (queued, first attempt),
+ * C-UNC-6 (queued again), C-CAP-3 (queued for tomorrow), C-UNC-9 or C-UNC-10
+ * (not submitted), C-BLOCK-13 (declined, with the reason shown separately).
+ * Dates come from `markedNotSubmittedAt` and `declinedAt`; rows changed
+ * before contract v1.7.0 have none, and then the line falls back to the
+ * Application's last change.
  */
 export function statusLine(app: Application, submission: Submission): string | null {
+  const marked = submission.markedNotSubmittedAt ?? app.updatedAt
   switch (submission.state) {
     case "queued":
       if (submission.queuedForWatDay) return submissionCopy.cap.queuedForTomorrowLine
-      return submission.attemptNumber >= 1 ? d.queuedAgain(app.updatedAt) : null
+      return submission.attemptNumber >= 1 ? d.queuedAgain(marked) : d.queued
     case "not_submitted":
-      return submission.kind === "sample" ? d.sampleNotSubmitted(app.updatedAt) : d.notSubmittedFinal
+      return submission.kind === "sample" ? d.sampleNotSubmitted(marked) : d.notSubmittedFinal
     case "declined":
-      return d.declined(app.updatedAt)
+      return d.declined(submission.declinedAt ?? app.updatedAt)
     default:
       return null
   }

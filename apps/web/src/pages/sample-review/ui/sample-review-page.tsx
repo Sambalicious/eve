@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query"
-import { Info } from "lucide-react"
 import { Link, useParams } from "react-router-dom"
 
 import { AppShell } from "@/components/app-shell"
@@ -12,14 +11,14 @@ import {
   ApplicationStatusBadge,
   submissionCopy,
   submissionQueryOptions,
+  submissionStatusQueryOptions,
   SubmissionStatusBadge,
 } from "@/entities/application"
 import { EmployerPageLink, jobPostingCopy, jobPostingQueryOptions, UnverifiedLabels } from "@/entities/job-posting"
-import { sampleOutcome, SampleActionBar, SampleOutcomeAlert, useReviewSample } from "@/features/review-sample"
+import { FormAnswersPanel, MissingAnswerWarning, sampleOutcome, SampleActionBar, SampleOutcomeAlert, useReviewSample } from "@/features/review-sample"
 import { hasErrorCode } from "@/shared/api"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/shared/ui/breadcrumb"
-import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
 import { Skeleton } from "@/shared/ui/skeleton"
 
@@ -39,6 +38,7 @@ export function SampleReviewPage() {
   const app = useQuery({ ...applicationQueryOptions(applicationId), retry: notFoundRetry })
   const submission = useQuery({ ...submissionQueryOptions(applicationId), retry: notFoundRetry })
   const posting = useQuery({ ...jobPostingQueryOptions(app.data?.jobPostingId ?? ""), enabled: app.data !== undefined })
+  const status = useQuery(submissionStatusQueryOptions())
   const review = useReviewSample(applicationId)
   const name = app.data ? applicationName(app.data) : g.reviewSample
   useDocumentTitle(name)
@@ -54,6 +54,8 @@ export function SampleReviewPage() {
           requisitionId: app.data.requisitionId,
           violatedRule: violated ? jobPostingCopy.ruleLabel[violated.rule] : null,
           submission: submission.data,
+          postingPath: `/postings/${app.data.jobPostingId}`,
+          paused: status.data?.globalPaused ?? false,
         })
       : null
 
@@ -101,6 +103,7 @@ export function SampleReviewPage() {
               {posting.data && posting.data.unverifiedLabels.length > 0 && <UnverifiedLabels labels={posting.data.unverifiedLabels} />}
             </header>
             {outcome && <SampleOutcomeAlert key={review.attempt} outcome={outcome} />}
+            {isAwaiting && <MissingAnswerWarning applicationId={applicationId} />}
             {isAwaiting && <SampleActionBar review={review} company={company} />}
             {sample?.state === "rejected" && sample.rejectReason && (
               <p className="text-sm [overflow-wrap:anywhere]">
@@ -110,19 +113,7 @@ export function SampleReviewPage() {
             <div className="grid gap-4 xl:grid-cols-12">
               <div className="flex min-w-0 flex-col gap-4 xl:col-span-7">
                 <DocumentsViewer documents={app.data.documents} coverLetterStatus={app.data.coverLetterStatus} initialTab="resume" name={name} />
-                <Card>
-                  <CardHeader>
-                    <CardTitle>
-                      <h2 id="answers" className="text-lg font-semibold">{sc.formAnswers}</h2>
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <p className="flex items-start gap-2 text-sm text-muted-foreground">
-                      <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                      {sc.formAnswersUnavailable}
-                    </p>
-                  </CardContent>
-                </Card>
+                <FormAnswersPanel applicationId={applicationId} company={company} />
               </div>
               <div className="flex min-w-0 flex-col gap-4 xl:col-span-5">
                 {posting.data?.eligibility && <EligibilityPanel eligibility={posting.data.eligibility} />}

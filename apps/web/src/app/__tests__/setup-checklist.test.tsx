@@ -1,4 +1,6 @@
-import { screen, within } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
+import { http, HttpResponse } from "msw"
+import { SUBMISSIONS_SUMMARY_PATH } from "@job-assistant/contracts"
 import { describe, expect, it } from "vitest"
 
 import { approvedState, createDiscoveryApi, draftSources, server, version } from "@/shared/testing"
@@ -68,6 +70,25 @@ describe("setup checklist on Home (F1)", () => {
     expect(screen.queryByRole("region", { name: "Set up Job Assistant" })).not.toBeInTheDocument()
     expect(screen.getByText("Setup is done. Nothing needs you right now.")).toBeVisible()
     expect(screen.queryByText(/Anthropic isn't approved yet/)).not.toBeInTheDocument()
+  })
+
+  it("C-HOME-2 rule: setup done but something needs you, so the Needs you list shows instead", async () => {
+    const draft = draftSources()
+    const approvedList = { ...draft, employerList: { ...draft.employerList, status: "approved" as const, approvedAt: "2026-10-19T09:00:00.000Z" }, scheduledDiscoveryOn: true }
+    server.use(
+      ...createDiscoveryApi({ sources: approvedList }).handlers,
+      http.get(SUBMISSIONS_SUMMARY_PATH, () => HttpResponse.json({ samples: { awaitingReview: 0, approved: 0, rejected: 0 }, blocked: 0, held: 0, uncertain: 1 }))
+    )
+    openSignedIn("/dashboard", {
+      ...approvedState(),
+      versions: [version(1, "approved")],
+      answers: [{ id: "11111111-1111-4111-8111-111111111111", group: "standard", topic: "notice_period", skill: null, value: "4 weeks", updatedAt: "2026-10-17T09:00:00.000Z" }],
+      salary: { grossSalaryPolicy: { amount: 48000, currency: "USD", period: "year", display: "USD 48,000 per year" }, currentSalary: null, preferredNetPay: null },
+    })
+    // Needs you list row (the sidebar badge carries the same name).
+    expect((await screen.findAllByRole("link", { name: "Uncertain Submissions, 1" })).length).toBeGreaterThan(0)
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Set up Job Assistant" })).not.toBeInTheDocument())
+    expect(screen.queryByText("Setup is done. Nothing needs you right now.")).not.toBeInTheDocument()
   })
 })
 

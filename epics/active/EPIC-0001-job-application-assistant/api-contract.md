@@ -1,6 +1,6 @@
 # EPIC-0001 API contract handoff, slices 1 to 4
 
-Owner: Backend Engineer. Version `v1.6.1`. Source of truth for types and schemas: `packages/contracts` (`@job-assistant/contracts`). Import constants and schemas from that package; do not retype them.
+Owner: Backend Engineer. Version `v1.7.0`. Source of truth for types and schemas: `packages/contracts` (`@job-assistant/contracts`). Import constants and schemas from that package; do not retype them.
 
 Scope: slice 1 (health, Google sign-in, session, logout, global auth rule), slice 2 (AI provider approval, Career Profile, Approved Answers, salary answers, work authorization), slice 3 (Job Sources, the employer list, discovery, pasted links, Eligibility, Match and ranking) and slice 4 (Applications in the prepared state, Tailored Documents, contact details). Every /v1 endpoint follows the rules in "Authentication" and "Error format".
 
@@ -536,6 +536,32 @@ Schemas: `packages/contracts/src/submission.ts`. Every route needs the session; 
 - Pre-submit and post-submit evidence (snapshot and screenshot files) are recorded server-side; the API exposes the parsed `evidence` only.
 - Form agent: when an AI provider is approved, a required free question with no matching Approved Answer may be filled by the form agent with an Approved Answer chosen by key; a field it leaves empty is `missing_approved_answer`, and an agent that runs out of steps or time gives `automation_incomplete` with `blockedSubReason: budget`.
 
+#### Activation Gate samples, dashboard counts, sample form answers (v1.7.0)
+
+FE5-B1. Schemas: `packages/contracts/src/submission.ts`.
+
+##### `POST /v1/samples/prepare`
+- Before the gate passes, makes eligible, strong-Match, ranked, automatic-mode Applications with ready documents into samples awaiting review, best-ranked first (the shared ranking), one per company, skipping recorded existing applications and any company with another active or sampled Application. Adds only as many as five still needs, counting samples that count, samples awaiting review and approved samples still in flight. Serialised: two calls at once add the needed samples once. The worker's 09:00 `submission.daily` job runs the same step first.
+- **Success:** `200 PrepareSamplesResult` `{ created, stoppedBy: gate_passed | paused | career_profile_not_approved | no_candidates | null }`. `no_candidates`: fewer eligible Applications than needed (`C-EMPTY-1`). **Errors:** `401`, `403 csrf_invalid`.
+- `POST /v1/applications/{id}/sample` stays for a single Application.
+
+##### `GET /v1/samples?state=awaiting_review|approved|rejected`
+- One request per tab (design F2 step 2). **Success:** `200 SamplesResponse` `{ rows: [{ application: ApplicationSummary, submission: Submission, applicationSystem, match: { coveredCount, totalCount } | null, unverifiedLabels: RuleName[] }] }`, last change first, at most 500. Helper `samplesPath(state)`. **Errors:** `400 bad_request` (missing or unknown `state`), `401`.
+
+##### `GET /v1/submissions/summary`
+- Home's Needs you list and the sidebar badges in one request (replaces the per-Application `…/submission` reads). **Success:** `200 SubmissionSummary` `{ samples: { awaitingReview, approved, rejected }, blocked (excludes same-company holds), held, uncertain }`. **Errors:** `401`.
+
+##### `GET /v1/applications/{id}/form-answers`
+- What the form will receive (AC 2.1, `C-SAMPLE-14`..`17`). The worker reads a sample's form once without filling or clicking, and stores only its controls (label, kind, required, options). The api plans the answers from those controls with the same backend answer assignment the submission uses, from the Candidate's current Approved Answers, salary answers and settings, so adding an Approved Answer changes the plan without a new read.
+- **Success:** `200 FormAnswersResponse` `{ available, readAt, answers: [{ question, source, value, redacted, blockedReason }] }`, in form order. `available: false` with `answers: []` until the form was read (no browser, or not read yet). `source`: `approved_answer_standard | approved_answer_custom | approved_answer_skill | approved_answer_sensitive | salary_gross_policy | salary_current | settings_contact | settings_location | settings_work_authorization | rule_sponsorship | document_resume | document_cover_letter | missing`. `value` is null for documents, for `missing`, and when `redacted` (every sensitive answer: the value never leaves the backend, `C-SAMPLE-16`). `missing` rows carry the Blocked reason they would get (`missing_approved_answer`, `declaration`, `assessment`, `personal_data_request`): show "No Approved Answer" and `C-SAMPLE-8` for `missing_approved_answer`. Optional questions with no answer are not listed because nothing is filled into them. An empty `answers` with `available: true` is `C-SAMPLE-17`.
+- **Errors:** `404 not_found`, `401`.
+
+##### New `Submission` fields
+- `blockedQuestion`: with `blockedReason: missing_approved_answer`, the question exactly as the form asked it (pre-fill the Custom question, `C-BLOCK-1`); null for every other reason. Cleared when the Application is queued again.
+- `markedNotSubmittedAt`: when the Candidate last marked an Uncertain Submission not submitted (`C-UNC-6`, `C-UNC-10`, `C-SAMPLE-12`).
+- `declinedAt`: when the same-company review was declined; a second decline keeps the first date (`C-BLOCK-12a`, `C-BLOCK-12d`, `C-BLOCK-13`).
+- Applications that changed before v1.7.0 have these as null.
+
 ### Every other `/v1` route (later slices)
 
 - **Auth required:** yes, enforced by a global guard. A new controller is protected without opting in; only `@Public()` opts out.
@@ -583,3 +609,4 @@ This closes the two contract gaps in `design-spec.r1.md` F0: the start URL and h
 | v1.5.1 | 2026-10-19 | Slice 4 repair wave 1. `ApplicationSummary.failure` gains `storage_error` (F-QA4-01: a file-system failure is no longer reported as `provider_error`) and `interrupted` (F-QA4-02: an Application left in `generating` by an api restart is reset to `documents_failed` at startup, so it can be generated again). No endpoint or error-code change. The web keeps its own `DocumentFailure` union, so it needs the two values and copy (designer: F-QA4-04). |
 | v1.6.0 | 2026-10-20 | Slice 5. Added `GET /v1/submission/status`, `PUT /v1/submission/automatic`, `GET /v1/applications/{id}/submission`, sample make/approve/reject, queue, mark-confirmed, mark-not-submitted, manual-complete, same-company approve/decline, existing applications list/add/complete. Ten new error codes (`reason_empty`, four `existing_application_*_empty`, `gate_requirements_unmet`, `not_a_sample`, `application_state_conflict`, `automation_incomplete_not_requeueable`, `posting_declined`). `coverLetterStatus` now reports `uploaded`/`no_field`. Additive, but exhaustive maps over `ApiErrorCode` must add the ten codes. |
 | v1.6.1 | 2026-10-20 | Slice 5 backend attempt 2. Added `GET /v1/submissions?view=blocked\|uncertain\|held\|attention` (rows of `ApplicationSummary` + `Submission`), so the Blocked, Uncertain and same-company lists need one request. `blockedSubReason: budget` is now produced (form agent). No error-code change; additive. |
+| v1.7.0 | 2026-10-20 | Slice 5 repair FE5-B1. Added `POST /v1/samples/prepare`, `GET /v1/samples?state=…`, `GET /v1/submissions/summary`, `GET /v1/applications/{id}/form-answers`; `Submission` gains `blockedQuestion`, `markedNotSubmittedAt`, `declinedAt` (required in the strict schema, so web fixtures that build a `Submission` must add them). No error-code change. The worker's daily job now prepares samples and reads their forms. |

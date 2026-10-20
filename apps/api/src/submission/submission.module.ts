@@ -5,6 +5,9 @@ import type { BrowserConfig } from "../worker/worker.config.js"
 import { createPlaywrightFormSessions } from "./browser/create-form-sessions.js"
 import { FormAgentRunner } from "./form-agent/form-agent-runner.js"
 import { FORM_SESSION_FACTORY, unavailableFormSessions } from "./form-session.js"
+import { SampleController } from "./sample.controller.js"
+import { SampleRepository } from "./sample.repository.js"
+import { SampleService } from "./sample.service.js"
 import { SubmissionController } from "./submission.controller.js"
 import { SubmissionRepository } from "./submission.repository.js"
 import { SubmissionService } from "./submission.service.js"
@@ -17,8 +20,8 @@ import { SubmissionStateService } from "./submission-state.service.js"
  */
 @Module({
   imports: [AiModule],
-  controllers: [SubmissionController],
-  providers: [SubmissionRepository, SubmissionService, FormAgentRunner, SubmissionStateService, { provide: FORM_SESSION_FACTORY, useValue: unavailableFormSessions }],
+  controllers: [SubmissionController, SampleController],
+  providers: [SubmissionRepository, SubmissionService, FormAgentRunner, SubmissionStateService, SampleRepository, SampleService, { provide: FORM_SESSION_FACTORY, useValue: unavailableFormSessions }],
   exports: [SubmissionService],
 })
 export class SubmissionModule {}
@@ -39,9 +42,11 @@ export class SubmissionWorkerModule {
         SubmissionRepository,
         SubmissionService,
         FormAgentRunner,
+        SampleRepository,
+        SampleService,
         { provide: FORM_SESSION_FACTORY, useFactory: () => (browser ? createPlaywrightFormSessions(browser) : unavailableFormSessions) },
       ],
-      exports: [SubmissionService],
+      exports: [SubmissionService, SampleService],
     }
   }
 }
