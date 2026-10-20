@@ -17,6 +17,7 @@ import {
 import { type Selectable, sql } from "kysely"
 
 import type { ApplicationTable, ExistingApplicationTable } from "../db/schema.js"
+import { normaliseApplicationUrl } from "../discovery/application-url.js"
 import { summaryOf } from "../documents/documents.service.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
@@ -262,7 +263,17 @@ export class SubmissionStateService {
       if (row.submission_state !== "blocked" || row.blocked_reason !== "same_company_review") throw new ApiException("application_state_conflict")
       await trx
         .updateTable("application")
-        .set({ submission_state: "queued", submission_kind: "automatic", blocked_reason: null, blocked_detail: null, blocked_question: null, blocked_at: null, updated_at: this.clock.now() })
+        .set({
+          submission_state: "queued",
+          submission_kind: "automatic",
+          blocked_reason: null,
+          blocked_detail: null,
+          blocked_question: null,
+          blocked_at: null,
+          // CR5-04: the claim reads this and skips the same-company check for this Application only.
+          same_company_approved_at: this.clock.now(),
+          updated_at: this.clock.now(),
+        })
         .where("id", "=", id)
         .execute()
     })
@@ -303,13 +314,15 @@ export class SubmissionStateService {
   async addExistingApplication(request: CreateExistingApplicationRequest): Promise<{ created: boolean; application: ExistingApplication }> {
     const company = request.company.trim()
     const roleTitle = request.roleTitle.trim()
-    const applicationUrl = request.applicationUrl.trim()
+    const typedUrl = request.applicationUrl.trim()
     const appliedOn = request.appliedOn.trim()
     if (company === "") throw new ApiException("existing_application_company_empty")
     if (roleTitle === "") throw new ApiException("existing_application_role_empty")
-    if (applicationUrl === "") throw new ApiException("existing_application_url_empty")
+    if (typedUrl === "") throw new ApiException("existing_application_url_empty")
     if (appliedOn === "") throw new ApiException("existing_application_date_empty")
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(appliedOn) || Number.isNaN(Date.parse(appliedOn)) || !/^https?:\/\//i.test(applicationUrl)) throw new ApiException("bad_request")
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(appliedOn) || Number.isNaN(Date.parse(appliedOn)) || !/^https?:\/\//i.test(typedUrl)) throw new ApiException("bad_request")
+    // CR5-05: the same normalisation postings use, so a copied link with a trailing slash or tracking parameter still matches.
+    const applicationUrl = normaliseApplicationUrl(typedUrl)
     const requisitionId = request.requisitionId?.trim() || null
     const inserted = await this.db
       .insertInto("existing_application")

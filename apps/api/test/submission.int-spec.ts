@@ -18,6 +18,7 @@ import { sql } from "kysely"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { createDatabase } from "../src/db/create-database.js"
+import { normaliseExistingApplicationUrls } from "../src/db/migrations/0008-submission-repair.js"
 import { SampleSubmissionRunner } from "../src/submission/sample-submission-runner.js"
 import { SubmissionRepository, COMPANY_LOCK_NAMESPACE, companyLockKey } from "../src/submission/submission.repository.js"
 import { SubmissionService } from "../src/submission/submission.service.js"
@@ -258,6 +259,23 @@ describe("no evidence, CAPTCHA after submit, click errors (AC 6.14)", () => {
     expect(await app.get(SubmissionRepository).recoverInterrupted(new Date())).toBe(2)
     expect((await row(a.id)).submission_state).toBe("uncertain")
     expect((await row(b.id)).submission_state).toBe("uncertain")
+  })
+
+  it("CR5-06: crash recovery of the fifth counting sample passes the gate in the same transaction", async () => {
+    await database.db.insertInto("career_profile_version").values({ version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: "[]", created_at: new Date(), approved_at: new Date() }).execute()
+    await database.db.updateTable("activation_state").set({ existing_applications_completed_at: new Date() }).execute()
+    for (let index = 0; index < 4; index += 1) {
+      const { id } = await readyApplication(`Counted ${index}`)
+      await database.db.updateTable("application").set({ sample_state: "approved", submission_kind: "sample", submission_state: "confirmed", sample_counts: true }).where("id", "=", id).execute()
+    }
+    const fifth = await readyApplication("Fifth Co")
+    await database.db.updateTable("application").set({ sample_state: "approved", submission_kind: "sample", submission_state: "submitting", attempt_id: randomUUID(), submit_clicked_at: new Date() }).where("id", "=", fifth.id).execute()
+    const at = new Date("2026-10-21T08:00:00.000Z")
+    expect(await app.get(SubmissionRepository).recoverInterrupted(at)).toBe(1)
+    expect(await row(fifth.id)).toMatchObject({ submission_state: "uncertain", sample_counts: true })
+    const activation = await database.db.selectFrom("activation_state").selectAll().executeTakeFirstOrThrow()
+    expect(activation.gate_passed_at?.toISOString()).toBe(at.toISOString())
+    expect(activation.automatic_enabled).toBe(false)
   })
 
   it("the database refuses 'submitting' without a click time", async () => {
@@ -566,6 +584,109 @@ describe("daily cap, duplicates and same company (daily-cap-and-duplicates.featu
     const again = submissionSchema.parse((await candidate.post(`/v1/applications/${second.id}/same-company/decline`).send({ reason: "Other" }).expect(200)).body)
     expect(again).toMatchObject({ state: "declined", declinedReason: "Already talking to them" })
     expect((await candidate.post(`/v1/applications/${second.id}/same-company/approve`).expect(409)).body.error.code).toBe("posting_declined")
+  })
+
+  it("CR5-04: approving a same-company hold lets the next attempt claim and submit it once; the approval is recorded", async () => {
+    await passGate()
+    const first = await queued("Acme Payments")
+    expect(await service().submit(first.id, "automatic")).toEqual({ result: "confirmed" })
+    const second = await queued("Acme Payments")
+    expect(await service().submit(second.id, "automatic")).toEqual({ result: "blocked" })
+    clock.set("2026-10-20T10:00:00.000Z")
+    expect(submissionSchema.parse((await candidate.post(`/v1/applications/${second.id}/same-company/approve`).expect(200)).body)).toMatchObject({ state: "queued" })
+    expect((await row(second.id)).same_company_approved_at?.toISOString()).toBe("2026-10-20T10:00:00.000Z")
+    expect(await service().submit(second.id, "automatic")).toEqual({ result: "confirmed" })
+    expect(forms.clicks).toHaveLength(2)
+    expect(await row(second.id)).toMatchObject({ submission_state: "confirmed", blocked_reason: null })
+    // The approval belongs to that Application only: a third posting at Acme is still held.
+    const third = await queued("Acme Payments")
+    expect(await service().submit(third.id, "automatic")).toEqual({ result: "blocked" })
+    expect((await row(third.id)).blocked_reason).toBe("same_company_review")
+    expect(forms.clicks).toHaveLength(2)
+  })
+
+  it("CR5-04: an approved hold still obeys every other rule (duplicate requisition refuses)", async () => {
+    await passGate()
+    const first = await queued("Acme Payments")
+    expect(await service().submit(first.id, "automatic")).toEqual({ result: "confirmed" })
+    const second = await queued("Acme Payments")
+    expect(await service().submit(second.id, "automatic")).toEqual({ result: "blocked" })
+    await candidate.post(`/v1/applications/${second.id}/same-company/approve`).expect(200)
+    await candidate.post("/v1/existing-applications").send({ company: "Acme Payments", roleTitle: "Frontend Lead", applicationUrl: second.url, requisitionId: second.requisition, appliedOn: "2026-09-30" }).expect(201)
+    expect(await service().submit(second.id, "automatic")).toEqual({ result: "refused", refusal: "duplicate" })
+    expect(forms.clicks).toHaveLength(1)
+  })
+
+  it("CR5-04: a declined hold stays declined and records no approval", async () => {
+    await passGate()
+    const first = await queued("Acme Payments")
+    expect(await service().submit(first.id, "automatic")).toEqual({ result: "confirmed" })
+    const second = await queued("Acme Payments")
+    expect(await service().submit(second.id, "automatic")).toEqual({ result: "blocked" })
+    await candidate.post(`/v1/applications/${second.id}/same-company/decline`).send({ reason: "Already talking to them" }).expect(200)
+    expect((await candidate.post(`/v1/applications/${second.id}/same-company/approve`).expect(409)).body.error.code).toBe("posting_declined")
+    expect(await row(second.id)).toMatchObject({ submission_state: "declined", same_company_approved_at: null })
+    expect(await service().submit(second.id, "automatic")).toEqual({ result: "refused", refusal: "not_claimable" })
+    expect(forms.clicks).toHaveLength(1)
+  })
+
+  describe("CR5-05: existing applications match postings on the normalised application URL", () => {
+    const GREENHOUSE = "https://boards.greenhouse.io/acmepayments/jobs/4471002"
+    const LEVER = "https://jobs.lever.co/globex/7f3c2a1e-9b8d-4c6e-a1f0-2d3e4b5c6a7f"
+    const ASHBY = "https://jobs.ashbyhq.com/hooli/0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0"
+
+    async function queuedAt(url: string, requisition: string) {
+      const application = await queued(`Co ${randomUUID().slice(0, 6)}`)
+      await database.db.updateTable("job_posting").set({ application_url: url, apply_url: url, requisition_id: requisition }).where("application_url", "=", application.url).execute()
+      await database.db.updateTable("application").set({ application_url: url, requisition_id: requisition }).where("id", "=", application.id).execute()
+      return application.id
+    }
+
+    it.each([
+      ["trailing slash", GREENHOUSE, `${GREENHOUSE}/`],
+      ["gh_src tracking parameter", GREENHOUSE, `${GREENHOUSE}?gh_src=abc123`],
+      ["upper-case host, www and fragment", GREENHOUSE, "https://WWW.Boards.Greenhouse.IO/acmepayments/jobs/4471002#app"],
+      ["utm parameters and /apply", GREENHOUSE, `${GREENHOUSE}/apply?utm_source=linkedin&utm_medium=social`],
+      ["Lever /apply with lever-source", LEVER, `${LEVER}/apply?lever-source=LinkedIn`],
+      ["Lever upper-case host and trailing slash", LEVER, "https://JOBS.LEVER.CO/globex/7f3c2a1e-9b8d-4c6e-a1f0-2d3e4b5c6a7f/"],
+      ["Ashby /application with utm", ASHBY, `${ASHBY}?utm_source=remoteok`],
+      ["Ashby http and trailing slash", ASHBY, "http://jobs.ashbyhq.com/hooli/0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0/"],
+    ])("%s: a typed URL is recorded normalised and refuses the queued posting", async (_name, postingUrl, typed) => {
+      await passGate()
+      const id = await queuedAt(postingUrl, "REQ-9")
+      const created = (await candidate.post("/v1/existing-applications").send({ company: "Typed Co", roleTitle: "Frontend Lead", applicationUrl: typed, requisitionId: "REQ-9", appliedOn: "2026-09-30" }).expect(201)).body
+      expect(created.application.applicationUrl).toBe(postingUrl)
+      expect(await app.get(SubmissionRepository).isExistingApplication(database.db, postingUrl, "REQ-9")).toBe(true)
+      // The claim is where the duplicate rule runs; the in-process fake form serves only the Greenhouse host, so Lever and Ashby are checked there.
+      expect(await app.get(SubmissionRepository).claim(id, "automatic", "2026-10-20", new Date())).toEqual({ refused: "duplicate" })
+      if (new URL(postingUrl).hostname === APPLY_HOST) expect(await service().submit(id, "automatic")).toEqual({ result: "refused", refusal: "duplicate" })
+      expect(forms.clicks).toEqual([])
+    })
+
+    it("two spellings of one link keep one record", async () => {
+      const base = { company: "Globex", roleTitle: "Frontend Lead", requisitionId: null, appliedOn: "2026-09-30" }
+      await candidate.post("/v1/existing-applications").send({ ...base, applicationUrl: LEVER }).expect(201)
+      expect((await candidate.post("/v1/existing-applications").send({ ...base, applicationUrl: `${LEVER}/?lever-source=x` }).expect(200)).body.created).toBe(false)
+      expect((await candidate.get("/v1/existing-applications").expect(200)).body.applications).toHaveLength(1)
+    })
+
+    it("migration 0008 normalises rows written before it and keeps the earliest of two spellings", async () => {
+      const at = (iso: string) => new Date(iso)
+      await database.db.insertInto("existing_application").values([
+        { id: randomUUID(), company: "Old", role_title: "x", application_url: `${GREENHOUSE}/?gh_src=old`, requisition_id: "REQ-1", applied_on: "2026-09-01", created_at: at("2026-10-01T00:00:00Z") },
+        { id: randomUUID(), company: "Old again", role_title: "x", application_url: `https://WWW.boards.greenhouse.io/acmepayments/jobs/4471002#x`, requisition_id: "REQ-1", applied_on: "2026-09-02", created_at: at("2026-10-02T00:00:00Z") },
+        { id: randomUUID(), company: "Lever", role_title: "x", application_url: `${LEVER}/apply?lever-source=x`, requisition_id: null, applied_on: "2026-09-03", created_at: at("2026-10-03T00:00:00Z") },
+        { id: randomUUID(), company: "Not a URL", role_title: "x", application_url: "not a url", requisition_id: null, applied_on: "2026-09-04", created_at: at("2026-10-04T00:00:00Z") },
+      ]).execute()
+      await normaliseExistingApplicationUrls(database.db as never)
+      const rows = await database.db.selectFrom("existing_application").select(["company", "application_url", "requisition_id"]).orderBy("created_at").execute()
+      expect(rows).toEqual([
+        { company: "Old", application_url: GREENHOUSE, requisition_id: "REQ-1" },
+        { company: "Lever", application_url: LEVER, requisition_id: null },
+        { company: "Not a URL", application_url: "not a url", requisition_id: null },
+      ])
+      expect(await app.get(SubmissionRepository).isExistingApplication(database.db, `${GREENHOUSE}/`, "REQ-1")).toBe(true)
+    })
   })
 
   it("existing applications: missing fields are refused with the exact messages, duplicates keep one record", async () => {

@@ -5,6 +5,7 @@ import { type Kysely, type Transaction, sql } from "kysely"
 
 import { DATABASE } from "../db/database.module.js"
 import type { BlockedReason, BlockedSubReason, Database, EvidenceKind } from "../db/schema.js"
+import { normaliseApplicationUrl } from "../discovery/application-url.js"
 import type { AnswerSources } from "./answer-assignment.js"
 import type { FormControl } from "./form-session.js"
 
@@ -114,7 +115,8 @@ export class SubmissionRepository {
       if (await this.isExistingApplication(trx, app.application_url, app.requisition_id)) return { refused: "duplicate" as const }
       // SEC-503: claims at one company run one at a time, so two can't both see "no other active Application".
       if (app.company !== null && app.company.trim() !== "") await sql`select pg_advisory_xact_lock(${COMPANY_LOCK_NAMESPACE}, ${companyLockKey(app.company)})`.execute(trx)
-      if (await this.hasOtherActiveAtCompany(trx, app.id, app.company)) return { refused: "same_company" as const }
+      // CR5-04: the Candidate approved this Application's same-company hold; every other rule still applies.
+      if (app.same_company_approved_at === null && (await this.hasOtherActiveAtCompany(trx, app.id, app.company))) return { refused: "same_company" as const }
       if (kind === "automatic") {
         await trx.insertInto("submission_day").values({ wat_day: day }).onConflict((oc) => oc.column("wat_day").doNothing()).execute()
         await sql`select wat_day from submission_day where wat_day = ${day}::date for update`.execute(trx)
@@ -158,11 +160,12 @@ export class SubmissionRepository {
     return this.automaticCount(this.db, day)
   }
 
+  /** CR5-05: stored URLs are normalised on write (and by migration 0008), so the lookup normalises its side the same way. */
   async isExistingApplication(db: Db, applicationUrl: string, requisitionId: string): Promise<boolean> {
     const row = await db
       .selectFrom("existing_application")
       .select("id")
-      .where("application_url", "=", applicationUrl)
+      .where("application_url", "=", normaliseApplicationUrl(applicationUrl))
       .where((eb) => eb.or([eb("requisition_id", "=", requisitionId), eb("requisition_id", "is", null)]))
       .executeTakeFirst()
     return row !== undefined
@@ -350,10 +353,15 @@ export class SubmissionRepository {
         .where("submission_state", "in", ["submit_claimed", "submitting"])
         .returning(["id", "submission_kind"])
         .execute()
+      let sampleRecovered = false
       for (const row of rows) {
         await this.outbox(trx, row.id, "uncertain", at)
-        if (row.submission_kind === "sample") await trx.updateTable("application").set({ sample_counts: true }).where("id", "=", row.id).execute()
+        if (row.submission_kind !== "sample") continue
+        await trx.updateTable("application").set({ sample_counts: true }).where("id", "=", row.id).execute()
+        sampleRecovered = true
       }
+      // CR5-06: a recovered sample counts, so the gate is re-evaluated as `finish` does.
+      if (sampleRecovered) await this.passGateIfReady(trx, at)
       return rows.length
     })
   }

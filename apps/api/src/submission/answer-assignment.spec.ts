@@ -34,6 +34,98 @@ describe("location, work authorization and sponsorship (AC 6.11, submission.feat
   })
 })
 
+describe("work authorization before sponsorship (CR5-01, CR5-02; AC 6.11)", () => {
+  // Real-world phrasings from Greenhouse, Lever and Ashby forms. Setting: "none outside Nigeria".
+  const MISSING = "missing_approved_answer"
+  it.each([
+    // Combined authorization + "without sponsorship": answered from authorization.
+    ["Are you legally authorized to work in the United States without sponsorship?", "No"],
+    ["Are you authorized to work in the US without visa sponsorship?", "No"],
+    ["Can you work in the UK without requiring sponsorship?", "No"],
+    ["Are you legally authorized to work in the country in which this job is located without the need for visa sponsorship? (United States)", "No"],
+    ["Are you currently eligible to work in Canada without employer sponsorship?", "No"],
+    ["Are you able to work in Germany without a visa or sponsorship?", "No"],
+    ["Are you authorized to work in Nigeria without sponsorship?", "Yes"],
+    ["Are You Legally Authorized To Work In The United States Without Sponsorship?", "No"],
+    // Authorization only.
+    ["Are you legally authorized to work in the United States?", "No"],
+    ["Are you authorized to work lawfully in the United Kingdom?", "No"],
+    ["Do you have the right to work in the UK?", "No"],
+    ["Do you have the legal right to work in the EU?", "No"],
+    ["Do you currently have the right to work in the European Union?", "No"],
+    ["Are you legally eligible to work in Australia?", "No"],
+    ["Do you hold a valid work permit for Switzerland?", "No"],
+    ["Are you authorized to work in any country other than Nigeria?", "No"],
+    ["Are you authorized to work outside of Nigeria?", "No"],
+    ["Are you legally permitted to work in Nigeria?", "Yes"],
+    ["Are you eligible to work in Nigeria?", "Yes"],
+    // Sponsorship need only: always Yes.
+    ["Will you now or in the future require sponsorship for employment visa status (e.g. H-1B visa status)?", "Yes"],
+    ["Will you now, or in the future, require sponsorship to work in the United States?", "Yes"],
+    ["Do you require visa sponsorship?", "Yes"],
+    ["Will you require Lyft to sponsor a visa for you to work in the US?", "Yes"],
+    ["Would you need visa sponsorship to work in Ireland?", "Yes"],
+    ["Visa sponsorship required?", "Yes"],
+    ["Will you require a work permit to work in Spain?", "Yes"],
+  ])("%s -> %s", (label, value) => {
+    expect(answerTo(label)).toMatchObject({ kind: "value", value })
+  })
+
+  it.each([
+    // Both questions in one label, negations, and missing or mixed countries: never guessed.
+    "Are you authorized to work in the US, or will you require sponsorship?",
+    "Are you authorized to work in the United States? Will you require sponsorship now or in the future?",
+    "Do you not require sponsorship to work in the US?",
+    "Please confirm you don't need visa sponsorship",
+    "Are you not authorized to work in the UK?",
+    "Are you legally authorized to work in the country where this role is based?",
+    "Are you authorized to work without sponsorship?",
+    "Are you authorized to work in Nigeria and the United Kingdom?",
+    "Do you require sponsorship to work in Nigeria?",
+  ])("%s blocks as Missing Approved Answer", (label) => {
+    expect(answerTo(label)).toMatchObject({ reason: MISSING, field: label })
+  })
+
+  it("an optional ambiguous question is left empty, not guessed", () => {
+    const result = assignAnswers([field("Are you authorized to work without sponsorship?", { required: false })], SOURCES)
+    expect(result).toMatchObject({ block: null, answers: [] })
+  })
+
+  it("an ambiguous authorization question is a hard block, never an agent leftover", () => {
+    const plan = planAnswers([field("Are you authorized to work in the US, or will you require sponsorship?")], { ...SOURCES, answers: [] })
+    expect(plan.leftovers).toEqual([])
+    expect(plan.block?.reason).toBe(MISSING)
+  })
+
+  it("a setting other than none outside Nigeria is not interpreted: non-Nigeria authorization blocks", () => {
+    const sources = { ...SOURCES, workAuthorization: "Nigeria and Canada" }
+    expect(answerTo("Are you authorized to work in Canada?", sources)).toMatchObject({ reason: MISSING })
+    expect(answerTo("Will you require visa sponsorship?", sources)).toMatchObject({ value: "Yes" })
+  })
+
+  it.each(["none outside Nigeria", "None outside Nigeria.", "Nigeria only", "Nigeria"])("setting %s means authorized only in Nigeria", (setting) => {
+    const sources = { ...SOURCES, workAuthorization: setting }
+    expect(answerTo("Are you authorized to work in Nigeria?", sources)).toMatchObject({ value: "Yes" })
+    expect(answerTo("Are you authorized to work in the UK?", sources)).toMatchObject({ value: "No" })
+  })
+})
+
+describe("location questions only (CR5-03)", () => {
+  it.each([
+    ["Location (City)", "Lagos, Nigeria"],
+    ["Current location", "Lagos, Nigeria"],
+    ["Location", "Lagos, Nigeria"],
+    ["Where are you based?", "Lagos, Nigeria"],
+    ["City of residence", "Lagos, Nigeria"],
+  ])("%s -> %s", (label, value) => {
+    expect(answerTo(label)).toMatchObject({ value })
+  })
+
+  it("a yes/no question that mentions an office location is not answered with the city", () => {
+    expect(answerTo("Are you able to work from our London office location?")).toMatchObject({ reason: "missing_approved_answer" })
+  })
+})
+
 describe("identity and contact from settings", () => {
   it.each([
     ["First name", "Ada"],

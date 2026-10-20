@@ -59,9 +59,7 @@ const NIGERIA = /\b(nigeria|nigerian)\b/
 const PERSONAL_DATA = /\b(bank|account number|iban|sort code|routing number|bvn|bank verification|nin\b|national identification|national id|social security|ssn|passport number|tax (id|number)|credit card|mother'?s maiden)\b/
 const DECLARATION = /\b(i certify|i declare|i hereby|sign below|signature|sign here|attest)\b/
 const ASSESSMENT = /\b(assessment|coding (exercise|challenge|test)|skills test|take-home|take home|exercise)\b/
-const SPONSORSHIP = /\bsponsor(ship)?\b/
-const AUTHORIZED = /\b(authori[sz]ed|eligible|legally (able|permitted)|right) to work\b/
-const LOCATION = /\b(where are you (currently )?(located|based)|current location|location|city of residence|where do you live)\b/
+const LOCATION = /^location\b|\b(where are you (currently )?(located|based)|current location|city of residence|where do you live)\b/
 const RESUME = /\b(resume|résumé|cv|curriculum vitae)\b/
 const COVER_LETTER = /\bcover letter\b/
 const FIRST_NAME = /\b(first|given) name\b/
@@ -220,8 +218,15 @@ export function answerFor(field: FormField, sources: AnswerSources): Outcome {
       field: field.label,
     }
   }
-  if (SPONSORSHIP.test(label)) return value("Yes", "rule_sponsorship")
-  if (AUTHORIZED.test(label)) return value(authorizedIn(label, sources.workAuthorization) ? "Yes" : "No", "settings_work_authorization")
+  const workQuestion = classifyWorkQuestion(label, sources.workAuthorization)
+  if (workQuestion === "sponsorship") return value("Yes", "rule_sponsorship")
+  if (workQuestion === "authorized") return value("Yes", "settings_work_authorization")
+  if (workQuestion === "not_authorized") return value("No", "settings_work_authorization")
+  if (workQuestion === "unclear") {
+    if (custom !== null) return value(custom, "approved_answer_custom")
+    // Hard block, never an agent leftover: a wrong answer here is a false legal statement.
+    return missing(askedFor)
+  }
   if (CURRENT_SALARY.test(label)) {
     if (sources.currentSalary) return value(salaryText(sources.currentSalary, " gross"), "salary_current")
     return missing("The form asks for your current salary and you haven't approved a current-salary answer.")
@@ -271,12 +276,47 @@ function customAnswer(label: string, answers: readonly ApprovedAnswerRecord[]): 
   return answers.find((item) => item.group === "custom" && normalise(item.question ?? "") === wanted)?.value ?? null
 }
 
-/** AC 6.11: "none outside Nigeria" means authorized only in Nigeria. */
-function authorizedIn(label: string, workAuthorization: string): boolean {
-  if (NIGERIA.test(label)) return true
-  const setting = normalise(workAuthorization)
-  if (setting === "none outside nigeria" || setting === "") return false
-  return false
+/**
+ * AC 6.11, CR5-01, CR5-02: work-authorization and sponsorship questions.
+ * Authorization is decided before sponsorship: a question about being able to
+ * work somewhere "without sponsorship" is an authorization question, answered
+ * from the setting. A question only about needing sponsorship is always "Yes".
+ * Anything that can't be classified safely (negations, two questions in one
+ * label, no named country, Nigeria mixed with another country, a setting the
+ * code can't read) is "unclear" and blocks; nothing is guessed.
+ */
+export type WorkQuestion = "authorized" | "not_authorized" | "sponsorship" | "unclear" | null
+
+const AUTHORIZATION = /\b(authori[sz]ed|eligible|legally (able|allowed|permitted)|permitted|(legal )?right) to (work|be employed)\b|\bauthori[sz]ed to work\b|\b(can|could) you (legally )?work in\b|\bable to (legally )?work in\b|\bhold an? (valid |current )?(work permit|work visa|work authori[sz]ation)\b|\bwork authori[sz]ation\b/
+const SPONSORSHIP = /\bsponsor(s|ed|ing|ship)?\b|\b(require|need|needs|requiring|needing)\b.*\b(work permit|work visa|visa)\b/
+const WITHOUT_SPONSORSHIP = /\bwithout (the need for |needing |requiring |any |a |an |employer |company |visa |or |future |current )*(sponsorship|sponsor|visa|work visa|work permit)\b/
+const NEGATION = /\b(not|never|no longer|neither|nor)\b|n't\b/
+const SECOND_QUESTION = /\?.*\S.*\?|\b(or|and) (will|would|do|does|are|have|can) you\b/
+const NIGERIA_EXCLUDED = /\b(other than|outside( of)?|except( for)?|besides|apart from|excluding|beyond) (the )?(federal republic of )?nigeria\b/
+const OTHER_PLACES = /\b(the )?(united states( of america)?|usa|u\.s\.a?\.?|united kingdom|u\.k\.|great britain|britain|england|scotland|wales|northern ireland|ireland|european union|europe|eea|schengen|canada|germany|france|spain|portugal|italy|netherlands|belgium|switzerland|austria|poland|sweden|norway|denmark|finland|australia|new zealand|singapore|india|japan|south africa|kenya|ghana|egypt|uae|united arab emirates|israel|brazil|mexico|any (other )?country)\b|\b(in|the) (us|uk|eu)\b|\b(us|uk|eu)\)|\((us|uk|eu)\b/
+
+export function classifyWorkQuestion(label: string, workAuthorization: string): WorkQuestion {
+  const authorization = AUTHORIZATION.test(label)
+  const sponsorship = SPONSORSHIP.test(label)
+  if (!authorization && !sponsorship) return null
+  if (NEGATION.test(label) || SECOND_QUESTION.test(label)) return "unclear"
+  const nigeria = NIGERIA.test(label)
+  const excluded = NIGERIA_EXCLUDED.test(label)
+  const elsewhere = OTHER_PLACES.test(label.replace(NIGERIA_EXCLUDED, " ")) || excluded
+  if (!authorization) {
+    // Sponsorship need is always "Yes", except where the label is about Nigeria itself.
+    return nigeria && !excluded ? "unclear" : "sponsorship"
+  }
+  if (sponsorship && !WITHOUT_SPONSORSHIP.test(label)) return "unclear"
+  if (!onlyNigeria(workAuthorization)) return "unclear"
+  if (nigeria && !excluded) return elsewhere ? "unclear" : "authorized"
+  return elsewhere ? "not_authorized" : "unclear"
+}
+
+/** The settings the code can read: authorized in Nigeria and nowhere else. Any other text blocks. */
+function onlyNigeria(workAuthorization: string): boolean {
+  const setting = normalise(workAuthorization).replace(/[.!]+$/, "")
+  return setting === "" || setting === "none outside nigeria" || setting === "nigeria" || setting === "nigeria only" || setting === "only nigeria"
 }
 
 /** The contact line that names a place: no digit, "@" or link. */

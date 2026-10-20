@@ -274,6 +274,8 @@ export interface ApplicationTable {
   declined_at: Generated<Date | null>
   marked_not_submitted_at: Generated<Date | null>
   blocked_question: Generated<string | null>
+  // Migration 0008 (CR5-04).
+  same_company_approved_at: Generated<Date | null>
 }
 
 export interface ApplicationFormReadTable {
