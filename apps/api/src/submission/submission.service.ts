@@ -58,8 +58,9 @@ const INCOMPLETE_DETAIL = {
  * browser call until `submitting` is committed. There is no retry path.
  *
  * Deterministic-first: code fills every field it can answer; only required
- * free questions with no matching Approved Answer go to the form agent, and
- * only when an AI provider is approved. A leftover the agent leaves empty
+ * free-text questions with no matching Approved Answer go to the form agent,
+ * only when SUBMISSION_FORM_AGENT_ENABLED=1 (off by default) and an AI provider
+ * is approved. Choice fields never go to the agent (repair wave 3, SEC-515). A leftover the agent leaves empty
  * blocks as Missing Approved Answer; an exhausted agent budget blocks with the
  * seventh reason's `budget` sub-reason.
  */

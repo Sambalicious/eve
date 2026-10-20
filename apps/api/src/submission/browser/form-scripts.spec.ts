@@ -70,6 +70,8 @@ describe("READ_FORM label check (SEC-513)", () => {
     expect(READ_FORM).toContain("labelCheck: checkOf(el, true)")
     // Scope 05d: name and id for the schema match and the SEC-514 identity check.
     expect(READ_FORM).toContain('fieldName: el.name || "", fieldId: el.id || ""')
+    // Repair wave 3: a text input that offers choices is marked, so the agent never fills it.
+    expect(READ_FORM).toMatch(/role[\s\S]*combobox[\s\S]*hasAttribute\("list"\)[\s\S]*aria-autocomplete[\s\S]*control\.combobox = true/)
     for (const flag of ["hidden_node", "interactive_role", "nested_control", "shadow", "pseudo_content", "offscreen_source", "aria_override", "opaque_content"]) expect(READ_FORM).toContain(`"${flag}"`)
     expect(() => new Function(`return (${READ_FORM})`)).not.toThrow()
   })

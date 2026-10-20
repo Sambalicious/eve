@@ -23,6 +23,14 @@ describe("parseWorkerConfig browser settings (ADR 0008)", () => {
     })
   })
 
+  it.each([[undefined], ["0"], [""], ["true"]])("SUBMISSION_FORM_AGENT_ENABLED=%j leaves the form agent off (repair wave 3)", (value) => {
+    expect(parseWorkerConfig({ ...BASE, ...(value === undefined ? {} : { SUBMISSION_FORM_AGENT_ENABLED: value }) }).formAgentEnabled).toBe(false)
+  })
+
+  it("SUBMISSION_FORM_AGENT_ENABLED=1 turns the form agent on", () => {
+    expect(parseWorkerConfig({ ...BASE, SUBMISSION_FORM_AGENT_ENABLED: "1" }).formAgentEnabled).toBe(true)
+  })
+
   it("refuses a browser URL other than an http URL", () => {
     expect(() => parseWorkerConfig({ ...BASE, SUBMISSION_BROWSER_ENABLED: "1", SUBMISSION_BROWSER_MCP_URL: "file:///etc/passwd" })).toThrow(/SUBMISSION_BROWSER_MCP_URL/)
   })

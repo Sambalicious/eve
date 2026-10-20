@@ -29,8 +29,10 @@ await db.query("update control_state set global_paused = false, cost_paused = fa
 await db.query(`insert into career_profile_version (version, status, source, resume_upload_id, sections, created_at, approved_at)
   values (1, 'approved', 'edit', null, '[]', now(), now()) on conflict do nothing`)
 
-// Scope 05d: the fixture Greenhouse host publishes no question schema, so the
-// sponsorship question is answered from the Candidate's exact Approved Answer.
+// The fixture Greenhouse host publishes no question schema, and a saved work
+// answer fills only a schema-matched field (late 705dede review), so the sample
+// pages are the "plain" variant with no work question. The saved answer stays
+// to show it is never used on a page-read field.
 const SPONSOR_Q = "Will you now or in the future require sponsorship for employment visa status?"
 await db.query(
   `insert into approved_answer (id, answer_group, topic, skill, question, answer_key, value, created_at, updated_at)
@@ -51,7 +53,7 @@ const api = async (method, path) => {
 async function sampleApplication(company) {
   const postingId = randomUUID()
   const id = randomUUID()
-  const url = `http://boards.greenhouse.fixture.test/${company}/jobs/confirmed`
+  const url = `http://boards.greenhouse.fixture.test/${company}/jobs/plain`
   await db.query(
     `insert into job_posting (id, application_url, requisition_id, apply_url, application_system, apply_mode, origin, title, company, posting_text, status, role_family, discovered_at, evaluated_at)
      values ($1, $2, $3, $2, 'greenhouse', 'automatic', 'employer_board', 'Senior Frontend Engineer', $4, 'Remote, open to Nigeria.', 'ranked', 'senior_frontend', now(), now())`,

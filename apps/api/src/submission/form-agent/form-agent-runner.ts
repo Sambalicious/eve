@@ -20,11 +20,18 @@ export class FormAgentRunner {
     @Inject(APP_CONFIG) private readonly config: SharedRuntimeConfig
   ) {}
 
+  /** Off unless SUBMISSION_FORM_AGENT_ENABLED=1: no approval read, no model call (repair wave 3, SEC-515). */
+  get enabled(): boolean {
+    return this.config.formAgentEnabled === true
+  }
+
   async available(): Promise<boolean> {
+    if (!this.enabled) return false
     return this.config.anthropic.readApiKey() !== undefined && (await this.approvals.findApproval()) !== undefined
   }
 
-  run(applicationId: string, input: Omit<FormAgentInput, "model">): Promise<FormAgentResult> {
+  async run(applicationId: string, input: Omit<FormAgentInput, "model">): Promise<FormAgentResult> {
+    if (!this.enabled) return { stop: "unavailable", assigned: [], hints: [] }
     const model: FormAgentModel = {
       next: (request) =>
         this.gateway.generateObject({

@@ -27,12 +27,14 @@ export const TEST_ANTHROPIC_MODEL = "claude-haiku-5-5"
 
 export function testConfig(
   databaseUrl: string,
-  overrides: Partial<Pick<AppConfig, "anthropic" | "resumeStorageDir" | "documentStorageDir">> = {}
+  overrides: Partial<Pick<AppConfig, "anthropic" | "resumeStorageDir" | "documentStorageDir" | "formAgentEnabled">> = {}
 ): AppConfig {
   return {
     anthropic: anthropicConfig(TEST_ANTHROPIC_KEY, TEST_ANTHROPIC_MODEL),
     resumeStorageDir: overrides.resumeStorageDir ?? "/nonexistent-resume-dir",
     documentStorageDir: overrides.documentStorageDir ?? "/nonexistent-document-dir",
+    // Off by default, as in compose; agent tests turn it on explicitly.
+    formAgentEnabled: false,
     ...overrides,
     nodeEnv: "test",
     host: "127.0.0.1",
@@ -53,7 +55,7 @@ export async function createTestApp(options: {
   databaseUrl: string
   clock: TestClock
   extraControllers?: Type[]
-  config?: Partial<Pick<AppConfig, "anthropic" | "resumeStorageDir" | "documentStorageDir">>
+  config?: Partial<Pick<AppConfig, "anthropic" | "resumeStorageDir" | "documentStorageDir" | "formAgentEnabled">>
   /** Slice 5: the browser seam. Defaults to no browser, as in the api process. */
   formSessions?: FormSessionFactory
   /** Scope 05d: the ATS question schema reader. Defaults to none; tests never reach a real ATS API. */

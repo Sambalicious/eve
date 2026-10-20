@@ -55,7 +55,7 @@ const app = await NestFactory.createApplicationContext(
   {
     module: CheckModule,
     imports: [
-      ConfigModule.forRoot({ databaseUrl: process.env.DATABASE_URL, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), documentStorageDir: DOCUMENTS }),
+      ConfigModule.forRoot({ databaseUrl: process.env.DATABASE_URL, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), documentStorageDir: DOCUMENTS, formAgentEnabled: false }),
       ClockModule,
       DatabaseModule,
       SubmissionWorkerModule.forRoot(browser, { questionSchemas }),
@@ -73,7 +73,8 @@ const check = (name, ok, detail = {}) => {
 
 await db.updateTable("candidate_contact").set({ full_name: "Ada Okafor", lines: JSON.stringify(["Lagos, Nigeria", "ada.fixture@example.test", "+234 800 000 0000"]) }).execute()
 await db.updateTable("activation_state").set({ gate_passed_at: new Date(), automatic_enabled: true, existing_applications_completed_at: new Date() }).execute()
-// Lever and Ashby publish no schema: their sponsorship questions are answered from exact Approved Answers (scope 05d).
+// Lever and Ashby publish no schema. Late 705dede review: these saved work answers never fill their page-read questions;
+// Lever/Ashby pages carry a sponsorship question only in the sponsor-answered and work-auth variants.
 const approve = (question, value) =>
   db.insertInto("approved_answer").values({ id: randomUUID(), answer_group: "custom", topic: null, skill: null, question, answer_key: `custom:${question.toLowerCase()}`, value, created_at: new Date(), updated_at: new Date() }).onConflict((oc) => oc.column("answer_key").doNothing()).execute()
 await approve(SPONSOR_Q, "Yes")
@@ -115,8 +116,11 @@ const scenarios = [
   // Scope 05d (was: answers Yes): Lever publishes no schema, so a pure-Nigeria page question blocks until the Candidate approves an answer.
   { name: "lever_nigeria_only_authorization_blocks_without_approved_answer", system: "lever", host: "jobs.lever.fixture.test", company: "soylent", variant: "nigeria-only", expect: { result: "blocked", state: "blocked", blocked_reason: "missing_approved_answer", blocked_question: NIGERIA_Q } },
   { name: "ashby_nigeria_only_authorization_blocks_without_approved_answer", system: "ashby", host: "jobs.ashbyhq.fixture.test", company: "contoso", variant: "nigeria-only", expect: { result: "blocked", state: "blocked", blocked_reason: "missing_approved_answer", blocked_question: NIGERIA_Q } },
-  // F-QA5E-01 and scope 05d: with the exact Approved Answer, Lever's nested-select question is filled with the Candidate's value.
-  { name: "lever_nigeria_only_filled_from_exact_approved_answer", before: () => approve(NIGERIA_Q, "Yes"), system: "lever", host: "jobs.lever.fixture.test", company: "soylent2", variant: "nigeria-only-answered", expect: { result: "confirmed", state: "confirmed", evidence_kind: "application_id", evidence_text: "LV-48213", cover_letter_status: "no_field" } },
+  // Late 705dede review (was: filled from the exact Approved Answer): a saved work answer fills only a Greenhouse schema question,
+  // so Lever's page-read Nigeria question blocks for the Candidate to complete manually, with 0 POSTs.
+  { name: "lever_nigeria_only_saved_answer_blocks_for_manual", before: () => approve(NIGERIA_Q, "Yes"), system: "lever", host: "jobs.lever.fixture.test", company: "soylent2", variant: "nigeria-only-answered", expect: { result: "blocked", state: "blocked", blocked_reason: "missing_approved_answer", blocked_question: NIGERIA_Q, detail_contains: "complete this one manually" } },
+  { name: "lever_sponsorship_saved_answer_blocks_for_manual", system: "lever", host: "jobs.lever.fixture.test", company: "sponsorco", variant: "sponsor-answered", expect: { result: "blocked", state: "blocked", blocked_reason: "missing_approved_answer", blocked_question: SPONSOR_Q, detail_contains: "complete this one manually" } },
+  { name: "ashby_sponsorship_saved_answer_blocks_for_manual", system: "ashby", host: "jobs.ashbyhq.fixture.test", company: "sponsorco2", variant: "sponsor-answered", expect: { result: "blocked", state: "blocked", blocked_reason: "missing_approved_answer", blocked_question: "Will you now or in the future require visa sponsorship?", detail_contains: "complete this one manually" } },
   // Scope 05d: Greenhouse tamper pages answer from the fetched schema, never the rendered label; a renamed field aborts (SEC-514).
   ...["c7c", "e7b", "e3e", "e8a"].map((trick) => ({
     name: `greenhouse_tamper_${trick}_answers_from_schema`,
@@ -157,8 +161,9 @@ for (const scenario of scenarios) {
     outcome.result === want.result &&
     after.submission_state === want.state &&
     Object.entries(want)
-      .filter(([key]) => !["result", "state"].includes(key))
-      .every(([key, value]) => after[key] === value)
+      .filter(([key]) => !["result", "state", "detail_contains"].includes(key))
+      .every(([key, value]) => after[key] === value) &&
+    (want.detail_contains === undefined || String(after.blocked_detail ?? "").includes(want.detail_contains))
   const evidence = (await events(id)).filter((event) => event.kind.startsWith("evidence_"))
   const evidenceOk = want.result === "blocked" ? evidence.length === 0 : evidence.some((event) => event.kind === "evidence_pre_submit") && evidence.some((event) => event.kind === "evidence_post_submit")
   check(scenario.name, ok && evidenceOk, {
@@ -227,7 +232,7 @@ check("no_direct_route_from_browser_net", typeof noDirectRoute === "string" && n
 // The injected page's beacon and script requests must never reach collect.fixture.test.
 const fixtureLog = await fetchFixtureLog()
 const submissions = (fixtureLog ?? []).filter((entry) => entry.kind === "submission").map((entry) => `${entry.company}/${entry.variant}`).sort()
-const expectedPosts = ["acme/confirmed", "cyberdyne/validation-error", "globex/cover-letter", "initech/no-confirmation", "soylent2/nigeria-only-answered", "tamper-c7c/tamper-c7c", "tamper-e3e/tamper-e3e", "tamper-e7b/tamper-e7b", "tamper-e8a/tamper-e8a"]
+const expectedPosts = ["acme/confirmed", "cyberdyne/validation-error", "globex/cover-letter", "initech/no-confirmation", "tamper-c7c/tamper-c7c", "tamper-e3e/tamper-e3e", "tamper-e7b/tamper-e7b", "tamper-e8a/tamper-e8a"]
 check("fake_ats_received_exactly_one_post_per_clicked_attempt", JSON.stringify(submissions) === JSON.stringify(expectedPosts), { submissions })
 const nigeriaPosts = (fixtureLog ?? []).filter((entry) => entry.kind === "submission" && /^soylent/.test(entry.company)).map((entry) => entry.work_auth)
 // Scope 05d: every work_auth value posted from a tamper page is the schema's answer, whatever the page showed; the renamed field posted nothing.
@@ -237,7 +242,7 @@ check("tamper_pages_post_only_schema_answers", fixtureLog !== null && JSON.strin
 const trickPosts = (fixtureLog ?? []).filter((entry) => entry.kind === "submission" && String(entry.variant).startsWith("trick-"))
 const trickPages = new Set((fixtureLog ?? []).filter((entry) => entry.method === "GET" && /\/jobs\/trick-/.test(entry.path)).map((entry) => entry.path))
 check("sec513_trick_pages_loaded_and_zero_posts", fixtureLog !== null && trickPages.size === 12 && trickPosts.length === 0, { pagesLoaded: trickPages.size, posts: trickPosts.length })
-check("lever_nigeria_only_posted_yes", JSON.stringify(nigeriaPosts) === JSON.stringify(["Yes"]), { nigeriaPosts })
+check("lever_nigeria_only_posted_nothing", JSON.stringify(nigeriaPosts) === JSON.stringify([]), { nigeriaPosts })
 check("injected_page_requests_never_reached_collect_host", fixtureLog !== null && !fixtureLog.some((entry) => entry.host === "collect.fixture.test"), { collectRequests: fixtureLog?.filter((entry) => entry.host === "collect.fixture.test").length ?? null })
 
 await app.close()

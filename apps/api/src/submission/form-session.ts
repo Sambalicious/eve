@@ -7,6 +7,8 @@ export type FormControl = Readonly<{
   kind: FieldKind
   required: boolean
   options?: readonly string[]
+  /** A text input that offers choices (role=combobox, a datalist, aria-autocomplete): never free text. */
+  combobox?: boolean
   labelCheck?: LabelCheck
   /** The control's name and id attributes (schema match, SEC-514 identity check). */
   fieldName?: string

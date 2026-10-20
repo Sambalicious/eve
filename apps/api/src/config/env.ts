@@ -30,6 +30,8 @@ const envSchema = z.object({
   RESUME_STORAGE_DIR: z.string().trim().min(1).default("/data/resumes"),
   /** Directory for rendered Tailored Documents. Created with 0700 if missing (slice 4). */
   DOCUMENT_STORAGE_DIR: z.string().trim().min(1).default("/data/documents"),
+  /** Repair wave 3 (SEC-515): the form agent is off unless this is exactly "1" (default "0"). */
+  SUBMISSION_FORM_AGENT_ENABLED: z.string().optional(),
 })
 
 export type AppConfig = Readonly<{
@@ -44,10 +46,12 @@ export type AppConfig = Readonly<{
   anthropic: AnthropicConfig
   resumeStorageDir: string
   documentStorageDir: string
+  /** Off by default: leftover required fields block as Missing Approved Answer and no model is called. */
+  formAgentEnabled: boolean
 }>
 
 /** The part of the config shared by the api and the worker: what ModelGateway and DatabaseModule read. */
-export type SharedRuntimeConfig = Pick<AppConfig, "databaseUrl" | "anthropic">
+export type SharedRuntimeConfig = Pick<AppConfig, "databaseUrl" | "anthropic"> & Readonly<{ formAgentEnabled?: boolean }>
 
 /**
  * The key is held in a closure, so serialising or logging the config never
@@ -94,5 +98,6 @@ export function parseConfig(env: Readonly<Record<string, string | undefined>>): 
     anthropic: anthropicConfig(parsed.ANTHROPIC_API_KEY, parsed.ANTHROPIC_MODEL),
     resumeStorageDir: parsed.RESUME_STORAGE_DIR,
     documentStorageDir: parsed.DOCUMENT_STORAGE_DIR,
+    formAgentEnabled: parsed.SUBMISSION_FORM_AGENT_ENABLED === "1",
   }
 }

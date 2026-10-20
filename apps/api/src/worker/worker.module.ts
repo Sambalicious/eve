@@ -18,7 +18,7 @@ import type { WorkerConfig } from "./worker.config.js"
  * Discovery's providers inject nothing else from APP_CONFIG.
  */
 function workerAppConfig(config: WorkerConfig): SharedRuntimeConfig & { documentStorageDir: string } {
-  return { databaseUrl: config.databaseUrl, anthropic: config.anthropic, documentStorageDir: config.documentStorageDir }
+  return { databaseUrl: config.databaseUrl, anthropic: config.anthropic, documentStorageDir: config.documentStorageDir, formAgentEnabled: config.formAgentEnabled === true }
 }
 
 /** The `worker` process: scheduled and queued jobs (slice 3: discovery and posting evaluation; slice 5: submission). */

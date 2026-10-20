@@ -21,6 +21,8 @@ export type FormField = Readonly<{
   fieldId?: string
   /** The employer's question as backend code fetched it from the ATS API, matched to this control by name or id. Never page text. */
   schemaQuestion?: SchemaQuestion
+  /** A text input that offers choices (role=combobox, a datalist, aria-autocomplete). Never free text (repair wave 3). */
+  combobox?: boolean
 }>
 
 /** One field of a question schema the ATS publishes (Greenhouse job board API `questions=true`). */
@@ -175,8 +177,11 @@ export function catalogValue(sources: AnswerSources, key: string): string | null
 export function isWorkAnswer(answer: ApprovedAnswerRecord): boolean {
   if (/work|author|sponsor|visa|permit|right_to/.test(answer.topic ?? "")) return true
   const question = answer.question ?? ""
-  return mentionsWork(question) || classifyWorkQuestion(question, "") !== null
+  return mentionsWork(question) || classifyWorkQuestion(question, "") !== null || SAVED_WORK_WORDING.test(normalise(stripIgnorable(question)))
 }
+
+/** SEC-515 residual wordings for the Candidate's own saved questions only (fail-safe: such an answer then fills only a schema question). */
+const SAVED_WORK_WORDING = /\b(right to (live and |reside and )?work|work rights|(eligible|eligibility) for employment|legally employable|take up employment|immigration|work pass|employment pass|residence permit)\b/
 
 function catalogRecords(sources: AnswerSources): ReadonlyArray<CatalogEntry & { value: string }> {
   return sources.answers.flatMap((answer, index) => {
@@ -226,6 +231,8 @@ export function answerFor(pageField: FormField, sources: AnswerSources): Outcome
     if (!field.required) return "skip"
     // SEC-515: a required field whose label says next to nothing is unclear; the agent never guesses what it asks.
     if (nearEmptyLabel(field.label)) return { reason: "missing_approved_answer", detail: askedFor, field: field.label }
+    // Repair wave 3: the agent fills free text only (and attaches documents); a choice field it could fill blocks now.
+    if (field.kind !== "file" && !isFreeTextField(field)) return { reason: "missing_approved_answer", detail: askedFor, field: field.label }
     return { leftover: { reason: "missing_approved_answer", detail: askedFor, field: field.label } }
   }
 
@@ -240,7 +247,13 @@ export function answerFor(pageField: FormField, sources: AnswerSources): Outcome
   if (ASSESSMENT.test(label)) {
     return { reason: "assessment", detail: `The form includes an assessment: "${field.label}". Only you can take it.`, field: field.label }
   }
-  const custom = customAnswer(field.label, sources.answers)
+  const customRecord = customAnswerRecord(field.label, sources.answers)
+  // Late review of 705dede (c7c/e7b): a saved work answer fills only a Greenhouse field matched to the
+  // API schema by name or id, whose schema text is the saved question. A page-read label never decides it.
+  if (customRecord && isWorkAnswer(customRecord) && !schema) {
+    return missing(`The form asks "${field.label}" (as shown on the page). Your saved work-authorization answer is used only on questions read from the employer's Greenhouse API, so complete this one manually. Nothing was entered.`)
+  }
+  const custom = customRecord?.value ?? null
   if (PERSONAL_DATA.test(label)) {
     if (custom !== null) return value(custom, "approved_answer_custom")
     return { reason: "personal_data_request", detail: `The form asks for "${field.label}", which a job application doesn't need. Nothing was entered.`, field: field.label }
@@ -289,7 +302,8 @@ export function answerFor(pageField: FormField, sources: AnswerSources): Outcome
   if (PHONE.test(label)) return nonEmpty(sources.contactLines.find((line) => /\d[\d\s()+-]{6,}\d/.test(line) && !/@/.test(line)), contact, missing, askedFor)
   if (LOCATION.test(label)) return nonEmpty(locationLine(sources.contactLines), (text) => value(text, "settings_location"), missing, askedFor)
   if (FULL_NAME.test(label)) return nonEmpty(sources.fullName, contact, missing, askedFor)
-  if (custom !== null) return value(custom, "approved_answer_custom")
+  // A work answer reaching here is on a schema-matched field whose schema text is its saved question; its identity is re-read before the click.
+  if (custom !== null) return customRecord && isWorkAnswer(customRecord) ? work(custom, "approved_answer_custom") : value(custom, "approved_answer_custom")
   const skill = SKILL_YEARS.exec(label)
   if (skill) {
     const name = normalise(skill[1] ?? skill[2] ?? "")
@@ -318,9 +332,24 @@ export function pageWorkQuestion(field: FormField): boolean {
   return [field.label, ...(field.labelCheck?.readings ?? [])].some((text) => mentionsWork(text))
 }
 
-/** SEC-515: fewer than three letters once invisible and punctuation characters are removed. */
+/** SEC-515, F-QA5I-01: fewer than two letters in any script (\p{L}) once invisible characters are removed. 姓名 is not near-empty. */
 function nearEmptyLabel(label: string): boolean {
-  return (stripIgnorable(label).match(/\p{L}/gu) ?? []).length < 3
+  return (stripIgnorable(label).match(/\p{L}/gu) ?? []).length < 2
+}
+
+/**
+ * Repair wave 3 (SEC-515): the only fields the form agent may fill. A plain
+ * text input or a textarea with no options. Choice, radio, checkbox, select,
+ * Yes/No and combobox fields are never free text, so they block as Missing
+ * Approved Answer when code and exact Approved Answers can't fill them.
+ */
+export function isFreeTextField(field: Pick<FormField, "kind" | "options" | "combobox">): boolean {
+  return (field.kind === "text" || field.kind === "textarea") && field.combobox !== true && (field.options ?? []).length === 0
+}
+
+/** Repair wave 3: a bare Yes/No-style value. The agent never types one, whatever the field. */
+export function isYesNoValue(value: string): boolean {
+  return /^(yes|no|y|n|true|false)$/.test(value.normalize("NFKC").toLowerCase().replace(/[\s.!]+/g, ""))
 }
 
 /** SEC-515: zero-width and other default-ignorable code points, removed before a label is classified. */
@@ -347,9 +376,9 @@ function nonEmpty(
 }
 
 /** AC 6.15: a custom question matches its Approved Answer case- and space-insensitively, and nothing else does. */
-function customAnswer(label: string, answers: readonly ApprovedAnswerRecord[]): string | null {
+function customAnswerRecord(label: string, answers: readonly ApprovedAnswerRecord[]): ApprovedAnswerRecord | null {
   const wanted = normalise(label)
-  return answers.find((item) => item.group === "custom" && normalise(item.question ?? "") === wanted)?.value ?? null
+  return answers.find((item) => item.group === "custom" && normalise(item.question ?? "") === wanted) ?? null
 }
 
 /**

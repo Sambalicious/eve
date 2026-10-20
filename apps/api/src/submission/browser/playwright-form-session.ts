@@ -233,6 +233,7 @@ function parseRawForm(value: unknown): RawForm {
           kind: control.kind as FormControl["kind"],
           required: control.required === true,
           ...(options ? { options } : {}),
+          ...(control.combobox === true ? { combobox: true } : {}),
           ...parseLabelCheck(control.labelCheck),
           // Identity only; a schemaQuestion the page wrote is never read.
           ...(typeof control.fieldName === "string" ? { fieldName: control.fieldName.slice(0, 200) } : {}),

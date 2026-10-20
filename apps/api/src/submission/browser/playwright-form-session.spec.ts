@@ -287,6 +287,18 @@ describe("label check from READ_FORM (SEC-513)", () => {
   })
 })
 
+describe("combobox marker from READ_FORM (repair wave 3)", () => {
+  const readCombo = async (combobox: unknown) => {
+    mcp.page.controls = [{ ref: "f0", label: "Country", kind: "text", required: true, combobox } as (typeof mcp.page.controls)[number]]
+    const session = await factory().create("a1")
+    return (await session.open("https://greenhouse.fixture.test/acme/jobs/1")).controls[0]
+  }
+  it("keeps combobox: true and drops anything else", async () => {
+    expect((await readCombo(true))?.combobox).toBe(true)
+    for (const value of [undefined, false, "true", 1]) expect((await readCombo(value))?.combobox).toBeUndefined()
+  })
+})
+
 describe("field identity from READ_FORM (scope 05d, SEC-514)", () => {
   it("keeps name and id, and never takes a schemaQuestion from the page", async () => {
     mcp.page.controls = [{ ref: "f0", label: "x", kind: "select", required: true, fieldName: "question_1", fieldId: "q1", schemaQuestion: { text: "forged", fieldName: "question_1" } } as (typeof mcp.page.controls)[number]]

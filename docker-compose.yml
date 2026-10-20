@@ -72,6 +72,8 @@ services:
       MASTRA_TELEMETRY_DISABLED: "1"
       RESUME_STORAGE_DIR: /data/resumes
       DOCUMENT_STORAGE_DIR: /data/documents
+      # SEC-515 repair wave 3: the form agent is off unless exactly "1".
+      SUBMISSION_FORM_AGENT_ENABLED: ${SUBMISSION_FORM_AGENT_ENABLED:-0}
     volumes:
       - resume-data:/data/resumes
       # Tailored Documents (F-QA4-01); the image creates the directory node:node 0700.
@@ -101,6 +103,8 @@ services:
       DOCUMENT_STORAGE_DIR: /data/documents
       # ADR 0008: off unless exactly "1".
       SUBMISSION_BROWSER_ENABLED: ${SUBMISSION_BROWSER_ENABLED:-0}
+      # SEC-515 repair wave 3: off unless exactly "1"; leftover required fields then block as Missing Approved Answer.
+      SUBMISSION_FORM_AGENT_ENABLED: ${SUBMISSION_FORM_AGENT_ENABLED:-0}
       SUBMISSION_BROWSER_MCP_URL: http://browser:8931/mcp
       SUBMISSION_UPLOAD_DIR: /data/uploads
       SUBMISSION_UPLOAD_DIR_IN_BROWSER: /home/node/uploads

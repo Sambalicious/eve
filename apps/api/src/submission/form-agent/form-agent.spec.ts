@@ -115,21 +115,22 @@ describe("runFormAgent", () => {
     expect(model.prompts.at(-1)).toContain("rejected")
   })
 
-  it("set_choice selects a radio option only when the backend value matches its label", async () => {
+  it("repair wave 3: set_choice never fills, even when the backend value matches an option", async () => {
     const session = new RecordingSession([RADIO])
     const model = new ScriptedModel([{ tool: "set_choice", field: "r7", answerKey: "A2" }, { tool: "set_choice", field: "r7", answerKey: "A4" }, { tool: "finish" }])
     const result = await run(session, model, RADIO)
-    expect(session.calls).toEqual(["fill:r7=No"])
-    expect(result.assigned).toEqual([{ ref: "r7", kind: "value", value: "No" }])
+    expect(session.calls).toEqual([])
+    expect(result.assigned).toEqual([])
+    expect(model.prompts[2]).toContain("r7: rejected, choice fields are answered only by you")
   })
 
-  it("search_options returns at most 10 option labels of a leftover select", async () => {
+  it("repair wave 3: search_options shows nothing for a select; the agent never sees its options", async () => {
     const many: FormControl = { ...PICK, options: Array.from({ length: 40 }, (_, i) => `Source ${i}`) }
     const session = new RecordingSession([many])
     const model = new ScriptedModel([{ tool: "search_options", field: "f6", query: "source" }, { tool: "finish" }])
     await run(session, model, many)
-    const reply = model.prompts.at(-1) ?? ""
-    expect((reply.match(/Source \d+/g) ?? []).length).toBe(10)
+    expect(model.prompts.join("\n")).not.toMatch(/Source \d+/)
+    expect(model.prompts.at(-1)).toContain("f6: rejected, no options")
   })
 
   it("an injected label cannot make the agent click, navigate or type its own text: no tool exists for it", async () => {
@@ -229,7 +230,58 @@ describe("work answers are never offered or filled by the agent (SEC-515)", () =
     const result = await runWork(session, model, HIDDEN, TEXT)
     expect(session.calls).toEqual([])
     expect(result.assigned).toEqual([])
-    expect(model.prompts[1]).toContain("h1: rejected, work answer")
+    expect(model.prompts[1]).toContain("h1: rejected, choice fields are answered only by you")
     expect(model.prompts[3]).toContain("h2: rejected, work answer")
+  })
+})
+
+describe("repair wave 3: the agent fills free text only (SEC-515 residual)", () => {
+  const YES: AnswerSources = {
+    ...SOURCES,
+    answers: [
+      ...SOURCES.answers,
+      { group: "custom", topic: null, skill: null, question: "Are you eligible for employment in Nigeria?", value: "Yes" },
+      { group: "custom", topic: null, skill: null, question: "Happy to work hybrid?", value: "Yes" },
+    ],
+  }
+  const YES_NO_SELECT: FormControl = { ref: "f10", label: "Please answer", kind: "select", required: true, options: ["Yes", "No"] }
+  const YES_NO_RADIO: FormControl = { ref: "r11", label: "Please answer", kind: "radio", required: true, options: ["Yes", "No"] }
+  const CHECK: FormControl = { ref: "f12", label: "Please confirm", kind: "checkbox", required: true }
+  const COMBO: FormControl = { ref: "f13", label: "Please answer", kind: "text", required: true, combobox: true }
+  const runYes = (session: FormSession, model: FormAgentModel, ...controls: FormControl[]) =>
+    runFormAgent({ session, model, sources: YES, leftovers: leftovers(...controls), documents: { resume: null, cover_letter: null }, isPaused: async () => false, pageText: "Are you authorized to work in the US?" })
+
+  it("a saved \"Yes\" never lands on a Yes/No, radio, checkbox or combobox field; free text still fills", async () => {
+    const session = new RecordingSession([WHY, YES_NO_SELECT, YES_NO_RADIO, CHECK, COMBO])
+    const model = new ScriptedModel([
+      { tool: "set_choice", field: "f10", answerKey: "A5" },
+      { tool: "set_choice", field: "r11", answerKey: "A6" },
+      { tool: "fill_fields", fills: [{ field: "f10", answerKey: "A5" }, { field: "r11", answerKey: "A6" }, { field: "f12", answerKey: "A4" }, { field: "f13", answerKey: "A5" }] },
+      { tool: "fill_fields", fills: [{ field: "f5", answerKey: "A2" }] },
+      { tool: "finish" },
+    ])
+    const result = await runYes(session, model, WHY, YES_NO_SELECT, YES_NO_RADIO, CHECK, COMBO)
+    expect(session.calls).toEqual(["fill:f5=I like shipping weekly."])
+    expect(result.assigned).toEqual([{ ref: "f5", kind: "value", value: "I like shipping weekly." }])
+    for (const ref of ["f10", "r11", "f12", "f13"]) expect(model.prompts[3]).toContain(`${ref}: rejected, choice fields are answered only by you`)
+  })
+
+  it("choice fields are left out of the form digest", async () => {
+    const model = new ScriptedModel([{ tool: "finish" }])
+    await runYes(new RecordingSession([WHY, YES_NO_SELECT, YES_NO_RADIO, CHECK, COMBO]), model, WHY, YES_NO_SELECT, YES_NO_RADIO, CHECK, COMBO)
+    const digest = /<form_digest>([\s\S]*?)<\/form_digest>/.exec(model.prompts[0] ?? "")?.[1] ?? ""
+    expect(digest).toContain("f5")
+    for (const ref of ["f10", "r11", "f12", "f13"]) expect(digest).not.toContain(ref)
+    expect(digest).not.toContain("options")
+  })
+
+  it("a Yes/No value is never typed into a free-text field", async () => {
+    const text: FormControl = { ref: "f14", label: "Anything else?", kind: "text", required: true }
+    const session = new RecordingSession([text])
+    const model = new ScriptedModel([{ tool: "fill_fields", fills: [{ field: "f14", answerKey: "A6" }] }, { tool: "finish" }])
+    const result = await runYes(session, model, text)
+    expect(session.calls).toEqual([])
+    expect(result.assigned).toEqual([])
+    expect(model.prompts[1]).toContain("f14: rejected, a Yes/No answer is never filled by the agent")
   })
 })

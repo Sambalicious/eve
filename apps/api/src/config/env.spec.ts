@@ -58,6 +58,14 @@ describe("parseConfig", () => {
     expect(config.anthropic.readApiKey()).toBeUndefined()
   })
 
+  it.each([[undefined], ["0"], [""], ["true"], ["yes"]])("SUBMISSION_FORM_AGENT_ENABLED=%j leaves the form agent off (repair wave 3)", (value) => {
+    expect(parseConfig({ ...validEnv, ...(value === undefined ? {} : { SUBMISSION_FORM_AGENT_ENABLED: value }) }).formAgentEnabled).toBe(false)
+  })
+
+  it("SUBMISSION_FORM_AGENT_ENABLED=1 turns the form agent on", () => {
+    expect(parseConfig({ ...validEnv, SUBMISSION_FORM_AGENT_ENABLED: "1" }).formAgentEnabled).toBe(true)
+  })
+
   it("never exposes the Anthropic key when the config is serialised or inspected", async () => {
     const key = "sk-ant-api03-SECRET-SENTINEL-1234567890"
     const config = parseConfig({ ...validEnv, ANTHROPIC_API_KEY: key })

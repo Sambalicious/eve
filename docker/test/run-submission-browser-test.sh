@@ -16,6 +16,12 @@ COMPOSE=(docker compose -p "$PROJECT" -f docker-compose.yml -f docker/test/compo
 cleanup() { "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 cleanup
+# SEC-515 repair wave 3: the form agent defaults to off in the api and the worker.
+for svc in api worker; do
+  agent=$(SUBMISSION_FORM_AGENT_ENABLED= "${COMPOSE[@]}" config --format json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s).services[process.argv[1]].environment.SUBMISSION_FORM_AGENT_ENABLED)))' "$svc")
+  if [ "$agent" != "0" ]; then echo "{\"check\":\"form_agent_default_off_$svc\",\"ok\":false,\"value\":\"$agent\"}"; exit 1; fi
+  echo "{\"check\":\"form_agent_default_off_$svc\",\"ok\":true}"
+done
 docker build -q -f apps/api/Dockerfile -t "$SUBMISSION_TEST_IMAGE" . >/dev/null
 "${COMPOSE[@]}" up -d postgres fake-ats egress browser
 status=0

@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 import type { GatewayFailure, GatewayResult } from "../../ai/model-gateway.js"
-import { type AnswerSources, type FieldAnswer, type Leftover, agentCatalog, catalogValue, isWorkAnswer } from "../answer-assignment.js"
+import { type AnswerSources, type FieldAnswer, type Leftover, agentCatalog, catalogValue, isFreeTextField, isWorkAnswer, isYesNoValue } from "../answer-assignment.js"
 import type { FormSession } from "../form-session.js"
 
 /**
@@ -81,7 +81,8 @@ export async function runFormAgent(input: FormAgentInput): Promise<FormAgentResu
   const pageText = input.pageText.slice(0, 2_000)
 
   const digest = () => {
-    const open = [...leftovers.values()].filter((field) => !assigned.has(field.ref))
+    // Repair wave 3: only free-text and file leftovers are shown; a choice field never reaches the model.
+    const open = [...leftovers.values()].filter((field) => !assigned.has(field.ref) && agentMayTouch(field))
     return open
       .map((field) => {
         const options = field.options ?? []
@@ -96,18 +97,16 @@ export async function runFormAgent(input: FormAgentInput): Promise<FormAgentResu
     if (!field) return `${fieldRef}: rejected, not a leftover field`
     if (assigned.has(fieldRef)) return `${fieldRef}: rejected, already filled`
     if (field.kind === "file") return `${fieldRef}: rejected, use attach_document`
-    const isChoice = field.kind === "radio" || field.kind === "checkbox"
-    if (mode === "fill" && isChoice) return `${fieldRef}: rejected, use set_choice`
-    if (mode === "choice" && !isChoice && field.kind !== "select") return `${fieldRef}: rejected, not a choice field`
+    // Repair wave 3 (SEC-515): the agent never fills a choice, radio, checkbox, select, Yes/No or combobox field.
+    if (mode === "choice" || !isFreeTextField(field)) return `${fieldRef}: rejected, choice fields are answered only by you`
     // SEC-515: a work-authorization or sponsorship answer is never filled by the agent, whatever the key.
     const record = /^A[1-9]\d{0,3}$/.test(answerKey) ? input.sources.answers[Number(answerKey.slice(1)) - 1] : undefined
     if (record && isWorkAnswer(record)) return `${fieldRef}: rejected, work answer`
     const value = catalogValue(input.sources, answerKey)
     if (value === null) return `${fieldRef}: rejected, unknown answer key`
-    if ((field.kind === "select" || field.kind === "radio") && !(field.options ?? []).some((option) => same(option, value))) return `${fieldRef}: rejected, the answer is not one of the options`
-    const chosen = field.kind === "select" || field.kind === "radio" ? ((field.options ?? []).find((option) => same(option, value)) ?? value) : value
-    await input.session.fill(fieldRef, chosen)
-    assigned.set(fieldRef, { ref: fieldRef, kind: "value", value: chosen })
+    if (isYesNoValue(value)) return `${fieldRef}: rejected, a Yes/No answer is never filled by the agent`
+    await input.session.fill(fieldRef, value)
+    assigned.set(fieldRef, { ref: fieldRef, kind: "value", value })
     return `${fieldRef}: filled`
   }
 
@@ -137,7 +136,7 @@ export async function runFormAgent(input: FormAgentInput): Promise<FormAgentResu
       case "search_options": {
         const field = leftovers.get(action.field)
         const query = action.query.toLowerCase()
-        lastReply = field?.options
+        lastReply = field && agentMayTouch(field) && field.options
           ? (field.options.filter((option) => option.toLowerCase().includes(query)).slice(0, FORM_AGENT_LIMITS.maxSearchResults).map((option) => JSON.stringify(option)).join(", ") || "no match")
           : `${action.field}: rejected, no options`
         break
@@ -172,7 +171,6 @@ export async function runFormAgent(input: FormAgentInput): Promise<FormAgentResu
   return { stop: "budget", assigned: [...assigned.values()], hints }
 }
 
-function same(a: string, b: string): boolean {
-  const norm = (text: string) => text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim()
-  return norm(a) === norm(b)
+function agentMayTouch(field: Leftover["field"]): boolean {
+  return field.kind === "file" || isFreeTextField(field)
 }

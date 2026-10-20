@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { type AnswerSources, type FormField, agentCatalog, answeredWorkFields, assignAnswers, catalogValue, isWorkAnswer, planAnswers } from "./answer-assignment.js"
+import { type AnswerSources, type FormField, agentCatalog, answerFor, answeredWorkFields, assignAnswers, catalogValue, isWorkAnswer, planAnswers } from "./answer-assignment.js"
 
 const SOURCES: AnswerSources = {
   fullName: "Ada Okafor",
@@ -466,9 +466,32 @@ describe("work questions route by source: schema, exact Approved Answer, or bloc
     expect(assignAnswers([field(NIGERIA, { ...select, required: false })], SOURCES)).toMatchObject({ block: null, answers: [] })
   })
 
-  it("an exact (normalised) custom Approved Answer fills a page work question with the Candidate's value", () => {
-    expect(one(field(NIGERIA, select), custom("  are you legally AUTHORIZED to work in nigeria? ", "Yes"))).toMatchObject({ value: "Yes" })
-    expect(one(field(TOGO, select), custom(TOGO, "No"))).toMatchObject({ value: "No" })
+  it("late 705dede review: an exact saved work answer never fills a page-read work question (Lever, Ashby, DOM-only); the Candidate completes it manually", () => {
+    for (const [label, saved] of [[NIGERIA, "  are you legally AUTHORIZED to work in nigeria? "], [TOGO, TOGO]] as const) {
+      const outcome = one(field(label, select), custom(saved, "Yes"))
+      expect(outcome).toMatchObject({ reason: "missing_approved_answer", field: label })
+      expect(JSON.stringify(outcome)).toMatch(/complete this one manually/)
+    }
+  })
+
+  it("late 705dede review: a saved work answer outside the classifier wording also blocks on a page-read field", () => {
+    const saved = "Do you have the right to live and work in Nigeria?"
+    expect(one(field(saved, select), custom(saved, "Yes"))).toMatchObject({ reason: "missing_approved_answer" })
+    expect(one(field(saved), custom(saved, "Yes"))).toMatchObject({ reason: "missing_approved_answer" })
+  })
+
+  it("late 705dede review: a Greenhouse schema-matched field whose schema text is the saved question fills from the saved answer", () => {
+    const saved = "Do you have the right to live and work in Nigeria?"
+    expect(answerFor(field("x", { ...select, schemaQuestion: { text: saved, fieldName: "q" } }), custom(saved, "Yes"))).toMatchObject({ value: "Yes", work: true })
+    expect(answerFor(field("x", { ...select, schemaQuestion: { text: TOGO, fieldName: "q" } }), custom(TOGO, "No"))).toMatchObject({ value: "No", work: true })
+  })
+
+  it("late 705dede review: a schema-matched field with different schema text does not take the saved work answer", () => {
+    expect(one(field(NIGERIA, { ...select, schemaQuestion: { text: TOGO, fieldName: "q" } }), custom(NIGERIA, "Yes"))).toMatchObject({ reason: "missing_approved_answer" })
+  })
+
+  it("non-work exact custom answers still fill a page-read field", () => {
+    expect(one(field("Why do you want to join?"), custom("Why do you want to join?", "Shipping weekly"))).toMatchObject({ value: "Shipping weekly" })
   })
 
   it("a near-miss custom Approved Answer does not fill a page work question", () => {
@@ -519,12 +542,37 @@ describe("work answers never reach the form agent (SEC-515)", () => {
     }
   })
 
-  it.each([[""], ["   "], ["*"], ["\u200B\u200B"], ["?:"], ["Q1"]])("a required field with near-empty label %j blocks instead of going to the agent", (label) => {
+  it.each([[""], ["   "], ["*"], ["\u200B\u200B"], ["?:"], ["Q1"], ["Q"], ["\u200B名"]])("a required field with near-empty label %j blocks instead of going to the agent", (label) => {
     for (const kind of ["text", "radio", "file"] as const) {
       const plan = planAnswers([field(label, { kind, options: kind === "radio" ? ["Yes", "No"] : undefined })], withWork)
       expect(plan.leftovers).toEqual([])
       expect(plan.block?.reason).toBe("missing_approved_answer")
     }
+  })
+
+  it.each([["姓名"], ["职位"], ["Hi"], ["\u200BAB"]])("F-QA5I-01: a required free-text label with two or more letters in any script (%j) goes to the agent, not a block", (label) => {
+    const plan = planAnswers([field(label)], withWork)
+    expect(plan.block).toBeNull()
+    expect(plan.leftovers.map((item) => item.field.label)).toEqual([label])
+  })
+
+  it.each([
+    ["a Yes/No select", { kind: "select" as const, options: ["Yes", "No"] }],
+    ["a radio", { kind: "radio" as const, options: ["Yes", "No"] }],
+    ["a checkbox", { kind: "checkbox" as const }],
+    ["a combobox text input", { kind: "text" as const, combobox: true }],
+    ["a text input with options", { kind: "text" as const, options: ["Yes", "No"] }],
+  ])("repair wave 3: %s with no exact Approved Answer blocks as Missing Approved Answer, never an agent leftover", (_name, extra) => {
+    const plan = planAnswers([field("Do you have the right to live and work here?", extra), field("Please answer", { ref: "f2", ...extra })], withWork)
+    expect(plan.leftovers).toEqual([])
+    expect(plan.block).toMatchObject({ reason: "missing_approved_answer" })
+  })
+
+  it("repair wave 3: a choice field with an exact custom Approved Answer still fills deterministically", () => {
+    const sources = { ...withWork, answers: [...withWork.answers, { group: "custom" as const, topic: null, skill: null, question: "Open to a hybrid schedule?", value: "Yes" }] }
+    const plan = planAnswers([field("Open to a hybrid schedule?", { kind: "radio", options: ["Yes", "No"] })], sources)
+    expect(plan.block).toBeNull()
+    expect(plan.answers).toEqual([{ ref: "f1", kind: "value", value: "Yes" }])
   })
 
   it("an optional field with an empty label is skipped", () => {
