@@ -32,7 +32,7 @@ export async function renderPdf(content: DocumentContent, contact: ContactHeader
     size: "A4",
     margin: MARGIN,
     compress: options.compress ?? true,
-    info: { Title: titleOf(content), Producer: "job-assistant" },
+    info: { Title: titleOf(content), Producer: "eve" },
   })
   const chunks: Buffer[] = []
   pdf.on("data", (chunk: Buffer) => chunks.push(chunk))
@@ -113,7 +113,7 @@ export async function renderDocx(content: DocumentContent, contact: ContactHeade
     section("Education", content.education)
   }
   const document = new Document({
-    creator: "job-assistant",
+    creator: "eve",
     title: titleOf(content),
     styles: { default: { document: { run: { font: "Arial", size: 21 } } } },
     sections: [{ children }],

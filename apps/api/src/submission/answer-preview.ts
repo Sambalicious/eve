@@ -1,4 +1,4 @@
-import type { BlockedReasonValue, FormAnswer } from "@job-assistant/contracts"
+import type { BlockedReasonValue, FormAnswer } from "@eve/contracts"
 
 import { type AnswerSources, type FormField, answerFor } from "./answer-assignment.js"
 

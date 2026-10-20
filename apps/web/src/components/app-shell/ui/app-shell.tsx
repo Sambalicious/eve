@@ -1,7 +1,6 @@
 import * as React from "react"
 import { AppSidebar } from "./app-sidebar"
 import { SiteHeader } from "./site-header"
-import { SiteFooter } from "./site-footer"
 import { useSidebarConfig } from "@/shared/lib/use-sidebar-config"
 import { SidebarInset, SidebarProvider } from "@/shared/ui/sidebar"
 
@@ -38,15 +37,17 @@ export function AppShell({ children, title, description }: AppShellProps) {
         <SiteHeader />
         <div className="flex flex-1 flex-col">
           <div className="@container/main flex flex-1 flex-col gap-2">
-            <div className="flex flex-col gap-4 py-4 md:gap-6 md:py-6">
+            <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-5 pt-6 pb-12 md:gap-7 md:pt-10 md:pb-16">
               {title && (
-                <div className="px-4 lg:px-6">
-                  <div className="flex flex-col gap-2">
-                    <h1 className="text-2xl font-bold tracking-tight">
+                <div className="px-4 pb-1 lg:px-6">
+                  <div className="flex flex-col gap-1.5">
+                    <h1 className="font-display text-[1.875rem] leading-[1.15] font-semibold tracking-[-0.02em] md:text-[2.25rem]">
                       {title}
                     </h1>
                     {description && (
-                      <p className="text-muted-foreground">{description}</p>
+                      <p className="max-w-[60ch] text-[0.9375rem] text-muted-foreground">
+                        {description}
+                      </p>
                     )}
                   </div>
                 </div>
@@ -55,7 +56,6 @@ export function AppShell({ children, title, description }: AppShellProps) {
             </div>
           </div>
         </div>
-        <SiteFooter />
       </SidebarInset>
       {config.side === "right" && sidebar}
     </SidebarProvider>

@@ -1,4 +1,4 @@
-import { CAREER_PROFILE_LIMITS, careerProfileSectionKindSchema } from "@job-assistant/contracts"
+import { CAREER_PROFILE_LIMITS, careerProfileSectionKindSchema } from "@eve/contracts"
 import { z } from "zod"
 
 import type { StoredSection } from "../db/schema.js"

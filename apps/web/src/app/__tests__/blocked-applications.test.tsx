@@ -3,7 +3,7 @@ import { http } from "msw"
 import { describe, expect, it } from "vitest"
 
 import { apiErrorResponse, blocked, server, submission } from "@/shared/testing"
-import { SUBMISSIONS_PATH } from "@job-assistant/contracts"
+import { SUBMISSIONS_PATH } from "@eve/contracts"
 import { findToast } from "./career-setup-helpers"
 import { entry, openSubmission } from "./submission-helpers"
 

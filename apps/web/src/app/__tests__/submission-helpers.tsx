@@ -11,7 +11,7 @@ import {
   signedInSession,
   type SubmissionApiState,
 } from "@/shared/testing"
-import type { ApplicationDetail, Submission } from "@job-assistant/contracts"
+import type { ApplicationDetail, Submission } from "@eve/contracts"
 import { renderApp } from "./test-app"
 
 /** One Application and its Submission for a test's store. */

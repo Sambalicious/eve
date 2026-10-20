@@ -1,4 +1,4 @@
-import type { ResumeRefusalReason } from "@job-assistant/contracts"
+import type { ResumeRefusalReason } from "@eve/contracts"
 
 /**
  * Every refusal reason extraction can produce by name: from resume-text.ts,

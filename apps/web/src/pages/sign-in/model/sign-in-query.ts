@@ -3,7 +3,7 @@ import {
   signInPageQuerySchema,
   toSafeReturnPath,
   type SignInError,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 
 /** What the sign-in card tells the Candidate before they try again. */
 export type SignInNotice =

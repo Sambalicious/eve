@@ -1,14 +1,22 @@
 import { useId } from "react"
 import { Download, FileText } from "lucide-react"
 
-import { applicationCopy, coverLetterLine, type DocumentKind, type TailoredDocument } from "@/entities/application"
+import {
+  applicationCopy,
+  coverLetterLine,
+  type DocumentKind,
+  type TailoredDocument,
+} from "@/entities/application"
 import { buttonVariants } from "@/shared/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card"
+import { Section } from "@/shared/ui/section"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs"
 import { DocumentPreview } from "./document-preview"
 
 const KINDS: readonly DocumentKind[] = ["resume", "cover_letter"]
-const ANCHOR: Record<DocumentKind, string> = { resume: "resume", cover_letter: "cover-letter" }
+const ANCHOR: Record<DocumentKind, string> = {
+  resume: "resume",
+  cover_letter: "cover-letter",
+}
 
 /**
  * Documents section (F5): tabs "Resume" and "Cover letter", each with the
@@ -29,50 +37,56 @@ export function DocumentsViewer({
 }) {
   const id = useId()
   return (
-    <Card role="region" aria-labelledby={`${id}-heading`}>
-      <CardHeader>
-        <CardTitle>
-          <h2 id={`${id}-heading`} className="text-lg font-semibold">
-            {applicationCopy.documentsHeading}
-          </h2>
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        <Tabs defaultValue={initialTab}>
-          <TabsList>
-            {KINDS.map((kind) => (
-              <TabsTrigger key={kind} value={kind}>
+    <Section
+      title={applicationCopy.documentsHeading}
+      headingProps={{ id: `${id}-heading` }}
+    >
+      <Tabs defaultValue={initialTab}>
+        <TabsList variant="line" className="w-full justify-start">
+          {KINDS.map((kind) => (
+            <TabsTrigger key={kind} value={kind}>
+              {applicationCopy.tabs[kind]}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        {KINDS.map((kind) => {
+          const document = documents.find((d) => d.kind === kind)
+          const line =
+            kind === "cover_letter" ? coverLetterLine(coverLetterStatus) : null
+          return (
+            <TabsContent
+              key={kind}
+              value={kind}
+              className="flex flex-col gap-3 pt-3"
+            >
+              <h3
+                id={ANCHOR[kind]}
+                tabIndex={-1}
+                className="sr-only scroll-mt-20"
+              >
                 {applicationCopy.tabs[kind]}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-          {KINDS.map((kind) => {
-            const document = documents.find((d) => d.kind === kind)
-            const line = kind === "cover_letter" ? coverLetterLine(coverLetterStatus) : null
-            return (
-              <TabsContent key={kind} value={kind} className="flex flex-col gap-3 pt-3">
-                <h3 id={ANCHOR[kind]} tabIndex={-1} className="sr-only scroll-mt-20">
-                  {applicationCopy.tabs[kind]}
-                </h3>
-                {line && <p className="text-sm">{line}</p>}
-                {document ? (
-                  <>
-                    <DownloadButtons document={document} />
-                    <DocumentPreview document={document} title={`${applicationCopy.tabs[kind]}, ${name}`} />
-                  </>
-                ) : (
-                  // C-DOC-15.
-                  <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <FileText aria-hidden="true" className="size-4 shrink-0" />
-                    {applicationCopy.emptyTab(kind)}
-                  </p>
-                )}
-              </TabsContent>
-            )
-          })}
-        </Tabs>
-      </CardContent>
-    </Card>
+              </h3>
+              {line && <p className="text-sm">{line}</p>}
+              {document ? (
+                <>
+                  <DownloadButtons document={document} />
+                  <DocumentPreview
+                    document={document}
+                    title={`${applicationCopy.tabs[kind]}, ${name}`}
+                  />
+                </>
+              ) : (
+                // C-DOC-15.
+                <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <FileText aria-hidden="true" className="size-4 shrink-0" />
+                  {applicationCopy.emptyTab(kind)}
+                </p>
+              )}
+            </TabsContent>
+          )
+        })}
+      </Tabs>
+    </Section>
   )
 }
 

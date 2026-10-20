@@ -1,6 +1,6 @@
 import fastifyCookie from "@fastify/cookie"
 import fastifyMultipart from "@fastify/multipart"
-import { RESUME_MAX_BYTES } from "@job-assistant/contracts"
+import { RESUME_MAX_BYTES } from "@eve/contracts"
 import type { INestApplication } from "@nestjs/common"
 import { FastifyAdapter, type NestFastifyApplication } from "@nestjs/platform-fastify"
 

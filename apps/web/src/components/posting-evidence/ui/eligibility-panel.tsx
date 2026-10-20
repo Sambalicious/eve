@@ -2,7 +2,7 @@ import { useId } from "react"
 
 import { jobPostingCopy, RuleResultBadge, type Eligibility, type EligibilityRule } from "@/entities/job-posting"
 import { formatWatDate } from "@/shared/lib/format-wat"
-import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card"
+import { Section } from "@/shared/ui/section"
 
 /**
  * Eligibility panel: one row per rule (location, sponsorship, pay, hours,
@@ -12,22 +12,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card"
 export function EligibilityPanel({ eligibility }: { eligibility: Eligibility }) {
   const headingId = useId()
   return (
-    <Card role="region" aria-labelledby={headingId}>
-      <CardHeader>
-        <CardTitle>
-          <h2 id={headingId} className="text-lg font-semibold">
-            Eligibility
-          </h2>
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        <ul className="flex flex-col divide-y">
-          {eligibility.rules.map((rule) => (
-            <RuleRow key={rule.rule} rule={rule} eligibility={eligibility} />
-          ))}
-        </ul>
-      </CardContent>
-    </Card>
+    <Section title="Eligibility" headingProps={{ id: headingId }}>
+      <ul className="@container flex flex-col divide-y">
+        {eligibility.rules.map((rule) => (
+          <RuleRow key={rule.rule} rule={rule} eligibility={eligibility} />
+        ))}
+      </ul>
+    </Section>
   )
 }
 
@@ -36,18 +27,20 @@ function RuleRow({ rule, eligibility }: { rule: EligibilityRule; eligibility: El
   const isRemoteSponsorship = rule.rule === "sponsorship" && rule.result === "not_applicable"
   return (
     <li
-      className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:gap-4"
+      className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 py-3.5 first:pt-0 last:pb-0 @lg:grid-cols-[9rem_minmax(0,1fr)_auto] @lg:items-start @lg:gap-x-5"
       aria-label={`${label}: ${jobPostingCopy.resultLabel[rule.result]}`}
     >
-      <div className="flex w-36 shrink-0 items-start justify-between gap-2 sm:flex-col sm:justify-start">
-        <span className="text-sm font-medium">{label}</span>
+      <span className="col-start-1 row-start-1 text-sm font-medium">
+        {label}
+      </span>
+      <span className="col-start-2 row-start-1 justify-self-end @lg:col-start-3">
         <RuleResultBadge result={rule.result} />
-      </div>
-      <div className="flex min-w-0 flex-col gap-1">
+      </span>
+      <div className="col-span-2 col-start-1 row-start-2 flex min-w-0 flex-col gap-1 @lg:col-span-1 @lg:col-start-2 @lg:row-start-1">
         {isRemoteSponsorship ? (
           <p className="text-sm text-muted-foreground">{jobPostingCopy.sponsorshipNotApplicable}</p>
         ) : rule.quote ? (
-          <blockquote className="max-w-[72ch] border-l-2 border-border pl-3 text-sm whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">
+          <blockquote className="max-w-[72ch] text-sm leading-snug whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">
             {rule.quote}
           </blockquote>
         ) : (

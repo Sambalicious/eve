@@ -11,11 +11,23 @@ import {
 } from "@/entities/approved-answer"
 import { Button } from "@/shared/ui/button"
 import { ButtonSpinner } from "@/shared/ui/button-spinner"
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/shared/ui/field"
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@/shared/ui/field"
 import { Input } from "@/shared/ui/input"
 import { NativeSelect } from "@/shared/ui/native-select"
 import { RadioGroup, RadioGroupItem } from "@/shared/ui/radio-group"
-import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/shared/ui/sheet"
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@/shared/ui/sheet"
 import { Textarea } from "@/shared/ui/textarea"
 import {
   findSameQuestion,
@@ -44,7 +56,11 @@ interface ApprovedAnswerSheetProps {
   onSaved?: () => void
 }
 
-const GROUP_TITLES = { standard: "Standard", sensitive: "Sensitive", custom: "Custom questions" } as const
+const GROUP_TITLES = {
+  standard: "Standard",
+  sensitive: "Sensitive",
+  custom: "Custom questions",
+} as const
 
 /**
  * Create or edit one Approved Answer (side sheet, full screen below 640px).
@@ -52,18 +68,34 @@ const GROUP_TITLES = { standard: "Standard", sensitive: "Sensitive", custom: "Cu
  * Custom questions. Editing changes only the value: the contract does not
  * allow changing the topic or question.
  */
-export function ApprovedAnswerSheet({ mode, onClose, ...topics }: ApprovedAnswerSheetProps) {
+export function ApprovedAnswerSheet({
+  mode,
+  onClose,
+  ...topics
+}: ApprovedAnswerSheetProps) {
   return (
     <Sheet open={mode !== null} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side="right" className="w-full overflow-y-auto data-[side=right]:w-full sm:data-[side=right]:max-w-[480px]">
-        {mode && <AnswerForm key={formKey(mode)} mode={mode} onClose={onClose} {...topics} />}
+      <SheetContent
+        side="right"
+        className="w-full gap-0 overflow-y-auto data-[side=right]:w-full sm:data-[side=right]:max-w-[480px]"
+      >
+        {mode && (
+          <AnswerForm
+            key={formKey(mode)}
+            mode={mode}
+            onClose={onClose}
+            {...topics}
+          />
+        )}
       </SheetContent>
     </Sheet>
   )
 }
 
 function formKey(mode: AnswerSheetMode): string {
-  return mode.kind === "edit" ? `edit-${mode.answer.id}` : `create-${mode.group}`
+  return mode.kind === "edit"
+    ? `edit-${mode.answer.id}`
+    : `create-${mode.group}`
 }
 
 function AnswerForm({
@@ -75,12 +107,15 @@ function AnswerForm({
   onEditExisting,
   onSaved,
 }: Omit<ApprovedAnswerSheetProps, "mode"> & { mode: AnswerSheetMode }) {
-  const standardOptions = (Object.keys(STANDARD_TOPIC_LABELS) as StandardTopic[]).filter(
-    (topic) => topic === "skill_years" || !answeredStandardTopics.includes(topic)
+  const standardOptions = (
+    Object.keys(STANDARD_TOPIC_LABELS) as StandardTopic[]
+  ).filter(
+    (topic) =>
+      topic === "skill_years" || !answeredStandardTopics.includes(topic)
   )
-  const sensitiveOptions = (Object.keys(SENSITIVE_TOPIC_LABELS) as SensitiveTopic[]).filter(
-    (topic) => !answeredSensitiveTopics.includes(topic)
-  )
+  const sensitiveOptions = (
+    Object.keys(SENSITIVE_TOPIC_LABELS) as SensitiveTopic[]
+  ).filter((topic) => !answeredSensitiveTopics.includes(topic))
   const [values, setValues] = useState<AnswerFormValues>(() => ({
     ...initialAnswerForm(mode),
     standardTopic: standardOptions[0] ?? "",
@@ -98,9 +133,13 @@ function AnswerForm({
       focusFirstInvalid(formRef.current)
     },
   })
-  const set = (patch: Partial<AnswerFormValues>) => setValues((current) => ({ ...current, ...patch }))
+  const set = (patch: Partial<AnswerFormValues>) =>
+    setValues((current) => ({ ...current, ...patch }))
   const group = mode.kind === "edit" ? mode.answer.group : mode.group
-  const title = mode.kind === "edit" ? answerLabel(mode.answer) : approvedAnswerCopy.addAnswer
+  const title =
+    mode.kind === "edit"
+      ? answerLabel(mode.answer)
+      : approvedAnswerCopy.addAnswer
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -112,15 +151,24 @@ function AnswerForm({
     }
     save(
       mode.kind === "edit"
-        ? { kind: "edit", id: mode.answer.id, value: valueToSend(formTopic(mode, values), values.value) }
+        ? {
+            kind: "edit",
+            id: mode.answer.id,
+            value: valueToSend(formTopic(mode, values), values.value),
+          }
         : { kind: "create", answer: toNewAnswer(mode.group, values) }
     )
   }
 
-  const topic = mode.kind === "create" && group === "standard" ? values.standardTopic : undefined
+  const topic =
+    mode.kind === "create" && group === "standard"
+      ? values.standardTopic
+      : undefined
   // C-ANS-6's link: the answer already holding this question, when the list has it.
   const existing =
-    errors.topic && mode.kind === "create" ? findSameQuestion(answers, toNewAnswer(mode.group, values)) : null
+    errors.topic && mode.kind === "create"
+      ? findSameQuestion(answers, toNewAnswer(mode.group, values))
+      : null
   const editExisting = existing && (
     <button
       type="button"
@@ -132,29 +180,43 @@ function AnswerForm({
   )
 
   return (
-    <form ref={formRef} noValidate onSubmit={submit} className="flex flex-1 flex-col gap-4">
+    <form
+      ref={formRef}
+      noValidate
+      onSubmit={submit}
+      className="flex flex-1 flex-col"
+    >
       <SheetHeader>
-        <SheetTitle className="pr-8 [overflow-wrap:anywhere]">{title}</SheetTitle>
+        <SheetTitle className="pr-8 [overflow-wrap:anywhere]">
+          {title}
+        </SheetTitle>
         <SheetDescription>{GROUP_TITLES[group]}</SheetDescription>
       </SheetHeader>
-      <div className="flex flex-col gap-4 px-4">
+      <div className="flex flex-col gap-5 px-6 py-6">
         {mode.kind === "create" && group === "standard" && (
           <TopicSelect
             value={values.standardTopic}
             options={standardOptions.map((t) => [t, STANDARD_TOPIC_LABELS[t]])}
             error={errors.topic}
             after={editExisting}
-            onChange={(standardTopic) => set({ standardTopic: standardTopic as StandardTopic })}
+            onChange={(standardTopic) =>
+              set({ standardTopic: standardTopic as StandardTopic })
+            }
           />
         )}
         {mode.kind === "create" && group === "sensitive" && (
           <TopicSelect
             value={values.sensitiveTopic}
-            options={sensitiveOptions.map((t) => [t, SENSITIVE_TOPIC_LABELS[t]])}
+            options={sensitiveOptions.map((t) => [
+              t,
+              SENSITIVE_TOPIC_LABELS[t],
+            ])}
             error={errors.topic}
             help={approvedAnswerCopy.sensitiveHelp}
             after={editExisting}
-            onChange={(sensitiveTopic) => set({ sensitiveTopic: sensitiveTopic as SensitiveTopic })}
+            onChange={(sensitiveTopic) =>
+              set({ sensitiveTopic: sensitiveTopic as SensitiveTopic })
+            }
           />
         )}
         {mode.kind === "create" && group === "custom" && (
@@ -169,7 +231,13 @@ function AnswerForm({
           />
         )}
         {topic === "skill_years" && (
-          <TextField label="Skill" value={values.skill} error={errors.skill} maxLength={100} onChange={(skill) => set({ skill })} />
+          <TextField
+            label="Skill"
+            value={values.skill}
+            error={errors.skill}
+            maxLength={100}
+            onChange={(skill) => set({ skill })}
+          />
         )}
         <ValueField
           topic={formTopic(mode, values)}
@@ -183,7 +251,12 @@ function AnswerForm({
           {isSaving && <ButtonSpinner />}
           {isSaving ? "Saving…" : approvedAnswerCopy.saveAnswer}
         </Button>
-        <Button type="button" variant="outline" disabled={isSaving} onClick={onClose}>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={isSaving}
+          onClick={onClose}
+        >
           {approvedAnswerCopy.cancel}
         </Button>
       </SheetFooter>
@@ -192,7 +265,9 @@ function AnswerForm({
 }
 
 function focusFirstInvalid(form: HTMLFormElement | null) {
-  queueMicrotask(() => form?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus())
+  queueMicrotask(() =>
+    form?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+  )
 }
 
 function TopicSelect({
@@ -213,7 +288,8 @@ function TopicSelect({
   const id = useId()
   const errorId = `${id}-error`
   const helpId = `${id}-help`
-  const describedBy = [help && helpId, error && errorId].filter(Boolean).join(" ") || undefined
+  const describedBy =
+    [help && helpId, error && errorId].filter(Boolean).join(" ") || undefined
   return (
     <Field data-invalid={error ? true : undefined}>
       <FieldLabel htmlFor={id}>Topic</FieldLabel>
@@ -256,9 +332,27 @@ function ValueField({
 }) {
   switch (topic) {
     case "start_date":
-      return <TextField label="Answer" type="date" value={value} error={error} onChange={onChange} />
+      return (
+        <TextField
+          label="Answer"
+          type="date"
+          value={value}
+          error={error}
+          onChange={onChange}
+        />
+      )
     case "skill_years":
-      return <TextField label="Answer" type="number" inputMode="decimal" min={0} value={value} error={error} onChange={onChange} />
+      return (
+        <TextField
+          label="Answer"
+          type="number"
+          inputMode="decimal"
+          min={0}
+          value={value}
+          error={error}
+          onChange={onChange}
+        />
+      )
     case "profile_links":
       return (
         <TextField
@@ -274,12 +368,29 @@ function ValueField({
     case "relocation_willingness":
       return <RelocationField value={value} error={error} onChange={onChange} />
     default:
-      return <TextField label="Answer" multiline value={value} error={error} maxLength={2000} onChange={onChange} />
+      return (
+        <TextField
+          label="Answer"
+          multiline
+          value={value}
+          error={error}
+          maxLength={2000}
+          onChange={onChange}
+        />
+      )
   }
 }
 
 /** C-ANS-10: legend and two options; the stored value is the option label. */
-function RelocationField({ value, error, onChange }: { value: string; error?: string; onChange: (value: string) => void }) {
+function RelocationField({
+  value,
+  error,
+  onChange,
+}: {
+  value: string
+  error?: string
+  onChange: (value: string) => void
+}) {
   const id = useId()
   const legendId = `${id}-legend`
   const errorId = `${id}-error`
@@ -287,7 +398,9 @@ function RelocationField({ value, error, onChange }: { value: string; error?: st
     <Field data-invalid={error ? true : undefined}>
       <span id={legendId} className="text-sm font-medium">
         {approvedAnswerCopy.relocationLegend}{" "}
-        <span className="text-xs font-normal text-muted-foreground">Required</span>
+        <span className="text-xs font-normal text-muted-foreground">
+          Required
+        </span>
       </span>
       <RadioGroup
         aria-labelledby={legendId}
@@ -322,7 +435,17 @@ interface TextFieldProps {
   onChange: (value: string) => void
 }
 
-function TextField({ label, value, error, help, after, multiline, type = "text", onChange, ...rest }: TextFieldProps) {
+function TextField({
+  label,
+  value,
+  error,
+  help,
+  after,
+  multiline,
+  type = "text",
+  onChange,
+  ...rest
+}: TextFieldProps) {
   const id = useId()
   const errorId = `${id}-error`
   const helpId = `${id}-help`
@@ -330,18 +453,32 @@ function TextField({ label, value, error, help, after, multiline, type = "text",
     id,
     value,
     "aria-invalid": error ? true : undefined,
-    "aria-describedby": [help && helpId, error && errorId].filter(Boolean).join(" ") || undefined,
+    "aria-describedby":
+      [help && helpId, error && errorId].filter(Boolean).join(" ") || undefined,
     "aria-required": true,
   } as const
   return (
     <Field data-invalid={error ? true : undefined}>
       <FieldLabel htmlFor={id}>
-        {label} <span className="text-xs font-normal text-muted-foreground">Required</span>
+        {label}{" "}
+        <span className="text-xs font-normal text-muted-foreground">
+          Required
+        </span>
       </FieldLabel>
       {multiline ? (
-        <Textarea {...common} rows={3} maxLength={rest.maxLength} onChange={(event) => onChange(event.target.value)} />
+        <Textarea
+          {...common}
+          rows={3}
+          maxLength={rest.maxLength}
+          onChange={(event) => onChange(event.target.value)}
+        />
       ) : (
-        <Input {...common} type={type} {...rest} onChange={(event) => onChange(event.target.value)} />
+        <Input
+          {...common}
+          type={type}
+          {...rest}
+          onChange={(event) => onChange(event.target.value)}
+        />
       )}
       {help && <FieldDescription id={helpId}>{help}</FieldDescription>}
       {error && <FieldError id={errorId}>{error}</FieldError>}

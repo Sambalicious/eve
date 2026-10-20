@@ -8,7 +8,7 @@ import {
   applicationsResponseSchema,
   createApplicationResponseSchema,
   documentsListResponseSchema,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { DocumentsRepository } from "../src/documents/documents.repository.js"

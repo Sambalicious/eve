@@ -3,7 +3,7 @@ import {
   CSRF_HEADER,
   type ApiErrorCode,
   type ResumeRefusalReason,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 
 /**
  * An error response from the API. `code` is null when the body is not the

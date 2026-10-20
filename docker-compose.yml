@@ -3,13 +3,16 @@
 # browser only when SUBMISSION_BROWSER_ENABLED=1; it is off by default, so no
 # form can be submitted from this stack unless that is set deliberately.
 # Usage: cp .env.example .env, fill it in, then `docker compose up --build`.
-name: job-assistant
+# After the job-assistant -> eve rename, stop the old project once first:
+# `docker compose -p job-assistant down`. NEVER add -v: both project names now
+# share the pinned volumes below, so -v would delete the live database and files.
+name: eve
 
 x-api-image: &api-image
   build:
     context: .
     dockerfile: apps/api/Dockerfile
-  image: job-assistant-api:local
+  image: eve-api:local
 
 services:
   postgres:
@@ -216,9 +219,16 @@ networks:
     internal: true
   egress-out:
 
+# Volume names are pinned to the pre-rename project name so existing data
+# (database, resumes, documents) survives the job-assistant -> eve rename.
 volumes:
   postgres-data:
+    name: job-assistant_postgres-data
   resume-data:
+    name: job-assistant_resume-data
   document-data:
+    name: job-assistant_document-data
+  # Slice 5 volumes are not pinned: they hold per-attempt copies and the egress
+  # allowlist, which the worker rewrites, so nothing needs to survive the rename.
   submission-uploads:
   egress-allowlist:

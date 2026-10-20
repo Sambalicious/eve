@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common"
-import type { SampleStateValue } from "@job-assistant/contracts"
+import type { SampleStateValue } from "@eve/contracts"
 import { type Kysely, type Transaction, sql } from "kysely"
 
 import { DATABASE } from "../db/database.module.js"

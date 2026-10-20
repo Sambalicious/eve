@@ -38,9 +38,9 @@
 
 #### F0. Sign in with Google (ADR 0007, PRD AC 9.1)
 
-The current `pages/sign-in/ui/login-form.tsx` has an email field, a password field, a zod schema for both and a "Login" button. r1 deletes that form and its schema. `pages/sign-in` keeps its slice and its `SignInPage` layout (muted full-height background, logo and "Job Assistant" above a 384px card). Inside the card:
+The current `pages/sign-in/ui/login-form.tsx` has an email field, a password field, a zod schema for both and a "Login" button. r1 deletes that form and its schema. `pages/sign-in` keeps its slice and its `SignInPage` layout (muted full-height background, logo and "Eve" above a 384px card). Inside the card:
 
-- Title "Sign in to Job Assistant". Description `C-AUTH-0`.
+- Title "Sign in to Eve". Description `C-AUTH-0`.
 - One full-width button, `variant="outline"`, `size="lg"`, label `C-AUTH-BTN`, with the Google "G" mark at 18px on the left. The mark is an inline SVG in the slice (Lucide has no Google mark). It is `aria-hidden`; the button's accessible name is its label.
 - No email field, no password field, no "forgot password", no sign-up link.
 - Under the card, muted 12px text `C-AUTH-NOTE`.
@@ -439,7 +439,7 @@ Badges use `SidebarMenuBadge`. A zero count shows no badge. Once the gate passes
 
 | Screen/Component | Purpose | Key elements | Notes |
 |---|---|---|---|
-| Sign-in (`/sign-in`, existing slice, form replaced) | Authenticate with Google | Existing page layout (logo, "Job Assistant", 384px card); title "Sign in to Job Assistant"; description `C-AUTH-0`; alert slot (`C-AUTH-1`, `C-AUTH-2`, `C-AUTH-3`); one outline button `C-AUTH-BTN` with the Google mark; note `C-AUTH-NOTE`. The email field, password field, their zod schema and the "Login" button are removed | Keeps `next` through sign-in. See F0 |
+| Sign-in (`/sign-in`, existing slice, form replaced) | Authenticate with Google | Existing page layout (logo, "Eve", 384px card); title "Sign in to Eve"; description `C-AUTH-0`; alert slot (`C-AUTH-1`, `C-AUTH-2`, `C-AUTH-3`); one outline button `C-AUTH-BTN` with the Google mark; note `C-AUTH-NOTE`. The email field, password field, their zod schema and the "Login" button are removed | Keeps `next` through sign-in. See F0 |
 | Home (`/dashboard`, existing placeholder) | Daily triage | Title and description `C-HOME-1` (r3: replaces the slice 1 placeholder text); setup checklist (until done); Automation status card; Today's cap card; Spend card; Needs you list; Add a job link; Recent Applications (last 5); alerts `C-AI-1`, `C-GMAIL-3` when relevant | Page title "Home", description "What needs you, and what was sent today." |
 | Activation Gate (`/activation`) | Gate status and samples | Gate status card; tabs Awaiting review / Approved / Rejected; sample rows; rejected rows show their reason | Approval happens on the review page only |
 | Sample review (`/activation/:applicationId`) | Inspect one sample before it is sent | Header (role, company, requisition ID, Application System, status badge, "Career Profile version {n}"); action bar "Reject" (outline) and "Approve and submit" (primary); warning `C-SAMPLE-8` when needed; Job Posting summary; Eligibility panel; Match panel; Documents viewer; Answers table ("Form answers") | Action bar sticks to the bottom of the viewport below 768px. After a result it is replaced by the result alert |
@@ -505,7 +505,7 @@ Badges use `SidebarMenuBadge`. A zero count shows no badge. Once the gate passes
 
 #### Email templates (content specs)
 
-All emails go from the separate sending account to the Candidate's Gmail address, with the From name "Job Assistant". Each has an HTML part and a plain-text part with the same content. HTML is one column, max width 600px, Inter with system fallbacks, the same neutral colours as the dashboard, no images, no tracking pixels. Every link points to the dashboard and needs sign-in (AC 7.4). Emails never attach documents and never include Approved Answer values, salary figures or Career Profile facts in the body, so nothing sensitive is readable without sign-in. Dates use "20 Oct 2026, 10:15 WAT".
+All emails go from the separate sending account to the Candidate's Gmail address, with the From name "Eve". Each has an HTML part and a plain-text part with the same content. HTML is one column, max width 600px, Inter with system fallbacks, the same neutral colours as the dashboard, no images, no tracking pixels. Every link points to the dashboard and needs sign-in (AC 7.4). Emails never attach documents and never include Approved Answer values, salary figures or Career Profile facts in the body, so nothing sensitive is readable without sign-in. Dates use "20 Oct 2026, 10:15 WAT".
 
 E1. Confirmed Submission (one per Confirmed Submission, AC 7.1)
 - Subject: `Applied: {role} at {company} ({requisitionId})`
@@ -528,7 +528,7 @@ E1. Confirmed Submission (one per Confirmed Submission, AC 7.1)
   > [View the answers used]({base}/applications/{id}#answers)
   >
   > Automatic submissions today: {n} of 5. (only when Sent is Automatically)
-- Footer: `Links open your Job Assistant dashboard and ask you to sign in.`
+- Footer: `Links open your Eve dashboard and ask you to sign in.`
 - Sent only for Confirmed Submissions. Never for Uncertain Submissions (notifications.feature). Sent once even if evidence arrives twice.
 
 E2. Blocked Application (one per Blocked Application, AC 7.2)
@@ -575,7 +575,7 @@ E2 variant: Automation couldn't complete the form (seventh reason, r2). Same tem
 - Footer as E1. Like every email, it carries no Approved Answer values: `C-BLOCK-10d` names the field label, never the value.
 
 E3. Daily summary (one per WAT day, after discovery and submissions finish, AC 7.3)
-- Subject: `Job Assistant, {date}: {s} submitted, {b} need you`
+- Subject: `Eve, {date}: {s} submitted, {b} need you`
 - Preheader: `{k} skipped, {f} failed, {u} uncertain.`
 - Body sections, in order. A section with nothing shows its "none" line, so the email always has the same shape:
   1. "Submitted". "Automatic submissions: {n} of 5." Then one line per Confirmed Submission that day: "{role} at {company} ({requisitionId})". None: "No Applications were submitted today."
@@ -772,14 +772,14 @@ Authentication
 
 | ID | Where | Copy |
 |---|---|---|
-| C-AUTH-0 | Card description | "Use the Google account you set up Job Assistant with." |
+| C-AUTH-0 | Card description | "Use the Google account you set up Eve with." |
 | C-AUTH-BTN | Sign-in button | "Sign in with Google" (loading: "Opening Google…") |
 | C-AUTH-NOTE | Under the card | "Only one Google account can open this dashboard." |
 | C-AUTH-1 | Cancelled or failed at Google | "Sign-in didn't finish. Try again." |
 | C-AUTH-2 | After session expiry | "Your session ended. Sign in with Google again to continue where you left off." |
 | C-AUTH-OUT | Account menu item (r2) | "Sign out" |
 | C-AUTH-OUT-ERR | Error toast when sign-out fails (r2) | "Couldn't sign out. Nothing changed. Try again." (the `C-ERR-2` pattern with the action "sign out") |
-| C-AUTH-3 | Refused Google account | Title "This Google account can't open Job Assistant" Text "You signed in as {email}. This dashboard opens only for the Google account it was set up with. Choose that account and try again." When the email isn't returned: "This dashboard opens only for the Google account it was set up with. Choose that account and try again." |
+| C-AUTH-3 | Refused Google account | Title "This Google account can't open Eve" Text "You signed in as {email}. This dashboard opens only for the Google account it was set up with. Choose that account and try again." When the email isn't returned: "This dashboard opens only for the Google account it was set up with. Choose that account and try again." |
 
 Home and setup checklist (r3)
 
@@ -787,7 +787,7 @@ Home and setup checklist (r3)
 |---|---|---|
 | C-HOME-1 | Home page title and description | Title "Home". Description "What needs you, and what was sent today." (from the r0 inventory, now with an ID) |
 | C-HOME-2 | Home body when the build has no cards yet and setup is done (r3) | "Setup is done. Nothing needs you right now." Shown only in a build without Home's status, cap and spend cards; the full product never shows it, because those cards are always there |
-| C-SETUP-1 | Checklist card | Title "Set up Job Assistant". Description "{n} of {total} done", where {total} is the number of items the card shows (7 in the full product) |
+| C-SETUP-1 | Checklist card | Title "Set up Eve". Description "{n} of {total} done", where {total} is the number of items the card shows (7 in the full product) |
 | C-SETUP-2 | Checklist item 2 status when Anthropic isn't approved | "Needs Anthropic approved first" (r1 text, now with an ID) |
 
 Global pause
@@ -1268,7 +1268,7 @@ Screen reader labels
 - PDF preview `iframe` has `title="Resume preview for {role} at {company}"`.
 - External links ("Open employer form", "Open employer page"): visible `ExternalLink` icon and the text "(opens in a new tab)" in `sr-only`.
 - Masked sensitive answers: the reveal button is "Show answer to {question}", and the revealed value is announced through `aria-live="polite"`.
-- Each page sets `document.title` to "{Page title} · Job Assistant".
+- Each page sets `document.title` to "{Page title} · Eve".
 
 Focus management in dynamic content
 - After a toast-only success, focus stays where it was. Toasts use `role="status"`, error toasts `role="alert"`. Toasts stay at least 6 s and pause on hover or focus. Toasts never hold the only route to an action.

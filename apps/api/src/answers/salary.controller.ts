@@ -5,7 +5,7 @@ import {
   setGrossSalaryRequestSchema,
   setPreferredNetPayRequestSchema,
   setWorkAuthorizationRequestSchema,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 
 import { parseRequest } from "../http/parse-body.js"
 import { SalaryService } from "./salary.service.js"

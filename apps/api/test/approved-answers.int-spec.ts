@@ -1,5 +1,5 @@
 import type { INestApplication } from "@nestjs/common"
-import { approvedAnswersResponseSchema, salaryResponseSchema } from "@job-assistant/contracts"
+import { approvedAnswersResponseSchema, salaryResponseSchema } from "@eve/contracts"
 import { sql } from "kysely"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 

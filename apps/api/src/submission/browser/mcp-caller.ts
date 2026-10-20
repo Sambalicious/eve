@@ -37,7 +37,7 @@ export type McpCallerOptions = Readonly<{ url: string; attemptId: string; timeou
 
 /** Streamable HTTP client from `@modelcontextprotocol/sdk`, one per attempt. */
 export async function connectMcp(options: McpCallerOptions): Promise<McpCaller> {
-  const client = new Client({ name: `job-assistant-${options.attemptId}`, version: "1" })
+  const client = new Client({ name: `eve-${options.attemptId}`, version: "1" })
   await client.connect(new StreamableHTTPClientTransport(new URL(options.url)))
   return {
     async call(tool, args) {

@@ -12,7 +12,7 @@ import {
   type ApplicationSummary,
   type DocumentsListResponse,
   type TailoredDocument as TailoredDocumentBody,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 
 import { apiRequest } from "@/shared/api"
 import type { Application, ApplicationDetail, DocumentFiles, DocumentsListRow } from "../model/application"

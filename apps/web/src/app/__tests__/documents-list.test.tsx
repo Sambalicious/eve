@@ -3,7 +3,7 @@ import { http } from "msw"
 import { describe, expect, it } from "vitest"
 
 import { apiErrorResponse, readyApplication, server } from "@/shared/testing"
-import { DOCUMENTS_PATH } from "@job-assistant/contracts"
+import { DOCUMENTS_PATH } from "@eve/contracts"
 import { openDocuments } from "./documents-helpers"
 
 async function table() {
@@ -19,7 +19,7 @@ describe("Documents list (/documents)", () => {
     await user.click(await screen.findByRole("link", { name: "Documents" }))
     expect(currentPath()).toBe("/documents")
     expect(await screen.findByRole("heading", { level: 1, name: "Documents" })).toBeVisible()
-    expect(document.title).toBe("Documents · Job Assistant")
+    expect(document.title).toBe("Documents · Eve")
     const rows = within(await table()).getAllByRole("row").slice(1)
     expect(rows).toHaveLength(2)
     expect(within(rows[0]).getByRole("link", { name: "Senior Frontend Engineer at Acme Payments" })).toHaveAttribute(

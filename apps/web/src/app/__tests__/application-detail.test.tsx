@@ -34,7 +34,7 @@ describe("Application detail: header and evidence (slice 4 parts)", () => {
     openDocuments(`/applications/${app.id}`, { applications: [app] }, { discovery: { postings: [posting] } })
 
     expect(await screen.findByRole("heading", { level: 1, name: "Senior Frontend Engineer at Acme Payments" })).toBeVisible()
-    expect(document.title).toBe("Senior Frontend Engineer at Acme Payments · Job Assistant")
+    expect(document.title).toBe("Senior Frontend Engineer at Acme Payments · Eve")
     expect(screen.getByText("Prepared for you")).toBeVisible()
     expect(screen.getByText("Career Profile version 1")).toBeVisible()
     expect(screen.getByText("R-1042")).toBeVisible()

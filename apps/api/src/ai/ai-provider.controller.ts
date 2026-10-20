@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Header, HttpCode, Post } from "@nestjs/common"
-import { type AiProviderResponse, approveAiProviderRequestSchema } from "@job-assistant/contracts"
+import { type AiProviderResponse, approveAiProviderRequestSchema } from "@eve/contracts"
 
 import { parseRequest } from "../http/parse-body.js"
 import { AiProviderService } from "./ai-provider.service.js"

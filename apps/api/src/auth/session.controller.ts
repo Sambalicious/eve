@@ -1,5 +1,5 @@
 import { Controller, Get, Header } from "@nestjs/common"
-import type { SessionResponse } from "@job-assistant/contracts"
+import type { SessionResponse } from "@eve/contracts"
 
 import { CurrentSession } from "./current-session.decorator.js"
 import type { ActiveSession } from "./session.service.js"

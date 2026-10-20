@@ -10,7 +10,7 @@ import {
   salaryResponseSchema,
   type ApprovedAnswer as ApprovedAnswerDto,
   type SalaryResponse,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 
 import { apiRequest } from "@/shared/api"
 import type {

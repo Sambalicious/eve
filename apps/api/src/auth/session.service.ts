@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common"
-import { SESSION_IDLE_TIMEOUT_MS } from "@job-assistant/contracts"
+import { SESSION_IDLE_TIMEOUT_MS } from "@eve/contracts"
 
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { generateSecureToken, hashToken } from "./secure-token.js"

@@ -1,6 +1,6 @@
 # Slice 5 browser test overlay. Use only with docker/test/run-submission-browser-test.sh,
 # which sets SUBMISSION_TEST_IMAGE (default ja-s05-backend-api:test) so
-# job-assistant-api:local is untouched. Adds the fake ATS fixture server and two
+# eve-api:local is untouched. Adds the fake ATS fixture server and two
 # one-shot check runners; makes egress-out internal so nothing leaves the host;
 # turns the worker's browser on (fixture hosts only).
 services:
@@ -78,3 +78,13 @@ services:
 networks:
   egress-out:
     internal: true
+
+# docker-compose.yml pins these to the live job-assistant_* volumes (eve rename).
+# Re-scope them to the test project so `down --volumes` can never delete live data.
+volumes:
+  postgres-data:
+    name: ${SUBMISSION_TEST_VOLUME_PREFIX:?set by run-submission-browser-test.sh}_postgres-data
+  resume-data:
+    name: ${SUBMISSION_TEST_VOLUME_PREFIX:?set by run-submission-browser-test.sh}_resume-data
+  document-data:
+    name: ${SUBMISSION_TEST_VOLUME_PREFIX:?set by run-submission-browser-test.sh}_document-data

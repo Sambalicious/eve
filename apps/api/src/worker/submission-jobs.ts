@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common"
 
-import type { PrepareSamplesResult } from "@job-assistant/contracts"
+import type { PrepareSamplesResult } from "@eve/contracts"
 
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { SAMPLE_SUBMISSION_QUEUE, SAMPLE_SUBMISSION_QUEUE_OPTIONS, type SampleSubmissionJob } from "../submission/sample-submission-queue.js"

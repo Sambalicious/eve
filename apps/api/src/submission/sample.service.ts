@@ -7,7 +7,7 @@ import {
   type SampleStateValue,
   type SamplesResponse,
   type SubmissionSummary,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 
 import { summaryOf } from "../documents/documents.service.js"
 import type { StoredRule } from "../db/schema.js"

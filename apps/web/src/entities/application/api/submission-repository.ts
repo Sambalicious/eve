@@ -23,7 +23,7 @@ import {
   submissionsPath,
   submissionStatusSchema,
   type Submission as SubmissionBody,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 
 import { apiRequest } from "@/shared/api"
 import type {

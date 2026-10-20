@@ -3,7 +3,7 @@ import {
   JOB_SOURCES_PATH,
   jobSourcesResponseSchema,
   type JobSourcesResponse,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 
 import { apiRequest } from "@/shared/api"
 import type { JobSources, RemoteBoardKey } from "../model/job-source"

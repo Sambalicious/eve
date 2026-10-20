@@ -13,7 +13,7 @@ import {
   submissionSchema,
   submissionStatusSchema,
   submissionSummarySchema,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 import { sql } from "kysely"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { SIGN_IN_START_PATH } from "@job-assistant/contracts"
+import { SIGN_IN_START_PATH } from "@eve/contracts"
 
 import { Button } from "@/shared/ui/button"
 import {
@@ -25,7 +25,9 @@ export function GoogleSignIn({ next, notice }: SignInQuery) {
     <Card>
       <CardHeader className="text-center">
         <CardTitle>
-          <h1 className="text-xl">{signInCopy.title}</h1>
+          <h1 className="font-display text-2xl font-semibold tracking-[-0.02em]">
+            {signInCopy.title}
+          </h1>
         </CardTitle>
         <CardDescription>{signInCopy.description}</CardDescription>
       </CardHeader>

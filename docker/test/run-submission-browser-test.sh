@@ -4,7 +4,7 @@
 # submission-check.mjs (worker-path submissions and the egress boundary), then
 # starts the api and the worker (browser on) and runs gate-check.mjs (sample
 # approvals through the HTTP API, submitted by the worker). Prints the JSON
-# lines and tears everything down with volumes. Never touches job-assistant-*.
+# lines and tears everything down with volumes. Never touches the live eve/job-assistant project or its pinned volumes.
 #
 # SUBMISSION_TEST_PROJECT sets the compose project (default ja-s05-backend);
 # SUBMISSION_TEST_IMAGE sets the image tag (default <project>-api:test).
@@ -12,6 +12,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 PROJECT="${SUBMISSION_TEST_PROJECT:-ja-s05-backend}"
 export SUBMISSION_TEST_IMAGE="${SUBMISSION_TEST_IMAGE:-$PROJECT-api:test}"
+export SUBMISSION_TEST_VOLUME_PREFIX="$PROJECT"
+case "$PROJECT" in job-assistant|eve) echo "refusing live project name $PROJECT" >&2; exit 1;; esac
 COMPOSE=(docker compose -p "$PROJECT" -f docker-compose.yml -f docker/test/compose.submission-test.yml --env-file docker/test/submission-test.env)
 cleanup() { "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true; }
 trap cleanup EXIT

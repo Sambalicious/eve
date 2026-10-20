@@ -15,7 +15,7 @@ import {
   type ApplicationSummary,
   type CandidateContact,
   type TailoredDocument,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 import { http, HttpResponse, type JsonBodyType } from "msw"
 
 import { apiErrorResponse, TEST_CSRF_TOKEN } from "./contract-handlers"

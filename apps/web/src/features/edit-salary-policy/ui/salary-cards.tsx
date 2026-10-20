@@ -12,12 +12,15 @@ import {
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 import { ButtonSpinner } from "@/shared/ui/button-spinner"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card"
 import { FieldError, FieldLabel } from "@/shared/ui/field"
 import { Input } from "@/shared/ui/input"
 import { NativeSelect } from "@/shared/ui/native-select"
 import { checkAmount } from "../model/amount"
-import { useClearSalaryCard, useSaveGrossSalary, useSaveNetPay } from "../model/use-salary-card"
+import {
+  useClearSalaryCard,
+  useSaveGrossSalary,
+  useSaveNetPay,
+} from "../model/use-salary-card"
 
 /** Currency options in design-spec.r3 order (F1 step 4), each shown as "{code}, {name}"; USD is the default. */
 const CURRENCIES = [
@@ -35,7 +38,7 @@ const CURRENCIES = [
  */
 export function SalaryCards({ salary }: { salary: SalaryAnswers }) {
   return (
-    <div className="grid gap-4 lg:grid-cols-3">
+    <div className="flex flex-col divide-y">
       <GrossCard
         card="grossSalaryPolicy"
         title={approvedAnswerCopy.grossCardTitle}
@@ -79,10 +82,17 @@ function GrossCard({
           period={{ kind: "choice", initial: figure?.period ?? "year" }}
           isSaving={isSaving}
           onCancel={() => setIsEditing(false)}
-          onSave={({ amount, currency, period }) => save({ amount, currency, period: period ?? "year" })}
+          onSave={({ amount, currency, period }) =>
+            save({ amount, currency, period: period ?? "year" })
+          }
         />
       ) : (
-        <FigureView card={card} display={figure?.display ?? null} emptyText={emptyText} onEdit={() => setIsEditing(true)} />
+        <FigureView
+          card={card}
+          display={figure?.display ?? null}
+          emptyText={emptyText}
+          onEdit={() => setIsEditing(true)}
+        />
       )}
     </SalaryCardFrame>
   )
@@ -112,7 +122,12 @@ function NetCard({ figure }: { figure: PreferredNetPay | null }) {
           onSave={({ amount, currency }) => save({ amount, currency })}
         />
       ) : (
-        <FigureView card="preferredNetPay" display={figure?.display ?? null} emptyText={approvedAnswerCopy.netEmpty} onEdit={() => setIsEditing(true)} />
+        <FigureView
+          card="preferredNetPay"
+          display={figure?.display ?? null}
+          emptyText={approvedAnswerCopy.netEmpty}
+          onEdit={() => setIsEditing(true)}
+        />
       )}
     </SalaryCardFrame>
   )
@@ -131,19 +146,21 @@ function SalaryCardFrame({
 }) {
   const headingId = useId()
   return (
-    <Card role="region" aria-labelledby={headingId} className="min-w-0">
-      <CardHeader>
-        <CardTitle>
-          <h3 id={headingId} className="text-base font-semibold">
-            {title}
-          </h3>
-        </CardTitle>
-        <CardDescription>{help}</CardDescription>
-        {/* Below the help text, not in CardAction: there it squeezed the help into a narrow column at 360px. */}
-        {badge && <div>{badge}</div>}
-      </CardHeader>
-      <CardContent>{children}</CardContent>
-    </Card>
+    <section
+      aria-labelledby={headingId}
+      className="grid min-w-0 gap-3 py-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:gap-8"
+    >
+      <div className="flex min-w-0 flex-col items-start gap-1">
+        <h3 id={headingId} className="text-sm font-medium">
+          {title}
+        </h3>
+        <p className="text-[0.8125rem] leading-relaxed text-muted-foreground">
+          {help}
+        </p>
+        {badge && <div className="pt-1">{badge}</div>}
+      </div>
+      <div className="min-w-0">{children}</div>
+    </section>
   )
 }
 
@@ -162,16 +179,29 @@ function FigureView({
   return (
     <div className="flex flex-col gap-3">
       {display ? (
-        <p className="text-lg font-semibold tabular-nums [overflow-wrap:anywhere]">{display}</p>
+        <p className="text-base font-medium tabular-nums [overflow-wrap:anywhere]">
+          {display}
+        </p>
       ) : (
         <p className="text-sm text-muted-foreground">{emptyText}</p>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" size="sm" disabled={isClearing} onClick={onEdit}>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={isClearing}
+          onClick={onEdit}
+        >
           {display ? approvedAnswerCopy.edit : approvedAnswerCopy.addAnswer}
         </Button>
         {display && (
-          <Button variant="ghost" size="sm" aria-busy={isClearing} disabled={isClearing} onClick={clear}>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-busy={isClearing}
+            disabled={isClearing}
+            onClick={clear}
+          >
             {isClearing && <ButtonSpinner />}
             {isClearing ? "Deleting…" : approvedAnswerCopy.delete}
           </Button>
@@ -181,7 +211,8 @@ function FigureView({
   )
 }
 
-type PeriodControl = { kind: "choice"; initial: GrossPeriod } | { kind: "fixed"; label: string }
+type PeriodControl =
+  { kind: "choice"; initial: GrossPeriod } | { kind: "fixed"; label: string }
 
 function AmountForm({
   initialAmount,
@@ -196,12 +227,20 @@ function AmountForm({
   period: PeriodControl
   isSaving: boolean
   onCancel: () => void
-  onSave: (input: { amount: number; currency: string; period?: GrossPeriod }) => void
+  onSave: (input: {
+    amount: number
+    currency: string
+    period?: GrossPeriod
+  }) => void
 }) {
   const id = useId()
-  const [amountText, setAmountText] = useState(initialAmount === undefined ? "" : String(initialAmount))
+  const [amountText, setAmountText] = useState(
+    initialAmount === undefined ? "" : String(initialAmount)
+  )
   const [currency, setCurrency] = useState(initialCurrency ?? "USD")
-  const [chosenPeriod, setChosenPeriod] = useState<GrossPeriod>(period.kind === "choice" ? period.initial : "year")
+  const [chosenPeriod, setChosenPeriod] = useState<GrossPeriod>(
+    period.kind === "choice" ? period.initial : "year"
+  )
   const [error, setError] = useState<string | null>(null)
 
   const submit = (event: FormEvent) => {
@@ -214,11 +253,17 @@ function AmountForm({
     }
     setError(null)
     const { amount } = result
-    onSave(period.kind === "choice" ? { amount, currency, period: chosenPeriod } : { amount, currency })
+    onSave(
+      period.kind === "choice"
+        ? { amount, currency, period: chosenPeriod }
+        : { amount, currency }
+    )
   }
 
   // A stored code outside the list goes last, as its code alone, so editing never changes it silently.
-  const currencyOptions: (readonly [string, string])[] = CURRENCIES.some(([code]) => code === currency)
+  const currencyOptions: (readonly [string, string])[] = CURRENCIES.some(
+    ([code]) => code === currency
+  )
     ? [...CURRENCIES]
     : [...CURRENCIES, [currency, currency]]
 
@@ -240,7 +285,11 @@ function AmountForm({
         </div>
         <div className="flex flex-col gap-1.5">
           <FieldLabel htmlFor={`${id}-currency`}>Currency</FieldLabel>
-          <NativeSelect id={`${id}-currency`} value={currency} onChange={(event) => setCurrency(event.target.value)}>
+          <NativeSelect
+            id={`${id}-currency`}
+            value={currency}
+            onChange={(event) => setCurrency(event.target.value)}
+          >
             {currencyOptions.map(([code, name]) => (
               <option key={code} value={code}>
                 {code === name ? code : `${code}, ${name}`}
@@ -256,7 +305,9 @@ function AmountForm({
           <NativeSelect
             id={`${id}-period`}
             value={chosenPeriod}
-            onChange={(event) => setChosenPeriod(event.target.value === "month" ? "month" : "year")}
+            onChange={(event) =>
+              setChosenPeriod(event.target.value === "month" ? "month" : "year")
+            }
           >
             <option value="year">{approvedAnswerCopy.perYear}</option>
             <option value="month">{approvedAnswerCopy.perMonth}</option>
@@ -264,15 +315,27 @@ function AmountForm({
         </div>
       ) : (
         <p className="text-sm">
-          <span className="font-medium">Period</span> <span className="text-muted-foreground">{period.label}</span>
+          <span className="font-medium">Period</span>{" "}
+          <span className="text-muted-foreground">{period.label}</span>
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" aria-busy={isSaving} disabled={isSaving}>
+        <Button
+          type="submit"
+          size="sm"
+          aria-busy={isSaving}
+          disabled={isSaving}
+        >
           {isSaving && <ButtonSpinner />}
           {isSaving ? "Saving…" : approvedAnswerCopy.saveAnswer}
         </Button>
-        <Button type="button" size="sm" variant="outline" disabled={isSaving} onClick={onCancel}>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={isSaving}
+          onClick={onCancel}
+        >
           {approvedAnswerCopy.cancel}
         </Button>
       </div>

@@ -1,4 +1,4 @@
-import type { ApprovedAnswer } from "@job-assistant/contracts"
+import type { ApprovedAnswer } from "@eve/contracts"
 import { screen, waitFor, within } from "@testing-library/react"
 import { http } from "msw"
 import { describe, expect, it } from "vitest"

@@ -17,27 +17,50 @@ interface ProfileSectionsProps {
  * its fact ID in mono and its quote. Quotes sit under the visible label
  * C-PROFILE-Q1; a heading or fact with no quote shows C-PROFILE-Q2.
  */
-export function ProfileSections({ sections, invalidFactIds = [], invalidFactMessage }: ProfileSectionsProps) {
+export function ProfileSections({
+  sections,
+  invalidFactIds = [],
+  invalidFactMessage,
+}: ProfileSectionsProps) {
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col">
       {sections.map((section) => (
-        <section key={section.id} aria-labelledby={`section-${section.id}`} className="flex min-w-0 flex-col gap-3">
+        <section
+          key={section.id}
+          aria-labelledby={`section-${section.id}`}
+          className="grid min-w-0 gap-4 border-t py-6 first:border-t-0 first:pt-2 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] md:gap-10"
+        >
           <div className="flex min-w-0 flex-col gap-2">
             <SectionHeading section={section} />
             <SourceQuote quote={section.sourceQuote} />
           </div>
-          <ul className="flex flex-col gap-4">
+          <ul className="flex min-w-0 flex-col divide-y">
             {section.facts.map((fact) => (
-              <li key={fact.id} className="flex min-w-0 flex-col gap-1">
-                <p className="text-sm [overflow-wrap:anywhere]">{fact.text}</p>
+              <li
+                key={fact.id}
+                className="flex min-w-0 flex-col gap-1.5 py-3 first:pt-0 last:pb-0"
+              >
+                <p className="text-sm leading-relaxed font-medium [overflow-wrap:anywhere]">
+                  {fact.text}
+                </p>
                 {invalidFactMessage && invalidFactIds.includes(fact.id) && (
-                  <p role="alert" className="flex items-start gap-2 text-sm text-destructive-text">
-                    <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                  <p
+                    role="alert"
+                    className="flex items-start gap-2 text-sm text-destructive-text"
+                  >
+                    <CircleAlert
+                      aria-hidden="true"
+                      className="mt-0.5 size-4 shrink-0"
+                    />
                     {invalidFactMessage}
                   </p>
                 )}
-                <p className="font-mono text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{fact.id}</p>
-                <SourceQuote quote={fact.sourceQuote} />
+                <div className="flex min-w-0 flex-col gap-1">
+                  <SourceQuote quote={fact.sourceQuote} />
+                  <p className="font-mono text-[12.5px] text-muted-foreground [overflow-wrap:anywhere]">
+                    {fact.id}
+                  </p>
+                </div>
               </li>
             ))}
           </ul>
@@ -70,14 +93,24 @@ export function DroppedItemsLine({ count }: { count: number }) {
 function SourceQuote({ quote }: { quote: string | null }) {
   const labelId = useId()
   if (quote === null) {
-    return <p className="text-xs text-muted-foreground">{careerProfileCopy.writtenByYou}</p>
+    return (
+      <p className="text-xs text-muted-foreground">
+        {careerProfileCopy.writtenByYou}
+      </p>
+    )
   }
   return (
-    <figure aria-labelledby={labelId} className="flex max-w-[72ch] flex-col gap-1">
-      <figcaption id={labelId} className="text-xs font-medium text-muted-foreground">
+    <figure
+      aria-labelledby={labelId}
+      className="flex max-w-[72ch] flex-col gap-0.5"
+    >
+      <figcaption
+        id={labelId}
+        className="text-xs font-medium text-muted-foreground"
+      >
         {careerProfileCopy.fromYourResume}
       </figcaption>
-      <blockquote className="border-l-2 border-border pl-3 text-sm text-muted-foreground italic [overflow-wrap:anywhere]">
+      <blockquote className="border-l-2 border-primary/30 pl-2.5 text-[0.8125rem] text-muted-foreground [overflow-wrap:anywhere]">
         {quote}
       </blockquote>
     </figure>
@@ -85,14 +118,21 @@ function SourceQuote({ quote }: { quote: string | null }) {
 }
 
 function SectionHeading({ section }: { section: ProfileSection }) {
-  const meta = [section.organization, section.period].filter((part) => part !== null && part !== "")
+  const meta = [section.organization, section.period].filter(
+    (part) => part !== null && part !== ""
+  )
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
-      <h3 id={`section-${section.id}`} className="text-base font-semibold [overflow-wrap:anywhere]">
+      <h3
+        id={`section-${section.id}`}
+        className="text-[0.9375rem] font-semibold tracking-[-0.01em] [overflow-wrap:anywhere]"
+      >
         {section.title}
       </h3>
       {meta.length > 0 && (
-        <p className="text-sm text-muted-foreground tabular-nums [overflow-wrap:anywhere]">{meta.join(" · ")}</p>
+        <p className="text-[0.8125rem] text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
+          {meta.join(" · ")}
+        </p>
       )}
     </div>
   )

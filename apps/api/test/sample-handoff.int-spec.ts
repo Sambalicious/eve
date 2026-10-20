@@ -5,7 +5,7 @@ import { join } from "node:path"
 
 import type { INestApplication, INestApplicationContext } from "@nestjs/common"
 import { Test } from "@nestjs/testing"
-import { sampleResultSchema, submissionSchema, submissionStatusSchema } from "@job-assistant/contracts"
+import { sampleResultSchema, submissionSchema, submissionStatusSchema } from "@eve/contracts"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { anthropicConfig } from "../src/config/env.js"

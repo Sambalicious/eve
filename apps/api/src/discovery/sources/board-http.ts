@@ -64,7 +64,7 @@ export function createBoardHttp(options: { sleep?: (ms: number) => Promise<void>
 async function fetchOnce(url: string, accept: string): Promise<Response> {
   try {
     return await fetch(url, {
-      headers: { accept, "user-agent": "job-assistant/0.1 (personal job search; one read per day)" },
+      headers: { accept, "user-agent": "eve/0.1 (personal job search; one read per day)" },
       redirect: "error",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })

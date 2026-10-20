@@ -13,7 +13,7 @@ import {
   type SubmissionListResponse,
   type SubmissionListView,
   type SubmissionStatus,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 import { type Selectable, sql } from "kysely"
 
 import type { ApplicationTable, ExistingApplicationTable } from "../db/schema.js"

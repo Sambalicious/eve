@@ -1,4 +1,4 @@
-import type { ResumeMediaType } from "@job-assistant/contracts"
+import type { ResumeMediaType } from "@eve/contracts"
 
 const PDF_HEADER = Buffer.from("%PDF-")
 const PDF_EOF = Buffer.from("%%EOF")

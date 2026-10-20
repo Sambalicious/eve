@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 
 import { HttpStatus } from "@nestjs/common"
-import { apiErrorCodeSchema } from "@job-assistant/contracts"
+import { apiErrorCodeSchema } from "@eve/contracts"
 import { describe, expect, it } from "vitest"
 
 import { API_ERROR_MESSAGES, ApiException } from "../src/http/api-exception.js"

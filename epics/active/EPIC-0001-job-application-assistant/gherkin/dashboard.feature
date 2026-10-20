@@ -75,7 +75,7 @@ Feature: Private dashboard
   Scenario: The sign-in page offers only Google sign-in
     Given the Candidate has no dashboard session
     When the Candidate opens the sign-in page
-    Then the page shows "Use the Google account you set up Job Assistant with."
+    Then the page shows "Use the Google account you set up Eve with."
     And the only sign-in action is "Sign in with Google"
     And the page has no email or password field
 
@@ -117,7 +117,7 @@ Feature: Private dashboard
     When someone signs in with Google as "someone.else@gmail.com"
     Then no dashboard session is created
     And no dashboard data is returned
-    And the sign-in page shows the alert "This Google account can't open Job Assistant" with the text "You signed in as someone.else@gmail.com. This dashboard opens only for the Google account it was set up with. Choose that account and try again."
+    And the sign-in page shows the alert "This Google account can't open Eve" with the text "You signed in as someone.else@gmail.com. This dashboard opens only for the Google account it was set up with. Choose that account and try again."
 
   @permission @ac-9.1 @r2
   Scenario: A cancelled Google sign-in creates no session

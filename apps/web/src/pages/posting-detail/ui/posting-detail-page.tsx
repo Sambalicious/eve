@@ -34,8 +34,7 @@ import {
   BreadcrumbSeparator,
 } from "@/shared/ui/breadcrumb"
 import { ButtonLink } from "@/shared/ui/button-link"
-import { Card, CardContent } from "@/shared/ui/card"
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/shared/ui/empty"
+import { QuietEmpty } from "@/shared/ui/section"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
 import { Skeleton } from "@/shared/ui/skeleton"
 import { PostingText } from "./posting-text"
@@ -47,7 +46,8 @@ export function PostingDetailPage() {
     ...jobPostingQueryOptions(postingId),
     retry: (count, error) => !hasErrorCode(error, "not_found") && count < 3,
     refetchInterval: (q) =>
-      q.state.data?.status === "checking" && !isCheckingTooLong(q.state.data.discoveredAt, new Date())
+      q.state.data?.status === "checking" &&
+      !isCheckingTooLong(q.state.data.discoveredAt, new Date())
         ? CHECKING_POLL_MS
         : false,
   })
@@ -58,15 +58,19 @@ export function PostingDetailPage() {
   if (hasErrorCode(query.error, "not_found")) return <NotFound />
   return (
     <AppShell>
-      <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-4 px-4 lg:px-6">
+      <div className="flex w-full max-w-[1120px] flex-col gap-4 px-4 lg:px-6">
         <Breadcrumb>
           <BreadcrumbList>
             <BreadcrumbItem>
-              <BreadcrumbLink render={<Link to="/postings" />}>{jobPostingCopy.pageTitle}</BreadcrumbLink>
+              <BreadcrumbLink render={<Link to="/postings" />}>
+                {jobPostingCopy.pageTitle}
+              </BreadcrumbLink>
             </BreadcrumbItem>
             <BreadcrumbSeparator />
             <BreadcrumbItem className="min-w-0">
-              <BreadcrumbPage className="truncate">{posting ? title : "…"}</BreadcrumbPage>
+              <BreadcrumbPage className="truncate">
+                {posting ? title : "…"}
+              </BreadcrumbPage>
             </BreadcrumbItem>
           </BreadcrumbList>
         </Breadcrumb>
@@ -86,38 +90,74 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
   const reason =
     posting.status === "evaluation_failed" && posting.evaluationFailure
       ? evaluationFailureLine[posting.evaluationFailure]
-      : skipLine(posting.skipReason, posting.skipDetail, posting.applicationSystem)
+      : skipLine(
+          posting.skipReason,
+          posting.skipDetail,
+          posting.applicationSystem
+        )
   const now = new Date()
   return (
     <>
-      <header className="flex flex-col gap-2">
-        <h1 tabIndex={-1} className="text-2xl font-bold tracking-tight [overflow-wrap:anywhere]">
-          {postingName(posting)}
-        </h1>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <PostingStatusBadge posting={posting} />
-          {posting.isManual && <ManualApplicationBadge />}
-          {posting.attribution && <AttributionLink attribution={posting.attribution} />}
-          <EmployerPageLink href={posting.applyUrl} />
-        </div>
-        {posting.status === "ranked" && (
-          <div>
-            <PrepareDocumentsButton jobPostingId={posting.id} role={posting.title} company={posting.company} />
+      <header className="flex flex-col gap-5 border-b pb-6">
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
+          <div className="flex min-w-0 flex-1 flex-col gap-2.5">
+            <h1
+              tabIndex={-1}
+              className="font-display text-[1.75rem] leading-[1.15] font-semibold tracking-[-0.02em] outline-none [overflow-wrap:anywhere] md:text-[2rem]"
+            >
+              {postingName(posting)}
+            </h1>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
+              <PostingStatusBadge posting={posting} />
+              {posting.isManual && <ManualApplicationBadge />}
+              {posting.attribution && (
+                <AttributionLink attribution={posting.attribution} />
+              )}
+              <EmployerPageLink href={posting.applyUrl} />
+            </div>
           </div>
-        )}
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr_auto_1fr]">
-          <Fact label={jobPostingCopy.applicationSystemLabel} value={posting.applicationSystem} />
-          <Fact label={jobPostingCopy.requisitionLabel} value={posting.requisitionId} mono />
-          {posting.roleFamily && <Fact label={jobPostingCopy.roleFamilyLabel} value={roleFamilyLabel[posting.roleFamily]} />}
+          {posting.status === "ranked" && (
+            <div className="w-full sm:w-auto">
+              <PrepareDocumentsButton
+                jobPostingId={posting.id}
+                role={posting.title}
+                company={posting.company}
+              />
+            </div>
+          )}
+        </div>
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
+          <Fact
+            label={jobPostingCopy.applicationSystemLabel}
+            value={posting.applicationSystem}
+          />
+          <Fact
+            label={jobPostingCopy.requisitionLabel}
+            value={posting.requisitionId}
+            mono
+          />
+          {posting.roleFamily && (
+            <Fact
+              label={jobPostingCopy.roleFamilyLabel}
+              value={roleFamilyLabel[posting.roleFamily]}
+            />
+          )}
           {posting.employmentType && (
-            <Fact label={jobPostingCopy.employmentTypeLabel} value={employmentTypeLabel[posting.employmentType]} />
+            <Fact
+              label={jobPostingCopy.employmentTypeLabel}
+              value={employmentTypeLabel[posting.employmentType]}
+            />
           )}
         </dl>
       </header>
       {reason && (
-        <Alert variant={posting.status === "excluded" ? "destructive" : "default"}>
+        <Alert
+          variant={posting.status === "excluded" ? "destructive" : "default"}
+        >
           <Info aria-hidden="true" />
-          <AlertTitle className="font-normal [overflow-wrap:anywhere]">{reason}</AlertTitle>
+          <AlertTitle className="font-normal [overflow-wrap:anywhere]">
+            {reason}
+          </AlertTitle>
         </Alert>
       )}
       {posting.status === "waiting_to_be_checked" ? (
@@ -127,13 +167,17 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
       ) : posting.status === "checking" ? (
         <CheckingState tooLong={isCheckingTooLong(posting.discoveredAt, now)} />
       ) : (
-        <div className="grid gap-4 xl:grid-cols-12">
-          <div className="flex min-w-0 flex-col gap-4 xl:col-span-8">
-            {posting.eligibility && <EligibilityPanel eligibility={posting.eligibility} />}
+        <div className="grid gap-x-12 gap-y-7 xl:grid-cols-12">
+          <div className="flex min-w-0 flex-col gap-7 xl:col-span-8">
+            {posting.eligibility && (
+              <EligibilityPanel eligibility={posting.eligibility} />
+            )}
             {posting.match && <MatchPanel match={posting.match} />}
           </div>
-          <div className="min-w-0 xl:col-span-4">
-            <PostingText text={posting.postingText} />
+          <div className="min-w-0 border-t pt-7 xl:col-span-4 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-8">
+            <div>
+              <PostingText text={posting.postingText} />
+            </div>
           </div>
         </div>
       )}
@@ -150,24 +194,40 @@ function CheckingState({ tooLong }: { tooLong: boolean }) {
       </p>
       {!tooLong &&
         ["Eligibility", "Match"].map((name) => (
-          <Card key={name} aria-hidden="true">
-            <CardContent className="flex flex-col gap-3">
-              <Skeleton className="h-5 w-32" />
-              {Array.from({ length: 5 }, (_, i) => (
-                <Skeleton key={i} className="h-4 w-full" />
-              ))}
-            </CardContent>
-          </Card>
+          <div
+            key={name}
+            aria-hidden="true"
+            className="flex flex-col gap-3 border-t pt-6 first:border-t-0"
+          >
+            <Skeleton className="h-4 w-28" />
+            {Array.from({ length: 5 }, (_, i) => (
+              <Skeleton key={i} className="h-4 w-full" />
+            ))}
+          </div>
         ))}
     </div>
   )
 }
 
-function Fact({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
+function Fact({
+  label,
+  value,
+  mono = false,
+}: {
+  label: string
+  value: string
+  mono?: boolean
+}) {
   return (
     <>
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className={`min-w-0 [overflow-wrap:anywhere] ${mono ? "font-mono text-[13px]" : ""}`}>{value}</dd>
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <dt className="text-xs text-muted-foreground">{label}</dt>
+        <dd
+          className={`min-w-0 [overflow-wrap:anywhere] ${mono ? "font-mono text-[13px]" : ""}`}
+        >
+          {value}
+        </dd>
+      </div>
     </>
   )
 }
@@ -175,21 +235,19 @@ function Fact({ label, value, mono = false }: { label: string; value: string; mo
 function NotFound() {
   return (
     <AppShell>
-      <div className="px-4 lg:px-6">
-        <Empty className="border">
-          <EmptyHeader>
-            <EmptyMedia variant="icon" className="size-10 rounded-full">
-              <FileQuestion aria-hidden="true" className="size-6" />
-            </EmptyMedia>
-            <EmptyTitle>
-              <h1 className="text-base font-semibold">{jobPostingCopy.notFound.title}</h1>
-            </EmptyTitle>
-            <EmptyDescription>{jobPostingCopy.notFound.text}</EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <ButtonLink to="/postings">{jobPostingCopy.notFound.action}</ButtonLink>
-          </EmptyContent>
-        </Empty>
+      <div className="flex max-w-[760px] px-4 lg:px-6">
+        <QuietEmpty
+          className="w-full"
+          titleAs="h1"
+          icon={<FileQuestion />}
+          title={jobPostingCopy.notFound.title}
+          description={jobPostingCopy.notFound.text}
+          action={
+            <ButtonLink to="/postings">
+              {jobPostingCopy.notFound.action}
+            </ButtonLink>
+          }
+        />
       </div>
     </AppShell>
   )
@@ -204,4 +262,3 @@ function DetailSkeleton() {
     </div>
   )
 }
-

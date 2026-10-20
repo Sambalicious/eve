@@ -10,12 +10,13 @@ type AppInstance = ReturnType<typeof createApp>
 
 export function App({ app }: { app: AppInstance }) {
   return (
-    <div
-      className="font-sans antialiased"
-      style={{ fontFamily: "var(--font-inter)" }}
-    >
+    <div className="font-sans antialiased">
       <QueryClientProvider client={app.queryClient}>
-        <ThemeProvider defaultTheme="system" storageKey="job-assistant-theme">
+        <ThemeProvider
+          defaultTheme="system"
+          storageKey="eve-theme"
+          legacyStorageKey="job-assistant-theme"
+        >
           <SidebarConfigProvider>
             <Toaster>
               <RouterProvider router={app.router} />

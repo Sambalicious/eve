@@ -1,4 +1,4 @@
-import type { SaveCareerProfileDraftRequest } from "@job-assistant/contracts"
+import type { SaveCareerProfileDraftRequest } from "@eve/contracts"
 
 import type { StoredSection } from "../db/schema.js"
 
