@@ -40,7 +40,7 @@ function RuleRow({ rule, eligibility }: { rule: EligibilityRule; eligibility: El
         {isRemoteSponsorship ? (
           <p className="text-sm text-muted-foreground">{jobPostingCopy.sponsorshipNotApplicable}</p>
         ) : rule.quote ? (
-          <blockquote className="max-w-[72ch] font-serif text-[0.9375rem] leading-snug whitespace-pre-line text-muted-foreground italic [overflow-wrap:anywhere]">
+          <blockquote className="max-w-[72ch] text-sm leading-snug whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">
             {rule.quote}
           </blockquote>
         ) : (

@@ -110,7 +110,7 @@ function SourceQuote({ quote }: { quote: string | null }) {
       >
         {careerProfileCopy.fromYourResume}
       </figcaption>
-      <blockquote className="border-l border-border pl-2.5 font-serif text-[0.875rem] text-muted-foreground italic [overflow-wrap:anywhere]">
+      <blockquote className="border-l-2 border-primary/30 pl-2.5 text-[0.8125rem] text-muted-foreground [overflow-wrap:anywhere]">
         {quote}
       </blockquote>
     </figure>

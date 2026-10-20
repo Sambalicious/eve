@@ -4,10 +4,10 @@ export function NotFoundPage() {
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center bg-sidebar p-8 md:p-16">
       <div className="max-w-md text-center">
-        <h1 className="mb-3 font-serif text-6xl font-medium tracking-[-0.03em] text-muted-foreground tabular-nums">
+        <h1 className="mb-3 font-display text-6xl font-semibold tracking-[-0.03em] text-muted-foreground tabular-nums">
           404
         </h1>
-        <h2 className="mb-2 font-serif text-2xl font-medium tracking-[-0.02em]">
+        <h2 className="mb-2 font-display text-2xl font-semibold tracking-[-0.02em]">
           Page Not Found
         </h2>
         <p className="text-muted-foreground">

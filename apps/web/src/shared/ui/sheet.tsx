@@ -106,7 +106,7 @@ function SheetTitle({ className, ...props }: SheetPrimitive.Title.Props) {
     <SheetPrimitive.Title
       data-slot="sheet-title"
       className={cn(
-        "font-serif text-xl font-medium tracking-[-0.015em] text-foreground",
+        "font-display text-xl font-semibold tracking-[-0.015em] text-foreground",
         className
       )}
       {...props}

@@ -14,7 +14,6 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  useSidebar,
 } from "@/shared/ui/sidebar"
 
 export function NavUser({
@@ -26,8 +25,6 @@ export function NavUser({
     avatar: string
   }
 }) {
-  const { isMobile } = useSidebar()
-
   return (
     <SidebarMenu>
       <SidebarMenuItem>
@@ -50,10 +47,10 @@ export function NavUser({
             <EllipsisVertical className="ml-auto" />
           </DropdownMenuTrigger>
           <DropdownMenuContent
-            className="w-(--anchor-width) min-w-56 rounded-lg"
-            side={isMobile ? "bottom" : "right"}
-            align="end"
-            sideOffset={4}
+            className="w-(--anchor-width) min-w-56 rounded-xl"
+            side="top"
+            align="start"
+            sideOffset={6}
           >
             <DropdownMenuGroup>
               <DropdownMenuLabel className="p-0 font-normal text-foreground">
@@ -83,7 +80,7 @@ function UserInitial({ name }: { name: string }) {
   return (
     <span
       aria-hidden="true"
-      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-sidebar-accent font-serif text-sm font-medium text-sidebar-accent-foreground"
+      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-sidebar-accent font-display text-sm font-semibold text-sidebar-accent-foreground"
     >
       {name.trim().charAt(0).toUpperCase()}
     </span>

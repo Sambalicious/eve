@@ -84,7 +84,7 @@ function ProgressMeter({ done, total }: { done: number; total: number }) {
           key={i}
           className={
             i < done
-              ? "h-1 flex-1 rounded-full bg-foreground/80"
+              ? "h-1 flex-1 rounded-full bg-primary"
               : "h-1 flex-1 rounded-full bg-foreground/10"
           }
         />

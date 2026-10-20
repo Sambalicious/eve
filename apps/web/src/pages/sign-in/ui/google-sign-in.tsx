@@ -25,7 +25,7 @@ export function GoogleSignIn({ next, notice }: SignInQuery) {
     <Card>
       <CardHeader className="text-center">
         <CardTitle>
-          <h1 className="font-serif text-2xl font-medium tracking-[-0.02em]">
+          <h1 className="font-display text-2xl font-semibold tracking-[-0.02em]">
             {signInCopy.title}
           </h1>
         </CardTitle>
