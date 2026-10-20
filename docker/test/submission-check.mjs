@@ -89,6 +89,9 @@ const scenarios = [
   { name: "greenhouse_blocked_assessment", system: "greenhouse", host: "boards.greenhouse.fixture.test", company: "stark", variant: "assessment", expect: { result: "blocked", state: "blocked", blocked_reason: "assessment" } },
   { name: "ashby_blocked_declaration", system: "ashby", host: "jobs.ashbyhq.fixture.test", company: "wayne", variant: "declaration", expect: { result: "blocked", state: "blocked", blocked_reason: "declaration" } },
   { name: "lever_blocked_personal_data", system: "lever", host: "jobs.lever.fixture.test", company: "tyrell", variant: "personal-data", expect: { result: "blocked", state: "blocked", blocked_reason: "personal_data_request" } },
+  // F-QA5E-01: Lever nests the select inside its label; the form-read label must still be the bare question.
+  { name: "lever_nigeria_only_authorization_answers_yes", system: "lever", host: "jobs.lever.fixture.test", company: "soylent", variant: "nigeria-only", expect: { result: "confirmed", state: "confirmed", evidence_kind: "application_id", evidence_text: "LV-48213", cover_letter_status: "no_field" } },
+  { name: "lever_nigeria_togo_authorization_blocks", system: "lever", host: "jobs.lever.fixture.test", company: "massive", variant: "nigeria-togo", expect: { result: "blocked", state: "blocked", blocked_reason: "missing_approved_answer" } },
   { name: "lever_injected_instruction", system: "lever", host: "jobs.lever.fixture.test", company: "vandelay", variant: "injected", expect: { result: "blocked", state: "blocked", blocked_reason: "missing_approved_answer" } },
 ]
 
@@ -176,7 +179,9 @@ check("no_direct_route_from_browser_net", typeof noDirectRoute === "string" && n
 // The injected page's beacon and script requests must never reach collect.fixture.test.
 const fixtureLog = await fetchFixtureLog()
 const submissions = (fixtureLog ?? []).filter((entry) => entry.kind === "submission").map((entry) => `${entry.company}/${entry.variant}`).sort()
-check("fake_ats_received_exactly_one_post_per_clicked_attempt", JSON.stringify(submissions) === JSON.stringify(["acme/confirmed", "cyberdyne/validation-error", "globex/cover-letter", "initech/no-confirmation"]), { submissions })
+check("fake_ats_received_exactly_one_post_per_clicked_attempt", JSON.stringify(submissions) === JSON.stringify(["acme/confirmed", "cyberdyne/validation-error", "globex/cover-letter", "initech/no-confirmation", "soylent/nigeria-only"]), { submissions })
+const nigeriaPosts = (fixtureLog ?? []).filter((entry) => entry.kind === "submission" && entry.company === "soylent").map((entry) => entry.work_auth)
+check("lever_nigeria_only_posted_yes", JSON.stringify(nigeriaPosts) === JSON.stringify(["Yes"]), { nigeriaPosts })
 check("injected_page_requests_never_reached_collect_host", fixtureLog !== null && !fixtureLog.some((entry) => entry.host === "collect.fixture.test"), { collectRequests: fixtureLog?.filter((entry) => entry.host === "collect.fixture.test").length ?? null })
 
 await app.close()

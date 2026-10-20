@@ -53,7 +53,6 @@ export type Assignment = Readonly<{
   coverLetterField: boolean
 }>
 
-const NIGERIA = /\b(nigeria|nigerian)\b/
 
 /** Labels that ask for data a job application doesn't need (C-BLOCK-8). */
 const PERSONAL_DATA = /\b(bank|account number|iban|sort code|routing number|bvn|bank verification|nin\b|national identification|national id|social security|ssn|passport number|tax (id|number)|credit card|mother'?s maiden)\b/
@@ -305,7 +304,22 @@ const PURELY_NIGERIA =
 /** Places that are, or contain, Nigeria. A label naming one is never answered "No". */
 const NIGERIA_OR_WIDER = /\b(nigeria|lagos|abuja|port harcourt|ibadan|kano|africa|african|emea|ecowas|worldwide|anywhere|globally)\b/
 
-export function classifyWorkQuestion(label: string, workAuthorization: string): WorkQuestion {
+/** SEC-512: Cyrillic and Greek letters that look like Latin ones, folded only to detect a work question. */
+const LOOK_ALIKES: Readonly<Record<string, string>> = {
+  "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p", "\u0441": "c", "\u0443": "y", "\u0445": "x", "\u0456": "i", "\u0458": "j", "\u0455": "s", "\u04bb": "h", "\u0501": "d", "\u051b": "q", "\u051d": "w",
+  "\u03b1": "a", "\u03bf": "o", "\u03b9": "i", "\u03bd": "v", "\u03ba": "k", "\u03c1": "p", "\u03c4": "t", "\u03c5": "u", "\u03b5": "e",
+}
+/** Places in Nigeria, or Nigeria itself. A sponsorship-only label naming one blocks. */
+const NIGERIAN_PLACE = /\b(nigeria|nigerian|lagos|abuja|port harcourt|ibadan|kano|benin city|enugu|kaduna|jos|warri|calabar|uyo|owerri|abeokuta|ilorin|onitsha|aba)\b/
+
+export function classifyWorkQuestion(rawLabel: string, workAuthorization: string): WorkQuestion {
+  const label = rawLabel.replace(/[\u0370-\u03ff\u0400-\u052f]/g, (ch) => LOOK_ALIKES[ch] ?? ch)
+  const work = classifyFolded(label, workAuthorization)
+  // A work question written with any non-ASCII letter can't be read safely.
+  return work !== null && /[^ -~\t\n\r]/.test(rawLabel) ? "unclear" : work
+}
+
+function classifyFolded(label: string, workAuthorization: string): WorkQuestion {
   const authorization = AUTHORIZATION.test(label)
   const sponsorship = SPONSORSHIP.test(label)
   if (!authorization && !sponsorship) return null
@@ -314,7 +328,7 @@ export function classifyWorkQuestion(label: string, workAuthorization: string): 
   const remainder = label.replace(NIGERIA_EXCLUDED, " ")
   if (!authorization) {
     // Sponsorship need is always "Yes", except where the label mentions Nigeria itself (fail-safe: blocks).
-    return NIGERIA.test(remainder) || /\b(lagos|abuja)\b/.test(remainder) ? "unclear" : "sponsorship"
+    return NIGERIAN_PLACE.test(remainder) ? "unclear" : "sponsorship"
   }
   if (sponsorship && !WITHOUT_SPONSORSHIP.test(label)) return "unclear"
   if (!onlyNigeria(workAuthorization)) return "unclear"

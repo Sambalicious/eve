@@ -331,3 +331,41 @@ describe("catalogValue", () => {
     expect(catalogValue(SOURCES, "A99")).toBeNull()
   })
 })
+
+describe("labels as READ_FORM reads them (F-QA5E-01)", () => {
+  const select = { kind: "select" as const, options: ["Please select", "Yes", "No"] }
+  const ask = (label: string) => {
+    const result = assignAnswers([field(label, select)], SOURCES)
+    return result.block ?? result.answers[0]
+  }
+  it.each([
+    // labelText output for the Lever, Greenhouse and Ashby shapes of the same question.
+    ["Are you legally authorized to work in Nigeria?", "Yes"],
+    ["Are you legally authorized to work in Nigeria? *", "Yes"],
+    ["Will you now or in the future require sponsorship for employment visa status?", "Yes"],
+  ])("%s -> %s", (label, value) => {
+    expect(ask(label)).toMatchObject({ kind: "value", value })
+  })
+  it.each([
+    "Are you legally authorized to work in Nigeria and Togo?",
+    // The pre-fix innerText read still blocks: the allow-list is not loosened.
+    "Are you legally authorized to work in Nigeria? Please select Yes No",
+  ])("%s blocks", (label) => {
+    expect(ask(label)).toMatchObject({ reason: "missing_approved_answer" })
+  })
+})
+
+describe("sponsorship-only labels naming a Nigerian place or using look-alike letters block (SEC-512)", () => {
+  it.each([
+    "Will you require visa sponsorship to work in Port Harcourt?",
+    "Do you need sponsorship to work in Ibadan or Kano?",
+    "Will you require sponsorship as a Nigerian citizen?",
+    "Will you require visa sponsorship to work in N\u0456geria?",
+    "Will you require visa sp\u043Ensorship?",
+  ])("%s blocks", (label) => {
+    expect(answerTo(label)).toMatchObject({ reason: "missing_approved_answer" })
+  })
+  it("authorization label with a look-alike letter blocks rather than answering No", () => {
+    expect(answerTo("Are you authorized to work in the UK or N\u0456geria?")).toMatchObject({ reason: "missing_approved_answer" })
+  })
+})

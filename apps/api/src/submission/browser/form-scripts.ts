@@ -6,8 +6,50 @@
  * a backend-chosen selector, and tags the single submit control with
  * `data-ja-submit` when exactly one exists.
  */
+/**
+ * F-QA5E-01: the question text of a label, legend or labelling element without
+ * the text of controls nested in it (Lever puts the select inside its label,
+ * so innerText would end in "Please select Yes No"). Hidden nodes are skipped
+ * and whitespace is collapsed. It runs in the page through `toString()`, so it
+ * uses only DOM members and no imports or closures.
+ */
+export function labelText(el: LabelNode | null | undefined): string {
+  if (!el) return ""
+  const skip = /^(select|option|optgroup|datalist|input|textarea|button|script|style|template|noscript)$/i
+  const parts: string[] = []
+  const walk = (node: LabelNode): void => {
+    if (node.nodeType === 3) {
+      parts.push(node.nodeValue || "")
+      return
+    }
+    if (node.nodeType !== 1) return
+    // A skipped node still separates the words around it.
+    parts.push(" ")
+    if (skip.test(node.tagName || "")) return
+    const role = (node.getAttribute && node.getAttribute("role")) || ""
+    if (/^(listbox|option|combobox|button|textbox|radio|checkbox)$/i.test(role)) return
+    if (node.getAttribute && (node.getAttribute("hidden") !== null || node.getAttribute("aria-hidden") === "true")) return
+    if (typeof node.checkVisibility === "function" && !node.checkVisibility()) return
+    for (const child of Array.from(node.childNodes || [])) walk(child)
+    parts.push(" ")
+  }
+  walk(el)
+  return parts.join("").replace(/\s+/g, " ").trim()
+}
+
+/** The DOM members `labelText` reads. */
+export type LabelNode = Readonly<{
+  nodeType: number
+  nodeValue?: string | null
+  tagName?: string
+  childNodes?: ArrayLike<LabelNode>
+  getAttribute?: (name: string) => string | null
+  checkVisibility?: () => boolean
+}>
+
 export const READ_FORM = `() => {
   const text = (el) => (el ? (el.innerText || el.textContent || "").replace(/\\s+/g, " ").trim() : "");
+  const labelText = ${labelText.toString()};
   const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
   const submitsOf = (form) => [...form.querySelectorAll('button, input[type=submit], input[type=image]')]
     .filter((el) => el.tagName !== "BUTTON" || (el.getAttribute("type") || "submit").toLowerCase() === "submit")
@@ -23,12 +65,12 @@ export const READ_FORM = `() => {
   if (submits.length === 1) submits[0].setAttribute("data-ja-submit", "1");
   const labelOf = (el) => {
     const aria = el.getAttribute("aria-label");
-    if (aria) return aria.trim();
+    if (aria) return aria.replace(/\\s+/g, " ").trim();
     const by = el.getAttribute("aria-labelledby");
-    if (by) return by.split(/\\s+/).map((id) => text(document.getElementById(id))).join(" ").trim();
-    if (el.id) { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) return text(l); }
-    const wrap = el.closest("label"); if (wrap) return text(wrap);
-    const set = el.closest("fieldset"); if (set) return text(set.querySelector("legend"));
+    if (by) return by.split(/\\s+/).map((id) => labelText(document.getElementById(id))).join(" ").replace(/\\s+/g, " ").trim();
+    if (el.id) { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) return labelText(l); }
+    const wrap = el.closest("label"); if (wrap) return labelText(wrap);
+    const set = el.closest("fieldset"); if (set) return labelText(set.querySelector("legend"));
     return el.getAttribute("placeholder") || el.name || "";
   };
   let n = 0;
@@ -41,7 +83,7 @@ export const READ_FORM = `() => {
       if (!radios.has(name)) {
         const ref = "r" + n++;
         const set = el.closest("fieldset");
-        const label = set ? text(set.querySelector("legend")) : labelOf(el);
+        const label = set ? labelText(set.querySelector("legend")) : labelOf(el);
         radios.set(name, { ref, options: [] });
         result.controls.push({ ref, label, kind: "radio", required: el.required, options: radios.get(name).options });
         result.values[ref] = "";
