@@ -36,8 +36,8 @@ export function Wordmark({ className }: { className?: string }) {
         .filter(Boolean)
         .join(" ")}
     >
-      <Logo size={20} className="shrink-0" />
-      <span className="font-serif text-[1.375rem] leading-none font-medium tracking-[-0.02em]">
+      <Logo size={20} className="shrink-0 text-primary" />
+      <span className="font-display text-[1.375rem] leading-none font-semibold tracking-[-0.02em]">
         Eve
       </span>
     </span>

@@ -103,7 +103,7 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
           <div className="flex min-w-0 flex-1 flex-col gap-2.5">
             <h1
               tabIndex={-1}
-              className="font-serif text-[1.75rem] leading-[1.15] font-medium tracking-[-0.02em] outline-none [overflow-wrap:anywhere] md:text-[2rem]"
+              className="font-display text-[1.75rem] leading-[1.15] font-semibold tracking-[-0.02em] outline-none [overflow-wrap:anywhere] md:text-[2rem]"
             >
               {postingName(posting)}
             </h1>

@@ -41,7 +41,7 @@ export function AppShell({ children, title, description }: AppShellProps) {
               {title && (
                 <div className="px-4 pb-1 lg:px-6">
                   <div className="flex flex-col gap-1.5">
-                    <h1 className="font-serif text-[1.875rem] leading-[1.15] font-medium tracking-[-0.02em] md:text-[2.25rem]">
+                    <h1 className="font-display text-[1.875rem] leading-[1.15] font-semibold tracking-[-0.02em] md:text-[2.25rem]">
                       {title}
                     </h1>
                     {description && (

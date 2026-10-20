@@ -6,7 +6,7 @@ This file owns durable visual decisions. It supersedes the "Style decisions" sec
 
 ## World
 
-Warm graphite paper. Near-white warm ground, graphite ink, hairline rules. Colour appears only when it carries meaning: status (met, needs you, failed) and focus. No accent hue.
+Cool mono with one cobalt accent. White ground, cool grey surfaces, near-black ink, hairline rules. Cobalt appears in exactly three places: the primary action, focus, and the active navigation item (a short bar and its icon). Everything else is neutral; status colours appear only when they carry meaning (met, needs you, failed). No warm tints and no serif: the look must not read as a chat assistant's.
 
 Signature move: **the ledger rule.** Pages are composed of open sections separated by a single hairline, like a well-kept ledger. Cards are reserved for objects that stand alone (the sign-in panel). Nothing is boxed twice.
 
@@ -14,18 +14,18 @@ Signature move: **the ledger rule.** Pages are composed of open sections separat
 
 | Role | Face | Size / leading | Weight | Tracking |
 |---|---|---|---|---|
-| Page title | Source Serif 4 | 30px / 1.15 (36px from md) | 500 | -0.02em |
+| Page title | Bricolage Grotesque | 30px / 1.15 (36px from md) | 600 | -0.02em |
 | Section title | Geist | 15px / 1.4 | 600 | -0.01em |
 | Body | Geist | 14px / 1.5 | 400 | 0 |
 | Secondary | Geist | 13px / 1.45, muted | 400 | 0 |
 | Column header, meta label | Geist | 12.5px, muted | 500 | 0 |
 | Codes and IDs | System mono (`ui-monospace`) | 12.5px | 400 | 0 |
 
-Geist and Source Serif 4 are self-hosted (`@fontsource-variable`). Numbers in tables and dates use tabular figures.
+Geist and Bricolage Grotesque are self-hosted (`@fontsource-variable`). Dialog and sheet titles, the wordmark and detail-page titles use Bricolage Grotesque; everything else is Geist. Quotes from the resume or a posting are plain Geist with a thin cobalt-tinted rule, never italic. Numbers in tables and dates use tabular figures.
 
 ## Colour
 
-Tokens live in `apps/web/src/app/styles/index.css` (OKLCH). Neutrals carry a faint warm cast (hue 60 to 75). Status colours were retuned toward the warm neutrals; each AA text shade (`--*-text`) still measures 5.3:1 or more on its surface. Dark mode is a warm graphite, not black.
+Tokens live in `apps/web/src/app/styles/index.css` (OKLCH). Neutrals carry a faint cool cast (hue about 255). Cobalt is `oklch(0.53 0.19 262)` in light and `oklch(0.68 0.16 262)` in dark; white text on cobalt is 5.3:1. Status colours were retuned toward the warm neutrals; each AA text shade (`--*-text`) still measures 5.3:1 or more on its surface. Dark mode is a cool blue-black, not pure black.
 
 ## Space and rhythm
 
@@ -63,5 +63,5 @@ These were approved by the Candidate on 19 to 20 Oct 2026 and override the lines
 - **Product name** is Eve (was Job Assistant).
 - **Shell footer removed.** The template footer only repeated the product name. The shell is sidebar, header and inset panel. Supersedes r4 lines 37, 743 and 1436 where they say "footer".
 - **Theme transition** is a 220ms crossfade, instant under reduced motion. Supersedes r4 line 852 ("The existing circular theme transition stays as it is").
-- **Typography and palette**: Geist and Source Serif 4 on warm graphite, as above. Supersedes the "Inter, the neutral shadcn palette" wording in r4 lines 37 and 1436.
+- **Typography and palette**: Geist and Bricolage Grotesque on cool mono with a cobalt accent, as above (replaced an earlier warm graphite and serif look that read as too close to Claude). Supersedes the "Inter, the neutral shadcn palette" wording in r4 lines 37 and 1436.
 - **Error pages** (404, 500) are restyled and "Go Back Home" is a link; their copy is unchanged. Supersedes "unchanged" for those pages in r4 line 742.

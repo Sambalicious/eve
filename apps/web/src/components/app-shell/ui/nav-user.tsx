@@ -83,7 +83,7 @@ function UserInitial({ name }: { name: string }) {
   return (
     <span
       aria-hidden="true"
-      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-sidebar-accent font-serif text-sm font-medium text-sidebar-accent-foreground"
+      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-sidebar-accent font-display text-sm font-semibold text-sidebar-accent-foreground"
     >
       {name.trim().charAt(0).toUpperCase()}
     </span>

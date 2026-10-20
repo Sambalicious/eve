@@ -109,7 +109,7 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
       <header className="flex flex-col gap-4 border-b pb-6">
         <h1
           tabIndex={-1}
-          className="font-serif text-[1.75rem] leading-[1.15] font-medium tracking-[-0.02em] outline-none [overflow-wrap:anywhere] md:text-[2rem]"
+          className="font-display text-[1.75rem] leading-[1.15] font-semibold tracking-[-0.02em] outline-none [overflow-wrap:anywhere] md:text-[2rem]"
         >
           {applicationName(app)}
         </h1>
