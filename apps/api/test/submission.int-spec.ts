@@ -689,6 +689,28 @@ describe("daily cap, duplicates and same company (daily-cap-and-duplicates.featu
     })
   })
 
+  it("migration 0008 is collision-safe: rows that collapse onto another row's spelling keep the earliest (SEC-511)", async () => {
+    const at = (iso: string) => new Date(iso)
+    await database.db.insertInto("existing_application").values([
+      // The reviewer's rows: the first normalised once onto the second's raw value.
+      { id: randomUUID(), company: "Double slash", role_title: "x", application_url: "https://h.com/x//apply", requisition_id: null, applied_on: "2026-09-01", created_at: at("2026-10-01T00:00:00Z") },
+      { id: randomUUID(), company: "Trailing slash", role_title: "x", application_url: "https://h.com/x/", requisition_id: null, applied_on: "2026-09-02", created_at: at("2026-10-02T00:00:00Z") },
+      { id: randomUUID(), company: "Doubled apply", role_title: "x", application_url: "https://h.com/y/apply/apply", requisition_id: "R", applied_on: "2026-09-03", created_at: at("2026-10-04T00:00:00Z") },
+      { id: randomUUID(), company: "Earlier y", role_title: "x", application_url: "https://h.com/y/apply", requisition_id: "R", applied_on: "2026-09-04", created_at: at("2026-10-03T00:00:00Z") },
+      { id: randomUUID(), company: "Already final", role_title: "x", application_url: "https://h.com/z", requisition_id: null, applied_on: "2026-09-05", created_at: at("2026-10-05T00:00:00Z") },
+      { id: randomUUID(), company: "Swaps onto z", role_title: "x", application_url: "https://h.com/z/apply", requisition_id: "Q", applied_on: "2026-09-06", created_at: at("2026-10-06T00:00:00Z") },
+    ]).execute()
+    await normaliseExistingApplicationUrls(database.db as never)
+    const rows = await database.db.selectFrom("existing_application").select(["company", "application_url", "requisition_id"]).orderBy("created_at").execute()
+    expect(rows).toEqual([
+      { company: "Double slash", application_url: "https://h.com/x", requisition_id: null },
+      { company: "Earlier y", application_url: "https://h.com/y", requisition_id: "R" },
+      { company: "Already final", application_url: "https://h.com/z", requisition_id: null },
+      { company: "Swaps onto z", application_url: "https://h.com/z", requisition_id: "Q" },
+    ])
+    expect(await app.get(SubmissionRepository).isExistingApplication(database.db, "https://h.com/x/apply", "ANY")).toBe(true)
+  })
+
   it("existing applications: missing fields are refused with the exact messages, duplicates keep one record", async () => {
     const base = { company: "Globex", roleTitle: "Frontend Lead", applicationUrl: "https://jobs.lever.co/globex/abc-123", requisitionId: "L-77", appliedOn: "2026-09-30" }
     for (const [field, message] of [["company", "Enter the company."], ["roleTitle", "Enter the role."], ["applicationUrl", "Enter the employer application URL."], ["appliedOn", "Enter the date you applied."]] as const) {

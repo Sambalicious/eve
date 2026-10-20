@@ -295,22 +295,31 @@ const SECOND_QUESTION = /\?.*\S.*\?|\b(or|and) (will|would|do|does|are|have|can)
 const NIGERIA_EXCLUDED = /\b(other than|outside( of)?|except( for)?|besides|apart from|excluding|beyond) (the )?(federal republic of )?nigeria\b/
 const OTHER_PLACES = /\b(the )?(united states( of america)?|usa|u\.s\.a?\.?|united kingdom|u\.k\.|great britain|britain|england|scotland|wales|northern ireland|ireland|european union|europe|eea|schengen|canada|germany|france|spain|portugal|italy|netherlands|belgium|switzerland|austria|poland|sweden|norway|denmark|finland|australia|new zealand|singapore|india|japan|south africa|kenya|ghana|egypt|uae|united arab emirates|israel|brazil|mexico|any (other )?country)\b|\b(in|the) (us|uk|eu)\b|\b(us|uk|eu)\)|\((us|uk|eu)\b/
 
+/**
+ * SEC-509: the only labels answered "Yes". The whole label, apart from closing
+ * punctuation, must be one of these shapes, so no other place can sit beside
+ * Nigeria. "Nigerian" (nationality) is not the place of work.
+ */
+const PURELY_NIGERIA =
+  /^(are you (currently |presently )?(legally |lawfully )?(authori[sz]ed|eligible|permitted|allowed) to (legally |lawfully )?work|do you (currently )?have (the )?(legal )?right to work|(can|could) you (legally )?work|are you (legally )?able to (legally )?work) in (the federal republic of )?nigeria( without (visa )?sponsorship)?$/
+/** Places that are, or contain, Nigeria. A label naming one is never answered "No". */
+const NIGERIA_OR_WIDER = /\b(nigeria|lagos|abuja|port harcourt|ibadan|kano|africa|african|emea|ecowas|worldwide|anywhere|globally)\b/
+
 export function classifyWorkQuestion(label: string, workAuthorization: string): WorkQuestion {
   const authorization = AUTHORIZATION.test(label)
   const sponsorship = SPONSORSHIP.test(label)
   if (!authorization && !sponsorship) return null
   if (NEGATION.test(label) || SECOND_QUESTION.test(label)) return "unclear"
-  const nigeria = NIGERIA.test(label)
   const excluded = NIGERIA_EXCLUDED.test(label)
-  const elsewhere = OTHER_PLACES.test(label.replace(NIGERIA_EXCLUDED, " ")) || excluded
+  const remainder = label.replace(NIGERIA_EXCLUDED, " ")
   if (!authorization) {
-    // Sponsorship need is always "Yes", except where the label is about Nigeria itself.
-    return nigeria && !excluded ? "unclear" : "sponsorship"
+    // Sponsorship need is always "Yes", except where the label mentions Nigeria itself (fail-safe: blocks).
+    return NIGERIA.test(remainder) || /\b(lagos|abuja)\b/.test(remainder) ? "unclear" : "sponsorship"
   }
   if (sponsorship && !WITHOUT_SPONSORSHIP.test(label)) return "unclear"
   if (!onlyNigeria(workAuthorization)) return "unclear"
-  if (nigeria && !excluded) return elsewhere ? "unclear" : "authorized"
-  return elsewhere ? "not_authorized" : "unclear"
+  if (NIGERIA_OR_WIDER.test(remainder)) return !excluded && PURELY_NIGERIA.test(label.replace(/[\s?*.!:]+$/, "")) ? "authorized" : "unclear"
+  return excluded || OTHER_PLACES.test(remainder) ? "not_authorized" : "unclear"
 }
 
 /** The settings the code can read: authorized in Nigeria and nowhere else. Any other text blocks. */

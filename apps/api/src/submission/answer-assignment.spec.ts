@@ -86,6 +86,54 @@ describe("work authorization before sponsorship (CR5-01, CR5-02; AC 6.11)", () =
     expect(answerTo(label)).toMatchObject({ reason: MISSING, field: label })
   })
 
+  it.each([
+    // SEC-509 reviewer probes: Nigeria named with another place, a region, an unnamed place or a nationality.
+    "Are you authorized to work in Nigeria and Togo?",
+    "Are you authorized to work in Nigeria or Cameroon?",
+    "Are you authorized to work in Nigeria and Benin?",
+    "Are you authorized to work in Nigeria and Dubai?",
+    "Are you authorized to work in Nigeria and America?",
+    "Are you authorized to work in Nigeria and NYC?",
+    "Are you authorized to work in Nigeria and EMEA?",
+    "Are you authorized to work in Nigeria and London?",
+    "Are you authorized to work in Nigeria and the U.S.?",
+    "Are you authorized to work in Nigeria/UK?",
+    "As a Nigerian, are you authorized to work in Togo?",
+    "Are you authorized to work in Africa, including Nigeria?",
+    "Are you authorized to work in West Africa (e.g. Nigeria)?",
+    "Are you authorized to work in Nigeria, and in the country where this role is based?",
+    "Are you authorized to work in Nigeria and the location of this role?",
+    "Are you eligible to work in Nigeria and Togo without sponsorship?",
+    "Are you authorized to work in Nigeria, Ghana and Togo?",
+    "Are you authorized to work in Nigeria and the US?",
+    "Are you authorized to work in Nigeria & the UK?",
+    "Are you authorized to work in Nigeria and the Netherlands?",
+    "Are you authorized to work in America?",
+    "Are you authorized to work in London?",
+    // SEC-509 fresh adversarial rows.
+    "Are you authorized to work in the UK or Lagos?",
+    "Are you authorized to work in the US or anywhere in Africa?",
+    "Are you authorized to work in Nigeria or any country other than Nigeria?",
+    "Are you authorized to work in Nigeria and other countries?",
+    "Are you authorized to work in Nigeria (and the EU)?",
+    "Are you authorized to work in Nigeria-Togo?",
+    "Are you authorized to work in Nigeria for a US employer?",
+    "Are you, a Nigerian citizen, authorized to work in the role's country?",
+    "Are you authorized to work in Nigeria in Accra?",
+    "Are you authorized to work in Nigeria without sponsorship in Ghana?",
+  ])("%s blocks as Missing Approved Answer (SEC-509)", (label) => {
+    expect(answerTo(label)).toMatchObject({ reason: MISSING, field: label })
+  })
+
+  it.each([
+    "Are you authorized to work in the Federal Republic of Nigeria?",
+    "Are you authorized to work in Nigeria without visa sponsorship?",
+    "Do you have the right to work in Nigeria?",
+    "Are you authorized to work in Nigeria? *",
+  ])("%s -> Yes (purely about Nigeria, SEC-509)", (label) => {
+    expect(answerTo(label)).toMatchObject({ kind: "value", value: "Yes" })
+  })
+
   it("an optional ambiguous question is left empty, not guessed", () => {
     const result = assignAnswers([field("Are you authorized to work without sponsorship?", { required: false })], SOURCES)
     expect(result).toMatchObject({ block: null, answers: [] })

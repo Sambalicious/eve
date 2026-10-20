@@ -24,8 +24,18 @@ export function normaliseApplicationUrl(raw: string): string {
   url.protocol = "https:"
   for (const key of [...url.searchParams.keys()]) if (TRACKING.test(key)) url.searchParams.delete(key)
   url.searchParams.sort()
-  url.pathname = url.pathname.replace(/\/+$/, "").replace(/\/apply$/, "") || "/"
+  url.pathname = stablePath(url.pathname)
   return url.toString()
+}
+
+/** SEC-511: trailing slashes and "/apply" are removed until none is left, so normalising twice changes nothing. */
+function stablePath(pathname: string): string {
+  let path = pathname
+  for (;;) {
+    const next = path.replace(/\/+$/, "").replace(/\/apply$/, "")
+    if (next === path) return path || "/"
+    path = next
+  }
 }
 
 /** Reads a Greenhouse, Lever or Ashby posting URL. Anything else is not supported for automatic submission. */
