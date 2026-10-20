@@ -4,6 +4,8 @@ import { Link } from "react-router-dom"
 
 import { AppShell } from "@/components/app-shell"
 import { SetupChecklist, useSetupItems } from "@/components/setup-checklist"
+import { AutomationStatusCard, NeedsYouList, TodaysCapCard } from "@/components/submission-overview"
+import { submissionStatusQueryOptions, submissionSummaryQueryOptions } from "@/entities/application"
 import { aiProviderCopy, aiProviderQueryOptions } from "@/entities/ai-provider"
 import { jobSourceCopy, jobSourcesQueryOptions } from "@/entities/job-source"
 import { AddJobLink } from "@/features/paste-job-link"
@@ -20,17 +22,24 @@ const SETUP_DONE = "Setup is done. Nothing needs you right now."
 
 /**
  * Home (`/dashboard`). This build has the C-AI-1 alert, the setup checklist,
- * the discovery line (C-SRC-8 or "Next discovery: 08:00 WAT") and Add a job
- * link. The automation status, cap and spend cards come with later slices, so
- * the discovery line stands alone until then, and a finished checklist still
- * leaves C-HOME-2, which the design reserves for this build.
+ * the Automation status card (with the discovery line, C-SRC-8 or "Next
+ * discovery: 08:00 WAT"), Today's cap card, the Needs you list and Add a job
+ * link. The spend card comes with slice 7.
  */
 export function DashboardPage() {
   useDocumentTitle(HOME_TITLE)
   const setup = useSetupItems()
   const aiProvider = useQuery(aiProviderQueryOptions())
   const sources = useQuery(jobSourcesQueryOptions())
+  const status = useQuery(submissionStatusQueryOptions())
+  const summary = useQuery(submissionSummaryQueryOptions())
   const isSetupDone = setup.items?.every((item) => item.state === "done") ?? false
+  const blocked = summary.data ? summary.data.blocked + summary.data.held : 0
+  const uncertain = summary.data?.uncertain ?? 0
+  const awaitingSamples = summary.data?.samples.awaitingReview ?? 0
+  // C-HOME-2 rule: only when samples awaiting review, Blocked and Uncertain are all zero (and no C-NOTIFY-1 alert, which
+  // this build doesn't have yet). Unknown counts are not zero.
+  const nothingNeedsYou = summary.data !== undefined && blocked + uncertain + awaitingSamples === 0
   return (
     <AppShell title={HOME_TITLE} description={HOME_DESCRIPTION}>
       <div className="flex flex-col gap-4 px-4 lg:px-6">
@@ -49,13 +58,23 @@ export function DashboardPage() {
         {setup.isError ? (
           <LoadErrorAlert onRetry={setup.retry} />
         ) : isSetupDone ? (
-          <p className="text-sm text-muted-foreground">{SETUP_DONE}</p>
+          nothingNeedsYou && <p className="text-sm text-muted-foreground">{SETUP_DONE}</p>
         ) : setup.items ? (
           <SetupChecklist items={setup.items} />
         ) : (
           <Skeleton aria-hidden="true" className="h-40 w-full" />
         )}
-        {sources.data && <DiscoveryLine isOn={sources.data.scheduledDiscoveryOn} />}
+        {status.data ? (
+          <div className="grid gap-4 @3xl/main:grid-cols-3">
+            <AutomationStatusCard status={status.data}>
+              {sources.data && <DiscoveryLine isOn={sources.data.scheduledDiscoveryOn} />}
+            </AutomationStatusCard>
+            <TodaysCapCard status={status.data} />
+            <NeedsYouList samples={status.data.gatePassedAt ? null : awaitingSamples} blocked={blocked} uncertain={uncertain} />
+          </div>
+        ) : (
+          sources.data && <DiscoveryLine isOn={sources.data.scheduledDiscoveryOn} />
+        )}
         <div className="max-w-xl">
           <AddJobLink />
         </div>

@@ -2,6 +2,12 @@ import { z } from "zod"
 
 const DEFAULT_PORT = 3000
 
+/**
+ * The Anthropic key is optional. Compose passes `${ANTHROPIC_API_KEY:-}`, so an
+ * unset key arrives as an empty string; blank means unset (F-QA5-02).
+ */
+export const optionalApiKeySchema = z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? undefined : value), z.string().trim().min(1).optional())
+
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   HOST: z.string().min(1).default("0.0.0.0"),
@@ -17,13 +23,15 @@ const envSchema = z.object({
   CANDIDATE_GOOGLE_SUB: z.string().min(1),
   /** Anthropic API key from the environment only (Candidate decision). Optional so the
    * dashboard still runs; drafting then fails with `ai_provider_not_configured`. */
-  ANTHROPIC_API_KEY: z.string().trim().min(1).optional(),
+  ANTHROPIC_API_KEY: optionalApiKeySchema,
   /** Cheapest current model: platform.claude.com/docs/en/about-claude/models/overview (2026-10-17). */
   ANTHROPIC_MODEL: z.string().trim().min(1).default("claude-haiku-5-5"),
   /** Directory for uploaded resumes. Created with 0700 if missing. */
   RESUME_STORAGE_DIR: z.string().trim().min(1).default("/data/resumes"),
   /** Directory for rendered Tailored Documents. Created with 0700 if missing (slice 4). */
   DOCUMENT_STORAGE_DIR: z.string().trim().min(1).default("/data/documents"),
+  /** Repair wave 3 (SEC-515): the form agent is off unless this is exactly "1" (default "0"). */
+  SUBMISSION_FORM_AGENT_ENABLED: z.string().optional(),
 })
 
 export type AppConfig = Readonly<{
@@ -38,10 +46,12 @@ export type AppConfig = Readonly<{
   anthropic: AnthropicConfig
   resumeStorageDir: string
   documentStorageDir: string
+  /** Off by default: leftover required fields block as Missing Approved Answer and no model is called. */
+  formAgentEnabled: boolean
 }>
 
 /** The part of the config shared by the api and the worker: what ModelGateway and DatabaseModule read. */
-export type SharedRuntimeConfig = Pick<AppConfig, "databaseUrl" | "anthropic">
+export type SharedRuntimeConfig = Pick<AppConfig, "databaseUrl" | "anthropic"> & Readonly<{ formAgentEnabled?: boolean }>
 
 /**
  * The key is held in a closure, so serialising or logging the config never
@@ -88,5 +98,6 @@ export function parseConfig(env: Readonly<Record<string, string | undefined>>): 
     anthropic: anthropicConfig(parsed.ANTHROPIC_API_KEY, parsed.ANTHROPIC_MODEL),
     resumeStorageDir: parsed.RESUME_STORAGE_DIR,
     documentStorageDir: parsed.DOCUMENT_STORAGE_DIR,
+    formAgentEnabled: parsed.SUBMISSION_FORM_AGENT_ENABLED === "1",
   }
 }

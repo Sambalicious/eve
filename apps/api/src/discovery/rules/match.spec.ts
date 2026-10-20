@@ -94,13 +94,32 @@ describe("Role Preference ranking (AC 4.11, 4.12)", () => {
 
   it("ranks senior frontend and technical lead above fullstack and product engineering, keeping all of them", () => {
     const ranked = rankPostings([
-      { id: "umbrella", family: "product_engineering", coverage: 0.9, discoveredAt: new Date("2026-10-20T07:00:00Z") },
-      { id: "initech", family: "fullstack", coverage: 0.9, discoveredAt: new Date("2026-10-20T07:00:00Z") },
-      { id: "acme", family: "senior_frontend", coverage: 0.7, discoveredAt: new Date("2026-10-20T07:00:00Z") },
-      { id: "globex", family: "technical_lead", coverage: 0.8, discoveredAt: new Date("2026-10-20T07:00:00Z") },
+      { id: "umbrella", family: "product_engineering", coverage: 0.9, discoveredAt: new Date("2026-10-20T07:00:00Z"), fromEmployerBoard: false },
+      { id: "initech", family: "fullstack", coverage: 0.9, discoveredAt: new Date("2026-10-20T07:00:00Z"), fromEmployerBoard: false },
+      { id: "acme", family: "senior_frontend", coverage: 0.7, discoveredAt: new Date("2026-10-20T07:00:00Z"), fromEmployerBoard: false },
+      { id: "globex", family: "technical_lead", coverage: 0.8, discoveredAt: new Date("2026-10-20T07:00:00Z"), fromEmployerBoard: false },
     ])
     expect(ranked.slice(0, 2).sort()).toEqual(["acme", "globex"])
     expect(ranked.slice(2).sort()).toEqual(["initech", "umbrella"])
+  })
+
+  it("slice 5 prework: an employer-board posting ranks above an equally matched remote-board posting", () => {
+    const at = new Date("2026-10-20T07:00:00Z")
+    const ranked = rankPostings([
+      { id: "a-remote", family: "senior_frontend", coverage: 0.8, discoveredAt: new Date("2026-10-20T06:00:00Z"), fromEmployerBoard: false },
+      { id: "z-employer", family: "senior_frontend", coverage: 0.8, discoveredAt: at, fromEmployerBoard: true },
+    ])
+    expect(ranked).toEqual(["z-employer", "a-remote"])
+  })
+
+  it("source never outranks Role Preference or a better Match", () => {
+    const at = new Date("2026-10-20T07:00:00Z")
+    const ranked = rankPostings([
+      { id: "employer-fullstack", family: "fullstack", coverage: 0.9, discoveredAt: at, fromEmployerBoard: true },
+      { id: "employer-weaker", family: "senior_frontend", coverage: 0.6, discoveredAt: at, fromEmployerBoard: true },
+      { id: "remote-stronger", family: "senior_frontend", coverage: 0.9, discoveredAt: at, fromEmployerBoard: false },
+    ])
+    expect(ranked).toEqual(["remote-stronger", "employer-weaker", "employer-fullstack"])
   })
 
   it("an empty list ranks to an empty list", () => {

@@ -59,23 +59,41 @@ export type EligibilityDecision = Readonly<{
 }>
 
 /**
- * A move of the worker to a place (CR3B-01). Only these phrases followed by a
- * named place count: "relocate to X", "relocation to X", "must move to X",
- * "be willing to move to X", "move to X" after a requirement word. A bare
- * "move to" or "relocating" in duty text ("our move to React", "relocating our
- * data centre") is not a relocation.
+ * A move of the worker to a place that the posting requires (CR3B-01, SEC-311):
+ * a requirement word straight before the verb ("must move to X", "be willing to
+ * relocate to X", "you will be relocating to X"), or "Relocate to X" opening a
+ * sentence. A bare "move to" or "relocate to" ("our engineers move to Austin
+ * eventually", "help customers relocate to Germany") is not a relocation.
  */
-const RELOCATION_TO = /\b(relocat(e|ion|ing)|(must|will need to|required to|have to|need to|be willing to|expected to) (move|be based)|then move|move) to\b/
+const REQUIRED_MOVE_TO =
+  /(?:\b(?:must|will need to|need to|needs to|required to|have to|has to|be willing to|expected to|you will|you'll|will) (?:be willing to )?(?:move|relocate|be relocating|be based)|^(?:please )?relocate) to\b/
+/**
+ * "relocation to X" names a move without saying who must make it. It counts as
+ * the posting's relocation, but only a required move lifts a remote
+ * restriction (SEC-311): see `locationForRelocation`.
+ */
+const RELOCATION_NOUN_TO = /\brelocation to\b/
+/** A sentence that says the move is required, wherever the word sits ("relocation to Dubai required"). */
+const REQUIRED_WORD = /\b(required|requires|mandatory|must)\b/
 /** A relocation stated as a requirement with no destination ("Relocation required", "willing to relocate"). */
 const RELOCATION_REQUIRED = /\b(relocation (is )?required|must (be willing to )?relocate|(willing|required|expected|need) to relocate)\b/
 /** Wording that makes a stated move optional or not needed. */
-const RELOCATION_OPTIONAL = /\b(optional|if you (ever|choose|want|wish)|not (needed|required|necessary)|no relocation|isn't required|not a requirement)\b/
+const RELOCATION_OPTIONAL =
+  /\b(optional|if you (ever|choose|want|wish)|not (needed|required|necessary)|no relocation|isn't required|not a requirement|later|eventually|someday|one day|in the future|could|may|might)\b/
 /** Words a destination may follow ("relocate to our Lisbon hub", "relocation to the Netherlands"). */
 const DESTINATION_LEAD = /^\s*(?:(?:our|the|a|an|beautiful|sunny|lovely|new|central|downtown)\s+)*/
 /** A positive remote statement. "Distributed systems" or "remote" inside a negation is not one. */
 const REMOTE = /\b(remote|work from (home|anywhere)|fully distributed|distributed (team|company)|home[- ]based)\b/
-/** Onsite and office floors that win over any remote reading (SEC-302). */
+/** Onsite and office floors that win over any remote reading, structured board data included (SEC-302, F-QA3B-03, SEC-309). */
 const ONSITE = [
+  /\b(from|at|in|into|to|visit|visiting|based (in|at|out of)) (the |our )?([a-z]+ )?(hq|headquarters)\b/,
+  /\boffice attendance\b/,
+  /\bcome in(to)?\b/,
+  /\bcommut(e|ing) (distance|to|into)\b/,
+  /\b(will|must|to|need to|required to|have to) commute\b/,
+  /\bhybrid\s*[:(,;/-]/,
+  /\bhybrid (role|position|working|work|model|schedule|arrangement|setup|basis|environment)\b/,
+  /\b(is|are|be|role is) hybrid\b/,
   /\b(not|isn't|is not|no)( a| an)? (fully )?remote\b/,
   /\bremote (work )?(is )?not (possible|available|offered|an option)\b/,
   /\b(on-?site|in-?person|in the office|in office|office-based|office based)\b/,
@@ -132,6 +150,7 @@ const EMPLOYMENT_TYPES: ReadonlyArray<readonly [EmploymentType, RegExp]> = [
 export function evaluateEligibility(input: EligibilityInput): EligibilityOutcome {
   const sentences = sentencesOf(input.postingText)
   const relocation = findRelocation(sentences, input)
+  const remoteLocation = () => locationForRemote(sentences, input)
   const arrangement = relocation ? "relocation" : isRemote(input) ? "remote" : "onsite"
   const relocationCountry = relocation?.country ?? null
   return {
@@ -139,7 +158,7 @@ export function evaluateEligibility(input: EligibilityInput): EligibilityOutcome
     relocationCountry,
     employmentType: input.structured.employmentType ?? employmentTypeIn(input.postingText) ?? input.facts.employmentType,
     rules: {
-      location: relocation ? locationForRelocation(relocation) : locationForRemote(sentences, input),
+      location: relocation ? locationForRelocation(relocation, remoteLocation) : remoteLocation(),
       sponsorship: arrangement === "remote" ? { result: "not_applicable", quote: null } : sponsorship(sentences),
       pay: evaluatePay({ structured: input.structured.pay, quote: input.facts.payQuote, postingText: input.postingText }, input.rates),
       hours: evaluateHours(input.postingText, input.settings, input.evaluatedOn),
@@ -159,7 +178,8 @@ export function decideEligibility(outcome: EligibilityOutcome): EligibilityDecis
   return { eligible: violatedRules.length === 0, violatedRules, unverifiedLabels }
 }
 
-type Relocation = Readonly<{ country: string | null; quote: string }>
+/** `required`: the posting says the worker must move (SEC-311). Only then does the destination replace remote restrictions. */
+type Relocation = Readonly<{ country: string | null; quote: string; required: boolean }>
 
 /**
  * Relocation from the text needs a required move to a named place (CR3B-01).
@@ -173,23 +193,33 @@ function findRelocation(sentences: readonly string[], input: EligibilityInput): 
   for (const sentence of sentences) {
     const folded = foldForKeywords(sentence)
     if (RELOCATION_OPTIONAL.test(folded)) continue
-    const country = destinationIn(folded)
-    if (country !== null) return { country, quote: sentence }
-    if (undirected === null && RELOCATION_REQUIRED.test(folded)) undirected = { country: null, quote: sentence }
+    const destination = destinationIn(folded)
+    if (destination !== null) return { ...destination, quote: sentence }
+    if (undirected === null && RELOCATION_REQUIRED.test(folded)) undirected = { country: null, quote: sentence, required: true }
   }
   const { structured } = input
   if (structured.workplace === "onsite" || structured.workplace === "hybrid") {
     const country = (structured.locationRestrictions ?? []).flatMap((place) => countriesIn(foldForKeywords(place)))[0]
     const inNigeria = (structured.locationRestrictions ?? []).some((place) => NIGERIA.test(foldForKeywords(place)))
-    if (country && !inNigeria) return { country, quote: (structured.locationRestrictions ?? []).join(", ") }
+    if (country && !inNigeria) return { country, quote: (structured.locationRestrictions ?? []).join(", "), required: true }
   }
   if (undirected !== null && !isRemote(input)) return undirected
   return null
 }
 
-/** The country named straight after a move phrase, or null. "Our move to React" names no country. */
-function destinationIn(folded: string): string | null {
-  for (const match of folded.matchAll(new RegExp(RELOCATION_TO.source, "g"))) {
+/**
+ * The country named straight after a move phrase, or null. "Our move to React"
+ * names no country. A required move wins over a "relocation to" noun phrase.
+ */
+function destinationIn(folded: string): Readonly<{ country: string; required: boolean }> | null {
+  const required = countryAfter(folded, REQUIRED_MOVE_TO)
+  if (required) return { country: required, required: true }
+  const named = countryAfter(folded, RELOCATION_NOUN_TO)
+  return named ? { country: named, required: REQUIRED_WORD.test(folded) } : null
+}
+
+function countryAfter(folded: string, phrase: RegExp): string | null {
+  for (const match of folded.matchAll(new RegExp(phrase.source, "g"))) {
     const after = folded.slice(match.index + match[0].length).replace(DESTINATION_LEAD, "")
     const country = countryAtStart(after)
     if (country) return country
@@ -197,16 +227,29 @@ function destinationIn(folded: string): string | null {
   return null
 }
 
+/**
+ * F-QA3B-03: a structured "remote" no longer decides alone. Explicit onsite or
+ * office text, or the model reading the posting as onsite or relocation, wins
+ * over it (exclusion direction only). A structured onsite or hybrid is never remote.
+ */
 function isRemote(input: EligibilityInput): boolean {
-  if (input.structured.workplace === "remote") return true
-  if (input.structured.workplace !== null) return false
+  if (input.structured.workplace !== null && input.structured.workplace !== "remote") return false
   const sentences = sentencesOf(input.postingText).map(foldForKeywords)
   if (sentences.some((sentence) => ONSITE.some((pattern) => pattern.test(sentence)))) return false
   if (input.facts.workArrangement === "onsite" || input.facts.workArrangement === "relocation") return false
-  return sentences.some((sentence) => REMOTE.test(sentence))
+  return input.structured.workplace === "remote" || sentences.some((sentence) => REMOTE.test(sentence))
 }
 
-function locationForRelocation(relocation: Relocation): RuleOutcome {
+/**
+ * The destination decides location. SEC-311: when the move is not clearly
+ * required, a remote restriction the posting states (Nigeria refused, "<region>
+ * only", board restrictions) stays in force and wins.
+ */
+function locationForRelocation(relocation: Relocation, remoteLocation: () => RuleOutcome): RuleOutcome {
+  if (!relocation.required) {
+    const remote = remoteLocation()
+    if (remote.result === "violated") return remote
+  }
   if (relocation.country === null) return { result: "unverified", quote: relocation.quote }
   return { result: isExcludedCountry(relocation.country) ? "violated" : "met", quote: relocation.quote }
 }
@@ -226,11 +269,22 @@ function locationForRemote(sentences: readonly string[], input: EligibilityInput
     if (nigeriaIncluded(foldForKeywords(sentence))) return { result: "met", quote: sentence }
   }
   for (const sentence of sentences) {
-    const folded = foldForKeywords(sentence)
+    const folded = foldForKeywords(withoutPronounUs(sentence))
     if (RESTRICTIONS.some((pattern) => pattern.test(folded))) return { result: "violated", quote: sentence }
   }
   const worldwide = sentences.find((sentence) => WORLDWIDE.test(foldForKeywords(sentence)))
   return { result: "unverified", quote: worldwide ?? input.facts.locationQuote }
+}
+
+/**
+ * CR3B-07: lower-case "us" is the pronoun ("send your CV to us only"), not the
+ * country, unless a place word comes before it ("the us", "remote, us",
+ * "within us"). "US", "U.S." and "USA" are untouched.
+ */
+function withoutPronounUs(sentence: string): string {
+  return sentence.replace(/\bus\b/g, (word, offset: number) =>
+    /\b(the|remote|in|within|from|across|outside)[\s,(/-]*$/i.test(sentence.slice(0, offset)) ? word : "we"
+  )
 }
 
 /**

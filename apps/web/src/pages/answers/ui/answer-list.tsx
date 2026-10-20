@@ -6,6 +6,8 @@ import { formatWatDate } from "@/shared/lib/format-wat"
 import { Button } from "@/shared/ui/button"
 
 interface AnswerSectionProps {
+  /** Anchor for `/answers#{anchor}` links (F6: "Add Approved Answer" for sensitive blocks). */
+  anchor?: string
   title: string
   help?: string
   answers: readonly ApprovedAnswer[]
@@ -21,10 +23,10 @@ interface AnswerSectionProps {
  * "Edit" and "Delete"; "Add answer" per section. Values are rendered as text
  * and wrap, because the Candidate checks them word for word.
  */
-export function AnswerSection({ title, help, answers, canAdd, onAdd, onEdit, onDelete }: AnswerSectionProps) {
+export function AnswerSection({ anchor, title, help, answers, canAdd, onAdd, onEdit, onDelete }: AnswerSectionProps) {
   const headingId = useId()
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-3">
+    <section id={anchor} aria-labelledby={headingId} className="flex scroll-mt-4 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id={headingId} className="text-lg font-semibold">
           {title}

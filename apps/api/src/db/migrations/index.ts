@@ -5,6 +5,9 @@ import * as careerProfile from "./0002-career-profile.js"
 import * as salaryAmountMax from "./0003-salary-amount-max.js"
 import * as discovery from "./0004-discovery.js"
 import * as applicationsDocuments from "./0005-applications-documents.js"
+import * as submission from "./0006-submission.js"
+import * as submissionReview from "./0007-submission-review.js"
+import * as submissionRepair from "./0008-submission-repair.js"
 
 /**
  * Every migration, in order. Listing them statically keeps the compiled
@@ -16,4 +19,7 @@ export const migrations: Record<string, Migration> = {
   "0003-salary-amount-max": salaryAmountMax,
   "0004-discovery": discovery,
   "0005-applications-documents": applicationsDocuments,
+  "0006-submission": submission,
+  "0007-submission-review": submissionReview,
+  "0008-submission-repair": submissionRepair,
 }

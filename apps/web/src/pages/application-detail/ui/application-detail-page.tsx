@@ -4,7 +4,7 @@ import { FileQuestion, TriangleAlert } from "lucide-react"
 import { Link, useLocation, useParams } from "react-router-dom"
 
 import { AppShell } from "@/components/app-shell"
-import { DocumentBlockedAlert, DocumentsViewer } from "@/components/application-record"
+import { DocumentBlockedAlert, DocumentsViewer, howSent, statusLine, SubmissionEvidence } from "@/components/application-record"
 import { EligibilityPanel, MatchPanel } from "@/components/posting-evidence"
 import {
   applicationCopy,
@@ -12,13 +12,16 @@ import {
   applicationQueryOptions,
   ApplicationStatusBadge,
   failureCopy,
+  submissionCopy,
+  submissionQueryOptions,
+  SubmissionStatusBadge,
   type ApplicationDetail,
   type DocumentKind,
 } from "@/entities/application"
 import { employmentTypeLabel, EmployerPageLink, jobPostingCopy, jobPostingQueryOptions, UnverifiedLabels } from "@/entities/job-posting"
 import { GenerateDocumentsButton } from "@/features/generate-documents"
 import { hasErrorCode } from "@/shared/api"
-import { formatWatDate } from "@/shared/lib/format-wat"
+import { formatWatDate, formatWatDateTime } from "@/shared/lib/format-wat"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { Alert, AlertDescription, AlertTitle } from "@/shared/ui/alert"
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/shared/ui/breadcrumb"
@@ -32,11 +35,12 @@ import { Skeleton } from "@/shared/ui/skeleton"
  * supports: header (status, dates, "Career Profile version {n}"), Unverified
  * labels, Eligibility and Match (read from the Job Posting the Application
  * came from), employment type, and Documents with `#resume` / `#cover-letter`.
- * Evidence, Answers, Outcomes and "how it was sent" need slices 5 to 7 and
- * show nothing yet.
+ * Slice 5 adds the submission status badge, "how it was sent", the status line
+ * (queued again, queued for tomorrow, not submitted, declined with its
+ * reason) and the Evidence card. Answers and Outcomes need slices 6 to 7.
  *
- * The breadcrumb parent is Job Postings: `/applications` (the history list)
- * comes with slice 5.
+ * The breadcrumb parent is Documents: the `/applications` history list is
+ * not in this slice.
  */
 export function ApplicationDetailPage() {
   const { applicationId = "" } = useParams()
@@ -80,6 +84,9 @@ export function ApplicationDetailPage() {
 
 function ApplicationRecord({ app }: { app: ApplicationDetail }) {
   const posting = useQuery(jobPostingQueryOptions(app.jobPostingId))
+  const submission = useQuery(submissionQueryOptions(app.id)).data
+  const sent = submission ? howSent(submission) : null
+  const line = submission ? statusLine(app, submission) : null
   const initialTab = useHashTab()
   useFocusHash(app.state === "documents_ready")
   const canGenerate = app.state === "prepared" || app.state === "documents_blocked"
@@ -90,7 +97,7 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
           {applicationName(app)}
         </h1>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-          <ApplicationStatusBadge state={app.state} />
+          {submission?.state ? <SubmissionStatusBadge submission={submission} /> : <ApplicationStatusBadge state={app.state} />}
           {app.careerProfileVersion !== null && <span>{applicationCopy.profileVersion(app.careerProfileVersion)}</span>}
           <span className="text-muted-foreground">
             Created <time dateTime={app.createdAt}>{formatWatDate(app.createdAt)}</time>
@@ -100,6 +107,20 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm sm:max-w-xl">
           <dt className="text-muted-foreground">{jobPostingCopy.requisitionLabel}</dt>
           <dd className="min-w-0 font-mono text-[13px] [overflow-wrap:anywhere]">{app.requisitionId}</dd>
+          {sent && (
+            <>
+              <dt className="text-muted-foreground">{submissionCopy.detail.howSentLabel}</dt>
+              <dd>{sent}</dd>
+            </>
+          )}
+          {submission?.submittedAt && (
+            <>
+              <dt className="text-muted-foreground">{submissionCopy.detail.submittedLabel}</dt>
+              <dd>
+                <time dateTime={submission.submittedAt}>{formatWatDateTime(submission.submittedAt)}</time>
+              </dd>
+            </>
+          )}
           {posting.data?.employmentType && (
             <>
               <dt className="text-muted-foreground">{jobPostingCopy.employmentTypeLabel}</dt>
@@ -108,7 +129,15 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
           )}
         </dl>
         {posting.data && posting.data.unverifiedLabels.length > 0 && <UnverifiedLabels labels={posting.data.unverifiedLabels} />}
+        {line && <p className="text-sm text-pretty">{line}</p>}
+        {submission?.state === "declined" && submission.declinedReason && (
+          <div className="text-sm">
+            <p className="text-muted-foreground">{submissionCopy.detail.yourReason}</p>
+            <blockquote className="border-l-2 pl-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{submission.declinedReason}</blockquote>
+          </div>
+        )}
       </header>
+      {submission && <SubmissionEvidence submission={submission} />}
       {app.blocked && <DocumentBlockedAlert document={app.blocked.document} claim={app.blocked.claim} />}
       {app.state === "documents_failed" ? (
         <FailureAlert app={app} />

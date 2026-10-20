@@ -1,6 +1,6 @@
 # EPIC-0001 API contract handoff, slices 1 to 4
 
-Owner: Backend Engineer. Version `v1.5.1`. Source of truth for types and schemas: `packages/contracts` (`@job-assistant/contracts`). Import constants and schemas from that package; do not retype them.
+Owner: Backend Engineer. Version `v1.9.0`. Source of truth for types and schemas: `packages/contracts` (`@job-assistant/contracts`). Import constants and schemas from that package; do not retype them.
 
 Scope: slice 1 (health, Google sign-in, session, logout, global auth rule), slice 2 (AI provider approval, Career Profile, Approved Answers, salary answers, work authorization), slice 3 (Job Sources, the employer list, discovery, pasted links, Eligibility, Match and ranking) and slice 4 (Applications in the prepared state, Tailored Documents, contact details). Every /v1 endpoint follows the rules in "Authentication" and "Error format".
 
@@ -91,6 +91,17 @@ No other error code carries `reason`.
 | `application_not_eligible` | 409 | `Only a ranked Job Posting with a strong Match can become an Application.` | v1.5.0: `POST /v1/applications` for a posting whose status is not `ranked`. |
 | `contact_details_missing` | 409 | `Add your name to your contact details before generating documents.` | v1.5.0: `POST /v1/applications/{id}/documents/generate` before `fullName` is set. Nothing is sent to the model. |
 | `document_not_available` | 404 | `This document isn't available.` | v1.5.0: downloading a document that doesn't exist or whose Application is not `documents_ready` (including blocked). |
+| `reason_empty` | 422 | `Enter a reason.` | v1.6.0: sample reject or same-company decline with an empty or whitespace reason. Dashboard copy: `C-VAL-SAMPLE-1` / `C-VAL-DECLINE-1`. |
+| `existing_application_company_empty` | 422 | `Enter the company.` | v1.6.0: `POST /v1/existing-applications`, checked first. |
+| `existing_application_role_empty` | 422 | `Enter the role.` | v1.6.0: checked second. |
+| `existing_application_url_empty` | 422 | `Enter the employer application URL.` | v1.6.0: checked third. |
+| `existing_application_date_empty` | 422 | `Enter the date you applied.` | v1.6.0: checked fourth. A non-empty but malformed date or a non-http(s) URL is `400 bad_request`. |
+| `gate_requirements_unmet` | 409 | `Automatic submission can't be turned on yet.` | v1.6.0: `PUT /v1/submission/automatic` `{enabled: true}` before the Activation Gate passed. Build `C-GATE-3`'s list from `GET /v1/submission/status`. |
+| `not_a_sample` | 409 | `This Application isn't an Activation Gate sample awaiting review.` | v1.6.0: approve/reject on an Application that is not an awaiting sample (and not already approved/rejected). |
+| `application_state_conflict` | 409 | `This Application can't do that in its current state.` | v1.6.0: a submission action that doesn't fit the current state (for example mark confirmed on a queued Application). |
+| `automation_incomplete_not_requeueable` | 409 | `This Application can't go back to automatic submission. The assistant couldn't complete this form, so it won't try again. Apply yourself with the prepared documents, then mark it completed manually.` | v1.6.0: `POST …/queue` on a seventh-reason Blocked Application (`C-BLOCK-14`). |
+| `posting_declined` | 409 | `You declined this posting, so it can't be approved.` | v1.6.0: same-company approve after a decline (`C-BLOCK-12d`, which adds the date from `declinedReason`'s Application). |
+| `gate_passed` | 409 | `The Activation Gate has already passed, so no more samples are needed.` | v1.9.0 (SEC-507, F-QA5B-01): `POST /v1/applications/{id}/sample` after the Activation Gate passed. An Application that is already a sample answers `200` as before. |
 
 Client errors (4xx) are logged at debug level only, never as errors (CR-05, SEC-006).
 
@@ -473,6 +484,90 @@ Schemas and path helpers live in `packages/contracts/src/documents.ts`: `APPLICA
 - **Success:** `200 { "rows": [ { applicationId, company, roleTitle, requisitionId, coverLetterStatus, resume, coverLetter } ] }`. `resume`/`coverLetter` are `TailoredDocument` without `previewText`, or null. Only Applications with at least one document appear; an empty list is `C-DOC-4`.
 - **Errors:** `401`.
 
+### Slice 5: submission, Activation Gate, daily cap, existing applications (v1.6.0)
+
+Schemas: `packages/contracts/src/submission.ts`. Every route needs the session; POST/PUT need `x-csrf-token`. Single Candidate: being signed in is ownership. Path ids that aren't UUIDs give `404 not_found`. Every action locks the Application row, so a double click or two tabs apply one decision and the second request returns the current state with 200.
+
+#### `GET /v1/submission/status`
+- **Success:** `200 SubmissionStatus`: `automaticEnabled`, `gatePassedAt` (ISO or null; the gate passes once and never un-passes), `careerProfileApproved`, `existingApplicationsCompletedAt`, `countingSamples` (samples that reached Confirmed or Uncertain Submission and were not later marked not submitted), `requiredSamples` (5), `todayWatDay`, `todayCount` (automatic submit_claimed/submitting/confirmed counted against today's WAT day; can exceed 5 after a late confirmation, `C-CAP-7`), `cap` (5), `queuedForTomorrow`, `globalPaused`.
+
+#### `PUT /v1/submission/automatic`
+- **Body:** `{ enabled: boolean }`. **Success:** `200 SubmissionStatus`. **Errors:** `409 gate_requirements_unmet` when enabling before the gate passed; `400`.
+
+#### `GET /v1/applications/{id}/submission`
+- **Success:** `200 Submission`: `state` (null, `queued`, `submit_claimed`, `submitting`, `confirmed`, `uncertain`, `blocked`, `manual`, `not_submitted`, `declined`), `kind` (`automatic` | `sample` | null), `attemptNumber` (2 = the fresh attempt after "not submitted": `C-UNC-8`, `C-CONFIRM-8a`), `submittedAt`, `submittedWatDay`, `evidence` (`{kind: confirmation_page | application_id | marked_confirmed, text, observedAt}` or null), `captchaAfterSubmit` (`C-UNC-5`), `blockedReason` (the nine AC 7.2 reasons; `automation_incomplete` is the seventh), `blockedSubReason` (`budget` | `redirect` | `submit_attempt` | `value_mismatch` | null: `C-BLOCK-10a`..`10d`), `blockedDetail` (the full detail line, quoting the form's label, never an answer value), `blockedAt`, `queuedForWatDay` (`C-CAP-3`), `sample` (`{state: awaiting_review | approved | rejected, rejectReason, counts}` or null), `declinedReason`, `manualCompletedAt`. Closes the design-spec contract gaps for the fresh attempt, the seventh-reason sub-reason and the CAPTCHA note. **Errors:** `404`.
+- `ApplicationSummary.coverLetterStatus` now reports `uploaded` or `no_field` after a submission (`C-DOC-1`/`C-DOC-2`).
+
+#### `POST /v1/applications/{id}/sample`
+- Makes a `documents_ready` Application an Activation Gate sample awaiting review, only before the gate passes. **Success:** `200 Submission`. Idempotent: an Application that is already a sample answers `200`. **Errors:** `404`, `409 gate_passed` (v1.9.0: the gate has passed, no new sample), `409 application_state_conflict`.
+
+#### `POST /v1/applications/{id}/sample/approve`
+- Approval records the Candidate's decision and hands the sample to the worker, which owns the browser (v1.8.0, F-QA5-01). The worker submits it at once, under every rule except the automatic cap; it never counts against today's automatic count (AC 2.2). **Success:** `200 SampleResult` `{ result: pending | confirmed | uncertain | blocked | excluded | duplicate | held | not_submitted, alreadyDone, countingSamples, gatePassedAt }` (`C-SAMPLE-1`..`5`, `C-SAMPLE-9`/`10`, `C-SAMPLE-13`). **Errors:** `404`, `409 not_a_sample`.
+  - `pending`: the approval is recorded and the sample is queued for the worker. Show "Submitting…" and poll `GET /v1/applications/{id}/submission` (every 2 s is enough) until either `state` is an outcome (`confirmed`, `uncertain`, `blocked`, or `not_submitted` for a duplicate requisition; keep polling through `submit_claimed` and `submitting`) or `state` is null and `sample.state` is `awaiting_review` again. The second case means nothing was sent: automation was paused or no browser was available when the worker ran. Show `C-SAMPLE-13`; the sample can be approved again. `GET /v1/submission/status` gives the new `countingSamples` and `gatePassedAt`.
+  - `excluded`: the posting violates an Eligibility rule; decided at approval, nothing queued.
+  - `not_submitted`: automation was paused at approval. Nothing was recorded or queued, and the sample stays awaiting review (`C-SAMPLE-13`, paused text).
+  - A second approval (double click, second tab) queues nothing and returns the current result with `alreadyDone: true`: `pending` while the worker has not finished, otherwise the outcome (`duplicate` for a refused duplicate requisition).
+  - The worker runs one sample at a time (pg-boss queue `submission.sample`, one job per Application, no retries). If the worker stops before it claims the sample, the sample goes back to awaiting review when the worker starts again.
+
+#### `POST /v1/applications/{id}/sample/reject`
+- **Body:** `{ reason: string }` (trimmed, 1..500). **Success:** `200 Submission`; nothing submitted. **Errors:** `422 reason_empty`, `400`, `404`, `409 not_a_sample`.
+
+#### `POST /v1/applications/{id}/queue`
+- Puts a `documents_ready` non-sample Application, or a Blocked Application whose missing Approved Answer was added (`C-BLOCK-9`), in the automatic queue. **Success:** `200 Submission`. **Errors:** `409 automation_incomplete_not_requeueable` (seventh reason, `C-BLOCK-14`), `409 application_state_conflict`, `404`.
+
+#### `POST /v1/applications/{id}/mark-confirmed`
+- Uncertain -> Confirmed with `evidence.kind = marked_confirmed`; counts against its submission day. **Success:** `200 Submission` (already confirmed: unchanged). **Errors:** `409 application_state_conflict`, `404`.
+
+#### `POST /v1/applications/{id}/mark-not-submitted`
+- Uncertain automatic first attempt -> `queued` (one fresh attempt, `attemptNumber` becomes 2 when it runs). Second attempt, or a sample -> `not_submitted` (a sample stops counting and gets no further attempt, AC 2.6). Already confirmed: unchanged, `state: confirmed` (`C-UNC-4`). **Success:** `200 Submission`. **Errors:** `409 application_state_conflict`, `404`.
+
+#### `POST /v1/applications/{id}/manual-complete`
+- Blocked -> Manual Application (never counts). Idempotent. **Errors:** `409 application_state_conflict`, `404`.
+
+#### `POST /v1/applications/{id}/same-company/approve` and `…/same-company/decline`
+- Approve: a `same_company_review` hold -> `queued`. Decline body `{ reason }`: -> `declined` with the reason; a second decline keeps the first reason. **Errors:** `409 posting_declined` (approve after decline), `422 reason_empty`, `409 application_state_conflict`, `404`.
+
+#### `GET /v1/existing-applications`, `POST /v1/existing-applications`, `POST /v1/existing-applications/complete`
+- GET: `200 { applications: ExistingApplication[], completedAt }` (at most 1,000, oldest first).
+- POST body `{ company, roleTitle, applicationUrl, requisitionId?: string | null, appliedOn: "YYYY-MM-DD" }`: `201 { created: true, application }`; the same URL + requisition again is `200 { created: false, application }` (`C-EXIST-3`). **Errors:** the four `existing_application_*_empty` codes in field order, `400`.
+- complete: records the step's completion time once and checks the gate. `200 ExistingApplicationsResponse`.
+
+#### `GET /v1/submissions?view=blocked|uncertain|held|attention` (v1.6.1)
+- One request for the dashboard lists, so the web does not fetch `…/submission` per Application. `blocked`: Blocked Applications except same-company holds; `uncertain`: Uncertain Submissions; `held`: same-company review holds (`blockedReason: same_company_review`); `attention`: all three.
+- **Success:** `200 SubmissionListResponse` `{ rows: [{ application: ApplicationSummary, submission: Submission }] }`, newest block/submit time first, at most 500. Path constant `SUBMISSIONS_PATH`, helper `submissionsPath(view)`, schemas `submissionListViewSchema`, `submissionListResponseSchema`. An empty list is `{ rows: [] }`.
+- **Errors:** `400 bad_request` (missing or unknown `view`), `401`.
+
+#### Submission evidence and the browser (v1.6.1, no contract change)
+- A real submission needs the worker's Playwright MCP browser, enabled only with `SUBMISSION_BROWSER_ENABLED=1` (off by default; ADR 0008). The api process never has a browser. Since v1.8.0, `sample/approve` hands the sample to the worker; without a browser the worker returns it to awaiting review.
+- Pre-submit and post-submit evidence (snapshot and screenshot files) are recorded server-side; the API exposes the parsed `evidence` only.
+- Form agent: when an AI provider is approved, a required free question with no matching Approved Answer may be filled by the form agent with an Approved Answer chosen by key; a field it leaves empty is `missing_approved_answer`, and an agent that runs out of steps or time gives `automation_incomplete` with `blockedSubReason: budget`.
+
+#### Activation Gate samples, dashboard counts, sample form answers (v1.7.0)
+
+FE5-B1. Schemas: `packages/contracts/src/submission.ts`.
+
+##### `POST /v1/samples/prepare`
+- Before the gate passes, makes eligible, strong-Match, ranked, automatic-mode Applications with ready documents into samples awaiting review, best-ranked first (the shared ranking), one per company, skipping recorded existing applications and any company with another active or sampled Application. Adds only as many as five still needs, counting samples that count, samples awaiting review and approved samples still in flight. Serialised: two calls at once add the needed samples once. The worker's 09:00 `submission.daily` job runs the same step first.
+- **Success:** `200 PrepareSamplesResult` `{ created, stoppedBy: gate_passed | paused | career_profile_not_approved | no_candidates | null }`. `no_candidates`: fewer eligible Applications than needed (`C-EMPTY-1`). **Errors:** `401`, `403 csrf_invalid`.
+- `POST /v1/applications/{id}/sample` stays for a single Application.
+
+##### `GET /v1/samples?state=awaiting_review|approved|rejected`
+- One request per tab (design F2 step 2). **Success:** `200 SamplesResponse` `{ rows: [{ application: ApplicationSummary, submission: Submission, applicationSystem, match: { coveredCount, totalCount } | null, unverifiedLabels: RuleName[] }] }`, last change first, at most 500. Helper `samplesPath(state)`. **Errors:** `400 bad_request` (missing or unknown `state`), `401`.
+
+##### `GET /v1/submissions/summary`
+- Home's Needs you list and the sidebar badges in one request (replaces the per-Application `…/submission` reads). **Success:** `200 SubmissionSummary` `{ samples: { awaitingReview, approved, rejected }, blocked (excludes same-company holds), held, uncertain }`. **Errors:** `401`.
+
+##### `GET /v1/applications/{id}/form-answers`
+- What the form will receive (AC 2.1, `C-SAMPLE-14`..`17`). The worker reads a sample's form once without filling or clicking, and stores only its controls (label, kind, required, options). The api plans the answers from those controls with the same backend answer assignment the submission uses, from the Candidate's current Approved Answers, salary answers and settings, so adding an Approved Answer changes the plan without a new read.
+- **Success:** `200 FormAnswersResponse` `{ available, readAt, answers: [{ question, source, value, redacted, blockedReason }] }`, in form order. `available: false` with `answers: []` until the form was read (no browser, or not read yet). `source`: `approved_answer_standard | approved_answer_custom | approved_answer_skill | approved_answer_sensitive | salary_gross_policy | salary_current | settings_contact | settings_location | settings_work_authorization | rule_sponsorship | document_resume | document_cover_letter | missing`. `value` is null for documents, for `missing`, and when `redacted` (every sensitive answer: the value never leaves the backend, `C-SAMPLE-16`). `missing` rows carry the Blocked reason they would get (`missing_approved_answer`, `declaration`, `assessment`, `personal_data_request`): show "No Approved Answer" and `C-SAMPLE-8` for `missing_approved_answer`. Optional questions with no answer are not listed because nothing is filled into them. An empty `answers` with `available: true` is `C-SAMPLE-17`.
+- **Errors:** `404 not_found`, `401`.
+
+##### New `Submission` fields
+- `blockedQuestion`: with `blockedReason: missing_approved_answer`, the question exactly as the form asked it (pre-fill the Custom question, `C-BLOCK-1`); null for every other reason. Cleared when the Application is queued again.
+- `markedNotSubmittedAt`: when the Candidate last marked an Uncertain Submission not submitted (`C-UNC-6`, `C-UNC-10`, `C-SAMPLE-12`).
+- `declinedAt`: when the same-company review was declined; a second decline keeps the first date (`C-BLOCK-12a`, `C-BLOCK-12d`, `C-BLOCK-13`).
+- Applications that changed before v1.7.0 have these as null.
+
 ### Every other `/v1` route (later slices)
 
 - **Auth required:** yes, enforced by a global guard. A new controller is protected without opting in; only `@Public()` opts out.
@@ -518,3 +613,8 @@ This closes the two contract gaps in `design-spec.r1.md` F0: the start URL and h
 | v1.4.0 | 2026-10-19 | Slice 3. Added `GET /v1/job-sources`, `POST /v1/job-sources/employer-list/approve`, `PUT /v1/job-sources/remote-boards/{key}/verification`, `PUT /v1/job-sources/remote-boards/{key}/enabled`, `GET /v1/job-postings`, `GET /v1/job-postings/{id}`, `POST /v1/job-postings/links`, `GET` and `PUT /v1/eligibility-settings`. New error codes `job_link_empty`, `job_link_invalid` (422), `job_source_not_verified`, `job_source_unavailable` (409). Closes the design-spec contract gaps for the Match counts, threshold and weak reason, the normalised monthly pay, the pause-wait status (`waiting_to_be_checked`) and the Job Source locator (`boardUrl`). Additive, but exhaustive maps over `ApiErrorCode` must add the four codes. |
 | v1.5.0 | 2026-10-19 | Slice 4. Added `GET`/`PUT /v1/candidate-settings/contact`, `GET`/`POST /v1/applications`, `GET /v1/applications/{id}`, `POST /v1/applications/{id}/documents/generate`, `GET /v1/applications/{id}/documents/{resume\|cover-letter}.{pdf\|docx}`, `GET /v1/documents`. New error codes `application_not_eligible`, `contact_details_missing` (409), `document_not_available` (404). Closes the design-spec `C-DOC-3` claim gap (`blockedClaim`). Additive, but exhaustive maps over `ApiErrorCode` must add the three codes. |
 | v1.5.1 | 2026-10-19 | Slice 4 repair wave 1. `ApplicationSummary.failure` gains `storage_error` (F-QA4-01: a file-system failure is no longer reported as `provider_error`) and `interrupted` (F-QA4-02: an Application left in `generating` by an api restart is reset to `documents_failed` at startup, so it can be generated again). No endpoint or error-code change. The web keeps its own `DocumentFailure` union, so it needs the two values and copy (designer: F-QA4-04). |
+| v1.6.0 | 2026-10-20 | Slice 5. Added `GET /v1/submission/status`, `PUT /v1/submission/automatic`, `GET /v1/applications/{id}/submission`, sample make/approve/reject, queue, mark-confirmed, mark-not-submitted, manual-complete, same-company approve/decline, existing applications list/add/complete. Ten new error codes (`reason_empty`, four `existing_application_*_empty`, `gate_requirements_unmet`, `not_a_sample`, `application_state_conflict`, `automation_incomplete_not_requeueable`, `posting_declined`). `coverLetterStatus` now reports `uploaded`/`no_field`. Additive, but exhaustive maps over `ApiErrorCode` must add the ten codes. |
+| v1.6.1 | 2026-10-20 | Slice 5 backend attempt 2. Added `GET /v1/submissions?view=blocked\|uncertain\|held\|attention` (rows of `ApplicationSummary` + `Submission`), so the Blocked, Uncertain and same-company lists need one request. `blockedSubReason: budget` is now produced (form agent). No error-code change; additive. |
+| v1.7.0 | 2026-10-20 | Slice 5 repair FE5-B1. Added `POST /v1/samples/prepare`, `GET /v1/samples?state=…`, `GET /v1/submissions/summary`, `GET /v1/applications/{id}/form-answers`; `Submission` gains `blockedQuestion`, `markedNotSubmittedAt`, `declinedAt` (required in the strict schema, so web fixtures that build a `Submission` must add them). No error-code change. The worker's daily job now prepares samples and reads their forms. |
+| v1.8.0 | 2026-10-20 | Slice 5 repair F-QA5-01. `SampleResult.result` gains `pending`: approval records the decision and queues the sample for the worker (pg-boss `submission.sample`, one job per Application, no retries), which submits it with the browser. The web polls `GET /v1/applications/{id}/submission` through `submit_claimed`/`submitting` until `state` is an outcome or `sample.state` is `awaiting_review` again (`C-SAMPLE-13`). `not_submitted` from the approval now means paused at approval. No new endpoint or error code. A blank `ANTHROPIC_API_KEY` is treated as unset (F-QA5-02). |
+| v1.9.0 | 2026-10-20 | Slice 5 security repair. New error code `gate_passed` (409) on `POST /v1/applications/{id}/sample` after the gate (SEC-507, F-QA5B-01); exhaustive maps over `ApiErrorCode` must add it. No endpoint or field change. Behaviour without contract change: a Submission is Confirmed only on evidence from the page after the click that is on the application host, has no form or field error left, and was not on the page before the click; an application ID needs at least one digit (SEC-501, SEC-502). Only the worker runs crash recovery (SEC-508), and one browser session runs at a time (SEC-503). |

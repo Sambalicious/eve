@@ -38,15 +38,27 @@ export function classifyRoleFamily(title: string, coreResponsibilities: readonly
   return "other"
 }
 
-export type Rankable = Readonly<{ id: string; family: RoleFamily; coverage: number; discoveredAt: Date }>
+export type Rankable = Readonly<{
+  id: string
+  family: RoleFamily
+  coverage: number
+  discoveredAt: Date
+  /** Found on an employer board (Greenhouse, Lever, Ashby) from the employer list, rather than on a remote board or a pasted link. */
+  fromEmployerBoard: boolean
+}>
 
-/** Role Preference tier, then higher Match coverage, then earlier discovery, then id for stability. */
+/**
+ * Role Preference tier, then higher Match coverage, then (slice 5 prework) an
+ * employer-board posting before an equally matched one from a remote board,
+ * then earlier discovery, then id for stability.
+ */
 export function rankPostings(postings: readonly Rankable[]): string[] {
   return [...postings]
     .sort(
       (a, b) =>
         TIER[a.family] - TIER[b.family] ||
         b.coverage - a.coverage ||
+        Number(b.fromEmployerBoard) - Number(a.fromEmployerBoard) ||
         a.discoveredAt.getTime() - b.discoveredAt.getTime() ||
         a.id.localeCompare(b.id)
     )

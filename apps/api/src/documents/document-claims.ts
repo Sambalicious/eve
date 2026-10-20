@@ -1,4 +1,4 @@
-import { factClaimsMissing } from "../career-profile/claim-check.js"
+import { factClaimsMissing, numbersIn } from "../career-profile/claim-check.js"
 import { containsContactDetail } from "./contact-detail.js"
 import { type ContactHeader, type DocumentContent, type DocumentLine, linesOf } from "./document-model.js"
 
@@ -56,9 +56,44 @@ function checkLine(line: DocumentLine, facts: ReadonlyMap<string, string>, targe
   if (target !== null && namesTarget(line.text, target)) return { ok: false, reason: "names_target", claim: line.text, unsupported: [] }
   const support = line.factIds.map((id) => facts.get(id) ?? "").join(". ")
   const unsupported = factClaimsMissing(line.text, support, { documentWords: true })
-  if (unsupported.length === 0) return null
+  if (unsupported.length === 0) {
+    const cited = line.factIds.map((id) => facts.get(id) ?? "")
+    if (numbersFromOneFact(line.text, cited)) return null
+    return { ok: false, reason: "unsupported_claim", claim: line.text, unsupported: numbersIn(line.text) }
+  }
   if (line.factIds.length === 0) return { ok: false, reason: "no_fact", claim: line.text, unsupported }
   return { ok: false, reason: "unsupported_claim", claim: line.text, unsupported }
+}
+
+/**
+ * CR4-01 (Candidate default): a line's numbers must all come from a single
+ * cited fact, in the order that fact states them, so a swapped number ("from 3
+ * weeks to 2 days") or one borrowed from another fact ("from 6 weeks") blocks.
+ *
+ * Deviation, recorded in the slice 5 backend report: when the whole line
+ * fails, each clause is tried on its own, so "I cut our release cycle from 2
+ * weeks to 3 days and mentored 6 junior developers" (two facts, one clause
+ * each) still passes. Clauses split only at ";" and at "and", "while",
+ * "which", "where" or a comma before a subject pronoun, never at a bare comma,
+ * so "from 3 weeks, to 2 days" is still one clause.
+ */
+function numbersFromOneFact(text: string, cited: readonly string[]): boolean {
+  const factNumbers = cited.map(numbersIn)
+  const fits = (part: string) => {
+    const numbers = numbersIn(part)
+    return numbers.length === 0 || factNumbers.some((fact) => isOrderedSubsequence(numbers, fact))
+  }
+  return fits(text) || clausesOf(text).every(fits)
+}
+
+function clausesOf(text: string): string[] {
+  return text.split(/;|,?\s+(?:and|while|which|where)\s+|,\s+(?=(?:i|we|he|she|they|it|my|our)\b)/i)
+}
+
+function isOrderedSubsequence(numbers: readonly string[], fact: readonly string[]): boolean {
+  let at = 0
+  for (const value of fact) if (at < numbers.length && numbers[at] === value) at += 1
+  return at === numbers.length
 }
 
 /**

@@ -30,6 +30,10 @@ RUN mkdir -p /data/resumes && chown node:node /data/resumes && chmod 0700 /data/
 # Tailored Document storage (DOCUMENT_STORAGE_DIR), same rules as resumes (F-QA4-01:
 # without it /data is root-owned and every generation failed EACCES).
 RUN mkdir -p /data/documents && chown node:node /data/documents && chmod 0700 /data/documents
+# Slice 5 (ADR 0008): per-attempt upload copies and the egress allowlist, written by
+# the worker. 0755 so the browser (uid 1000) and Squid (proxy) can read what the
+# worker writes; the files themselves keep the documents' owner-only mode.
+RUN mkdir -p /data/uploads /data/egress && chown node:node /data/uploads /data/egress && chmod 0755 /data/uploads /data/egress
 # Worker heartbeat directory (SEC-211): owned by the runtime user, not the shared /tmp.
 RUN mkdir -p /app/run && chown node:node /app/run && chmod 0700 /app/run
 USER node

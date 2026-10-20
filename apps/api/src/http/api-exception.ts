@@ -29,6 +29,17 @@ const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   application_not_eligible: HttpStatus.CONFLICT,
   contact_details_missing: HttpStatus.CONFLICT,
   document_not_available: HttpStatus.NOT_FOUND,
+  reason_empty: HttpStatus.UNPROCESSABLE_ENTITY,
+  existing_application_company_empty: HttpStatus.UNPROCESSABLE_ENTITY,
+  existing_application_role_empty: HttpStatus.UNPROCESSABLE_ENTITY,
+  existing_application_url_empty: HttpStatus.UNPROCESSABLE_ENTITY,
+  existing_application_date_empty: HttpStatus.UNPROCESSABLE_ENTITY,
+  gate_requirements_unmet: HttpStatus.CONFLICT,
+  not_a_sample: HttpStatus.CONFLICT,
+  application_state_conflict: HttpStatus.CONFLICT,
+  automation_incomplete_not_requeueable: HttpStatus.CONFLICT,
+  posting_declined: HttpStatus.CONFLICT,
+  gate_passed: HttpStatus.CONFLICT,
 }
 
 /** Message text for each error code. These strings are part of the API contract. */
@@ -61,6 +72,17 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   application_not_eligible: "Only a ranked Job Posting with a strong Match can become an Application.",
   contact_details_missing: "Add your name to your contact details before generating documents.",
   document_not_available: "This document isn't available.",
+  reason_empty: "Enter a reason.",
+  existing_application_company_empty: "Enter the company.",
+  existing_application_role_empty: "Enter the role.",
+  existing_application_url_empty: "Enter the employer application URL.",
+  existing_application_date_empty: "Enter the date you applied.",
+  gate_requirements_unmet: "Automatic submission can't be turned on yet.",
+  not_a_sample: "This Application isn't an Activation Gate sample awaiting review.",
+  application_state_conflict: "This Application can't do that in its current state.",
+  automation_incomplete_not_requeueable: "This Application can't go back to automatic submission. The assistant couldn't complete this form, so it won't try again. Apply yourself with the prepared documents, then mark it completed manually.",
+  posting_declined: "You declined this posting, so it can't be approved.",
+  gate_passed: "The Activation Gate has already passed, so no more samples are needed.",
 }
 
 /** An HTTP error carrying a contract error code. The filter renders it. */

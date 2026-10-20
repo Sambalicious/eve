@@ -11,7 +11,7 @@ export type AnswerGroup = "standard" | "sensitive" | "custom"
 
 /** What the sheet is doing: adding to a group, or editing one answer's value. */
 export type AnswerSheetMode =
-  | { kind: "create"; group: AnswerGroup }
+  | { kind: "create"; group: AnswerGroup; /** Custom question pre-filled from a Blocked Application (F6). */ question?: string }
   | { kind: "edit"; answer: ApprovedAnswer }
 
 export interface AnswerFormValues {
@@ -33,7 +33,7 @@ export const emptyAnswerForm: AnswerFormValues = {
 }
 
 export function initialAnswerForm(mode: AnswerSheetMode): AnswerFormValues {
-  return mode.kind === "edit" ? { ...emptyAnswerForm, value: mode.answer.value } : emptyAnswerForm
+  return mode.kind === "edit" ? { ...emptyAnswerForm, value: mode.answer.value } : { ...emptyAnswerForm, question: mode.question ?? "" }
 }
 
 /** The standard topic the form is answering: the chosen topic on create, the answer's topic on edit. */

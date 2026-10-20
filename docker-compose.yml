@@ -1,4 +1,7 @@
-# Local development stack (ADR 0004): postgres, api, worker.
+# Local development stack (ADR 0004): postgres, api, worker; slice 5 adds the
+# Playwright MCP browser and its egress proxy (ADR 0008). The worker uses the
+# browser only when SUBMISSION_BROWSER_ENABLED=1; it is off by default, so no
+# form can be submitted from this stack unless that is set deliberately.
 # Usage: cp .env.example .env, fill it in, then `docker compose up --build`.
 name: job-assistant
 
@@ -69,6 +72,8 @@ services:
       MASTRA_TELEMETRY_DISABLED: "1"
       RESUME_STORAGE_DIR: /data/resumes
       DOCUMENT_STORAGE_DIR: /data/documents
+      # SEC-515 repair wave 3: the form agent is off unless exactly "1".
+      SUBMISSION_FORM_AGENT_ENABLED: ${SUBMISSION_FORM_AGENT_ENABLED:-0}
     volumes:
       - resume-data:/data/resumes
       # Tailored Documents (F-QA4-01); the image creates the directory node:node 0700.
@@ -95,6 +100,23 @@ services:
     command: ["node", "dist/main.worker.js"]
     environment:
       DATABASE_URL: ${DATABASE_URL:?set in .env}
+      DOCUMENT_STORAGE_DIR: /data/documents
+      # ADR 0008: off unless exactly "1".
+      SUBMISSION_BROWSER_ENABLED: ${SUBMISSION_BROWSER_ENABLED:-0}
+      # SEC-515 repair wave 3: off unless exactly "1"; leftover required fields then block as Missing Approved Answer.
+      SUBMISSION_FORM_AGENT_ENABLED: ${SUBMISSION_FORM_AGENT_ENABLED:-0}
+      SUBMISSION_BROWSER_MCP_URL: http://browser:8931/mcp
+      SUBMISSION_UPLOAD_DIR: /data/uploads
+      SUBMISSION_UPLOAD_DIR_IN_BROWSER: /home/node/uploads
+      SUBMISSION_EGRESS_ALLOWLIST_FILE: /data/egress/allowlist.txt
+    volumes:
+      # Tailored Documents to upload (read-only here; the api writes them).
+      - document-data:/data/documents:ro
+      # Per-attempt copies the browser uploads from (mounted read-only in browser).
+      - submission-uploads:/data/uploads
+      # The egress proxy's per-attempt allowlist (read-only in egress).
+      - egress-allowlist:/data/egress
+    networks: [default, browser-net]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -107,7 +129,96 @@ services:
       retries: 3
       start_period: 20s
 
+  # Creates the upload and allowlist volumes from the image's node-owned 0755
+  # directories before browser or egress mount them (otherwise the first mount
+  # makes them root-owned and the worker cannot write the allowlist).
+  submission-volumes:
+    <<: *api-image
+    command: ["node", "-e", "0"]
+    volumes:
+      - submission-uploads:/data/uploads
+      - egress-allowlist:/data/egress
+    restart: "no"
+
+  # ADR 0008: Playwright MCP over Streamable HTTP. Only on browser-net (internal:
+  # no route to postgres, api, the host or the internet); its only way out is egress.
+  # Pinned by digest (@playwright/mcp 0.0.83). Upgrade only after the wrapper
+  # contract tests pass on the fixture forms.
+  browser:
+    image: mcr.microsoft.com/playwright/mcp@sha256:690763cbb437ee7233f538a953bb5390bf03791eb5c965b471e59d17a6132fcb
+    # Appended to the image entrypoint (tini -- node cli.js --headless --browser chromium --no-sandbox).
+    command:
+      - --isolated
+      - --port=8931
+      - --host=0.0.0.0
+      - --allowed-hosts=browser:8931
+      - --snapshot-mode=none
+      - --no-webmcp
+      - --block-service-workers
+      - --image-responses=omit
+      - --codegen=none
+      - --proxy-server=http://egress:3128
+      - --init-script=/guard/submit-guard.js
+      - --timeout-navigation=30000
+      - --timeout-action=5000
+      - --output-dir=/work/out
+    volumes:
+      - ./docker/browser/submit-guard.js:/guard/submit-guard.js:ro
+      # browser_file_upload only reads inside /home/node or the output dir, hence this path.
+      - submission-uploads:/home/node/uploads:ro
+    tmpfs:
+      - /work/out:uid=1000,gid=1000,mode=0700
+      # Chromium profile cache; --isolated keeps the profile itself in memory. Lost on restart.
+      - /home/node:uid=1000,gid=1000,mode=0700
+      - /tmp
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1536m
+    pids_limit: 512
+    networks: [browser-net]
+    depends_on:
+      submission-volumes:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # ADR 0008: Squid forward proxy, the browser's only route out. Denies every host
+  # not in the per-attempt allowlist the worker writes (empty file: nothing allowed).
+  egress:
+    image: ubuntu/squid@sha256:6a097f68bae708cedbabd6188d68c7e2e7a38cedd05a176e1cc0ba29e3bbe029
+    volumes:
+      - ./docker/egress/squid.conf:/etc/squid/squid.conf:ro
+      - ./docker/egress/allowlist-helper.pl:/etc/squid/allowlist-helper.pl:ro
+      - egress-allowlist:/etc/squid/allow:ro
+    # SEC-505: the entrypoint starts as root and Squid drops to `proxy` (uid 13),
+    # which needs SETUID/SETGID; nothing else. Writable paths are tmpfs only.
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /var/spool/squid:uid=13,gid=13
+      - /var/log/squid:uid=13,gid=13
+      - /run
+      - /tmp
+    mem_limit: 256m
+    pids_limit: 128
+    networks: [browser-net, egress-out]
+    depends_on:
+      submission-volumes:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+networks:
+  default:
+  # No external route: worker, browser and egress only.
+  browser-net:
+    internal: true
+  egress-out:
+
 volumes:
   postgres-data:
   resume-data:
   document-data:
+  submission-uploads:
+  egress-allowlist:

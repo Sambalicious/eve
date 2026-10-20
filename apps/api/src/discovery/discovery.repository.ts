@@ -144,7 +144,7 @@ export class DiscoveryRepository {
     return this.db
       .selectFrom("job_posting")
       .innerJoin("match_evidence", "match_evidence.job_posting_id", "job_posting.id")
-      .select(["job_posting.id", "job_posting.role_family", "job_posting.discovered_at", "match_evidence.covered_count", "match_evidence.total_count"])
+      .select(["job_posting.id", "job_posting.role_family", "job_posting.discovered_at", "job_posting.origin", "match_evidence.covered_count", "match_evidence.total_count"])
       .where("job_posting.status", "=", "ranked")
       .execute()
   }

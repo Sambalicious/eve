@@ -212,6 +212,7 @@ export class DiscoveryService {
         family: (row.role_family ?? "other") as RoleFamily,
         coverage: row.total_count === 0 ? 0 : row.covered_count / row.total_count,
         discoveredAt: row.discovered_at,
+        fromEmployerBoard: row.origin === "employer_board",
       }))
     )
     const rankBy = new Map(order.map((id, index) => [id, index + 1]))

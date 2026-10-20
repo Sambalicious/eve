@@ -13,6 +13,7 @@ import { DocumentsModule } from "./documents/documents.module.js"
 import { HealthModule } from "./health/health.module.js"
 import { ApiExceptionFilter } from "./http/api-exception.filter.js"
 import { ClockModule } from "./shared/clock.js"
+import { SubmissionModule } from "./submission/submission.module.js"
 
 /** The `api` process: authenticated REST under /v1. */
 @Module({})
@@ -31,6 +32,7 @@ export class AppModule {
         CareerProfileModule,
         DiscoveryModule,
         DocumentsModule,
+        SubmissionModule,
       ],
       providers: [{ provide: APP_FILTER, useClass: ApiExceptionFilter }],
     }

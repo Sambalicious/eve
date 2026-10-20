@@ -114,7 +114,7 @@ export class DocumentsService implements OnApplicationBootstrap {
           company: application.company,
           roleTitle: application.role_title,
           requisitionId: application.requisition_id,
-          coverLetterStatus: "not_submitted" as const,
+          coverLetterStatus: application.cover_letter_status,
           resume: view("resume"),
           coverLetter: view("cover_letter"),
         },
@@ -289,7 +289,7 @@ function factsOf(section: StoredSection): Array<[string, string]> {
   return section.facts.map((fact) => [fact.id, heading === "" ? fact.text : `${fact.text}. ${heading}`])
 }
 
-function summaryOf(row: Selectable<ApplicationTable>): ApplicationSummary {
+export function summaryOf(row: Selectable<ApplicationTable>): ApplicationSummary {
   return {
     id: row.id,
     jobPostingId: row.job_posting_id,
@@ -302,7 +302,7 @@ function summaryOf(row: Selectable<ApplicationTable>): ApplicationSummary {
     blockedDocument: row.blocked_document,
     blockedClaim: row.blocked_claim,
     failure: row.failure as ApplicationSummary["failure"],
-    coverLetterStatus: "not_submitted",
+    coverLetterStatus: row.cover_letter_status,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
   }
