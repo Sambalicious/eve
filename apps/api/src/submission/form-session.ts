@@ -1,7 +1,7 @@
-import type { FieldKind } from "./answer-assignment.js"
+import type { FieldKind, LabelCheck } from "./answer-assignment.js"
 
 /** One control of the application form, read by backend code (architecture r1 journey 2 step 3). Values are never sent to a model. */
-export type FormControl = Readonly<{ ref: string; label: string; kind: FieldKind; required: boolean; options?: readonly string[] }>
+export type FormControl = Readonly<{ ref: string; label: string; kind: FieldKind; required: boolean; options?: readonly string[]; labelCheck?: LabelCheck }>
 
 export type FormRead = Readonly<{
   /** Top-level page origin host after the call. */

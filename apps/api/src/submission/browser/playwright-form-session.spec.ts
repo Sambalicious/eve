@@ -268,3 +268,21 @@ describe("PlaywrightFormSessions (ADR 0008 adapter)", () => {
     await expect(sessions.create("a1")).rejects.toBeInstanceOf(BrowserUnavailableError)
   })
 })
+
+describe("label check from READ_FORM (SEC-513)", () => {
+  const readWith = async (labelCheck: unknown) => {
+    mcp.page.controls = [{ ref: "f0", label: "Are you legally authorized to work in Nigeria?", kind: "select", required: true, labelCheck } as (typeof mcp.page.controls)[number]]
+    const session = await factory().create("a1")
+    return (await session.open("https://greenhouse.fixture.test/acme/jobs/1")).controls[0]
+  }
+  it("keeps readings and flags the page returned", async () => {
+    expect((await readWith({ readings: ["a", "b"], flags: ["pseudo_content"] }))?.labelCheck).toEqual({ readings: ["a", "b"], flags: ["pseudo_content"] })
+  })
+  it("a malformed check becomes a flag, so a work question blocks", async () => {
+    expect((await readWith("nope"))?.labelCheck?.flags).toContain("malformed")
+    expect((await readWith({ readings: "x", flags: [] }))?.labelCheck?.flags).toContain("malformed")
+  })
+  it("no check stays absent", async () => {
+    expect((await readWith(undefined))?.labelCheck).toBeUndefined()
+  })
+})

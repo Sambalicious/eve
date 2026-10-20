@@ -369,3 +369,53 @@ describe("sponsorship-only labels naming a Nigerian place or using look-alike le
     expect(answerTo("Are you authorized to work in the UK or N\u0456geria?")).toMatchObject({ reason: "missing_approved_answer" })
   })
 })
+
+describe("work questions read through more than one label source (SEC-513)", () => {
+  const select = { kind: "select" as const, options: ["Please select", "Yes", "No"] }
+  const QUESTION = "Are you legally authorized to work in Nigeria?"
+  const ask = (label: string, readings: readonly string[], flags: readonly string[] = []) => {
+    const result = assignAnswers([field(label, { ...select, labelCheck: { readings, flags } })], SOURCES)
+    return result.block ?? result.answers[0]
+  }
+  it.each([
+    ["Lever: wrapping label innerText includes its own select's options", [QUESTION, `${QUESTION} Please select Yes No`]],
+    ["Greenhouse: label for= text", [QUESTION, QUESTION]],
+    ["Ashby: aria-labelledby heading", [QUESTION, QUESTION]],
+  ])("%s still answers Yes", (_name, readings) => {
+    expect(ask(QUESTION, readings)).toMatchObject({ kind: "value", value: "Yes" })
+  })
+  it("a sponsorship question whose readings agree still answers Yes", () => {
+    const q = "Will you now or in the future require visa sponsorship?"
+    expect(ask(q, [q, q])).toMatchObject({ kind: "value", value: "Yes" })
+  })
+  it.each([
+    ["rendered text names a second country", [QUESTION, "Are you legally authorized to work in Nigeria and Togo?"]],
+    ["aria-label differs from the visible label", [QUESTION, "Are you legally authorized to work in Togo?"]],
+    ["one reading is not a work question", [QUESTION, "Nigeria"]],
+    ["a nested select's options are not the control's own", [QUESTION, `${QUESTION} and Togo`]],
+  ])("blocks when %s", (_name, readings) => {
+    expect(ask(QUESTION, readings)).toMatchObject({ reason: "missing_approved_answer" })
+  })
+  it.each(["hidden_node", "interactive_role", "nested_control", "shadow", "pseudo_content", "offscreen_source", "opaque_content"])(
+    "blocks a work question when READ_FORM flags %s",
+    (flag) => {
+      expect(ask(QUESTION, [QUESTION, QUESTION], [flag])).toMatchObject({ reason: "missing_approved_answer" })
+    }
+  )
+  it("blocks a flagged sponsorship question too, never guessing Yes", () => {
+    const q = "Will you now or in the future require visa sponsorship?"
+    expect(ask(q, [q], ["pseudo_content"])).toMatchObject({ reason: "missing_approved_answer" })
+  })
+  it("blocks when only a secondary reading is a work question", () => {
+    expect(ask("Additional information", ["Additional information", QUESTION])).toMatchObject({ reason: "missing_approved_answer" })
+  })
+  it("a flagged label that is not a work question keeps its normal outcome", () => {
+    expect(ask("Email", ["Email"], ["pseudo_content"])).toMatchObject({ kind: "value", value: "ada@example.com" })
+  })
+  it("a flagged work question blocks even when a custom Approved Answer matches its label", () => {
+    const sources = { ...SOURCES, answers: [...SOURCES.answers, { group: "custom" as const, topic: null, skill: null, question: "Are you authorized to work in Nigeria and Togo?", value: "Yes" }] }
+    const label = "Are you authorized to work in Nigeria and Togo?"
+    const result = assignAnswers([field(label, { ...select, labelCheck: { readings: [label], flags: ["hidden_node"] } })], sources)
+    expect(result.block).toMatchObject({ reason: "missing_approved_answer" })
+  })
+})

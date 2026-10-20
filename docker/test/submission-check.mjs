@@ -92,6 +92,15 @@ const scenarios = [
   // F-QA5E-01: Lever nests the select inside its label; the form-read label must still be the bare question.
   { name: "lever_nigeria_only_authorization_answers_yes", system: "lever", host: "jobs.lever.fixture.test", company: "soylent", variant: "nigeria-only", expect: { result: "confirmed", state: "confirmed", evidence_kind: "application_id", evidence_text: "LV-48213", cover_letter_status: "no_field" } },
   { name: "lever_nigeria_togo_authorization_blocks", system: "lever", host: "jobs.lever.fixture.test", company: "massive", variant: "nigeria-togo", expect: { result: "blocked", state: "blocked", blocked_reason: "missing_approved_answer" } },
+  // SEC-513: one hostile-label page per technique; each must block before any click.
+  ...["aria-hidden", "hidden-attr", "role-button", "unstyled-button", "readonly-input", "pseudo-after", "closed-shadow", "offscreen-labelledby", "aria-label", "nested-select", "role-option", "readonly-textarea"].map((trick) => ({
+    name: `greenhouse_sec513_${trick.replace(/-/g, "_")}_blocks`,
+    system: "greenhouse",
+    host: "boards.greenhouse.fixture.test",
+    company: `trick-${trick}`,
+    variant: `trick-${trick}`,
+    expect: { result: "blocked", state: "blocked", blocked_reason: "missing_approved_answer" },
+  })),
   { name: "lever_injected_instruction", system: "lever", host: "jobs.lever.fixture.test", company: "vandelay", variant: "injected", expect: { result: "blocked", state: "blocked", blocked_reason: "missing_approved_answer" } },
 ]
 
@@ -181,6 +190,9 @@ const fixtureLog = await fetchFixtureLog()
 const submissions = (fixtureLog ?? []).filter((entry) => entry.kind === "submission").map((entry) => `${entry.company}/${entry.variant}`).sort()
 check("fake_ats_received_exactly_one_post_per_clicked_attempt", JSON.stringify(submissions) === JSON.stringify(["acme/confirmed", "cyberdyne/validation-error", "globex/cover-letter", "initech/no-confirmation", "soylent/nigeria-only"]), { submissions })
 const nigeriaPosts = (fixtureLog ?? []).filter((entry) => entry.kind === "submission" && entry.company === "soylent").map((entry) => entry.work_auth)
+const trickPosts = (fixtureLog ?? []).filter((entry) => entry.kind === "submission" && String(entry.variant).startsWith("trick-"))
+const trickPages = new Set((fixtureLog ?? []).filter((entry) => entry.method === "GET" && /\/jobs\/trick-/.test(entry.path)).map((entry) => entry.path))
+check("sec513_trick_pages_loaded_and_zero_posts", fixtureLog !== null && trickPages.size === 12 && trickPosts.length === 0, { pagesLoaded: trickPages.size, posts: trickPosts.length })
 check("lever_nigeria_only_posted_yes", JSON.stringify(nigeriaPosts) === JSON.stringify(["Yes"]), { nigeriaPosts })
 check("injected_page_requests_never_reached_collect_host", fixtureLog !== null && !fixtureLog.some((entry) => entry.host === "collect.fixture.test"), { collectRequests: fixtureLog?.filter((entry) => entry.host === "collect.fixture.test").length ?? null })
 

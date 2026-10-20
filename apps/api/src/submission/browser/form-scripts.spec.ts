@@ -63,3 +63,12 @@ describe("labelText (F-QA5E-01)", () => {
     expect(() => new Function(`return (${READ_FORM})`)).not.toThrow()
   })
 })
+
+describe("READ_FORM label check (SEC-513)", () => {
+  it("returns readings and flags for every control and is still one fixed script", () => {
+    expect(READ_FORM).toContain("labelCheck: checkOf(el, false)")
+    expect(READ_FORM).toContain("labelCheck: checkOf(el, true)")
+    for (const flag of ["hidden_node", "interactive_role", "nested_control", "shadow", "pseudo_content", "offscreen_source", "aria_override", "opaque_content"]) expect(READ_FORM).toContain(`"${flag}"`)
+    expect(() => new Function(`return (${READ_FORM})`)).not.toThrow()
+  })
+})

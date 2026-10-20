@@ -14,7 +14,18 @@ export type FormField = Readonly<{
   kind: FieldKind
   required: boolean
   options?: readonly string[]
+  /** SEC-513: the other readings of the label and READ_FORM's tamper flags, when the browser read them. */
+  labelCheck?: LabelCheck
 }>
+
+/**
+ * SEC-513: what READ_FORM saw besides `label`. `readings` are the rendered
+ * text (innerText) of every label source and the aria-label; `flags` name
+ * content inside a label source that `label` may not show (hidden or
+ * aria-hidden nodes, interactive roles, nested controls, a shadow root,
+ * ::before/::after content, an off-screen or invisible source).
+ */
+export type LabelCheck = Readonly<{ readings: readonly string[]; flags: readonly string[] }>
 
 export type ApprovedAnswerRecord = Readonly<{
   group: "standard" | "sensitive" | "custom"
@@ -217,6 +228,8 @@ export function answerFor(field: FormField, sources: AnswerSources): Outcome {
       field: field.label,
     }
   }
+  // SEC-513: a work question whose label sources disagree or hide content is never answered.
+  if (labelTampered(field, sources.workAuthorization)) return missing(askedFor)
   const workQuestion = classifyWorkQuestion(label, sources.workAuthorization)
   if (workQuestion === "sponsorship") return value("Yes", "rule_sponsorship")
   if (workQuestion === "authorized") return value("Yes", "settings_work_authorization")
@@ -334,6 +347,26 @@ function classifyFolded(label: string, workAuthorization: string): WorkQuestion 
   if (!onlyNigeria(workAuthorization)) return "unclear"
   if (NIGERIA_OR_WIDER.test(remainder)) return !excluded && PURELY_NIGERIA.test(label.replace(/[\s?*.!:]+$/, "")) ? "authorized" : "unclear"
   return excluded || OTHER_PLACES.test(remainder) ? "not_authorized" : "unclear"
+}
+
+/**
+ * SEC-513: true when any reading of the label is a work question and either
+ * READ_FORM flagged hidden or overriding content, or the readings do not all
+ * classify the same. A reading may end with the control's own option texts
+ * (a select nested in its label); only those exact options are removed.
+ */
+export function labelTampered(field: FormField, workAuthorization: string): boolean {
+  const check = field.labelCheck
+  if (!check) return false
+  const own = (field.options ?? []).join(" ")
+  const strip = (text: string) => {
+    const reading = normalise(text)
+    const tail = normalise(own)
+    return tail !== "" && reading.endsWith(" " + tail) ? reading.slice(0, -tail.length - 1).trim() : reading
+  }
+  const classes = [normalise(field.label), ...check.readings.map(strip)].map((text) => classifyWorkQuestion(text, workAuthorization))
+  if (classes.every((item) => item === null)) return false
+  return check.flags.length > 0 || classes.some((item) => item !== classes[0])
 }
 
 /** The settings the code can read: authorized in Nigeria and nowhere else. Any other text blocks. */

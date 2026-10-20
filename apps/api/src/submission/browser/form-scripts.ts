@@ -73,6 +73,52 @@ export const READ_FORM = `() => {
     const set = el.closest("fieldset"); if (set) return labelText(set.querySelector("legend"));
     return el.getAttribute("placeholder") || el.name || "";
   };
+  // SEC-513: every other reading of the label, and flags for content labelText may not show.
+  const squash = (s) => (s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const visibleBox = (node) => (typeof node.checkVisibility === "function" ? node.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : true) && parseFloat(getComputedStyle(node).fontSize || "16") >= 6;
+  const quietPseudo = (node, which) => { const c = getComputedStyle(node, which).content; return !c || c === "none" || c === "normal" || /^(["'])\\s*\\*?\\s*\\1$/.test(c); };
+  const checkOf = (el, radio) => {
+    const sources = [];
+    const add = (node) => { if (node && !sources.includes(node)) sources.push(node); };
+    const by = el.getAttribute("aria-labelledby");
+    if (by) by.split(/\\s+/).forEach((id) => add(document.getElementById(id)));
+    const set = el.closest("fieldset");
+    if (radio && set) add(set.querySelector("legend"));
+    if (!radio) { [...(el.labels || [])].forEach(add); add(el.closest("label")); if (sources.length === 0 && set) add(set.querySelector("legend")); }
+    const readings = [];
+    const flags = new Set();
+    const aria = el.getAttribute("aria-label");
+    if (aria) readings.push(aria.replace(/\\s+/g, " ").trim());
+    const own = text(el);
+    for (const source of sources) {
+      const shown = text(source);
+      readings.push(source.contains(el) && own ? shown.replace(own, " ").replace(/\\s+/g, " ").trim() : shown);
+      const r = source.getBoundingClientRect();
+      if (!visibleBox(source) || r.width < 2 || r.height < 2 || r.right <= 0 || r.bottom <= 0 || r.left >= document.documentElement.scrollWidth) flags.add("offscreen_source");
+      for (const node of [source, ...source.querySelectorAll("*")]) {
+        if (node !== source && el.contains(node)) continue;
+        if (node === el) continue;
+        if (node !== source && (node.hasAttribute("hidden") || node.getAttribute("aria-hidden") === "true")) flags.add("hidden_node");
+        if (node !== source && node.hasAttribute("role") && /^(button|link|listbox|option|combobox|textbox|radio|checkbox|switch|menu|menuitem|tab|slider|spinbutton|searchbox)$/i.test(node.getAttribute("role").trim())) flags.add("interactive_role");
+        if (/^(input|select|textarea|button|option|optgroup|datalist|output|meter|progress|object|iframe|embed|canvas|img|svg)$/i.test(node.tagName)) flags.add("nested_control");
+        if (node.isContentEditable && node !== source) flags.add("nested_control");
+        if (node.shadowRoot || node.tagName.includes("-")) flags.add("shadow");
+        if (!quietPseudo(node, "::before") || !quietPseudo(node, "::after")) flags.add("pseudo_content");
+        if (node !== source && !visibleBox(node)) flags.add("hidden_node");
+        const box = node.getBoundingClientRect();
+        if (node.children.length === 0 && !(node.textContent || "").trim() && box.width > 1 && box.height > 1) flags.add("opaque_content");
+        if ((node.textContent || "").trim() && !text(node) && box.width > 1) flags.add("opaque_content");
+        // A closed shadow root hides its host's light text (no rects) and shows its own (opaque_content above).
+        for (const child of node.childNodes) {
+          if (child.nodeType !== 3 || !(child.nodeValue || "").trim()) continue;
+          const range = document.createRange(); range.selectNodeContents(child);
+          if (range.getClientRects().length === 0) flags.add("hidden_node");
+        }
+      }
+    }
+    if (aria && sources.length > 0) { const visibleLabel = squash(sources.map((s) => labelText(s)).join(" ")); if (visibleLabel && visibleLabel !== squash(aria)) flags.add("aria_override"); }
+    return { readings, flags: [...flags] };
+  };
   let n = 0;
   const radios = new Map();
   for (const el of form.querySelectorAll("input, textarea, select")) {
@@ -85,7 +131,7 @@ export const READ_FORM = `() => {
         const set = el.closest("fieldset");
         const label = set ? labelText(set.querySelector("legend")) : labelOf(el);
         radios.set(name, { ref, options: [] });
-        result.controls.push({ ref, label, kind: "radio", required: el.required, options: radios.get(name).options });
+        result.controls.push({ ref, label, kind: "radio", required: el.required, options: radios.get(name).options, labelCheck: checkOf(el, true) });
         result.values[ref] = "";
       }
       const group = radios.get(name);
@@ -99,7 +145,7 @@ export const READ_FORM = `() => {
     const ref = "f" + n++;
     el.setAttribute("data-ja-ref", ref);
     const kind = type === "select" ? "select" : type === "textarea" ? "textarea" : type === "checkbox" ? "checkbox" : type === "file" ? "file" : "text";
-    const control = { ref, label: labelOf(el), kind, required: el.required || el.getAttribute("aria-required") === "true" };
+    const control = { ref, label: labelOf(el), kind, required: el.required || el.getAttribute("aria-required") === "true", labelCheck: checkOf(el, false) };
     if (kind === "select") control.options = [...el.options].map((o) => o.text.trim()).filter((t) => t !== "").slice(0, 200);
     result.controls.push(control);
     result.values[ref] = kind === "select" ? (el.selectedIndex > 0 || (el.selectedIndex === 0 && el.options[0].value !== "") ? el.options[el.selectedIndex].text.trim() : "")

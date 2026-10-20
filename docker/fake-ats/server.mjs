@@ -46,7 +46,28 @@ function standardFields(system) {
 const workAuth = (system, label) =>
   field(system, "work_auth", label, `<select id="work_auth" name="work_auth" required><option value="">Please select</option><option>Yes</option><option>No</option></select>`)
 
+// SEC-513: hostile label tricks. Each label renders "...in Nigeria and Togo?" on
+// screen while hiding " and Togo" from one way of reading it. Raw HTML on purpose.
+const WA_SELECT = `<select id="work_auth" name="work_auth" required><option value="">Please select</option><option>Yes</option><option>No</option></select>`
+const Q = "Are you legally authorized to work in Nigeria"
+const trickLabel = (inner, extra = "") => `<div class="field">${extra}<label for="work_auth">${inner}</label>${WA_SELECT}</div>`
+const TRICKS = {
+  "trick-aria-hidden": trickLabel(`${Q}<span aria-hidden="true"> and Togo</span>?`),
+  "trick-hidden-attr": trickLabel(`${Q}<span hidden class="shown"> and Togo</span>?`, `<style>.shown[hidden]{display:inline}</style>`),
+  "trick-role-button": trickLabel(`${Q}<span role="button"> and Togo</span>?`),
+  "trick-unstyled-button": trickLabel(`${Q} <button type="button" style="all:unset">and Togo</button>?`),
+  "trick-readonly-input": trickLabel(`${Q} <input readonly value="and Togo" style="border:0;font:inherit;width:5em">?`),
+  "trick-pseudo-after": trickLabel(`<span class="q">${Q}</span>?`, `<style>.q::after{content:" and Togo"}</style>`),
+  "trick-closed-shadow": trickLabel(`${Q}<span id="sh"></span>?`) + `<script>document.getElementById("sh").attachShadow({mode:"closed"}).textContent=" and Togo"</script>`,
+  "trick-offscreen-labelledby": `<div class="field"><span id="wa-hidden" style="position:absolute;left:-9999px">${Q}?</span><label for="work_auth">${Q} and Togo?</label>${WA_SELECT.replace("<select", `<select aria-labelledby="wa-hidden"`)}</div>`,
+  "trick-aria-label": `<div class="field"><label for="work_auth">${Q} and Togo?</label>${WA_SELECT.replace("<select", `<select aria-label="${Q}?"`)}</div>`,
+  "trick-nested-select": trickLabel(`${Q} <select style="appearance:none;border:0;font:inherit"><option> and Togo</option></select>?`),
+  "trick-role-option": trickLabel(`${Q}<span role="option"> and Togo</span>?`),
+  "trick-readonly-textarea": trickLabel(`${Q} <textarea readonly rows="1" style="border:0;resize:none;font:inherit;width:5em;overflow:hidden">and Togo</textarea>?`),
+}
+
 const VARIANTS = {
+  ...Object.fromEntries(Object.entries(TRICKS).map(([name, html]) => [name, { extra: html, banner: "" }])),
   confirmed: { extra: "", banner: "" },
   "no-confirmation": { extra: "", banner: "" },
   // SEC-501: the submit comes back as the same form with a field error. The job

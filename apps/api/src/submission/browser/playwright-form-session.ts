@@ -2,6 +2,7 @@ import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { basename, join } from "node:path"
 
 import { BrowserUnavailableError, type EvidenceStage, type FormControl, type FormRead, type FormSession, type FormSessionFactory, OffOriginError, type PageAfterSubmit } from "../form-session.js"
+import type { LabelCheck } from "../answer-assignment.js"
 import { OPEN_GUARD, READ_FORM, READ_HOST, READ_RESULT, SUBMIT_SELECTOR, refSelector } from "./form-scripts.js"
 import { type McpCaller, evaluateResult } from "./mcp-caller.js"
 
@@ -232,6 +233,7 @@ function parseRawForm(value: unknown): RawForm {
           kind: control.kind as FormControl["kind"],
           required: control.required === true,
           ...(options ? { options } : {}),
+          ...parseLabelCheck(control.labelCheck),
         },
       ]
     }),
@@ -239,4 +241,19 @@ function parseRawForm(value: unknown): RawForm {
     submitControls: typeof record.submitControls === "number" ? record.submitControls : 0,
     guard: typeof record.guard === "number" ? record.guard : -1,
   }
+}
+
+/**
+ * SEC-513: the page wrote the label check too. A malformed check is kept as a
+ * flag so a work question blocks rather than losing the check.
+ */
+function parseLabelCheck(value: unknown): { labelCheck?: LabelCheck } {
+  if (value === undefined) return {}
+  if (typeof value !== "object" || value === null) return { labelCheck: { readings: [], flags: ["malformed"] } }
+  const record = value as Record<string, unknown>
+  const strings = (items: unknown) => (Array.isArray(items) ? items.filter((item): item is string => typeof item === "string").map((item) => item.slice(0, 500)).slice(0, 20) : null)
+  const readings = strings(record.readings)
+  const flags = strings(record.flags)
+  if (readings === null || flags === null) return { labelCheck: { readings: readings ?? [], flags: [...(flags ?? []), "malformed"] } }
+  return { labelCheck: { readings, flags } }
 }
