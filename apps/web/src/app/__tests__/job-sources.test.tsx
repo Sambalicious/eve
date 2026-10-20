@@ -3,7 +3,7 @@ import { http } from "msw"
 import { describe, expect, it } from "vitest"
 
 import { apiErrorResponse, server } from "@/shared/testing"
-import { EMPLOYER_LIST_APPROVE_PATH } from "@job-assistant/contracts"
+import { EMPLOYER_LIST_APPROVE_PATH } from "@eve/contracts"
 import { confirmDialog, findDialog, findToast } from "./career-setup-helpers"
 import { openDiscovery } from "./discovery-helpers"
 

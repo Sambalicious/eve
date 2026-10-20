@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
 import { apiErrorResponse, rankedPosting, server, strongMatch } from "@/shared/testing"
-import { JOB_POSTINGS_PATH } from "@job-assistant/contracts"
+import { JOB_POSTINGS_PATH } from "@eve/contracts"
 import { http } from "msw"
 import { advance, findToast } from "./career-setup-helpers"
 import { openDiscovery } from "./discovery-helpers"
@@ -23,7 +23,7 @@ describe("Job Postings list (F4)", () => {
     await user.click(await screen.findByRole("link", { name: "Job Postings" }))
     expect(currentPath()).toBe("/postings")
     expect(screen.getByRole("heading", { level: 1, name: "Job Postings" })).toBeVisible()
-    expect(document.title).toBe("Job Postings · Job Assistant")
+    expect(document.title).toBe("Job Postings · Eve")
     expect(screen.getByRole("tab", { name: "Ranked" })).toHaveAttribute("aria-selected", "true")
     const rows = within(await table()).getAllByRole("row").slice(1)
     expect(rows[0]).toHaveTextContent("1Senior Frontend Engineer at Acme")

@@ -14,7 +14,7 @@ export function JobSourcesPage() {
   const sources = useQuery(jobSourcesQueryOptions())
   return (
     <AppShell title={jobSourceCopy.pageTitle}>
-      <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-4 px-4 md:gap-6 lg:px-6">
+      <div className="flex w-full max-w-[1120px] flex-col gap-7 px-4 lg:px-6">
         {sources.isError ? (
           <LoadErrorAlert onRetry={() => void sources.refetch()} />
         ) : sources.data ? (

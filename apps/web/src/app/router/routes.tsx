@@ -1,5 +1,5 @@
 import type { ComponentType } from "react"
-import { SIGN_IN_PAGE_PATH } from "@job-assistant/contracts"
+import { SIGN_IN_PAGE_PATH } from "@eve/contracts"
 import { Navigate, type RouteObject } from "react-router-dom"
 
 import { RequireSession } from "./require-session"

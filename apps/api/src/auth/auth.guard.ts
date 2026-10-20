@@ -4,7 +4,7 @@ import {
   Injectable,
 } from "@nestjs/common"
 import { Reflector } from "@nestjs/core"
-import { CSRF_HEADER } from "@job-assistant/contracts"
+import { CSRF_HEADER } from "@eve/contracts"
 import type { FastifyRequest } from "fastify"
 import { timingSafeEqual } from "node:crypto"
 

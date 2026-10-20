@@ -10,10 +10,14 @@ import {
   type ApprovedAnswer,
 } from "@/entities/approved-answer"
 import { SalaryCards } from "@/features/edit-salary-policy"
-import { ApprovedAnswerSheet, DeleteAnswerDialog, type AnswerSheetMode } from "@/features/manage-approved-answer"
+import {
+  ApprovedAnswerSheet,
+  DeleteAnswerDialog,
+  type AnswerSheetMode,
+} from "@/features/manage-approved-answer"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { Button } from "@/shared/ui/button"
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/shared/ui/empty"
+import { SectionNote } from "@/shared/ui/section"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
 import { Skeleton } from "@/shared/ui/skeleton"
 import { answeredTopics, canAddTo, groupAnswers } from "../model/answer-groups"
@@ -29,7 +33,7 @@ export function AnswersPage() {
 
   return (
     <AppShell title={approvedAnswerCopy.pageTitle}>
-      <div className="mx-auto flex w-full max-w-[960px] flex-col gap-8 px-4 lg:px-6">
+      <div className="flex w-full max-w-[760px] flex-col gap-7 px-4 lg:px-6">
         {answers.isError || salary.isError ? (
           <LoadErrorAlert
             onRetry={() => {
@@ -52,8 +56,12 @@ export function AnswersPage() {
       <ApprovedAnswerSheet
         mode={sheet}
         onClose={() => setSheet(null)}
-        answeredStandardTopics={answeredTopics(groupAnswers(answers.data ?? [])).standard}
-        answeredSensitiveTopics={answeredTopics(groupAnswers(answers.data ?? [])).sensitive}
+        answeredStandardTopics={
+          answeredTopics(groupAnswers(answers.data ?? [])).standard
+        }
+        answeredSensitiveTopics={
+          answeredTopics(groupAnswers(answers.data ?? [])).sensitive
+        }
         answers={answers.data ?? []}
         onEditExisting={(answer) => setSheet({ kind: "edit", answer })}
       />
@@ -79,20 +87,23 @@ function AnswerGroupsView({
   return (
     <>
       {answers.length === 0 && (
-        <Empty className="border">
-          <EmptyHeader>
-            <EmptyMedia variant="icon" className="size-10 rounded-full">
-              <MessageSquareText aria-hidden="true" className="size-6" />
-            </EmptyMedia>
-            <EmptyTitle>
-              <h2 className="text-base font-semibold">{approvedAnswerCopy.emptyTitle}</h2>
-            </EmptyTitle>
-            <EmptyDescription>{approvedAnswerCopy.emptyText}</EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button onClick={() => onAdd("standard")}>{approvedAnswerCopy.addAnswer}</Button>
-          </EmptyContent>
-        </Empty>
+        <SectionNote className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
+          <MessageSquareText
+            aria-hidden="true"
+            className="size-5 shrink-0 text-muted-foreground"
+          />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <h2 className="text-sm font-semibold">
+              {approvedAnswerCopy.emptyTitle}
+            </h2>
+            <p className="text-[0.8125rem] text-muted-foreground">
+              {approvedAnswerCopy.emptyText}
+            </p>
+          </div>
+          <Button onClick={() => onAdd("standard")}>
+            {approvedAnswerCopy.addAnswer}
+          </Button>
+        </SectionNote>
       )}
       <AnswerSection
         title="Standard"
@@ -102,8 +113,14 @@ function AnswerGroupsView({
         onEdit={onEdit}
         onDelete={onDelete}
       />
-      <section aria-labelledby="salary-heading" className="flex flex-col gap-3">
-        <h2 id="salary-heading" className="text-lg font-semibold">
+      <section
+        aria-labelledby="salary-heading"
+        className="flex flex-col gap-3 border-t pt-7"
+      >
+        <h2
+          id="salary-heading"
+          className="text-[0.9375rem] font-semibold tracking-[-0.01em]"
+        >
           Salary
         </h2>
         {salaryCards}
@@ -131,9 +148,12 @@ function AnswerGroupsView({
 
 function AnswersSkeleton() {
   return (
-    <div className="flex flex-col gap-3" aria-hidden="true">
-      {Array.from({ length: 8 }, (_, i) => (
-        <Skeleton key={i} className="h-12 w-full" />
+    <div className="flex flex-col divide-y" aria-hidden="true">
+      {Array.from({ length: 6 }, (_, i) => (
+        <div key={i} className="flex flex-col gap-2 py-4">
+          <Skeleton className="h-3 w-24" />
+          <Skeleton className="h-4 w-64" />
+        </div>
       ))}
     </div>
   )

@@ -1,4 +1,4 @@
-import { RESUME_MAX_BYTES } from "@job-assistant/contracts"
+import { RESUME_MAX_BYTES } from "@eve/contracts"
 import { describe, expect, it } from "vitest"
 
 import { isAcceptableResume } from "./resume-file"

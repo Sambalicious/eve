@@ -4,7 +4,7 @@ import {
   jobPostingsResponseSchema,
   jobSourcesResponseSchema,
   pasteJobLinkResponseSchema,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 import { HttpResponse, http } from "msw"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 

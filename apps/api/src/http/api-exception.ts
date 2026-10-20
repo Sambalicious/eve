@@ -1,5 +1,5 @@
 import { HttpException, HttpStatus } from "@nestjs/common"
-import type { ApiErrorCode, ResumeRefusalReason } from "@job-assistant/contracts"
+import type { ApiErrorCode, ResumeRefusalReason } from "@eve/contracts"
 
 const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   unauthenticated: HttpStatus.UNAUTHORIZED,

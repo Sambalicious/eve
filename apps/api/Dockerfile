@@ -10,12 +10,12 @@ FROM base AS build
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY packages/contracts/package.json packages/contracts/
 COPY apps/api/package.json apps/api/
-RUN pnpm install --frozen-lockfile --filter @job-assistant/api... --ignore-scripts
+RUN pnpm install --frozen-lockfile --filter @eve/api... --ignore-scripts
 COPY packages/contracts packages/contracts
 COPY apps/api apps/api
-RUN pnpm --filter @job-assistant/contracts build \
- && pnpm --filter @job-assistant/api build \
- && pnpm --filter @job-assistant/api deploy --legacy --prod /out
+RUN pnpm --filter @eve/contracts build \
+ && pnpm --filter @eve/api build \
+ && pnpm --filter @eve/api deploy --legacy --prod /out
 
 FROM node:22-bookworm-slim AS runtime
 ENV NODE_ENV=production

@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import type { CandidateContact } from "@job-assistant/contracts"
+import type { CandidateContact } from "@eve/contracts"
 
 import { contactQueryKey, saveContactDetails } from "@/entities/candidate-settings"
 import { ensureCsrfToken } from "@/entities/session"

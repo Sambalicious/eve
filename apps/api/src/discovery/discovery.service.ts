@@ -7,7 +7,7 @@ import type {
   JobSourcesResponse,
   PasteJobLinkResponse,
   VerifyJobSourceRequest,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 
 import type { JobPostingStatus, JobPostingTable, StoredSection } from "../db/schema.js"
 import { ApiException } from "../http/api-exception.js"

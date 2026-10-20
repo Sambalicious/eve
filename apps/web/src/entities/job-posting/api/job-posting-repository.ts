@@ -6,7 +6,7 @@ import {
   pasteJobLinkResponseSchema,
   type JobPostingDetail as JobPostingDetailBody,
   type JobPostingSummary,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 
 import { apiRequest } from "@/shared/api"
 import type { JobPosting, JobPostingDetail, JobPostingList, PostingsTab } from "../model/job-posting"

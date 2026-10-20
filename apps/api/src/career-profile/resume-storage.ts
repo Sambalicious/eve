@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises"
 import { join, resolve, sep } from "node:path"
 
-import type { ResumeMediaType } from "@job-assistant/contracts"
+import type { ResumeMediaType } from "@eve/contracts"
 
 const EXTENSION: Record<ResumeMediaType, string> = {
   "application/pdf": "pdf",

@@ -4,7 +4,7 @@ import { CircleCheck, ExternalLink } from "lucide-react"
 import { aiProviderCopy, type AiProvider } from "@/entities/ai-provider"
 import { formatWatDate } from "@/shared/lib/format-wat"
 import { Button } from "@/shared/ui/button"
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/shared/ui/card"
+import { Section } from "@/shared/ui/section"
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog"
 import { useApproveAiProvider } from "../model/use-approve-ai-provider"
 
@@ -15,24 +15,29 @@ import { useApproveAiProvider } from "../model/use-approve-ai-provider"
  */
 export function AiProviderCard({ provider }: { provider: AiProvider }) {
   const [confirming, setConfirming] = useState(false)
-  const { approve, isApproving } = useApproveAiProvider({ onApproved: () => setConfirming(false) })
+  const { approve, isApproving } = useApproveAiProvider({
+    onApproved: () => setConfirming(false),
+  })
   const { terms, approval } = provider
 
   return (
-    <Card role="region" id="ai-provider" aria-labelledby="ai-provider-heading" className="scroll-mt-20">
-      <CardHeader>
-        <CardTitle>
-          <h2 id="ai-provider-heading" className="text-lg font-semibold">
-            {aiProviderCopy.heading}
-          </h2>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+    <Section
+      id="ai-provider"
+      title={aiProviderCopy.heading}
+      layout="split"
+      headingProps={{ id: "ai-provider-heading" }}
+    >
+      <div className="flex flex-col gap-3">
         {approval ? (
           <div className="flex gap-2 text-sm">
-            <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success-text" />
+            <CircleCheck
+              aria-hidden="true"
+              className="mt-0.5 size-4 shrink-0 text-success-text"
+            />
             <div className="flex max-w-[72ch] flex-col gap-1">
-              <p>{aiProviderCopy.approved(formatWatDate(approval.approvedAt))}</p>
+              <p>
+                {aiProviderCopy.approved(formatWatDate(approval.approvedAt))}
+              </p>
               <p>{approval.trainingLine}</p>
               <p>{approval.retentionLine}</p>
             </div>
@@ -46,29 +51,37 @@ export function AiProviderCard({ provider }: { provider: AiProvider }) {
             </ul>
             <p className="text-xs text-muted-foreground">
               {aiProviderCopy.sourceLine(formatWatDate(terms.checkedOn))}{" "}
-              <ExternalTermsLink href={terms.trainingTermsUrl} label={aiProviderCopy.trainingTerms} />
+              <ExternalTermsLink
+                href={terms.trainingTermsUrl}
+                label={aiProviderCopy.trainingTerms}
+              />
               {" · "}
-              <ExternalTermsLink href={terms.retentionTermsUrl} label={aiProviderCopy.retentionTerms} />
+              <ExternalTermsLink
+                href={terms.retentionTermsUrl}
+                label={aiProviderCopy.retentionTerms}
+              />
             </p>
           </>
         )}
-      </CardContent>
-      {!approval && (
-        <CardFooter>
-          <Button onClick={() => setConfirming(true)}>{aiProviderCopy.approveButton}</Button>
-          <ConfirmDialog
-            open={confirming}
-            onOpenChange={setConfirming}
-            title={aiProviderCopy.confirm.title}
-            body={aiProviderCopy.confirm.body}
-            confirmLabel={aiProviderCopy.confirm.confirm}
-            pendingLabel="Approving…"
-            isPending={isApproving}
-            onConfirm={() => approve(terms.checkedOn)}
-          />
-        </CardFooter>
-      )}
-    </Card>
+        {!approval && (
+          <div className="pt-2">
+            <Button onClick={() => setConfirming(true)}>
+              {aiProviderCopy.approveButton}
+            </Button>
+            <ConfirmDialog
+              open={confirming}
+              onOpenChange={setConfirming}
+              title={aiProviderCopy.confirm.title}
+              body={aiProviderCopy.confirm.body}
+              confirmLabel={aiProviderCopy.confirm.confirm}
+              pendingLabel="Approving…"
+              isPending={isApproving}
+              onConfirm={() => approve(terms.checkedOn)}
+            />
+          </div>
+        )}
+      </div>
+    </Section>
   )
 }
 

@@ -11,7 +11,7 @@ import {
   remoteBoardKeySchema,
   setJobSourceEnabledRequestSchema,
   verifyJobSourceRequestSchema,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 import type { FastifyReply } from "fastify"
 import { z } from "zod"
 

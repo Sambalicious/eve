@@ -5,7 +5,7 @@ import { approvedState, createDiscoveryApi, draftSources, server, version } from
 import { openSignedIn } from "./career-setup-helpers"
 
 function checklistRows() {
-  const card = screen.getByRole("region", { name: "Set up Job Assistant" })
+  const card = screen.getByRole("region", { name: "Set up Eve" })
   return within(card).getAllByRole("listitem")
 }
 
@@ -13,7 +13,7 @@ describe("setup checklist on Home (F1)", () => {
   it("first run: approve Anthropic is next, and the profile item waits for it", async () => {
     openSignedIn("/dashboard")
 
-    const card = await screen.findByRole("region", { name: "Set up Job Assistant" })
+    const card = await screen.findByRole("region", { name: "Set up Eve" })
     expect(within(card).getByText("0 of 4 done")).toBeVisible()
     const [ai, profile, answers] = checklistRows()
     expect(ai).toHaveTextContent("Approve Anthropic as your AI provider")
@@ -65,7 +65,7 @@ describe("setup checklist on Home (F1)", () => {
 
     await screen.findByRole("heading", { name: "Home" })
     await screen.findByRole("link", { name: "Career Profile" })
-    expect(screen.queryByRole("region", { name: "Set up Job Assistant" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("region", { name: "Set up Eve" })).not.toBeInTheDocument()
     expect(screen.getByText("Setup is done. Nothing needs you right now.")).toBeVisible()
     expect(screen.queryByText(/Anthropic isn't approved yet/)).not.toBeInTheDocument()
   })
@@ -88,7 +88,7 @@ describe("navigation", () => {
     await user.click(screen.getByRole("link", { name }))
     expect(await screen.findByRole("heading", { level: 1, name })).toBeVisible()
     expect(currentPath()).toBe(path)
-    expect(document.title).toBe(`${name} · Job Assistant`)
+    expect(document.title).toBe(`${name} · Eve`)
   })
 })
 

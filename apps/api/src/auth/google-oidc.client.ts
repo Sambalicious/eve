@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common"
-import { SIGN_IN_CALLBACK_PATH } from "@job-assistant/contracts"
+import { SIGN_IN_CALLBACK_PATH } from "@eve/contracts"
 import * as oidc from "openid-client"
 
 import { APP_CONFIG } from "../config/config.module.js"

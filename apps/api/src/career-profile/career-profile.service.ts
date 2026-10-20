@@ -6,7 +6,7 @@ import type {
   CareerProfileVersion,
   ResumeMediaType,
   SaveCareerProfileDraftRequest,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 import type { Transaction } from "kysely"
 
 import { ModelGateway } from "../ai/model-gateway.js"

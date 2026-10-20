@@ -1,4 +1,4 @@
-import { DEFAULT_RETURN_PATH } from "@job-assistant/contracts"
+import { DEFAULT_RETURN_PATH } from "@eve/contracts"
 import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { http, HttpResponse } from "msw"

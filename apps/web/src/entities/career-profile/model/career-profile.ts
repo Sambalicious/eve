@@ -1,6 +1,6 @@
 /** Career Profile as the dashboard uses it (CONTEXT.md: Career Profile). */
 
-import type { ResumeDrafting as ResumeDraftingBody } from "@job-assistant/contracts"
+import type { ResumeDrafting as ResumeDraftingBody } from "@eve/contracts"
 
 /** Why a drafting attempt failed, from the contract (`storage_error` since v1.2.0). */
 export type ResumeDraftingFailure = NonNullable<ResumeDraftingBody["failureReason"]>

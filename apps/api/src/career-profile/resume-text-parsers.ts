@@ -1,4 +1,4 @@
-import type { ResumeMediaType } from "@job-assistant/contracts"
+import type { ResumeMediaType } from "@eve/contracts"
 import mammoth from "mammoth"
 import { extractText, getDocumentProxy } from "unpdf"
 

@@ -1,6 +1,6 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { ArrowLeft, Info } from "lucide-react"
+import { ArrowLeft, Info, FileQuestion } from "lucide-react"
 import { useSearchParams } from "react-router-dom"
 
 import { AppShell } from "@/components/app-shell"
@@ -17,8 +17,14 @@ import {
   type CareerProfile,
   type ProfileVersion,
 } from "@/entities/career-profile"
-import { ApproveDraftButton, useApproveCareerProfile } from "@/features/approve-career-profile"
-import { CareerProfileEditor, DiscardDraftButton } from "@/features/edit-career-profile"
+import {
+  ApproveDraftButton,
+  useApproveCareerProfile,
+} from "@/features/approve-career-profile"
+import {
+  CareerProfileEditor,
+  DiscardDraftButton,
+} from "@/features/edit-career-profile"
 import { DraftingStatus, ResumeDropZone } from "@/features/upload-resume"
 import { hasErrorCode } from "@/shared/api"
 import { formatWatDate } from "@/shared/lib/format-wat"
@@ -26,7 +32,7 @@ import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { Alert, AlertDescription } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
 import { ButtonLink } from "@/shared/ui/button-link"
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/shared/ui/empty"
+import { QuietEmpty } from "@/shared/ui/section"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
 import { Skeleton } from "@/shared/ui/skeleton"
 import { canUploadResume, toProfileView } from "../model/profile-view"
@@ -42,7 +48,7 @@ export function ProfilePage() {
 
   return (
     <AppShell title={careerProfileCopy.pageTitle}>
-      <div className="mx-auto flex w-full max-w-[960px] flex-col gap-6 px-4 lg:px-6">
+      <div className="flex w-full max-w-[960px] flex-col gap-7 px-4 lg:px-6">
         {profile.isError || aiProvider.isError ? (
           <LoadErrorAlert
             onRetry={() => {
@@ -54,7 +60,10 @@ export function ProfilePage() {
           viewedVersion ? (
             <ReadOnlyVersion version={viewedVersion} />
           ) : (
-            <CareerProfileContent profile={profile.data} isAiProviderApproved={aiProvider.data.approval !== null} />
+            <CareerProfileContent
+              profile={profile.data}
+              isAiProviderApproved={aiProvider.data.approval !== null}
+            />
           )
         ) : (
           <ProfileSkeleton />
@@ -64,24 +73,44 @@ export function ProfilePage() {
   )
 }
 
-function CareerProfileContent({ profile, isAiProviderApproved }: { profile: CareerProfile; isAiProviderApproved: boolean }) {
+function CareerProfileContent({
+  profile,
+  isAiProviderApproved,
+}: {
+  profile: CareerProfile
+  isAiProviderApproved: boolean
+}) {
   const [isEditing, setIsEditing] = useState(false)
   const view = toProfileView(profile)
 
   return (
     <>
       {profile.drafting?.status === "drafting" && (
-        <DraftingStatus filename={profile.drafting.filename} startedAt={profile.drafting.startedAt} />
+        <DraftingStatus
+          filename={profile.drafting.filename}
+          startedAt={profile.drafting.startedAt}
+        />
       )}
       {canUploadResume(profile) && (
-        <ResumeDropZone isAiProviderApproved={isAiProviderApproved} draftingFailure={dropZoneDraftingFailure(profile)} />
+        <ResumeDropZone
+          isAiProviderApproved={isAiProviderApproved}
+          draftingFailure={dropZoneDraftingFailure(profile)}
+        />
       )}
-      {view.kind === "first-draft" && <FirstDraft draft={view.draft} resumeNotUsed={resumeNotUsedFilename(profile)} />}
+      {view.kind === "first-draft" && (
+        <FirstDraft
+          draft={view.draft}
+          resumeNotUsed={resumeNotUsedFilename(profile)}
+        />
+      )}
       {view.kind === "approved" &&
         (isEditing ? (
           <EditMode version={view.inUse} onClose={() => setIsEditing(false)} />
         ) : (
-          <ApprovedVersion inUse={view.inUse} onEdit={() => setIsEditing(true)} />
+          <ApprovedVersion
+            inUse={view.inUse}
+            onEdit={() => setIsEditing(true)}
+          />
         ))}
       {view.kind === "later-draft" &&
         (isEditing ? (
@@ -103,7 +132,34 @@ function VersionHeader({ version }: { version: ProfileVersion }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <VersionStatusBadge status={version.status} />
-      <span className="text-sm font-medium tabular-nums">{careerProfileCopy.versionLabel(version.version)}</span>
+      <span className="text-sm font-medium tabular-nums">
+        {careerProfileCopy.versionLabel(version.version)}
+      </span>
+    </div>
+  )
+}
+
+/** Version summary (DESIGN.md): status, version and a meta line on the left, actions on the right, one rule under it. */
+function VersionBar({
+  version,
+  meta,
+  actions,
+}: {
+  version: ProfileVersion
+  meta?: ReactNode
+  actions?: ReactNode
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b pb-5">
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <VersionHeader version={version} />
+        {meta && (
+          <p className="text-[0.8125rem] text-muted-foreground">{meta}</p>
+        )}
+      </div>
+      {actions && (
+        <div className="flex flex-wrap items-center gap-2">{actions}</div>
+      )}
     </div>
   )
 }
@@ -112,7 +168,9 @@ function Notice({ children }: { children: string }) {
   return (
     <Alert role="note">
       <Info aria-hidden="true" />
-      <AlertDescription className="text-foreground">{children}</AlertDescription>
+      <AlertDescription className="text-foreground">
+        {children}
+      </AlertDescription>
     </Alert>
   )
 }
@@ -122,7 +180,13 @@ function Notice({ children }: { children: string }) {
  * drafting after the Candidate had saved a draft, so it wasn't used. Its
  * "Discard draft" opens C-CONFIRM-17. `filename` is "" when the API gave none.
  */
-function ResumeNotUsedNotice({ filename, draftVersion }: { filename: string; draftVersion: number }) {
+function ResumeNotUsedNotice({
+  filename,
+  draftVersion,
+}: {
+  filename: string
+  draftVersion: number
+}) {
   const text = careerProfileCopy.resumeNotUsed(filename || null)
   return (
     <Alert role="status" aria-label={text}>
@@ -136,20 +200,35 @@ function ResumeNotUsedNotice({ filename, draftVersion }: { filename: string; dra
 }
 
 /** Version 1, drafted from the resume: "Draft" badge, C-PROFILE-3, "Approve Career Profile". */
-function FirstDraft({ draft, resumeNotUsed }: { draft: ProfileVersion; resumeNotUsed: string | null }) {
+function FirstDraft({
+  draft,
+  resumeNotUsed,
+}: {
+  draft: ProfileVersion
+  resumeNotUsed: string | null
+}) {
   const approval = useApproveCareerProfile(draft)
   return (
-    <section aria-label={careerProfileCopy.versionLabel(draft.version)} className="flex flex-col gap-4">
-      <VersionHeader version={draft} />
+    <section
+      aria-label={careerProfileCopy.versionLabel(draft.version)}
+      className="flex flex-col gap-4"
+    >
+      <VersionBar version={draft} />
       <Notice>{careerProfileCopy.draftNotice}</Notice>
-      {resumeNotUsed !== null && <ResumeNotUsedNotice filename={resumeNotUsed} draftVersion={draft.version} />}
+      {resumeNotUsed !== null && (
+        <ResumeNotUsedNotice
+          filename={resumeNotUsed}
+          draftVersion={draft.version}
+        />
+      )}
       <DroppedItemsLine count={draft.droppedFactCount} />
       <ProfileSections
         sections={draft.sections}
         invalidFactIds={approval.refusedFactIds}
         invalidFactMessage={careerProfileCopy.emptyFact}
       />
-      <div className="flex flex-wrap gap-2">
+      {/* Spec F1 step 3: the Candidate reads every fact, then approves. */}
+      <div className="flex flex-wrap gap-2 border-t pt-5">
         <ApproveDraftButton
           draft={draft}
           onRequestApproval={approval.requestApproval}
@@ -163,16 +242,30 @@ function FirstDraft({ draft, resumeNotUsed }: { draft: ProfileVersion; resumeNot
   )
 }
 
-function ApprovedVersion({ inUse, onEdit }: { inUse: ProfileVersion; onEdit: () => void }) {
+function ApprovedVersion({
+  inUse,
+  onEdit,
+}: {
+  inUse: ProfileVersion
+  onEdit: () => void
+}) {
   return (
-    <section aria-label={careerProfileCopy.versionLabel(inUse.version)} className="flex flex-col gap-4">
-      <VersionHeader version={inUse} />
-      {inUse.approvedAt && <p className="text-sm">{careerProfileCopy.approved(formatWatDate(inUse.approvedAt))}</p>}
-      <div>
-        <Button variant="outline" onClick={onEdit}>
-          {careerProfileCopy.editProfile}
-        </Button>
-      </div>
+    <section
+      aria-label={careerProfileCopy.versionLabel(inUse.version)}
+      className="flex flex-col gap-4"
+    >
+      <VersionBar
+        version={inUse}
+        meta={
+          inUse.approvedAt &&
+          careerProfileCopy.approved(formatWatDate(inUse.approvedAt))
+        }
+        actions={
+          <Button variant="outline" onClick={onEdit}>
+            {careerProfileCopy.editProfile}
+          </Button>
+        }
+      />
       <ProfileSections sections={inUse.sections} />
     </section>
   )
@@ -192,30 +285,44 @@ function LaterDraft({
 }) {
   const approval = useApproveCareerProfile(draft)
   return (
-    <section aria-label={careerProfileCopy.versionLabel(draft.version)} className="flex flex-col gap-4">
-      <VersionHeader version={draft} />
-      {inUse.approvedAt && (
-        <p className="text-sm text-muted-foreground">
-          {careerProfileCopy.inUseLine(inUse.version, formatWatDate(inUse.approvedAt))}
-        </p>
-      )}
+    <section
+      aria-label={careerProfileCopy.versionLabel(draft.version)}
+      className="flex flex-col gap-4"
+    >
+      <VersionBar
+        version={draft}
+        meta={
+          inUse.approvedAt &&
+          careerProfileCopy.inUseLine(
+            inUse.version,
+            formatWatDate(inUse.approvedAt)
+          )
+        }
+        actions={
+          <>
+            <ApproveDraftButton
+              draft={draft}
+              onRequestApproval={approval.requestApproval}
+              isConfirming={approval.isConfirming}
+              onConfirmingChange={approval.setIsConfirming}
+              onConfirm={approval.confirm}
+              isApproving={approval.isApproving}
+            />
+            <Button variant="outline" onClick={onEdit}>
+              {careerProfileCopy.continueEditing}
+            </Button>
+            <DiscardDraftButton version={draft.version} />
+          </>
+        }
+      />
       <Notice>{careerProfileCopy.draftVersionNotice(draft.version)}</Notice>
-      {resumeNotUsed !== null && <ResumeNotUsedNotice filename={resumeNotUsed} draftVersion={draft.version} />}
-      <DroppedItemsLine count={draft.droppedFactCount} />
-      <div className="flex flex-wrap gap-2">
-        <ApproveDraftButton
-          draft={draft}
-          onRequestApproval={approval.requestApproval}
-          isConfirming={approval.isConfirming}
-          onConfirmingChange={approval.setIsConfirming}
-          onConfirm={approval.confirm}
-          isApproving={approval.isApproving}
+      {resumeNotUsed !== null && (
+        <ResumeNotUsedNotice
+          filename={resumeNotUsed}
+          draftVersion={draft.version}
         />
-        <Button variant="outline" onClick={onEdit}>
-          {careerProfileCopy.continueEditing}
-        </Button>
-        <DiscardDraftButton version={draft.version} />
-      </div>
+      )}
+      <DroppedItemsLine count={draft.droppedFactCount} />
       <ProfileSections
         sections={draft.sections}
         invalidFactIds={approval.refusedFactIds}
@@ -225,10 +332,19 @@ function LaterDraft({
   )
 }
 
-function EditMode({ version, onClose }: { version: ProfileVersion; onClose: () => void }) {
+function EditMode({
+  version,
+  onClose,
+}: {
+  version: ProfileVersion
+  onClose: () => void
+}) {
   return (
-    <section aria-label={careerProfileCopy.editProfile} className="flex flex-col gap-4">
-      <VersionHeader version={version} />
+    <section
+      aria-label={careerProfileCopy.editProfile}
+      className="flex flex-col gap-4"
+    >
+      <VersionBar version={version} />
       <CareerProfileEditor sections={version.sections} onClose={onClose} />
     </section>
   )
@@ -237,9 +353,13 @@ function EditMode({ version, onClose }: { version: ProfileVersion; onClose: () =
 /** One version, read-only, from "Version history" or a "Career Profile version {n}" link. */
 function ReadOnlyVersion({ version }: { version: number }) {
   const query = useQuery(profileVersionQueryOptions(version))
-  if (hasErrorCode(query.error, "not_found")) return <VersionNotFound version={version} />
+  if (hasErrorCode(query.error, "not_found"))
+    return <VersionNotFound version={version} />
   return (
-    <section aria-label={careerProfileCopy.versionLabel(version)} className="flex flex-col gap-4">
+    <section
+      aria-label={careerProfileCopy.versionLabel(version)}
+      className="flex flex-col gap-4"
+    >
       <div>
         <ButtonLink variant="ghost" size="sm" to="/profile">
           <ArrowLeft aria-hidden="true" />
@@ -265,19 +385,16 @@ function ReadOnlyVersion({ version }: { version: number }) {
 function VersionNotFound({ version }: { version: number }) {
   const copy = careerProfileCopy.versionNotFound
   return (
-    <Empty className="border">
-      <EmptyHeader>
-        <EmptyTitle>
-          <h2 className="text-base font-semibold">{copy.title}</h2>
-        </EmptyTitle>
-        <EmptyDescription>{copy.text(version)}</EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
+    <QuietEmpty
+      icon={<FileQuestion />}
+      title={copy.title}
+      description={copy.text(version)}
+      action={
         <ButtonLink variant="outline" to="/profile">
           {copy.action}
         </ButtonLink>
-      </EmptyContent>
-    </Empty>
+      }
+    />
   )
 }
 

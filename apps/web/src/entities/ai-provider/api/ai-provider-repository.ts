@@ -3,7 +3,7 @@ import {
   AI_PROVIDER_PATH,
   aiProviderResponseSchema,
   type AiProviderResponse,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 
 import { apiRequest } from "@/shared/api"
 import type { AiProvider } from "../model/ai-provider"

@@ -1,4 +1,3 @@
-
 import * as React from "react"
 import {
   BriefcaseBusiness,
@@ -11,7 +10,7 @@ import {
   UserRoundCheck,
 } from "lucide-react"
 import { Link } from "react-router-dom"
-import { Logo } from "@/shared/ui/logo"
+import { Wordmark } from "@/shared/ui/logo"
 
 import { useCareerProfileBadge } from "../model/use-career-profile-badge"
 import { NavMain, type NavItem } from "./nav-main"
@@ -54,7 +53,12 @@ function useNavGroups(): { label: string; items: NavItem[] }[] {
     {
       label: "Setup",
       items: [
-        { title: "Career Profile", url: "/profile", icon: UserRoundCheck, badge: careerProfileBadge },
+        {
+          title: "Career Profile",
+          url: "/profile",
+          icon: UserRoundCheck,
+          badge: careerProfileBadge,
+        },
         { title: "Approved Answers", url: "/answers", icon: MessageSquareText },
         { title: "Job Sources", url: "/sources", icon: Rss },
         { title: "Settings", url: "/settings", icon: Settings },
@@ -71,14 +75,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton size="lg" render={<Link to="/dashboard" />}>
-              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-                <Logo size={24} className="text-current" />
-              </div>
-              <div className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-medium">Job Assistant</span>
-                <span className="truncate text-xs">Applications</span>
-              </div>
+            <SidebarMenuButton
+              size="lg"
+              className="h-11 hover:bg-transparent active:bg-transparent"
+              render={<Link to="/dashboard" aria-label="Eve" />}
+            >
+              <Wordmark className="px-0.5 text-sidebar-foreground" />
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>

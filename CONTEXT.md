@@ -1,4 +1,4 @@
-# Job Assistant
+# Eve
 
 A personal assistant, built with Mastra AI, that finds remote and relocation software jobs for one candidate, tailors truthful application documents, applies through employer career sites, and reports every submission by email.
 

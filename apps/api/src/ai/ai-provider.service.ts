@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common"
-import { ANTHROPIC_TERMS, type AiProviderResponse } from "@job-assistant/contracts"
+import { ANTHROPIC_TERMS, type AiProviderResponse } from "@eve/contracts"
 
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { AiProviderRepository, type RecordedApproval } from "./ai-provider.repository.js"

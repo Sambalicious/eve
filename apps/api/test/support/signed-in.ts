@@ -1,4 +1,4 @@
-import { CSRF_HEADER } from "@job-assistant/contracts"
+import { CSRF_HEADER } from "@eve/contracts"
 
 import { SESSION_COOKIE } from "../../src/auth/cookies.js"
 import type { Browser } from "./browser.js"

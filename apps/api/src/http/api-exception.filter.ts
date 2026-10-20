@@ -6,7 +6,7 @@ import {
   HttpStatus,
   Logger,
 } from "@nestjs/common"
-import type { ApiErrorCode, ApiErrorResponse } from "@job-assistant/contracts"
+import type { ApiErrorCode, ApiErrorResponse } from "@eve/contracts"
 import type { FastifyReply } from "fastify"
 
 import { API_ERROR_MESSAGES, ApiException } from "./api-exception.js"

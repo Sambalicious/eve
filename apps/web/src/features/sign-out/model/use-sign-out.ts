@@ -1,4 +1,4 @@
-import { SIGN_IN_PAGE_PATH } from "@job-assistant/contracts"
+import { SIGN_IN_PAGE_PATH } from "@eve/contracts"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "react-router-dom"
 

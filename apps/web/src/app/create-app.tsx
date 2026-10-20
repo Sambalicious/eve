@@ -1,4 +1,4 @@
-import { SIGN_IN_PAGE_PATH } from "@job-assistant/contracts"
+import { SIGN_IN_PAGE_PATH } from "@eve/contracts"
 import { createBrowserRouter, type RouteObject } from "react-router-dom"
 
 import { sessionQueryKey, signInPathAfterUnauthorized } from "@/entities/session"

@@ -1,4 +1,4 @@
-import type { ResumeRefusalReason } from "@job-assistant/contracts"
+import type { ResumeRefusalReason } from "@eve/contracts"
 
 import { actionFailedMessage } from "@/shared/lib/action-failed"
 import type { CareerProfile, ResumeDraftingFailure } from "./career-profile"

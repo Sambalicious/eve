@@ -1,4 +1,4 @@
-import { RESUME_MAX_BYTES } from "@job-assistant/contracts"
+import { RESUME_MAX_BYTES } from "@eve/contracts"
 
 /** Extensions the picker offers. The backend still decides by the file's bytes. */
 export const RESUME_ACCEPT =

@@ -1,4 +1,4 @@
-import { SALARY_AMOUNT_MAX } from "@job-assistant/contracts"
+import { SALARY_AMOUNT_MAX } from "@eve/contracts"
 
 /** C-VAL-SAL-1 to C-VAL-SAL-4 (design-spec.r3). */
 export const SALARY_AMOUNT_ERRORS = {

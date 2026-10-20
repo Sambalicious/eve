@@ -4,7 +4,7 @@ import {
   type ApprovedAnswersResponse,
   createApprovedAnswerRequestSchema,
   updateApprovedAnswerRequestSchema,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 import { z } from "zod"
 
 import { ApiException } from "../http/api-exception.js"

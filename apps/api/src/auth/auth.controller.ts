@@ -4,7 +4,7 @@ import {
   SIGN_IN_PAGE_PATH,
   type SignInError,
   toSafeReturnPath,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 import type { FastifyReply, FastifyRequest } from "fastify"
 
 import { APP_CONFIG } from "../config/config.module.js"

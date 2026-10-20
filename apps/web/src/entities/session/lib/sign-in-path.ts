@@ -1,4 +1,4 @@
-import { SIGN_IN_PAGE_PATH, toSafeReturnPath } from "@job-assistant/contracts"
+import { SIGN_IN_PAGE_PATH, toSafeReturnPath } from "@eve/contracts"
 
 import type { ApiError } from "@/shared/api"
 
