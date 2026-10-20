@@ -240,9 +240,14 @@
   }
 }
 
-/* Smooth scrolling for the entire page */
+/* Smooth scrolling for the entire page, except under reduced motion. */
 html {
   scroll-behavior: smooth;
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
 }
 
 /* Route progress bar (components/router/root-layout.tsx). Fades in after
