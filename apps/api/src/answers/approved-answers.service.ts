@@ -6,7 +6,7 @@ import {
   type CreateApprovedAnswerRequest,
   sensitiveAnswerTopicSchema,
   standardAnswerTopicSchema,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"

@@ -13,8 +13,8 @@ import type {
   DocumentKindValue,
   DocumentsListResponse,
   TailoredDocument,
-} from "@job-assistant/contracts"
-import { documentDownloadPath } from "@job-assistant/contracts"
+} from "@eve/contracts"
+import { documentDownloadPath } from "@eve/contracts"
 import type { Selectable } from "kysely"
 
 import { ModelGateway } from "../ai/model-gateway.js"

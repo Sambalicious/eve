@@ -289,7 +289,7 @@ Badges use `SidebarMenuBadge`. A zero count shows no badge. Once the gate passes
 
 #### Email templates (content specs)
 
-All emails go from the separate sending account to the Candidate's Gmail address, with the From name "Job Assistant". Each has an HTML part and a plain-text part with the same content. HTML is one column, max width 600px, Inter with system fallbacks, the same neutral colours as the dashboard, no images, no tracking pixels. Every link points to the dashboard and needs sign-in (AC 7.4). Emails never attach documents and never include Approved Answer values, salary figures or Career Profile facts in the body, so nothing sensitive is readable without sign-in. Dates use "20 Oct 2026, 10:15 WAT".
+All emails go from the separate sending account to the Candidate's Gmail address, with the From name "Eve". Each has an HTML part and a plain-text part with the same content. HTML is one column, max width 600px, Inter with system fallbacks, the same neutral colours as the dashboard, no images, no tracking pixels. Every link points to the dashboard and needs sign-in (AC 7.4). Emails never attach documents and never include Approved Answer values, salary figures or Career Profile facts in the body, so nothing sensitive is readable without sign-in. Dates use "20 Oct 2026, 10:15 WAT".
 
 E1. Confirmed Submission (one per Confirmed Submission, AC 7.1)
 - Subject: `Applied: {role} at {company} ({requisitionId})`
@@ -312,7 +312,7 @@ E1. Confirmed Submission (one per Confirmed Submission, AC 7.1)
   > [View the answers used]({base}/applications/{id}#answers)
   >
   > Automatic submissions today: {n} of 5. (only when Sent is Automatically)
-- Footer: `Links open your Job Assistant dashboard and ask you to sign in.`
+- Footer: `Links open your Eve dashboard and ask you to sign in.`
 - Sent only for Confirmed Submissions. Never for Uncertain Submissions (notifications.feature). Sent once even if evidence arrives twice.
 
 E2. Blocked Application (one per Blocked Application, AC 7.2)
@@ -338,7 +338,7 @@ E2. Blocked Application (one per Blocked Application, AC 7.2)
 - Footer as E1.
 
 E3. Daily summary (one per WAT day, after discovery and submissions finish, AC 7.3)
-- Subject: `Job Assistant, {date}: {s} submitted, {b} need you`
+- Subject: `Eve, {date}: {s} submitted, {b} need you`
 - Preheader: `{k} skipped, {f} failed, {u} uncertain.`
 - Body sections, in order. A section with nothing shows its "none" line, so the email always has the same shape:
   1. "Submitted". "Automatic submissions: {n} of 5." Then one line per Confirmed Submission that day: "{role} at {company} ({requisitionId})". None: "No Applications were submitted today."
@@ -864,7 +864,7 @@ Screen reader labels
 - PDF preview `iframe` has `title="Resume preview for {role} at {company}"`.
 - External links ("Open employer form", "Open employer page"): visible `ExternalLink` icon and the text "(opens in a new tab)" in `sr-only`.
 - Masked sensitive answers: the reveal button is "Show answer to {question}", and the revealed value is announced through `aria-live="polite"`.
-- Each page sets `document.title` to "{Page title} · Job Assistant".
+- Each page sets `document.title` to "{Page title} · Eve".
 
 Focus management in dynamic content
 - After a toast-only success, focus stays where it was. Toasts use `role="status"`, error toasts `role="alert"`. Toasts stay at least 6 s and pause on hover or focus. Toasts never hold the only route to an action.

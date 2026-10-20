@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import type { INestApplication } from "@nestjs/common"
-import { apiErrorResponseSchema } from "@job-assistant/contracts"
+import { apiErrorResponseSchema } from "@eve/contracts"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { CareerProfileService } from "../src/career-profile/career-profile.service.js"

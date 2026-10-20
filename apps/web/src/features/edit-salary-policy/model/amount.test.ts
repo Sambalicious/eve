@@ -1,4 +1,4 @@
-import { isValidSalaryAmount } from "@job-assistant/contracts"
+import { isValidSalaryAmount } from "@eve/contracts"
 import { describe, expect, it } from "vitest"
 
 import { checkAmount, SALARY_AMOUNT_ERRORS as E } from "./amount"

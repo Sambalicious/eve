@@ -9,7 +9,7 @@ import {
   RESUME_FILE_FIELD,
   type CareerProfileResponse,
   type CareerProfileVersion,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 
 import { apiRequest } from "@/shared/api"
 import type { CareerProfile, DraftContent, ProfileVersion } from "../model/career-profile"

@@ -1,5 +1,5 @@
 import { Controller, Get, Inject } from "@nestjs/common"
-import type { HealthResponse } from "@job-assistant/contracts"
+import type { HealthResponse } from "@eve/contracts"
 import { type Kysely, sql } from "kysely"
 
 import { Public } from "../auth/public.decorator.js"

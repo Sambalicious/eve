@@ -1,4 +1,4 @@
-import { CSRF_HEADER } from "@job-assistant/contracts"
+import { CSRF_HEADER } from "@eve/contracts"
 import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { http, HttpResponse } from "msw"

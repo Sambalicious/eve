@@ -1,5 +1,5 @@
 import type { INestApplication } from "@nestjs/common"
-import { ANTHROPIC_TERMS, aiProviderResponseSchema } from "@job-assistant/contracts"
+import { ANTHROPIC_TERMS, aiProviderResponseSchema } from "@eve/contracts"
 import { z } from "zod"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 

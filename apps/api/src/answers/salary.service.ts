@@ -5,7 +5,7 @@ import type {
   SalaryResponse,
   setGrossSalaryRequestSchema,
   setPreferredNetPayRequestSchema,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 import type { z } from "zod"
 
 import { CLOCK, type Clock } from "../shared/clock.js"

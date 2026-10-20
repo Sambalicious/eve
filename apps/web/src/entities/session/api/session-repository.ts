@@ -1,4 +1,4 @@
-import { SESSION_PATH, sessionResponseSchema } from "@job-assistant/contracts"
+import { SESSION_PATH, sessionResponseSchema } from "@eve/contracts"
 
 import { apiRequest } from "@/shared/api"
 import type { Session } from "../model/session"

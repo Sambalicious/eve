@@ -6,7 +6,7 @@ import {
   type ApiErrorResponse,
   type ResumeRefusalReason,
   type SessionResponse,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 import { http, HttpResponse } from "msw"
 
 import { freshInstallationHandlers } from "./career-setup-api"

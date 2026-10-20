@@ -1,4 +1,4 @@
-import { DEFAULT_RETURN_PATH, SIGN_IN_START_PATH } from "@job-assistant/contracts"
+import { DEFAULT_RETURN_PATH, SIGN_IN_START_PATH } from "@eve/contracts"
 import { screen } from "@testing-library/react"
 import { http } from "msw"
 import { describe, expect, it } from "vitest"

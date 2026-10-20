@@ -20,7 +20,7 @@ export function PrivacyPage() {
 
   return (
     <AppShell title="Data and privacy">
-      <div className="mx-auto flex w-full max-w-[960px] flex-col gap-6 px-4 lg:px-6">
+      <div className="flex w-full max-w-[960px] flex-col gap-7 px-4 lg:px-6">
         {provider.isError ? (
           <LoadErrorAlert onRetry={() => void provider.refetch()} />
         ) : provider.data ? (

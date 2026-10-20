@@ -1,5 +1,5 @@
 {
-  "name": "job-assistant",
+  "name": "eve",
   "private": true,
   "packageManager": "pnpm@10.14.0",
   "engines": {

@@ -3,8 +3,8 @@ import type {
   CareerProfileVersion,
   CareerProfileVersionSummary,
   ResumeDrafting,
-} from "@job-assistant/contracts"
-import { resumeDraftingFailureSchema } from "@job-assistant/contracts"
+} from "@eve/contracts"
+import { resumeDraftingFailureSchema } from "@eve/contracts"
 
 import type { ResumeUploadRow, VersionRow } from "./career-profile.repository.js"
 

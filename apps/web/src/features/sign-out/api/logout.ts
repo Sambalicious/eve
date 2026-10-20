@@ -1,4 +1,4 @@
-import { LOGOUT_PATH } from "@job-assistant/contracts"
+import { LOGOUT_PATH } from "@eve/contracts"
 
 import { apiRequest } from "@/shared/api"
 

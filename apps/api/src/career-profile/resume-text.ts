@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 
-import type { ResumeMediaType } from "@job-assistant/contracts"
+import type { ResumeMediaType } from "@eve/contracts"
 
 import type { KnownExtractionReason } from "./refusal-reason.js"
 

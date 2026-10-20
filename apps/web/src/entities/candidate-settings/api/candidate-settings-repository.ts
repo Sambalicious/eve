@@ -2,7 +2,7 @@ import {
   CANDIDATE_SETTINGS_PATH,
   candidateSettingsResponseSchema,
   WORK_AUTHORIZATION_PATH,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 
 import { apiRequest } from "@/shared/api"
 import type { CandidateSettings } from "../model/candidate-settings"

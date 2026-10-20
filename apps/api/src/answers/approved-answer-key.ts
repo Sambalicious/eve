@@ -1,4 +1,4 @@
-import type { CreateApprovedAnswerRequest } from "@job-assistant/contracts"
+import type { CreateApprovedAnswerRequest } from "@eve/contracts"
 
 /**
  * The identity of the question an answer covers, so the same question cannot be

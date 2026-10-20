@@ -19,7 +19,7 @@ export function SettingsPage() {
   const contact = useQuery(contactQueryOptions())
   return (
     <AppShell title="Settings">
-      <div className="mx-auto flex w-full max-w-[960px] flex-col gap-6 px-4 lg:px-6">
+      <div className="flex w-full max-w-[960px] flex-col gap-7 px-4 lg:px-6">
         {settings.isError || contact.isError ? (
           <LoadErrorAlert
             onRetry={() => {

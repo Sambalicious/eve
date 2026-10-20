@@ -1,4 +1,4 @@
-import { CANDIDATE_CONTACT_PATH, candidateContactSchema, type CandidateContact } from "@job-assistant/contracts"
+import { CANDIDATE_CONTACT_PATH, candidateContactSchema, type CandidateContact } from "@eve/contracts"
 
 import { apiRequest } from "@/shared/api"
 import type { ContactDetails } from "../model/contact"

@@ -6,7 +6,7 @@ import {
   RESUME_MAX_BYTES,
   approveCareerProfileDraftRequestSchema,
   saveCareerProfileDraftRequestSchema,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 import type { FastifyRequest } from "fastify"
 import { z } from "zod"
 

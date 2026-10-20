@@ -11,6 +11,7 @@ import { Alert, AlertTitle } from "@/shared/ui/alert"
 import { ButtonLink } from "@/shared/ui/button-link"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
+import { SectionNote, SectionStack } from "@/shared/ui/section"
 import { Skeleton } from "@/shared/ui/skeleton"
 
 /** C-HOME-1 and C-HOME-2. */
@@ -30,14 +31,17 @@ export function DashboardPage() {
   const setup = useSetupItems()
   const aiProvider = useQuery(aiProviderQueryOptions())
   const sources = useQuery(jobSourcesQueryOptions())
-  const isSetupDone = setup.items?.every((item) => item.state === "done") ?? false
+  const isSetupDone =
+    setup.items?.every((item) => item.state === "done") ?? false
   return (
     <AppShell title={HOME_TITLE} description={HOME_DESCRIPTION}>
-      <div className="flex flex-col gap-4 px-4 lg:px-6">
+      <div className="flex max-w-[760px] flex-col gap-7 px-4 lg:px-6">
         {aiProvider.data && aiProvider.data.approval === null && (
           <Alert role="note">
             <CircleAlert aria-hidden="true" />
-            <AlertTitle className="font-normal">{aiProviderCopy.homeAlert}</AlertTitle>
+            <AlertTitle className="font-normal">
+              {aiProviderCopy.homeAlert}
+            </AlertTitle>
             {/* In the flow below the text, not AlertAction's absolute corner, which squeezed the text at 360px. */}
             <div className="col-start-2 mt-2">
               <ButtonLink size="sm" variant="outline" to="/privacy#ai-provider">
@@ -46,19 +50,23 @@ export function DashboardPage() {
             </div>
           </Alert>
         )}
-        {setup.isError ? (
-          <LoadErrorAlert onRetry={setup.retry} />
-        ) : isSetupDone ? (
-          <p className="text-sm text-muted-foreground">{SETUP_DONE}</p>
-        ) : setup.items ? (
-          <SetupChecklist items={setup.items} />
-        ) : (
-          <Skeleton aria-hidden="true" className="h-40 w-full" />
-        )}
-        {sources.data && <DiscoveryLine isOn={sources.data.scheduledDiscoveryOn} />}
-        <div className="max-w-xl">
+        <SectionStack>
+          {setup.isError ? (
+            <LoadErrorAlert onRetry={setup.retry} />
+          ) : isSetupDone ? (
+            <SectionNote className="text-muted-foreground">
+              {SETUP_DONE}
+            </SectionNote>
+          ) : setup.items ? (
+            <SetupChecklist items={setup.items} />
+          ) : (
+            <Skeleton aria-hidden="true" className="h-56 w-full" />
+          )}
+          {sources.data && (
+            <DiscoveryLine isOn={sources.data.scheduledDiscoveryOn} />
+          )}
           <AddJobLink />
-        </div>
+        </SectionStack>
       </div>
     </AppShell>
   )
@@ -67,14 +75,17 @@ export function DashboardPage() {
 /** C-SRC-8 with "Review the list" while the employer list waits; "Next discovery: 08:00 WAT" once approved. */
 function DiscoveryLine({ isOn }: { isOn: boolean }) {
   return (
-    <p className="flex items-start gap-2 text-sm">
-      <CalendarClock aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+    <p className="flex items-start gap-2 text-[0.8125rem] text-muted-foreground">
+      <CalendarClock aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
       {isOn ? (
         <span>{jobSourceCopy.nextDiscovery}</span>
       ) : (
         <span>
           {jobSourceCopy.discoveryOff}{" "}
-          <Link to="/sources#employer-list" className="underline underline-offset-4">
+          <Link
+            to="/sources#employer-list"
+            className="text-foreground underline underline-offset-4"
+          >
             {jobSourceCopy.reviewTheList}
           </Link>
         </span>

@@ -4,11 +4,11 @@ import { describe, expect, it } from "vitest"
 
 import { renderApp } from "./test-app"
 
-const C_AUTH_0 = "Use the Google account you set up Job Assistant with."
+const C_AUTH_0 = "Use the Google account you set up Eve with."
 const C_AUTH_1 = "Sign-in didn't finish. Try again."
 const C_AUTH_2 =
   "Your session ended. Sign in with Google again to continue where you left off."
-const C_AUTH_3_TITLE = "This Google account can't open Job Assistant"
+const C_AUTH_3_TITLE = "This Google account can't open Eve"
 const C_AUTH_NOTE = "Only one Google account can open this dashboard."
 
 async function openSignIn(query = "") {
@@ -30,7 +30,7 @@ describe("sign-in page", () => {
   it("offers only Google sign-in", async () => {
     await openSignIn()
 
-    expect(screen.getByRole("heading", { level: 1, name: "Sign in to Job Assistant" })).toBeVisible()
+    expect(screen.getByRole("heading", { level: 1, name: "Sign in to Eve" })).toBeVisible()
     expect(screen.getByText(C_AUTH_0)).toBeVisible()
     expect(screen.getByText(C_AUTH_NOTE)).toBeVisible()
     expect(screen.getAllByRole("button")).toHaveLength(1)

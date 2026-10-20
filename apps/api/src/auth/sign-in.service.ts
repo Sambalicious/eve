@@ -3,7 +3,7 @@ import {
   DEFAULT_RETURN_PATH,
   type SignInError,
   toSafeReturnPath,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 
 import { APP_CONFIG } from "../config/config.module.js"
 import type { AppConfig } from "../config/env.js"

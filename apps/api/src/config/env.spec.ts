@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { InvalidConfigError, parseConfig } from "./env.js"
 
 const validEnv = {
-  DATABASE_URL: "postgres://app:pw@localhost:5432/job_assistant",
+  DATABASE_URL: "postgres://app:pw@localhost:5432/eve",
   PUBLIC_ORIGIN: "https://jobs.example.com/",
   GOOGLE_CLIENT_ID: "client-id",
   GOOGLE_CLIENT_SECRET: "client-secret-value",

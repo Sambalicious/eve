@@ -8,7 +8,7 @@ import {
   type DocumentsListResponse,
   candidateContactSchema,
   createApplicationRequestSchema,
-} from "@job-assistant/contracts"
+} from "@eve/contracts"
 import type { FastifyReply } from "fastify"
 import { z } from "zod"
 

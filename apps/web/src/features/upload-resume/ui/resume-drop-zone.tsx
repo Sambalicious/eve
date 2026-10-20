@@ -45,7 +45,7 @@ export function ResumeDropZone({ isAiProviderApproved, draftingFailure = null }:
 
   if (!isAiProviderApproved) {
     return (
-      <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed p-6 text-sm">
+      <div className="flex flex-col items-start gap-3 rounded-xl bg-muted/50 p-5 text-sm">
         <p className="flex items-center gap-2 font-medium">
           <Lock aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
           {careerProfileCopy.uploadDisabled}
@@ -67,11 +67,18 @@ export function ResumeDropZone({ isAiProviderApproved, draftingFailure = null }:
         onDragLeave={() => setIsDragOver(false)}
         onDrop={onDrop}
         className={cn(
-          "flex flex-col items-center gap-3 rounded-xl border border-dashed p-6 text-center text-sm transition-colors duration-150",
-          isDragOver && "border-primary bg-muted/50"
+          "flex flex-col items-center gap-3 rounded-2xl border border-dashed px-6 py-10 text-center text-sm transition-colors duration-150",
+          isDragOver
+            ? "border-foreground/40 bg-muted/60"
+            : "border-input hover:bg-muted/30"
         )}
       >
-        <Upload aria-hidden="true" className="size-6 text-muted-foreground" />
+        <span
+          aria-hidden="true"
+          className="flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground"
+        >
+          <Upload className="size-5" />
+        </span>
         <input
           ref={inputRef}
           id={inputId}
@@ -92,7 +99,10 @@ export function ResumeDropZone({ isAiProviderApproved, draftingFailure = null }:
           {isUploading && <ButtonSpinner />}
           {isUploading ? careerProfileCopy.uploading : (problem?.retryLabel ?? careerProfileCopy.chooseResume)}
         </Button>
-        <label htmlFor={inputId} className="text-muted-foreground">
+        <label
+          htmlFor={inputId}
+          className="max-w-sm text-[0.8125rem] text-muted-foreground"
+        >
           {careerProfileCopy.dropZoneText}
         </label>
       </div>

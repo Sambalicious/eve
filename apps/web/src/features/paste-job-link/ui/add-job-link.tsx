@@ -3,9 +3,14 @@ import { Link2 } from "lucide-react"
 import { Link } from "react-router-dom"
 
 import { ButtonSpinner } from "@/shared/ui/button-spinner"
-import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card"
+import { Section } from "@/shared/ui/section"
 import { FieldDescription, FieldError, FieldLabel } from "@/shared/ui/field"
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/shared/ui/input-group"
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@/shared/ui/input-group"
 import { jobLinkProblem } from "../model/job-link"
 import { usePasteJobLink, type PasteOutcome } from "../model/use-paste-job-link"
 
@@ -19,7 +24,7 @@ const ALREADY_SAVED = "You already have this Job Posting."
  * "Add a job link" (Home and `/postings`): input group with the Link2 icon and
  * "Check link". Validation shows inline under the field; focus returns to it.
  */
-export function AddJobLink() {
+export function AddJobLink({ className }: { className?: string }) {
   const id = useId()
   const inputRef = useRef<HTMLInputElement>(null)
   const [value, setValue] = useState("")
@@ -49,22 +54,25 @@ export function AddJobLink() {
     paste(value.trim())
   }
 
-  const describedBy = [`${id}-help`, error && `${id}-error`, existingId && `${id}-existing`].filter(Boolean).join(" ")
+  const describedBy = [
+    `${id}-help`,
+    error && `${id}-error`,
+    existingId && `${id}-existing`,
+  ]
+    .filter(Boolean)
+    .join(" ")
   return (
-    <Card role="region" aria-labelledby={`${id}-heading`}>
-      <CardHeader>
-        <CardTitle>
-          <h2 id={`${id}-heading`} className="text-base font-semibold">
-            Add a job link
-          </h2>
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
+    <Section
+      title="Add a job link"
+      headingProps={{ id: `${id}-heading` }}
+      className={className}
+    >
+      <div className="max-w-xl">
         <form noValidate onSubmit={submit} className="flex flex-col gap-1.5">
           <FieldLabel htmlFor={id} className="sr-only">
             Job link
           </FieldLabel>
-          <InputGroup>
+          <InputGroup className="h-10 pr-1 pointer-coarse:h-12">
             <InputGroupAddon>
               <Link2 aria-hidden="true" />
             </InputGroupAddon>
@@ -81,7 +89,14 @@ export function AddJobLink() {
               onChange={(event) => setValue(event.target.value)}
             />
             <InputGroupAddon align="inline-end">
-              <InputGroupButton type="submit" variant="default" aria-busy={isPasting} disabled={isPasting}>
+              <InputGroupButton
+                type="submit"
+                variant="default"
+                size="sm"
+                className="h-8 rounded-md px-3"
+                aria-busy={isPasting}
+                disabled={isPasting}
+              >
                 {isPasting && <ButtonSpinner />}
                 {isPasting ? "Checking…" : "Check link"}
               </InputGroupButton>
@@ -91,14 +106,17 @@ export function AddJobLink() {
           {existingId && (
             <p id={`${id}-existing`} role="status" className="text-sm">
               {ALREADY_SAVED}{" "}
-              <Link to={`/postings/${existingId}`} className="underline underline-offset-4">
+              <Link
+                to={`/postings/${existingId}`}
+                className="underline underline-offset-4"
+              >
                 View it
               </Link>
             </p>
           )}
           <FieldDescription id={`${id}-help`}>{HELP}</FieldDescription>
         </form>
-      </CardContent>
-    </Card>
+      </div>
+    </Section>
   )
 }

@@ -14,7 +14,7 @@ describe("Job Posting detail (F4)", () => {
     openDiscovery(`/postings/${posting.id}`, { postings: [posting] })
 
     expect(await screen.findByRole("heading", { level: 1, name: "Senior Frontend Engineer at Acme Payments" })).toBeVisible()
-    expect(document.title).toBe("Senior Frontend Engineer at Acme Payments · Job Assistant")
+    expect(document.title).toBe("Senior Frontend Engineer at Acme Payments · Eve")
     expect(rule("Location")).toHaveAccessibleName("Location: Met")
     expect(rule("Location")).toHaveTextContent("Remote, open to candidates in Nigeria")
     expect(rule("Sponsorship")).toHaveAccessibleName("Sponsorship: Not applicable")
