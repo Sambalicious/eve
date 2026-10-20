@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 import type { GatewayFailure, GatewayResult } from "../../ai/model-gateway.js"
-import { type AnswerSources, type FieldAnswer, type Leftover, agentCatalog, catalogValue } from "../answer-assignment.js"
+import { type AnswerSources, type FieldAnswer, type Leftover, agentCatalog, catalogValue, isWorkAnswer } from "../answer-assignment.js"
 import type { FormSession } from "../form-session.js"
 
 /**
@@ -99,6 +99,9 @@ export async function runFormAgent(input: FormAgentInput): Promise<FormAgentResu
     const isChoice = field.kind === "radio" || field.kind === "checkbox"
     if (mode === "fill" && isChoice) return `${fieldRef}: rejected, use set_choice`
     if (mode === "choice" && !isChoice && field.kind !== "select") return `${fieldRef}: rejected, not a choice field`
+    // SEC-515: a work-authorization or sponsorship answer is never filled by the agent, whatever the key.
+    const record = /^A[1-9]\d{0,3}$/.test(answerKey) ? input.sources.answers[Number(answerKey.slice(1)) - 1] : undefined
+    if (record && isWorkAnswer(record)) return `${fieldRef}: rejected, work answer`
     const value = catalogValue(input.sources, answerKey)
     if (value === null) return `${fieldRef}: rejected, unknown answer key`
     if ((field.kind === "select" || field.kind === "radio") && !(field.options ?? []).some((option) => same(option, value))) return `${fieldRef}: rejected, the answer is not one of the options`

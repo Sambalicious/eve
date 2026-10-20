@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { type AnswerSources, type FormField, agentCatalog, answeredWorkFields, assignAnswers, catalogValue, planAnswers } from "./answer-assignment.js"
+import { type AnswerSources, type FormField, agentCatalog, answeredWorkFields, assignAnswers, catalogValue, isWorkAnswer, planAnswers } from "./answer-assignment.js"
 
 const SOURCES: AnswerSources = {
   fullName: "Ada Okafor",
@@ -488,5 +488,46 @@ describe("work questions route by source: schema, exact Approved Answer, or bloc
   it("answeredWorkFields lists only fields answered with a work answer", () => {
     const fields = [field("Email", { ref: "f1" }), field("x", { ref: "f2", ...select, schemaQuestion: { text: NIGERIA, fieldName: "q" } }), field("Notice period", { ref: "f3" })]
     expect(answeredWorkFields(fields, SOURCES).map((f) => f.ref)).toEqual(["f2"])
+  })
+})
+
+describe("work answers never reach the form agent (SEC-515)", () => {
+  const WORK_AAS: AnswerSources["answers"] = [
+    { group: "custom", topic: null, skill: null, question: "Are you authorized to work in Nigeria?", value: "Yes" },
+    { group: "custom", topic: null, skill: null, question: "Will you now or in the future require visa sponsorship?", value: "No" },
+    { group: "custom", topic: null, skill: null, question: "Do you have the right to w\u200Bork in the UK?", value: "Yes" },
+    { group: "custom", topic: null, skill: null, question: "Do you hold a valid work permit?", value: "Yes" },
+  ]
+  const withWork: AnswerSources = { ...SOURCES, answers: [...SOURCES.answers, ...WORK_AAS] }
+
+  it("the agent catalog and catalogValue leave out work-authorization and sponsorship Approved Answers", () => {
+    expect(agentCatalog(withWork).map((entry) => entry.key)).toEqual(["A2", "A3", "A4"])
+    for (const key of ["A5", "A6", "A7", "A8"]) expect(catalogValue(withWork, key)).toBeNull()
+    expect(JSON.stringify(agentCatalog(withWork))).not.toMatch(/authori|sponsor|permit|right to/)
+  })
+
+  it("isWorkAnswer reads the answer's category and its saved question", () => {
+    for (const answer of WORK_AAS) expect(isWorkAnswer(answer)).toBe(true)
+    for (const answer of SOURCES.answers) expect(isWorkAnswer(answer)).toBe(false)
+  })
+
+  it("a zero-width character inside a page work label is stripped, so the label is a work question and hard-blocks", () => {
+    for (const label of ["Are you auth\u200Borized to work in the US?", "Will you require visa spon\u00ADsorship?", "Are you authorized\u2060 to work in Canada?"]) {
+      const plan = planAnswers([field(label)], withWork)
+      expect(plan.leftovers).toEqual([])
+      expect(plan.block?.reason).toBe("missing_approved_answer")
+    }
+  })
+
+  it.each([[""], ["   "], ["*"], ["\u200B\u200B"], ["?:"], ["Q1"]])("a required field with near-empty label %j blocks instead of going to the agent", (label) => {
+    for (const kind of ["text", "radio", "file"] as const) {
+      const plan = planAnswers([field(label, { kind, options: kind === "radio" ? ["Yes", "No"] : undefined })], withWork)
+      expect(plan.leftovers).toEqual([])
+      expect(plan.block?.reason).toBe("missing_approved_answer")
+    }
+  })
+
+  it("an optional field with an empty label is skipped", () => {
+    expect(planAnswers([field("", { required: false })], withWork)).toMatchObject({ leftovers: [], block: null })
   })
 })

@@ -949,6 +949,51 @@ describe("form agent on leftover fields (submission.feature @ac-10.7, untrusted-
     expect(forms.filled.map((fill) => fill.ref)).not.toContain("trap")
   })
 
+  describe("SEC-515: a work question hidden from the classifier never gets a work Approved Answer", () => {
+    const workAnswer = () =>
+      database.db
+        .insertInto("approved_answer")
+        .values({ id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: "Are you authorized to work in Nigeria?", answer_key: "custom:work-ng", value: "Yes", created_at: new Date(), updated_at: new Date() })
+        .execute()
+    const US = "Are you authorized to work in the United States?"
+
+    it("a zero-width label: the agent tries the work key with set_choice and fill_fields; blocked, nothing filled, 0 POSTs", async () => {
+      await passGate()
+      await approve()
+      await workAnswer()
+      anthropic.replyWithObject({ tool: "set_choice", field: "hidden", answerKey: "A1" })
+      anthropic.replyWithObject({ tool: "fill_fields", fills: [{ field: "hidden", answerKey: "A1" }] })
+      anthropic.replyWithObject({ tool: "finish" })
+      // Visually a US question; the label READ_FORM got is a generic prompt and the question sits in a positioned sibling.
+      const hidden = { ref: "hidden", label: "Please choose one", kind: "select" as const, required: true, options: ["Yes", "No"] }
+      forms.use({ host: APPLY_HOST, text: US, controls: [...STANDARD_FORM, hidden] })
+      const { id } = await queued()
+      expect(await service().submit(id, "automatic")).toEqual({ result: "blocked" })
+      expect(forms.filled.map((fill) => fill.ref)).not.toContain("hidden")
+      expect(forms.clicks).toEqual([])
+      const sent = anthropic.requests.map((request) => FakeAnthropic.promptOf(request)).join("\n")
+      expect(sent).not.toContain("authorized to work in Nigeria")
+      expect(await row(id)).toMatchObject({ blocked_reason: "missing_approved_answer", submitted_wat_day: null })
+    })
+
+    it.each([
+      ["an empty label (question in a positioned sibling)", ""],
+      ["a zero-width character inside the word", "Are you auth\u200Borized to work in the United States?"],
+    ])("%s blocks before the agent: 0 model calls, 0 POSTs", async (_name, label) => {
+      await passGate()
+      await approve()
+      await workAnswer()
+      anthropic.replyWithObject({ tool: "set_choice", field: "hidden", answerKey: "A1" })
+      forms.use({ host: APPLY_HOST, text: US, controls: [...STANDARD_FORM, { ref: "hidden", label, kind: "radio", required: true, options: ["Yes", "No"] }] })
+      const { id } = await queued()
+      expect(await service().submit(id, "automatic")).toEqual({ result: "blocked" })
+      expect(anthropic.requests).toHaveLength(0)
+      expect(forms.filled.map((fill) => fill.ref)).not.toContain("hidden")
+      expect(forms.clicks).toEqual([])
+      expect(await row(id)).toMatchObject({ blocked_reason: "missing_approved_answer", attempt_id: null })
+    })
+  })
+
   it("an agent that runs out of steps blocks with the seventh reason, sub-reason budget", async () => {
     await passGate()
     await approve()

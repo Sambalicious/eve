@@ -195,3 +195,41 @@ describe("runFormAgent", () => {
     expect(result.stop).toBe("paused")
   })
 })
+
+describe("work answers are never offered or filled by the agent (SEC-515)", () => {
+  const WORK: AnswerSources = {
+    ...SOURCES,
+    answers: [
+      ...SOURCES.answers,
+      { group: "custom", topic: null, skill: null, question: "Are you authorized to work in Nigeria?", value: "Yes" },
+      { group: "custom", topic: null, skill: null, question: "Will you require visa sponsorship?", value: "No" },
+    ],
+  }
+  const HIDDEN: FormControl = { ref: "h1", label: "Please answer", kind: "radio", required: true, options: ["Yes", "No"] }
+  const TEXT: FormControl = { ref: "h2", label: "Please answer", kind: "text", required: true }
+  const runWork = (session: FormSession, model: FormAgentModel, ...controls: FormControl[]) =>
+    runFormAgent({ session, model, sources: WORK, leftovers: leftovers(...controls), documents: { resume: null, cover_letter: null }, isPaused: async () => false, pageText: "Are you authorized to work in the US?" })
+
+  it("the answer list sent to the model leaves out work-authorization and sponsorship answers", async () => {
+    const model = new ScriptedModel([{ tool: "finish" }])
+    await runWork(new RecordingSession([HIDDEN]), model, HIDDEN)
+    const keys = /<answer_keys>([\s\S]*?)<\/answer_keys>/.exec(model.prompts[0] ?? "")?.[1] ?? ""
+    expect(keys).not.toMatch(/A5|A6|authorized|sponsorship/)
+    expect(keys).toContain("A2")
+  })
+
+  it("set_choice and fill_fields refuse a work answer key: nothing is filled", async () => {
+    const session = new RecordingSession([HIDDEN, TEXT])
+    const model = new ScriptedModel([
+      { tool: "set_choice", field: "h1", answerKey: "A5" },
+      { tool: "set_choice", field: "h1", answerKey: "A6" },
+      { tool: "fill_fields", fills: [{ field: "h2", answerKey: "A5" }, { field: "h2", answerKey: "A6" }] },
+      { tool: "finish" },
+    ])
+    const result = await runWork(session, model, HIDDEN, TEXT)
+    expect(session.calls).toEqual([])
+    expect(result.assigned).toEqual([])
+    expect(model.prompts[1]).toContain("h1: rejected, work answer")
+    expect(model.prompts[3]).toContain("h2: rejected, work answer")
+  })
+})

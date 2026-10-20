@@ -166,9 +166,21 @@ export function catalogValue(sources: AnswerSources, key: string): string | null
   return catalogRecords(sources).find((record) => record.key === key)?.value ?? null
 }
 
+/**
+ * SEC-515: a work-authorization or sponsorship Approved Answer, judged by its
+ * own category and by the question text the Candidate saved, through the same
+ * work-question detection and classifier. Such an answer is used only for its
+ * exact question or the schema, never offered to the form agent.
+ */
+export function isWorkAnswer(answer: ApprovedAnswerRecord): boolean {
+  if (/work|author|sponsor|visa|permit|right_to/.test(answer.topic ?? "")) return true
+  const question = answer.question ?? ""
+  return mentionsWork(question) || classifyWorkQuestion(question, "") !== null
+}
+
 function catalogRecords(sources: AnswerSources): ReadonlyArray<CatalogEntry & { value: string }> {
   return sources.answers.flatMap((answer, index) => {
-    if (answer.group === "sensitive") return []
+    if (answer.group === "sensitive" || isWorkAnswer(answer)) return []
     const key = `A${index + 1}`
     const description =
       answer.group === "custom"
@@ -210,7 +222,12 @@ export function answerFor(pageField: FormField, sources: AnswerSources): Outcome
     field.required ? { reason: "missing_approved_answer", detail, field: field.label } : "skip"
   const askedFor = `The form asks "${field.label}" and you have no Approved Answer for it. Nothing was guessed.`
   // A free question code could not answer: the form agent may pick an approved key for it.
-  const free = (): Outcome => (field.required ? { leftover: { reason: "missing_approved_answer", detail: askedFor, field: field.label } } : "skip")
+  const free = (): Outcome => {
+    if (!field.required) return "skip"
+    // SEC-515: a required field whose label says next to nothing is unclear; the agent never guesses what it asks.
+    if (nearEmptyLabel(field.label)) return { reason: "missing_approved_answer", detail: askedFor, field: field.label }
+    return { leftover: { reason: "missing_approved_answer", detail: askedFor, field: field.label } }
+  }
 
   if (field.kind === "file") {
     if (COVER_LETTER.test(label)) return { ref: field.ref, kind: "document", document: "cover_letter", source: "document_cover_letter" }
@@ -301,8 +318,18 @@ export function pageWorkQuestion(field: FormField): boolean {
   return [field.label, ...(field.labelCheck?.readings ?? [])].some((text) => mentionsWork(text))
 }
 
+/** SEC-515: fewer than three letters once invisible and punctuation characters are removed. */
+function nearEmptyLabel(label: string): boolean {
+  return (stripIgnorable(label).match(/\p{L}/gu) ?? []).length < 3
+}
+
+/** SEC-515: zero-width and other default-ignorable code points, removed before a label is classified. */
+function stripIgnorable(text: string): string {
+  return text.replace(/\p{Default_Ignorable_Code_Point}/gu, "")
+}
+
 function mentionsWork(text: string): boolean {
-  const folded = normalise(text).replace(/[\u0370-\u03ff\u0400-\u052f]/g, (ch) => LOOK_ALIKES[ch] ?? ch)
+  const folded = normalise(stripIgnorable(text)).replace(/[\u0370-\u03ff\u0400-\u052f]/g, (ch) => LOOK_ALIKES[ch] ?? ch)
   return AUTHORIZATION.test(folded) || SPONSORSHIP.test(folded) || /\b(visa|work permit|work authori[sz]ation|right to work)\b/.test(folded)
 }
 
@@ -363,9 +390,10 @@ const LOOK_ALIKES: Readonly<Record<string, string>> = {
 const NIGERIAN_PLACE = /\b(nigeria|nigerian|lagos|abuja|port harcourt|ibadan|kano|benin city|enugu|kaduna|jos|warri|calabar|uyo|owerri|abeokuta|ilorin|onitsha|aba)\b/
 
 export function classifyWorkQuestion(rawLabel: string, workAuthorization: string): WorkQuestion {
-  const label = rawLabel.replace(/[\u0370-\u03ff\u0400-\u052f]/g, (ch) => LOOK_ALIKES[ch] ?? ch)
+  // SEC-515: invisible characters are removed first, so they cannot hide a work question.
+  const label = stripIgnorable(rawLabel).replace(/[\u0370-\u03ff\u0400-\u052f]/g, (ch) => LOOK_ALIKES[ch] ?? ch)
   const work = classifyFolded(label, workAuthorization)
-  // A work question written with any non-ASCII letter can't be read safely.
+  // A work question written with any non-ASCII letter (or an invisible one) can't be read safely.
   return work !== null && /[^ -~\t\n\r]/.test(rawLabel) ? "unclear" : work
 }
 
