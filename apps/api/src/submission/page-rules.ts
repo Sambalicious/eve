@@ -1,3 +1,5 @@
+import type { PageAfterSubmit } from "./form-session.js"
+
 /**
  * Deterministic page rules (architecture r1 journey 2 steps 3 and 10; AC 6.12
  * to 6.14). Code reads the page; no model judges a block or a confirmation.
@@ -26,16 +28,69 @@ export function detectPageBlock(text: string): PageBlock | null {
 
 export type Evidence = Readonly<{ kind: "confirmation_page" | "application_id"; text: string }>
 
-const APPLICATION_ID = /\b(?:application (?:id|number|reference)|reference (?:number|id)|confirmation (?:number|id))\s*[:#]?\s*([A-Z0-9][A-Z0-9-]{3,40})\b/i
-const CONFIRMATION = /\b(thank you for (applying|your application)|application (has been )?(received|submitted)|we('ve| have) received your application|your application was submitted)\b[^\n]{0,120}/i
+export type ResultJudgement = Readonly<{ evidence: Evidence | null; offOriginHost: string | null }>
 
-/** AC 6.13: confirmation evidence parsed by code, an application ID first. Null means Uncertain. */
-export function parseConfirmation(text: string): Evidence | null {
-  const id = APPLICATION_ID.exec(text)
-  if (id?.[1]) return { kind: "application_id", text: id[1] }
-  const page = CONFIRMATION.exec(text)
-  if (page) return { kind: "confirmation_page", text: page[0].trim() }
+export type ResultInput = Readonly<{
+  applicationHost: string
+  applicationSystem: string
+  /** Visible text of the form page just before the click (any whitespace). */
+  textBeforeClick: string
+  page: PageAfterSubmit
+}>
+
+/** An application-ID label; the token after it is checked separately, case-sensitively. */
+const ID_LABEL = /\b(?:application (?:id|number|reference)|reference (?:number|id)|confirmation (?:number|id))[ \t]*[:#]?[ \t]*/gi
+/** Upper-case letters, digits and hyphens, 4 to 40 characters, with at least one digit (SEC-501). */
+const ID_TOKEN = /^([A-Z0-9][A-Z0-9-]{3,39})(?![A-Za-z0-9-])/
+const COMMON_CONFIRMATIONS = [/^thank you for (applying|your application)\b/i, /^(your )?application (has been |was )?(received|submitted)\b/i]
+/** Each Application System's own confirmation wording, matched only at the start of a new line. */
+const CONFIRMATIONS: Readonly<Record<string, readonly RegExp[]>> = {
+  greenhouse: [/^thank you for applying\b/i, /^(your )?application (has been )?received\b/i],
+  lever: [/^application submitted\b/i, /^thank you for applying\b/i],
+  ashby: [/^thank you for your application\b/i, /^(your )?application (was |has been )?submitted\b/i],
+}
+/** Wording of a form that came back with errors: the submit failed or is unknown. */
+const VALIDATION_ERROR = /\b(is required|required field|this field is required|please (correct|fix|fill in|complete|enter)|there (was|were) (a )?(problem|error)s?|errors? below|is invalid|must be (a |an )?valid)\b/i
+
+const normalize = (text: string) => text.replace(/\s+/g, " ").trim()
+
+/**
+ * AC 6.13 and 6.14, SEC-501 and SEC-502: decides from the page after the
+ * single click whether there is confirmation evidence. Evidence counts only
+ * when the page is still on the application host, the form is gone, no
+ * validation error shows, and it appears in text that was not on the page
+ * before the click. An application ID needs the ID shape; a confirmation page
+ * needs the Application System's wording at the start of a line. Anything else
+ * is Uncertain.
+ */
+export function judgeResult(input: ResultInput): ResultJudgement {
+  const { page } = input
+  if (page.host === "") return { evidence: null, offOriginHost: null }
+  if (page.host !== input.applicationHost) return { evidence: null, offOriginHost: page.host }
+  if (page.formPresent || page.validationErrors) return { evidence: null, offOriginHost: null }
+  const before = normalize(input.textBeforeClick)
+  const added = page.text
+    .split(/\r?\n/)
+    .map(normalize)
+    .filter((line) => line !== "" && !before.includes(line))
+  if (added.some((line) => VALIDATION_ERROR.test(line))) return { evidence: null, offOriginHost: null }
+  return { evidence: applicationId(added) ?? confirmationPage(added, input.applicationSystem), offOriginHost: null }
+}
+
+function applicationId(lines: readonly string[]): Evidence | null {
+  for (const line of lines) {
+    for (const label of line.matchAll(ID_LABEL)) {
+      const token = ID_TOKEN.exec(line.slice(label.index + label[0].length))?.[1]
+      if (token && /\d/.test(token)) return { kind: "application_id", text: token }
+    }
+  }
   return null
+}
+
+function confirmationPage(lines: readonly string[], system: string): Evidence | null {
+  const patterns = CONFIRMATIONS[system] ?? COMMON_CONFIRMATIONS
+  const line = lines.find((item) => patterns.some((pattern) => pattern.test(item)))
+  return line ? { kind: "confirmation_page", text: line.slice(0, 160) } : null
 }
 
 /** OQ-A2: a CAPTCHA seen after the click is noted on the Uncertain Submission. */

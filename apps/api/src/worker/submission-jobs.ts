@@ -36,6 +36,8 @@ export class SubmissionJobs implements OnApplicationBootstrap {
 
   async onApplicationBootstrap(): Promise<void> {
     const { boss } = this.queue
+    // SEC-508: recovery runs here, in the worker, before this worker takes any job.
+    await this.recoverInterrupted()
     await boss.createQueue(SUBMISSION_DAILY_QUEUE, { policy: "singleton", retryLimit: 0 })
     await boss.schedule(SUBMISSION_DAILY_QUEUE, SUBMISSION_CRON, null, { tz: "Africa/Lagos" })
     await boss.work(SUBMISSION_DAILY_QUEUE, { batchSize: 1 }, async () => {
@@ -48,6 +50,19 @@ export class SubmissionJobs implements OnApplicationBootstrap {
     await boss.work<SampleSubmissionJob>(SAMPLE_SUBMISSION_QUEUE, { batchSize: 1, localConcurrency: 1, pollingIntervalSeconds: 1 }, async ([job]) => {
       if (job) await this.submitSample(job.data.applicationId)
     })
+  }
+
+  /** ADR 0005: in-flight attempts whose browser lease is gone become Uncertain. Never fatal to the worker. */
+  async recoverInterrupted(): Promise<number | "lease_held" | "failed"> {
+    try {
+      const recovered = await this.submissions.recoverInterrupted()
+      if (recovered === "lease_held") this.logger.warn("Another worker holds the browser lease; in-flight submissions left alone")
+      else if (recovered > 0) this.logger.warn(`Marked ${recovered} interrupted submission(s) Uncertain`)
+      return recovered
+    } catch (error) {
+      this.logger.error(`Could not recover interrupted submissions: ${error instanceof Error ? error.name : "unknown"}`)
+      return "failed"
+    }
   }
 
   /** Worker start: an approved sample whose job is gone (stopped before the claim) goes back to review. */

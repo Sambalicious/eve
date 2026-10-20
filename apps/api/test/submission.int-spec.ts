@@ -17,8 +17,9 @@ import {
 import { sql } from "kysely"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
+import { createDatabase } from "../src/db/create-database.js"
 import { SampleSubmissionRunner } from "../src/submission/sample-submission-runner.js"
-import { SubmissionRepository } from "../src/submission/submission.repository.js"
+import { SubmissionRepository, COMPANY_LOCK_NAMESPACE, companyLockKey } from "../src/submission/submission.repository.js"
 import { SubmissionService } from "../src/submission/submission.service.js"
 import { Browser } from "./support/browser.js"
 import { FakeAnthropic } from "./support/fake-anthropic.js"
@@ -209,6 +210,30 @@ describe("no evidence, CAPTCHA after submit, click errors (AC 6.14)", () => {
     expect(forms.clicks).toHaveLength(1)
   })
 
+  it("SEC-501: a validation re-render whose text reads like a confirmation is Uncertain, one click", async () => {
+    await passGate()
+    forms.use({
+      host: APPLY_HOST,
+      controls: STANDARD_FORM,
+      text: "Apply for this job. Once we have received your application, our team reviews it.",
+      afterSubmitRerender: true,
+      afterSubmit: "Email is required\nThank you for applying to Acme Payments\nApplication ID: required",
+    })
+    const { id } = await queued()
+    expect(await service().submit(id, "automatic")).toEqual({ result: "uncertain" })
+    expect(forms.clicks).toHaveLength(1)
+    expect(await row(id)).toMatchObject({ submission_state: "uncertain", evidence_kind: null })
+  })
+
+  it("SEC-502: a confirmation shown on another host after the click is Uncertain, and the host is recorded", async () => {
+    await passGate()
+    forms.use({ host: APPLY_HOST, controls: STANDARD_FORM, afterSubmitHost: "collect.example" })
+    const { id } = await queued()
+    expect(await service().submit(id, "automatic")).toEqual({ result: "uncertain" })
+    const events = await database.db.selectFrom("submission_event").select(["kind", "detail"]).where("application_id", "=", id).where("kind", "=", "post_submit_off_origin").execute()
+    expect(events).toEqual([{ kind: "post_submit_off_origin", detail: "collect.example" }])
+  })
+
   it("a CAPTCHA after the click is noted on the Uncertain Submission", async () => {
     await passGate()
     forms.use({ host: APPLY_HOST, controls: STANDARD_FORM, afterSubmit: "Please complete the CAPTCHA challenge: I'm not a robot" })
@@ -330,6 +355,14 @@ describe("Activation Gate (activation-gate.feature AC 2)", () => {
     expect(forms.opened).toBe(0)
     const events = await database.db.selectFrom("submission_event").select("kind").where("application_id", "=", id).execute()
     expect(events).toEqual([{ kind: "automatic_refused_gate_not_passed" }])
+  })
+
+  it("SEC-507 / F-QA5B-01: making a sample after the gate passed is refused with 409 gate_passed", async () => {
+    await passGate()
+    const { id } = await readyApplication("After Gate Co")
+    const response = await candidate.post(`/v1/applications/${id}/sample`).expect(409)
+    expect(response.body).toEqual({ error: { code: "gate_passed", message: "The Activation Gate has already passed, so no more samples are needed." } })
+    expect((await row(id)).sample_state).toBeNull()
   })
 
   it("approving a sample submits it immediately, outside the cap, and five counting samples pass the gate once", async () => {
@@ -545,6 +578,55 @@ describe("daily cap, duplicates and same company (daily-cap-and-duplicates.featu
     expect((await candidate.post("/v1/existing-applications").send(base).expect(200)).body.created).toBe(false)
     await candidate.post("/v1/existing-applications").send({ ...base, applicationUrl: "https://jobs.ashbyhq.com/hooli/77ab", requisitionId: null }).expect(201)
     expect((await candidate.get("/v1/existing-applications").expect(200)).body.applications).toHaveLength(2)
+  })
+})
+
+describe("one browser session at a time, company claims under a lock (SEC-503)", () => {
+  const hold = (ms: number) => () => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+  it("a sample attempt and an automatic attempt started together never have two browser sessions open", async () => {
+    await passGate()
+    forms.use({ host: APPLY_HOST, controls: STANDARD_FORM, onOpen: hold(150) })
+    const automatic = await queued("Serial Auto")
+    const sampleApp = await readyApplication("Serial Sample")
+    await database.db.updateTable("application").set({ sample_state: "approved" }).where("id", "=", sampleApp.id).execute()
+    const results = await Promise.all([service().submit(automatic.id, "automatic"), service().submit(sampleApp.id, "sample")])
+    expect(results).toEqual([{ result: "confirmed" }, { result: "confirmed" }])
+    expect(forms.maxActive).toBe(1)
+    expect(forms.clicks).toHaveLength(2)
+  })
+
+  it("a sample form read waits for a running submission's browser session", async () => {
+    await passGate()
+    forms.use({ host: APPLY_HOST, controls: STANDARD_FORM, onOpen: hold(150) })
+    const automatic = await queued("Read Auto")
+    const sampleApp = await readyApplication("Read Sample")
+    const [submitted, read] = await Promise.all([service().submit(automatic.id, "automatic"), service().readForm(sampleApp.id)])
+    expect(submitted).toEqual({ result: "confirmed" })
+    expect(read).toBe("read")
+    expect(forms.maxActive).toBe(1)
+  })
+
+  it("the same-company check in the claim waits for the company's lock", async () => {
+    await passGate()
+    const { id } = await queued("Locked Co")
+    const other = createDatabase(database.url)
+    try {
+      let settled = false
+      await other.connection().execute(async (connection) => {
+        await sql`select pg_advisory_lock(${COMPANY_LOCK_NAMESPACE}, ${companyLockKey("Locked Co")})`.execute(connection)
+        const claim = app.get(SubmissionRepository).claim(id, "automatic", "2026-10-20", new Date()).then((result) => {
+          settled = true
+          return result
+        })
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        expect(settled).toBe(false)
+        await sql`select pg_advisory_unlock(${COMPANY_LOCK_NAMESPACE}, ${companyLockKey("Locked Co")})`.execute(connection)
+        expect(await claim).toHaveProperty("attemptId")
+      })
+    } finally {
+      await other.destroy()
+    }
   })
 })
 

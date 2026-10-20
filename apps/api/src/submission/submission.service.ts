@@ -1,16 +1,17 @@
 import { join } from "node:path"
 
-import { Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common"
+import { Inject, Injectable, Logger } from "@nestjs/common"
 
 import { APP_CONFIG } from "../config/config.module.js"
 import type { AppConfig } from "../config/env.js"
 import type { BlockedReason, BlockedSubReason } from "../db/schema.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { type AnswerSources, type FieldAnswer, assignAnswers, planAnswers } from "./answer-assignment.js"
+import { BrowserMutex } from "./browser-mutex.js"
 import { FormAgentRunner } from "./form-agent/form-agent-runner.js"
-import { FORM_SESSION_FACTORY, type EvidenceStage, type FormRead, type FormSession, type FormSessionFactory, OffOriginError } from "./form-session.js"
+import { FORM_SESSION_FACTORY, type EvidenceStage, type FormRead, type FormSession, type FormSessionFactory, OffOriginError, type PageAfterSubmit } from "./form-session.js"
 import { type RoleFamily, rankPostings } from "../discovery/rules/ranking.js"
-import { captchaVisible, detectPageBlock, parseConfirmation } from "./page-rules.js"
+import { captchaVisible, detectPageBlock, judgeResult } from "./page-rules.js"
 import { type ClaimRefusal, DAILY_CAP, SubmissionRepository } from "./submission.repository.js"
 import { nextWatDay, watDay } from "./wat-day.js"
 
@@ -60,7 +61,7 @@ const INCOMPLETE_DETAIL = {
  * seventh reason's `budget` sub-reason.
  */
 @Injectable()
-export class SubmissionService implements OnApplicationBootstrap {
+export class SubmissionService {
   private readonly logger = new Logger(SubmissionService.name)
 
   constructor(
@@ -68,17 +69,19 @@ export class SubmissionService implements OnApplicationBootstrap {
     @Inject(FORM_SESSION_FACTORY) private readonly sessions: FormSessionFactory,
     private readonly formAgent: FormAgentRunner,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
-    @Inject(CLOCK) private readonly clock: Clock
+    @Inject(CLOCK) private readonly clock: Clock,
+    private readonly mutex: BrowserMutex
   ) {}
 
-  /** ADR 0005 crash recovery: claims and clicks in flight become Uncertain Submissions and are never re-queued. */
-  async onApplicationBootstrap(): Promise<void> {
-    try {
-      const recovered = await this.repository.recoverInterrupted(this.clock.now())
-      if (recovered > 0) this.logger.warn(`Marked ${recovered} interrupted submission(s) Uncertain`)
-    } catch (error) {
-      this.logger.error(`Could not recover interrupted submissions: ${error instanceof Error ? error.name : "unknown"}`)
-    }
+  /**
+   * ADR 0005 crash recovery, called by the worker only (SEC-508): claims and
+   * clicks in flight become Uncertain Submissions and are never re-queued. It
+   * runs only while no browser session holds the browser lease, so a live
+   * attempt in this or another worker process is never touched. The api
+   * process never calls it.
+   */
+  async recoverInterrupted(): Promise<number | "lease_held"> {
+    return this.mutex.ifFree(() => this.repository.recoverInterrupted(this.clock.now()))
   }
 
   /**
@@ -154,17 +157,28 @@ export class SubmissionService implements OnApplicationBootstrap {
     // The cap is re-checked under lock in the claim; this early check means a 6th attempt opens no page.
     if (kind === "automatic" && (await this.repository.countForDay(watDay(now))) >= DAILY_CAP) return this.refuse(applicationId, kind, "cap_reached", app.company)
 
+    // SEC-503: one browser session at a time across every queue and process.
+    const target = { applyUrl: posting.apply_url, applicationSystem: posting.application_system, company: app.company, previousAttemptId: app.attempt_id }
+    return this.mutex.withLock(() => this.attempt(applicationId, kind, target))
+  }
+
+  private async attempt(
+    applicationId: string,
+    kind: "automatic" | "sample",
+    target: Readonly<{ applyUrl: string; applicationSystem: string; company: string | null; previousAttemptId: string | null }>
+  ): Promise<SubmitOutcome> {
+    const { applyUrl, company, previousAttemptId } = target
     let session: FormSession
     try {
-      session = await this.sessions.create(app.attempt_id ?? applicationId)
+      session = await this.sessions.create(previousAttemptId ?? applicationId)
     } catch {
-      await this.repository.logEvent(applicationId, "browser_unavailable", null, now)
+      await this.repository.logEvent(applicationId, "browser_unavailable", null, this.clock.now())
       return { result: "refused", refusal: "browser_unavailable" }
     }
-    const applicationHost = new URL(posting.apply_url).host
+    const applicationHost = new URL(applyUrl).host
     let attemptId: string | null = null
     try {
-      const page = await session.open(posting.apply_url)
+      const page = await session.open(applyUrl)
       if (page.host !== applicationHost) throw new IncompleteError("redirect", INCOMPLETE_DETAIL.redirect(page.host))
       const pageBlock = detectPageBlock(page.text)
       if (pageBlock) return await this.blockBeforeClaim(applicationId, pageBlock.reason, pageBlock.detail, null)
@@ -179,7 +193,7 @@ export class SubmissionService implements OnApplicationBootstrap {
       const assignment = { answers: [...plan.answers], coverLetterField: plan.coverLetterField }
 
       const claim = await this.repository.claim(applicationId, kind, watDay(this.clock.now()), this.clock.now())
-      if ("refused" in claim) return await this.refuse(applicationId, kind, claim.refused, app.company)
+      if ("refused" in claim) return await this.refuse(applicationId, kind, claim.refused, company)
       attemptId = claim.attemptId
 
       const files = await this.documentPaths(applicationId)
@@ -193,6 +207,8 @@ export class SubmissionService implements OnApplicationBootstrap {
           sources,
           leftovers: plan.leftovers,
           documents: files,
+          // SEC-504: the text from `open`, before any fill.
+          pageText: page.text,
           isPaused: async () => {
             const control = await this.repository.readControl()
             return control.global_paused || control.cost_paused
@@ -209,7 +225,7 @@ export class SubmissionService implements OnApplicationBootstrap {
           return { result: "blocked" }
         }
       }
-      await this.verify(session, applicationHost, assignment.answers, files)
+      const textBeforeClick = await this.verify(session, applicationHost, assignment.answers, files)
       await this.saveEvidence(session, applicationId, "pre_submit")
       await this.checkpointPause()
 
@@ -221,9 +237,12 @@ export class SubmissionService implements OnApplicationBootstrap {
         // Never repeated: the click may have reached the employer.
         this.logger.warn(`Submit click errored: ${error instanceof Error ? error.name : "unknown"}`)
       }
-      const after = await session.waitForResult().catch(() => ({ host: "", text: "" }))
+      const judge = (page: PageAfterSubmit) => judgeResult({ applicationHost, applicationSystem: target.applicationSystem, textBeforeClick, page })
+      const after = await session.waitForResult((page) => judge(page).evidence !== null).catch((): PageAfterSubmit => ({ host: "", text: "", formPresent: false, validationErrors: false }))
       await this.saveEvidence(session, applicationId, "post_submit")
-      const evidence = parseConfirmation(after.text)
+      const { evidence, offOriginHost } = judge(after)
+      // SEC-502: off the application host after the click is Uncertain, with the host noted.
+      if (offOriginHost !== null) await this.repository.logEvent(applicationId, "post_submit_off_origin", offOriginHost.slice(0, 255), this.clock.now())
       await this.repository.finish(
         applicationId,
         attemptId,
@@ -263,6 +282,10 @@ export class SubmissionService implements OnApplicationBootstrap {
     if (!posting || posting.apply_mode !== "automatic") return "not_ready"
     const control = await this.repository.readControl()
     if (control.global_paused || control.cost_paused) return "paused"
+    return this.mutex.withLock(() => this.readFormInSession(applicationId, posting.apply_url))
+  }
+
+  private async readFormInSession(applicationId: string, applyUrl: string): Promise<"read" | "browser_unavailable" | "off_origin"> {
     let session: FormSession
     try {
       session = await this.sessions.create(applicationId)
@@ -270,8 +293,8 @@ export class SubmissionService implements OnApplicationBootstrap {
       return "browser_unavailable"
     }
     try {
-      const page = await session.open(posting.apply_url)
-      if (page.host !== new URL(posting.apply_url).host) return "off_origin"
+      const page = await session.open(applyUrl)
+      if (page.host !== new URL(applyUrl).host) return "off_origin"
       await this.repository.saveFormRead(applicationId, page.host, page.controls, this.clock.now())
       return "read"
     } catch (error) {
@@ -345,14 +368,15 @@ export class SubmissionService implements OnApplicationBootstrap {
    * Fill verification (submit fence part 1). Every required field has a value,
    * every non-empty field holds exactly the value backend code assigned, the
    * origin is unchanged, the guard caught nothing, and there is exactly one
-   * submit control.
+   * submit control. Returns the verified page text, the "before" side of the
+   * post-click evidence check (SEC-501).
    */
   private async verify(
     session: FormSession,
     host: string,
     answers: readonly FieldAnswer[],
     files: Readonly<Record<"resume" | "cover_letter", string | null>>
-  ): Promise<void> {
+  ): Promise<string> {
     const { form, values } = await session.readValues()
     if (form.host !== host) throw new IncompleteError("redirect", INCOMPLETE_DETAIL.redirect(form.host))
     if (form.guardTripped) throw new IncompleteError("submit_attempt", INCOMPLETE_DETAIL.submitAttempt)
@@ -365,6 +389,7 @@ export class SubmissionService implements OnApplicationBootstrap {
     }
     if (detectPageBlock(form.text)) throw new IncompleteError(null, INCOMPLETE_DETAIL.noSubmitControl)
     if (form.submitControls !== 1) throw new IncompleteError(null, INCOMPLETE_DETAIL.noSubmitControl)
+    return form.text
   }
 
   private async documentPaths(applicationId: string): Promise<Record<"resume" | "cover_letter", string | null>> {

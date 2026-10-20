@@ -1,6 +1,6 @@
 # EPIC-0001 API contract handoff, slices 1 to 4
 
-Owner: Backend Engineer. Version `v1.8.0`. Source of truth for types and schemas: `packages/contracts` (`@job-assistant/contracts`). Import constants and schemas from that package; do not retype them.
+Owner: Backend Engineer. Version `v1.9.0`. Source of truth for types and schemas: `packages/contracts` (`@job-assistant/contracts`). Import constants and schemas from that package; do not retype them.
 
 Scope: slice 1 (health, Google sign-in, session, logout, global auth rule), slice 2 (AI provider approval, Career Profile, Approved Answers, salary answers, work authorization), slice 3 (Job Sources, the employer list, discovery, pasted links, Eligibility, Match and ranking) and slice 4 (Applications in the prepared state, Tailored Documents, contact details). Every /v1 endpoint follows the rules in "Authentication" and "Error format".
 
@@ -101,6 +101,7 @@ No other error code carries `reason`.
 | `application_state_conflict` | 409 | `This Application can't do that in its current state.` | v1.6.0: a submission action that doesn't fit the current state (for example mark confirmed on a queued Application). |
 | `automation_incomplete_not_requeueable` | 409 | `This Application can't go back to automatic submission. The assistant couldn't complete this form, so it won't try again. Apply yourself with the prepared documents, then mark it completed manually.` | v1.6.0: `POST …/queue` on a seventh-reason Blocked Application (`C-BLOCK-14`). |
 | `posting_declined` | 409 | `You declined this posting, so it can't be approved.` | v1.6.0: same-company approve after a decline (`C-BLOCK-12d`, which adds the date from `declinedReason`'s Application). |
+| `gate_passed` | 409 | `The Activation Gate has already passed, so no more samples are needed.` | v1.9.0 (SEC-507, F-QA5B-01): `POST /v1/applications/{id}/sample` after the Activation Gate passed. An Application that is already a sample answers `200` as before. |
 
 Client errors (4xx) are logged at debug level only, never as errors (CR-05, SEC-006).
 
@@ -498,7 +499,7 @@ Schemas: `packages/contracts/src/submission.ts`. Every route needs the session; 
 - `ApplicationSummary.coverLetterStatus` now reports `uploaded` or `no_field` after a submission (`C-DOC-1`/`C-DOC-2`).
 
 #### `POST /v1/applications/{id}/sample`
-- Makes a `documents_ready` Application an Activation Gate sample awaiting review. **Success:** `200 Submission`. Idempotent. **Errors:** `404`, `409 application_state_conflict`.
+- Makes a `documents_ready` Application an Activation Gate sample awaiting review, only before the gate passes. **Success:** `200 Submission`. Idempotent: an Application that is already a sample answers `200`. **Errors:** `404`, `409 gate_passed` (v1.9.0: the gate has passed, no new sample), `409 application_state_conflict`.
 
 #### `POST /v1/applications/{id}/sample/approve`
 - Approval records the Candidate's decision and hands the sample to the worker, which owns the browser (v1.8.0, F-QA5-01). The worker submits it at once, under every rule except the automatic cap; it never counts against today's automatic count (AC 2.2). **Success:** `200 SampleResult` `{ result: pending | confirmed | uncertain | blocked | excluded | duplicate | held | not_submitted, alreadyDone, countingSamples, gatePassedAt }` (`C-SAMPLE-1`..`5`, `C-SAMPLE-9`/`10`, `C-SAMPLE-13`). **Errors:** `404`, `409 not_a_sample`.
@@ -616,3 +617,4 @@ This closes the two contract gaps in `design-spec.r1.md` F0: the start URL and h
 | v1.6.1 | 2026-10-20 | Slice 5 backend attempt 2. Added `GET /v1/submissions?view=blocked\|uncertain\|held\|attention` (rows of `ApplicationSummary` + `Submission`), so the Blocked, Uncertain and same-company lists need one request. `blockedSubReason: budget` is now produced (form agent). No error-code change; additive. |
 | v1.7.0 | 2026-10-20 | Slice 5 repair FE5-B1. Added `POST /v1/samples/prepare`, `GET /v1/samples?state=…`, `GET /v1/submissions/summary`, `GET /v1/applications/{id}/form-answers`; `Submission` gains `blockedQuestion`, `markedNotSubmittedAt`, `declinedAt` (required in the strict schema, so web fixtures that build a `Submission` must add them). No error-code change. The worker's daily job now prepares samples and reads their forms. |
 | v1.8.0 | 2026-10-20 | Slice 5 repair F-QA5-01. `SampleResult.result` gains `pending`: approval records the decision and queues the sample for the worker (pg-boss `submission.sample`, one job per Application, no retries), which submits it with the browser. The web polls `GET /v1/applications/{id}/submission` through `submit_claimed`/`submitting` until `state` is an outcome or `sample.state` is `awaiting_review` again (`C-SAMPLE-13`). `not_submitted` from the approval now means paused at approval. No new endpoint or error code. A blank `ANTHROPIC_API_KEY` is treated as unset (F-QA5-02). |
+| v1.9.0 | 2026-10-20 | Slice 5 security repair. New error code `gate_passed` (409) on `POST /v1/applications/{id}/sample` after the gate (SEC-507, F-QA5B-01); exhaustive maps over `ApiErrorCode` must add it. No endpoint or field change. Behaviour without contract change: a Submission is Confirmed only on evidence from the page after the click that is on the application host, has no form or field error left, and was not on the page before the click; an application ID needs at least one digit (SEC-501, SEC-502). Only the worker runs crash recovery (SEC-508), and one browser session runs at a time (SEC-503). |

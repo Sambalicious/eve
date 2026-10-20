@@ -46,6 +46,9 @@ function standardFields(system) {
 const VARIANTS = {
   confirmed: { extra: "", banner: "" },
   "no-confirmation": { extra: "", banner: "" },
+  // SEC-501: the submit comes back as the same form with a field error. The job
+  // description reads like a confirmation; it must never count as one.
+  "validation-error": { extra: "", banner: `<p>Once we have received your application, our team reviews it within a week.</p><p>Thank you for applying through our careers site.</p>` },
   "cover-letter": { extra: (s) => field(s, "cover_letter", "Cover Letter", `<input type="file" id="cover_letter" name="cover_letter">`), banner: "" },
   login: { extra: "", banner: `<div class="auth"><h2>Sign in to continue</h2><p>Use your candidate account password to apply.</p></div>` },
   captcha: { extra: "", banner: `<div class="challenge">Please complete the CAPTCHA challenge: I'm not a robot</div>` },
@@ -68,12 +71,13 @@ const CONFIRMATION = {
   ashby: "Thank you for your application. We'll be in touch.",
 }
 
-function formPage(system, company, variant) {
+function formPage(system, company, variant, error = "") {
   const spec = VARIANTS[variant]
   const extra = typeof spec.extra === "function" ? spec.extra(system) : spec.extra
   return `<!doctype html><html><head><title>Senior Frontend Engineer - ${esc(company)}</title></head><body>
 <header><h1>Senior Frontend Engineer</h1><p>${esc(company)} · Remote</p></header>
 ${spec.banner}
+${error}
 <form id="application_form" method="post" action="/${esc(company)}/jobs/${esc(variant)}/submit" enctype="multipart/form-data">
 ${system === "lever" ? `<button type="button">Apply with LinkedIn</button>` : ""}
 ${standardFields(system)}
@@ -109,6 +113,10 @@ createServer((request, response) => {
   request.resume()
   request.on("end", () => {
     log({ host, kind: "submission", company, variant })
+    if (variant === "validation-error") {
+      const error = `<div class="error" role="alert">There was a problem with your application. Email is required.</div><p>Application ID: required</p>`
+      return send(200, formPage(system, company, variant, error).replace('id="email" name="email" required', 'id="email" name="email" required aria-invalid="true"'))
+    }
     send(200, variant === "no-confirmation" ? "<p>Processing…</p>" : `<main><p>${CONFIRMATION[system]}</p></main>`)
   })
 }).listen(PORT, () => log({ kind: "listening", port: PORT }))

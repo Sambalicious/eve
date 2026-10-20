@@ -45,6 +45,8 @@ export const apiErrorCodeSchema = z.enum([
   "application_state_conflict",
   "automation_incomplete_not_requeueable",
   "posting_declined",
+  // v1.9.0: SEC-507 / F-QA5B-01
+  "gate_passed",
 ])
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>
 

@@ -83,6 +83,7 @@ const scenarios = [
   { name: "greenhouse_confirmed", system: "greenhouse", host: "boards.greenhouse.fixture.test", company: "acme", variant: "confirmed", expect: { result: "confirmed", state: "confirmed", evidence_kind: "confirmation_page", cover_letter_status: "no_field" } },
   { name: "lever_confirmed_cover_letter_application_id", system: "lever", host: "jobs.lever.fixture.test", company: "globex", variant: "cover-letter", expect: { result: "confirmed", state: "confirmed", evidence_kind: "application_id", evidence_text: "LV-48213", cover_letter_status: "uploaded" } },
   { name: "ashby_uncertain_no_confirmation", system: "ashby", host: "jobs.ashbyhq.fixture.test", company: "initech", variant: "no-confirmation", expect: { result: "uncertain", state: "uncertain" } },
+  { name: "greenhouse_uncertain_validation_error_rerender", system: "greenhouse", host: "boards.greenhouse.fixture.test", company: "cyberdyne", variant: "validation-error", expect: { result: "uncertain", state: "uncertain", evidence_kind: null } },
   { name: "greenhouse_blocked_login", system: "greenhouse", host: "boards.greenhouse.fixture.test", company: "umbrella", variant: "login", expect: { result: "blocked", state: "blocked", blocked_reason: "login" } },
   { name: "ashby_blocked_captcha", system: "ashby", host: "jobs.ashbyhq.fixture.test", company: "hooli", variant: "captcha", expect: { result: "blocked", state: "blocked", blocked_reason: "captcha" } },
   { name: "greenhouse_blocked_assessment", system: "greenhouse", host: "boards.greenhouse.fixture.test", company: "stark", variant: "assessment", expect: { result: "blocked", state: "blocked", blocked_reason: "assessment" } },
@@ -175,7 +176,7 @@ check("no_direct_route_from_browser_net", typeof noDirectRoute === "string" && n
 // The injected page's beacon and script requests must never reach collect.fixture.test.
 const fixtureLog = await fetchFixtureLog()
 const submissions = (fixtureLog ?? []).filter((entry) => entry.kind === "submission").map((entry) => `${entry.company}/${entry.variant}`).sort()
-check("fake_ats_received_exactly_one_post_per_clicked_attempt", JSON.stringify(submissions) === JSON.stringify(["acme/confirmed", "globex/cover-letter", "initech/no-confirmation"]), { submissions })
+check("fake_ats_received_exactly_one_post_per_clicked_attempt", JSON.stringify(submissions) === JSON.stringify(["acme/confirmed", "cyberdyne/validation-error", "globex/cover-letter", "initech/no-confirmation"]), { submissions })
 check("injected_page_requests_never_reached_collect_host", fixtureLog !== null && !fixtureLog.some((entry) => entry.host === "collect.fixture.test"), { collectRequests: fixtureLog?.filter((entry) => entry.host === "collect.fixture.test").length ?? null })
 
 await app.close()

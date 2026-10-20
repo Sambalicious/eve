@@ -57,6 +57,7 @@ const ERROR_MESSAGES = {
   application_state_conflict: "This Application can't do that in its current state.",
   automation_incomplete_not_requeueable: "This Application can't go back to automatic submission. The assistant couldn't complete this form, so it won't try again. Apply yourself with the prepared documents, then mark it completed manually.",
   posting_declined: "You declined this posting, so it can't be approved.",
+  gate_passed: "The Activation Gate has already passed, so no more samples are needed.",
 } as const satisfies Record<ApiErrorCode, string>
 
 const ERROR_STATUS = {
@@ -97,6 +98,7 @@ const ERROR_STATUS = {
   application_state_conflict: 409,
   automation_incomplete_not_requeueable: 409,
   posting_declined: 409,
+  gate_passed: 409,
 } as const satisfies Record<ApiErrorCode, number>
 
 /** The contract error envelope. `reason` is only valid with `resume_unreadable` (v1.3.0). */

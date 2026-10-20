@@ -15,7 +15,17 @@ export type FormRead = Readonly<{
   guardTripped: boolean
 }>
 
-export type PageAfterSubmit = Readonly<{ host: string; text: string }>
+/** The page after the click, read by backend code for evidence (SEC-501, SEC-502). */
+export type PageAfterSubmit = Readonly<{
+  /** Top-level host; "" when unreadable. */
+  host: string
+  /** Visible text, line breaks kept. */
+  text: string
+  /** The application form (its tagged submit control or fields, or a form with fields and a submit control) is still on the page. */
+  formPresent: boolean
+  /** The page marks a field invalid or shows a field error. */
+  validationErrors: boolean
+}>
 
 /**
  * The browser seam (ADR 0008). The Playwright MCP adapter implements it in the
@@ -30,7 +40,8 @@ export interface FormSession {
   /** Re-reads the form with current values, keyed by ref. */
   readValues(): Promise<Readonly<{ form: FormRead; values: Readonly<Record<string, string>> }>>
   clickSubmit(): Promise<void>
-  waitForResult(): Promise<PageAfterSubmit>
+  /** Re-reads the page after the click until `settled` says so or its time bound ends; returns the last read. */
+  waitForResult(settled: (page: PageAfterSubmit) => boolean): Promise<PageAfterSubmit>
   /** Saves a snapshot and a screenshot to files (never into a prompt); returns the file names, with hashes where readable. */
   saveEvidence(stage: EvidenceStage): Promise<readonly string[]>
   close(): Promise<void>

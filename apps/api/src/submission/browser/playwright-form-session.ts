@@ -1,9 +1,8 @@
-import { copyFile, mkdir, rm, writeFile } from "node:fs/promises"
+import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { basename, join } from "node:path"
 
 import { BrowserUnavailableError, type EvidenceStage, type FormControl, type FormRead, type FormSession, type FormSessionFactory, OffOriginError, type PageAfterSubmit } from "../form-session.js"
-import { parseConfirmation } from "../page-rules.js"
-import { OPEN_GUARD, READ_FORM, READ_HOST, READ_TEXT, SUBMIT_SELECTOR, refSelector } from "./form-scripts.js"
+import { OPEN_GUARD, READ_FORM, READ_HOST, READ_RESULT, SUBMIT_SELECTOR, refSelector } from "./form-scripts.js"
 import { type McpCaller, evaluateResult } from "./mcp-caller.js"
 
 export { OffOriginError }
@@ -72,7 +71,8 @@ class PlaywrightFormSession implements FormSession {
     const host = new URL(applyUrl).host
     this.applicationHost = host
     const hostname = new URL(applyUrl).hostname
-    await writeFile(this.options.allowlistFile, [hostname, ...(this.options.reviewedHosts[hostname] ?? [])].join("\n") + "\n", { mode: 0o644 })
+    // SEC-503: the file names its owner on a comment line; only that attempt clears it.
+    await writeFile(this.options.allowlistFile, [this.allowlistOwner, hostname, ...(this.options.reviewedHosts[hostname] ?? [])].join("\n") + "\n", { mode: 0o644 })
     await this.mcp.call("browser_navigate", { url: applyUrl })
     await this.checkHost()
     return toFormRead(await this.readRaw())
@@ -127,18 +127,14 @@ class PlaywrightFormSession implements FormSession {
     await this.mcp.call("browser_click", { target: SUBMIT_SELECTOR, element: "Submit application" })
   }
 
-  async waitForResult(): Promise<PageAfterSubmit> {
-    let text = ""
+  async waitForResult(settled: (page: PageAfterSubmit) => boolean): Promise<PageAfterSubmit> {
+    let page: PageAfterSubmit = UNREADABLE_RESULT
     for (let second = 0; second < this.options.resultWaitSeconds; second += 1) {
-      text = await this.readText()
-      if (parseConfirmation(text)) break
+      page = await this.readResult()
+      if (settled(page)) break
       if (second < this.options.resultWaitSeconds - 1) await this.mcp.call("browser_wait_for", { time: 1 }).catch(() => undefined)
     }
-    const host = await this.mcp
-      .call("browser_evaluate", { function: READ_HOST })
-      .then((reply) => String(evaluateResult(reply) ?? ""))
-      .catch(() => "")
-    return { host, text }
+    return page
   }
 
   async saveEvidence(stage: EvidenceStage): Promise<readonly string[]> {
@@ -153,7 +149,17 @@ class PlaywrightFormSession implements FormSession {
     await this.mcp.call("browser_close", {}).catch(() => undefined)
     await this.mcp.close().catch(() => undefined)
     await rm(this.uploadDir, { recursive: true, force: true })
-    await writeFile(this.options.allowlistFile, "", { mode: 0o644 }).catch(() => undefined)
+    await this.clearOwnAllowlist().catch(() => undefined)
+  }
+
+  private get allowlistOwner(): string {
+    return `# attempt ${this.attemptId}`
+  }
+
+  /** Empties the allowlist only if this attempt still owns it; another attempt's hosts are never removed. */
+  private async clearOwnAllowlist(): Promise<void> {
+    const current = await readFile(this.options.allowlistFile, "utf8").catch(() => "")
+    if (current.split("\n", 1)[0] === this.allowlistOwner) await writeFile(this.options.allowlistFile, "", { mode: 0o644 })
   }
 
   private control(ref: string): FormControl {
@@ -167,12 +173,11 @@ class PlaywrightFormSession implements FormSession {
     if (host !== this.applicationHost) throw new OffOriginError(typeof host === "string" ? host : "")
   }
 
-  private async readText(): Promise<string> {
+  private async readResult(): Promise<PageAfterSubmit> {
     try {
-      const value = evaluateResult(await this.mcp.call("browser_evaluate", { function: READ_TEXT }))
-      return typeof value === "string" ? value : ""
+      return parseResult(evaluateResult(await this.mcp.call("browser_evaluate", { function: READ_RESULT })))
     } catch {
-      return ""
+      return UNREADABLE_RESULT
     }
   }
 
@@ -187,6 +192,21 @@ class PlaywrightFormSession implements FormSession {
 function toFormRead(raw: RawForm): FormRead {
   // A missing guard (-1) counts as tripped: no guard, no submit.
   return { host: raw.host, text: raw.text, controls: raw.controls, submitControls: raw.submitControls, guardTripped: raw.guard !== 0 }
+}
+
+/** Nothing readable after the click: no host, so never evidence. */
+const UNREADABLE_RESULT: PageAfterSubmit = { host: "", text: "", formPresent: false, validationErrors: false }
+
+/** The page wrote this object; a field of the wrong type reads as the safe value (form present, errors shown). */
+function parseResult(value: unknown): PageAfterSubmit {
+  if (typeof value !== "object" || value === null) return UNREADABLE_RESULT
+  const record = value as Record<string, unknown>
+  return {
+    host: typeof record.host === "string" ? record.host : "",
+    text: typeof record.text === "string" ? record.text : "",
+    formPresent: record.formPresent !== false,
+    validationErrors: record.validationErrors !== false,
+  }
 }
 
 const KINDS = new Set(["text", "textarea", "select", "radio", "checkbox", "file"])

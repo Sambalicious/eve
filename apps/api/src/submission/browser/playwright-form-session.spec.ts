@@ -27,6 +27,8 @@ class ScriptedMcp implements McpCaller {
   }
   hostAfter: Partial<Record<PlaywrightTool, string>> = {}
   afterText = "Thank you for applying. Application ID: GH-12345"
+  afterForm = false
+  afterErrors = false
   failOn: PlaywrightTool | null = null
 
   async call(tool: PlaywrightTool, args: Readonly<Record<string, unknown>>): Promise<string> {
@@ -38,7 +40,7 @@ class ScriptedMcp implements McpCaller {
     const fn = String(args.function)
     if (fn.includes("location.host`") || fn === "() => location.host") return `### Result\n${JSON.stringify(this.page.host)}`
     if (fn.includes("__jaGuard.open")) return "### Result\ntrue"
-    if (fn.includes("innerText") && !fn.includes("data-ja-ref")) return `### Result\n${JSON.stringify(this.afterText)}`
+    if (fn.includes("validationErrors")) return `### Result\n${JSON.stringify({ host: this.page.host, text: this.afterText, formPresent: this.afterForm, validationErrors: this.afterErrors })}`
     return `### Result\n${JSON.stringify(this.page)}`
   }
 
@@ -82,12 +84,23 @@ describe("PlaywrightFormSessions (ADR 0008 adapter)", () => {
   it("writes the attempt's egress allowlist (application host + reviewed hosts) before navigating, and clears it on close", async () => {
     const session = await factory().create("a1")
     await session.open("https://greenhouse.fixture.test/acme/jobs/1")
-    expect((await readFile(dirs.allowlist, "utf8")).split("\n").filter(Boolean)).toEqual(["greenhouse.fixture.test", "assets.fixture.test"])
+    expect((await readFile(dirs.allowlist, "utf8")).split("\n").filter((line) => line && !line.startsWith("#"))).toEqual(["greenhouse.fixture.test", "assets.fixture.test"])
     expect(mcp.calls[0]).toEqual({ tool: "browser_navigate", args: { url: "https://greenhouse.fixture.test/acme/jobs/1" } })
     await session.close()
     expect(await readFile(dirs.allowlist, "utf8")).toBe("")
     expect(mcp.tools().at(-1)).toBe("browser_close")
     expect(mcp.closed).toBe(true)
+  })
+
+  it("the allowlist belongs to the attempt that wrote it: another session's close never empties it (SEC-503)", async () => {
+    const first = await factory().create("a1")
+    await first.open("https://greenhouse.fixture.test/acme/jobs/1")
+    const second = await factory({ connect: async () => new ScriptedMcp() }).create("a2")
+    await second.open("https://greenhouse.fixture.test/acme/jobs/2")
+    await first.close()
+    expect((await readFile(dirs.allowlist, "utf8")).split("\n").filter((line) => line && !line.startsWith("#"))).toEqual(["greenhouse.fixture.test", "assets.fixture.test"])
+    await second.close()
+    expect(await readFile(dirs.allowlist, "utf8")).toBe("")
   })
 
   it("reads the form with the fixed script; values never appear in the FormRead", async () => {
@@ -202,18 +215,28 @@ describe("PlaywrightFormSessions (ADR 0008 adapter)", () => {
     expect(mcp.tools().filter((tool) => tool === "browser_click")).toHaveLength(1)
   })
 
-  it("waitForResult returns the visible text once a confirmation appears", async () => {
+  it("waitForResult reads host, text, form presence and validation errors, and stops once settled", async () => {
     const session = await factory().create("a1")
     await session.open("https://greenhouse.fixture.test/x")
-    expect(await session.waitForResult()).toEqual({ host: "greenhouse.fixture.test", text: "Thank you for applying. Application ID: GH-12345" })
+    expect(await session.waitForResult(() => true)).toEqual({ host: "greenhouse.fixture.test", text: "Thank you for applying. Application ID: GH-12345", formPresent: false, validationErrors: false })
+    expect(mcp.tools().filter((tool) => tool === "browser_wait_for")).toHaveLength(0)
   })
 
-  it("waitForResult gives up after its bound with the last text (Uncertain)", async () => {
+  it("waitForResult gives up after its bound with the last read (Uncertain)", async () => {
     mcp.afterText = "Loading…"
+    mcp.afterForm = true
+    mcp.afterErrors = true
     const session = await factory().create("a1")
     await session.open("https://greenhouse.fixture.test/x")
-    expect((await session.waitForResult()).text).toBe("Loading…")
+    expect(await session.waitForResult(() => false)).toMatchObject({ text: "Loading…", formPresent: true, validationErrors: true })
     expect(mcp.tools().filter((tool) => tool === "browser_wait_for").length).toBeLessThanOrEqual(2)
+  })
+
+  it("an unreadable result reads as no host, never evidence", async () => {
+    const session = await factory().create("a1")
+    await session.open("https://greenhouse.fixture.test/x")
+    mcp.failOn = "browser_evaluate"
+    expect(await session.waitForResult(() => false)).toEqual({ host: "", text: "", formPresent: false, validationErrors: false })
   })
 
   it("saves pre-submit evidence (snapshot + screenshot) to files named by attempt", async () => {
@@ -234,7 +257,7 @@ describe("PlaywrightFormSessions (ADR 0008 adapter)", () => {
     await session.readValues()
     await session.saveEvidence("pre_submit")
     await session.clickSubmit()
-    await session.waitForResult()
+    await session.waitForResult(() => true)
     await session.close()
     for (const tool of mcp.tools()) expect(["browser_run_code_unsafe", "browser_press_key", "browser_type", "browser_navigate_back", "browser_tabs"]).not.toContain(tool)
     expect(mcp.tools().filter((tool) => tool === "browser_navigate")).toHaveLength(1)

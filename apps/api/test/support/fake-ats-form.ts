@@ -14,6 +14,10 @@ export type FakeFormSpec = Readonly<{
   submitControls?: number
   /** Text shown after the click. Default: a confirmation page. */
   afterSubmit?: string
+  /** After the click the form comes back (validation error re-render), SEC-501. */
+  afterSubmitRerender?: boolean
+  /** Host of the page after the click (SEC-502). Default: the current host. */
+  afterSubmitHost?: string
   /** Redirect to this host after the first fill. */
   redirectTo?: string
   /** The page's own script trips the submit guard. */
@@ -24,6 +28,8 @@ export type FakeFormSpec = Readonly<{
   clickThrows?: boolean
   /** Called before the click returns, to simulate a crash or a pause at that point. */
   onClick?: () => Promise<void> | void
+  /** Called when the page opens, to hold a session open (concurrency tests). */
+  onOpen?: () => Promise<void> | void
 }>
 
 export class FakeAtsForms implements FormSessionFactory {
@@ -32,6 +38,9 @@ export class FakeAtsForms implements FormSessionFactory {
   readonly filled: Array<Readonly<{ ref: string; value: string }>> = []
   readonly attached: Array<Readonly<{ ref: string; path: string }>> = []
   opened = 0
+  /** Sessions created and not yet closed, and the most ever open at once (SEC-503). */
+  active = 0
+  maxActive = 0
 
   use(spec: FakeFormSpec): void {
     this.spec = spec
@@ -39,6 +48,8 @@ export class FakeAtsForms implements FormSessionFactory {
     this.filled.length = 0
     this.attached.length = 0
     this.opened = 0
+    this.active = 0
+    this.maxActive = 0
   }
 
   async create(attemptId: string): Promise<FormSession> {
@@ -47,6 +58,8 @@ export class FakeAtsForms implements FormSessionFactory {
     const values: Record<string, string> = {}
     let host = spec.host
     let fills = 0
+    this.active += 1
+    this.maxActive = Math.max(this.maxActive, this.active)
     const read = (): FormRead => ({
       host,
       text: spec.text ?? "Apply for this job",
@@ -57,6 +70,7 @@ export class FakeAtsForms implements FormSessionFactory {
     return {
       open: async () => {
         this.opened += 1
+        await spec.onOpen?.()
         return read()
       },
       fill: async (ref, value) => {
@@ -77,9 +91,16 @@ export class FakeAtsForms implements FormSessionFactory {
         await spec.onClick?.()
         if (spec.clickThrows) throw new Error("click transport error")
       },
-      waitForResult: async (): Promise<PageAfterSubmit> => ({ host, text: spec.afterSubmit ?? "Thank you for applying to Acme Payments" }),
+      waitForResult: async (): Promise<PageAfterSubmit> => ({
+        host: spec.afterSubmitHost ?? host,
+        text: spec.afterSubmit ?? "Thank you for applying to Acme Payments",
+        formPresent: spec.afterSubmitRerender === true,
+        validationErrors: spec.afterSubmitRerender === true,
+      }),
       saveEvidence: async (stage) => [`${attemptId}-${stage}.yml`],
-      close: async () => undefined,
+      close: async () => {
+        this.active -= 1
+      },
     }
   }
 }

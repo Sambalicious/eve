@@ -71,8 +71,18 @@ export const READ_FORM = `() => {
 /** The page's host only, after a call. */
 export const READ_HOST = `() => location.host`
 
-/** Visible text after the submit click, for evidence parsing in code. */
-export const READ_TEXT = `() => (document.body ? (document.body.innerText || "") : "").slice(0, 20000)`
+/**
+ * The page after the submit click, for evidence parsing in code (SEC-501,
+ * SEC-502): host, visible text with line breaks, whether the application form
+ * is still there (the tagged submit control or field, or any form with fields
+ * and a submit control), and whether a field shows a validation error.
+ */
+export const READ_RESULT = `() => {
+  const formPresent = !!document.querySelector("[data-ja-submit], [data-ja-ref]") || [...document.querySelectorAll("form")].some((form) =>
+    form.querySelector("input:not([type=hidden]):not([type=submit]):not([type=button]), textarea, select") && form.querySelector('button[type=submit], button:not([type]), input[type=submit]'));
+  const validationErrors = !!document.querySelector('[aria-invalid="true"], [role="alert"]:not(:empty), .error:not(:empty), .field-error:not(:empty), .invalid-feedback:not(:empty)');
+  return { host: location.host, text: (document.body ? (document.body.innerText || "") : "").slice(0, 20000), formPresent, validationErrors };
+}`
 
 /** Opens the submit guard's one-shot gate (submit fence part 2). False when the guard is missing. */
 export const OPEN_GUARD = `() => (window.__jaGuard ? window.__jaGuard.open() : false)`

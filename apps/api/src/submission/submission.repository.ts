@@ -34,7 +34,7 @@ export class SubmissionRepository {
     return this.db
       .selectFrom("application")
       .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
-      .select(["job_posting.id", "job_posting.apply_url", "job_posting.application_url", "job_posting.status", "job_posting.apply_mode"])
+      .select(["job_posting.id", "job_posting.apply_url", "job_posting.application_url", "job_posting.status", "job_posting.apply_mode", "job_posting.application_system"])
       .where("application.id", "=", applicationId)
       .executeTakeFirst()
   }
@@ -112,6 +112,8 @@ export class SubmissionRepository {
         if (!activation.automatic_enabled) return { refused: "automatic_disabled" as const }
       }
       if (await this.isExistingApplication(trx, app.application_url, app.requisition_id)) return { refused: "duplicate" as const }
+      // SEC-503: claims at one company run one at a time, so two can't both see "no other active Application".
+      if (app.company !== null && app.company.trim() !== "") await sql`select pg_advisory_xact_lock(${COMPANY_LOCK_NAMESPACE}, ${companyLockKey(app.company)})`.execute(trx)
       if (await this.hasOtherActiveAtCompany(trx, app.id, app.company)) return { refused: "same_company" as const }
       if (kind === "automatic") {
         await trx.insertInto("submission_day").values({ wat_day: day }).onConflict((oc) => oc.column("wat_day").doNothing()).execute()
@@ -363,4 +365,14 @@ export class SubmissionRepository {
   get database(): Kysely<Database> {
     return this.db
   }
+}
+
+/** First key of the two-key advisory lock that serialises one company's claims (SEC-503). */
+export const COMPANY_LOCK_NAMESPACE = 72_006
+
+/** Second key: a stable 32-bit hash of the trimmed, lower-cased company name (the same comparison the check uses). */
+export function companyLockKey(company: string): number {
+  let hash = 0
+  for (const char of company.trim().toLowerCase()) hash = (Math.imul(hash, 31) + char.codePointAt(0)!) | 0
+  return hash
 }

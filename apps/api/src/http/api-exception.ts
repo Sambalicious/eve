@@ -39,6 +39,7 @@ const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   application_state_conflict: HttpStatus.CONFLICT,
   automation_incomplete_not_requeueable: HttpStatus.CONFLICT,
   posting_declined: HttpStatus.CONFLICT,
+  gate_passed: HttpStatus.CONFLICT,
 }
 
 /** Message text for each error code. These strings are part of the API contract. */
@@ -81,6 +82,7 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   application_state_conflict: "This Application can't do that in its current state.",
   automation_incomplete_not_requeueable: "This Application can't go back to automatic submission. The assistant couldn't complete this form, so it won't try again. Apply yourself with the prepared documents, then mark it completed manually.",
   posting_declined: "You declined this posting, so it can't be approved.",
+  gate_passed: "The Activation Gate has already passed, so no more samples are needed.",
 }
 
 /** An HTTP error carrying a contract error code. The filter renders it. */

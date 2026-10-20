@@ -13,7 +13,8 @@ while (my $line = <STDIN>) {
   if ($host ne "" && open(my $fh, "<", $file)) {
     while (my $allowed = <$fh>) {
       $allowed =~ s/^\s+|\s+$//g;
-      if ($allowed ne "" && lc($allowed) eq $host) { $ok = 1; last; }
+      next if $allowed eq "" || $allowed =~ /^#/;
+      if (lc($allowed) eq $host) { $ok = 1; last; }
     }
     close($fh);
   }

@@ -110,12 +110,15 @@ export class SubmissionStateService {
     return submissionOf(row)
   }
 
-  /** Makes a documents-ready Application an Activation Gate sample awaiting review (before the gate passes). */
+  /** Makes a documents-ready Application an Activation Gate sample awaiting review. After the gate: `409 gate_passed`. */
   async makeSample(id: string): Promise<Submission> {
     await this.db.transaction().execute(async (trx) => {
       const row = await trx.selectFrom("application").selectAll().where("id", "=", id).forUpdate().executeTakeFirst()
       if (!row) throw new ApiException("not_found")
       if (row.sample_state !== null) return
+      // SEC-507 / F-QA5B-01: samples exist only before the gate; the gate row is locked against a concurrent pass.
+      const activation = await trx.selectFrom("activation_state").select("gate_passed_at").forShare().executeTakeFirstOrThrow()
+      if (activation.gate_passed_at !== null) throw new ApiException("gate_passed")
       if (row.state !== "documents_ready" || row.submission_state !== null) throw new ApiException("application_state_conflict")
       await trx.updateTable("application").set({ sample_state: "awaiting_review", updated_at: this.clock.now() }).where("id", "=", id).execute()
     })

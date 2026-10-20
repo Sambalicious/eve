@@ -2,6 +2,7 @@ import { type DynamicModule, Module } from "@nestjs/common"
 
 import { AiModule } from "../ai/ai.module.js"
 import type { BrowserConfig } from "../worker/worker.config.js"
+import { BrowserMutex } from "./browser-mutex.js"
 import { createPlaywrightFormSessions } from "./browser/create-form-sessions.js"
 import { FormAgentRunner } from "./form-agent/form-agent-runner.js"
 import { FORM_SESSION_FACTORY, unavailableFormSessions } from "./form-session.js"
@@ -26,6 +27,7 @@ import { SubmissionStateService } from "./submission-state.service.js"
   controllers: [SubmissionController, SampleController],
   providers: [
     SubmissionRepository,
+    BrowserMutex,
     SubmissionService,
     FormAgentRunner,
     SubmissionStateService,
@@ -52,6 +54,7 @@ export class SubmissionWorkerModule {
       imports: [AiModule],
       providers: [
         SubmissionRepository,
+        BrowserMutex,
         SubmissionService,
         FormAgentRunner,
         SampleRepository,

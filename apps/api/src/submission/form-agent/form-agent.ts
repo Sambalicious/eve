@@ -55,6 +55,8 @@ export type FormAgentInput = Readonly<{
   leftovers: readonly Leftover[]
   documents: Readonly<Record<"resume" | "cover_letter", string | null>>
   isPaused: () => Promise<boolean>
+  /** Visible page text read at `open`, before any value was filled (SEC-504: the agent never sees filled values). */
+  pageText: string
   now?: () => number
 }>
 
@@ -76,7 +78,7 @@ export async function runFormAgent(input: FormAgentInput): Promise<FormAgentResu
   const assigned = new Map<string, FieldAnswer>()
   const hints: string[] = []
   let lastReply = "Start."
-  const pageText = (await input.session.readValues()).form.text.slice(0, 2_000)
+  const pageText = input.pageText.slice(0, 2_000)
 
   const digest = () => {
     const open = [...leftovers.values()].filter((field) => !assigned.has(field.ref))
