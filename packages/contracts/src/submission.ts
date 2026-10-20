@@ -127,10 +127,15 @@ export const setAutomaticRequestSchema = z.object({ enabled: z.boolean() }).stri
 
 export const reasonRequestSchema = z.object({ reason: z.string() }).strict()
 
-/** POST sample/approve result (C-SAMPLE-1 to C-SAMPLE-5). `alreadyDone` is true when a second request found the first result. */
+/**
+ * POST sample/approve result (C-SAMPLE-1 to C-SAMPLE-5). `alreadyDone` is true when a second request found the first result.
+ * v1.8.0 (F-QA5-01): the api records the approval and hands the sample to the worker, so a fresh approval answers
+ * `pending`. Poll `GET /v1/applications/{id}/submission` until `state` is set (the outcome) or `sample.state` is
+ * `awaiting_review` again (nothing was sent: C-SAMPLE-13). `not_submitted` now means automation was paused at approval.
+ */
 export const sampleResultSchema = z
   .object({
-    result: z.enum(["confirmed", "uncertain", "blocked", "excluded", "duplicate", "held", "not_submitted"]),
+    result: z.enum(["pending", "confirmed", "uncertain", "blocked", "excluded", "duplicate", "held", "not_submitted"]),
     alreadyDone: z.boolean(),
     countingSamples: z.int().nonnegative(),
     gatePassedAt: z.iso.datetime({ offset: true }).nullable(),

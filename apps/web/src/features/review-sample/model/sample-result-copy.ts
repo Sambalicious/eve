@@ -26,6 +26,8 @@ interface Context {
 
 export function sampleOutcome(result: SampleResult, ctx: Context): SampleOutcome {
   const n = result.countingSamples
+  // Pending first: a repeat approval of an unfinished sample still shows "Submitting…" until the outcome arrives.
+  if (result.result === "pending") return { title: null, line: sc.approving, countLine: null, link: null, tone: "neutral" }
   if (result.alreadyDone) return { title: null, line: sc.alreadyDone, countLine: null, link: null, tone: "neutral" }
   switch (result.result) {
     case "confirmed": {

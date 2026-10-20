@@ -36,15 +36,20 @@ import type { DocumentsApi } from "./documents-api"
  * An in-memory stand-in for the slice 5 API (api-contract.md v1.7.0), layered
  * on the slice 4 fake so Applications and their Submissions share one store.
  * Every JSON body is parsed with the contract schema before it is sent. The
- * fake decides nothing the backend decides: a sample approval returns
- * `nextSampleResult`, which a test sets.
+ * fake decides nothing the backend decides: a sample approval ends as
+ * `nextSampleResult`, which a test sets. As in v1.8.0, an approval answers
+ * `pending` (apart from `excluded` and paused `not_submitted`) and the worker's
+ * outcome shows on the Submission: at once when `workerFinishesAtOnce`, or
+ * when the test calls `finishSample` or `returnSampleToReview`.
  */
 export interface SubmissionApiState {
   status: SubmissionStatus
   /** Submission per Application ID; missing means "not in submission". */
   submissions: Record<string, Submission>
   /** What the next sample approval ends as; updates the Submission and count. */
-  nextSampleResult: (id: string) => { result: SampleResult["result"]; submission: Partial<Submission> }
+  nextSampleResult: (id: string) => { result: Exclude<SampleResult["result"], "pending">; submission: Partial<Submission> }
+  /** The worker finishes an approved sample before the page's first poll (default true). */
+  workerFinishesAtOnce: boolean
   /** Form answers per Application ID; missing means the form hasn't been read (`available: false`). */
   formAnswers: Record<string, FormAnswersResponse>
   /** Extra sample-row fields per Application ID (defaults: Greenhouse, no Match, no Unverified labels). */
@@ -123,6 +128,7 @@ export function createSubmissionApi(documents: DocumentsApi, initial: Partial<Su
       result: "confirmed",
       submission: { state: "confirmed", submittedAt: NOW, submittedWatDay: "2026-10-20", evidence: { kind: "confirmation_page", text: "Thanks for applying", observedAt: NOW } },
     }),
+    workerFinishesAtOnce: true,
     formAnswers: {},
     sampleRows: {},
     nextPrepare: () => ({ result: { created: 0, stoppedBy: "no_candidates" }, sampleIds: [] }),
@@ -139,6 +145,24 @@ export function createSubmissionApi(documents: DocumentsApi, initial: Partial<Su
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { documents: _documents, ...rest } = a
     return rest
+  }
+
+  /** The worker's outcome per approved sample it hasn't finished. */
+  const waiting: Record<string, ReturnType<SubmissionApiState["nextSampleResult"]>> = {}
+  /** The worker finishes an approved sample with its `nextSampleResult`. */
+  const finishSample = (id: string) => {
+    const next = waiting[id]
+    if (!next) return
+    delete waiting[id]
+    const s = sub(id)
+    const counts = next.result === "confirmed" || next.result === "uncertain"
+    Object.assign(s, next.submission, { sample: { state: "approved", rejectReason: null, counts } })
+    if (counts) state.status = { ...state.status, countingSamples: state.status.countingSamples + 1 }
+  }
+  /** The worker found automation paused or no browser: the sample is back in awaiting review. */
+  const returnSampleToReview = (id: string) => {
+    delete waiting[id]
+    Object.assign(sub(id), { state: null, sample: { state: "awaiting_review", rejectReason: null, counts: false } })
   }
 
   /** Runs `change` for an existing Application and answers with its Submission. */
@@ -242,11 +266,16 @@ export function createSubmissionApi(documents: DocumentsApi, initial: Partial<Su
       if (s.sample?.state === "approved") return result(resultOf(s), true)
       if (s.sample?.state !== "awaiting_review") return apiErrorResponse("not_a_sample")
       const next = state.nextSampleResult(id)
+      // Paused at approval: nothing recorded (C-SAMPLE-13).
       if (next.result === "not_submitted") return result("not_submitted", false)
-      const counts = next.result === "confirmed" || next.result === "uncertain"
-      Object.assign(s, next.submission, { kind: "sample", sample: { state: "approved", rejectReason: null, counts } })
-      if (counts) state.status = { ...state.status, countingSamples: state.status.countingSamples + 1 }
-      return result(next.result, false)
+      if (next.result === "excluded") {
+        Object.assign(s, next.submission, { kind: "sample", sample: { state: "approved", rejectReason: null, counts: false } })
+        return result("excluded", false)
+      }
+      Object.assign(s, { kind: "sample", sample: { state: "approved", rejectReason: null, counts: false } })
+      waiting[id] = next
+      if (state.workerFinishesAtOnce) finishSample(id)
+      return result("pending", false)
     }),
     action("/v1/applications/:id/sample/reject", (s, _id, body) => {
       if (s.sample?.state === "rejected") return
@@ -294,12 +323,15 @@ export function createSubmissionApi(documents: DocumentsApi, initial: Partial<Su
       Object.assign(s, { state: "declined", declinedReason: reason, declinedAt: NOW, blockedReason: null, blockedDetail: null, blockedQuestion: null })
     }, true),
   ]
-  return { state, requests, handlers }
+  return { state, requests, handlers, finishSample, returnSampleToReview }
 }
 
+/** The result a repeat approval of an approved sample answers (v1.8.0). */
 function resultOf(s: Submission): SampleResult["result"] {
-  if (s.state === "confirmed" || s.state === "uncertain" || s.state === "blocked") return s.state
-  return "not_submitted"
+  if (s.state === null || s.state === "submit_claimed" || s.state === "submitting") return "pending"
+  if (s.state === "blocked") return s.blockedReason === "same_company_review" ? "held" : "blocked"
+  if (s.state === "confirmed" || s.state === "uncertain") return s.state
+  return "duplicate"
 }
 
 export type SubmissionApi = ReturnType<typeof createSubmissionApi>

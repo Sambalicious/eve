@@ -1,20 +1,32 @@
 #!/usr/bin/env bash
-# Slice 5 compose browser test. Builds the api image as ja-s05-backend-api:test,
-# starts postgres, browser, egress and the fake ATS server under project
-# ja-s05-backend, runs submission-check.mjs, prints its JSON lines, then tears
-# everything down with volumes. Never touches job-assistant-* containers.
+# Slice 5 compose browser test. Builds the api image, starts postgres, browser,
+# egress and the fake ATS server under a per-role project, runs
+# submission-check.mjs (worker-path submissions and the egress boundary), then
+# starts the api and the worker (browser on) and runs gate-check.mjs (sample
+# approvals through the HTTP API, submitted by the worker). Prints the JSON
+# lines and tears everything down with volumes. Never touches job-assistant-*.
+#
+# SUBMISSION_TEST_PROJECT sets the compose project (default ja-s05-backend);
+# SUBMISSION_TEST_IMAGE sets the image tag (default <project>-api:test).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-PROJECT=ja-s05-backend
+PROJECT="${SUBMISSION_TEST_PROJECT:-ja-s05-backend}"
+export SUBMISSION_TEST_IMAGE="${SUBMISSION_TEST_IMAGE:-$PROJECT-api:test}"
 COMPOSE=(docker compose -p "$PROJECT" -f docker-compose.yml -f docker/test/compose.submission-test.yml --env-file docker/test/submission-test.env)
 cleanup() { "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 cleanup
-docker build -q -f apps/api/Dockerfile -t ja-s05-backend-api:test . >/dev/null
+docker build -q -f apps/api/Dockerfile -t "$SUBMISSION_TEST_IMAGE" . >/dev/null
 "${COMPOSE[@]}" up -d postgres fake-ats egress browser
 status=0
 "${COMPOSE[@]}" run --rm submission-check || status=$?
+if [ "$status" -eq 0 ]; then
+  "${COMPOSE[@]}" up -d --wait --wait-timeout 120 api worker || status=$?
+fi
+if [ "$status" -eq 0 ]; then
+  "${COMPOSE[@]}" run --rm gate-check || status=$?
+fi
 if [ "$status" -ne 0 ]; then
-  "${COMPOSE[@]}" logs --no-color --tail=60 browser egress fake-ats >&2 || true
+  "${COMPOSE[@]}" logs --no-color --tail=60 api worker browser egress fake-ats >&2 || true
 fi
 exit "$status"

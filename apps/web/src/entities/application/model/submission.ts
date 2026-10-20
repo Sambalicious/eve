@@ -74,13 +74,45 @@ export interface SubmissionStatus {
   readonly globalPaused: boolean
 }
 
-export type SampleResultKind = "confirmed" | "uncertain" | "blocked" | "excluded" | "duplicate" | "held" | "not_submitted"
+/** v1.8.0: `pending` means the approval is recorded and the worker is submitting; poll the Submission for the outcome. */
+export type SampleResultKind = "pending" | "confirmed" | "uncertain" | "blocked" | "excluded" | "duplicate" | "held" | "not_submitted"
 
 export interface SampleResult {
   readonly result: SampleResultKind
   readonly alreadyDone: boolean
   readonly countingSamples: number
   readonly gatePassedAt: string | null
+}
+
+/**
+ * An approved sample the worker hasn't finished (v1.8.0): approved with no
+ * submission state yet (`pending`), or claimed or submitting.
+ */
+export function isSampleSubmitting(s: Submission): boolean {
+  if (s.state === "submit_claimed" || s.state === "submitting") return true
+  return s.state === null && s.sample?.state === "approved"
+}
+
+/**
+ * The approval result a Submission now stands for, after an approval answered
+ * `pending` (api-contract v1.8.0): the worker's outcome, or `not_submitted`
+ * when the sample is back in awaiting review (C-SAMPLE-13). Null while the
+ * worker hasn't finished. A sample refused as a duplicate ends `not_submitted`
+ * while still approved (C-SAMPLE-4).
+ */
+export function settledSampleResult(s: Submission): Exclude<SampleResultKind, "pending" | "excluded"> | null {
+  if (s.state === null) return s.sample?.state === "awaiting_review" ? "not_submitted" : null
+  switch (s.state) {
+    case "confirmed":
+    case "uncertain":
+      return s.state
+    case "blocked":
+      return s.blocked?.reason === "same_company_review" ? "held" : "blocked"
+    case "not_submitted":
+      return s.sample?.state === "awaiting_review" ? "not_submitted" : "duplicate"
+    default:
+      return null
+  }
 }
 
 export type SubmissionListView = "blocked" | "uncertain" | "held" | "attention"

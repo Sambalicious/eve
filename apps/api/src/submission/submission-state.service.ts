@@ -21,7 +21,7 @@ import { summaryOf } from "../documents/documents.service.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { SubmissionRepository } from "./submission.repository.js"
-import { SubmissionService } from "./submission.service.js"
+import { SampleSubmissionQueue } from "./sample-submission-queue.js"
 import { nextWatDay, watDay } from "./wat-day.js"
 
 /**
@@ -32,7 +32,7 @@ import { nextWatDay, watDay } from "./wat-day.js"
 export class SubmissionStateService {
   constructor(
     private readonly repository: SubmissionRepository,
-    private readonly submissions: SubmissionService,
+    private readonly sampleQueue: SampleSubmissionQueue,
     @Inject(CLOCK) private readonly clock: Clock
   ) {}
 
@@ -123,8 +123,12 @@ export class SubmissionStateService {
   }
 
   /**
-   * AC 2.2: approving submits immediately, under every rule except the
-   * automatic cap. A second approval returns the first result.
+   * AC 2.2 (F-QA5-01): the api has no browser (ADR 0008), so approving records
+   * the decision and hands the sample to the worker's `submission.sample` job in
+   * the same transaction; the worker submits it at once, under every rule except
+   * the automatic cap. The answer is `pending`; the web polls the Submission.
+   * Paused at approval: nothing is recorded or queued (C-SAMPLE-13). A second
+   * approval returns the first result with `alreadyDone`.
    */
   async approveSample(id: string): Promise<SampleResult> {
     const decision = await this.db.transaction().execute(async (trx) => {
@@ -132,30 +136,21 @@ export class SubmissionStateService {
       if (!row) throw new ApiException("not_found")
       if (row.sample_state === "approved") return "already" as const
       if (row.sample_state !== "awaiting_review") throw new ApiException("not_a_sample")
+      const control = await trx.selectFrom("control_state").select(["global_paused", "cost_paused"]).executeTakeFirstOrThrow()
+      if (control.global_paused || control.cost_paused) return "paused" as const
       const posting = await trx.selectFrom("job_posting").select("status").where("id", "=", row.job_posting_id).executeTakeFirstOrThrow()
       await trx.updateTable("application").set({ sample_state: "approved", updated_at: this.clock.now() }).where("id", "=", id).execute()
       if (posting.status === "excluded") {
         await trx.updateTable("application").set({ submission_state: "not_submitted", submission_kind: "sample" }).where("id", "=", id).execute()
         return "excluded" as const
       }
-      return "submit" as const
+      await this.sampleQueue.enqueue(trx, id)
+      return "pending" as const
     })
     if (decision === "already") return this.sampleResult(id, true)
     if (decision === "excluded") return { ...(await this.sampleResult(id, false)), result: "excluded" }
-    const outcome = await this.submissions.submit(id, "sample")
-    if (outcome.result === "refused" && (outcome.refusal === "browser_unavailable" || outcome.refusal === "paused")) {
-      // Nothing was attempted: the sample goes back to review so the Candidate can approve it again.
-      await this.db
-        .updateTable("application")
-        .set({ sample_state: "awaiting_review", updated_at: this.clock.now() })
-        .where("id", "=", id)
-        .where("submission_state", "is", null)
-        .execute()
-      return { ...(await this.sampleResult(id, false)), result: "not_submitted" }
-    }
-    const result = await this.sampleResult(id, false)
-    if (outcome.result === "refused" && outcome.refusal === "duplicate") return { ...result, result: "duplicate" }
-    return result
+    if (decision === "paused") return { ...(await this.sampleResult(id, false)), result: "not_submitted" }
+    return this.sampleResult(id, false)
   }
 
   async rejectSample(id: string, reason: string): Promise<Submission> {
@@ -338,12 +333,19 @@ export class SubmissionStateService {
     return this.existingApplications()
   }
 
+  /** The worker refused the sample's claim as a duplicate requisition (C-SAMPLE-4). */
+  private async refusedAsDuplicate(id: string): Promise<boolean> {
+    const event = await this.db.selectFrom("submission_event").select("id").where("application_id", "=", id).where("kind", "=", "claim_refused_duplicate").executeTakeFirst()
+    return event !== undefined
+  }
+
   private async sampleResult(id: string, alreadyDone: boolean): Promise<SampleResult> {
     const row = await this.repository.findApplication(id)
     if (!row) throw new ApiException("not_found")
     const activation = await this.repository.readActivation()
+    const outcome = sampleOutcome(row)
     return {
-      result: sampleOutcome(row),
+      result: outcome === "not_submitted" && (await this.refusedAsDuplicate(id)) ? "duplicate" : outcome,
       alreadyDone,
       countingSamples: await this.repository.countingSamples(),
       gatePassedAt: activation.gate_passed_at?.toISOString() ?? null,
@@ -354,6 +356,8 @@ export class SubmissionStateService {
 type ApplicationRow = Selectable<ApplicationTable> & { submitted_wat_day: string | null; queued_for_wat_day: string | null }
 
 function sampleOutcome(row: ApplicationRow): SampleResult["result"] {
+  // Approved, waiting for the worker's job (F-QA5-01).
+  if (row.sample_state === "approved" && row.submission_state === null) return "pending"
   switch (row.submission_state) {
     case "confirmed":
       return "confirmed"

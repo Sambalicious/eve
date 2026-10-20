@@ -1,12 +1,16 @@
 import { queryOptions } from "@tanstack/react-query"
 
 import { fetchFormAnswers, fetchSamples, fetchSubmission, fetchSubmissionList, fetchSubmissionStatus, fetchSubmissionSummary } from "../api/submission-repository"
-import type { SampleState, SubmissionListView } from "./submission"
+import { isSampleSubmitting, type SampleState, type SubmissionListView } from "./submission"
 
 export const submissionQueryKey = ["submission"] as const
 
 /** While a submission runs, poll its state (design-spec Real-time updates; F2 contract gap: poll until final). */
 export const SUBMITTING_POLL_MS = 5_000
+/** Polls per cached query before it stops asking (5 min at 5 s); reloading the page starts again. */
+export const SUBMITTING_MAX_POLLS = 60
+
+const pollWhile = (submitting: boolean, updates: number) => (submitting && updates < SUBMITTING_MAX_POLLS ? SUBMITTING_POLL_MS : false)
 
 export function submissionStatusQueryOptions() {
   return queryOptions({ queryKey: [...submissionQueryKey, "status"], queryFn: fetchSubmissionStatus })
@@ -16,10 +20,8 @@ export function submissionQueryOptions(id: string) {
   return queryOptions({
     queryKey: [...submissionQueryKey, "one", id],
     queryFn: () => fetchSubmission(id),
-    refetchInterval: (query) => {
-      const state = query.state.data?.state
-      return state === "submit_claimed" || state === "submitting" ? SUBMITTING_POLL_MS : false
-    },
+    // Also an approved sample the worker hasn't picked up yet (v1.8.0 `pending`).
+    refetchInterval: (query) => pollWhile(query.state.data !== undefined && isSampleSubmitting(query.state.data), query.state.dataUpdateCount),
   })
 }
 
@@ -29,7 +31,12 @@ export function submissionListQueryOptions(view: SubmissionListView) {
 
 /** One Activation Gate tab (`GET /v1/samples?state=…`). */
 export function samplesQueryOptions(state: SampleState) {
-  return queryOptions({ queryKey: [...submissionQueryKey, "samples", state], queryFn: () => fetchSamples(state) })
+  return queryOptions({
+    queryKey: [...submissionQueryKey, "samples", state],
+    queryFn: () => fetchSamples(state),
+    // The Approved tab follows samples the worker is still submitting (v1.8.0).
+    refetchInterval: (query) => pollWhile(query.state.data?.some((row) => isSampleSubmitting(row.submission)) === true, query.state.dataUpdateCount),
+  })
 }
 
 /** Counts for Home's Needs you list and the sidebar badges. */

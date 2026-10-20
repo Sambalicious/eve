@@ -1,5 +1,5 @@
-import { screen, waitFor, within } from "@testing-library/react"
-import { describe, expect, it } from "vitest"
+import { act, screen, waitFor, within } from "@testing-library/react"
+import { describe, expect, it, vi } from "vitest"
 
 import { awaitingSample, formAnswer, rankedPosting, server, submission, submissionStatus } from "@/shared/testing"
 import { findToast } from "./career-setup-helpers"
@@ -357,5 +357,137 @@ describe("Sample review: results with new copy", () => {
     expect(await screen.findByText("Not submitted. This Job Posting breaks one of your Eligibility rules. Open its Eligibility panel to see which.")).toBeVisible()
     expect(await screen.findByRole("link", { name: "See Eligibility" })).toHaveAttribute("href", `/postings/${posting.id}`)
     expect(screen.queryByText(/violated Eligibility rule: Eligibility/)).not.toBeInTheDocument()
+  })
+})
+
+describe("Sample review: approval answered pending (v1.8.0, F-QA5-01)", () => {
+  const SUBMITTING = "Submitting…"
+  const CONFIRMED = "Submitted to Acme Payments. Confirmed by Confirmation page. 3 of 5 samples approved."
+  const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+
+  function open(sample = awaitingSample(), status = submissionStatus({ countingSamples: 2 })) {
+    const posting = rankedPosting()
+    const app = entry(sample, { jobPostingId: posting.id, company: "Acme Payments", requisitionId: "R-1042" })
+    const opened = openSubmission(`/activation/${app.app.id}`, [app], { status, workerFinishesAtOnce: false }, { postings: [posting] }, { fakeTimers: true })
+    return { ...opened, id: app.app.id }
+  }
+  async function approve(user: ReturnType<typeof openSubmission>["user"]) {
+    await user.click(await screen.findByRole("button", { name: "Approve and submit" }))
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Approve and submit" }))
+  }
+
+  it("shows Submitting… with no action bar while the worker runs, then C-SAMPLE-1 once it confirms", async () => {
+    const { user, api, id } = open()
+    await approve(user)
+    expect(await screen.findByRole("status")).toHaveTextContent(SUBMITTING)
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument())
+    expect(screen.queryByRole("button", { name: "Approve and submit" })).not.toBeInTheDocument()
+    expect(screen.getByText("Submitting")).toBeVisible()
+    await tick(2_000)
+    expect(screen.getByRole("status")).toHaveTextContent(SUBMITTING)
+    api.finishSample(id)
+    await tick(3_000)
+    expect(await screen.findByText(CONFIRMED)).toBeVisible()
+    expect(screen.queryByText(SUBMITTING)).not.toBeInTheDocument()
+  })
+
+  it("keeps polling through submit_claimed and submitting", async () => {
+    const { user, api, id } = open()
+    await approve(user)
+    await screen.findByText(SUBMITTING)
+    api.state.submissions[id] = { ...api.state.submissions[id], state: "submit_claimed" }
+    await tick(2_000)
+    api.state.submissions[id] = { ...api.state.submissions[id], state: "submitting" }
+    await tick(3_000)
+    expect(screen.getByRole("status")).toHaveTextContent(SUBMITTING)
+    api.finishSample(id)
+    await tick(4_500)
+    expect(await screen.findByText(CONFIRMED)).toBeVisible()
+  })
+
+  it.each([
+    [false, "The assistant can't submit right now, so nothing went to Acme Payments. This sample is still waiting for your review and doesn't count toward the 5. Try again later."],
+    [true, "Automation is paused, so nothing went to Acme Payments. This sample is still waiting for your review. Approve it again after you resume automation."],
+  ])("back in awaiting review (paused %s): C-SAMPLE-13, and the sample can be approved again", async (paused, text) => {
+    const { user, api, id } = open()
+    await approve(user)
+    await screen.findByText(SUBMITTING)
+    api.returnSampleToReview(id)
+    if (paused) api.state.status = { ...api.state.status, globalPaused: true }
+    await tick(2_000)
+    expect(await screen.findByText("Not sent yet.")).toBeVisible()
+    expect(screen.getByText(text)).toBeVisible()
+    expect(await screen.findByRole("button", { name: "Approve and submit" })).toBeEnabled()
+  })
+
+  it.each([
+    ["uncertain", { state: "uncertain" }, "The form was submitted but no confirmation was seen. It's now an Uncertain Submission and won't be retried."],
+    ["blocked", { state: "blocked", blockedReason: "login", blockedAt: "2026-10-20T09:15:00.000Z" }, "Not submitted. It's now a Blocked Application: Login."],
+    ["duplicate", { state: "not_submitted" }, "Not submitted. You already have an Application or existing application for requisition R-1042."],
+  ] as const)("a %s outcome from the worker shows its C-SAMPLE line", async (result, after, line) => {
+    const { user, api, id } = open()
+    api.state.nextSampleResult = () => ({ result, submission: after })
+    await approve(user)
+    await screen.findByText(SUBMITTING)
+    api.finishSample(id)
+    await tick(2_000)
+    expect(await screen.findByText(line)).toBeVisible()
+  })
+
+  it("stops after 5 minutes with a 'still submitting' line, and asks no more", async () => {
+    const { user, id } = open()
+    await approve(user)
+    await screen.findByText(SUBMITTING)
+    let gets = 0
+    server.events.on("request:start", ({ request }) => {
+      if (new URL(request.url).pathname === `/v1/applications/${id}/submission`) gets++
+    })
+    await tick(5 * 60_000)
+    expect(await screen.findByText("Still submitting. Reload this page in a few minutes to see the result.")).toBeVisible()
+    const after = gets
+    await tick(60_000)
+    server.events.removeAllListeners()
+    expect(after).toBeGreaterThan(20)
+    expect(gets).toBe(after)
+    expect(screen.queryByRole("button", { name: "Approve and submit" })).not.toBeInTheDocument()
+  })
+
+  it("stops polling when the page closes", async () => {
+    const { user, id } = open()
+    await approve(user)
+    await screen.findByText(SUBMITTING)
+    let gets = 0
+    server.events.on("request:start", ({ request }) => {
+      if (new URL(request.url).pathname === `/v1/applications/${id}/submission`) gets++
+    })
+    await user.click(within(screen.getByRole("navigation", { name: /breadcrumb/i })).getByRole("link", { name: "Activation Gate" }))
+    expect(await screen.findByRole("heading", { level: 1, name: "Activation Gate" })).toBeVisible()
+    await tick(60_000)
+    server.events.removeAllListeners()
+    expect(gets).toBe(0)
+  })
+
+  it("opening a sample the worker hasn't finished shows Submitting… and follows it", async () => {
+    const { api, id } = open(submission({ kind: "sample", sample: { state: "approved", rejectReason: null, counts: false } }))
+    expect(await screen.findByRole("status")).toHaveTextContent(SUBMITTING)
+    expect(screen.queryByRole("button", { name: "Approve and submit" })).not.toBeInTheDocument()
+    api.state.submissions[id] = { ...api.state.submissions[id], state: "confirmed", evidence: { kind: "confirmation_page", text: null, observedAt: "2026-10-20T09:15:00.000Z" }, sample: { state: "approved", rejectReason: null, counts: true } }
+    api.state.status = { ...api.state.status, countingSamples: 3 }
+    await tick(2_000)
+    expect(await screen.findByText(CONFIRMED)).toBeVisible()
+  })
+})
+
+describe("Activation Gate: Approved tab while the worker submits (v1.8.0)", () => {
+  it("an unfinished sample reads Submitting with no 'Doesn't count', and updates on the next poll", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] })
+    const pending = entry(submission({ kind: "sample", sample: { state: "approved", rejectReason: null, counts: false } }), { roleTitle: "Pending one" })
+    const { api } = openSubmission("/activation?tab=approved", [pending])
+    const panel = await screen.findByRole("tabpanel")
+    expect(await within(panel).findByText("Submitting")).toBeVisible()
+    expect(within(panel).queryByText("Doesn't count")).not.toBeInTheDocument()
+    api.state.submissions[pending.app.id] = { ...api.state.submissions[pending.app.id], state: "confirmed", sample: { state: "approved", rejectReason: null, counts: true } }
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    expect(await within(panel).findByText("Confirmed Submission")).toBeVisible()
   })
 })

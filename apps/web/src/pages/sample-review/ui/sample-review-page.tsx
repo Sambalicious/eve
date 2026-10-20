@@ -9,6 +9,7 @@ import {
   applicationName,
   applicationQueryOptions,
   ApplicationStatusBadge,
+  isSampleSubmitting,
   submissionCopy,
   submissionQueryOptions,
   submissionStatusQueryOptions,
@@ -36,10 +37,11 @@ export function SampleReviewPage() {
   const { applicationId = "" } = useParams()
   const notFoundRetry = (count: number, error: unknown) => !hasErrorCode(error, "not_found") && count < 3
   const app = useQuery({ ...applicationQueryOptions(applicationId), retry: notFoundRetry })
-  const submission = useQuery({ ...submissionQueryOptions(applicationId), retry: notFoundRetry })
+  // useReviewSample follows an unfinished sample with its own back-off, so this query doesn't poll as well.
+  const submission = useQuery({ ...submissionQueryOptions(applicationId), retry: notFoundRetry, refetchInterval: false })
   const posting = useQuery({ ...jobPostingQueryOptions(app.data?.jobPostingId ?? ""), enabled: app.data !== undefined })
   const status = useQuery(submissionStatusQueryOptions())
-  const review = useReviewSample(applicationId)
+  const review = useReviewSample(applicationId, submission.data)
   const name = app.data ? applicationName(app.data) : g.reviewSample
   useDocumentTitle(name)
 
@@ -86,7 +88,7 @@ export function SampleReviewPage() {
                 {name}
               </h1>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                {submission.data.state ? <SubmissionStatusBadge submission={submission.data} /> : <ApplicationStatusBadge state={app.data.state} />}
+                {submission.data.state || isSampleSubmitting(submission.data) ? <SubmissionStatusBadge submission={submission.data} /> : <ApplicationStatusBadge state={app.data.state} />}
                 {app.data.careerProfileVersion !== null && <span>{applicationCopy.profileVersion(app.data.careerProfileVersion)}</span>}
                 <EmployerPageLink href={app.data.applicationUrl} />
               </div>
@@ -102,7 +104,12 @@ export function SampleReviewPage() {
               </dl>
               {posting.data && posting.data.unverifiedLabels.length > 0 && <UnverifiedLabels labels={posting.data.unverifiedLabels} />}
             </header>
-            {outcome && <SampleOutcomeAlert key={review.attempt} outcome={outcome} />}
+            {outcome ? (
+              <SampleOutcomeAlert key={review.attempt} outcome={outcome} />
+            ) : (
+              review.submitting && <SampleOutcomeAlert outcome={{ title: null, line: sc.approving, countLine: null, link: null, tone: "neutral" }} />
+            )}
+            {review.stalled && <p className="text-sm text-muted-foreground">{sc.stillSubmitting}</p>}
             {isAwaiting && <MissingAnswerWarning applicationId={applicationId} />}
             {isAwaiting && <SampleActionBar review={review} company={company} />}
             {sample?.state === "rejected" && sample.rejectReason && (

@@ -1,6 +1,6 @@
 import { Minus } from "lucide-react"
 
-import { applicationName, SubmissionStatusBadge, submissionCopy, type SampleRow } from "@/entities/application"
+import { applicationName, isSampleSubmitting, SubmissionStatusBadge, submissionCopy, type SampleRow } from "@/entities/application"
 import { coveragePercent, jobPostingCopy, UnverifiedLabels } from "@/entities/job-posting"
 import { Badge } from "@/shared/ui/badge"
 import { ButtonLink } from "@/shared/ui/button-link"
@@ -17,7 +17,8 @@ export function SampleList({ tab, rows, countingSamples }: { tab: "awaiting" | "
   return (
     <ul className="flex flex-col divide-y rounded-xl border">
       {rows.map(({ application, submission, applicationSystem, match, unverifiedLabels }) => {
-        const doesntCount = tab === "approved" && submission.sample?.counts === false
+        // A sample the worker is still submitting hasn't had the chance to count yet (v1.8.0).
+        const doesntCount = tab === "approved" && submission.sample?.counts === false && !isSampleSubmitting(submission)
         const markedNotSubmitted = submission.state === "not_submitted"
         return (
           <li key={application.id} className="flex flex-col gap-2 p-4 sm:flex-row sm:items-start sm:justify-between">

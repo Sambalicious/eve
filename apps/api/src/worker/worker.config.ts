@@ -1,11 +1,11 @@
 import { z } from "zod"
 
-import { type AnthropicConfig, anthropicConfig } from "../config/env.js"
+import { type AnthropicConfig, anthropicConfig, optionalApiKeySchema } from "../config/env.js"
 
 const workerEnvSchema = z.object({
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   /** Slice 3: posting evaluation goes through ModelGateway in the worker. Optional, as in the api. */
-  ANTHROPIC_API_KEY: z.string().trim().min(1).optional(),
+  ANTHROPIC_API_KEY: optionalApiKeySchema,
   ANTHROPIC_MODEL: z.string().trim().min(1).default("claude-haiku-5-5"),
   /** Slice 5: the submission service reads Tailored Document files to upload them. */
   DOCUMENT_STORAGE_DIR: z.string().trim().min(1).default("/data/documents"),

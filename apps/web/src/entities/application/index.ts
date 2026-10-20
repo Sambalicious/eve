@@ -42,7 +42,7 @@ export type {
   SubmissionStatus,
   SubmissionSummary,
 } from "./model/submission"
-export { missingAnswerTarget, missingGateRequirements } from "./model/submission"
+export { isSampleSubmitting, missingAnswerTarget, missingGateRequirements, settledSampleResult } from "./model/submission"
 export { blockedReasonLabel, evidenceLabel, subReasonFallback, submissionCopy } from "./model/submission-copy"
 export {
   formAnswersQueryOptions,

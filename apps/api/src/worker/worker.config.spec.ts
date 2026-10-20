@@ -26,4 +26,8 @@ describe("parseWorkerConfig browser settings (ADR 0008)", () => {
   it("refuses a browser URL other than an http URL", () => {
     expect(() => parseWorkerConfig({ ...BASE, SUBMISSION_BROWSER_ENABLED: "1", SUBMISSION_BROWSER_MCP_URL: "file:///etc/passwd" })).toThrow(/SUBMISSION_BROWSER_MCP_URL/)
   })
+
+  it.each(["", "  "])("treats ANTHROPIC_API_KEY=%j as unset (F-QA5-02)", (value) => {
+    expect(parseWorkerConfig({ ...BASE, ANTHROPIC_API_KEY: value }).anthropic.apiKeyConfigured).toBe(false)
+  })
 })

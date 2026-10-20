@@ -211,6 +211,33 @@ export class SubmissionRepository {
     await this.logEvent(applicationId, "queued_posting_dropped", null, at)
   }
 
+  /** Nothing was sent for an approved sample: it waits for the Candidate's review again (C-SAMPLE-13). */
+  async returnSampleToReview(applicationId: string, at: Date): Promise<void> {
+    await this.db
+      .updateTable("application")
+      .set({ sample_state: "awaiting_review", updated_at: at })
+      .where("id", "=", applicationId)
+      .where("sample_state", "=", "approved")
+      .where("submission_state", "is", null)
+      .execute()
+  }
+
+  /**
+   * Approved samples with no submission and no job waiting in `queue` (the
+   * worker stopped before claiming). Run at worker start, before jobs are
+   * taken, so no job of this worker is running.
+   */
+  async returnLostSamplesToReview(queue: string, at: Date): Promise<number> {
+    const result = await this.db
+      .updateTable("application")
+      .set({ sample_state: "awaiting_review", updated_at: at })
+      .where("sample_state", "=", "approved")
+      .where("submission_state", "is", null)
+      .where(sql<boolean>`not exists (select 1 from pgboss.job j where j.name = ${queue} and j.singleton_key = application.id::text and j.state in ('created', 'retry'))`)
+      .executeTakeFirst()
+    return Number(result.numUpdatedRows)
+  }
+
   /** The point of no return (journey 2 step 9): committed before the backend's single submit click. */
   async markSubmitting(applicationId: string, attemptId: string, at: Date): Promise<boolean> {
     const result = await this.db

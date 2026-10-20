@@ -2,6 +2,12 @@ import { z } from "zod"
 
 const DEFAULT_PORT = 3000
 
+/**
+ * The Anthropic key is optional. Compose passes `${ANTHROPIC_API_KEY:-}`, so an
+ * unset key arrives as an empty string; blank means unset (F-QA5-02).
+ */
+export const optionalApiKeySchema = z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? undefined : value), z.string().trim().min(1).optional())
+
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   HOST: z.string().min(1).default("0.0.0.0"),
@@ -17,7 +23,7 @@ const envSchema = z.object({
   CANDIDATE_GOOGLE_SUB: z.string().min(1),
   /** Anthropic API key from the environment only (Candidate decision). Optional so the
    * dashboard still runs; drafting then fails with `ai_provider_not_configured`. */
-  ANTHROPIC_API_KEY: z.string().trim().min(1).optional(),
+  ANTHROPIC_API_KEY: optionalApiKeySchema,
   /** Cheapest current model: platform.claude.com/docs/en/about-claude/models/overview (2026-10-17). */
   ANTHROPIC_MODEL: z.string().trim().min(1).default("claude-haiku-5-5"),
   /** Directory for uploaded resumes. Created with 0700 if missing. */

@@ -129,6 +129,8 @@ export const submissionCopy = {
   sample: {
     approve: "Approve and submit",
     approving: "Submitting…",
+    /** After the page stops polling a sample the worker hasn't finished (v1.8.0). Not in design-spec.r4.md. */
+    stillSubmitting: "Still submitting. Reload this page in a few minutes to see the result.",
     reject: "Reject",
     /** C-CONFIRM-3. */
     confirmApprove: {

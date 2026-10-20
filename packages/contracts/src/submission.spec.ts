@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { formAnswerSchema, formAnswersPath, samplesPath, submissionSummarySchema } from "./index.js"
+import { formAnswerSchema, formAnswersPath, sampleResultSchema, samplesPath, submissionSummarySchema } from "./index.js"
 
 describe("v1.7.0 sample and summary schemas", () => {
   it("a redacted form answer carries no value; unknown sources are refused", () => {
@@ -18,5 +18,13 @@ describe("v1.7.0 sample and summary schemas", () => {
   it("builds the paths", () => {
     expect(samplesPath("awaiting_review")).toBe("/v1/samples?state=awaiting_review")
     expect(formAnswersPath("abc")).toBe("/v1/applications/abc/form-answers")
+  })
+})
+
+describe("v1.8.0 sample approval hand-off", () => {
+  it("a fresh approval may answer pending; unknown results are refused", () => {
+    const base = { alreadyDone: false, countingSamples: 0, gatePassedAt: null }
+    expect(sampleResultSchema.safeParse({ ...base, result: "pending" }).success).toBe(true)
+    expect(sampleResultSchema.safeParse({ ...base, result: "queued" }).success).toBe(false)
   })
 })

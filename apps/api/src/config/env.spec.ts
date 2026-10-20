@@ -52,6 +52,12 @@ describe("parseConfig", () => {
     expect(config.anthropic.readApiKey()).toBeUndefined()
   })
 
+  it.each(["", "   "])("treats ANTHROPIC_API_KEY=%j as unset, as compose passes it when the key is not set (F-QA5-02)", (value) => {
+    const config = parseConfig({ ...validEnv, ANTHROPIC_API_KEY: value })
+    expect(config.anthropic.apiKeyConfigured).toBe(false)
+    expect(config.anthropic.readApiKey()).toBeUndefined()
+  })
+
   it("never exposes the Anthropic key when the config is serialised or inspected", async () => {
     const key = "sk-ant-api03-SECRET-SENTINEL-1234567890"
     const config = parseConfig({ ...validEnv, ANTHROPIC_API_KEY: key })

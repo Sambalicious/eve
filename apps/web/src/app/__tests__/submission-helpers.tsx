@@ -1,4 +1,5 @@
 import userEvent from "@testing-library/user-event"
+import { vi } from "vitest"
 
 import {
   createCareerSetupApi,
@@ -18,17 +19,19 @@ export function entry(submission: Submission, app: Partial<ApplicationDetail> = 
   return { app: readyApplication(app), submission }
 }
 
-/** Signs in, installs the slice 2 to 5 fakes with these Applications, and opens `path`. */
+/** Signs in, installs the slice 2 to 5 fakes with these Applications, and opens `path`. `fakeTimers` fakes timers first (setup.ts restores them). */
 export function openSubmission(
   path: string,
   entries: ReturnType<typeof entry>[] = [],
   initial: Partial<Omit<SubmissionApiState, "submissions">> = {},
-  discovery: Parameters<typeof createDiscoveryApi>[0] = {}
+  discovery: Parameters<typeof createDiscoveryApi>[0] = {},
+  options: { fakeTimers?: boolean } = {}
 ) {
+  if (options.fakeTimers) vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] })
   const documents = createDocumentsApi({ applications: entries.map((e) => e.app) })
   const submissions = Object.fromEntries(entries.map((e) => [e.app.id, e.submission]))
   const api = createSubmissionApi(documents, { ...initial, submissions })
   server.use(signedInSession, ...createCareerSetupApi().handlers, ...createDiscoveryApi(discovery).handlers, ...documents.handlers, ...api.handlers)
-  const user = userEvent.setup({ delay: null })
+  const user = userEvent.setup(options.fakeTimers ? { delay: null, advanceTimers: vi.advanceTimersByTime } : { delay: null })
   return { ...renderApp(path), api, documents, user }
 }

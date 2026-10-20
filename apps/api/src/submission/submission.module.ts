@@ -8,6 +8,8 @@ import { FORM_SESSION_FACTORY, unavailableFormSessions } from "./form-session.js
 import { SampleController } from "./sample.controller.js"
 import { SampleRepository } from "./sample.repository.js"
 import { SampleService } from "./sample.service.js"
+import { SampleSubmissionQueue } from "./sample-submission-queue.js"
+import { SampleSubmissionRunner } from "./sample-submission-runner.js"
 import { SubmissionController } from "./submission.controller.js"
 import { SubmissionRepository } from "./submission.repository.js"
 import { SubmissionService } from "./submission.service.js"
@@ -16,12 +18,22 @@ import { SubmissionStateService } from "./submission-state.service.js"
 /**
  * Slice 5: submission, daily cap, duplicates, Activation Gate. The api process
  * has no browser (`unavailableFormSessions`); the worker's Playwright MCP
- * adapter replaces FORM_SESSION_FACTORY (ADR 0008).
+ * adapter replaces FORM_SESSION_FACTORY (ADR 0008). An approved sample is
+ * handed to the worker through `SampleSubmissionQueue` (F-QA5-01).
  */
 @Module({
   imports: [AiModule],
   controllers: [SubmissionController, SampleController],
-  providers: [SubmissionRepository, SubmissionService, FormAgentRunner, SubmissionStateService, SampleRepository, SampleService, { provide: FORM_SESSION_FACTORY, useValue: unavailableFormSessions }],
+  providers: [
+    SubmissionRepository,
+    SubmissionService,
+    FormAgentRunner,
+    SubmissionStateService,
+    SampleRepository,
+    SampleService,
+    SampleSubmissionQueue,
+    { provide: FORM_SESSION_FACTORY, useValue: unavailableFormSessions },
+  ],
   exports: [SubmissionService],
 })
 export class SubmissionModule {}
@@ -44,9 +56,10 @@ export class SubmissionWorkerModule {
         FormAgentRunner,
         SampleRepository,
         SampleService,
+        SampleSubmissionRunner,
         { provide: FORM_SESSION_FACTORY, useFactory: () => (browser ? createPlaywrightFormSessions(browser) : unavailableFormSessions) },
       ],
-      exports: [SubmissionService, SampleService],
+      exports: [SubmissionService, SampleService, SampleSubmissionRunner, SubmissionRepository],
     }
   }
 }

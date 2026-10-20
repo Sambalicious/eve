@@ -1,8 +1,12 @@
-import { Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common"
+import { Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common"
 
 import type { PrepareSamplesResult } from "@job-assistant/contracts"
 
+import { CLOCK, type Clock } from "../shared/clock.js"
+import { SAMPLE_SUBMISSION_QUEUE, SAMPLE_SUBMISSION_QUEUE_OPTIONS, type SampleSubmissionJob } from "../submission/sample-submission-queue.js"
+import { type SampleRunOutcome, SampleSubmissionRunner } from "../submission/sample-submission-runner.js"
 import { SampleService } from "../submission/sample.service.js"
+import { SubmissionRepository } from "../submission/submission.repository.js"
 import { type DailyRunSummary, SubmissionService } from "../submission/submission.service.js"
 import { JobQueue } from "./job-queue.js"
 
@@ -24,7 +28,10 @@ export class SubmissionJobs implements OnApplicationBootstrap {
   constructor(
     private readonly queue: JobQueue,
     private readonly submissions: SubmissionService,
-    private readonly samples: SampleService
+    private readonly samples: SampleService,
+    private readonly sampleRunner: SampleSubmissionRunner,
+    private readonly repository: SubmissionRepository,
+    @Inject(CLOCK) private readonly clock: Clock
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -35,6 +42,25 @@ export class SubmissionJobs implements OnApplicationBootstrap {
       await this.runSamples()
       await this.runSubmissions()
     })
+    // F-QA5-01: approved samples, one at a time, each attempted once.
+    await boss.createQueue(SAMPLE_SUBMISSION_QUEUE, SAMPLE_SUBMISSION_QUEUE_OPTIONS)
+    await this.recoverLostSamples()
+    await boss.work<SampleSubmissionJob>(SAMPLE_SUBMISSION_QUEUE, { batchSize: 1, localConcurrency: 1, pollingIntervalSeconds: 1 }, async ([job]) => {
+      if (job) await this.submitSample(job.data.applicationId)
+    })
+  }
+
+  /** Worker start: an approved sample whose job is gone (stopped before the claim) goes back to review. */
+  async recoverLostSamples(): Promise<number> {
+    const returned = await this.repository.returnLostSamplesToReview(SAMPLE_SUBMISSION_QUEUE, this.clock.now())
+    if (returned > 0) this.logger.warn(`Returned ${returned} approved sample(s) with no job to review`)
+    return returned
+  }
+
+  async submitSample(applicationId: string): Promise<SampleRunOutcome> {
+    const outcome = await this.sampleRunner.run(applicationId)
+    this.logger.log(`Sample ${applicationId}: ${outcome.result}${"refusal" in outcome ? ` (${outcome.refusal})` : ""}`)
+    return outcome
   }
 
   /**

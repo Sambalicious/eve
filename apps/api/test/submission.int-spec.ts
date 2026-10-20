@@ -17,6 +17,7 @@ import {
 import { sql } from "kysely"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
+import { SampleSubmissionRunner } from "../src/submission/sample-submission-runner.js"
 import { SubmissionRepository } from "../src/submission/submission.repository.js"
 import { SubmissionService } from "../src/submission/submission.service.js"
 import { Browser } from "./support/browser.js"
@@ -146,6 +147,18 @@ async function queued(company?: string) {
 }
 
 const service = () => app.get(SubmissionService)
+/**
+ * F-QA5-01: approval answers `pending` and queues the sample for the worker.
+ * Here the worker step runs in-process with the same fake form, then the
+ * result is read as a second approval would (the web polls the Submission).
+ */
+async function approveAndSubmit(id: string) {
+  const approval = sampleResultSchema.parse((await candidate.post(`/v1/applications/${id}/sample/approve`).expect(200)).body)
+  if (approval.result !== "pending") return approval
+  await new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock).run(id)
+  const after = sampleResultSchema.parse((await candidate.post(`/v1/applications/${id}/sample/approve`).expect(200)).body)
+  return after.result === "pending" ? after : { ...after, alreadyDone: false }
+}
 const row = (id: string) => database.db.selectFrom("application").selectAll().where("id", "=", id).executeTakeFirstOrThrow()
 const outbox = (id: string) => database.db.selectFrom("notification_outbox").select("kind").where("application_id", "=", id).execute()
 
@@ -329,7 +342,7 @@ describe("Activation Gate (activation-gate.feature AC 2)", () => {
       const { id } = await readyApplication(`Company ${index}`)
       await candidate.post(`/v1/applications/${id}/sample`).expect(200)
       clock.set(`2026-10-21T13:3${index}:00.000Z`)
-      const result = sampleResultSchema.parse((await candidate.post(`/v1/applications/${id}/sample/approve`).expect(200)).body)
+      const result = await approveAndSubmit(id)
       expect(result).toMatchObject({ result: "confirmed", countingSamples: index + 1 })
       expect(result.gatePassedAt).toBe(index === 4 ? "2026-10-21T13:34:00.000Z" : null)
     }
@@ -343,7 +356,7 @@ describe("Activation Gate (activation-gate.feature AC 2)", () => {
     expect(response.body.error.code).toBe("gate_requirements_unmet")
   })
 
-  it("approving the same sample twice submits it once", async () => {
+  it("approving the same sample twice queues it once and submits it once", async () => {
     const { id } = await readyApplication()
     await candidate.post(`/v1/applications/${id}/sample`).expect(200)
     const [first, second] = await Promise.all([
@@ -351,22 +364,49 @@ describe("Activation Gate (activation-gate.feature AC 2)", () => {
       candidate.post(`/v1/applications/${id}/sample/approve`),
     ])
     expect([first.status, second.status]).toEqual([200, 200])
-    expect(forms.clicks).toHaveLength(1)
     expect([first.body.alreadyDone, second.body.alreadyDone].sort()).toEqual([false, true])
+    const jobs = await sql<{ n: string }>`select count(*) as n from pgboss.job where name = 'submission.sample' and singleton_key = ${id}`.execute(database.db)
+    expect(Number(jobs.rows[0]?.n)).toBe(1)
+    const runner = new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock)
+    expect(await runner.run(id)).toEqual({ result: "confirmed" })
+    expect(await runner.run(id)).toEqual({ result: "skipped" })
+    expect(forms.clicks).toHaveLength(1)
   })
 
-  it("with no browser configured, an approval submits nothing and the sample stays awaiting review", async () => {
+  it("the api never opens a page on approval; with no browser at run time the sample returns to awaiting review", async () => {
     const { id } = await readyApplication()
     await candidate.post(`/v1/applications/${id}/sample`).expect(200)
     const original = forms.create.bind(forms)
     forms.create = () => Promise.reject(new Error("no browser"))
     try {
-      expect((await candidate.post(`/v1/applications/${id}/sample/approve`).expect(200)).body).toMatchObject({ result: "not_submitted", alreadyDone: false })
+      expect((await candidate.post(`/v1/applications/${id}/sample/approve`).expect(200)).body).toMatchObject({ result: "pending", alreadyDone: false })
+      expect(forms.opened).toBe(0)
+      expect(await new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock).run(id)).toEqual({ result: "returned_to_review", refusal: "browser_unavailable" })
     } finally {
       forms.create = original
     }
     expect(submissionSchema.parse((await candidate.get(`/v1/applications/${id}/submission`).expect(200)).body).sample).toMatchObject({ state: "awaiting_review" })
-    expect((await candidate.post(`/v1/applications/${id}/sample/approve`).expect(200)).body).toMatchObject({ result: "confirmed", alreadyDone: false })
+    expect(await approveAndSubmit(id)).toMatchObject({ result: "confirmed", alreadyDone: false })
+  })
+
+  it("paused at approval: nothing is recorded or queued and the answer is not_submitted (C-SAMPLE-13)", async () => {
+    const { id } = await readyApplication()
+    await candidate.post(`/v1/applications/${id}/sample`).expect(200)
+    await database.db.updateTable("control_state").set({ global_paused: true }).execute()
+    expect((await candidate.post(`/v1/applications/${id}/sample/approve`).expect(200)).body).toMatchObject({ result: "not_submitted", alreadyDone: false })
+    expect((await row(id)).sample_state).toBe("awaiting_review")
+    const jobs = await sql<{ n: string }>`select count(*) as n from pgboss.job where name = 'submission.sample' and singleton_key = ${id}`.execute(database.db)
+    expect(Number(jobs.rows[0]?.n)).toBe(0)
+  })
+
+  it("paused at run time: the worker sends nothing and the sample returns to awaiting review (C-SAMPLE-13)", async () => {
+    const { id } = await readyApplication()
+    await candidate.post(`/v1/applications/${id}/sample`).expect(200)
+    expect((await candidate.post(`/v1/applications/${id}/sample/approve`).expect(200)).body).toMatchObject({ result: "pending" })
+    await database.db.updateTable("control_state").set({ global_paused: true }).execute()
+    expect(await new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock).run(id)).toEqual({ result: "returned_to_review", refusal: "paused" })
+    expect((await row(id)).sample_state).toBe("awaiting_review")
+    expect(forms.opened).toBe(0)
   })
 
   it("rejecting needs a reason, stores it, and submits nothing", async () => {
@@ -389,7 +429,7 @@ describe("Activation Gate (activation-gate.feature AC 2)", () => {
     }
     if (condition === "missing Approved Answer") forms.use({ host: APPLY_HOST, controls: [...STANDARD_FORM, { ref: "q", label: "Notice period", kind: "text", required: true }] })
     await candidate.post(`/v1/applications/${id}/sample`).expect(200)
-    const body = sampleResultSchema.parse((await candidate.post(`/v1/applications/${id}/sample/approve`).expect(200)).body)
+    const body = await approveAndSubmit(id)
     expect(body).toMatchObject({ result, countingSamples: 0 })
     expect(forms.clicks).toEqual([])
   })
@@ -398,7 +438,7 @@ describe("Activation Gate (activation-gate.feature AC 2)", () => {
     forms.use({ host: APPLY_HOST, controls: STANDARD_FORM, afterSubmit: "" })
     const { id } = await readyApplication()
     await candidate.post(`/v1/applications/${id}/sample`).expect(200)
-    expect((await candidate.post(`/v1/applications/${id}/sample/approve`).expect(200)).body).toMatchObject({ result: "uncertain", countingSamples: 1 })
+    expect(await approveAndSubmit(id)).toMatchObject({ result: "uncertain", countingSamples: 1 })
     const marked = submissionSchema.parse((await candidate.post(`/v1/applications/${id}/mark-not-submitted`).expect(200)).body)
     expect(marked).toMatchObject({ state: "not_submitted", sample: { counts: false } })
   })
