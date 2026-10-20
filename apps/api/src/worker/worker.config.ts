@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import { type AnthropicConfig, anthropicConfig, optionalApiKeySchema } from "../config/env.js"
+import { type MailerConfig, parseMailerEnv } from "../notification/mailer-config.js"
 
 const workerEnvSchema = z.object({
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
@@ -19,6 +20,8 @@ const workerEnvSchema = z.object({
   SUBMISSION_FORM_AGENT_ENABLED: z.string().optional(),
   /** JSON object: application host -> reviewed extra hosts its form needs. */
   SUBMISSION_REVIEWED_HOSTS_FILE: z.string().trim().min(1).optional(),
+  /** Slice 6: the daily summary job is off unless this is exactly "1". */
+  NOTIFY_DAILY_SUMMARY_ENABLED: z.string().optional(),
 })
 
 export type BrowserConfig = Readonly<{
@@ -37,6 +40,12 @@ export type WorkerConfig = Readonly<{
   formAgentEnabled?: boolean
   /** Null: no browser, so the worker cannot submit (the default). */
   browser?: BrowserConfig | null
+  /** Slice 6. Null: no Gmail SMTP settings, so nothing is sent and outbox rows stay pending. */
+  mailer?: MailerConfig | null
+  /** Mailer env keys that were set but invalid or missing (names only, for the start-up log). */
+  mailerMissing?: readonly string[]
+  /** Off unless NOTIFY_DAILY_SUMMARY_ENABLED=1. */
+  dailySummaryEnabled?: boolean
 }>
 
 /** The worker needs the database and the Anthropic settings; it must not require dashboard OAuth secrets. */
@@ -46,8 +55,12 @@ export function parseWorkerConfig(env: Readonly<Record<string, string | undefine
     const keys = [...new Set(result.error.issues.map((issue) => issue.path.join(".")))]
     throw new Error(`Invalid or missing environment variables: ${keys.join(", ")}`)
   }
+  const mailer = parseMailerEnv(env)
   return {
     databaseUrl: result.data.DATABASE_URL,
+    mailer: mailer.config,
+    mailerMissing: mailer.missing,
+    dailySummaryEnabled: result.data.NOTIFY_DAILY_SUMMARY_ENABLED === "1",
     anthropic: anthropicConfig(result.data.ANTHROPIC_API_KEY, result.data.ANTHROPIC_MODEL),
     documentStorageDir: result.data.DOCUMENT_STORAGE_DIR,
     formAgentEnabled: result.data.SUBMISSION_FORM_AGENT_ENABLED === "1",

@@ -377,8 +377,13 @@ export class SubmissionRepository {
     })
   }
 
-  private async outbox(db: Db, applicationId: string, kind: "confirmed" | "blocked" | "uncertain", at: Date): Promise<void> {
-    await db.insertInto("notification_outbox").values({ id: randomUUID(), application_id: applicationId, kind, created_at: at, sent_at: null }).execute()
+  async outbox(db: Db, applicationId: string, kind: "confirmed" | "blocked" | "uncertain", at: Date): Promise<void> {
+    // Slice 6: one success email per Application (unique index), so a second confirmation adds no row.
+    await db
+      .insertInto("notification_outbox")
+      .values({ id: randomUUID(), application_id: applicationId, kind, created_at: at, sent_at: null, status: kind === "uncertain" ? "skipped" : "pending" })
+      .onConflict((oc) => oc.column("application_id").where("kind", "=", "confirmed").doNothing())
+      .execute()
   }
 
   get database(): Kysely<Database> {

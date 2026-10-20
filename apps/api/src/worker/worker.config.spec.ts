@@ -39,3 +39,33 @@ describe("parseWorkerConfig browser settings (ADR 0008)", () => {
     expect(parseWorkerConfig({ ...BASE, ANTHROPIC_API_KEY: value }).anthropic.apiKeyConfigured).toBe(false)
   })
 })
+
+describe("parseWorkerConfig notifications (slice 6, AC 7.5, 7.6)", () => {
+  const GMAIL = { GMAIL_SMTP_USER: "ada.okafor@gmail.com", GMAIL_SMTP_APP_PASSWORD: "abcd efgh ijkl mnop", NOTIFY_TO: "ada.okafor@gmail.com", PUBLIC_ORIGIN: "https://jobs.example.com" }
+
+  it("leaves the sender and the daily summary off by default", () => {
+    const config = parseWorkerConfig(BASE)
+    expect(config.mailer).toBeNull()
+    expect(config.mailerMissing).toEqual([])
+    expect(config.dailySummaryEnabled).toBe(false)
+  })
+
+  it.each(["0", "", "true"])("NOTIFY_DAILY_SUMMARY_ENABLED=%j keeps the daily summary off", (value) => {
+    expect(parseWorkerConfig({ ...BASE, NOTIFY_DAILY_SUMMARY_ENABLED: value }).dailySummaryEnabled).toBe(false)
+  })
+
+  it("NOTIFY_DAILY_SUMMARY_ENABLED=1 turns it on", () => {
+    expect(parseWorkerConfig({ ...BASE, NOTIFY_DAILY_SUMMARY_ENABLED: "1" }).dailySummaryEnabled).toBe(true)
+  })
+
+  it("configures the sender with every Gmail key, and a partial set names the missing key without failing the worker", () => {
+    expect(parseWorkerConfig({ ...BASE, ...GMAIL }).mailer?.user).toBe("ada.okafor@gmail.com")
+    const partial = parseWorkerConfig({ ...BASE, ...GMAIL, NOTIFY_TO: "" })
+    expect(partial.mailer).toBeNull()
+    expect(partial.mailerMissing).toEqual(["NOTIFY_TO"])
+  })
+
+  it("serialising the worker config never shows the app password", () => {
+    expect(JSON.stringify(parseWorkerConfig({ ...BASE, ...GMAIL }))).not.toMatch(/abcd ?efgh/)
+  })
+})
