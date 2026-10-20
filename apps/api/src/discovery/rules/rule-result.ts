@@ -35,10 +35,12 @@ export function sentenceAround(text: string, index: number, length: number): str
 
 /**
  * A full stop that ends an abbreviation, not a sentence (CR3B-02): dotted
- * initialisms (U.S., U.K., E.U., U.A.E.), single capitals, and common short
- * forms. The split never happens right after one of these.
+ * initialisms (U.S., U.K., E.U., U.A.E., e.g., i.e.), single capitals, and
+ * common short forms with their full stop (Inc., Ltd., Dr., etc.: CR3B-06).
+ * "No." is left out: it ends sentences ("Remote? No.") more often than it
+ * abbreviates "number". The split never happens right after one of these.
  */
-const ABBREVIATION_BEFORE = /(?:\b(?:[A-Za-z]\.){2,}|\b[A-Z]\.|\b(?:e\.g|i\.e|etc|vs|approx|incl|Inc|Ltd|Co|Corp|St|Mr|Mrs|Ms|Dr|No|Sr|Jr))$/
+const ABBREVIATION_BEFORE = /(?:\b(?:[A-Za-z]\.){2,}|\b[A-Z]\.|\b(?:etc|vs|approx|incl|Inc|Ltd|Co|Corp|St|Mr|Mrs|Ms|Dr|Sr|Jr)\.)$/
 
 /**
  * The sentences (or lines) of `text`, trimmed and without their final full

@@ -34,6 +34,17 @@ export const apiErrorCodeSchema = z.enum([
   "application_not_eligible",
   "contact_details_missing",
   "document_not_available",
+  // v1.6.0: slice 5 submission and the Activation Gate
+  "reason_empty",
+  "existing_application_company_empty",
+  "existing_application_role_empty",
+  "existing_application_url_empty",
+  "existing_application_date_empty",
+  "gate_requirements_unmet",
+  "not_a_sample",
+  "application_state_conflict",
+  "automation_incomplete_not_requeueable",
+  "posting_declined",
 ])
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>
 

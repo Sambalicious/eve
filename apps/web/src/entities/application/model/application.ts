@@ -44,6 +44,8 @@ export interface Application {
   readonly failure: DocumentFailure | null
   readonly coverLetterStatus: CoverLetterStatus
   readonly createdAt: string
+  /** Last change to the row; stands in for the "marked not submitted" date (FE5-B3). */
+  readonly updatedAt: string
 }
 
 export interface ApplicationDetail extends Application {
@@ -64,4 +66,9 @@ export interface DocumentsListRow {
 export function applicationName(app: Pick<Application, "roleTitle" | "company" | "requisitionId">): string {
   if (app.roleTitle && app.company) return `${app.roleTitle} at ${app.company}`
   return app.roleTitle ?? app.company ?? app.requisitionId
+}
+
+/** Same-origin download path of a Tailored Document (api-contract v1.5.0). */
+export function documentDownloadUrl(id: string, kind: DocumentKind, format: "pdf" | "docx"): string {
+  return `/v1/applications/${encodeURIComponent(id)}/documents/${kind === "resume" ? "resume" : "cover-letter"}.${format}`
 }

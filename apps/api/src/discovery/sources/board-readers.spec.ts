@@ -6,6 +6,7 @@ import { readEmployerBoard } from "./ats-readers.js"
 import { lookUpAtsPosting } from "./ats-lookup.js"
 import { BoardReadError, createBoardHttp } from "./board-http.js"
 import { decodeEntities, htmlToText } from "./discovered-posting.js"
+import { applyModeFor } from "../pre-filters.js"
 import { readRemoteBoard, resolveThroughAts } from "./remote-boards.js"
 
 const server = setupServer()
@@ -241,6 +242,30 @@ describe("remote boards", () => {
     expect(posting).toMatchObject({ company: "Acme", title: "Senior Frontend Engineer", attribution: { name: "We Work Remotely" }, manualOnly: false })
     expect(posting?.text).toContain("React & TypeScript")
     expect(posting?.text).toContain("Region: Anywhere in the World")
+  })
+})
+
+describe("slice 5 prework: any Greenhouse, Lever or Ashby job on Remote OK or WWR is automatic (Candidate default)", () => {
+  it("a WWR posting linking an Ashby job of a company not on the employer list resolves and is automatic", async () => {
+    server.use(
+      http.get("https://weworkremotely.com/categories/remote-front-end-programming-jobs.rss", () =>
+        HttpResponse.text(
+          `<rss><channel><item><title>Unlisted Co: Senior Frontend Engineer</title><link>https://weworkremotely.com/remote-jobs/unlisted</link><description><![CDATA[Apply at https://jobs.ashbyhq.com/unlisted-co/abc-123]]></description></item></channel></rss>`
+        )
+      ),
+      http.get("https://api.ashbyhq.com/posting-api/job-board/unlisted-co", () =>
+        HttpResponse.json({ jobs: [{ id: "abc-123", title: "Senior Frontend Engineer", jobUrl: "https://jobs.ashbyhq.com/unlisted-co/abc-123", applyUrl: "https://jobs.ashbyhq.com/unlisted-co/abc-123/application", isRemote: true }] })
+      )
+    )
+    const [posting] = await readRemoteBoard(boardHttp, "weworkremotely")
+    const resolved = await resolveThroughAts(boardHttp, posting!)
+    expect(resolved.applicationUrl).toBe("https://jobs.ashbyhq.com/unlisted-co/abc-123")
+    expect(resolved.attribution).toMatchObject({ name: "We Work Remotely" })
+    expect(applyModeFor(resolved.applicationUrl, resolved.manualOnly)).toBe("automatic")
+  })
+
+  it("an unresolved Remote OK posting stays manual", () => {
+    expect(applyModeFor("https://remoteok.com/remote-jobs/2", false)).toBe("manual")
   })
 })
 

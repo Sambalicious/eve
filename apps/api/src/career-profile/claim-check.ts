@@ -48,6 +48,8 @@
  * the Candidate sees the dropped count and can add the fact back by hand.
  */
 
+import { EVERYDAY_WORDS } from "./everyday-words.js"
+
 const MONTHS: Readonly<Record<string, number>> = {
   jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4, may: 5, jun: 6, june: 6,
   jul: 7, july: 7, aug: 8, august: 8, sep: 9, sept: 9, september: 9, oct: 10, october: 10, nov: 11,
@@ -193,13 +195,26 @@ export const DOCUMENT_CLAIM_WORDS: ReadonlySet<string> = new Set([
   "android", "ios", "flutter", "solidity", "blockchain", "ml", "ai", "tensorflow", "pytorch", "sql", "nosql",
 ])
 
-/** Claims in a fact that its quote does not support, in order of first appearance. Empty means keep. */
+/** Fragments a contraction leaves after tokenising ("it's", "I've", "don't"). */
+const CONTRACTION_FRAGMENTS = new Set(["s", "t", "d", "m", "ll", "ve", "re"])
+
+/**
+ * Claims in a fact that its quote does not support, in order of first appearance. Empty means keep.
+ *
+ * `documentWords` (Tailored Documents): DOCUMENT_CLAIM_WORDS are claims in any
+ * case, and (SEC-404, Candidate default) so is every other lower-case word
+ * that is not an everyday English word (EVERYDAY_WORDS), an opening verb, or
+ * an inflection of a word in the quote ("dashboards" for "dashboard",
+ * "serve" for "serving").
+ */
 export function factClaimsMissing(fact: string, quote: string, options: { documentWords?: boolean } = {}): string[] {
   const support = supportOf(quote)
+  const supportStems = new Set([...support].map(stem))
   const claims = tokenise(fact).filter((claim) => {
     if (!claim.isWord) return claim.value !== "1" || !claim.fromWord
     if (claim.value === "i") return false
     if (options.documentWords && DOCUMENT_CLAIM_WORDS.has(claim.value)) return true
+    if (options.documentWords && !claim.capitalised) return isUnsupportedNoun(claim.value, support, supportStems)
     if (!claim.capitalised) return false
     // At a sentence start or after a colon, only a listed opening word or a generic
     // section label ("Skills: React") is exempt (SEC-213).
@@ -207,6 +222,35 @@ export function factClaimsMissing(fact: string, quote: string, options: { docume
     return !(claim.sentenceStart && !claim.acronymLike && exemptOpener)
   })
   return missing(claims.map((claim) => claim.value), support)
+}
+
+function isUnsupportedNoun(word: string, support: ReadonlySet<string>, supportStems: ReadonlySet<string>): boolean {
+  if (support.has(word) || CONTRACTION_FRAGMENTS.has(word) || OPENING_WORDS.has(word)) return false
+  if (EVERYDAY_WORDS.has(word) || EVERYDAY_WORDS.has(stem(word)) || EVERYDAY_STEMS.has(stem(word))) return false
+  return !supportStems.has(stem(word))
+}
+
+const EVERYDAY_STEMS: ReadonlySet<string> = new Set([...EVERYDAY_WORDS].map(stem))
+
+/** A rough English stem for matching inflections: "dashboards", "handles", "handling" and "serve" lose their endings. */
+function stem(word: string): string {
+  let base = word.replace(/'s$/, "")
+  if (base.length > 4 && base.endsWith("ies")) base = `${base.slice(0, -3)}y`
+  else {
+    const ending = ["ing", "ed", "es", "s"].find((suffix) => base.endsWith(suffix) && base.length - suffix.length >= 3)
+    if (ending) base = base.slice(0, -ending.length)
+  }
+  return base.length > 3 && base.endsWith("e") ? base.slice(0, -1) : base
+}
+
+/**
+ * The numbers, months and "present" markers of `text`, in order (CR4-01). A
+ * leading "one" read as a pronoun is left out, as in `factClaimsMissing`.
+ */
+export function numbersIn(text: string): string[] {
+  return tokenise(text)
+    .filter((claim) => !claim.isWord && (claim.value !== "1" || !claim.fromWord))
+    .map((claim) => claim.value)
 }
 
 /** True when the text states a number, a count, a month or a date range in any form claim-check reads (SEC-410). */

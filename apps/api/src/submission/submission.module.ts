@@ -1,0 +1,47 @@
+import { type DynamicModule, Module } from "@nestjs/common"
+
+import { AiModule } from "../ai/ai.module.js"
+import type { BrowserConfig } from "../worker/worker.config.js"
+import { createPlaywrightFormSessions } from "./browser/create-form-sessions.js"
+import { FormAgentRunner } from "./form-agent/form-agent-runner.js"
+import { FORM_SESSION_FACTORY, unavailableFormSessions } from "./form-session.js"
+import { SubmissionController } from "./submission.controller.js"
+import { SubmissionRepository } from "./submission.repository.js"
+import { SubmissionService } from "./submission.service.js"
+import { SubmissionStateService } from "./submission-state.service.js"
+
+/**
+ * Slice 5: submission, daily cap, duplicates, Activation Gate. The api process
+ * has no browser (`unavailableFormSessions`); the worker's Playwright MCP
+ * adapter replaces FORM_SESSION_FACTORY (ADR 0008).
+ */
+@Module({
+  imports: [AiModule],
+  controllers: [SubmissionController],
+  providers: [SubmissionRepository, SubmissionService, FormAgentRunner, SubmissionStateService, { provide: FORM_SESSION_FACTORY, useValue: unavailableFormSessions }],
+  exports: [SubmissionService],
+})
+export class SubmissionModule {}
+
+/**
+ * The worker's view: the submission service only. FORM_SESSION_FACTORY is
+ * `unavailableFormSessions` unless the worker config enables the Playwright MCP
+ * browser (SUBMISSION_BROWSER_ENABLED=1, ADR 0008), so by default the worker can
+ * run the job but cannot open a browser.
+ */
+@Module({})
+export class SubmissionWorkerModule {
+  static forRoot(browser: BrowserConfig | null): DynamicModule {
+    return {
+      module: SubmissionWorkerModule,
+      imports: [AiModule],
+      providers: [
+        SubmissionRepository,
+        SubmissionService,
+        FormAgentRunner,
+        { provide: FORM_SESSION_FACTORY, useFactory: () => (browser ? createPlaywrightFormSessions(browser) : unavailableFormSessions) },
+      ],
+      exports: [SubmissionService],
+    }
+  }
+}

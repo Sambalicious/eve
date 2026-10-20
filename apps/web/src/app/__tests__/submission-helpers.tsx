@@ -1,0 +1,34 @@
+import userEvent from "@testing-library/user-event"
+
+import {
+  createCareerSetupApi,
+  createDiscoveryApi,
+  createDocumentsApi,
+  createSubmissionApi,
+  readyApplication,
+  server,
+  signedInSession,
+  type SubmissionApiState,
+} from "@/shared/testing"
+import type { ApplicationDetail, Submission } from "@job-assistant/contracts"
+import { renderApp } from "./test-app"
+
+/** One Application and its Submission for a test's store. */
+export function entry(submission: Submission, app: Partial<ApplicationDetail> = {}) {
+  return { app: readyApplication(app), submission }
+}
+
+/** Signs in, installs the slice 2 to 5 fakes with these Applications, and opens `path`. */
+export function openSubmission(
+  path: string,
+  entries: ReturnType<typeof entry>[] = [],
+  initial: Partial<Omit<SubmissionApiState, "submissions">> = {},
+  discovery: Parameters<typeof createDiscoveryApi>[0] = {}
+) {
+  const documents = createDocumentsApi({ applications: entries.map((e) => e.app) })
+  const submissions = Object.fromEntries(entries.map((e) => [e.app.id, e.submission]))
+  const api = createSubmissionApi(documents, { ...initial, submissions })
+  server.use(signedInSession, ...createCareerSetupApi().handlers, ...createDiscoveryApi(discovery).handlers, ...documents.handlers, ...api.handlers)
+  const user = userEvent.setup({ delay: null })
+  return { ...renderApp(path), api, documents, user }
+}

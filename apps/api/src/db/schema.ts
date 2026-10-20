@@ -247,6 +247,89 @@ export interface ApplicationTable {
   failure: string | null
   created_at: Date
   updated_at: Date
+  // Slice 5 (migration 0006): submission.
+  submission_state: Generated<SubmissionState | null>
+  submission_kind: Generated<"automatic" | "sample" | null>
+  attempt_id: Generated<string | null>
+  attempt_number: Generated<number>
+  submit_clicked_at: Generated<Date | null>
+  /** `date` column, read as text. */
+  submitted_wat_day: Generated<string | null>
+  confirmed_at: Generated<Date | null>
+  evidence_kind: Generated<EvidenceKind | null>
+  evidence_text: Generated<string | null>
+  captcha_after_submit: Generated<boolean>
+  blocked_reason: Generated<BlockedReason | null>
+  blocked_sub_reason: Generated<BlockedSubReason | null>
+  blocked_detail: Generated<string | null>
+  blocked_at: Generated<Date | null>
+  cover_letter_status: Generated<"not_submitted" | "uploaded" | "no_field">
+  sample_state: Generated<"awaiting_review" | "approved" | "rejected" | null>
+  sample_reject_reason: Generated<string | null>
+  sample_counts: Generated<boolean>
+  declined_reason: Generated<string | null>
+  manual_completed_at: Generated<Date | null>
+  queued_for_wat_day: Generated<string | null>
+}
+
+export type SubmissionState =
+  | "queued"
+  | "submit_claimed"
+  | "submitting"
+  | "confirmed"
+  | "uncertain"
+  | "blocked"
+  | "manual"
+  | "not_submitted"
+  | "declined"
+export type EvidenceKind = "confirmation_page" | "application_id" | "marked_confirmed"
+export type BlockedReason =
+  | "missing_approved_answer"
+  | "login"
+  | "email_verification"
+  | "captcha"
+  | "assessment"
+  | "same_company_review"
+  | "declaration"
+  | "personal_data_request"
+  | "automation_incomplete"
+export type BlockedSubReason = "budget" | "redirect" | "submit_attempt" | "value_mismatch"
+
+export interface SubmissionDayTable {
+  wat_day: string
+}
+
+export interface ExistingApplicationTable {
+  id: string
+  company: string
+  role_title: string
+  application_url: string
+  requisition_id: string | null
+  applied_on: string
+  created_at: Date
+}
+
+export interface ActivationStateTable {
+  singleton: Generated<boolean>
+  existing_applications_completed_at: Date | null
+  gate_passed_at: Date | null
+  automatic_enabled: Generated<boolean>
+}
+
+export interface SubmissionEventTable {
+  id: string
+  application_id: string | null
+  kind: string
+  detail: string | null
+  created_at: Date
+}
+
+export interface NotificationOutboxTable {
+  id: string
+  application_id: string | null
+  kind: "confirmed" | "blocked" | "uncertain"
+  created_at: Date
+  sent_at: Date | null
 }
 
 export interface TailoredDocumentTable {
@@ -284,4 +367,9 @@ export interface Database {
   candidate_contact: CandidateContactTable
   application: ApplicationTable
   tailored_document: TailoredDocumentTable
+  submission_day: SubmissionDayTable
+  existing_application: ExistingApplicationTable
+  activation_state: ActivationStateTable
+  submission_event: SubmissionEventTable
+  notification_outbox: NotificationOutboxTable
 }

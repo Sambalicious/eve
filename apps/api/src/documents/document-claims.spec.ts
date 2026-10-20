@@ -336,3 +336,51 @@ describe("repair: natural sentence openers in cover-letter body lines (F-QA4-07)
     expect(validateDocument(letter(text, [factId]), QA_FACTS, TB)).toMatchObject({ ok: false, reason: "unsupported_claim", unsupported })
   })
 })
+
+// SEC-404 + CR4-01 (slice 5 prework, Candidate default): every noun in a line
+// must appear in its cited facts apart from everyday English words, and the
+// line's numbers must all come, in order, from one cited fact.
+describe("SEC-404: lower-case nouns must come from the cited facts", () => {
+  it.each([
+    ["Built the merchant dashboard in elixir.", ["F1"], ["elixir"]],
+    ["Built a dashboard with webassembly and grpc.", ["F1"], ["webassembly", "grpc"]],
+    ["Built a merchant dashboard at google.", ["F1"], ["google"]],
+    ["Built dashboards for stripe and meta.", ["F1"], ["stripe", "meta"]],
+    ["Mentored 6 junior developers in blockchain.", ["F3"], ["blockchain"]],
+    ["Mentored 6 junior developers in kotlinx and ktor.", ["F3"], ["kotlinx", "ktor"]],
+  ])("blocked: %s", (line, ids, unsupported) => {
+    expect(validateDocument(resume(line, ids), FACTS)).toMatchObject({ ok: false, reason: "unsupported_claim", unsupported })
+  })
+
+  it.each([
+    ["Built a merchant dashboard from scratch.", ["F1"]],
+    ["Shipped the merchant dashboards to production.", ["F1"]],
+    ["Mentoring junior developers is part of how I work.", ["F3"]],
+    ["I really enjoy building products from scratch with my team.", ["F1"]],
+  ])("passes: %s", (line, ids) => {
+    expect(validateDocument(resume(line, ids), FACTS)).toEqual({ ok: true })
+  })
+})
+
+describe("CR4-01: numbers come in order from one cited fact", () => {
+  it.each([
+    ["Cut release cycle from 3 weeks to 2 days", ["F4"]],
+    ["Cut release cycle from 6 weeks to 3 days", ["F3", "F4"]],
+    ["Mentored 3 junior developers in 2 weeks", ["F3", "F4"]],
+  ])("blocked: %s", (line, ids) => {
+    expect(validateDocument(resume(line, ids), FACTS)).toMatchObject({ ok: false, reason: "unsupported_claim" })
+  })
+
+  it.each([
+    ["Cut the release cycle from 2 weeks to 3 days.", ["F4"]],
+    ["Cut the release cycle to 3 days.", ["F4"]],
+    ["Cut the release cycle to 3 days and mentored junior developers.", ["F3", "F4"]],
+    ["Mentored 6 junior developers.", ["F3", "F4"]],
+    // Each clause takes its numbers from one fact (deviation from the whole-line reading, see backend report).
+    ["Mentored 6 junior developers and cut release cycle from 2 weeks to 3 days", ["F3", "F4"]],
+    ["I cut our release cycle from 2 weeks to 3 days and mentored 6 junior developers.", ["F3", "F4"]],
+    ["As a Senior Frontend Engineer at Brightwave Ltd from 2021 to 2024, I cut our release cycle from 2 weeks to 3 days.", ["F2", "F4"]],
+  ])("passes: %s", (line, ids) => {
+    expect(validateDocument(resume(line, ids), FACTS)).toEqual({ ok: true })
+  })
+})

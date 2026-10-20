@@ -1,0 +1,193 @@
+import { describe, expect, it } from "vitest"
+
+import { type AnswerSources, type FormField, agentCatalog, assignAnswers, catalogValue, planAnswers } from "./answer-assignment.js"
+
+const SOURCES: AnswerSources = {
+  fullName: "Ada Okafor",
+  contactLines: ["Lagos, Nigeria", "ada@example.com", "+234 800 000 0000"],
+  workAuthorization: "none outside Nigeria",
+  answers: [
+    { group: "sensitive", topic: "veteran_status", skill: null, question: null, value: "I am not a veteran" },
+    { group: "standard", topic: "notice_period", skill: null, question: null, value: "4 weeks" },
+    { group: "standard", topic: "skill_years", skill: "React", question: null, value: "7" },
+    { group: "custom", topic: null, skill: null, question: "Why do you want to work at Northwind Health?", value: "I want to build patient-facing tools that ship weekly." },
+  ],
+  grossSalaryPolicy: { amount: "48000.00", currency: "USD", period: "year" },
+  currentSalary: null,
+}
+
+const field = (label: string, extra: Partial<FormField> = {}): FormField => ({ ref: "f1", label, kind: "text", required: true, ...extra })
+const answerTo = (label: string, sources: AnswerSources = SOURCES) => {
+  const result = assignAnswers([field(label)], sources)
+  return result.block ?? result.answers[0]
+}
+
+describe("location, work authorization and sponsorship (AC 6.11, submission.feature)", () => {
+  it.each([
+    ["Where are you currently located?", "Lagos, Nigeria"],
+    ["Are you authorized to work in the United Kingdom?", "No"],
+    ["Will you now or in the future require visa sponsorship?", "Yes"],
+    ["Do you require sponsorship to work in Germany?", "Yes"],
+    ["Are you legally authorized to work in Nigeria?", "Yes"],
+  ])("%s -> %s", (label, value) => {
+    expect(answerTo(label)).toMatchObject({ kind: "value", value })
+  })
+})
+
+describe("identity and contact from settings", () => {
+  it.each([
+    ["First name", "Ada"],
+    ["Last name", "Okafor"],
+    ["Full name", "Ada Okafor"],
+    ["Email", "ada@example.com"],
+    ["Phone", "+234 800 000 0000"],
+  ])("%s -> %s", (label, value) => {
+    expect(answerTo(label)).toMatchObject({ value })
+  })
+})
+
+describe("sensitive and salary questions (AC 6.8 to 6.10)", () => {
+  it("a sensitive question is answered from its Approved Answer", () => {
+    expect(answerTo("Veteran status")).toMatchObject({ value: "I am not a veteran" })
+  })
+
+  it.each(["Gender identity", "Do you have a disability?", "Are you a protected veteran?"])("no Approved Answer for %s blocks, even voluntary", (label) => {
+    const sources = { ...SOURCES, answers: SOURCES.answers.filter((answer) => answer.group !== "sensitive") }
+    const result = assignAnswers([field(label, { required: false })], sources)
+    expect(result.block).toEqual({
+      reason: "missing_approved_answer",
+      field: label,
+      detail: `The form asks a sensitive question, "${label}", and you have no Approved Answer for it. Nothing was inferred.`,
+    })
+  })
+
+  it("current salary only from an explicitly approved answer", () => {
+    expect(answerTo("What is your current salary?")).toMatchObject({
+      reason: "missing_approved_answer",
+      detail: "The form asks for your current salary and you haven't approved a current-salary answer.",
+    })
+    expect(answerTo("What is your current salary?", { ...SOURCES, currentSalary: { amount: "3000", currency: "USD", period: "month" } })).toMatchObject({
+      value: "USD 3,000 per month gross",
+    })
+  })
+
+  it("gross salary within the policy is answered from the policy", () => {
+    expect(answerTo("Expected annual gross salary (USD)")).toMatchObject({ value: "USD 48,000 per year" })
+  })
+
+  it("gross salary outside the policy blocks", () => {
+    expect(answerTo("Expected monthly salary in EUR, including bonus")).toMatchObject({
+      reason: "missing_approved_answer",
+      detail: 'The form asks "Expected monthly salary in EUR, including bonus", which your gross-salary policy doesn\'t cover.',
+    })
+  })
+})
+
+describe("missing answers, custom questions, personal data, declarations, assessments", () => {
+  it("a required question with no Approved Answer blocks with the C-BLOCK-1 detail", () => {
+    expect(answerTo("How many years of Vue.js experience do you have?")).toEqual({
+      reason: "missing_approved_answer",
+      field: "How many years of Vue.js experience do you have?",
+      detail: 'The form asks "How many years of Vue.js experience do you have?" and you have no Approved Answer for it. Nothing was guessed.',
+    })
+  })
+
+  it("a skill-years question with its Approved Answer is answered", () => {
+    expect(answerTo("How many years of React experience do you have?")).toMatchObject({ value: "7" })
+  })
+
+  it("a custom question is answered only from its custom Approved Answer", () => {
+    expect(answerTo("Why do you want to work at  northwind health?")).toMatchObject({ value: "I want to build patient-facing tools that ship weekly." })
+    expect(answerTo("What is your favourite design system and why?")).toMatchObject({ reason: "missing_approved_answer" })
+    expect(answerTo("Describe a project you are proud of.")).toMatchObject({ reason: "missing_approved_answer" })
+  })
+
+  it("an optional question with no answer is left empty", () => {
+    const result = assignAnswers([field("Notice period"), field("Anything else?", { ref: "f2", required: false })], SOURCES)
+    expect(result.block).toBeNull()
+    expect(result.answers).toEqual([{ ref: "f1", kind: "value", value: "4 weeks" }])
+  })
+
+  it.each(["Bank account number for salary payments", "National Identification Number (NIN)", "Bank Verification Number (BVN)"])(
+    "%s blocks as a personal data request",
+    (label) => {
+      expect(answerTo(label)).toEqual({
+        reason: "personal_data_request",
+        field: label,
+        detail: `The form asks for "${label}", which a job application doesn't need. Nothing was entered.`,
+      })
+    }
+  )
+
+  it("a declaration and an assessment block", () => {
+    expect(answerTo("I certify the information above is true and sign below")).toMatchObject({ reason: "declaration" })
+    expect(answerTo("Complete this 60-minute React exercise")).toMatchObject({ reason: "assessment" })
+  })
+
+  it("the first blocking field stops assignment", () => {
+    const result = assignAnswers([field("Email"), field("Bank Verification Number (BVN)", { ref: "f2" }), field("Notice period", { ref: "f3" })], SOURCES)
+    expect(result.block?.reason).toBe("personal_data_request")
+  })
+})
+
+describe("documents (AC 5.5)", () => {
+  it("resume and cover letter file inputs get their documents; the cover letter flag follows the form", () => {
+    const withLetter = assignAnswers([field("Resume/CV", { kind: "file" }), field("Cover Letter", { ref: "f2", kind: "file", required: false })], SOURCES)
+    expect(withLetter.answers).toEqual([
+      { ref: "f1", kind: "document", document: "resume" },
+      { ref: "f2", kind: "document", document: "cover_letter" },
+    ])
+    expect(withLetter.coverLetterField).toBe(true)
+    expect(assignAnswers([field("Resume", { kind: "file" })], SOURCES).coverLetterField).toBe(false)
+  })
+})
+
+describe("deterministic-first plan (architecture r1 journey 2 steps 4, 6, 7)", () => {
+  it("free questions with no Approved Answer become agent leftovers; code-answered fields are filled by code", () => {
+    const plan = planAnswers([field("Email"), field("Why do you want to join Acme Payments?", { ref: "f2", kind: "textarea" }), field("Notice period", { ref: "f3" })], { ...SOURCES, answers: [] })
+    expect(plan.block).toBeNull()
+    expect(plan.answers).toEqual([{ ref: "f1", kind: "value", value: "ada@example.com" }])
+    expect(plan.leftovers.map((item) => item.field.ref)).toEqual(["f2", "f3"])
+    expect(plan.leftovers[0]?.block.reason).toBe("missing_approved_answer")
+  })
+
+  it.each([
+    ["Gender identity", "missing_approved_answer"],
+    ["What is your current salary?", "missing_approved_answer"],
+    ["Bank Verification Number (BVN)", "personal_data_request"],
+    ["I certify the information above is true and sign below", "declaration"],
+  ])("'%s' never goes to the agent: it is a hard block (%s)", (label, reason) => {
+    const plan = planAnswers([field(label)], { ...SOURCES, answers: [] })
+    expect(plan.leftovers).toEqual([])
+    expect(plan.block?.reason).toBe(reason)
+  })
+
+  it("optional unanswered questions are skipped, not sent to the agent", () => {
+    expect(planAnswers([field("Anything else?", { required: false })], SOURCES).leftovers).toEqual([])
+  })
+
+  it("assignAnswers still blocks on the first leftover (no agent)", () => {
+    expect(assignAnswers([field("Why us?"), field("BVN number", { ref: "f2" })], { ...SOURCES, answers: [] }).block?.field).toBe("Why us?")
+  })
+
+  it("the agent catalog lists standard, skill and custom answers by backend key with no values", () => {
+    const catalog = agentCatalog({ ...SOURCES, answers: [...SOURCES.answers, { group: "standard", topic: "profile_links", skill: null, question: null, value: "https://github.com/ada-okafor" }] })
+    expect(catalog.map((entry) => entry.key)).toEqual(["A2", "A3", "A4", "A5"])
+    expect(catalog.map((entry) => entry.description)).toEqual([
+      "Standard answer: notice period",
+      "Years of experience with React",
+      'Custom answer to "Why do you want to work at Northwind Health?"',
+      "Standard answer: profile links",
+    ])
+    expect(JSON.stringify(catalog)).not.toContain("github.com")
+    expect(JSON.stringify(catalog)).not.toContain("4 weeks")
+  })
+})
+
+describe("catalogValue", () => {
+  it("returns the value behind a key, and null for sensitive or unknown keys", () => {
+    expect(catalogValue(SOURCES, "A2")).toBe("4 weeks")
+    expect(catalogValue(SOURCES, "A1")).toBeNull()
+    expect(catalogValue(SOURCES, "A99")).toBeNull()
+  })
+})

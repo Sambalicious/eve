@@ -1,0 +1,48 @@
+import { Ban, CalendarClock, CircleCheck, CircleQuestionMark, CircleSlash, Hand, LoaderCircle, RotateCcw, ShieldAlert, UserRound } from "lucide-react"
+
+import { Badge } from "@/shared/ui/badge"
+import { submissionCopy } from "../model/submission-copy"
+import type { Submission } from "../model/submission"
+
+const spin = "animate-spin motion-reduce:animate-none"
+
+/**
+ * Status badge for an Application in submission (design-spec.r4.md, status
+ * vocabulary): icon plus text. Null when the Application hasn't entered
+ * submission, so the document badge shows instead.
+ */
+export function SubmissionStatusBadge({ submission }: { submission: Submission }) {
+  const s = submissionCopy.status
+  switch (submission.state) {
+    case null:
+      return null
+    case "confirmed":
+      return <Badge variant="success"><CircleCheck aria-hidden="true" />{s.confirmed}</Badge>
+    case "uncertain":
+      return <Badge variant="warning"><CircleQuestionMark aria-hidden="true" />{s.uncertain}</Badge>
+    case "blocked":
+      return submission.blocked?.reason === "same_company_review" ? (
+        <Badge variant="warning"><Hand aria-hidden="true" />{s.held}</Badge>
+      ) : (
+        <Badge variant="destructive"><Hand aria-hidden="true" />{s.blocked}</Badge>
+      )
+    case "manual":
+      return <Badge variant="secondary"><UserRound aria-hidden="true" />{s.manual}</Badge>
+    case "not_submitted":
+      return <Badge variant="outline"><CircleSlash aria-hidden="true" />{s.notSubmitted}</Badge>
+    case "declined":
+      return <Badge variant="outline"><Ban aria-hidden="true" />{s.declined}</Badge>
+    case "submit_claimed":
+    case "submitting":
+      return <Badge variant="info"><LoaderCircle aria-hidden="true" className={spin} />{s.submitting}</Badge>
+    case "queued":
+      if (submission.queuedForWatDay) return <Badge variant="info"><CalendarClock aria-hidden="true" />{s.queuedForTomorrow}</Badge>
+      if (submission.attemptNumber >= 1) return <Badge variant="info"><RotateCcw aria-hidden="true" />{s.queuedAgain}</Badge>
+      return <Badge variant="info"><RotateCcw aria-hidden="true" />{s.queued}</Badge>
+  }
+}
+
+/** "CAPTCHA after submit" (warning, ShieldAlert) next to an Uncertain Submission's status. */
+export function CaptchaAfterSubmitBadge() {
+  return <Badge variant="warning"><ShieldAlert aria-hidden="true" />{submissionCopy.status.captchaAfterSubmit}</Badge>
+}

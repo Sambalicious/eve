@@ -2,6 +2,9 @@
 import * as React from "react"
 import {
   BriefcaseBusiness,
+  CircleQuestionMark,
+  Hand,
+  ListChecks,
   FileText,
   LayoutDashboard,
   MessageSquareText,
@@ -14,6 +17,7 @@ import { Link } from "react-router-dom"
 import { Logo } from "@/shared/ui/logo"
 
 import { useCareerProfileBadge } from "../model/use-career-profile-badge"
+import { useNeedsYouBadges } from "../model/use-needs-you-badges"
 import { NavMain, type NavItem } from "./nav-main"
 import { NavUser } from "./nav-user"
 import {
@@ -39,10 +43,19 @@ const user = {
  */
 function useNavGroups(): { label: string; items: NavItem[] }[] {
   const careerProfileBadge = useCareerProfileBadge()
+  const needsYou = useNeedsYouBadges()
   return [
     {
       label: "Overview",
       items: [{ title: "Home", url: "/dashboard", icon: LayoutDashboard }],
+    },
+    {
+      label: "Needs you",
+      items: [
+        { title: "Activation Gate", url: "/activation", icon: ListChecks, badge: needsYou.samples },
+        { title: "Blocked Applications", url: "/blocked", icon: Hand, badge: needsYou.blocked },
+        { title: "Uncertain Submissions", url: "/uncertain", icon: CircleQuestionMark, badge: needsYou.uncertain },
+      ],
     },
     {
       label: "Work",

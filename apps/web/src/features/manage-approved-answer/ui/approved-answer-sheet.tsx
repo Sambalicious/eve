@@ -40,6 +40,8 @@ interface ApprovedAnswerSheetProps {
   answers: readonly ApprovedAnswer[]
   /** Switches the sheet to editing `answer` (C-ANS-6 "Edit it"). */
   onEditExisting: (answer: ApprovedAnswer) => void
+  /** Called after a successful save, before the sheet closes. */
+  onSaved?: () => void
 }
 
 const GROUP_TITLES = { standard: "Standard", sensitive: "Sensitive", custom: "Custom questions" } as const
@@ -71,6 +73,7 @@ function AnswerForm({
   answeredSensitiveTopics,
   answers,
   onEditExisting,
+  onSaved,
 }: Omit<ApprovedAnswerSheetProps, "mode"> & { mode: AnswerSheetMode }) {
   const standardOptions = (Object.keys(STANDARD_TOPIC_LABELS) as StandardTopic[]).filter(
     (topic) => topic === "skill_years" || !answeredStandardTopics.includes(topic)
@@ -86,7 +89,10 @@ function AnswerForm({
   const [errors, setErrors] = useState<AnswerFormErrors>({})
   const formRef = useRef<HTMLFormElement>(null)
   const { save, isSaving } = useSaveApprovedAnswer({
-    onSaved: onClose,
+    onSaved: () => {
+      onSaved?.()
+      onClose()
+    },
     onFieldErrors: (fieldErrors) => {
       setErrors(fieldErrors)
       focusFirstInvalid(formRef.current)

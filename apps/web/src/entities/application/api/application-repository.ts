@@ -56,7 +56,7 @@ export async function fetchDocumentBlob(url: string): Promise<Blob> {
   return response.blob()
 }
 
-function toApplication(body: ApplicationSummary): Application {
+export function toApplication(body: ApplicationSummary): Application {
   return {
     id: body.id,
     jobPostingId: body.jobPostingId,
@@ -70,6 +70,7 @@ function toApplication(body: ApplicationSummary): Application {
     failure: body.failure,
     coverLetterStatus: body.coverLetterStatus,
     createdAt: body.createdAt,
+    updatedAt: body.updatedAt,
   }
 }
 

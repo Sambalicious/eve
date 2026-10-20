@@ -1,0 +1,63 @@
+# Slice 5 browser test overlay (project ja-s05-backend). Use only with
+# docker/test/run-submission-browser-test.sh. Adds the fake ATS fixture server and
+# a one-shot check runner; makes egress-out internal so nothing leaves the host;
+# tags the image ja-s05-backend-api:test so job-assistant-api:local is untouched.
+services:
+  provision-roles:
+    image: ja-s05-backend-api:test
+  migrate:
+    image: ja-s05-backend-api:test
+  api:
+    image: ja-s05-backend-api:test
+  worker:
+    image: ja-s05-backend-api:test
+  submission-volumes:
+    image: ja-s05-backend-api:test
+
+  fake-ats:
+    image: node:22-bookworm-slim
+    command: ["node", "/srv/server.mjs"]
+    user: "1000:1000"
+    environment:
+      PORT: "80"
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
+    volumes:
+      - ./docker/fake-ats/server.mjs:/srv/server.mjs:ro
+    networks:
+      egress-out:
+        aliases:
+          - boards.greenhouse.fixture.test
+          - jobs.lever.fixture.test
+          - jobs.ashbyhq.fixture.test
+          - collect.fixture.test
+
+  egress:
+    depends_on:
+      fake-ats:
+        condition: service_started
+
+  submission-check:
+    image: ja-s05-backend-api:test
+    command: ["node", "/app/check/submission-check.mjs"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?set in env file}
+    volumes:
+      - ./docker/test/submission-check.mjs:/app/check/submission-check.mjs:ro
+      - submission-uploads:/data/uploads
+      - egress-allowlist:/data/egress
+    tmpfs:
+      - /tmp/documents:uid=1000,gid=1000,mode=0700
+    networks: [default, browser-net]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      browser:
+        condition: service_started
+      egress:
+        condition: service_started
+    restart: "no"
+
+networks:
+  egress-out:
+    internal: true

@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { anthropicConfig } from "../src/config/env.js"
 import { CLOCK } from "../src/shared/clock.js"
 import { DISCOVERY_CRON, DISCOVERY_DAILY_QUEUE, DiscoveryJobs, EVALUATE_POSTING_QUEUE } from "../src/worker/discovery-jobs.js"
+import { SUBMISSION_DAILY_QUEUE, SubmissionJobs } from "../src/worker/submission-jobs.js"
 import { WorkerHeartbeat } from "../src/worker/worker-heartbeat.js"
 import { WorkerModule } from "../src/worker/worker.module.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
@@ -25,7 +26,7 @@ beforeAll(async () => {
   })
   database = await startMigratedDatabase()
   const moduleRef = await Test.createTestingModule({
-    imports: [WorkerModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5") })],
+    imports: [WorkerModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), documentStorageDir: "/nonexistent-document-dir" })],
   })
     .overrideProvider(WorkerHeartbeat)
     .useValue({ onApplicationBootstrap: () => undefined, onApplicationShutdown: () => undefined })
@@ -60,5 +61,14 @@ describe("worker discovery jobs (AC 3.1, 3.2)", () => {
     await worker.get(DiscoveryJobs).runDiscovery()
     expect(outbound).toEqual([])
     expect(await database.db.selectFrom("job_posting").select("id").execute()).toEqual([])
+  })
+})
+
+describe("worker submission job (slice 5, ADR 0005)", () => {
+  it("registers the submission queue with retries off, and the job submits nothing before the gate", async () => {
+    const queue = await sql<{ name: string; policy: string; retry_limit: number }>`
+      select name, policy, retry_limit from pgboss.queue where name = ${SUBMISSION_DAILY_QUEUE}`.execute(database.db)
+    expect(queue.rows).toEqual([{ name: SUBMISSION_DAILY_QUEUE, policy: "singleton", retry_limit: 0 }])
+    expect(await worker.get(SubmissionJobs).runSubmissions()).toEqual({ submitted: 0, carriedOver: 0, stoppedBy: "gate_not_passed" })
   })
 })

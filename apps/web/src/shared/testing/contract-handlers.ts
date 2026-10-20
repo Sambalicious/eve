@@ -12,6 +12,7 @@ import { http, HttpResponse } from "msw"
 import { freshInstallationHandlers } from "./career-setup-api"
 import { freshDiscoveryHandlers } from "./discovery-api"
 import { freshDocumentsHandlers } from "./documents-api"
+import { freshSubmissionHandlers } from "./submission-api"
 
 /** A CSRF token shaped like the contract's: base64url, 43 characters. */
 export const TEST_CSRF_TOKEN = "dGVzdC1jc3JmLXRva2VuLWZvci12aXRlc3QtcnVucy0"
@@ -46,6 +47,16 @@ const ERROR_MESSAGES = {
   application_not_eligible: "Only a ranked Job Posting with a strong Match can become an Application.",
   contact_details_missing: "Add your name to your contact details before generating documents.",
   document_not_available: "This document isn't available.",
+  reason_empty: "Enter a reason.",
+  existing_application_company_empty: "Enter the company.",
+  existing_application_role_empty: "Enter the role.",
+  existing_application_url_empty: "Enter the employer application URL.",
+  existing_application_date_empty: "Enter the date you applied.",
+  gate_requirements_unmet: "Automatic submission can't be turned on yet.",
+  not_a_sample: "This Application isn't an Activation Gate sample awaiting review.",
+  application_state_conflict: "This Application can't do that in its current state.",
+  automation_incomplete_not_requeueable: "This Application can't go back to automatic submission. The assistant couldn't complete this form, so it won't try again. Apply yourself with the prepared documents, then mark it completed manually.",
+  posting_declined: "You declined this posting, so it can't be approved.",
 } as const satisfies Record<ApiErrorCode, string>
 
 const ERROR_STATUS = {
@@ -76,6 +87,16 @@ const ERROR_STATUS = {
   application_not_eligible: 409,
   contact_details_missing: 409,
   document_not_available: 404,
+  reason_empty: 422,
+  existing_application_company_empty: 422,
+  existing_application_role_empty: 422,
+  existing_application_url_empty: 422,
+  existing_application_date_empty: 422,
+  gate_requirements_unmet: 409,
+  not_a_sample: 409,
+  application_state_conflict: 409,
+  automation_incomplete_not_requeueable: 409,
+  posting_declined: 409,
 } as const satisfies Record<ApiErrorCode, number>
 
 /** The contract error envelope. `reason` is only valid with `resume_unreadable` (v1.3.0). */
@@ -110,4 +131,4 @@ export const logoutEndpoint = http.post(LOGOUT_PATH, ({ request }) => {
  * Default handlers: an unauthenticated browser, as on first visit. Slice 2
  * reads answer as a new installation once a test signs in.
  */
-export const defaultHandlers = [noSession, logoutEndpoint, ...freshInstallationHandlers, ...freshDiscoveryHandlers, ...freshDocumentsHandlers]
+export const defaultHandlers = [noSession, logoutEndpoint, ...freshInstallationHandlers, ...freshDiscoveryHandlers, ...freshDocumentsHandlers, ...freshSubmissionHandlers]

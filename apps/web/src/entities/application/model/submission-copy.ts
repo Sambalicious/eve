@@ -1,0 +1,288 @@
+import { formatWatDate, formatWatDateTime } from "@/shared/lib/format-wat"
+import type { BlockedReason, BlockedSubReason, EvidenceKind, GateRequirement } from "./submission"
+
+/** "1 more sample Application" / "{n} more sample Applications" (C-GATE-3, C-CONFIRM-8s). */
+const moreSamples = (n: number) => (n === 1 ? "1 more sample Application" : `${n} more sample Applications`)
+
+/** "a", "a and b", "a, b and c" (C-GATE-3). */
+function joinList(items: readonly string[]): string {
+  if (items.length <= 1) return items.join("")
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`
+}
+
+/** Reason labels (design-spec.r4.md, Blocked Applications table and status vocabulary). */
+export const blockedReasonLabel: Record<BlockedReason, string> = {
+  missing_approved_answer: "Missing Approved Answer",
+  login: "Login",
+  email_verification: "Email verification",
+  captcha: "CAPTCHA",
+  assessment: "Assessment",
+  same_company_review: "Same-company review",
+  declaration: "Declaration",
+  personal_data_request: "Personal data request",
+  automation_incomplete: "Automation couldn't complete the form",
+}
+
+/** C-BLOCK-10a to C-BLOCK-10d, fallback forms (the backend's detail line names the host or field when it knows them). */
+export const subReasonFallback: Record<BlockedSubReason, string> = {
+  budget: "It used up its time or effort limit for this form before every field was filled.",
+  redirect: "The form sent the browser away from the employer's application site.",
+  submit_attempt: "Something on the page tried to submit the form early. The assistant stopped it.",
+  value_mismatch: "A field didn't hold the value the assistant set, so it didn't submit.",
+}
+
+/** Evidence card labels (r4). */
+export const evidenceLabel: Record<EvidenceKind, string> = {
+  confirmation_page: "Confirmation page",
+  application_id: "Application ID",
+  marked_confirmed: "Marked confirmed by you",
+}
+
+/** Copy from design-spec.r4.md (F2, F6, Activation Gate, Today's cap, Blocked and Uncertain catalogues). Exact strings. */
+export const submissionCopy = {
+  status: {
+    confirmed: "Confirmed Submission",
+    uncertain: "Uncertain Submission",
+    blocked: "Blocked Application",
+    manual: "Manual Application",
+    notSubmitted: "Not submitted",
+    queuedAgain: "Queued again",
+    queuedForTomorrow: "Queued for tomorrow",
+    submitting: "Submitting",
+    declined: "Declined",
+    held: "Held for your review",
+    doesntCount: "Doesn't count",
+    captchaAfterSubmit: "CAPTCHA after submit",
+    sample: "Sample",
+    // OPEN[designer] FE5-1: the status vocabulary has no badge for a first-attempt queued Application. Used "Queued".
+    queued: "Queued",
+  },
+  /** "How it was sent" (F9 column; plain text). */
+  howSent: { automatic: "Automatic", sample: "Approved sample", manual: "Manual" },
+  gate: {
+    title: "Activation Gate",
+    navTitle: "Activation Gate",
+    progress: (n: number) => `${n} of 5 samples approved`,
+    rows: { careerProfile: "Career Profile approved", existingApplications: "Existing applications marked complete", samples: "5 samples approved" },
+    /** C-GATE-1. */
+    before:
+      "Automatic submission stays off until you approve your Career Profile, mark existing applications complete, and approve 5 sample Applications.",
+    /** C-GATE-2. */
+    passed: (at: string) => `Activation Gate passed on ${formatWatDateTime(at)}. You can turn on automatic submission.`,
+    /** C-GATE-3. */
+    refused: (missing: readonly GateRequirement[]) =>
+      `Automatic submission can't be turned on yet. Still needed: ${joinList(
+        missing.map((r) =>
+          r.kind === "career_profile"
+            ? "approve your Career Profile"
+            : r.kind === "existing_applications"
+              ? "mark existing applications complete"
+              : `approve ${moreSamples(r.missing)}`
+        )
+      )}.`,
+    /** C-GATE-4. */
+    on: "The assistant submits up to 5 Applications per WAT day. Pause any time.",
+    /** C-GATE-5. */
+    help: "Only approved samples that reach a Confirmed or Uncertain Submission count. A sample that ends ineligible, duplicate or blocked doesn't count toward the 5.",
+    turnOn: "Turn on automatic submission",
+    isOn: "Automatic submission is on",
+    isOff: "Automatic submission is off",
+    paused: "Paused",
+    /** C-CONFIRM-4. */
+    confirmOn: {
+      title: "Turn on automatic submission?",
+      body: "The assistant will submit up to 5 Applications a day to eligible, strong-Match Job Postings without asking you first. You can pause it any time.",
+      confirm: "Turn on",
+    },
+    tabs: { awaiting: "Awaiting review", approved: "Approved", rejected: "Rejected" },
+    reviewSample: "Review sample",
+    /** C-EMPTY-1. */
+    empty: {
+      title: "No samples yet",
+      text: "The assistant prepares samples from eligible Job Postings once your Career Profile is approved and a Job Source is enabled or you paste a link.",
+      action: "Go to Career Profile",
+    },
+    // OPEN[designer] FE5-2: no empty copy for the Approved and Rejected tabs. Used these.
+    emptyTab: { approved: "No approved samples yet.", rejected: "No rejected samples." },
+  },
+  sample: {
+    approve: "Approve and submit",
+    approving: "Submitting…",
+    reject: "Reject",
+    /** C-CONFIRM-3. */
+    confirmApprove: {
+      title: "Approve and submit this Application?",
+      body: (company: string) =>
+        `This sends the Application to ${company} now, with the documents and answers shown. It doesn't count toward the daily cap.`,
+    },
+    rejectDialog: { title: "Reject this sample?", field: "Why are you rejecting this sample?", confirm: "Reject sample", pending: "Rejecting…" },
+    /** C-SAMPLE-1 to C-SAMPLE-6 and C-SAMPLE-9, C-SAMPLE-10. */
+    confirmed: (company: string, evidence: string, n: number) => `Submitted to ${company}. Confirmed by ${evidence}. ${n} of 5 samples approved.`,
+    uncertain: "The form was submitted but no confirmation was seen. It's now an Uncertain Submission and won't be retried.",
+    uncertainCaptcha:
+      "The form was submitted, then a CAPTCHA appeared, so no confirmation was seen. It's now an Uncertain Submission and won't be retried.",
+    resolveIt: "Resolve it",
+    excluded: (rule: string) => `Not submitted. This Job Posting has a violated Eligibility rule: ${rule}.`,
+    duplicate: (requisitionId: string) => `Not submitted. You already have an Application or existing application for requisition ${requisitionId}.`,
+    blocked: (reason: string) => `Not submitted. It's now a Blocked Application: ${reason}.`,
+    openBlocked: "Open Blocked Application",
+    alreadyDone: "This sample was already approved. It was submitted once.",
+    counts: (n: number) => `This counts toward the 5. ${n} of 5 samples approved.`,
+    doesntCount: (n: number) => `This sample doesn't count toward the 5 because it wasn't submitted. ${n} of 5 samples approved.`,
+    // OPEN[designer] FE5-3: no copy for `result: not_submitted` (no browser available or paused; the sample stays awaiting review).
+    notStarted: "Not submitted. The assistant couldn't start the submission right now, so this sample is still awaiting review. Try again later.",
+    /** C-SAMPLE-7. */
+    rejectedToast: "Sample rejected. It wasn't submitted and doesn't count toward the 5.",
+    /** C-SAMPLE-11. */
+    markedNotSubmittedToast: (gatePassed: boolean, n: number) =>
+      gatePassed
+        ? "Marked as not submitted. It no longer counts as a sample, but the Activation Gate stays passed."
+        : `Marked as not submitted. This sample no longer counts toward the 5. ${n} of 5 samples approved.`,
+    /** C-SAMPLE-12. */
+    markedNotSubmittedLine: (date: string) => `You marked this sample not submitted on ${formatWatDate(date)}, so it no longer counts toward the 5.`,
+    rejectReasonLabel: "Reason:",
+    formAnswers: "Form answers",
+    // BLOCKER[backend-engineer] FE5-B2: the contract has no form answers for a sample; OPEN[designer] for this line.
+    formAnswersUnavailable: "The answers this form will receive aren't shown yet. They come from your Approved Answers and Settings.",
+    jobPosting: "Job Posting",
+  },
+  /** C-VAL-SAMPLE-1, C-VAL-DECLINE-1, C-VAL-DECLINE-2. */
+  validation: {
+    sampleReasonEmpty: "Enter a reason for rejecting this sample.",
+    declineReasonEmpty: "Enter a reason for declining this posting.",
+    reasonTooLong: "Keep the reason under 500 characters.",
+  },
+  cap: {
+    title: "Today's cap",
+    of: (cap: number) => `of ${cap} automatic submissions today`,
+    /** C-CAP-5, C-CAP-6, C-CAP-2, C-CAP-8, C-CAP-3. */
+    help: "Counts Confirmed Submissions sent automatically today (WAT). Manual Applications, approved samples and unresolved Uncertain Submissions don't count.",
+    reached: "Today's cap is reached. Automatic submission resumes at 00:00 WAT.",
+    over: (n: number) => `${n} of 5. A late confirmation counted toward the day it was submitted.`,
+    queued: (q: number) => `${q} Job Posting(s) queued for tomorrow.`,
+    seeThem: "See them",
+    queuedForTomorrowLine:
+      "Today's 5 automatic submissions are used. This goes into tomorrow's queue and is ranked again with tomorrow's new Job Postings.",
+  },
+  needsYou: {
+    title: "Needs you",
+    samples: "Samples awaiting review",
+    blocked: "Blocked Applications",
+    uncertain: "Uncertain Submissions",
+    none: "None",
+  },
+  automation: { title: "Automation" },
+  blocked: {
+    title: "Blocked Applications",
+    group: (label: string, n: number) => `${label} (${n})`,
+    blockedAt: (at: string) => `Blocked ${formatWatDateTime(at)}`,
+    /** C-BLOCK-10. */
+    automationIncomplete:
+      "The assistant stopped before the submit button, so the employer received nothing. Apply yourself with the prepared documents, then mark it completed manually. The assistant won't try this form again.",
+    /** C-BLOCK-9. */
+    answerSaved: "Answer saved. This Application goes back to automatic submission and counts toward the cap on the day it's sent.",
+    /** C-BLOCK-14. */
+    notRequeueable:
+      "This Application can't go back to automatic submission. The assistant couldn't complete this form, so it won't try again. Apply yourself with the prepared documents, then mark it completed manually.",
+    addAnswer: "Add Approved Answer",
+    openEmployerForm: "Open employer form",
+    downloadResume: "Download resume",
+    downloadCoverLetter: "Download cover letter",
+    markManual: "Mark completed manually",
+    approveSubmission: "Approve submission",
+    declinePosting: "Decline posting",
+    /** C-CONFIRM-5 and its toast. */
+    confirmManual: {
+      title: "Mark as completed manually?",
+      body: "Use this after you've applied on the employer site yourself. It becomes a Manual Application and doesn't count toward the daily cap.",
+      confirm: "Mark completed",
+      pending: "Marking…",
+    },
+    manualToast: "Recorded as a Manual Application.",
+    /** C-CONFIRM-6. */
+    confirmSameCompany: {
+      title: (company: string) => `Submit to ${company} again?`,
+      body: "You already have an active Application there. This one will be submitted under the normal rules and counts toward the daily cap.",
+      pending: "Approving…",
+    },
+    /** C-CONFIRM-19. */
+    confirmDecline: {
+      title: (role: string, company: string) => `Decline ${role} at ${company}?`,
+      body: "It won't be submitted, and it stays declined if the assistant finds it again. You can't approve it later. Your reason is saved with it.",
+      field: "Why are you declining it?",
+      help: "Saved with the posting so you can see it later.",
+      pending: "Declining…",
+    },
+    /** C-BLOCK-11, C-BLOCK-12a/b/d. */
+    declinedToast: (role: string, company: string) => `Declined ${role} at ${company}. It won't be submitted.`,
+    // BLOCKER[backend-engineer] FE5-B4: no decline date in the contract, so C-BLOCK-12a and C-BLOCK-12d use their dateless forms.
+    alreadyDeclined: "This posting was already declined. The first reason is kept.",
+    alreadyApproved: "This posting was already approved for submission, so it can't be declined now.",
+    approveRefusedDeclined: "You declined this posting, so it can't be approved.",
+    /** C-EMPTY-3. */
+    empty: {
+      title: "No Blocked Applications",
+      text: "When a form needs an answer, sign-in, CAPTCHA or assessment from you, or the assistant can't finish it, it shows up here and you get an email.",
+    },
+  },
+  uncertain: {
+    title: "Uncertain Submissions",
+    /** C-UNC-1, C-UNC-5, C-UNC-8. */
+    noEvidence: (at: string) =>
+      `The form was submitted on ${formatWatDateTime(at)}, but no confirmation page or application ID was seen. The assistant won't retry it. Check your email or the employer site, then mark it.`,
+    captcha: (at: string) =>
+      `The form was submitted on ${formatWatDateTime(at)}, then a CAPTCHA appeared. The assistant doesn't solve CAPTCHAs, so it couldn't see a confirmation page. It won't retry. Check your email or the employer site, then mark it.`,
+    freshAttempt: (at: string) =>
+      `This was the one more attempt after you marked it not submitted. The form was submitted on ${formatWatDateTime(at)}, but again no confirmation was seen. The assistant won't retry it. Check your email or the employer site, then mark it.`,
+    submittedAt: (at: string) => `Submitted ${formatWatDateTime(at)}`,
+    openEmployerPage: "Open employer page",
+    markConfirmed: "Mark confirmed",
+    markNotSubmitted: "Mark not submitted",
+    /** C-CONFIRM-7. */
+    confirmConfirmed: {
+      title: "Mark as confirmed?",
+      body: (day: string) =>
+        `Do this only if you've seen proof the employer received it. It will count toward ${formatWatDate(day)}, even if that day goes over 5.`,
+      pending: "Marking…",
+    },
+    /** C-CONFIRM-8, C-CONFIRM-8a, C-CONFIRM-8s. */
+    confirmNotSubmitted: {
+      title: "Mark as not submitted?",
+      first:
+        "Do this only if you're sure the employer didn't receive it. It goes back to the automatic queue for one more attempt, which still follows the daily cap, duplicate, same-company, closed-posting and pause rules. If that attempt also gets no confirmation, it becomes an Uncertain Submission again and won't be retried.",
+      fresh: "This was already the one more attempt. If you mark it not submitted, the assistant won't try it again. You can still apply on the employer site yourself.",
+      sampleTitle: "Mark this sample as not submitted?",
+      sampleBefore: (company: string, n: number) =>
+        `Do this only if you're sure ${company} didn't receive it. It will stop counting toward the 5, so you'll need ${moreSamples(n)} to pass the Activation Gate.`,
+      sampleAfter: (company: string) => `Do this only if you're sure ${company} didn't receive it. It stops counting as a sample. The Activation Gate stays passed.`,
+      pending: "Marking…",
+    },
+    /** C-UNC-2, C-UNC-3, C-UNC-3a, C-UNC-4. */
+    confirmedToast: (day: string) => `Marked as a Confirmed Submission. It counts toward ${formatWatDate(day)}.`,
+    notSubmittedToast: "Marked as not submitted. It doesn't count toward the cap. It's back in the queue for one more attempt.",
+    notSubmittedFinalToast: "Marked as not submitted. The assistant won't try it again.",
+    alreadyResolved: (status: string) => `This was already resolved: ${status}.`,
+    /** C-EMPTY-4. */
+    empty: { title: "No Uncertain Submissions", text: "If a form is submitted without confirmation, it waits here for you to check." },
+  },
+  detail: {
+    evidenceTitle: "Evidence",
+    howSentLabel: "How it was sent",
+    /** F9 column "submitted (WAT)", as a header label. */
+    submittedLabel: "Submitted",
+    observed: (at: string) => `Observed ${formatWatDateTime(at)}`,
+    submittedOn: (at: string) => `Submitted ${formatWatDateTime(at)}`,
+    /** C-UNC-6, C-UNC-9, C-UNC-10, C-BLOCK-13. */
+    queuedAgain: (date: string) =>
+      `You marked this not submitted on ${formatWatDate(date)}. It's back in the automatic queue for one more attempt, under the usual cap, duplicate, same-company, closed-posting and pause rules.`,
+    notSubmittedFinal: "Not submitted. The assistant won't try this one again. You can still apply on the employer site yourself.",
+    sampleNotSubmitted: (date: string) =>
+      `You marked this sample not submitted on ${formatWatDate(date)}. It doesn't count toward the 5, and the assistant won't send it again on its own. You can still apply on the employer site yourself.`,
+    declined: (date: string) => `You declined this at same-company review on ${formatWatDate(date)}.`,
+    yourReason: "Your reason:",
+    openBlocked: "Open Blocked Applications",
+    openUncertain: "Open Uncertain Submissions",
+  },
+} as const
+
+/** C-SAMPLE-1 to C-SAMPLE-5 text for a result, without the count line. */

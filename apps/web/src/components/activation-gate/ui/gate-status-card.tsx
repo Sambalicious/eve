@@ -1,0 +1,61 @@
+import { Circle, CircleCheck } from "lucide-react"
+import { Link } from "react-router-dom"
+
+import { submissionCopy, type SubmissionStatus } from "@/entities/application"
+import { TurnOnAutomatic } from "@/features/enable-automatic-submission"
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/shared/ui/card"
+import { Progress } from "@/shared/ui/progress"
+
+const g = submissionCopy.gate
+
+/**
+ * Gate status card (F2): "{n} of 5 samples approved", progress bar, help
+ * C-GATE-5, three requirement rows with a check or an empty circle and a link
+ * to fix each, C-GATE-2 once passed, and "Turn on automatic submission".
+ */
+export function GateStatusCard({ status }: { status: SubmissionStatus }) {
+  const n = Math.min(status.countingSamples, status.requiredSamples)
+  const rows = [
+    { label: g.rows.careerProfile, done: status.careerProfileApproved, to: "/profile" },
+    // The Existing applications screen isn't in this slice, so its row has no link yet (FE5-6).
+    { label: g.rows.existingApplications, done: status.existingApplicationsCompletedAt !== null, to: null },
+    { label: g.rows.samples, done: status.countingSamples >= status.requiredSamples, to: null },
+  ]
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2 className="text-lg font-semibold tabular-nums">{g.progress(n)}</h2>
+        </CardTitle>
+        <CardDescription>{status.gatePassedAt ? g.passed(status.gatePassedAt) : g.before}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1.5">
+          <Progress value={n} max={status.requiredSamples} aria-label={g.progress(n)} />
+          <p className="text-sm text-muted-foreground">{g.help}</p>
+        </div>
+        <ul className="flex flex-col gap-2 text-sm">
+          {rows.map((row) => (
+            <li key={row.label} className="flex items-center gap-2">
+              {row.done ? (
+                <CircleCheck aria-label="Done" className="size-4 shrink-0 text-success-text" />
+              ) : (
+                <Circle aria-label="Not done" className="size-4 shrink-0 text-muted-foreground" />
+              )}
+              {row.done || !row.to ? (
+                <span>{row.label}</span>
+              ) : (
+                <Link to={row.to} className="underline underline-offset-4">
+                  {row.label}
+                </Link>
+              )}
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+      <CardFooter>
+        <TurnOnAutomatic status={status} />
+      </CardFooter>
+    </Card>
+  )
+}

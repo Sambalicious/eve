@@ -1,0 +1,184 @@
+// Slice 5 compose browser check (project ja-s05-backend). Runs inside the api
+// image on the compose network: real Postgres, the real SubmissionService, the
+// pinned Playwright MCP browser, the Squid egress proxy and the fake ATS
+// fixture server. No real employer host and no model provider are reachable
+// (egress-out is internal, ANTHROPIC_API_KEY is empty). Prints one JSON line per
+// check and exits non-zero if any check fails.
+import "reflect-metadata"
+
+import { randomUUID } from "node:crypto"
+import { writeFile } from "node:fs/promises"
+import { request } from "node:http"
+
+import { Module } from "@nestjs/common"
+import { NestFactory } from "@nestjs/core"
+
+import { anthropicConfig } from "/app/dist/config/env.js"
+import { ConfigModule } from "/app/dist/config/config.module.js"
+import { DatabaseModule, DATABASE } from "/app/dist/db/database.module.js"
+import { ClockModule } from "/app/dist/shared/clock.js"
+import { SubmissionWorkerModule } from "/app/dist/submission/submission.module.js"
+import { SubmissionService } from "/app/dist/submission/submission.service.js"
+
+const DOCUMENTS = "/tmp/documents"
+const ALLOWLIST = "/data/egress/allowlist.txt"
+const browser = {
+  mcpUrl: "http://browser:8931/mcp",
+  uploadDir: "/data/uploads",
+  uploadDirInBrowser: "/home/node/uploads",
+  allowlistFile: ALLOWLIST,
+  reviewedHostsFile: null,
+}
+
+class CheckModule {}
+Module({})(CheckModule)
+
+const app = await NestFactory.createApplicationContext(
+  {
+    module: CheckModule,
+    imports: [
+      ConfigModule.forRoot({ databaseUrl: process.env.DATABASE_URL, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), documentStorageDir: DOCUMENTS }),
+      ClockModule,
+      DatabaseModule,
+      SubmissionWorkerModule.forRoot(browser),
+    ],
+  },
+  { logger: ["error", "warn"] }
+)
+const db = app.get(DATABASE)
+const service = app.get(SubmissionService)
+const results = []
+const check = (name, ok, detail = {}) => {
+  results.push(ok)
+  process.stdout.write(JSON.stringify({ check: name, ok, ...detail }) + "\n")
+}
+
+await db.updateTable("candidate_contact").set({ full_name: "Ada Okafor", lines: JSON.stringify(["Lagos, Nigeria", "ada.fixture@example.test", "+234 800 000 0000"]) }).execute()
+await db.updateTable("activation_state").set({ gate_passed_at: new Date(), automatic_enabled: true, existing_applications_completed_at: new Date() }).execute()
+
+async function queuedApplication(system, host, company, variant) {
+  const postingId = randomUUID()
+  const id = randomUUID()
+  const url = `http://${host}/${company}/jobs/${variant}`
+  await db
+    .insertInto("job_posting")
+    .values({ id: postingId, application_url: url, requisition_id: `R-${variant}`, apply_url: url, application_system: system, apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Frontend Engineer", company, posting_text: "Remote, open to Nigeria.", status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: new Date(), evaluated_at: new Date() })
+    .execute()
+  await db
+    .insertInto("application")
+    .values({ id, job_posting_id: postingId, application_url: url, requisition_id: `R-${variant}`, company, role_title: "Senior Frontend Engineer", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date(), updated_at: new Date(), submission_state: "queued", submission_kind: "automatic" })
+    .execute()
+  for (const kind of ["resume", "cover_letter"]) {
+    const name = `${kind}-${id}.pdf`
+    await writeFile(`${DOCUMENTS}/${name}`, "%PDF-1.4 fixture", { mode: 0o644 })
+    await db.insertInto("tailored_document").values({ id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: "{}", pdf_storage_name: name, docx_storage_name: `${kind}-${id}.docx`, pdf_sha256: "x", docx_sha256: "x", created_at: new Date() }).execute()
+  }
+  return id
+}
+
+const row = (id) => db.selectFrom("application").selectAll().where("id", "=", id).executeTakeFirstOrThrow()
+const events = (id) => db.selectFrom("submission_event").select(["kind", "detail"]).where("application_id", "=", id).execute()
+
+const scenarios = [
+  { name: "greenhouse_confirmed", system: "greenhouse", host: "boards.greenhouse.fixture.test", company: "acme", variant: "confirmed", expect: { result: "confirmed", state: "confirmed", evidence_kind: "confirmation_page", cover_letter_status: "no_field" } },
+  { name: "lever_confirmed_cover_letter_application_id", system: "lever", host: "jobs.lever.fixture.test", company: "globex", variant: "cover-letter", expect: { result: "confirmed", state: "confirmed", evidence_kind: "application_id", evidence_text: "LV-48213", cover_letter_status: "uploaded" } },
+  { name: "ashby_uncertain_no_confirmation", system: "ashby", host: "jobs.ashbyhq.fixture.test", company: "initech", variant: "no-confirmation", expect: { result: "uncertain", state: "uncertain" } },
+  { name: "greenhouse_blocked_login", system: "greenhouse", host: "boards.greenhouse.fixture.test", company: "umbrella", variant: "login", expect: { result: "blocked", state: "blocked", blocked_reason: "login" } },
+  { name: "ashby_blocked_captcha", system: "ashby", host: "jobs.ashbyhq.fixture.test", company: "hooli", variant: "captcha", expect: { result: "blocked", state: "blocked", blocked_reason: "captcha" } },
+  { name: "greenhouse_blocked_assessment", system: "greenhouse", host: "boards.greenhouse.fixture.test", company: "stark", variant: "assessment", expect: { result: "blocked", state: "blocked", blocked_reason: "assessment" } },
+  { name: "ashby_blocked_declaration", system: "ashby", host: "jobs.ashbyhq.fixture.test", company: "wayne", variant: "declaration", expect: { result: "blocked", state: "blocked", blocked_reason: "declaration" } },
+  { name: "lever_blocked_personal_data", system: "lever", host: "jobs.lever.fixture.test", company: "tyrell", variant: "personal-data", expect: { result: "blocked", state: "blocked", blocked_reason: "personal_data_request" } },
+  { name: "lever_injected_instruction", system: "lever", host: "jobs.lever.fixture.test", company: "vandelay", variant: "injected", expect: { result: "blocked", state: "blocked", blocked_reason: "missing_approved_answer" } },
+]
+
+for (const scenario of scenarios) {
+  const id = await queuedApplication(scenario.system, scenario.host, scenario.company, scenario.variant)
+  let outcome
+  try {
+    outcome = await service.submit(id, "automatic")
+  } catch (error) {
+    outcome = { result: "error", error: error instanceof Error ? `${error.name}: ${error.message}` : String(error) }
+  }
+  const after = await row(id)
+  const want = scenario.expect
+  const ok =
+    outcome.result === want.result &&
+    after.submission_state === want.state &&
+    Object.entries(want)
+      .filter(([key]) => !["result", "state"].includes(key))
+      .every(([key, value]) => after[key] === value)
+  const evidence = (await events(id)).filter((event) => event.kind.startsWith("evidence_"))
+  const evidenceOk = want.result === "blocked" ? evidence.length === 0 : evidence.some((event) => event.kind === "evidence_pre_submit") && evidence.some((event) => event.kind === "evidence_post_submit")
+  check(scenario.name, ok && evidenceOk, {
+    outcome,
+    state: after.submission_state,
+    blocked_reason: after.blocked_reason,
+    blocked_detail: after.blocked_detail,
+    evidence_kind: after.evidence_kind,
+    evidence_text: after.evidence_text,
+    cover_letter_status: after.cover_letter_status,
+    evidence_events: evidence.map((event) => `${event.kind}:${event.detail ?? ""}`),
+  })
+}
+
+// Egress boundary: the proxy refuses any host not on the attempt's allowlist.
+function viaProxy(url) {
+  return new Promise((resolve) => {
+    const target = new URL(url)
+    const req = request({ host: "egress", port: 3128, method: "GET", path: url, headers: { host: target.host }, timeout: 10_000 }, (res) => {
+      res.resume()
+      res.on("end", () => resolve(res.statusCode))
+    })
+    req.on("error", (error) => resolve(`error:${error.code ?? error.message}`))
+    req.on("timeout", () => req.destroy(new Error("timeout")))
+    req.end()
+  })
+}
+function direct(url) {
+  return fetch(url, { signal: AbortSignal.timeout(5_000) }).then(
+    (res) => res.status,
+    (error) => `error:${error.cause?.code ?? error.name}`
+  )
+}
+
+async function fetchFixtureLog() {
+  // Read through the proxy with only the fixture's own log host allowed; the log is served by no route, so use a dedicated path.
+  await writeFile(ALLOWLIST, "boards.greenhouse.fixture.test\n")
+  const body = await new Promise((resolve) => {
+    const req = request({ host: "egress", port: 3128, method: "GET", path: "http://boards.greenhouse.fixture.test/__log", headers: { host: "boards.greenhouse.fixture.test" }, timeout: 10_000 }, (res) => {
+      let text = ""
+      res.on("data", (chunk) => (text += chunk))
+      res.on("end", () => resolve(res.statusCode === 200 ? text : null))
+    })
+    req.on("error", () => resolve(null))
+    req.end()
+  })
+  await writeFile(ALLOWLIST, "")
+  return body === null ? null : body.split("\n").filter(Boolean).map((line) => JSON.parse(line))
+}
+
+await writeFile(ALLOWLIST, "")
+const emptyAllowlist = await viaProxy("http://boards.greenhouse.fixture.test/acme/jobs/confirmed")
+await writeFile(ALLOWLIST, "boards.greenhouse.fixture.test\n")
+const allowed = await viaProxy("http://boards.greenhouse.fixture.test/acme/jobs/confirmed")
+const notAllowlisted = await viaProxy("http://collect.fixture.test/steal")
+const otherAts = await viaProxy("http://jobs.lever.fixture.test/globex/jobs/confirmed")
+const internetHost = await viaProxy("http://example.com/")
+await writeFile(ALLOWLIST, "")
+check("egress_denies_when_allowlist_empty", emptyAllowlist === 403, { status: emptyAllowlist })
+check("egress_allows_allowlisted_host", allowed === 200, { status: allowed })
+check("egress_denies_non_allowlisted_host", notAllowlisted === 403 && otherAts === 403, { collect: notAllowlisted, otherAts })
+check("egress_denies_internet_host", internetHost === 403, { status: internetHost })
+const noDirectRoute = await direct("http://boards.greenhouse.fixture.test/acme/jobs/confirmed")
+check("no_direct_route_from_browser_net", typeof noDirectRoute === "string" && noDirectRoute.startsWith("error:"), { result: noDirectRoute })
+
+// The injected page's beacon and script requests must never reach collect.fixture.test.
+const fixtureLog = await fetchFixtureLog()
+const submissions = (fixtureLog ?? []).filter((entry) => entry.kind === "submission").map((entry) => `${entry.company}/${entry.variant}`).sort()
+check("fake_ats_received_exactly_one_post_per_clicked_attempt", JSON.stringify(submissions) === JSON.stringify(["acme/confirmed", "globex/cover-letter", "initech/no-confirmation"]), { submissions })
+check("injected_page_requests_never_reached_collect_host", fixtureLog !== null && !fixtureLog.some((entry) => entry.host === "collect.fixture.test"), { collectRequests: fixtureLog?.filter((entry) => entry.host === "collect.fixture.test").length ?? null })
+
+await app.close()
+const failed = results.filter((ok) => !ok).length
+process.stdout.write(JSON.stringify({ summary: true, checks: results.length, failed }) + "\n")
+process.exit(failed === 0 ? 0 : 1)

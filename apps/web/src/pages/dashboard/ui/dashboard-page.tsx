@@ -4,6 +4,8 @@ import { Link } from "react-router-dom"
 
 import { AppShell } from "@/components/app-shell"
 import { SetupChecklist, useSetupItems } from "@/components/setup-checklist"
+import { AutomationStatusCard, NeedsYouList, TodaysCapCard } from "@/components/submission-overview"
+import { submissionListQueryOptions, submissionStatusQueryOptions, useSamples } from "@/entities/application"
 import { aiProviderCopy, aiProviderQueryOptions } from "@/entities/ai-provider"
 import { jobSourceCopy, jobSourcesQueryOptions } from "@/entities/job-source"
 import { AddJobLink } from "@/features/paste-job-link"
@@ -20,17 +22,21 @@ const SETUP_DONE = "Setup is done. Nothing needs you right now."
 
 /**
  * Home (`/dashboard`). This build has the C-AI-1 alert, the setup checklist,
- * the discovery line (C-SRC-8 or "Next discovery: 08:00 WAT") and Add a job
- * link. The automation status, cap and spend cards come with later slices, so
- * the discovery line stands alone until then, and a finished checklist still
- * leaves C-HOME-2, which the design reserves for this build.
+ * the Automation status card (with the discovery line, C-SRC-8 or "Next
+ * discovery: 08:00 WAT"), Today's cap card, the Needs you list and Add a job
+ * link. The spend card comes with slice 7.
  */
 export function DashboardPage() {
   useDocumentTitle(HOME_TITLE)
   const setup = useSetupItems()
   const aiProvider = useQuery(aiProviderQueryOptions())
   const sources = useQuery(jobSourcesQueryOptions())
+  const status = useQuery(submissionStatusQueryOptions())
+  const attention = useQuery(submissionListQueryOptions("attention"))
+  const samples = useSamples()
   const isSetupDone = setup.items?.every((item) => item.state === "done") ?? false
+  const count = (state: "blocked" | "uncertain") => attention.data?.filter((row) => row.submission.state === state).length ?? 0
+  const nothingNeedsYou = count("blocked") + count("uncertain") + samples.awaiting.length === 0
   return (
     <AppShell title={HOME_TITLE} description={HOME_DESCRIPTION}>
       <div className="flex flex-col gap-4 px-4 lg:px-6">
@@ -49,13 +55,25 @@ export function DashboardPage() {
         {setup.isError ? (
           <LoadErrorAlert onRetry={setup.retry} />
         ) : isSetupDone ? (
-          <p className="text-sm text-muted-foreground">{SETUP_DONE}</p>
+          // OPEN[designer] FE5-9: C-HOME-2 is for a build without the status, cap and spend cards; this one lacks only
+          // the spend card. Kept, but only while nothing needs the Candidate, so it never contradicts Needs you.
+          nothingNeedsYou && <p className="text-sm text-muted-foreground">{SETUP_DONE}</p>
         ) : setup.items ? (
           <SetupChecklist items={setup.items} />
         ) : (
           <Skeleton aria-hidden="true" className="h-40 w-full" />
         )}
-        {sources.data && <DiscoveryLine isOn={sources.data.scheduledDiscoveryOn} />}
+        {status.data ? (
+          <div className="grid gap-4 @3xl/main:grid-cols-3">
+            <AutomationStatusCard status={status.data}>
+              {sources.data && <DiscoveryLine isOn={sources.data.scheduledDiscoveryOn} />}
+            </AutomationStatusCard>
+            <TodaysCapCard status={status.data} />
+            <NeedsYouList samples={status.data.gatePassedAt ? null : samples.awaiting.length} blocked={count("blocked")} uncertain={count("uncertain")} />
+          </div>
+        ) : (
+          sources.data && <DiscoveryLine isOn={sources.data.scheduledDiscoveryOn} />
+        )}
         <div className="max-w-xl">
           <AddJobLink />
         </div>

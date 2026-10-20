@@ -5,8 +5,10 @@ import type { SharedRuntimeConfig } from "../config/env.js"
 import { DatabaseModule } from "../db/database.module.js"
 import { DiscoveryWorkerModule } from "../discovery/discovery.module.js"
 import { ClockModule } from "../shared/clock.js"
+import { SubmissionWorkerModule } from "../submission/submission.module.js"
 import { DiscoveryJobs } from "./discovery-jobs.js"
 import { JobQueue, WORKER_CONFIG } from "./job-queue.js"
+import { SubmissionJobs } from "./submission-jobs.js"
 import { WorkerHeartbeat } from "./worker-heartbeat.js"
 import type { WorkerConfig } from "./worker.config.js"
 
@@ -15,19 +17,19 @@ import type { WorkerConfig } from "./worker.config.js"
  * Anthropic settings (ModelGateway). Dashboard OAuth secrets are never loaded here.
  * Discovery's providers inject nothing else from APP_CONFIG.
  */
-function workerAppConfig(config: WorkerConfig): SharedRuntimeConfig {
-  return { databaseUrl: config.databaseUrl, anthropic: config.anthropic }
+function workerAppConfig(config: WorkerConfig): SharedRuntimeConfig & { documentStorageDir: string } {
+  return { databaseUrl: config.databaseUrl, anthropic: config.anthropic, documentStorageDir: config.documentStorageDir }
 }
 
-/** The `worker` process: scheduled and queued jobs (slice 3: discovery and posting evaluation). */
+/** The `worker` process: scheduled and queued jobs (slice 3: discovery and posting evaluation; slice 5: submission). */
 @Module({})
 export class WorkerModule {
   static forRoot(config: WorkerConfig): DynamicModule {
     return {
       module: WorkerModule,
-      imports: [ConfigModule.forRoot(workerAppConfig(config)), ClockModule, DatabaseModule, DiscoveryWorkerModule],
+      imports: [ConfigModule.forRoot(workerAppConfig(config)), ClockModule, DatabaseModule, DiscoveryWorkerModule, SubmissionWorkerModule.forRoot(config.browser ?? null)],
       // JobQueue first: Nest runs bootstrap hooks in order, so the heartbeat starts after pg-boss.
-      providers: [{ provide: WORKER_CONFIG, useValue: config }, JobQueue, DiscoveryJobs, WorkerHeartbeat],
+      providers: [{ provide: WORKER_CONFIG, useValue: config }, JobQueue, DiscoveryJobs, SubmissionJobs, WorkerHeartbeat],
       exports: [JobQueue],
     }
   }
