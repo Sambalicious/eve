@@ -292,6 +292,32 @@ describe("verification cost on short, frequent quotes (AC 4.9)", () => {
   )
 })
 
+describe("verification bounds keep the anchored-name rules (SEC-001, AC 4.2)", () => {
+  const filler = "Lorem ipsum dolor sit amet. ".repeat(4000)
+
+  it("masking by a longer known name still applies deep inside a long posting", () => {
+    const posting = `${filler}We build with React Native daily. ${filler}`
+    expect(names(verifyTechnologies(parsed([{ name: "React", quote: "React" }, { name: "React Native", quote: "React Native" }]), posting))).toEqual([
+      "React Native",
+    ])
+  })
+
+  it("a verifying occurrence within the first 64 boundary occurrences keeps the item", () => {
+    const posting = `${"React Native, ".repeat(63)}and plain React.`
+    expect(names(verifyTechnologies(parsed([{ name: "React", quote: "React" }]), posting))).toEqual(["React"])
+  })
+
+  it("only the first 64 boundary occurrences are examined; a later one does not verify", () => {
+    const posting = `${"React Native, ".repeat(64)}and plain React.`
+    expect(names(verifyTechnologies(parsed([{ name: "React", quote: "React" }]), posting))).toEqual([])
+  })
+
+  it("a match inside a posting token longer than 600 characters is skipped", () => {
+    const posting = `Stack: ${"x".repeat(700)}.React.${"y".repeat(700)} and Vue.`
+    expect(names(verifyTechnologies(parsed([{ name: "React", quote: "React" }, { name: "Vue", quote: "Vue" }]), posting))).toEqual(["Vue"])
+  })
+})
+
 describe("nameAppearsInQuote (AC 4.2)", () => {
   it.each([
     ["React", "Experience with React/Redux"],

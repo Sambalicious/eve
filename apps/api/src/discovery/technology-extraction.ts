@@ -19,6 +19,24 @@ const BIDI_CONTROL = /[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/u
 const MAX_NGRAM = 12
 /** Longest known multi-word name ("Google Cloud Platform") in words. */
 const MAX_KNOWN_SPAN = 4
+/**
+ * Cost bounds (AC 4.9; the quotes are untrusted model output). Without them a
+ * 40-item answer of one-character quotes cost tens of seconds of worker CPU,
+ * because every occurrence re-tokenised the whole posting.
+ *
+ * - CONTEXT_WINDOW_CHARS: characters read either side of a match for the
+ *   masking context. The longest known multi-word form is 19 characters, so
+ *   512 always holds the 3 neighbouring tokens unless one is very long.
+ * - MAX_TOKEN_CHARS: how far a match is widened to whole tokens. A token
+ *   longer than the quote cap cannot be checked and the occurrence is skipped.
+ * - MAX_OCCURRENCES: boundary-valid occurrences examined per item. The first
+ *   one that verifies keeps the item.
+ */
+const CONTEXT_WINDOW_CHARS = 512
+const MAX_TOKEN_CHARS = 600
+const MAX_OCCURRENCES = 64
+/** Stands in for a context token the window may have cut; equals no name or known form. */
+const CUT_TOKEN = "\u0000"
 
 export type VerifiedTechnology = Readonly<{ name: string; quote: string }>
 
@@ -83,7 +101,7 @@ type AnchoredSpan = Readonly<{ left: string[]; core: string[]; right: string[] }
  * "good"). Symbols keep names like C#, C++, .NET and Node.js anchorable.
  *
  * Each match is widened to whole posting tokens (out to the nearest
- * separator), so the name is checked against what the posting says there, not
+ * separator, at most MAX_TOKEN_CHARS), so the name is checked against what the posting says there, not
  * the model's cut: a quote "c" taken from "C#" widens to "c#" and never yields
  * C. Neighbouring tokens are kept only so a longer known name around the match
  * ("React Native") masks a shorter one ("React", AC 3.5).
@@ -91,22 +109,52 @@ type AnchoredSpan = Readonly<{ left: string[]; core: string[]; right: string[] }
 function* anchoredSpans(needle: string, haystack: string): Generator<AnchoredSpan> {
   const first = needle[0] ?? ""
   const last = needle[needle.length - 1] ?? ""
-  for (let at = haystack.indexOf(needle); at !== -1; at = haystack.indexOf(needle, at + 1)) {
+  let examined = 0
+  for (let at = haystack.indexOf(needle); at !== -1 && examined < MAX_OCCURRENCES; at = haystack.indexOf(needle, at + 1)) {
     const end = at + needle.length
     const before = haystack[at - 1]
     const after = haystack[end]
     if (before !== undefined && WORD_CHAR.test(first) && WORD_CHAR.test(before)) continue
     if (after !== undefined && WORD_CHAR.test(last) && WORD_CHAR.test(after)) continue
-    let start = at
-    while (start > 0 && !SEPARATOR.test(haystack[start - 1] ?? " ")) start -= 1
-    let stop = end
-    while (stop < haystack.length && !SEPARATOR.test(haystack[stop] ?? " ")) stop += 1
-    yield {
-      left: tokenise(haystack.slice(0, start)).slice(-(MAX_KNOWN_SPAN - 1)),
-      core: tokenise(haystack.slice(start, stop)),
-      right: tokenise(haystack.slice(stop)).slice(0, MAX_KNOWN_SPAN - 1),
-    }
+    examined += 1
+    const start = tokenStart(haystack, at)
+    const stop = tokenStop(haystack, end)
+    if (start === null || stop === null) continue
+    yield { left: leftContext(haystack, start), core: tokenise(haystack.slice(start, stop)), right: rightContext(haystack, stop) }
   }
+}
+
+/** Start of the posting token containing `at`, or null when it lies more than MAX_TOKEN_CHARS back. */
+function tokenStart(haystack: string, at: number): number | null {
+  const limit = Math.max(0, at - MAX_TOKEN_CHARS)
+  let start = at
+  while (start > limit && !SEPARATOR.test(haystack[start - 1] ?? " ")) start -= 1
+  return start > 0 && start === limit && !SEPARATOR.test(haystack[start - 1] ?? " ") ? null : start
+}
+
+/** End of the posting token containing `end - 1`, or null when it runs more than MAX_TOKEN_CHARS on. */
+function tokenStop(haystack: string, end: number): number | null {
+  const limit = Math.min(haystack.length, end + MAX_TOKEN_CHARS)
+  let stop = end
+  while (stop < limit && !SEPARATOR.test(haystack[stop] ?? " ")) stop += 1
+  return stop < haystack.length && stop === limit && !SEPARATOR.test(haystack[stop] ?? " ") ? null : stop
+}
+
+/** Up to 3 whole tokens before `start` (a token boundary), read from a bounded window. */
+function leftContext(haystack: string, start: number): string[] {
+  const from = Math.max(0, start - CONTEXT_WINDOW_CHARS)
+  const tokens = tokenise(haystack.slice(from, start))
+  // Every token after the first has a separator before it inside the window, so it is whole.
+  if (from > 0 && tokens.length > 0 && tokens.length < MAX_KNOWN_SPAN) tokens[0] = CUT_TOKEN
+  return tokens.slice(-(MAX_KNOWN_SPAN - 1))
+}
+
+/** Up to 3 whole tokens after `stop` (a token boundary), read from a bounded window. */
+function rightContext(haystack: string, stop: number): string[] {
+  const to = Math.min(haystack.length, stop + CONTEXT_WINDOW_CHARS)
+  const tokens = tokenise(haystack.slice(stop, to))
+  if (to < haystack.length && tokens.length > 0 && tokens.length < MAX_KNOWN_SPAN) tokens[tokens.length - 1] = CUT_TOKEN
+  return tokens.slice(0, MAX_KNOWN_SPAN - 1)
 }
 
 function tokenise(normalised: string): string[] {
