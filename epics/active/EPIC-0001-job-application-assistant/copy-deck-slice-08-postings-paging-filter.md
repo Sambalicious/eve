@@ -1,0 +1,153 @@
+# EPIC-0001 slice 8 copy deck: Job Postings paging and Posting filter
+
+Run epic-0001-slice-08b, Copywriter. Fills every copy slot of `design-spec-slice-08-postings-paging-filter.r1.md` (sha256 `eb62fd8c383e1f619dfd2c0b10135314f420dce45bedd869344a398a8073fbb1`): 54 slots, 42 new and 12 existing. Inputs: `prd-slice-08-postings-paging-filter.md`; Gherkin `postings-page-filter.feature`, `postings-paging-and-filter.feature`, `role-family-classification.feature`, `pre-filter-titles.feature`; `CONTEXT.md`; `DESIGN.md`; existing copy in `design-spec.r4.md` and `apps/web/src/entities/job-posting/model/copy.ts`. The voice is Eve's existing voice from r4. This deck matches it and adds nothing new to it.
+
+### Voice and tone
+
+Eve talks to one Candidate about their own job search. It says what happened and what to do next, then stops.
+
+| Adjective | Do | Don't |
+|---|---|---|
+| Plain | "No postings match these filters" | "Your search returned no results" |
+| Exact | "Showing 25 of 312 matching postings" | "Showing some of your matches" |
+| Calm | "Couldn't load more postings. The ones above are still here." | "Oops! Something went wrong!" |
+
+Rules carried from r4 and `copy.ts`:
+
+- Product nouns from `CONTEXT.md` keep their glossary form: Job Posting, Role family, Posting filter, Ranked. In running sentences on this page the short form "posting" is used, as the Gherkin does ("12 matching postings").
+- Sentence case everywhere. Contractions are fine ("Couldn't", "aren't"). No exclamation marks, no "please", no "Oops".
+- Numbers are digits with `en-US` grouping ("1,204"), shown in tabular figures.
+- Straight apostrophes and quotes. One ellipsis character `…` in "Loading…", nowhere else.
+- No em dashes, no parentheses in UI strings. The existing "{q} saved link(s)" is r4 copy quoted by WEB-39 and stays as is.
+
+Tone by context:
+
+- **Success** (rows loaded, filter applied): no praise, no "Done". The count line is the confirmation.
+- **Error**: cause, then what is safe or what to do. Never blame the Candidate. "Try again" is the only retry label.
+- **Empty**: name why it is empty (the filter, not the data) and give the one way out.
+- **Destructive confirmation**: none in this slice. Clearing a filter loses nothing, so it gets no confirmation.
+
+### Glossary
+
+| Term | Use | Avoid | Notes |
+|---|---|---|---|
+| Job Posting | "Job Posting" in titles and glossary contexts; "posting" / "postings" in count lines, announcements and the empty state | listing, ad, opening, result, job | Matches `CONTEXT.md` and the Gherkin count strings |
+| Role family | "Role family" (button, column header, detail label); "role families" mid-sentence | role filter, category, type, department | `CONTEXT.md` avoids "Role filter" |
+| Role family labels | The nine labels in `postings.family.*`, exactly | lowercase keys (`devops_platform`), "DevOps/Platform", "Frontend" for `senior_frontend` | `senior_frontend` keeps the label "Senior frontend"; EPIC-0002 owns the rename |
+| Posting filter | The family selection plus the title keyword, together | search results, query, saved filter | Internal and doc term. The UI says "filters" ("Clear filters", "match these filters") |
+| title search | "title search" in sentences, "Search job titles" as the field name | search, keyword box, description search | Searches titles only, never descriptions |
+| Clear filters | The one verb for removing family and keyword | Reset, Remove all, Clear all | Same label in the bar and the empty state |
+| Load more | The verb for fetching the next page | Show more, Next page, See more | Pages are never numbered in the UI |
+| matching | Count wording when a filter is on | filtered, found, results | "12 matching postings" |
+| Showing … of … | Count wording when more pages remain | Displaying, Viewing | "Showing 25 of 312 postings" |
+| Ranked | The tab and the status | Top, Best, Recommended | Rank numbers are positions in the full Ranked list |
+| Try again | Retry label for any failed request | Retry, Reload, Refresh | Matches r4 `C-ERR-1` |
+
+### Copy deck
+
+Placeholders: `{n}` is `totalCount`, `{loaded}` the rows on screen after dedupe, `{k}` the rows a page added after dedupe, `{count}` the number of checked families, `{q}` `waitingToBeCheckedCount`. All numbers are formatted with `toLocaleString("en-US")` before insertion. Plural slots have a separate `…One` slot; the ICU line in Notes is the same rule for a message library. Pick the slot by the condition column of the spec (filter on/off, `nextCursor` null or not), never by comparing `{loaded}` with `{n}`.
+
+Char limits count the longest real rendering, with 5-digit totals where a number appears.
+
+#### New slots (42)
+
+| Key (slot ID) | Screen/Component | State | Copy | Char limit | Gherkin ID | Notes |
+|---|---|---|---|---|---|---|
+| `postings.filterBar.landmark` | Filter bar | Always (accessible name of `role="search"`) | Filter Job Postings | 24 | WEB-01 | Exact. Not visible |
+| `postings.search.label` | Title search | Always (visually hidden `<label>`) | Search job titles | 24 | WEB-01, WEB-41 | Exact. Accessible name of the input |
+| `postings.search.placeholder` | Title search | Field empty | e.g. React | 18 | none | Copywriter decision, closes spec Q2. An example tells the Candidate what to type; "Search titles" would repeat the hidden label. Fits 220px at 14px |
+| `postings.search.clear` | Title search | Field holds text (icon-only button) | Clear title search | 24 | WEB-41 | Exact. Accessible name only |
+| `postings.familyMenu.trigger` | Role family button | Always | Role family | 14 | WEB-01, WEB-41 | Exact. Visible text |
+| `postings.familyMenu.badgeCount` | Role family button | 1 or more checked | {count} | 1 | WEB-04 | Digits only, 1 to 9 |
+| `postings.familyMenu.triggerSelected` | Role family button | 1 or more checked (visually hidden, after the badge) | ` selected` | 9 | WEB-04 | Exact, with the leading space. Full accessible name reads "Role family 2 selected" |
+| `postings.familyMenu.groupLabel` | Family menu | Menu open | Show these role families | 28 | WEB-02 | Exact |
+| `postings.familyMenu.showAll` | Family menu | 1 or more checked, after the divider | Show all role families | 28 | none | Kept from the draft. It names the outcome, and the menu label above it uses the same verb |
+| `postings.family.senior_frontend` | Family menu item, list cell, detail page | Always | Senior frontend | 24 | WEB-02 | Exact |
+| `postings.family.technical_lead` | as above | Always | Hands-on technical lead | 24 | WEB-02 | Exact. Longest label, 23 characters |
+| `postings.family.fullstack` | as above | Always | Fullstack | 24 | WEB-02 | Exact |
+| `postings.family.product_engineering` | as above | Always | Product engineering | 24 | WEB-02 | Exact |
+| `postings.family.backend` | as above | Always | Backend | 24 | WEB-02, WEB-03 | Exact |
+| `postings.family.mobile` | as above | Always | Mobile | 24 | WEB-02, WEB-03 | Exact |
+| `postings.family.devops_platform` | as above | Always | DevOps and platform | 24 | WEB-02, WEB-03 | Exact. "DevOps" keeps its own casing |
+| `postings.family.people_management` | as above | Always | People management | 24 | WEB-02 | Exact. Closes r4 OPEN[designer] FE3-2 |
+| `postings.family.other` | as above | Always | Other | 24 | WEB-02 | Exact. Closes r4 OPEN[designer] FE3-2 |
+| `postings.clearFilters.button` | Filter bar | Filter on, filter empty state not shown | Clear filters | 14 | WEB-04, WEB-41 | Exact |
+| `postings.count.all` | Count line | No filter, all loaded, `{n}` ≠ 1 | {n} postings | 15 | WEB-20, WEB-23 | Exact form. "12 postings", "60 postings". ICU: `{n, plural, one {# posting} other {# postings}}` |
+| `postings.count.allOne` | Count line | No filter, all loaded, `{n}` = 1 | 1 posting | 9 | WEB-20 | Exact |
+| `postings.count.partial` | Count line | No filter, more remain | Showing {loaded} of {n} postings | 36 | WEB-20, WEB-21 | Exact form. "Showing 25 of 1,204 postings". `{n}` is never 1 here, so no singular |
+| `postings.count.filteredAll` | Count line | Filter on, all loaded, `{n}` ≠ 1 | {n} matching postings | 24 | WEB-20, WEB-42 | Exact form. "12 matching postings". ICU: `{n, plural, one {# matching posting} other {# matching postings}}` |
+| `postings.count.filteredAllOne` | Count line | Filter on, all loaded, `{n}` = 1 | 1 matching posting | 18 | WEB-20 | Exact |
+| `postings.count.filteredPartial` | Count line | Filter on, more remain | Showing {loaded} of {n} matching postings | 48 | WEB-19, WEB-20 | Exact form. "Showing 25 of 312 matching postings"; worst case "Showing 1,000 of 12,345 matching postings" is 42 |
+| `postings.rankHint.filtered` | Rank hint | Ranked tab, filter on, 1 or more rows | Ranks are positions in the full Ranked list, so they can skip numbers here. | 80 | WEB-30 | Exact. 76 characters. Helper text, wraps to two lines at 375px |
+| `postings.loadMore.idle` | Load more | More remain, not busy, no error | Load more | 10 | WEB-22 to WEB-25 | Exact |
+| `postings.loadMore.busy` | Load more | Request in flight | Loading… | 10 | WEB-25 | Exact. One `…` character, not three dots |
+| `postings.loadMore.retry` | Load more | Last page request failed | Try again | 10 | WEB-26, WEB-27 | Exact. Same label as r4 `C-ERR-1` |
+| `postings.loadMore.error` | Load-more error line | Last page request failed | Couldn't load more postings. The ones above are still here. | 64 | WEB-26, WEB-27 | Exact. 59 characters. Cause, then what is safe |
+| `postings.announce.viewSettled` | Status region | Tab, family, keyword or clear change settles with rows | {countLine} | 48 | WEB-42 | The exact `postings.count.*` string now on screen, with no added punctuation. Example: "12 matching postings" |
+| `postings.announce.filterEmpty` | Status region | Change settles, filter on, `totalCount` = 0 | No postings match these filters | 32 | WEB-31 | Same text as `postings.filterEmpty.title` |
+| `postings.announce.loadedMore` | Status region | After Load more, `{k}` ≠ 1, more remain | {k} more postings loaded. Showing {loaded} of {n}. | 56 | WEB-43 | Exact form. "25 more postings loaded. Showing 50 of 60." ICU: `{k, plural, one {# more posting loaded} other {# more postings loaded}}. Showing {loaded} of {n}.` |
+| `postings.announce.loadedMoreOne` | Status region | After Load more, `{k}` = 1, more remain | 1 more posting loaded. Showing {loaded} of {n}. | 56 | WEB-43 (plural form) | Singular of the line above. Not quoted by Gherkin |
+| `postings.announce.loadedAll` | Status region | After Load more, `{k}` ≠ 1, last page | {k} more postings loaded. All {n} are shown. | 56 | WEB-28 | Exact form. "24 more postings loaded. All 49 are shown." `{n}` is at least 26 here, so "All {n}" never needs a singular |
+| `postings.announce.loadedAllOne` | Status region | After Load more, `{k}` = 1, last page | 1 more posting loaded. All {n} are shown. | 56 | WEB-28 (plural form) | Singular of the line above. Not quoted by Gherkin |
+| `postings.announce.nothingNew` | Status region | After Load more, `{k}` = 0, more remain | No new postings on that page. Load more to keep going. | 60 | WEB-29 | Exact. 54 characters |
+| `postings.announce.loadFailed` | Status region | After Load more fails | Couldn't load more postings. The ones above are still here. | 64 | WEB-26 | Same text as `postings.loadMore.error` |
+| `postings.announce.restarted` | Status region | "Try again" after a 400 restarted the list from page 1 and succeeded | The list started over from the top. {countLine}. | 72 | WEB-27 (behaviour only) | Copywriter decision, closes the spec draft. `{countLine}` is the exact `postings.count.*` string now on screen, then a period. Two whole sentences, so a translator can reorder or replace either. Examples: "The list started over from the top. Showing 25 of 60 postings." / "The list started over from the top. 12 matching postings." Not asserted by Gherkin (spec Q5) |
+| `postings.filterEmpty.title` | Filter empty state | Filter on, `totalCount` = 0 (h2) | No postings match these filters | 32 | WEB-31, WEB-33, WEB-35 | Exact |
+| `postings.filterEmpty.text` | Filter empty state | as above | Try fewer words in the title search or more role families. | 64 | WEB-31 | Exact. 58 characters. Names both ways to widen the view |
+| `postings.filterEmpty.action` | Filter empty state | as above (outline button) | Clear filters | 14 | WEB-31, WEB-32, WEB-34 | Exact. Same label as `postings.clearFilters.button` |
+
+#### Existing slots this slice renders (12, unchanged)
+
+| Key (slot ID) | Screen/Component | State | Copy | Char limit | Gherkin ID | Notes |
+|---|---|---|---|---|---|---|
+| `postings.loadError.alert` | Page load error | First page failed | Couldn't load this page. | existing | none in slice 8 | r4 `C-ERR-1`, verbatim |
+| `postings.loadError.retry` | Page load error | as above | Try again | existing | none in slice 8 | r4 `C-ERR-1`, verbatim |
+| `postings.waitingNotice.text` | Waiting notice | Ranked, `{q}` > 0, any filter | {q} saved link(s) aren't checked yet. They're checked when the cost pause ends, then ranked with the rest. | existing | WEB-39 | r4 `C-LINK-11`, verbatim. `copy.ts` `waitingNotice` |
+| `postings.waitingNotice.link` | Waiting notice | as above, links to `/postings?tab=all` | See them | existing | WEB-39 | r4, verbatim |
+| `postings.firstRun.title` | First-run empty state | No filter, no posting on any tab | No Job Postings yet | existing | WEB-34, WEB-36 | r4 `C-EMPTY-2`, verbatim |
+| `postings.firstRun.text` | First-run empty state | as above | Discovery runs every day at 08:00 WAT across your enabled Job Sources. You can also paste a job link. | existing | none | r4 `C-EMPTY-2`, verbatim |
+| `postings.firstRun.action` | First-run empty state | as above, links to `/sources` | Choose Job Sources | existing | WEB-34, WEB-36 | r4 `C-EMPTY-2`, verbatim |
+| `postings.rankedEmpty.title` | Ranked zero state | No filter, Ranked, no rows, postings exist | Nothing eligible right now | existing | WEB-37, WEB-38 | r4, verbatim |
+| `postings.rankedEmpty.text` | Ranked zero state | as above | No current Job Posting passes Eligibility with a strong core Match. Skipped ones are on the Skipped and excluded tab. | existing | none | r4, verbatim |
+| `postings.list.familyColumn` | Posting table | Always, lg and up | Role family | existing | none | r4, verbatim |
+| `postingDetail.meta.familyLabel` | Posting detail page | Posting has a family | Role family | existing | WEB-03 | Value is a `postings.family.*` label. `copy.ts` `roleFamilyLabel` already holds the nine labels above |
+| `postings.list.skipNotSoftware` | Posting row reason line | Skip reason `not_software_role` | Skipped: not a software engineering role. | existing | PRE-06 | Verbatim from `copy.ts` `NOT_SOFTWARE_LINE` and `pre-filter-titles.feature` |
+
+### Launch copy
+
+**Not in scope.** The Job Postings page sits behind sign-in.
+
+### Accessibility text
+
+| Element | Accessible text | Source key | Notes |
+|---|---|---|---|
+| Filter bar landmark | Filter Job Postings | `postings.filterBar.landmark` | `aria-label` on `role="search"` or `<search>` |
+| Title search input | Search job titles | `postings.search.label` | Visually hidden `<label>`. The placeholder "e.g. React" is a hint, never the name |
+| Clear search button (icon `X`) | Clear title search | `postings.search.clear` | Icon is `aria-hidden="true"` |
+| Search icon | none | n/a | Decorative, `aria-hidden="true"` |
+| Role family trigger, none checked | Role family | `postings.familyMenu.trigger` | `aria-haspopup="menu"`, `aria-expanded` from Base UI |
+| Role family trigger, 1 or more checked | Role family {count} selected | `trigger` + `badgeCount` + `triggerSelected` | Visible text starts the name (WCAG 2.5.3). Example: "Role family 2 selected" |
+| Chevron icon | none | n/a | Decorative |
+| Family menu items | The family label | `postings.family.*` | `menuitemcheckbox` with `aria-checked`. Check mark decorative |
+| Family menu group | Show these role families | `postings.familyMenu.groupLabel` | Group label, not an overlay title |
+| Load more, busy | Loading… | `postings.loadMore.busy` | `aria-busy="true"`, `aria-disabled="true"`, never `disabled` |
+| Load more, after failure | Try again | `postings.loadMore.retry` | `aria-describedby` points to the error line, so the button reads "Try again, Couldn't load more postings. The ones above are still here." |
+| Load-more error icon (`CircleAlert`) | none | n/a | Decorative; the text carries the meaning |
+| Filter empty state icon (`SearchX`) | none | n/a | Decorative |
+| Status region | One of `postings.announce.*` | `postings.announce.*` | One visually hidden `<p role="status">`. Clear before repeating a message. Silent on first load and on polls |
+| List section | Existing tab-name label | r4 | `aria-busy` while fetching; `aria-live` removed |
+
+### Conflicts
+
+None.
+
+Every Gherkin-quoted string in slice 8 is reproduced here word for word. Three slots were open to the copywriter and are now decided: `postings.search.placeholder` ("e.g. React"), `postings.familyMenu.showAll` (draft kept), `postings.announce.restarted` (new wording). None of them is quoted by Gherkin, so no revision is needed.
+
+Non-blocking notes:
+
+- Spec Q4: `postings.filterEmpty.text` stays exact. It is longer than it needs to be, but it is clear and fits its budget, so I am not asking for a Gherkin revision.
+- `postings.waitingNotice.text` uses "link(s)". A real plural would read better, but it is r4 copy quoted by WEB-39 and outside this slice's scope. Left for a later r4 revision.
+
+### TL;DR for downstream agents
+
+The deck is `epics/active/EPIC-0001-job-application-assistant/copy-deck-slice-08-postings-paging-filter.md`. Keys are the design spec r1 slot IDs and are authoritative; build strings from keys, not from prose in the spec. All 54 slots are filled (42 new, 12 existing, unchanged from r4 and `copy.ts`). Every string the Gherkin quotes is verbatim, so QA asserts them as written: "Filter Job Postings", "Search job titles", "Clear title search", "Role family" plus " selected", "Show these role families", the nine family labels, "Clear filters", the count forms ("{n} postings", "1 posting", "Showing {loaded} of {n} postings", "{n} matching postings", "1 matching posting", "Showing {loaded} of {n} matching postings"), the rank hint, "Load more", "Loading…", "Try again", the load-more error line, the announcements and the filter empty state. Frontend picks count and announcement slots by filter state and `nextCursor`, uses the `…One` slots when the number is 1, and formats numbers with `en-US` grouping. Copywriter decisions: placeholder "e.g. React", "Show all role families", and the restart announcement "The list started over from the top. {countLine}." No strings are pending a Gherkin decision.

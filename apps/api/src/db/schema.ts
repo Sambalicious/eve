@@ -203,6 +203,8 @@ export interface JobPostingTable {
   role_family: string | null
   discovered_at: Date
   evaluated_at: Date | null
+  /** Slice 8: `foldForKeywords(title)`, written with the title; null when untitled. The title keyword matches against it. */
+  title_folded: Generated<string | null>
 }
 
 export interface EligibilityResultTable {
