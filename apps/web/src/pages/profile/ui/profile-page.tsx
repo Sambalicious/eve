@@ -34,7 +34,7 @@ import { Button } from "@/shared/ui/button"
 import { ButtonLink } from "@/shared/ui/button-link"
 import { QuietEmpty } from "@/shared/ui/section"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
-import { Skeleton } from "@/shared/ui/skeleton"
+import { ProfileSkeleton } from "@/components/page-skeletons"
 import { canUploadResume, toProfileView } from "../model/profile-view"
 import { VersionHistory } from "./version-history"
 
@@ -395,16 +395,5 @@ function VersionNotFound({ version }: { version: number }) {
         </ButtonLink>
       }
     />
-  )
-}
-
-function ProfileSkeleton() {
-  return (
-    <div className="flex flex-col gap-4" aria-hidden="true">
-      <Skeleton className="h-5 w-40" />
-      <Skeleton className="h-24 w-full" />
-      <Skeleton className="h-4 w-3/4" />
-      <Skeleton className="h-4 w-2/3" />
-    </div>
   )
 }

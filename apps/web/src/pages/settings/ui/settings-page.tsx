@@ -8,7 +8,7 @@ import { WorkAuthorizationForm } from "@/features/edit-candidate-settings"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { useScrollToHash } from "@/shared/lib/use-scroll-to-hash"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
-import { Skeleton } from "@/shared/ui/skeleton"
+import { SettingsSkeleton } from "@/components/page-skeletons"
 
 /**
  * Settings (`/settings`): work authorization (slice 2, AC 1.5) and contact
@@ -37,7 +37,7 @@ export function SettingsPage() {
             <MonthlyCostSection />
           </>
         ) : (
-          <Skeleton aria-hidden="true" className="h-48 w-full" />
+          <SettingsSkeleton />
         )}
       </div>
     </AppShell>

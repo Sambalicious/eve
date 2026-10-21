@@ -52,7 +52,7 @@ import {
 import { ButtonLink } from "@/shared/ui/button-link"
 import { QuietEmpty } from "@/shared/ui/section"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
-import { Skeleton } from "@/shared/ui/skeleton"
+import { ApplicationDetailSkeleton } from "@/components/page-skeletons"
 
 /**
  * Application detail (`/applications/:applicationId`), the parts slice 4
@@ -105,10 +105,7 @@ export function ApplicationDetailPage() {
         ) : app ? (
           <ApplicationRecord app={app} />
         ) : (
-          <div className="flex flex-col gap-3" aria-hidden="true">
-            <Skeleton className="h-8 w-2/3" />
-            <Skeleton className="h-40 w-full" />
-          </div>
+          <ApplicationDetailSkeleton />
         )}
       </div>
     </AppShell>

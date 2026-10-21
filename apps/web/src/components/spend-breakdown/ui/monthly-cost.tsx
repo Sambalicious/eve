@@ -18,7 +18,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
 import { Progress } from "@/shared/ui/progress"
 import { Section } from "@/shared/ui/section"
-import { Skeleton } from "@/shared/ui/skeleton"
+import { Skeleton, SkeletonButton, SkeletonText } from "@/shared/ui/skeleton"
 import { useAutomationState } from "../model/use-automation-state"
 
 const c = automationCopy.cost
@@ -81,7 +81,7 @@ export function MonthlyCostSection() {
       {query.isError ? (
         <LoadErrorAlert onRetry={query.retry} />
       ) : !query.data ? (
-        <Skeleton aria-hidden="true" className="h-48 w-full" />
+        <MonthlyCostSkeleton />
       ) : (
         <MonthlyCost spend={query.data.spend} costPause={query.data.costPause} />
       )}
@@ -132,6 +132,32 @@ function MonthlyCost({ spend, costPause }: { spend: MonthlySpend; costPause: Cos
             </Button>
           )}
         />
+      </div>
+    </div>
+  )
+}
+
+/** Settings "Monthly cost" content: total, bar, five categories and the ceiling row. */
+function MonthlyCostSkeleton() {
+  return (
+    <div className="flex flex-col gap-4" aria-hidden="true">
+      <SkeletonText className="text-sm" widths={["w-48"]} />
+      <Skeleton className="h-1 w-full rounded-full" />
+      <div className="flex flex-col divide-y text-sm">
+        {["w-14", "w-6", "w-16", "w-20", "w-12"].map((width, i) => (
+          <div key={i} className="flex justify-between py-2">
+            <SkeletonText className="w-auto" widths={[width]} />
+            <SkeletonText className="w-auto" widths={["w-16"]} />
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <SkeletonText className="text-sm" widths={["w-32"]} />
+          <SkeletonText className="text-sm" widths={["w-20"]} />
+          <SkeletonText className="text-[0.8125rem]" widths={["w-full", "w-1/2"]} />
+        </div>
+        <SkeletonButton size="sm" className="w-44" />
       </div>
     </div>
   )

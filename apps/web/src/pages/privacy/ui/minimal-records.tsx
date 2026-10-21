@@ -3,7 +3,7 @@ import { ClearRecordButton } from "@/features/clear-requisition-record"
 import { formatWatDate } from "@/shared/lib/format-wat"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
 import { Section } from "@/shared/ui/section"
-import { Skeleton } from "@/shared/ui/skeleton"
+import { RecordsTableSkeleton } from "@/components/page-skeletons"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/shared/ui/table"
 
 const c = recordCopy
@@ -28,7 +28,7 @@ export function MinimalRecordsSection({ records, isError, onRetry }: { records: 
       {isError ? (
         <LoadErrorAlert onRetry={onRetry} />
       ) : !records ? (
-        <Skeleton aria-hidden="true" className="h-24 w-full" />
+        <RecordsTableSkeleton />
       ) : records.length === 0 ? (
         <p className="text-sm text-muted-foreground">{c.empty}</p>
       ) : (

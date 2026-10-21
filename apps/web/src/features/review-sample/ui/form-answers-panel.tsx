@@ -4,7 +4,7 @@ import { EyeOff, Info } from "lucide-react"
 import { submissionCopy, type FormAnswer } from "@/entities/application"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
-import { Skeleton } from "@/shared/ui/skeleton"
+import { SkeletonText } from "@/shared/ui/skeleton"
 import { answerCell, sourceLabel } from "../model/form-answer-lines"
 import { useFormAnswers } from "../model/use-form-answers"
 
@@ -32,9 +32,13 @@ export function FormAnswersPanel({ applicationId, company, title = f.title, show
         {query.isError ? (
           <LoadErrorAlert onRetry={() => void query.refetch()} />
         ) : !query.data ? (
-          <div className="flex flex-col gap-2" aria-hidden="true">
-            {[0, 1, 2].map((i) => (
-              <Skeleton key={i} className="h-8 w-full" />
+          <div className="flex flex-col divide-y text-sm" aria-hidden="true">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="grid gap-1 py-2 md:grid-cols-[2fr_1.5fr_1fr] md:gap-3">
+                <SkeletonText widths={[i % 2 ? "w-3/5" : "w-4/5"]} />
+                <SkeletonText widths={["w-2/3"]} />
+                <SkeletonText widths={["w-1/2"]} />
+              </div>
             ))}
           </div>
         ) : !query.data.available ? (
