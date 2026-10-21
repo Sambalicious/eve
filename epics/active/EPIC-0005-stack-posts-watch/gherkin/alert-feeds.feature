@@ -1,0 +1,591 @@
+# Source: EPIC-0005 prd.md — User stories 4, 7; Acceptance criteria 4.1-4.9, 6.1-6.3, 6.6, 7.4
+# Valid feed URL pattern (AC 4.2): https://www.google.com/alerts/feeds/{digits}/{digits}, nothing else.
+# Example URLs used below (all synthetic):
+#   FEED_A = https://www.google.com/alerts/feeds/01234567890123456789/9876543210987654321  (last 6: "654321")
+#   FEED_B = https://www.google.com/alerts/feeds/01234567890123456789/1111111111111222333  (last 6: "222333")
+# Registration reasons in plain words (AC 4.4): not reachable, not a feed, too large, timed out.
+#   Read failure reason for a redirect (AC 6.2): "unexpected response". Exact sentences are the Copywriter's;
+#   scenarios assert the reason category. See README BLOCKER on non-200 and redirect reasons at registration.
+# The size cap and timeout values are the Architect's (AC 6.3), no looser than board-http.ts. Scenarios use
+#   CAP and TIMEOUT for them.
+# Retry backoff is the board readers' bounded backoff (AC 4.7). Scenarios use "the board readers' retry limit".
+# Scheduled runs are every 6 hours; PRD open question 4 proposes 02:00, 08:00, 14:00, 20:00 WAT.
+# All feed responses come from fixtures and stubs (AC 6.7).
+
+Feature: Registering and reading Alert feeds
+  As the Candidate
+  I want to register my Google Alerts RSS feeds in Eve
+  So that Eve reads them for me on a schedule
+
+  Background:
+    Given the Candidate is signed in to the dashboard with their Google account
+    And the Alert feed verification is recorded with date "2026-10-20" and basis "Reviewed Google Alerts terms."
+
+  # ── Happy path: registration ────────────────────────────────
+
+  @happy @ac-4.1 @ac-4.4
+  Scenario: The Candidate registers an Alert feed with a label
+    Given FEED_A answers with HTTP 200 and a valid Atom feed of 3 entries
+    When the Candidate registers FEED_A with the label "React posts"
+    Then a success toast is shown
+    And the "Alert feeds" section lists "React posts"
+    And exactly one request was made to FEED_A
+
+  @happy @ac-4.1
+  Scenario: A feed with no label is shown as "Alert feed" with the last 6 digits of its URL
+    Given FEED_A answers with HTTP 200 and a valid Atom feed
+    When the Candidate registers FEED_A with no label
+    Then the "Alert feeds" section lists the feed as "Alert feed" with "654321"
+
+  @happy @ac-4.1
+  Scenario: A label that is empty after trimming counts as no label
+    Given FEED_A answers with HTTP 200 and a valid Atom feed
+    When the Candidate registers FEED_A with the label "    "
+    Then the "Alert feeds" section lists the feed as "Alert feed" with "654321"
+
+  @happy @ac-4.1
+  Scenario: The label is stored trimmed
+    Given FEED_A answers with HTTP 200 and a valid Atom feed
+    When the Candidate registers FEED_A with the label "   React posts   "
+    Then the stored label is "React posts"
+
+  @happy @ac-4.2
+  Scenario: Spaces around the URL are trimmed before validation
+    Given FEED_A answers with HTTP 200 and a valid Atom feed
+    When the Candidate registers "   https://www.google.com/alerts/feeds/01234567890123456789/9876543210987654321  " with the label "React posts"
+    Then the feed is registered
+    And the stored URL is FEED_A
+
+  @happy @ac-4.4
+  Scenario: Items from the registration fetch are stored without a second request
+    Given FEED_A answers with HTTP 200 and a valid Atom feed whose 2 entries link to LinkedIn posts
+    When the Candidate registers FEED_A with the label "React posts"
+    Then 2 Stack posts are stored with source "React posts"
+    And exactly one request was made to FEED_A
+
+  @happy @ac-4.4
+  Scenario: An RSS 2.0 feed is accepted if Google serves one
+    Given FEED_A answers with HTTP 200 and a valid RSS 2.0 feed
+    When the Candidate registers FEED_A with the label "React posts"
+    Then the feed is registered
+
+  @happy @ac-4.4
+  Scenario: A valid feed with no entries registers and stores no Stack post
+    Given FEED_A answers with HTTP 200 and a valid Atom feed with no entries
+    When the Candidate registers FEED_A with the label "React posts"
+    Then the feed is registered
+    And no Stack post is stored
+
+  @happy @ac-4.4 @ac-6.6
+  Scenario: Registration still runs during a global pause
+    Given the global pause is on
+    And FEED_A answers with HTTP 200 and a valid Atom feed whose 1 entry links to a LinkedIn post
+    When the Candidate registers FEED_A with the label "React posts"
+    Then the feed is registered
+    And 1 Stack post is stored
+    And exactly one request was made to FEED_A
+
+  # ── Happy path: scheduled reads ─────────────────────────────
+
+  @happy @ac-4.5
+  Scenario: Every registered feed is read once per 6-hour run
+    Given FEED_A labelled "React posts" and FEED_B labelled "TS posts" are registered
+    And both answer with HTTP 200 and a valid Atom feed
+    When the scheduled 6-hour feed read runs
+    Then exactly one request is made to FEED_A
+    And exactly one request is made to FEED_B
+
+  @happy @ac-4.5
+  Scenario: Runs happen every 6 hours
+    Given FEED_A labelled "React posts" is registered
+    When 24 hours pass with the global pause off
+    Then 4 scheduled feed read runs have started, 6 hours apart
+
+  @happy @ac-4.6
+  Scenario: Each feed shows its label, masked URL and last successful read
+    Given FEED_A labelled "React posts" is registered
+    And its last successful read was at "2026-10-21T13:00:00Z"
+    When the Candidate opens the Stack posts page
+    Then the feed row shows "React posts"
+    And it shows the URL masked to its last 6 digits "654321"
+    And it shows the last successful read as "21 Oct 2026, 14:00" in WAT
+
+  @happy @ac-4.6
+  Scenario: A newly registered feed shows the registration fetch as its last successful read
+    Given the current time is "2026-10-21T13:00:00Z"
+    And FEED_A answers with HTTP 200 and a valid Atom feed
+    When the Candidate registers FEED_A with the label "React posts"
+    Then the feed row shows the last successful read as "21 Oct 2026, 14:00" in WAT
+    And the feed is not marked failing
+
+  @happy @ac-4.6
+  Scenario: A failing feed becomes healthy after a later successful read
+    Given FEED_A labelled "React posts" is registered and marked failing with reason "timed out"
+    And FEED_A now answers with HTTP 200 and a valid Atom feed
+    When the scheduled 6-hour feed read runs
+    Then the feed "React posts" is no longer marked failing
+    And its last successful read is the time of this run
+
+  @happy @ac-4.8
+  Scenario: Removing a feed stops reading it at once
+    Given FEED_A labelled "React posts" and FEED_B labelled "TS posts" are registered
+    When the Candidate removes the feed "React posts"
+    And the scheduled 6-hour feed read runs
+    Then no request is made to FEED_A
+    And exactly one request is made to FEED_B
+    And "React posts" is no longer listed under "Alert feeds"
+
+  @happy @ac-4.8
+  Scenario: Stack posts from a removed feed stay and show "Removed feed" as their source
+    Given FEED_A labelled "React posts" is registered
+    And 2 Stack posts with source "React posts" are stored
+    When the Candidate removes the feed "React posts"
+    Then 2 Stack posts are still stored
+    And each shows the source "Removed feed"
+
+  @happy @ac-4.9
+  Scenario: Registered feeds are installation-wide with no candidate identifier
+    Given FEED_A answers with HTTP 200 and a valid Atom feed
+    When the Candidate registers FEED_A with the label "React posts"
+    Then the stored Alert feed row has no candidate identifier
+
+  # ── Sad path: registration fetch ────────────────────────────
+
+  @sad @ac-4.4
+  Scenario Outline: A registration fetch that fails stores nothing and gives a plain reason
+    Given FEED_A <response>
+    When the Candidate registers FEED_A with the label "React posts"
+    Then the registration is refused with the reason "<reason>"
+    And no Alert feed is stored
+    And no Stack post is stored
+    And the URL field still holds FEED_A
+    And the label field still holds "React posts"
+
+    Examples:
+      | response                                                    | reason          |
+      | cannot be reached because DNS fails                         | not reachable   |
+      | refuses the connection                                      | not reachable   |
+      | answers with HTTP 404                                       | not reachable   |
+      | answers with HTTP 500                                       | not reachable   |
+      | answers with HTTP 200 and an HTML page                      | not a feed      |
+      | answers with HTTP 200 and malformed XML                     | not a feed      |
+      | answers with HTTP 200 and well-formed XML that is not a feed| not a feed      |
+      | answers with HTTP 200 and an empty body                     | not a feed      |
+      | answers with HTTP 200 and a body one byte over CAP          | too large       |
+      | answers after TIMEOUT has passed                            | timed out       |
+
+  @sad @ac-4.4 @ac-6.2
+  Scenario: A registration fetch that gets a redirect is not followed and stores nothing
+    Given FEED_A answers with HTTP 302 to "https://accounts.google.com/ServiceLogin"
+    When the Candidate registers FEED_A with the label "React posts"
+    Then the registration is refused with a failure reason
+    And no request is made to "accounts.google.com"
+    And no Alert feed is stored
+
+  # ── Sad path: scheduled reads ───────────────────────────────
+
+  @sad @ac-4.5
+  Scenario: One feed's failure never stops the others
+    Given FEED_A labelled "React posts" and FEED_B labelled "TS posts" are registered
+    And FEED_A answers with HTTP 500 on every attempt
+    And FEED_B answers with HTTP 200 and a valid Atom feed whose 1 entry links to a LinkedIn post
+    When the scheduled 6-hour feed read runs
+    Then FEED_B is read and 1 Stack post with source "TS posts" is stored
+    And "React posts" is marked failing
+
+  @sad @ac-4.5
+  Scenario: A feed that returns unparseable content does not stop the others
+    Given FEED_A labelled "React posts" and FEED_B labelled "TS posts" are registered
+    And FEED_A answers with HTTP 200 and malformed XML
+    And FEED_B answers with HTTP 200 and a valid Atom feed
+    When the scheduled 6-hour feed read runs
+    Then "React posts" is marked failing with reason "not a feed"
+    And "TS posts" is not marked failing
+
+  @sad @ac-4.6
+  Scenario Outline: A failed read marks the feed failing with reason and time
+    Given the current time is "2026-10-21T13:00:00Z"
+    And FEED_A labelled "React posts" is registered with last successful read "2026-10-21T07:00:00Z"
+    And FEED_A <response> on every attempt
+    When the scheduled 6-hour feed read runs
+    Then "React posts" is marked failing with reason "<reason>" at "21 Oct 2026, 14:00" in WAT
+    And its last successful read still shows "21 Oct 2026, 08:00" in WAT
+
+    Examples:
+      | response                                         | reason              |
+      | refuses the connection                           | not reachable       |
+      | answers with HTTP 200 and an HTML page           | not a feed          |
+      | answers with HTTP 200 and a body over CAP        | too large           |
+      | answers after TIMEOUT has passed                 | timed out           |
+      | answers with HTTP 301 to another URL             | unexpected response |
+
+  @sad @ac-4.6
+  Scenario: A feed stays failing across repeated failed runs until a read succeeds
+    Given FEED_A labelled "React posts" is registered and marked failing with reason "timed out"
+    And FEED_A answers with HTTP 200 and an HTML page on every attempt
+    When the scheduled 6-hour feed read runs
+    Then "React posts" is still marked failing
+    And its failure reason is now "not a feed" with this run's time
+
+  @sad @ac-4.7
+  Scenario: A failed read is retried with bounded backoff, then recorded
+    Given FEED_A labelled "React posts" is registered
+    And FEED_A answers with HTTP 503 on every attempt
+    When the scheduled 6-hour feed read runs
+    Then FEED_A is requested no more than the board readers' retry limit within this run
+    And the attempts are spaced by the board readers' backoff
+    And "React posts" is marked failing
+
+  @sad @ac-4.7
+  Scenario: A read that succeeds on a retry is not recorded as a failure
+    Given FEED_A labelled "React posts" is registered
+    And FEED_A answers with HTTP 503 on the first attempt and HTTP 200 with a valid Atom feed on the second
+    When the scheduled 6-hour feed read runs
+    Then "React posts" is not marked failing
+    And its last successful read is the time of this run
+
+  @sad @ac-4.7
+  Scenario: A failed run does not re-run early
+    Given FEED_A labelled "React posts" is registered
+    And the 08:00 WAT run failed to read FEED_A after its retries
+    When the clock reaches 13:59 WAT
+    Then no further request has been made to FEED_A since the 08:00 WAT run
+    And the next request to FEED_A is made by the 14:00 WAT run
+
+  @sad @ac-4.6 @ac-6.2
+  Scenario: A redirect during a scheduled read is not followed
+    Given FEED_A labelled "React posts" is registered
+    And FEED_A answers with HTTP 302 to "https://www.google.com/sorry/index"
+    When the scheduled 6-hour feed read runs
+    Then no request is made to "https://www.google.com/sorry/index"
+    And "React posts" is marked failing with reason "unexpected response"
+
+  # ── Validation: URL pattern ─────────────────────────────────
+
+  @validation @ac-4.2
+  Scenario Outline: A URL that does not match the Alert feed pattern exactly is refused before any request
+    When the Candidate registers "<url>" with the label "React posts"
+    Then a field error is shown on the URL field
+    And no Alert feed is stored
+    And no outbound request is made
+
+    Examples:
+      | url                                                                                   | why                       |
+      | http://www.google.com/alerts/feeds/01234567890123456789/9876543210987654321          | scheme http               |
+      | https://google.com/alerts/feeds/01234567890123456789/9876543210987654321             | host without www          |
+      | https://www.google.co.uk/alerts/feeds/01234567890123456789/9876543210987654321       | other Google host         |
+      | https://www.google.com.evil.example/alerts/feeds/01234567890123456789/98765432109876 | lookalike host            |
+      | https://WWW.GOOGLE.COM/alerts/feeds/01234567890123456789/9876543210987654321         | host not exactly matching |
+      | https://www.google.com/alerts/feeds/01234567890123456789/9876543210987654321/        | trailing slash            |
+      | https://www.google.com/alerts/feeds/01234567890123456789/9876543210987654321?hl=en   | query string              |
+      | https://www.google.com/alerts/feeds/01234567890123456789/9876543210987654321#top     | fragment                  |
+      | https://user:pw@www.google.com/alerts/feeds/01234567890123456789/9876543210987654321 | user info                 |
+      | https://www.google.com:443/alerts/feeds/01234567890123456789/9876543210987654321     | port                      |
+      | https://www.google.com/alerts/feeds/01234567890123456789                             | one digit run             |
+      | https://www.google.com/alerts/feeds/01234567890123456789/98765/4321                  | three digit runs          |
+      | https://www.google.com/alerts/feeds//9876543210987654321                             | empty first run           |
+      | https://www.google.com/alerts/feeds/0123456789abcdef/9876543210987654321             | non-digit characters      |
+      | https://www.google.com/alerts/feeds/０１２３/9876543210987654321                       | non-ASCII digits          |
+      | https://www.google.com/alerts/feed/01234567890123456789/9876543210987654321          | wrong path segment        |
+      | https://www.google.com/Alerts/feeds/01234567890123456789/9876543210987654321         | path case differs         |
+      | https://www.google.com/search?q=react                                                | search page               |
+      | https://www.google.com/url?url=https://www.linkedin.com/posts/x                      | redirect page             |
+      | https://www.linkedin.com/feed/                                                       | LinkedIn                  |
+      | https://www.google.com/alerts/feeds/01234567890123456789/98765%2F43210               | encoded slash             |
+      | www.google.com/alerts/feeds/01234567890123456789/9876543210987654321                 | no scheme                 |
+      | (empty)                                                                               | empty                     |
+      | "   "                                                                                 | blank after trim          |
+
+  @validation @ac-4.2
+  Scenario Outline: The API refuses a non-matching URL with 400 bad_request and makes no request
+    When a request to register "<url>" is sent with the session's CSRF token
+    Then the request is refused with 400 "bad_request" and a field-level error on the URL
+    And no outbound request is made
+
+    Examples:
+      | url                                                                                 |
+      | https://www.google.com/search?q=react                                              |
+      | https://www.google.com/alerts/feeds/01234567890123456789/9876543210987654321/      |
+      | http://www.google.com/alerts/feeds/01234567890123456789/9876543210987654321        |
+      | https://www.linkedin.com/posts/ada-obi_react-activity-7250000000000000000-abcd     |
+
+  @validation @ac-4.1
+  Scenario: A label longer than 60 characters after trimming is refused
+    When the Candidate registers FEED_A with a label of 61 characters
+    Then a field error is shown on the label field
+    And no Alert feed is stored
+    And no request is made to FEED_A
+
+  @validation @ac-4.1
+  Scenario: The API refuses a label longer than 60 characters after trimming
+    When a request to register FEED_A with a label of 61 characters is sent with the session's CSRF token
+    Then the request is refused with 400 "bad_request" and a field-level error on the label
+
+  # ── Boundary ────────────────────────────────────────────────
+
+  @boundary @ac-4.1
+  Scenario Outline: Label length is measured after trimming
+    Given FEED_A answers with HTTP 200 and a valid Atom feed
+    When the Candidate registers FEED_A with a label of <length> characters surrounded by <padding> spaces on each side
+    Then the registration is <outcome>
+
+    Examples:
+      | length | padding | outcome                                 |
+      | 1      | 0       | accepted                                |
+      | 60     | 0       | accepted                                |
+      | 60     | 4       | accepted                                |
+      | 61     | 0       | refused with a field error on the label |
+
+  @boundary @ac-4.2
+  Scenario Outline: Each digit run may be one or more ASCII digits
+    Given "<url>" answers with HTTP 200 and a valid Atom feed
+    When the Candidate registers "<url>" with no label
+    Then the feed is registered
+
+    Examples:
+      | url                                                        |
+      | https://www.google.com/alerts/feeds/1/2                    |
+      | https://www.google.com/alerts/feeds/0/0                    |
+      | https://www.google.com/alerts/feeds/12345678901234567890123456789/98765432109876543210987654321 |
+
+  @boundary @ac-4.1
+  Scenario: A feed URL whose second digit run is shorter than 6 digits is shown with all of its digits
+    Given "https://www.google.com/alerts/feeds/1/42" answers with HTTP 200 and a valid Atom feed
+    When the Candidate registers "https://www.google.com/alerts/feeds/1/42" with no label
+    Then the feed is listed as "Alert feed" with the last digits of its URL
+
+  @boundary @ac-4.3
+  Scenario: The 10th feed is accepted
+    Given 9 Alert feeds are registered
+    And FEED_A answers with HTTP 200 and a valid Atom feed
+    When the Candidate registers FEED_A with the label "Tenth"
+    Then the feed is registered
+    And 10 Alert feeds are listed
+
+  @boundary @ac-4.3
+  Scenario: An 11th feed is refused with a message naming the limit of 10
+    Given 10 Alert feeds are registered
+    When the Candidate registers FEED_A with the label "Eleventh"
+    Then the registration is refused with a message that names the limit of 10
+    And 10 Alert feeds are still registered
+    And no request is made to FEED_A
+
+  @boundary @ac-4.3 @ac-4.8
+  Scenario: After removing one of 10 feeds, a new feed can be registered
+    Given 10 Alert feeds are registered, one labelled "Old"
+    And FEED_A answers with HTTP 200 and a valid Atom feed
+    When the Candidate removes the feed "Old"
+    And registers FEED_A with the label "New"
+    Then the feed "New" is registered
+    And 10 Alert feeds are listed
+
+  @boundary @ac-4.4 @ac-6.3
+  Scenario: A response exactly at the size cap is accepted
+    Given FEED_A answers with HTTP 200 and a valid Atom feed of exactly CAP bytes
+    When the Candidate registers FEED_A with the label "React posts"
+    Then the feed is registered
+
+  @boundary @ac-6.3
+  Scenario: A scheduled read that streams past the size cap is stopped and recorded as too large
+    Given FEED_A labelled "React posts" is registered
+    And FEED_A streams a body without a length header that grows past CAP
+    When the scheduled 6-hour feed read runs
+    Then Eve stops reading the response at the cap
+    And "React posts" is marked failing with reason "too large"
+    And no Stack post from that response is stored
+
+  @boundary @ac-6.3
+  Scenario: The size cap and timeout are no looser than the board readers'
+    When the Alert feed reader's size cap and timeout are compared with the board readers' values in board-http
+    Then the Alert feed size cap is less than or equal to the board readers' size cap
+    And the Alert feed timeout is less than or equal to the board readers' timeout
+
+  # ── Allowlist ───────────────────────────────────────────────
+
+  @validation @ac-6.1
+  Scenario Outline: The outbound allowlist refuses any URL outside www.google.com/alerts/feeds/ before a request
+    When Eve's Alert feed reader is asked to fetch "<url>"
+    Then the fetch is refused before any request is made
+
+    Examples:
+      | url                                                     |
+      | https://www.google.com/search?q=react                   |
+      | https://www.google.com/url?url=https://www.linkedin.com/posts/x |
+      | https://www.google.com/alerts                           |
+      | https://www.google.com/                                 |
+      | http://www.google.com/alerts/feeds/1/2                  |
+      | https://www.linkedin.com/posts/ada-obi_x                |
+      | https://remotive.com/api/remote-jobs                    |
+
+  @happy @ac-6.1
+  Scenario: The board readers' allowlist does not gain www.google.com
+    When a board reader is asked to fetch "https://www.google.com/alerts/feeds/1/2"
+    Then the fetch is refused before any request is made
+
+  # ── Permission / pause ──────────────────────────────────────
+
+  @permission @ac-6.6
+  Scenario: A scheduled run during the global pause reads nothing and records that it was skipped
+    Given FEED_A labelled "React posts" is registered
+    And the global pause is on
+    When the scheduled 6-hour feed read runs
+    Then no request is made to FEED_A
+    And the run is recorded as skipped because of the pause
+    And "React posts" is not marked failing
+
+  @permission @ac-6.6
+  Scenario: After resume, reading continues at the next 6-hour run, not at once
+    Given FEED_A labelled "React posts" is registered
+    And the global pause was on during the 08:00 WAT run
+    When the Candidate resumes at 10:00 WAT
+    Then no request is made to FEED_A before 14:00 WAT
+    And the 14:00 WAT run makes one request to FEED_A
+
+  @permission @ac-6.5
+  Scenario: A cost-ceiling pause does not stop scheduled feed reads
+    Given FEED_A labelled "React posts" is registered
+    And the monthly cost ceiling has been reached and spend-driven work is paused
+    And the global pause is off
+    When the scheduled 6-hour feed read runs
+    Then exactly one request is made to FEED_A
+
+  # ── Masked URL ──────────────────────────────────────────────
+
+  @happy @ac-7.4
+  Scenario: The full feed URL appears in the API response that registers that feed
+    Given FEED_A answers with HTTP 200 and a valid Atom feed
+    When a request to register FEED_A with the label "React posts" is sent with the session's CSRF token
+    Then the response for that feed contains the full URL FEED_A
+
+  @happy @ac-7.4
+  Scenario: The Alert feeds list on the page shows only the label and the last 6 digits
+    Given FEED_A labelled "React posts" is registered
+    When the Candidate opens the Stack posts page
+    Then the page text does not contain "01234567890123456789/9876543210987654321"
+    And the feed row shows "React posts" and "654321"
+
+  @happy @ac-7.4
+  Scenario Outline: Logs and error messages show only the label and last 6 digits
+    Given FEED_A labelled "React posts" is registered
+    And FEED_A <response> on every attempt
+    When the scheduled 6-hour feed read runs
+    Then no log line contains "01234567890123456789/9876543210987654321"
+    And the failure reason shown for "React posts" does not contain the full URL
+
+    Examples:
+      | response                               |
+      | answers with HTTP 500                  |
+      | answers after TIMEOUT has passed       |
+      | answers with HTTP 200 and malformed XML|
+
+  @happy @ac-7.4
+  Scenario: A refused registration does not echo a full feed URL into logs
+    Given FEED_A answers with HTTP 404
+    When the Candidate registers FEED_A with the label "React posts"
+    Then no log line contains "01234567890123456789/9876543210987654321"
+
+  # ── Duplicate / idempotency ─────────────────────────────────
+
+  @duplicate @ac-4.3
+  Scenario: A URL already registered is refused
+    Given FEED_A labelled "React posts" is registered
+    When the Candidate registers FEED_A with the label "React again"
+    Then the registration is refused with "This feed is already registered."
+    And only one Alert feed with URL FEED_A is registered
+    And no request is made to FEED_A by this registration
+
+  @duplicate @ac-4.3 @ac-4.2
+  Scenario: A URL that matches a registered one after trimming is refused as a duplicate
+    Given FEED_A labelled "React posts" is registered
+    When the Candidate registers "  https://www.google.com/alerts/feeds/01234567890123456789/9876543210987654321 " with no label
+    Then the registration is refused with "This feed is already registered."
+
+  @duplicate @ac-4.3
+  Scenario: A duplicate URL is refused even when the 10-feed limit is also reached
+    Given 10 Alert feeds are registered including FEED_A
+    When the Candidate registers FEED_A with no label
+    Then the registration is refused
+    And 10 Alert feeds are still registered
+
+  @duplicate @ac-4.3
+  Scenario: The API refuses a duplicate registration
+    Given FEED_A labelled "React posts" is registered
+    When a request to register FEED_A is sent with the session's CSRF token
+    Then the request is refused with an error carrying "This feed is already registered."
+    And only one Alert feed with URL FEED_A is registered
+
+  @duplicate @ac-4.8
+  Scenario: Removing a feed that was already removed changes nothing
+    Given FEED_A labelled "React posts" was registered and then removed
+    When a request to remove that feed is sent again with the session's CSRF token
+    Then no Alert feed is registered
+    And the Stack posts from that feed still show "Removed feed"
+
+  @duplicate @ac-4.8 @ac-4.3
+  Scenario: A removed feed's URL can be registered again
+    Given FEED_A labelled "React posts" was registered and then removed
+    And FEED_A answers with HTTP 200 and a valid Atom feed
+    When the Candidate registers FEED_A with the label "React posts v2"
+    Then the feed "React posts v2" is registered
+
+  @duplicate @ac-4.4
+  Scenario: Double-submitting a registration stores one feed
+    Given FEED_A answers with HTTP 200 and a valid Atom feed
+    When the Candidate submits the registration of FEED_A twice in quick succession
+    Then exactly one Alert feed with URL FEED_A is registered
+
+  # ── Empty state ─────────────────────────────────────────────
+
+  @empty-state @ac-4.5
+  Scenario: A scheduled run with no registered feed makes no request
+    Given no Alert feed is registered
+    When the scheduled 6-hour feed read runs
+    Then no request is made to "www.google.com"
+
+  @empty-state @ac-4.1 @ac-7.3
+  Scenario: Verified with no feeds, the page invites the Candidate to create and register one
+    Given no Alert feed is registered
+    When the Candidate opens the Stack posts page
+    Then the Alert feed registration action is available
+    And the "Posts" section shows the verified-but-no-feeds empty state
+
+  # ── Concurrent / race ───────────────────────────────────────
+
+  @concurrent @ac-4.3 @manual
+  Scenario: Two registrations of the same URL at the same moment store one feed
+    Given FEED_A answers with HTTP 200 and a valid Atom feed
+    When two registrations of FEED_A reach the server at the same moment
+    Then exactly one Alert feed with URL FEED_A is registered
+    And the other registration is refused with "This feed is already registered."
+
+  @concurrent @ac-4.3 @manual
+  Scenario: Two registrations competing for the 10th slot leave at most 10 feeds
+    Given 9 Alert feeds are registered
+    And FEED_A and FEED_B both answer with HTTP 200 and a valid Atom feed
+    When registrations of FEED_A and FEED_B reach the server at the same moment
+    Then 10 Alert feeds are registered
+    And the other registration is refused with a message that names the limit of 10
+
+  @concurrent @ac-4.8 @manual
+  Scenario: Removing a feed while a scheduled run is reading it makes no further request to it
+    Given FEED_A labelled "React posts" is registered
+    And a scheduled run is between retries for FEED_A
+    When the Candidate removes the feed "React posts"
+    Then the run makes no further request to FEED_A
+    And "React posts" is not listed under "Alert feeds"
+
+  @concurrent @ac-4.5 @manual
+  Scenario: A scheduled run and a registration fetch for different feeds do not block each other
+    Given FEED_A labelled "React posts" is registered
+    And FEED_B answers with HTTP 200 and a valid Atom feed
+    When the Candidate registers FEED_B with the label "TS posts" while the scheduled run is reading FEED_A
+    Then the feed "TS posts" is registered
+    And FEED_A is read by the run
+
+# ── TL;DR ────────────────────────────────────────────────────────────
+# Features:          1
+# Total scenarios:   62  (58 automated, 4 @manual) — 8 are Scenario Outlines
+# Path coverage:     happy, sad, validation, boundary, permission, duplicate, empty-state, concurrent
+# Gaps:              Reason for non-200 and redirect at registration, and the label fallback for a final
+#                    digit run under 6 digits, are README BLOCKERs; scenarios assume the stated reading.
+# ─────────────────────────────────────────────────────────────────────

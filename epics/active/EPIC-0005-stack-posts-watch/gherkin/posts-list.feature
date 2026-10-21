@@ -1,0 +1,256 @@
+# Source: EPIC-0005 prd.md — User story 5; Acceptance criteria 7.1-7.4 (plus 1.4, 4.8, 5.6, 5.7)
+# Dates are shown in WAT (Africa/Lagos, UTC+1). Date format follows the existing dashboard format; the
+#   examples use "20 Oct 2026" as the EPIC-0001 design spec does.
+# Empty-state wording is the Copywriter's; scenarios assert which empty state is shown and what it points to.
+
+Feature: Posts list on the Stack posts page
+  As the Candidate
+  I want a list of the LinkedIn posts and articles my Alert feeds find, newest first, with the technologies each one mentions
+  So that I can choose what to read
+
+  Background:
+    Given the Candidate is signed in to the dashboard with their Google account
+
+  # ── Happy path ──────────────────────────────────────────────
+
+  @happy @ac-7.1
+  Scenario: Stack posts are listed newest first by published date
+    Given the Alert feed verification is recorded
+    And these Stack posts are stored:
+      | title              | published            | first seen           |
+      | Hooks in practice  | 2026-10-18T09:00:00Z | 2026-10-21T07:00:00Z |
+      | RSC deep dive      | 2026-10-20T09:00:00Z | 2026-10-20T13:00:00Z |
+      | TypeScript at scale| 2026-10-19T09:00:00Z | 2026-10-20T13:00:00Z |
+    When the Candidate opens the Stack posts page
+    Then the "Posts" section lists "RSC deep dive", "TypeScript at scale", "Hooks in practice" in that order
+
+  @happy @ac-7.1 @ac-5.7
+  Scenario: A post with no readable date sorts by its first-seen time as its date
+    Given the Alert feed verification is recorded
+    And these Stack posts are stored:
+      | title       | published            | first seen           |
+      | Dated post  | 2026-10-20T09:00:00Z | 2026-10-20T13:00:00Z |
+      | Undated post| (first seen used)    | 2026-10-21T07:00:00Z |
+    When the Candidate opens the Stack posts page
+    Then the "Posts" section lists "Undated post", "Dated post" in that order
+
+  @happy @ac-7.1
+  Scenario: Ties on published date are broken by first-seen time, newest first
+    Given the Alert feed verification is recorded
+    And these Stack posts are stored:
+      | title    | published            | first seen           |
+      | Earlier  | 2026-10-20T09:00:00Z | 2026-10-20T13:00:00Z |
+      | Later    | 2026-10-20T09:00:00Z | 2026-10-21T01:00:00Z |
+    When the Candidate opens the Stack posts page
+    Then the "Posts" section lists "Later", "Earlier" in that order
+
+  @happy @ac-7.2
+  Scenario: A row shows title link, kind, snippet, WAT date, matched technologies and source label
+    Given the Alert feed verification is recorded
+    And the Alert feed labelled "React posts" is registered
+    And a Stack post is stored with:
+      | field                | value                                                                 |
+      | canonical URL        | https://www.linkedin.com/posts/ada-obi_react-activity-1-abcd          |
+      | kind                 | post                                                                  |
+      | title                | Hooks in practice                                                     |
+      | snippet              | What we learned moving a large app to React hooks and TypeScript.     |
+      | published            | 2026-10-20T23:30:00Z                                                  |
+      | matched technologies | React, TypeScript                                                     |
+      | source feed          | React posts                                                           |
+    When the Candidate opens the Stack posts page
+    Then the row's title "Hooks in practice" links to "https://www.linkedin.com/posts/ada-obi_react-activity-1-abcd"
+    And the row shows the kind "post"
+    And the row shows the snippet "What we learned moving a large app to React hooks and TypeScript."
+    And the row shows the date "21 Oct 2026" labelled "Posted"
+    And the row shows the matched technologies "React" and "TypeScript"
+    And the row shows the source "React posts"
+
+  @happy @ac-7.2
+  Scenario: An article row shows the kind "article"
+    Given the Alert feed verification is recorded
+    And a Stack post of kind "article" with canonical URL "https://www.linkedin.com/pulse/why-we-moved-to-nextjs-ada-obi" is stored
+    When the Candidate opens the Stack posts page
+    Then the row shows the kind "article"
+
+  @happy @ac-7.2 @ac-1.4
+  Scenario: The title link opens the canonical URL in a new tab without opener or referrer
+    Given the Alert feed verification is recorded
+    And a Stack post with canonical URL "https://www.linkedin.com/posts/ada-obi_x-1" is stored
+    When the Candidate opens the Stack posts page
+    Then the row's title link points to "https://www.linkedin.com/posts/ada-obi_x-1"
+    And it opens in a new tab or window with rel "noopener noreferrer"
+
+  @happy @ac-7.2 @ac-5.7
+  Scenario: A post whose date fell back to first-seen says "Found"
+    Given the Alert feed verification is recorded
+    And a Stack post with no readable published or updated date was first seen "2026-10-21T07:00:00Z"
+    When the Candidate opens the Stack posts page
+    Then the row shows the date "21 Oct 2026" labelled "Found"
+
+  @happy @ac-7.2 @ac-5.6
+  Scenario: A row with no matched technology says so
+    Given the Alert feed verification is recorded
+    And a Stack post with no matched technologies is stored
+    When the Candidate opens the Stack posts page
+    Then the row shows "No listed technology in the snippet"
+
+  @happy @ac-7.2 @ac-4.8
+  Scenario: A row from a removed feed shows "Removed feed" as its source
+    Given the Alert feed verification is recorded
+    And a Stack post stored from the feed "React posts" which has since been removed
+    When the Candidate opens the Stack posts page
+    Then the row shows the source "Removed feed"
+
+  @happy @ac-7.2 @ac-4.1
+  Scenario: A row from an unlabelled feed shows "Alert feed" with the last 6 digits as its source
+    Given the Alert feed verification is recorded
+    And the Alert feed "https://www.google.com/alerts/feeds/01234567890123456789/9876543210987654321" with no label is registered
+    And a Stack post from that feed is stored
+    When the Candidate opens the Stack posts page
+    Then the row shows the source "Alert feed" with "654321"
+
+  # ── Boundary: paging ────────────────────────────────────────
+
+  @boundary @ac-7.1
+  Scenario Outline: The list shows 50 posts per page with next and previous controls
+    Given the Alert feed verification is recorded
+    And <count> Stack posts are stored
+    When the Candidate opens the Stack posts page
+    Then the first page lists <first page> posts
+    And the next-page control is <next>
+    And the previous-page control is unavailable
+
+    Examples:
+      | count | first page | next        |
+      | 1     | 1          | unavailable |
+      | 49    | 49         | unavailable |
+      | 50    | 50         | unavailable |
+      | 51    | 50         | available   |
+      | 2000  | 50         | available   |
+
+  @boundary @ac-7.1
+  Scenario: The next page continues the order and the previous page returns
+    Given the Alert feed verification is recorded
+    And 51 Stack posts are stored with distinct published dates
+    When the Candidate opens the Stack posts page
+    And moves to the next page
+    Then the page lists 1 post, the oldest of the 51
+    And the next-page control is unavailable
+    And the previous-page control is available
+    When the Candidate moves to the previous page
+    Then the page lists the newest 50 posts
+
+  @boundary @ac-7.1
+  Scenario: The last of 2,000 posts is reachable on page 40
+    Given the Alert feed verification is recorded
+    And 2,000 Stack posts are stored
+    When the Candidate pages forward to page 40
+    Then the page lists 50 posts
+    And the next-page control is unavailable
+
+  @sad @ac-7.1
+  Scenario: Requesting a page beyond the last returns no posts
+    Given the Alert feed verification is recorded
+    And 10 Stack posts are stored
+    When the stored Stack posts are requested for page 3
+    Then no Stack post is returned
+
+  @validation @ac-7.1
+  Scenario Outline: An invalid page request is refused
+    Given the Alert feed verification is recorded
+    When the stored Stack posts are requested for page "<page>"
+    Then the request is refused with 400 "bad_request"
+
+    Examples:
+      | page |
+      | 0    |
+      | -1   |
+      | abc  |
+      | 1.5  |
+
+  # ── Empty states ────────────────────────────────────────────
+
+  @empty-state @ac-7.3
+  Scenario: No verification yet points to the verification step
+    Given no Alert feed verification is recorded
+    When the Candidate opens the Stack posts page
+    Then the "Posts" section shows the no-verification empty state
+    And it points to the permitted-use verification in "Alert feeds"
+
+  @empty-state @ac-7.3
+  Scenario: Verified with no feeds points to the Alert query strings and feed registration
+    Given the Alert feed verification is recorded
+    And no Alert feed is registered
+    And no Stack post is stored
+    When the Candidate opens the Stack posts page
+    Then the "Posts" section shows the verified-but-no-feeds empty state
+    And it points to the Google Alerts query strings and to registering an Alert feed
+
+  @empty-state @ac-7.3
+  Scenario: Feeds registered but no posts yet
+    Given the Alert feed verification is recorded
+    And the Alert feed labelled "React posts" is registered
+    And no Stack post is stored
+    When the Candidate opens the Stack posts page
+    Then the "Posts" section shows the feeds-but-no-posts empty state
+
+  @empty-state @ac-7.3 @ac-4.8
+  Scenario: Posts from removed feeds are still listed when no feed is registered
+    Given the Alert feed verification is recorded
+    And no Alert feed is registered
+    And 2 Stack posts from a removed feed are stored
+    When the Candidate opens the Stack posts page
+    Then the "Posts" section lists the 2 posts
+    And no empty state is shown in "Posts"
+
+  @empty-state @ac-7.3
+  Scenario: Exactly one empty state is shown at a time
+    Given the Alert feed verification is recorded
+    And no Alert feed is registered
+    And no Stack post is stored
+    When the Candidate opens the Stack posts page
+    Then the "Posts" section shows one empty state
+
+  # ── Private feed URLs ───────────────────────────────────────
+
+  @happy @ac-7.4
+  Scenario: The posts list never shows a full feed URL
+    Given the Alert feed verification is recorded
+    And the Alert feed "https://www.google.com/alerts/feeds/01234567890123456789/9876543210987654321" with no label is registered
+    And 3 Stack posts from that feed are stored
+    When the stored Stack posts are requested
+    Then the response does not contain "01234567890123456789/9876543210987654321"
+    And the page text does not contain "01234567890123456789/9876543210987654321"
+
+  @happy @ac-7.4
+  Scenario: Listing registered Alert feeds returns only labels and last 6 digits
+    Given the Alert feed verification is recorded
+    And the Alert feed "https://www.google.com/alerts/feeds/01234567890123456789/9876543210987654321" labelled "React posts" is registered
+    When the registered Alert feeds are requested
+    Then the response does not contain "01234567890123456789/9876543210987654321"
+    And the response contains "React posts" and "654321"
+
+  # ── Concurrent / race ───────────────────────────────────────
+
+  @concurrent @ac-7.1
+  Scenario: New posts stored while the Candidate is on page 2 appear only after reload
+    Given the Alert feed verification is recorded
+    And 60 Stack posts are stored
+    And the Candidate is viewing page 2 of the posts list
+    When a scheduled read stores 3 new Stack posts
+    Then page 2 is unchanged until the Candidate reloads or changes page
+
+  @concurrent @ac-7.1 @manual
+  Scenario: Paging while retention deletes rows never shows the same post twice on one page
+    Given the Alert feed verification is recorded
+    And 2,010 Stack posts are stored
+    When retention deletes the 10 oldest while the Candidate requests page 40
+    Then the returned page contains no duplicate post
+
+# ── TL;DR ────────────────────────────────────────────────────────────
+# Features:          1
+# Total scenarios:   24  (23 automated, 1 @manual) — 2 are Scenario Outlines
+# Path coverage:     happy, sad, validation, boundary, empty-state, concurrent
+# Gaps:              Feed-URL privacy in the posts list vs the feeds list response: README BLOCKER on
+#                    whether the feeds list API may return full URLs (AC 7.4 says only the register response).
+# ─────────────────────────────────────────────────────────────────────

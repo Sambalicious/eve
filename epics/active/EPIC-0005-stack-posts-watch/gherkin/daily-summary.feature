@@ -1,0 +1,285 @@
+# Source: EPIC-0005 prd.md — User story 6; Acceptance criteria 8.1-8.5 (plus 1.4, 2.8, 2.9, 7.4)
+# The daily summary is the existing renderDailySummary email, sent only when NOTIFY_DAILY_SUMMARY_ENABLED=1,
+#   on the existing DAILY_SUMMARY_CRON schedule (21:00 WAT). This feature adds a "Stack posts" section only.
+# "New" Stack posts = first seen since the previous daily summary was sent (AC 8.2). See README BLOCKER on
+#   the very first summary and on a skipped/failed send.
+# Group link presentation may be collapsed per PRD open question 5; every link must still be present.
+# Untrusted text handling follows untrusted() in email-content.ts (AC 8.4).
+
+Feature: Stack posts section in the daily summary email
+  As the Candidate
+  I want the daily summary email to include the search links, new Stack posts and any feed failures
+  So that I see them without opening the dashboard
+
+  Background:
+    Given the daily summary is enabled with NOTIFY_DAILY_SUMMARY_ENABLED=1
+    And the previous daily summary was sent at "2026-10-20T20:00:00Z"
+
+  # ── Happy path ──────────────────────────────────────────────
+
+  @happy @ac-8.1
+  Scenario: The Stack posts section comes after the existing sections and before Spend
+    Given the stored frameworks are "React"
+    When the daily summary is rendered
+    Then the email has a section "Stack posts"
+    And "Stack posts" comes after every section the summary had before this epic, other than "Spend"
+    And "Stack posts" comes immediately before "Spend"
+
+  @happy @ac-8.1
+  Scenario: No new email kind and no new schedule are added
+    Given the stored frameworks are "React"
+    When one day passes
+    Then exactly one daily summary email is sent
+    And no other email about Stack posts is sent
+
+  @happy @ac-8.2 @ac-2.8
+  Scenario: The section starts with each group's LinkedIn, Google posts and Google articles links
+    Given 9 Job criteria terms are stored, "F1" to "F9"
+    When the daily summary is rendered
+    Then the "Stack posts" section first lists 2 groups, labelled "F1, F2, F3, F4, F5, F6, F7, F8" and "F9"
+    And each group carries its LinkedIn link, Google posts link and Google articles link, in that order
+    And each link equals the link the Stack posts page builds for that group
+
+  @happy @ac-8.2
+  Scenario: The section lists new Stack posts, newest first, with title link, date and matched technologies
+    Given the Alert feed verification is recorded
+    And these Stack posts are stored:
+      | title              | published            | first seen           | matched           |
+      | Old news           | 2026-10-19T09:00:00Z | 2026-10-20T13:00:00Z | React             |
+      | Hooks in practice  | 2026-10-20T09:00:00Z | 2026-10-21T07:00:00Z | React, TypeScript |
+      | RSC deep dive      | 2026-10-21T06:00:00Z | 2026-10-21T13:00:00Z | React             |
+    When the daily summary is rendered at "2026-10-21T20:00:00Z"
+    Then the new posts listed are "RSC deep dive", "Hooks in practice" in that order
+    And "Old news" is not listed
+    And each listed title links to its canonical URL
+    And each listed post shows its date in WAT and its matched technologies
+
+  @happy @ac-8.2
+  Scenario: Failing feeds are listed with label and reason
+    Given the Alert feed verification is recorded
+    And the Alert feed "React posts" is marked failing with reason "timed out"
+    And the Alert feed "TS posts" is not failing
+    When the daily summary is rendered
+    Then the "Stack posts" section lists the failing feed "React posts" with reason "timed out"
+    And "TS posts" is not listed as failing
+
+  @happy @ac-8.2
+  Scenario: The parts appear in the order links, new posts, remaining count, failing feeds
+    Given the stored frameworks are "React"
+    And the Alert feed verification is recorded
+    And 12 Stack posts were first seen since the previous summary
+    And the Alert feed "React posts" is marked failing with reason "not a feed"
+    When the daily summary is rendered
+    Then the "Stack posts" section shows the search links, then 10 new posts, then the remaining-count line, then the failing feeds
+
+  @happy @ac-8.5
+  Scenario: The plain-text summary line adds the count of new Stack posts
+    Given the Alert feed verification is recorded
+    And 4 Stack posts were first seen since the previous summary
+    When the daily summary is rendered
+    Then the plain-text summary line at the end includes the count 4 of new Stack posts
+
+  @happy @ac-8.1 @ac-6.5
+  Scenario: Rendering the section makes no AI call and adds no spend
+    Given the stored frameworks are "React"
+    And the Alert feed verification is recorded
+    And 3 Stack posts were first seen since the previous summary
+    When the daily summary is rendered
+    Then no AI provider is called
+    And the "Spend" section total is the same as without the Stack posts section
+
+  @happy @ac-1.4
+  Scenario: Every LinkedIn and Google link in the email opens in a new tab without opener or referrer
+    Given the stored frameworks are "React"
+    And the Alert feed verification is recorded
+    And 1 Stack post was first seen since the previous summary
+    When the daily summary is rendered
+    Then every link to "linkedin.com" or "google.com" in the email has target "_blank" and rel "noopener noreferrer"
+
+  @happy @ac-6.4
+  Scenario: Rendering and sending the summary requests no LinkedIn or Google URL
+    Given the stored frameworks are "React"
+    And the Alert feed verification is recorded
+    And 1 Stack post was first seen since the previous summary
+    When the daily summary is rendered and sent
+    Then the only outbound host contacted is the existing notification sender
+
+  # ── Boundary ────────────────────────────────────────────────
+
+  @boundary @ac-8.2
+  Scenario Outline: Up to 10 new posts are listed, with a remaining-count line beyond 10
+    Given the Alert feed verification is recorded
+    And <new> Stack posts were first seen since the previous summary
+    When the daily summary is rendered
+    Then <listed> new posts are listed
+    And the remaining-count line is <remaining>
+
+    Examples:
+      | new | listed | remaining                                                   |
+      | 1   | 1      | absent                                                      |
+      | 9   | 9      | absent                                                      |
+      | 10  | 10     | absent                                                      |
+      | 11  | 10     | shown with the count 1 and a link to the Stack posts page   |
+      | 57  | 10     | shown with the count 47 and a link to the Stack posts page  |
+
+  @boundary @ac-8.5
+  Scenario: The plain-text count is the full number of new posts, not the 10 listed
+    Given the Alert feed verification is recorded
+    And 57 Stack posts were first seen since the previous summary
+    When the daily summary is rendered
+    Then the plain-text summary line includes the count 57 of new Stack posts
+
+  @boundary @ac-8.2
+  Scenario Outline: Posts first seen just before or just after the previous summary
+    Given the Alert feed verification is recorded
+    And a Stack post was first seen at "<first seen>"
+    When the daily summary is rendered
+    Then that post is <outcome> as new
+
+    Examples:
+      | first seen           | outcome    |
+      | 2026-10-20T19:59:59Z | not listed |
+      | 2026-10-20T20:00:01Z | listed     |
+
+  @boundary @ac-8.2 @ac-2.2
+  Scenario: At 40 terms the section carries all 15 search links
+    Given 40 Job criteria terms are stored
+    When the daily summary is rendered
+    Then the "Stack posts" section has 5 groups
+    And it carries 5 LinkedIn links, 5 Google posts links and 5 Google articles links
+
+  @boundary @ac-8.4
+  Scenario Outline: Titles in email are escaped and capped as untrusted text
+    Given the Alert feed verification is recorded
+    And a Stack post with title "<title>" was first seen since the previous summary
+    When the daily summary is rendered
+    Then the email HTML shows the title as text "<shown>"
+    And the email HTML contains no element created from the title
+
+    Examples:
+      | title                                  | shown                                  |
+      | <script>alert(1)</script>React         | <script>alert(1)</script>React         |
+      | Tom & Jerry's "React" tips             | Tom & Jerry's "React" tips             |
+      | <img src=x onerror=alert(1)>           | <img src=x onerror=alert(1)>           |
+
+  @boundary @ac-8.4
+  Scenario: A long title in email is capped the way untrusted() caps role and company
+    Given the Alert feed verification is recorded
+    And a Stack post with a 300-character title was first seen since the previous summary
+    When the daily summary is rendered
+    Then the title in the email is no longer than the untrusted() length cap
+
+  @boundary @ac-8.4
+  Scenario: Untrusted text in the plain-text email part is capped too
+    Given the Alert feed verification is recorded
+    And a Stack post with a 300-character title was first seen since the previous summary
+    When the daily summary is rendered
+    Then the title in the plain-text part is no longer than the untrusted() length cap
+
+  # ── Empty / partial states ──────────────────────────────────
+
+  @empty-state @ac-8.3 @ac-2.9
+  Scenario: With empty Job criteria the section explains why there are no links
+    Given no frameworks and no technologies are stored
+    When the daily summary is rendered
+    Then the "Stack posts" section shows the empty-criteria explanation instead of search links
+
+  @empty-state @ac-8.3
+  Scenario: With no new posts the section says so
+    Given the stored frameworks are "React"
+    And the Alert feed verification is recorded
+    And no Stack post was first seen since the previous summary
+    When the daily summary is rendered
+    Then the "Stack posts" section says there are no new Stack posts
+
+  @empty-state @ac-8.3
+  Scenario: With no failing feeds nothing about failures is shown
+    Given the stored frameworks are "React"
+    And the Alert feed verification is recorded
+    And no Alert feed is marked failing
+    When the daily summary is rendered
+    Then the "Stack posts" section shows nothing about feed failures
+
+  @empty-state @ac-8.3
+  Scenario: Without a verification the posts and failures parts are left out
+    Given the stored frameworks are "React"
+    And no Alert feed verification is recorded
+    When the daily summary is rendered
+    Then the "Stack posts" section shows the search links
+    And it shows no new-posts part and no "no new Stack posts" line
+    And it shows no failures part
+
+  @empty-state @ac-8.3 @ac-8.5
+  Scenario: Without a verification the plain-text line shows no Stack posts count
+    Given no Alert feed verification is recorded
+    When the daily summary is rendered
+    Then the plain-text summary line does not mention Stack posts
+
+  @empty-state @ac-8.3
+  Scenario: Empty criteria, no verification: the section holds only the empty-criteria explanation
+    Given no frameworks and no technologies are stored
+    And no Alert feed verification is recorded
+    When the daily summary is rendered
+    Then the "Stack posts" section holds only the empty-criteria explanation
+
+  @empty-state @ac-8.2
+  Scenario: Posts from a removed feed still count as new
+    Given the Alert feed verification is recorded
+    And 2 Stack posts from a feed removed today were first seen since the previous summary
+    When the daily summary is rendered
+    Then 2 new posts are listed
+
+  # ── Sad path ────────────────────────────────────────────────
+
+  @sad @ac-8.1
+  Scenario: With the daily summary disabled, no Stack posts email is sent
+    Given the daily summary is disabled because NOTIFY_DAILY_SUMMARY_ENABLED is not "1"
+    And the Alert feed verification is recorded
+    And 3 Stack posts were first seen today
+    When the daily summary time passes
+    Then no email is sent
+
+  @sad @ac-8.2 @ac-4.8
+  Scenario: A removed failing feed is no longer listed as failing
+    Given the Alert feed verification is recorded
+    And the Alert feed "React posts" was marked failing and then removed
+    When the daily summary is rendered
+    Then "React posts" is not listed as failing
+
+  # ── Private feed URLs ───────────────────────────────────────
+
+  @happy @ac-7.4
+  Scenario: The email shows only a failing feed's label and last 6 digits, never its full URL
+    Given the Alert feed verification is recorded
+    And the Alert feed "https://www.google.com/alerts/feeds/01234567890123456789/9876543210987654321" with no label is marked failing with reason "not reachable"
+    When the daily summary is rendered
+    Then the email lists the failing feed as "Alert feed" with "654321"
+    And neither email part contains "01234567890123456789/9876543210987654321"
+
+  # ── Separation ──────────────────────────────────────────────
+
+  @happy @ac-9.3 @ac-8.1
+  Scenario: The existing summary sections are unchanged by the Stack posts section
+    Given 2 Applications were submitted today and 3 Job Postings were ranked today
+    And the Alert feed verification is recorded
+    And 5 Stack posts were first seen since the previous summary
+    When the daily summary is rendered
+    Then every section before "Stack posts" shows the same content it shows with no Stack posts stored
+    And no Stack post appears in those sections
+
+  # ── Concurrent / race ───────────────────────────────────────
+
+  @concurrent @ac-8.2 @manual
+  Scenario: A post stored while the summary is rendering appears in exactly one summary
+    Given the Alert feed verification is recorded
+    When a scheduled read stores a Stack post while the daily summary is rendering
+    Then that post is listed as new in either this summary or the next one, never in both and never in neither
+
+# ── TL;DR ────────────────────────────────────────────────────────────
+# Features:          1
+# Total scenarios:   29  (28 automated, 1 @manual) — 3 are Scenario Outlines
+# Path coverage:     happy, sad, boundary, empty-state, concurrent
+# Gaps:              "Since the previous daily summary" for the first-ever and after a skipped send,
+#                    and whether snippets appear in email (AC 8.4 mentions them, AC 8.2 does not list them),
+#                    are README BLOCKERs.
+# ─────────────────────────────────────────────────────────────────────
