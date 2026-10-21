@@ -131,13 +131,18 @@ export class NotificationRepository {
       .executeTakeFirst()
   }
 
+  /**
+   * F-QA6-01: the "{n} of 5" both E1 and E3 show. Only Confirmed automatic
+   * Submissions for the WAT day; in-flight and unresolved Uncertain ones don't
+   * count (prd.r4 AC 6.1), so the number never changes after the email is read.
+   */
   async automaticCount(day: string): Promise<number> {
     const row = await this.db
       .selectFrom("application")
       .select((eb) => eb.fn.countAll<string>().as("count"))
       .where("submission_kind", "=", "automatic")
       .where(sql<boolean>`submitted_wat_day = ${day}::date`)
-      .where("submission_state", "in", ["submit_claimed", "submitting", "confirmed"])
+      .where("submission_state", "=", "confirmed")
       .executeTakeFirstOrThrow()
     return Number(row.count)
   }

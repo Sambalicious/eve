@@ -223,6 +223,20 @@ describe("E1: one email per Confirmed Submission (AC 7.1, 7.4, 7.5)", () => {
     expect(await outboxRows()).toMatchObject([{ kind: "confirmed", status: "sent", attempts: 1 }])
   })
 
+  it("F-QA6-01: 'Automatic submissions today' counts only Confirmed Submissions, like the daily summary and the dashboard", async () => {
+    const { id } = await queuedApplication({ company: "Acme Payments" })
+    expect(await submissions().submit(id, "automatic")).toEqual({ result: "confirmed" })
+    const day = (await applicationRow(id)).submitted_wat_day
+    for (const state of ["submitting", "submit_claimed", "uncertain"] as const) {
+      const other = await queuedApplication({ company: `In flight ${state}` })
+      await database.db.updateTable("application").set({ submission_state: state, submitted_wat_day: day, submit_clicked_at: clock.now() }).where("id", "=", other.id).execute()
+    }
+    await send()
+    const confirmed = smtp.received.filter((email) => header(email.raw, "Subject")?.startsWith("Applied:"))
+    expect(confirmed).toHaveLength(1)
+    expect(plainText(confirmed[0]!.raw)).toContain("Automatic submissions today: 1 of 5.")
+  })
+
   it("a second confirmation (the Candidate's mark after page evidence) adds no second email (duplicate)", async () => {
     const { id } = await queuedApplication()
     await submissions().submit(id, "automatic")
