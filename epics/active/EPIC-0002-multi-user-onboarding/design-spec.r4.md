@@ -2,10 +2,11 @@
 
 Source: (r4) `prd.r4.md` and `architecture.r4.md` (EPIC-0002), both including D15, which replace the r3 pair. The Eve design system (`DESIGN.md`) takes precedence over anything here.
 
-(r4) Revision 4 changes. Sources: `prd.r4.md` (C27 to C44, R4-1 to R4-6, D15, the slice plan roles and its BLOCKER[designer]); `architecture.r4.md` ("Job Postings per Candidate", "B: saved keyword as a skip rule", "EPIC-0003 integration", "Slice plan (r4)" roles table, BLOCKER[designer]); the built slice 8 UI on `main` `4ab4dc1` (`features/filter-postings/ui/filter-bar.tsx`, `entities/job-posting/model/copy.ts`); EPIC-0001 `design-spec-slice-08-postings-paging-filter.r2.md` and `copy-deck-slice-08-postings-paging-filter.r1.md`; EPIC-0003 on `feat/epic-0003-landing` at `cfaaf00` (`shared/ui/overlay-header.tsx`, `entities/notification/ui/access-request-alert.tsx`, `copy-deck.r2.md` `dashboard.access_requests.*`). This revision follows the designer spec mode in `.agents/skills/designer.md` (references, blueprints, feedback matrix, status map, copy slots, worst-case data, open design questions) for every surface it touches; untouched r3 sections keep their r3 shape. Every changed or added paragraph is marked "(r4)". The words for every slot are in `copy-deck.r4.md`, keyed by slot ID.
+(r4) Revision 4 changes. Sources: `prd.r4.md` (C27 to C44, R4-1 to R4-6, D15, the slice plan roles and its BLOCKER[designer]); `architecture.r4.md` ("Job Postings per Candidate", "B: saved keyword as a skip rule", "EPIC-0003 integration", "Slice plan (r4)" roles table, BLOCKER[designer]); the built slice 8 UI on `main` `4ab4dc1` (`features/filter-postings/ui/filter-bar.tsx`, `entities/job-posting/model/copy.ts`); EPIC-0001 `design-spec-slice-08-postings-paging-filter.r2.md` and `copy-deck-slice-08-postings-paging-filter.r1.md`; EPIC-0003 on `feat/epic-0003-landing` at `cfaaf00` (`shared/ui/overlay-header.tsx`, `entities/notification/ui/access-request-alert.tsx`, `copy-deck.r2.md` `dashboard.access_requests.*`). This revision follows the designer spec mode in `.agents/skills/designer.md` (references, blueprints, feedback matrix, status map, copy slots, worst-case data, open design questions) for every surface it touches; untouched r3 sections keep their r3 shape. Every changed or added paragraph is marked "(r4)". The words for every slot are in `copy-deck.r4.md`, keyed by slot ID. (r4, D16, D17) The owner's decisions of 2026-10-21 21:20Z add two slice B changes, marked "(r4, D16)" and "(r4, D17)": the `senior_frontend` family is labelled "Frontend" everywhere, and the "Skipped and excluded" tab splits into "Skipped by rules" and "Excluded families" (F18a, B-POST-0).
 - Saved role families (slice B): the S4c control has the nine slice 8 families, the slice 8 labels, and a note on where excluded postings go (F4 step 12, B-PREF-1).
 - Saved title keyword (slice B, D15): a rule that limits which postings Eve applies to. It is not a view filter, it never fills the Job Postings title search, and no "Saved filter" indicator exists (F4 step 14, B-PREF-1). D15 answered Open question 9, so nothing here waits on it.
 - Skip reasons `excluded_role_family` and `keyword_mismatch` on Job Postings, and the excluded family's absence from the All tab (F18, B-POST-1, B-POST-2).
+- (r4, D17) Four Job Postings tabs: Ranked, Skipped by rules, Excluded families, All (F18a, B-POST-0). (r4, D16) "Frontend" replaces "Senior frontend" as the label of `senior_frontend`.
 - Wizard step 2 without the Operator's address (C33): `C-WIZ-S2-NONE` changed. The same rule removes `{Operator name or email}` from every string an invitee or a signed-out visitor sees (`C-WIZ-S1-F0`, `C-CONSENT-1`, `C-OPPAUSE-1`, `C-PAUSES-LIST`, `C-DOC-PAUSED`, E6).
 - EPIC-0003's access-request alert is Operator-only from slice C (F19, B-HOME-1).
 - `OverlayHeader` on every EPIC-0002 menu, popover, sheet and dialog, per EPIC-0001 D13 (F20). The two r3 action menus become popovers with action lists.
@@ -68,6 +69,7 @@ Source: (r4) `prd.r4.md` and `architecture.r4.md` (EPIC-0002), both including D1
 | S22 | (r3) Fail-closed states before slice D: pasted links saved and waiting, no discovery for the invitee | Non-Operator Candidates |
 | S23 | (r3) Invitee spend view and own pause (slice D): the S21 components with per-Candidate data and invitee copy | Non-Operator Candidates |
 | S24 | (r4) Job Postings skip reasons for excluded families and the saved keyword (slice B) | Every Candidate |
+| S24a | (r4, D17) Job Postings tabs Skipped by rules and Excluded families, with their empty states and count lines (slice B) | Every Candidate |
 | S25 | (r4) Home access-request alert (EPIC-0003), Operator-only from slice C | Operator only |
 | S26 | (r4) Overlay headers on every EPIC-0002 menu, popover, sheet and dialog (EPIC-0001 D13) | Everyone |
 | S27 | (r4) A1 visual no-change review (no new UI) | Operator (review only) |
@@ -166,7 +168,7 @@ Prerequisite: onboarding ended (or the Operator).
 9. (r1, E3) Latest work hour accepts 01:00–23:59 in whole minutes. 00:00 is refused inline with `C-VAL-PREF-3`.
 10. (r1, P3-pref) The currency selects for the pay floor and preferred pay list only currencies in the exchange-rate table, from the API, sorted with USD and EUR first, then alphabetically. Each option shows the code and name (e.g. "EUR, Euro"). Help line `C-PREF-CUR-HELP` sits under the floor's currency.
 11. (r1, E1) Regions are not chosen in the form. They appear in two places: an expandable "Which regions include your countries?" note under work authorization (`C-PREF-REGIONS`), listing the region names that match the Candidate's home country and work-authorized countries from the backend region table; and the Location row of a posting's Eligibility panel, which names the matched region (`C-ELIG-REGION-1`) or the unread region (`C-ELIG-REGION-2`).
-12. (r4, R4-1, AC 4) Role families. The S4c control lists the nine slice 8 families in slice 8 catalog order, with the slice 8 labels `postings.family.*` (EPIC-0001 slice 8 copy deck r1), so the name in Settings is the name on the Job Postings row and family panel. `senior_frontend` keeps the label "Senior frontend" (R4-1: no rename; Open design questions (r4) 1). Each row has a four-option tier control: Tier 1, Tier 2, Tier 3, Excluded (`prefs.families.tier.*`). Rows stay in catalog order and do not regroup under tier headings: r1's auto-grouping and FLIP move are withdrawn, because nine rows that jump while the Candidate is choosing are harder to scan than a fixed list, and ranking is by tier only. Help `prefs.families.help` under the legend. When one or more families are Excluded, the note `prefs.families.excludedNote` appears under the list in the plain help style with an `EyeOff` icon. Setting the last tiered family to Excluded is refused inline with `prefs.families.error.noneTiered`. The migrated Operator sees their carried-over tiers: Senior frontend and Hands-on technical lead in Tier 1, Fullstack and Product engineering in Tier 2, the other five in Tier 3, none excluded.
+12. (r4, R4-1, AC 4) Role families. The S4c control lists the nine slice 8 families in slice 8 catalog order, with the slice 8 labels `postings.family.*` (EPIC-0001 slice 8 copy deck r1), so the name in Settings is the name on the Job Postings row and family panel. (r4, D16) `senior_frontend` is labelled "Frontend" (`postings.family.senior_frontend`, changed in slice B); the key is unchanged. Each row has a four-option tier control: Tier 1, Tier 2, Tier 3, Excluded (`prefs.families.tier.*`). Rows stay in catalog order and do not regroup under tier headings: r1's auto-grouping and FLIP move are withdrawn, because nine rows that jump while the Candidate is choosing are harder to scan than a fixed list, and ranking is by tier only. Help `prefs.families.help` under the legend. When one or more families are Excluded, the note `prefs.families.excludedNote` appears under the list in the plain help style with an `EyeOff` icon. Setting the last tiered family to Excluded is refused inline with `prefs.families.error.noneTiered`. The migrated Operator sees their carried-over tiers: Frontend and Hands-on technical lead in Tier 1, Fullstack and Product engineering in Tier 2, the other five in Tier 3, none excluded.
 13. (r4) Excluding a family that holds queued Applications asks nothing extra. `C-PREF-APPLIES` already says queued jobs are checked again before they're sent. No count is shown: the client has no per-family queue count, and the re-check happens at submission time.
 14. (r4, D15, AC 4) Saved title keyword. One text field, `prefs.keyword.*`, in the "Role families" section directly under the family list, because both decide which postings Eve applies to. Optional, blank by default. Label `prefs.keyword.label` with suffix `prefs.keyword.optional`, help `prefs.keyword.help`, placeholder `prefs.keyword.placeholder`. The help states that postings whose title doesn't contain it are skipped and never submitted, because the effect is invisible on Job Postings until the next check.
     - Validation, client and server, same rules as the slice 8 filter: trimmed; over 100 characters after trimming gives `prefs.keyword.error.tooLong`; a control character other than whitespace gives `prefs.keyword.error.control`. A value that folds to nothing (only zero-width, format or combining characters) is accepted and saved as blank; the field then shows the info line `prefs.keyword.info.empty` until the next load, so the Candidate isn't told it saved a rule that does nothing.
@@ -323,7 +325,7 @@ The client decides from server flags, never from `isOperator` alone. (r2) It rea
 2. Pasted links. Add a job link stays on Home and Job Postings. The help line under the field is `C-PRE-D-HELP`. A link the API accepts comes back with status `waiting_to_be_checked`, the same status a cost pause gives. The toast is `C-PRE-D-TOAST` in place of `C-LINK-1`, `C-LINK-6` or `C-LINK-7`. The row and the posting detail show the built "Waiting to be checked" badge (`Clock` icon, neutral) and the line `C-PRE-D-WAIT`. The detail page shows no Eligibility or Match panels, only the line and "Open employer page", as the built cost-pause state does. The Ranked tab and Home's Add a job link card show `C-PRE-D-COUNT` in place of `C-LINK-11` while any such link exists. No line names a cost pause, a date or a raise: none applies, and the wait ends when an update ships, not on a date.
    - A link already stored for this Candidate shows the built `C-LINK-2` inline, as built.
    - When slice D ships, the first `spend.tick` releases the waiting links. They turn to "Checking" and then get their result like any pasted link. No toast; the 30 s poll and the 5 s "Checking" poll pick it up, as built for the cost pause.
-3. Job Postings. The Ranked and Skipped and excluded tabs have nothing for the invitee. The first-run empty state replaces the built `C-EMPTY-2` (which promises a daily discovery) with `C-PRE-D-EMPTY`. The All tab lists their waiting links.
+3. Job Postings. The Ranked and Skipped and excluded tabs have nothing for the invitee. (r4, D17) From slice B the empty tabs are Ranked, Skipped by rules and Excluded families. The first-run empty state replaces the built `C-EMPTY-2` (which promises a daily discovery) with `C-PRE-D-EMPTY`. The All tab lists their waiting links.
 4. Home. The discovery line on the Automation status card is replaced by `C-PRE-D-DISC`. The status card itself shows `C-PRE-E-1` with the pre-D line (see the copy row), because E has not shipped either.
 5. Wizard step 7 (Job Sources) works and saves the selection, with the help line `C-PRE-D-SRC` under the lead.
 6. Career Profile drafting (step 4) runs and is metered (R3-3). If Eve's ceiling refuses it, step 4 shows `C-RES-COST-1` (F3).
@@ -462,19 +464,51 @@ Prerequisite: slice B shipped. The Candidate has saved Job Preferences with at l
 Happy path, excluded family:
 1. The Candidate sets Mobile to Excluded in `/settings#preferences` and saves. Toast `C-PREF-SAVED`, line `C-PREF-APPLIES`.
 2. At the next evaluation, every Mobile posting for this Candidate is skipped with `excluded_role_family`, with no Match call (architecture "B: excluded families").
-3. On Job Postings those postings are on the "Skipped and excluded" tab only, with the built Skipped badge and the row reason `postings.list.skipExcludedFamily`. They never appear on Ranked or All, whatever the on-screen family filter says. Checking "Mobile" in the slice 8 family panel on the All tab gives the slice 8 filter empty state when nothing else matches.
+3. On Job Postings those postings are on the "Excluded families" tab only ((r4, D17); F18a), with the built Skipped badge and the row reason `postings.list.skipExcludedFamily`. They never appear on Skipped by rules. They never appear on Ranked or All, whatever the on-screen family filter says. Checking "Mobile" in the slice 8 family panel on the All tab gives the slice 8 filter empty state when nothing else matches.
 4. The posting detail shows `postingDetail.skipExcludedFamily` in the built skip slot and a ghost `ButtonLink` `postingDetail.changePrefs` to `/settings#preferences`. No Eligibility or Match panel shows, because neither ran; the built pre-filter skip layout is reused.
 5. Un-excluding Mobile returns those postings to "Waiting to be checked" at the next run (architecture). The built waiting badge and line apply; no new copy.
 
 Happy path, saved keyword (D15):
 1. The Candidate saves the keyword "react". `prefs.keyword.active` appears under the field.
 2. At the next evaluation, a posting whose folded title lacks "react" is skipped with `keyword_mismatch`. An untitled posting is skipped the same way.
-3. On Job Postings such a posting is on "Skipped and excluded" and also on All (only `excluded_role_family` is hidden from All). Its row reason is `postings.list.skipKeyword`, which names no keyword, so a long keyword can't push a row past 3 lines.
+3. On Job Postings such a posting is on "Skipped by rules" ((r4, D17); F18a) and also on All (only `excluded_role_family` is hidden from All). Its row reason is `postings.list.skipKeyword`, which names no keyword, so a long keyword can't push a row past 3 lines.
 4. The posting detail shows `postingDetail.skipKeyword`, quoting the keyword the evaluation used, plus `postingDetail.changePrefs`. That keyword comes from the posting's stored skip detail, never from current preferences, which may have changed since. While `skip_detail` is null the detail shows `postingDetail.skipKeywordNoDetail`. OPEN[backend-engineer]: write the saved keyword (as saved, trimmed) to `candidate_posting.skip_detail` with `keyword_mismatch`.
 5. A posting that is both excluded and mismatched shows only the excluded-family reason (architecture evaluation order).
 6. A queued Application that a new keyword or exclusion no longer allows is dropped at its re-check and then shows the matching row reason. No toast or banner: `C-PREF-APPLIES` said so at save.
 
 Failure paths: save refusals follow F4 steps 3, 4 and 7; keyword errors are in F4 step 14. A posting with no stored family is classified "Other" as built, so excluding Other covers it.
+
+#### F18a. (r4, D17) Job Postings tabs: Skipped by rules and Excluded families (slice B, every Candidate)
+
+Prerequisite: slice B shipped. Applies to every Candidate, including the Operator, who excludes nothing.
+
+The slice 8 tab "Skipped and excluded" (`tab=skipped`) splits in two. Tab order and URL values:
+
+| Order | Label slot | URL `tab` | Holds | Empty state |
+|---|---|---|---|---|
+| 1 | `postings.tabs.ranked` "Ranked" | `ranked` | As built | As built: `postings.rankedEmpty.*` (text changed, it named the old tab) |
+| 2 | `postings.tabs.skipped` "Skipped by rules" | `skipped` | Status Excluded (a violated Eligibility rule) and status Skipped for every reason except an excluded family: not a software role, unsupported Application System, Match, saved keyword | `postings.skippedEmpty.*` |
+| 3 | `postings.tabs.excludedFamily` "Excluded families" | `excluded_family` | Only postings skipped because their role family is Excluded | `postings.excludedEmpty.none` (no family excluded) or `postings.excludedEmpty.some` (families excluded, no posting yet) |
+| 4 | `postings.tabs.all` "All" | `all` | Everything except excluded families (D15) | As built (`C-EMPTY-2`) |
+
+Why `keyword_mismatch` sits on Skipped by rules: it shows on All like every rule skip, and the Excluded families tab is exactly what All leaves out. One fact the Candidate can learn: a posting missing from All is on Excluded families (PRD D17).
+
+Why the two names. "Skipped by rules" says why the postings are there without listing four kinds of rule. "Excluded families" uses the tier value the Candidate chose ("Excluded") and the setting's name ("role families"), so it can be read back to `prefs.families.excludedNote`. "Excluded by you" was rejected: the built Excluded badge already means a violated Eligibility rule, and that posting lives on Skipped by rules; "by you" would add a second meaning of "excluded" on the same page. The tab name says "families", which ties it to the setting.
+
+Steps:
+1. The tab is in the URL, as built (`?tab=`, then `families`, then `keyword`). Choosing a tab pushes a history entry and keeps the filter, as slice 8 (WEB-17). `excluded_family` is a new valid value.
+2. An old link with `?tab=skipped` opens Skipped by rules with its `families` and `keyword` kept. No redirect, no notice: the value didn't change, only what it holds. An excluded-family posting that the old tab listed is now on Excluded families.
+3. An unknown `tab` value still opens Ranked and drops the value, as built.
+4. Counts. Each tab's count line uses the slice 8 `postings.count.*` slots with that tab's `totalCount`, as built. Tab labels show no count: a request returns one tab's count, and a count on four labels would need four queries per page (architecture "B: four tabs"). The "Showing 25 of 1,204" form and the filtered forms are unchanged.
+5. The family filter works on all four tabs, as built. On Excluded families, checking a family that isn't excluded gives the slice 8 filter empty state, `postings.filterEmpty.*`, since no row matches.
+6. Excluded families is always shown, also with no family excluded, so the tab set doesn't change when a preference does. Empty, it shows `postings.excludedEmpty.none` with the action `postingDetail.changePrefs` ("Change job preferences", ghost `ButtonLink` to `/settings#preferences`). With families excluded but no posting in them yet, it shows `postings.excludedEmpty.some` and no action. Which one shows depends on whether the Candidate's saved preferences have an Excluded family; OPEN[frontend-engineer]: read it from the Job Preferences query, not from the postings page.
+7. All, when the Candidate has at least one Excluded family: one plain muted line under the count line, `postings.allExcludedHint`, with a link to the Excluded families tab that keeps the filter. Without an Excluded family the line is absent, so the Operator's All tab looks as built.
+8. Skipped by rules empty: `postings.skippedEmpty.*`, no action. It replaces the slice 8 reuse of `C-EMPTY-2` (FE3-5) on this tab only; All keeps `C-EMPTY-2`. First run (no posting at all) still shows `postings.firstRun.*` on every tab, as built.
+9. Rank numbers show on Ranked only, as built. Skipped by rules and Excluded families are newest first, then ID.
+10. Overlays: none. Tabs are not an overlay, so the overlay header rule (F20) doesn't apply. The slice 8 family panel keeps its built header.
+11. **[Operator differs]** none. The Operator excludes nothing, so their Skipped by rules tab lists exactly what the slice 8 Skipped and excluded tab listed, their Excluded families tab shows `postings.excludedEmpty.none`, and their All tab shows no hint.
+
+Failure paths: a page load error shows the built `LoadErrorAlert` in the tab. A cursor from another tab is refused by the API (400); the client reloads page 1, as built for any bad cursor, with `postings.announce.restarted`.
 
 #### F19. (r4) Access-request alert: Operator-only from slice C (EPIC-0003 OQ7, PRD AC 7 r4)
 
@@ -529,7 +563,7 @@ Method:
 | R2 | `/postings?tab=ranked`, no filter, first page | Ranks and counts move to `candidate_posting` | none |
 | R3 | `/postings?tab=ranked&families=backend,mobile`, then `keyword=react` | Filtered counts and rank gaps | none |
 | R4 | `/postings?tab=ranked` after one "Load more" | Cursor version 2 | none |
-| R5 | `/postings?tab=skipped` and `tab=all` | Skip reasons incl. `not_software_role` | none |
+| R5 | `/postings?tab=skipped` and `tab=all` | Skip reasons incl. `not_software_role` | none. (r4, D16, D17) A1 still has three tabs and "Senior frontend"; both change in B |
 | R6 | Job Postings holding a version 1 cursor, then "Load more" | One restart to page 1 is expected; after a second "Load more" it must equal R4 | the status region message `postings.announce.restarted` |
 | R7 | One ranked and one skipped posting detail | `candidate_posting` and `match_evidence` re-key | none |
 | R8 | `/applications` and one Application detail with evidence names | Slice 5 and 7 re-key | none |
@@ -578,7 +612,7 @@ Blueprints for the screens r4 changes, in designer spec-mode format. r3 surfaces
 │ Role families                       │
 │ Tier 1 jobs rank first. Excluded    │
 │ families are skipped.               │
-│ Senior frontend                     │
+│ Frontend                            │  (r4, D16)
 │ [Tier 1][Tier 2][Tier 3][Excluded]  │  4 segments, 40px on coarse
 │ Hands-on technical lead             │
 │ [Tier 1][Tier 2][Tier 3][Excluded]  │
@@ -586,7 +620,7 @@ Blueprints for the screens r4 changes, in designer spec-mode format. r3 surfaces
 │ Other                               │
 │ [Tier 1][Tier 2][Tier 3][Excluded●] │
 │ ⊘ Postings in an excluded family go │  only when 1+ excluded
-│   to the Skipped and excluded tab…  │
+│   to the Excluded families tab…     │  (r4, D17)
 │                                     │
 │ Job title must contain  Optional    │
 │ [ e.g. React                      ] │
@@ -597,23 +631,62 @@ Blueprints for the screens r4 changes, in designer spec-mode format. r3 surfaces
 └─────────────────────────────────────┘
 ```
 
-- **Wireframe, 1280px** (split layout; each row is label left, tier control right):
+- **Wireframe, 1280px** (split layout; each row is label left, tier control right; (r4, D16) "Frontend", (r4, D17) note names Excluded families):
 
 ```
-│ Role families              │ Senior frontend          [Tier 1|Tier 2|Tier 3|Excluded] │
+│ Role families              │ Frontend                 [Tier 1|Tier 2|Tier 3|Excluded] │
 │ Tier 1 jobs rank first.    │ Hands-on technical lead  [Tier 1|Tier 2|Tier 3|Excluded] │
 │ Excluded families are      │ …                                                        │
-│ skipped.                   │ ⊘ Postings in an excluded family go to the Skipped …     │
+│ skipped.                   │ ⊘ Postings in an excluded family go to the Excluded …    │
 │                            │ Job title must contain  Optional                         │
 │                            │ [ e.g. React                         ]                   │
 │                            │ Eve skips jobs whose title doesn't contain this …        │
 ```
 
-#### B-POST-1. Job Postings, "Skipped and excluded" tab with the new reasons
+#### B-POST-0. (r4, D17) Job Postings, four tabs
+
+- **Goal**: find postings by why they are or aren't applied to: ranked, skipped by a rule, or in a family the Candidate excluded.
+- **Primary action**: unchanged from slice 8 ("Check link"). The tabs add none.
+- **Reading order**: slice 8 B1 with the tab row `postings.tabs.ranked`, `postings.tabs.skipped`, `postings.tabs.excludedFamily`, `postings.tabs.all`; then the filter bar; then on All only, `postings.allExcludedHint` under the count line (1+ Excluded family); then the count line `postings.count.*` for the open tab; then rows or the tab's empty state (`postings.rankedEmpty.*`, `postings.skippedEmpty.*`, `postings.excludedEmpty.none` with `postingDetail.changePrefs`, `postings.excludedEmpty.some`, `C-EMPTY-2` on All).
+- **Disclosure**: no count on tab labels (F18a step 4). Why a posting sits on a tab is in its row reason.
+- **Wireframe, 375px** (tab row scrolls sideways with the built edge fade; at 360px "All" starts off-screen):
+
+```
+│ Ranked  Skipped by rules  Excluded families  All │ ← scroll-x
+│         ‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾                         │
+│ 🔍 Search titles                    │
+│ [ Role family ▾ ]                   │
+│ 14 postings                         │  count line for this tab
+│ … rows …                            │
+```
+
+Excluded families, empty, no family excluded:
+
+```
+│ No excluded role families           │  h2
+│ Set a role family to Excluded in    │
+│ your job preferences and its        │
+│ postings move here. Eve never       │
+│ applies to them.                    │
+│ Change job preferences              │  ghost ButtonLink
+```
+
+All, with an Excluded family:
+
+```
+│ 13 postings                         │
+│ Postings in excluded role families  │  muted, link on the tab name
+│ aren't listed here. See Excluded    │
+│ families.                           │
+```
+
+- **Wireframe, 1280px**: the four tabs fit on one row in the 760px content column (about 420px of labels); no scroll. Empty states sit in the list region as built for `C-EMPTY-2`.
+
+#### B-POST-1. Job Postings, skip reason rows ((r4, D17) Skipped by rules and Excluded families tabs)
 
 - **Goal**: see why a posting won't be applied to.
 - **Primary action**: unchanged from slice 8 ("Check link"). Rows add no button.
-- **Reading order**: slice 8 B1, with two new reason lines in the row reason slot: `postings.list.skipExcludedFamily`, `postings.list.skipKeyword`.
+- **Reading order**: slice 8 B1, with two new reason lines in the row reason slot: `postings.list.skipExcludedFamily` (Excluded families tab, (r4, D17)), `postings.list.skipKeyword` (Skipped by rules and All).
 - **Disclosure**: the keyword text and the preferences link are on the detail page (B-POST-2).
 - **Wireframe, 375px** (rows only):
 
@@ -694,13 +767,23 @@ At 1280px the line sits under the badge in the Status column, as built for other
 | Step 2 with no AI terms | Locked fill, steady | Neutral | Plain | `Lock` | `C-WIZ-S2-NONE.title`, `.body` | None needed; re-checked on poll and focus |
 | Access requests waiting or failed (Operator) | Alert panel, built | Warning | Strong | `MailWarning` | `dashboard.access_requests.*` | Fix Gmail in the server environment |
 | Overlay opened | Title, Close, divider | Neutral | Plain | `X` | the overlay's title slot, `overlay.close` | Escape, Close |
+| (r4, D17) Tab changed or opened from a link | Count line of that tab, announced by the built status region | Neutral | Plain | none | `postings.count.*`, `postings.announce.viewSettled` | Choose another tab |
+| (r4, D17) Skipped by rules empty | Empty state in the list region | Neutral | Plain | none | `postings.skippedEmpty.title`, `.text` | None needed |
+| (r4, D17) Excluded families empty, no family excluded | Empty state with a link | Neutral | Plain | `EyeOff` | `postings.excludedEmpty.none.title`, `.text`, `postingDetail.changePrefs` | Change job preferences |
+| (r4, D17) Excluded families empty, families excluded | Empty state, no action | Neutral | Plain | `EyeOff` | `postings.excludedEmpty.some.title`, `.text` | None needed |
+| (r4, D17) All tab while a family is excluded | Persistent muted line | Neutral | Plain | none | `postings.allExcludedHint` | Link to Excluded families |
+| (r4, D17) Ranked empty | Empty state, as built | Neutral | Plain | none | `postings.rankedEmpty.title`, `.text` | None needed |
+| (r4, D17) Cursor from another tab refused (400) | Built restart to page 1, status region | Neutral | Plain | none | `postings.announce.restarted` | None needed |
 
 ### Status map (r4)
 
 | Status | Weight | Tone | Icon | Why this weight |
 |---|---|---|---|---|
-| Skipped: excluded role family | Plain | Neutral (built Skipped badge) | built Skipped icon | The Candidate's own settled choice; nothing to act on unless they change their mind |
-| Skipped: keyword mismatch | Plain | Neutral (built Skipped badge) | built Skipped icon | Same: their own rule, settled |
+| Skipped: excluded role family | Plain | Neutral (built Skipped badge) | built Skipped icon | The Candidate's own settled choice; nothing to act on unless they change their mind. (r4, D17) Listed on Excluded families only |
+| Skipped: keyword mismatch | Plain | Neutral (built Skipped badge) | built Skipped icon | Same: their own rule, settled. (r4, D17) Listed on Skipped by rules and All |
+| (r4, D17) Tab: Skipped by rules | Plain | Neutral, built tab style | none | A list, not an alert; holds settled rule skips and Eligibility exclusions |
+| (r4, D17) Tab: Excluded families | Plain | Neutral, built tab style, no destructive tint | none | The Candidate's own opt-out. A red or muted tab would read as a fault or as disabled |
+| (r4, D17) Excluded families empty | Plain | Neutral | `EyeOff` | A normal state; for the Operator it is permanent |
 | Excluded tier selected | Plain | Neutral, built `ToggleGroup` pressed style, no destructive tint | none | Excluding is a normal choice. A red segment would read as a fault |
 | Step 2 locked, no terms | Plain | Neutral muted fill | `Lock` | Waiting on someone else; the invitee can't act |
 | Access requests waiting (Operator) | Strong | Warning | `MailWarning` | Built by EPIC-0003: requests are deleted after 90 days unless the Operator acts |
@@ -726,6 +809,7 @@ At 1280px the line sits under the badge in the Status column, as built for other
 | S4b Pay field group | Floor and preferred pay | Amount input (tabular), currency `NativeSelect` (exchange-rate table list), period toggle Month/Year, fixed "gross" or "net" suffix label | Two separate groups; preferred pay labelled net, never pre-filled from floor |
 | S4c Role family ranking | Tier each family | (r4) 9 rows in slice 8 catalog order, labels `postings.family.*`; each row: family name and tier `ToggleGroup` (Tier 1, Tier 2, Tier 3, Excluded). No grip handle, no regrouping. `prefs.families.excludedNote` under the list | Keyboard: Tab to row, arrow keys inside the group. Ranking is by tier only (AC 4). B-PREF-1 |
 | S4g (r4) Saved title keyword | Limit which postings Eve applies to (D15) | `Input`, help, active line, info line | Optional. Never applied on Job Postings. B-PREF-1, F4 step 14 |
+| S24a (r4, D17) Job Postings tabs | Four tabs and their empty states | Built `Tabs` with four items; empty states reuse the built `EmptyState`; All hint is muted text with a `Link` | F18a, B-POST-0 |
 | S24 (r4) Preference skip reasons | Explain postings skipped by the Candidate's own settings | Row lines `postings.list.skip*`; detail lines `postingDetail.skip*` and `postingDetail.changePrefs` | F18, B-POST-1, B-POST-2 |
 | S25 (r4) Access-request alert | Tell the Operator requests are stuck | EPIC-0003 `AccessRequestAlert`, unchanged | Only when `accessRequests` is present and `/me.isOperator`. F19 |
 | S26 (r4) Overlay header | Title, Close, divider | EPIC-0003 `OverlayHeader`; popovers use the slice 8 header pattern | F20 |
@@ -1233,7 +1317,7 @@ Every slot r4 adds or changes. The words are in `copy-deck.r4.md` under the same
 | `prefs.families.title` | B-PREF-1 | Section title | Always | Names the setting (= `C-PREF-11` label) | 3 words | job-preferences.feature |
 | `prefs.families.help` | B-PREF-1 | Help | Always | Tier order ranks; excluded is skipped | 15 words | job-preferences.feature |
 | `prefs.families.tier.tier1` / `.tier2` / `.tier3` / `.excluded` | Tier control | Options | Always | The four values | fits 88px | job-preferences.feature:112 |
-| `prefs.families.excludedNote` | B-PREF-1 | 1+ Excluded | Always | Where excluded postings go; Eve never applies to them | 25 words | eligibility-under-job-preferences.feature:488 |
+| `prefs.families.excludedNote` | B-PREF-1 | 1+ Excluded | Always | Where excluded postings go ((r4, D17) the Excluded families tab); Eve never applies to them | 25 words | eligibility-under-job-preferences.feature:488 |
 | `prefs.families.error.noneTiered` | B-PREF-1 | All 9 Excluded | On save | The fix | 15 words | job-preferences.feature:434 |
 | `prefs.keyword.label` | B-PREF-1 | Label | Always | What the field limits | 5 words | job-preferences.feature |
 | `prefs.keyword.optional` | B-PREF-1 | Label suffix | Always | Optional | 1 word | none |
@@ -1243,12 +1327,23 @@ Every slot r4 adds or changes. The words are in `copy-deck.r4.md` under the same
 | `prefs.keyword.info.empty` | B-PREF-1 | Saved value folded to nothing | After save | No rule applies | 15 words | job-preferences.feature |
 | `prefs.keyword.error.tooLong` | B-PREF-1 | Over 100 characters | On save | Limit and fix | 10 words | job-preferences.feature |
 | `prefs.keyword.error.control` | B-PREF-1 | Control character | On save | Cause and fix, no blame | 12 words | job-preferences.feature |
-| `postings.list.skipExcludedFamily` | B-POST-1 | `excluded_role_family` | Skipped tab | The family is excluded; names the family label | 2 lines at 375px | eligibility-under-job-preferences.feature:491, :540 |
-| `postings.list.skipKeyword` | B-POST-1 | `keyword_mismatch` | Skipped and All tabs | Title lacks the saved keyword; no keyword text | 2 lines at 375px | job-preferences.feature (D15) |
+| `postings.list.skipExcludedFamily` | B-POST-1 | `excluded_role_family` | (r4, D17) Excluded families tab | The family is excluded; names the family label | 2 lines at 375px | eligibility-under-job-preferences.feature:491, :540 |
+| `postings.list.skipKeyword` | B-POST-1 | `keyword_mismatch` | (r4, D17) Skipped by rules and All tabs | Title lacks the saved keyword; no keyword text | 2 lines at 375px | job-preferences.feature (D15) |
 | `postingDetail.skipExcludedFamily` | B-POST-2 | `excluded_role_family` | Detail | Excluded in job preferences, so Eve won't apply | 25 words | eligibility-under-job-preferences.feature |
 | `postingDetail.skipKeyword` | B-POST-2 | `keyword_mismatch`, keyword stored | Detail | Quotes the keyword used; Eve won't apply | 25 words plus keyword | job-preferences.feature (D15) |
 | `postingDetail.skipKeywordNoDetail` | B-POST-2 | `keyword_mismatch`, no stored keyword | Detail | As above, no quote | 25 words | none |
 | `postingDetail.changePrefs` | B-POST-2 | Preference skip | Detail | Go to the setting | 3 words | none |
+| `postings.family.senior_frontend` | Family panel, rows, detail, B-PREF-1 | (r4, D16) Label of `senior_frontend` | Always | "Frontend"; key unchanged | 24 characters | job-postings-per-candidate.feature (r4, D16) |
+| `postings.tabs.ranked` | B-POST-0 | (r4, D17) Tab 1 | Always | As built | 2 words | job-postings-per-candidate.feature (r4, D17) |
+| `postings.tabs.skipped` | B-POST-0 | (r4, D17) Tab 2, `tab=skipped` | Always | Postings a rule skipped | 3 words | as above |
+| `postings.tabs.excludedFamily` | B-POST-0 | (r4, D17) Tab 3, `tab=excluded_family` | Always | Postings in families the Candidate excluded | 2 words | as above |
+| `postings.tabs.all` | B-POST-0 | (r4, D17) Tab 4 | Always | As built | 1 word | as above |
+| `postings.rankedEmpty.text` | B-POST-0 | (r4, D17) Ranked empty | Postings exist | Built meaning, names both new tabs | 25 words | none |
+| `postings.skippedEmpty.title` / `.text` | B-POST-0 | (r4, D17) Skipped by rules empty | No filter | Nothing skipped by a rule; nothing needed | 8 / 25 words | job-postings-per-candidate.feature (r4, D17) |
+| `postings.excludedEmpty.none.title` / `.text` | B-POST-0 | (r4, D17) Excluded families empty | No family excluded | How to exclude one; Eve never applies to them | 8 / 25 words | as above |
+| `postings.excludedEmpty.some.title` / `.text` | B-POST-0 | (r4, D17) Excluded families empty | 1+ family excluded, no posting | Nothing in them yet; they land here | 8 / 25 words | as above |
+| `postings.allExcludedHint` | B-POST-0 | (r4, D17) All tab | 1+ family excluded | Excluded-family postings aren't here; link to the tab | 20 words | as above |
+| `postings.count.*` | B-POST-0 | (r4, D17) Count line per tab | Always | Slice 8 slots with the open tab's `totalCount`, unchanged | slice 8 | as above |
 | `postings.firstRun.textZoned` | Job Postings first run | From slice D | No postings yet | r4 `C-EMPTY-2` with the Candidate's zone | as r4 | none |
 | `overlay.close` | Every overlay | Close | Always | Accessible name | 1 word | every overlay scenario |
 | `op.rowMenu.title` | People row popover | Open | Operator | Whose actions | 6 words, `{email}` clamps | operator-console-and-privacy.feature |
@@ -1270,11 +1365,13 @@ Every slot r4 adds or changes. The words are in `copy-deck.r4.md` under the same
 | Row skip reason | "Hands-on technical lead" in `skipExcludedFamily` | n/a | Thousands of skipped rows: slice 8 paging | Untitled posting | Built untitled row title; `skipKeyword` applies, since an untitled posting never contains the keyword |
 | People row popover title | 254-character email | n/a | n/a | Operator's own row | Wraps to 2 lines then clamps; full email in the accessible name |
 | Access-request alert | n/a | Both counts 0: no alert | 999 | `accessRequests` absent: no alert | As built |
+| (r4, D17) Tab row | "Excluded families" (17 characters), four tabs | Every tab empty: first-run state on all four | Counts aren't on labels | n/a | Below 640px the row scrolls sideways with the built edge fade; labels never wrap or truncate. The selected tab scrolls into view on load, including from `?tab=excluded_family` |
+| (r4, D17) Count line per tab | "Showing 1,000 of 12,345 matching postings" | 0 with filter: `postings.filterEmpty.*`; 0 without: the tab's empty state | 24,000 on Skipped by rules | n/a | Slice 8 count slots, unchanged |
 
 ### Open design questions (r4)
 
-1. Family label "Senior frontend" for `senior_frontend`. The PRD calls the family "frontend" and the architecture says "labelled Frontend" (R4-1), while slice 8 shipped "Senior frontend" and Gherkin in both epics quotes it. Renaming changes the Operator's Job Postings page, which A1's no-change review forbids. This spec keeps "Senior frontend". Product owner: confirm, or approve a rename to "Frontend" in slice B (not A1) with Gherkin revisions in both epics. Not blocking.
-2. "Skipped and excluded" tab. "Excluded" now means a violated Eligibility rule (built Excluded status) and a family the Candidate excluded (status Skipped). The tab name is approved slice 8 layout and stays. Not blocking.
+1. (r4, D16) Closed. The owner chose "Frontend" for `senior_frontend` from slice B; A1 keeps "Senior frontend" for the no-change review (F21 R5). EPIC-0001 slice 8 Gherkin and web tests that quote the old label change in slice B (architecture K1).
+2. (r4, D17) Closed. The owner split the tab into Skipped by rules and Excluded families (F18a). A violated Eligibility rule (built Excluded badge) sits on Skipped by rules; the word "Excluded" in the tab name refers to the tier value only.
 3. `OverlayHeader` has no popover slot (F20 rule 4). OPEN[frontend-engineer]; no layout change.
 
 ### Accessibility requirements
@@ -1303,6 +1400,7 @@ WCAG 2.2 AA, on top of the DESIGN.md floor.
 - **(r2) Emails.** Every invitee email has a plain-text part with the same content. Link text describes the destination ("Open this Application", "See this month's spend") and is never "click here". The HTML uses real `h2` headings for E3-I sections, as built.
 - **(r4) Role family tiers.** Each of the 9 rows is a `fieldset` with the family label as `legend`; the tier `ToggleGroup` is a single-select radio group named by it ("Tier 1", "Tier 2", "Tier 3", "Excluded"; arrow keys move, Space selects). `prefs.families.excludedNote` is plain text, not live. `prefs.families.error.noneTiered` is linked by `aria-describedby` to the section's wrapping `fieldset` and listed in the error summary.
 - **(r4) Saved keyword.** Visible `<label>`; help and active line by `aria-describedby`; errors set `aria-invalid`. `prefs.keyword.info.empty` is polite status text after save.
+- **(r4, D17) Job Postings tabs.** Built `Tabs` (`role="tablist"`), four `tab`s named by their visible labels; arrow keys move between them as built. The tab panel is named by the selected tab. `postings.allExcludedHint` is plain text with a real link, not live. Empty states use an `h2` as built.
 - **(r4) Skip reasons.** Plain text after the badge, as built. `postingDetail.changePrefs` is a link styled as a ghost button.
 - **(r4) Step 2 locked fill.** Steady state, no `role="alert"`; `Lock` is `aria-hidden`.
 - **(r4) Access-request alert.** As built: `role="status"`, never focused. Not rendered for invitees, so it isn't in their accessibility tree.
@@ -1333,6 +1431,7 @@ Tested widths: 360, 390, 768, 1024, 1280, 1440. Tailwind breakpoints sm 640, md 
 | (r3) Waiting link rows | Built card-list row with the badge and the line wrapping under the title | Table row, line under the badge | Same |
 | (r4) Role family rows | Label on its own line, the 4-segment control full width below (fits 328px: about 72px per tier, 88px for "Excluded") | Label and control on one row | Split layout, one row |
 | (r4) Saved keyword field | Full width | 320px | 320px in the right column |
+| (r4, D17) Job Postings tab row | Scrolls sideways with the built edge fade; selected tab scrolled into view | All four visible | All four visible |
 | (r4) Skip reason lines | Under the badge, at most 2 lines | Under the badge in the Status column | Same |
 | (r4) Overlay headers | Dialog header at the top of the bottom-sheet dialog; title wraps to 2 lines then clamps. Popovers max `calc(100vw - 32px)` | Same | Same |
 
@@ -1341,7 +1440,8 @@ Tested widths: 360, 390, 768, 1024, 1280, 1440. Tailwind breakpoints sm 640, md 
 (r4) The BLOCKER[designer] in `prd.r4.md` (line 639) and `architecture.r4.md` (line 633) is resolved here:
 - Saved role families in wizard step 3 and Settings: F4 step 12, S4c, B-PREF-1, `prefs.families.*`.
 - Saved title keyword shown as a rule that limits submissions (D15): F4 step 14, S4g, B-PREF-1, `prefs.keyword.*`. No "Saved filter" indicator; never the default filter.
-- `excluded_role_family` on Skipped and absent from All; `keyword_mismatch` on Skipped and All: F18, B-POST-1, B-POST-2.
+- `excluded_role_family` on Skipped and absent from All; `keyword_mismatch` on Skipped and All: F18, B-POST-1, B-POST-2. (r4, D17) Now Excluded families and Skipped by rules respectively.
+- (r4, D16, D17) The BLOCKER[designer] for D16 and D17 (`prd.r4.md` Blockers, `architecture.r4.md` Blockers): four tabs with labels, order, empty states, count line per tab, `?tab=skipped` and the All hint in F18a and B-POST-0; Ranked empty text in `postings.rankedEmpty.text`; excluded-family note names the new tab; "Frontend" in F4 step 12, B-PREF-1 and `postings.family.senior_frontend`.
 - Step 2 message without an address (C33): `C-WIZ-S2-NONE`, B-WIZ-2; every other invitee string that named the Operator drops the name.
 - Operator-only access-request alert: F19, B-HOME-1.
 - `OverlayHeader` on every EPIC-0002 menu, popover, sheet and dialog (EPIC-0001 D13): F20.
@@ -1351,7 +1451,8 @@ Tested widths: 360, 390, 768, 1024, 1280, 1440. Tailwind breakpoints sm 640, md 
 - BLOCKER[gherkin-spec-writer]: `onboarding-wizard.feature:355` asserts the Operator's address. Replace with `C-WIZ-S2-NONE.title` and `.body` and assert that no email address is on the page. `job-preferences.feature:435` and `:480` say 8 and 7 role families; the catalog has 9. Strings were posted to the Gherkin writer on the board.
 - OPEN[backend-engineer]: store the saved keyword in `candidate_posting.skip_detail` with `keyword_mismatch` (F18 keyword step 4).
 - OPEN[frontend-engineer]: `OverlayHeader` popover slot (F20 rule 4).
-- OPEN[product-owner]: Open design questions (r4) 1 and 2. Not blocking.
+- OPEN[frontend-engineer]: (r4, D17) whether any Excluded family is saved comes from the Job Preferences query (F18a step 6).
+- (r4, D16, D17) Open design questions (r4) 1 and 2 are closed by D16 and D17.
 
 (r3) The BLOCKER[designer] in `prd.r3.md` and `architecture.r3.md` is resolved here:
 - Built spend card, cost section, raise dialog, cost banner and global pause control made Operator-only: F17 table and gating rule, F14 "Before slice D" step 1.
@@ -1394,8 +1495,8 @@ Launch checklist (D6), not a design blocker: legal advice before the first real 
 ### TL;DR for downstream agents
 
 (r4) Revision 4:
-- **Job Preferences (slice B):** nine slice 8 role families, each Tier 1 to 3 or Excluded, with labels shared with Job Postings ("Senior frontend" kept). One optional saved title keyword that skips non-matching postings and never submits them (D15). It never filters the Job Postings view and has no "Saved filter" indicator.
-- **Job Postings:** two new skip reasons with row and detail lines. Excluded-family postings appear on "Skipped and excluded" only; keyword mismatches appear there and on All.
+- **Job Preferences (slice B):** nine slice 8 role families, each Tier 1 to 3 or Excluded, with labels shared with Job Postings ((r4, D16) `senior_frontend` is labelled "Frontend" from slice B). One optional saved title keyword that skips non-matching postings and never submits them (D15). It never filters the Job Postings view and has no "Saved filter" indicator.
+- **Job Postings:** two new skip reasons with row and detail lines. (r4, D17) Four tabs: Ranked, Skipped by rules (`tab=skipped`: pre-filter, Eligibility, Match, keyword mismatch), Excluded families (`tab=excluded_family`: excluded role family only), All (everything but excluded families). Each tab has its own count line and empty state; old `?tab=skipped` links open Skipped by rules; tab labels carry no count.
 - **No invitee string names the Operator** (C33). Step 2 with no AI terms reads "Ask the person who invited you to finish setup."
 - **EPIC-0003's access-request alert** renders for the Operator only from slice C, unchanged. Every EPIC-0002 overlay gets `OverlayHeader`; new action menus become popovers.
 - **A1 review:** 12 screens pixel-compared at 375 and 1280 px before and after migration `0013`; any difference is a build defect. Words for every r4 slot are in `copy-deck.r4.md`.
