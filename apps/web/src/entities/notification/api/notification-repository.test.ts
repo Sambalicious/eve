@@ -39,6 +39,31 @@ describe("notification repository (v1.10.0)", () => {
     expect((await fetchNotificationStatus()).latestFailure?.targetPath).toBe("/dashboard")
   })
 
+  it("a failed cost-pause email (v1.11.0 costPauseEmailFailedAt) links to /settings#cost", async () => {
+    server.use(
+      http.get(NOTIFICATION_STATUS_PATH, () =>
+        HttpResponse.json({ senderConfigured: true, pendingCount: 0, latestFailure: null, costPauseEmailFailedAt: "2026-10-25T11:00:00.000Z" })
+      )
+    )
+    expect((await fetchNotificationStatus()).latestFailure).toEqual({ failedAt: "2026-10-25T11:00:00.000Z", emailType: "cost_pause", targetPath: "/settings#cost" })
+  })
+
+  it("C-NOTIFY-1 shows only the latest failure: the newer of the cost-pause email and the other emails", async () => {
+    const other = { failedAt: "2026-10-25T12:00:00.000Z", emailType: "blocked_application", applicationId: APP_ID, watDay: null }
+    server.use(
+      http.get(NOTIFICATION_STATUS_PATH, () =>
+        HttpResponse.json({ senderConfigured: true, pendingCount: 0, latestFailure: other, costPauseEmailFailedAt: "2026-10-25T11:00:00.000Z" })
+      )
+    )
+    expect((await fetchNotificationStatus()).latestFailure?.emailType).toBe("blocked_application")
+    server.use(
+      http.get(NOTIFICATION_STATUS_PATH, () =>
+        HttpResponse.json({ senderConfigured: true, pendingCount: 0, latestFailure: other, costPauseEmailFailedAt: "2026-10-25T13:00:00.000Z" })
+      )
+    )
+    expect((await fetchNotificationStatus()).latestFailure?.emailType).toBe("cost_pause")
+  })
+
   it("refuses a response with fields the contract doesn't have (no address or password ever reaches the page)", async () => {
     server.use(
       http.get(NOTIFICATION_STATUS_PATH, () =>

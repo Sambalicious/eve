@@ -283,6 +283,7 @@ describe("upload validation", () => {
     await upload(buildPdf(), "a.pdf").expect(202)
     const second = await upload(buildPdf(), "b.pdf").expect(409)
     expect(second.body.error.code).toBe("resume_drafting_in_progress")
+    await anthropic.waitForRequests(1)
     expect(anthropic.requests).toHaveLength(1)
     anthropic.release()
     await app.get(CareerProfileService).settled()

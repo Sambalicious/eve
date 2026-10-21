@@ -326,6 +326,58 @@ describe("Tailored Documents (AC 5.1 to 5.4)", () => {
   })
 })
 
+describe("slice 7: pauses stop document generation (AC 10.1, AC 10.2)", () => {
+  it("while globally paused, generation does not start: no model request, back to prepared with no failure", async () => {
+    await setup()
+    const created = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body)
+    await candidate.put("/v1/controls/global-pause").send({ paused: true }).expect(200)
+    try {
+      const detail = await generate(created.application.id)
+      expect(anthropic.requests).toHaveLength(0)
+      expect(detail).toMatchObject({ state: "prepared", failure: null })
+    } finally {
+      await candidate.put("/v1/controls/global-pause").send({ paused: false }).expect(200)
+    }
+  })
+
+  it("a global pause turned on while the model call runs stops it within one minute; nothing is stored", async () => {
+    await setup()
+    const created = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body)
+    anthropic.replyByHanging()
+    await candidate.post(`/v1/applications/${created.application.id}/documents/generate`).expect(202)
+    await anthropic.waitForRequests(1)
+    const pausedAt = Date.now()
+    await candidate.put("/v1/controls/global-pause").send({ paused: true }).expect(200)
+    try {
+      await app.get(DocumentsService).settled()
+      expect(Date.now() - pausedAt).toBeLessThan(60_000)
+      const detail = applicationDetailSchema.parse((await candidate.get(`/v1/applications/${created.application.id}`).expect(200)).body)
+      expect(detail).toMatchObject({ state: "prepared", failure: null })
+      expect(detail.documents).toEqual([])
+    } finally {
+      anthropic.release()
+      await candidate.put("/v1/controls/global-pause").send({ paused: false }).expect(200)
+    }
+  }, 60_000)
+
+  it("while cost-paused, regenerating keeps the earlier documents: back to documents_ready, no model request", async () => {
+    await setup()
+    const created = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body)
+    anthropic.replyWithObject(GOOD)
+    expect((await generate(created.application.id)).state).toBe("documents_ready")
+    anthropic.reset()
+    await database.db.updateTable("control_state").set({ cost_paused: true, cost_paused_month: "2026-10-01" }).execute()
+    try {
+      const detail = await generate(created.application.id)
+      expect(anthropic.requests).toHaveLength(0)
+      expect(detail).toMatchObject({ state: "documents_ready", failure: null })
+      expect(detail.documents).toHaveLength(2)
+    } finally {
+      await database.db.updateTable("control_state").set({ cost_paused: false, cost_paused_month: null }).execute()
+    }
+  })
+})
+
 describe("access", () => {
   it("unauthenticated requests can't list, generate or download", async () => {
     const id = crypto.randomUUID()

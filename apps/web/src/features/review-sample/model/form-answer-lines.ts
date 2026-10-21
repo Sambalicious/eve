@@ -43,7 +43,12 @@ export function answerCell(answer: FormAnswer): AnswerCell {
   return { kind: "text", text: answer.value ?? "" }
 }
 
-/** The first required question with no Approved Answer, for C-SAMPLE-8 above the action bar. */
-export function firstMissingQuestion(answers: readonly FormAnswer[]): string | null {
-  return answers.find((a) => a.source === "missing" && (a.blockedReason === null || a.blockedReason === "missing_approved_answer"))?.question ?? null
+/**
+ * The first required question with no Approved Answer, for C-SAMPLE-8 above
+ * the action bar. `manualOnly` (CR5E-01) means no Approved Answer can fill it,
+ * so the warning must not offer "Add Approved Answer".
+ */
+export function firstMissingAnswer(answers: readonly FormAnswer[]): { question: string; manualOnly: boolean } | null {
+  const found = answers.find((a) => a.source === "missing" && (a.blockedReason === null || a.blockedReason === "missing_approved_answer"))
+  return found ? { question: found.question, manualOnly: found.manualOnly } : null
 }

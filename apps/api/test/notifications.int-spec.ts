@@ -15,6 +15,7 @@ import { type MailerConfig, mailerConfig } from "../src/notification/mailer-conf
 import { MAX_ATTEMPTS, NotificationSender, RETRY_DELAYS_MS } from "../src/notification/notification-sender.js"
 import { NotificationWorkerModule } from "../src/notification/notification.module.js"
 import { CLOCK } from "../src/shared/clock.js"
+import { SpendLedger } from "../src/spend/spend-ledger.js"
 import { FORM_SESSION_FACTORY } from "../src/submission/form-session.js"
 import { QUESTION_SCHEMAS } from "../src/submission/question-schema.js"
 import { SubmissionService } from "../src/submission/submission.service.js"
@@ -365,6 +366,7 @@ describe("C-NOTIFY-1: GET /v1/notifications/status", () => {
       senderConfigured: true,
       pendingCount: 0,
       latestFailure: { failedAt: clock.now().toISOString(), emailType: "confirmed_submission", applicationId: id, watDay: null },
+      costPauseEmailFailedAt: null,
     })
     expect(failed.headers["cache-control"]).toBe("no-store")
     expect(JSON.stringify(failed.body)).not.toContain(SENDER)
@@ -379,7 +381,22 @@ describe("C-NOTIFY-1: GET /v1/notifications/status", () => {
   })
 
   it("with no sender state recorded, the sender reads as not configured", async () => {
-    expect(notificationStatusSchema.parse((await candidate.get(NOTIFICATION_STATUS_PATH).expect(200)).body)).toEqual({ senderConfigured: false, pendingCount: 0, latestFailure: null })
+    expect(notificationStatusSchema.parse((await candidate.get(NOTIFICATION_STATUS_PATH).expect(200)).body)).toEqual({ senderConfigured: false, pendingCount: 0, latestFailure: null, costPauseEmailFailedAt: null })
+  })
+
+  it("v1.11.0: a cost-pause email that failed every attempt is reported in costPauseEmailFailedAt, not latestFailure", async () => {
+    await database.db.insertInto("notification_sender_state").values({ singleton: true, configured: true, updated_at: clock.now() }).execute()
+    const failedAt = new Date("2026-10-20T10:00:00Z")
+    await database.db
+      .insertInto("notification_outbox")
+      .values({ id: randomUUID(), application_id: null, kind: "cost_pause", wat_day: null, payload: JSON.stringify({ month: "2026-10-01", spentMicros: 1, ceilingMicros: 2, action: null, estimateMicros: null, pausedAt: failedAt.toISOString() }), created_at: failedAt, sent_at: null, status: "failed", attempts: 4, last_failed_at: failedAt })
+      .execute()
+    expect(notificationStatusSchema.parse((await candidate.get(NOTIFICATION_STATUS_PATH).expect(200)).body)).toEqual({
+      senderConfigured: true,
+      pendingCount: 0,
+      latestFailure: null,
+      costPauseEmailFailedAt: failedAt.toISOString(),
+    })
   })
 })
 
@@ -440,6 +457,39 @@ describe("E3: the daily summary (AC 7.3)", () => {
     await send()
     const text = texts()[0]!
     for (const line of ["Nothing was skipped.", "Nothing failed.", "No Uncertain Submissions."]) expect(text).toContain(line)
+  })
+})
+
+describe("E4: the cost ceiling pause email (AC 10.2, AC 7.5)", () => {
+  beforeEach(async () => {
+    await database.db.deleteFrom("spend_entry").execute()
+    await database.db.deleteFrom("spend_month").execute()
+  })
+
+  it("crossing the ceiling sends one email from the Candidate's Gmail; later refusals send none", async () => {
+    const ledger = app.get(SpendLedger)
+    // The month starts with the default USD 24 hosting accrual; seed the rest up to USD 49.80.
+    const seedMicros = 49_800_000 - (await ledger.month()).spent
+    const seed = await ledger.reserve({ category: "ai", purpose: "seed", estimateMicros: seedMicros, action: null })
+    expect(seed.ok).toBe(true)
+    if (seed.ok) await ledger.settle(seed.id, seedMicros)
+    expect(await ledger.reserve({ category: "browser", purpose: "browser_attempt", estimateMicros: 300_000, action: "form filling" })).toEqual({ ok: false, refusal: "cost_paused" })
+    await send()
+    expect(smtp.received).toHaveLength(1)
+    expect(smtp.received[0]!.authUser).toBe(SENDER)
+    expect(smtp.received[0]!.to).toEqual([SENDER])
+    expect(header(smtp.received[0]!.raw, "Subject")).toBe("Paid automation paused: monthly cost ceiling")
+    const text = plainText(smtp.received[0]!.raw)
+    expect(text).toContain("Spent this month: USD 49.80")
+    expect(text).toContain("Next paid action: form filling, estimated USD 0.30")
+    expect(text).toContain(`${PUBLIC_ORIGIN}/settings#cost`)
+
+    clock.set("2026-10-26T09:00:00.000Z")
+    expect((await ledger.reserve({ category: "email", purpose: "t", estimateMicros: 10_000, action: null })).ok).toBe(false)
+    expect((await ledger.reserve({ category: "ai", purpose: "t", estimateMicros: 10_000, action: null })).ok).toBe(false)
+    await send()
+    expect(smtp.received).toHaveLength(1)
+    expect((await outboxRows()).filter((row) => row.kind === "cost_pause")).toHaveLength(1)
   })
 })
 

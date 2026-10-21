@@ -2,6 +2,7 @@ import { z } from "zod"
 
 import { type AnthropicConfig, anthropicConfig, optionalApiKeySchema } from "../config/env.js"
 import { type MailerConfig, parseMailerEnv } from "../notification/mailer-config.js"
+import { type SpendConfig, parseSpendEnv } from "../spend/spend-math.js"
 
 const workerEnvSchema = z.object({
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
@@ -46,6 +47,8 @@ export type WorkerConfig = Readonly<{
   mailerMissing?: readonly string[]
   /** Off unless NOTIFY_DAILY_SUMMARY_ENABLED=1. */
   dailySummaryEnabled?: boolean
+  /** Slice 7: ceiling, prices and caps (`SPEND_*`). Defaults when absent. */
+  spend?: SpendConfig
 }>
 
 /** The worker needs the database and the Anthropic settings; it must not require dashboard OAuth secrets. */
@@ -56,7 +59,9 @@ export function parseWorkerConfig(env: Readonly<Record<string, string | undefine
     throw new Error(`Invalid or missing environment variables: ${keys.join(", ")}`)
   }
   const mailer = parseMailerEnv(env)
+  const spend = parseSpendEnv(env)
   return {
+    spend,
     databaseUrl: result.data.DATABASE_URL,
     mailer: mailer.config,
     mailerMissing: mailer.missing,

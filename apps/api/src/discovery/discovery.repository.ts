@@ -130,6 +130,12 @@ export class DiscoveryRepository {
     return query.orderBy("discovered_at", "desc").orderBy("id").limit(500).execute()
   }
 
+  /** Postings saved during a cost pause, oldest first (cost-ceiling.feature @r4). */
+  async waitingIds(limit: number): Promise<string[]> {
+    const rows = await this.db.selectFrom("job_posting").select("id").where("status", "=", "waiting_to_be_checked").orderBy("discovered_at").orderBy("id").limit(limit).execute()
+    return rows.map((row) => row.id)
+  }
+
   countWaiting(): Promise<number> {
     return this.db
       .selectFrom("job_posting")
