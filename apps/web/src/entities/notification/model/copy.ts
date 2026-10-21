@@ -4,6 +4,7 @@ const EMAIL_TYPE: Record<NotificationEmailType, string> = {
   confirmed_submission: "Confirmed Submission",
   blocked_application: "Blocked Application",
   daily_summary: "daily summary",
+  cost_pause: "cost pause",
 }
 
 /** Notification copy from design-spec.r4.md, copy catalogue C-NOTIFY-*. Exact strings. */

@@ -64,7 +64,13 @@ export class PostingEvaluator {
         maxOutputTokens: POSTING_EXTRACTION_MAX_OUTPUT_TOKENS,
         timeoutMs: POSTING_EXTRACTION_TIMEOUT_MS,
         jobPostingId: postingId,
+        cost: { action: "Eligibility and Match check" },
       })
+      if (!result.ok && result.failure === "cost_paused") {
+        // cost-ceiling.feature @r4: the link stays saved and unevaluated until the cost pause ends.
+        await this.repository.markWaiting(postingId)
+        return "waiting"
+      }
       if (!result.ok) {
         await this.repository.markFailed(postingId, result.failure, this.clock.now())
         return "failed"

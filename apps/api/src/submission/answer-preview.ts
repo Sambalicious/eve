@@ -18,7 +18,7 @@ export function previewAnswers(fields: readonly FormField[], sources: AnswerSour
     const field = pageField.schemaQuestion ? { ...pageField, label: pageField.schemaQuestion.text } : pageField
     if (outcome === "skip") continue
     if ("leftover" in outcome) rows.push(missing(field, outcome.leftover.reason))
-    else if ("reason" in outcome) rows.push(missing(field, outcome.reason))
+    else if ("reason" in outcome) rows.push({ ...missing(field, outcome.reason), ...(outcome.manualOnly ? { manualOnly: true } : {}) })
     else if (outcome.kind === "document") rows.push({ question: field.label, source: outcome.source, value: null, redacted: false, blockedReason: null })
     else {
       const redacted = outcome.source === "approved_answer_sensitive"

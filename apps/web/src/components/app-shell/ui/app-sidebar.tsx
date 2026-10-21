@@ -5,6 +5,7 @@ import {
   Hand,
   ListChecks,
   FileText,
+  History,
   LayoutDashboard,
   MessageSquareText,
   Rss,
@@ -60,6 +61,7 @@ function useNavGroups(): { label: string; items: NavItem[] }[] {
       label: "Work",
       items: [
         { title: "Job Postings", url: "/postings", icon: BriefcaseBusiness },
+        { title: "Applications", url: "/applications", icon: History },
         { title: "Documents", url: "/documents", icon: FileText },
       ],
     },

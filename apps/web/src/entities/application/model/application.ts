@@ -46,6 +46,8 @@ export interface Application {
   readonly createdAt: string
   /** Last change to the row. */
   readonly updatedAt: string
+  /** Set once the Candidate deleted the detailed records (AC 10.3): the row is then the minimal record. */
+  readonly detailsDeletedAt: string | null
 }
 
 export interface ApplicationDetail extends Application {

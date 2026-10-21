@@ -2,6 +2,9 @@ import { Inject, Injectable, Logger } from "@nestjs/common"
 
 import { cleanPostingName } from "../career-profile/posting-name.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
+import { SPEND_CONFIG } from "../spend/spend-config.js"
+import { SpendLedger } from "../spend/spend-ledger.js"
+import type { SpendConfig } from "../spend/spend-math.js"
 import { applicationSystemName, normaliseApplicationUrl } from "./application-url.js"
 import { DiscoveryRepository, type StoredPosting } from "./discovery.repository.js"
 import { applyModeFor, preFilter } from "./pre-filters.js"
@@ -17,12 +20,14 @@ export const DISCOVERY_TIME_ZONE = "Africa/Lagos"
 
 export type DiscoveryRunSummary = Readonly<{
   started: boolean
-  reason: "global_paused" | "employer_list_not_approved" | null
+  reason: "global_paused" | "cost_paused" | "employer_list_not_approved" | null
   sourcesRead: number
   sourcesFailed: number
   stored: number
   alreadyStored: number
   postingIdsToEvaluate: string[]
+  /** AC 10.1: the global or cost pause turned on during the run; later sources were not read. */
+  stoppedByPause?: boolean
 }>
 
 type Origin = Readonly<{
@@ -44,7 +49,9 @@ export class DiscoveryPipeline {
   constructor(
     private readonly repository: DiscoveryRepository,
     @Inject(BOARD_HTTP) private readonly http: BoardHttp,
-    @Inject(CLOCK) private readonly clock: Clock
+    @Inject(CLOCK) private readonly clock: Clock,
+    private readonly ledger: SpendLedger,
+    @Inject(SPEND_CONFIG) private readonly spend: SpendConfig
   ) {}
 
   /**
@@ -58,12 +65,25 @@ export class DiscoveryPipeline {
     if (control.global_paused) return notStarted("global_paused")
     const list = await this.repository.readEmployerListState()
     if (list.approved_at === null && options.ignoreApproval !== true) return notStarted("employer_list_not_approved")
+    // Slice 7: a discovery run is a paid action (`SPEND_DISCOVERY_RUN_USD`, default 0). It reserves first, so the
+    // cost pause and the global pause stop it before any Job Source is read (SEC-306: no run without the ceiling).
+    const reservation = await this.ledger.reserve({ category: "discovery", purpose: "discovery_run", estimateMicros: this.spend.discoveryRunMicros, action: "discovery run", haltOnGlobalPause: true })
+    if (!reservation.ok) return notStarted(reservation.refusal === "paused" ? "global_paused" : "cost_paused")
+    try {
+      return await this.readAll()
+    } finally {
+      await this.ledger.settle(reservation.id, this.spend.discoveryRunMicros)
+    }
+  }
+
+  private async readAll(): Promise<DiscoveryRunSummary> {
 
     const now = this.clock.now()
     const since = startOfDay(now, DISCOVERY_TIME_ZONE)
     const summary = { started: true, reason: null, sourcesRead: 0, sourcesFailed: 0, stored: 0, alreadyStored: 0, postingIdsToEvaluate: [] as string[] }
 
     for (const board of await this.repository.listEmployerBoards()) {
+      if (await this.pausedMidRun()) return { ...summary, stoppedByPause: true }
       if (!(await this.repository.claimBoardRead("employer_board", board.id, since, now))) continue
       await this.readSource(summary, () =>
         readEmployerBoard(this.http, { company: board.company, applicationSystem: board.application_system, boardToken: board.board_token })
@@ -71,15 +91,26 @@ export class DiscoveryPipeline {
     }
     for (const board of await this.repository.listRemoteBoards()) {
       if (!board.enabled || !board.available || board.verified_on === null) continue
+      if (await this.pausedMidRun()) return { ...summary, stoppedByPause: true }
       if (!(await this.repository.claimBoardRead("remote_board", board.key, since, now))) continue
       await this.readSource(summary, async () => {
         const postings = await readRemoteBoard(this.http, board.key)
         const resolved: DiscoveredPosting[] = []
-        for (const posting of postings) resolved.push(await resolveThroughAts(this.http, posting))
+        for (const posting of postings) {
+          // One ATS lookup per posting: re-check the pause between them so a long board stops within the bound.
+          if (await this.pausedMidRun()) break
+          resolved.push(await resolveThroughAts(this.http, posting))
+        }
         return resolved
       }, { origin: "remote_board", employerBoardId: null, remoteBoardKey: board.key })
     }
     return summary
+  }
+
+  /** AC 10.1: checked before each source read; one board read is bounded by the HTTP timeout, well under a minute. */
+  private async pausedMidRun(): Promise<boolean> {
+    const control = await this.repository.readControl()
+    return control.global_paused || control.cost_paused
   }
 
   /**
@@ -166,7 +197,7 @@ export class DiscoveryPipeline {
   }
 }
 
-function notStarted(reason: "global_paused" | "employer_list_not_approved"): DiscoveryRunSummary {
+function notStarted(reason: "global_paused" | "cost_paused" | "employer_list_not_approved"): DiscoveryRunSummary {
   return { started: false, reason, sourcesRead: 0, sourcesFailed: 0, stored: 0, alreadyStored: 0, postingIdsToEvaluate: [] }
 }
 

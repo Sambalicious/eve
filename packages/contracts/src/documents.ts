@@ -79,6 +79,12 @@ export const applicationSummarySchema = z
     coverLetterStatus: z.enum(["not_submitted", "uploaded", "no_field"]),
     createdAt: z.iso.datetime({ offset: true }),
     updatedAt: z.iso.datetime({ offset: true }),
+    /**
+     * v1.11.0: set when the Candidate deleted the detailed records (AC 10.3). The
+     * row is then the minimal record: no documents, answers or Outcomes. Absent
+     * or null means the details are present. Show the minimal record view and C-DATA-3.
+     */
+    detailsDeletedAt: z.iso.datetime({ offset: true }).nullable().optional(),
   })
   .strict()
 export type ApplicationSummary = z.infer<typeof applicationSummarySchema>

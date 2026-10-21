@@ -6,6 +6,9 @@ import { APP_CONFIG } from "../config/config.module.js"
 import type { AppConfig } from "../config/env.js"
 import type { BlockedReason, BlockedSubReason } from "../db/schema.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
+import { SPEND_CONFIG } from "../spend/spend-config.js"
+import { SpendLedger } from "../spend/spend-ledger.js"
+import type { SpendConfig } from "../spend/spend-math.js"
 import { type AnswerSources, type FieldAnswer, type FormField, type SchemaQuestion, answerFor, answeredWorkFields, assignAnswers, blockedQuestion, planAnswers } from "./answer-assignment.js"
 import { BrowserMutex } from "./browser-mutex.js"
 import { FormAgentRunner } from "./form-agent/form-agent-runner.js"
@@ -75,7 +78,9 @@ export class SubmissionService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(CLOCK) private readonly clock: Clock,
     private readonly mutex: BrowserMutex,
-    @Inject(QUESTION_SCHEMAS) private readonly schemas: QuestionSchemaSource
+    @Inject(QUESTION_SCHEMAS) private readonly schemas: QuestionSchemaSource,
+    private readonly ledger: SpendLedger,
+    @Inject(SPEND_CONFIG) private readonly spend: SpendConfig
   ) {}
 
   /**
@@ -173,10 +178,15 @@ export class SubmissionService {
     target: Readonly<{ applyUrl: string; applicationSystem: string; company: string | null; previousAttemptId: string | null }>
   ): Promise<SubmitOutcome> {
     const { applyUrl, company, previousAttemptId } = target
+    // Slice 7 (SEC-702): the browser's cost is reserved before the session opens the page. A refusal (global pause,
+    // cost pause, or the ceiling) opens no page; nothing is claimed yet.
+    const browserReservation = await this.reserveBrowser(applicationId, "browser_attempt")
+    if (browserReservation === null) return { result: "refused", refusal: "paused" }
     let session: FormSession
     try {
       session = await this.sessions.create(previousAttemptId ?? applicationId)
     } catch {
+      await this.ledger.release(browserReservation).catch(() => undefined)
       await this.repository.logEvent(applicationId, "browser_unavailable", null, this.clock.now())
       return { result: "refused", refusal: "browser_unavailable" }
     }
@@ -210,7 +220,7 @@ export class SubmissionService {
         await this.checkpoint(session, applicationHost)
       }
       if (agentReady) {
-        const agent = await this.formAgent.run(applicationId, {
+        const agent = await this.formAgent.run(applicationId, attemptId, {
           session,
           sources,
           leftovers: plan.leftovers,
@@ -277,7 +287,15 @@ export class SubmissionService {
       throw error
     } finally {
       await session.close().catch(() => undefined)
+      // The browser ran, so its reservation stands as the actual cost.
+      await this.ledger.settle(browserReservation, this.spend.browserAttemptMicros).catch(() => undefined)
     }
+  }
+
+  /** One browser session's cost, reserved before it opens a page (SEC-702). Null when refused. */
+  private async reserveBrowser(applicationId: string, purpose: "browser_attempt" | "browser_form_read"): Promise<string | null> {
+    const reservation = await this.ledger.reserve({ category: "browser", purpose, estimateMicros: this.spend.browserAttemptMicros, action: "form filling", applicationId, haltOnGlobalPause: true })
+    return reservation.ok ? reservation.id : null
   }
 
   /**
@@ -294,24 +312,28 @@ export class SubmissionService {
     return this.mutex.withLock(() => this.readFormInSession(applicationId, posting.apply_url, posting.application_system))
   }
 
-  private async readFormInSession(applicationId: string, applyUrl: string, applicationSystem: string): Promise<"read" | "browser_unavailable" | "off_origin"> {
+  private async readFormInSession(applicationId: string, applyUrl: string, applicationSystem: string): Promise<"read" | "paused" | "not_ready" | "browser_unavailable" | "off_origin"> {
+    const browserReservation = await this.reserveBrowser(applicationId, "browser_form_read")
+    if (browserReservation === null) return "paused"
     let session: FormSession
     try {
       session = await this.sessions.create(applicationId)
     } catch {
+      await this.ledger.release(browserReservation).catch(() => undefined)
       return "browser_unavailable"
     }
     try {
       const page = await session.open(applyUrl)
       if (page.host !== new URL(applyUrl).host) return "off_origin"
       const schema = await this.schemas.forPosting({ applicationSystem, applyUrl })
-      await this.repository.saveFormRead(applicationId, page.host, attachSchema(page.controls, schema), this.clock.now())
-      return "read"
+      // SEC-701: details deleted while the form was read: nothing is stored.
+      return (await this.repository.saveFormRead(applicationId, page.host, attachSchema(page.controls, schema), this.clock.now())) ? "read" : "not_ready"
     } catch (error) {
       if (error instanceof OffOriginError) return "off_origin"
       throw error
     } finally {
       await session.close().catch(() => undefined)
+      await this.ledger.settle(browserReservation, this.spend.browserAttemptMicros).catch(() => undefined)
     }
   }
 

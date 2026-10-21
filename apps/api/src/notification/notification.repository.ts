@@ -4,10 +4,18 @@ import { Inject, Injectable } from "@nestjs/common"
 import { type Kysely, sql } from "kysely"
 
 import { DATABASE } from "../db/database.module.js"
-import type { Database, NotificationError, NotificationKind } from "../db/schema.js"
+import type { CostPausePayload, Database, NotificationError, NotificationKind } from "../db/schema.js"
 import { nextWatDay } from "../submission/wat-day.js"
 
-export type ClaimedNotification = Readonly<{ id: string; kind: Exclude<NotificationKind, "uncertain">; applicationId: string | null; watDay: string | null; attempts: number }>
+export type ClaimedNotification = Readonly<{
+  id: string
+  kind: Exclude<NotificationKind, "uncertain">
+  applicationId: string | null
+  watDay: string | null
+  attempts: number
+  /** Set for `cost_pause` (E4 facts captured when the pause started). */
+  payload: CostPausePayload | null
+}>
 
 const LIST_LIMIT = 200
 
@@ -32,7 +40,7 @@ export class NotificationRepository {
         .selectFrom("notification_outbox")
         .select("id")
         .where("status", "=", "pending")
-        .where("kind", "in", ["confirmed", "blocked", "daily_summary"])
+        .where("kind", "in", ["confirmed", "blocked", "daily_summary", "cost_pause"])
         .where((eb) => eb.or([eb("next_attempt_at", "is", null), eb("next_attempt_at", "<=", now)]))
         .orderBy("created_at")
         .limit(limit)
@@ -44,12 +52,18 @@ export class NotificationRepository {
         .updateTable("notification_outbox")
         .set((eb) => ({ status: "sending", claimed_at: now, attempts: eb("attempts", "+", 1) }))
         .where("id", "in", due.map((row) => row.id))
-        .returning(["id", "kind", "application_id", sql<string | null>`wat_day::text`.as("wat_day"), "attempts"])
+        .returning(["id", "kind", "application_id", sql<string | null>`wat_day::text`.as("wat_day"), "attempts", "payload"])
         .execute()
       return rows
-        .map((row) => ({ id: row.id, kind: row.kind as ClaimedNotification["kind"], applicationId: row.application_id, watDay: row.wat_day, attempts: row.attempts }))
+        .map((row) => ({ id: row.id, kind: row.kind as ClaimedNotification["kind"], applicationId: row.application_id, watDay: row.wat_day, attempts: row.attempts, payload: row.payload }))
         .sort((a, b) => due.findIndex((d) => d.id === a.id) - due.findIndex((d) => d.id === b.id))
     })
+  }
+
+  /** E4 `{Global pause line}` is read at send time. */
+  async globalPaused(): Promise<boolean> {
+    const control = await this.db.selectFrom("control_state").select("global_paused").executeTakeFirstOrThrow()
+    return control.global_paused
   }
 
   async markSent(id: string, at: Date): Promise<void> {
@@ -88,10 +102,12 @@ export class NotificationRepository {
   }
 
   /** `C-NOTIFY-1`: the latest final failure, unless a later email was sent. */
-  async latestFailure() {
+  /** The latest final failure among `kinds`, unless a later email (of any kind) sent. */
+  async latestFailure(kinds: readonly NotificationKind[]) {
     const failed = await this.db
       .selectFrom("notification_outbox")
       .select(["kind", "application_id", sql<string | null>`wat_day::text`.as("wat_day"), "last_failed_at"])
+      .where("kind", "in", kinds)
       .where("status", "=", "failed")
       .where("last_failed_at", "is not", null)
       .orderBy("last_failed_at", "desc")
@@ -206,9 +222,11 @@ export class NotificationRepository {
           eb.fn.countAll<string>().filterWhere("submission_state", "=", "uncertain").as("uncertain"),
         ])
         .executeTakeFirstOrThrow(),
-      this.db.selectFrom("control_state").select(["global_paused", "cost_paused"]).executeTakeFirstOrThrow(),
+      this.db.selectFrom("control_state").select(["global_paused", "cost_paused", "cost_pause_cleared_at"]).executeTakeFirstOrThrow(),
       this.automaticCount(day),
     ])
-    return { submitted, uncertain, failures, skipped, dropped, counts: { blocked: Number(counts.blocked), uncertain: Number(counts.uncertain) }, control, automaticToday }
+    const clearedAt = control.cost_pause_cleared_at
+    const costResumedToday = !control.cost_paused && clearedAt !== null && clearedAt >= start && clearedAt < end
+    return { submitted, uncertain, failures, skipped, dropped, counts: { blocked: Number(counts.blocked), uncertain: Number(counts.uncertain) }, control, costResumedToday, automaticToday }
   }
 }

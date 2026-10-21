@@ -15,7 +15,7 @@ import type { FormSession } from "../form-session.js"
  */
 export const FORM_AGENT_TOOLS = ["get_form_digest", "search_options", "fill_fields", "set_choice", "attach_document", "report_blocker", "finish"] as const
 
-/** ADR 0008 per-attempt budget. The USD cap and monthly sub-budget are slice 7 (cost ceiling). */
+/** ADR 0008 per-attempt budget. The USD 0.03 per-attempt and USD 5 monthly caps are enforced by the spend ledger before each step (slice 7). */
 export const FORM_AGENT_LIMITS = Object.freeze({ maxSteps: 10, maxOutputTokensPerStep: 600, totalMs: 180_000, stepTimeoutMs: 30_000, maxDigestOptions: 25, maxSearchResults: 10 })
 
 export const FORM_AGENT_PURPOSE = "form_agent"
@@ -70,6 +70,17 @@ export const FORM_AGENT_SYSTEM_PROMPT = [
 
 const NON_DECISIVE = new Set<GatewayFailure>(["not_approved", "not_configured"])
 
+/**
+ * A pause (global or cost) ends the run like a pause between steps: the claim
+ * is released and nothing was submitted. A refused form-agent cap
+ * (`budget_exhausted`) and every provider failure end it as "budget".
+ */
+function stopFor(failure: GatewayFailure): FormAgentStop {
+  if (NON_DECISIVE.has(failure)) return "unavailable"
+  if (failure === "paused" || failure === "cost_paused") return "paused"
+  return "budget"
+}
+
 export async function runFormAgent(input: FormAgentInput): Promise<FormAgentResult> {
   const now = input.now ?? Date.now
   const started = now()
@@ -120,7 +131,7 @@ export async function runFormAgent(input: FormAgentInput): Promise<FormAgentResu
       `<last_tool_result>\n${lastReply}\n</last_tool_result>`,
     ].join("\n")
     const reply = await input.model.next({ system: FORM_AGENT_SYSTEM_PROMPT, prompt, maxOutputTokens: FORM_AGENT_LIMITS.maxOutputTokensPerStep })
-    if (!reply.ok) return { stop: NON_DECISIVE.has(reply.failure) ? "unavailable" : "budget", assigned: [...assigned.values()], hints }
+    if (!reply.ok) return { stop: stopFor(reply.failure), assigned: [...assigned.values()], hints }
     const parsed = agentStepSchema.safeParse(reply.object)
     if (!parsed.success) {
       lastReply = "rejected, unknown tool or arguments"

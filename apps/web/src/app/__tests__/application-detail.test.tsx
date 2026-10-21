@@ -45,15 +45,16 @@ describe("Application detail: header and evidence (slice 4 parts)", () => {
     expect(screen.getByRole("link", { name: /Open employer page/ })).toHaveAttribute("href", app.applicationUrl)
   })
 
-  it("shows nothing for slice 5-7 sections (no Evidence, Answers or Outcomes)", async () => {
+  it("an Application not yet in submission shows no Evidence; slice 7 adds the Answers table and Outcomes (C-OUT-1)", async () => {
     const app = readyApplication()
     openDocuments(`/applications/${app.id}`, { applications: [app] })
 
     await documentsRegion()
-    for (const name of ["Evidence", "Answers", "Outcomes"]) {
-      expect(screen.queryByRole("region", { name })).not.toBeInTheDocument()
-      expect(screen.queryByRole("heading", { name })).not.toBeInTheDocument()
-    }
+    expect(screen.queryByRole("region", { name: "Evidence" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "Evidence" })).not.toBeInTheDocument()
+    expect(await screen.findByRole("heading", { level: 2, name: "Answers used" })).toHaveAttribute("id", "answers")
+    const outcomes = await screen.findByRole("region", { name: "Outcomes" })
+    expect(await within(outcomes).findByText("No Outcomes yet.")).toBeVisible()
   })
 
   it("an unknown id shows C-ERR-3 with Back to Documents", async () => {

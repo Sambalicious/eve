@@ -348,4 +348,6 @@ export const freshSubmissionHandlers = [
   http.get(SAMPLES_PATH, () => HttpResponse.json(samplesResponseSchema.parse({ rows: [] }))),
   // Slice 4 tests' Applications have not entered submission.
   http.get("/v1/applications/:id/submission", () => HttpResponse.json(submissionSchema.parse(submission()))),
+  // Slice 7: the Application page's Answers table; nothing read yet.
+  http.get("/v1/applications/:id/form-answers", () => HttpResponse.json(formAnswersResponseSchema.parse({ available: false, readAt: null, answers: [] }))),
 ]

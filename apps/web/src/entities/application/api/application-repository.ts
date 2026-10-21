@@ -71,6 +71,7 @@ export function toApplication(body: ApplicationSummary): Application {
     coverLetterStatus: body.coverLetterStatus,
     createdAt: body.createdAt,
     updatedAt: body.updatedAt,
+    detailsDeletedAt: body.detailsDeletedAt ?? null,
   }
 }
 

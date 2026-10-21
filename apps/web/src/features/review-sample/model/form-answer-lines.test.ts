@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest"
 
 import type { FormAnswer } from "@/entities/application"
-import { answerCell, firstMissingQuestion, sourceLabel } from "./form-answer-lines"
+import { answerCell, firstMissingAnswer, sourceLabel } from "./form-answer-lines"
 
-const answer = (o: Partial<FormAnswer>): FormAnswer => ({ question: "Q", source: "settings_contact", value: "v", redacted: false, blockedReason: null, ...o })
+const answer = (o: Partial<FormAnswer>): FormAnswer => ({ question: "Q", source: "settings_contact", value: "v", redacted: false, blockedReason: null, manualOnly: false, ...o })
 
 describe("answerCell", () => {
   it("never shows a redacted value, even if one arrived", () => {
@@ -19,14 +19,19 @@ describe("answerCell", () => {
   })
 })
 
-describe("firstMissingQuestion", () => {
+describe("firstMissingAnswer", () => {
   it("picks the first missing-answer question for C-SAMPLE-8, skipping other blocks", () => {
     const answers = [
       answer({ question: "Sign here", source: "missing", blockedReason: "declaration" }),
       answer({ question: "Years of Vue?", source: "missing", blockedReason: "missing_approved_answer" }),
     ]
-    expect(firstMissingQuestion(answers)).toBe("Years of Vue?")
-    expect(firstMissingQuestion([answer({})])).toBeNull()
+    expect(firstMissingAnswer(answers)).toEqual({ question: "Years of Vue?", manualOnly: false })
+    expect(firstMissingAnswer([answer({})])).toBeNull()
+  })
+
+  it("CR5E-01: carries the manual-only flag, so C-SAMPLE-8 can drop \"Add Approved Answer\"", () => {
+    const answers = [answer({ question: "Will you require sponsorship?", source: "missing", value: null, blockedReason: "missing_approved_answer", manualOnly: true })]
+    expect(firstMissingAnswer(answers)).toEqual({ question: "Will you require sponsorship?", manualOnly: true })
   })
 })
 
