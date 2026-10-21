@@ -1,7 +1,8 @@
+# Revised r7: D2 drops the failed-check retry row (QA-08; no retry path exists); D3 adds AC 4.10 bidi quote drop (SEC-005) (prd.r3.md)
 # Revised r6: re-pasting a known link triggers no fetch or evaluation (EPIC-0001); AC 4.6 outline rows are a cost-pause release and a failed-check retry (prd.r2.md r2b)
 # Revised r5: QA-01, pre-submission check is not an evaluation; no model call, no technology data (prd.r2.md AC 4.6)
 # Revised r1 against prd.r1.md
-# Source: EPIC-0004 prd.r1.md — User story 3; Acceptance criteria 4.1–4.9 (with 3.5 for the shared alias table)
+# Source: EPIC-0004 prd.r3.md — User story 3; Acceptance criteria 4.1–4.10 (with 3.5 for the shared alias table)
 # AC 4.8: an omitted or non-array `technologies` field never fails the evaluation; it records "no technology data"
 #   (not checked). Only a valid array is technology data; a valid empty array, or one whose items are all dropped,
 #   means zero technologies. AC 4.9: items are checked in model order and dropped individually; the first 40 that
@@ -87,7 +88,7 @@ Feature: Technology extraction from Job Postings
     Examples:
       | path                                                 |
       | a pasted link released after a cost pause            |
-      | a pasted link retried after a failed check           |
+    # Revised r7: row "a pasted link retried after a failed check" removed (D2, QA-08)
 
   @sad @ac-4.6
   Scenario: Re-pasting a known link adds no technology data
@@ -294,6 +295,37 @@ Feature: Technology extraction from Job Postings
     Then the Job Posting is ranked
     And its stored Match evidence records core Match 8 of 10
 
+  @sad @ac-4.10 @ac-4.9
+  Scenario Outline: An item whose quote contains a bidi control character is dropped alone
+    # Revised r7
+    Given the Candidate's frameworks are "React"
+    And a new Job Posting with core Match 8 of 10 whose text contains "We use React and Vue."
+    And the model returns "React" with a quote that is "We use React and Vue." with <character> inserted after "We use "
+    And the model returns "Vue" quoting "We use React and Vue."
+    When the assistant evaluates the Job Posting
+    Then the evaluation succeeds
+    And the verified technologies are exactly "Vue"
+    And no stored quote contains a bidi control character
+    And the Job Posting is skipped with skip reason "technology_mismatch"
+
+    Examples:
+      | character                              |
+      | U+202E RIGHT-TO-LEFT OVERRIDE          |
+      | U+202A LEFT-TO-RIGHT EMBEDDING         |
+      | U+2066 LEFT-TO-RIGHT ISOLATE           |
+      | U+2069 POP DIRECTIONAL ISOLATE         |
+      | U+200F RIGHT-TO-LEFT MARK              |
+      | U+061C ARABIC LETTER MARK              |
+
+  @boundary @ac-4.10 @ac-4.9
+  Scenario: Bidi-dropped items do not count toward the 40 kept
+    # Revised r7
+    Given a new Job Posting names 42 distinct technologies, each with a verifiable quote
+    And the model returns 42 passing items except that item 5's quote contains U+202E
+    When the assistant evaluates the Job Posting
+    Then 40 verified technologies are stored
+    And they are items 1 to 4 and 6 to 41 in the order the model returned them
+
   # ── Empty state ─────────────────────────────────────────────
 
   @empty-state @ac-4.5
@@ -344,7 +376,8 @@ Feature: Technology extraction from Job Postings
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   31  (29 automated, 2 @manual) — 6 are Scenario Outlines
+# Total scenarios:   33  (31 automated, 2 @manual) — 7 are Scenario Outlines
 # Path coverage:     happy, sad, validation, boundary, empty-state
 # Gaps:              None.
+# Revised r7:        AC 4.6 outline down to one row (cost-pause release); +2 scenarios for AC 4.10.
 # ─────────────────────────────────────────────────────────────────────

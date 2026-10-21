@@ -1,17 +1,23 @@
+# Revised r7: D1, slice 8's role-family and title-keyword controls stay; "no filter controls" becomes "no Job criteria controls" (prd.r3.md AC 6.1, 6.3)
 # Revised r2: real UI labels (Designer), architecture.md decisions (Architect)
-# Source: EPIC-0004 prd.md — User stories 4, 6, 7; Acceptance criteria 6.1–6.4 (with 4.5, 7.3)
+# Source: EPIC-0004 prd.r3.md — User stories 4, 6, 7; Acceptance criteria 6.1–6.4 (with 4.5, 7.3)
 # The Postings page keeps exactly the tabs "Ranked", "Skipped and excluded" and "All" (the labels in
-#   apps/web/src/entities/job-posting/model/copy.ts), with no filter, threshold or technology controls. Settings is the only place that decides what Eve works on.
+#   apps/web/src/entities/job-posting/model/copy.ts), with no Job criteria controls (minimum core Match, frameworks,
+#   technologies). Settings is the only place that decides what Eve works on.
+# Slice 8 (on main, features/filter-postings) keeps its "Search job titles" field and "Role family" menu. They are
+#   list navigation, not Job criteria: they narrow the postings a tab already holds and never change a status or
+#   skip reason. AC 7.3's "never Filters" rule covers the Job criteria UI only, so slice 8's "Clear filters" stays.
 # Criteria empty state (AC 6.3): "No postings meet your job criteria." with the link "Change job criteria" to the
 #   Settings Job criteria section. Shown only when all three hold: Ranked is empty; at least one posting is skipped
 #   as weak_core_match or technology_mismatch; the criteria differ from the defaults (70, both lists empty).
-#   Otherwise the existing EPIC-0001 Ranked empty state is shown unchanged.
+#   Otherwise the existing EPIC-0001 Ranked empty state is shown unchanged. The conditions are read with no slice 8
+#   selection on; a slice 8 selection that empties a tab shows slice 8's "No postings match these filters".
 # Where "Technologies not checked" appears (row or detail page) is the Designer's choice (PRD Open question 5);
 #   scenarios assert "its row or detail page".
 
 Feature: Postings page under Job criteria
   As the Candidate
-  I want the Postings page to show the result of my Job criteria with no controls of its own
+  I want the Postings page to show the result of my Job criteria with no Job criteria controls of its own
   So that one place, Settings, decides what Eve works on and I can see what was left out and why
 
   Background:
@@ -26,11 +32,43 @@ Feature: Postings page under Job criteria
     Then the page shows exactly the tabs "Ranked", "Skipped and excluded" and "All"
 
   @happy @ac-6.1 @ac-7.3
-  Scenario: The Postings page offers no filter, threshold or technology controls
+  Scenario: The Postings page offers no Job criteria controls
+    # Revised r7
     Given the Candidate's minimum core Match is 80 and frameworks "React"
     When the Candidate opens each of the tabs "Ranked", "Skipped and excluded" and "All"
-    Then no tab offers a filter, sort, search, threshold or technology control
-    And no element on the Postings page uses the word "Filters"
+    Then no tab offers a minimum core Match, threshold, framework or technology control
+    And the only list controls are slice 8's "Search job titles" field and "Role family" menu
+
+  @happy @ac-6.1
+  Scenario: Slice 8's role-family and title-keyword controls narrow the Ranked tab's criteria-matching postings
+    # Revised r7
+    Given the Candidate's minimum core Match is 70 and frameworks "React"
+    And these Job Postings are stored:
+      | posting                                  | role family     | status  | skip reason         |
+      | Senior React Engineer at Globex          | senior_frontend | ranked  |                     |
+      | React Tech Lead at Initech               | technical_lead  | ranked  |                     |
+      | Senior Frontend Engineer at Hooli        | senior_frontend | ranked  |                     |
+      | Senior React Developer at Umbrella       | senior_frontend | skipped | technology_mismatch |
+      | Senior React Engineer at Pied Piper      | senior_frontend | skipped | weak_core_match     |
+    When the Candidate opens the Ranked tab
+    And chooses only "Senior frontend" in the "Role family" menu
+    And searches job titles for "React"
+    Then the Ranked tab lists only "Senior React Engineer at Globex"
+    And "Senior React Developer at Umbrella" and "Senior React Engineer at Pied Piper" are not listed
+    When the Candidate presses "Clear filters"
+    Then the Ranked tab lists "Senior React Engineer at Globex", "React Tech Lead at Initech" and "Senior Frontend Engineer at Hooli"
+    And every posting keeps its status and skip reason
+
+  @empty-state @ac-6.1 @ac-6.3
+  Scenario: A slice 8 selection that empties the Ranked tab shows slice 8's empty state, not the criteria empty state
+    # Revised r7
+    Given the Candidate's minimum core Match is 90 and both lists are empty
+    And the Job Posting "Senior React Engineer at Globex" with role family "senior_frontend" is ranked
+    And the Job Posting "Frontend Engineer at Initech" is skipped as "weak_core_match"
+    When the Candidate opens the Ranked tab
+    And searches job titles for "Kotlin"
+    Then the empty state reads "No postings match these filters"
+    And the text "No postings meet your job criteria." is absent
 
   @happy @ac-6.2
   Scenario: Each tab lists the postings with the matching status
@@ -154,7 +192,8 @@ Feature: Postings page under Job criteria
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   14  (14 automated, 0 @manual) — 2 are Scenario Outlines
+# Total scenarios:   16  (16 automated, 0 @manual) — 2 are Scenario Outlines
 # Path coverage:     happy, sad, empty-state, permission
 # Gaps:              None for AC 6. Exact location of "Technologies not checked" is a Designer decision.
+# Revised r7:        "no filter controls" → "no Job criteria controls"; +2 scenarios for slice 8 coexistence.
 # ─────────────────────────────────────────────────────────────────────
