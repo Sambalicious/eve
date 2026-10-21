@@ -1,6 +1,6 @@
 # EPIC-0002 copy deck r4: multi-user onboarding, slices B to G
 
-Copywriter, revision round 4. This is the first EPIC-0002 copy deck; earlier rounds kept copy inside the design spec. It holds every copy slot `design-spec.r4.md` defines for slices B to G. Inputs: `prd.r4.md` and `architecture.r4.md` (with D15), `design-spec.r4.md` ("Copy slots (r4)", "Exact copy", F15, "Email templates (r2)"), the EPIC-0002 Gherkin, EPIC-0001 `copy-deck-slice-08-postings-paging-filter.r1.md`, EPIC-0003 `copy-deck.r2.md` (branch `feat/epic-0003-landing`, `cfaaf00`), `CONTEXT.md`, `DESIGN.md`, and the built strings in `apps/web/src/entities/job-posting/model/copy.ts`.
+Copywriter, revision round 4. This is the first EPIC-0002 copy deck; earlier rounds kept copy inside the design spec. It holds every copy slot `design-spec.r4.md` defines for slices B to G. Inputs: `prd.r4.md` and `architecture.r4.md` (with D15; (r4, D16, D17) and the owner's decisions of 21:20Z), `design-spec.r4.md` ("Copy slots (r4)", "Exact copy", F15, "Email templates (r2)"), the EPIC-0002 Gherkin, EPIC-0001 `copy-deck-slice-08-postings-paging-filter.r1.md`, EPIC-0003 `copy-deck.r2.md` (branch `feat/epic-0003-landing`, `cfaaf00`), `CONTEXT.md`, `DESIGN.md`, and the built strings in `apps/web/src/entities/job-posting/model/copy.ts`.
 
 How to read it:
 - "New and changed slots (r4)" holds full strings. Frontend and Backend build from these keys.
@@ -30,9 +30,10 @@ Rules: sentence case, straight quotes and apostrophes, no exclamation marks, no 
 | Term | Use | Avoid | Notes |
 |---|---|---|---|
 | Role family | "Role family", "role families" mid-sentence | role type, category, department, role filter | `CONTEXT.md` |
-| Family labels | The nine `postings.family.*` labels from the slice 8 deck, exactly: Senior frontend, Hands-on technical lead, Fullstack, Product engineering, Backend, Mobile, DevOps and platform, People management, Other | "Frontend" for `senior_frontend` | Rename is open (spec Open design questions (r4) 1) |
+| Family labels | The nine `postings.family.*` labels: Frontend, Hands-on technical lead, Fullstack, Product engineering, Backend, Mobile, DevOps and platform, People management, Other | "Senior frontend" from slice B | (r4, D16) `senior_frontend` is labelled "Frontend" from slice B; the key is unchanged. A1 still shows "Senior frontend" |
 | Tier 1, Tier 2, Tier 3 | Tier values | priority, level | Rank order, which is also submission order |
-| Excluded (family) | The fourth tier value | hidden, blocked, turned off, disabled | The tab stays "Skipped and excluded" |
+| Excluded (family) | The fourth tier value; "Excluded families" as the tab name | hidden, blocked, turned off, disabled | (r4, D17) Postings in an excluded family are on the Excluded families tab only |
+| Skipped by rules | (r4, D17) The tab for postings a rule skipped: pre-filter, Eligibility, Match, saved keyword | Skipped and excluded, Rejected | `tab=skipped` keeps its URL value |
 | Saved keyword | "your saved keyword" in reasons; "Job title must contain" as the field label | filter, search, saved filter, keyword filter | It limits submission (D15). Never call it a filter |
 | Skipped | Status for both new reasons | rejected, filtered out; "excluded" for the keyword | Built Skipped badge |
 | Job preferences | "job preferences" in sentences | settings, filters, profile | `CONTEXT.md` "Job Preferences" |
@@ -61,7 +62,7 @@ Char limits count the longest real rendering. Changed r3 strings keep their r3 I
 | `prefs.families.tier.tier2` | Tier control | Option | Tier 2 | 8 | job-preferences.feature | |
 | `prefs.families.tier.tier3` | Tier control | Option | Tier 3 | 8 | job-preferences.feature | |
 | `prefs.families.tier.excluded` | Tier control | Option | Excluded | 10 | job-preferences.feature | Fits the 88px segment |
-| `prefs.families.excludedNote` | Under the family list | 1 or more Excluded | Postings in an excluded family go to the Skipped and excluded tab. Eve never applies to them. | 100 | eligibility-under-job-preferences.feature | Plain help, `EyeOff` icon |
+| `prefs.families.excludedNote` | Under the family list | 1 or more Excluded | Postings in an excluded family go to the Excluded families tab. Eve never applies to them. | 100 | eligibility-under-job-preferences.feature | Plain help, `EyeOff` icon. (r4, D17) Names the new tab |
 | `prefs.families.error.noneTiered` | Under the list, error summary | All 9 Excluded on save | Put at least one role family in a tier. | 50 | job-preferences.feature ("Excluding every role family is refused") | Names role families, as the Gherkin requires |
 | `prefs.keyword.label` | Keyword field | Always | Job title must contain | 30 | job-preferences.feature | |
 | `prefs.keyword.optional` | Label suffix | Always | Optional | 10 | none | Muted |
@@ -77,6 +78,20 @@ Char limits count the longest real rendering. Changed r3 strings keep their r3 I
 | `postingDetail.skipKeyword` | Posting detail | `keyword_mismatch`, keyword stored | Skipped: the title doesn't contain "{keyword}", your saved keyword, so Eve won't apply to it. | 90 plus keyword | job-postings-per-candidate.feature | Keyword from `skip_detail`, not current preferences |
 | `postingDetail.skipKeywordNoDetail` | Posting detail | `keyword_mismatch`, no stored keyword | Skipped: the title doesn't contain your saved keyword, so Eve won't apply to it. | 85 | none | Fallback |
 | `postingDetail.changePrefs` | Posting detail link | Preference skip | Change job preferences | 24 | job-postings-per-candidate.feature ("links to Kofi's Job Preferences") | Ghost `ButtonLink` to `/settings#preferences` |
+| `postings.family.senior_frontend` | Family panel, rows, detail, Job Preferences | (r4, D16) From slice B | Frontend | 24 | job-postings-per-candidate.feature (r4, D16) | Slice 8 key, changed label. Key `senior_frontend` unchanged in URLs, API and data |
+| `postings.tabs.ranked` | Job Postings tab 1 | (r4, D17) Always | Ranked | 12 | job-postings-per-candidate.feature (r4, D17) | Built string, now keyed |
+| `postings.tabs.skipped` | Job Postings tab 2, `tab=skipped` | (r4, D17) Always | Skipped by rules | 20 | as above | Replaces "Skipped and excluded" |
+| `postings.tabs.excludedFamily` | Job Postings tab 3, `tab=excluded_family` | (r4, D17) Always | Excluded families | 20 | as above | New |
+| `postings.tabs.all` | Job Postings tab 4 | (r4, D17) Always | All | 6 | as above | Built string, now keyed |
+| `postings.rankedEmpty.text` | Ranked zero state | (r4, D17) No filter, Ranked, no rows, postings exist | No current Job Posting passes Eligibility with a strong core Match. Skipped ones are on the Skipped by rules and Excluded families tabs. | 140 | none | Slice 8 key, changed text (architecture K3). Title unchanged |
+| `postings.skippedEmpty.title` | Skipped by rules empty state (h2) | (r4, D17) No filter, no rows, postings exist | Nothing skipped by a rule | 30 | job-postings-per-candidate.feature (r4, D17) | |
+| `postings.skippedEmpty.text` | Skipped by rules empty state | as above | When Eve skips a job because of a rule, it shows here with the reason. Nothing is needed from you. | 110 | as above | No action |
+| `postings.excludedEmpty.none.title` | Excluded families empty state (h2) | (r4, D17) No family excluded | No excluded role families | 30 | as above | The Operator's permanent state |
+| `postings.excludedEmpty.none.text` | Excluded families empty state | as above | Set a role family to Excluded in your job preferences and its postings move here. Eve never applies to them. | 120 | as above | Action `postingDetail.changePrefs` |
+| `postings.excludedEmpty.some.title` | Excluded families empty state (h2) | (r4, D17) 1 or more families excluded, no posting in them | No postings in your excluded families | 40 | as above | |
+| `postings.excludedEmpty.some.text` | Excluded families empty state | as above | Postings in a role family you excluded show here. Eve never applies to them. | 90 | as above | No action |
+| `postings.allExcludedHint` | All tab, under the count line | (r4, D17) 1 or more families excluded | Postings in excluded role families aren't listed here. See Excluded families. | 80 | as above | "Excluded families" is the link to `?tab=excluded_family`, keeping the filter. Absent with no family excluded |
+| `postings.count.*` | Count line, every tab | (r4, D17) Always | = slice 8 deck `postings.count.all`, `.allOne`, `.partial`, `.filteredAll`, `.filteredAllOne`, `.filteredPartial`, with the open tab's `totalCount` | slice 8 | as above | Unchanged strings; listed so each tab's count line has a key. Not counted as new |
 | `postings.firstRun.textZoned` | Job Postings first run | From slice D | Discovery runs every day at {time} {zone} across your enabled Job Sources. You can also paste a job link. | 110 | none | `{time}` is 07:00 UTC in the Candidate's zone. Lagos renders r4 `C-EMPTY-2` exactly |
 | `overlay.close` | Every overlay header | Always | Close | 10 | every overlay scenario | Accessible name |
 | `op.rowMenu.title` | People row popover | Open | Actions for {email} | 6 words | operator-console-and-privacy.feature | Same as the trigger's accessible name. Operator's own row: "Actions for you" |
@@ -93,7 +108,7 @@ Char limits count the longest real rendering. Changed r3 strings keep their r3 I
 | `dashboard.access_requests.title_failed` | Home alert | Operator only | = EPIC-0003: An access request email didn't send | 40 | as above | |
 | `dashboard.access_requests.text_failed` | Home alert | Operator only | = EPIC-0003 `copy-deck.r2.md`, unchanged | 260 | as above | |
 
-New and changed: 45 keys. 8 rewrite r3 strings (C33), 4 are EPIC-0003 keys whose visibility changes, 33 are new. `C-PAUSES-LIST` counts as one key with six rows.
+New and changed: 58 keys. 8 rewrite r3 strings (C33), 4 are EPIC-0003 keys whose visibility changes, 33 are new in r4, and (r4, D16, D17) 13 are tab, empty-state, hint and label keys (3 change slice 8 strings, 2 key built strings, 8 are new). `prefs.families.excludedNote` changed text under D17 and keeps its key. `C-PAUSES-LIST` counts as one key with six rows; `postings.count.*` is a reference.
 
 #### Unchanged slots by reference (text in `design-spec.r4.md`)
 
@@ -111,7 +126,7 @@ Each ID keeps its r3 string exactly. Count per row in the last column.
 | E, D | F15 zone and UTC templates (design-spec r4 F15 tables) | `C-GATE-4`, `C-CONFIRM-4 body`, `C-CAP-2`, `C-CAP-3 line`, `C-CAP-5`, `C-CAP-6`, `Discovery line`, `F9 column header`, `C-COST-4`, `C-COST-9`, `C-LINK-6, C-LINK-8a, C-LINK-10, C-LINK-10a (F15 row)`, `C-LINK-10, C-LINK-10a (second F15 row)`, `E4 (Operator)`, `E3 status line (Operator)`, `C-COST-6 (E3, Operator)` | 15 |
 | F, G | Email templates (design-spec r4 "Email templates (r2)") | `E1`, `E1-I`, `E2`, `E2-I`, `E3`, `E3-I`, `E4`, `E4-G`, `E4-I`, `E4-O`, `E6 (except its first paragraph)`, `E7`, `E8`, `E9`, `C-MAIL-FOOT-I` | 15 |
 
-Unchanged by reference: 208 slots. `C-DOC-PAUSED` (other variants) and E6 (other paragraphs) are counted in their rows; their r4 parts are in the table above. Total for slices B to G: 253 slots, 45 written here and 208 by reference.
+Unchanged by reference: 208 slots. `C-DOC-PAUSED` (other variants) and E6 (other paragraphs) are counted in their rows; their r4 parts are in the table above. Total for slices B to G: 266 slots, 58 written here and 208 by reference.
 
 ### Launch copy
 
@@ -121,7 +136,9 @@ Unchanged by reference: 208 slots. `C-DOC-PAUSED` (other variants) and E6 (other
 
 | Element | Accessible text | Source key | Notes |
 |---|---|---|---|
-| Family tier group | The family label | `postings.family.*` | Radios read "Tier 1", "Tier 2", "Tier 3", "Excluded" |
+| Family tier group | The family label | `postings.family.*` | Radios read "Tier 1", "Tier 2", "Tier 3", "Excluded". (r4, D16) The first reads "Frontend" |
+| (r4, D17) Job Postings tabs | Ranked, Skipped by rules, Excluded families, All | `postings.tabs.*` | `role="tab"`, named by the visible label |
+| (r4, D17) All tab hint link | Excluded families | `postings.allExcludedHint` | Link role; same name as the tab |
 | Excluded note icon (`EyeOff`) | none | n/a | Decorative |
 | Keyword input | Job title must contain, Optional | `prefs.keyword.label`, `prefs.keyword.optional` | Help and active line by `aria-describedby` |
 | Change job preferences link | Change job preferences | `postingDetail.changePrefs` | Link role |
@@ -132,8 +149,9 @@ Unchanged by reference: 208 slots. `C-DOC-PAUSED` (other variants) and E6 (other
 
 ### Conflicts
 
+- (r4, D16, D17) None open. The owner's decisions close the label and tab questions. EPIC-0001 slice 8 Gherkin and web tests quoting "Senior frontend" and "Skipped and excluded" change in slice B (architecture K1 to K3).
 - None open. Gherkin commit `475c584` asserts `C-WIZ-S2-NONE` by slot key (title and body as separate elements, plus a scenario that no Operator address shows), and `job-preferences.feature` counts 9 role families. The skip reasons and keyword errors are asserted by slot key in `job-postings-per-candidate.feature` and `eligibility-under-job-preferences.feature`.
 
 ### TL;DR for downstream agents
 
-The deck lives at `epics/active/EPIC-0002-multi-user-onboarding/copy-deck.r4.md`. Its keys are authoritative: build from keys, not spec prose. It covers 253 slots for slices B to G. 45 are written out here: the role family and saved keyword controls (the keyword limits what Eve applies to, D15, and is never called a filter), the two skip reasons for Job Postings rows and detail pages, overlay titles and "Close", the shorter save-terms title, and eight r3 strings rewritten so no invitee sees the Operator's name or email. The other 208 keep their r3 text in `design-spec.r4.md`, referenced by ID. EPIC-0003's access-request strings are unchanged and render for the Operator only. No copy conflict is open.
+The deck lives at `epics/active/EPIC-0002-multi-user-onboarding/copy-deck.r4.md`. Its keys are authoritative: build from keys, not spec prose. It covers 266 slots for slices B to G. 58 are written out here: (r4, D16, D17) the "Frontend" label, the four Job Postings tab labels, their empty states and the All-tab hint; the role family and saved keyword controls (the keyword limits what Eve applies to, D15, and is never called a filter), the two skip reasons for Job Postings rows and detail pages, overlay titles and "Close", the shorter save-terms title, and eight r3 strings rewritten so no invitee sees the Operator's name or email. The other 208 keep their r3 text in `design-spec.r4.md`, referenced by ID. EPIC-0003's access-request strings are unchanged and render for the Operator only. No copy conflict is open.
