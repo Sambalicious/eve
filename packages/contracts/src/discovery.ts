@@ -215,13 +215,34 @@ const familiesSchema = z.string().transform((value, ctx) => {
   return roleFamilySchema.options.filter((family) => families.has(family))
 })
 
-/** Trimmed; blank means no keyword; at most 100 UTF-16 code units after trimming (8F.4). */
-const keywordSchema = z
+/**
+ * v1.12.1 (F-QA8-01): C0 control characters other than whitespace (U+0000 to
+ * U+0008, U+000E to U+001F) and DEL (U+007F). Tab, line feed, vertical tab,
+ * form feed and carriage return are whitespace: trimmed at the ends and folded
+ * to one space inside, like any other whitespace.
+ */
+function hasNonWhitespaceControl(value: string): boolean {
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index)
+    if (code <= 0x08 || (code >= 0x0e && code <= 0x1f) || code === 0x7f) return true
+  }
+  return false
+}
+
+/**
+ * A title keyword (8F.4): trimmed; at most 100 UTF-16 code units after
+ * trimming; no non-whitespace control character (v1.12.1). Parses to the
+ * trimmed string, which may be empty (no keyword).
+ */
+export const postingKeywordSchema = z
   .string()
+  .refine((value) => !hasNonWhitespaceControl(value))
   .transform((value) => value.trim())
   // `.length` (UTF-16 code units), the unit the browser's maxlength counts; zod's max counts differently.
   .refine((value) => value.length <= POSTING_KEYWORD_MAX_LENGTH)
-  .transform((value) => (value === "" ? null : value))
+
+/** Blank means no keyword. */
+const keywordSchema = postingKeywordSchema.transform((value) => (value === "" ? null : value))
 
 /**
  * Query of `GET /v1/job-postings`. Strict: unknown parameters are refused,

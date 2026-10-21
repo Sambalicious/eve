@@ -42,11 +42,12 @@ export function FilterBar({
 }) {
   const ownRef = useRef<HTMLInputElement>(null)
   const inputRef = searchRef ?? ownRef
+  const isActive = filter.families.length > 0 || filter.keyword !== null
   const search = useTitleSearch({
     keyword: filter.keyword,
+    isFilterActive: isActive,
     onCommit: (keyword) => onChange({ ...filter, keyword }),
   })
-  const isActive = filter.families.length > 0 || filter.keyword !== null
 
   return (
     <div
@@ -100,6 +101,8 @@ export function FilterBar({
             variant="ghost"
             size="sm"
             onClick={() => {
+              // Drop a keystroke still waiting for the debounce, or it would bring the keyword back (F-QA8-02).
+              search.reset()
               onChange({ families: [], keyword: null })
               // The button goes away with the filter; focus moves to the search field (design addendum).
               inputRef.current?.focus()

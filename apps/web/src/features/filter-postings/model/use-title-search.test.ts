@@ -9,9 +9,12 @@ const key = (name: string) => ({ key: name, preventDefault: vi.fn() }) as unknow
 
 function setup(keyword: string | null = null) {
   const onCommit = vi.fn()
-  const hook = renderHook((props: { keyword: string | null }) => useTitleSearch({ keyword: props.keyword, onCommit }), {
-    initialProps: { keyword },
-  })
+  // With no family in play, the filter is active exactly when a keyword is set.
+  const hook = renderHook(
+    (props: { keyword: string | null }) =>
+      useTitleSearch({ keyword: props.keyword, isFilterActive: props.keyword !== null, onCommit }),
+    { initialProps: { keyword } }
+  )
   return { ...hook, onCommit }
 }
 
@@ -82,6 +85,66 @@ describe("useTitleSearch (8W.2)", () => {
     act(() => vi.advanceTimersByTime(300))
     expect(onCommit.mock.calls).toEqual([["react"]])
     expect(result.current.text).toBe("  react  ")
+  })
+
+  it.each([
+    ["cleared (Clear filters)", "react", null],
+    ["changed (Back or a link)", "react", "vue"],
+  ] as const)(
+    "F-QA8-02 a pending keystroke is dropped when the keyword is %s from outside within 300 ms",
+    (_case, start, outside) => {
+      const { result, rerender, onCommit } = setup(start)
+      act(() => result.current.onChange(change("engineer")))
+      rerender({ keyword: outside })
+      act(() => vi.advanceTimersByTime(1000))
+      expect(onCommit).not.toHaveBeenCalled()
+      expect(result.current.text).toBe(outside ?? "")
+    }
+  )
+
+  it("F-QA8-02 an outside change that equals the typed text keeps the field and commits nothing more", () => {
+    const { result, rerender, onCommit } = setup(null)
+    act(() => result.current.onChange(change("react")))
+    rerender({ keyword: "react" })
+    act(() => vi.advanceTimersByTime(1000))
+    expect(onCommit).not.toHaveBeenCalled()
+    expect(result.current.text).toBe("react")
+  })
+
+  it("a rerender with the same keyword keeps the pending keystroke", () => {
+    const { result, rerender, onCommit } = setup(null)
+    act(() => result.current.onChange(change("react")))
+    rerender({ keyword: null })
+    act(() => vi.advanceTimersByTime(300))
+    expect(onCommit.mock.calls).toEqual([["react"]])
+  })
+
+  it("F-QA8-02 reset() empties the field and drops the pending commit without committing", () => {
+    const { result, onCommit } = setup(null)
+    act(() => result.current.onChange(change("engineer")))
+    act(() => result.current.reset())
+    act(() => vi.advanceTimersByTime(1000))
+    expect(onCommit).not.toHaveBeenCalled()
+    expect(result.current.text).toBe("")
+  })
+
+  it("its own commit is not an outside change: typing on after a commit still commits", () => {
+    const { result, rerender, onCommit } = setup(null)
+    act(() => result.current.onChange(change("rea")))
+    act(() => vi.advanceTimersByTime(300))
+    act(() => result.current.onChange(change("react")))
+    rerender({ keyword: "rea" })
+    act(() => vi.advanceTimersByTime(300))
+    expect(onCommit.mock.calls).toEqual([["rea"], ["react"]])
+    expect(result.current.text).toBe("react")
+  })
+
+  it("WEB-10b committing a blank search that empties the filter keeps what was typed", () => {
+    const { result, rerender } = setup("go")
+    act(() => result.current.onChange(change("   ")))
+    act(() => vi.advanceTimersByTime(300))
+    rerender({ keyword: null })
+    expect(result.current.text).toBe("   ")
   })
 
   it("rewrites the field when the keyword changes from outside", () => {

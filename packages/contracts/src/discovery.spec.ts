@@ -5,6 +5,7 @@ import {
   JOB_POSTINGS_DEFAULT_LIMIT,
   jobPostingsPath,
   jobPostingsQuerySchema,
+  postingKeywordSchema,
   jobPostingsResponseSchema,
   roleFamilySchema,
 } from "./index.js"
@@ -59,6 +60,23 @@ describe("v1.12.0 GET /v1/job-postings query (slice 8, 8P.1, 8P.12, 8F.2, 8F.4)"
     // Length is counted in UTF-16 code units, as the browser's maxlength counts it.
     expect(parse({ keyword: "😀".repeat(50) }).success).toBe(true)
     expect(parse({ keyword: "😀".repeat(51) }).success).toBe(false)
+  })
+
+  // v1.12.1 (F-QA8-01): control characters other than whitespace are refused; Postgres cannot store NUL.
+  it.each(["\u0000", "re\u0000act", "react\u0000", "\u0001", "a\u0008b", "a\u000eb", "a\u001fb", "a\u007fb", "  \u0000  "])(
+    "keyword %j with a non-whitespace control character is refused",
+    (keyword) => {
+      expect(parse({ keyword }).success).toBe(false)
+      expect(postingKeywordSchema.safeParse(keyword).success).toBe(false)
+    }
+  )
+
+  it("whitespace controls are allowed: trimmed at the ends, folded to one space inside", () => {
+    expect(parse({ keyword: "\t react \n" }).data?.keyword).toBe("react")
+    expect(parse({ keyword: "lead\tengineer" }).data?.keyword).toBe("lead\tengineer")
+    expect(parse({ keyword: "\r\n\v\f" }).data?.keyword).toBeNull()
+    expect(parse({ keyword: "Développeur 100%_\\" }).data?.keyword).toBe("Développeur 100%_\\")
+    expect(postingKeywordSchema.parse("  react ")).toBe("react")
   })
 
   it("cursor: 1 to 1,024 characters; an empty cursor is refused", () => {

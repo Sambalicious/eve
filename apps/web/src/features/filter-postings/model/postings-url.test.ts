@@ -27,6 +27,13 @@ describe("readPostingsView (8W.3, 8W.6)", () => {
     ["tab=ranked&families=Backend", "tab=ranked"],
     ["tab=ranked&families=backend,", "tab=ranked&families=backend"],
     [`tab=ranked&keyword=${"a".repeat(101)}`, "tab=ranked"],
+    // v1.12.1 postingKeywordSchema: a non-whitespace control character drops the keyword.
+    ["tab=ranked&keyword=%00", "tab=ranked"],
+    ["tab=ranked&keyword=re%00act", "tab=ranked"],
+    ["tab=ranked&families=backend&keyword=go%7F", "tab=ranked&families=backend"],
+    ["tab=ranked&keyword=%1Freact", "tab=ranked"],
+    // Whitespace controls are trimmed, not refused.
+    ["tab=ranked&keyword=%09react%0A", "tab=ranked&keyword=react"],
     [`tab=ranked&families=mobile&keyword=${"a".repeat(101)}`, "tab=ranked&families=mobile"],
     ["tab=ranked&keyword=%20%20", "tab=ranked"],
     ["tab=ranked&families=mobile,backend", "tab=ranked&families=backend,mobile"],

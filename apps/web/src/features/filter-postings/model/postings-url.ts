@@ -1,4 +1,4 @@
-import { POSTING_KEYWORD_MAX_LENGTH } from "@eve/contracts"
+import { postingKeywordSchema } from "@eve/contracts"
 
 import { ROLE_FAMILIES, type PostingFilter, type PostingsTab, type RoleFamily } from "@/entities/job-posting"
 
@@ -15,7 +15,8 @@ export interface PostingsView {
 /**
  * Reads the tab and the Posting filter from `/postings` search params (8W.3,
  * 8W.6). Invalid values are dropped without an error: unknown, wrong-case or
- * empty family items, and a keyword longer than 100 characters after trimming.
+ * empty family items, and a keyword the API would refuse (`postingKeywordSchema`,
+ * v1.12.1: over 100 characters after trimming, or a non-whitespace control character).
  */
 export function readPostingsView(params: URLSearchParams): PostingsView {
   const rawTab = params.get("tab")
@@ -26,9 +27,9 @@ export function readPostingsView(params: URLSearchParams): PostingsView {
 function readFilter(params: URLSearchParams): PostingFilter {
   const items = new Set((params.get("families") ?? "").split(","))
   const families = ROLE_FAMILIES.filter((family) => items.has(family))
-  const keyword = (params.get("keyword") ?? "").trim()
-  const isValidKeyword = keyword !== "" && keyword.length <= POSTING_KEYWORD_MAX_LENGTH
-  return { families, keyword: isValidKeyword ? keyword : null }
+  const parsed = postingKeywordSchema.safeParse(params.get("keyword") ?? "")
+  const keyword = parsed.success && parsed.data !== "" ? parsed.data : null
+  return { families, keyword }
 }
 
 /**

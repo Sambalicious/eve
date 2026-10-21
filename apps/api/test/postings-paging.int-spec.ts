@@ -561,6 +561,39 @@ describe("validation (8P.1, 8P.12, 8F.2, 8F.4)", () => {
     }
   )
 
+  it("F-QA8-01: a NUL or other non-whitespace control character in any parameter is a 400, never a 500", async () => {
+    for (let index = 0; index < 30; index++) await seed({ title: "Senior React Engineer", status: "skipped" })
+    const cursor = (await list("tab=all&keyword=react&limit=10")).nextCursor!
+    const refused = [
+      "tab=all&keyword=%00",
+      "tab=all&keyword=re%00act",
+      "tab=all&keyword=%20%00%20",
+      "tab=all&keyword=%01",
+      "tab=all&keyword=a%1Fb",
+      "tab=all&keyword=a%7Fb",
+      `tab=all&keyword=react%00&cursor=${encodeURIComponent(cursor)}`,
+      "tab=all&families=backend%00",
+      "tab=all&families=%00",
+      "tab=all%00",
+      "tab=all&limit=1%00",
+      "tab=all&cursor=%00",
+      `tab=all&keyword=react&cursor=${encodeURIComponent(cursor)}%00`,
+      `tab=all&keyword=react&cursor=%00${encodeURIComponent(cursor)}`,
+    ]
+    for (const query of refused) {
+      const response = await candidate.get(`/v1/job-postings?${query}`)
+      expect({ query, status: response.status, body: response.body }).toEqual({
+        query,
+        status: 400,
+        body: { error: { code: "bad_request", message: "The request is not valid." } },
+      })
+    }
+    // Whitespace controls stay ordinary whitespace: trimmed at the ends, one space inside.
+    expect((await list("tab=all&keyword=%09react%0A")).totalCount).toBe(30)
+    expect((await list("tab=all&keyword=senior%09react")).totalCount).toBe(30)
+    expect((await list("tab=all&keyword=%0D%0A%0B%0C")).totalCount).toBe(30)
+  })
+
   it("PF-45, PF-46: keyword trimmed, 100 characters accepted, 101 refused", async () => {
     await seed({ title: "Senior React Engineer", status: "skipped" })
     await seed({ title: "Kotlin Developer", status: "skipped" })

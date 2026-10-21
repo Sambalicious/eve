@@ -348,6 +348,9 @@ describe("URL state (8W.3 to 8W.6)", () => {
     [`/postings?tab=ranked&keyword=${"a".repeat(101)}`, "/postings?tab=ranked", ""],
     [`/postings?tab=ranked&families=mobile&keyword=${"a".repeat(101)}`, "/postings?tab=ranked&families=mobile", "mobile"],
     ["/postings?tab=ranked&keyword=%20%20", "/postings?tab=ranked", ""],
+    // v1.12.1: a control character would get a 400; the keyword is dropped instead (no load error).
+    ["/postings?keyword=%00", "/postings", ""],
+    ["/postings?tab=ranked&families=backend&keyword=go%00", "/postings?tab=ranked&families=backend", "backend"],
     ["/postings?tab=ranked&families=mobile,backend", "/postings?tab=ranked&families=backend,mobile", "backend,mobile"],
   ])("WEB-16 %s is rewritten in place to %s with no error", async (url, rewritten, families) => {
     const { api, app, currentPath } = openDiscovery(url, {
@@ -700,6 +703,104 @@ describe("Global rank and empty states (8W.10 to 8W.13)", () => {
     expect(screen.getByRole("heading", { name: "No postings match these filters" })).toBeVisible()
     await user.click(screen.getByRole("link", { name: "See them" }))
     expect(currentPath()).toBe("/postings?tab=all")
+  })
+})
+
+describe("F-QA8-02: an outside keyword change drops a pending keystroke", () => {
+  // QA repro (qa/scripts/repro-clear.cjs) cases B and E: a family is checked, "engineer" is
+  // typed, and Clear filters is used before the 300 ms debounce ends.
+  async function filteredByFamily() {
+    const view = openDiscovery("/postings?tab=ranked&families=backend", { postings: many(30, () => ({ roleFamily: "backend" })) }, { fakeTimers: true })
+    await table()
+    return view
+  }
+
+  it("WEB-32 case B: type, then click Clear filters within 300 ms; the keyword stays cleared", async () => {
+    const { user, currentPath, api } = await filteredByFamily()
+    await user.type(search(), "engineer")
+    await user.click(screen.getByRole("button", { name: "Clear filters" }))
+    await advance(1500)
+
+    expect(currentPath()).toBe("/postings?tab=ranked")
+    expect(search()).toHaveValue("")
+    expect(api.listRequests.some((q) => q.has("keyword"))).toBe(false)
+  })
+
+  it("WEB-32 case E: type, then Tab to Clear filters and press Enter within 300 ms", async () => {
+    const { user, currentPath, api } = await filteredByFamily()
+    search().focus()
+    await user.keyboard("engineer")
+    screen.getByRole("button", { name: "Clear filters" }).focus()
+    await user.keyboard("{Enter}")
+    await advance(1500)
+
+    expect(currentPath()).toBe("/postings?tab=ranked")
+    expect(search()).toHaveValue("")
+    expect(api.listRequests.some((q) => q.has("keyword"))).toBe(false)
+  })
+
+  it("the filter empty state's Clear filters within 300 ms of typing also stays cleared", async () => {
+    const { user, currentPath } = openDiscovery("/postings?tab=ranked&keyword=flutter", { postings: many(3) }, { fakeTimers: true })
+    expect(await screen.findByRole("heading", { name: "No postings match these filters" })).toBeVisible()
+    await user.type(search(), "x")
+    await user.click(screen.getByRole("button", { name: "Clear filters" }))
+    await advance(1500)
+
+    expect(currentPath()).toBe("/postings?tab=ranked")
+    expect(search()).toHaveValue("")
+  })
+
+  it("the See them link within 300 ms of typing lands on the All tab with no keyword", async () => {
+    const { user, currentPath } = openDiscovery("/postings?tab=ranked&keyword=flutter", { waitingToBeCheckedCount: 2, postings: many(3) }, { fakeTimers: true })
+    await screen.findByRole("link", { name: "See them" })
+    await user.type(search(), "x")
+    await user.click(screen.getByRole("link", { name: "See them" }))
+    await advance(1500)
+
+    expect(currentPath()).toBe("/postings?tab=all")
+    expect(search()).toHaveValue("")
+  })
+
+  it("Back within 300 ms of typing shows the earlier keyword, not the typed one", async () => {
+    // Filter changes replace the history entry and tab changes push one, so Back here
+    // returns from (All, "vue") to (Ranked, "react"): the keyword changes from outside.
+    const { user, app } = openDiscovery("/postings?tab=ranked&keyword=react", { postings: many(3) }, { fakeTimers: true })
+    await screen.findByRole("search")
+    await user.click(screen.getByRole("tab", { name: "All" }))
+    await user.clear(search())
+    await user.type(search(), "vue{Enter}")
+    await waitFor(() => expect(app.router.state.location.search).toBe("?tab=all&keyword=vue"))
+    await user.type(search(), "x")
+    await act(() => app.router.navigate(-1))
+    await advance(1500)
+
+    expect(app.router.state.location.search).toBe("?tab=ranked&keyword=react")
+    expect(search()).toHaveValue("react")
+  })
+
+  it("Back that changes only the tab keeps the typed text, like a tab change", async () => {
+    const { user, app } = openDiscovery("/postings?tab=ranked&keyword=react", { postings: many(3) }, { fakeTimers: true })
+    await screen.findByRole("search")
+    await user.click(screen.getByRole("tab", { name: "All" }))
+    await waitFor(() => expect(app.router.state.location.search).toBe("?tab=all&keyword=react"))
+    await user.type(search(), "ive")
+    await act(() => app.router.navigate(-1))
+    await advance(1500)
+
+    expect(app.router.state.location.search).toBe("?tab=ranked&keyword=reactive")
+    expect(search()).toHaveValue("reactive")
+  })
+
+  it("a tab change within 300 ms of typing keeps the typed text and applies it on the new tab", async () => {
+    // The tab keeps the filter (8W.4), so the keyword is unchanged and the pending keystroke stands.
+    const { user, currentPath } = openDiscovery("/postings?tab=ranked", { postings: many(3) }, { fakeTimers: true })
+    await table()
+    await user.type(search(), "engineer")
+    await user.click(screen.getByRole("tab", { name: "All" }))
+    await advance(1500)
+
+    expect(currentPath()).toBe("/postings?tab=all&keyword=engineer")
+    expect(search()).toHaveValue("engineer")
   })
 })
 
