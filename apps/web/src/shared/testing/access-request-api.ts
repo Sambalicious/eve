@@ -18,7 +18,7 @@ export type AccessRequestApi = ReturnType<typeof createAccessRequestApi>
 type Reply = "accept" | "network" | "timeout" | "server_error" | "rate_ip" | "rate_global" | "forbidden" | { fields: AccessRequestFieldCode[] }
 
 /**
- * Contract-derived handlers for v1.12.0 request access (architecture r1 7.3).
+ * Contract-derived handlers for v1.13.0 request access (architecture r1 7.3).
  * Every body and response is parsed through the contract schemas, so a fixture
  * can't drift from it. `replies` are used in order; the last one repeats.
  */

@@ -1,4 +1,5 @@
 import {
+  jobPostingsPath,
   JOB_POSTING_LINKS_PATH,
   JOB_POSTINGS_PATH,
   jobPostingDetailSchema,
@@ -9,12 +10,26 @@ import {
 } from "@eve/contracts"
 
 import { apiRequest } from "@/shared/api"
-import type { JobPosting, JobPostingDetail, JobPostingList, PostingsTab } from "../model/job-posting"
+import type { JobPosting, JobPostingDetail, JobPostingPage, PostingFilter, PostingsTab } from "../model/job-posting"
 
-export async function fetchJobPostings(tab: PostingsTab): Promise<JobPostingList> {
-  const response = await apiRequest(`${JOB_POSTINGS_PATH}?tab=${tab}`)
+export interface JobPostingsPageRequest {
+  readonly tab: PostingsTab
+  readonly filter?: PostingFilter
+  readonly cursor?: string | null
+  readonly limit?: number
+}
+
+/** One page of a tab under the Posting filter (v1.12.0). The cursor must come from the same tab and filter. */
+export async function fetchJobPostingsPage({ tab, filter, cursor, limit }: JobPostingsPageRequest): Promise<JobPostingPage> {
+  const path = jobPostingsPath({ tab, families: filter?.families, keyword: filter?.keyword, limit, cursor })
+  const response = await apiRequest(path)
   const body = jobPostingsResponseSchema.parse(await response.json())
-  return { postings: body.postings.map(toJobPosting), waitingToBeCheckedCount: body.waitingToBeCheckedCount }
+  return {
+    postings: body.postings.map(toJobPosting),
+    waitingToBeCheckedCount: body.waitingToBeCheckedCount,
+    nextCursor: body.nextCursor,
+    totalCount: body.totalCount,
+  }
 }
 
 export async function fetchJobPosting(id: string): Promise<JobPostingDetail> {

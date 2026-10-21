@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto"
-import { readdir, rm } from "node:fs/promises"
-import { join, resolve } from "node:path"
+import { readdir } from "node:fs/promises"
+import { resolve } from "node:path"
 
 import { Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common"
 import type {
@@ -37,7 +37,7 @@ import {
   withoutContactFacts,
 } from "./document-generation.js"
 import { type ContactHeader, type DocumentContent, type DocumentKind, plainTextOf } from "./document-model.js"
-import { STORAGE_NAME, readDocumentFile, storeDocumentFile } from "./document-storage.js"
+import { STORAGE_NAME, readDocumentFile, removeDocumentFile, storeDocumentFile } from "./document-storage.js"
 import { DocumentsRepository, type StoredDocument } from "./documents.repository.js"
 import { renderDocx, renderPdf, verifyPdfText, wordIntegrity } from "./render.js"
 
@@ -231,16 +231,16 @@ export class DocumentsService implements OnApplicationBootstrap {
       }
     }
     const written = stored.flatMap((done) => [done.pdfStorageName, done.docxStorageName])
-    let replaced: string[]
+    let outcome: { recorded: boolean; remove: string[] }
     try {
-      replaced = await this.repository.recordDocuments(id, profile.version, stored, now())
+      outcome = await this.repository.recordDocuments(id, profile.version, stored, now())
     } catch (error) {
       // SEC-408: the transaction rolled back, so nothing references the new files.
       await this.removeFiles(written)
       throw error
     }
-    await this.removeFiles(replaced)
-    return "ready"
+    await this.removeFiles(outcome.remove)
+    return outcome.recorded ? "ready" : "failed"
   }
 
   /**
@@ -263,8 +263,7 @@ export class DocumentsService implements OnApplicationBootstrap {
   }
 
   private async removeFiles(names: readonly string[]): Promise<void> {
-    const root = resolve(this.config.documentStorageDir)
-    await Promise.all(names.map((name) => rm(join(root, name), { force: true }).catch(() => undefined)))
+    await Promise.all(names.map((name) => removeDocumentFile(this.config.documentStorageDir, name).catch(() => undefined)))
   }
 
   async download(id: string, kind: DocumentKindValue, format: DocumentFormatValue): Promise<{ bytes: Buffer; filename: string }> {

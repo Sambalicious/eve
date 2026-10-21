@@ -99,9 +99,9 @@ export class ApiException extends HttpException {
     readonly code: ApiErrorCode,
     /** Only on `resume_unreadable` (contract v1.3.0). */
     readonly reason?: ResumeRefusalReason,
-    /** Only on `access_request_invalid` (contract v1.12.0). Codes, never values. */
+    /** Only on `access_request_invalid` (contract v1.13.0). Codes, never values. */
     readonly fields?: readonly AccessRequestFieldCode[],
-    /** `Retry-After` seconds on the two 429 codes (contract v1.12.0). */
+    /** `Retry-After` seconds on the two 429 codes (contract v1.13.0). */
     readonly retryAfterSeconds?: number
   ) {
     super(API_ERROR_MESSAGES[code], STATUS_BY_CODE[code])

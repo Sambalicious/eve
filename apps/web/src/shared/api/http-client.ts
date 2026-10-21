@@ -10,7 +10,7 @@ import {
  * An error response from the API. `code` is null when the body is not the
  * contract envelope. `reason` is the contract's refusal reason, sent only with
  * `resume_unreadable` (v1.3.0); null otherwise. `fields` lists the field codes
- * sent with `access_request_invalid` (v1.12.0); empty otherwise.
+ * sent with `access_request_invalid` (v1.13.0); empty otherwise.
  */
 export class ApiError extends Error {
   readonly status: number
@@ -69,7 +69,7 @@ export async function apiRequest(
 const PUBLIC_TIMEOUT_MS = 15_000
 
 /**
- * A request to a public endpoint (v1.12.0, `/v1/public/*`): no session cookie,
+ * A request to a public endpoint (v1.13.0, `/v1/public/*`): no session cookie,
  * so a stored request is never linked to an account, and no CSRF header. The
  * browser adds `Origin` itself. Gives up after `timeoutMs` (a `TimeoutError`).
  */

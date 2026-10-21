@@ -14,10 +14,38 @@ export async function fetchRequisitionRecords(): Promise<RequisitionRecord[]> {
   return minimalRecordsResponseSchema.parse(await response.json()).records.map((r) => ({ ...r }))
 }
 
-/** Deletes the detailed records of up to 100 Applications; returns how many were deleted now (already-deleted ones don't count). */
+/** The server's `applicationIds` limit (`deleteDetailsRequestSchema` `.max(100)`). */
+export const DELETE_DETAILS_BATCH = 100
+
+/** A later batch failed after earlier batches deleted `deletedCount` Applications. */
+export class PartialDeletionError extends Error {
+  readonly deletedCount: number
+  constructor(deletedCount: number, cause: unknown) {
+    super(cause instanceof Error ? cause.message : "Partial deletion", { cause })
+    this.name = "PartialDeletionError"
+    this.deletedCount = deletedCount
+  }
+}
+
+/**
+ * Deletes the detailed records of the given Applications in requests of at most
+ * 100 IDs (the server limit), one after another. Returns how many were deleted
+ * now in total (already-deleted ones don't count). If a batch fails after an
+ * earlier one deleted something, throws `PartialDeletionError` with that count.
+ */
 export async function deleteDetailedRecords(applicationIds: readonly string[], csrfToken: string): Promise<number> {
-  const response = await apiRequest(DELETE_DETAILS_PATH, { method: "POST", csrfToken, json: { applicationIds } })
-  return deleteDetailsResponseSchema.parse(await response.json()).deletedCount
+  let deleted = 0
+  for (let start = 0; start < applicationIds.length; start += DELETE_DETAILS_BATCH) {
+    const batch = applicationIds.slice(start, start + DELETE_DETAILS_BATCH)
+    try {
+      const response = await apiRequest(DELETE_DETAILS_PATH, { method: "POST", csrfToken, json: { applicationIds: batch } })
+      deleted += deleteDetailsResponseSchema.parse(await response.json()).deletedCount
+    } catch (error) {
+      if (deleted > 0) throw new PartialDeletionError(deleted, error)
+      throw error
+    }
+  }
+  return deleted
 }
 
 /** Removes a minimal record, so the requisition can be applied to again. */

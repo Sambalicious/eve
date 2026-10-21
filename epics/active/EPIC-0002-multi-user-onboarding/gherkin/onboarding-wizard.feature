@@ -1,7 +1,9 @@
+# Revision r4 (2026-10-21)
+# Revision r3 (2026-10-21)
 # Revision r2 (2026-10-21)
-# Source: EPIC-0002 prd.r2.md — User stories 5, 6; Acceptance criteria 3.1–3.13 (with 8.2, 8.4 for step 2 and
+# Source: EPIC-0002 prd.r4.md — User stories 5, 6; Acceptance criteria 3.1–3.14 (with 8.2, 8.4 for step 2 and
 #   EPIC-0001 AC 1 resume rules for step 4, 13.3 for Job Source defaults)
-# AC IDs are <section>.<position> in prd.r2.md's acceptance criteria (3.4 = fourth bullet of section 3).
+# AC IDs are <section>.<position> in prd.r4.md's acceptance criteria (3.4 = fourth bullet of section 3).
 # r2 (C12): step 6 is the built slice 5 existing-applications feature, scoped to the Candidate. Completing
 #   step 6 is the built "mark complete" action (existing_applications_completed_at); skipping leaves it
 #   unset, so that Candidate's Activation Gate stays unmet.
@@ -24,9 +26,16 @@
 #   existing-applications routes unguarded and scoped per Candidate from slice A, so invitees use them as
 #   soon as they can sign in. Completing step 6 before slice E sets the completed time, but the gate cannot
 #   pass until slice E, because samples are refused for non-Operators until then (@slice-E scenarios).
+# r4 (prd.r4.md AC 3.7, R4-5, C33): the step 2 not-ready message names no address, because EPIC-0003 AC 11.22
+#   keeps the Operator's address out of every browser. Copy is slot C-WIZ-S2-NONE in copy-deck.r4.md.
 # Background states AI terms version 1 recorded; the step 2 scenarios with no terms recorded override it
 #   explicitly with "Ada's terms record is absent".
 # Job Preferences field validation lives in job-preferences.feature; this file covers step order and saving.
+# r3 (prd.r4.md AC 3.12, 3.13, R3-3): step 4 drafting is a paid AI call. From slice C it is metered as the
+#   Candidate's spend against the installation's built slice 7 ceiling, and the built cost pause refuses it.
+#   Discovery evaluation for an invitee waits until slice D: after the wizard ends, discovery skips them and
+#   pasted links are saved as "waiting to be checked". Scenarios that evaluate an invitee's postings after
+#   the wizard now carry @slice-D; the interim behaviour carries @until-slice-D.
 
 Feature: Onboarding wizard
   As an invitee
@@ -206,18 +215,51 @@ Feature: Onboarding wizard
       | 6    | Existing applications                              |
       | 7    | Job Sources                                        |
 
-  @happy @ac-3.5 @ac-3.10 @ac-3.12 @ac-13.3 @r1 @w1
+  @happy @ac-3.5 @ac-3.10 @ac-3.13 @ac-13.3 @r1 @w1 @slice-D
   Scenario: Skipping step 7 leaves every catalog board enabled and starts discovery
     Given Kofi has completed steps 1 to 6
     When Kofi chooses "Do this later" on step 7 at "2026-10-21T18:00:00Z"
     Then every catalog board and verified remote board is enabled for Kofi
     And postings are evaluated for Kofi in the shared discovery run at "2026-10-22T07:00:00Z"
 
-  @happy @ac-3.11 @ac-3.12
+  @happy @ac-3.11 @ac-3.13 @slice-D
   Scenario: After the wizard ends discovery evaluates postings for the Candidate
     Given Kofi's onboarding was marked complete at "2026-10-21T18:00:00Z"
     When the shared discovery fetch runs at "2026-10-22T07:00:00Z"
     Then postings are evaluated for Kofi under his Job Preferences
+
+  @happy @ac-3.12 @r3
+  Scenario: Step 4 drafting is metered as the Candidate's own spend
+    Given Kofi has completed steps 1 to 3
+    When Kofi uploads "kofi-mensah-resume.pdf" in step 4 and the draft is produced at a cost of "USD 0.06"
+    Then one "ai" spend entry of "USD 0.06" with purpose "career_profile_extraction" carries Kofi's Candidate ID
+    And no spend entry for the drafting carries Ada's Candidate ID
+
+  @happy @ac-3.12 @ac-3.13 @until-slice-D @r3
+  Scenario: Before slice D the wizard ends but discovery does not evaluate the invitee's postings
+    Given slices A to C are built and slice D is not
+    And Kofi ended the wizard at "2026-10-21T18:00:00Z"
+    When the shared discovery fetch runs at "2026-10-22T07:00:00Z"
+    Then no posting is evaluated for Kofi
+    And no Eligibility result, Match evidence or spend entry from evaluation is recorded for Kofi
+    And Kofi's Home shows the pre-slice-D discovery line "C-PRE-D-DISC"
+
+  @happy @ac-3.13 @until-slice-D @r3
+  Scenario: Before slice D a link pasted after the wizard ends is saved and waits
+    Given slices A to C are built and slice D is not
+    And Kofi ended the wizard at "2026-10-21T18:00:00Z"
+    When Kofi pastes the link "https://boards.greenhouse.io/acme/jobs/1042"
+    Then the link is saved for Kofi with the status "waiting to be checked"
+    And Kofi sees the toast "C-PRE-D-TOAST"
+    And no AI request is sent for that link
+
+  @happy @ac-3.13 @until-slice-D @r3
+  Scenario: Before slice D step 7 saves the Job Source selection for later
+    Given slices A to C are built and slice D is not
+    And Kofi has completed steps 1 to 6
+    When Kofi disables the board "Lagos Ledger" and completes step 7
+    Then Kofi's Job Source selection is saved
+    And the wizard ends and Kofi lands on the dashboard
 
   @happy @ac-3.4
   Scenario: Signing out after a completed step resumes at the first incomplete step
@@ -308,14 +350,39 @@ Feature: Onboarding wizard
     When Kofi approves AI provider terms record version 2 from step 2
     Then step 4 is available
 
-  @sad @ac-3.1 @ac-3.7 @ac-8.2 @r1 @w3
+  @sad @ac-3.1 @ac-3.7 @ac-8.2 @r1 @w3 @r4
   Scenario: Step 2 is blocked while the Operator has recorded no AI terms
     Given Ada's terms record is absent
     And Kofi has completed step 1
     When Kofi opens step 2
-    Then step 2 shows "Eve isn't ready for AI yet" with the text "Eve isn't ready for AI yet. Ask ada.okafor@gmail.com to finish setup."
+    Then step 2 shows the title and the body of copy slot C-WIZ-S2-NONE as separate elements
     And the "Approve Anthropic" action is unavailable
     And steps 3 to 7 are locked
+
+  @permission @ac-3.7 @r4
+  Scenario: The step 2 not-ready page shows no Operator address
+    Given Ada's terms record is absent
+    And Ada's captured sign-in email is "ada.okafor@gmail.com" and "NOTIFY_TO" is "ada.alerts@okafor.dev"
+    And Kofi has completed step 1
+    When Kofi opens step 2
+    Then the page text contains neither "ada.okafor@gmail.com" nor "ada.alerts@okafor.dev"
+    And the page names no email address
+
+  @permission @ac-3.7 @r4
+  Scenario Outline: No api response to an invitee carries the Operator's email
+    Given Ada's terms record is absent
+    And Ada's captured sign-in email is "ada.okafor@gmail.com"
+    And Kofi is on onboarding step 2
+    When Kofi's dashboard requests "<surface>"
+    Then the response does not contain "ada.okafor@gmail.com"
+
+    Examples:
+      | surface                         |
+      | his profile and capabilities    |
+      | his onboarding step states      |
+      | the AI terms state              |
+      | the consent text                |
+      | the step 2 approval refusal     |
 
   @sad @ac-3.1 @ac-3.7 @r1 @w3
   Scenario: A request to complete step 2 with no terms recorded is refused
@@ -392,6 +459,24 @@ Feature: Onboarding wizard
     Given Kofi has completed steps 1 to 6 and has not ended the wizard
     When the submission worker runs
     Then no submission is started for Kofi
+
+  @sad @ac-3.12 @until-slice-D @r3
+  Scenario: Before slice D the built cost pause refuses step 4 drafting
+    Given slices A to C are built and slice D is not
+    And the installation's built cost pause is on
+    And Kofi has completed steps 1 to 3
+    When Kofi uploads "kofi-mensah-resume.pdf" in step 4
+    Then no drafting request is sent to the AI provider
+    And the upload does not count as Kofi's resume
+    And Kofi can upload again once the cost pause lifts
+
+  @sad @ac-3.12 @slice-D @r3
+  Scenario: From slice D the Candidate's own cost pause refuses step 4 drafting
+    Given Kofi's Candidate cost pause is on
+    And Kofi has completed steps 1 to 3
+    When Kofi uploads "kofi-mensah-resume.pdf" in step 4
+    Then no drafting request is sent to the AI provider
+    And Kofi can upload again once his cost pause lifts
 
   # ── Consent re-accept (r1, W2) ──────────────────────────────
 
@@ -558,7 +643,7 @@ Feature: Onboarding wizard
     When Kofi signs in with Google again
     Then the onboarding wizard opens at step 5
 
-  @boundary @ac-3.13
+  @boundary @ac-3.14
   Scenario Outline: Every wizard step is usable at 360 px width
     Given Kofi's browser viewport is 360 px wide
     And Kofi has reached step <step>
@@ -576,7 +661,7 @@ Feature: Onboarding wizard
       | 6    |
       | 7    |
 
-  @boundary @ac-3.13
+  @boundary @ac-3.14
   Scenario: The whole wizard can be completed with the keyboard only
     Given Kofi uses the keyboard only
     When Kofi completes steps 1 to 7
@@ -584,9 +669,21 @@ Feature: Onboarding wizard
     And keyboard focus was visible at every step
     And Kofi's onboarding is marked complete
 
+  @boundary @ac-3.12 @until-slice-D @r3
+  Scenario Outline: Before slice D an invitee's drafting at the built ceiling proceeds and above it pauses everyone
+    Given slices A to C are built and slice D is not
+    And the October 2026 installation spend is "USD 49.90" against the built ceiling "USD 50.00"
+    When Eve estimates Kofi's step 4 drafting at "<estimate>"
+    Then the drafting "<result>"
+
+    Examples:
+      | estimate | result                                                 |
+      | USD 0.10 | proceeds                                               |
+      | USD 0.11 | does not start and the installation's cost pause is on |
+
   # ── Permission ──────────────────────────────────────────────
 
-  @permission @ac-1.8 @ac-3.1
+  @permission @ac-1.9 @ac-3.1
   Scenario: The Operator never sees the onboarding wizard
     Given Ada signs in with Google as the Operator
     When Ada opens the onboarding wizard address directly
@@ -682,14 +779,14 @@ Feature: Onboarding wizard
     And Kofi tries to save step 5 from the second tab
     Then the save is refused because step 4 is incomplete
 
-  @concurrent @ac-3.11 @ac-3.12 @r1 @w5
+  @concurrent @ac-3.11 @ac-3.13 @r1 @w5 @slice-D
   Scenario: A wizard ending during a discovery run is first evaluated in the next run
     Given the shared discovery fetch started at "2026-10-22T07:00:00Z" and is evaluating Candidates
     When Kofi ends the wizard at "2026-10-22T07:02:00Z"
     Then no posting from the "2026-10-22T07:00:00Z" run is evaluated for Kofi
     And Kofi's postings are first evaluated in the shared discovery run at "2026-10-23T07:00:00Z"
 
-  @concurrent @ac-3.11 @ac-3.12 @r1 @w5
+  @concurrent @ac-3.11 @ac-3.13 @r1 @w5 @slice-D
   Scenario: A link pasted right after the wizard ends mid-run is evaluated immediately
     Given the shared discovery fetch started at "2026-10-22T07:00:00Z" and is evaluating Candidates
     And Kofi ended the wizard at "2026-10-22T07:02:00Z"
@@ -706,7 +803,7 @@ Feature: Onboarding wizard
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   78 scenarios/outlines (77 automated, 1 @manual); 28 tagged @r1, 7 tagged @r2
+# Total scenarios:   85  (84 automated, 1 @manual; 7 tagged @r3 in r3). Earlier: 78 scenarios/outlines (77 automated, 1 @manual); 28 tagged @r1, 7 tagged @r2
 # Path coverage:     happy, sad, validation, boundary, permission,
 #                    duplicate, empty-state, concurrent
 # Gaps:              None

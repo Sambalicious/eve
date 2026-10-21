@@ -1,6 +1,4 @@
 import { randomUUID } from "node:crypto"
-import { rm } from "node:fs/promises"
-import { join, resolve } from "node:path"
 
 import { Inject, Injectable, Logger } from "@nestjs/common"
 import type { MinimalRecordsResponse, Outcome, OutcomeTypeValue, OutcomesResponse } from "@eve/contracts"
@@ -10,11 +8,14 @@ import { APP_CONFIG } from "../config/config.module.js"
 import type { AppConfig } from "../config/env.js"
 import { DATABASE } from "../db/database.module.js"
 import type { Database, OutcomeTable } from "../db/schema.js"
+import { removeDocumentFile } from "../documents/document-storage.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 
 /** Submission states during which a browser attempt may be running; details can't be deleted under it. */
 const IN_FLIGHT = ["submit_claimed", "submitting"] as const
+/** SEC-701: a document generation is running; its files and rows would land after the delete. */
+const GENERATING = "generating"
 
 /**
  * Manual Outcomes (AC 8) and deleting detailed records (AC 10.3, 10.4).
@@ -44,15 +45,24 @@ export class RecordsService {
     return { outcomes: rows.map(outcomeOf) }
   }
 
+  /**
+   * CR7-02: the liveness check takes the Application row FOR SHARE in the same
+   * transaction as the insert, so a deletion (FOR UPDATE) either commits first
+   * and this is 409, or waits until the Outcome is in and then deletes it too.
+   */
   async recordOutcome(applicationId: string, type: OutcomeTypeValue): Promise<Outcome> {
-    await this.liveApplication(applicationId)
-    const now = this.clock.now()
-    const row = await this.db
-      .insertInto("outcome")
-      .values({ id: randomUUID(), application_id: applicationId, type, excerpt: null, created_at: now, updated_at: now })
-      .returningAll()
-      .executeTakeFirstOrThrow()
-    return outcomeOf(row)
+    return this.db.transaction().execute(async (trx) => {
+      const live = await trx.selectFrom("application").select("details_deleted_at").where("id", "=", applicationId).forShare().executeTakeFirst()
+      if (!live) throw new ApiException("not_found")
+      if (live.details_deleted_at !== null) throw new ApiException("application_state_conflict")
+      const now = this.clock.now()
+      const row = await trx
+        .insertInto("outcome")
+        .values({ id: randomUUID(), application_id: applicationId, type, excerpt: null, created_at: now, updated_at: now })
+        .returningAll()
+        .executeTakeFirstOrThrow()
+      return outcomeOf(row)
+    })
   }
 
   /** AC 8.2: only the type changes; a stored excerpt stays as it was (OQ-D15). */
@@ -65,7 +75,8 @@ export class RecordsService {
   /**
    * AC 10.3. Idempotent: an Application already deleted is left as it is and
    * not counted. Unknown IDs are 404 and nothing is deleted. An Application
-   * whose browser attempt may be running is refused (409) and nothing is deleted.
+   * whose browser attempt may be running, or whose documents are being
+   * generated (SEC-701), is refused (409) and nothing is deleted.
    */
   async deleteDetails(applicationIds: readonly string[]): Promise<{ deletedCount: number }> {
     const ids = [...new Set(applicationIds)]
@@ -73,7 +84,8 @@ export class RecordsService {
     const files = await this.db.transaction().execute(async (trx) => {
       const rows = await trx.selectFrom("application").select(["id", "details_deleted_at", "submission_state", "state"]).where("id", "in", ids).forUpdate().execute()
       if (rows.length !== ids.length) throw new ApiException("not_found")
-      if (rows.some((row) => row.submission_state !== null && (IN_FLIGHT as readonly string[]).includes(row.submission_state))) throw new ApiException("application_state_conflict")
+      const busy = (row: (typeof rows)[number]) => row.state === GENERATING || (row.submission_state !== null && (IN_FLIGHT as readonly string[]).includes(row.submission_state))
+      if (rows.some((row) => row.details_deleted_at === null && busy(row))) throw new ApiException("application_state_conflict")
       const targets = rows.filter((row) => row.details_deleted_at === null).map((row) => row.id)
       if (targets.length === 0) return { deleted: 0, names: [] as string[] }
       const latest = await trx
@@ -161,10 +173,9 @@ export class RecordsService {
   }
 
   private async removeDocumentFiles(names: readonly string[]): Promise<void> {
-    const root = resolve(this.config.documentStorageDir)
     await Promise.all(
       names.map((name) =>
-        rm(join(root, name), { force: true }).catch((error: unknown) => {
+        removeDocumentFile(this.config.documentStorageDir, name).catch((error: unknown) => {
           this.logger.warn(`Could not remove a document file: ${error instanceof Error ? error.name : "unknown"}`)
         })
       )

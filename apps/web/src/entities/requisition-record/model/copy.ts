@@ -24,6 +24,8 @@ export const recordCopy = {
   deleteDetails: "Delete detailed records",
   deleteDetailsCount: (n: number) => `Delete detailed records (${n})`,
   deleting: "Deleting…",
+  /** OPEN[designer]: no copy yet for a later batch of a bulk deletion failing. */
+  restNotDeleted: "Couldn't delete the rest of the detailed records. Try again.",
   moreActions: "More actions",
   /** C-CONFIRM-11. */
   confirmOne: {

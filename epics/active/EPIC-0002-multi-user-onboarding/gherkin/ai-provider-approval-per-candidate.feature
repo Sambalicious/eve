@@ -1,6 +1,8 @@
+# Revision r4 (2026-10-21)
+# Revision r3 (2026-10-21)
 # Revision r2 (2026-10-21)
-# Source: EPIC-0002 prd.r2.md — User stories 2, 6, 9; Acceptance criteria 8.1–8.5 (with 1.8, 3.1, 3.6, 5.18, 6.7, 7.1, 7.2, 7.4)
-# AC IDs are <section>.<position> in prd.r2.md's acceptance criteria (8.2 = second bullet of section 8).
+# Source: EPIC-0002 prd.r4.md — User stories 2, 6, 9; Acceptance criteria 8.1–8.5 (with 1.9, 3.1, 3.6, 5.21, 6.9, 7.1, 7.2, 7.4)
+# AC IDs are <section>.<position> in prd.r4.md's acceptance criteria (8.2 = second bullet of section 8).
 #   r2 changed only cross-references to other sections; section 8 is unchanged.
 # Personas:
 #   Operator and Candidate: Ada Okafor, "ada.okafor@gmail.com".
@@ -55,7 +57,7 @@ Feature: AI provider approval per Candidate
     Then Wanjiru's approval is stored with terms record version 2
     And Wanjiru's paid AI work may start again
 
-  @happy @ac-6.7 @ac-8.2
+  @happy @ac-6.9 @ac-8.2
   Scenario: After approval, a Candidate's career data goes to the provider in prompts containing only their data
     Given Wanjiru approved terms record version 1
     And Kofi approved terms record version 1
@@ -84,7 +86,7 @@ Feature: AI provider approval per Candidate
       | Ada       |
       | Wanjiru   |
 
-  @happy @ac-5.18 @ac-8.5
+  @happy @ac-5.21 @ac-8.5
   Scenario: Shared posting fact extraction runs under the Operator's approval and carries no Candidate data
     Given Ada approved terms record version 1
     And Wanjiru and Kofi have not approved any terms record
@@ -93,7 +95,7 @@ Feature: AI provider approval per Candidate
     And the request contains only the posting's own text and URL
     And the request contains no Career Profile fact, Approved Answer, Job Preference or contact detail of any Candidate
 
-  @happy @ac-5.18 @ac-8.5
+  @happy @ac-5.21 @ac-8.5
   Scenario: Shared extraction results are reused for every Candidate, including ones who have not approved
     Given Ada approved terms record version 1
     And the posting facts for "Senior Backend Engineer" at "Paystack" were extracted once
@@ -272,7 +274,7 @@ Feature: AI provider approval per Candidate
     Then the Match proceeds
     And the banner asking Wanjiru to review the terms is no longer shown
 
-  @boundary @ac-1.8 @ac-8.4
+  @boundary @ac-1.9 @ac-8.4
   Scenario: The migrated Operator's carried-over approval is bound to terms record version 1
     Given the multi-Candidate migration has run
     And before migration the singleton AI provider approval was dated "2026-10-18"

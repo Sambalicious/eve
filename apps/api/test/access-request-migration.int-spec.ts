@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 
-/** Migration 0011 (architecture.r1 7.7): tables, checks and the outbox kinds. */
+/** Migration 0012 (architecture.r1 7.7): tables, checks and the outbox kinds. */
 let database: TestDatabase
 
 beforeAll(async () => {

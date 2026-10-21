@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join, resolve, sep } from "node:path"
 
 export type DocumentFormat = "pdf" | "docx"
@@ -21,6 +21,11 @@ export async function storeDocumentFile(directory: string, id: string, format: D
 /** Reads a stored document by the name the server chose. Any other name is refused. */
 export async function readDocumentFile(directory: string, name: string): Promise<Buffer> {
   return readFile(pathOf(directory, name))
+}
+
+/** Removes a stored document by the name the server chose (SEC-705: same name and root checks as reads). A missing file is fine. */
+export async function removeDocumentFile(directory: string, name: string): Promise<void> {
+  await rm(pathOf(directory, name), { force: true })
 }
 
 function pathOf(directory: string, name: string): string {

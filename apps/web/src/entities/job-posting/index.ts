@@ -5,17 +5,27 @@ export type {
   EmploymentType,
   JobPosting,
   JobPostingDetail,
-  JobPostingList,
+  JobPostingPage,
   Match,
   MatchItem,
+  PostingFilter,
   PostingsTab,
+  RoleFamily,
   RuleName,
   RuleResult,
   SkipReason,
 } from "./model/job-posting"
-export { coveragePercent } from "./model/job-posting"
+export { coveragePercent, isPostingFilterActive, loadedPostings, ROLE_FAMILIES } from "./model/job-posting"
 export { employmentTypeLabel, evaluationFailureLine, jobPostingCopy, roleFamilyLabel, skipLine } from "./model/copy"
-export { CHECKING_POLL_MS, jobPostingQueryOptions, jobPostingsQueryKey, jobPostingsQueryOptions } from "./model/job-posting-query"
+export { countLine, formatCopy, loadedAnnouncement, postingsCopy } from "./model/postings-copy"
+export {
+  anyJobPostingQueryOptions,
+  CHECKING_POLL_MS,
+  jobPostingQueryOptions,
+  jobPostingsInfiniteQueryOptions,
+  jobPostingsListQueryKey,
+  jobPostingsQueryKey,
+} from "./model/job-posting-query"
 export { pasteJobLink } from "./api/job-posting-repository"
 export {
   AttributionLink,
