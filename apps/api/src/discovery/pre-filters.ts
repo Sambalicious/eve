@@ -11,6 +11,42 @@ import { foldForKeywords } from "./rules/rule-result.js"
  */
 const SOFTWARE_TITLE =
   /\b(engineer|engineering|developer|programmer|software|frontend|front-end|front end|full[- ]?stack|backend|back-end|web|react|typescript|javascript|tech(nical)? lead|architect|sre|devops)\b/
+/**
+ * Slice 8d (8d.1, D8d-1, D8d-3): more titles that reach evaluation, whole
+ * words after `foldForKeywords`. English phrases, never "infrastructure" or
+ * "specialist" alone; French, Spanish, Portuguese and German developer words.
+ * A fixed list, so the pre-filter stays deterministic with no AI call.
+ */
+const SOFTWARE_TITLE_8D = new RegExp(
+  `\\b(${[
+    // English
+    "site reliability", "head of infrastructure", "infrastructure specialist",
+    // French
+    "developpeur", "developpeuse", "programmeur", "programmeuse",
+    "ingenieure? logiciel", "ingenieure? developpement",
+    // Spanish
+    "desarrollador", "desarrolladora", "programador", "programadora", "ingenier[oa] de software",
+    // Portuguese ("programador", "programadora" as Spanish)
+    "desenvolvedor", "desenvolvedora", "engenheir[oa] de software",
+    // German
+    "entwickler", "entwicklerin", "softwareentwickler", "softwareentwicklerin", "webentwickler", "webentwicklerin",
+    "anwendungsentwickler", "anwendungsentwicklerin", "programmierer", "programmiererin", "softwareingenieur", "softwareingenieurin",
+  ].join("|")})\\b`
+)
+/**
+ * Slice 8d (8d.2, D8d-2): business-development titles that use a developer
+ * word. Checked before the software words; "d'affaires" with `'`, `’`, a space (amendment N5) or no
+ * apostrophe.
+ */
+const BUSINESS_DEVELOPMENT_TITLE = new RegExp(
+  `\\b(${[
+    "developpeur commercial", "developpeuse commerciale", "developpeur d['\u2019 ]?affaires", "developpeuse d['\u2019 ]?affaires", "developpement commercial",
+    "desarrollador de negocios", "desarrolladora de negocios", "desarrollador comercial", "desarrolladora comercial",
+    "desarrollador de ventas", "desarrolladora de ventas",
+    "desenvolvedor de negocios", "desenvolvedora de negocios", "desenvolvedor comercial", "desenvolvedora comercial",
+    "desenvolvedor de vendas", "desenvolvedora de vendas",
+  ].join("|")})\\b`
+)
 const NON_SOFTWARE_TITLE =
   /\b(sales|account executive|recruiter|marketing|customer success|support specialist|designer|accountant|lawyer|counsel|nurse|driver|copywriter)\b/
 /**
@@ -31,8 +67,10 @@ export type PreFilterResult =
 export function isSoftwareTitle(title: string): boolean {
   const folded = foldForKeywords(title)
   if (NON_SOFTWARE_ENGINEER_TITLE.test(folded)) return false
+  if (BUSINESS_DEVELOPMENT_TITLE.test(folded)) return false
   if (HR_TITLE.test(folded) && !ENGINEER_OR_DEVELOPER.test(folded)) return false
-  return SOFTWARE_TITLE.test(folded) && !(NON_SOFTWARE_TITLE.test(folded) && !/\bengineer/.test(folded))
+  const software = SOFTWARE_TITLE.test(folded) || SOFTWARE_TITLE_8D.test(folded)
+  return software && !(NON_SOFTWARE_TITLE.test(folded) && !/\bengineer/.test(folded))
 }
 
 /** Skips postings whose title is not a software role. Runs only when a posting is first stored (8S.5). Unknown titles pass (the model never decides this). */

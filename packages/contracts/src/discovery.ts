@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { keywordFoldsToEmpty } from "./keyword-fold.js"
+
 /** v1.4.0 (slice 3): Job Sources, the employer list, Job Postings, Eligibility and Match. */
 export const JOB_SOURCES_PATH = "/v1/job-sources"
 export const EMPLOYER_LIST_APPROVE_PATH = "/v1/job-sources/employer-list/approve"
@@ -241,8 +243,8 @@ export const postingKeywordSchema = z
   // `.length` (UTF-16 code units), the unit the browser's maxlength counts; zod's max counts differently.
   .refine((value) => value.length <= POSTING_KEYWORD_MAX_LENGTH)
 
-/** Blank means no keyword. */
-const keywordSchema = postingKeywordSchema.transform((value) => (value === "" ? null : value))
+/** Blank means no keyword; so does a keyword that folds to empty (v1.12.2, 8d.13: zero-width, format or combining characters only). */
+const keywordSchema = postingKeywordSchema.transform((value) => (keywordFoldsToEmpty(value) ? null : value))
 
 /**
  * Query of `GET /v1/job-postings`. Strict: unknown parameters are refused,
@@ -273,7 +275,7 @@ export function jobPostingsPath(query: {
   const params = new URLSearchParams({ tab: query.tab })
   if (query.families && query.families.length > 0) params.set("families", query.families.join(","))
   const keyword = query.keyword?.trim() ?? ""
-  if (keyword !== "") params.set("keyword", keyword)
+  if (!keywordFoldsToEmpty(keyword)) params.set("keyword", keyword)
   if (query.limit !== undefined && query.limit !== JOB_POSTINGS_DEFAULT_LIMIT) params.set("limit", String(query.limit))
   if (query.cursor) params.set("cursor", query.cursor)
   return `${JOB_POSTINGS_PATH}?${params.toString()}`

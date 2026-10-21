@@ -38,7 +38,21 @@ export type PostingKey = NewestKey | RankedKey
 export type CursorBinding = Readonly<{ tab: PostingsTabValue; families: readonly RoleFamilyValue[]; foldedKeyword: string | null }>
 
 const CURSOR_VERSION = 1
-const micros = z.string().regex(/^-?\d{1,19}$/)
+/**
+ * Slice 8d (8d.7, D8d-6, SEC-801): the timestamp bounds, 0001-01-01T00:00:00Z
+ * to 9999-12-31T23:59:59.999999Z in microseconds, both inclusive. Inside both
+ * Postgres `timestamptz` and JavaScript `Date`, so a MAC-valid cursor outside
+ * them is a 400 before any SQL, never a 500 from a bigint or timestamp overflow.
+ */
+export const MIN_CURSOR_MICROS = -62135596800000000n
+export const MAX_CURSOR_MICROS = 253402300799999999n
+const micros = z
+  .string()
+  .regex(/^-?\d{1,19}$/)
+  .refine((value) => {
+    const us = BigInt(value)
+    return us >= MIN_CURSOR_MICROS && us <= MAX_CURSOR_MICROS
+  })
 const count = z.int().min(0).max(1_000_000)
 
 const keySchema = z.union([

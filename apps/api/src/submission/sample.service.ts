@@ -45,15 +45,17 @@ export class SampleService {
       if (needed <= 0) return { created: 0, stoppedBy: null }
       const rows = await this.samples.candidates(trx)
       const byId = new Map(rows.map((row) => [row.id, row]))
+      // Slice 8d (RF-28): ranked by posting id, as the Ranked tab breaks a full tie, then mapped back to Applications.
+      const applicationOf = new Map(rows.map((row) => [row.job_posting_id, row.id]))
       const order = rankPostings(
         rows.map((row) => ({
-          id: row.id,
+          id: row.job_posting_id,
           family: (row.role_family ?? "other") as RoleFamily,
           coverage: row.total_count ? row.covered_count / row.total_count : 0,
           discoveredAt: row.discovered_at,
           fromEmployerBoard: row.origin === "employer_board",
         }))
-      )
+      ).map((postingId) => applicationOf.get(postingId) as string)
       const companies = new Set<string>()
       const picked: string[] = []
       for (const id of order) {

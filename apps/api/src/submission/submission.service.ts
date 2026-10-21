@@ -106,15 +106,17 @@ export class SubmissionService {
     if (activation.gate_passed_at === null) return { submitted: 0, carriedOver: 0, stoppedBy: "gate_not_passed" }
     if (!activation.automatic_enabled) return { submitted: 0, carriedOver: 0, stoppedBy: "automatic_disabled" }
     const rows = await this.repository.queuedForRanking()
+    // Slice 8d (RF-27): ranked by posting id, as the Ranked tab breaks a full tie, then mapped back to Applications.
+    const applicationOf = new Map(rows.map((row) => [row.job_posting_id, row.id]))
     const order = rankPostings(
       rows.map((row) => ({
-        id: row.id,
+        id: row.job_posting_id,
         family: (row.role_family ?? "other") as RoleFamily,
         coverage: row.total_count ? (row.covered_count ?? 0) / row.total_count : 0,
         discoveredAt: row.discovered_at,
         fromEmployerBoard: row.origin === "employer_board",
       }))
-    )
+    ).map((postingId) => applicationOf.get(postingId) as string)
     let submitted = 0
     for (const [index, id] of order.entries()) {
       const outcome = await this.submit(id, "automatic")

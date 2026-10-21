@@ -35,3 +35,26 @@ describe("api-contract.md error table", () => {
     expect(Object.values(HttpStatus)).toContain(exception.getStatus())
   })
 })
+
+// Slice 8d (PF-80, 8d.19, 8d.21, 8d.26): the contract states the 8d rules and no stale keyword sentence.
+describe("api-contract.md slice 8d content", () => {
+  const contract = readFileSync(CONTRACT, "utf8")
+  const fold = readFileSync(fileURLToPath(new URL("../../../packages/contracts/src/keyword-fold.ts", import.meta.url)), "utf8")
+
+  it("states the cursor bound, the invisible keyword rule, both statement timeouts and the fold backfill rule", () => {
+    expect(contract).toMatch(/outside 0001-01-01T00:00:00Z to 9999-12-31T23:59:59\.999999Z is `400`/)
+    expect(contract).toMatch(/empty after `foldForKeywords`[^|]*is no keyword/)
+    expect(contract).toMatch(/`keywordFoldsToEmpty`/)
+    expect(contract).toMatch(/api's database pool sets `statement_timeout` to 5 s, the worker's to 60 s/)
+    expect(contract).toMatch(/any change to `foldForKeywords` ships a migration that recomputes `title_folded` for every titled row/)
+  })
+
+  it("the fold's source comment states the backfill rule", () => {
+    expect(fold).toMatch(/any change to this function ships a migration that\s+\*?\s*recomputes `job_posting\.title_folded` for every titled row/)
+  })
+
+  it("never says the web's postings URL parser checks only the keyword length", () => {
+    expect(contract).not.toMatch(/postings-url\.ts[^.\n]*only[^.\n]*length/i)
+    expect(contract).not.toMatch(/checks only the (keyword )?length/i)
+  })
+})

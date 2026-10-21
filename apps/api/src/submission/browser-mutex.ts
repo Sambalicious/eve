@@ -23,7 +23,14 @@ export class BrowserMutex {
   /** Waits for the lock, runs `work`, and always releases it. */
   withLock<T>(work: () => Promise<T>): Promise<T> {
     return this.db.connection().execute(async (connection) => {
-      await sql`select pg_advisory_lock(${BROWSER_MUTEX_KEY})`.execute(connection)
+      // Slice 8d (D8d-4): waiting for another browser session can take minutes, longer than the worker's
+      // statement_timeout. Lift it for this wait only; RESET restores the connection's startup value.
+      await sql`set statement_timeout = 0`.execute(connection)
+      try {
+        await sql`select pg_advisory_lock(${BROWSER_MUTEX_KEY})`.execute(connection)
+      } finally {
+        await sql`reset statement_timeout`.execute(connection)
+      }
       try {
         return await work()
       } finally {
