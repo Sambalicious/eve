@@ -85,22 +85,40 @@ describe("RequestAccess shell (request-access.feature, lazy chunk)", () => {
     expect(screen.getByRole("button", { name: "Request access" })).toHaveFocus()
   })
 
-  it("a chunk failure shows the load error with Try again and Close, announced once; Try again loads the form", async () => {
+  it("a chunk failure shows a load-error toast with Try again in the dialog's toaster; the skeleton stops; Try again loads the form", async () => {
     // The click focuses the button first: the focus prefetch and the open each import once here.
     loader.fail = 2
     const user = userEvent.setup({ delay: null })
     renderButton()
     await user.click(screen.getByRole("button", { name: "Request access" }))
 
-    const panel = await waitFor(() => dialog().querySelector('[data-slot="alert"]')!)
-    expect(panel).toHaveTextContent("The request form couldn't load.")
+    const region = within(dialog()).getByRole("region", { name: "Problems sending" })
+    const toastItem = await within(region).findByText("The request form couldn't load.")
     expect(within(dialog()).queryByRole("textbox")).not.toBeInTheDocument()
-    expect(within(dialog()).getByRole("status")).toHaveTextContent("The request form couldn't load.")
-    expect(dialog().querySelectorAll('[role="alert"]')).toHaveLength(0)
-    expect(within(dialog()).getAllByRole("button", { name: "Close" }).length).toBeGreaterThan(0)
+    expect(dialog().querySelectorAll('[role="alert"], [data-slot="alert"]')).toHaveLength(0)
+    // Error text lives once, in the toast; the status region carries success only.
+    expect(within(dialog()).getByRole("status")).toBeEmptyDOMElement()
+    const skeleton = screen.getByTestId("request-skeleton")
+    expect(skeleton).toHaveAttribute("aria-busy", "false")
+    expect(skeleton).toHaveAttribute("data-frozen")
+    expect(within(region).getByRole("button", { name: "Close message" })).toBeInTheDocument()
+    expect(toastItem).toBeVisible()
 
-    await user.click(within(dialog()).getByRole("button", { name: "Try again" }))
+    await user.click(within(region).getByRole("button", { name: "Try again" }))
     expect(await within(dialog()).findByRole("textbox", { name: "Email" })).toBeInTheDocument()
+    await waitFor(() => expect(within(region).queryByText("The request form couldn't load.")).not.toBeInTheDocument())
+  })
+
+  it("closing the dialog after a chunk failure removes the load-error toast", async () => {
+    loader.fail = 99
+    const user = userEvent.setup({ delay: null })
+    renderButton()
+    await user.click(screen.getByRole("button", { name: "Request access" }))
+    await within(dialog()).findByText("The request form couldn't load.")
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    expect(document.querySelectorAll("[data-sonner-toast]")).toHaveLength(0)
+    expect(screen.getByRole("button", { name: "Request access" })).toHaveFocus()
   })
 
   it("focus on the button starts loading the chunk without opening the dialog", async () => {

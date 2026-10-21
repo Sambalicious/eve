@@ -41,7 +41,8 @@ describe("RequestAccess chunk retry (real loader)", () => {
     const dialog = screen.getByRole("dialog", { name: "Request access" })
     await within(dialog).findByRole("button", { name: "Try again" })
 
-    await user.click(within(dialog).getByRole("button", { name: "Try again" }))
+    // r3: Try again is the load-error toast's action, inside the dialog's own toaster.
+    await user.click(within(within(dialog).getByRole("region", { name: "Problems sending" })).getByRole("button", { name: "Try again" }))
 
     expect(await within(dialog).findByRole("textbox", { name: "Email" })).toBeInTheDocument()
     expect(chunk.staticCalls).toBe(1)

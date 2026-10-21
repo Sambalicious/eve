@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 
 import { createPlayer, resolveTimeline, type PlannedAnimation, type Player } from "@/shared/lib/motion"
+import { planFragmentEntrances } from "./hero-fragments"
 import { heroCounts, HERO_SCENES } from "./hero-scenes"
 import { motionAllowed } from "./reveal"
 
@@ -64,12 +65,14 @@ export function useHeroPlayer({ frameRef, demoRef }: HeroRefs) {
         const name = element.dataset.a!
         groups.set(name, [...(groups.get(name) ?? []), element])
       }
-      return resolveTimeline(HERO_SCENES, heroCounts(wide.matches)).flatMap((a) => {
+      const scenes = resolveTimeline(HERO_SCENES, heroCounts(wide.matches)).flatMap((a) => {
         const element = groups.get(a.target)?.[a.index]
         return element
           ? [{ element, keyframes: a.keyframes, options: { delay: a.delay, duration: a.duration, easing: a.easing, fill: a.fill, composite: "replace" as const } }]
           : []
       })
+      // design-spec r3 I-HERO: fragments enter as their scene ends, with the frame (Replay re-runs them).
+      return [...scenes, ...planFragmentEntrances(demo.querySelectorAll<HTMLElement>(".hero-frag-card"))]
     }
     const paused = demo.querySelector<HTMLElement>(".hf-paused")
     const player = createPlayer({

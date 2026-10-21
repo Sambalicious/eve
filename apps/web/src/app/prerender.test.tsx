@@ -22,7 +22,9 @@ describe("prerender (architecture r1 section 5)", () => {
     expect(body.match(/>Sign in</g)).toHaveLength(3)
     expect(body).not.toContain("Open dashboard")
     expect(body).not.toMatch(/<form|<input|<textarea|mailto:/)
-    expect(body).toContain("Applies for you. Asks instead of guessing.")
+    // r3 two-tone headline: the second sentence is its own ink span; the text is the approved string.
+    const h1 = /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(body)![1].replace(/<[^>]+>/g, "")
+    expect(h1).toBe("Applies for you. Asks instead of guessing.")
     expect(body).toMatch(/data-landing-root="(true|)"/)
   })
 

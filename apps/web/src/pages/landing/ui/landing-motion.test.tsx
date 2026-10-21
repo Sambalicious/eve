@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { parallaxOffset } from "../model/hero-fragments"
 import { LandingContent } from "./landing-content"
 
 type FakeAnimation = { element: Element; keyframes: Keyframe[]; options: KeyframeAnimationOptions; calls: string[]; resolve: () => void }
@@ -55,7 +56,12 @@ function motionWorld({ reduce = false, fineHover = true, wide = true } = {}) {
     ({
       // Live, like a real MediaQueryList.
       get matches() {
-        return query.includes("reduced-motion: reduce") ? media.reduce : query.includes("hover: hover") ? media.fineHover : query.includes("min-width: 768px") ? media.wide : false
+        if (query.includes("reduced-motion: reduce")) return media.reduce
+        if (query.includes("hover: hover")) return media.fineHover
+        // Fragment visibility queries: wide means a 1280 desktop.
+        if (query.includes("min-width: 768px") || query.includes("min-width: 1280px")) return media.wide && (!query.includes("min-height") || true)
+        if (query.includes("min-height: 480px")) return true
+        return false
       },
       media: query,
       addEventListener: (_: string, fn: () => void) => {
@@ -67,6 +73,7 @@ function motionWorld({ reduce = false, fineHover = true, wide = true } = {}) {
   if (!reduce) document.documentElement.classList.add("motion-ok")
 
   const frameObserver = () => observers.find((o) => o.targets.some((t) => t.classList.contains("hf")))!
+  const heroObserver = () => observers.find((o) => o.targets.some((t) => t.classList.contains("landing-hero")))!
   return {
     animations,
     media,
@@ -79,6 +86,12 @@ function motionWorld({ reduce = false, fineHover = true, wide = true } = {}) {
         )
       )
     },
+    showHero(visible: boolean) {
+      const o = heroObserver()
+      act(() =>
+        o.callback([{ target: o.targets[0], isIntersecting: visible, intersectionRatio: visible ? 1 : 0 } as unknown as IntersectionObserverEntry], {} as IntersectionObserver)
+      )
+    },
     setReduce(value: boolean) {
       media.reduce = value
       act(() => mediaListeners.get("(prefers-reduced-motion: reduce)")?.forEach((fn) => fn()))
@@ -88,6 +101,17 @@ function motionWorld({ reduce = false, fineHover = true, wide = true } = {}) {
 
 const frame = () => document.querySelector<HTMLElement>(".hf")!
 const sceneAnimations = (all: FakeAnimation[]) => all.filter((a) => a.element.hasAttribute("data-a"))
+const fragmentAnimations = (all: FakeAnimation[]) => all.filter((a) => a.element.hasAttribute("data-fragment"))
+const hero = () => document.querySelector<HTMLElement>(".landing-hero")!
+
+/** Lets the frame's run end: resolve every scene and fragment animation. */
+async function finishRun(world: ReturnType<typeof motionWorld>) {
+  await act(async () => {
+    world.animations.forEach((a) => a.resolve())
+    await Promise.resolve()
+    await Promise.resolve()
+  })
+}
 
 async function renderLanding() {
   render(
@@ -104,7 +128,7 @@ async function renderLanding() {
 describe("hero frame motion (hero-frame.feature, reduced-motion-preferences.feature)", () => {
   const originalAnimate = Element.prototype.animate
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"] })
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame", "performance"] })
   })
   afterEach(() => {
     Element.prototype.animate = originalAnimate
@@ -244,5 +268,177 @@ describe("hero frame motion (hero-frame.feature, reduced-motion-preferences.feat
     expect(document.documentElement).toHaveClass("motion-ready")
     // jsdom lays everything out at top 0, inside the fold.
     for (const section of document.querySelectorAll("[data-reveal]")) expect(section).toHaveAttribute("data-revealed")
+  })
+
+  // ── Hero fragments (illustrations.feature, design-spec r3 I-HERO) ──
+  it("plans each fragment's entrance with the frame at its scene time: opacity and an 8 px rise from 0.96 over 320 ms", async () => {
+    const world = motionWorld()
+    await renderLanding()
+    world.showFrame(1)
+    const entrances = fragmentAnimations(world.animations).map((a) => [a.element.getAttribute("data-fragment"), a.options.delay, a.options.duration, a.keyframes[0]])
+    expect(entrances).toEqual([
+      ["1", 900, 320, { opacity: 0, transform: "translateY(8px) scale(0.96)" }],
+      ["2", 1380, 320, { opacity: 0, transform: "translateY(8px) scale(0.96)" }],
+      ["3", 2800, 320, { opacity: 0, transform: "translateY(8px) scale(0.96)" }],
+      ["4", 3260, 320, { opacity: 0, transform: "translateY(8px) scale(0.96)" }],
+    ])
+    for (const a of fragmentAnimations(world.animations)) expect(a.options.fill).toBe("backwards")
+  })
+
+  it("narrow layouts plan only F2 and F4", async () => {
+    const world = motionWorld({ wide: false })
+    await renderLanding()
+    world.showFrame(1)
+    expect(fragmentAnimations(world.animations).map((a) => a.element.getAttribute("data-fragment"))).toEqual(["2", "4"])
+  })
+
+  it("Replay re-runs the fragment entrances", async () => {
+    const world = motionWorld()
+    await renderLanding()
+    world.showFrame(1)
+    await finishRun(world)
+    fireEvent.click(screen.getByRole("button", { name: "Replay animation" }))
+    const fade = world.animations.find((a) => a.element.classList.contains("hf-body"))!
+    await act(async () => {
+      fade.resolve()
+      await Promise.resolve()
+    })
+    expect(fragmentAnimations(world.animations)).toHaveLength(8)
+  })
+
+  it("drift starts when the run ends, pauses off-screen and on hover, and stops after 60 s in view", async () => {
+    const world = motionWorld()
+    await renderLanding()
+    world.showHero(true)
+    world.showFrame(1)
+    expect(hero().dataset.drift).toBeUndefined()
+    await finishRun(world)
+    expect(hero().dataset.drift).toBe("on")
+    expect(hero()).toHaveAttribute("data-hero-visible")
+    expect(hero()).not.toHaveAttribute("data-drift-paused")
+
+    world.showHero(false)
+    expect(hero()).toHaveAttribute("data-drift-paused")
+    expect(hero()).not.toHaveAttribute("data-hero-visible")
+    // Off-screen time doesn't count toward the 60 s.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120_000)
+    })
+    expect(hero().dataset.drift).toBe("on")
+    world.showHero(true)
+
+    fireEvent.pointerEnter(document.querySelector(".hero-demo")!)
+    expect(hero()).toHaveAttribute("data-drift-paused")
+    fireEvent.pointerLeave(document.querySelector(".hero-demo")!)
+    expect(hero()).not.toHaveAttribute("data-drift-paused")
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(59_000)
+    })
+    expect(hero().dataset.drift).toBe("on")
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_100)
+    })
+    expect(hero().dataset.drift).toBe("off")
+    // Eases to rest over 600 ms.
+    const settle = world.animations.filter((a) => a.element.classList.contains("hero-frag-drift"))
+    expect(settle.length).toBeGreaterThan(0)
+    for (const a of settle) expect(a.options.duration).toBe(600)
+
+    // Coming back into view runs another 60 s.
+    world.showHero(false)
+    world.showHero(true)
+    expect(hero().dataset.drift).toBe("on")
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_100)
+    })
+    expect(hero().dataset.drift).toBe("off")
+  })
+
+  it("a hidden tab pauses the drift", async () => {
+    const world = motionWorld()
+    await renderLanding()
+    world.showHero(true)
+    world.showFrame(1)
+    await finishRun(world)
+    const state = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden")
+    act(() => void document.dispatchEvent(new Event("visibilitychange")))
+    expect(hero()).toHaveAttribute("data-drift-paused")
+    state.mockReturnValue("visible")
+    act(() => void document.dispatchEvent(new Event("visibilitychange")))
+    expect(hero()).not.toHaveAttribute("data-drift-paused")
+    state.mockRestore()
+  })
+
+  it("under reduced motion no fragment entrance runs and drift never starts", async () => {
+    const world = motionWorld({ reduce: true })
+    await renderLanding()
+    world.showHero(true)
+    world.showFrame(1)
+    expect(fragmentAnimations(world.animations)).toHaveLength(0)
+    expect(hero().dataset.drift).toBeUndefined()
+  })
+
+  it("turning reduced motion on while drifting pauses it at once", async () => {
+    const world = motionWorld()
+    await renderLanding()
+    world.showHero(true)
+    world.showFrame(1)
+    await finishRun(world)
+    world.setReduce(true)
+    expect(hero()).toHaveAttribute("data-drift-paused")
+  })
+
+  it("without scroll timelines, one passive listener writes --hero-scroll on the hero only while it is in view (clamped parallax)", async () => {
+    vi.spyOn(CSS, "supports").mockReturnValue(false)
+    const world = motionWorld()
+    const add = vi.spyOn(window, "addEventListener")
+    await renderLanding()
+    world.showHero(true)
+    const scrollAdds = add.mock.calls.filter(([type]) => type === "scroll")
+    expect(scrollAdds).toHaveLength(1)
+    expect(scrollAdds[0][2]).toEqual({ passive: true })
+    vi.spyOn(hero(), "getBoundingClientRect").mockReturnValue({ top: -150 } as DOMRect)
+    act(() => void window.dispatchEvent(new Event("scroll")))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20)
+    })
+    expect(hero().style.getPropertyValue("--hero-scroll")).toBe("150")
+    expect(document.documentElement.style.getPropertyValue("--hero-scroll")).toBe("")
+    const remove = vi.spyOn(window, "removeEventListener")
+    world.showHero(false)
+    expect(remove.mock.calls.some(([type]) => type === "scroll")).toBe(true)
+    vi.restoreAllMocks()
+  })
+
+  it("parallax offsets differ per fragment and never exceed 24 px", () => {
+    for (const scrolled of [0, 100, 200, 400, 800]) {
+      const offsets = ([1, 2, 3, 4] as const).map((n) => parallaxOffset(n, scrolled))
+      for (const px of offsets) expect(Math.abs(px)).toBeLessThanOrEqual(24)
+      if (scrolled > 0) expect(new Set(offsets).size).toBe(4)
+    }
+    expect(parallaxOffset(4, 800)).toBe(-24)
+  })
+
+  it("leaving the page removes the drift state, observers and scroll handling", async () => {
+    vi.spyOn(CSS, "supports").mockReturnValue(false)
+    const world = motionWorld()
+    const remove = vi.spyOn(window, "removeEventListener")
+    const view = render(
+      <MemoryRouter>
+        <LandingContent path="/" signedIn={false} />
+      </MemoryRouter>
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(350)
+    })
+    world.showHero(true)
+    world.showFrame(1)
+    await finishRun(world)
+    const heroEl = hero()
+    view.unmount()
+    expect(heroEl.dataset.drift).toBeUndefined()
+    expect(remove.mock.calls.some(([type]) => type === "scroll")).toBe(true)
+    vi.restoreAllMocks()
   })
 })

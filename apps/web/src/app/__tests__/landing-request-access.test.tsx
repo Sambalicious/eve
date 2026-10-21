@@ -41,13 +41,18 @@ const email = () => within(dialog()).getByRole("textbox", { name: "Email" })
 const note = () => within(dialog()).getByRole("textbox", { name: "Note (optional)" })
 const send = () => within(dialog()).getByRole("button", { name: /Send request|Sending request/ })
 const status = () => within(dialog()).getByRole("status")
-/** The send-failure panel (its text is mirrored in the status region, so query the panel itself). */
-const panelWith = (text: string) =>
+/** The dialog's own toaster (design-spec r3 S2): named by landing.request.toast_region_label. */
+const toastRegion = () => within(dialog()).getByRole("region", { name: "Problems sending" })
+const liveToasts = () => [...dialog().querySelectorAll("[data-sonner-toast]")].filter((el) => el.getAttribute("data-removed") !== "true")
+/** The one dialog toast showing `text` (r3: send failures are toasts, not a panel). */
+const toastWith = (text: string) =>
   waitFor(() => {
-    const panel = dialog().querySelector<HTMLElement>('[data-slot="alert"]')
-    expect(panel).toHaveTextContent(text)
-    return panel!
+    const items = liveToasts()
+    expect(items).toHaveLength(1)
+    expect(items[0]).toHaveTextContent(text)
+    return items[0] as HTMLElement
   })
+const noToast = () => waitFor(() => expect(liveToasts()).toHaveLength(0))
 
 const successShown = () => waitFor(() => expect(within(dialog()).getByText(c.successHeading, { selector: "p" })).toBeVisible())
 
@@ -126,6 +131,21 @@ describe("request access dialog (request-access.feature, client scenarios)", () 
     expect(honeypot).toHaveAttribute("autocomplete", "off")
     expect(honeypot.closest('[aria-hidden="true"]')).toHaveClass("-left-[10000px]")
     expect(honeypot.labels?.[0]?.textContent).toBe("Leave this field empty")
+  })
+
+  it("Shift+Tab from the email field reaches the toast's close control; Alt+T keeps focus in the dialog", async () => {
+    useApi({ replies: ["rate_ip"] })
+    const { user } = await setup()
+    await openDialog(user)
+    await user.type(email(), "ada@example.com")
+    await user.click(send())
+    const shown = await toastWith(c.rateIp)
+    email().focus()
+    await user.tab({ shift: true })
+    expect(within(shown).getByRole("button", { name: "Close message" })).toHaveFocus()
+    email().focus()
+    await user.keyboard("{Alt>}t{/Alt}")
+    expect(dialog().contains(document.activeElement)).toBe(true)
   })
 
   it.each([
@@ -316,7 +336,7 @@ describe("request access dialog (request-access.feature, client scenarios)", () 
   it.each([
     ["no response", "network" as const],
     ["a server error", "server_error" as const],
-  ])("%s keeps the values, shows the network panel with Try again, and focuses Send", async (_label, reply) => {
+  ])("%s keeps the values, shows the network toast with Try again, and focuses Send", async (_label, reply) => {
     useApi({ replies: [reply, "accept"] })
     const { user } = await setup()
     await openDialog(user)
@@ -324,22 +344,26 @@ describe("request access dialog (request-access.feature, client scenarios)", () 
     await user.type(note(), "Hello")
     await user.click(send())
 
-    expect(await panelWith(c.network)).toBeVisible()
+    const shown = await toastWith(c.network)
+    expect(toastRegion()).toContainElement(shown)
     expect(email()).toHaveValue("ada@example.com")
     expect(note()).toHaveValue("Hello")
     expect(send()).toHaveFocus()
-    expect(status()).toHaveTextContent(c.network)
-    expect(dialog().querySelectorAll('[role="alert"]')).toHaveLength(0)
+    // r3: error text lives once, in the toast; the status region carries success only.
+    expect(status()).toBeEmptyDOMElement()
+    expect(dialog().querySelectorAll('[role="alert"], [data-slot="alert"]')).toHaveLength(0)
+    expect(within(shown).getByRole("button", { name: "Close message" })).toBeInTheDocument()
 
-    await user.click(within(dialog()).getByRole("button", { name: "Try again" }))
+    await user.click(within(shown).getByRole("button", { name: "Try again" }))
     await successShown()
+    await noToast()
     expect(api.bodies.map((b) => [b.email, b.note])).toEqual([
       ["ada@example.com", "Hello"],
       ["ada@example.com", "Hello"],
     ])
   })
 
-  it("a 15 second timeout shows the network panel", async () => {
+  it("a 15 second timeout shows the network toast", async () => {
     useApi({ replies: ["timeout"] })
     // The platform timer behind AbortSignal.timeout isn't faked; drive it by hand and check the 15 s value.
     const timeouts: { ms: number; controller: AbortController }[] = []
@@ -356,24 +380,25 @@ describe("request access dialog (request-access.feature, client scenarios)", () 
     const post = timeouts.at(-1)!
     expect(post.ms).toBe(15_000)
     act(() => post.controller.abort(new DOMException("The operation timed out.", "TimeoutError")))
-    expect(await panelWith(c.network)).toBeVisible()
+    expect(await toastWith(c.network)).toBeVisible()
   })
 
   it.each([
     ["the per-IP limit", "rate_ip" as const, c.rateIp],
     ["the global daily cap", "rate_global" as const, c.rateGlobal],
     ["a forbidden refusal", "forbidden" as const, c.rejected],
-  ])("%s shows its own panel with no retry and keeps the values", async (_label, reply, text) => {
+  ])("%s shows its own toast with no retry and keeps the values", async (_label, reply, text) => {
     useApi({ replies: [reply] })
     const { user } = await setup()
     await openDialog(user)
     await user.type(email(), "ada@example.com")
     await user.click(send())
 
-    expect(await panelWith(text)).toBeVisible()
+    const shown = await toastWith(text)
     expect(within(dialog()).queryByRole("button", { name: "Try again" })).not.toBeInTheDocument()
+    expect(within(shown).getByRole("button", { name: "Close message" })).toBeInTheDocument()
     expect(email()).toHaveValue("ada@example.com")
-    expect(status()).toHaveTextContent(text)
+    expect(status()).toBeEmptyDOMElement()
   })
 
   it("a 400 with field codes shows inline errors and focuses the first invalid field", async () => {
@@ -388,6 +413,7 @@ describe("request access dialog (request-access.feature, client scenarios)", () 
     expect(note()).toHaveAccessibleDescription(`Who you are, or how you heard about Eve. ${c.noteTooLong}`)
     expect(email()).toHaveFocus()
     expect(status()).toBeEmptyDOMElement()
+    expect(liveToasts()).toHaveLength(0)
   })
 
   it("a fast send (under 3 s) still posts at once and shows the same success", async () => {
@@ -427,10 +453,10 @@ describe("request access dialog (request-access.feature, client scenarios)", () 
     })
     await user.type(email(), "ada@example.com")
     await user.click(send())
-    expect(await panelWith(c.network)).toBeVisible()
+    expect(await toastWith(c.network)).toBeVisible()
     expect(api.bodies).toHaveLength(0)
 
-    await user.click(within(dialog()).getByRole("button", { name: "Try again" }))
+    await user.click(within(toastRegion()).getByRole("button", { name: "Try again" }))
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3400)
     })
@@ -455,6 +481,137 @@ describe("request access dialog (request-access.feature, client scenarios)", () 
     await openDialog(user, 0)
     expect(email()).toHaveValue("")
     expect(within(dialog()).queryByText(c.successHeading, { selector: "p" })).not.toBeInTheDocument()
+  })
+
+  it("the dialog holds one polite toast region named by the deck, last in the dialog", async () => {
+    useApi()
+    const { user } = await setup()
+    await openDialog(user, 0)
+    const regions = within(dialog()).getAllByRole("region")
+    expect(regions).toHaveLength(1)
+    expect(regions[0]).toHaveAccessibleName("Problems sending")
+    expect(regions[0]).toHaveAttribute("aria-live", "polite")
+    const focusables = dialog().querySelectorAll("button, input, textarea, a[href], section")
+    expect(focusables[focusables.length - 1]).toBe(regions[0])
+  })
+
+  it("a second failure replaces the first toast, and Send removes it while pending", async () => {
+    useApi({ replies: ["network", "rate_ip", "rate_global"] })
+    const { user } = await setup()
+    await openDialog(user)
+    await user.type(email(), "ada@example.com")
+    await user.click(send())
+    await toastWith(c.network)
+    await user.click(send())
+    await toastWith(c.rateIp)
+    await user.click(send())
+    await toastWith(c.rateGlobal)
+    expect(api.bodies).toHaveLength(3)
+  })
+
+  it("pressing Send again dismisses the open toast while the request is pending", async () => {
+    useApi({ replies: ["network", "accept"], delayMs: 2000 })
+    const { user } = await setup()
+    await openDialog(user)
+    await user.type(email(), "ada@example.com")
+    await user.click(send())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2100)
+    })
+    await toastWith(c.network)
+    await user.click(send())
+    await noToast()
+    expect(send()).toHaveAccessibleName(/Sending request/)
+  })
+
+  it("closing the toast returns focus to Send and keeps the dialog and values", async () => {
+    useApi({ replies: ["network"] })
+    const { user } = await setup()
+    await openDialog(user)
+    await user.type(email(), "ada@example.com")
+    await user.click(send())
+    const shown = await toastWith(c.network)
+    within(shown).getByRole("button", { name: "Close message" }).focus()
+    await user.keyboard("{Enter}")
+    await noToast()
+    expect(send()).toHaveFocus()
+    expect(email()).toHaveValue("ada@example.com")
+  })
+
+  it("Tab from Send reaches Cancel, close, the toast's Try again and close, then wraps to email", async () => {
+    useApi({ replies: ["network"] })
+    const { user } = await setup()
+    await openDialog(user)
+    await user.type(email(), "ada@example.com")
+    await user.click(send())
+    const shown = await toastWith(c.network)
+    expect(send()).toHaveFocus()
+    const order = [
+      within(dialog()).getByRole("button", { name: "Cancel" }),
+      within(dialog()).getByRole("button", { name: "Close" }),
+      within(shown).getByRole("button", { name: "Try again" }),
+      within(shown).getByRole("button", { name: "Close message" }),
+      email(),
+    ]
+    for (const element of order) {
+      await user.tab()
+      expect(element).toHaveFocus()
+    }
+  })
+
+  it.each([
+    ["Escape in the email field", async (user: ReturnType<typeof userEvent.setup>) => {
+      email().focus()
+      await user.keyboard("{Escape}")
+    }],
+    ["Escape on the toast's Try again", async (user: ReturnType<typeof userEvent.setup>) => {
+      within(toastRegion()).getByRole("button", { name: "Try again" }).focus()
+      await user.keyboard("{Escape}")
+    }],
+    ["Cancel", async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.click(within(dialog()).getByRole("button", { name: "Cancel" }))
+    }],
+  ])("closing the dialog with %s removes its toast; reopening shows none", async (_label, close) => {
+    useApi({ replies: ["network"] })
+    const { user } = await setup()
+    await openDialog(user)
+    await user.type(email(), "ada@example.com")
+    await user.click(send())
+    await toastWith(c.network)
+    await close(user)
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    expect(document.querySelectorAll("[data-sonner-toast]")).toHaveLength(0)
+    expect(requestButton()).toHaveFocus()
+    await openDialog(user, 0)
+    expect(liveToasts()).toHaveLength(0)
+  })
+
+  it("a failure that arrives after the dialog closed shows no toast and announces nothing", async () => {
+    useApi({ replies: ["server_error"], delayMs: 3000 })
+    const { user } = await setup()
+    await openDialog(user)
+    await user.type(email(), "ada@example.com")
+    await user.click(send())
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3100)
+    })
+    expect(document.querySelectorAll("[data-sonner-toast]")).toHaveLength(0)
+    expect(screen.queryByText(c.network)).not.toBeInTheDocument()
+  })
+
+  it("a send-failure toast is still there after 60 seconds", async () => {
+    useApi({ replies: ["forbidden"] })
+    const { user } = await setup()
+    await openDialog(user)
+    await user.type(email(), "ada@example.com")
+    await user.click(send())
+    await toastWith(c.rejected)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000)
+    })
+    expect(await toastWith(c.rejected)).toBeVisible()
   })
 
   it("the privacy link opens /privacy in a new tab with its suffix in the name", async () => {

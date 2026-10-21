@@ -4,6 +4,7 @@ import { ArrowDown, CircleCheck, CircleDashed, FileCheck, Mail, Minus, RotateCcw
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 import { landingCopy } from "../model/copy"
+import { HeroFragments } from "./illustrations"
 
 const f = landingCopy.frame
 
@@ -35,6 +36,8 @@ export function HeroFrame({ frameRef, demoRef, replayHidden, onReplay }: HeroFra
       <p className="sr-only" id="hero-demo-summary">
         {landingCopy.a11y.frameSummary}
       </p>
+      <div className="hf-stage">
+      <HeroFragments />
       <div ref={frameRef} className="hf" aria-hidden="true" inert data-motion="armed">
         <div className="hf-strip">
           <span>{f.label}</span>
@@ -130,6 +133,7 @@ export function HeroFrame({ frameRef, demoRef, replayHidden, onReplay }: HeroFra
             </div>
           </div>
         </div>
+      </div>
       </div>
       <div className="hero-demo-controls">
         <span className="hf-paused" aria-hidden="true">

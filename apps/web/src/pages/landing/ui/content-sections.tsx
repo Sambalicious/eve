@@ -12,6 +12,7 @@ import {
 } from "lucide-react"
 
 import { landingCopy } from "../model/copy"
+import { LimitsIllustration, StepIllustration, StopsIllustration } from "./illustrations"
 
 const i = (index: number) => ({ "--i": index }) as CSSProperties
 
@@ -27,6 +28,7 @@ export function StepsSection() {
         <ol className="landing-steps">
           {c.items.map((step, index) => (
             <li key={step.title} className="landing-step reveal-item" style={i(index + 1)}>
+              <StepIllustration index={index} />
               <span className="landing-step-number" aria-hidden="true">
                 {String(index + 1).padStart(2, "0")}
               </span>
@@ -59,20 +61,25 @@ const STOP_ICONS = [
 export function StopsSection() {
   const c = landingCopy.stops
   return (
-    <section aria-labelledby="stops-title" data-reveal="stops" className="landing-section">
-      <div className="landing-container landing-ruled">
-        <div className="reveal-item" style={i(0)}>
+    <section aria-labelledby="stops-title" data-reveal="stops" data-ground="tint" className="landing-section">
+      <div className="landing-container landing-ruled landing-stops-wrap">
+        <div className="reveal-item landing-stops-head" style={i(0)}>
           <h2 id="stops-title" className="landing-h2">
             {c.title}
           </h2>
           <p className="landing-intro">{c.intro}</p>
+        </div>
+        <div className="reveal-item landing-stops-art" style={i(0)}>
+          <StopsIllustration />
         </div>
         <ul className="landing-stops reveal-item" style={i(1)}>
           {c.reasons.map((reason, index) => {
             const Icon = STOP_ICONS[index]
             return (
               <li key={reason} className="landing-stop">
-                <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                <span className="landing-stop-disc" aria-hidden="true">
+                  <Icon aria-hidden="true" focusable="false" />
+                </span>
                 <span className="landing-small">{reason}</span>
               </li>
             )
@@ -97,6 +104,9 @@ export function LimitsSection() {
             {c.title}
           </h2>
           <p className="landing-intro">{c.intro}</p>
+          <div className="landing-limits-art">
+            <LimitsIllustration />
+          </div>
         </div>
         <dl className="landing-limits-list reveal-item" style={i(1)}>
           {c.items.map((item) => (

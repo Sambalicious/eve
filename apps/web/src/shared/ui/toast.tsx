@@ -1,227 +1,294 @@
 import * as React from "react"
-import { Toast as ToastPrimitive } from "@base-ui/react/toast"
-import { cn } from "cn"
+import { Toaster as SonnerToaster, toast as sonner, type ToasterProps as SonnerProps } from "sonner"
+import { CircleAlert, CircleCheck, Info, TriangleAlert, XIcon } from "lucide-react"
 
 import { Button } from "@/shared/ui/button"
-import {
-  XIcon,
-  CircleCheckIcon,
-  InfoIcon,
-  TriangleAlertIcon,
-  OctagonXIcon,
-  Loader2Icon,
-} from "lucide-react"
 
-const toast = ToastPrimitive.createToastManager()
+/**
+ * App-wide toasts (design-spec.r3 Interaction patterns > Toasts, DESIGN.md
+ * rule 8). Sonner owns stacking, timers, swipe and the polite live region;
+ * every toast renders headless through `EveToast`, a popover surface with a
+ * tone edge and tone icon, never filled with status colour.
+ */
 
-function ToastProvider({ ...props }: ToastPrimitive.Provider.Props) {
-  return <ToastPrimitive.Provider {...props} />
+/** copy-deck.r3 `app.toast.*`. Accessible names only. */
+export const toastCopy = {
+  regionLabel: "Messages",
+  closeLabel: "Close message",
+} as const
+
+export type ToastTone = "error" | "success" | "warning" | "info"
+
+/** Any icon component that takes SVG props (Lucide icons, or a local icon). */
+export type ToastIcon = React.ComponentType<React.SVGProps<SVGSVGElement>>
+
+export type ToastOptions = {
+  /** Same id replaces the toast in place, so one form never stacks two. */
+  id?: string
+  /** Renders in the toaster with this `id` (a dialog's own toaster). */
+  toasterId?: string
+  action?: { label: string; onClick: () => void }
+  /** Overrides the tone's default (`Infinity` persists). */
+  duration?: number
+  /** Overrides the tone's icon, for example `WifiOff` or `Clock`. */
+  icon?: ToastIcon
+  /** Called after the toast leaves by its close control, swipe or action. */
+  onClose?: () => void
 }
 
-function ToastPortal({ ...props }: ToastPrimitive.Portal.Props) {
-  return <ToastPrimitive.Portal data-slot="toast-portal" {...props} />
+const TONE_ICON: Record<ToastTone, ToastIcon> = {
+  error: CircleAlert,
+  success: CircleCheck,
+  warning: TriangleAlert,
+  info: Info,
 }
 
-function ToastViewport({ className, ...props }: ToastPrimitive.Viewport.Props) {
+/** Design-spec r3 duration table. Errors with an action persist. */
+export const TOAST_DURATION: Record<ToastTone, number> = {
+  success: 4000,
+  info: 4000,
+  warning: 6000,
+  error: 8000,
+}
+
+type Entry = { render: (id: string | number) => React.ReactElement; duration: number; toasterId?: string }
+const entries = new Map<string | number, Entry>()
+
+function emit(id: string | number, entry: Entry, duration = entry.duration) {
+  sonner.custom(entry.render, {
+    id,
+    duration,
+    toasterId: entry.toasterId,
+    onDismiss: () => entries.delete(id),
+    onAutoClose: () => entries.delete(id),
+  })
+}
+
+let nextId = 0
+const heldForModal = new Set<string | number>()
+
+/** An open modal (Base UI dialog, alert dialog, sheet). */
+function modalOpen(): boolean {
+  return document.querySelector('[role="dialog"][data-open], [role="alertdialog"][data-open]') !== null
+}
+
+let observer: MutationObserver | null = null
+function releaseWhenModalCloses() {
+  if (observer) return
+  observer = new MutationObserver(() => {
+    if (modalOpen()) return
+    observer?.disconnect()
+    observer = null
+    for (const id of heldForModal) {
+      const entry = entries.get(id)
+      if (entry) emit(id, entry)
+    }
+    heldForModal.clear()
+  })
+  observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-open"] })
+}
+
+function show(tone: ToastTone, title: string, options: ToastOptions = {}): string | number {
+  const id = options.id ?? `eve-toast-${++nextId}`
+  const duration = options.duration ?? (tone === "error" && options.action ? Infinity : TOAST_DURATION[tone])
+  const entry: Entry = {
+    duration,
+    toasterId: options.toasterId,
+    render: (toastId) => (
+      <EveToast
+        id={toastId}
+        tone={tone}
+        title={title}
+        Icon={options.icon ?? TONE_ICON[tone]}
+        action={options.action}
+        onClose={options.onClose}
+        inDialog={options.toasterId !== undefined}
+      />
+    ),
+  }
+  entries.set(id, entry)
+  // An app toast raised under an open modal sits below its scrim (toast.css)
+  // and its timer waits, so it is still there when the modal closes
+  // (design-spec r3 Stacking).
+  if (!options.toasterId && typeof document !== "undefined" && modalOpen()) {
+    heldForModal.add(id)
+    emit(id, entry, Infinity)
+    releaseWhenModalCloses()
+  } else {
+    emit(id, entry)
+  }
+  return id
+}
+
+/** Holds a toast's timer while focus is inside it; restores it on blur. */
+function hold(id: string | number, held: boolean) {
+  const entry = entries.get(id)
+  if (!entry || entry.duration === Infinity || heldForModal.has(id)) return
+  emit(id, entry, held ? Infinity : entry.duration)
+}
+
+export const toast = {
+  error: (title: string, options?: ToastOptions) => show("error", title, options),
+  success: (title: string, options?: ToastOptions) => show("success", title, options),
+  warning: (title: string, options?: ToastOptions) => show("warning", title, options),
+  info: (title: string, options?: ToastOptions) => show("info", title, options),
+  /** Dismisses one toast, or every toast (and anything waiting on a modal) without an id. */
+  dismiss: (id?: string | number) => {
+    if (id === undefined) {
+      entries.clear()
+      heldForModal.clear()
+      observer?.disconnect()
+      observer = null
+    } else {
+      entries.delete(id)
+      heldForModal.delete(id)
+    }
+    sonner.dismiss(id)
+  },
+}
+
+type EveToastProps = {
+  id: string | number
+  tone: ToastTone
+  title: string
+  Icon: ToastIcon
+  action?: ToastOptions["action"]
+  onClose?: () => void
+  /** In a dialog's toaster: the toast's own controls are its only tab stops. */
+  inDialog: boolean
+}
+
+function EveToast({ id, tone, title, Icon, action, onClose, inDialog }: EveToastProps) {
+  const ref = React.useRef<HTMLDivElement>(null)
+  React.useLayoutEffect(() => {
+    // Sonner makes each item a tab stop; inside a dialog the tab order is
+    // Send, Cancel, close, then the toast's action and close (r3 Toasts).
+    const item = ref.current?.closest<HTMLElement>("[data-sonner-toast]")
+    if (inDialog && item) item.tabIndex = -1
+  }, [inDialog])
+  const close = () => {
+    toast.dismiss(id)
+    onClose?.()
+  }
   return (
-    <ToastPrimitive.Viewport
-      data-slot="toast-viewport"
-      className={cn(
-        "pointer-events-none fixed inset-x-4 bottom-4 z-50 mx-auto w-auto max-w-sm outline-none sm:right-4 sm:left-auto sm:mx-0 sm:w-full",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function Toast({ className, ...props }: ToastPrimitive.Root.Props) {
-  return (
-    <ToastPrimitive.Root
-      data-slot="toast"
-      className={cn(
-        "group/toast pointer-events-auto absolute right-0 bottom-0 z-[calc(1000-var(--toast-index))] w-full origin-bottom rounded-xl border bg-popover text-popover-foreground shadow-overlay will-change-transform outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40",
-        "[--gap:0.75rem] [--height:var(--toast-frontmost-height,var(--toast-height))] [--offset-y:calc(var(--toast-offset-y)*-1+calc(var(--toast-index)*var(--gap)*-1)+var(--toast-swipe-movement-y))] [--peek:0.75rem] [--scale:calc(max(0,1-(var(--toast-index)*0.1)))] [--shrink:calc(1-var(--scale))]",
-        "h-(--height) [transform:translateX(var(--toast-swipe-movement-x))_translateY(calc(var(--toast-swipe-movement-y)-(var(--toast-index)*var(--peek))-(var(--shrink)*var(--height))))_scale(var(--scale))] [transition:transform_500ms_cubic-bezier(0.22,1,0.36,1),opacity_500ms,height_150ms]",
-        "after:absolute after:top-full after:left-0 after:h-[calc(var(--gap)+1px)] after:w-full after:content-['']",
-        "data-expanded:h-(--toast-height) data-expanded:[transform:translateX(var(--toast-swipe-movement-x))_translateY(var(--offset-y))]",
-        "data-limited:opacity-0 data-starting-style:[transform:translateY(150%)]",
-        "[&[data-ending-style]:not([data-limited]):not([data-swipe-direction])]:[transform:translateY(150%)]",
-        "data-ending-style:data-[swipe-direction=down]:[transform:translateY(calc(var(--toast-swipe-movement-y)+150%))]",
-        "data-ending-style:data-[swipe-direction=left]:[transform:translateX(calc(var(--toast-swipe-movement-x)-150%))_translateY(var(--offset-y))]",
-        "data-ending-style:data-[swipe-direction=right]:[transform:translateX(calc(var(--toast-swipe-movement-x)+150%))_translateY(var(--offset-y))]",
-        "data-ending-style:data-[swipe-direction=up]:[transform:translateY(calc(var(--toast-swipe-movement-y)-150%))]",
-        "data-expanded:data-ending-style:data-[swipe-direction=down]:[transform:translateY(calc(var(--toast-swipe-movement-y)+150%))]",
-        "data-expanded:data-ending-style:data-[swipe-direction=left]:[transform:translateX(calc(var(--toast-swipe-movement-x)-150%))_translateY(var(--offset-y))]",
-        "data-expanded:data-ending-style:data-[swipe-direction=right]:[transform:translateX(calc(var(--toast-swipe-movement-x)+150%))_translateY(var(--offset-y))]",
-        "data-expanded:data-ending-style:data-[swipe-direction=up]:[transform:translateY(calc(var(--toast-swipe-movement-y)-150%))]",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function ToastContent({ className, ...props }: ToastPrimitive.Content.Props) {
-  return (
-    <ToastPrimitive.Content
-      data-slot="toast-content"
-      className={cn(
-        "flex h-full items-center gap-3 overflow-hidden p-4 transition-opacity duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] data-behind:opacity-0 data-expanded:opacity-100",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
-function ToastTitle({ className, ...props }: ToastPrimitive.Title.Props) {
-  return (
-    <ToastPrimitive.Title
-      data-slot="toast-title"
-      className={cn("text-sm font-medium", className)}
-      {...props}
-    />
-  )
-}
-
-function ToastDescription({
-  className,
-  ...props
-}: ToastPrimitive.Description.Props) {
-  return (
-    <ToastPrimitive.Description
-      data-slot="toast-description"
-      className={cn("text-sm text-muted-foreground", className)}
-      {...props}
-    />
-  )
-}
-
-function ToastAction({
-  className,
-  render = <Button variant="outline" size="sm" />,
-  ...props
-}: ToastPrimitive.Action.Props) {
-  return (
-    <ToastPrimitive.Action
-      data-slot="toast-action"
-      render={render}
-      className={cn("shrink-0", className)}
-      {...props}
-    />
-  )
-}
-
-function ToastClose({
-  className,
-  children,
-  render = <Button variant="ghost" size="icon-sm" />,
-  ...props
-}: ToastPrimitive.Close.Props) {
-  return (
-    <ToastPrimitive.Close
-      data-slot="toast-close"
-      aria-label="Close toast"
-      render={render}
-      className={cn(
-        "relative shrink-0 text-muted-foreground after:absolute after:-inset-2 after:content-[''] hover:text-foreground",
-        className
-      )}
-      {...props}
+    <div
+      ref={ref}
+      className="eve-toast"
+      data-tone={tone}
+      data-toast-id={id}
+      onFocus={(event) => {
+        hold(id, true)
+        // Sonner returns focus to where it came from when focus leaves its
+        // list. Inside a dialog that would break the focus trap's wrap, so the
+        // dialog toast handles focus itself (close and action go to Send).
+        if (inDialog) event.stopPropagation()
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) hold(id, false)
+        if (inDialog) event.stopPropagation()
+      }}
     >
-      {children ?? <XIcon aria-hidden="true" />}
-    </ToastPrimitive.Close>
+      <Icon aria-hidden="true" className="eve-toast-icon" />
+      <p className="eve-toast-text">{title}</p>
+      <div className="eve-toast-actions">
+        {action ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              toast.dismiss(id)
+              action.onClick()
+            }}
+          >
+            {action.label}
+          </Button>
+        ) : null}
+        <Button type="button" variant="ghost" size="icon-sm" aria-label={toastCopy.closeLabel} onClick={close}>
+          <XIcon aria-hidden="true" />
+        </Button>
+      </div>
+    </div>
   )
 }
 
-function ToastIcon({ type }: { type: string | undefined }) {
-  let icon: React.ReactNode = null
+export type ToasterProps = {
+  /** Resolved theme, so Sonner's container matches (Sonner defaults to light). */
+  theme?: "light" | "dark"
+  /** Set for a dialog-owned toaster; toasts target it with `toasterId`. */
+  id?: string
+  /** The region's accessible name (`app.toast.region_label` by default). */
+  label?: string
+  position?: SonnerProps["position"]
+  visibleToasts?: number
+  /** A dialog's toaster sits in the dialog's tab order, so it takes no hotkey. */
+  hotkey?: string[]
+  className?: string
+}
 
-  if (type === "success") {
-    icon = <CircleCheckIcon aria-hidden="true" />
-  }
+/** Bottom toasts swipe down only (design-spec r3 Motion). */
+const SWIPE: SonnerProps["swipeDirections"] = ["bottom"]
+const MOBILE_OFFSET = { bottom: "calc(16px + env(safe-area-inset-bottom))", left: "16px", right: "16px" }
 
-  if (type === "info") {
-    icon = <InfoIcon aria-hidden="true" />
-  }
+/**
+ * Renders the toasts. The app root mounts one (bottom right from 600 px,
+ * bottom centre below); a dialog that needs feedback mounts its own with an
+ * `id`. Escape on a focused app toast dismisses it; inside a dialog toaster
+ * Escape is left to the dialog, which closes and dismisses its toasts.
+ */
+export function Toaster({
+  theme = "light",
+  id,
+  label = toastCopy.regionLabel,
+  position = "bottom-right",
+  visibleToasts = 3,
+  hotkey,
+  className,
+}: ToasterProps) {
+  const ref = React.useRef<HTMLElement>(null)
 
-  if (type === "warning") {
-    icon = <TriangleAlertIcon aria-hidden="true" />
-  }
-
-  if (type === "error") {
-    icon = <OctagonXIcon className="text-destructive" aria-hidden="true" />
-  }
-
-  if (type === "loading") {
-    icon = <Loader2Icon className="animate-spin" aria-hidden="true" />
-  }
-
-  if (!icon) {
-    return null
-  }
+  React.useEffect(() => {
+    if (id) return
+    // Where focus was before it entered the toaster, so Escape can return it.
+    let before: HTMLElement | null = null
+    const onFocusIn = (event: FocusEvent) => {
+      const region = ref.current
+      if (region && event.target instanceof HTMLElement && !region.contains(event.target)) before = event.target
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return
+      const region = ref.current
+      const active = document.activeElement
+      if (!region || !active || !region.contains(active)) return
+      const item = active.closest("[data-sonner-toast]") ?? region.querySelector("[data-sonner-toast]")
+      const toastId = item?.querySelector<HTMLElement>("[data-toast-id]")?.dataset.toastId
+      if (toastId === undefined) return
+      toast.dismiss(toastId)
+      if (before?.isConnected) before.focus({ preventScroll: true })
+    }
+    document.addEventListener("focusin", onFocusIn)
+    document.addEventListener("keydown", onKeyDown)
+    return () => {
+      document.removeEventListener("focusin", onFocusIn)
+      document.removeEventListener("keydown", onKeyDown)
+    }
+  }, [id])
 
   return (
-    <span
-      data-slot="toast-icon"
-      className="shrink-0 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4"
-    >
-      {icon}
-    </span>
+    <SonnerToaster
+      ref={ref}
+      id={id}
+      theme={theme}
+      position={position}
+      offset={24}
+      mobileOffset={MOBILE_OFFSET}
+      visibleToasts={visibleToasts}
+      gap={8}
+      swipeDirections={SWIPE}
+      hotkey={hotkey}
+      customAriaLabel={label}
+      dir={typeof document === "undefined" ? "ltr" : (document.dir as "ltr" | "rtl") || "ltr"}
+      className={className ?? (id ? "eve-toaster" : "eve-toaster eve-app-toaster")}
+    />
   )
-}
-
-function ToastList() {
-  const { toasts } = ToastPrimitive.useToastManager()
-
-  return toasts.map((toastItem) => (
-    <Toast key={toastItem.id} toast={toastItem}>
-      <ToastContent>
-        <ToastIcon type={toastItem.type} />
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <ToastTitle />
-          <ToastDescription />
-        </div>
-        <ToastAction />
-        <ToastClose />
-      </ToastContent>
-    </Toast>
-  ))
-}
-
-function Toaster({
-  children,
-  toastManager = toast,
-  ...props
-}: ToastPrimitive.Provider.Props) {
-  return (
-    <ToastProvider toastManager={toastManager} {...props}>
-      {children}
-      <ToastPortal>
-        <ToastViewport>
-          <ToastList />
-        </ToastViewport>
-      </ToastPortal>
-    </ToastProvider>
-  )
-}
-
-const createToastManager = ToastPrimitive.createToastManager
-const useToastManager = ToastPrimitive.useToastManager
-
-export {
-  Toaster,
-  Toast,
-  ToastAction,
-  ToastClose,
-  ToastContent,
-  ToastDescription,
-  ToastPortal,
-  ToastProvider,
-  ToastTitle,
-  ToastViewport,
-  createToastManager,
-  toast,
-  useToastManager,
 }

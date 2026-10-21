@@ -2,8 +2,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import { ACCESS_REQUEST_HONEYPOT_FIELD, trimAccessRequestEmail } from "@eve/contracts"
 import { CircleAlert, CircleCheck, WifiOff } from "lucide-react"
 
-import { Alert, AlertDescription } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
+import { toast } from "@/shared/ui/toast"
 import { DialogClose, DialogDescription } from "@/shared/ui/dialog"
 import { requestCopy as c } from "../model/copy"
 import {
@@ -22,24 +22,25 @@ import { ClockIcon, FormInput, FormSpinner, FormTextarea } from "./fields"
 export interface RequestAccessFormProps {
   /** `Date.now()` when the dialog opened, for the fill-time alignment rule. */
   openedAt: number
-  /** Puts text in the dialog's one polite live region. */
+  /** Puts text in the dialog's polite status region (success only, design-spec r3). */
   onAnnounce: (text: string) => void
+  /** The dialog's own toaster; send failures render there as one toast (`${toasterId}-send`). */
+  toasterId: string
 }
 
-type Panel = { kind: SendPanel; offline: boolean }
-
 /**
- * The request form and its success state (design-spec r2 S2). Lives in its
+ * The request form and its success state (design-spec r3 S2). Lives in its
  * own lazy chunk. Field errors are inline and reached by focus; send
- * failures show one panel above the privacy notice; success replaces the
- * form in the same grid cell so the panel keeps its height.
+ * failures are one persistent toast in the dialog's toaster, with Try again
+ * only for network failures; success replaces the form in the same grid
+ * cell so the panel keeps its height.
  */
-export function RequestAccessForm({ openedAt, onAnnounce }: RequestAccessFormProps) {
+export function RequestAccessForm({ openedAt, onAnnounce, toasterId }: RequestAccessFormProps) {
   const { send } = useRequestAccess(openedAt)
   const [email, setEmail] = useState("")
   const [note, setNote] = useState("")
   const [errors, setErrors] = useState<FieldErrors>({})
-  const [panel, setPanel] = useState<Panel | null>(null)
+  const sendToastId = `${toasterId}-send`
   const [pending, setPending] = useState(false)
   const [done, setDone] = useState(false)
   const inFlight = useRef(false)
@@ -78,17 +79,18 @@ export function RequestAccessForm({ openedAt, onAnnounce }: RequestAccessFormPro
     const checked = validateForm(email, note)
     if (!checked.ok) {
       setErrors(checked.errors)
-      setPanel(null)
+      toast.dismiss(sendToastId)
       focusField(checked.first)
       return
     }
     inFlight.current = true
     setPending(true)
     setErrors({})
+    // A new send removes the open send toast, so two never stack for one form.
+    toast.dismiss(sendToastId)
     try {
       await send({ email: checked.email, note: checked.note, honeypot: honeypotRef.current?.value ?? "" }, { refreshProof })
       if (!mounted.current) return
-      setPanel(null)
       setDone(true)
       onAnnounce(`${c.successHeading}. ${c.successBody}`)
     } catch (error) {
@@ -96,16 +98,41 @@ export function RequestAccessForm({ openedAt, onAnnounce }: RequestAccessFormPro
       const outcome = outcomeOf(error)
       if (outcome.kind === "fields") {
         setErrors(outcome.fields)
-        setPanel(null)
         focusField(outcome.fields.email ? "email" : "note")
       } else {
-        setPanel({ kind: outcome.panel, offline: isNoResponse(error) })
-        onAnnounce(c.panel[outcome.panel])
+        showSendToast(outcome.panel, isNoResponse(error))
         submitRef.current?.focus()
       }
     } finally {
       inFlight.current = false
       if (mounted.current) setPending(false)
+    }
+  }
+
+  function showSendToast(kind: SendPanel, offline: boolean) {
+    const options = {
+      id: sendToastId,
+      toasterId,
+      duration: Infinity,
+      // Focus closing the toast lands on Send request (r3 Announcements and focus).
+      onClose: () => submitRef.current?.focus(),
+    }
+    if (kind === "rate_ip" || kind === "rate_global") {
+      toast.warning(c.panel[kind], { ...options, icon: ClockIcon })
+    } else if (kind === "network") {
+      toast.error(c.panel.network, {
+        ...options,
+        icon: offline ? WifiOff : CircleAlert,
+        action: {
+          label: c.retry,
+          onClick: () => {
+            submitRef.current?.focus()
+            void submit(true)
+          },
+        },
+      })
+    } else {
+      toast.error(c.panel.rejected, options)
     }
   }
 
@@ -215,8 +242,6 @@ export function RequestAccessForm({ openedAt, onAnnounce }: RequestAccessFormPro
           )}
         </div>
 
-        {panel && <SendPanelAlert panel={panel} pending={pending} onRetry={() => void submit(true)} />}
-
         <p className="text-[13px] leading-[1.45] text-muted-foreground">
           {c.privacyNotice}
           <a href="/privacy" target="_blank" rel="noopener" className="landing-link whitespace-nowrap underline underline-offset-3">
@@ -271,29 +296,5 @@ export function RequestAccessForm({ openedAt, onAnnounce }: RequestAccessFormPro
         )}
       </div>
     </div>
-  )
-}
-
-function SendPanelAlert({ panel, pending, onRetry }: { panel: Panel; pending: boolean; onRetry: () => void }) {
-  const warning = panel.kind === "rate_ip" || panel.kind === "rate_global"
-  const Icon = warning ? ClockIcon : panel.kind === "network" && panel.offline ? WifiOff : CircleAlert
-  return (
-    <Alert
-      role={undefined}
-      variant={warning ? "default" : "destructive"}
-      className={warning ? "border-border *:[svg]:text-warning-text" : undefined}
-    >
-      <Icon aria-hidden="true" />
-      <AlertDescription className={warning ? "text-foreground" : undefined}>
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-          <span className="min-w-0 flex-1 basis-48">{c.panel[panel.kind]}</span>
-          {panel.kind === "network" && (
-            <Button type="button" variant="outline" size="sm" onClick={onRetry} disabled={pending} focusableWhenDisabled>
-              {c.retry}
-            </Button>
-          )}
-        </div>
-      </AlertDescription>
-    </Alert>
   )
 }

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import type { ReactNode, RefObject } from "react"
 import { ArrowDown } from "lucide-react"
 
 import { ButtonLink } from "@/shared/ui/button-link"
@@ -11,6 +11,8 @@ interface HeroProps {
   onAccessLink: (event: React.MouseEvent<HTMLAnchorElement>) => void
   /** The product frame, below the hero text. */
   frame: ReactNode
+  /** The hero section, for fragment drift and parallax. */
+  heroRef?: RefObject<HTMLElement | null>
 }
 
 /**
@@ -18,13 +20,14 @@ interface HeroProps {
  * access jump and the invite note, then the frame. Left-aligned below 768px,
  * centred from 768px (design-spec r1 2.3 to 2.5).
  */
-export function Hero({ signedIn, onAccessLink, frame }: HeroProps) {
+export function Hero({ signedIn, onAccessLink, frame, heroRef }: HeroProps) {
   return (
-    <section aria-labelledby="hero-title" className="landing-hero">
+    <section ref={heroRef} aria-labelledby="hero-title" className="landing-hero">
       <div className="landing-container">
         <div className="landing-hero-text">
           <h1 id="hero-title" className="landing-h1">
-            {c.headline}
+            {`${c.headlineLines[0]} `}
+            <span className="landing-h1-ink">{c.headlineLines[1]}</span>
           </h1>
           <p className="landing-subhead">{c.subhead}</p>
           <div className="landing-hero-actions">

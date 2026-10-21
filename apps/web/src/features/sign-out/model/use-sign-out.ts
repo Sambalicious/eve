@@ -34,7 +34,7 @@ export function useSignOut() {
     onSuccess: leaveDashboard,
     onError: (error) => {
       if (isUnauthorizedError(error)) return leaveDashboard()
-      toast.add({ title: SIGN_OUT_FAILED, type: "error", priority: "high" })
+      toast.error(SIGN_OUT_FAILED)
     },
   })
 

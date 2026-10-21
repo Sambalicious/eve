@@ -128,6 +128,420 @@ html.session-pending [data-landing-root] {
   }
 }
 
+/* ── Persuade layer (design-spec r3 P6, landing only) ─────────── */
+/* Tokens live on the landing root, never on :root, so nothing reaches the
+   app. Azure (--persuade-accent) is for graphics only: never text, a link or
+   a control. Cobalt here also marks illustration strokes, the Stops discs
+   and the headline's second line. */
+.landing-root {
+  --persuade-accent: oklch(0.62 0.15 245);
+  --persuade-ink: oklch(0.44 0.17 265);
+  --persuade-tint: oklch(0.972 0.014 262);
+  --persuade-tint-strong: oklch(0.93 0.04 262);
+  --illo-fill: oklch(0.955 0.022 262);
+  --illo-fill-2: oklch(0.93 0.04 262);
+  --illo-stroke: var(--primary);
+  --illo-accent: var(--persuade-accent);
+  --illo-paper: var(--popover);
+  /* Radial strengths. The spec's 14% / 12% put --persuade-ink at 6.2:1 at
+     the field peak; these keep both headline lines at 7:1 or more there
+     (illustrations.feature, OPEN-FE-B2). */
+  --hero-field-a: 4%;
+  --hero-field-b: 5%;
+}
+.dark .landing-root {
+  --persuade-accent: oklch(0.75 0.11 240);
+  --persuade-ink: oklch(0.8 0.09 245);
+  --persuade-tint: oklch(0.2 0.02 262);
+  --persuade-tint-strong: oklch(0.27 0.06 262);
+  --illo-fill: oklch(0.27 0.06 262);
+  --illo-fill-2: oklch(0.32 0.08 262);
+  --hero-field-a: 20%;
+  --hero-field-b: 16%;
+}
+.landing-root .landing-h1 {
+  font-size: clamp(40px, 5.2vw + 12px, 76px);
+  line-height: 1;
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+}
+.landing-root .landing-h1-ink {
+  display: block;
+  color: var(--persuade-ink);
+}
+.landing-root .landing-h2 {
+  font-size: clamp(28px, 2.2vw + 14px, 44px);
+  line-height: 1.08;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+.landing-root .landing-h3 {
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+/* Hero field: two radials (cobalt, azure) over a tint that fades to the
+   background. Static: never animates, no blur, no image. It starts behind the
+   translucent header and peaks left and right of the centred text column. */
+.landing-hero {
+  position: relative;
+  isolation: isolate;
+}
+.landing-hero::before {
+  content: "";
+  position: absolute;
+  inset: -56px 0 auto 0;
+  height: min(980px, 120%);
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(60% 50% at 18% 22%, color-mix(in oklch, var(--primary) var(--hero-field-a), transparent), transparent 70%),
+    radial-gradient(50% 45% at 85% 30%, color-mix(in oklch, var(--persuade-accent) var(--hero-field-b), transparent), transparent 70%),
+    linear-gradient(to bottom, var(--persuade-tint) 0%, var(--background) 92%);
+}
+@media (max-width: 399px) {
+  .landing-hero::before {
+    background:
+      radial-gradient(60% 40% at 10% 15%, color-mix(in oklch, var(--primary) var(--hero-field-a), transparent), transparent 70%),
+      radial-gradient(50% 35% at 90% 25%, color-mix(in oklch, var(--persuade-accent) var(--hero-field-b), transparent), transparent 70%),
+      linear-gradient(to bottom, var(--persuade-tint) 0%, var(--background) 92%);
+  }
+}
+@media (max-height: 479px) {
+  .landing-hero::before {
+    height: min(100dvh, 120%);
+  }
+}
+
+/* Section grounds: field, white (frame, Steps), tint (Stops), white (Limits),
+   tint with a faint azure echo (Access), white (footer). A ground change is
+   the divider, so the ledger rule is dropped there; rules stay inside lists
+   and between same-ground neighbours. */
+.landing-section[data-ground="tint"] {
+  background: var(--persuade-tint);
+}
+#access.landing-section[data-ground="tint"] {
+  background:
+    radial-gradient(45% 60% at 92% 100%, color-mix(in oklch, var(--persuade-accent) 8%, transparent), transparent 70%),
+    var(--persuade-tint);
+}
+.landing-section[data-ground="tint"] > .landing-ruled::before, .landing-section[data-ground="tint"] + .landing-section > .landing-ruled::before {
+  display: none;
+}
+.landing-main:has(> .landing-section[data-ground="tint"]:last-child) + .landing-footer .landing-ruled::before {
+  display: none;
+}
+@media (min-width: 768px) {
+  .landing-section[data-ground="tint"] {
+    padding-block: 64px;
+  }
+}
+@media (min-width: 1024px) {
+  .landing-section[data-ground="tint"] {
+    padding-block: 96px;
+  }
+}
+/* Stops reason icons: cobalt in a 32px tinted disc, aligned to the text. */
+.landing-stop-disc {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: var(--persuade-tint-strong);
+  color: var(--primary);
+}
+.landing-stop-disc svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ── Illustrations (design-spec r3 Illustration system) ───────── */
+/* Cobalt duotone from tokens only, so dark mode and forced colours swap them.
+   Paint classes: f (--illo-fill), f2 (--illo-fill-2), p (paper fill),
+   s (stroke), sa (accent stroke), sf (stroke-colour fill), af (accent fill),
+   pf (paper fill, no stroke), sp (paper stroke), a20 (accent at 20%), o5. */
+.illo {
+  display: block;
+  pointer-events: none;
+}
+.illo svg,
+.hero-envelope {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.illo .f { fill: var(--illo-fill); }
+.illo .f2, .hero-frags .f2 { fill: var(--illo-fill-2); }
+.illo .track { fill: none; stroke: var(--illo-fill-2); }
+.illo .p, .hero-frags .p { fill: var(--illo-paper); }
+.illo .s, .hero-frags .s { stroke: var(--illo-stroke); }
+.illo .sa { stroke: var(--illo-accent); }
+.illo .sf { fill: var(--illo-stroke); }
+.illo .af, .hero-frags .af { fill: var(--illo-accent); }
+.illo .pf { fill: var(--illo-paper); }
+.illo .sp { stroke: var(--illo-paper); }
+.illo .a20 { fill: color-mix(in oklch, var(--illo-accent) 20%, transparent); }
+.illo .o5 { opacity: 0.5; }
+/* On a tinted ground the pale blob becomes paper so it still separates. */
+[data-ground="tint"] .illo .blob { fill: color-mix(in oklch, var(--illo-paper) 70%, transparent); }
+
+/* Step spots: 56 left of the text at < 768, 72 above the title at 768, 96 atop
+   each ruled column at 1024 and up. (.landing-steps > raises specificity over
+   the r1 step rules later in this file.) */
+.landing-steps > .landing-step {
+  grid-template-columns: 56px minmax(0, 1fr);
+  column-gap: 16px;
+  row-gap: 4px;
+}
+.landing-steps > .landing-step > .illo-step {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  width: 56px;
+}
+.landing-steps > .landing-step > .landing-step-number { grid-column: 2; grid-row: 1; }
+.landing-steps > .landing-step > div:not(.illo) { grid-column: 2; grid-row: 2; min-width: 0; overflow-wrap: anywhere; }
+@media (min-width: 768px) {
+  .landing-steps > .landing-step {
+    column-gap: 0;
+    row-gap: 0;
+  }
+  .landing-steps > .landing-step > .illo-step {
+    grid-column: 2;
+    grid-row: 1;
+    width: 72px;
+    margin-bottom: 12px;
+  }
+  .landing-steps > .landing-step > .landing-step-number { grid-column: 1; grid-row: 2; }
+}
+@media (min-width: 1024px) {
+  .landing-steps > .landing-step {
+    grid-template-columns: none;
+    row-gap: 16px;
+  }
+  .landing-steps > .landing-step > .illo-step,
+  .landing-steps > .landing-step > .landing-step-number,
+  .landing-steps > .landing-step > div:not(.illo) {
+    grid-column: auto;
+    grid-row: auto;
+  }
+  .landing-steps > .landing-step > .illo-step {
+    width: 96px;
+    margin-bottom: 8px;
+  }
+}
+
+/* Stops art: between intro and list below 1024, right column at 1024. */
+.landing-stops-art {
+  margin-top: 24px;
+  width: min(240px, 100%);
+}
+.landing-limits-art {
+  margin-top: 24px;
+  width: min(240px, 100%);
+}
+@media (min-width: 768px) {
+  .landing-stops-art,
+  .landing-limits-art {
+    width: 280px;
+  }
+}
+@media (min-width: 1024px) {
+  .landing-stops-wrap {
+    display: grid;
+    grid-template-columns: minmax(0, 640px) 1fr;
+    column-gap: 64px;
+  }
+  .landing-stops-wrap > :not(.landing-stops-head, .landing-stops-art) {
+    grid-column: 1 / -1;
+  }
+  .landing-stops-art {
+    margin-top: 0;
+    width: 320px;
+    justify-self: end;
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .landing-limits-art {
+    margin-top: 32px;
+    width: 320px;
+  }
+}
+
+/* ── Hero fragments (I-HERO layer 2) ─────────────────────────── */
+/* Positioned against the frame; never over its body text. Layers: outer
+   (parallax), drift, card (entrance). Decorative: no pointer events. */
+.hf-stage {
+  position: relative;
+}
+.hero-frags {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.hero-frag {
+  --depth: 0;
+  position: absolute;
+  display: none;
+  transform: translate3d(0, calc(var(--parallax, 0) * 1px), 0);
+}
+/* Positions keep every fragment off the frame body's text and off the
+   strip's "Example" label: below 1280 they sit in the gap above the frame or
+   break out of its bottom padding; from 1280 F1 and F2 hang outside the
+   frame's side edges, overlapping only its padding. */
+.hero-frag-1 { --depth: -0.06; left: -152px; top: 72px; }
+.hero-frag-2 { --depth: -0.1; right: 96px; top: -46px; }
+.hero-frag-3 { --depth: -0.04; left: 24px; bottom: -40px; }
+.hero-frag-4 { --depth: -0.12; right: 24px; top: -50px; width: 60px; height: 46px; }
+.hero-frag-card {
+  transform-origin: var(--frag-origin, center);
+}
+.hero-frag-1 .hero-frag-card { --frag-origin: right center; rotate: -2deg; }
+.hero-frag-2 .hero-frag-card { --frag-origin: left center; rotate: 2deg; }
+.hero-frag-3 .hero-frag-card { --frag-origin: right center; rotate: -6deg; }
+.hero-frag-4 .hero-frag-card { --frag-origin: bottom center; width: 100%; height: 100%; }
+.hero-chip {
+  display: inline-flex;
+  max-width: 200px;
+  height: 44px;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 14px;
+  border-radius: 10px;
+  background: var(--popover);
+  box-shadow: 0 0 0 1px var(--border), var(--shadow-overlay);
+  color: var(--foreground);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.hero-chip-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hero-chip-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.hero-chip-success { color: var(--success-text); }
+.hero-chip-meter { fill: var(--illo-stroke); }
+.hero-stamp {
+  height: 56px;
+  border-radius: 12px;
+  background: var(--success-muted);
+  box-shadow: inset 0 0 0 1px transparent, var(--shadow-overlay);
+  outline: 1.5px dashed var(--success);
+  outline-offset: -5px;
+  color: var(--success-text);
+  font-weight: 600;
+}
+.hero-stamp .hero-chip-icon { width: 18px; height: 18px; }
+
+/* Visible set: F2 and F4 everywhere; F3 from 768; F1 from 1280, where the
+   frame has room beside it (spec: hidden where it would cross the viewport
+   edge). None on short landscape phones. */
+.hero-frag-2,
+.hero-frag-4 { display: block; }
+@media (max-width: 767px) {
+  .hero-frag-2 { right: auto; left: 16px; top: -40px; }
+  .hero-frag-2 .hero-chip { height: 34px; max-width: 160px; padding-inline: 10px; font-size: 12px; }
+  .hero-frag-4 { right: 16px; top: -40px; width: 44px; height: 34px; }
+}
+@media (min-width: 768px) {
+  .hero-frag-3 { display: block; }
+  .hero-frag-2 .hero-chip { height: 40px; }
+  .hero-frag-3 .hero-chip { height: 48px; }
+}
+@media (min-width: 1280px) {
+  .hero-frag-1 { display: block; }
+  .hero-frag-2 { right: -156px; top: 168px; }
+  .hero-frag-2 .hero-chip,
+  .hero-frag-1 .hero-chip { height: 44px; }
+  .hero-frag-3 .hero-chip { height: 56px; }
+  .hero-frag-4 { right: 40px; top: -40px; width: 72px; height: 56px; }
+}
+@media (max-height: 479px) {
+  .hero-frag { display: none !important; }
+}
+
+/* Idle drift: CSS only, transform only, out of phase. Runs while the hook sets
+   data-drift="on"; pauses off-screen, hidden or hovered; the layer hint is
+   present only while the hero is visible and drifting. */
+@keyframes hero-drift {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, calc(var(--amp) * -1), 0); }
+}
+@keyframes hero-drift-tilt {
+  from { transform: translate3d(0, 0, 0) rotate(-0.6deg); }
+  to { transform: translate3d(0, calc(var(--amp) * -1), 0) rotate(0.6deg); }
+}
+.hero-frag-1 .hero-frag-drift { --amp: var(--drift-amplitude-1); --period: var(--drift-period-1); --phase: -1.2s; }
+.hero-frag-2 .hero-frag-drift { --amp: var(--drift-amplitude-2); --period: var(--drift-period-2); --phase: -3.4s; }
+.hero-frag-3 .hero-frag-drift { --amp: var(--drift-amplitude-3); --period: var(--drift-period-3); --phase: -0.6s; }
+.hero-frag-4 .hero-frag-drift { --amp: var(--drift-amplitude-4); --period: var(--drift-period-4); --phase: -5s; }
+.landing-hero[data-drift="on"] .hero-frag-drift {
+  animation: hero-drift var(--period) ease-in-out var(--phase) infinite alternate;
+}
+.landing-hero[data-drift="on"] .hero-frag-3 .hero-frag-drift {
+  animation-name: hero-drift-tilt;
+}
+.landing-hero[data-drift-paused] .hero-frag-drift {
+  animation-play-state: paused;
+}
+.landing-hero[data-drift="on"][data-hero-visible]:not([data-drift-paused]) .hero-frag-drift {
+  will-change: transform;
+}
+
+/* Parallax: scroll-linked, transform only, on the outer layer. Native where
+   supported; otherwise the hook writes --hero-scroll (px) on the hero only. */
+.hero-frag {
+  --parallax: max(-24, min(24, calc(var(--depth) * min(var(--hero-scroll, 0), 200))));
+}
+@supports (animation-timeline: scroll()) {
+  @keyframes hero-parallax {
+    from { transform: translate3d(0, 0, 0); }
+    to { transform: translate3d(0, calc(var(--depth) * 200px), 0); }
+  }
+  html.motion-ok .hero-frag {
+    animation: hero-parallax linear both;
+    animation-timeline: scroll(root);
+    animation-range: 0 200px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-frag,
+  .hero-frag-drift,
+  .hero-frag-card {
+    animation: none !important;
+    transform: none !important;
+    will-change: auto !important;
+  }
+  .hero-frag-1 .hero-frag-card { rotate: -2deg; }
+}
+@media (forced-colors: active) {
+  .illo svg *,
+  .hero-envelope * {
+    forced-color-adjust: auto;
+  }
+  .illo .f, .illo .f2, .illo .p, .illo .pf, .illo .af, .illo .sf, .illo .a20, .hero-frags .p, .hero-frags .af {
+    fill: Canvas;
+  }
+  .illo .s, .illo .sa, .illo .sp, .illo .track, .illo .f2, .illo .f, .illo .p, .hero-frags .s {
+    stroke: CanvasText;
+  }
+  .hero-chip { border: 1px solid CanvasText; box-shadow: none; }
+}
+@media print {
+  .hero-frag-card { opacity: 1 !important; transform: none !important; }
+}
+
 /* ── Links and focus (design-spec r1 6) ───────────────────────── */
 .landing-link:focus-visible,
 .landing-skip:focus-visible {
@@ -248,7 +662,8 @@ html.session-pending [data-landing-root] {
   text-align: center;
 }
 .hero-demo {
-  margin-top: 40px;
+  /* r3: room above the frame for the fragments that sit over its top edge. */
+  margin-top: 56px;
 }
 @media (min-width: 768px) {
   .landing-hero {
@@ -274,12 +689,12 @@ html.session-pending [data-landing-root] {
     margin-top: 12px;
   }
   .hero-demo {
-    margin-top: 48px;
+    margin-top: 72px;
   }
 }
 @media (min-width: 1024px) {
   .landing-hero {
-    padding-top: 88px;
+    padding-top: 96px;
     padding-bottom: 96px;
   }
   .landing-subhead {
@@ -293,7 +708,7 @@ html.session-pending [data-landing-root] {
     margin-top: 16px;
   }
   .hero-demo {
-    margin-top: 56px;
+    margin-top: 72px;
   }
 }
 @media (hover: hover) and (pointer: fine) {
@@ -491,6 +906,9 @@ html.session-pending [data-landing-root] {
 html.motion-ok .hf[data-motion="armed"] [data-a] {
   opacity: 0;
 }
+html.motion-ok .hf-stage:has(> .hf[data-motion="armed"]) .hero-frag-card {
+  opacity: 0;
+}
 html.motion-ok .hf[data-motion="armed"] [data-a="status-prev"] {
   opacity: 1;
 }
@@ -529,9 +947,16 @@ html.motion-ok .hf[data-motion="armed"] [data-a="status-prev"] {
 }
 .landing-stop {
   display: flex;
+  align-items: flex-start;
   gap: 12px;
   border-top: 1px solid var(--border);
   padding-block: 14px;
+}
+/* The reason's first line sits on the disc's centre line (disc top + 6px). */
+.landing-stop > .landing-small {
+  min-width: 0;
+  padding-top: 6px;
+  overflow-wrap: anywhere;
 }
 .landing-stops-close {
   margin-top: 24px;
@@ -556,13 +981,13 @@ html.motion-ok .hf[data-motion="armed"] [data-a="status-prev"] {
 .landing-limit dd {
   color: var(--muted-foreground);
 }
+.landing-limit > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 @media (min-width: 768px) {
   .landing-steps {
     margin-top: 32px;
-  }
-  .landing-step {
-    grid-template-columns: 56px minmax(0, 1fr);
-    gap: 0;
   }
   .landing-stops {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -721,6 +1146,13 @@ html.motion-ok.motion-ready [data-reveal]:not([data-revealed]) .reveal-item {
   }
 }
 @media (prefers-contrast: more) {
+  .landing-root {
+    --persuade-tint: oklch(0.95 0.02 262);
+    --illo-fill-2: oklch(0.88 0.06 262);
+  }
+  .landing-section[data-ground="tint"] > .landing-ruled::before, .landing-section[data-ground="tint"] + .landing-section > .landing-ruled::before {
+    display: block;
+  }
   .hf-strip {
     background: var(--background);
   }
@@ -735,6 +1167,20 @@ html.motion-ok.motion-ready [data-reveal]:not([data-revealed]) .reveal-item {
   .hf,
   .hf-mail {
     outline: 1px solid CanvasText;
+  }
+  .landing-hero::before, #access.landing-section[data-ground="tint"]::before {
+    display: none;
+  }
+  .landing-section[data-ground="tint"] {
+    background: Canvas;
+  }
+  .landing-section[data-ground="tint"] > .landing-ruled::before, .landing-section[data-ground="tint"] + .landing-section > .landing-ruled::before, .landing-main:has(> .landing-section[data-ground="tint"]:last-child) + .landing-footer .landing-ruled::before {
+    display: block;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .landing-hero::before {
+    display: none;
   }
 }
 @media print {
@@ -751,25 +1197,41 @@ html.motion-ok.motion-ready [data-reveal]:not([data-revealed]) .reveal-item {
   }
 }
 
-/* ── Request access dialog (design-spec r2 S2 motion) ─────────── */
-/* Every state composes its scale with the same translate, so only scale and
-   opacity animate. The body scrolls inside the capped panel (overlay-body). */
-.request-dialog {
-  max-height: calc(100dvh - 32px);
+/* ── Request access dialog (design-spec r3 S2, Toasts > Containing block) ── */
+/* Grid centring: the fixed viewport centres the popup, so the popup has no
+   transform at rest and the in-dialog toaster (position: fixed) is placed
+   against the viewport. Only enter and exit scale it. Below 640px, and on
+   short viewports, the popup is top-anchored. The body scrolls inside the
+   capped panel (overlay-body); while a dialog toast shows the cap shrinks by
+   the toast's height so Send request is never under it. */
+.request-dialog-viewport {
+  display: grid;
+  place-items: center;
+  padding: 16px;
   overflow: hidden;
-  transform: translate(-50%, -50%) scale(1);
+  pointer-events: none;
+}
+.request-dialog {
+  --dialog-toast-reserve: 0px;
+  pointer-events: auto;
+  max-height: calc(100dvh - 32px - var(--dialog-toast-reserve));
+  overflow: hidden;
+  transform: none;
   transition:
     opacity var(--duration-dialog-in) var(--ease-standard),
     transform var(--duration-dialog-in) var(--ease-standard);
   transform-origin: center;
 }
+.request-dialog:has(.request-toaster [data-sonner-toast]:not([data-removed="true"])) {
+  --dialog-toast-reserve: calc(var(--front-toast-height, 64px) + 16px);
+}
 .request-dialog[data-starting-style] {
   opacity: 0;
-  transform: translate(-50%, -50%) scale(0.97);
+  transform: scale(0.97);
 }
 .request-dialog[data-ending-style] {
   opacity: 0;
-  transform: translate(-50%, -50%) scale(0.98);
+  transform: scale(0.98);
   transition-duration: var(--duration-dialog-out);
 }
 .request-dialog-backdrop {
@@ -783,29 +1245,36 @@ html.motion-ok.motion-ready [data-reveal]:not([data-revealed]) .reveal-item {
   transition-duration: var(--duration-dialog-out);
 }
 @media (max-width: 639px) {
+  .request-dialog-viewport {
+    align-items: start;
+    padding-top: max(16px, env(safe-area-inset-top));
+  }
   .request-dialog {
-    top: max(16px, env(safe-area-inset-top));
-    transform: translate(-50%, 0) scale(1);
-  }
-  .request-dialog[data-starting-style] {
-    transform: translate(-50%, 0) scale(0.97);
-  }
-  .request-dialog[data-ending-style] {
-    transform: translate(-50%, 0) scale(0.98);
+    transform-origin: top center;
   }
 }
 @media (max-height: 479px) {
+  .request-dialog-viewport {
+    align-items: start;
+    padding-top: 8px;
+  }
   .request-dialog {
-    top: 8px;
-    transform: translate(-50%, 0);
-    max-height: calc(100dvh - 16px);
+    max-height: calc(100dvh - 16px - var(--dialog-toast-reserve));
   }
-  .request-dialog[data-starting-style] {
-    transform: translate(-50%, 0) scale(0.97);
-  }
-  .request-dialog[data-ending-style] {
-    transform: translate(-50%, 0) scale(0.98);
-  }
+}
+/* The dialog's toaster sits above the popup content; it enters in 200ms and
+   exits in 150ms (matches the dialog), transform and opacity only. */
+.request-toaster[data-sonner-toaster] {
+  z-index: 1;
+}
+.request-toaster [data-sonner-toast] {
+  transition:
+    transform var(--duration-toast-in) var(--ease-standard),
+    opacity var(--duration-toast-in) var(--ease-standard),
+    height var(--duration-toast-in) var(--ease-standard);
+}
+.request-toaster [data-sonner-toast][data-removed="true"] {
+  transition-duration: var(--duration-toast-out);
 }
 .request-swap {
   transition: opacity var(--duration-fast) var(--ease-standard);
@@ -816,6 +1285,10 @@ html.motion-ok.motion-ready [data-reveal]:not([data-revealed]) .reveal-item {
   .request-swap {
     transition: none;
   }
+}
+/* A frozen skeleton (failed load) never pulses. */
+.request-skeleton[data-frozen] * {
+  animation: none;
 }
 @media (forced-colors: active) {
   .request-dialog {

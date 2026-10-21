@@ -31,7 +31,7 @@ export function useSaveDraft({ onSaved }: { onSaved: () => void }) {
     onError: (error) => {
       if (hasErrorCode(error, "resume_drafting_in_progress")) {
         const filename = queryClient.getQueryData<CareerProfile>(careerProfileQueryKey)?.drafting?.filename ?? null
-        toast.add({ title: careerProfileCopy.stillDrafting(filename), type: "error", priority: "high" })
+        toast.error(careerProfileCopy.stillDrafting(filename))
         void queryClient.invalidateQueries({ queryKey: careerProfileQueryKey })
         return
       }

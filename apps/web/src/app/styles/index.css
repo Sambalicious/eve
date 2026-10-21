@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "./landing.css";
+@import "./toast.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -28,6 +29,9 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-muted: var(--destructive-muted);
+  --color-success-muted: var(--success-muted);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
@@ -76,16 +80,21 @@
   --muted-foreground: oklch(0.5 0.014 258);
   --accent: oklch(0.955 0.006 255);
   --accent-foreground: oklch(0.22 0.012 260);
-  --destructive: oklch(0.56 0.2 25);
-  --success: oklch(0.6 0.13 158);
-  --success-foreground: oklch(0.99 0.004 260);
+  /* Status success and danger: GitHub Primer (design-spec.r3 P7, approved
+     2026-10-21). Fills carry white text; --*-text is the AA text shade. */
+  --destructive: oklch(0.552 0.205 24.5);
+  --destructive-foreground: oklch(1 0 0);
+  --destructive-muted: oklch(0.955 0.022 24.4);
+  --success: oklch(0.552 0.145 148.2);
+  --success-foreground: oklch(1 0 0);
+  --success-muted: oklch(0.957 0.049 151.6);
   --warning: oklch(0.74 0.14 75);
   --warning-foreground: oklch(0.2 0.012 260);
   --info: oklch(0.55 0.15 245);
   --info-foreground: oklch(0.99 0.004 260);
-  --success-text: oklch(0.46 0.11 158);
+  --success-text: oklch(0.524 0.14 148);
   --warning-text: oklch(0.5 0.12 65);
-  --destructive-text: oklch(0.5 0.19 25);
+  --destructive-text: oklch(0.557 0.206 24.6);
   --info-text: oklch(0.46 0.15 245);
   --border: oklch(0.92 0.005 255);
   --input: oklch(0.89 0.006 255);
@@ -117,6 +126,17 @@
   --duration-reveal: 280ms;
   --duration-dialog-in: 200ms;
   --duration-dialog-out: 150ms;
+  --duration-fragment-in: 320ms;
+  --duration-toast-in: 200ms;
+  --duration-toast-out: 150ms;
+  --drift-amplitude-1: 6px;
+  --drift-amplitude-2: 5px;
+  --drift-amplitude-3: 4px;
+  --drift-amplitude-4: 8px;
+  --drift-period-1: 7s;
+  --drift-period-2: 8.5s;
+  --drift-period-3: 6s;
+  --drift-period-4: 9.5s;
   --distance-reveal: 12px;
   --stagger-reveal: 60ms;
   --stagger-hero: 70ms;
@@ -137,16 +157,19 @@
   --muted-foreground: oklch(0.71 0.012 258);
   --accent: oklch(0.26 0.01 260);
   --accent-foreground: oklch(0.95 0.004 255);
-  --destructive: oklch(0.69 0.17 25);
-  --success: oklch(0.75 0.13 158);
-  --success-foreground: oklch(0.18 0.01 260);
+  --destructive: oklch(0.586 0.201 26.8);
+  --destructive-foreground: oklch(1 0 0);
+  --destructive-muted: color-mix(in srgb, var(--destructive) 15%, var(--popover));
+  --success: oklch(0.546 0.147 146.3);
+  --success-foreground: oklch(1 0 0);
+  --success-muted: color-mix(in srgb, var(--success) 15%, var(--popover));
   --warning: oklch(0.8 0.13 80);
   --warning-foreground: oklch(0.18 0.01 260);
   --info: oklch(0.72 0.12 245);
   --info-foreground: oklch(0.18 0.01 260);
-  --success-text: var(--success);
+  --success-text: oklch(0.695 0.181 145.6);
   --warning-text: var(--warning);
-  --destructive-text: var(--destructive);
+  --destructive-text: oklch(0.665 0.205 27);
   --info-text: var(--info);
   --border: oklch(0.95 0.01 255 / 9%);
   --input: oklch(0.95 0.01 255 / 15%);

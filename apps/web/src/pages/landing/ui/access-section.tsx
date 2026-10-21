@@ -20,7 +20,7 @@ interface AccessSectionProps {
  */
 export function AccessSection({ signedIn, requestAccess }: AccessSectionProps) {
   return (
-    <section id="access" aria-labelledby="access-title" data-reveal="access" className="landing-section">
+    <section id="access" aria-labelledby="access-title" data-reveal="access" data-ground="tint" className="landing-section">
       <div className="landing-container landing-ruled">
         <div className="landing-access reveal-item" style={i(0)}>
           <h2 id="access-title" tabIndex={-1} className="landing-h2 landing-focus-target">

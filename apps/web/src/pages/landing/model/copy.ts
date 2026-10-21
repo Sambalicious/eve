@@ -29,12 +29,16 @@ export const landingCopy = {
   },
   hero: {
     headline: "Applies for you. Asks instead of guessing.",
+    /** The same headline split at its sentence boundary for the two-tone h1 (design-spec r3 S1 change 2). */
+    headlineLines: ["Applies for you.", "Asks instead of guessing."] as const,
     subhead:
       "Eve finds roles you can be hired for and writes resumes from your record. At most five applications a day.",
     cta: "Sign in",
     ctaDashboard: "Open dashboard",
     accessLink: "How access works",
     note: "Access is by invite only. There is no sign-up.",
+    /** r3 `landing.hero.fragment_eligibility` (F1 chip, aria-hidden). F2 and F3 render from frame.matchBadge and frame.statusConfirmed. */
+    fragmentEligibility: "Passes Eligibility",
   },
   frame: {
     label: "Example. Made-up company and role.",
@@ -151,5 +155,7 @@ export const landingCopy = {
     closeLabel: "Close",
     errorLoad: "The request form couldn't load.",
     retry: "Try again",
+    /** r3 `landing.request.toast_region_label`: the dialog toaster's name. */
+    toastRegionLabel: "Problems sending",
   },
 } as const

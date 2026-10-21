@@ -169,8 +169,8 @@ describe("landing structure (page-structure.feature, a11y-keyboard.feature)", ()
     expect(frame).toHaveAttribute("aria-hidden", "true")
     expect(frame).toHaveAttribute("inert")
     expect(screen.getByText(/^Example with a made-up company\./)).toHaveClass("sr-only")
-    // The only live region is the app-wide toast viewport; the page adds none (AC 6.3).
-    expect([...document.querySelectorAll("[aria-live]")].map((el) => el.getAttribute("data-slot"))).toEqual(["toast-viewport"])
+    // The only live region is the app toaster (design-spec r3: Sonner, app.toast.region_label); the page adds none (AC 6.3).
+    expect([...document.querySelectorAll("[aria-live]")].map((el) => el.getAttribute("aria-label"))).toEqual(["Messages"])
   })
 
   it("without motion the frame rests on its end state, Replay is hidden and nothing is hidden by a reveal", async () => {
@@ -180,5 +180,35 @@ describe("landing structure (page-structure.feature, a11y-keyboard.feature)", ()
     expect(replay).toHaveAttribute("hidden")
     expect(replay).not.toBeVisible()
     expect(document.documentElement).not.toHaveClass("motion-ready")
+  })
+
+  // design-spec r3 S1 changes 1 to 6 (page-structure.feature r2).
+  it("the headline's second line is a separate ink span and the accessible name is unchanged", async () => {
+    await openLanding()
+    const h1 = screen.getByRole("heading", { level: 1 })
+    expect(h1).toHaveAccessibleName(HEADLINE)
+    expect(h1.textContent).toBe(HEADLINE)
+    expect(h1.querySelector(".landing-h1-ink")).toHaveTextContent("Asks instead of guessing.")
+  })
+
+  it("grounds run hero field, white, tint (Stops), white (Limits), tint (Access)", async () => {
+    await openLanding()
+    expect(document.querySelector("[data-landing-root]")).toHaveClass("landing-root")
+    const ground = (name: string) => screen.getByRole("region", { name }).getAttribute("data-ground")
+    expect(ground("How Eve works")).toBeNull()
+    expect(ground("When Eve stops and asks")).toBe("tint")
+    expect(ground("Limits you control")).toBeNull()
+    expect(ground("How access works")).toBe("tint")
+  })
+
+  it("each of the nine Stops icons sits in a disc, hidden from assistive tech", async () => {
+    await openLanding()
+    const stops = screen.getByRole("region", { name: "When Eve stops and asks" })
+    const discs = stops.querySelectorAll(".landing-stop-disc")
+    expect(discs).toHaveLength(9)
+    discs.forEach((disc) => {
+      expect(disc).toHaveAttribute("aria-hidden", "true")
+      expect(disc.querySelector("svg")).not.toBeNull()
+    })
   })
 })

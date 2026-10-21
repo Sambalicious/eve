@@ -3,6 +3,7 @@ import { useCallback, useRef } from "react"
 import { PublicHeader } from "@/components/public-header"
 import { landingCopy } from "../model/copy"
 import { revealThrough } from "../model/reveal"
+import { useFragmentDrift } from "../model/use-fragment-drift"
 import { useHeroPlayer } from "../model/use-hero-player"
 import { useSectionReveal } from "../model/use-section-reveal"
 import { AccessSection } from "./access-section"
@@ -36,7 +37,9 @@ export function LandingContent({ signedIn }: LandingContentProps) {
   const rootRef = useRef<HTMLDivElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
   const demoRef = useRef<HTMLDivElement>(null)
+  const heroRef = useRef<HTMLElement>(null)
   const { replayHidden, replay } = useHeroPlayer({ frameRef, demoRef })
+  useFragmentDrift({ heroRef, frameRef, demoRef })
   useSectionReveal(rootRef)
 
   const jumpToAccess = useCallback((event: React.MouseEvent<HTMLAnchorElement>) => {
@@ -51,13 +54,14 @@ export function LandingContent({ signedIn }: LandingContentProps) {
   }, [])
 
   return (
-    <div ref={rootRef} data-landing-root className="landing min-h-svh bg-background text-foreground">
+    <div ref={rootRef} data-landing-root className="landing landing-root min-h-svh bg-background text-foreground">
       <a href="#main" className="landing-skip">
         {landingCopy.skip.link}
       </a>
       <PublicHeader labels={headerLabels} cta={signedIn ? "dashboard" : "sign-in"} onAccessLink={jumpToAccess} />
       <main id="main" tabIndex={-1} className="landing-main">
         <Hero
+          heroRef={heroRef}
           signedIn={signedIn}
           onAccessLink={jumpToAccess}
           frame={<HeroFrame frameRef={frameRef} demoRef={demoRef} replayHidden={replayHidden} onReplay={replay} />}

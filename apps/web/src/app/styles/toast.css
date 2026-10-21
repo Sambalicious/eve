@@ -1,0 +1,113 @@
+/* Toasts (shared/ui/toast.tsx, design-spec.r3 Interaction patterns > Toasts).
+   Sonner positions and stacks; EveToast is headless, so these rules own the
+   look. A popover surface with a tone edge and tone icon, never filled. */
+
+.eve-toaster {
+  --width: 356px;
+  font-family: var(--font-sans);
+}
+/* The app toaster sits under any modal scrim (z-50), never over it. The
+   class plus attribute outranks Sonner's injected [data-sonner-toaster]. */
+.eve-app-toaster[data-sonner-toaster] {
+  z-index: 60;
+}
+body:has([role="dialog"][data-open], [role="alertdialog"][data-open]) .eve-app-toaster[data-sonner-toaster] {
+  z-index: 40;
+}
+/* Sonner's narrow layout starts at max-width 600px; the spec keeps the app
+   toaster bottom right at exactly 600px. */
+@media (width: 600px) {
+  .eve-app-toaster[data-sonner-toaster][data-x-position="right"] {
+    left: auto;
+    right: var(--offset-right);
+    bottom: var(--offset-bottom);
+    width: var(--width);
+  }
+  .eve-app-toaster[data-sonner-toaster] [data-sonner-toast] {
+    left: auto;
+    right: 0;
+    width: var(--width);
+  }
+}
+
+.eve-toast {
+  --tone: var(--destructive);
+  --tone-text: var(--destructive-text);
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  column-gap: 10px;
+  align-items: start;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 8px 10px 14px;
+  border-radius: 12px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow:
+    inset 3px 0 0 var(--tone),
+    0 0 0 1px var(--border),
+    var(--shadow-overlay);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.eve-toast[data-tone="success"] {
+  --tone: var(--success);
+  --tone-text: var(--success-text);
+}
+.eve-toast[data-tone="warning"] {
+  --tone: var(--warning);
+  --tone-text: var(--warning-text);
+}
+.eve-toast[data-tone="info"] {
+  --tone: var(--info);
+  --tone-text: var(--info-text);
+}
+[dir="rtl"] .eve-toast {
+  box-shadow:
+    inset -3px 0 0 var(--tone),
+    0 0 0 1px var(--border),
+    var(--shadow-overlay);
+}
+.eve-toast-icon {
+  width: 16px;
+  height: 16px;
+  margin-top: 6px;
+  color: var(--tone-text);
+}
+.eve-toast-text {
+  margin: 4px 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.eve-toast-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+/* The action drops under the text when the row can't hold it (narrow
+   toasts with both an action and a close control). */
+@media (max-width: 399px) {
+  .eve-toast:has(.eve-toast-actions > :nth-child(2)) .eve-toast-actions {
+    grid-column: 2 / -1;
+    justify-content: flex-end;
+  }
+}
+
+/* Reduced motion: no transform, opacity only (Sonner already drops its
+   transitions; this guards the opacity fade at 100ms). */
+@media (prefers-reduced-motion: reduce) {
+  .eve-toaster [data-sonner-toast] {
+    transform: none !important;
+    transition: opacity 100ms linear !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .eve-toast {
+    border: 1px solid CanvasText;
+    border-inline-start: 3px solid Highlight;
+    box-shadow: none;
+  }
+}
