@@ -89,7 +89,17 @@ export async function prepareSamples(csrfToken: string): Promise<PrepareSamplesR
 export async function fetchFormAnswers(id: string): Promise<FormAnswers> {
   const response = await apiRequest(formAnswersPath(enc(id)))
   const body = formAnswersResponseSchema.parse(await response.json())
-  return { available: body.available, answers: body.answers }
+  return {
+    available: body.available,
+    answers: body.answers.map((a) => ({
+      question: a.question,
+      source: a.source,
+      value: a.value,
+      redacted: a.redacted,
+      blockedReason: a.blockedReason,
+      manualOnly: a.manualOnly === true,
+    })),
+  }
 }
 
 export async function approveSample(id: string, csrfToken: string): Promise<SampleResult> {

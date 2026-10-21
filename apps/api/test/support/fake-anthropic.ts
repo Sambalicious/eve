@@ -22,6 +22,8 @@ export class FakeAnthropic {
   private replies: Reply[] = []
   private hanging: (() => void)[] = []
   private held: (() => void)[] = []
+  /** Runs before each reply, after the request is recorded (lets a test change state mid-call). */
+  onRequest: (() => Promise<void>) | null = null
 
   constructor(private readonly server: SetupServer) {}
 
@@ -30,6 +32,7 @@ export class FakeAnthropic {
       http.post(ANTHROPIC_MESSAGES_URL, async ({ request }) => {
         const body = (await request.json()) as Record<string, unknown>
         this.requests.push({ apiKey: request.headers.get("x-api-key"), body })
+        if (this.onRequest) await this.onRequest()
         return this.respond(body)
       })
     )
@@ -71,6 +74,19 @@ export class FakeAnthropic {
     const deadline = Date.now() + timeoutMs
     while (this.held.length < count) {
       if (Date.now() > deadline) throw new Error(`expected ${count} held Anthropic request(s), have ${this.held.length}`)
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+  }
+
+  /**
+   * Resolves once `count` requests arrived. Background work (drafting) sends its
+   * request after the 202, and since slice 7 after a ledger reservation, so a
+   * test that counts requests right after the upload must wait for them.
+   */
+  async waitForRequests(count = 1, timeoutMs = 10_000): Promise<void> {
+    const deadline = Date.now() + timeoutMs
+    while (this.requests.length < count) {
+      if (Date.now() > deadline) throw new Error(`expected ${count} Anthropic request(s), have ${this.requests.length}`)
       await new Promise((resolve) => setTimeout(resolve, 10))
     }
   }

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 
 import { Inject, Injectable } from "@nestjs/common"
-import type { Kysely } from "kysely"
+import { type Kysely, sql } from "kysely"
 
 import { DATABASE } from "../db/database.module.js"
 import type { ApplicationState, Database } from "../db/schema.js"
@@ -109,6 +109,20 @@ export class DocumentsRepository {
       .where("state", "=", "generating")
       .executeTakeFirst()
     return Number(result.numUpdatedRows)
+  }
+
+  /** A generation stopped by a pause: back to `documents_ready` if documents are stored, else `prepared`. */
+  async markPaused(id: string, at: Date): Promise<void> {
+    await this.db
+      .updateTable("application")
+      .set({
+        state: sql<ApplicationState>`case when exists (select 1 from tailored_document where application_id = ${id}) then 'documents_ready' else 'prepared' end`,
+        failure: null,
+        updated_at: at,
+      })
+      .where("id", "=", id)
+      .where("state", "=", "generating")
+      .execute()
   }
 
   async markFailed(id: string, failure: string, at: Date): Promise<void> {

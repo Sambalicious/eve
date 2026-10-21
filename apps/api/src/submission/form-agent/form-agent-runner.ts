@@ -30,7 +30,12 @@ export class FormAgentRunner {
     return this.config.anthropic.readApiKey() !== undefined && (await this.approvals.findApproval()) !== undefined
   }
 
-  async run(applicationId: string, input: Omit<FormAgentInput, "model">): Promise<FormAgentResult> {
+  /**
+   * Slice 7: every step reserves its estimated cost under the attempt's
+   * USD 0.03 cap and the USD 5 monthly form-agent budget, and stops for the
+   * global pause or the cost pause, before the provider call.
+   */
+  async run(applicationId: string, attemptId: string, input: Omit<FormAgentInput, "model">): Promise<FormAgentResult> {
     if (!this.enabled) return { stop: "unavailable", assigned: [], hints: [] }
     const model: FormAgentModel = {
       next: (request) =>
@@ -42,6 +47,7 @@ export class FormAgentRunner {
           maxOutputTokens: request.maxOutputTokens,
           timeoutMs: FORM_AGENT_LIMITS.stepTimeoutMs,
           applicationId,
+          cost: { action: "form filling", haltOnGlobalPause: true, formAgentAttemptId: attemptId },
         }),
     }
     return runFormAgent({ ...input, model })

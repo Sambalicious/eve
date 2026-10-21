@@ -1,5 +1,7 @@
 import { type DynamicModule, Module } from "@nestjs/common"
 
+import { SpendModule } from "../spend/spend.module.js"
+
 import { GmailSmtpMailer, MAILER, type Mailer, unconfiguredMailer } from "./mailer.js"
 import type { MailerConfig } from "./mailer-config.js"
 import { MAILER_CONFIG, NotificationSender } from "./notification-sender.js"
@@ -24,6 +26,7 @@ export class NotificationWorkerModule {
     const mailer = options.mailer ?? (config ? new GmailSmtpMailer(config) : unconfiguredMailer)
     return {
       module: NotificationWorkerModule,
+      imports: [SpendModule],
       providers: [NotificationRepository, NotificationSender, { provide: MAILER_CONFIG, useValue: config }, { provide: MAILER, useValue: mailer }],
       exports: [NotificationSender, NotificationRepository],
     }

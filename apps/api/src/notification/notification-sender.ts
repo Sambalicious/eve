@@ -2,7 +2,8 @@ import { Inject, Injectable, Logger } from "@nestjs/common"
 
 import { CLOCK, type Clock } from "../shared/clock.js"
 import type { StoredRule } from "../db/schema.js"
-import { type DailySummaryInput, type RenderedEmail, renderBlocked, renderConfirmed, renderDailySummary } from "./email-content.js"
+import { SpendLedger } from "../spend/spend-ledger.js"
+import { type DailySummaryInput, type RenderedEmail, renderBlocked, renderConfirmed, renderCostPause, renderDailySummary } from "./email-content.js"
 import { MAILER, type Mailer, MailerError } from "./mailer.js"
 import type { MailerConfig } from "./mailer-config.js"
 import { type ClaimedNotification, NotificationRepository } from "./notification.repository.js"
@@ -12,7 +13,11 @@ export const MAILER_CONFIG = Symbol("MAILER_CONFIG")
 /** Attempts per row before it is `failed`. Delays between them: 1, 5, 15, 60 minutes. */
 export const MAX_ATTEMPTS = 5
 export const RETRY_DELAYS_MS = [60_000, 300_000, 900_000, 3_600_000] as const
-const BATCH = 20
+/**
+ * SEC-601: one row is claimed at a time, so a crash mid-run can fail at most the
+ * row being sent (marked `interrupted`), never rows that were not yet tried.
+ */
+const BATCH = 1
 
 export type SendRunResult = Readonly<{ sent: number; retrying: number; failed: number; skipped: "not_configured" | null }>
 
@@ -42,7 +47,8 @@ export class NotificationSender {
     private readonly repository: NotificationRepository,
     @Inject(MAILER) private readonly mailer: Mailer,
     @Inject(MAILER_CONFIG) private readonly config: MailerConfig | null,
-    @Inject(CLOCK) private readonly clock: Clock
+    @Inject(CLOCK) private readonly clock: Clock,
+    private readonly ledger: SpendLedger
   ) {}
 
   get configured(): boolean {
@@ -66,6 +72,8 @@ export class NotificationSender {
       const email = await this.render(row, base)
       if (email) await this.mailer.send(email)
       await this.repository.markSent(row.id, this.clock.now())
+      // AC 10.2 "email" category: tracked, never refused, so the cost-pause email itself goes out.
+      if (email) await this.ledger.recordEmail().catch(() => undefined)
       return "sent"
     } catch (error) {
       const code = error instanceof MailerError ? error.code : "unknown"
@@ -82,6 +90,10 @@ export class NotificationSender {
   /** Null: nothing to send any more (the Application was deleted), so the row is closed as sent. */
   private async render(row: ClaimedNotification, base: string): Promise<RenderedEmail | null> {
     if (row.kind === "daily_summary") return renderDailySummary(await this.summaryInput(row.watDay!), base)
+    if (row.kind === "cost_pause") {
+      if (!row.payload) return null
+      return renderCostPause({ ...row.payload, pausedAt: new Date(row.payload.pausedAt), globalPaused: await this.repository.globalPaused() }, base)
+    }
     if (row.applicationId === null) return null
     const facts = await this.repository.emailFacts(row.applicationId)
     if (!facts) return null
@@ -127,7 +139,15 @@ export class NotificationSender {
       ],
       globalPaused: facts.control.global_paused,
       costPaused: facts.control.cost_paused,
+      costResumedToday: facts.costResumedToday,
+      spend: await this.monthSpend(),
     }
+  }
+
+  /** E3 "Spend": this month's spend against this month's ceiling (CR6-05). */
+  private async monthSpend(): Promise<DailySummaryInput["spend"]> {
+    const month = await this.ledger.month()
+    return { spentMicros: month.spent, ceilingMicros: month.ceiling }
   }
 }
 

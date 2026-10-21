@@ -29,8 +29,13 @@ export const notificationStatusSchema = z
     senderConfigured: z.boolean(),
     /** Emails not yet sent (waiting for a first send or a retry). */
     pendingCount: z.number().int().min(0),
-    /** The latest email that failed every attempt, or null once a later email sent (`C-NOTIFY-1`). */
+    /** The latest email that failed every attempt, or null once a later email sent (`C-NOTIFY-1`). Cost-pause emails are reported in `costPauseEmailFailedAt`, not here. */
     latestFailure: notificationFailureSchema.nullable(),
+    /**
+     * v1.11.0: when the cost-pause email (E4) failed every attempt; null or absent when it sent or none failed.
+     * C-NOTIFY-1 with `{email type}` "cost pause", linking to `/settings#cost`.
+     */
+    costPauseEmailFailedAt: z.iso.datetime({ offset: true }).nullable().optional(),
   })
   .strict()
 export type NotificationStatus = z.infer<typeof notificationStatusSchema>

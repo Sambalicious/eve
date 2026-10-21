@@ -115,7 +115,8 @@ export class SubmissionRepository {
       const app = await trx.selectFrom("application").selectAll().where("id", "=", applicationId).forUpdate().executeTakeFirst()
       if (!app) return { refused: "not_claimable" as const }
       const claimable = kind === "sample" ? app.sample_state === "approved" && app.submission_state === null : app.submission_state === "queued"
-      if (!claimable || app.state !== "documents_ready") return { refused: "not_claimable" as const }
+      // AC 10.3: an Application whose detailed records were deleted is a minimal record; it is never submitted.
+      if (!claimable || app.state !== "documents_ready" || app.details_deleted_at !== null) return { refused: "not_claimable" as const }
       const control = await trx.selectFrom("control_state").select(["global_paused", "cost_paused"]).forShare().executeTakeFirstOrThrow()
       if (control.global_paused || control.cost_paused) return { refused: "paused" as const }
       if (kind === "automatic") {

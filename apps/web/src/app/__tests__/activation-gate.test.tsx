@@ -305,6 +305,15 @@ describe("Sample review: form answers panel (C-SAMPLE-14 to 17)", () => {
     expect(
       await screen.findByText('This form has a required question with no Approved Answer: "Years of Vue.js?". Approving will block the Application instead of submitting it.')
     ).toBeVisible()
+    expect(screen.getByRole("link", { name: "Add Approved Answer" })).toHaveAttribute("href", "/answers")
+  })
+
+  it("CR5E-01: a manual-only question keeps C-SAMPLE-8 but offers no Add Approved Answer", async () => {
+    open([{ question: "Will you require sponsorship?", source: "missing", value: null, blockedReason: "missing_approved_answer", manualOnly: true }])
+    expect(
+      await screen.findByText('This form has a required question with no Approved Answer: "Will you require sponsorship?". Approving will block the Application instead of submitting it.')
+    ).toBeVisible()
+    expect(screen.queryByRole("link", { name: "Add Approved Answer" })).not.toBeInTheDocument()
   })
 
   it("no planned answers: C-SAMPLE-17", async () => {
