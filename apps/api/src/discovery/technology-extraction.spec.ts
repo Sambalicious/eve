@@ -209,6 +209,60 @@ describe("quote length cap (SEC-004, AC 4.9)", () => {
   })
 })
 
+// SEC-005 (security-review.md, prd.r3 AC 4.10, technology-extraction.feature r7): a quote carrying a Unicode bidi
+// control character could visually reorder the text on the detail page, so its item is dropped alone under AC 4.9.
+describe("bidi control characters in a quote (SEC-005, AC 4.10)", () => {
+  const BIDI = [
+    ["U+202A", "\u202A"],
+    ["U+202B", "\u202B"],
+    ["U+202C", "\u202C"],
+    ["U+202D", "\u202D"],
+    ["U+202E", "\u202E"],
+    ["U+2066", "\u2066"],
+    ["U+2067", "\u2067"],
+    ["U+2068", "\u2068"],
+    ["U+2069", "\u2069"],
+    ["U+200E", "\u200E"],
+    ["U+200F", "\u200F"],
+    ["U+061C", "\u061C"],
+  ] as const
+  const posting = "We use React and Vue."
+
+  it.each(BIDI)("a quote with %s after 'We use ' drops only that item, even though it otherwise verifies", (_label, character) => {
+    const quote = `We use ${character}React and Vue.`
+    const result = verifyTechnologies(parsed([{ name: "React", quote }, { name: "Vue", quote: posting }]), posting)
+    expect(result).toEqual({ technologies: [{ name: "Vue", quote: posting }], droppedCount: 1 })
+  })
+
+  it.each(BIDI)("a quote ending in %s is dropped", (_label, character) => {
+    expect(names(verifyTechnologies(parsed([{ name: "React", quote: `We use React${character}` }]), posting))).toEqual([])
+  })
+
+  it("every bidi item dropped means zero technologies, not 'not checked' (AC 4.8)", () => {
+    const result = verifyTechnologies(parsed([{ name: "React", quote: "We use \u202EReact" }, { name: "Vue", quote: "and \u2066Vue." }]), posting)
+    expect(result).toEqual({ technologies: [], droppedCount: 2 })
+  })
+
+  it("no kept quote contains a bidi control character", () => {
+    const quotes = BIDI.map(([, character], index) => ({ name: index % 2 === 0 ? "React" : "Vue", quote: `We use ${character}React and Vue.` }))
+    const result = verifyTechnologies(parsed([...quotes, { name: "React", quote: posting }]), posting)
+    expect(result.technologies?.map((item) => item.quote)).toEqual([posting])
+    expect(result.technologies?.some((item) => /[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/u.test(item.quote))).toBe(false)
+  })
+
+  it("other invisible characters that are not bidi controls keep their existing handling (zero-width space)", () => {
+    expect(names(verifyTechnologies(parsed([{ name: "React", quote: "We use \u200BReact" }]), posting))).toEqual(["React"])
+  })
+
+  it("bidi-dropped items do not count toward the 40 kept", () => {
+    const tools = Array.from({ length: 42 }, (_, i) => `Tool${i + 1}`)
+    const text = tools.map((tool) => `We use ${tool} here.`).join(" ")
+    const returned = tools.map((tool, index) => ({ name: tool, quote: index === 4 ? `We use \u202E${tool} here.` : `We use ${tool} here.` }))
+    const result = verifyTechnologies(parsed(returned), text)
+    expect(names(result)).toEqual([...tools.slice(0, 4), ...tools.slice(5, 41)])
+  })
+})
+
 describe("nameAppearsInQuote (AC 4.2)", () => {
   it.each([
     ["React", "Experience with React/Redux"],

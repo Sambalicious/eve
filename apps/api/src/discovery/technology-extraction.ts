@@ -8,6 +8,13 @@ export const TECHNOLOGY_ITEM_LIMIT = 40
 export const TECHNOLOGY_NAME_MAX_LENGTH = 60
 /** SEC-004: the same cap as every other extracted quote (`posting-extraction.ts`); a longer quote drops its item alone. */
 export const TECHNOLOGY_QUOTE_MAX_LENGTH = 600
+/**
+ * SEC-005 (AC 4.10): Unicode bidirectional controls (U+202A to U+202E, U+2066
+ * to U+2069, U+200E, U+200F, U+061C). They can visually reorder a quote on the
+ * detail page, and `normaliseForQuote` removes them only for comparison, so a
+ * quote carrying one is dropped alone, before verification.
+ */
+const BIDI_CONTROL = /[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/u
 /** Longest token run compared; a 60-character name has at most this many words. */
 const MAX_NGRAM = 12
 /** Longest known multi-word name ("Google Cloud Platform") in words. */
@@ -52,6 +59,7 @@ function verifyItem(item: unknown, haystack: string): VerifiedTechnology | null 
   const trimmed = name.trim()
   if (trimmed.length === 0 || trimmed.length > TECHNOLOGY_NAME_MAX_LENGTH) return null
   if (quote.length > TECHNOLOGY_QUOTE_MAX_LENGTH) return null
+  if (BIDI_CONTROL.test(quote)) return null
   const needle = normaliseForQuote(quote)
   if (needle.length === 0) return null
   for (const span of anchoredSpans(needle, haystack)) {

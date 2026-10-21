@@ -413,6 +413,20 @@ describe("technology extraction through the single model call (AC 4.1 to 4.9)", 
     expect(await result(id)).toMatchObject({ status: "ranked", match: { covered_count: 8, total_count: 10 } })
   })
 
+  // SEC-005, AC 4.10 (technology-extraction.feature r7 "An item whose quote contains a bidi control character is dropped alone").
+  it.each([["\u202E"], ["\u202A"], ["\u2066"], ["\u2069"], ["\u200F"], ["\u061C"]])(
+    "@ac-4.10 a React quote carrying bidi control %j is dropped alone; Vue is kept and the posting skips as technology_mismatch",
+    async (character) => {
+      await criteria({ frameworks: ["React"] })
+      const text = postingText(10, "We use React and Vue.")
+      const id = await evaluate(text, extraction(8, 10, [{ name: "React", quote: `We use ${character}React and Vue.` }, { name: "Vue", quote: "We use React and Vue." }]))
+      const row = await result(id)
+      expect(row.technologies).toEqual([{ name: "Vue", quote: "We use React and Vue." }])
+      expect(JSON.stringify(row.technologies)).not.toMatch(/[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/u)
+      expect(row).toMatchObject({ status: "skipped", skip_reason: "technology_mismatch", match: { covered_count: 8, total_count: 10 } })
+    }
+  )
+
   it("a matching technology past the 40th passing item is discarded and the posting skips", async () => {
     await criteria({ frameworks: ["Elixir"] })
     const tools = [...Array.from({ length: 40 }, (_, i) => `Tool${i + 1}`), "Elixir"]
