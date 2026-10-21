@@ -79,8 +79,11 @@ export class SubmissionRepository {
     }
   }
 
-  /** Replaces the recorded form controls for one Application. */
-  async saveFormRead(applicationId: string, host: string, controls: readonly FormControl[], at: Date): Promise<void> {
+  /**
+   * Replaces the recorded form controls for one Application. False, and nothing
+   * stored, when the Application's details were deleted while the form was read (SEC-701).
+   */
+  async saveFormRead(applicationId: string, host: string, controls: readonly FormControl[], at: Date): Promise<boolean> {
     const stored = JSON.stringify(
       controls.map(({ ref, label, kind, required, options, fieldName, fieldId, schemaQuestion }) => ({
         ref,
@@ -93,11 +96,21 @@ export class SubmissionRepository {
         ...(schemaQuestion ? { schemaQuestion: { text: schemaQuestion.text, fieldName: schemaQuestion.fieldName, ...(schemaQuestion.options ? { options: [...schemaQuestion.options] } : {}) } } : {}),
       }))
     )
-    await this.db
-      .insertInto("application_form_read")
-      .values({ application_id: applicationId, host, controls: stored, read_at: at })
-      .onConflict((oc) => oc.column("application_id").doUpdateSet({ host, controls: stored, read_at: at }))
-      .execute()
+    return this.db.transaction().execute(async (trx) => {
+      if (!(await this.isLive(trx, applicationId))) return false
+      await trx
+        .insertInto("application_form_read")
+        .values({ application_id: applicationId, host, controls: stored, read_at: at })
+        .onConflict((oc) => oc.column("application_id").doUpdateSet({ host, controls: stored, read_at: at }))
+        .execute()
+      return true
+    })
+  }
+
+  /** Locks the Application row against deletion (which takes it FOR UPDATE) and says whether its details are still there. */
+  private async isLive(db: Db, applicationId: string): Promise<boolean> {
+    const row = await db.selectFrom("application").select("details_deleted_at").where("id", "=", applicationId).forShare().executeTakeFirst()
+    return row !== undefined && row.details_deleted_at === null
   }
 
   async logEvent(applicationId: string | null, kind: string, detail: string | null, at: Date, db: Db = this.db): Promise<void> {
@@ -299,6 +312,8 @@ export class SubmissionRepository {
           updated_at: at,
         })
         .where("id", "=", applicationId)
+        // SEC-701: a pre-claim block that lands after the details were deleted writes no employer text back.
+        .where("details_deleted_at", "is", null)
         .where((eb) => eb.or([eb("submission_state", "is", null), eb("submission_state", "not in", ["submitting", "confirmed", "uncertain", "manual", "declined"])]))
       if (attemptId !== null) query = query.where("attempt_id", "=", attemptId)
       const result = await query.executeTakeFirst()
@@ -379,6 +394,8 @@ export class SubmissionRepository {
   }
 
   async outbox(db: Db, applicationId: string, kind: "confirmed" | "blocked" | "uncertain", at: Date): Promise<void> {
+    // SEC-701: no notification row for an Application whose details were deleted.
+    if (!(await this.isLive(db, applicationId))) return
     // Slice 6: one success email per Application (unique index), so a second confirmation adds no row.
     await db
       .insertInto("notification_outbox")
