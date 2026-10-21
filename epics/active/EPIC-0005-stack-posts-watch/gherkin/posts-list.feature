@@ -1,7 +1,8 @@
 # Source: EPIC-0005 prd.r1.md — User story 5; Acceptance criteria 7.1-7.4 (plus 1.4, 4.8, 5.6, 5.7)
 # Dates are shown in WAT (Africa/Lagos, UTC+1). Date format follows the existing dashboard format; the
 #   examples use "20 Oct 2026" as the EPIC-0001 design spec does.
-# Empty-state wording is the Copywriter's; scenarios assert which empty state is shown and what it points to.
+# r2: The stored kind is the code "post" or "article"; the row badge shows "Post" or "Article"
+#   (C-SP-KIND-POST, C-SP-KIND-ARTICLE). Empty-state text quotes copy-deck.md (C-SP-POSTS-EMPTY-*).
 
 Feature: Posts list on the Stack posts page
   As the Candidate
@@ -44,6 +45,7 @@ Feature: Posts list on the Stack posts page
     When the Candidate opens the Stack posts page
     Then the "Posts" section lists "Later", "Earlier" in that order
 
+  # r2: kind badge text C-SP-KIND-POST
   @happy @ac-7.2
   Scenario: A row shows title link, kind, snippet, WAT date, matched technologies and source label
     Given the Alert feed verification is recorded
@@ -59,7 +61,7 @@ Feature: Posts list on the Stack posts page
       | source feed          | React posts                                                           |
     When the Candidate opens the Stack posts page
     Then the row's title "Hooks in practice" links to "https://www.linkedin.com/posts/ada-obi_react-activity-1-abcd"
-    And the row shows the kind "post"
+    And the row shows the kind badge "Post"
     And the row shows the snippet "What we learned moving a large app to React hooks and TypeScript."
     And the row shows the date "21 Oct 2026" labelled "Posted"
     And the row shows the matched technologies "React" and "TypeScript"
@@ -89,12 +91,13 @@ Feature: Posts list on the Stack posts page
     When the Candidate opens the Stack posts page
     Then the row shows the snippet "React 19 notes." on one line
 
+  # r2: stored kind code "article", badge text C-SP-KIND-ARTICLE; title kept so the AC map stays stable
   @happy @ac-7.2
   Scenario: An article row shows the kind "article"
     Given the Alert feed verification is recorded
     And a Stack post of kind "article" with canonical URL "https://www.linkedin.com/pulse/why-we-moved-to-nextjs-ada-obi" is stored
     When the Candidate opens the Stack posts page
-    Then the row shows the kind "article"
+    Then the row shows the kind badge "Article"
 
   @happy @ac-7.2 @ac-1.4
   Scenario: The title link opens the canonical URL in a new tab without opener or referrer
@@ -195,29 +198,34 @@ Feature: Posts list on the Stack posts page
 
   # ── Empty states ────────────────────────────────────────────
 
+  # r2: copy C-SP-POSTS-EMPTY-UNVERIFIED-TITLE, -BODY, -ACTION
   @empty-state @ac-7.3
   Scenario: No verification yet points to the verification step
     Given no Alert feed verification is recorded
     When the Candidate opens the Stack posts page
-    Then the "Posts" section shows the no-verification empty state
-    And it points to the permitted-use verification in "Alert feeds"
+    Then the "Posts" section shows the empty state "Posts start after verification"
+    And the empty state shows "Record permitted use under Alert feeds, then add a feed."
+    And its link "Go to Alert feeds" leads to the permitted-use verification in "Alert feeds"
 
+  # r2: copy C-SP-POSTS-EMPTY-NOFEEDS-TITLE, -BODY
   @empty-state @ac-7.3
   Scenario: Verified with no feeds points to the Alert query strings and feed registration
     Given the Alert feed verification is recorded
     And no Alert feed is registered
     And no Stack post is stored
     When the Candidate opens the Stack posts page
-    Then the "Posts" section shows the verified-but-no-feeds empty state
-    And it points to the Google Alerts query strings and to registering an Alert feed
+    Then the "Posts" section shows the empty state "No Alert feeds yet"
+    And the empty state shows "Create an alert from a query in Search links, then add its feed URL under Alert feeds."
 
+  # r2: copy C-SP-POSTS-EMPTY-WAITING-TITLE, -BODY
   @empty-state @ac-7.3
   Scenario: Feeds registered but no posts yet
     Given the Alert feed verification is recorded
     And the Alert feed labelled "React posts" is registered
     And no Stack post is stored
     When the Candidate opens the Stack posts page
-    Then the "Posts" section shows the feeds-but-no-posts empty state
+    Then the "Posts" section shows the empty state "No posts yet"
+    And the empty state shows "Eve reads your feeds at 02:00, 08:00, 14:00 and 20:00 WAT and keeps only LinkedIn posts and articles."
 
   @empty-state @ac-7.3 @ac-4.8
   Scenario: Posts from removed feeds are still listed when no feed is registered
@@ -228,13 +236,15 @@ Feature: Posts list on the Stack posts page
     Then the "Posts" section lists the 2 posts
     And no empty state is shown in "Posts"
 
+  # r2: names the shown and hidden empty-state titles (C-SP-POSTS-EMPTY-*)
   @empty-state @ac-7.3
   Scenario: Exactly one empty state is shown at a time
     Given the Alert feed verification is recorded
     And no Alert feed is registered
     And no Stack post is stored
     When the Candidate opens the Stack posts page
-    Then the "Posts" section shows one empty state
+    Then the "Posts" section shows one empty state, "No Alert feeds yet"
+    And neither "Posts start after verification" nor "No posts yet" is shown
 
   # ── Private feed URLs ───────────────────────────────────────
 

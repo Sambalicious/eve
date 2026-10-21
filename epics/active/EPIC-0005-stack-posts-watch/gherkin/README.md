@@ -1,6 +1,14 @@
-# EPIC-0005 Stack posts watch: Gherkin index (r1)
+# EPIC-0005 Stack posts watch: Gherkin index (r2)
 
-Source: `../prd.r1.md` (acceptance criteria 1.1 to 9.3).
+Source: `../prd.r1.md` (acceptance criteria 1.1 to 9.3). Displayed copy: `../copy-deck.md` (slot keys `C-SP-*`).
+
+**Revision r2.** Applies the copy deck and resolves both `BLOCKER[gherkin]` items from its Conflicts section. Scenarios changed in place carry a `# r2` comment. Scenario titles are unchanged, so the AC map below is unchanged. Scenario count stays at 274; Outlines go from 46 to 47.
+
+- Reason codes and phrases split. Steps about stored state name the reason code (`not_reachable`, `unexpected_response`, `redirected`, `not_a_feed`, `too_large`, `timed_out`). Steps about displayed text quote the sentence-case phrase ("Not reachable", "Unexpected response", "Redirected (not followed)", "Not a feed", "Too large", "Timed out"). Registration refusals assert the code and the full `C-SP-FEED-ERR-*` field error (`alert-feeds.feature`, `daily-summary.feature`).
+- Kind split the same way. The stored kind stays `post` or `article`; the row badge is "Post" or "Article" (`posts-list.feature`).
+- Meaning-only steps replaced by deck text with the key cited in the `# r2` comment: toasts (`C-SP-VERIFY-SAVED`, `C-SP-FEED-ADDED`, `C-SP-REMOVE-DONE`), field errors (`C-SP-VERIFY-DATE-ERR`, `-DATE-FUTURE`, `-BASIS-ERR`, `-BASIS-LONG`, `C-SP-FEED-URL-ERR-FORMAT`, `C-SP-FEED-LABEL-ERR-LONG`), limit (`C-SP-FEED-ERR-LIMIT`), copy feedback (`C-SP-COPIED`, `C-SP-LIVE-COPIED`, `C-SP-COPY-ERR`), hint and instructions (`C-SP-LINKS-DESC`, `C-SP-ALERTQ-HOWTO`, `C-SP-ALERTQ-OPEN`, `C-SP-VERIFY-NONE`, `C-SP-VERIFY-WHY`), page empty states (`C-SP-LINKS-EMPTY-*`, `C-SP-FEEDS-NONE`, `C-SP-POSTS-EMPTY-*`), failing row (`C-SP-FEED-FAILING`, `C-SP-FEED-FAIL-REASON`, `C-SP-FEED-LASTREAD`) and email (`C-SP-EMAIL-NONE-NEW`, `C-SP-EMAIL-LINKS-EMPTY`, `-LINKS-EMPTY-LINK`, `C-SP-EMAIL-MORE`, `C-SP-EMAIL-FAIL-TITLE`, `C-SP-EMAIL-FAIL-LINE`, `C-SP-EMAIL-SUMMARY-COUNT`).
+- "A failed feed removal shows the API's error and keeps the feed listed" becomes an Outline over the design-spec r1 error routing: a 4xx message is shown verbatim (`C-SP-ERR-API`); an Eve 5xx or a network failure shows `C-SP-REMOVE-ERR-NET`.
+- Not changed: `stack-post-ingestion.feature` and `outbound-and-separation.feature` assert stored values only. The untitled-post fallback (`C-SP-UNTITLED-*`) and the mask on labelled email failure lines are PENDING Candidate decisions in the deck, so no step quotes them.
 
 **Revision r1.** Applies PRD r1 (decisions D-E5-1 to D-E5-8). Scenarios changed in place carry a `# r1` comment; git holds the previous text. All five `BLOCKER[product-manager]` items are resolved. New file `daily-summary-new-posts.feature` covers the first-summary and missed-send rules. Net change: 256 to 274 scenarios (+18).
 
@@ -19,7 +27,7 @@ Every scenario carries `@ac-X.Y` tags for the criteria it covers, plus a path ta
 
 | File | Scope | Scenarios | Outlines | @manual |
 |---|---|---|---|---|
-| `stack-posts-page.feature` | Sidebar entry and placement, sections, session/CSRF, toasts, accessibility, external-link rules (AC 1) | 21 | 6 | 0 |
+| `stack-posts-page.feature` | Sidebar entry and placement, sections, session/CSRF, toasts, accessibility, external-link rules (AC 1) | 21 | 7 | 0 |
 | `search-links.feature` | Term order, groups of 8, LinkedIn/Google URLs, encoding, Alerts query strings, empty criteria, no fetch (AC 2) | 34 | 3 | 0 |
 | `alert-feed-verification.feature` | Permitted-use date and basis, WAT date rules, gating feed registration and reads (AC 3) | 29 | 7 | 1 |
 | `alert-feeds.feature` | Feed URL pattern, label, limit 10, duplicates, registration fetch and its reasons, fixed-time reads, failures, retries, removal, allowlist, redirects, caps, pause, masked URLs, full URL only at registration (AC 4, 6.1-6.3, 6.6, 7.4) | 67 | 11 | 4 |
@@ -28,14 +36,15 @@ Every scenario carries `@ac-X.Y` tags for the criteria it covers, plus a path ta
 | `daily-summary.feature` | Stack posts email section: order, links, up to 10 new posts without snippets, remaining count, failures, partial states, escaping, plain-text count (AC 8) | 30 | 3 | 1 |
 | `daily-summary-new-posts.feature` | Which posts are new: first summary (24 hours), boundary moves only on a sent summary, failed and disabled sends (AC 8.2, 8.5) | 8 | 1 | 0 |
 | `outbound-and-separation.feature` | Outbound host audit, no AI/spend, fixtures only, separation from Job Postings, Job Sources and Applications (AC 6.4, 6.5, 6.7, 9) | 17 | 1 | 1 |
-| **Total** | | **274** | **46** | **9** |
+| **Total** | | **274** | **47** | **9** |
 
 Scenario Outlines count as one scenario each; their Examples rows add about 250 concrete cases.
 
 ## Conventions
 
 - Error codes and messages quoted from EPIC-0001 `api-contract.md`: `unauthenticated` ("Sign in to continue."), `session_expired`, `csrf_invalid` ("The request is missing a valid CSRF token."), `bad_request` (400). The not-verified refusal is "the not-verified error": `job_source_not_verified` (409) or the Architect's equivalent (AC 3.3).
-- Copy quoted only where the PRD fixes it: "Stack posts", "Search links", "Alert feeds", "Posts", "This feed is already registered.", "Alert feed" + the masked URL (last 6 digits of the whole URL), "Removed feed", "Posted", "Found", "No listed technology in the snippet", "Unexpected response", "Redirected (not followed)". All other wording (toasts, empty states, field errors, hint text, Alerts instructions) belongs to the Copywriter. Scenarios assert the meaning, not the words. The Copywriter's revision round should replace those steps with copy-deck keys, as EPIC-0004 r3 did.
+- r2: Displayed text is quoted exactly. PRD-fixed strings: "Stack posts", "Search links", "Alert feeds", "Posts", "This feed is already registered.", "Alert feed" + the masked URL (last 6 digits of the whole URL), "Removed feed", "Posted", "Found", "No listed technology in the snippet", "Unexpected response", "Redirected (not followed)". All other displayed text comes from `../copy-deck.md`, and the `# r2` comment above the scenario names its `C-SP-*` key. If the deck changes a string, the step changes with it.
+- r2: Stored reason codes and UI reason phrases are different things. A stored reason is a snake_case code: `not_reachable`, `unexpected_response`, `redirected`, `not_a_feed`, `too_large`, `timed_out`. The page row, the registration field error and the email show the sentence-case phrase from `C-SP-FAIL-*` ("Not reachable", "Unexpected response", "Redirected (not followed)", "Not a feed", "Too large", "Timed out"). Steps that say "reason code" assert the stored or returned code; steps that say "shows" assert the phrase, compared exactly, not case-insensitively. The Architect may rename the codes; the one-to-one mapping to the six phrases must stay. The same split applies to kind: stored `post` / `article`, badge "Post" / "Article".
 - `FEED_A`, `FEED_B`, `CAP`, `TIMEOUT` and "the board readers' retry limit" are defined in the `alert-feeds.feature` header. The Architect sets CAP and TIMEOUT (AC 6.3).
 - Times are WAT (UTC+1). Fixtures and stubs only (AC 6.7).
 
@@ -102,6 +111,11 @@ Every AC from 1.1 to 9.3 (54 criteria) has at least one scenario. No AC is uncov
 
 ## Blockers and open items
 
+No open `BLOCKER[gherkin]` items. r2 resolves both from `../copy-deck.md` Conflicts:
+
+- Resolved: reason case. Stored codes are snake_case and named as codes; displayed reasons quote the sentence-case phrases. The kind badge quotes "Post" and "Article". QA compares displayed text exactly.
+- Resolved: meaning-only steps now quote deck text, with the `C-SP-*` key in a `# r2` comment.
+
 No open `BLOCKER[product-manager]` items. PRD r1 resolved all five from the first round:
 
 - Resolved (D-E5-1): registration reasons for non-200 and redirects. Scenarios now assert "Unexpected response" and "Redirected (not followed)" at registration and on reads.
@@ -113,21 +127,22 @@ No open `BLOCKER[product-manager]` items. PRD r1 resolved all five from the firs
 Non-blocking notes for downstream roles. None of these is a PRD gap.
 
 - Architect: the EPIC-0004 alias table maps `next` to `nextjs` and `js` to `javascript`. Under AC 5.6, a snippet that contains the English word "next" therefore matches "Next.js". The PRD accepts this behavior. It is a known source of noise, recorded here so that nobody files it as a bug. 📌 POST-LAUNCH, with the backlog relevance work.
-- Designer and Copywriter: `design-spec.md` still names one `-UNEXPECTED` reason for both redirects and non-200 statuses (field error and reason phrase rows). PRD r1 splits them into "Unexpected response" and "Redirected (not followed)". The design and copy revision needs a redirect slot.
+- Resolved in design-spec r1 and the deck: separate redirect slots (`C-SP-FEED-ERR-REDIRECT`, `C-SP-FAIL-REDIRECT`).
 - Architect: AC 5.8 says retention runs "after each read run". The scenarios apply retention to scheduled runs only, not to the registration fetch.
-- Designer and Copywriter: AC 1.2 says that failure "shows the API's error". EPIC-0004 r4 routes 500 errors and network failures to a generic retry line. The scenarios assert "the API's error" for 4xx responses only. Apply the EPIC-0004 routing, or state that this page differs.
-- Designer: a Stack post can have an empty title (AC 5.5 keeps it). Its title link then needs an accessible name. The PRD sets no fallback text.
+- Resolved in design-spec r1: 4xx messages verbatim, Eve 5xx and network failures to `*-ERR-NET`. r2 encodes this for feed removal.
+- Architect: the reason codes above are proposed names. Rename them in the contract if needed and keep the six-way mapping; r3 of these files will follow the contract names.
+- Candidate (PENDING in the deck): untitled-post fallback text and the mask on labelled email failure lines. No step asserts either until decided.
 
 ## TL;DR
 
-Nine feature files, 274 scenarios (46 Scenario Outlines, 9 `@manual` race cases), cover every AC from 1.1 to 9.3 of `prd.r1.md`. r1 adds 18 scenarios (256 to 274) and changes others in place, marked `# r1`.
+Nine feature files, 274 scenarios (47 Scenario Outlines, 9 `@manual` race cases), cover every AC from 1.1 to 9.3 of `prd.r1.md`. r1 added 18 scenarios (256 to 274), marked `# r1`. r2 quotes `copy-deck.md` text with `C-SP-*` keys and splits stored reason codes (snake_case) from displayed reason phrases (sentence case), marked `# r2`; no scenario added or removed.
 
 - **Page:** sidebar entry in the Work group after Documents with the Newspaper icon, auth, CSRF, toasts, accessibility and new-tab links.
 - **Search links:** Frameworks then Technologies in groups of 8, exact LinkedIn and Google URL shapes, percent-encoding of `C#`, `C++` and `CI/CD`, Alerts query strings, empty criteria, no fetch and no write.
 - **Verification:** date not after today in WAT, basis 1 to 500 characters after trimming, both or neither. It gates registration and every read.
 - **Alert feeds:**
   - Strict URL pattern with 24 rejected forms, labels up to 60 characters, a limit of 10, and duplicate refusal.
-  - A single registration fetch with the same reasons as reads: not reachable, "Unexpected response", "Redirected (not followed)", not a feed, too large, timed out.
+  - A single registration fetch with the same reasons as reads: "Not reachable", "Unexpected response", "Redirected (not followed)", "Not a feed", "Too large", "Timed out" (codes `not_reachable` … `timed_out`).
   - Reads at 02:00, 08:00, 14:00 and 20:00 WAT with per-feed isolation, bounded retry, failing and recovered states, and removal.
   - Path-restricted allowlist, no redirects followed, size and time caps, behavior under the pause and the cost ceiling.
   - Masked URL = last 6 digits of the whole URL, slashes ignored. The full URL appears only in the registration response; change it by remove and re-add.
@@ -136,4 +151,4 @@ Nine feature files, 274 scenarios (46 Scenario Outlines, 9 `@manual` race cases)
 - **Email:** the section sits before Spend and holds links, up to 10 new posts (title, date, technologies, no snippet) with the remaining count, and failures. New = first seen after the last summary sent, else the past 24 hours; failed or disabled sends do not move the boundary.
 - **Cross-cutting:** an outbound-host audit, no AI calls or spend, fixtures only, and Stack posts never touching Job Postings, Job Sources, Applications, the Activation Gate or the daily cap.
 
-No `BLOCKER[product-manager]` remains. Copy outside the PRD-fixed strings waits for the Copywriter's deck; the design spec needs a separate redirect reason slot (non-blocking note above).
+No `BLOCKER[gherkin]` or `BLOCKER[product-manager]` remains. Displayed text matches `copy-deck.md` exactly; the Architect may rename the six reason codes.

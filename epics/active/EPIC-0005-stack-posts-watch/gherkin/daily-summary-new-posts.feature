@@ -102,12 +102,13 @@ Feature: Which Stack posts count as new in the daily summary
   # ── Duplicate ───────────────────────────────────────────────
 
   # r1: a post is new in exactly one sent summary (D-E5-3)
+  # r2: copy C-SP-EMAIL-NONE-NEW
   @duplicate @ac-8.2
   Scenario: A post listed in a sent summary is not listed again in the next one
     Given a daily summary was sent at "2026-10-20T20:00:00Z" listing the Stack post "Hooks in practice"
     And no Stack post was first seen after "2026-10-20T20:00:00Z"
     When the daily summary is rendered at "2026-10-21T20:00:00Z"
-    Then the "Stack posts" section says there are no new Stack posts
+    Then the "Stack posts" section shows "No new Stack posts."
     And "Hooks in practice" is not listed
 
 # ── TL;DR ────────────────────────────────────────────────────────────

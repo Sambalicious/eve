@@ -3,8 +3,9 @@
 # Auth and CSRF errors are the existing EPIC-0001 api-contract.md codes and text:
 #   unauthenticated (401) "Sign in to continue.", session_expired (401), csrf_invalid (403)
 #   "The request is missing a valid CSRF token."
-# Toast and empty-state wording is the Copywriter's (copy-deck.md, not yet written). Scenarios assert that a
-#   success toast is shown, not its text, except where the PRD fixes the words.
+# r2: Displayed copy quotes copy-deck.md and cites its C-SP-* key (toasts C-SP-VERIFY-SAVED, C-SP-FEED-ADDED,
+#   C-SP-REMOVE-DONE; copy feedback C-SP-LIVE-COPIED, C-SP-COPY-ERR; removal failure C-SP-ERR-API for a 4xx with a
+#   message, C-SP-REMOVE-ERR-NET for an Eve 5xx or network failure, per design-spec.r1.md error routing).
 # Writes on this page: record/update verification (AC 3), register feed (AC 4.1-4.4), remove feed (AC 4.8).
 
 Feature: Stack posts page
@@ -48,20 +49,21 @@ Feature: Stack posts page
     When the Candidate opens the Stack posts page
     Then the page shows the sections "Search links", "Alert feeds" and "Posts" in that order
 
+  # r2: toast text per write (C-SP-VERIFY-SAVED, C-SP-FEED-ADDED, C-SP-REMOVE-DONE)
   @happy @ac-1.2
   Scenario Outline: A successful write on the page shows a success toast
     Given the Candidate is signed in to the dashboard with their Google account
     And <precondition>
     When the Candidate <write action>
-    Then a success toast is shown
+    Then the toast "<toast>" is shown
     And the request carried the session's CSRF token
 
     Examples:
-      | precondition                                                                                   | write action                                                                                                   |
-      | no Alert feed verification is recorded                                                         | records the verification with date "2026-10-20" and basis "Reviewed Google Alerts terms; RSS delivery is offered for this use." |
-      | the Alert feed verification is recorded with date "2026-10-20"                                 | updates the verification date to "2026-10-21"                                                                  |
-      | the Alert feed verification is recorded and the feed URL answers with a valid Atom feed        | registers the Alert feed "https://www.google.com/alerts/feeds/01234567890123456789/9876543210987654321"        |
-      | the Alert feed "https://www.google.com/alerts/feeds/01234567890123456789/9876543210987654321" is registered | removes that Alert feed                                                                                        |
+      | precondition                                                                                   | write action                                                                                                   | toast               |
+      | no Alert feed verification is recorded                                                         | records the verification with date "2026-10-20" and basis "Reviewed Google Alerts terms; RSS delivery is offered for this use." | Verification saved. |
+      | the Alert feed verification is recorded with date "2026-10-20"                                 | updates the verification date to "2026-10-21"                                                                  | Verification saved. |
+      | the Alert feed verification is recorded and the feed URL answers with a valid Atom feed        | registers the Alert feed "https://www.google.com/alerts/feeds/01234567890123456789/9876543210987654321"        | Alert feed added.   |
+      | the Alert feed "https://www.google.com/alerts/feeds/01234567890123456789/9876543210987654321" is registered | removes that Alert feed                                                                                        | Alert feed removed. |
 
   # ── Sad path ────────────────────────────────────────────────
 
@@ -87,15 +89,22 @@ Feature: Stack posts page
     And the date field still holds "2026-10-20"
     And the basis field still holds "Reviewed Google Alerts terms."
 
+  # r2: 4xx message verbatim (C-SP-ERR-API); Eve 5xx or network failure shows C-SP-REMOVE-ERR-NET
   @sad @ac-1.2
-  Scenario: A failed feed removal shows the API's error and keeps the feed listed
+  Scenario Outline: A failed feed removal shows the API's error and keeps the feed listed
     Given the Candidate is signed in to the dashboard with their Google account
     And the Alert feed labelled "React posts" is registered
-    And the server will fail the next feed removal with an error
+    And the server will answer the next feed removal with <failure>
     When the Candidate removes the Alert feed "React posts"
-    Then the API's error is shown
+    Then the alert "<shown>" is shown
     And the Alert feed "React posts" is still listed
     And Eve still reads the Alert feed "React posts" on the next scheduled run
+
+    Examples:
+      | failure                                                      | shown                                                          |
+      | a 4xx error with the stub message "Stub removal refusal."    | Stub removal refusal.                                          |
+      | a 500 error with the message "Internal error"                | Couldn't remove the Alert feed. Eve still reads it. Try again. |
+      | a network failure                                            | Couldn't remove the Alert feed. Eve still reads it. Try again. |
 
   # ── Permission ──────────────────────────────────────────────
 
@@ -181,38 +190,43 @@ Feature: Stack posts page
     And each copy button's accessible name identifies the query string it copies
     And each remove action's accessible name identifies the Alert feed it removes
 
+  # r2: error text per field (C-SP-VERIFY-BASIS-ERR, C-SP-VERIFY-DATE-FUTURE, C-SP-FEED-URL-ERR-FORMAT, C-SP-FEED-LABEL-ERR-LONG)
   @validation @ac-1.3
   Scenario Outline: A field validation error is linked to its field and announced
     Given the Candidate is signed in to the dashboard with their Google account
     And <precondition>
     When the Candidate submits <form> with <bad input>
-    Then the validation error is shown next to the <field> field
+    Then the error "<error>" is shown next to the <field> field
     And the <field> field is described by that error
     And the screen reader announces that error
 
     Examples:
-      | precondition                               | form                       | bad input                                   | field |
-      | no Alert feed verification is recorded     | the verification           | an empty basis                              | basis |
-      | no Alert feed verification is recorded     | the verification           | the date "2099-01-01"                       | date  |
-      | the Alert feed verification is recorded    | the Alert feed registration| the URL "https://www.google.com/search?q=x" | URL   |
-      | the Alert feed verification is recorded    | the Alert feed registration| a label of 61 characters                    | label |
+      | precondition                               | form                       | bad input                                   | field | error                                                                                     |
+      | no Alert feed verification is recorded     | the verification           | an empty basis                              | basis | Enter the basis for permitted use.                                                        |
+      | no Alert feed verification is recorded     | the verification           | the date "2099-01-01"                       | date  | Enter today or an earlier date.                                                           |
+      | the Alert feed verification is recorded    | the Alert feed registration| the URL "https://www.google.com/search?q=x" | URL   | This isn't a Google Alerts feed URL. Those start with https://www.google.com/alerts/feeds/ |
+      | the Alert feed verification is recorded    | the Alert feed registration| a label of 61 characters                    | label | Use 60 characters or fewer.                                                               |
 
+  # r2: copy feedback C-SP-COPIED and C-SP-LIVE-COPIED
   @happy @ac-1.3
   Scenario: A copy button announces success to screen readers
     Given the Candidate is signed in to the dashboard with their Google account
     And the stored frameworks are "Next.js" and "NestJS" and no technologies are stored
     When the Candidate activates the copy button for the Google Alerts posts query string
     Then the clipboard holds "site:linkedin.com/posts (\"Next.js\" OR \"NestJS\") -hiring -job"
-    And the screen reader announces that the query string was copied
+    And the copy button's label reads "Copied"
+    And the screen reader announces "Posts query copied."
 
+  # r2: failure copy C-SP-COPY-ERR; success copy C-SP-LIVE-COPIED is not used
   @sad @ac-1.3
   Scenario: A copy that the browser refuses is announced as failed, not as copied
     Given the Candidate is signed in to the dashboard with their Google account
     And the stored frameworks are "React"
     And the browser refuses clipboard access
     When the Candidate activates the copy button for the Google Alerts posts query string
-    Then the screen reader announces that the copy failed
-    And the success announcement is not made
+    Then the screen reader announces "Couldn't copy. The query is selected, so press Ctrl+C or Cmd+C."
+    And "Posts query copied." is not announced
+    And the copy button's label does not read "Copied"
 
   # ── External links ──────────────────────────────────────────
 
@@ -257,7 +271,7 @@ Feature: Stack posts page
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   21  (21 automated, 0 @manual) — 6 are Scenario Outlines
+# Total scenarios:   21  (21 automated, 0 @manual) — 7 are Scenario Outlines (r2: removal failure became an Outline)
 # Path coverage:     happy, sad, validation, permission, concurrent (duplicate/boundary/empty in sibling files)
-# Gaps:              Toast and copy-failure wording await copy-deck.md.
+# Gaps:              None. r2 quotes copy-deck.md keys for toasts, field errors and copy feedback.
 # ─────────────────────────────────────────────────────────────────────

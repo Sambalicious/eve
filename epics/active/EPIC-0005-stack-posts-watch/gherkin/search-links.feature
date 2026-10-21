@@ -6,7 +6,7 @@
 #   encoded. The PRD fixes "percent-encoded" but not the space form (%20 or +); either decodes the same.
 # A "group" is up to 8 consecutive terms (AC 2.2). Each group has one LinkedIn link, two Google links
 #   (posts, articles) and two Google Alerts query strings (posts, articles).
-# Empty-state and hint wording is the Copywriter's; scenarios assert its meaning and the Settings link.
+# r2: Empty-state, hint and Alerts instruction text quotes copy-deck.md and cites its C-SP-* key.
 
 Feature: Search links built from Job criteria
   As the Candidate
@@ -90,19 +90,21 @@ Feature: Search links built from Job criteria
       | posts    | site:linkedin.com/posts ("Next.js" OR "NestJS") -hiring -job    |
       | articles | site:linkedin.com/pulse ("Next.js" OR "NestJS") -hiring -job    |
 
+  # r2: instruction text C-SP-ALERTQ-HOWTO, link text C-SP-ALERTQ-OPEN
   @happy @ac-2.6 @ac-1.4
   Scenario: The page links to Google Alerts and explains how to create an RSS alert
     Given the stored frameworks are "React"
     When the Candidate opens the Stack posts page
-    Then next to the query strings there is a link to "https://www.google.com/alerts"
-    And the instruction says to create an alert with the query, set "Deliver to" to "RSS feed", and paste the feed URL under "Alert feeds"
+    And expands "Google Alerts queries" for the group "React"
+    Then next to the query strings there is a link "Open Google Alerts" to "https://www.google.com/alerts"
+    And the instruction reads "Create an alert with a query, set "Deliver to" to "RSS feed", then paste the feed URL under Alert feeds."
 
+  # r2: hint text C-SP-LINKS-DESC
   @happy @ac-2.7
   Scenario: The page says excluding hiring posts is a hint, not a guarantee
     Given the stored frameworks are "React"
     When the Candidate opens the Stack posts page
-    Then the "Search links" section states that excluding hiring posts is a hint to LinkedIn and Google
-    And it states that some results will still be hiring posts or job ads
+    Then the "Search links" section shows "Past-week searches from your job criteria. Excluding hiring posts is a hint to LinkedIn and Google, so some results will still be hiring posts or job ads."
 
   @happy @ac-2.8
   Scenario: After a Job criteria save the next page load uses the new terms
@@ -247,27 +249,32 @@ Feature: Search links built from Job criteria
 
   # ── Empty state ─────────────────────────────────────────────
 
+  # r2: empty-state copy C-SP-LINKS-EMPTY-TITLE, -BODY, -ACTION
   @empty-state @ac-2.9
   Scenario: With no frameworks and no technologies the section explains why and links to Settings
     Given no frameworks and no technologies are stored
     When the Candidate opens the Stack posts page
     Then the "Search links" section shows no LinkedIn link, no Google link and no query string
-    And it explains that search links are built from the frameworks and technologies in Job criteria
-    And it links to the Job criteria section in Settings
+    And it shows the empty state "No frameworks or technologies saved"
+    And the empty state shows "Search links are built from the Frameworks and Technologies in your job criteria."
+    And its link "Add job criteria" leads to the Job criteria section in Settings
 
+  # r2: link text C-SP-LINKS-EMPTY-ACTION
   @empty-state @ac-2.9
   Scenario: The empty-state link opens the Job criteria section in Settings
     Given no frameworks and no technologies are stored
     And the Candidate is on the Stack posts page
-    When the Candidate follows the empty-state link to Settings
+    When the Candidate follows the empty-state link "Add job criteria"
     Then Settings opens at the Job criteria section
 
+  # r2: empty-state copy C-SP-LINKS-EMPTY-TITLE, -ACTION
   @empty-state @ac-2.9 @ac-2.8
   Scenario: Clearing every term turns the links into the empty state on the next load
     Given the stored frameworks are "React"
     When the Candidate saves Job criteria with no frameworks and no technologies
     And opens the Stack posts page
-    Then the "Search links" section shows the empty state with a link to Settings
+    Then the "Search links" section shows the empty state "No frameworks or technologies saved"
+    And its link "Add job criteria" leads to the Job criteria section in Settings
 
   @empty-state @ac-2.9
   Scenario: Empty Job criteria do not hide the Alert feeds or Posts sections

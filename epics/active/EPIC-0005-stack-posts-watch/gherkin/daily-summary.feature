@@ -7,6 +7,10 @@
 # r1: The email shows no snippets (AC 8.2, 8.4; D-E5-4).
 # Group link presentation may be collapsed per PRD open question 5; every link must still be present.
 # Untrusted text handling follows untrusted() in email-content.ts (AC 8.4).
+# r2: Email copy quotes copy-deck.md and cites its C-SP-EMAIL-* key. A stored failure is named by its reason
+#   code (snake_case, see alert-feeds.feature header); the email shows the sentence-case phrase (C-SP-FAIL-*).
+#   Whether a labelled failure line also carries the mask is PENDING (C-SP-EMAIL-FAIL-LINE), so steps assert
+#   the label and the reason phrase only.
 
 Feature: Stack posts section in the daily summary email
   As the Candidate
@@ -69,30 +73,34 @@ Feature: Stack posts section in the daily summary email
     Then the email lists "Hooks in practice" with its date and "React, TypeScript"
     And neither email part contains "What we learned moving a large app"
 
+  # r2: stored code timed_out; email shows C-SP-EMAIL-FAIL-TITLE and the phrase C-SP-FAIL-TIMEOUT
   @happy @ac-8.2
   Scenario: Failing feeds are listed with label and reason
     Given the Alert feed verification is recorded
-    And the Alert feed "React posts" is marked failing with reason "timed out"
+    And the Alert feed "React posts" is marked failing with reason code "timed_out"
     And the Alert feed "TS posts" is not failing
     When the daily summary is rendered
-    Then the "Stack posts" section lists the failing feed "React posts" with reason "timed out"
+    Then the "Stack posts" section shows "Failing Alert feeds"
+    And it lists the failing feed "React posts" with the reason "Timed out"
     And "TS posts" is not listed as failing
 
+  # r2: stored code named; remaining-count and failure titles quoted (C-SP-EMAIL-MORE, C-SP-EMAIL-FAIL-TITLE)
   @happy @ac-8.2
   Scenario: The parts appear in the order links, new posts, remaining count, failing feeds
     Given the stored frameworks are "React"
     And the Alert feed verification is recorded
     And 12 Stack posts were first seen since the previous summary
-    And the Alert feed "React posts" is marked failing with reason "not a feed"
+    And the Alert feed "React posts" is marked failing with reason code "not_a_feed"
     When the daily summary is rendered
-    Then the "Stack posts" section shows the search links, then 10 new posts, then the remaining-count line, then the failing feeds
+    Then the "Stack posts" section shows the search links, then 10 new posts, then "2 more on your Stack posts page", then "Failing Alert feeds"
 
+  # r2: count text C-SP-EMAIL-SUMMARY-COUNT
   @happy @ac-8.5
   Scenario: The plain-text summary line adds the count of new Stack posts
     Given the Alert feed verification is recorded
     And 4 Stack posts were first seen since the previous summary
     When the daily summary is rendered
-    Then the plain-text summary line at the end includes the count 4 of new Stack posts
+    Then the plain-text summary line at the end includes "4 new Stack posts"
 
   @happy @ac-8.1 @ac-6.5
   Scenario: Rendering the section makes no AI call and adds no spend
@@ -121,6 +129,7 @@ Feature: Stack posts section in the daily summary email
 
   # ── Boundary ────────────────────────────────────────────────
 
+  # r2: remaining-count text C-SP-EMAIL-MORE
   @boundary @ac-8.2
   Scenario Outline: Up to 10 new posts are listed, with a remaining-count line beyond 10
     Given the Alert feed verification is recorded
@@ -134,15 +143,16 @@ Feature: Stack posts section in the daily summary email
       | 1   | 1      | absent                                                      |
       | 9   | 9      | absent                                                      |
       | 10  | 10     | absent                                                      |
-      | 11  | 10     | shown with the count 1 and a link to the Stack posts page   |
-      | 57  | 10     | shown with the count 47 and a link to the Stack posts page  |
+      | 11  | 10     | "1 more on your Stack posts page", linked to the Stack posts page  |
+      | 57  | 10     | "47 more on your Stack posts page", linked to the Stack posts page |
 
+  # r2: count text C-SP-EMAIL-SUMMARY-COUNT
   @boundary @ac-8.5
   Scenario: The plain-text count is the full number of new posts, not the 10 listed
     Given the Alert feed verification is recorded
     And 57 Stack posts were first seen since the previous summary
     When the daily summary is rendered
-    Then the plain-text summary line includes the count 57 of new Stack posts
+    Then the plain-text summary line includes "57 new Stack posts"
 
   @boundary @ac-8.2
   Scenario Outline: Posts first seen just before or just after the previous summary
@@ -194,36 +204,41 @@ Feature: Stack posts section in the daily summary email
 
   # ── Empty / partial states ──────────────────────────────────
 
+  # r2: copy C-SP-EMAIL-LINKS-EMPTY, C-SP-EMAIL-LINKS-EMPTY-LINK
   @empty-state @ac-8.3 @ac-2.9
   Scenario: With empty Job criteria the section explains why there are no links
     Given no frameworks and no technologies are stored
     When the daily summary is rendered
-    Then the "Stack posts" section shows the empty-criteria explanation instead of search links
+    Then the "Stack posts" section shows "Search links need Frameworks or Technologies in your job criteria. Both lists are empty." instead of search links
+    And it links "Add job criteria" to the Job criteria section in Settings
 
+  # r2: copy C-SP-EMAIL-NONE-NEW
   @empty-state @ac-8.3
   Scenario: With no new posts the section says so
     Given the stored frameworks are "React"
     And the Alert feed verification is recorded
     And no Stack post was first seen since the previous summary
     When the daily summary is rendered
-    Then the "Stack posts" section says there are no new Stack posts
+    Then the "Stack posts" section shows "No new Stack posts."
 
+  # r2: names the absent title C-SP-EMAIL-FAIL-TITLE
   @empty-state @ac-8.3
   Scenario: With no failing feeds nothing about failures is shown
     Given the stored frameworks are "React"
     And the Alert feed verification is recorded
     And no Alert feed is marked failing
     When the daily summary is rendered
-    Then the "Stack posts" section shows nothing about feed failures
+    Then the "Stack posts" section does not show "Failing Alert feeds"
 
+  # r2: names the absent lines (C-SP-EMAIL-NEW-TITLE, C-SP-EMAIL-NONE-NEW, C-SP-EMAIL-FAIL-TITLE)
   @empty-state @ac-8.3
   Scenario: Without a verification the posts and failures parts are left out
     Given the stored frameworks are "React"
     And no Alert feed verification is recorded
     When the daily summary is rendered
     Then the "Stack posts" section shows the search links
-    And it shows no new-posts part and no "no new Stack posts" line
-    And it shows no failures part
+    And it shows no "New Stack posts" line and no "No new Stack posts." line
+    And it does not show "Failing Alert feeds"
 
   @empty-state @ac-8.3 @ac-8.5
   Scenario: Without a verification the plain-text line shows no Stack posts count
@@ -231,12 +246,13 @@ Feature: Stack posts section in the daily summary email
     When the daily summary is rendered
     Then the plain-text summary line does not mention Stack posts
 
+  # r2: copy C-SP-EMAIL-LINKS-EMPTY, C-SP-EMAIL-LINKS-EMPTY-LINK
   @empty-state @ac-8.3
   Scenario: Empty criteria, no verification: the section holds only the empty-criteria explanation
     Given no frameworks and no technologies are stored
     And no Alert feed verification is recorded
     When the daily summary is rendered
-    Then the "Stack posts" section holds only the empty-criteria explanation
+    Then the "Stack posts" section holds only "Search links need Frameworks or Technologies in your job criteria. Both lists are empty." and its "Add job criteria" link
 
   @empty-state @ac-8.2
   Scenario: Posts from a removed feed still count as new
@@ -265,12 +281,13 @@ Feature: Stack posts section in the daily summary email
   # ── Private feed URLs ───────────────────────────────────────
 
   # r1: mask per D-E5-2
+  # r2: stored code not_reachable; unlabelled line per C-SP-EMAIL-FAIL-LINE
   @happy @ac-7.4
   Scenario: The email shows only a failing feed's label and last 6 digits, never its full URL
     Given the Alert feed verification is recorded
-    And the Alert feed "https://www.google.com/alerts/feeds/01234567890123456789/9876543210987654321" with no label is marked failing with reason "not reachable"
+    And the Alert feed "https://www.google.com/alerts/feeds/01234567890123456789/9876543210987654321" with no label is marked failing with reason code "not_reachable"
     When the daily summary is rendered
-    Then the email lists the failing feed as "Alert feed" with "654321"
+    Then the email lists the failing feed as "Alert feed (…654321): Not reachable"
     And neither email part contains "01234567890123456789/9876543210987654321"
 
   # ── Separation ──────────────────────────────────────────────

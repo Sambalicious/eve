@@ -5,7 +5,13 @@
 #   FEED_B = https://www.google.com/alerts/feeds/01234567890123456789/1111111111111222333  (last 6: "222333")
 # r1: Registration and scheduled reads share one set of reasons (AC 4.4, 6.2; D-E5-1): not reachable,
 #   "Unexpected response" (non-200, non-redirect), "Redirected (not followed)" (3xx), not a feed, too large,
-#   timed out. The two quoted reasons are fixed by the PRD; the others are categories worded by the Copywriter.
+#   timed out. The two quoted reasons are fixed by the PRD; r2 quotes the deck's phrases for the other four.
+# r2: Reason codes vs reason phrases (copy-deck.md C-SP-FAIL-*). A step about stored state names the reason
+#   code (snake_case: not_reachable, unexpected_response, redirected, not_a_feed, too_large, timed_out; the
+#   Architect may rename them, the mapping stays one to one). A step about displayed text quotes the
+#   sentence-case phrase: "Not reachable", "Unexpected response", "Redirected (not followed)", "Not a feed",
+#   "Too large", "Timed out". Registration field errors quote the full C-SP-FEED-ERR-* string, which starts
+#   with that phrase. Other displayed copy quotes copy-deck.md and cites its C-SP-* key.
 # r1: Masked URL = last 6 digits of the whole URL, slashes ignored (AC 7.4; D-E5-2).
 # The size cap and timeout values are the Architect's (AC 6.3), no looser than board-http.ts. Scenarios use
 #   CAP and TIMEOUT for them.
@@ -24,11 +30,12 @@ Feature: Registering and reading Alert feeds
 
   # ── Happy path: registration ────────────────────────────────
 
+  # r2: toast text C-SP-FEED-ADDED
   @happy @ac-4.1 @ac-4.4
   Scenario: The Candidate registers an Alert feed with a label
     Given FEED_A answers with HTTP 200 and a valid Atom feed of 3 entries
     When the Candidate registers FEED_A with the label "React posts"
-    Then a success toast is shown
+    Then the toast "Alert feed added." is shown
     And the "Alert feeds" section lists "React posts"
     And exactly one request was made to FEED_A
 
@@ -142,9 +149,10 @@ Feature: Registering and reading Alert feeds
     Then the feed row shows the last successful read as "21 Oct 2026, 14:00" in WAT
     And the feed is not marked failing
 
+  # r2: stored reason named by code
   @happy @ac-4.6
   Scenario: A failing feed becomes healthy after a later successful read
-    Given FEED_A labelled "React posts" is registered and marked failing with reason "timed out"
+    Given FEED_A labelled "React posts" is registered and marked failing with reason code "timed_out"
     And FEED_A now answers with HTTP 200 and a valid Atom feed
     When the scheduled 6-hour feed read runs
     Then the feed "React posts" is no longer marked failing
@@ -175,38 +183,42 @@ Feature: Registering and reading Alert feeds
 
   # ── Sad path: registration fetch ────────────────────────────
 
-  @sad @ac-4.4
   # r1: non-200 is "Unexpected response", same as scheduled reads (D-E5-1)
+  # r2: reason code plus the exact field error (C-SP-FEED-ERR-*)
+  @sad @ac-4.4
   Scenario Outline: A registration fetch that fails stores nothing and gives a plain reason
     Given FEED_A <response>
     When the Candidate registers FEED_A with the label "React posts"
-    Then the registration is refused with the reason "<reason>"
+    Then the registration is refused with reason code "<code>"
+    And the URL field shows "<field error>"
     And no Alert feed is stored
     And no Stack post is stored
     And the URL field still holds FEED_A
     And the label field still holds "React posts"
 
     Examples:
-      | response                                                    | reason          |
-      | cannot be reached because DNS fails                         | not reachable   |
-      | refuses the connection                                      | not reachable   |
-      | answers with HTTP 404                                       | Unexpected response |
-      | answers with HTTP 500                                       | Unexpected response |
-      | answers with HTTP 403                                       | Unexpected response |
-      | answers with HTTP 204 and an empty body                     | Unexpected response |
-      | answers with HTTP 200 and an HTML page                      | not a feed      |
-      | answers with HTTP 200 and malformed XML                     | not a feed      |
-      | answers with HTTP 200 and well-formed XML that is not a feed| not a feed      |
-      | answers with HTTP 200 and an empty body                     | not a feed      |
-      | answers with HTTP 200 and a body one byte over CAP          | too large       |
-      | answers after TIMEOUT has passed                            | timed out       |
+      | response                                                     | code                | field error                                                                                       |
+      | cannot be reached because DNS fails                          | not_reachable       | Not reachable. Eve couldn't connect to Google. Nothing was saved. Try again shortly.              |
+      | refuses the connection                                       | not_reachable       | Not reachable. Eve couldn't connect to Google. Nothing was saved. Try again shortly.              |
+      | answers with HTTP 404                                        | unexpected_response | Unexpected response. Google didn't send the feed. Nothing was saved. Check the alert's RSS link.  |
+      | answers with HTTP 500                                        | unexpected_response | Unexpected response. Google didn't send the feed. Nothing was saved. Check the alert's RSS link.  |
+      | answers with HTTP 403                                        | unexpected_response | Unexpected response. Google didn't send the feed. Nothing was saved. Check the alert's RSS link.  |
+      | answers with HTTP 204 and an empty body                      | unexpected_response | Unexpected response. Google didn't send the feed. Nothing was saved. Check the alert's RSS link.  |
+      | answers with HTTP 200 and an HTML page                       | not_a_feed          | Not a feed. Google sent back a page, not a feed. Nothing was saved. Check the RSS link.           |
+      | answers with HTTP 200 and malformed XML                      | not_a_feed          | Not a feed. Google sent back a page, not a feed. Nothing was saved. Check the RSS link.           |
+      | answers with HTTP 200 and well-formed XML that is not a feed | not_a_feed          | Not a feed. Google sent back a page, not a feed. Nothing was saved. Check the RSS link.           |
+      | answers with HTTP 200 and an empty body                      | not_a_feed          | Not a feed. Google sent back a page, not a feed. Nothing was saved. Check the RSS link.           |
+      | answers with HTTP 200 and a body one byte over CAP           | too_large           | Too large. The feed is over Eve's size limit. Nothing was saved.                                  |
+      | answers after TIMEOUT has passed                             | timed_out           | Timed out. Google didn't answer in time. Nothing was saved. Try again.                            |
 
   # r1: redirect reason fixed as "Redirected (not followed)" (D-E5-1)
+  # r2: reason code plus the exact field error C-SP-FEED-ERR-REDIRECT
   @sad @ac-4.4 @ac-6.2
   Scenario Outline: A registration fetch that gets a redirect is not followed and stores nothing
     Given FEED_A answers with HTTP <status> to "https://accounts.google.com/ServiceLogin"
     When the Candidate registers FEED_A with the label "React posts"
-    Then the registration is refused with the reason "Redirected (not followed)"
+    Then the registration is refused with reason code "redirected"
+    And the URL field shows "Redirected (not followed). Google pointed Eve elsewhere. Nothing was saved. Copy the RSS link again from Google Alerts."
     And no request is made to "accounts.google.com"
     And no Alert feed is stored
 
@@ -218,19 +230,22 @@ Feature: Registering and reading Alert feeds
       | 308    |
 
   # r1: the same fault gives the same reason at registration and on a read (D-E5-1)
+  # r2: same code stored and returned; same phrase shown in the field error and the feed row
   @sad @ac-4.4 @ac-4.6
   Scenario Outline: Registration and a scheduled read report the same reason for the same response
     Given FEED_B labelled "TS posts" is registered
     And FEED_A and FEED_B both <response> on every attempt
     When the Candidate registers FEED_A with the label "React posts"
     And the scheduled 6-hour feed read runs
-    Then the registration is refused with the reason "<reason>"
-    And "TS posts" is marked failing with reason "<reason>"
+    Then the registration is refused with reason code "<code>"
+    And "TS posts" is marked failing with reason code "<code>"
+    And the URL field error starts with "<phrase>"
+    And the feed row "TS posts" shows the reason "<phrase>"
 
     Examples:
-      | response                                 | reason                    |
-      | answers with HTTP 404                    | Unexpected response       |
-      | answers with HTTP 302 to another URL     | Redirected (not followed) |
+      | response                                 | code                | phrase                    |
+      | answers with HTTP 404                    | unexpected_response | Unexpected response       |
+      | answers with HTTP 302 to another URL     | redirected          | Redirected (not followed) |
 
   # ── Sad path: scheduled reads ───────────────────────────────
 
@@ -243,42 +258,48 @@ Feature: Registering and reading Alert feeds
     Then FEED_B is read and 1 Stack post with source "TS posts" is stored
     And "React posts" is marked failing
 
+  # r2: stored reason named by code
   @sad @ac-4.5
   Scenario: A feed that returns unparseable content does not stop the others
     Given FEED_A labelled "React posts" and FEED_B labelled "TS posts" are registered
     And FEED_A answers with HTTP 200 and malformed XML
     And FEED_B answers with HTTP 200 and a valid Atom feed
     When the scheduled 6-hour feed read runs
-    Then "React posts" is marked failing with reason "not a feed"
+    Then "React posts" is marked failing with reason code "not_a_feed"
     And "TS posts" is not marked failing
 
   # r1: reason vocabulary per D-E5-1
+  # r2: stored code, then the displayed badge and reason line (C-SP-FEED-FAILING, C-SP-FEED-FAIL-REASON, C-SP-FAIL-*)
   @sad @ac-4.6
   Scenario Outline: A failed read marks the feed failing with reason and time
     Given the current time is "2026-10-21T13:00:00Z"
     And FEED_A labelled "React posts" is registered with last successful read "2026-10-21T07:00:00Z"
     And FEED_A <response> on every attempt
     When the scheduled 6-hour feed read runs
-    Then "React posts" is marked failing with reason "<reason>" at "21 Oct 2026, 14:00" in WAT
-    And its last successful read still shows "21 Oct 2026, 08:00" in WAT
+    Then "React posts" is marked failing with reason code "<code>" at "2026-10-21T13:00:00Z"
+    And the feed row "React posts" shows the badge "Failing"
+    And the feed row "React posts" shows "<phrase> · 21 Oct 2026, 14:00 WAT"
+    And its last successful read still shows "Last read 21 Oct 2026, 08:00 WAT"
 
     Examples:
-      | response                                         | reason              |
-      | refuses the connection                           | not reachable       |
-      | answers with HTTP 200 and an HTML page           | not a feed          |
-      | answers with HTTP 200 and a body over CAP        | too large           |
-      | answers after TIMEOUT has passed                 | timed out           |
-      | answers with HTTP 500                            | Unexpected response |
-      | answers with HTTP 404                            | Unexpected response |
-      | answers with HTTP 301 to another URL             | Redirected (not followed) |
+      | response                                         | code                | phrase                    |
+      | refuses the connection                           | not_reachable       | Not reachable             |
+      | answers with HTTP 200 and an HTML page           | not_a_feed          | Not a feed                |
+      | answers with HTTP 200 and a body over CAP        | too_large           | Too large                 |
+      | answers after TIMEOUT has passed                 | timed_out           | Timed out                 |
+      | answers with HTTP 500                            | unexpected_response | Unexpected response       |
+      | answers with HTTP 404                            | unexpected_response | Unexpected response       |
+      | answers with HTTP 301 to another URL             | redirected          | Redirected (not followed) |
 
+  # r2: stored reason named by code; displayed phrase quoted
   @sad @ac-4.6
   Scenario: A feed stays failing across repeated failed runs until a read succeeds
-    Given FEED_A labelled "React posts" is registered and marked failing with reason "timed out"
+    Given FEED_A labelled "React posts" is registered and marked failing with reason code "timed_out"
     And FEED_A answers with HTTP 200 and an HTML page on every attempt
     When the scheduled 6-hour feed read runs
     Then "React posts" is still marked failing
-    And its failure reason is now "not a feed" with this run's time
+    And its failure reason code is now "not_a_feed" with this run's time
+    And the feed row "React posts" shows the reason "Not a feed"
 
   @sad @ac-4.7
   Scenario: A failed read is retried with bounded backoff, then recorded
@@ -306,20 +327,23 @@ Feature: Registering and reading Alert feeds
     And the next request to FEED_A is made by the 14:00 WAT run
 
   # r1: redirect reason renamed "Redirected (not followed)" (D-E5-1)
+  # r2: stored code plus displayed phrase
   @sad @ac-4.6 @ac-6.2
   Scenario: A redirect during a scheduled read is not followed
     Given FEED_A labelled "React posts" is registered
     And FEED_A answers with HTTP 302 to "https://www.google.com/sorry/index"
     When the scheduled 6-hour feed read runs
     Then no request is made to "https://www.google.com/sorry/index"
-    And "React posts" is marked failing with reason "Redirected (not followed)"
+    And "React posts" is marked failing with reason code "redirected"
+    And the feed row "React posts" shows the reason "Redirected (not followed)"
 
   # ── Validation: URL pattern ─────────────────────────────────
 
+  # r2: field error text C-SP-FEED-URL-ERR-FORMAT
   @validation @ac-4.2
   Scenario Outline: A URL that does not match the Alert feed pattern exactly is refused before any request
     When the Candidate registers "<url>" with the label "React posts"
-    Then a field error is shown on the URL field
+    Then the URL field shows "This isn't a Google Alerts feed URL. Those start with https://www.google.com/alerts/feeds/"
     And no Alert feed is stored
     And no outbound request is made
 
@@ -363,10 +387,11 @@ Feature: Registering and reading Alert feeds
       | http://www.google.com/alerts/feeds/01234567890123456789/9876543210987654321        |
       | https://www.linkedin.com/posts/ada-obi_react-activity-7250000000000000000-abcd     |
 
+  # r2: field error text C-SP-FEED-LABEL-ERR-LONG
   @validation @ac-4.1
   Scenario: A label longer than 60 characters after trimming is refused
     When the Candidate registers FEED_A with a label of 61 characters
-    Then a field error is shown on the label field
+    Then the label field shows "Use 60 characters or fewer."
     And no Alert feed is stored
     And no request is made to FEED_A
 
@@ -424,11 +449,12 @@ Feature: Registering and reading Alert feeds
     Then the feed is registered
     And 10 Alert feeds are listed
 
+  # r2: limit message C-SP-FEED-ERR-LIMIT
   @boundary @ac-4.3
   Scenario: An 11th feed is refused with a message naming the limit of 10
     Given 10 Alert feeds are registered
     When the Candidate registers FEED_A with the label "Eleventh"
-    Then the registration is refused with a message that names the limit of 10
+    Then the URL field shows "The limit is 10 Alert feeds. Remove one to add another."
     And 10 Alert feeds are still registered
     And no request is made to FEED_A
 
@@ -447,13 +473,14 @@ Feature: Registering and reading Alert feeds
     When the Candidate registers FEED_A with the label "React posts"
     Then the feed is registered
 
+  # r2: stored reason named by code
   @boundary @ac-6.3
   Scenario: A scheduled read that streams past the size cap is stopped and recorded as too large
     Given FEED_A labelled "React posts" is registered
     And FEED_A streams a body without a length header that grows past CAP
     When the scheduled 6-hour feed read runs
     Then Eve stops reading the response at the cap
-    And "React posts" is marked failing with reason "too large"
+    And "React posts" is marked failing with reason code "too_large"
     And no Stack post from that response is stored
 
   @boundary @ac-6.3
@@ -624,12 +651,14 @@ Feature: Registering and reading Alert feeds
     When the scheduled 6-hour feed read runs
     Then no request is made to "www.google.com"
 
+  # r2: empty-state copy C-SP-FEEDS-NONE and C-SP-POSTS-EMPTY-NOFEEDS-TITLE
   @empty-state @ac-4.1 @ac-7.3
   Scenario: Verified with no feeds, the page invites the Candidate to create and register one
     Given no Alert feed is registered
     When the Candidate opens the Stack posts page
     Then the Alert feed registration action is available
-    And the "Posts" section shows the verified-but-no-feeds empty state
+    And the "Alert feeds" section shows "None added yet. Create an alert from a query in Search links."
+    And the "Posts" section shows the empty state "No Alert feeds yet"
 
   # ── Concurrent / race ───────────────────────────────────────
 
@@ -640,13 +669,14 @@ Feature: Registering and reading Alert feeds
     Then exactly one Alert feed with URL FEED_A is registered
     And the other registration is refused with "This feed is already registered."
 
+  # r2: limit message C-SP-FEED-ERR-LIMIT
   @concurrent @ac-4.3 @manual
   Scenario: Two registrations competing for the 10th slot leave at most 10 feeds
     Given 9 Alert feeds are registered
     And FEED_A and FEED_B both answer with HTTP 200 and a valid Atom feed
     When registrations of FEED_A and FEED_B reach the server at the same moment
     Then 10 Alert feeds are registered
-    And the other registration is refused with a message that names the limit of 10
+    And the other registration is refused with "The limit is 10 Alert feeds. Remove one to add another."
 
   @concurrent @ac-4.8 @manual
   Scenario: Removing a feed while a scheduled run is reading it makes no further request to it
@@ -669,5 +699,5 @@ Feature: Registering and reading Alert feeds
 # Total scenarios:   67  (63 automated, 4 @manual) — 11 are Scenario Outlines
 # Path coverage:     happy, sad, validation, boundary, permission, duplicate, empty-state, concurrent
 # Gaps:              None from the PRD. r1 applied D-E5-1 (reasons), D-E5-2 (mask), D-E5-5 (full URL),
-#                    D-E5-8 (fixed run times).
+#                    D-E5-8 (fixed run times). r2 quotes copy-deck.md keys and splits reason codes from phrases.
 # ─────────────────────────────────────────────────────────────────────
