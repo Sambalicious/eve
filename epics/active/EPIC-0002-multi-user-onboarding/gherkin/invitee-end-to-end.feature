@@ -1,5 +1,7 @@
-# Source: EPIC-0002 prd.md — Goals 1–3; User stories 5–9; Acceptance criteria 13.1–13.3 (with 2.4, 3.1, 3.3, 3.6, 3.7, 4.x, 5.x, 10.2, 10.3, 11.4)
-# AC IDs are <section>.<position> in the PRD's acceptance criteria (13.2 = second bullet of section 13).
+# Revision r2 (2026-10-21)
+# Source: EPIC-0002 prd.r2.md — Goals 1–3; User stories 5–9; Acceptance criteria 13.1–13.3 (with 2.6, 3.1, 3.4, 3.6,
+#   3.10, 3.11, 4.x, 5.x, 10.3–10.7, 11.6)
+# AC IDs are <section>.<position> in prd.r2.md's acceptance criteria (13.2 = second bullet of section 13).
 # Test installation: Ada migrated as Operator with her EPIC-0002 AC 1.2 Job Preferences.
 # Invitee Kofi Mensah, Google sub "google-sub-kofi-0101", verified email "kofi.mensah@gmail.com", with the
 # AC 13.1 example preferences, recorded once in the Background table below.
@@ -10,9 +12,13 @@
 #   P-04 "Backend Engineer" at "Lagos Ledger", remote, Nigeria only, USD 3,000 per month, direct
 #   P-05 "Backend Engineer" at "Rift Data", remote, open to Kenya, EUR 3,200 per month, direct
 # Each scenario sets up its own state; none depends on another scenario's run (gherkin.md rule 6).
-# Steps after Job Sources depend on EPIC-0001 slices 5 to 7, tagged @depends-on-epic-0001-slice-N.
-# r1: D1 build order is EPIC-0002 groundwork, then EPIC-0001 slices 7, 5, 6; this feature (AC 13) runs
-#     after slice 6. Submissions use next_submission(): round-robin by last_served_at (never-served
+# r2 (D7 to D9, replacing D1): EPIC-0001 slices 5 and 6 are built single-Candidate and slice 7 is not. EPIC-0002
+#     builds A0, A, B, C, then D (slice 7, per Candidate), E (slice 5 converted), F (slice 6 converted), and G
+#     (this end-to-end check). Steps after Job Sources carry the slice that makes them work for the invitee:
+#     @slice-D spend and pauses, @slice-E submission and the Activation Gate, @slice-F notification emails.
+#     For slices 5 and 6, "every EPIC-0001 criterion holds for the invitee" means the converted code; for
+#     slice 7 it means slice D. Invitee email content follows AC 11, not EPIC-0001 AC 7.1.
+# r1: Submissions use next_submission(): round-robin by last_served_at (never-served
 #     first, ties by Candidate ID), one at a time; a Candidate at cap sits out keeping their place.
 #     The @manual catch-all is replaced by an automated EPIC-0001 checklist Outline (PRD r1 AC 13.1).
 
@@ -50,7 +56,7 @@ Feature: End-to-end flow for an invitee
 
   # ── Happy path: invite and sign-in ──────────────────────────
 
-  @happy @ac-13.1 @ac-2.4
+  @happy @ac-2.6 @ac-13.1
   Scenario: The invitee accepts the invite with their first Google sign-in
     Given Ada has created an invite for "kofi.mensah@gmail.com" on "2026-11-01"
     When a Google account with sub "google-sub-kofi-0101" and verified email "kofi.mensah@gmail.com" signs in on "2026-11-02"
@@ -60,14 +66,14 @@ Feature: End-to-end flow for an invitee
 
   # ── Happy path: onboarding across sittings ──────────────────
 
-  @happy @ac-13.1 @ac-3.2
+  @happy @ac-3.2 @ac-13.1
   Scenario: The invitee accepts consent before entering any data
     Given Kofi has signed in for the first time
     When Kofi reads onboarding step 1 and accepts
     Then Kofi's acceptance is stored with a timestamp and the consent text version
     And Kofi moves to step 2 "AI provider approval"
 
-  @happy @ac-13.1 @ac-3.3
+  @happy @ac-3.4 @ac-13.1
   Scenario: The invitee leaves mid-onboarding and resumes at the first incomplete step
     Given Kofi has completed onboarding steps 1 and 2
     And Kofi entered half of his Job Preferences on step 3 without completing it
@@ -75,7 +81,7 @@ Feature: End-to-end flow for an invitee
     Then Kofi lands on onboarding step 3 "Job Preferences"
     And steps 1 and 2 are shown as complete
 
-  @happy @ac-13.1 @ac-4.1
+  @happy @ac-4.1 @ac-13.1
   Scenario: The invitee saves their Job Preferences in onboarding
     Given Kofi is on onboarding step 3 with steps 1 and 2 complete
     When Kofi enters his intended Job Preferences and completes the step
@@ -84,7 +90,7 @@ Feature: End-to-end flow for an invitee
 
   # ── Happy path: resume, Career Profile and answers ──────────
 
-  @happy @ac-13.1 @ac-3.5
+  @happy @ac-3.6 @ac-13.1
   Scenario: The invitee uploads a resume and approves the first Career Profile draft
     Given Kofi has completed onboarding steps 1 to 3 and approved terms record "2026-10-20"
     When Kofi uploads "kofi-mensah-resume.pdf" with 3 pages and 9,400 characters
@@ -92,7 +98,7 @@ Feature: End-to-end flow for an invitee
     Then Kofi's Career Profile version 1 is approved
     And the drafting AI call contains only Kofi's data
 
-  @happy @ac-13.1 @ac-3.6
+  @happy @ac-3.10 @ac-13.1
   Scenario: The invitee completes contact details, salary policy and Approved Answers
     Given Kofi has completed onboarding steps 1 to 4
     When Kofi saves contact details, a salary policy and the Approved Answers "notice period" = "Four weeks" and "profile links" = "https://github.com/kofi-mensah"
@@ -100,7 +106,7 @@ Feature: End-to-end flow for an invitee
     Then Kofi has 2 Approved Answers
     And Kofi moves to step 6 "Existing applications"
 
-  @happy @ac-13.1 @ac-3.6
+  @happy @ac-3.9 @ac-3.10 @ac-13.1
   Scenario: The invitee records existing applications and marks them complete
     Given Kofi has completed onboarding steps 1 to 5
     When Kofi records an existing application to "Savanna Logistics" for requisition "SL-310" and marks existing applications complete
@@ -118,7 +124,7 @@ Feature: End-to-end flow for an invitee
 
   # ── Happy path: discovery, Eligibility, Match, ranking ──────
 
-  @happy @ac-13.1 @ac-5.2 @ac-5.4 @ac-5.9
+  @happy @ac-5.2 @ac-5.7 @ac-5.14 @ac-13.1
   Scenario Outline: Discovery evaluates shared postings under the invitee's Job Preferences
     Given Kofi has finished onboarding with Career Profile version 1 approved
     When the shared discovery fetch runs at 07:00 UTC and evaluates posting "<posting>" for Kofi
@@ -133,13 +139,13 @@ Feature: End-to-end flow for an invitee
       | P-04    | violated | remote posting excludes home country Kenya      |
       | P-05    | violated | pay below floor (EUR 3,200 < EUR 4,000)         |
 
-  @happy @ac-13.1 @ac-5.9 @ac-5.10
+  @happy @ac-5.14 @ac-5.15 @ac-13.1
   Scenario: The invitee's eligible postings are ranked by their own tiers
     Given Kofi's Match results for P-01 and P-02 are both met
     When Kofi's postings are ranked
     Then P-01 "Senior Backend Engineer" ranks above P-02 "Senior Frontend Engineer"
 
-  @happy @ac-13.2 @ac-5.13
+  @happy @ac-5.19 @ac-13.2
   Scenario: The same postings keep the Operator's verdicts and ranking
     Given P-01 to P-05 have been evaluated for Kofi
     When the same postings are evaluated for Ada
@@ -149,7 +155,7 @@ Feature: End-to-end flow for an invitee
 
   # ── Happy path: Tailored Documents ──────────────────────────
 
-  @happy @ac-13.1 @ac-5.11
+  @happy @ac-5.17 @ac-13.1
   Scenario: Tailored Documents for the invitee use only the invitee's Career Profile
     Given Kofi has finished onboarding with Career Profile version 1 approved
     And P-01 is eligible for Kofi with Match met
@@ -157,7 +163,7 @@ Feature: End-to-end flow for an invitee
     Then the resume and cover letter cite only facts from Kofi's Career Profile version 1
     And the document generation AI call contains no fact, answer or preference of Ada's
 
-  @happy @ac-13.1 @ac-4.14
+  @happy @ac-4.15 @ac-13.1
   Scenario: The invitee's documents pass the claim check with no emphasis themes set
     Given Kofi has finished onboarding with no document emphasis themes
     And P-01 is eligible for Kofi with Match met
@@ -167,7 +173,7 @@ Feature: End-to-end flow for an invitee
 
   # ── Happy path: Activation Gate ─────────────────────────────
 
-  @happy @ac-13.1 @ac-10.3 @depends-on-epic-0001-slice-5
+  @happy @ac-10.4 @ac-13.1 @slice-E
   Scenario: The invitee passes their own Activation Gate with five approved samples
     Given Kofi has finished onboarding with Career Profile version 1 approved and existing applications marked complete
     And Kofi has approved 4 sample Applications
@@ -175,7 +181,7 @@ Feature: End-to-end flow for an invitee
     Then Kofi's Activation Gate is passed
     And automatic submission is enabled for Kofi
 
-  @happy @ac-13.1 @ac-10.3 @depends-on-epic-0001-slice-5
+  @happy @ac-10.4 @ac-13.1 @slice-E
   Scenario: Before the gate passes, nothing is submitted automatically for the invitee
     Given Kofi has finished onboarding and approved 4 sample Applications
     And P-01 is eligible for Kofi with Match met and documents ready
@@ -183,7 +189,7 @@ Feature: End-to-end flow for an invitee
     Then no automatic submission is made for Kofi
     And the Activation Gate status shows 4 of 5 approved samples
 
-  @happy @ac-13.2 @ac-10.3 @depends-on-epic-0001-slice-5
+  @happy @ac-10.4 @ac-13.2 @slice-E
   Scenario: The invitee passing the gate does not change the Operator's gate
     Given Ada's Activation Gate is pending with 3 samples counted
     When Kofi's Activation Gate passes
@@ -191,7 +197,7 @@ Feature: End-to-end flow for an invitee
 
   # ── Happy path: submission within the invitee's cap ─────────
 
-  @happy @ac-13.1 @ac-10.2 @depends-on-epic-0001-slice-5
+  @happy @ac-10.3 @ac-13.1 @slice-E
   Scenario: Automatic submissions stop at the invitee's daily cap of 3
     Given Kofi's Activation Gate is passed
     And 5 postings are eligible for Kofi with Match met and documents ready on Africa/Nairobi day "2026-11-05"
@@ -199,14 +205,14 @@ Feature: End-to-end flow for an invitee
     Then exactly 3 automatic submissions are made for Kofi on "2026-11-05"
     And the other 2 postings are queued for "2026-11-06"
 
-  @happy @ac-13.1 @ac-10.2 @depends-on-epic-0001-slice-5
+  @happy @ac-10.3 @ac-13.1 @slice-E
   Scenario: The invitee's cap day follows Africa/Nairobi, not WAT or UTC
     Given Kofi's Activation Gate is passed
     And Kofi made 3 automatic submissions between "2026-11-05T06:00:00+03:00" and "2026-11-05T20:00:00+03:00"
     When an eligible posting is ready at "2026-11-06T00:05:00+03:00"
     Then it is submitted automatically for Kofi on Africa/Nairobi day "2026-11-06"
 
-  @happy @ac-13.1 @ac-5.10 @depends-on-epic-0001-slice-5
+  @happy @ac-5.15 @ac-13.1 @slice-E
   Scenario: Form questions are answered from the invitee's Job Preferences
     Given Kofi's Activation Gate is passed
     And the P-01 form asks "Which country do you live in?" and "Will you require visa sponsorship to work remotely from your location?"
@@ -214,7 +220,7 @@ Feature: End-to-end flow for an invitee
     Then the location answer is "Kenya"
     And the sponsorship answer is "No"
 
-  @happy @ac-13.1 @depends-on-epic-0001-slice-5
+  @happy @ac-13.1 @slice-E
   Scenario: A Confirmed Submission is recorded for the invitee only
     Given Kofi's Activation Gate is passed
     When Kofi's Application to P-01 reaches a confirmation page with application ID "SL-99012"
@@ -223,7 +229,7 @@ Feature: End-to-end flow for an invitee
 
   # ── Happy path: notification ────────────────────────────────
 
-  @happy @ac-13.1 @ac-11.4 @depends-on-epic-0001-slice-5 @depends-on-epic-0001-slice-6
+  @happy @ac-11.6 @ac-13.1 @slice-E @slice-F
   Scenario: The invitee receives a minimal success email
     Given Kofi's Activation Gate is passed
     When Kofi's Application to P-01 becomes a Confirmed Submission
@@ -231,14 +237,14 @@ Feature: End-to-end flow for an invitee
     And it states "1 Confirmed Submission" and that it was sent through the Operator's Gmail account
     And it does not contain "Savanna Logistics" or "Senior Backend Engineer"
 
-  @happy @ac-13.1 @ac-10.4 @depends-on-epic-0001-slice-6
-  Scenario: The invitee's daily summary is sent once after their Nairobi day finishes
-    Given Kofi's evaluation and submissions for Africa/Nairobi day "2026-11-05" have finished
-    When the daily summary job runs
+  @happy @ac-10.5 @ac-13.1 @slice-F
+  Scenario: The invitee's daily summary is sent once at 21:00 Nairobi time
+    Given "NOTIFY_DAILY_SUMMARY_ENABLED" is "1"
+    When it is 21:00 on "2026-11-05" in "Africa/Nairobi"
     Then exactly one daily summary for "2026-11-05" is sent to "kofi.mensah@gmail.com"
     And it gives counts by reason only
 
-  @happy @ac-13.1 @ac-9.3 @depends-on-epic-0001-slice-7
+  @happy @ac-9.5 @ac-13.1 @slice-D
   Scenario: The invitee's Candidate Spend Ceiling pauses only the invitee
     Given Kofi's month-to-date spend is USD 4.98 against his USD 5.00 ceiling
     And Ada's paid automation is running
@@ -246,7 +252,7 @@ Feature: End-to-end flow for an invitee
     Then Kofi's paid automation pauses
     And Ada's paid automation continues
 
-  @happy @ac-13.1 @ac-10.1 @depends-on-epic-0001-slice-7
+  @happy @ac-10.2 @ac-13.1 @slice-D
   Scenario: The invitee's own pause stops only the invitee's automation
     Given Kofi's Activation Gate is passed and his submission queue holds 2 postings
     When Kofi turns on his pause at "2026-11-05T09:00:00Z"
@@ -255,13 +261,13 @@ Feature: End-to-end flow for an invitee
 
   # ── Happy path: owner unchanged and isolation ───────────────
 
-  @happy @ac-13.2 @ac-1.4
+  @happy @ac-1.9 @ac-13.2
   Scenario: The Operator's regression results are unchanged after the invitee's full run
     Given Kofi has completed the whole flow through a Confirmed Submission and its notification
     When Ada's 30 regression fixture postings are evaluated
     Then Ada's verdicts, Unverified labels, Match results and ranking order equal the recorded results
 
-  @happy @ac-13.2 @ac-6.2
+  @happy @ac-6.2 @ac-13.2
   Scenario Outline: Neither Candidate's dashboard, API or emails contain the other's data
     Given Kofi has completed the whole flow through a Confirmed Submission and its notification
     And Ada has a Confirmed Submission for requisition "R-1042" at "Acme Payments"
@@ -280,21 +286,21 @@ Feature: End-to-end flow for an invitee
 
   # ── Sad path ────────────────────────────────────────────────
 
-  @sad @ac-13.1 @ac-3.7
+  @sad @ac-3.11 @ac-13.1
   Scenario: A pasted link before the wizard ends is refused
     Given Kofi has completed onboarding steps 1 to 5
     When Kofi pastes the posting link for P-01
     Then the link is refused with a message pointing to the onboarding wizard
     And no posting is evaluated for Kofi
 
-  @sad @ac-13.1 @ac-3.5
+  @sad @ac-3.6 @ac-13.1
   Scenario: Resume upload is unavailable until AI provider approval is complete
     Given Kofi has completed onboarding step 1 only
     When Kofi tries to open onboarding step 4
     Then step 4 is unavailable
     And no AI call is made with Kofi's data
 
-  @sad @ac-13.1 @ac-4.15 @depends-on-epic-0001-slice-5
+  @sad @ac-4.18 @ac-13.1 @slice-E
   Scenario: A preference change re-checks the invitee's queued postings before submission
     Given Kofi's Activation Gate is passed
     And P-01 is queued for Kofi's next submission
@@ -302,7 +308,7 @@ Feature: End-to-end flow for an invitee
     Then P-01 is re-checked before its next submission attempt
     And P-01 is not submitted because pay is below the floor
 
-  @sad @ac-13.1 @depends-on-epic-0001-slice-5 @depends-on-epic-0001-slice-6
+  @sad @ac-13.1 @slice-E @slice-F
   Scenario: A missing Approved Answer blocks the invitee's Application and sends a minimal blocked email
     Given Kofi's Activation Gate is passed
     And the P-01 form asks a required question with no matching Approved Answer of Kofi's
@@ -312,14 +318,14 @@ Feature: End-to-end flow for an invitee
 
   # ── Permission ──────────────────────────────────────────────
 
-  @permission @ac-13.1 @ac-2.4
+  @permission @ac-2.6 @ac-13.1
   Scenario: A sign-in whose email does not match the invite is refused
     Given Ada has created an invite for "kofi.mensah@gmail.com"
     When a Google account with verified email "kofi.m@gmail.com" signs in for the first time
     Then the sign-in is refused
     And the invite for "kofi.mensah@gmail.com" stays pending
 
-  @permission @ac-13.2 @ac-6.2
+  @permission @ac-6.2 @ac-13.2
   Scenario: The invitee requesting the Operator's Application by ID gets 404
     Given Kofi has completed the whole flow through a Confirmed Submission
     And Ada has an Application for requisition "R-1042"
@@ -336,7 +342,7 @@ Feature: End-to-end flow for an invitee
 
   # ── Duplicate / idempotency ─────────────────────────────────
 
-  @duplicate @ac-13.1 @ac-6.5 @depends-on-epic-0001-slice-5
+  @duplicate @ac-6.5 @ac-13.1 @slice-E
   Scenario: The invitee and the Operator may each apply once to the same requisition
     Given Kofi's and Ada's Activation Gates are passed
     And P-02 "Senior Frontend Engineer" at "Acme Payments" with requisition "AP-204" is eligible for both
@@ -344,14 +350,14 @@ Feature: End-to-end flow for an invitee
     Then Kofi has exactly one Application for requisition "AP-204"
     And Ada has exactly one Application for requisition "AP-204"
 
-  @duplicate @ac-13.1 @depends-on-epic-0001-slice-5
+  @duplicate @ac-13.1 @slice-E
   Scenario: The invitee's existing application prevents a duplicate submission
     Given Kofi recorded an existing application to "Savanna Logistics" for requisition "SL-310"
     And Kofi's Activation Gate is passed
     When a posting for requisition "SL-310" is eligible for Kofi
     Then no automatic submission is made for Kofi to requisition "SL-310"
 
-  @duplicate @ac-13.1 @ac-3.3
+  @duplicate @ac-3.4 @ac-13.1
   Scenario: Completing an onboarding step twice does not duplicate saved data
     Given Kofi has completed onboarding step 5 with 2 Approved Answers
     When Kofi revisits step 5 and completes it again without changes
@@ -366,7 +372,7 @@ Feature: End-to-end flow for an invitee
     Then no posting is evaluated for Kofi
     And Ada's evaluation runs as before
 
-  @empty-state @ac-13.1 @ac-5.9
+  @empty-state @ac-5.14 @ac-13.1
   Scenario: A day where no posting is eligible for the invitee leaves the queue empty
     Given Kofi has finished onboarding
     And every posting in today's fetch is violated or skipped for Kofi
@@ -376,7 +382,7 @@ Feature: End-to-end flow for an invitee
 
   # ── Concurrent / race ───────────────────────────────────────
 
-  @concurrent @ac-13.2 @ac-10.5 @depends-on-epic-0001-slice-5 @r1
+  @concurrent @ac-10.6 @ac-10.7 @ac-13.2 @slice-E @r1
   Scenario: Queued submissions from the invitee and the Operator alternate round-robin
     Given Kofi's and Ada's Activation Gates are passed and no pause applies to either
     And Ada was last served at "2026-11-05T06:00:00Z" and Kofi has never been served
@@ -385,7 +391,7 @@ Feature: End-to-end flow for an invitee
     Then the submission order by Candidate is "Kofi, Ada, Kofi, Ada, Kofi, Ada, Ada, Ada"
     And no two submissions run at the same time
 
-  @concurrent @ac-13.2 @ac-10.5 @depends-on-epic-0001-slice-5 @r1
+  @concurrent @ac-10.6 @ac-10.7 @ac-13.2 @slice-E @r1
   Scenario: A Candidate at their cap sits out and rejoins first in line on their next day
     Given Kofi has made 3 automatic submissions on Africa/Nairobi day "2026-11-05" and has 2 more queued
     And Ada has 4 postings queued and was last served after Kofi
@@ -414,22 +420,22 @@ Feature: End-to-end flow for an invitee
       | untrusted-content.feature |
       | outcome-tracking.feature  |
 
-    @depends-on-epic-0001-slice-7
-    Examples: Slice 7
+    @slice-D
+    Examples: EPIC-0001 slice 7, built per Candidate in slice D
       | epic-0001 feature    |
       | cost-ceiling.feature |
       | global-pause.feature |
 
-    @depends-on-epic-0001-slice-5
-    Examples: Slice 5
+    @slice-E
+    Examples: EPIC-0001 slice 5, converted in slice E
       | epic-0001 feature                |
       | submission.feature               |
       | activation-gate.feature          |
       | daily-cap-and-duplicates.feature |
       | blocked-and-manual.feature       |
 
-    @depends-on-epic-0001-slice-6
-    Examples: Slice 6
+    @slice-F
+    Examples: EPIC-0001 slice 6, converted in slice F
       | epic-0001 feature     |
       | notifications.feature |
 

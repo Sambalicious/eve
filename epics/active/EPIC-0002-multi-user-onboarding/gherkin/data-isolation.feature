@@ -1,5 +1,6 @@
-# Source: EPIC-0002 prd.md — User story 9; Acceptance criteria 6.1–6.7 (with 7.1, 12.1 where an isolation check touches them)
-# AC IDs are <section>.<position> in the PRD's acceptance criteria (6.2 = second bullet of section 6).
+# Revision r2 (2026-10-21)
+# Source: EPIC-0002 prd.r2.md — User story 9; Acceptance criteria 6.1–6.8 (with 7.1, 12.1 where an isolation check touches them)
+# AC IDs are <section>.<position> in prd.r2.md's acceptance criteria (6.2 = second bullet of section 6).
 # Personas:
 #   Operator:    Ada Okafor,    Google sub "google-sub-ada-0001",     email "ada.okafor@gmail.com"
 #   Candidate A: Kofi Mensah,   Google sub "google-sub-kofi-0101",    email "kofi.mensah@gmail.com",   home country Ghana
@@ -7,7 +8,17 @@
 # Resource IDs below are illustrative opaque IDs; the contract defines their real format.
 # A "404 not-found response" means: status 404 and a body byte-identical to the response for an ID
 # that never existed. It names no owner, no resource kind beyond the route, and no field of the resource.
-# Rows that depend on unbuilt EPIC-0001 slices 5–7 are split into tagged Examples blocks.
+# Rows that need a later EPIC-0002 slice are split into tagged Examples blocks: @slice-D spend and pauses
+#   (EPIC-0001 slice 7, built per Candidate), @slice-E submission and the Activation Gate per Candidate,
+#   @slice-F notification emails per Candidate.
+# r2: slice 5 and slice 6 are built single-Candidate. Slice A re-keys their rows, so the records exist per
+#   Candidate from slice A (untagged rows below); the per-Candidate behaviour on them lands in E and F.
+#   R2-7 (AC 6.6): until a slice converts a built single-Candidate path, that path serves the Operator
+#   only and fails closed for every other Candidate (@until-slice-E, @until-slice-F).
+# r2 alignment (architecture.r2.md, final): a guarded route refuses a non-Operator with 409 and the code
+#   "feature_not_yet_available", naming the feature "submission" or "notifications". The Candidate's
+#   capabilities read "not_yet" until the converting slice lands. Existing applications are not guarded:
+#   they are per Candidate from slice A and serve invitees from slice C.
 
 Feature: Data isolation between Candidates
   As a Candidate
@@ -44,14 +55,26 @@ Feature: Data isolation between Candidates
       | AI call                |
       | onboarding progress    |
 
-    @depends-on-epic-0001-slice-5
+    @r2
+    Examples: Built slice 5 and slice 6 records, re-keyed in slice A
+      | record kind                      |
+      | Application submission state     |
+      | submission event                 |
+      # (r2) Pending prd.r2 Open question 5: an evidence file exists only if persistent storage is chosen.
+      | submission evidence file         |
+      | application form read            |
+      | per-day cap count                |
+      | Activation Gate state            |
+      | automatic submission switch      |
+      | notification outbox row          |
+
+    @slice-E
     Examples: Submission and Activation Gate records
       | record kind            |
       | Application            |
       | Outcome                |
-      | Activation Gate state  |
 
-    @depends-on-epic-0001-slice-7
+    @slice-D
     Examples: Cost and pause records
       | record kind            |
       | spend entry            |
@@ -73,7 +96,7 @@ Feature: Data isolation between Candidates
       | Tailored Document      |
       | Eligibility result     |
 
-    @depends-on-epic-0001-slice-5
+    @slice-E
     Examples: Submission records
       | record kind            |
       | Application            |
@@ -110,7 +133,7 @@ Feature: Data isolation between Candidates
       | Tailored Document      | doc_wanjiru_0031    |
       | onboarding progress    | onb_wanjiru_0001    |
 
-    @depends-on-epic-0001-slice-5
+    @slice-E
     Examples: Submission and Activation Gate resources
       | resource               | id                  |
       | Application            | app_wanjiru_0009    |
@@ -119,7 +142,19 @@ Feature: Data isolation between Candidates
       | Blocked Application    | app_wanjiru_0011    |
       | Uncertain Submission   | app_wanjiru_0012    |
 
-    @depends-on-epic-0001-slice-7
+    @slice-E @r2
+    Examples: Built submission evidence
+      | resource                  | id                       |
+      # (r2) Pending prd.r2 Open question 5: an evidence file exists only if persistent storage is chosen.
+      | submission evidence file  | att_wanjiru_0003-confirm |
+      | application form read     | afr_wanjiru_0009         |
+
+    @slice-F @r2
+    Examples: Notification records
+      | resource                  | id                       |
+      | notification status       | ntf_wanjiru_0001         |
+
+    @slice-D
     Examples: Cost and pause resources
       | resource               | id                  |
       | spend entry            | spd_wanjiru_0040    |
@@ -143,7 +178,7 @@ Feature: Data isolation between Candidates
       | Tailored Document      | doc_wanjiru_0031 | regenerate              |
       | Job Source selection   | jss_wanjiru_0003 | disable                 |
 
-    @depends-on-epic-0001-slice-5
+    @slice-E
     Examples: Submission and Activation Gate actions
       | resource               | id               | action                  |
       | Activation Gate sample | gts_wanjiru_0003 | approve                 |
@@ -152,13 +187,14 @@ Feature: Data isolation between Candidates
       | Outcome                | out_wanjiru_0004 | edit                    |
       | Application            | app_wanjiru_0009 | approve same-company review |
       | Application            | app_wanjiru_0009 | delete detailed record  |
+      | automatic submission switch | aut_wanjiru_0001 | turn on            |
 
-    @depends-on-epic-0001-slice-7
+    @slice-D
     Examples: Pause actions
       | resource               | id               | action                  |
       | pause state            | pse_wanjiru_0001 | unpause                 |
 
-  @permission @ac-6.2 @ac-4.1
+  @permission @ac-4.1 @ac-6.2
   Scenario: Job Preferences are reachable only as the signed-in Candidate's own record
     Given Kofi is signed in
     When Kofi requests Job Preferences with Wanjiru's Candidate ID "cand_wanjiru_0102" supplied as a parameter
@@ -297,18 +333,18 @@ Feature: Data isolation between Candidates
       | Tailored Document generation |
       | pasted link processing       |
 
-    @depends-on-epic-0001-slice-5
+    @slice-E
     Examples: Submission jobs
       | job                          |
       | submission                   |
 
-    @depends-on-epic-0001-slice-6
+    @slice-F
     Examples: Notification jobs
       | job                          |
       | notification email           |
       | daily summary                |
 
-    @depends-on-epic-0001-slice-7
+    @slice-D
     Examples: Cost jobs
       | job                          |
       | spend reservation            |
@@ -352,7 +388,7 @@ Feature: Data isolation between Candidates
     Then Kofi's Tailored Documents contain only facts from Kofi's approved Career Profile
     And Wanjiru's Tailored Documents contain only facts from Wanjiru's approved Career Profile
 
-  @concurrent @ac-6.3 @depends-on-epic-0001-slice-5
+  @concurrent @ac-6.3 @slice-E
   Scenario: Submissions for two Candidates queued at once use each Candidate's own answers and documents
     Given Kofi and Wanjiru have each passed their own Activation Gate
     And both have an Application queued for the same Paystack requisition "PSK-2291"
@@ -362,7 +398,7 @@ Feature: Data isolation between Candidates
 
   # ── Per-Candidate duplicate, cap and gate rules ─────────────
 
-  @duplicate @ac-6.5 @depends-on-epic-0001-slice-5
+  @duplicate @ac-6.5 @slice-E
   Scenario: Two Candidates may each apply once to the same requisition
     Given Kofi has a Confirmed Submission for Paystack requisition "PSK-2291"
     And Wanjiru has passed her Activation Gate
@@ -370,21 +406,21 @@ Feature: Data isolation between Candidates
     Then Wanjiru's Application for "PSK-2291" is queued for submission
     And it is not refused as a duplicate
 
-  @duplicate @ac-6.5 @depends-on-epic-0001-slice-5
+  @duplicate @ac-6.5 @slice-E
   Scenario: The duplicate requisition rule still refuses a Candidate's own second Application
     Given Kofi has a Confirmed Submission for Paystack requisition "PSK-2291"
     When Kofi pastes the link to Paystack requisition "PSK-2291"
     Then no second Application is created for Kofi
     And Kofi sees the existing Application for "PSK-2291"
 
-  @happy @ac-6.5 @depends-on-epic-0001-slice-5
+  @happy @ac-6.5 @slice-E
   Scenario: The same-company review considers only the Candidate's own Applications
     Given Kofi has an active Application at "Paystack" for requisition "PSK-2291"
     And Wanjiru has no Application at "Paystack"
     When Wanjiru's evaluation queues Paystack requisition "PSK-3010"
     Then Wanjiru's Application for "PSK-3010" needs no same-company review
 
-  @boundary @ac-6.5 @depends-on-epic-0001-slice-5
+  @boundary @ac-6.5 @slice-E
   Scenario: One Candidate reaching their daily cap does not consume another Candidate's cap
     Given Kofi's daily cap is 3 and Kofi has 3 automatic submissions today in "Africa/Accra"
     And Wanjiru's daily cap is 5 and Wanjiru has 0 automatic submissions today in "Africa/Nairobi"
@@ -392,7 +428,7 @@ Feature: Data isolation between Candidates
     Then both of Wanjiru's Applications are submitted today
     And Kofi's next queued Application carries to his next day
 
-  @permission @ac-6.5 @depends-on-epic-0001-slice-5
+  @permission @ac-6.5 @slice-E
   Scenario: One Candidate passing the Activation Gate does not enable another's automatic submission
     Given Kofi has passed his Activation Gate
     And Wanjiru has 3 of 5 Activation Gate samples counted
@@ -400,9 +436,125 @@ Feature: Data isolation between Candidates
     Then Wanjiru's Application is not submitted automatically
     And Wanjiru's Activation Gate status shows 3 of 5 samples
 
+  # ── r2: fail closed before conversion (AC 6.6, R2-7) ───────
+
+  @sad @ac-6.6 @until-slice-E @r2
+  Scenario Outline: Before slice E no submission or sample runs for a Candidate who is not the Operator
+    Given slices A to D are built and slice E is not
+    And Kofi has finished onboarding and has an Application ready for submission
+    When "<work>" is attempted for Kofi
+    Then it is refused or waits
+    And no browser session starts for Kofi
+    And Kofi's dashboard shows the pre-slice-E state from design-spec.r2.md F14 ("C-PRE-E-*")
+
+    Examples:
+      | work                        |
+      | the 09:00 WAT submission run |
+      | a sample submission         |
+      | a pasted-link submission    |
+
+  @sad @ac-6.6 @until-slice-F @r2
+  Scenario: Before slice F no notification is sent for a Candidate who is not the Operator
+    Given slices A to E are built and slice F is not
+    When Kofi's Application becomes a Blocked Application
+    Then no email is sent for Kofi
+    And no email about Kofi's Application is sent to the Operator's address
+
+  @sad @ac-6.6 @until-slice-E @r2
+  Scenario: Before slice E unconverted code never reads or writes the Operator's singleton state for another Candidate
+    Given slices A to D are built and slice E is not
+    And Ada's Activation Gate is pending with 3 approved samples and her automatic count for today is 2
+    When Kofi attempts a sample approval and an automatic submission
+    Then Ada's approved sample count is still 3
+    And Ada's automatic count for today is still 2
+
+  @happy @ac-6.6 @until-slice-E @r2
+  Scenario: Before slice E the Operator's built submission path keeps working
+    Given slices A to D are built and slice E is not
+    And Ada's Activation Gate has passed and automatic submission is on
+    When Ada's 09:00 WAT submission run runs with 2 postings queued
+    Then 2 automatic submissions are made for Ada
+
+  @permission @ac-6.6 @until-slice-E @r2
+  Scenario: Before slice E a Candidate who is not the Operator cannot reach the Operator's submission data
+    Given slices A to D are built and slice E is not
+    And Kofi is signed in to the dashboard
+    When Kofi requests the Activation Gate status and the automatic submission switch
+    Then each request returns "409" with the code "feature_not_yet_available" and the feature "submission"
+    And no response contains Ada's gate passed time, sample count or switch value
+
+  @sad @ac-6.6 @until-slice-E @r2
+  Scenario Outline: Before slice E every guarded submission request from a non-Operator is refused with one code
+    Given slices A to D are built and slice E is not
+    And Kofi is signed in to the dashboard
+    When a request from Kofi's session asks to <action>
+    Then the request returns "409" with the code "feature_not_yet_available" and the feature "submission"
+    And nothing is written for Kofi or Ada
+
+    Examples:
+      | action                                     |
+      | read the submission status                 |
+      | turn automatic submission on               |
+      | list submissions                           |
+      | read the submissions summary               |
+      | list samples                               |
+      | prepare samples                            |
+      | approve a sample Application               |
+      | queue an Application for submission        |
+      | mark an Application confirmed              |
+      | read an Application's form answers         |
+
+  @sad @ac-6.6 @until-slice-F @r2
+  Scenario: Before slice F the send status request from a non-Operator is refused with one code
+    Given slices A to E are built and slice F is not
+    And Kofi is signed in to the dashboard
+    When a request from Kofi's session asks for the notification send status
+    Then the request returns "409" with the code "feature_not_yet_available" and the feature "notifications"
+    And the response contains no count or failure from Ada's emails
+
+  @happy @ac-6.6 @until-slice-E @r2
+  Scenario Outline: Before conversion the capabilities say which built paths a Candidate can use
+    Given slices A to D are built and slice E is not
+    When <who> reads who they are
+    Then the submission capability is "<submission>"
+    And the notifications capability is "<notifications>"
+
+    Examples:
+      | who  | submission | notifications |
+      | Ada  | available  | available     |
+      | Kofi | not_yet    | not_yet       |
+
+  @happy @ac-6.6 @ac-3.9 @r2
+  Scenario: Existing applications are not guarded and work for an invitee before slice E
+    Given slices A to C are built and slice E is not
+    And Kofi is signed in to the dashboard
+    When Kofi records the existing application "Backend Engineer" at "Paystack" and marks existing applications complete
+    Then both requests succeed
+    And Kofi's existing applications completed time is set
+    And Ada's existing applications are unchanged
+
+  @happy @ac-6.6 @r2
+  Scenario Outline: After its slice lands the fail-closed refusal is gone for every Candidate
+    Given slice <slice> is built
+    When Kofi's "<work>" runs
+    Then it runs for Kofi under his own state
+
+    Examples:
+      | slice | work                   |
+      | E     | sample submission      |
+      | E     | automatic submission   |
+      | F     | Blocked Application email |
+
+  @concurrent @ac-6.6 @until-slice-E @r2
+  Scenario: Operator and invitee work racing before slice E never crosses into the Operator's queue
+    Given slices A to D are built and slice E is not
+    When Ada's 09:00 WAT run claims her next Application while Kofi approves a sample at the same moment
+    Then Ada's run claims only Ada's Application
+    And Kofi's sample is refused
+
   # ── AI prompts ──────────────────────────────────────────────
 
-  @permission @ac-6.6
+  @permission @ac-6.7
   Scenario Outline: An AI call made for one Candidate contains no other Candidate's data
     Given Kofi's Career Profile includes the fact "Led migration of Hubtel checkout to React Native"
     And Wanjiru's Career Profile includes the fact "Built M-Pesa reconciliation service in Go"
@@ -418,12 +570,12 @@ Feature: Data isolation between Candidates
       | Match evaluation             |
       | Tailored Document generation |
 
-    @depends-on-epic-0001-slice-5
+    @slice-E
     Examples: Submission calls
       | call                         |
       | form filling                 |
 
-  @permission @ac-6.6
+  @permission @ac-6.7
   Scenario: The shared posting fact extraction prompt contains no Candidate's data
     Given Kofi and Wanjiru both have approved Career Profiles and Job Preferences
     When shared posting fact extraction runs for the Job Posting "Senior Backend Engineer" at "Paystack"
@@ -432,7 +584,7 @@ Feature: Data isolation between Candidates
 
   # ── Logs and error reports ──────────────────────────────────
 
-  @permission @ac-6.7
+  @permission @ac-6.8
   Scenario Outline: Logs and error reports carry Candidate IDs, never career data
     Given Kofi's "<content kind>" contains the text "<text>"
     When a "<job>" job for Kofi fails with an error
@@ -446,7 +598,7 @@ Feature: Data isolation between Candidates
       | Tailored Document text     | Dear Paystack hiring team                    | Tailored Document generation |
       | Eligibility analysis       | Remote, open to candidates in Ghana          | Eligibility evaluation       |
 
-  @permission @ac-6.7
+  @permission @ac-6.8
   Scenario: A refused cross-Candidate request is logged without the requested resource's content
     Given Kofi is signed in
     When Kofi requests Wanjiru's Approved Answer "ans_wanjiru_0014"
@@ -497,7 +649,7 @@ Feature: Data isolation between Candidates
     And no request in either browser returns records of both Candidates
     # Manual: confirms session binding is by session, never by a client-supplied Candidate ID.
 
-  @concurrent @ac-6.5 @depends-on-epic-0001-slice-5
+  @concurrent @ac-6.5 @slice-E
   Scenario: Two Candidates submitting to the same requisition at the same moment each get one Application
     Given Kofi and Wanjiru each have an eligible Application queued for Paystack requisition "PSK-2291"
     When both submission jobs reach the duplicate check at the same moment
@@ -506,7 +658,7 @@ Feature: Data isolation between Candidates
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   41  (40 automated, 1 @manual); outlines expand across tagged Examples blocks
+# Total scenarios:   52  (51 automated, 1 @manual; 11 tagged @r2); outlines expand across tagged Examples blocks
 # Path coverage:     happy, sad, validation (worker refusal), boundary, permission,
 #                    duplicate, empty-state, concurrent
 # r1:                DI1 confirmed (timing is Security's call, not asserted); DI2 route-table
