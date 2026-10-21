@@ -103,11 +103,14 @@ describe("v1.12.0 GET /v1/job-postings response and role families", () => {
     ])
   })
 
-  it("requires nextCursor and totalCount", () => {
-    expect(jobPostingsResponseSchema.safeParse({ postings: [], waitingToBeCheckedCount: 0, nextCursor: null, totalCount: 0 }).success).toBe(true)
+  // v1.13.0 (merge with EPIC-0004): criteriaEmptyState is also required alongside slice 8's nextCursor and totalCount.
+  it("requires nextCursor, totalCount and criteriaEmptyState", () => {
+    const valid = { postings: [], waitingToBeCheckedCount: 0, nextCursor: null, totalCount: 0, criteriaEmptyState: false }
+    expect(jobPostingsResponseSchema.safeParse(valid).success).toBe(true)
     expect(jobPostingsResponseSchema.safeParse({ postings: [], waitingToBeCheckedCount: 0 }).success).toBe(false)
-    expect(jobPostingsResponseSchema.safeParse({ postings: [], waitingToBeCheckedCount: 0, nextCursor: "", totalCount: 0 }).success).toBe(false)
-    expect(jobPostingsResponseSchema.safeParse({ postings: [], waitingToBeCheckedCount: 0, nextCursor: null, totalCount: -1 }).success).toBe(false)
+    expect(jobPostingsResponseSchema.safeParse({ postings: [], waitingToBeCheckedCount: 0, nextCursor: null, totalCount: 0 }).success).toBe(false)
+    expect(jobPostingsResponseSchema.safeParse({ ...valid, nextCursor: "" }).success).toBe(false)
+    expect(jobPostingsResponseSchema.safeParse({ ...valid, totalCount: -1 }).success).toBe(false)
   })
 
   it("builds the path in the order tab, families, keyword, limit, cursor, leaving out defaults", () => {

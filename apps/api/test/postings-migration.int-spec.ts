@@ -17,6 +17,7 @@ let admin: Kysely<unknown>
 let db: Kysely<unknown>
 
 const before0011 = Object.fromEntries(Object.entries(migrations).filter(([name]) => name < "0011"))
+const through0011 = Object.fromEntries(Object.entries(migrations).filter(([name]) => name < "0012"))
 
 beforeAll(async () => {
   admin = createDatabase(inject("postgresAdminUrl")) as unknown as Kysely<unknown>
@@ -54,7 +55,8 @@ describe("migration 0011 on existing postings", () => {
       untitled: await posting(null, "other"),
     }
     const before = await sql<Record<string, unknown>>`select * from job_posting order by id`.execute(db)
-    const { error } = await new Migrator({ db, provider: { getMigrations: async () => migrations } }).migrateToLatest()
+    // Up to 0011 only: later migrations (0012-job-criteria adds job_posting.technologies) are tested on their own.
+    const { error } = await new Migrator({ db, provider: { getMigrations: async () => through0011 } }).migrateToLatest()
     expect(error).toBeUndefined()
     const after = await sql<Record<string, unknown>>`select * from job_posting order by id`.execute(db)
     const byId = new Map(after.rows.map((row) => [row.id as string, row]))

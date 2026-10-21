@@ -638,7 +638,7 @@ describe("waitingToBeCheckedCount and summary shape (8P.11, 8P.13)", () => {
   })
 
   it.each(["ranked", "skipped", "all"])("PF-64: tab %s with no postings is an empty last page", async (tab) => {
-    expect(await list(`tab=${tab}`)).toEqual({ postings: [], nextCursor: null, totalCount: 0, waitingToBeCheckedCount: 0 })
+    expect(await list(`tab=${tab}`)).toEqual({ postings: [], nextCursor: null, totalCount: 0, waitingToBeCheckedCount: 0, criteriaEmptyState: false })
   })
 })
 
