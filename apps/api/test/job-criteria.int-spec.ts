@@ -13,6 +13,7 @@ import { sql } from "kysely"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { SESSION_COOKIE } from "../src/auth/cookies.js"
+import { foldForKeywords } from "../src/discovery/rules/rule-result.js"
 import { JobCriteriaRepository } from "../src/job-criteria/job-criteria.repository.js"
 import { Browser } from "./support/browser.js"
 import { FakeAnthropic, OutboundRecorder } from "./support/fake-anthropic.js"
@@ -80,6 +81,8 @@ type Seed = {
   technologies?: { name: string; quote: string }[] | null
   criteriaVersion?: number
   careerProfileVersion?: number
+  /** Stored role family (slice 8 family filter); default senior_frontend. */
+  family?: string
 }
 
 async function seed(options: Seed = {}): Promise<string> {
@@ -101,13 +104,14 @@ async function seed(options: Seed = {}): Promise<string> {
       attribution_name: null,
       attribution_url: null,
       title: options.name ?? "Frontend Engineer at Initech",
+      title_folded: foldForKeywords(options.name ?? "Frontend Engineer at Initech"),
       company: "Initech",
       posting_text: "Remote. Build React features.",
       status,
       skip_reason: options.skipReason ?? null,
       skip_detail: options.skipDetail ?? null,
       evaluation_failure: null,
-      role_family: "senior_frontend",
+      role_family: options.family ?? "senior_frontend",
       discovered_at: clock.now(),
       evaluated_at: clock.now(),
       technologies: options.technologies === undefined || options.technologies === null ? null : JSON.stringify(options.technologies),
@@ -159,8 +163,8 @@ async function detail(id: string) {
   return jobPostingDetailSchema.parse((await candidate.get(`/v1/job-postings/${id}`).expect(200)).body)
 }
 
-async function list(tab: "ranked" | "skipped" | "all") {
-  return jobPostingsResponseSchema.parse((await candidate.get(`/v1/job-postings?tab=${tab}`).expect(200)).body)
+async function list(tab: "ranked" | "skipped" | "all", filter = "") {
+  return jobPostingsResponseSchema.parse((await candidate.get(`/v1/job-postings?tab=${tab}${filter}`).expect(200)).body)
 }
 
 /** The AC 2.6 dashboard line the web renders from the contract fields (display floor, decision threshold). */
@@ -726,6 +730,57 @@ describe("Postings read path (postings-page.feature, AC 4.4, 4.5, 6.3)", () => {
       await seed({ covered: 10 })
       await seed({ status: "skipped", skipReason: "weak_core_match", covered: 5 })
       expect((await list("ranked")).criteriaEmptyState).toBe(false)
+    })
+  })
+
+  /** r7 postings-page.feature, decision D1 (prd.r3 AC 6.1, 6.3): slice 8 filters narrow the criteria-decided tabs. */
+  describe("slice 8 Posting filter on criteria-decided tabs (D1)", () => {
+    it("@ac-6.1 family and keyword narrow Ranked to criteria-matching postings and change no status", async () => {
+      await save({ frameworks: ["React"] }).expect(200)
+      const globex = await seed({ name: "Senior React Engineer at Globex", covered: 8, technologies: tech("React") })
+      const initech = await seed({ name: "React Tech Lead at Initech", family: "technical_lead", covered: 8, technologies: tech("React") })
+      const hooli = await seed({ name: "Senior Frontend Engineer at Hooli", covered: 8, technologies: tech("React") })
+      const umbrella = await seed({ name: "Senior React Developer at Umbrella", status: "skipped", skipReason: "technology_mismatch", covered: 8, technologies: tech("Vue") })
+      const piper = await seed({ name: "Senior React Engineer at Pied Piper", status: "skipped", skipReason: "weak_core_match", covered: 5, technologies: tech("React") })
+      const before = await Promise.all([globex, initech, hooli, umbrella, piper].map(posting))
+
+      const narrowed = await list("ranked", "&families=senior_frontend&keyword=React")
+      expect(narrowed.postings.map((row) => row.id)).toEqual([globex])
+      expect(narrowed.totalCount).toBe(1)
+      const skippedNarrowed = await list("skipped", "&families=senior_frontend&keyword=React")
+      expect(skippedNarrowed.postings.map((row) => row.id).sort()).toEqual([umbrella, piper].sort())
+
+      const cleared = await list("ranked")
+      expect(cleared.postings.map((row) => row.id).sort()).toEqual([globex, initech, hooli].sort())
+      expect(await Promise.all([globex, initech, hooli, umbrella, piper].map(posting))).toEqual(before)
+    })
+
+    it("@ac-6.3 criteriaEmptyState ignores the Posting filter: a filter that empties Ranked does not turn it on", async () => {
+      await database.db.updateTable("job_criteria").set({ min_core_match_percent: 90 }).execute()
+      await seed({ name: "Senior React Engineer at Globex", covered: 10 })
+      await seed({ name: "Frontend Engineer at Initech", status: "skipped", skipReason: "weak_core_match", covered: 5 })
+      const filtered = await list("ranked", "&keyword=Kotlin")
+      expect(filtered.postings).toEqual([])
+      expect(filtered.totalCount).toBe(0)
+      expect(filtered.criteriaEmptyState).toBe(false)
+    })
+
+    it("@ac-6.3 criteriaEmptyState stays on under a filter that would hide every criteria skip", async () => {
+      await database.db.updateTable("job_criteria").set({ min_core_match_percent: 90 }).execute()
+      await seed({ name: "Frontend Engineer at Initech", status: "skipped", skipReason: "weak_core_match", covered: 5 })
+      for (const tab of ["ranked", "skipped", "all"] as const) {
+        expect((await list(tab, "&families=mobile")).criteriaEmptyState).toBe(true)
+        expect((await list(tab, "&keyword=Kotlin&limit=1")).criteriaEmptyState).toBe(true)
+      }
+    })
+
+    it("@ac-6.3 criteriaEmptyState is the same on every page of a paged tab", async () => {
+      await database.db.updateTable("job_criteria").set({ min_core_match_percent: 90 }).execute()
+      for (let index = 0; index < 3; index += 1) await seed({ name: `Frontend Engineer ${index}`, status: "skipped", skipReason: "weak_core_match", covered: 5 })
+      const first = await list("skipped", "&limit=2")
+      expect(first.nextCursor).not.toBeNull()
+      const second = await list("skipped", `&limit=2&cursor=${encodeURIComponent(first.nextCursor!)}`)
+      expect([first.criteriaEmptyState, second.criteriaEmptyState]).toEqual([true, true])
     })
   })
 
