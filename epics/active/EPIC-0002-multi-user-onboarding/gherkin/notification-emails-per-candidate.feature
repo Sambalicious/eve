@@ -1,8 +1,9 @@
+# Revision r4 (2026-10-21)
 # Revision r3 (2026-10-21)
 # Revision r2 (2026-10-21)
-# Source: EPIC-0002 prd.r3.md — User stories 8 and 9; Acceptance criteria 11.1–11.13 (with 1.4, 2.7, 2.13,
+# Source: EPIC-0002 prd.r4.md — User stories 8 and 9; Acceptance criteria 11.1–11.14 (with 1.5, 2.7, 2.13,
 #   6.6, 9.4, 9.5, 10.5)
-# AC IDs are <section>.<position> in prd.r3.md's acceptance criteria (11.4 = fourth bullet of section 11).
+# AC IDs are <section>.<position> in prd.r4.md's acceptance criteria (11.4 = fourth bullet of section 11).
 # Personas:
 #   Operator: Ada Okafor, Google sub "google-sub-ada-0001", verified email "ada.okafor@gmail.com",
 #             NOTIFY_TO "ada.alerts@okafor.dev" (R2-1: the Operator's notification address).
@@ -29,13 +30,13 @@
 #          pause. The Operator's manual global pause sends no email (architecture.r2.md bands).
 #   Rolling 24 hours count across all Candidates: < 360 all bands; 360–389 bands 1–2; 390–399 band 1;
 #   >= 400 none. A held email is dropped, never queued for later. Sends are at least 2 s apart.
-# r3 (prd.r3.md AC 11.5; architecture.r3.md "Emails in D"): slice 7 built the E4 cost-pause email (one per
+# r3 (prd.r4.md AC 11.5; architecture.r4.md "Emails in D"): slice 7 built the E4 cost-pause email (one per
 #   pause, outbox kind cost_pause with a payload, raise link, USD 100.00 limit variant) and the E3 "Spend"
 #   section and "new month" line. They stay the Operator's. After slice D, E4 and the E3 Spend section
 #   report the global ceiling and the installation's total. The one allowed text change is D11: "00:00 WAT"
 #   becomes the UTC time with its WAT equivalent (design-spec.r3.md owns the copy).
 #   An invitee's notification address is the verified email captured at first sign-in (N4). The
-#   Operator's is NOTIFY_TO, or her captured email when NOTIFY_TO is empty (AC 1.4, R2-1).
+#   Operator's is NOTIFY_TO, or her captured email when NOTIFY_TO is empty (AC 1.5, R2-1).
 #   R2-5: the cap is checked before every send attempt, retries included. A retry the cap refuses is
 #   dropped and never resent. A crash-interrupted send counts toward the 400. Skipped rows count for nothing.
 #   (r2, architecture.r2.md) The rolling count is send attempts, not delivered emails. An attempt counts
@@ -173,14 +174,14 @@ Feature: Notification emails per Candidate
     And a dropped record exists with band 3, Kofi's Candidate ID and time "2026-11-03T10:00:00Z"
     And the dropped record contains no company name, role title, requisition ID or email content
 
-  @sad @ac-11.12 @slice-F @r1
+  @sad @ac-11.13 @slice-F @r1
   Scenario: The next sent daily summary opens with the dropped count by kind
     Given since Kofi's last daily summary 1 Confirmed Submission email and 2 daily summary emails of his were dropped
     When Kofi's next daily summary is sent
     Then it opens with "3 emails were not sent because the server's daily email limit was reached"
     And it lists "Confirmed Submission: 1" and "daily summary: 2"
 
-  @sad @ac-11.12 @slice-F @r1
+  @sad @ac-11.13 @slice-F @r1
   Scenario: The dashboard shows the dropped-email notice until the Candidate dismisses it
     Given 3 of Kofi's emails were dropped since his last daily summary
     And Kofi is signed in to the dashboard
@@ -188,7 +189,7 @@ Feature: Notification emails per Candidate
     Then Home shows "3 emails were not sent because the server's daily email limit was reached"
     And after Kofi dismisses the notice it is no longer shown
 
-  @sad @ac-11.12 @slice-E @slice-F @r1
+  @sad @ac-11.13 @slice-E @slice-F @r1
   Scenario Outline: A dropped email's event stays visible on the dashboard unchanged
     Given 395 notification emails were sent in the rolling 24 hours ending now
     And the "<email kind>" for Kofi's Application for requisition "BE-771" was dropped
@@ -200,14 +201,14 @@ Feature: Notification emails per Candidate
       | blocked email | Blocked Application with the reason "Login"          |
       | success email | Confirmed Submission                                 |
 
-  @sad @ac-11.13 @slice-E @slice-F
+  @sad @ac-11.14 @slice-E @slice-F
   Scenario: A dropped email never resubmits or changes the Application
     Given 400 notification emails were sent in the rolling 24 hours ending now
     When Kofi's Application for requisition "BE-771" becomes a Confirmed Submission
     Then the form for requisition "BE-771" has been submitted exactly once
     And the Application is still a Confirmed Submission
 
-  @sad @ac-11.13 @slice-E @slice-F
+  @sad @ac-11.14 @slice-E @slice-F
   Scenario Outline: An SMTP failure for an invitee never resubmits or changes the Application
     Given Gmail SMTP <failure>
     And Kofi's Application for requisition "BE-802" is a Blocked Application with the reason "Login"
@@ -323,7 +324,7 @@ Feature: Notification emails per Candidate
     When the emails are sent
     Then every send starts at least 2 seconds after the previous send
 
-  @boundary @ac-11.12 @slice-F @r1
+  @boundary @ac-11.13 @slice-F @r1
   Scenario Outline: The Operator gets one alert email per UTC day once the count passes 300
     Given <count> notification emails were sent in the rolling 24 hours ending now on UTC day "2026-11-03"
     And <prior> Operator 300 per day alerts were sent on UTC day "2026-11-03"
@@ -336,7 +337,7 @@ Feature: Notification emails per Candidate
       | 300   | 0     | one    |
       | 340   | 1     | no     |
 
-  @boundary @ac-11.12 @r1
+  @boundary @ac-11.13 @r1
   Scenario: The Operator console shows the rolling count and dropped counts by band without content
     Given 372 notification emails were sent in the rolling 24 hours ending now
     And 4 band 4 and 2 band 3 emails were dropped in that window
@@ -539,7 +540,7 @@ Feature: Notification emails per Candidate
 
   # ── r2: recipients (AC 11.3, R2-1) ──────────────────────────
 
-  @happy @ac-1.4 @ac-11.3 @slice-F @r2
+  @happy @ac-1.5 @ac-11.3 @slice-F @r2
   Scenario: The Operator's notifications go to NOTIFY_TO, not her Google sign-in email
     When Ada's Application for requisition "R-1042" becomes a Confirmed Submission
     Then the success email's only recipient is "ada.alerts@okafor.dev"
@@ -806,9 +807,9 @@ Feature: Notification emails per Candidate
     And no outbox row is written for any Candidate
     And Kofi's dashboard shows the global pause banner while it is on
 
-  # ── r2: the dropped notice when the summary switch is off (AC 11.12, C4) ──
+  # ── r2: the dropped notice when the summary switch is off (AC 11.13, C4) ──
 
-  @sad @ac-10.6 @ac-11.12 @slice-F @r2
+  @sad @ac-10.6 @ac-11.13 @slice-F @r2
   Scenario: With the daily summary switch off the dropped-email notice is on the dashboard only
     Given "NOTIFY_DAILY_SUMMARY_ENABLED" is "0"
     And 2 of Kofi's emails were dropped by the send limit

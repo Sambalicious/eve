@@ -1,8 +1,9 @@
+# Revision r4 (2026-10-21)
 # Revision r3 (2026-10-21)
 # Revision r2 (2026-10-21)
-# Source: EPIC-0002 prd.r3.md and architecture.r1.md — User stories 7, 8; Acceptance criteria 10.1–10.9
-#   (with 2.11, 4.14, 6.5, 6.6, 7.4)
-# AC IDs are <section>.<position> in prd.r3.md's acceptance criteria (10.3 = third bullet of section 10).
+# Source: EPIC-0002 prd.r4.md and architecture.r1.md — User stories 7, 8; Acceptance criteria 10.1–10.9
+#   (with 2.11, 4.19, 6.5, 6.6, 7.4)
+# AC IDs are <section>.<position> in prd.r4.md's acceptance criteria (10.3 = third bullet of section 10).
 # Personas:
 #   Operator and Candidate: Ada Okafor, "ada.okafor@gmail.com", NOTIFY_TO "ada.alerts@okafor.dev",
 #     time zone Africa/Lagos (UTC+1, no DST), cap 5.
@@ -174,7 +175,7 @@ Feature: Pauses, caps and the Activation Gate per Candidate
 
   # ── Happy path: daily cap ───────────────────────────────────
 
-  @happy @ac-4.14 @ac-10.4 @slice-E
+  @happy @ac-4.19 @ac-10.4 @slice-E
   Scenario: The last automatic submission within a Candidate's own cap starts
     Given Wanjiru's Activation Gate has passed and her automatic submission is enabled
     And Wanjiru's daily cap is 3
@@ -236,7 +237,7 @@ Feature: Pauses, caps and the Activation Gate per Candidate
     And Daniel's automatic submission stays disabled
     And Eve refuses and logs an automatic submission attempt for Daniel
 
-  @happy @ac-1.8 @ac-10.5 @slice-E
+  @happy @ac-1.9 @ac-10.5 @slice-E
   Scenario: The Operator's carried-over gate progress stays separate from invitees'
     Given Ada's Activation Gate is pending with 3 samples counted after migration
     And Wanjiru has 0 approved samples
@@ -727,7 +728,7 @@ Feature: Pauses, caps and the Activation Gate per Candidate
 
   # ── Validation ──────────────────────────────────────────────
 
-  @validation @ac-4.14 @ac-10.4
+  @validation @ac-4.19 @ac-10.4
   Scenario Outline: An out-of-range daily cap is refused
     Given Wanjiru is signed in to the dashboard
     And Wanjiru's daily cap is 3

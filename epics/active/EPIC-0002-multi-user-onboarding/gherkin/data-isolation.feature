@@ -1,7 +1,8 @@
+# Revision r4 (2026-10-21)
 # Revision r3 (2026-10-21)
 # Revision r2 (2026-10-21)
-# Source: EPIC-0002 prd.r3.md — User story 9; Acceptance criteria 6.1–6.10 (with 7.1, 9.14, 12.1 where an isolation check touches them)
-# AC IDs are <section>.<position> in prd.r3.md's acceptance criteria (6.2 = second bullet of section 6).
+# Source: EPIC-0002 prd.r4.md — User story 9; Acceptance criteria 6.1–6.10 (with 7.1, 9.14, 12.1 where an isolation check touches them)
+# AC IDs are <section>.<position> in prd.r4.md's acceptance criteria (6.2 = second bullet of section 6).
 # Personas:
 #   Operator:    Ada Okafor,    Google sub "google-sub-ada-0001",     email "ada.okafor@gmail.com"
 #   Candidate A: Kofi Mensah,   Google sub "google-sub-kofi-0101",    email "kofi.mensah@gmail.com",   home country Ghana
@@ -20,7 +21,7 @@
 #   "feature_not_yet_available", naming the feature "submission" or "notifications". The Candidate's
 #   capabilities read "not_yet" until the converting slice lands. Existing applications are not guarded:
 #   they are per Candidate from slice A and serve invitees from slice C.
-# r3 (prd.r3.md AC 6.1, 6.7, 6.8; architecture.r3.md "Fail closed before conversion", C24 to C26): slice 7 is
+# r3 (prd.r4.md AC 6.1, 6.7, 6.8; architecture.r4.md "Fail closed before conversion", C24 to C26): slice 7 is
 #   built single-Candidate. Slice A re-keys Outcomes, minimal records (Applications whose details were
 #   deleted) and the Candidate's own spend entries. The records routes (Outcomes, delete detailed records,
 #   minimal records) are not guarded: they serve invitees from slice C on their own Applications. The
@@ -28,7 +29,7 @@
 #   then Operator-only (404). A minimal record blocks a re-application by its own Candidate only, and
 #   clearing it never removes another Candidate's Application, evaluation or shared posting. The waiting
 #   status of a pasted link lives on the Candidate's posting state, not on the shared posting (C26).
-# (r3, owner 2026-10-21) prd.r3.md D14: evidence is names only. The "evidence file name" rows cover the names recorded in
+# (r3, owner 2026-10-21) prd.r4.md D14: evidence is names only. The "evidence file name" rows cover the names recorded in
 #   submission events; no evidence file is stored or served.
 # r3 (R3-3, AC 6.7): postings are evaluated for the Operator only until slice D. Untagged scenarios that
 #   evaluate a non-Operator Candidate's postings hold end to end from slice D; at slice B they run as rule

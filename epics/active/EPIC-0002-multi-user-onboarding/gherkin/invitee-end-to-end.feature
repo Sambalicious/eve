@@ -1,9 +1,10 @@
+# Revision r4 (2026-10-21)
 # Revision r3 (2026-10-21)
 # Revision r2 (2026-10-21)
-# Source: EPIC-0002 prd.r3.md — Goals 1–3; User stories 5–9; Acceptance criteria 13.1–13.3 (with 2.6, 3.1, 3.4, 3.6,
+# Source: EPIC-0002 prd.r4.md — Goals 1–3; User stories 5–9; Acceptance criteria 13.1–13.3 (with 2.6, 3.1, 3.4, 3.6,
 #   3.10, 3.11, 4.x, 5.x, 10.3–10.7, 11.6)
-# AC IDs are <section>.<position> in prd.r3.md's acceptance criteria (13.2 = second bullet of section 13).
-# Test installation: Ada migrated as Operator with her EPIC-0002 AC 1.2 Job Preferences.
+# AC IDs are <section>.<position> in prd.r4.md's acceptance criteria (13.2 = second bullet of section 13).
+# Test installation: Ada migrated as Operator with her EPIC-0002 AC 1.3 Job Preferences.
 # Invitee Kofi Mensah, Google sub "google-sub-kofi-0101", verified email "kofi.mensah@gmail.com", with the
 # AC 13.1 example preferences, recorded once in the Background table below.
 # Shared fixture postings used across scenarios (extracted once, shared per AC 5.12):
@@ -143,13 +144,13 @@ Feature: End-to-end flow for an invitee
       | P-04    | violated | remote posting excludes home country Kenya      |
       | P-05    | violated | pay below floor (EUR 3,200 < EUR 4,000)         |
 
-  @happy @ac-5.14 @ac-5.15 @ac-13.1
+  @happy @ac-5.14 @ac-5.18 @ac-13.1
   Scenario: The invitee's eligible postings are ranked by their own tiers
     Given Kofi's Match results for P-01 and P-02 are both met
     When Kofi's postings are ranked
     Then P-01 "Senior Backend Engineer" ranks above P-02 "Senior Frontend Engineer"
 
-  @happy @ac-5.19 @ac-13.2
+  @happy @ac-5.22 @ac-13.2
   Scenario: The same postings keep the Operator's verdicts and ranking
     Given P-01 to P-05 have been evaluated for Kofi
     When the same postings are evaluated for Ada
@@ -159,7 +160,7 @@ Feature: End-to-end flow for an invitee
 
   # ── Happy path: Tailored Documents ──────────────────────────
 
-  @happy @ac-5.17 @ac-13.1
+  @happy @ac-5.20 @ac-13.1
   Scenario: Tailored Documents for the invitee use only the invitee's Career Profile
     Given Kofi has finished onboarding with Career Profile version 1 approved
     And P-01 is eligible for Kofi with Match met
@@ -167,7 +168,7 @@ Feature: End-to-end flow for an invitee
     Then the resume and cover letter cite only facts from Kofi's Career Profile version 1
     And the document generation AI call contains no fact, answer or preference of Ada's
 
-  @happy @ac-4.15 @ac-13.1
+  @happy @ac-4.20 @ac-13.1
   Scenario: The invitee's documents pass the claim check with no emphasis themes set
     Given Kofi has finished onboarding with no document emphasis themes
     And P-01 is eligible for Kofi with Match met
@@ -216,7 +217,7 @@ Feature: End-to-end flow for an invitee
     When an eligible posting is ready at "2026-11-06T00:05:00+03:00"
     Then it is submitted automatically for Kofi on Africa/Nairobi day "2026-11-06"
 
-  @happy @ac-5.15 @ac-13.1 @slice-E
+  @happy @ac-5.18 @ac-13.1 @slice-E
   Scenario: Form questions are answered from the invitee's Job Preferences
     Given Kofi's Activation Gate is passed
     And the P-01 form asks "Which country do you live in?" and "Will you require visa sponsorship to work remotely from your location?"
@@ -265,7 +266,7 @@ Feature: End-to-end flow for an invitee
 
   # ── Happy path: owner unchanged and isolation ───────────────
 
-  @happy @ac-1.12 @ac-13.2
+  @happy @ac-1.15 @ac-13.2
   Scenario: The Operator's regression results are unchanged after the invitee's full run
     Given Kofi has completed the whole flow through a Confirmed Submission and its notification
     When Ada's 30 regression fixture postings are evaluated
@@ -304,7 +305,7 @@ Feature: End-to-end flow for an invitee
     Then step 4 is unavailable
     And no AI call is made with Kofi's data
 
-  @sad @ac-4.18 @ac-13.1 @slice-E
+  @sad @ac-4.23 @ac-13.1 @slice-E
   Scenario: A preference change re-checks the invitee's queued postings before submission
     Given Kofi's Activation Gate is passed
     And P-01 is queued for Kofi's next submission

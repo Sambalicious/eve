@@ -1,11 +1,12 @@
+# Revision r4 (2026-10-21)
 # Revision r3 (2026-10-21)
 # Revision r2 (2026-10-21)
-# Source: EPIC-0002 prd.r3.md and architecture.r3.md (r1 before r3) — User stories 2, 3, 8; Acceptance criteria 9.1–9.14 (with 1.10, 3.12, 6.7, 6.8, 7.4, 11.7, 12.2)
-# AC IDs are <section>.<position> in prd.r3.md's acceptance criteria (9.5 = fifth bullet of section 9).
-#   r1 and r2 each inserted a first bullet into AC 9; r3 retagged every tag to prd.r3 positions.
+# Source: EPIC-0002 prd.r4.md and architecture.r4.md (r1 before r3) — User stories 2, 3, 8; Acceptance criteria 9.1–9.14 (with 1.11, 3.12, 6.7, 6.8, 7.4, 11.7, 12.2)
+# AC IDs are <section>.<position> in prd.r4.md's acceptance criteria (9.5 = fifth bullet of section 9).
+#   r1 and r2 each inserted a first bullet into AC 9; r3 retagged every tag to prd.r4 positions.
 # Personas:
 #   Operator and Candidate: Ada Okafor, "ada.okafor@gmail.com", time zone Africa/Lagos; her notification
-#     address is NOTIFY_TO "ada.alerts@okafor.dev" (prd.r3 AC 1.4, R2-1).
+#     address is NOTIFY_TO "ada.alerts@okafor.dev" (prd.r4 AC 1.5, R2-1).
 #   Invitee Candidate: Wanjiru Kamau, "wanjiru.kamau@gmail.com", home country Kenya, time zone Africa/Nairobi.
 #   Invitee Candidate: Kofi Boateng, "kofi.boateng@gmail.com", home country Ghana, time zone Africa/Accra.
 # Reading kept from EPIC-0001 cost-ceiling.feature: a paid action that brings a total to exactly the
@@ -20,7 +21,7 @@
 # Copy is in design-spec.r1.md. Scenarios assert the state, the recipient and the facts the message
 # must contain, not full strings.
 # r2 (D9, superseded by D10 in r3): slice 7 was to be built once, per Candidate, in slice D.
-# r3 (D10, D11, R3-1 to R3-5; architecture.r3.md "Spend ledger and ceilings" and "Spend month cutover"):
+# r3 (D10, D11, R3-1 to R3-5; architecture.r4.md "Spend ledger and ceilings" and "Spend month cutover"):
 #   EPIC-0001 slice 7 is built single-Candidate (candidate 26c498c, migration 0010-cost-ceiling) and merges
 #   first. Built: one micro-USD ledger (reserve before, settle after), one ceiling USD 50.00 (server may set
 #   it lower), a raise up to USD 100.00 for the current month only, one cost pause with one E4 email, one
@@ -90,7 +91,7 @@ Feature: Spend ceilings
     Then no Job Source is read
     And the installation's cost pause is on with refused action "discovery run"
 
-  @happy @ac-9.2 @ac-6.7 @until-slice-D @r3
+  @happy @ac-6.7 @ac-9.2 @until-slice-D @r3
   Scenario: Before slice D discovery evaluates postings for the Operator only
     Given slices A to C are built and slice D is not
     And Kofi has finished onboarding with every catalog board enabled
@@ -376,7 +377,7 @@ Feature: Spend ceilings
     Then the cost pause resumes at "2026-11-01T00:00:00Z"
     And the resume time is shown as the UTC time with its WAT equivalent
 
-  @happy @ac-9.4 @ac-7.5 @slice-D @r3
+  @happy @ac-7.5 @ac-9.4 @slice-D @r3
   Scenario: The cutover writes exactly one audit row
     Given the October 2026 ceiling was raised to "USD 80.00" and the cost pause is on
     When migration "0012-spend-per-candidate" runs at "2026-10-22T21:00:00Z"
@@ -494,7 +495,7 @@ Feature: Spend ceilings
       | shared posting extraction |
       | email                     |
 
-  @happy @ac-5.18 @ac-9.5 @slice-D
+  @happy @ac-5.21 @ac-9.5 @slice-D
   Scenario: Shared posting extraction is charged once, not once per Candidate
     Given a new Job Posting "Senior Backend Engineer" at "Paystack" is relevant to Ada, Wanjiru and Kofi
     And extracting its posting facts costs "USD 0.02"

@@ -1,8 +1,9 @@
+# Revision r4 (2026-10-21)
 # Revision r3 (2026-10-21)
 # Revision r2 (2026-10-21)
-# Source: EPIC-0002 prd.r3.md — User stories 3, 9; Acceptance criteria 7.1–7.8 (with 3.2 for the Privacy page text,
+# Source: EPIC-0002 prd.r4.md — User stories 3, 9; Acceptance criteria 7.1–7.10 (with 3.2 for the Privacy page text,
 # 12.5 and 12.9 for Operator deletion) and PM decisions O2, O5, O6, A4, D6; architecture.r1.md UI-API console fields.
-# AC IDs are <section>.<position> in prd.r3.md's acceptance criteria (7.3 = third bullet of section 7).
+# AC IDs are <section>.<position> in prd.r4.md's acceptance criteria (7.3 = third bullet of section 7).
 # r2: O4 is obsolete (AC 7.7). Slice 5 is built and slice A carries the owner's gate state over, so the
 #   console shows each Candidate's real gate state from its first release. The r1 scenario
 #   "Activation Gate passed shows "no" before EPIC-0001 slice 5 exists" is replaced.
@@ -86,7 +87,7 @@ Feature: Operator console and privacy
       | version 2                  | lapsed                |
       | none                       | never approved        |
 
-  @happy @ac-1.2 @ac-7.2 @ac-7.7 @r2
+  @happy @ac-1.3 @ac-7.2 @ac-7.7 @r2
   Scenario: The Operator's row shows her real carried-over gate state from the first console release
     Given before migration Ada's Activation Gate passed at "2026-10-18T16:20:00+01:00"
     And the multi-Candidate migration has run
@@ -179,7 +180,7 @@ Feature: Operator console and privacy
       | data kind                | value                                          |
       | Outcome                  | Interview invitation from Paystack             |
 
-  @sad @ac-1.5 @r2
+  @sad @ac-1.6 @r2
   Scenario: The Operator's email shows "not recorded yet" until her first sign-in after migration
     Given the multi-Candidate migration has run
     And Ada has not signed in since the migration
@@ -255,7 +256,7 @@ Feature: Operator console and privacy
       | unpause Wanjiru's automation                        | Wanjiru's Operator pause is "off"                            |
       | turn on the global pause                            | the global pause is "on"                                     |
 
-  @happy @ac-7.4 @ac-12.5 @ac-12.10 @r1
+  @happy @ac-7.4 @ac-12.5 @ac-12.11 @r1
   Scenario: The Operator deletes a revoked Candidate's data after typing their email
     Given Kofi's access was revoked on "2026-10-18"
     And Ada is signed in
@@ -263,7 +264,7 @@ Feature: Operator console and privacy
     Then Kofi's data deletion starts
     And Kofi's row shows the state "deleted" after deletion completes
 
-  @happy @ac-12.10 @r1
+  @happy @ac-12.11 @r1
   Scenario: The deleted Candidate is emailed that the Operator deleted the account
     Given Kofi's access was revoked on "2026-10-18"
     And Ada deleted Kofi's data from the Operator console after typing "kofi.mensah@gmail.com"
@@ -271,7 +272,7 @@ Feature: Operator console and privacy
     Then exactly one confirmation email is sent to "kofi.mensah@gmail.com"
     And the email says the Operator deleted the account
 
-  @validation @ac-12.5 @ac-12.10 @r1
+  @validation @ac-12.5 @ac-12.11 @r1
   Scenario Outline: Operator deletion is refused unless the typed email matches the Candidate's
     Given Kofi's access was revoked on "2026-10-18"
     And Ada is signed in
@@ -286,7 +287,7 @@ Feature: Operator console and privacy
       | ada.okafor@gmail.com     |
       | wanjiru.kamau@gmail.com  |
 
-  @happy @ac-7.5 @ac-12.10 @r1
+  @happy @ac-7.5 @ac-12.11 @r1
   Scenario: Audit entries about a deleted Candidate are kept with the ID replaced
     Given the audit log has 3 entries targeting Kofi
     And Ada deleted Kofi's data after he was revoked
@@ -520,7 +521,7 @@ Feature: Operator console and privacy
 
   # ── Privacy page ────────────────────────────────────────────
 
-  @happy @ac-3.2 @ac-7.8 @r1
+  @happy @ac-3.2 @ac-7.10 @r1
   Scenario Outline: The Privacy page states the same facts as onboarding step 1
     Given no one is signed in
     When a visitor opens the Privacy page
@@ -536,14 +537,14 @@ Feature: Operator console and privacy
       | AI calls run under the Operator's Anthropic account                                                            |
       | deleted data remains in server backups for up to 30 days                                                       |
 
-  @happy @ac-3.3 @ac-7.8 @r1
+  @happy @ac-3.3 @ac-7.10 @r1
   Scenario: The Privacy page shows the current consent text version
     Given the consent text version is "consent-2026-10-20"
     When a visitor opens the Privacy page
     Then the page shows the consent text version "consent-2026-10-20"
     And its facts match onboarding step 1 for version "consent-2026-10-20"
 
-  @permission @ac-7.8 @r1
+  @permission @ac-7.10 @r1
   Scenario Outline: The Privacy page is public and the same for every visitor
     Given <visitor>
     When the Privacy page is opened
@@ -557,7 +558,7 @@ Feature: Operator console and privacy
       | Kofi is signed in                                               |
       | Ada is signed in                                                |
 
-  @permission @ac-7.8 @r1
+  @permission @ac-7.10 @r1
   Scenario: The public Privacy page contains no Candidate or account data
     Given no one is signed in
     When a visitor opens the Privacy page

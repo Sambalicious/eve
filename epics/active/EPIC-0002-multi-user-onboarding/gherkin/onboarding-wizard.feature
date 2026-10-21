@@ -1,8 +1,9 @@
+# Revision r4 (2026-10-21)
 # Revision r3 (2026-10-21)
 # Revision r2 (2026-10-21)
-# Source: EPIC-0002 prd.r3.md — User stories 5, 6; Acceptance criteria 3.1–3.14 (with 8.2, 8.4 for step 2 and
+# Source: EPIC-0002 prd.r4.md — User stories 5, 6; Acceptance criteria 3.1–3.14 (with 8.2, 8.4 for step 2 and
 #   EPIC-0001 AC 1 resume rules for step 4, 13.3 for Job Source defaults)
-# AC IDs are <section>.<position> in prd.r3.md's acceptance criteria (3.4 = fourth bullet of section 3).
+# AC IDs are <section>.<position> in prd.r4.md's acceptance criteria (3.4 = fourth bullet of section 3).
 # r2 (C12): step 6 is the built slice 5 existing-applications feature, scoped to the Candidate. Completing
 #   step 6 is the built "mark complete" action (existing_applications_completed_at); skipping leaves it
 #   unset, so that Candidate's Activation Gate stays unmet.
@@ -28,7 +29,7 @@
 # Background states AI terms version 1 recorded; the step 2 scenarios with no terms recorded override it
 #   explicitly with "Ada's terms record is absent".
 # Job Preferences field validation lives in job-preferences.feature; this file covers step order and saving.
-# r3 (prd.r3.md AC 3.12, 3.13, R3-3): step 4 drafting is a paid AI call. From slice C it is metered as the
+# r3 (prd.r4.md AC 3.12, 3.13, R3-3): step 4 drafting is a paid AI call. From slice C it is metered as the
 #   Candidate's spend against the installation's built slice 7 ceiling, and the built cost pause refuses it.
 #   Discovery evaluation for an invitee waits until slice D: after the wizard ends, discovery skips them and
 #   pasted links are saved as "waiting to be checked". Scenarios that evaluate an invitee's postings after
@@ -655,7 +656,7 @@ Feature: Onboarding wizard
 
   # ── Permission ──────────────────────────────────────────────
 
-  @permission @ac-1.8 @ac-3.1
+  @permission @ac-1.9 @ac-3.1
   Scenario: The Operator never sees the onboarding wizard
     Given Ada signs in with Google as the Operator
     When Ada opens the onboarding wizard address directly
