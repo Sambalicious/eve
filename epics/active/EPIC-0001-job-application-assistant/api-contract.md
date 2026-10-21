@@ -1,6 +1,6 @@
 # EPIC-0001 API contract handoff, slices 1 to 4
 
-Owner: Backend Engineer. Version `v1.9.0` (slice 5 content; includes the `v1.5.1` package rename to `@eve/*`). Source of truth for types and schemas: `packages/contracts` (`@eve/contracts`). Import constants and schemas from that package; do not retype them.
+Owner: Backend Engineer. Version `v1.10.0` (slice 6 content; includes the `v1.5.1` package rename to `@eve/*`). Source of truth for types and schemas: `packages/contracts` (`@eve/contracts`). Import constants and schemas from that package; do not retype them.
 
 Scope: slice 1 (health, Google sign-in, session, logout, global auth rule), slice 2 (AI provider approval, Career Profile, Approved Answers, salary answers, work authorization), slice 3 (Job Sources, the employer list, discovery, pasted links, Eligibility, Match and ranking) and slice 4 (Applications in the prepared state, Tailored Documents, contact details). Every /v1 endpoint follows the rules in "Authentication" and "Error format".
 
@@ -568,6 +568,29 @@ FE5-B1. Schemas: `packages/contracts/src/submission.ts`.
 - `declinedAt`: when the same-company review was declined; a second decline keeps the first date (`C-BLOCK-12a`, `C-BLOCK-12d`, `C-BLOCK-13`).
 - Applications that changed before v1.7.0 have these as null.
 
+### Slice 6: notifications (v1.10.0)
+
+Emails are sent by the worker (outbox sender), not by any endpoint. The dashboard reads one status endpoint for the Home alert `C-NOTIFY-1`. Gmail settings are server environment only (`GMAIL_SMTP_USER`, `GMAIL_SMTP_APP_PASSWORD`, `NOTIFY_TO`, in the worker); no endpoint accepts or returns them (AC 7.6).
+
+#### `GET /v1/notifications/status`
+- **Auth required:** yes (global session guard). `cache-control: no-store`. Helper: `NOTIFICATION_STATUS_PATH`.
+- **Success response:** `200`, `notificationStatusSchema`:
+
+  | Field | Type | Use |
+  |---|---|---|
+  | `senderConfigured` | boolean | True when the worker started with all three Gmail settings. False: emails wait (`pendingCount`) and nothing is sent. Never includes the address or app password. |
+  | `pendingCount` | int ≥ 0 | Emails waiting for a first send or a retry. |
+  | `latestFailure` | object or null | The latest email that failed every attempt (5 attempts over about 81 minutes). Null when none failed, or once any later email was sent. Show `C-NOTIFY-1` only when non-null. |
+  | `latestFailure.failedAt` | ISO datetime | `{time WAT}` in `C-NOTIFY-1`. |
+  | `latestFailure.emailType` | `confirmed_submission`, `blocked_application`, `daily_summary` | `{email type}`: "Confirmed Submission", "Blocked Application", "daily summary". `cost pause` arrives with slice 7. |
+  | `latestFailure.applicationId` | uuid or null | "See what wasn't sent" opens `/applications/{applicationId}` for the two Application emails. |
+  | `latestFailure.watDay` | ISO date or null | Set for `daily_summary`; "See what wasn't sent" opens `/dashboard` (the summary has no page of its own). |
+- **Error responses:** `401 unauthenticated` / `401 session_expired` (envelope only).
+- **Notes:** one small query set, no list. Polling with the Home page is fine. A failed send never resubmits or changes an Application (AC 6.15, 7.7), so no Application field changes with it.
+
+#### Email links (AC 7.4)
+Emails link only to dashboard routes: `/applications/{id}#resume`, `#cover-letter`, `#answers` (E1), `/applications/{id}` (E2), `/blocked`, `/uncertain`, `/dashboard` (E3). Each needs sign-in; the SPA keeps the hash through `/sign-in?next=` (existing `toSafeReturnPath`). No email carries a signed link, an attachment, an Approved Answer value or document text.
+
 ### Every other `/v1` route (later slices)
 
 - **Auth required:** yes, enforced by a global guard. A new controller is protected without opting in; only `@Public()` opts out.
@@ -618,3 +641,4 @@ This closes the two contract gaps in `design-spec.r1.md` F0: the start URL and h
 | v1.7.0 | 2026-10-20 | Slice 5 repair FE5-B1. Added `POST /v1/samples/prepare`, `GET /v1/samples?state=…`, `GET /v1/submissions/summary`, `GET /v1/applications/{id}/form-answers`; `Submission` gains `blockedQuestion`, `markedNotSubmittedAt`, `declinedAt` (required in the strict schema, so web fixtures that build a `Submission` must add them). No error-code change. The worker's daily job now prepares samples and reads their forms. |
 | v1.8.0 | 2026-10-20 | Slice 5 repair F-QA5-01. `SampleResult.result` gains `pending`: approval records the decision and queues the sample for the worker (pg-boss `submission.sample`, one job per Application, no retries), which submits it with the browser. The web polls `GET /v1/applications/{id}/submission` through `submit_claimed`/`submitting` until `state` is an outcome or `sample.state` is `awaiting_review` again (`C-SAMPLE-13`). `not_submitted` from the approval now means paused at approval. No new endpoint or error code. A blank `ANTHROPIC_API_KEY` is treated as unset (F-QA5-02). |
 | v1.9.0 | 2026-10-20 | Slice 5 security repair. New error code `gate_passed` (409) on `POST /v1/applications/{id}/sample` after the gate (SEC-507, F-QA5B-01); exhaustive maps over `ApiErrorCode` must add it. No endpoint or field change. Behaviour without contract change: a Submission is Confirmed only on evidence from the page after the click that is on the application host, has no form or field error left, and was not on the page before the click; an application ID needs at least one digit (SEC-501, SEC-502). Only the worker runs crash recovery (SEC-508), and one browser session runs at a time (SEC-503). |
+| v1.10.0 | 2026-10-20 | Slice 6. Added `GET /v1/notifications/status` (`notificationStatusSchema`, `NOTIFICATION_STATUS_PATH`) for `C-NOTIFY-1`, closing the design-spec r4 contract gap for the latest notification failure. No error-code change; additive. Behaviour without contract change: marking an Uncertain Submission confirmed now queues the success email (E1 "Marked confirmed by you"); an Uncertain Submission never gets its own email. |

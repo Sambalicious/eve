@@ -12,6 +12,7 @@ import { http, HttpResponse } from "msw"
 import { freshInstallationHandlers } from "./career-setup-api"
 import { freshDiscoveryHandlers } from "./discovery-api"
 import { freshDocumentsHandlers } from "./documents-api"
+import { freshNotificationHandlers } from "./notifications-api"
 import { freshSubmissionHandlers } from "./submission-api"
 
 /** A CSRF token shaped like the contract's: base64url, 43 characters. */
@@ -133,4 +134,4 @@ export const logoutEndpoint = http.post(LOGOUT_PATH, ({ request }) => {
  * Default handlers: an unauthenticated browser, as on first visit. Slice 2
  * reads answer as a new installation once a test signs in.
  */
-export const defaultHandlers = [noSession, logoutEndpoint, ...freshInstallationHandlers, ...freshDiscoveryHandlers, ...freshDocumentsHandlers, ...freshSubmissionHandlers]
+export const defaultHandlers = [noSession, logoutEndpoint, ...freshInstallationHandlers, ...freshDiscoveryHandlers, ...freshDocumentsHandlers, ...freshSubmissionHandlers, ...freshNotificationHandlers]

@@ -349,12 +349,31 @@ export interface SubmissionEventTable {
   created_at: Date
 }
 
+export type NotificationKind = "confirmed" | "blocked" | "uncertain" | "daily_summary"
+export type NotificationStatus = "pending" | "sending" | "sent" | "failed" | "skipped"
+export type NotificationError = "auth_failed" | "send_refused" | "timeout" | "connection_failed" | "interrupted" | "unknown"
+
 export interface NotificationOutboxTable {
   id: string
   application_id: string | null
-  kind: "confirmed" | "blocked" | "uncertain"
+  kind: NotificationKind
   created_at: Date
   sent_at: Date | null
+  // Migration 0009 (slice 6): the sender's bookkeeping.
+  /** `date` column, read as text; set only for `daily_summary`. */
+  wat_day: ColumnType<string | null, string | null | undefined, string | null>
+  status: Generated<NotificationStatus>
+  attempts: Generated<number>
+  next_attempt_at: Generated<Date | null>
+  claimed_at: Generated<Date | null>
+  last_error: Generated<NotificationError | null>
+  last_failed_at: Generated<Date | null>
+}
+
+export interface NotificationSenderStateTable {
+  singleton: Generated<boolean>
+  configured: boolean
+  updated_at: Date
 }
 
 export interface TailoredDocumentTable {
@@ -398,4 +417,5 @@ export interface Database {
   activation_state: ActivationStateTable
   submission_event: SubmissionEventTable
   notification_outbox: NotificationOutboxTable
+  notification_sender_state: NotificationSenderStateTable
 }

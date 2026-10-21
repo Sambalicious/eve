@@ -1,0 +1,214 @@
+import { randomUUID } from "node:crypto"
+
+import { Inject, Injectable } from "@nestjs/common"
+import { type Kysely, sql } from "kysely"
+
+import { DATABASE } from "../db/database.module.js"
+import type { Database, NotificationError, NotificationKind } from "../db/schema.js"
+import { nextWatDay } from "../submission/wat-day.js"
+
+export type ClaimedNotification = Readonly<{ id: string; kind: Exclude<NotificationKind, "uncertain">; applicationId: string | null; watDay: string | null; attempts: number }>
+
+const LIST_LIMIT = 200
+
+/** UTC bounds of a WAT day (Africa/Lagos is UTC+1 all year). */
+function watDayBounds(day: string): readonly [Date, Date] {
+  return [new Date(`${day}T00:00:00+01:00`), new Date(`${nextWatDay(day)}T00:00:00+01:00`)]
+}
+
+/**
+ * The sender's reads and writes. It writes only `notification_outbox`; it
+ * reads Applications and postings to fill emails and never updates them
+ * (AC 6.15, 7.7: a failed send never resubmits or changes an Application).
+ */
+@Injectable()
+export class NotificationRepository {
+  constructor(@Inject(DATABASE) private readonly db: Kysely<Database>) {}
+
+  /** Claims due rows (skip-locked, so two senders never take the same row) and counts the attempt. */
+  async claimDue(now: Date, limit: number): Promise<ClaimedNotification[]> {
+    return this.db.transaction().execute(async (trx) => {
+      const due = await trx
+        .selectFrom("notification_outbox")
+        .select("id")
+        .where("status", "=", "pending")
+        .where("kind", "in", ["confirmed", "blocked", "daily_summary"])
+        .where((eb) => eb.or([eb("next_attempt_at", "is", null), eb("next_attempt_at", "<=", now)]))
+        .orderBy("created_at")
+        .limit(limit)
+        .forUpdate()
+        .skipLocked()
+        .execute()
+      if (due.length === 0) return []
+      const rows = await trx
+        .updateTable("notification_outbox")
+        .set((eb) => ({ status: "sending", claimed_at: now, attempts: eb("attempts", "+", 1) }))
+        .where("id", "in", due.map((row) => row.id))
+        .returning(["id", "kind", "application_id", sql<string | null>`wat_day::text`.as("wat_day"), "attempts"])
+        .execute()
+      return rows
+        .map((row) => ({ id: row.id, kind: row.kind as ClaimedNotification["kind"], applicationId: row.application_id, watDay: row.wat_day, attempts: row.attempts }))
+        .sort((a, b) => due.findIndex((d) => d.id === a.id) - due.findIndex((d) => d.id === b.id))
+    })
+  }
+
+  async markSent(id: string, at: Date): Promise<void> {
+    await this.db.updateTable("notification_outbox").set({ status: "sent", sent_at: at, next_attempt_at: null }).where("id", "=", id).where("status", "=", "sending").execute()
+  }
+
+  /** `retryAt: null` is the last attempt: the row is `failed` and feeds `C-NOTIFY-1`. */
+  async markAttemptFailed(id: string, code: NotificationError, at: Date, retryAt: Date | null): Promise<void> {
+    await this.db
+      .updateTable("notification_outbox")
+      .set(retryAt ? { status: "pending", last_error: code, next_attempt_at: retryAt } : { status: "failed", last_error: code, last_failed_at: at, next_attempt_at: null })
+      .where("id", "=", id)
+      .where("status", "=", "sending")
+      .execute()
+  }
+
+  /** Worker start: a row left `sending` may or may not have gone out, so it is failed, never resent. */
+  async failInterrupted(at: Date): Promise<number> {
+    const result = await this.db
+      .updateTable("notification_outbox")
+      .set({ status: "failed", last_error: "interrupted", last_failed_at: at, next_attempt_at: null })
+      .where("status", "=", "sending")
+      .executeTakeFirst()
+    return Number(result.numUpdatedRows)
+  }
+
+  /** AC 7.3: one summary row per WAT day; a second run for the same day changes nothing. */
+  async enqueueDailySummary(day: string, at: Date): Promise<boolean> {
+    const result = await this.db
+      .insertInto("notification_outbox")
+      .values({ id: randomUUID(), application_id: null, kind: "daily_summary", wat_day: day, created_at: at, sent_at: null })
+      .onConflict((oc) => oc.column("wat_day").where("kind", "=", "daily_summary").doNothing())
+      .returning("id")
+      .executeTakeFirst()
+    return result !== undefined
+  }
+
+  /** `C-NOTIFY-1`: the latest final failure, unless a later email was sent. */
+  async latestFailure() {
+    const failed = await this.db
+      .selectFrom("notification_outbox")
+      .select(["kind", "application_id", sql<string | null>`wat_day::text`.as("wat_day"), "last_failed_at"])
+      .where("status", "=", "failed")
+      .where("last_failed_at", "is not", null)
+      .orderBy("last_failed_at", "desc")
+      .limit(1)
+      .executeTakeFirst()
+    if (!failed?.last_failed_at) return null
+    const laterSend = await this.db.selectFrom("notification_outbox").select("id").where("status", "=", "sent").where("sent_at", ">", failed.last_failed_at).limit(1).executeTakeFirst()
+    return laterSend ? null : { ...failed, last_failed_at: failed.last_failed_at }
+  }
+
+  /** E1 and E2 facts. Approved Answer values, document content and salary figures are never selected. */
+  emailFacts(applicationId: string) {
+    return this.db
+      .selectFrom("application")
+      .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
+      .leftJoin("eligibility_result", "eligibility_result.job_posting_id", "job_posting.id")
+      .select([
+        "application.id",
+        "application.role_title",
+        "job_posting.title",
+        "application.company",
+        "application.requisition_id",
+        "application.submission_kind",
+        sql<string | null>`application.submitted_wat_day::text`.as("submitted_wat_day"),
+        "application.submit_clicked_at",
+        "application.confirmed_at",
+        "application.evidence_kind",
+        "application.evidence_text",
+        "application.cover_letter_status",
+        "application.blocked_reason",
+        "application.blocked_sub_reason",
+        "application.blocked_detail",
+        "eligibility_result.employment_type",
+        "eligibility_result.rules",
+      ])
+      .where("application.id", "=", applicationId)
+      .executeTakeFirst()
+  }
+
+  /**
+   * F-QA6-01: the "{n} of 5" both E1 and E3 show. Only Confirmed automatic
+   * Submissions for the WAT day; in-flight and unresolved Uncertain ones don't
+   * count (prd.r4 AC 6.1), so the number never changes after the email is read.
+   */
+  async automaticCount(day: string): Promise<number> {
+    const row = await this.db
+      .selectFrom("application")
+      .select((eb) => eb.fn.countAll<string>().as("count"))
+      .where("submission_kind", "=", "automatic")
+      .where(sql<boolean>`submitted_wat_day = ${day}::date`)
+      .where("submission_state", "=", "confirmed")
+      .executeTakeFirstOrThrow()
+    return Number(row.count)
+  }
+
+  /** E3 inputs for one WAT day, each list bounded. */
+  async dailySummaryFacts(day: string) {
+    const [start, end] = watDayBounds(day)
+    const role = sql<string | null>`coalesce(application.role_title, job_posting.title)`
+    const [submitted, uncertain, failures, skipped, dropped, counts, control, automaticToday] = await Promise.all([
+      this.db
+        .selectFrom("application")
+        .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
+        .select([role.as("role"), "application.company", "application.requisition_id"])
+        .where("application.submission_state", "=", "confirmed")
+        .where(sql<boolean>`application.submitted_wat_day = ${day}::date`)
+        .orderBy("application.submit_clicked_at")
+        .limit(LIST_LIMIT)
+        .execute(),
+      this.db
+        .selectFrom("application")
+        .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
+        .select([role.as("role"), "application.company", "application.submit_clicked_at", "application.updated_at", "application.captcha_after_submit"])
+        .where("application.submission_state", "=", "uncertain")
+        .where(sql<boolean>`application.submitted_wat_day = ${day}::date`)
+        .orderBy("application.submit_clicked_at")
+        .limit(LIST_LIMIT)
+        .execute(),
+      this.db
+        .selectFrom("application")
+        .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
+        .select([role.as("role"), "application.company", "application.state"])
+        .where("application.state", "in", ["documents_blocked", "documents_failed"])
+        .where("application.updated_at", ">=", start)
+        .where("application.updated_at", "<", end)
+        .orderBy("application.updated_at")
+        .limit(LIST_LIMIT)
+        .execute(),
+      this.db
+        .selectFrom("job_posting")
+        .select(["title", "company", "skip_reason", "skip_detail"])
+        .where("status", "in", ["skipped", "excluded"])
+        .where(sql<boolean>`coalesce(evaluated_at, discovered_at) >= ${start} and coalesce(evaluated_at, discovered_at) < ${end}`)
+        .orderBy(sql`coalesce(evaluated_at, discovered_at)`)
+        .limit(LIST_LIMIT)
+        .execute(),
+      this.db
+        .selectFrom("submission_event")
+        .innerJoin("application", "application.id", "submission_event.application_id")
+        .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
+        .select([role.as("role"), "application.company"])
+        .where("submission_event.kind", "=", "queued_posting_dropped")
+        .where("submission_event.created_at", ">=", start)
+        .where("submission_event.created_at", "<", end)
+        .orderBy("submission_event.created_at")
+        .limit(LIST_LIMIT)
+        .execute(),
+      this.db
+        .selectFrom("application")
+        .select((eb) => [
+          eb.fn.countAll<string>().filterWhere("submission_state", "=", "blocked").as("blocked"),
+          eb.fn.countAll<string>().filterWhere("submission_state", "=", "uncertain").as("uncertain"),
+        ])
+        .executeTakeFirstOrThrow(),
+      this.db.selectFrom("control_state").select(["global_paused", "cost_paused"]).executeTakeFirstOrThrow(),
+      this.automaticCount(day),
+    ])
+    return { submitted, uncertain, failures, skipped, dropped, counts: { blocked: Number(counts.blocked), uncertain: Number(counts.uncertain) }, control, automaticToday }
+  }
+}

@@ -1,0 +1,284 @@
+import type { BlockedReason, BlockedSubReason, EvidenceKind } from "../db/schema.js"
+
+/**
+ * Email content (design-spec r4, "Email templates", E1 to E3). Pure functions:
+ * each email is a list of blocks rendered twice, as plain text and as one-column
+ * HTML with the same content. Links point only to authenticated dashboard routes
+ * (AC 7.4). Inputs carry no Approved Answer values, document text or salary
+ * figures, so no email can contain them (CONTEXT.md data rules).
+ */
+export type RenderedEmail = Readonly<{ subject: string; preheader: string; text: string; html: string }>
+
+type Block =
+  | Readonly<{ kind: "p"; text: string }>
+  | Readonly<{ kind: "lines"; lines: readonly string[] }>
+  | Readonly<{ kind: "heading"; text: string }>
+  /** `colon`: "label: href" in text; `paren`: "label (href)". */
+  | Readonly<{ kind: "link"; label: string; href: string; style: "colon" | "paren" }>
+
+const FOOTER = "Links open your Eve dashboard and ask you to sign in."
+const DAILY_CAP = 5
+const WAT_OFFSET_MS = 60 * 60 * 1000
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const
+
+/** "20 Oct 2026, 10:15 WAT" (design-spec r4: dates in emails). */
+export function formatWat(at: Date): string {
+  return `${formatWatDate(watDate(at))}, ${formatWatTime(at)}`
+}
+
+function watDate(at: Date): string {
+  return new Date(at.getTime() + WAT_OFFSET_MS).toISOString().slice(0, 10)
+}
+
+function formatWatTime(at: Date): string {
+  return `${new Date(at.getTime() + WAT_OFFSET_MS).toISOString().slice(11, 16)} WAT`
+}
+
+/** "2026-10-20" -> "20 Oct 2026". */
+function formatWatDate(day: string): string {
+  const [year, month, date] = day.split("-").map(Number) as [number, number, number]
+  return `${date} ${MONTHS[month - 1]} ${year}`
+}
+
+/** The first day of the month after `day`, as "1 Nov 2026". */
+function firstOfNextMonth(day: string): string {
+  const [year, month] = day.split("-").map(Number) as [number, number]
+  return month === 12 ? `1 Jan ${year + 1}` : `1 ${MONTHS[month]} ${year}`
+}
+
+const applicationUrl = (base: string, id: string, anchor = "") => `${base}/applications/${id}${anchor}`
+
+// ── E1 ───────────────────────────────────────────────────────
+
+export type ConfirmedEmailInput = Readonly<{
+  applicationId: string
+  role: string
+  company: string
+  requisitionId: string
+  submittedAt: Date
+  evidence: Readonly<{ kind: EvidenceKind; text: string | null }>
+  sentAs: "automatic" | "sample"
+  employmentType: "direct" | "employer_of_record" | "contract" | null
+  unverified: readonly string[]
+  coverLetterStatus: "not_submitted" | "uploaded" | "no_field"
+  automaticToday: number
+}>
+
+const EMPLOYMENT_TYPE = { direct: "Direct employment", employer_of_record: "Employer of record", contract: "Independent contractor" } as const
+
+function evidenceLine(evidence: ConfirmedEmailInput["evidence"]): string {
+  if (evidence.kind === "application_id") return `Application ID ${evidence.text ?? ""}`.trim()
+  return evidence.kind === "confirmation_page" ? "Confirmation page" : "Marked confirmed by you"
+}
+
+function evidencePhrase(evidence: ConfirmedEmailInput["evidence"]): string {
+  if (evidence.kind === "application_id") return `application ID ${evidence.text ?? ""}`.trim()
+  return evidence.kind === "confirmation_page" ? "the confirmation page" : "your mark"
+}
+
+export function renderConfirmed(input: ConfirmedEmailInput, base: string): RenderedEmail {
+  const facts = [
+    `Role: ${input.role}`,
+    `Company: ${input.company}`,
+    `Requisition ID: ${input.requisitionId}`,
+    `Submitted: ${formatWat(input.submittedAt)}`,
+    `Confirmed by: ${evidenceLine(input.evidence)}`,
+    `Sent: ${input.sentAs === "automatic" ? "Automatically" : "As an approved sample"}`,
+    ...(input.employmentType ? [`Employment type: ${EMPLOYMENT_TYPE[input.employmentType]}`] : []),
+    ...(input.unverified.length > 0 ? [`Unverified: ${input.unverified.join(", ")}`] : []),
+  ]
+  const coverLetter: Block[] =
+    input.coverLetterStatus === "no_field"
+      ? [
+          { kind: "p", text: "Cover letter: not uploaded, the form had no cover letter field." },
+          { kind: "link", label: "View the stored cover letter", href: applicationUrl(base, input.applicationId, "#cover-letter"), style: "colon" },
+        ]
+      : [{ kind: "link", label: "View the cover letter used", href: applicationUrl(base, input.applicationId, "#cover-letter"), style: "colon" }]
+  const blocks: Block[] = [
+    { kind: "p", text: "Your Application was submitted and the employer's receipt is confirmed." },
+    { kind: "lines", lines: facts },
+    { kind: "p", text: "Exactly what was sent:" },
+    { kind: "link", label: "View the resume used", href: applicationUrl(base, input.applicationId, "#resume"), style: "colon" },
+    ...coverLetter,
+    { kind: "link", label: "View the answers used", href: applicationUrl(base, input.applicationId, "#answers"), style: "colon" },
+    ...(input.sentAs === "automatic" ? [{ kind: "p", text: `Automatic submissions today: ${input.automaticToday} of ${DAILY_CAP}.` } as const] : []),
+  ]
+  return render(
+    `Applied: ${input.role} at ${input.company} (${input.requisitionId})`,
+    `Confirmed by ${evidencePhrase(input.evidence)} on ${formatWat(input.submittedAt)}.`,
+    blocks
+  )
+}
+
+// ── E2 ───────────────────────────────────────────────────────
+
+export type BlockedEmailInput = Readonly<{
+  applicationId: string
+  role: string
+  company: string
+  requisitionId: string
+  reason: BlockedReason
+  subReason: BlockedSubReason | null
+  /** The C-BLOCK-* detail stored with the block. Built by backend code; never an answer value. */
+  detail: string | null
+}>
+
+export const BLOCKED_REASON_LABEL: Readonly<Record<BlockedReason, string>> = {
+  missing_approved_answer: "Missing Approved Answer",
+  login: "Login",
+  email_verification: "Email verification",
+  captcha: "CAPTCHA",
+  assessment: "Assessment",
+  same_company_review: "Same-company review",
+  declaration: "Declaration",
+  personal_data_request: "Personal data request",
+  automation_incomplete: "Automation couldn't complete the form",
+}
+
+const APPLY_YOURSELF = "Apply yourself on the employer site with the prepared documents, then mark it completed manually."
+const WHAT_TO_DO: Readonly<Record<BlockedReason, string>> = {
+  missing_approved_answer: "Add the answer in your dashboard. The Application then goes back to automatic submission.",
+  login: APPLY_YOURSELF,
+  email_verification: APPLY_YOURSELF,
+  captcha: APPLY_YOURSELF,
+  assessment: APPLY_YOURSELF,
+  declaration: APPLY_YOURSELF,
+  personal_data_request: APPLY_YOURSELF,
+  same_company_review: "Approve it to submit under the normal rules, decline it with a reason, or apply yourself and mark it completed manually.",
+  automation_incomplete: `${APPLY_YOURSELF} The assistant won't try this form again.`,
+}
+
+export function renderBlocked(input: BlockedEmailInput, base: string): RenderedEmail {
+  const label = BLOCKED_REASON_LABEL[input.reason]
+  const seventh = input.reason === "automation_incomplete"
+  const details = [
+    ...(input.detail ? [input.detail] : []),
+    ...(seventh ? ["The assistant stopped before the submit button, so the employer received nothing."] : []),
+  ]
+  const blocks: Block[] = [
+    { kind: "p", text: "The assistant stopped before submitting this Application." },
+    { kind: "lines", lines: [`Role: ${input.role}`, `Company: ${input.company}`, `Requisition ID: ${input.requisitionId}`, `Reason: ${label}`, ...details] },
+    { kind: "p", text: `What you can do: ${WHAT_TO_DO[input.reason]}` },
+    { kind: "link", label: "Open this Blocked Application", href: applicationUrl(base, input.applicationId), style: "colon" },
+    { kind: "p", text: "It doesn't count toward today's cap." },
+  ]
+  return render(
+    `Needs you: ${input.role} at ${input.company} (${label})`,
+    seventh ? "Nothing was submitted. Please apply to this one yourself." : "Nothing was submitted. Here's what the assistant needs.",
+    blocks
+  )
+}
+
+// ── E3 ───────────────────────────────────────────────────────
+
+export type DailySummaryInput = Readonly<{
+  watDay: string
+  automaticToday: number
+  submitted: readonly Readonly<{ role: string; company: string; requisitionId: string }>[]
+  blockedCount: number
+  uncertainCount: number
+  uncertain: readonly Readonly<{ role: string; company: string; submittedAt: Date; captchaAfterSubmit: boolean }>[]
+  failures: readonly Readonly<{ role: string; company: string; reason: string }>[]
+  skipped: readonly Readonly<{ role: string; company: string; reason: string; manualPossible: boolean }>[]
+  globalPaused: boolean
+  costPaused: boolean
+}>
+
+function section(heading: string, lines: readonly string[], none: string): Block[] {
+  return [{ kind: "heading", text: heading }, { kind: "lines", lines: lines.length > 0 ? lines : [none] }]
+}
+
+function uncertainLine(item: DailySummaryInput["uncertain"][number]): string {
+  const start = `${item.role} at ${item.company}, submitted ${formatWatTime(item.submittedAt)}.`
+  return item.captchaAfterSubmit
+    ? `${start} A CAPTCHA appeared after the submit click, so receipt can't be confirmed; it won't be retried.`
+    : `${start} No confirmation seen; it won't be retried.`
+}
+
+export function renderDailySummary(input: DailySummaryInput, base: string): RenderedEmail {
+  const needYou = input.blockedCount + input.uncertainCount
+  const needsYou: Block[] =
+    needYou === 0
+      ? [{ kind: "lines", lines: ["Nothing needs you."] }]
+      : [
+          { kind: "link", label: `Blocked Applications: ${input.blockedCount}`, href: `${base}/blocked`, style: "paren" },
+          { kind: "link", label: `Uncertain Submissions: ${input.uncertainCount}`, href: `${base}/uncertain`, style: "paren" },
+        ]
+  const status = input.costPaused
+    ? `Paid automation is paused for the monthly cost ceiling. It resumes on ${firstOfNextMonth(input.watDay)}, or sooner if you raise this month's ceiling.`
+    : input.globalPaused
+      ? "Automation is paused."
+      : null
+  const submittedLines = input.submitted.map((item) => `${item.role} at ${item.company} (${item.requisitionId})`)
+  const blocks: Block[] = [
+    { kind: "heading", text: "Submitted" },
+    { kind: "lines", lines: submittedLines.length > 0 ? [`Automatic submissions: ${input.automaticToday} of ${DAILY_CAP}.`, ...submittedLines] : ["No Applications were submitted today."] },
+    { kind: "heading", text: "Needs you" },
+    ...needsYou,
+    ...section("Uncertain Submissions", input.uncertain.map(uncertainLine), "No Uncertain Submissions."),
+    ...section("Failures", input.failures.map((item) => `${item.role} at ${item.company}: ${item.reason}`), "Nothing failed."),
+    ...section(
+      "Skipped",
+      input.skipped.map((item) => `${item.role} at ${item.company}: ${item.reason}${item.manualPossible ? ". You can prepare it as a Manual Application." : ""}`),
+      "Nothing was skipped."
+    ),
+    // "Spend" (E3 section 6) needs the monthly spend ledger, which is slice 7 (cost ceiling): omitted until then.
+    ...(status ? [{ kind: "p", text: status } as const] : []),
+    { kind: "link", label: "Open your dashboard", href: `${base}/dashboard`, style: "colon" },
+  ]
+  return render(
+    `Eve, ${formatWatDate(input.watDay)}: ${input.submitted.length} submitted, ${needYou} need you`,
+    `${input.skipped.length} skipped, ${input.failures.length} failed, ${input.uncertain.length} uncertain.`,
+    blocks
+  )
+}
+
+// ── Rendering ────────────────────────────────────────────────
+
+function render(subject: string, preheader: string, blocks: readonly Block[]): RenderedEmail {
+  const all: readonly Block[] = [...blocks, { kind: "p", text: FOOTER }]
+  return { subject, preheader, text: all.map(textOf).join("\n\n") + "\n", html: htmlDocument(subject, preheader, all.map(htmlOf).join("\n")) }
+}
+
+function textOf(block: Block): string {
+  switch (block.kind) {
+    case "p":
+    case "heading":
+      return block.text
+    case "lines":
+      return block.lines.join("\n")
+    case "link":
+      return block.style === "colon" ? `${block.label}: ${block.href}` : `${block.label} (${block.href})`
+  }
+}
+
+const P = 'style="margin:0 0 16px;font-size:14px;line-height:20px;color:#0a0a0a"'
+
+function htmlOf(block: Block): string {
+  switch (block.kind) {
+    case "p":
+      return `<p ${P}>${escapeHtml(block.text)}</p>`
+    case "heading":
+      return `<h2 style="margin:24px 0 8px;font-size:16px;line-height:24px;color:#0a0a0a">${escapeHtml(block.text)}</h2>`
+    case "lines":
+      return `<p ${P}>${block.lines.map(escapeHtml).join("<br>")}</p>`
+    case "link":
+      return `<p ${P}><a href="${escapeHtml(block.href)}" style="color:#0a0a0a;text-decoration:underline">${escapeHtml(block.label)}</a></p>`
+  }
+}
+
+function htmlDocument(title: string, preheader: string, body: string): string {
+  return [
+    "<!doctype html>",
+    `<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${escapeHtml(title)}</title></head>`,
+    `<body style="margin:0;padding:24px;background:#ffffff;font-family:Inter,-apple-system,'Segoe UI',Roboto,Arial,sans-serif">`,
+    `<div style="display:none;max-height:0;overflow:hidden">${escapeHtml(preheader)}</div>`,
+    `<div style="max-width:600px;margin:0 auto">`,
+    body,
+    "</div></body></html>",
+  ].join("\n")
+}
+
+export function escapeHtml(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;")
+}

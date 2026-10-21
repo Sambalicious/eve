@@ -202,6 +202,8 @@ export class SubmissionStateService {
         .set({ submission_state: "confirmed", evidence_kind: "marked_confirmed", evidence_text: null, confirmed_at: now, updated_at: now })
         .where("id", "=", id)
         .execute()
+      // E1 "Confirmed by: Marked confirmed by you": the success email, written with the state change.
+      await this.repository.outbox(trx, id, "confirmed", now)
     })
     return this.submission(id)
   }

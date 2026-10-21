@@ -3,7 +3,7 @@ import { http, HttpResponse } from "msw"
 import { SUBMISSIONS_SUMMARY_PATH } from "@eve/contracts"
 import { describe, expect, it } from "vitest"
 
-import { approvedState, createDiscoveryApi, draftSources, server, version } from "@/shared/testing"
+import { approvedState, createDiscoveryApi, draftSources, notificationFailure, notificationStatusHandler, server, version } from "@/shared/testing"
 import { openSignedIn } from "./career-setup-helpers"
 
 function checklistRows() {
@@ -87,6 +87,21 @@ describe("setup checklist on Home (F1)", () => {
     })
     // Needs you list row (the sidebar badge carries the same name).
     expect((await screen.findAllByRole("link", { name: "Uncertain Submissions, 1" })).length).toBeGreaterThan(0)
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Set up Eve" })).not.toBeInTheDocument())
+    expect(screen.queryByText("Setup is done. Nothing needs you right now.")).not.toBeInTheDocument()
+  })
+
+  it("C-HOME-2 rule: setup done and nothing counted, but an email failed (C-NOTIFY-1), so 'Setup is done' isn't shown", async () => {
+    const draft = draftSources()
+    const approvedList = { ...draft, employerList: { ...draft.employerList, status: "approved" as const, approvedAt: "2026-10-19T09:00:00.000Z" }, scheduledDiscoveryOn: true }
+    server.use(...createDiscoveryApi({ sources: approvedList }).handlers, notificationStatusHandler({ latestFailure: notificationFailure() }))
+    openSignedIn("/dashboard", {
+      ...approvedState(),
+      versions: [version(1, "approved")],
+      answers: [{ id: "11111111-1111-4111-8111-111111111111", group: "standard", topic: "notice_period", skill: null, value: "4 weeks", updatedAt: "2026-10-17T09:00:00.000Z" }],
+      salary: { grossSalaryPolicy: { amount: 48000, currency: "USD", period: "year", display: "USD 48,000 per year" }, currentSalary: null, preferredNetPay: null },
+    })
+    expect(await screen.findByText("An email didn't send")).toBeVisible()
     await waitFor(() => expect(screen.queryByRole("region", { name: "Set up Eve" })).not.toBeInTheDocument())
     expect(screen.queryByText("Setup is done. Nothing needs you right now.")).not.toBeInTheDocument()
   })
