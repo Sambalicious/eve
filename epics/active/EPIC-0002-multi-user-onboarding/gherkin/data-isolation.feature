@@ -28,6 +28,8 @@
 #   then Operator-only (404). A minimal record blocks a re-application by its own Candidate only, and
 #   clearing it never removes another Candidate's Application, evaluation or shared posting. The waiting
 #   status of a pasted link lives on the Candidate's posting state, not on the shared posting (C26).
+# (r3, owner 2026-10-21) prd.r3.md D14: evidence is names only. The "evidence file name" rows cover the names recorded in
+#   submission events; no evidence file is stored or served.
 # r3 (R3-3, AC 6.7): postings are evaluated for the Operator only until slice D. Untagged scenarios that
 #   evaluate a non-Operator Candidate's postings hold end to end from slice D; at slice B they run as rule
 #   and repository tests with that Candidate's Job Preferences, without the paid evaluation call.
@@ -72,8 +74,7 @@ Feature: Data isolation between Candidates
       | record kind                      |
       | Application submission state     |
       | submission event                 |
-      # (r2) Pending prd.r3 Open question 5: an evidence file exists only if persistent storage is chosen.
-      | submission evidence file         |
+      | evidence file name               |
       | application form read            |
       | per-day cap count                |
       | Activation Gate state            |
@@ -169,8 +170,7 @@ Feature: Data isolation between Candidates
     @slice-E @r2
     Examples: Built submission evidence
       | resource                  | id                       |
-      # (r2) Pending prd.r3 Open question 5: an evidence file exists only if persistent storage is chosen.
-      | submission evidence file  | att_wanjiru_0003-confirm |
+      | evidence file name        | att_wanjiru_0003-confirm |
       | application form read     | afr_wanjiru_0009         |
 
     @slice-F @r2

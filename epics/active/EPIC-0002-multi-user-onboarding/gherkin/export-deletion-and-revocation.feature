@@ -12,9 +12,9 @@
 #     anonymised audit and spend, requisition records removed), A1 (running AI requests finish) and
 #     architecture.r1.md deletion and export sections.
 # r2 (AC 12.7): export and deletion cover the built slice 5 and slice 6 data. Submission state, evidence and
-#   Blocked reason are exported with each Application; evidence files go in the ZIP only if prd.r3 Open
-#   question 5 chooses persistent storage (otherwise names only); outbox rows are deleted
-#   and never exported. Export, deletion and the end-to-end check are EPIC-0002 slice G.
+#   Blocked reason are exported with each Application; outbox rows are deleted and never exported.
+#   (r3, owner 2026-10-21) prd.r3.md D14: evidence is names only. The export lists evidence file names and holds no
+#   evidence file; deletion removes the names. Files on the browser tmpfs are lost on restart. Export, deletion and the end-to-end check are EPIC-0002 slice G.
 # Slice tags name the slice whose per-Candidate behaviour a scenario needs: @slice-D spend entries (EPIC-0001
 #   slice 7, built per Candidate), @slice-E submission jobs, @slice-F the deletion confirmation email.
 # r2 alignment (architecture.r2.md): the deletion confirmation (E8) ships in slice G. It does not use the
@@ -163,14 +163,14 @@ Feature: Data export, account deletion and revocation
     When Wanjiru requests a data export
     Then "outcomes.json", "minimal-records.json" and "spend.json" each hold an empty list
 
-  # (r2) Pending prd.r3 Open question 5 (names-only evidence export, or persistent evidence storage). Blocking for slice G only.
-  @happy @ac-12.7 @r2 @pending-evidence-decision
-  Scenario: The export ZIP holds every submission evidence file unchanged
-    Given Kofi's submission attempts recorded 4 evidence files with recorded SHA-256 values
+  # (r3, owner 2026-10-21) D14: names only.
+  @happy @ac-12.7 @r2 @r3
+  Scenario: The export lists every submission evidence file name
+    Given Kofi's submission events name 4 evidence files
     And Kofi is signed in to the dashboard
     When Kofi requests a data export
-    Then the ZIP holds all 4 evidence files
-    And each has its recorded SHA-256
+    Then the export lists all 4 evidence file names with their submission events
+    And the ZIP holds no evidence file
 
   @sad @ac-12.7 @r2
   Scenario: Outbox rows are never exported
@@ -190,8 +190,7 @@ Feature: Data export, account deletion and revocation
     Examples:
       | record kind               |
       | submission event          |
-      # (r2) Pending prd.r3 Open question 5: under names-only storage this row means the evidence names.
-      | submission evidence file  |
+      | evidence file name        |
       | application form read     |
       | per-day cap count         |
       | notification outbox row   |
@@ -231,13 +230,13 @@ Feature: Data export, account deletion and revocation
     When Kofi's deletion completes
     Then Ada still has 4 submission events, 2 per-day cap counts and 3 outbox rows
 
-  # (r2) Pending prd.r3 Open question 5. Holds under either answer; README wording follows the decision.
-  @empty-state @ac-12.7 @r2 @pending-evidence-decision
-  Scenario: An export for a Candidate with no submissions holds no evidence files
+  # (r3, owner 2026-10-21) D14: names only.
+  @empty-state @ac-12.7 @r2 @r3
+  Scenario: An export for a Candidate with no submissions lists no evidence file names
     Given Wanjiru has finished onboarding and has no Application with a submission attempt
     And Wanjiru is signed in to the dashboard
     When Wanjiru requests a data export
-    Then the ZIP holds no evidence file
+    Then the export lists no evidence file name
     And "README.txt" lists the evidence area as empty
 
   # ── Deletion: happy path ────────────────────────────────────
@@ -746,7 +745,7 @@ Feature: Data export, account deletion and revocation
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   79  (78 automated, 1 @manual; 7 tagged @r3 in r3). Earlier: 72  (71 automated, 1 @manual; 20 tagged @r1, plus one @r1 Examples block; 6 tagged @r2);
+# Total scenarios:   79  (78 automated, 1 @manual; 9 tagged @r3 in r3). Earlier: 72  (71 automated, 1 @manual; 20 tagged @r1, plus one @r1 Examples block; 6 tagged @r2);
 #                    Outline rows not counted separately
 # Path coverage:     happy, sad, validation, boundary, permission,
 #                    duplicate, empty-state, concurrent

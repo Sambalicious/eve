@@ -687,23 +687,22 @@ Feature: Migration of the existing Candidate and Operator bootstrap
     Then all 18 files are stored under Ada's per-Candidate location
     And each file opens from Ada's dashboard with its recorded SHA-256
 
-  # (r2) Pending prd.r3 Open question 5 (names-only evidence export, or persistent evidence storage). Blocking for slice G only.
-  @happy @ac-1.16 @r2 @pending-evidence-decision
-  Scenario: Submission evidence files from before migration belong to the owner
+  # (r3, owner 2026-10-21) D14: names only. The migration moves no evidence file.
+  @happy @ac-1.16 @r2 @r3
+  Scenario: Submission evidence file names from before migration belong to the owner
     Given before migration the submission event for attempt "att-0007" names the evidence files "att-0007-confirm.yml" and "att-0007-confirm.png"
-    And both files exist with recorded SHA-256 values
     When the multi-Candidate migration runs
-    Then both evidence files belong to Ada's Candidate
-    And each opens for Ada with its recorded SHA-256
-    And a request for either file from another Candidate's session returns a 404 not-found response
+    Then the submission event for attempt "att-0007" belongs to Ada's Candidate
+    And it still names the evidence files "att-0007-confirm.yml" and "att-0007-confirm.png"
+    And a request for that submission event from another Candidate's session returns a 404 not-found response
 
-  # (r2) Pending prd.r3 Open question 5 (names-only evidence export, or persistent evidence storage). Blocking for slice G only.
-  @happy @ac-1.16 @ac-6.4 @r2 @slice-E @pending-evidence-decision
-  Scenario: Evidence files from later attempts are kept per Candidate
+  # (r3, owner 2026-10-21) D14: names only.
+  @happy @ac-1.16 @ac-6.4 @r2 @r3 @slice-E
+  Scenario: Evidence file names from later attempts are kept per Candidate
     Given the multi-Candidate migration has run and Kofi is an active Candidate
     When a submission attempt for Kofi records evidence files
-    Then the evidence files are stored under Kofi's per-Candidate location
-    And they are not readable from Ada's session
+    Then the submission event naming those evidence files carries Kofi's Candidate ID
+    And the evidence file names are not readable from Ada's session
 
   # ── Happy path: the migration test ──────────────────────────
 
@@ -1082,10 +1081,10 @@ Feature: Migration of the existing Candidate and Operator bootstrap
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   96  (93 automated, 3 @manual; 27 tagged @r3 in r3). Earlier: 71  (69 automated, 2 @manual; 50 tagged @r2); Outline rows not counted separately
+# Total scenarios:   96  (93 automated, 3 @manual; 29 tagged @r3 in r3). Earlier: 71  (69 automated, 2 @manual; 50 tagged @r2); Outline rows not counted separately
 # Path coverage:     happy, sad, validation, boundary, permission,
 #                    duplicate, empty-state, concurrent
 # Gaps:              GAP-G1 boot and migration error copy not in the PRD (scenarios assert the named key
-#                    or setting). Evidence-file storage is pending prd.r3 Open question 5 (r2);
-#                    AC 1.16 scenarios assert ownership and readability only.
+#                    or setting). (r3, owner 2026-10-21) Evidence is names only
+#                    (prd.r3.md D14); AC 1.16 scenarios check the names, not file hashes.
 # ─────────────────────────────────────────────────────────────────────
