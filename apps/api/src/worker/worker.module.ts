@@ -7,10 +7,12 @@ import { DiscoveryWorkerModule } from "../discovery/discovery.module.js"
 import { NotificationWorkerModule } from "../notification/notification.module.js"
 import { ClockModule } from "../shared/clock.js"
 import { SpendModule } from "../spend/spend.module.js"
+import { StackPostsWorkerModule } from "../stack-posts/stack-posts.module.js"
 import { SubmissionWorkerModule } from "../submission/submission.module.js"
 import { DiscoveryJobs } from "./discovery-jobs.js"
 import { JobQueue, WORKER_CONFIG } from "./job-queue.js"
 import { NotificationJobs } from "./notification-jobs.js"
+import { StackPostsJobs } from "./stack-posts-jobs.js"
 import { SubmissionJobs } from "./submission-jobs.js"
 import { WorkerHeartbeat } from "./worker-heartbeat.js"
 import type { WorkerConfig } from "./worker.config.js"
@@ -24,15 +26,15 @@ function workerAppConfig(config: WorkerConfig): SharedRuntimeConfig & { document
   return { databaseUrl: config.databaseUrl, anthropic: config.anthropic, documentStorageDir: config.documentStorageDir, formAgentEnabled: config.formAgentEnabled === true, ...(config.spend ? { spend: config.spend } : {}) }
 }
 
-/** The `worker` process: scheduled and queued jobs (slice 3: discovery and posting evaluation; slice 5: submission; slice 6: notifications). */
+/** The `worker` process: scheduled and queued jobs (slice 3: discovery and posting evaluation; slice 5: submission; slice 6: notifications; EPIC-0005: Stack posts reads). */
 @Module({})
 export class WorkerModule {
   static forRoot(config: WorkerConfig): DynamicModule {
     return {
       module: WorkerModule,
-      imports: [ConfigModule.forRoot(workerAppConfig(config)), ClockModule, DatabaseModule, SpendModule, DiscoveryWorkerModule, SubmissionWorkerModule.forRoot(config.browser ?? null), NotificationWorkerModule.forRoot(config.mailer ?? null)],
+      imports: [ConfigModule.forRoot(workerAppConfig(config)), ClockModule, DatabaseModule, SpendModule, DiscoveryWorkerModule, SubmissionWorkerModule.forRoot(config.browser ?? null), NotificationWorkerModule.forRoot(config.mailer ?? null), StackPostsWorkerModule],
       // JobQueue first: Nest runs bootstrap hooks in order, so the heartbeat starts after pg-boss.
-      providers: [{ provide: WORKER_CONFIG, useValue: config }, JobQueue, DiscoveryJobs, SubmissionJobs, NotificationJobs, WorkerHeartbeat],
+      providers: [{ provide: WORKER_CONFIG, useValue: config }, JobQueue, DiscoveryJobs, SubmissionJobs, NotificationJobs, StackPostsJobs, WorkerHeartbeat],
       exports: [JobQueue],
     }
   }

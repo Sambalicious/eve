@@ -1,0 +1,64 @@
+import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put, Query } from "@nestjs/common"
+import {
+  type AlertFeedsResponse,
+  type RegisterAlertFeedResponse,
+  type StackPostsResponse,
+  alertFeedVerificationRequestSchema,
+  registerAlertFeedRequestSchema,
+} from "@eve/contracts"
+import { z } from "zod"
+
+import { ApiException } from "../http/api-exception.js"
+import { parsePage, registrationFieldErrors, verificationFieldErrors } from "./field-errors.js"
+import { StackPostsService } from "./stack-posts.service.js"
+
+const uuid = z.uuid()
+
+/**
+ * EPIC-0005 routes (contract v1.13.0). The global guard requires the
+ * Candidate's session on every route and the CSRF header on PUT, POST and
+ * DELETE. Responses are `no-store`: the registration response carries the
+ * full feed URL once (D-E5-5).
+ */
+@Controller("v1/stack-posts")
+export class StackPostsController {
+  constructor(private readonly service: StackPostsService) {}
+
+  @Get()
+  @Header("cache-control", "no-store")
+  posts(@Query("page") page: unknown): Promise<StackPostsResponse> {
+    const parsed = parsePage(page)
+    if (parsed === null) throw ApiException.badRequestWithFieldErrors([{ field: "page", position: null, problem: "invalid" }])
+    return this.service.posts(parsed)
+  }
+
+  @Get("alert-feeds")
+  @Header("cache-control", "no-store")
+  feeds(): Promise<AlertFeedsResponse> {
+    return this.service.feeds()
+  }
+
+  @Put("alert-feeds/verification")
+  @Header("cache-control", "no-store")
+  saveVerification(@Body() body: unknown): Promise<AlertFeedsResponse> {
+    const parsed = alertFeedVerificationRequestSchema.safeParse(body)
+    if (!parsed.success) throw ApiException.badRequestWithFieldErrors(verificationFieldErrors(body))
+    return this.service.saveVerification(parsed.data)
+  }
+
+  @Post("alert-feeds")
+  @HttpCode(201)
+  @Header("cache-control", "no-store")
+  register(@Body() body: unknown): Promise<RegisterAlertFeedResponse> {
+    const parsed = registerAlertFeedRequestSchema.safeParse(body)
+    if (!parsed.success) throw ApiException.badRequestWithFieldErrors(registrationFieldErrors(body))
+    return this.service.register(parsed.data)
+  }
+
+  @Delete("alert-feeds/:id")
+  @HttpCode(204)
+  async remove(@Param("id") id: string): Promise<void> {
+    if (!uuid.safeParse(id).success) throw new ApiException("bad_request")
+    await this.service.remove(id)
+  }
+}
