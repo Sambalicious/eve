@@ -24,6 +24,12 @@ for svc in api worker; do
   if [ "$agent" != "0" ]; then echo "{\"check\":\"form_agent_default_off_$svc\",\"ok\":false,\"value\":\"$agent\"}"; exit 1; fi
   echo "{\"check\":\"form_agent_default_off_$svc\",\"ok\":true}"
 done
+# F-QA6-00: this worker keeps the `default` network (an outbound route), so it must
+# never have Gmail settings: GMAIL_SMTP hard-codes smtp.gmail.com. Email is tested
+# only by run-notifications-test.sh, whose worker is internal-only and fail-closed.
+mail=$("${COMPOSE[@]}" config --format json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const e=JSON.parse(s).services.worker.environment;process.stdout.write(["GMAIL_SMTP_USER","GMAIL_SMTP_APP_PASSWORD","NOTIFY_TO"].filter(k=>String(e[k]??"").trim()!=="").join(","))})')
+if [ -n "$mail" ]; then echo "{\"check\":\"worker_sender_off\",\"ok\":false,\"set\":\"$mail\"}"; exit 1; fi
+echo '{"check":"worker_sender_off","ok":true}'
 docker build -q -f apps/api/Dockerfile -t "$SUBMISSION_TEST_IMAGE" . >/dev/null
 "${COMPOSE[@]}" up -d postgres fake-ats egress browser
 status=0

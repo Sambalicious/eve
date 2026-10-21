@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 
 import { Inject, Injectable } from "@nestjs/common"
-import type { Kysely } from "kysely"
+import { type Kysely, type Transaction, sql } from "kysely"
 
 import { DATABASE } from "../db/database.module.js"
 import type { ApplicationState, Database } from "../db/schema.js"
@@ -92,6 +92,7 @@ export class DocumentsRepository {
       .updateTable("application")
       .set({ state: "generating", failure: null, updated_at: at })
       .where("id", "=", id)
+      .where("details_deleted_at", "is", null)
       .where("state", "in", ["prepared", "documents_ready", "documents_blocked", "documents_failed"] satisfies ApplicationState[])
       .executeTakeFirst()
     return Number(result.numUpdatedRows) > 0
@@ -111,8 +112,27 @@ export class DocumentsRepository {
     return Number(result.numUpdatedRows)
   }
 
+  /**
+   * A generation stopped by a pause: back to `documents_ready` if documents are stored, else `prepared`.
+   * SEC-701: every late writer below skips a row whose details were deleted; the UPDATE re-checks the
+   * condition after waiting for the delete's row lock.
+   */
+  async markPaused(id: string, at: Date): Promise<void> {
+    await this.db
+      .updateTable("application")
+      .set({
+        state: sql<ApplicationState>`case when exists (select 1 from tailored_document where application_id = ${id}) then 'documents_ready' else 'prepared' end`,
+        failure: null,
+        updated_at: at,
+      })
+      .where("id", "=", id)
+      .where("state", "=", "generating")
+      .where("details_deleted_at", "is", null)
+      .execute()
+  }
+
   async markFailed(id: string, failure: string, at: Date): Promise<void> {
-    await this.db.updateTable("application").set({ state: "documents_failed", failure, updated_at: at }).where("id", "=", id).execute()
+    await this.db.updateTable("application").set({ state: "documents_failed", failure, updated_at: at }).where("id", "=", id).where("details_deleted_at", "is", null).execute()
   }
 
   /**
@@ -121,6 +141,7 @@ export class DocumentsRepository {
    */
   async markBlocked(id: string, version: number, kind: DocumentKind, claim: string, at: Date): Promise<string[]> {
     return this.db.transaction().execute(async (trx) => {
+      if (!(await lockLive(trx, id))) return []
       // SEC-408: return the removed rows' storage names so the caller deletes the files.
       const removed = await trx
         .deleteFrom("tailored_document")
@@ -142,9 +163,15 @@ export class DocumentsRepository {
     return new Set(rows.flatMap((row) => [row.pdf_storage_name, row.docx_storage_name]))
   }
 
-  /** Replaces both documents and marks the Application ready, in one transaction. Returns the storage names it replaced. */
-  async recordDocuments(id: string, version: number, documents: readonly StoredDocument[], at: Date): Promise<string[]> {
+  /**
+   * Replaces both documents and marks the Application ready, in one transaction.
+   * Returns the storage names the caller must remove: the replaced ones, or,
+   * when the details were deleted while the documents were generated (SEC-701),
+   * the new ones, which are then not recorded.
+   */
+  async recordDocuments(id: string, version: number, documents: readonly StoredDocument[], at: Date): Promise<{ recorded: boolean; remove: string[] }> {
     return this.db.transaction().execute(async (trx) => {
+      if (!(await lockLive(trx, id))) return { recorded: false, remove: documents.flatMap((document) => [document.pdfStorageName, document.docxStorageName]) }
       const previous = await trx
         .selectFrom("tailored_document")
         .select(["pdf_storage_name", "docx_storage_name"])
@@ -173,7 +200,7 @@ export class DocumentsRepository {
         .set({ state: "documents_ready", career_profile_version: version, blocked_document: null, blocked_claim: null, failure: null, updated_at: at })
         .where("id", "=", id)
         .execute()
-      return previous.flatMap((row) => [row.pdf_storage_name, row.docx_storage_name])
+      return { recorded: true, remove: previous.flatMap((row) => [row.pdf_storage_name, row.docx_storage_name]) }
     })
   }
 
@@ -188,4 +215,10 @@ export class DocumentsRepository {
   async updateContact(fullName: string, lines: readonly string[], at: Date): Promise<void> {
     await this.db.updateTable("candidate_contact").set({ full_name: fullName, lines: JSON.stringify(lines), updated_at: at }).execute()
   }
+}
+
+/** Locks the Application row (the lock deletion takes) and says whether its details are still there. */
+async function lockLive(trx: Transaction<Database>, id: string): Promise<boolean> {
+  const row = await trx.selectFrom("application").select("details_deleted_at").where("id", "=", id).forUpdate().executeTakeFirst()
+  return row !== undefined && row.details_deleted_at === null
 }

@@ -57,7 +57,7 @@ export class JobPostingsController {
   @Get()
   @Header("cache-control", "no-store")
   list(@Query() query: unknown): Promise<JobPostingsResponse> {
-    return this.service.listPostings(parseRequest(jobPostingsQuerySchema, query).tab)
+    return this.service.listPostings(parseRequest(jobPostingsQuerySchema, query))
   }
 
   @Get(":id")

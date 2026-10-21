@@ -10,7 +10,7 @@ import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { ButtonLink } from "@/shared/ui/button-link"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/shared/ui/empty"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
-import { Skeleton } from "@/shared/ui/skeleton"
+import { GateStatusCardSkeleton, SampleTabsSkeleton } from "@/components/page-skeletons"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs"
 import { SampleList } from "./sample-list"
 
@@ -47,12 +47,12 @@ export function ActivationPage() {
             <GateStatusCard status={status.data} />
           </div>
         ) : (
-          <Skeleton aria-hidden="true" className="h-56 w-full max-w-2xl" />
+          <GateStatusCardSkeleton />
         )}
         {isError ? (
           <LoadErrorAlert onRetry={() => lists.forEach((q) => q.isError && void q.refetch())} />
         ) : isLoading ? (
-          <Skeleton aria-hidden="true" className="h-40 w-full" />
+          <SampleTabsSkeleton />
         ) : (
           <Tabs value={tab} onValueChange={(next) => setParams({ tab: readTab(String(next)) })}>
             <TabsList className="max-w-full overflow-x-auto">

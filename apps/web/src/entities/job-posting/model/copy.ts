@@ -110,6 +110,9 @@ export const roleFamilyLabel: Record<RoleFamily, string> = {
   technical_lead: "Hands-on technical lead",
   fullstack: "Fullstack",
   product_engineering: "Product engineering",
+  backend: "Backend",
+  mobile: "Mobile",
+  devops_platform: "DevOps and platform",
   people_management: "People management",
   other: "Other",
 }

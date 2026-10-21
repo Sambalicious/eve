@@ -7,7 +7,7 @@ import { UncertainCard } from "@/features/resolve-submission"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/shared/ui/empty"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
-import { Skeleton } from "@/shared/ui/skeleton"
+import { UncertainSkeleton } from "@/components/page-skeletons"
 
 const u = submissionCopy.uncertain
 
@@ -22,7 +22,7 @@ export function UncertainPage() {
         {list.isError ? (
           <LoadErrorAlert onRetry={() => void list.refetch()} />
         ) : !list.data ? (
-          <Skeleton aria-hidden="true" className="h-40 w-full" />
+          <UncertainSkeleton />
         ) : list.data.length === 0 ? (
           <Empty className="border">
             <EmptyHeader>

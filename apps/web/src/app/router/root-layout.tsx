@@ -1,6 +1,7 @@
-import { Outlet, useNavigation } from "react-router-dom"
+import { Outlet, useLocation, useNavigation } from "react-router-dom"
 
-import { LoadingSpinner } from "@/shared/ui/loading-spinner"
+import { AppShellSkeleton } from "@/components/app-shell"
+import { routeSkeleton } from "@/components/page-skeletons"
 
 /** Thin top bar shown while the next route's code is loading. */
 function RouteProgress() {
@@ -25,11 +26,35 @@ export function RootLayout() {
   )
 }
 
-/** Shown on the very first load, before any route has rendered. */
+/**
+ * Shown on the very first load, before the session is confirmed or the page
+ * code has arrived: the app shell with the requested page's skeleton, so the
+ * layout doesn't move when the page renders. Paths without a page skeleton
+ * (sign-in, error pages) show a blank page in the sign-in background.
+ */
 export function RootFallback() {
+  const { pathname } = useLocation()
+  return <RouteFallback pathname={pathname} />
+}
+
+/** Same fallback while the first route's code loads (the router's HydrateFallback). */
+export const HydrateFallback = RootFallback
+
+/**
+ * The skeleton is `inert`: its navigation can't be focused or clicked and
+ * assistive tech skips it, as it skipped the spinner. Only "Loading…" is read.
+ */
+function RouteFallback({ pathname }: { pathname: string }) {
+  const skeleton = routeSkeleton(pathname)
+  if (!skeleton) return <div className="min-h-svh bg-sidebar" aria-hidden="true" />
   return (
-    <div className="flex min-h-svh items-center justify-center">
-      <LoadingSpinner />
-    </div>
+    <>
+      <p className="sr-only">Loading…</p>
+      <div inert aria-hidden="true">
+        <AppShellSkeleton title={skeleton.title} description={skeleton.description}>
+          {skeleton.content}
+        </AppShellSkeleton>
+      </div>
+    </>
   )
 }

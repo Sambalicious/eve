@@ -202,6 +202,8 @@ export interface FormAnswer {
   readonly value: string | null
   readonly redacted: boolean
   readonly blockedReason: BlockedReason | null
+  /** CR5E-01: no Approved Answer can ever fill this field (a work question read from the page); only the Manual Application path applies. */
+  readonly manualOnly: boolean
 }
 
 /** False `available`: the worker hasn't read this form yet, so there is no plan to show. */

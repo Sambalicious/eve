@@ -112,6 +112,15 @@ services:
       SUBMISSION_UPLOAD_DIR: /data/uploads
       SUBMISSION_UPLOAD_DIR_IN_BROWSER: /home/node/uploads
       SUBMISSION_EGRESS_ALLOWLIST_FILE: /data/egress/allowlist.txt
+      # Slice 6 notifications (AC 7.5, 7.6): worker only, from .env only; never in the database,
+      # the api or the dashboard. Leave any of the three empty to keep the sender off.
+      GMAIL_SMTP_USER: ${GMAIL_SMTP_USER:-}
+      GMAIL_SMTP_APP_PASSWORD: ${GMAIL_SMTP_APP_PASSWORD:-}
+      NOTIFY_TO: ${NOTIFY_TO:-}
+      # Origin the email links point to (the dashboard).
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+      # The daily summary job is off unless exactly "1".
+      NOTIFY_DAILY_SUMMARY_ENABLED: ${NOTIFY_DAILY_SUMMARY_ENABLED:-0}
     volumes:
       # Tailored Documents to upload (read-only here; the api writes them).
       - document-data:/data/documents:ro

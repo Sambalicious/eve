@@ -37,6 +37,7 @@ import { ButtonLink } from "@/shared/ui/button-link"
 import { QuietEmpty } from "@/shared/ui/section"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
 import { Skeleton } from "@/shared/ui/skeleton"
+import { PostingDetailSkeleton } from "@/components/page-skeletons"
 import { PostingText } from "./posting-text"
 
 /** Job Posting detail (`/postings/:postingId`): header, Eligibility panel, Match panel, posting text. */
@@ -79,7 +80,7 @@ export function PostingDetailPage() {
         ) : posting ? (
           <PostingDetail posting={posting} />
         ) : (
-          <DetailSkeleton />
+          <PostingDetailSkeleton />
         )}
       </div>
     </AppShell>
@@ -250,15 +251,5 @@ function NotFound() {
         />
       </div>
     </AppShell>
-  )
-}
-
-function DetailSkeleton() {
-  return (
-    <div className="flex flex-col gap-3" aria-hidden="true">
-      <Skeleton className="h-8 w-2/3" />
-      <Skeleton className="h-5 w-1/3" />
-      <Skeleton className="h-40 w-full" />
-    </div>
   )
 }

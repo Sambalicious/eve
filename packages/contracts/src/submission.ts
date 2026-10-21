@@ -280,6 +280,12 @@ export const formAnswerSchema = z
     redacted: z.boolean(),
     /** Set when this field blocks submission (`source: missing`): the Blocked reason it would get. */
     blockedReason: blockedReasonSchema.nullable(),
+    /**
+     * v1.11.0 (CR5E-01): true when no Approved Answer can ever fill this field (a work-authorization
+     * question read from the page). Offer only the Manual Application path, not "Add Approved Answer".
+     * Absent otherwise.
+     */
+    manualOnly: z.literal(true).optional(),
   })
   .strict()
 export type FormAnswer = z.infer<typeof formAnswerSchema>

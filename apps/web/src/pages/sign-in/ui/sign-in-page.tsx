@@ -2,6 +2,7 @@ import { DEFAULT_RETURN_PATH } from "@eve/contracts"
 import { useQuery } from "@tanstack/react-query"
 import { Navigate, useSearchParams } from "react-router-dom"
 
+import { SignInCardSkeleton } from "@/components/page-skeletons"
 import { sessionQueryOptions } from "@/entities/session"
 import { Wordmark } from "@/shared/ui/logo"
 import { signInCopy } from "../model/copy"
@@ -20,15 +21,17 @@ export function SignInPage() {
 
   return (
     <div className="bg-sidebar flex min-h-svh flex-col items-center justify-center gap-6 p-6 md:p-10">
-      {!session.isPending && (
-        <main className="flex w-full max-w-sm flex-col gap-6">
-          <Wordmark className="self-center text-foreground" />
+      <main className="flex w-full max-w-sm flex-col gap-6">
+        <Wordmark className="self-center text-foreground" />
+        {session.isPending ? (
+          <SignInCardSkeleton />
+        ) : (
           <GoogleSignIn {...parseSignInQuery(searchParams)} />
-          <p className="text-muted-foreground text-center text-xs">
-            {signInCopy.note}
-          </p>
-        </main>
-      )}
+        )}
+        <p className="text-muted-foreground text-center text-xs">
+          {signInCopy.note}
+        </p>
+      </main>
     </div>
   )
 }

@@ -126,6 +126,14 @@ export interface ControlStateTable {
   singleton: Generated<boolean>
   global_paused: Generated<boolean>
   cost_paused: Generated<boolean>
+  // Migration 0010 (slice 7).
+  cost_paused_at: Generated<Date | null>
+  /** `date` column (first of the WAT month), read as text. */
+  cost_paused_month: ColumnType<string | null, string | null | undefined, string | null>
+  cost_pause_action: Generated<string | null>
+  cost_pause_estimate_micros: ColumnType<string | null, string | number | bigint | null | undefined, string | number | bigint | null>
+  cost_pause_cleared_at: Generated<Date | null>
+  global_paused_at: Generated<Date | null>
 }
 
 export interface EvaluationSettingTable {
@@ -195,6 +203,8 @@ export interface JobPostingTable {
   role_family: string | null
   discovered_at: Date
   evaluated_at: Date | null
+  /** Slice 8: `foldForKeywords(title)`, written with the title; null when untitled. The title keyword matches against it. */
+  title_folded: Generated<string | null>
 }
 
 export interface EligibilityResultTable {
@@ -276,6 +286,9 @@ export interface ApplicationTable {
   blocked_question: Generated<string | null>
   // Migration 0008 (CR5-04).
   same_company_approved_at: Generated<Date | null>
+  // Migration 0010 (slice 7, AC 10.3).
+  details_deleted_at: Generated<Date | null>
+  final_status: Generated<string | null>
 }
 
 export interface ApplicationFormReadTable {
@@ -349,12 +362,80 @@ export interface SubmissionEventTable {
   created_at: Date
 }
 
+export type NotificationKind = "confirmed" | "blocked" | "uncertain" | "daily_summary" | "cost_pause"
+export type NotificationStatus = "pending" | "sending" | "sent" | "failed" | "skipped"
+export type NotificationError = "auth_failed" | "send_refused" | "timeout" | "connection_failed" | "interrupted" | "unknown"
+
 export interface NotificationOutboxTable {
   id: string
   application_id: string | null
-  kind: "confirmed" | "blocked" | "uncertain"
+  kind: NotificationKind
   created_at: Date
   sent_at: Date | null
+  // Migration 0009 (slice 6): the sender's bookkeeping.
+  /** `date` column, read as text; set only for `daily_summary`. */
+  wat_day: ColumnType<string | null, string | null | undefined, string | null>
+  status: Generated<NotificationStatus>
+  attempts: Generated<number>
+  next_attempt_at: Generated<Date | null>
+  claimed_at: Generated<Date | null>
+  last_error: Generated<NotificationError | null>
+  last_failed_at: Generated<Date | null>
+  // Migration 0010 (slice 7): facts for the cost-pause email (E4).
+  payload: ColumnType<CostPausePayload | null, string | null | undefined, string | null>
+}
+
+/** E4 facts, captured when the pause starts. Money in micro-USD. */
+export type CostPausePayload = {
+  month: string
+  spentMicros: number
+  ceilingMicros: number
+  action: string | null
+  estimateMicros: number | null
+  pausedAt: string
+}
+
+export type SpendCategory = "hosting" | "ai" | "browser" | "discovery" | "email"
+
+export interface SpendMonthTable {
+  /** `date`, first of the WAT month, read as text. */
+  month: ColumnType<string, string, string>
+  ceiling_micros: ColumnType<string, string | number | bigint, string | number | bigint>
+  raised_at: Date | null
+  created_at: Date
+}
+
+export interface SpendEntryTable {
+  id: string
+  month: ColumnType<string, string, string>
+  category: SpendCategory
+  sub_budget: "form_agent" | null
+  purpose: string
+  status: "reserved" | "settled" | "released"
+  reserved_micros: ColumnType<string, string | number | bigint, string | number | bigint>
+  actual_micros: ColumnType<string | null, string | number | bigint | null, string | number | bigint | null>
+  application_id: string | null
+  attempt_id: string | null
+  created_at: Date
+  settled_at: Date | null
+}
+
+export type OutcomeType = "confirmation" | "rejection" | "interview_invitation" | "request_for_action"
+
+export interface OutcomeTable {
+  id: string
+  application_id: string
+  type: OutcomeType
+  source: Generated<"candidate">
+  excerpt: string | null
+  created_at: Date
+  updated_at: Date
+}
+
+export interface NotificationSenderStateTable {
+  singleton: Generated<boolean>
+  configured: boolean
+  updated_at: Date
 }
 
 export interface TailoredDocumentTable {
@@ -398,4 +479,8 @@ export interface Database {
   activation_state: ActivationStateTable
   submission_event: SubmissionEventTable
   notification_outbox: NotificationOutboxTable
+  notification_sender_state: NotificationSenderStateTable
+  spend_month: SpendMonthTable
+  spend_entry: SpendEntryTable
+  outcome: OutcomeTable
 }

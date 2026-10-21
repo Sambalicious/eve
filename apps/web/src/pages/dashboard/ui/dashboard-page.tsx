@@ -4,6 +4,7 @@ import { Link } from "react-router-dom"
 
 import { AppShell } from "@/components/app-shell"
 import { SetupChecklist, useSetupItems } from "@/components/setup-checklist"
+import { SpendCard } from "@/components/spend-breakdown"
 import {
   AutomationStatusCard,
   NeedsYouList,
@@ -14,14 +15,17 @@ import {
   submissionSummaryQueryOptions,
 } from "@/entities/application"
 import { aiProviderCopy, aiProviderQueryOptions } from "@/entities/ai-provider"
+import { automationCopy, automationStateQueryOptions } from "@/entities/automation-state"
 import { jobSourceCopy, jobSourcesQueryOptions } from "@/entities/job-source"
+import { notificationStatusQueryOptions, NotifyFailureAlert } from "@/entities/notification"
 import { AddJobLink } from "@/features/paste-job-link"
 import { Alert, AlertTitle } from "@/shared/ui/alert"
 import { ButtonLink } from "@/shared/ui/button-link"
+import { formatWatDate } from "@/shared/lib/format-wat"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
 import { SectionNote, SectionStack } from "@/shared/ui/section"
-import { Skeleton } from "@/shared/ui/skeleton"
+import { SetupChecklistSkeleton, StatusCardsSkeleton } from "@/components/page-skeletons"
 
 /** C-HOME-1 and C-HOME-2. */
 const HOME_TITLE = "Home"
@@ -31,8 +35,10 @@ const SETUP_DONE = "Setup is done. Nothing needs you right now."
 /**
  * Home (`/dashboard`). This build has the C-AI-1 alert, the setup checklist,
  * the Automation status card (with the discovery line, C-SRC-8 or "Next
- * discovery: 08:00 WAT"), Today's cap card, the Needs you list and Add a job
- * link. The spend card comes with slice 7.
+ * discovery: 08:00 WAT") and the C-NOTIFY-1 send-failure alert under it,
+ * Today's cap card, the Spend card (slice 7), the Needs you list and Add a
+ * job link. The status card reads "Paused for cost" with C-COST-4 during the
+ * cost pause.
  */
 export function DashboardPage() {
   useDocumentTitle(HOME_TITLE)
@@ -41,15 +47,22 @@ export function DashboardPage() {
   const sources = useQuery(jobSourcesQueryOptions())
   const status = useQuery(submissionStatusQueryOptions())
   const summary = useQuery(submissionSummaryQueryOptions())
+  // A failed controls read hides the Spend card and the cost line; the banner says nothing either.
+  const automation = useQuery(automationStateQueryOptions()).data
+  const costPause = automation?.costPause
+    ? { title: automationCopy.cost.pausedForCost, line: automationCopy.cost.resumesLine(formatWatDate(automation.costPause.resumesAt)) }
+    : null
+  // A failed status read only hides C-NOTIFY-1; the rest of Home doesn't depend on it.
+  const notifyFailure = useQuery(notificationStatusQueryOptions()).data?.latestFailure ?? null
   const isSetupDone =
     setup.items?.every((item) => item.state === "done") ?? false
   const blocked = summary.data ? summary.data.blocked + summary.data.held : 0
   const uncertain = summary.data?.uncertain ?? 0
   const awaitingSamples = summary.data?.samples.awaitingReview ?? 0
-  // C-HOME-2 rule: only when samples awaiting review, Blocked and Uncertain are all zero (and no C-NOTIFY-1 alert, which
-  // this build doesn't have yet). Unknown counts are not zero.
+  // C-HOME-2 rule: only when samples awaiting review, Blocked and Uncertain are all zero and no C-NOTIFY-1 alert.
+  // Unknown counts are not zero.
   const nothingNeedsYou =
-    summary.data !== undefined && blocked + uncertain + awaitingSamples === 0
+    summary.data !== undefined && blocked + uncertain + awaitingSamples === 0 && notifyFailure === null
   return (
     <AppShell title={HOME_TITLE} description={HOME_DESCRIPTION}>
       <div className="flex max-w-[760px] flex-col gap-7 px-4 lg:px-6">
@@ -79,26 +92,35 @@ export function DashboardPage() {
           ) : setup.items ? (
             <SetupChecklist items={setup.items} />
           ) : (
-            <Skeleton aria-hidden="true" className="h-56 w-full" />
+            <SetupChecklistSkeleton />
           )}
           {status.data ? (
-            <div className="grid gap-4 @3xl/main:grid-cols-3">
-              <AutomationStatusCard status={status.data}>
+            // CRI-01: stacked. Three columns of about 240px in the 760px column were cramped, and C-NOTIFY-1 sits
+            // directly under the Automation status card.
+            <div className="flex flex-col gap-4">
+              <AutomationStatusCard status={status.data} costPause={costPause}>
                 {sources.data && (
                   <DiscoveryLine isOn={sources.data.scheduledDiscoveryOn} />
                 )}
               </AutomationStatusCard>
+              {notifyFailure && <NotifyFailureAlert failure={notifyFailure} />}
               <TodaysCapCard status={status.data} />
+              {automation && <SpendCard spend={automation.spend} />}
               <NeedsYouList
                 samples={status.data.gatePassedAt ? null : awaitingSamples}
                 blocked={blocked}
                 uncertain={uncertain}
               />
             </div>
+          ) : status.isPending ? (
+            <StatusCardsSkeleton />
           ) : (
-            sources.data && (
-              <DiscoveryLine isOn={sources.data.scheduledDiscoveryOn} />
-            )
+            <>
+              {sources.data && (
+                <DiscoveryLine isOn={sources.data.scheduledDiscoveryOn} />
+              )}
+              {notifyFailure && <NotifyFailureAlert failure={notifyFailure} />}
+            </>
           )}
           <AddJobLink />
         </SectionStack>

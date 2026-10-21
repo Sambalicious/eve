@@ -2,11 +2,13 @@ import type { INestApplicationContext } from "@nestjs/common"
 import { Test } from "@nestjs/testing"
 import { sql } from "kysely"
 import { setupServer } from "msw/node"
+import { randomUUID } from "node:crypto"
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
 import { anthropicConfig } from "../src/config/env.js"
 import { CLOCK } from "../src/shared/clock.js"
-import { DISCOVERY_CRON, DISCOVERY_DAILY_QUEUE, DiscoveryJobs, EVALUATE_POSTING_QUEUE } from "../src/worker/discovery-jobs.js"
+import { DISCOVERY_CRON, DISCOVERY_DAILY_QUEUE, DiscoveryJobs, EVALUATE_POSTING_QUEUE, SPEND_TICK_CRON, SPEND_TICK_QUEUE } from "../src/worker/discovery-jobs.js"
 import { SUBMISSION_DAILY_QUEUE, SubmissionJobs } from "../src/worker/submission-jobs.js"
 import { WorkerHeartbeat } from "../src/worker/worker-heartbeat.js"
 import { WorkerModule } from "../src/worker/worker.module.js"
@@ -74,5 +76,40 @@ describe("worker submission job (slice 5, ADR 0005)", () => {
 
   it("the daily sample step prepares nothing without an approved Career Profile and opens no browser", async () => {
     expect(await worker.get(SubmissionJobs).runSamples()).toEqual({ prepared: { created: 0, stoppedBy: "career_profile_not_approved" }, formsRead: 0 })
+  })
+})
+
+describe("slice 7: the spend tick (cost-ceiling.feature @r2, @r4)", () => {
+  const waitingPosting = async () => {
+    const id = randomUUID()
+    await database.db
+      .insertInto("job_posting")
+      .values({ id, application_url: `https://jobs.lever.co/globex/${id}`, requisition_id: id, apply_url: `https://jobs.lever.co/globex/${id}`, application_system: "lever", apply_mode: "automatic", origin: "pasted_link", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Engineer", company: "Globex", status: "waiting_to_be_checked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: null, discovered_at: new Date(), evaluated_at: null })
+      .execute()
+    return id
+  }
+  const queuedEvaluations = async (id: string) => {
+    const rows = await sql<{ n: number }>`select count(*)::int as n from pgboss.job where name = ${EVALUATE_POSTING_QUEUE} and singleton_key = ${id}`.execute(database.db)
+    return rows.rows[0]!.n
+  }
+
+  it("is scheduled every minute in Africa/Lagos", async () => {
+    const schedule = await sql<{ cron: string; timezone: string }>`select cron, timezone from pgboss.schedule where name = ${SPEND_TICK_QUEUE}`.execute(database.db)
+    expect(schedule.rows).toEqual([{ cron: SPEND_TICK_CRON, timezone: "Africa/Lagos" }])
+  })
+
+  it("while cost-paused, a saved link is not released; at 00:00 WAT on the 1st the pause clears and it is queued for evaluation", async () => {
+    clock.set("2026-10-26T09:00:00+01:00")
+    await database.db.updateTable("control_state").set({ cost_paused: true, cost_paused_month: "2026-10-01", global_paused: true }).execute()
+    const id = await waitingPosting()
+    expect(await worker.get(DiscoveryJobs).spendTick()).toBe(0)
+    expect(await queuedEvaluations(id)).toBe(0)
+    clock.set("2026-11-01T00:00:00+01:00")
+    expect(await worker.get(DiscoveryJobs).spendTick()).toBeGreaterThanOrEqual(1)
+    expect(await queuedEvaluations(id)).toBe(1)
+    const control = await database.db.selectFrom("control_state").select(["cost_paused", "global_paused"]).executeTakeFirstOrThrow()
+    // The global pause is untouched by the cost rollover.
+    expect(control).toEqual({ cost_paused: false, global_paused: true })
+    await database.db.updateTable("control_state").set({ global_paused: false }).execute()
   })
 })

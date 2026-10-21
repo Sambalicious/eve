@@ -8,6 +8,9 @@ import * as applicationsDocuments from "./0005-applications-documents.js"
 import * as submission from "./0006-submission.js"
 import * as submissionReview from "./0007-submission-review.js"
 import * as submissionRepair from "./0008-submission-repair.js"
+import * as notificationSender from "./0009-notification-sender.js"
+import * as costCeiling from "./0010-cost-ceiling.js"
+import * as postingsPagingFilter from "./0011-postings-paging-filter.js"
 
 /**
  * Every migration, in order. Listing them statically keeps the compiled
@@ -22,4 +25,7 @@ export const migrations: Record<string, Migration> = {
   "0006-submission": submission,
   "0007-submission-review": submissionReview,
   "0008-submission-repair": submissionRepair,
+  "0009-notification-sender": notificationSender,
+  "0010-cost-ceiling": costCeiling,
+  "0011-postings-paging-filter": postingsPagingFilter,
 }

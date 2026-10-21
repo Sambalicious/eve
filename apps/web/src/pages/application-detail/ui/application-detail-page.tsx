@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { useEffect } from "react"
+import { useEffect, type ReactNode } from "react"
 import { FileQuestion, TriangleAlert } from "lucide-react"
 import { Link, useLocation, useParams } from "react-router-dom"
 
@@ -31,7 +31,12 @@ import {
   jobPostingQueryOptions,
   UnverifiedLabels,
 } from "@/entities/job-posting"
+import { finalStatusLabel, recordCopy, requisitionRecordsQueryOptions } from "@/entities/requisition-record"
+import { ClearRecordButton } from "@/features/clear-requisition-record"
+import { DeleteRecordsMenu } from "@/features/delete-detailed-records"
 import { GenerateDocumentsButton } from "@/features/generate-documents"
+import { OutcomesList } from "@/features/record-outcome"
+import { FormAnswersPanel } from "@/features/review-sample"
 import { hasErrorCode } from "@/shared/api"
 import { formatWatDate, formatWatDateTime } from "@/shared/lib/format-wat"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
@@ -47,7 +52,7 @@ import {
 import { ButtonLink } from "@/shared/ui/button-link"
 import { QuietEmpty } from "@/shared/ui/section"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
-import { Skeleton } from "@/shared/ui/skeleton"
+import { ApplicationDetailSkeleton } from "@/components/page-skeletons"
 
 /**
  * Application detail (`/applications/:applicationId`), the parts slice 4
@@ -56,7 +61,10 @@ import { Skeleton } from "@/shared/ui/skeleton"
  * came from), employment type, and Documents with `#resume` / `#cover-letter`.
  * Slice 5 adds the submission status badge, "how it was sent", the status line
  * (queued again, queued for tomorrow, not submitted, declined with its
- * reason) and the Evidence card. Answers and Outcomes need slices 6 to 7.
+ * reason) and the Evidence card. Slice 7 adds the Answers table (`#answers`,
+ * the target of E1's "View the answers used", CR6-01), the Outcomes list with
+ * "Record Outcome" and "Edit", the overflow menu with "Delete detailed
+ * records" (C-CONFIRM-11), and the minimal record view once they are deleted.
  *
  * The breadcrumb parent is Documents: the `/applications` history list is
  * not in this slice.
@@ -92,13 +100,12 @@ export function ApplicationDetailPage() {
         </Breadcrumb>
         {query.isError ? (
           <LoadErrorAlert onRetry={() => void query.refetch()} />
+        ) : app?.detailsDeletedAt ? (
+          <MinimalRecordView app={app} deletedAt={app.detailsDeletedAt} />
         ) : app ? (
           <ApplicationRecord app={app} />
         ) : (
-          <div className="flex flex-col gap-3" aria-hidden="true">
-            <Skeleton className="h-8 w-2/3" />
-            <Skeleton className="h-40 w-full" />
-          </div>
+          <ApplicationDetailSkeleton />
         )}
       </div>
     </AppShell>
@@ -111,18 +118,23 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
   const sent = submission ? howSent(submission) : null
   const line = submission ? statusLine(app, submission) : null
   const initialTab = useHashTab()
-  useFocusHash(app.state === "documents_ready")
+  useFocusHash(app.state === "documents_ready", submission !== undefined)
   const canGenerate =
     app.state === "prepared" || app.state === "documents_blocked"
   return (
     <>
       <header className="flex flex-col gap-4 border-b pb-6">
-        <h1
-          tabIndex={-1}
-          className="font-display text-[1.75rem] leading-[1.15] font-semibold tracking-[-0.02em] outline-none [overflow-wrap:anywhere] md:text-[2rem]"
-        >
-          {applicationName(app)}
-        </h1>
+        <div className="flex items-start justify-between gap-3">
+          <h1
+            tabIndex={-1}
+            className="min-w-0 font-display text-[1.75rem] leading-[1.15] font-semibold tracking-[-0.02em] outline-none [overflow-wrap:anywhere] md:text-[2rem]"
+          >
+            {applicationName(app)}
+          </h1>
+          <div className="shrink-0 pt-1">
+            <DeleteRecordsMenu applicationId={app.id} role={app.roleTitle ?? app.requisitionId} company={app.company ?? app.requisitionId} />
+          </div>
+        </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
           {submission?.state ? (
             <SubmissionStatusBadge submission={submission} />
@@ -232,12 +244,14 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
             initialTab={initialTab}
             name={applicationName(app)}
           />
+          <FormAnswersPanel applicationId={app.id} company={app.company ?? app.requisitionId} title={ANSWERS_TITLE} showHelp={false} />
         </div>
         <div className="flex min-w-0 flex-col gap-7 border-t pt-7 xl:col-span-5 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-8">
           {posting.data?.eligibility && (
             <EligibilityPanel eligibility={posting.data.eligibility} />
           )}
           {posting.data?.match && <MatchPanel match={posting.data.match} />}
+          <OutcomesList applicationId={app.id} />
         </div>
       </div>
     </>
@@ -273,15 +287,78 @@ function useHashTab(): DocumentKind {
   return hash === "#cover-letter" ? "cover_letter" : "resume"
 }
 
-/** With `#resume` or `#cover-letter`, scroll to that section and focus its heading (design-spec Accessibility). */
-function useFocusHash(isReady: boolean) {
+/**
+ * With `#resume`, `#cover-letter`, `#answers` or `#outcomes`, scroll to that
+ * section and focus its heading (design-spec Accessibility). The document
+ * headings exist once documents are ready; the others once the record shows.
+ */
+function useFocusHash(documentsReady: boolean, recordReady: boolean) {
   const { hash } = useLocation()
   useEffect(() => {
-    if (!isReady || (hash !== "#resume" && hash !== "#cover-letter")) return
+    const isDocument = hash === "#resume" || hash === "#cover-letter"
+    const isSection = hash === "#answers" || hash === "#outcomes"
+    if ((isDocument && !documentsReady) || (isSection && !recordReady) || (!isDocument && !isSection)) return
     const heading = document.getElementById(hash.slice(1))
     heading?.scrollIntoView?.({ block: "start" })
     heading?.focus()
-  }, [hash, isReady])
+  }, [hash, documentsReady, recordReady])
+}
+
+/**
+ * Answers table heading. The design names the table "Answers used" without a
+ * catalogue heading. OPEN[designer]: heading text for the Application page's Answers table.
+ */
+const ANSWERS_TITLE = "Answers used"
+
+/**
+ * Minimal record view (F10 retention, AC 10.4): company, employer application
+ * URL, requisition ID, date and final status, C-DATA-3 and "Clear record".
+ * Opened from an email link (any section hash), it also says C-DATA-6.
+ */
+function MinimalRecordView({ app, deletedAt }: { app: ApplicationDetail; deletedAt: string }) {
+  const { hash } = useLocation()
+  const record = useQuery(requisitionRecordsQueryOptions()).data?.find((r) => r.applicationId === app.id)
+  const company = app.company ?? app.requisitionId
+  const date = formatWatDate(deletedAt)
+  return (
+    <>
+      <header className="flex flex-col gap-3 border-b pb-6">
+        <h1
+          tabIndex={-1}
+          className="font-display text-[1.75rem] leading-[1.15] font-semibold tracking-[-0.02em] outline-none [overflow-wrap:anywhere] md:text-[2rem]"
+        >
+          {company}
+        </h1>
+        {hash && <p className="text-sm text-pretty">{recordCopy.emailLinkDeleted(date)}</p>}
+        <p className="text-sm text-pretty text-muted-foreground">{recordCopy.deletedOn(date)}</p>
+      </header>
+      <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+        <MinimalField label={recordCopy.columns.company}>{company}</MinimalField>
+        <MinimalField label={recordCopy.columns.url}>
+          <span className="font-mono text-[13px] [overflow-wrap:anywhere]">{app.applicationUrl}</span>
+        </MinimalField>
+        <MinimalField label={recordCopy.columns.requisitionId}>
+          <span className="font-mono text-[13px] [overflow-wrap:anywhere]">{app.requisitionId}</span>
+        </MinimalField>
+        <MinimalField label={recordCopy.columns.date}>
+          <time dateTime={app.createdAt}>{formatWatDate(app.createdAt)}</time>
+        </MinimalField>
+        {record && <MinimalField label={recordCopy.columns.finalStatus}>{finalStatusLabel(record.finalStatus)}</MinimalField>}
+      </dl>
+      <div>
+        <ClearRecordButton applicationId={app.id} requisitionId={app.requisitionId} company={company} label={recordCopy.clearRecord} />
+      </div>
+    </>
+  )
+}
+
+function MinimalField({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="min-w-0">{children}</dd>
+    </div>
+  )
 }
 
 function NotFound() {

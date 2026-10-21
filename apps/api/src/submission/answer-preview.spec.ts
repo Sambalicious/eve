@@ -45,7 +45,8 @@ describe("previewAnswers (sample form answers, AC 2.1, C-SAMPLE-14 to 17)", () =
       { question: "Where are you located?", source: "settings_location", value: "Lagos, Nigeria", redacted: false, blockedReason: null },
       { question: "Are you authorized to work in the United States?", source: "settings_work_authorization", value: "No", redacted: false, blockedReason: null },
       { question: "Will you require visa sponsorship?", source: "rule_sponsorship", value: "Yes", redacted: false, blockedReason: null },
-      { question: "Are you legally authorized to work in Nigeria?", source: "missing", value: null, redacted: false, blockedReason: "missing_approved_answer" },
+      // CR5E-01: a page-read work question can never take an Approved Answer, so the row says manual only.
+      { question: "Are you legally authorized to work in Nigeria?", source: "missing", value: null, redacted: false, blockedReason: "missing_approved_answer", manualOnly: true },
       { question: "What is your notice period?", source: "approved_answer_standard", value: "4 weeks", redacted: false, blockedReason: null },
       { question: "How many years of React experience do you have?", source: "approved_answer_skill", value: "7", redacted: false, blockedReason: null },
       { question: "Why Northwind?", source: "approved_answer_custom", value: "Weekly shipping.", redacted: false, blockedReason: null },
