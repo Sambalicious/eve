@@ -33,6 +33,14 @@ async function table() {
   return screen.findByRole("region", { name: "Job Postings, scrolls horizontally" })
 }
 
+/** D4 (design-spec r2): the not-checked badge's glyph is CircleQuestionMark, never the Unverified CircleDashed. */
+function expectQuestionMarkIcon(badge: HTMLElement) {
+  const icon = badge.querySelector(":scope > svg")!
+  expect(icon).toHaveClass("lucide-circle-question-mark")
+  expect(icon).not.toHaveClass("lucide-circle-dashed")
+  expect(icon).toHaveAttribute("aria-hidden", "true")
+}
+
 /** The desktop table row and the mobile card that name this posting. */
 function rowsFor(name: string) {
   return screen.getAllByRole("link", { name }).map((link) => link.closest("tr, li") as HTMLElement)
@@ -110,7 +118,10 @@ describe("Postings page under Job criteria (postings-page.feature)", () => {
     await table()
     const rows = rowsFor("Frontend Tech Lead at Globex")
     expect(rows).toHaveLength(2)
-    for (const row of rows) expect(within(row).getByText(NOT_CHECKED)).toBeInTheDocument()
+    for (const row of rows) {
+      expect(within(row).getByText(NOT_CHECKED)).toBeInTheDocument()
+      expectQuestionMarkIcon(within(row).getByText(NOT_CHECKED))
+    }
   })
 
   it("@ac-3.6 the not-checked label is absent when the API says the criterion is off", async () => {
@@ -378,6 +389,7 @@ describe("Posting detail: Technologies mentioned (technology-extraction.feature,
     openWithCriteria(`/postings/${posting.id}`, { criteria: { frameworks: ["React"] }, discovery: { postings: [posting] } })
     const section = await region()
     expect(within(section).getByText(NOT_CHECKED)).toBeVisible()
+    expectQuestionMarkIcon(within(section).getByText(NOT_CHECKED))
     expect(
       within(section).getByText("Eve checked this posting before it read technologies, so the technology rule wasn't applied. It gets them on its next check.")
     ).toBeVisible()

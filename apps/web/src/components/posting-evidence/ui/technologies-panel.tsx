@@ -1,8 +1,8 @@
 import { useId, useState } from "react"
-import { Check, CircleDashed } from "lucide-react"
+import { Check } from "lucide-react"
 import { Link } from "react-router-dom"
 
-import { jobPostingCopy, type PostingTechnology } from "@/entities/job-posting"
+import { jobPostingCopy, TechnologiesNotCheckedBadge, type PostingTechnology } from "@/entities/job-posting"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 import { Section, SectionNote } from "@/shared/ui/section"
@@ -44,10 +44,7 @@ export function TechnologiesPanel({
     <Section title={copy.technologiesTitle} headingProps={{ id: `${id}-heading` }} actions={showEdit ? editLink : undefined}>
       {technologies === null ? (
         <SectionNote className="flex flex-col items-start gap-2">
-          <Badge variant="outline">
-            <CircleDashed aria-hidden="true" />
-            {copy.notChecked}
-          </Badge>
+          <TechnologiesNotCheckedBadge />
           <p className="text-sm text-muted-foreground">{copy.notCheckedBody}</p>
         </SectionNote>
       ) : technologies.length === 0 ? (

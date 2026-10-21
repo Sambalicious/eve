@@ -1,6 +1,7 @@
 import {
   CircleCheck,
   CircleDashed,
+  CircleQuestionMark,
   CircleX,
   Clock,
   ExternalLink,
@@ -148,11 +149,14 @@ export function EmployerPageLink({ href, className }: { href: string; className?
   )
 }
 
-/** "Technologies not checked" (C-JC-ROW-NOTCHECKED / C-JC-TECH-NOTCHECKED): a quiet outline fact, no action. */
+/**
+ * "Technologies not checked" (C-JC-ROW-NOTCHECKED / C-JC-TECH-NOTCHECKED): a quiet outline fact, no action.
+ * `CircleQuestionMark` (design-spec r2, D4), not `CircleDashed`, which the adjacent Unverified labels use.
+ */
 export function TechnologiesNotCheckedBadge() {
   return (
     <Badge variant="outline">
-      <CircleDashed aria-hidden="true" />
+      <CircleQuestionMark aria-hidden="true" />
       {jobPostingCopy.criteria.notChecked}
     </Badge>
   )
