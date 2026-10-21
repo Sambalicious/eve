@@ -130,6 +130,18 @@ Feature: Notification emails per Candidate
     And it states 1 failure for "document validation blocked" and 1 Uncertain Submission
     And it links to the authenticated dashboard page for that day
 
+  @happy @ac-5.23 @slice-B @r4
+  Scenario: The daily summary's Skipped section leaves out excluded families and names keyword mismatches
+    Given on WAT day "2026-11-03" Ada's evaluation produced:
+      | event   | posting                                | reason                           |
+      | skipped | Backend Engineer at Contoso            | uncovered mandatory prerequisite |
+      | skipped | Senior Vue Engineer at Paystack        | keyword_mismatch                 |
+      | skipped | Senior iOS Engineer at Kuda            | excluded_role_family             |
+    When it is 21:00 on "2026-11-03" in "Africa/Lagos"
+    Then the daily summary's Skipped section states 1 skipped for "uncovered mandatory prerequisite"
+    And it states 1 skipped for "title doesn't contain your saved keyword"
+    And it has no line for "excluded_role_family" and does not count that posting
+
   @happy @ac-11.8 @slice-F
   Scenario Outline: Every email to an invitee states it was sent through the Operator's Gmail account
     When Kofi is sent a "<email kind>"
