@@ -45,15 +45,24 @@ export class RecordsService {
     return { outcomes: rows.map(outcomeOf) }
   }
 
+  /**
+   * CR7-02: the liveness check takes the Application row FOR SHARE in the same
+   * transaction as the insert, so a deletion (FOR UPDATE) either commits first
+   * and this is 409, or waits until the Outcome is in and then deletes it too.
+   */
   async recordOutcome(applicationId: string, type: OutcomeTypeValue): Promise<Outcome> {
-    await this.liveApplication(applicationId)
-    const now = this.clock.now()
-    const row = await this.db
-      .insertInto("outcome")
-      .values({ id: randomUUID(), application_id: applicationId, type, excerpt: null, created_at: now, updated_at: now })
-      .returningAll()
-      .executeTakeFirstOrThrow()
-    return outcomeOf(row)
+    return this.db.transaction().execute(async (trx) => {
+      const live = await trx.selectFrom("application").select("details_deleted_at").where("id", "=", applicationId).forShare().executeTakeFirst()
+      if (!live) throw new ApiException("not_found")
+      if (live.details_deleted_at !== null) throw new ApiException("application_state_conflict")
+      const now = this.clock.now()
+      const row = await trx
+        .insertInto("outcome")
+        .values({ id: randomUUID(), application_id: applicationId, type, excerpt: null, created_at: now, updated_at: now })
+        .returningAll()
+        .executeTakeFirstOrThrow()
+      return outcomeOf(row)
+    })
   }
 
   /** AC 8.2: only the type changes; a stored excerpt stays as it was (OQ-D15). */

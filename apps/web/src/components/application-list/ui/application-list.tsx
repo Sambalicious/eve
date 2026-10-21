@@ -1,10 +1,13 @@
+import { ChevronLeft, ChevronRight } from "lucide-react"
 import { Link } from "react-router-dom"
 
 import { applicationName, ApplicationStatusBadge, type Application } from "@/entities/application"
 import { DeleteSelectedRecords } from "@/features/delete-detailed-records"
 import { formatWatDate } from "@/shared/lib/format-wat"
+import { Button } from "@/shared/ui/button"
 import { Checkbox } from "@/shared/ui/checkbox"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/shared/ui/table"
+import { usePagination } from "../model/use-pagination"
 import { useSelection } from "../model/use-selection"
 
 const SELECT_ALL = "Select all on this page"
@@ -13,10 +16,18 @@ const SELECT_ALL = "Select all on this page"
  * Application table with a checkbox column and the bulk toolbar (Composite
  * blocks, F10 retention step 2). The toolbar appears once a row is selected.
  * Rows whose details were deleted aren't listed here; they live on `/privacy`.
- * Table on md and up, card list below 768px.
+ * Table on md and up, card list below 768px. 25 rows per page (F9 step 1), so
+ * "Select all on this page" never passes the server's 100-ID limit (CR7-01).
+ * Pages are cut on the client from the full list: the list API has no
+ * pagination (OPEN[backend-engineer]). Changing page clears the selection.
  */
-export function ApplicationList({ applications }: { applications: readonly Application[] }) {
+export function ApplicationList({ applications: all }: { applications: readonly Application[] }) {
+  const { page, pageCount, pageItems: applications, goTo } = usePagination(all)
   const selection = useSelection(applications.map((a) => a.id))
+  const changePage = (next: number) => {
+    selection.clear()
+    goTo(next)
+  }
   return (
     <div className="flex flex-col gap-3">
       <div className="flex min-h-9 flex-wrap items-center gap-3">
@@ -79,7 +90,26 @@ export function ApplicationList({ applications }: { applications: readonly Appli
           </li>
         ))}
       </ul>
+      {pageCount > 1 && <PageControls page={page} pageCount={pageCount} onChange={changePage} />}
     </div>
+  )
+}
+
+function PageControls({ page, pageCount, onChange }: { page: number; pageCount: number; onChange: (page: number) => void }) {
+  return (
+    <nav aria-label="Pagination" className="flex items-center justify-end gap-2 text-sm">
+      <Button variant="outline" size="sm" disabled={page === 1} onClick={() => onChange(page - 1)} aria-label="Previous page">
+        <ChevronLeft aria-hidden="true" />
+        Previous
+      </Button>
+      <span aria-live="polite" className="tabular-nums text-muted-foreground">
+        Page {page} of {pageCount}
+      </span>
+      <Button variant="outline" size="sm" disabled={page === pageCount} onClick={() => onChange(page + 1)} aria-label="Next page">
+        Next
+        <ChevronRight aria-hidden="true" />
+      </Button>
+    </nav>
   )
 }
 
