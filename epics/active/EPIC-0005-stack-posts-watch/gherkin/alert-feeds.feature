@@ -1,15 +1,16 @@
-# Source: EPIC-0005 prd.md — User stories 4, 7; Acceptance criteria 4.1-4.9, 6.1-6.3, 6.6, 7.4
+# Source: EPIC-0005 prd.r1.md — User stories 4, 7; Acceptance criteria 4.1-4.9, 6.1-6.3, 6.6, 7.4
 # Valid feed URL pattern (AC 4.2): https://www.google.com/alerts/feeds/{digits}/{digits}, nothing else.
 # Example URLs used below (all synthetic):
 #   FEED_A = https://www.google.com/alerts/feeds/01234567890123456789/9876543210987654321  (last 6: "654321")
 #   FEED_B = https://www.google.com/alerts/feeds/01234567890123456789/1111111111111222333  (last 6: "222333")
-# Registration reasons in plain words (AC 4.4): not reachable, not a feed, too large, timed out.
-#   Read failure reason for a redirect (AC 6.2): "unexpected response". Exact sentences are the Copywriter's;
-#   scenarios assert the reason category. See README BLOCKER on non-200 and redirect reasons at registration.
+# r1: Registration and scheduled reads share one set of reasons (AC 4.4, 6.2; D-E5-1): not reachable,
+#   "Unexpected response" (non-200, non-redirect), "Redirected (not followed)" (3xx), not a feed, too large,
+#   timed out. The two quoted reasons are fixed by the PRD; the others are categories worded by the Copywriter.
+# r1: Masked URL = last 6 digits of the whole URL, slashes ignored (AC 7.4; D-E5-2).
 # The size cap and timeout values are the Architect's (AC 6.3), no looser than board-http.ts. Scenarios use
 #   CAP and TIMEOUT for them.
 # Retry backoff is the board readers' bounded backoff (AC 4.7). Scenarios use "the board readers' retry limit".
-# Scheduled runs are every 6 hours; PRD open question 4 proposes 02:00, 08:00, 14:00, 20:00 WAT.
+# r1: Scheduled runs are at fixed times 02:00, 08:00, 14:00 and 20:00 WAT (AC 4.5; D-E5-8).
 # All feed responses come from fixtures and stubs (AC 6.7).
 
 Feature: Registering and reading Alert feeds
@@ -95,11 +96,34 @@ Feature: Registering and reading Alert feeds
     Then exactly one request is made to FEED_A
     And exactly one request is made to FEED_B
 
+  # r1: fixed WAT run times (D-E5-8)
   @happy @ac-4.5
-  Scenario: Runs happen every 6 hours
+  Scenario: Runs start at 02:00, 08:00, 14:00 and 20:00 WAT
     Given FEED_A labelled "React posts" is registered
+    And the current time is "2026-10-21T00:30:00Z"
     When 24 hours pass with the global pause off
-    Then 4 scheduled feed read runs have started, 6 hours apart
+    Then 4 scheduled feed read runs have started
+    And they started at 02:00, 08:00, 14:00 and 20:00 WAT
+    And no run started at any other time
+
+  # r1: fixed cron, not relative to deploy or registration time (D-E5-8)
+  @boundary @ac-4.5
+  Scenario: Registering a feed or restarting the worker does not shift the run times
+    Given the current time is "2026-10-21T09:40:00Z"
+    And FEED_A answers with HTTP 200 and a valid Atom feed
+    When the Candidate registers FEED_A with the label "React posts"
+    And the worker restarts at "2026-10-21T10:00:00Z"
+    Then the next scheduled feed read run starts at "21 Oct 2026, 14:00" in WAT
+
+  # r1: the 20:00 run precedes the 21:00 daily summary (D-E5-8)
+  @happy @ac-4.5 @ac-8.2
+  Scenario: Posts stored by the 20:00 WAT run are new in that evening's daily summary
+    Given the Alert feed verification is recorded
+    And the daily summary is enabled with NOTIFY_DAILY_SUMMARY_ENABLED=1
+    And FEED_A labelled "React posts" is registered
+    And FEED_A answers at the 20:00 WAT run with a valid Atom feed whose 1 entry links to a LinkedIn post not stored before
+    When the 20:00 WAT feed read run completes and the 21:00 WAT daily summary is rendered
+    Then that Stack post is listed as new in the summary
 
   @happy @ac-4.6
   Scenario: Each feed shows its label, masked URL and last successful read
@@ -152,6 +176,7 @@ Feature: Registering and reading Alert feeds
   # ── Sad path: registration fetch ────────────────────────────
 
   @sad @ac-4.4
+  # r1: non-200 is "Unexpected response", same as scheduled reads (D-E5-1)
   Scenario Outline: A registration fetch that fails stores nothing and gives a plain reason
     Given FEED_A <response>
     When the Candidate registers FEED_A with the label "React posts"
@@ -165,8 +190,10 @@ Feature: Registering and reading Alert feeds
       | response                                                    | reason          |
       | cannot be reached because DNS fails                         | not reachable   |
       | refuses the connection                                      | not reachable   |
-      | answers with HTTP 404                                       | not reachable   |
-      | answers with HTTP 500                                       | not reachable   |
+      | answers with HTTP 404                                       | Unexpected response |
+      | answers with HTTP 500                                       | Unexpected response |
+      | answers with HTTP 403                                       | Unexpected response |
+      | answers with HTTP 204 and an empty body                     | Unexpected response |
       | answers with HTTP 200 and an HTML page                      | not a feed      |
       | answers with HTTP 200 and malformed XML                     | not a feed      |
       | answers with HTTP 200 and well-formed XML that is not a feed| not a feed      |
@@ -174,13 +201,36 @@ Feature: Registering and reading Alert feeds
       | answers with HTTP 200 and a body one byte over CAP          | too large       |
       | answers after TIMEOUT has passed                            | timed out       |
 
+  # r1: redirect reason fixed as "Redirected (not followed)" (D-E5-1)
   @sad @ac-4.4 @ac-6.2
-  Scenario: A registration fetch that gets a redirect is not followed and stores nothing
-    Given FEED_A answers with HTTP 302 to "https://accounts.google.com/ServiceLogin"
+  Scenario Outline: A registration fetch that gets a redirect is not followed and stores nothing
+    Given FEED_A answers with HTTP <status> to "https://accounts.google.com/ServiceLogin"
     When the Candidate registers FEED_A with the label "React posts"
-    Then the registration is refused with a failure reason
+    Then the registration is refused with the reason "Redirected (not followed)"
     And no request is made to "accounts.google.com"
     And no Alert feed is stored
+
+    Examples:
+      | status |
+      | 301    |
+      | 302    |
+      | 307    |
+      | 308    |
+
+  # r1: the same fault gives the same reason at registration and on a read (D-E5-1)
+  @sad @ac-4.4 @ac-4.6
+  Scenario Outline: Registration and a scheduled read report the same reason for the same response
+    Given FEED_B labelled "TS posts" is registered
+    And FEED_A and FEED_B both <response> on every attempt
+    When the Candidate registers FEED_A with the label "React posts"
+    And the scheduled 6-hour feed read runs
+    Then the registration is refused with the reason "<reason>"
+    And "TS posts" is marked failing with reason "<reason>"
+
+    Examples:
+      | response                                 | reason                    |
+      | answers with HTTP 404                    | Unexpected response       |
+      | answers with HTTP 302 to another URL     | Redirected (not followed) |
 
   # ── Sad path: scheduled reads ───────────────────────────────
 
@@ -202,6 +252,7 @@ Feature: Registering and reading Alert feeds
     Then "React posts" is marked failing with reason "not a feed"
     And "TS posts" is not marked failing
 
+  # r1: reason vocabulary per D-E5-1
   @sad @ac-4.6
   Scenario Outline: A failed read marks the feed failing with reason and time
     Given the current time is "2026-10-21T13:00:00Z"
@@ -217,7 +268,9 @@ Feature: Registering and reading Alert feeds
       | answers with HTTP 200 and an HTML page           | not a feed          |
       | answers with HTTP 200 and a body over CAP        | too large           |
       | answers after TIMEOUT has passed                 | timed out           |
-      | answers with HTTP 301 to another URL             | unexpected response |
+      | answers with HTTP 500                            | Unexpected response |
+      | answers with HTTP 404                            | Unexpected response |
+      | answers with HTTP 301 to another URL             | Redirected (not followed) |
 
   @sad @ac-4.6
   Scenario: A feed stays failing across repeated failed runs until a read succeeds
@@ -252,13 +305,14 @@ Feature: Registering and reading Alert feeds
     Then no further request has been made to FEED_A since the 08:00 WAT run
     And the next request to FEED_A is made by the 14:00 WAT run
 
+  # r1: redirect reason renamed "Redirected (not followed)" (D-E5-1)
   @sad @ac-4.6 @ac-6.2
   Scenario: A redirect during a scheduled read is not followed
     Given FEED_A labelled "React posts" is registered
     And FEED_A answers with HTTP 302 to "https://www.google.com/sorry/index"
     When the scheduled 6-hour feed read runs
     Then no request is made to "https://www.google.com/sorry/index"
-    And "React posts" is marked failing with reason "unexpected response"
+    And "React posts" is marked failing with reason "Redirected (not followed)"
 
   # ── Validation: URL pattern ─────────────────────────────────
 
@@ -348,11 +402,19 @@ Feature: Registering and reading Alert feeds
       | https://www.google.com/alerts/feeds/0/0                    |
       | https://www.google.com/alerts/feeds/12345678901234567890123456789/98765432109876543210987654321 |
 
-  @boundary @ac-4.1
-  Scenario: A feed URL whose second digit run is shorter than 6 digits is shown with all of its digits
-    Given "https://www.google.com/alerts/feeds/1/42" answers with HTTP 200 and a valid Atom feed
-    When the Candidate registers "https://www.google.com/alerts/feeds/1/42" with no label
-    Then the feed is listed as "Alert feed" with the last digits of its URL
+  # r1: mask = last 6 digits of the whole URL, slashes ignored (D-E5-2)
+  @boundary @ac-4.1 @ac-7.4
+  Scenario Outline: A short final digit run is masked with digits from across the slash
+    Given "<url>" answers with HTTP 200 and a valid Atom feed
+    When the Candidate registers "<url>" with no label
+    Then the feed is listed as "Alert feed" with "<masked>"
+
+    Examples:
+      | url                                             | masked  |
+      | https://www.google.com/alerts/feeds/1/42        | 142     |
+      | https://www.google.com/alerts/feeds/123456/7    | 234567  |
+      | https://www.google.com/alerts/feeds/98765/4321  | 654321  |
+      | https://www.google.com/alerts/feeds/1/2         | 12      |
 
   @boundary @ac-4.3
   Scenario: The 10th feed is accepted
@@ -451,11 +513,31 @@ Feature: Registering and reading Alert feeds
 
   # ── Masked URL ──────────────────────────────────────────────
 
+  # r1: only the registration response carries the full URL (D-E5-5)
   @happy @ac-7.4
   Scenario: The full feed URL appears in the API response that registers that feed
     Given FEED_A answers with HTTP 200 and a valid Atom feed
     When a request to register FEED_A with the label "React posts" is sent with the session's CSRF token
     Then the response for that feed contains the full URL FEED_A
+
+  # r1: never shown again after registration (D-E5-5)
+  @happy @ac-7.4
+  Scenario: After registration no response or page shows the full feed URL again
+    Given FEED_A was registered with the label "React posts"
+    When the Candidate reloads the Stack posts page and the registered Alert feeds are requested
+    Then neither the page text nor any API response contains "01234567890123456789/9876543210987654321"
+    And the registration form is empty
+
+  # r1: change a URL by remove and re-add; no edit action (D-E5-5)
+  @happy @ac-7.4 @ac-4.8
+  Scenario: The Candidate changes a feed URL by removing the feed and registering the new URL
+    Given FEED_A labelled "React posts" is registered
+    And FEED_B answers with HTTP 200 and a valid Atom feed
+    When the Candidate opens the Stack posts page
+    Then the feed row "React posts" offers no action to edit or reveal its URL
+    When the Candidate removes "React posts" and registers FEED_B with the label "React posts"
+    Then the "Alert feeds" section lists "React posts" with "222333"
+    And FEED_A is no longer read
 
   @happy @ac-7.4
   Scenario: The Alert feeds list on the page shows only the label and the last 6 digits
@@ -584,8 +666,8 @@ Feature: Registering and reading Alert feeds
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   62  (58 automated, 4 @manual) — 8 are Scenario Outlines
+# Total scenarios:   67  (63 automated, 4 @manual) — 11 are Scenario Outlines
 # Path coverage:     happy, sad, validation, boundary, permission, duplicate, empty-state, concurrent
-# Gaps:              Reason for non-200 and redirect at registration, and the label fallback for a final
-#                    digit run under 6 digits, are README BLOCKERs; scenarios assume the stated reading.
+# Gaps:              None from the PRD. r1 applied D-E5-1 (reasons), D-E5-2 (mask), D-E5-5 (full URL),
+#                    D-E5-8 (fixed run times).
 # ─────────────────────────────────────────────────────────────────────

@@ -1,4 +1,4 @@
-# Source: EPIC-0005 prd.md — User story 3; Acceptance criteria 3.1-3.4 (plus 4.9, 7.3)
+# Source: EPIC-0005 prd.r1.md — User story 3; Acceptance criteria 3.1-3.4 (plus 4.9, 7.3)
 # The verification is one record for Google Alerts feeds as a source: verified_on + verification_basis,
 #   both set together or neither (migration 0004 Job Source pattern).
 # "Today" is the calendar date in WAT (Africa/Lagos, UTC+1, no daylight saving).

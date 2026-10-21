@@ -1,4 +1,4 @@
-# Source: EPIC-0005 prd.md — User stories 1, 2; Acceptance criteria 2.1-2.10 (plus 1.4, 6.4, 6.5)
+# Source: EPIC-0005 prd.r1.md — User stories 1, 2; Acceptance criteria 2.1-2.10 (plus 1.4, 6.4, 6.5)
 # Terms come from EPIC-0004 Job criteria: Frameworks then Technologies, order saved, form entered.
 # EPIC-0004 AC 3.1 forbids double quotes in entries; AC 3.3/3.7 make entries unique after normalisation;
 #   the EPIC-0004 maximum is 40 entries across both lists.

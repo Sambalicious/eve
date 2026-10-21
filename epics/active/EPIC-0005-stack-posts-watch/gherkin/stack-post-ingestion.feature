@@ -1,4 +1,4 @@
-# Source: EPIC-0005 prd.md — User story 5; Acceptance criteria 5.1-5.8 (plus 6.4)
+# Source: EPIC-0005 prd.r1.md — User story 5; Acceptance criteria 5.1-5.8 (plus 6.4)
 # "Feed entry" = one Atom entry (or RSS item) in an Alert feed response. Fixtures only (AC 6.7).
 # Redirect form used in fixtures: https://www.google.com/url?rct=j&sa=t&url=<encoded target>&ct=ga&cd=...&usg=...
 # The stored fields (AC 5.4): canonical URL, kind, title, snippet, published date, matched technologies,

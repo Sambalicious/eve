@@ -1,4 +1,4 @@
-# Source: EPIC-0005 prd.md — User stories 1-5; Acceptance criteria 1.1-1.4
+# Source: EPIC-0005 prd.r1.md — User stories 1-5; Acceptance criteria 1.1-1.4
 # AC IDs are the numbered criteria in prd.md (1.2 = section 1, second bullet).
 # Auth and CSRF errors are the existing EPIC-0001 api-contract.md codes and text:
 #   unauthenticated (401) "Sign in to continue.", session_expired (401), csrf_invalid (403)
@@ -14,11 +14,24 @@ Feature: Stack posts page
 
   # ── Happy path ──────────────────────────────────────────────
 
+  # r1: sidebar placement per D-E5-6
   @happy @ac-1.1
-  Scenario: The dashboard navigation has a "Stack posts" entry that opens the Stack posts page
+  Scenario: The sidebar has a "Stack posts" entry in the Work group after Documents that opens the Stack posts page
     Given the Candidate is signed in to the dashboard with their Google account
-    When the Candidate chooses "Stack posts" in the dashboard navigation
+    When the Candidate views the dashboard sidebar
+    Then the Work group has an entry "Stack posts" with the Newspaper icon
+    And it comes directly after "Documents"
+    When the Candidate chooses "Stack posts" in the sidebar
     Then the Stack posts page is shown
+    And the "Stack posts" sidebar entry is marked as the current page
+
+  # r1: the entry is apart from Job Sources (D-E5-6, AC 9.2)
+  @happy @ac-1.1 @ac-9.2
+  Scenario: The "Stack posts" entry is not in the same group as Job Sources
+    Given the Candidate is signed in to the dashboard with their Google account
+    When the Candidate views the dashboard sidebar
+    Then "Stack posts" is in the Work group
+    And "Job Sources" stays in the Setup group
 
   @happy @ac-1.1
   Scenario: The Stack posts page shows its three sections in order
@@ -244,7 +257,7 @@ Feature: Stack posts page
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   20  (20 automated, 0 @manual) — 6 are Scenario Outlines
+# Total scenarios:   21  (21 automated, 0 @manual) — 6 are Scenario Outlines
 # Path coverage:     happy, sad, validation, permission, concurrent (duplicate/boundary/empty in sibling files)
 # Gaps:              Toast and copy-failure wording await copy-deck.md.
 # ─────────────────────────────────────────────────────────────────────

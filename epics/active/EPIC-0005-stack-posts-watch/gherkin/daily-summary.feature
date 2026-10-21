@@ -1,8 +1,10 @@
-# Source: EPIC-0005 prd.md — User story 6; Acceptance criteria 8.1-8.5 (plus 1.4, 2.8, 2.9, 7.4)
+# Source: EPIC-0005 prd.r1.md — User story 6; Acceptance criteria 8.1-8.5 (plus 1.4, 2.8, 2.9, 7.4)
 # The daily summary is the existing renderDailySummary email, sent only when NOTIFY_DAILY_SUMMARY_ENABLED=1,
 #   on the existing DAILY_SUMMARY_CRON schedule (21:00 WAT). This feature adds a "Stack posts" section only.
-# "New" Stack posts = first seen since the previous daily summary was sent (AC 8.2). See README BLOCKER on
-#   the very first summary and on a skipped/failed send.
+# r1: "New" Stack posts = first seen after the last daily summary actually sent; with none ever sent, the
+#   past 24 hours (AC 8.2; D-E5-3). In this file "the previous summary" is the Background's sent summary.
+#   The first-ever, skipped and failed-send cases are in daily-summary-new-posts.feature.
+# r1: The email shows no snippets (AC 8.2, 8.4; D-E5-4).
 # Group link presentation may be collapsed per PRD open question 5; every link must still be present.
 # Untrusted text handling follows untrusted() in email-content.ts (AC 8.4).
 
@@ -53,6 +55,19 @@ Feature: Stack posts section in the daily summary email
     And "Old news" is not listed
     And each listed title links to its canonical URL
     And each listed post shows its date in WAT and its matched technologies
+
+  # r1: no snippets in email (D-E5-4)
+  @happy @ac-8.2 @ac-8.4
+  Scenario: A new post in the email shows title, date and technologies but no snippet
+    Given the Alert feed verification is recorded
+    And a Stack post was first seen since the previous summary with:
+      | field                | value                                                             |
+      | title                | Hooks in practice                                                 |
+      | snippet              | What we learned moving a large app to React hooks and TypeScript. |
+      | matched technologies | React, TypeScript                                                 |
+    When the daily summary is rendered
+    Then the email lists "Hooks in practice" with its date and "React, TypeScript"
+    And neither email part contains "What we learned moving a large app"
 
   @happy @ac-8.2
   Scenario: Failing feeds are listed with label and reason
@@ -148,6 +163,7 @@ Feature: Stack posts section in the daily summary email
     Then the "Stack posts" section has 5 groups
     And it carries 5 LinkedIn links, 5 Google posts links and 5 Google articles links
 
+  # r1: titles only; the email has no snippets (D-E5-4)
   @boundary @ac-8.4
   Scenario Outline: Titles in email are escaped and capped as untrusted text
     Given the Alert feed verification is recorded
@@ -248,6 +264,7 @@ Feature: Stack posts section in the daily summary email
 
   # ── Private feed URLs ───────────────────────────────────────
 
+  # r1: mask per D-E5-2
   @happy @ac-7.4
   Scenario: The email shows only a failing feed's label and last 6 digits, never its full URL
     Given the Alert feed verification is recorded
@@ -277,9 +294,8 @@ Feature: Stack posts section in the daily summary email
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   29  (28 automated, 1 @manual) — 3 are Scenario Outlines
+# Total scenarios:   30  (29 automated, 1 @manual) — 3 are Scenario Outlines
 # Path coverage:     happy, sad, boundary, empty-state, concurrent
-# Gaps:              "Since the previous daily summary" for the first-ever and after a skipped send,
-#                    and whether snippets appear in email (AC 8.4 mentions them, AC 8.2 does not list them),
-#                    are README BLOCKERs.
+# Gaps:              None from the PRD. r1 applied D-E5-3 (boundary, see daily-summary-new-posts.feature)
+#                    and D-E5-4 (no snippets).
 # ─────────────────────────────────────────────────────────────────────

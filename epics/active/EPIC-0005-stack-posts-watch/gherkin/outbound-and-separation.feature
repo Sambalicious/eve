@@ -1,4 +1,4 @@
-# Source: EPIC-0005 prd.md — User stories 7, 8; Acceptance criteria 6.4, 6.5, 6.7, 9.1-9.3
+# Source: EPIC-0005 prd.r1.md — User stories 7, 8; Acceptance criteria 6.4, 6.5, 6.7, 9.1-9.3
 # Path-level allowlist, redirects, timeouts and pause behaviour for feed reads live in alert-feeds.feature
 #   (AC 6.1-6.3, 6.6). This file holds the cross-cutting guarantees.
 # "The allowlist" = host www.google.com, https, path starting /alerts/feeds/ (AC 6.1).

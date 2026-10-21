@@ -1,4 +1,4 @@
-# Source: EPIC-0005 prd.md — User story 5; Acceptance criteria 7.1-7.4 (plus 1.4, 4.8, 5.6, 5.7)
+# Source: EPIC-0005 prd.r1.md — User story 5; Acceptance criteria 7.1-7.4 (plus 1.4, 4.8, 5.6, 5.7)
 # Dates are shown in WAT (Africa/Lagos, UTC+1). Date format follows the existing dashboard format; the
 #   examples use "20 Oct 2026" as the EPIC-0001 design spec does.
 # Empty-state wording is the Copywriter's; scenarios assert which empty state is shown and what it points to.
@@ -65,6 +65,30 @@ Feature: Posts list on the Stack posts page
     And the row shows the matched technologies "React" and "TypeScript"
     And the row shows the source "React posts"
 
+  # r1: 2-line snippet kept at 375px (D-E5-7)
+  @boundary @ac-7.2
+  Scenario Outline: A long snippet is clamped to 2 lines and stays in the row at each width
+    Given the Alert feed verification is recorded
+    And a Stack post is stored with a 1,000-character snippet
+    And the viewport is <width>px wide
+    When the Candidate opens the Stack posts page
+    Then the row shows the snippet clamped to 2 lines
+    And the full snippet text is present in the row for assistive technology
+
+    Examples:
+      | width |
+      | 375   |
+      | 1280  |
+
+  # r1: a short snippet is not padded to 2 lines (D-E5-7)
+  @boundary @ac-7.2
+  Scenario: A one-line snippet at 375px takes one line
+    Given the Alert feed verification is recorded
+    And a Stack post is stored with the snippet "React 19 notes."
+    And the viewport is 375px wide
+    When the Candidate opens the Stack posts page
+    Then the row shows the snippet "React 19 notes." on one line
+
   @happy @ac-7.2
   Scenario: An article row shows the kind "article"
     Given the Alert feed verification is recorded
@@ -101,6 +125,7 @@ Feature: Posts list on the Stack posts page
     When the Candidate opens the Stack posts page
     Then the row shows the source "Removed feed"
 
+  # r1: mask per D-E5-2
   @happy @ac-7.2 @ac-4.1
   Scenario: A row from an unlabelled feed shows "Alert feed" with the last 6 digits as its source
     Given the Alert feed verification is recorded
@@ -222,6 +247,7 @@ Feature: Posts list on the Stack posts page
     Then the response does not contain "01234567890123456789/9876543210987654321"
     And the page text does not contain "01234567890123456789/9876543210987654321"
 
+  # r1: the feed list never returns the full URL (D-E5-5)
   @happy @ac-7.4
   Scenario: Listing registered Alert feeds returns only labels and last 6 digits
     Given the Alert feed verification is recorded
@@ -249,8 +275,8 @@ Feature: Posts list on the Stack posts page
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   24  (23 automated, 1 @manual) — 2 are Scenario Outlines
+# Total scenarios:   26  (25 automated, 1 @manual) — 3 are Scenario Outlines
 # Path coverage:     happy, sad, validation, boundary, empty-state, concurrent
-# Gaps:              Feed-URL privacy in the posts list vs the feeds list response: README BLOCKER on
-#                    whether the feeds list API may return full URLs (AC 7.4 says only the register response).
+# Gaps:              None from the PRD. r1 applied D-E5-5 (feed list has no full URL) and D-E5-7
+#                    (2-line snippet at 375px).
 # ─────────────────────────────────────────────────────────────────────
