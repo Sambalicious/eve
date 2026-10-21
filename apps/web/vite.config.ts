@@ -1,6 +1,8 @@
+import { existsSync, readFileSync, statSync } from "fs"
 import path from "path"
 import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
+import type { Plugin } from "vite"
 import { defineConfig } from "vitest/config"
 
 /**
@@ -10,9 +12,42 @@ import { defineConfig } from "vitest/config"
  */
 const apiProxyTarget = process.env.API_PROXY_TARGET ?? "http://localhost:3000"
 
+/**
+ * `vite preview` serves the static contract DevOps implements in production
+ * (EPIC-0003 architecture r1, "Static serving contract"): `/` and `/about` get
+ * their prerendered files, existing files are served as is, and every other
+ * path gets `app.html` (which keeps `noindex`). `/assets/*` is immutable.
+ */
+function staticContract(): Plugin {
+  return {
+    name: "eve-static-contract",
+    configurePreviewServer(server) {
+      const dist = path.resolve(import.meta.dirname, "dist")
+      server.middlewares.use((req, res, next) => {
+        const url = new URL(req.url ?? "/", "http://preview")
+        if (url.pathname.startsWith("/v1/")) return next()
+        const file = path.join(dist, url.pathname)
+        const isFile = file.startsWith(dist) && existsSync(file) && statSync(file).isFile()
+        if (url.pathname.startsWith("/assets/") && isFile) {
+          res.setHeader("cache-control", "public, max-age=31536000, immutable")
+          return next()
+        }
+        if (isFile && url.pathname !== "/index.html") {
+          res.setHeader("cache-control", "no-cache")
+          return next()
+        }
+        const page = url.pathname === "/" ? "index.html" : url.pathname === "/about" || url.pathname === "/about/" ? "about/index.html" : "app.html"
+        res.setHeader("content-type", "text/html; charset=utf-8")
+        res.setHeader("cache-control", "no-cache")
+        res.end(readFileSync(path.join(dist, page)))
+      })
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), staticContract()],
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "./src"),
@@ -21,7 +56,16 @@ export default defineConfig({
   define: {
     'import.meta.env.VITE_BASENAME': JSON.stringify(process.env.VITE_BASENAME || ''),
   },
+  build: {
+    // check:budget reads the manifest (architecture r1 section 3).
+    manifest: true,
+  },
   server: {
+    proxy: {
+      "/v1": { target: apiProxyTarget, xfwd: true },
+    },
+  },
+  preview: {
     proxy: {
       "/v1": { target: apiProxyTarget, xfwd: true },
     },

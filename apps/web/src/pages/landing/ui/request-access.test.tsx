@@ -1,0 +1,112 @@
+import { act, render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+import { createAccessRequestApi, server } from "@/shared/testing"
+import { RequestAccess } from "./request-access"
+
+// The seam is the chunk loader (a dynamic import), not the network: the form's
+// API calls still go through MSW.
+const loader = vi.hoisted(() => ({ fail: 0, calls: 0, gate: null as Promise<void> | null }))
+vi.mock("../model/request-access-loader", async () => {
+  const real = await vi.importActual<typeof import("../model/request-access-loader")>("../model/request-access-loader")
+  return {
+    loadRequestAccessForm: async () => {
+      loader.calls += 1
+      if (loader.gate) await loader.gate
+      if (loader.fail > 0) {
+        loader.fail -= 1
+        throw new TypeError("Failed to fetch dynamically imported module")
+      }
+      return real.loadRequestAccessForm()
+    },
+  }
+})
+
+function renderButton() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <RequestAccess />
+    </QueryClientProvider>
+  )
+}
+
+const dialog = () => screen.getByRole("dialog", { name: "Request access" })
+
+describe("RequestAccess shell (request-access.feature, lazy chunk)", () => {
+  beforeEach(() => {
+    loader.fail = 0
+    loader.calls = 0
+    loader.gate = null
+    server.use(...createAccessRequestApi().handlers)
+  })
+
+  it("opens the frame at once with the real header and a busy, text-free skeleton while the chunk loads", async () => {
+    let release!: () => void
+    loader.gate = new Promise((resolve) => (release = resolve))
+    const user = userEvent.setup({ delay: null })
+    renderButton()
+    await user.click(screen.getByRole("button", { name: "Request access" }))
+
+    expect(within(dialog()).getByRole("heading", { name: "Request access" })).toBeInTheDocument()
+    expect(within(dialog()).getByRole("button", { name: "Close" })).toBeInTheDocument()
+    const skeleton = screen.getByTestId("request-skeleton")
+    expect(skeleton).toHaveAttribute("aria-busy", "true")
+    expect(skeleton).toHaveTextContent("")
+    expect(dialog().querySelector(".animate-spin")).toBeNull()
+
+    await act(async () => release())
+    expect(await within(dialog()).findByRole("textbox", { name: "Email" })).toHaveFocus()
+    expect(screen.queryByTestId("request-skeleton")).not.toBeInTheDocument()
+  })
+
+  it("keeps focus where the visitor moved it before the chunk loaded", async () => {
+    let release!: () => void
+    loader.gate = new Promise((resolve) => (release = resolve))
+    const user = userEvent.setup({ delay: null })
+    renderButton()
+    await user.click(screen.getByRole("button", { name: "Request access" }))
+    within(dialog()).getByRole("button", { name: "Close" }).focus()
+
+    await act(async () => release())
+    await within(dialog()).findByRole("textbox", { name: "Email" })
+    expect(within(dialog()).getByRole("button", { name: "Close" })).toHaveFocus()
+  })
+
+  it("Escape closes while the chunk is still loading and focus returns to the button", async () => {
+    loader.gate = new Promise(() => {})
+    const user = userEvent.setup({ delay: null })
+    renderButton()
+    await user.click(screen.getByRole("button", { name: "Request access" }))
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    expect(screen.getByRole("button", { name: "Request access" })).toHaveFocus()
+  })
+
+  it("a chunk failure shows the load error with Try again and Close, announced once; Try again loads the form", async () => {
+    // The click focuses the button first: the focus prefetch and the open each import once here.
+    loader.fail = 2
+    const user = userEvent.setup({ delay: null })
+    renderButton()
+    await user.click(screen.getByRole("button", { name: "Request access" }))
+
+    const panel = await waitFor(() => dialog().querySelector('[data-slot="alert"]')!)
+    expect(panel).toHaveTextContent("The request form couldn't load.")
+    expect(within(dialog()).queryByRole("textbox")).not.toBeInTheDocument()
+    expect(within(dialog()).getByRole("status")).toHaveTextContent("The request form couldn't load.")
+    expect(dialog().querySelectorAll('[role="alert"]')).toHaveLength(0)
+    expect(within(dialog()).getAllByRole("button", { name: "Close" }).length).toBeGreaterThan(0)
+
+    await user.click(within(dialog()).getByRole("button", { name: "Try again" }))
+    expect(await within(dialog()).findByRole("textbox", { name: "Email" })).toBeInTheDocument()
+  })
+
+  it("focus on the button starts loading the chunk without opening the dialog", async () => {
+    renderButton()
+    act(() => screen.getByRole("button", { name: "Request access" }).focus())
+    await waitFor(() => expect(loader.calls).toBe(1))
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
+})

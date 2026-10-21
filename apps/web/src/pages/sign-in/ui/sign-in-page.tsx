@@ -1,6 +1,6 @@
 import { DEFAULT_RETURN_PATH } from "@eve/contracts"
 import { useQuery } from "@tanstack/react-query"
-import { Navigate, useSearchParams } from "react-router-dom"
+import { Link, Navigate, useSearchParams } from "react-router-dom"
 
 import { SignInCardSkeleton } from "@/components/page-skeletons"
 import { sessionQueryOptions } from "@/entities/session"
@@ -22,7 +22,10 @@ export function SignInPage() {
   return (
     <div className="bg-sidebar flex min-h-svh flex-col items-center justify-center gap-6 p-6 md:p-10">
       <main className="flex w-full max-w-sm flex-col gap-6">
-        <Wordmark className="self-center text-foreground" />
+        {/* AC 10.6: public pages link back to the root through the wordmark. */}
+        <Link to="/" aria-label="Eve, home" className="self-center rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+          <Wordmark className="text-foreground" />
+        </Link>
         {session.isPending ? (
           <SignInCardSkeleton />
         ) : (

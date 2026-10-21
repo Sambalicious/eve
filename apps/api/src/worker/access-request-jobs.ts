@@ -1,0 +1,83 @@
+import { Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common"
+import { type Kysely, sql } from "kysely"
+
+import { DATABASE } from "../db/database.module.js"
+import type { Database } from "../db/schema.js"
+import { CLOCK, type Clock } from "../shared/clock.js"
+import { JobQueue } from "./job-queue.js"
+
+export const ACCESS_REQUEST_IP_HASH_QUEUE = "access-request-ip-hash"
+export const ACCESS_REQUEST_RETENTION_QUEUE = "access-request-retention"
+/** Every 15 minutes: hashes are gone within 15 minutes after 24 hours. */
+export const ACCESS_REQUEST_IP_HASH_CRON = "*/15 * * * *"
+export const ACCESS_REQUEST_RETENTION_CRON = "30 3 * * *"
+
+const DAY_MS = 24 * 3_600_000
+const RETENTION_MS = 90 * DAY_MS
+
+/**
+ * EPIC-0003 retention (AC 11.20, architecture.r1 7.12). `<=` comparisons, so a
+ * job run at the exact boundary clears it.
+ */
+export class AccessRequestRetention {
+  constructor(private readonly db: Kysely<Database>) {}
+
+  /** IP hashes and drop rows are kept 24 hours: as long as the per-IP window needs them. */
+  async clearIpHashes(now: Date): Promise<{ cleared: number; drops: number }> {
+    const cutoff = new Date(now.getTime() - DAY_MS)
+    const cleared = await this.db.updateTable("access_request").set({ ip_hash: null }).where("ip_hash", "is not", null).where("created_at", "<=", cutoff).executeTakeFirst()
+    const drops = await this.db.deleteFrom("access_request_drop").where("created_at", "<=", cutoff).executeTakeFirst()
+    return { cleared: Number(cleared.numUpdatedRows), drops: Number(drops.numDeletedRows) }
+  }
+
+  /**
+   * Requests are deleted 90 days after receipt, sent or not. A window's outbox
+   * row goes once its last request is gone, unless it is mid-send (a later run
+   * removes it). Cap alerts go after 90 days too.
+   */
+  async deleteExpired(now: Date): Promise<{ requests: number; outbox: number }> {
+    const cutoff = new Date(now.getTime() - RETENTION_MS)
+    return this.db.transaction().execute(async (trx) => {
+      const requests = await trx.deleteFrom("access_request").where("created_at", "<=", cutoff).executeTakeFirst()
+      const windows = await trx
+        .deleteFrom("notification_outbox as o")
+        .where("o.kind", "=", "access_request")
+        .where("o.status", "<>", "sending")
+        .where(({ not, exists, selectFrom }) => not(exists(selectFrom("access_request as r").select(sql`1`.as("one")).whereRef("r.window_id", "=", "o.access_request_window_id"))))
+        .executeTakeFirst()
+      const caps = await trx.deleteFrom("notification_outbox").where("kind", "=", "access_request_cap").where("created_at", "<=", cutoff).executeTakeFirst()
+      return { requests: Number(requests.numDeletedRows), outbox: Number(windows.numDeletedRows) + Number(caps.numDeletedRows) }
+    })
+  }
+}
+
+/** Schedules the two retention jobs (UTC, singleton, no retries: the next run catches up). */
+@Injectable()
+export class AccessRequestJobs implements OnApplicationBootstrap {
+  private readonly logger = new Logger(AccessRequestJobs.name)
+  private readonly retention: AccessRequestRetention
+
+  constructor(
+    private readonly queue: JobQueue,
+    @Inject(DATABASE) db: Kysely<Database>,
+    @Inject(CLOCK) private readonly clock: Clock
+  ) {
+    this.retention = new AccessRequestRetention(db)
+  }
+
+  async onApplicationBootstrap(): Promise<void> {
+    const { boss } = this.queue
+    await boss.createQueue(ACCESS_REQUEST_IP_HASH_QUEUE, { policy: "singleton", retryLimit: 0 })
+    await boss.schedule(ACCESS_REQUEST_IP_HASH_QUEUE, ACCESS_REQUEST_IP_HASH_CRON, null, { tz: "UTC" })
+    await boss.work(ACCESS_REQUEST_IP_HASH_QUEUE, { batchSize: 1 }, async () => {
+      const result = await this.retention.clearIpHashes(this.clock.now())
+      if (result.cleared + result.drops > 0) this.logger.log(`Access requests: ${result.cleared} IP hashes cleared, ${result.drops} drop rows deleted`)
+    })
+    await boss.createQueue(ACCESS_REQUEST_RETENTION_QUEUE, { policy: "singleton", retryLimit: 0 })
+    await boss.schedule(ACCESS_REQUEST_RETENTION_QUEUE, ACCESS_REQUEST_RETENTION_CRON, null, { tz: "UTC" })
+    await boss.work(ACCESS_REQUEST_RETENTION_QUEUE, { batchSize: 1 }, async () => {
+      const result = await this.retention.deleteExpired(this.clock.now())
+      if (result.requests + result.outbox > 0) this.logger.log(`Access requests: ${result.requests} deleted after 90 days, ${result.outbox} outbox rows removed`)
+    })
+  }
+}

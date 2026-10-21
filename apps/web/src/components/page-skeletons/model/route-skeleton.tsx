@@ -107,9 +107,8 @@ const ROUTES: readonly [pattern: string, skeleton: () => RouteSkeleton][] = [
 
 /** The skeleton for the dashboard page at `pathname`, or null for a path with no page skeleton. */
 export function routeSkeleton(pathname: string): RouteSkeleton | null {
-  const path = pathname === "/" ? "/dashboard" : pathname
   for (const [pattern, skeleton] of ROUTES) {
-    if (matchPath({ path: pattern, end: true }, path)) return skeleton()
+    if (matchPath({ path: pattern, end: true }, pathname)) return skeleton()
   }
   return null
 }

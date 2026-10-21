@@ -1,8 +1,8 @@
 import { http, HttpResponse } from "msw"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
 import { server } from "@/shared/testing"
-import { ApiError, apiRequest, isUnauthorizedError } from "./http-client"
+import { ApiError, apiRequest, isUnauthorizedError, publicRequest } from "./http-client"
 
 describe("apiRequest", () => {
   it("sends the session cookie mode and, for mutations, the CSRF header", async () => {
@@ -84,5 +84,45 @@ describe("apiRequest", () => {
 
     expect(error).toMatchObject({ status: 502, code: null })
     expect(isUnauthorizedError(error)).toBe(false)
+  })
+})
+
+describe("publicRequest", () => {
+  it("omits the cookie and the CSRF header and sends JSON", async () => {
+    let seen: Request | undefined
+    let body: unknown
+    server.use(
+      http.post("/v1/public/thing", async ({ request }) => {
+        seen = request
+        body = await request.json()
+        return HttpResponse.json({ status: "received" }, { status: 202 })
+      })
+    )
+
+    // jsdom's fetch bridge drops `credentials` before MSW sees the Request, so read the init.
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+    await publicRequest("/v1/public/thing", { method: "POST", json: { email: "ada@example.com" } })
+
+    expect(fetchSpy.mock.calls[0]?.[1]?.credentials).toBe("omit")
+    expect(seen?.headers.get("x-csrf-token")).toBeNull()
+    expect(seen?.headers.get("content-type")).toBe("application/json")
+    expect(body).toEqual({ email: "ada@example.com" })
+  })
+
+  it("keeps the access-request field codes from the error envelope", async () => {
+    server.use(
+      http.post("/v1/public/thing", () =>
+        HttpResponse.json(
+          { error: { code: "access_request_invalid", message: "Check the highlighted fields.", fields: ["email.format", "note.too_long"] } },
+          { status: 400 }
+        )
+      )
+    )
+
+    const error = await publicRequest("/v1/public/thing", { method: "POST", json: {} }).catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect((error as ApiError).code).toBe("access_request_invalid")
+    expect((error as ApiError).fields).toEqual(["email.format", "note.too_long"])
   })
 })

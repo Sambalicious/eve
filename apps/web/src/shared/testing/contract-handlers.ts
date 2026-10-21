@@ -60,6 +60,10 @@ const ERROR_MESSAGES = {
   automation_incomplete_not_requeueable: "This Application can't go back to automatic submission. The assistant couldn't complete this form, so it won't try again. Apply yourself with the prepared documents, then mark it completed manually.",
   posting_declined: "You declined this posting, so it can't be approved.",
   gate_passed: "The Activation Gate has already passed, so no more samples are needed.",
+  origin_forbidden: "This request must come from the Eve page.",
+  access_request_invalid: "Check the highlighted fields.",
+  rate_limited_ip: "Too many requests from this network. Try again later.",
+  rate_limited_global: "Eve can't take more requests today. Try again tomorrow.",
 } as const satisfies Record<ApiErrorCode, string>
 
 const ERROR_STATUS = {
@@ -101,6 +105,10 @@ const ERROR_STATUS = {
   automation_incomplete_not_requeueable: 409,
   posting_declined: 409,
   gate_passed: 409,
+  origin_forbidden: 403,
+  access_request_invalid: 400,
+  rate_limited_ip: 429,
+  rate_limited_global: 429,
 } as const satisfies Record<ApiErrorCode, number>
 
 /** The contract error envelope. `reason` is only valid with `resume_unreadable` (v1.3.0). */

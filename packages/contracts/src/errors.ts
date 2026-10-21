@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { accessRequestFieldCodeSchema } from "./access-request.js"
+
 /** Machine-readable error codes returned by every /v1 endpoint. */
 export const apiErrorCodeSchema = z.enum([
   "unauthenticated",
@@ -47,6 +49,11 @@ export const apiErrorCodeSchema = z.enum([
   "posting_declined",
   // v1.9.0: SEC-507 / F-QA5B-01
   "gate_passed",
+  // v1.12.0: EPIC-0003 public request access
+  "origin_forbidden",
+  "access_request_invalid",
+  "rate_limited_ip",
+  "rate_limited_global",
 ])
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>
 
@@ -61,7 +68,8 @@ export type ResumeRefusalReason = z.infer<typeof resumeRefusalReasonSchema>
 /**
  * The single error envelope used across the API. It never carries domain data.
  * `reason` is present only on `resume_unreadable` (v1.3.0) and names a limit,
- * never file content.
+ * never file content. `fields` (v1.12.0) is present only on `access_request_invalid`
+ * and lists field codes, never submitted values.
  */
 export const apiErrorResponseSchema = z
   .object({
@@ -70,6 +78,7 @@ export const apiErrorResponseSchema = z
         code: apiErrorCodeSchema,
         message: z.string(),
         reason: resumeRefusalReasonSchema.optional(),
+        fields: z.array(accessRequestFieldCodeSchema).optional(),
       })
       .strict(),
   })

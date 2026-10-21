@@ -1,6 +1,7 @@
 export type { Session } from "./model/session"
 export { sessionQueryKey, sessionQueryOptions } from "./model/session-query"
 export { ensureCsrfToken } from "./model/csrf-token"
+export { clearSessionHint, readSessionHint, SESSION_HINT_KEY } from "./lib/session-hint"
 export {
   buildSignInPath,
   signInPathAfterUnauthorized,

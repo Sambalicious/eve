@@ -1,6 +1,6 @@
 # EPIC-0001 API contract handoff, slices 1 to 4
 
-Owner: Backend Engineer. Version `v1.11.0` (slice 7 content; includes the `v1.5.1` package rename to `@eve/*`). Source of truth for types and schemas: `packages/contracts` (`@eve/contracts`). Import constants and schemas from that package; do not retype them.
+Owner: Backend Engineer. Version `v1.12.0` (slice 7 content plus the EPIC-0003 public request-access endpoint; includes the `v1.5.1` package rename to `@eve/*`). Source of truth for types and schemas: `packages/contracts` (`@eve/contracts`). Import constants and schemas from that package; do not retype them.
 
 Scope: slice 1 (health, Google sign-in, session, logout, global auth rule), slice 2 (AI provider approval, Career Profile, Approved Answers, salary answers, work authorization), slice 3 (Job Sources, the employer list, discovery, pasted links, Eligibility, Match and ranking) and slice 4 (Applications in the prepared state, Tailored Documents, contact details). Every /v1 endpoint follows the rules in "Authentication" and "Error format".
 
@@ -50,6 +50,12 @@ v1.3.0: `resume_unreadable` also carries `reason` (schema `resumeRefusalReasonSc
 
 ```json
 { "error": { "code": "resume_unreadable", "message": "Couldn't draft a Career Profile from this file.", "reason": "pages" } }
+```
+
+v1.12.0: `access_request_invalid` also carries `fields` (schema `accessRequestFieldCodeSchema`), a list of field codes in field order, email first. It never echoes a submitted value:
+
+```json
+{ "error": { "code": "access_request_invalid", "message": "Check the highlighted fields.", "fields": ["email.format", "note.too_long"] } }
 ```
 
 | `reason` | Meaning | Dashboard copy |
@@ -102,6 +108,10 @@ No other error code carries `reason`.
 | `automation_incomplete_not_requeueable` | 409 | `This Application can't go back to automatic submission. The assistant couldn't complete this form, so it won't try again. Apply yourself with the prepared documents, then mark it completed manually.` | v1.6.0: `POST …/queue` on a seventh-reason Blocked Application (`C-BLOCK-14`). |
 | `posting_declined` | 409 | `You declined this posting, so it can't be approved.` | v1.6.0: same-company approve after a decline (`C-BLOCK-12d`, which adds the date from `declinedReason`'s Application). |
 | `gate_passed` | 409 | `The Activation Gate has already passed, so no more samples are needed.` | v1.9.0 (SEC-507, F-QA5B-01): `POST /v1/applications/{id}/sample` after the Activation Gate passed. An Application that is already a sample answers `200` as before. |
+| `origin_forbidden` | 403 | `This request must come from the Eve page.` | v1.12.0: `POST /v1/public/access-requests` whose `Origin` is missing, `null` or not exactly `PUBLIC_ORIGIN`. Nothing is stored or counted. |
+| `access_request_invalid` | 400 | `Check the highlighted fields.` | v1.12.0: `POST /v1/public/access-requests` body that fails validation, has an unknown key, is not valid JSON, or is over 4096 bytes. Carries `fields`. Nothing is stored or counted. |
+| `rate_limited_ip` | 429 | `Too many requests from this network. Try again later.` | v1.12.0: per-IP limit (3 per rolling hour, 10 per rolling 24 hours, deploy settings). Sends `Retry-After` in seconds. |
+| `rate_limited_global` | 429 | `Eve can't take more requests today. Try again tomorrow.` | v1.12.0: 50 accepted requests this UTC day (deploy setting). `Retry-After` is the seconds to 00:00 UTC. |
 
 Client errors (4xx) are logged at debug level only, never as errors (CR-05, SEC-006).
 
@@ -632,6 +642,39 @@ Deleting detailed records (AC 10.3, 10.4)
 
 Form answers (CR5E-01)
 - `FormAnswer.manualOnly?: true` marks a missing row that no Approved Answer can fill (a work question read from the page). Offer only the Manual Application path for it.
+### Public request access (v1.12.0, EPIC-0003)
+
+The only unauthenticated write in the API. Helpers and schemas: `packages/contracts/src/access-request.ts`. The dialog validates with the same `normalizeAccessRequest` the server uses, so trimming, code-point counting and field codes match on both sides.
+
+#### `GET /v1/public/access-requests/proof`
+- **Auth:** none (`@Public()` GET). Reads no cookie, writes nothing, not rate limited. `cache-control: no-store`. Helper: `ACCESS_REQUEST_PROOF_PATH`.
+- **Success:** `200`, `accessRequestProofSchema`: `{ "proof": "<issuedAtMs>.<sig>" }`. Opaque to the client. Fetch it each time the dialog opens, never on page load.
+- **Rule:** a proof is valid from 3000 ms to 24 hours after issue, by the server clock. Hold Send until at least 3250 ms after the proof arrived when the dialog has been open 3 s or more (architecture.r1 7.6).
+
+#### `POST /v1/public/access-requests`
+- **Auth:** none, no CSRF token, no cookie read (`@PublicWrite()`; the only such route). Send with `credentials: "omit"`. Helper: `ACCESS_REQUEST_PATH`.
+- **Transport rules, checked before the body is read:** `Origin` exactly equal to the server's `PUBLIC_ORIGIN` (else `403 origin_forbidden`); `Content-Type: application/json` with optional charset (else `415 unsupported_media_type`); `Content-Length` present and at most 4096 bytes (else `400 access_request_invalid` with `body.too_large`). No CORS: no `OPTIONS` route and no `access-control-*` header, so a cross-site browser request fails its preflight.
+- **Request body:** `accessRequestBodySchema`, strict: `{ email, note?, proof?, kiwi? }`. The dialog always sends `kiwi: ""`.
+- **Success:** `202`, `accessRequestAcceptedSchema`: exactly `{"status":"received"}`, `cache-control: no-store`, no `set-cookie`, no `Retry-After`. Every accepted, coalesced or silently dropped request (filled honeypot, missing, invalid or too-young proof) returns this same response. The mailer state never changes it.
+- **Field codes on `400 access_request_invalid`:**
+
+  | Code | When |
+  |---|---|
+  | `email.required` | Missing, empty, or blank after trimming whitespace, NBSP, zero-width characters and the BOM. |
+  | `email.format` | Not a string, or not `local@dotted.domain` in printable ASCII without whitespace, quotes, `<>`, `,;:()[]\` or controls. Every header-injection attempt lands here. |
+  | `email.too_long` | Over 254 code points after trimming. |
+  | `note.too_long` | Over 500 code points after line-break normalization (CRLF, CR, U+2028, U+2029 to LF), stripping other controls and bidi controls, and trimming. |
+  | `note.format` | Not a string. |
+  | `body.unknown_field` | Any key other than the four above. |
+  | `body.invalid_json` | Not valid JSON, or not a JSON object. |
+  | `body.too_large` | Over 4096 bytes. |
+- **Other errors:** `429 rate_limited_ip` and `429 rate_limited_global` with `Retry-After`; `503 service_unavailable` when the endpoint is busy (at most 2 requests in flight per process, or a 2 s lock wait); `500 internal_error` when storing fails (nothing is stored). The dialog maps 202 to success, `fields` to inline errors, each 429 code to its panel, any other 4xx to the rejected panel, and 5xx, timeout or network failure to the network panel with Try again.
+- **Order:** transport checks, validation, per-IP limit, global cap, then the silent checks. Validation and transport refusals are not counted. Silent drops count toward the per-IP limit.
+- **Effects:** an accepted request is stored with an outbox row in one transaction. Requests from the same email (case-insensitive) within 24 hours of the first coalesce into one Operator email. The Operator email goes from the worker to `NOTIFY_TO` with `Reply-To` set to the visitor. No response, header or log ever carries the Operator address.
+
+#### `GET /v1/notifications/status` (addition)
+- `accessRequests` (optional): `{ waiting, failed }`. `waiting` counts access-request emails (one per visitor email per 24 hours) not sent because the sender is unconfigured, and is 0 when it is configured. `failed` counts access-request and daily-cap emails that failed every attempt. Counts only. Neither kind is counted in `pendingCount` or `latestFailure`.
+
 ## Sign-in page query contract
 
 The backend sends the browser to `/sign-in` with these parameters (schema `signInPageQuerySchema`). The web app adds `reason=expired` itself.
@@ -678,3 +721,4 @@ This closes the two contract gaps in `design-spec.r1.md` F0: the start URL and h
 | v1.9.0 | 2026-10-20 | Slice 5 security repair. New error code `gate_passed` (409) on `POST /v1/applications/{id}/sample` after the gate (SEC-507, F-QA5B-01); exhaustive maps over `ApiErrorCode` must add it. No endpoint or field change. Behaviour without contract change: a Submission is Confirmed only on evidence from the page after the click that is on the application host, has no form or field error left, and was not on the page before the click; an application ID needs at least one digit (SEC-501, SEC-502). Only the worker runs crash recovery (SEC-508), and one browser session runs at a time (SEC-503). |
 | v1.10.0 | 2026-10-20 | Slice 6. Added `GET /v1/notifications/status` (`notificationStatusSchema`, `NOTIFICATION_STATUS_PATH`) for `C-NOTIFY-1`, closing the design-spec r4 contract gap for the latest notification failure. No error-code change; additive. Behaviour without contract change: marking an Uncertain Submission confirmed now queues the success email (E1 "Marked confirmed by you"); an Uncertain Submission never gets its own email. |
 | v1.11.0 | 2026-10-21 | Slice 7. Added `GET /v1/controls`, `PUT /v1/controls/global-pause`, `PUT /v1/controls/ceiling` (validation refusals are a `200` `result: "refused"` with the C-VAL-COST text), manual Outcomes (`GET`/`POST /v1/applications/{id}/outcomes`, `PATCH /v1/outcomes/{id}`) and deletion (`POST /v1/applications/delete-details`, `GET /v1/minimal-records`, `DELETE /v1/minimal-records/{id}`). Additive only, no exhaustive web map changes needed: optional `ApplicationSummary.detailsDeletedAt`, `FormAnswer.manualOnly`, `NotificationStatus.costPauseEmailFailedAt`; `ResumeDrafting.failureReason` gains `cost_paused`. No new `ApiErrorCode`. A pause during document generation returns the Application to `documents_ready` or `prepared` instead of a failure. |
+| v1.12.0 | 2026-10-21 | EPIC-0003 slice A. Added `GET /v1/public/access-requests/proof` and `POST /v1/public/access-requests` (`access-request.ts`: paths, limits, `accessRequestProofSchema`, `accessRequestBodySchema`, `accessRequestAcceptedSchema`, `accessRequestFieldCodeSchema`, `normalizeAccessRequest`, `countCodePoints`, `trimAccessRequestEmail`). New error codes `origin_forbidden` (403), `access_request_invalid` (400), `rate_limited_ip` and `rate_limited_global` (429); the error envelope gains optional `fields`, present only with `access_request_invalid`. `NotificationStatus` gains optional `accessRequests`. `@Public()` now applies to safe methods only. Additive, but exhaustive maps over `ApiErrorCode` must add the four codes. |

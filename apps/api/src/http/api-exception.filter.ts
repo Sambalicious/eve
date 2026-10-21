@@ -6,8 +6,8 @@ import {
   HttpStatus,
   Logger,
 } from "@nestjs/common"
-import type { ApiErrorCode, ApiErrorResponse } from "@eve/contracts"
-import type { FastifyReply } from "fastify"
+import { ACCESS_REQUEST_PATH, type AccessRequestFieldCode, type ApiErrorCode, type ApiErrorResponse } from "@eve/contracts"
+import type { FastifyReply, FastifyRequest } from "fastify"
 
 import { API_ERROR_MESSAGES, ApiException } from "./api-exception.js"
 
@@ -27,12 +27,21 @@ export class ApiExceptionFilter implements ExceptionFilter {
 
   catch(exception: unknown, host: ArgumentsHost): void {
     const reply = host.switchToHttp().getResponse<FastifyReply>()
-    const { status, code } = this.classify(exception)
+    const request = host.switchToHttp().getRequest<FastifyRequest>()
+    const { status, code } = isInvalidJsonOnAccessRequest(exception, request)
+      ? { status: HttpStatus.BAD_REQUEST, code: "access_request_invalid" as const }
+      : this.classify(exception)
     if (code === "unauthenticated" || code === "session_expired") {
       reply.clearCookie(SESSION_COOKIE, clearCookieOptions)
     }
+    if (exception instanceof ApiException && exception.retryAfterSeconds !== undefined) {
+      void reply.header("retry-after", String(exception.retryAfterSeconds))
+    }
     const reason = exception instanceof ApiException && code === "resume_unreadable" ? exception.reason : undefined
-    const body: ApiErrorResponse = { error: { code, message: API_ERROR_MESSAGES[code], ...(reason ? { reason } : {}) } }
+    const fields = code === "access_request_invalid" ? accessRequestFields(exception) : undefined
+    const body: ApiErrorResponse = {
+      error: { code, message: API_ERROR_MESSAGES[code], ...(reason ? { reason } : {}), ...(fields ? { fields } : {}) },
+    }
     reply.status(status).send(body)
   }
 
@@ -65,4 +74,23 @@ function clientErrorStatus(exception: unknown): number | undefined {
         ? exception.statusCode
         : undefined
   return status !== undefined && status >= 400 && status < 500 ? status : undefined
+}
+
+/**
+ * Malformed JSON on the public route is a field error the dialog can map
+ * (architecture.r1 7.3); elsewhere it stays `bad_request`. Nest's Fastify adapter
+ * rewraps FST_ERR_CTP_INVALID_JSON_BODY as a plain 400 HttpException without the
+ * code, so this matches any non-contract 400 on that route. The only other 400
+ * source there (size) is answered by the transport gate before parsing.
+ */
+function isInvalidJsonOnAccessRequest(exception: unknown, request: FastifyRequest | undefined): boolean {
+  return (
+    request?.routeOptions?.url === ACCESS_REQUEST_PATH &&
+    !(exception instanceof ApiException) &&
+    clientErrorStatus(exception) === HttpStatus.BAD_REQUEST
+  )
+}
+
+function accessRequestFields(exception: unknown): AccessRequestFieldCode[] {
+  return exception instanceof ApiException && exception.fields ? [...exception.fields] : ["body.invalid_json"]
 }

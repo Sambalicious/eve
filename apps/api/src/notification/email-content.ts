@@ -1,5 +1,8 @@
+import { isSafeAccessRequestEmail } from "@eve/contracts"
+
 import type { BlockedReason, BlockedSubReason, EvidenceKind } from "../db/schema.js"
 import { formatUsd } from "../spend/spend-math.js"
+import { MailerError } from "./mailer.js"
 
 /**
  * Email content (design-spec r4, "Email templates", E1 to E3). Pure functions:
@@ -8,7 +11,15 @@ import { formatUsd } from "../spend/spend-math.js"
  * (AC 7.4). Inputs carry no Approved Answer values, document text or salary
  * figures, so no email can contain them (CONTEXT.md data rules).
  */
-export type RenderedEmail = Readonly<{ subject: string; preheader: string; text: string; html: string }>
+export type RenderedEmail = Readonly<{
+  subject: string
+  preheader: string
+  text: string
+  /** Absent for text-only emails (EPIC-0003 Operator emails). */
+  html?: string
+  /** EPIC-0003: the visitor, on access-request emails only. Never a recipient. */
+  replyTo?: string
+}>
 
 type Block =
   | Readonly<{ kind: "p"; text: string }>
@@ -309,6 +320,61 @@ export function renderCostPause(input: CostPauseEmailInput, base: string): Rende
     { kind: "p", text: "You'll get one email for this pause. The daily summary repeats the status until it ends." },
   ]
   return render("Paid automation paused: monthly cost ceiling", `Nothing paid runs until ${resumes}, unless you raise this month's ceiling.`, blocks)
+}
+
+// ── EPIC-0003 Operator emails (copy-deck r2) ─────────────────
+
+export type AccessRequestEmailInput = Readonly<{ email: string; requests: readonly Readonly<{ note: string; createdAt: Date }>[] }>
+
+const OPERATOR_FOOTER = "You get this because your server's NOTIFY_TO setting points to this address."
+const COALESCED_NOTES_MAX = 5
+/** The stored note is already capped at 500 code points; this only defangs, never truncates. */
+const NOTE_MAX = Number.MAX_SAFE_INTEGER
+/** Same text as `landing.request.error_rate_global` (copy-deck r2, rendered from that key's string). */
+const ERROR_RATE_GLOBAL = "Eve can't take more requests today. Try again tomorrow."
+
+/**
+ * `email.access_request.*`: plain text only, to `NOTIFY_TO` with `Reply-To` set to
+ * the visitor. The stored email is re-checked against the endpoint's allow-list;
+ * a failure refuses the send, so nothing malformed reaches an SMTP header.
+ */
+export function renderAccessRequest(input: AccessRequestEmailInput): RenderedEmail {
+  if (!isSafeAccessRequestEmail(input.email)) throw new MailerError("send_refused")
+  const note = (text: string) => (text === "" ? "No note." : untrusted(text, NOTE_MAX))
+  const [first] = input.requests
+  const body =
+    input.requests.length === 1 && first
+      ? [`Note\n${note(first.note)}`, `Received ${formatWat(first.createdAt)}`]
+      : [
+          `${input.requests.length} requests from this address in 24 hours. Notes are below, oldest first.`,
+          ...input.requests.slice(0, COALESCED_NOTES_MAX).map((request, index) => `${index + 1}. ${formatWat(request.createdAt)}\n${note(request.note)}`),
+          ...(input.requests.length > COALESCED_NOTES_MAX ? [`Only the first ${COALESCED_NOTES_MAX} notes are included.`] : []),
+        ]
+  return textOnly(`Eve access request from ${input.email}`, [
+    `${input.email} asked for access to Eve.`,
+    ...body,
+    `Eve hasn't emailed ${input.email}. Replying to this message goes to them.`,
+    OPERATOR_FOOTER,
+  ], input.email)
+}
+
+export type AccessRequestCapEmailInput = Readonly<{ day: string; accepted: number }>
+
+/** `email.access_request_cap.*`: once per UTC day, no visitor data, no Reply-To. */
+export function renderAccessRequestCap(input: AccessRequestCapEmailInput): RenderedEmail {
+  const date = formatWatDate(input.day)
+  return textOnly(`Eve reached its daily limit of access requests on ${date}`, [
+    `Eve accepted ${input.accepted} access requests on ${date} (UTC), the most it takes in one day.`,
+    `Further requests that day were refused. Those visitors saw "${ERROR_RATE_GLOBAL}"`,
+    `The ${input.accepted} accepted requests are stored and reach you as usual. Refused requests were not stored.`,
+    "Requests open again at 01:00 WAT (00:00 UTC).",
+    "You don't need to do anything.",
+    OPERATOR_FOOTER,
+  ])
+}
+
+function textOnly(subject: string, paragraphs: readonly string[], replyTo?: string): RenderedEmail {
+  return { subject, preheader: paragraphs[0] ?? "", text: paragraphs.join("\n\n") + "\n", ...(replyTo ? { replyTo } : {}) }
 }
 
 // ── Rendering ────────────────────────────────────────────────

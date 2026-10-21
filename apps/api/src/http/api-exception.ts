@@ -1,5 +1,5 @@
 import { HttpException, HttpStatus } from "@nestjs/common"
-import type { ApiErrorCode, ResumeRefusalReason } from "@eve/contracts"
+import type { AccessRequestFieldCode, ApiErrorCode, ResumeRefusalReason } from "@eve/contracts"
 
 const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   unauthenticated: HttpStatus.UNAUTHORIZED,
@@ -40,6 +40,10 @@ const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   automation_incomplete_not_requeueable: HttpStatus.CONFLICT,
   posting_declined: HttpStatus.CONFLICT,
   gate_passed: HttpStatus.CONFLICT,
+  origin_forbidden: HttpStatus.FORBIDDEN,
+  access_request_invalid: HttpStatus.BAD_REQUEST,
+  rate_limited_ip: HttpStatus.TOO_MANY_REQUESTS,
+  rate_limited_global: HttpStatus.TOO_MANY_REQUESTS,
 }
 
 /** Message text for each error code. These strings are part of the API contract. */
@@ -83,6 +87,10 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   automation_incomplete_not_requeueable: "This Application can't go back to automatic submission. The assistant couldn't complete this form, so it won't try again. Apply yourself with the prepared documents, then mark it completed manually.",
   posting_declined: "You declined this posting, so it can't be approved.",
   gate_passed: "The Activation Gate has already passed, so no more samples are needed.",
+  origin_forbidden: "This request must come from the Eve page.",
+  access_request_invalid: "Check the highlighted fields.",
+  rate_limited_ip: "Too many requests from this network. Try again later.",
+  rate_limited_global: "Eve can't take more requests today. Try again tomorrow.",
 }
 
 /** An HTTP error carrying a contract error code. The filter renders it. */
@@ -90,9 +98,21 @@ export class ApiException extends HttpException {
   constructor(
     readonly code: ApiErrorCode,
     /** Only on `resume_unreadable` (contract v1.3.0). */
-    readonly reason?: ResumeRefusalReason
+    readonly reason?: ResumeRefusalReason,
+    /** Only on `access_request_invalid` (contract v1.12.0). Codes, never values. */
+    readonly fields?: readonly AccessRequestFieldCode[],
+    /** `Retry-After` seconds on the two 429 codes (contract v1.12.0). */
+    readonly retryAfterSeconds?: number
   ) {
     super(API_ERROR_MESSAGES[code], STATUS_BY_CODE[code])
+  }
+
+  static accessRequestInvalid(fields: readonly AccessRequestFieldCode[]): ApiException {
+    return new ApiException("access_request_invalid", undefined, fields)
+  }
+
+  static rateLimited(code: "rate_limited_ip" | "rate_limited_global", retryAfterSeconds: number): ApiException {
+    return new ApiException(code, undefined, undefined, retryAfterSeconds)
   }
 
   static resumeUnreadable(reason: ResumeRefusalReason): ApiException {

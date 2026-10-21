@@ -11,6 +11,7 @@ import { SubmissionWorkerModule } from "../submission/submission.module.js"
 import { DiscoveryJobs } from "./discovery-jobs.js"
 import { JobQueue, WORKER_CONFIG } from "./job-queue.js"
 import { NotificationJobs } from "./notification-jobs.js"
+import { AccessRequestJobs } from "./access-request-jobs.js"
 import { SubmissionJobs } from "./submission-jobs.js"
 import { WorkerHeartbeat } from "./worker-heartbeat.js"
 import type { WorkerConfig } from "./worker.config.js"
@@ -32,7 +33,7 @@ export class WorkerModule {
       module: WorkerModule,
       imports: [ConfigModule.forRoot(workerAppConfig(config)), ClockModule, DatabaseModule, SpendModule, DiscoveryWorkerModule, SubmissionWorkerModule.forRoot(config.browser ?? null), NotificationWorkerModule.forRoot(config.mailer ?? null)],
       // JobQueue first: Nest runs bootstrap hooks in order, so the heartbeat starts after pg-boss.
-      providers: [{ provide: WORKER_CONFIG, useValue: config }, JobQueue, DiscoveryJobs, SubmissionJobs, NotificationJobs, WorkerHeartbeat],
+      providers: [{ provide: WORKER_CONFIG, useValue: config }, JobQueue, DiscoveryJobs, SubmissionJobs, NotificationJobs, AccessRequestJobs, WorkerHeartbeat],
       exports: [JobQueue],
     }
   }

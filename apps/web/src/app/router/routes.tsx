@@ -1,11 +1,12 @@
 import type { ComponentType } from "react"
 import { SIGN_IN_PAGE_PATH } from "@eve/contracts"
-import { Navigate, type RouteObject } from "react-router-dom"
+import type { RouteObject } from "react-router-dom"
 
 import { RequireSession } from "./require-session"
 
 /** Code-split page modules, one per route. */
 const pages = {
+  landing: async () => (await import("@/pages/landing")).LandingPage,
   signIn: async () => (await import("@/pages/sign-in")).SignInPage,
   dashboard: async () => (await import("@/pages/dashboard")).DashboardPage,
   profile: async () => (await import("@/pages/profile")).ProfilePage,
@@ -40,13 +41,19 @@ export async function preloadPages(): Promise<void> {
   await Promise.all(Object.values(pages).map((load) => load()))
 }
 
-/** Every route except the sign-in page needs a session (design-spec.r1.md, global prerequisites). */
+/**
+ * The landing page (`/`, `/about`) and the sign-in page are public; every
+ * other route needs a session (design-spec.r1.md, global prerequisites;
+ * EPIC-0003 architecture r1 section 1). The landing page sends a signed-in
+ * Candidate from `/` to the dashboard itself.
+ */
 export const routes: RouteObject[] = [
+  { path: "/", lazy: page(pages.landing) },
+  { path: "/about", lazy: page(pages.landing) },
   { path: SIGN_IN_PAGE_PATH, lazy: page(pages.signIn) },
   {
     element: <RequireSession />,
     children: [
-      { path: "/", element: <Navigate to="dashboard" replace /> },
       { path: "/dashboard", lazy: page(pages.dashboard) },
       { path: "/profile", lazy: page(pages.profile) },
       { path: "/answers", lazy: page(pages.answers) },

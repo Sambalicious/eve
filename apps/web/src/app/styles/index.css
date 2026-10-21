@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "./landing.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -106,6 +107,19 @@
   /* Floating surfaces only (DESIGN.md Elevation): dialogs, sheets, menus, toasts. */
   --shadow-overlay: 0 1px 2px oklch(0.2 0.02 260 / 0.06), 0 12px 32px -8px oklch(0.2 0.03 260 / 0.18);
   --scrim: oklch(0.2 0.02 260 / 0.32);
+  /* Motion tokens (EPIC-0003 design-spec r1 8.4, r2). Values, not themeable;
+     mirrored in shared/lib/motion/tokens.ts and checked by tokens.test.ts. */
+  --ease-standard: cubic-bezier(0.25, 1, 0.5, 1);
+  --ease-emphasized: cubic-bezier(0.23, 1, 0.32, 1);
+  --duration-press-in: 75ms;
+  --duration-fast: 150ms;
+  --duration-base: 220ms;
+  --duration-reveal: 280ms;
+  --duration-dialog-in: 200ms;
+  --duration-dialog-out: 150ms;
+  --distance-reveal: 12px;
+  --stagger-reveal: 60ms;
+  --stagger-hero: 70ms;
 }
 
 .dark {

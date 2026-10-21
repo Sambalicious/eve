@@ -1076,3 +1076,8 @@ Not blockers. Each is recorded so the owner can confirm:
 
 Open: `BLOCKER[copywriter]` for the cap alert email and the Privacy page paragraph.
 
+
+## Orchestrator rulings during build (2026-10-21 16:40)
+- OPEN-FE-1: the dashboard-chunk drift allowance rises from 0.2 KB to 0.5 KB gzipped for this epic only. The access-request alert on Home (8.5) is required, and the 0.2 KB rule predates it. check:budget records the new baseline; any further growth fails.
+- OPEN-FE-2: og-image.png is deferred. og:image is emitted only when VITE_PUBLIC_ORIGIN is set, and release is already gated on the domain. Release checklist item: deliver the image before setting the origin.
+- OPEN-FE-3: fallback font metrics are deferred unless QA measures CLS at 0.05 or higher on / at 360 and 1280 px. If it does, it becomes a blocker for the frontend.

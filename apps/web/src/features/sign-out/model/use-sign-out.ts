@@ -2,7 +2,7 @@ import { SIGN_IN_PAGE_PATH } from "@eve/contracts"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "react-router-dom"
 
-import { sessionQueryOptions } from "@/entities/session"
+import { clearSessionHint, sessionQueryOptions } from "@/entities/session"
 import { isUnauthorizedError } from "@/shared/api"
 import { toast } from "@/shared/ui/toast"
 import { logout } from "../api/logout"
@@ -21,6 +21,7 @@ export function useSignOut() {
 
   const leaveDashboard = () => {
     queryClient.clear()
+    clearSessionHint()
     void navigate(SIGN_IN_PAGE_PATH, { replace: true })
   }
 

@@ -1,7 +1,7 @@
 import { SIGN_IN_PAGE_PATH } from "@eve/contracts"
 import { createBrowserRouter, type RouteObject } from "react-router-dom"
 
-import { sessionQueryKey, signInPathAfterUnauthorized } from "@/entities/session"
+import { clearSessionHint, sessionQueryKey, signInPathAfterUnauthorized } from "@/entities/session"
 import type { ApiError } from "@/shared/api"
 import { createAppQueryClient } from "./providers/query-client"
 import { HydrateFallback, RootLayout } from "./router/root-layout"
@@ -19,6 +19,7 @@ export function createApp(createRouter: RouterFactory = createBrowserRouter) {
   const sendToSignIn = (error: ApiError) => {
     const from = router.state.location
     queryClient.removeQueries({ queryKey: sessionQueryKey })
+    clearSessionHint()
     if (from.pathname === SIGN_IN_PAGE_PATH) return
     void router.navigate(signInPathAfterUnauthorized(error, from), { replace: true })
   }
