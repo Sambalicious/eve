@@ -1,4 +1,6 @@
 # PRD AC 7.1 to 7.8, AC 10.3, AC 3.12. Budgets measured against a production build.
+# r2: design-spec.r3.md Budget impact. Budgets are unchanged (route 50 KB, first load 400 KB, entry closure 245.1 KB);
+# illustrations count against the route, Sonner against the entry closure. New: the 46 KB split rule and the entry-closure check.
 Feature: Performance budgets and network hygiene
   As a prospective invitee on a mid-range phone
   I want the page to load fast and stay smooth
@@ -14,7 +16,7 @@ Feature: Performance budgets and network hygiene
   Scenario: LCP is under 2.5 seconds on mid-range mobile
     When Lighthouse runs the mobile preset with Slow 4G and 4x CPU slowdown on "/" 5 times
     Then the median largest contentful paint is under 2500 ms
-    And the LCP element in every run is the headline or the subhead
+    And the LCP element in every run is the headline or the subhead, never an illustration, hero fragment or the hero field
 
   @happy
   Scenario: CLS stays under 0.05 through load, sequence and scroll
@@ -32,18 +34,33 @@ Feature: Performance budgets and network hygiene
   Scenario: No dropped frames or long tasks during motion
     Given Chrome performance tracing runs with 4x CPU slowdown
     When the visitor opens "/" at 1280 by 800, lets the sequence finish and scrolls to the footer
-    Then the trace shows no frame dropped because of page work during the sequence or the reveals
+    Then the trace shows no frame dropped because of page work during the sequence, the fragment drift, the scroll effect or the reveals
     And the trace shows no task longer than 50 ms after LCP
 
   @happy
-  Scenario: The landing route stays within its JavaScript budget
+  Scenario: The landing route stays within its JavaScript budget with the illustrations
     When the production bundle report is generated
-    Then the landing route's own JavaScript is at most 50 KB gzipped, excluding the shared React, router and query runtime
+    Then the landing route's own JavaScript, including every illustration and the hero fragment code, is at most 50 KB gzipped, excluding the shared React, router and query runtime
+
+  @boundary
+  Scenario: Over 46 KB, the stops and limits illustrations move to their own chunk
+    Given the production bundle report shows the landing route above 46 KB gzipped
+    When the visitor opens "/" and stays in the first viewport
+    Then the I-STOPS and I-LIMITS illustrations have not been requested
+    When the visitor scrolls to within 600 px of the "When Eve stops and asks" section
+    Then their chunk is requested
+    And the illustrations appear in their reserved space with no layout shift
+
+  @happy
+  Scenario: The toast library fits the entry-closure budget
+    When the production bundle report is generated
+    Then the entry closure, including the toast library, is at most 245.1 KB gzipped
+    And the toast library is not part of the landing route's own JavaScript
 
   @happy
   Scenario: First-load transfer stays within 400 KB
-    When the visitor opens "/" with an empty cache
-    Then the total compressed transfer until the network is idle is at most 400 KB
+    When the visitor opens "/" with an empty cache at 1280 by 800 and scrolls to the footer
+    Then the total compressed transfer until the network is idle is at most 400 KB, including the illustrations, the toast library and the landing styles
 
   @happy
   Scenario: No dashboard code loads before LCP for a signed-out visitor
@@ -119,9 +136,23 @@ Feature: Performance budgets and network hygiene
   # ── Boundary ────────────────────────────────────────────────
 
   @boundary
-  Scenario: Animation layer hints exist only while the sequence plays
+  Scenario: Animation layer hints exist only while needed
     When the sequence has finished
     Then no frame element keeps a will-change hint
+    And only the drift wrappers of visible hero fragments carry a will-change hint, at most 4
+
+  @boundary
+  Scenario: The hero field costs no paint after LCP
+    Given Chrome performance tracing runs with 4x CPU slowdown
+    When the visitor opens "/" at 1280 by 800 and waits 10 seconds after the sequence finishes
+    Then the trace shows no repaint of the hero field after LCP
+    And no hero field, illustration or hero fragment uses a blur filter or backdrop blur
+
+  @happy
+  Scenario: Leaving the page stops the fragment drift and scroll handling
+    Given the fragments are drifting
+    When the visitor activates the hero "Sign in" button
+    Then no fragment animation, observer or scroll listener from the landing page remains active on "/sign-in"
 
   @boundary
   Scenario: Leaving the page tears down the player
@@ -137,7 +168,7 @@ Feature: Performance budgets and network hygiene
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   20  (19 automated, 1 @manual)
+# Total scenarios:   24  (23 automated, 1 @manual)
 # Path coverage:     happy, sad, boundary
 # Gaps:              "Slow JavaScript" content readability depends on the Architect's prerender choice (PRD assumption). If "/" stays client-rendered, that scenario cannot pass and becomes BLOCKER[architect].
 # ─────────────────────────────────────────────────────────────────────

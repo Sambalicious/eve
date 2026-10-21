@@ -1,4 +1,5 @@
-# PRD AC 1.1 to 1.8 (r2: AC 1.2 item 6 and AC 1.4). Visible text uses copy-deck.md keys; the quoted string is the key's exact copy.
+# PRD AC 1.1 to 1.8 (r2: AC 1.2 item 6 and AC 1.4). r2 of this file: design-spec.r3.md S1 changes 1 to 6 (grounds, display type, Persuade tokens).
+# Visible text uses copy-deck.md keys; the quoted string is the key's exact copy.
 Feature: Landing page structure and sections
   As a prospective invitee
   I want one plain page that explains Eve in order
@@ -28,8 +29,17 @@ Feature: Landing page structure and sections
       | 7     | footer                  |                                            |
 
   @happy
-  Scenario: Each section is separated by one hairline ledger rule and none is boxed
-    Then sections 3, 4, 5, 6 and the footer each start with exactly one 1px top rule in the border token colour
+  Scenario: Sections are divided by a ground change or one hairline, never both, and none is boxed
+    Then the section grounds run in this order:
+      | section                 | ground                             |
+      | hero                    | hero colour field                  |
+      | hero frame and steps    | background                         |
+      | When Eve stops and asks | persuade tint, full bleed          |
+      | Limits you control      | background                         |
+      | How access works        | persuade tint with a faint field   |
+      | footer                  | background                         |
+    And the steps section starts with exactly one 1px top rule in the border token colour
+    And no section whose ground differs from the one above starts with a top rule
     And no section sits inside a card, panel border or shadow
 
   @happy
@@ -151,10 +161,30 @@ Feature: Landing page structure and sections
 
   @happy
   Scenario: The page uses only design-system tokens and faces
-    Then every colour on the page resolves to a DESIGN.md token
-    And cobalt appears only on the primary button, links and focus indicators
+    Then every colour on the page resolves to a DESIGN.md token or a landing Persuade token
+    And Persuade tokens are defined only inside the landing page, not on the app root
+    And cobalt appears only on the primary button, links, focus indicators, illustration strokes, the stops icon discs and the headline's second line
+    And the azure accent appears on no text, link or control
     And every text element is set in Geist except the wordmark and display headings, which use Bricolage Grotesque
-    And no content element has a gradient or a drop shadow
+    And no content element has a gradient or a drop shadow, except the hero colour field and the hero fragments
+
+  @happy
+  Scenario Outline: Display headings use the Persuade sizes
+    Given the viewport is <width> by 900
+    When the visitor opens "/"
+    Then the headline is <h1> px in Bricolage Grotesque
+    And each section heading is <h2> px, within 1 px
+
+    Examples:
+      | width | h1 | h2 |
+      | 375   | 40 | 28 |
+      | 1280  | 76 | 42 |
+
+  @happy
+  Scenario: Stops reasons show cobalt icons in tinted discs
+    When the visitor scrolls to "When Eve stops and asks"
+    Then each of the nine reasons shows its icon in cobalt inside a 32 px tinted disc
+    And each icon is hidden from assistive technology
 
   @happy
   Scenario: The decorative footer wordmark reserves its space and is hidden from assistive tech
@@ -187,7 +217,7 @@ Feature: Landing page structure and sections
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   19  (19 automated, 0 @manual)
+# Total scenarios:   21  (21 automated, 0 @manual)
 # Path coverage:     happy, sad, boundary, empty-state
 # Gaps:              None for AC 1. The request row and dialog live in request-access.feature.
 # ─────────────────────────────────────────────────────────────────────

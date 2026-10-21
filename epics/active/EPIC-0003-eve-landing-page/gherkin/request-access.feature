@@ -1,6 +1,9 @@
 # PRD r2 AC 1.2 item 6, AC 1.4, AC 6.9, AC 7.6, AC 11.1 to 11.30, OQ6, OQ7. Design spec r2 F2 to F8, S2, feedback matrix, accessibility.
-# Copy: copy-deck.r1.md had no landing.request.* keys when this file was written (it was still a copy of copy-deck.md),
-# so dialog text is referenced by key. Strings the PRD fixes are quoted with their AC. QA swaps keys for the deck's exact copy.
+# r2 of this file follows design-spec.r3.md (approved 2026-10-21): F4, F5, F5b, F5c, F9, S2, feedback matrix, Interaction patterns > Toasts.
+#   Network, rate-limit, rejected and load errors are toasts in the dialog's own toaster. Field errors stay inline. Success stays in place.
+# Copy: strings come from copy-deck.r2.md and are referenced by key. Strings the PRD fixes are quoted with their AC.
+#   New r3 keys (landing.request.toast_region_label, app.toast.close_label) are written in copy-deck.r3.md; QA reads their text there.
+# "The dialog toast" means a toast shown by the toaster inside the dialog, named by landing.request.toast_region_label.
 # Shared fixtures used below:
 #   public origin          https://eve.example
 #   Operator address       operator@eve.example (server setting NOTIFY_TO)
@@ -178,6 +181,32 @@ Feature: Request access dialog and endpoint
       | 1280 by 800 at 400% zoom |
       | 740 by 360 (landscape)   |
 
+  @happy
+  Scenario Outline: The dialog panel is centred and fully inside the viewport
+    Given the visitor has no session
+    And the viewport is <viewport>
+    When the visitor opens the Request access dialog and its entrance has finished
+    Then the dialog panel is <placement>
+    And every edge of the panel, including landing.request.submit and landing.request.cancel, is inside the viewport
+
+    Examples:
+      | viewport    | placement                                                     |
+      | 1280 by 800 | centred horizontally and vertically within 1 px               |
+      | 1024 by 768 | centred horizontally and vertically within 1 px               |
+      | 640 by 800  | centred horizontally and vertically within 1 px               |
+      | 375 by 812  | centred horizontally and anchored near the top of the viewport |
+      | 360 by 640  | centred horizontally and anchored near the top of the viewport |
+
+  @boundary
+  Scenario: The dialog panel stays where it is when a toast appears
+    Given the visitor has no session
+    And the viewport is 1280 by 800
+    And the visitor has had the Request access dialog open for 5 seconds
+    And the next request gets no response
+    When the visitor sends "ada@example.com"
+    Then the dialog panel is still centred within 1 px
+    And landing.request.submit has not moved
+
   # ── Lazy chunk loading ──────────────────────────────────────
 
   @happy
@@ -237,21 +266,42 @@ Feature: Request access dialog and endpoint
     And focus is on the "Request access" button
 
   @sad
-  Scenario: A chunk load failure shows a load error with a retry
+  Scenario: A chunk load failure shows a load-error toast with Try again
     Given the visitor has no session
     And every request for the dialog chunk fails
     When the visitor presses "Request access"
-    Then the dialog shows landing.request.error_load with landing.request.retry and a Close control
+    Then the dialog keeps landing.request.title, the close control and a still skeleton body that no longer reports itself busy
+    And the dialog toast shows landing.request.error_load with the action landing.request.retry ("Try again")
     And the dialog shows no email or note field
-    And the live region announces landing.request.error_load
+    And the dialog body holds no error panel
 
   @happy
-  Scenario: Retry after a chunk load failure loads the form
+  Scenario: Try again in the load-error toast loads the form
     Given the visitor has no session
     And the first request for the dialog chunk fails and later requests succeed
-    And the visitor has pressed "Request access" and sees landing.request.error_load
-    When the visitor presses landing.request.retry
-    Then the dialog shows the email field with focus on it
+    And the visitor has pressed "Request access" and the dialog toast shows landing.request.error_load
+    When the visitor presses landing.request.retry in the toast
+    Then the toast is gone
+    And the form replaces the skeleton in place with focus on the email field
+
+  @sad
+  Scenario: Closing the dialog after a chunk load failure removes the load-error toast
+    Given the visitor has no session
+    And every request for the dialog chunk fails
+    And the visitor has pressed "Request access" and the dialog toast shows landing.request.error_load
+    When the visitor presses Escape
+    Then the dialog is closed
+    And no toast is visible
+    And focus is on the "Request access" button
+
+  @sad
+  Scenario: A chunk failure during the dialog entrance shows its toast once the dialog has settled
+    Given the visitor has no session
+    And reduced motion is not requested
+    And every request for the dialog chunk fails within 50 ms
+    When the visitor presses "Request access"
+    Then the dialog toast with landing.request.error_load appears after the 200 ms dialog entrance ends
+    And the toast sits at the bottom centre of the viewport
 
   @boundary
   Scenario: The dialog chunk stays within 15 KB gzipped
@@ -270,6 +320,7 @@ Feature: Request access dialog and endpoint
     And the email field is marked invalid
     And focus is on the email field
     And no request reaches the server
+    And no toast is visible
 
   @validation
   Scenario: Leaving an untouched empty email field shows no error
@@ -376,6 +427,7 @@ Feature: Request access dialog and endpoint
     Then the email field shows landing.request.email_error_format
     And the note field shows landing.request.note_error_too_long
     And focus is on the email field
+    And no toast is visible
 
   @validation
   Scenario Outline: The server rejects a malformed body
@@ -594,8 +646,8 @@ Feature: Request access dialog and endpoint
     And 3 requests from 203.0.113.7 were accepted at 10:00, 10:20 and 10:40 UTC
     And the visitor at 203.0.113.7 has had the Request access dialog open for 5 seconds
     When the visitor sends "dee@example.com" with the note "Hello" at 10:50 UTC
-    Then the dialog shows landing.request.error_rate_ip ("Too many requests from this network. Try again later.", PRD AC 11.8)
-    And the panel has no retry control
+    Then the dialog toast shows landing.request.error_rate_ip ("Too many requests from this network. Try again later.", PRD AC 11.8) in the warning tone
+    And the toast has no landing.request.retry action
     And the email field still holds "dee@example.com" and the note field still holds "Hello"
     And the store still holds 3 requests
 
@@ -624,8 +676,8 @@ Feature: Request access dialog and endpoint
     And 10 requests from 203.0.113.7 were accepted over the last 23 hours, never more than 2 in any hour
     And the visitor at 203.0.113.7 has had the Request access dialog open for 5 seconds
     When the visitor sends "eve.fan@example.com"
-    Then the dialog shows landing.request.error_rate_ip
-    And the panel has no retry control
+    Then the dialog toast shows landing.request.error_rate_ip in the warning tone
+    And the toast has no landing.request.retry action
     And the store still holds 10 requests
 
   @boundary
@@ -652,8 +704,8 @@ Feature: Request access dialog and endpoint
     And 50 requests from 50 different IPs were accepted today
     And the visitor at 198.51.100.51, who has sent nothing today, has had the Request access dialog open for 5 seconds
     When the visitor sends "late@example.com"
-    Then the dialog shows landing.request.error_rate_global ("Eve can't take more requests today. Try again tomorrow.", PRD AC 11.9)
-    And the panel has no retry control
+    Then the dialog toast shows landing.request.error_rate_global ("Eve can't take more requests today. Try again tomorrow.", PRD AC 11.9) in the warning tone
+    And the toast has no landing.request.retry action
     And the email field still holds "late@example.com"
     And the store still holds 50 requests
 
@@ -727,13 +779,13 @@ Feature: Request access dialog and endpoint
     And the store stays empty
 
   @sad
-  Scenario: A server refusal other than validation or rate limit shows the rejected panel
+  Scenario: A server refusal other than validation or rate limit shows the rejected toast
     Given the visitor has no session
     And the visitor has had the Request access dialog open for 5 seconds
     And the server will refuse the next request as forbidden
     When the visitor sends "ada@example.com"
-    Then the dialog shows landing.request.error_rejected
-    And the panel has no retry control
+    Then the dialog toast shows landing.request.error_rejected in the destructive tone
+    And the toast has no landing.request.retry action
     And the email field still holds "ada@example.com"
 
   @permission
@@ -852,14 +904,15 @@ Feature: Request access dialog and endpoint
     And it is never attempted again
 
   @sad
-  Scenario Outline: A network failure, timeout or server error keeps the values and offers a retry
+  Scenario Outline: A network failure, timeout or server error keeps the values and offers Try again in a toast
     Given the visitor has no session
     And the visitor has had the Request access dialog open for 5 seconds
     And the next request <failure>
     When the visitor sends "ada@example.com" with the note "Hello"
-    Then the dialog shows landing.request.error_network with landing.request.retry
+    Then the dialog toast shows landing.request.error_network with the action landing.request.retry ("Try again")
     And the email field still holds "ada@example.com" and the note field still holds "Hello"
     And focus is on landing.request.submit
+    And the dialog body holds no error panel
 
     Examples:
       | failure                         |
@@ -868,13 +921,14 @@ Feature: Request access dialog and endpoint
       | gets a server error             |
 
   @happy
-  Scenario: Retry resends the same values
+  Scenario: Try again in the network toast resends the same values
     Given the visitor has no session
-    And the dialog shows landing.request.error_network after sending "ada@example.com" with the note "Hello"
+    And the dialog toast shows landing.request.error_network after sending "ada@example.com" with the note "Hello"
     And the server now answers normally
-    When the visitor presses landing.request.retry
-    Then the server receives email "ada@example.com" and note "Hello"
-    And the dialog shows the success state
+    When the visitor presses landing.request.retry in the toast
+    Then the toast is gone
+    And the server receives email "ada@example.com" and note "Hello"
+    And the dialog shows the success state with focus on landing.request.success_close
 
   @sad
   Scenario: Closing while a request is in flight lets it finish without showing the outcome
@@ -885,6 +939,241 @@ Feature: Request access dialog and endpoint
     Then the dialog is closed and stays closed
     And the store holds 1 request once the answer arrives
     And reopening the dialog shows a fresh empty form
+
+  @sad
+  Scenario: A failure that arrives after the dialog closed shows no toast
+    Given the visitor has no session
+    And the next request gets a server error after 3 seconds
+    And the visitor has pressed landing.request.submit with "ada@example.com"
+    When the visitor presses Escape before the answer arrives
+    And the server error arrives
+    Then no toast is visible on the page
+    And no live region announces landing.request.error_network
+
+  # ── Dialog toasts (design-spec r3 Toasts) ───────────────────
+
+  @happy
+  Scenario Outline: A send-failure toast stays until the visitor closes it
+    Given the visitor has no session
+    And the visitor has had the Request access dialog open for 5 seconds
+    And the next request <failure>
+    And the visitor has sent "ada@example.com" and the dialog toast shows <text>
+    When 60 seconds pass with the pointer away from the toast and the page hidden for 10 of them
+    Then the dialog toast still shows <text>
+    When the visitor presses the toast's close control, named app.toast.close_label
+    Then no toast is visible
+    And the dialog still shows the form with "ada@example.com" in the email field
+
+    Examples:
+      | failure                                 | text                              |
+      | gets no response                        | landing.request.error_network     |
+      | is refused by the per-IP limit          | landing.request.error_rate_ip     |
+      | is refused by the global daily cap      | landing.request.error_rate_global |
+      | is refused as forbidden                 | landing.request.error_rejected    |
+
+  @happy
+  Scenario: The load-error toast stays until the visitor acts on it
+    Given the visitor has no session
+    And every request for the dialog chunk fails
+    And the visitor has pressed "Request access" and the dialog toast shows landing.request.error_load
+    When 60 seconds pass
+    Then the dialog toast still shows landing.request.error_load
+
+  @happy
+  Scenario Outline: The dialog toast sits at the bottom centre of the viewport, outside the dialog panel
+    Given the visitor has no session
+    And the viewport is <viewport>
+    And the visitor has had the Request access dialog open for 5 seconds
+    And the next request gets no response
+    When the visitor sends "ada@example.com"
+    Then the dialog toast is horizontally centred in the viewport and <width>
+    And its bottom edge is <offset> above the bottom of the viewport
+    And the toast does not overlap the dialog panel or landing.request.submit
+
+    Examples:
+      | viewport    | width                                  | offset                       |
+      | 375 by 812  | is the viewport width less 32 px       | 16 px plus the safe area     |
+      | 1280 by 800 | is 356 px wide                         | 24 px                        |
+
+  @boundary
+  Scenario: The longest error toast wraps without truncation and leaves Send request visible on a small screen
+    Given the visitor has no session
+    And the viewport is 320 by 640
+    And the visitor has had the Request access dialog open for 5 seconds
+    And the server will refuse the next request as forbidden
+    When the visitor sends "ada@example.com"
+    Then the dialog toast shows the full text of landing.request.error_rejected with no ellipsis
+    And landing.request.submit is fully visible above the toast, reachable by scrolling inside the dialog if needed
+
+  @happy
+  Scenario Outline: Try again appears only for network and load errors
+    Given the visitor has no session
+    And <setup>
+    When the dialog toast shows <text>
+    Then the toast <action presence> the action landing.request.retry
+    And the toast has its close control
+
+    Examples:
+      | setup                                                           | text                              | action presence |
+      | the visitor has sent a request that got no response             | landing.request.error_network     | has             |
+      | the visitor has sent a request that got a server error          | landing.request.error_network     | has             |
+      | the dialog chunk failed to load                                 | landing.request.error_load        | has             |
+      | the visitor has sent a request refused by the per-IP limit      | landing.request.error_rate_ip     | lacks           |
+      | the visitor has sent a request refused by the global daily cap  | landing.request.error_rate_global | lacks           |
+      | the visitor has sent a request refused as forbidden             | landing.request.error_rejected    | lacks           |
+
+  @duplicate
+  Scenario Outline: A second failure replaces the first toast instead of stacking
+    Given the visitor has no session
+    And the visitor has had the Request access dialog open for 5 seconds
+    And the dialog toast shows <first> after sending "ada@example.com"
+    And the next request <second failure>
+    When the visitor presses landing.request.submit again
+    Then exactly 1 toast is visible
+    And it shows <second>
+
+    Examples:
+      | first                         | second failure                     | second                            |
+      | landing.request.error_network | gets no response                   | landing.request.error_network     |
+      | landing.request.error_network | is refused by the per-IP limit     | landing.request.error_rate_ip     |
+      | landing.request.error_rate_ip | is refused by the global daily cap | landing.request.error_rate_global |
+
+  @happy
+  Scenario: Pressing Send request again removes the open toast while the request is pending
+    Given the visitor has no session
+    And the server takes 2 seconds to answer
+    And the dialog toast shows landing.request.error_network after sending "ada@example.com"
+    When the visitor presses landing.request.submit
+    Then no toast is visible while landing.request.submit shows landing.request.submit_pending
+
+  @duplicate
+  Scenario: Three network failures in a row never show more than one toast
+    Given the visitor has no session
+    And the visitor has had the Request access dialog open for 5 seconds
+    And every request gets no response
+    When the visitor sends "ada@example.com" and then presses landing.request.retry in the toast twice
+    Then exactly 3 requests reach the network
+    And at no point is more than 1 toast visible
+
+  @happy
+  Scenario Outline: Closing the dialog removes its toast in the same frame
+    Given the visitor has no session
+    And the visitor has had the Request access dialog open for 5 seconds
+    And the dialog toast shows landing.request.error_network after sending "ada@example.com"
+    When the visitor <close action>
+    Then the dialog and the toast are gone together
+    And focus is on the "Request access" button
+    When the visitor presses "Request access" again
+    Then no toast is visible
+
+    Examples:
+      | close action                                            |
+      | presses Escape while focus is in the email field        |
+      | presses Escape while focus is on the toast's Try again  |
+      | presses landing.request.cancel                          |
+      | presses the close control (landing.request.close_label) |
+      | clicks the backdrop outside the dialog panel            |
+
+  @happy
+  Scenario: A send failure leaves focus on Send request, not on the toast
+    Given the visitor has no session
+    And the visitor has had the Request access dialog open for 5 seconds
+    And the next request gets no response
+    When the visitor sends "ada@example.com" with the keyboard
+    Then focus is on landing.request.submit
+    And the dialog toast shows landing.request.error_network
+
+  @happy
+  Scenario: Keyboard users reach the toast's action and close control inside the dialog
+    Given the visitor has no session
+    And the dialog toast shows landing.request.error_network after sending "ada@example.com"
+    And focus is on landing.request.submit
+    When the visitor presses Tab repeatedly
+    Then focus visits these controls in order:
+      | order | control                                      |
+      | 1     | landing.request.cancel                       |
+      | 2     | close control                                |
+      | 3     | the toast's landing.request.retry action     |
+      | 4     | the toast's close control (app.toast.close_label) |
+      | 5     | email field                                  |
+    And every focused toast control shows the focus ring
+
+  @happy
+  Scenario: Shift+Tab from the email field reaches the toast's close control
+    Given the visitor has no session
+    And the dialog toast shows landing.request.error_rate_ip after sending "ada@example.com"
+    And focus is on the email field
+    When the visitor presses Shift+Tab
+    Then focus is on the toast's close control
+
+  @happy
+  Scenario: Closing the toast with the keyboard returns focus to Send request
+    Given the visitor has no session
+    And the dialog toast shows landing.request.error_network after sending "ada@example.com"
+    And focus is on the toast's close control
+    When the visitor presses Enter
+    Then no toast is visible
+    And focus is on landing.request.submit
+    And the dialog is still open
+
+  @happy
+  Scenario: Try again from the keyboard moves focus to Send request while it resends
+    Given the visitor has no session
+    And the server takes 2 seconds to answer
+    And the dialog toast shows landing.request.error_network after sending "ada@example.com"
+    And focus is on the toast's landing.request.retry action
+    When the visitor presses Enter
+    Then no toast is visible
+    And focus is on landing.request.submit, which shows landing.request.submit_pending
+
+  @permission
+  Scenario: The toast hotkey does not take focus out of the dialog
+    Given the visitor has no session
+    And the dialog toast shows landing.request.error_network after sending "ada@example.com"
+    And focus is on the email field
+    When the visitor presses Alt+T
+    Then focus is still inside the dialog
+    And every element outside the dialog stays unavailable to keyboard and assistive tech
+
+  @happy
+  Scenario: The dialog toast region is polite and named
+    Given the visitor has no session
+    When the visitor opens the Request access dialog
+    Then the dialog holds one toast region named by landing.request.toast_region_label
+    And that region announces politely, never assertively
+    And it is the last item in the dialog's reading order
+
+  @boundary
+  Scenario Outline: Error toasts use the tone edge and tone icon on a neutral surface
+    Given the visitor has no session
+    And the visitor's system theme is "<theme>"
+    When the dialog toast shows <text>
+    Then the toast surface is the popover surface with foreground text, not filled with a status colour
+    And its leading edge and icon use the <tone> tone
+
+    Examples:
+      | theme | text                              | tone        |
+      | light | landing.request.error_network     | destructive |
+      | dark  | landing.request.error_network     | destructive |
+      | light | landing.request.error_rate_global | warning     |
+      | dark  | landing.request.error_rate_global | warning     |
+
+  @happy
+  Scenario: Reduced motion shows and hides the dialog toast without movement
+    Given the visitor has no session
+    And reduced motion is requested
+    And the next request gets no response
+    When the visitor sends "ada@example.com" and then closes the toast
+    Then the toast appears and disappears with no transform change, by opacity alone within 100 ms
+
+  @happy
+  Scenario: The dialog toast enters in 200 ms and exits in 150 ms using transform and opacity only
+    Given the visitor has no session
+    And reduced motion is not requested
+    And the next request gets no response
+    When the visitor sends "ada@example.com" and then closes the toast
+    Then the toast enters in 200 ms and exits in 150 ms
+    And the toast animations change only the transform and opacity properties
 
   # ── Fake success is indistinguishable ───────────────────────
 
@@ -1191,21 +1480,29 @@ Feature: Request access dialog and endpoint
     And its description is landing.request.intro
 
   @happy
-  Scenario Outline: Each outcome is announced once through the polite live region
+  Scenario Outline: Each outcome is announced once, politely
     Given the visitor has no session
     And the visitor has the Request access dialog open
     When <outcome> happens
-    Then the dialog's one polite live region announces <text>
+    Then <region> announces <text> politely
     And no other live region announces it
 
     Examples:
-      | outcome                         | text                                                              |
-      | a real or silent success        | landing.request.success_heading and landing.request.success_body  |
-      | a network failure               | landing.request.error_network                                     |
-      | a per-IP rate limit             | landing.request.error_rate_ip                                     |
-      | the global daily cap            | landing.request.error_rate_global                                 |
-      | a forbidden refusal             | landing.request.error_rejected                                    |
-      | a dialog chunk load failure     | landing.request.error_load                                        |
+      | outcome                     | region                                                    | text                                                             |
+      | a real or silent success    | the dialog's status region                                | landing.request.success_heading and landing.request.success_body |
+      | a network failure           | the toast region named landing.request.toast_region_label | landing.request.error_network                                    |
+      | a per-IP rate limit         | the toast region named landing.request.toast_region_label | landing.request.error_rate_ip                                    |
+      | the global daily cap        | the toast region named landing.request.toast_region_label | landing.request.error_rate_global                                |
+      | a forbidden refusal         | the toast region named landing.request.toast_region_label | landing.request.error_rejected                                   |
+      | a dialog chunk load failure | the toast region named landing.request.toast_region_label | landing.request.error_load                                       |
+
+  @happy
+  Scenario: Success shows no toast
+    Given the visitor has no session
+    And the visitor has had the Request access dialog open for 5 seconds
+    When the visitor sends "ada@example.com"
+    Then the dialog shows the success state
+    And no toast is visible
 
   @happy
   Scenario: Field errors are reached by focus and description, not the live region
@@ -1237,12 +1534,14 @@ Feature: Request access dialog and endpoint
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   128 (108 scenarios, 20 outlines) expanding to 201 cases (198 automated, 3 @manual)
+# Total scenarios:   153 (126 scenarios, 27 outlines) expanding to 248 cases (245 automated, 3 @manual)
 # Path coverage:     happy, sad, validation, boundary, permission, abuse,
 #                    duplicate (coalescing, double press), empty-state (empty note),
 #                    concurrent (global slot race, same-email race)
-# Tags:              @abuse and @concurrent are added to the standard set for spam, limit and race cases.
-# Gaps:              copy-deck.r1.md had no landing.request.* text yet; steps cite keys and PRD-fixed strings.
+# Tags:              @abuse, @concurrent and @duplicate are added to the standard set for spam, limit, race and repeat cases.
+# r2 changes:        alert panels replaced by dialog toasts (persistent, bottom centre, one at a time, Try again on network and load only,
+#                    removed when the dialog closes, polite region, keyboard path to the action); dialog centring outline under grid centring.
+# Gaps:              landing.request.toast_region_label and app.toast.close_label text is pending in copy-deck.r3.md; steps cite keys.
 #                    The waiting-requests alert has no copy key; the PRD AC 11.16 string is quoted.
 #                    "Request count" in the coalesced email is from the brief, not the PRD; the Architect fixes its wording.
 #                    Fill-time proof mechanism (AC 11.11) is open in architecture.r1; scenarios assume a server-issued proof.
