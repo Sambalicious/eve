@@ -4,6 +4,7 @@ import { join } from "node:path"
 
 import type { INestApplication } from "@nestjs/common"
 import {
+  DELETE_DETAILS_PATH,
   applicationDetailSchema,
   applicationsResponseSchema,
   createApplicationResponseSchema,
@@ -550,5 +551,73 @@ describe("repair wave 3: the backend writes every sentence naming the employer o
       blockedDocument: "cover_letter",
       blockedClaim: "I would welcome the chance to bring this experience to Brightwave Health.",
     })
+  })
+})
+
+describe("repair wave 1 (slice 7): deleting details holds against a generation in flight (SEC-701, AC 10.3)", () => {
+  const filesOnDisk = async () => (await readdir(join(storage, "documents")).catch(() => [] as string[])).filter((name) => /\.(pdf|docx)$/.test(name))
+  const documentRows = (id: string) => database.db.selectFrom("tailored_document").select("id").where("application_id", "=", id).execute()
+
+  it("a delete while documents are generating is refused with 409; after the generation, deletion leaves 0 documents, 0 files and a 404 download", async () => {
+    await setup()
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    const before = await filesOnDisk()
+    anthropic.replyWithObjectWhenReleased(GOOD)
+    await candidate.post(`/v1/applications/${application.id}/documents/generate`).expect(202)
+    await anthropic.waitForHeld(1)
+    try {
+      const refused = await candidate.post(DELETE_DETAILS_PATH).send({ applicationIds: [application.id] }).expect(409)
+      expect(refused.body.error.code).toBe("application_state_conflict")
+      expect((await database.db.selectFrom("application").select("details_deleted_at").where("id", "=", application.id).executeTakeFirstOrThrow()).details_deleted_at).toBeNull()
+    } finally {
+      anthropic.releaseHeld()
+      await app.get(DocumentsService).settled()
+    }
+    expect(await documentRows(application.id)).toHaveLength(2)
+    await candidate.post(DELETE_DETAILS_PATH).send({ applicationIds: [application.id] }).expect(200)
+    expect(await documentRows(application.id)).toEqual([])
+    expect(await filesOnDisk()).toEqual(before)
+    await candidate.get(`/v1/applications/${application.id}/documents/resume.pdf`).expect(404)
+  })
+
+  it("a generation that finishes on a record deleted under it writes nothing back: 0 documents, 0 files, download 404", async () => {
+    await setup()
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    const before = await filesOnDisk()
+    anthropic.replyWithObjectWhenReleased(GOOD)
+    await candidate.post(`/v1/applications/${application.id}/documents/generate`).expect(202)
+    await anthropic.waitForHeld(1)
+    try {
+      // A delete that committed while the model call ran (the 409 above refuses it; this proves the writer guard on its own).
+      await database.db.updateTable("application").set({ details_deleted_at: new Date(), final_status: "generating", role_title: null }).where("id", "=", application.id).execute()
+    } finally {
+      anthropic.releaseHeld()
+      await app.get(DocumentsService).settled()
+    }
+    expect(await documentRows(application.id)).toEqual([])
+    expect(await filesOnDisk()).toEqual(before)
+    await candidate.get(`/v1/applications/${application.id}/documents/resume.pdf`).expect(404)
+    expect((await database.db.selectFrom("application").select("state").where("id", "=", application.id).executeTakeFirstOrThrow()).state).not.toBe("documents_ready")
+  })
+
+  it("late failure, pause and blocked writers leave a deleted record as it is", async () => {
+    await setup()
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    const repository = app.get(DocumentsRepository)
+    expect(await repository.startGenerating(application.id, new Date())).toBe(true)
+    const deletedAt = new Date("2026-10-20T08:00:00.000Z")
+    await database.db.updateTable("application").set({ details_deleted_at: deletedAt, final_status: "generating" }).where("id", "=", application.id).execute()
+    await repository.markFailed(application.id, "provider_error", new Date())
+    await repository.markPaused(application.id, new Date())
+    expect(await repository.markBlocked(application.id, 1, "resume", "Ten years of Kubernetes", new Date())).toEqual([])
+    const row = await database.db.selectFrom("application").selectAll().where("id", "=", application.id).executeTakeFirstOrThrow()
+    expect(row).toMatchObject({ state: "generating", failure: null, blocked_claim: null, blocked_document: null, details_deleted_at: deletedAt })
+  })
+
+  it("generation can't start on a record deleted after the request's check", async () => {
+    await setup()
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    await database.db.updateTable("application").set({ details_deleted_at: new Date(), final_status: "prepared" }).where("id", "=", application.id).execute()
+    expect(await app.get(DocumentsRepository).startGenerating(application.id, new Date())).toBe(false)
   })
 })

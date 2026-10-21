@@ -37,17 +37,18 @@ function rowsFor(name: string) {
 }
 
 describe("Postings page under Job criteria (postings-page.feature)", () => {
-  it("@ac-6.1 keeps exactly the tabs Ranked, Skipped and excluded, All, with no filter controls or Filters wording", async () => {
+  // r7 (decision D1, prd.r3 AC 6.1): slice 8's "Search job titles" field and "Role family" menu stay; no Job criteria control appears.
+  it("@ac-6.1 @ac-7.3 keeps exactly the tabs Ranked, Skipped and excluded, All, with no Job criteria controls", async () => {
     const { user } = openWithCriteria("/postings", { criteria: { minCoreMatchPercent: 80, frameworks: ["React"] } })
     const tabs = await screen.findAllByRole("tab")
     expect(tabs.map((t) => t.textContent)).toEqual(["Ranked", "Skipped and excluded", "All"])
     for (const name of ["Ranked", "Skipped and excluded", "All"]) {
       await user.click(screen.getByRole("tab", { name }))
-      expect(screen.queryByRole("searchbox")).not.toBeInTheDocument()
-      expect(screen.queryByRole("combobox")).not.toBeInTheDocument()
       expect(screen.queryByRole("slider")).not.toBeInTheDocument()
       expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument()
-      expect(document.body).not.toHaveTextContent(/filters/i)
+      expect(screen.queryByLabelText(/minimum core match|threshold|frameworks|technologies/i)).not.toBeInTheDocument()
+      expect(screen.getAllByRole("searchbox").map((box) => box.getAttribute("id"))).toEqual(["postings-title-search"])
+      expect(screen.getByRole("button", { name: /^Role family/ })).toBeInTheDocument()
     }
   })
 

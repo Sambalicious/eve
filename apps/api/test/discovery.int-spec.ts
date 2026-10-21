@@ -273,6 +273,31 @@ describe("pasted links (AC 3.3)", () => {
   })
 })
 
+describe("slice 8: new role families and the pre-filter on the ingestion path", () => {
+  it("RF-13: a pasted Senior Backend Engineer that passes Eligibility and Match is stored as backend, with title_folded", async () => {
+    await approveAnthropicAndProfile()
+    google.server.use(leverPosting(POSTING_TEXT, "Senior Backend Engineer"))
+    anthropic.replyWithObject(STRONG_EXTRACTION)
+    const pasted = pasteJobLinkResponseSchema.parse((await paste(LEVER_URL)).body)
+    const detail = jobPostingDetailSchema.parse((await candidate.get(`/v1/job-postings/${pasted.posting.id}`).expect(200)).body)
+    expect(detail).toMatchObject({ status: "ranked", roleFamily: "backend", rank: 1 })
+    const row = await database.db.selectFrom("job_posting").select("title_folded").where("id", "=", pasted.posting.id).executeTakeFirstOrThrow()
+    expect(row.title_folded).toBe("senior backend engineer")
+  })
+
+  it("PRE-07, PRE-05: a pasted Sales Engineer link is skipped as not_software_role with no AI call and no role family", async () => {
+    await approveAnthropicAndProfile()
+    google.server.use(leverPosting(POSTING_TEXT, "Sales Engineer"))
+    const pasted = pasteJobLinkResponseSchema.parse((await paste(LEVER_URL)).body)
+    expect(pasted.posting).toMatchObject({ status: "skipped", skipReason: "not_software_role", roleFamily: null })
+    expect(anthropic.requests).toHaveLength(0)
+    const skipped = jobPostingsResponseSchema.parse((await candidate.get("/v1/job-postings?tab=skipped").expect(200)).body)
+    expect(skipped.postings.map((posting) => posting.id)).toEqual([pasted.posting.id])
+    const ranked = jobPostingsResponseSchema.parse((await candidate.get("/v1/job-postings?tab=ranked").expect(200)).body)
+    expect(ranked.postings).toEqual([])
+  })
+})
+
 describe("slice 7: saved links after a cost pause still obey the ceiling (cost-ceiling.feature @r4)", () => {
   const seedPosting = async (suffix: string) => {
     const id = crypto.randomUUID()

@@ -189,7 +189,7 @@ describe("Settings: Job criteria section (job-criteria-settings.feature)", () =>
     await view.user.click(within(region).getByRole("button", { name: "Save changes" }))
     expect(await findToast("Saved.")).toBeInTheDocument()
     // The cached Ranked list is marked stale by the save itself, not only by remounting.
-    expect(view.app.queryClient.getQueryState(["job-postings", "list", "ranked"])?.isInvalidated).toBe(true)
+    expect(view.app.queryClient.getQueryState(["job-postings", "list", "ranked", "", ""])?.isInvalidated).toBe(true)
 
     await view.user.click(screen.getByRole("link", { name: "Job Postings" }))
     await waitFor(() => expect(screen.queryByRole("link", { name: "Frontend Engineer at Initech" })).not.toBeInTheDocument())

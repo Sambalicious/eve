@@ -180,16 +180,20 @@ export class SubmissionService {
     target: Readonly<{ applyUrl: string; applicationSystem: string; company: string | null; previousAttemptId: string | null }>
   ): Promise<SubmitOutcome> {
     const { applyUrl, company, previousAttemptId } = target
+    // Slice 7 (SEC-702): the browser's cost is reserved before the session opens the page. A refusal (global pause,
+    // cost pause, or the ceiling) opens no page; nothing is claimed yet.
+    const browserReservation = await this.reserveBrowser(applicationId, "browser_attempt")
+    if (browserReservation === null) return { result: "refused", refusal: "paused" }
     let session: FormSession
     try {
       session = await this.sessions.create(previousAttemptId ?? applicationId)
     } catch {
+      await this.ledger.release(browserReservation).catch(() => undefined)
       await this.repository.logEvent(applicationId, "browser_unavailable", null, this.clock.now())
       return { result: "refused", refusal: "browser_unavailable" }
     }
     const applicationHost = new URL(applyUrl).host
     let attemptId: string | null = null
-    let browserReservation: string | null = null
     try {
       const page = await session.open(applyUrl)
       if (page.host !== applicationHost) throw new IncompleteError("redirect", INCOMPLETE_DETAIL.redirect(page.host))
@@ -211,11 +215,6 @@ export class SubmissionService {
       const claim = await this.repository.claim(applicationId, kind, watDay(this.clock.now()), this.clock.now())
       if ("refused" in claim) return await this.refuse(applicationId, kind, claim.refused, company)
       attemptId = claim.attemptId
-      // Slice 7 (architecture r1 journey 2 step 5): the browser attempt's cost is reserved before any field is filled.
-      // A refusal (global pause, cost pause, or the ceiling) releases the claim with nothing filled or submitted.
-      const browserCost = await this.ledger.reserve({ category: "browser", purpose: "browser_attempt", estimateMicros: this.spend.browserAttemptMicros, action: "form filling", applicationId, attemptId, haltOnGlobalPause: true })
-      if (!browserCost.ok) throw new PausedError()
-      browserReservation = browserCost.id
 
       const files = await this.documentPaths(applicationId)
       for (const answer of plan.answers) {
@@ -290,9 +289,15 @@ export class SubmissionService {
       throw error
     } finally {
       await session.close().catch(() => undefined)
-      // The browser ran from the claim on, so its reservation stands as the actual cost.
-      if (browserReservation !== null) await this.ledger.settle(browserReservation, this.spend.browserAttemptMicros).catch(() => undefined)
+      // The browser ran, so its reservation stands as the actual cost.
+      await this.ledger.settle(browserReservation, this.spend.browserAttemptMicros).catch(() => undefined)
     }
+  }
+
+  /** One browser session's cost, reserved before it opens a page (SEC-702). Null when refused. */
+  private async reserveBrowser(applicationId: string, purpose: "browser_attempt" | "browser_form_read"): Promise<string | null> {
+    const reservation = await this.ledger.reserve({ category: "browser", purpose, estimateMicros: this.spend.browserAttemptMicros, action: "form filling", applicationId, haltOnGlobalPause: true })
+    return reservation.ok ? reservation.id : null
   }
 
   /**
@@ -309,24 +314,28 @@ export class SubmissionService {
     return this.mutex.withLock(() => this.readFormInSession(applicationId, posting.apply_url, posting.application_system))
   }
 
-  private async readFormInSession(applicationId: string, applyUrl: string, applicationSystem: string): Promise<"read" | "browser_unavailable" | "off_origin"> {
+  private async readFormInSession(applicationId: string, applyUrl: string, applicationSystem: string): Promise<"read" | "paused" | "not_ready" | "browser_unavailable" | "off_origin"> {
+    const browserReservation = await this.reserveBrowser(applicationId, "browser_form_read")
+    if (browserReservation === null) return "paused"
     let session: FormSession
     try {
       session = await this.sessions.create(applicationId)
     } catch {
+      await this.ledger.release(browserReservation).catch(() => undefined)
       return "browser_unavailable"
     }
     try {
       const page = await session.open(applyUrl)
       if (page.host !== new URL(applyUrl).host) return "off_origin"
       const schema = await this.schemas.forPosting({ applicationSystem, applyUrl })
-      await this.repository.saveFormRead(applicationId, page.host, attachSchema(page.controls, schema), this.clock.now())
-      return "read"
+      // SEC-701: details deleted while the form was read: nothing is stored.
+      return (await this.repository.saveFormRead(applicationId, page.host, attachSchema(page.controls, schema), this.clock.now())) ? "read" : "not_ready"
     } catch (error) {
       if (error instanceof OffOriginError) return "off_origin"
       throw error
     } finally {
       await session.close().catch(() => undefined)
+      await this.ledger.settle(browserReservation, this.spend.browserAttemptMicros).catch(() => undefined)
     }
   }
 

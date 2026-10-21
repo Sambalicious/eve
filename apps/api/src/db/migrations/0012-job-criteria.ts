@@ -1,7 +1,7 @@
 import { type Kysely, sql } from "kysely"
 
 /**
- * EPIC-0004: Job criteria (architecture.md "Storage: migration 0011-job-criteria").
+ * EPIC-0004: Job criteria (architecture.md "Storage: migration 0012-job-criteria").
  *
  * - `job_criteria`: the Candidate's minimum core Match (whole percent 1..100)
  *   and two lists of up to 20 entries, stored trimmed as typed, with a version
@@ -22,7 +22,7 @@ import { type Kysely, sql } from "kysely"
  *   "decided by code that predates Job criteria"; real versions start at 1, and
  *   the next save restamps every ranked or skipped row. `criteria_technologies`
  *   defaults to '{}' and `job_posting.technologies` is nullable. The previous
- *   image's `migrate` still refuses a database with 0011 applied (Kysely has no
+ *   image's `migrate` still refuses a database with 0012 applied (Kysely has no
  *   option for an unknown executed migration), so a rollback needs the manual
  *   step in architecture.r1.md "Rollback".
  *
@@ -93,6 +93,6 @@ export async function up(db: Kysely<unknown>): Promise<void> {
   await sql`comment on column evaluation_setting.match_threshold is 'Superseded by job_criteria (EPIC-0004). Read by no code.'`.execute(db)
 
   process.stdout.write(
-    `${JSON.stringify({ migration: "0011-job-criteria", storedThreshold, minCoreMatchPercent: percent, changedPostings: changed.rows.length })}\n`
+    `${JSON.stringify({ migration: "0012-job-criteria", storedThreshold, minCoreMatchPercent: percent, changedPostings: changed.rows.length })}\n`
   )
 }

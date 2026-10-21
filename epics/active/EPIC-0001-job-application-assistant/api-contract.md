@@ -1,6 +1,6 @@
 # EPIC-0001 API contract handoff, slices 1 to 4
 
-Owner: Backend Engineer. Version `v1.12.0` (EPIC-0004 Job criteria; slice 7 content; includes the `v1.5.1` package rename to `@eve/*`). Source of truth for types and schemas: `packages/contracts` (`@eve/contracts`). Import constants and schemas from that package; do not retype them.
+Owner: Backend Engineer. Version `v1.13.0` (EPIC-0004 Job criteria on slice 8 content; includes the `v1.5.1` package rename to `@eve/*`). Source of truth for types and schemas: `packages/contracts` (`@eve/contracts`). Import constants and schemas from that package; do not retype them.
 
 Scope: slice 1 (health, Google sign-in, session, logout, global auth rule), slice 2 (AI provider approval, Career Profile, Approved Answers, salary answers, work authorization), slice 3 (Job Sources, the employer list, discovery, pasted links, Eligibility, Match and ranking) and slice 4 (Applications in the prepared state, Tailored Documents, contact details). Every /v1 endpoint follows the rules in "Authentication" and "Error format".
 
@@ -368,42 +368,138 @@ Schemas and path constants live in `packages/contracts/src/discovery.ts`: `JOB_S
 - **Errors:** `409 job_source_not_verified` (`C-SRC-3`, board stays disabled), `409 job_source_unavailable`, `404 not_found`, `400`, `401`, `403`. Disabling always succeeds.
 - **Note:** the database also refuses an enabled board that is unverified or unavailable.
 
-#### `GET /v1/job-postings?tab={ranked|skipped|all}`
+#### `GET /v1/job-postings` (v1.12.0, slice 8: paging and the Posting filter)
 
-- **Auth required:** yes. `tab` defaults to `all`; any other value is `400 bad_request`.
-- **Success:** `200`, `JobPostingsResponse`: `{ "postings": JobPostingSummary[], "waitingToBeCheckedCount": 0 }`.
-  - `ranked`: status `ranked`, ordered by `rank` (Role Preference, then Match coverage, then discovery time).
-  - `skipped`: statuses `excluded` and `skipped`, newest first.
-  - `all`: every status, newest first.
-  - At most 500 rows, newest first. No pagination in v1.4.0.
-- `waitingToBeCheckedCount`: postings saved during the cost pause and not yet checked (`C-LINK-11`).
-- `JobPostingSummary` (`jobPostingSummarySchema`):
+- **Auth required:** yes (the Candidate's dashboard session). No CSRF header (GET). Without a session: `401 unauthenticated`; with a session the server no longer holds: `401 session_expired`. Nothing else is returned, including no count and no cursor.
+- **Schemas:** `jobPostingsQuerySchema`, `jobPostingsResponseSchema`, `jobPostingSummarySchema`, `roleFamilySchema`; helper `jobPostingsPath({ tab, families, keyword, limit, cursor })`; constants `JOB_POSTINGS_DEFAULT_LIMIT` (25), `JOB_POSTINGS_MAX_LIMIT` (100), `JOB_POSTINGS_CURSOR_MAX_LENGTH` (1024), `POSTING_KEYWORD_MAX_LENGTH` (100). All from `@eve/contracts`.
 
-  | Field | Type | Notes |
-  |---|---|---|
-  | `id` | uuid | |
-  | `title`, `company` | string or null | null for a pasted link the backend could not read |
-  | `applicationUrl`, `requisitionId` | string | The requisition key (AC 3.2). `requisitionId` falls back to the Application System's posting ID, or to the normalised URL for a non-ATS link. |
-  | `applicationSystem` | string | `Greenhouse`, `Lever`, `Ashby`, or a detected name (`Workday`, `SmartRecruiters`, `Himalayas`, ...). `C-SKIP-3` `{system}`. |
-  | `applyUrl` | url | Where "Apply" starts. For Himalayas this is the API's `applicationLink`, exactly; never replace it with an ATS link. |
-  | `applyMode` | `automatic` or `manual` | `manual`: never submitted automatically (unsupported system, or a board whose terms require it). |
-  | `origin` | `employer_board`, `remote_board`, `pasted_link` | |
-  | `attribution` | `{ name, url }` or null | Remote boards only. Show "via {name}" as a followed link to `url` wherever the posting is shown (Himalayas, Remote OK, We Work Remotely terms). |
-  | `status` | `checking`, `waiting_to_be_checked`, `ranked`, `excluded`, `skipped`, `evaluation_failed` | "Checking", "Waiting to be checked", Ranked tab, Skipped and excluded tab. |
-  | `skipReason` | `unsupported_application_system`, `not_software_role`, `violated_rule`, `uncovered_mandatory_prerequisite`, `weak_core_match`, `no_core_responsibilities`, `technology_mismatch` (v1.12.0), or null | `C-SKIP-3`, (none), `C-SKIP-1`, `C-SKIP-2`, `C-JC-SKIP-WEAK` (EPIC-0004; was `C-SKIP-4`), `C-SKIP-4a`, `C-JC-SKIP-TECH`. |
-  | `skipDetail` | string or null | `violated_rule`: the first violated rule in AC order (`location`, `sponsorship`, `pay`, `hours`, `industry`). `uncovered_mandatory_prerequisite`: the requirement text. `unsupported_application_system`: the system name. |
-  | `evaluationFailure` | `not_approved`, `not_configured`, `provider_error`, `invalid_output`, `timed_out`, `no_career_profile`, `posting_unavailable`, or null | Set with status `evaluation_failed`. |
-  | `roleFamily` | `senior_frontend`, `technical_lead`, `fullstack`, `product_engineering`, `people_management`, `other`, or null | People-management roles are never `technical_lead` (AC 4.12). |
-  | `rank` | positive int or null | Only for `ranked`. |
-  | `unverifiedLabels` | rule names | "Unverified: {rule}" labels. Never includes a not-applicable sponsorship. |
-  | `match` | `{ coveredCount, totalCount }` or null | Row coverage. |
-  | `discoveredAt` | ISO datetime | |
-- **Errors:** `400`, `401`.
+**Query parameters.** Strict: any other parameter is `400 bad_request` (`page`, `offset`, `sort`, `family`, `q`, ...). Each parameter may appear at most once; a repeated parameter (`families=a&families=b`, `limit=1&limit=2`) is `400`.
+
+| Name | Type | Default | Rules |
+|---|---|---|---|
+| `tab` | `ranked` \| `skipped` \| `all` | `all` | Exact lower-case value; anything else is `400`. `ranked`: status `ranked`. `skipped`: statuses `excluded` and `skipped`. `all`: every status. (The web's own default tab is Ranked; the API default stays `all`, D8-19.) |
+| `limit` | integer text | `25` | Canonical positive integer 1 to 100: matches `^[1-9][0-9]{0,2}$` and is at most 100. `0`, `101`, `-1`, `2.5`, `25.0`, `1e2`, `025`, `+5`, ` 5`, `ten`, empty: `400`. May change between pages. |
+| `families` | comma-separated role family keys | none | One parameter, comma-separated, no spaces: `families=backend,mobile`. Each item must be an exact key of `roleFamilySchema` (case-sensitive). An empty item (`backend,`, `,backend`, `backend,,mobile`), a space (`backend, mobile`) or an unknown key is `400`. A repeated key counts once. `families=` (empty value) means no family filter. Order does not matter. |
+| `keyword` | string | none | Trimmed of leading and trailing whitespace. Empty or whitespace-only means no keyword. Longer than 100 UTF-16 code units after trimming (JavaScript `.length`, the unit `maxlength` counts) is `400`; exactly 100 is accepted. v1.12.1: a keyword containing a C0 control character other than whitespace (U+0000 to U+0008, U+000E to U+001F) or DEL (U+007F), anywhere including the trimmed ends, is `400`. Tab, line feed, vertical tab, form feed and carriage return are whitespace (trimmed, and one space inside). Schema: `postingKeywordSchema`. |
+| `cursor` | string | none | The `nextCursor` of the previous page, unchanged. 1 to 1,024 characters; `cursor=` (empty) or longer is `400`. Valid only with the same `tab` and the same normalised filter (see "Cursor"). |
+
+**Success:** `200`, `JobPostingsResponse`:
+
+```json
+{
+  "postings": [JobPostingSummary, ...],
+  "waitingToBeCheckedCount": 2,
+  "nextCursor": "eyJ2IjoxLCJiIjoi...In0.mJ3k...Q",
+  "totalCount": 1204
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `postings` | `JobPostingSummary[]`, at most `limit` | One page, in the tab's order (below). Fields are exactly the pre-slice-8 summary fields; only `roleFamily` gains values. |
+| `nextCursor` | non-empty string or `null` | Opaque. Pass it back as `cursor` to get the next page. `null` on the last page, including when the matching postings fit on one page or there are none. Never parse it. |
+| `totalCount` | non-negative int | Exact number of postings matching the tab and the Posting filter at the moment this page was served. Not capped, never an estimate. The same on every page while the data does not change. Use an unfiltered `tab=all&limit=1` request to ask "does any posting exist at all" (first-run check). |
+| `waitingToBeCheckedCount` | non-negative int | Every posting with status `waiting_to_be_checked`, whatever the tab, filter or cursor (`C-LINK-11`). |
+| `criteriaEmptyState` | boolean | v1.13.0 (EPIC-0004 AC 6.3). Computed over all postings; ignores the tab, the Posting filter and the cursor. See the EPIC-0004 handoff. |
+
+**Order.**
+
+- `ranked`: the Role Preference order `rankPostings` gives, the same order submission and the Activation Gate samples use: tier (senior frontend and hands-on technical lead; then fullstack and product engineering; then backend, mobile, DevOps and platform, people management, other), then Match coverage (covered / total, highest first; no Match or a zero total counts as 0), then employer-board postings before remote-board and pasted ones, then earlier `discoveredAt` (to the millisecond), then `id` ascending.
+- `skipped` and `all`: newest `discoveredAt` first, then `id` ascending.
+- The concatenation of all pages is the order of one unpaged list.
+
+**`rank`.** A posting's 1-based position among **all** ranked postings in the order above, computed when the page is served. It is the submission order. The tab, the family filter and the keyword never renumber it, so a filtered Ranked list shows gaps (ranks 1, 4, 9) and the same posting has the same rank in every view and in `GET /v1/job-postings/{id}`. A ranked posting on the All tab carries its rank; non-ranked postings carry `rank: null`. Under a filter on the Ranked tab, ranks strictly increase down the list for stable data.
+
+**Posting filter.** The tab, `families` and `keyword` are ANDed.
+
+- `families`: any-of on the stored `roleFamily`. A posting with `roleFamily: null` (checking, waiting, evaluation failed, or skipped by a pre-filter) never matches a family filter, and is listed when no family filter is set.
+- `keyword`: case-, accent- and whitespace-insensitive substring of the **title only** (never company or description). Both sides are folded the way the classifier folds (`foldForKeywords`: Unicode NFKD, marks removed, Unicode dashes as `-`, runs of whitespace as one space, lower case, dotted initialisms undotted). `developpeur`, `Développeur` and `DÉVELOPPEUR` all match "Développeur Frontend Senior"; `lead   engineer` matches "Lead Engineer"; `front` matches "Senior Front-End Engineer". `%`, `_` and `\` are ordinary characters: `100%` matches "100% Remote Frontend Engineer" and not "100 Remote Engineers". A posting with a null or empty title never matches a keyword.
+
+**Cursor.**
+
+- Keyset, not offset: the cursor marks the position after the last row of the page (that row's sort key), so later pages are "rows that sort after this one and match now".
+- Bound to the tab and the **normalised** filter: the family set (deduplicated, order ignored) and the **folded** keyword. So `families=mobile,backend` and `families=backend,mobile,backend` share cursors, and so do `keyword=react`, `keyword=  react  `, `keyword=REACT` and `keyword=Réact`. Any other tab, family set or keyword (including dropping or adding the filter, or `reac` for `react`) is `400 bad_request`; it is never silently restarted (D8-7). `limit` is not bound.
+- Tamper-evident: an HMAC-SHA-256 over the payload, keyed by a key derived (HKDF, own label) from a server secret. A cursor the server did not issue, a truncated or edited cursor (any single character), a forged payload naming another tab or position, an empty `cursor=` or one over 1,024 characters is `400 bad_request`, never a `500`, never postings from another tab or in another order. Cursors stay valid across an api restart; they do not expire. A cursor is not a credential: it works only with a session.
+- The client must treat a `400` on a "Load more" request as "restart this view from page 1" (design addendum, failure flow step 4).
+
+**Consistency between pages (D8-3).** Guaranteed:
+
+1. Stable data: following `nextCursor` to the end returns every matching posting exactly once, for every tab, every `limit` 1 to 100 and every filter, and the number of postings returned equals `totalCount`.
+2. A posting whose sort key did not change and that still matches appears at most once across loaded pages and is not skipped, even if its status changed (for example `checking` to `ranked` on the All tab).
+3. A posting that leaves the tab or stops matching is not returned by later pages.
+4. A new or newly matching posting that sorts after the cursor appears in a later page in its place.
+
+Not guaranteed:
+
+5. A new or newly matching posting that sorts before the cursor is not shown in later pages; it appears on reload. On Skipped and All every newly discovered posting is newest, so it always lands before the cursor.
+6. `rank` values across loaded pages stay continuous when the ranking changed between loads: a ranked posting arriving before the cursor shifts later ranks up by one; one leaving shifts them down by one. Rows themselves follow 1 to 4.
+7. `totalCount` reflects the moment each page was served, so it can change between pages.
+
+The client should still drop a repeated `id` (8W.9) as a backstop.
+
+**Errors.**
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `bad_request` | Unknown or repeated parameter; bad `tab`, `limit`, `families` or `keyword` (including a control character in `keyword`, v1.12.1); any cursor the server did not issue for exactly this tab and normalised filter. Body: `{ "error": { "code": "bad_request", "message": "The request is not valid." } }`, no postings. |
+| 401 | `unauthenticated` | No session cookie. |
+| 401 | `session_expired` | A session the server no longer holds. |
+
+**Notes.**
+
+- Side effects: none. Listing never changes any posting's status, skip reason, Eligibility, Match, role family or rank, and never changes what or when the assistant submits (8F.9).
+- Cost: each request runs one page query, one exact count, and one window over the ranked postings for global ranks. At single-Candidate volume (tens of thousands of rows) this is milliseconds; indexes `job_posting_newest_idx` and `job_posting_status_newest_idx` serve the newest-first tabs. The keyword is a `strpos` over a stored folded title, so no keyword can produce a pattern scan or a different plan; PF-53's budget (a wildcard-only keyword takes at most twice the time of `zzzz`) is kept and tested.
+- No rate limit beyond the global session guard.
+- The 500-row cap of v1.4.0 is gone.
+
+**Role families (`roleFamilySchema`, display order and labels, PRD 8R.7):**
+
+| Key | Label | Tier |
+|---|---|---|
+| `senior_frontend` | Senior frontend | 1 |
+| `technical_lead` | Hands-on technical lead | 1 |
+| `fullstack` | Fullstack | 2 |
+| `product_engineering` | Product engineering | 2 |
+| `backend` | Backend | 3 (v1.12.0) |
+| `mobile` | Mobile | 3 (v1.12.0) |
+| `devops_platform` | DevOps and platform | 3 (v1.12.0) |
+| `people_management` | People management | 3 |
+| `other` | Other | 3 |
+
+The classifier keeps its first five rules and their order; `mobile`, `backend` and `devops_platform` are decided after them from the title only, so React Native titles stay `senior_frontend` (D8-11). Stored `other` rows were relabelled by migration 0011 with no rank change.
+
+**`JobPostingSummary`** (`jobPostingSummarySchema`), unchanged apart from `roleFamily`:
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | uuid | |
+| `title`, `company` | string or null | null for a pasted link the backend could not read |
+| `applicationUrl`, `requisitionId` | string | The requisition key (AC 3.2). |
+| `applicationSystem` | string | `Greenhouse`, `Lever`, `Ashby`, or a detected name. `C-SKIP-3` `{system}`. |
+| `applyUrl` | url | Where "Apply" starts. For Himalayas this is the API's `applicationLink`. |
+| `applyMode` | `automatic` or `manual` | |
+| `origin` | `employer_board`, `remote_board`, `pasted_link` | |
+| `attribution` | `{ name, url }` or null | Remote boards only; show "via {name}" as a followed link. |
+| `status` | `checking`, `waiting_to_be_checked`, `ranked`, `excluded`, `skipped`, `evaluation_failed` | |
+| `skipReason` | `unsupported_application_system`, `not_software_role`, `violated_rule`, `uncovered_mandatory_prerequisite`, `weak_core_match`, `no_core_responsibilities`, `technology_mismatch` (v1.13.0), or null | |
+| `skipDetail` | string or null | |
+| `evaluationFailure` | `not_approved`, `not_configured`, `provider_error`, `invalid_output`, `timed_out`, `no_career_profile`, `posting_unavailable`, or null | |
+| `roleFamily` | one of the nine keys above, or null | v1.12.0 adds `backend`, `mobile`, `devops_platform`. Exhaustive maps over it must add them. |
+| `rank` | positive int or null | Global rank (above). |
+| `unverifiedLabels` | rule names | |
+| `match` | `{ coveredCount, totalCount }` or null | |
+| `discoveredAt` | ISO datetime | |
+
+**Examples.**
+
+- First Ranked page, filtered: `GET /v1/job-postings?tab=ranked&families=backend,mobile&keyword=react` (25 rows).
+- Next page: `GET /v1/job-postings?tab=ranked&families=backend,mobile&keyword=react&cursor=<nextCursor>`.
+- First-run check: `GET /v1/job-postings?tab=all&limit=1`, read `totalCount`.
 
 #### `GET /v1/job-postings/{id}`
 
 - **Auth required:** yes. A malformed or unknown id is `404 not_found`.
-- **Success:** `200`, `JobPostingDetail`: every summary field, plus:
+- **Success:** `200`, `JobPostingDetail`: every summary field (v1.12.0: `rank` is the same global rank as in the list), plus:
   - `postingText`: the stored posting text (untrusted; render as text, never HTML).
   - `employmentType`: `direct`, `employer_of_record`, `contract`, or null (AC 4.8).
   - `eligibility`: null until evaluated, else `{ arrangement: "remote"|"relocation"|"onsite", relocationCountry, rules, normalizedMonthlyMaxUsd, fxRateDate, evaluatedAt }`. `rules` is always five entries in the order location, sponsorship, pay, hours, industry: `{ rule, result: "met"|"unverified"|"violated"|"not_applicable", quote }`. `quote` null means "The posting doesn't say." Sponsorship on a remote posting is `not_applicable` with `quote: null` (`C-ELIG-1`). `normalizedMonthlyMaxUsd` is a 2-decimal string such as `"2000.27"` ("Normalized: USD 2,000.27 per month gross"), or null when pay is undisclosed or in a currency the rate table lacks. `fxRateDate` is the rate table's date for non-USD pay.
@@ -627,13 +723,21 @@ Manual Outcomes (`records.ts`)
 - `GET /v1/applications/{id}/outcomes` -> `{ outcomes: Outcome[] }`, oldest first. `POST` `{ type }` -> `201 Outcome`. `PATCH /v1/outcomes/{id}` `{ type }` -> `200 Outcome`: only the type changes and `excerpt` is kept. `type`: `confirmation`, `rejection`, `interview_invitation`, `request_for_action`. `source` is always `candidate` ("Recorded by you"). **Errors:** `400`, `401`, `403`, `404`, `409 application_state_conflict` (details deleted).
 
 Deleting detailed records (AC 10.3, 10.4)
-- `POST /v1/applications/delete-details` `{ applicationIds: uuid[1..100] }` -> `200 { deletedCount }`. This deletes the Tailored Documents (and their files), the stored form read, Outcomes, notification rows and submission events, and clears the detailed fields. Already-deleted Applications are not counted, so it is idempotent. **Errors:** `400`, `401`, `403`, `404` (any unknown ID; nothing deleted), `409 application_state_conflict` (an attempt in flight; nothing deleted).
+- `POST /v1/applications/delete-details` `{ applicationIds: uuid[1..100] }` -> `200 { deletedCount }`. This deletes the Tailored Documents (and their files), the stored form read, Outcomes, notification rows and submission events, and clears the detailed fields. Already-deleted Applications are not counted, so it is idempotent. **Errors:** `400`, `401`, `403`, `404` (any unknown ID; nothing deleted), `409 application_state_conflict` (an attempt in flight, or documents being generated; nothing deleted).
 - The Application row stays as the minimal record and keeps blocking a second Application for the requisition. `ApplicationSummary.detailsDeletedAt` (optional, nullable) is set; `documents` is empty and `roleTitle` is null. A deleted Application can't be generated, submitted or given Outcomes (`409`).
 - `GET /v1/minimal-records` -> `{ records: [{ applicationId, company, applicationUrl, requisitionId, createdAt, detailsDeletedAt, finalStatus }] }`. `finalStatus`: the latest Outcome type, else the submission state, else the documents state, captured at deletion.
 - `DELETE /v1/minimal-records/{id}` -> `204`: removes the record so the requisition can be found again (C-CONFIRM-13). **Errors:** `401`, `403`, `404`, `409` (details not deleted).
 
 Form answers (CR5E-01)
 - `FormAnswer.manualOnly?: true` marks a missing row that no Approved Answer can fill (a work question read from the page). Offer only the Manual Application path for it.
+### Slice 8: Job Postings paging, Posting filter, role families (v1.12.0)
+
+- `GET /v1/job-postings` gains `limit`, `cursor`, `families`, `keyword` and returns `nextCursor` and `totalCount`; the 500-row cap is gone. Full contract in the slice 3 section above.
+- `roleFamilySchema` gains `backend`, `mobile`, `devops_platform` (last tier). `GET /v1/job-postings/{id}` and `POST /v1/job-postings/links` carry them too.
+- Backend-only, no contract change: the pre-filter skips sales, pre-sales, support, customer success, customer, solutions and field (applications) engineer titles with `not_software_role`, and matches "hr" and "human resources" as whole words (saved only by "engineer" or "developer"). It runs only when a posting is first stored; stored postings keep their status.
+- Migration `0011-postings-paging-filter`: adds `job_posting.title_folded`, keyset indexes, and relabels stored `other` rows to the new families (no AI, no status or rank change, idempotent).
+- No new `ApiErrorCode`.
+
 ## Sign-in page query contract
 
 The backend sends the browser to `/sign-in` with these parameters (schema `signInPageQuerySchema`). The web app adds `reason=expired` itself.
@@ -680,4 +784,6 @@ This closes the two contract gaps in `design-spec.r1.md` F0: the start URL and h
 | v1.9.0 | 2026-10-20 | Slice 5 security repair. New error code `gate_passed` (409) on `POST /v1/applications/{id}/sample` after the gate (SEC-507, F-QA5B-01); exhaustive maps over `ApiErrorCode` must add it. No endpoint or field change. Behaviour without contract change: a Submission is Confirmed only on evidence from the page after the click that is on the application host, has no form or field error left, and was not on the page before the click; an application ID needs at least one digit (SEC-501, SEC-502). Only the worker runs crash recovery (SEC-508), and one browser session runs at a time (SEC-503). |
 | v1.10.0 | 2026-10-20 | Slice 6. Added `GET /v1/notifications/status` (`notificationStatusSchema`, `NOTIFICATION_STATUS_PATH`) for `C-NOTIFY-1`, closing the design-spec r4 contract gap for the latest notification failure. No error-code change; additive. Behaviour without contract change: marking an Uncertain Submission confirmed now queues the success email (E1 "Marked confirmed by you"); an Uncertain Submission never gets its own email. |
 | v1.11.0 | 2026-10-21 | Slice 7. Added `GET /v1/controls`, `PUT /v1/controls/global-pause`, `PUT /v1/controls/ceiling` (validation refusals are a `200` `result: "refused"` with the C-VAL-COST text), manual Outcomes (`GET`/`POST /v1/applications/{id}/outcomes`, `PATCH /v1/outcomes/{id}`) and deletion (`POST /v1/applications/delete-details`, `GET /v1/minimal-records`, `DELETE /v1/minimal-records/{id}`). Additive only, no exhaustive web map changes needed: optional `ApplicationSummary.detailsDeletedAt`, `FormAnswer.manualOnly`, `NotificationStatus.costPauseEmailFailedAt`; `ResumeDrafting.failureReason` gains `cost_paused`. No new `ApiErrorCode`. A pause during document generation returns the Application to `documents_ready` or `prepared` instead of a failure. |
-| v1.12.0 | 2026-10-21 | EPIC-0004 Job criteria. Added `GET`/`PUT /v1/candidate-settings/job-criteria` (`JOB_CRITERIA_PATH`, `jobCriteriaRequestSchema`, `jobCriteriaResponseSchema`) and optional `fieldErrors` on `bad_request` from that PUT. `skipReason` gains `technology_mismatch`. `JobPostingSummary.match` gains `thresholdPercent`; summaries gain `technologiesNotChecked`; the detail gains `technologies`; `JobPostingsResponse` gains `criteriaEmptyState`. Shared alias table and `normaliseTechnologyName` exported. No new `ApiErrorCode`. Full handoff: `epics/active/EPIC-0004-settings-job-criteria/api-contract.md`. |
+| v1.12.0 | 2026-10-21 | Slice 8. `GET /v1/job-postings`: keyset paging (`limit` 1 to 100, default 25; opaque HMAC-protected `cursor` bound to tab and normalised filter), Posting filter (`families` comma list, any-of; `keyword` trimmed, at most 100, folded substring of the title, wildcards literal), response gains required `nextCursor` and `totalCount`; the 500-row cap is removed. Ranks stay global. `roleFamilySchema` gains `backend`, `mobile`, `devops_platform` (last tier), so exhaustive maps over `roleFamily` must add them; `jobPostingsResponseSchema` is strict, so test fakes must send the two new fields. A client still sending only `tab` now gets the first 25 rows. No new `ApiErrorCode`. Pre-filter skips customer-facing engineer titles for new postings; migration 0011 relabels stored `other` rows. |
+| v1.12.1 | 2026-10-21 | Slice 8 repair F-QA8-01. `keyword` refuses C0 control characters other than whitespace (U+0000 to U+0008, U+000E to U+001F) and DEL with `400 bad_request`; a NUL used to reach Postgres and return `500 internal_error`. Whitespace controls are unchanged. New export `postingKeywordSchema` (the keyword rule alone, for client-side URL validation). No other parameter changes: `tab`, `limit`, `families` and `cursor` already refused control characters. No new `ApiErrorCode`. |
+| v1.13.0 | 2026-10-21 | EPIC-0004 Job criteria (developed as v1.12.0 in parallel with slice 8; renumbered at the merge, migration `0012-job-criteria`). Added `GET`/`PUT /v1/candidate-settings/job-criteria` (`JOB_CRITERIA_PATH`, `jobCriteriaRequestSchema`, `jobCriteriaResponseSchema`) and optional `fieldErrors` on `bad_request` from that PUT. `skipReason` gains `technology_mismatch`. `JobPostingSummary.match` gains `thresholdPercent`; summaries gain `technologiesNotChecked`; the detail gains `technologies`; `JobPostingsResponse` gains `criteriaEmptyState`. Shared alias table and `normaliseTechnologyName` exported. No new `ApiErrorCode`. Full handoff: `epics/active/EPIC-0004-settings-job-criteria/api-contract.md`. |

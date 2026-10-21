@@ -14,13 +14,13 @@ import { OutboundRecorder } from "./support/fake-anthropic.js"
 
 /**
  * migration-and-compatibility.feature against fresh databases migrated to
- * 0010, seeded, then migrated to 0011. The 0004 column is numeric(4,3) with
+ * 0011, seeded, then migrated to 0012. The 0004 column is numeric(4,3) with
  * check (0, 1], so the out-of-range Gherkin values are written after widening
  * the column and dropping the check (architecture "Storage").
  */
-const before0011 = Object.fromEntries(Object.entries(migrations).filter(([name]) => name < "0011"))
+const before0012 = Object.fromEntries(Object.entries(migrations).filter(([name]) => name < "0012"))
 const opened: { name: string; db: Kysely<unknown> }[] = []
-/** QA-05: records every non-loopback request made while 0011 runs. */
+/** QA-05: records every non-loopback request made while 0012 runs. */
 const network = setupServer()
 const outbound = new OutboundRecorder(network)
 beforeAll(() => network.listen())
@@ -38,7 +38,7 @@ async function freshDatabase(): Promise<Kysely<unknown>> {
   url.pathname = `/${name}`
   const db = createDatabase(url.toString()) as unknown as Kysely<unknown>
   opened.push({ name, db })
-  const { error } = await new Migrator({ db, provider: { getMigrations: async () => before0011 } }).migrateToLatest()
+  const { error } = await new Migrator({ db, provider: { getMigrations: async () => before0012 } }).migrateToLatest()
   if (error) throw error
   return db
 }
@@ -53,13 +53,13 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 
-/** Runs 0011, returning its result and the JSON migration log line. */
+/** Runs 0012, returning its result and the JSON migration log line. */
 async function migrate(db: Kysely<unknown>): Promise<{ error: unknown; log: Record<string, unknown> | null }> {
   const lines: string[] = []
   const write = process.stdout.write.bind(process.stdout)
   vi.spyOn(process.stdout, "write").mockImplementation((chunk: string | Uint8Array, ...rest: unknown[]) => {
     const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString()
-    if (text.includes('"migration":"0011-job-criteria"')) {
+    if (text.includes('"migration":"0012-job-criteria"')) {
       lines.push(text)
       return true
     }
@@ -108,14 +108,14 @@ async function criteria(db: Kysely<unknown>) {
   return rows
 }
 
-describe("migration 0011-job-criteria (migration-and-compatibility.feature)", () => {
+describe("migration 0012-job-criteria (migration-and-compatibility.feature)", () => {
   it("@ac-7.1 copies 0.700 as 70 with empty lists and logs zero changes", async () => {
     const db = await freshDatabase()
     await Promise.all(Array.from({ length: 200 }, (_, i) => seed(db, i % 2 ? { status: "ranked", covered: 8 } : { status: "skipped", skipReason: "weak_core_match", covered: 5 })))
     const { error, log } = await migrate(db)
     expect(error).toBeUndefined()
     expect(await criteria(db)).toEqual([expect.objectContaining({ min_core_match_percent: 70, frameworks: [], technologies: [], version: 1 })])
-    expect(log).toEqual({ migration: "0011-job-criteria", storedThreshold: "0.700", minCoreMatchPercent: 70, changedPostings: 0 })
+    expect(log).toEqual({ migration: "0012-job-criteria", storedThreshold: "0.700", minCoreMatchPercent: 70, changedPostings: 0 })
   })
 
   it("@ac-7.1 every status and skip reason in a production-shaped snapshot is identical after migration", async () => {
@@ -187,7 +187,7 @@ describe("migration 0011-job-criteria (migration-and-compatibility.feature)", ()
 
   // QA-05: migration-and-compatibility.feature "The migration makes no AI call and no network fetch" and
   // "The migration's re-decision makes no AI call".
-  it.each([["0.700", 0], ["0.655", 1]])("@ac-7.1 @ac-7.4 stored %s: 0011 writes no ai_call or spend row and makes no outbound request (%i re-decided)", async (stored, changed) => {
+  it.each([["0.700", 0], ["0.655", 1]])("@ac-7.1 @ac-7.4 stored %s: 0012 writes no ai_call or spend row and makes no outbound request (%i re-decided)", async (stored, changed) => {
     const db = await freshDatabase()
     await setThreshold(db, stored)
     // 21 of 32 (65.6%) is strong at 0.655 under the old rule and weak at the migrated 66.
@@ -238,11 +238,11 @@ describe("migration 0011-job-criteria (migration-and-compatibility.feature)", ()
 })
 
 /**
- * Repair wave 1 (finding-rollback): the previous image's writes after 0011.
+ * Repair wave 1 (finding-rollback): the previous image's writes after 0012.
  * The SQL mirrors HEAD 14e50c4 `DiscoveryPipeline.storeOnce` and
- * `DiscoveryRepository.recordEvaluation`, which name none of the 0011 columns.
+ * `DiscoveryRepository.recordEvaluation`, which name none of the 0012 columns.
  */
-describe("rollback to the previous image after 0011", () => {
+describe("rollback to the previous image after 0012", () => {
   async function oldImageRecordEvaluation(db: Kysely<unknown>, id: string, covered: number) {
     await sql`insert into match_evidence (job_posting_id, career_profile_version, verdict, weak_reason, covered_count, total_count, threshold, items, evaluated_at)
       values (${id}, 1, 'strong', null, ${covered}, 10, ${"0.700"}, '[]', now())
@@ -267,25 +267,25 @@ describe("rollback to the previous image after 0011", () => {
   it("the previous image's migrator refuses the database; the documented SQL step makes it run, and roll-forward restores the marker", async () => {
     const db = await freshDatabase()
     await migrate(db)
-    const old = new Migrator({ db, provider: { getMigrations: async () => before0011 } })
+    const old = new Migrator({ db, provider: { getMigrations: async () => before0012 } })
     const refused = await old.migrateToLatest()
-    expect(String(refused.error)).toMatch(/previously executed migration 0011-job-criteria is missing/)
+    expect(String(refused.error)).toMatch(/previously executed migration 0012-job-criteria is missing/)
 
     // Rollback step (architecture.r1.md "Rollback"), then the old image's migrate.
-    await sql`delete from kysely_migration where name = '0011-job-criteria'`.execute(db)
+    await sql`delete from kysely_migration where name = '0012-job-criteria'`.execute(db)
     const rolledBack = await old.migrateToLatest()
     expect(rolledBack.error).toBeUndefined()
     expect(rolledBack.results).toEqual([])
 
-    // Roll forward: restore the marker; the new image has nothing pending and does not re-run 0011.
-    await sql`insert into kysely_migration (name, timestamp) values ('0011-job-criteria', now()::text)`.execute(db)
+    // Roll forward: restore the marker; the new image has nothing pending and does not re-run 0012.
+    await sql`insert into kysely_migration (name, timestamp) values ('0012-job-criteria', now()::text)`.execute(db)
     const forward = await new Migrator({ db, provider: { getMigrations: async () => migrations } }).migrateToLatest()
     expect(forward.error).toBeUndefined()
     expect(forward.results).toEqual([])
   })
 })
 
-describe("@ac-7.2 only migration 0011 reads evaluation_setting.match_threshold", () => {
+describe("@ac-7.2 only migration 0012 reads evaluation_setting.match_threshold", () => {
   const src = fileURLToPath(new URL("../src", import.meta.url))
   function files(dir: string): string[] {
     return readdirSync(dir).flatMap((entry) => {
@@ -294,9 +294,9 @@ describe("@ac-7.2 only migration 0011 reads evaluation_setting.match_threshold",
     })
   }
 
-  it("no source file except migrations 0004 (creates it) and 0011 (reads it) names the column", () => {
+  it("no source file except migrations 0004 (creates it) and 0012 (reads it) names the column", () => {
     const naming = files(src).filter((path) => readFileSync(path, "utf8").includes("match_threshold")).map((path) => path.slice(src.length + 1))
-    expect(naming.sort()).toEqual(["db/migrations/0004-discovery.ts", "db/migrations/0011-job-criteria.ts", "db/schema.ts"])
+    expect(naming.sort()).toEqual(["db/migrations/0004-discovery.ts", "db/migrations/0012-job-criteria.ts", "db/schema.ts"])
     // schema.ts names it only in the comment explaining its absence from the type.
     expect(readFileSync(join(src, "db/schema.ts"), "utf8")).not.toMatch(/^\s+match_threshold:/m)
   })

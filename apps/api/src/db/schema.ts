@@ -139,13 +139,13 @@ export interface ControlStateTable {
 export interface EvaluationSettingTable {
   singleton: Generated<boolean>
   // `match_threshold` stays in the database for rollback safety but is left out of this type on purpose
-  // (EPIC-0004 AC 7.2): only migration 0011 reads it, in raw SQL. The minimum core Match is `job_criteria`.
+  // (EPIC-0004 AC 7.2): only migration 0012 reads it, in raw SQL. The minimum core Match is `job_criteria`.
   hours_cutoff: Generated<string>
   hours_time_zone: Generated<string>
   updated_at: Generated<Date>
 }
 
-/** Migration 0011 (EPIC-0004): the Candidate's Job criteria, one row. */
+/** Migration 0012 (EPIC-0004): the Candidate's Job criteria, one row. */
 export interface JobCriteriaTable {
   singleton: Generated<boolean>
   min_core_match_percent: number
@@ -216,8 +216,10 @@ export interface JobPostingTable {
   role_family: string | null
   discovered_at: Date
   evaluated_at: Date | null
-  /** Migration 0011: null = no technology data ("not checked"); [] = checked, none found. */
+  /** Migration 0012: null = no technology data ("not checked"); [] = checked, none found. */
   technologies: ColumnType<StoredTechnology[] | null, string | null | undefined, string | null>
+  /** Slice 8: `foldForKeywords(title)`, written with the title; null when untitled. The title keyword matches against it. */
+  title_folded: Generated<string | null>
 }
 
 export interface EligibilityResultTable {
@@ -245,7 +247,7 @@ export interface MatchEvidenceTable {
   threshold: ColumnType<string, string, string>
   items: ColumnType<StoredMatchItem[], string, string>
   evaluated_at: Date
-  /** Migration 0011 (AC 5.7): the criteria version and canonical technology entries the decision used. */
+  /** Migration 0012 (AC 5.7): the criteria version and canonical technology entries the decision used. */
   criteria_version: number
   criteria_technologies: ColumnType<string[], string[] | undefined, string[]>
 }

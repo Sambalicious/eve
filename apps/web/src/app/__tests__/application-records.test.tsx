@@ -213,6 +213,51 @@ describe("Bulk deletion on /applications (data-retention-and-privacy.feature, F1
   })
 })
 
+describe("Pagination and the 100-ID limit on /applications (CR7-01, F9 step 1: 25 rows per page)", () => {
+  const many = (n: number) =>
+    Array.from({ length: n }, (_, i) => readyApplication({ requisitionId: `R-${1000 + i}`, roleTitle: `Engineer ${i + 1}` }))
+  const deleteRequests = (api: { requests: { path: string; body: unknown }[] }) =>
+    api.requests.filter((r) => r.path === "/v1/applications/delete-details").map((r) => (r.body as { applicationIds: string[] }).applicationIds)
+
+  it("with 101 Applications, select all selects only this page (25) and the delete sends at most 100 IDs and succeeds", async () => {
+    const apps = many(101)
+    const { user, controlsApi } = open("/applications", apps)
+    await user.click(await screen.findByRole("checkbox", { name: "Select all on this page" }))
+    await user.click(await screen.findByRole("button", { name: "Delete detailed records (25)" }))
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete detailed records for 25 Applications?" })
+    await user.click(within(dialog).getByRole("button", { name: "Delete records" }))
+    expect(await findToast("Detailed records deleted for 25 Application(s).")).toBeInTheDocument()
+    const sent = deleteRequests(controlsApi)
+    expect(sent.length).toBeGreaterThan(0)
+    for (const ids of sent) expect(ids.length).toBeLessThanOrEqual(100)
+    expect(sent.flat().sort()).toEqual(apps.slice(0, 25).map((a) => a.id).sort())
+    expect(controlsApi.state.records).toHaveLength(25)
+  }, 20_000)
+
+  it("shows 25 rows per page with page controls; the next page shows the rest and select all covers only it", async () => {
+    const apps = many(30)
+    const { user } = open("/applications", apps)
+    const nav = await screen.findByRole("navigation", { name: "Pagination" })
+    expect(within(nav).getByText("Page 1 of 2")).toBeVisible()
+    expect(within(nav).getByRole("button", { name: "Previous page" })).toBeDisabled()
+    const table = () => screen.getByRole("region", { name: "Applications, scrolls horizontally" })
+    expect(within(table()).getAllByRole("checkbox")).toHaveLength(25)
+    await user.click(within(nav).getByRole("button", { name: "Next page" }))
+    expect(within(nav).getByText("Page 2 of 2")).toBeVisible()
+    expect(within(nav).getByRole("button", { name: "Next page" })).toBeDisabled()
+    expect(within(table()).getAllByRole("checkbox")).toHaveLength(5)
+    expect(within(table()).getByText("Engineer 26 at Acme Payments", { exact: false })).toBeInTheDocument()
+    await user.click(screen.getByRole("checkbox", { name: "Select all on this page" }))
+    expect(await screen.findByRole("button", { name: "Delete detailed records (5)" })).toBeVisible()
+  }, 20_000)
+
+  it("25 or fewer Applications: no page controls", async () => {
+    open("/applications", many(25))
+    await screen.findByRole("checkbox", { name: "Select all on this page" })
+    expect(screen.queryByRole("navigation", { name: "Pagination" })).not.toBeInTheDocument()
+  })
+})
+
 describe("Data and privacy: retention and minimal records (F10 retention step 3)", () => {
   it("shows C-DATA-1, C-DATA-2 and the minimal records table with Clear", async () => {
     const record: MinimalRecord = {

@@ -16,6 +16,7 @@ import {
   outcomeSchema,
   outcomesResponseSchema,
 } from "@eve/contracts"
+import { sql } from "kysely"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { SubmissionRepository } from "../src/submission/submission.repository.js"
@@ -252,5 +253,39 @@ describe("deleting detailed records (data-retention-and-privacy.feature AC 10.3,
     const row = await database.db.selectFrom("application").select(["details_deleted_at", "role_title"]).where("id", "=", id).executeTakeFirstOrThrow()
     expect(row).toEqual({ details_deleted_at: null, role_title: "Senior Frontend Engineer" })
     expect(await database.db.selectFrom("tailored_document").select("id").where("application_id", "=", id).execute()).toHaveLength(2)
+  })
+})
+
+describe("repair wave 1 (slice 07b): recording an Outcome holds against a deletion (CR7-02)", () => {
+  /** Waits until another backend (the api's, another role, so pg_locks not pg_stat_activity) is blocked on a lock. */
+  async function untilLockWait(): Promise<void> {
+    for (let i = 0; i < 200; i++) {
+      const { rows } = await sql<{ n: number }>`select count(*)::int as n from pg_locks where not granted`.execute(database.db)
+      if (rows[0]!.n > 0) return
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+    throw new Error("the Outcome request never waited on the deletion's lock")
+  }
+
+  it("an Outcome recorded while the deletion holds the row is refused with 409 and no outcome row is left on the minimal record", async () => {
+    const { id } = await application()
+    const pending = await database.db.transaction().execute(async (trx) => {
+      // The deletion's first step: the Application row FOR UPDATE.
+      await trx.selectFrom("application").select("id").where("id", "=", id).forUpdate().execute()
+      const request = record(id, "rejection").then((response) => response)
+      await untilLockWait()
+      await trx.updateTable("application").set({ details_deleted_at: new Date(), role_title: null, final_status: "documents_ready" }).where("id", "=", id).execute()
+      return { request }
+    })
+    const response = await pending.request
+    expect(response.status).toBe(409)
+    expect(response.body).toMatchObject({ error: { code: "application_state_conflict" } })
+    expect(await database.db.selectFrom("outcome").select("id").where("application_id", "=", id).execute()).toEqual([])
+  })
+
+  it("an Outcome on an already-deleted record is 409", async () => {
+    const { id } = await application()
+    await deleteDetails([id]).expect(200)
+    expect((await record(id, "rejection").expect(409)).body).toMatchObject({ error: { code: "application_state_conflict" } })
   })
 })

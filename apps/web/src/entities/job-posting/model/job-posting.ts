@@ -35,6 +35,9 @@ export type RoleFamily =
   | "technical_lead"
   | "fullstack"
   | "product_engineering"
+  | "backend"
+  | "mobile"
+  | "devops_platform"
   | "people_management"
   | "other"
 
@@ -73,11 +76,56 @@ export interface JobPosting {
   readonly discoveredAt: string
 }
 
-export interface JobPostingList {
+/** One page of `GET /v1/job-postings` (v1.12.0). */
+export interface JobPostingPage {
   readonly postings: readonly JobPosting[]
   readonly waitingToBeCheckedCount: number
+  /** Opaque; null on the last page. Never parsed, never put in the URL. */
+  readonly nextCursor: string | null
+  /** Postings matching the tab and the Posting filter when this page was served. */
+  readonly totalCount: number
   /** AC 6.3: the Ranked tab is empty because of the Job criteria. Same value on every tab. */
   readonly criteriaEmptyState: boolean
+}
+
+/** Role families in Role Preference display order (PRD 8R.7, C-FAMILY-1). */
+export const ROLE_FAMILIES = [
+  "senior_frontend",
+  "technical_lead",
+  "fullstack",
+  "product_engineering",
+  "backend",
+  "mobile",
+  "devops_platform",
+  "people_management",
+  "other",
+] as const satisfies readonly RoleFamily[]
+
+/** The on-screen Posting filter. Families in ROLE_FAMILIES order; keyword trimmed, null when blank. */
+export interface PostingFilter {
+  readonly families: readonly RoleFamily[]
+  readonly keyword: string | null
+}
+
+export function isPostingFilterActive(filter: PostingFilter): boolean {
+  return filter.families.length > 0 || filter.keyword !== null
+}
+
+/**
+ * Rows of every loaded page, in order, each id once (8W.9). A repeat on a
+ * later page keeps its first position.
+ */
+export function loadedPostings(pages: readonly JobPostingPage[]): JobPosting[] {
+  const seen = new Set<string>()
+  const rows: JobPosting[] = []
+  for (const page of pages) {
+    for (const posting of page.postings) {
+      if (seen.has(posting.id)) continue
+      seen.add(posting.id)
+      rows.push(posting)
+    }
+  }
+  return rows
 }
 
 /** One verified technology the posting mentions (AC 4.4). */
