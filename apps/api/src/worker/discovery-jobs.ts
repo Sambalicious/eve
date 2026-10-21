@@ -1,11 +1,18 @@
 import { Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common"
 
 import { DiscoveryPipeline, DISCOVERY_TIME_ZONE } from "../discovery/discovery-pipeline.js"
+import { DiscoveryRepository } from "../discovery/discovery.repository.js"
 import { PostingEvaluator } from "../discovery/posting-evaluator.js"
+import { SpendLedger } from "../spend/spend-ledger.js"
 import { JobQueue } from "./job-queue.js"
 
 export const DISCOVERY_DAILY_QUEUE = "discovery.daily"
 export const EVALUATE_POSTING_QUEUE = "evaluate.posting"
+export const SPEND_TICK_QUEUE = "spend.tick"
+/** Every minute: the 00:00 WAT cost-pause rollover and releasing postings saved during a cost pause. */
+export const SPEND_TICK_CRON = "* * * * *"
+/** Postings released per tick; each still reserves its own cost, so the ceiling holds. */
+const WAITING_BATCH = 50
 /** 08:00 every day, Africa/Lagos (AC 3.1). */
 export const DISCOVERY_CRON = "0 8 * * *"
 
@@ -23,7 +30,9 @@ export class DiscoveryJobs implements OnApplicationBootstrap {
   constructor(
     private readonly queue: JobQueue,
     private readonly pipeline: DiscoveryPipeline,
-    private readonly evaluator: PostingEvaluator
+    private readonly evaluator: PostingEvaluator,
+    private readonly ledger: SpendLedger,
+    private readonly repository: DiscoveryRepository
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -37,6 +46,26 @@ export class DiscoveryJobs implements OnApplicationBootstrap {
     await boss.work<{ postingId: string }>(EVALUATE_POSTING_QUEUE, async (jobs) => {
       for (const job of jobs) await this.evaluator.evaluate(job.data.postingId)
     })
+    await boss.createQueue(SPEND_TICK_QUEUE, { policy: "singleton", retryLimit: 0 })
+    await boss.schedule(SPEND_TICK_QUEUE, SPEND_TICK_CRON, null, { tz: DISCOVERY_TIME_ZONE })
+    await boss.work(SPEND_TICK_QUEUE, { batchSize: 1 }, async () => {
+      await this.spendTick()
+    })
+  }
+
+  /**
+   * r2: the cost pause clears at 00:00 WAT on the 1st. r4: once it is off
+   * (rollover or a raised ceiling), postings saved during the pause are
+   * evaluated, each through its own reservation, so evaluating them can pause
+   * paid automation again before the month goes over its ceiling.
+   */
+  async spendTick(): Promise<number> {
+    if (await this.ledger.rollover()) this.logger.log("Cost pause cleared: a new month started")
+    const control = await this.repository.readControl()
+    if (control.cost_paused) return 0
+    const ids = await this.repository.waitingIds(WAITING_BATCH)
+    for (const postingId of ids) await this.queue.boss.send(EVALUATE_POSTING_QUEUE, { postingId }, { singletonKey: postingId })
+    return ids.length
   }
 
   async runDiscovery(): Promise<void> {

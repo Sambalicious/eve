@@ -1,5 +1,6 @@
 import * as React from "react"
 import { AppSidebar, AppSidebarSkeleton } from "./app-sidebar"
+import { AutomationBanner } from "./automation-banner"
 import { SiteHeader } from "./site-header"
 import { useSidebarConfig } from "@/shared/lib/use-sidebar-config"
 import { SidebarInset, SidebarProvider } from "@/shared/ui/sidebar"
@@ -13,10 +14,13 @@ interface AppShellProps {
 
 function ShellFrame({
   sidebar: Sidebar,
+  banner,
   heading,
   children,
 }: {
   sidebar: typeof AppSidebar
+  /** Under the header: the automation banner in the real shell; none in the skeleton. */
+  banner?: React.ReactNode
   heading: React.ReactNode
   children: React.ReactNode
 }) {
@@ -44,6 +48,7 @@ function ShellFrame({
       {config.side === "left" && sidebar}
       <SidebarInset>
         <SiteHeader />
+        {banner}
         <div className="flex flex-1 flex-col">
           <div className="@container/main flex flex-1 flex-col gap-2">
             <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-5 pt-6 pb-12 md:gap-7 md:pt-10 md:pb-16">
@@ -79,6 +84,7 @@ export function AppShell({ children, title, description }: AppShellProps) {
   return (
     <ShellFrame
       sidebar={AppSidebar}
+      banner={<AutomationBanner />}
       heading={title && <PageHeading title={title} description={description} />}
     >
       {children}
@@ -91,7 +97,7 @@ interface AppShellSkeletonProps {
   /** The page's static title. Omit for a page whose title comes from its data. */
   title?: string
   description?: string
-  /** For a data title: whether the page shows a description line under it. */
+  /** For a data title: the width of its placeholder bar. */
   titleWidth?: string
 }
 

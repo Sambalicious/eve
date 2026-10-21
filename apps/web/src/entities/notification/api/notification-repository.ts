@@ -9,7 +9,20 @@ export async function fetchNotificationStatus(): Promise<NotificationStatus> {
 }
 
 function toNotificationStatus(body: NotificationStatusResponse): NotificationStatus {
-  return { senderConfigured: body.senderConfigured, pendingCount: body.pendingCount, latestFailure: body.latestFailure && toFailure(body.latestFailure) }
+  return { senderConfigured: body.senderConfigured, pendingCount: body.pendingCount, latestFailure: latestOf(body) }
+}
+
+/**
+ * C-NOTIFY-1 shows only the latest failure. v1.11.0 reports a failed cost-pause
+ * email (E4) in its own field, which links to `/settings#cost`; the newer of the two wins.
+ */
+function latestOf(body: NotificationStatusResponse): NotificationFailure | null {
+  const other = body.latestFailure && toFailure(body.latestFailure)
+  const costPause: NotificationFailure | null = body.costPauseEmailFailedAt
+    ? { failedAt: body.costPauseEmailFailedAt, emailType: "cost_pause", targetPath: "/settings#cost" }
+    : null
+  if (!other || !costPause) return other ?? costPause
+  return Date.parse(costPause.failedAt) > Date.parse(other.failedAt) ? costPause : other
 }
 
 /** The two Application emails open their Application; the daily summary has no page of its own, so it opens Home (api-contract v1.10.0). */

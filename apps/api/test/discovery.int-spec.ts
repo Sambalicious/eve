@@ -5,6 +5,7 @@ import {
   jobSourcesResponseSchema,
   pasteJobLinkResponseSchema,
 } from "@eve/contracts"
+import { sql } from "kysely"
 import { HttpResponse, http } from "msw"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
@@ -268,6 +269,55 @@ describe("pasted links (AC 3.3)", () => {
     const pasted = pasteJobLinkResponseSchema.parse((await paste(LEVER_URL)).body)
     const detail = jobPostingDetailSchema.parse((await candidate.get(`/v1/job-postings/${pasted.posting.id}`).expect(200)).body)
     expect(detail.status).toBe("ranked")
+  })
+})
+
+describe("slice 7: saved links after a cost pause still obey the ceiling (cost-ceiling.feature @r4)", () => {
+  const seedPosting = async (suffix: string) => {
+    const id = crypto.randomUUID()
+    const url = `https://jobs.lever.co/globex/${suffix}`
+    await database.db
+      .insertInto("job_posting")
+      .values({ id, application_url: url, requisition_id: suffix, apply_url: url, application_system: "lever", apply_mode: "automatic", origin: "pasted_link", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Frontend Engineer", company: "Globex", posting_text: POSTING_TEXT, status: "waiting_to_be_checked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: null, discovered_at: new Date(), evaluated_at: null })
+      .execute()
+    return id
+  }
+
+  it("exactly one of two saved links is checked; the cost pause returns before the month goes over; the other stays saved", async () => {
+    await approveAnthropicAndProfile()
+    await database.db.deleteFrom("notification_outbox").execute()
+    await database.db.deleteFrom("spend_entry").execute()
+    await database.db.deleteFrom("spend_month").execute()
+    const first = await seedPosting("one")
+    const second = await seedPosting("two")
+    anthropic.replyWithObject(STRONG_EXTRACTION)
+    anthropic.replyWithObject(STRONG_EXTRACTION)
+    // Measure one evaluation's reservation, then leave room for exactly one under a USD 60.00 ceiling.
+    expect(await app.get(PostingEvaluator).evaluate(first)).toBe("evaluated")
+    const firstEntry = await database.db.selectFrom("spend_entry").select(["reserved_micros"]).where("category", "=", "ai").executeTakeFirstOrThrow()
+    const estimate = Number(firstEntry.reserved_micros)
+    await database.db.deleteFrom("spend_entry").execute()
+    await database.db.updateTable("job_posting").set({ status: "waiting_to_be_checked", evaluated_at: null }).where("id", "=", first).execute()
+    await database.db.updateTable("spend_month").set({ ceiling_micros: 60_000_000 }).execute()
+    const seed = 60_000_000 - estimate - Math.floor(estimate / 2)
+    await database.db
+      .insertInto("spend_entry")
+      .values({ id: crypto.randomUUID(), month: "2026-10-01", category: "ai", sub_budget: null, purpose: "seed", status: "settled", reserved_micros: seed, actual_micros: seed, application_id: null, attempt_id: null, created_at: new Date(), settled_at: new Date() })
+      .execute()
+    anthropic.reset()
+    // The first check is in flight (its estimate reserved) when the second reserves, as when the queue releases both.
+    anthropic.replyWithObjectWhenReleased(STRONG_EXTRACTION)
+    const firstRun = app.get(PostingEvaluator).evaluate(first)
+    await anthropic.waitForHeld()
+    const secondResult = await app.get(PostingEvaluator).evaluate(second)
+    anthropic.releaseHeld()
+    expect([await firstRun, secondResult]).toEqual(["evaluated", "waiting"])
+    expect(anthropic.requests).toHaveLength(1)
+    const statuses = await database.db.selectFrom("job_posting").select(["id", "status"]).where("id", "in", [first, second]).execute()
+    expect(statuses.find((row) => row.id === second)?.status).toBe("waiting_to_be_checked")
+    expect((await database.db.selectFrom("control_state").select("cost_paused").executeTakeFirstOrThrow()).cost_paused).toBe(true)
+    const total = await database.db.selectFrom("spend_entry").select(sql<string>`sum(coalesce(actual_micros, reserved_micros))`.as("total")).where("status", "!=", "released").executeTakeFirstOrThrow()
+    expect(Number(total.total)).toBeLessThanOrEqual(60_000_000)
   })
 })
 

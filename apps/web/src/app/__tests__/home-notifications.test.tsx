@@ -34,6 +34,14 @@ describe("Home: notification send failure (C-NOTIFY-1, design F7.6)", () => {
     expect(within(alert).getByRole("link", { name: "See what wasn't sent" })).toHaveAttribute("href", "/dashboard")
   })
 
+  it("a failed cost-pause email shows C-NOTIFY-1 with 'cost pause', linking to /settings#cost", async () => {
+    server.use(notificationStatusHandler({ costPauseEmailFailedAt: "2026-10-25T11:00:00.000Z" }))
+    openSubmission("/dashboard")
+    const alert = (await screen.findByText(TITLE)).closest('[role="status"]') as HTMLElement
+    expect(alert).toHaveTextContent("The cost pause email from 25 Oct 2026, 12:00 WAT couldn't be sent from your Gmail account. Nothing was resubmitted or changed.")
+    expect(within(alert).getByRole("link", { name: "See what wasn't sent" })).toHaveAttribute("href", "/settings#cost")
+  })
+
   it("no failure (or a later email sent): no alert", async () => {
     server.use(notificationStatusHandler({ latestFailure: null, pendingCount: 3 }))
     openSubmission("/dashboard")

@@ -5,6 +5,7 @@ import {
   Hand,
   ListChecks,
   FileText,
+  History,
   LayoutDashboard,
   MessageSquareText,
   Rss,
@@ -56,6 +57,7 @@ function navGroups(badges: Badges): NavGroup[] {
       label: "Work",
       items: [
         { title: "Job Postings", url: "/postings", icon: BriefcaseBusiness },
+        { title: "Applications", url: "/applications", icon: History },
         { title: "Documents", url: "/documents", icon: FileText },
       ],
     },

@@ -131,6 +131,7 @@ export class DocumentsService implements OnApplicationBootstrap {
   async startGeneration(id: string): Promise<ApplicationSummary> {
     const row = await this.repository.findApplication(id)
     if (!row) throw new ApiException("not_found")
+    if (row.details_deleted_at !== null) throw new ApiException("application_state_conflict")
     const contact = await this.repository.readContact()
     if (contact.full_name.trim() === "") throw new ApiException("contact_details_missing")
     if (!(await this.repository.startGenerating(id, this.clock.now()))) {
@@ -174,7 +175,15 @@ export class DocumentsService implements OnApplicationBootstrap {
       maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
       timeoutMs: GENERATION_TIMEOUT_MS,
       applicationId: id,
+      cost: { action: "document generation", haltOnGlobalPause: true },
     })
+    if (!result.ok && (result.failure === "paused" || result.failure === "cost_paused")) {
+      // AC 10.1, 10.2: a pause is not an Anthropic failure and nothing was generated. The Application goes
+      // back to `documents_ready` when its earlier documents are still stored, else to `prepared`, so
+      // "Generate" works again once the pause ends. The dashboard shows the pause from GET /v1/controls.
+      await this.repository.markPaused(id, now())
+      return "failed"
+    }
     if (!result.ok) {
       await this.repository.markFailed(id, result.failure, now())
       return "failed"
@@ -305,6 +314,7 @@ export function summaryOf(row: Selectable<ApplicationTable>): ApplicationSummary
     coverLetterStatus: row.cover_letter_status,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
+    detailsDeletedAt: row.details_deleted_at?.toISOString() ?? null,
   }
 }
 

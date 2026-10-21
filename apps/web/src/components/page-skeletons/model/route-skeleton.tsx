@@ -4,6 +4,7 @@ import { matchPath } from "react-router-dom"
 import { DashboardSkeleton } from "../ui/dashboard-skeleton"
 import {
   AnswersSkeleton,
+  ApplicationsListSkeleton,
   JobSourcesSkeleton,
   PrivacySkeleton,
   ProfileSkeleton,
@@ -58,6 +59,7 @@ const ROUTES: readonly [pattern: string, skeleton: () => RouteSkeleton][] = [
     }),
   ],
   ["/sources", () => ({ title: "Job Sources", content: container("max-w-[1120px]", <JobSourcesSkeleton />) })],
+  ["/applications", () => ({ title: "Applications", content: container("max-w-[1120px]", <ApplicationsListSkeleton />, "gap-4") })],
   [
     "/applications/:applicationId",
     () => ({

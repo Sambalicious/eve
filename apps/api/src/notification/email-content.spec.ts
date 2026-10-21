@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { type BlockedEmailInput, type ConfirmedEmailInput, type DailySummaryInput, formatWat, renderBlocked, renderConfirmed, renderDailySummary } from "./email-content.js"
+import { type BlockedEmailInput, type ConfirmedEmailInput, type CostPauseEmailInput, type DailySummaryInput, formatWat, renderBlocked, renderConfirmed, renderCostPause, renderDailySummary, untrusted } from "./email-content.js"
 
 const BASE = "https://dashboard.test"
 const ID = "6f1c2a4e-0000-4000-8000-000000000001"
@@ -132,6 +132,8 @@ const summary = (overrides: Partial<DailySummaryInput> = {}): DailySummaryInput 
   skipped: [],
   globalPaused: false,
   costPaused: false,
+  costResumedToday: false,
+  spend: null,
   ...overrides,
 })
 
@@ -183,5 +185,85 @@ describe("E3 daily summary (AC 7.3)", () => {
       "Paid automation is paused for the monthly cost ceiling. It resumes on 1 Nov 2026, or sooner if you raise this month's ceiling."
     )
     expect(renderDailySummary(summary({ globalPaused: true }), BASE).text).toContain("Automation is paused.")
+  })
+})
+
+describe("E3 slice 7 additions", () => {
+  it("has the Spend section with this month's ceiling (CR6-05)", () => {
+    const email = renderDailySummary(summary({ spend: { spentMicros: 23_400_000, ceilingMicros: 50_000_000 } }), BASE)
+    expect(email.text).toContain("Spend\n\nUSD 23.40 of USD 50.00 this month.")
+    expect(renderDailySummary(summary({ spend: { spentMicros: 61_000_000, ceilingMicros: 70_000_000 } }), BASE).text).toContain("USD 61.00 of USD 70.00 this month.")
+  })
+
+  it("says why paid automation resumed on the first summary after an automatic cost resume (C-COST-6)", () => {
+    const email = renderDailySummary(summary({ watDay: "2026-11-01", costResumedToday: true }), BASE)
+    expect(email.text).toContain("A new month started, so paid automation resumed.")
+  })
+})
+
+const costPause = (overrides: Partial<CostPauseEmailInput> = {}): CostPauseEmailInput => ({
+  month: "2026-10-01",
+  spentMicros: 49_800_000,
+  ceilingMicros: 50_000_000,
+  action: "form filling",
+  estimateMicros: 300_000,
+  pausedAt: new Date("2026-10-25T09:00:00Z"),
+  globalPaused: false,
+  ...overrides,
+})
+
+describe("E4 cost ceiling pause (AC 10.2, design-spec r4 E4)", () => {
+  it("has the subject, preheader and body facts", () => {
+    const email = renderCostPause(costPause(), BASE)
+    expect(email.subject).toBe("Paid automation paused: monthly cost ceiling")
+    expect(email.preheader).toBe("Nothing paid runs until 1 Nov 2026, unless you raise this month's ceiling.")
+    expect(email.text).toContain("Paid automation is paused. The next paid action would have taken this month's spend over USD 50.00, so the assistant stopped before running it.")
+    expect(email.text).toContain("Spent this month: USD 49.80\nThis month's ceiling: USD 50.00\nNext paid action: form filling, estimated USD 0.30\nPaused at: 25 Oct 2026, 10:00 WAT")
+    expect(email.text).toContain("What's stopped: every paid action, including discovery, document generation, Eligibility and Match checks, and the browser that fills and submits forms. Nothing is sent to employers while this pause is on.")
+    expect(email.text).toContain("What still works: your dashboard. You can still paste job links. They're saved now, then checked for Eligibility and Match once the pause ends, because checking is a paid AI call.")
+    expect(email.text).toContain("- On its own at 00:00 WAT on 1 Nov 2026, when a new month starts and the ceiling returns to USD 50.00.")
+    expect(email.text).toContain("- Sooner, if you raise this month's ceiling to an amount that leaves room for the next paid action. You can raise it to at most USD 100.00, and the raise lasts until the end of October 2026.")
+    expect(email.text).toContain("Your global pause is off. You don't need to do anything else.")
+    expect(email.text).toContain(`Raise this month's ceiling: ${BASE}/settings#cost`)
+    expect(email.text).toContain(`See this month's spend: ${BASE}/settings#cost`)
+    expect(email.text).toContain("You'll get one email for this pause. The daily summary repeats the status until it ends.")
+  })
+
+  it("omits the next-action line when the backend has no action or estimate", () => {
+    expect(renderCostPause(costPause({ action: null, estimateMicros: null }), BASE).text).not.toContain("Next paid action")
+  })
+
+  it("has the global-pause-on line", () => {
+    expect(renderCostPause(costPause({ globalPaused: true }), BASE).text).toContain(
+      "Your global pause is also on. Ending the cost pause won't resume automation until you also select Resume automation in the dashboard."
+    )
+  })
+
+  it("at the USD 100.00 limit, says it can't be raised and drops the raise link", () => {
+    const email = renderCostPause(costPause({ ceilingMicros: 100_000_000 }), BASE)
+    expect(email.text).toContain("This month's ceiling is already at the USD 100.00 limit, so it can't be raised again.")
+    expect(email.text).not.toContain("Raise this month's ceiling:")
+    expect(email.text).toContain(`See this month's spend: ${BASE}/settings#cost`)
+  })
+
+  it("rolls December into January", () => {
+    expect(renderCostPause(costPause({ month: "2026-12-01", pausedAt: new Date("2026-12-10T09:00:00Z") }), BASE).preheader).toBe("Nothing paid runs until 1 Jan 2027, unless you raise this month's ceiling.")
+  })
+})
+
+describe("employer text in emails (SEC-602)", () => {
+  it("caps a field at 120 characters with an ellipsis", () => {
+    expect(untrusted("a".repeat(200))).toBe(`${"a".repeat(119)}…`)
+  })
+
+  it("defangs URL-like text so mail clients don't autolink it", () => {
+    expect(untrusted("Apply at https://evil.example/x now")).toBe("Apply at https[:]//evil.example/x now")
+    expect(untrusted("www.evil.example")).toBe("www[.]evil.example")
+  })
+
+  it("applies to role, company and the blocked detail in E2", () => {
+    const email = renderBlocked(blocked({ role: "Engineer http://evil.example", company: "Evil Corp", detail: "Field \"Visit https://evil.example\" needs an answer" }), BASE)
+    expect(email.text).not.toMatch(/https?:\/\/evil/)
+    expect(email.subject).not.toMatch(/https?:\/\/evil/)
   })
 })

@@ -1,13 +1,20 @@
-# Source: EPIC-0002 prd.r1.md — User stories 3, 9; Acceptance criteria 7.1–7.7 (with 3.2 for the Privacy page text,
-# 12.4 for Operator deletion) and PM decisions O2, O4, O5, O6, A4, D6; architecture.r1.md UI-API console fields.
-# AC IDs are <section>.<position> in the PRD's acceptance criteria (7.3 = third bullet of section 7).
+# Revision r2 (2026-10-21)
+# Source: EPIC-0002 prd.r2.md — User stories 3, 9; Acceptance criteria 7.1–7.8 (with 3.2 for the Privacy page text,
+# 12.5 and 12.9 for Operator deletion) and PM decisions O2, O5, O6, A4, D6; architecture.r1.md UI-API console fields.
+# AC IDs are <section>.<position> in prd.r2.md's acceptance criteria (7.3 = third bullet of section 7).
+# r2: O4 is obsolete (AC 7.7). Slice 5 is built and slice A carries the owner's gate state over, so the
+#   console shows each Candidate's real gate state from its first release. The r1 scenario
+#   "Activation Gate passed shows "no" before EPIC-0001 slice 5 exists" is replaced.
+# Slice tags name the EPIC-0002 slice that delivers the behaviour: @slice-D spend ceilings and pauses
+#   (EPIC-0001 slice 7, built per Candidate), @slice-E submission and the Activation Gate per Candidate,
+#   @slice-F notification emails per Candidate. Untagged scenarios need slices A to C only.
 # Personas:
 #   Operator:    Ada Okafor,    Google sub "google-sub-ada-0001",     email "ada.okafor@gmail.com"
 #   Candidate:   Kofi Mensah,   Google sub "google-sub-kofi-0101",    email "kofi.mensah@gmail.com"
 #   Candidate:   Wanjiru Kamau, Google sub "google-sub-wanjiru-0102", email "wanjiru.kamau@gmail.com"
 #   Pending:     invite for "kwame.asante@gmail.com", created 2026-10-15
 # Field labels and copy live in design-spec.r1.md. Scenarios assert fields and values, not full UI copy.
-# Rows depending on unbuilt EPIC-0001 slices are split into tagged Examples blocks or tagged scenarios.
+# Rows that need a later EPIC-0002 slice are split into tagged Examples blocks or tagged scenarios.
 
 Feature: Operator console and privacy
   As the Operator
@@ -78,14 +85,40 @@ Feature: Operator console and privacy
       | version 2                  | lapsed                |
       | none                       | never approved        |
 
-  @happy @ac-7.2 @r1
-  Scenario: Activation Gate passed shows "no" before EPIC-0001 slice 5 exists
-    Given EPIC-0001 slice 5 is not built
+  @happy @ac-7.2 @ac-7.7 @ac-1.2 @r2
+  Scenario: The Operator's row shows her real carried-over gate state from the first console release
+    Given before migration Ada's Activation Gate passed at "2026-10-18T16:20:00+01:00"
+    And the multi-Candidate migration has run
+    And Ada is signed in
+    When Ada opens her own row in the Operator console
+    Then the row shows Activation Gate passed "yes" on "2026-10-18"
+
+  @happy @ac-7.2 @ac-7.7 @r2
+  Scenario Outline: Activation Gate passed shows each Candidate's real gate state
+    Given Kofi's Activation Gate is "<gate>"
     And Ada is signed in
     When Ada opens Kofi's row in the Operator console
-    Then the row shows Activation Gate passed "no"
+    Then the row shows Activation Gate passed "<shown>"
 
-  @happy @ac-7.2 @depends-on-epic-0001-slice-5 @depends-on-epic-0001-slice-7 @r1
+    Examples:
+      | gate                                                   | shown              |
+      | pending with existing applications not marked complete | no                 |
+
+    @slice-E
+    Examples: Gate progress needs per-Candidate samples
+      | gate                                                   | shown              |
+      | pending with 4 approved samples                        | no                 |
+      | passed at 2026-10-24T11:05:00+00:00                    | yes, on 2026-10-24 |
+
+  @sad @ac-7.7 @r2
+  Scenario: The console never shows a placeholder "no" for a Candidate whose gate passed
+    Given Ada's Activation Gate passed before migration
+    And the console release is the first one after the multi-Candidate migration
+    When Ada opens the Operator console
+    Then Ada's row does not show Activation Gate passed "no"
+    And the gate passed date shown equals Ada's recorded gate passed time
+
+  @happy @ac-7.2 @slice-D @r1
   Scenario: The console shows gate, pause, spend and this month's counts for a Candidate
     Given Wanjiru passed her Activation Gate on "2026-10-14"
     And no pause applies to Wanjiru
@@ -132,10 +165,18 @@ Feature: Operator console and privacy
       | company name             | Paystack                                       |
       | Tailored Document text   | Dear Paystack hiring team                      |
 
-    @depends-on-epic-0001-slice-5
+    @slice-E
     Examples: Outcome data
       | data kind                | value                                          |
       | Outcome                  | Interview invitation from Paystack             |
+
+  @sad @ac-1.5 @r2
+  Scenario: The Operator's email shows "not recorded yet" until her first sign-in after migration
+    Given the multi-Candidate migration has run
+    And Ada has not signed in since the migration
+    When Ada opens the Operator console with her session from before the migration
+    Then Ada's row shows email "Not recorded yet"
+    And after Ada signs in with verified email "ada.okafor@gmail.com" her row shows "ada.okafor@gmail.com"
 
   @permission @ac-7.3 @r1
   Scenario: Console API responses match a schema with no career-data fields
@@ -166,7 +207,7 @@ Feature: Operator console and privacy
       | Tailored Document      | doc_kofi_0012    |
       | Eligibility result     | elg_kofi_0040    |
 
-    @depends-on-epic-0001-slice-5
+    @slice-E
     Examples: Submission resources
       | resource               | id               |
       | Application            | app_kofi_0005    |
@@ -196,7 +237,7 @@ Feature: Operator console and privacy
       | add the employer board "Moniepoint" to the catalog  | the shared Job Source catalog includes "Moniepoint"          |
       | record the AI provider terms dated "2026-10-20"     | the current terms record is dated "2026-10-20"               |
 
-    @depends-on-epic-0001-slice-7
+    @slice-D
     Examples: Ceiling and pause actions
       | action                                              | result                                                       |
       | set Wanjiru's monthly ceiling to USD 8.00           | Wanjiru's ceiling is "USD 8.00"                              |
@@ -205,7 +246,7 @@ Feature: Operator console and privacy
       | unpause Wanjiru's automation                        | Wanjiru's Operator pause is "off"                            |
       | turn on the global pause                            | the global pause is "on"                                     |
 
-  @happy @ac-7.4 @ac-12.4 @r1
+  @happy @ac-7.4 @ac-12.5 @ac-12.9 @r1
   Scenario: The Operator deletes a revoked Candidate's data after typing their email
     Given Kofi's access was revoked on "2026-10-18"
     And Ada is signed in
@@ -213,7 +254,7 @@ Feature: Operator console and privacy
     Then Kofi's data deletion starts
     And Kofi's row shows the state "deleted" after deletion completes
 
-  @happy @ac-12.4 @r1
+  @happy @ac-12.9 @r1
   Scenario: The deleted Candidate is emailed that the Operator deleted the account
     Given Kofi's access was revoked on "2026-10-18"
     And Ada deleted Kofi's data from the Operator console after typing "kofi.mensah@gmail.com"
@@ -221,7 +262,7 @@ Feature: Operator console and privacy
     Then exactly one confirmation email is sent to "kofi.mensah@gmail.com"
     And the email says the Operator deleted the account
 
-  @validation @ac-12.4 @r1
+  @validation @ac-12.5 @ac-12.9 @r1
   Scenario Outline: Operator deletion is refused unless the typed email matches the Candidate's
     Given Kofi's access was revoked on "2026-10-18"
     And Ada is signed in
@@ -236,7 +277,7 @@ Feature: Operator console and privacy
       | ada.okafor@gmail.com     |
       | wanjiru.kamau@gmail.com  |
 
-  @happy @ac-7.5 @ac-12.4 @r1
+  @happy @ac-7.5 @ac-12.9 @r1
   Scenario: Audit entries about a deleted Candidate are kept with the ID replaced
     Given the audit log has 3 entries targeting Kofi
     And Ada deleted Kofi's data after he was revoked
@@ -261,7 +302,7 @@ Feature: Operator console and privacy
 
   # ── Operator pause on one Candidate (r1 O6/P4) ──────────────
 
-  @happy @ac-7.4 @r1 @depends-on-epic-0001-slice-7
+  @happy @ac-7.4 @r1 @slice-D
   Scenario: An Operator pause on a Candidate stops that Candidate's automation only
     Given Ada is signed in
     When Ada pauses Wanjiru's automation from the Operator console
@@ -269,7 +310,7 @@ Feature: Operator console and privacy
     And Wanjiru's automation is not running
     And Kofi's automation is still running
 
-  @permission @ac-7.4 @r1 @depends-on-epic-0001-slice-7
+  @permission @ac-7.4 @r1 @slice-D
   Scenario: A Candidate cannot lift an Operator pause on themselves
     Given Ada has paused Wanjiru's automation
     And Wanjiru is signed in
@@ -277,7 +318,7 @@ Feature: Operator console and privacy
     Then the request is refused
     And Wanjiru's automation status still shows "Operator pause"
 
-  @permission @ac-7.4 @r1 @depends-on-epic-0001-slice-7
+  @permission @ac-7.4 @r1 @slice-D
   Scenario: Lifting her own pause leaves the Operator pause in force
     Given Wanjiru has set her own pause
     And Ada has paused Wanjiru's automation
@@ -286,7 +327,7 @@ Feature: Operator console and privacy
     Then Wanjiru's own pause is off
     And Wanjiru's automation is not running because "Operator pause" still applies
 
-  @permission @ac-7.4 @r1 @depends-on-epic-0001-slice-7
+  @permission @ac-7.4 @r1 @slice-D
   Scenario: The Operator cannot lift a Candidate's own pause
     Given Wanjiru has set her own pause
     And Ada is signed in
@@ -294,7 +335,7 @@ Feature: Operator console and privacy
     Then the request is refused
     And Wanjiru's own pause is still on
 
-  @happy @ac-7.4 @r1 @depends-on-epic-0001-slice-7
+  @happy @ac-7.4 @r1 @slice-D
   Scenario: Only the Operator lifting the Operator pause resumes automation when no other pause applies
     Given Ada has paused Wanjiru's automation
     And no other pause applies to Wanjiru
@@ -302,7 +343,7 @@ Feature: Operator console and privacy
     When Ada lifts the Operator pause on Wanjiru
     Then Wanjiru's automation is running
 
-  @happy @ac-7.2 @r1 @depends-on-epic-0001-slice-7
+  @happy @ac-7.2 @r1 @slice-D
   Scenario: The console lists which pause kinds apply to a Candidate, without reasons beyond the kind
     Given Wanjiru has set her own pause
     And Ada has paused Wanjiru's automation
@@ -310,7 +351,7 @@ Feature: Operator console and privacy
     When Ada opens Wanjiru's row in the Operator console
     Then the row shows the pause kinds "own" and "operator"
 
-  @validation @ac-7.4 @depends-on-epic-0001-slice-7
+  @validation @ac-7.4 @slice-D
   Scenario Outline: Ceiling values outside the allowed range are refused
     Given the global monthly ceiling is "USD 50.00"
     And Ada is signed in
@@ -325,7 +366,7 @@ Feature: Operator console and privacy
       | Wanjiru's monthly ceiling  | 5.001      |
       | global monthly ceiling     | 100.01     |
 
-  @boundary @ac-7.4 @r1 @depends-on-epic-0001-slice-7
+  @boundary @ac-7.4 @r1 @slice-D
   Scenario Outline: Ceiling values at the edges are accepted
     Given the global monthly ceiling is "USD 50.00"
     And this month's spend is "USD 0.00" for Wanjiru and for the installation
@@ -341,7 +382,7 @@ Feature: Operator console and privacy
 
   # ── Audit log ───────────────────────────────────────────────
 
-  @happy @ac-7.5 @depends-on-epic-0001-slice-7
+  @happy @ac-7.5 @slice-D
   Scenario: Every Operator action is written to the audit log with old and new values
     Given Wanjiru's monthly ceiling is "USD 5.00"
     And Ada is signed in
@@ -396,7 +437,7 @@ Feature: Operator console and privacy
       | all 5 seats are in use                                    | create an invite for "esi.boateng@gmail.com"  | create invite         | seat limit reached                         |
       | Ada is the Operator                                       | revoke her own access                         | revoke access         | Operator cannot revoke own access          |
 
-    @depends-on-epic-0001-slice-7
+    @slice-D
     Examples: Ceiling refusals
       | state                                                     | action                                        | logged action         | reason                                     |
       | Wanjiru's month-to-date spend is "USD 3.20"               | set Wanjiru's monthly ceiling to USD 3.00     | set Candidate ceiling | below this month's spend of USD 3.20       |
@@ -470,7 +511,7 @@ Feature: Operator console and privacy
 
   # ── Privacy page ────────────────────────────────────────────
 
-  @happy @ac-7.7 @ac-3.2 @r1
+  @happy @ac-3.2 @ac-7.8 @r1
   Scenario Outline: The Privacy page states the same facts as onboarding step 1
     Given no one is signed in
     When a visitor opens the Privacy page
@@ -486,14 +527,14 @@ Feature: Operator console and privacy
       | AI calls run under the Operator's Anthropic account                                                            |
       | deleted data remains in server backups for up to 30 days                                                       |
 
-  @happy @ac-7.7 @r1
+  @happy @ac-3.3 @ac-7.8 @r1
   Scenario: The Privacy page shows the current consent text version
     Given the consent text version is "consent-2026-10-20"
     When a visitor opens the Privacy page
     Then the page shows the consent text version "consent-2026-10-20"
     And its facts match onboarding step 1 for version "consent-2026-10-20"
 
-  @permission @ac-7.7 @r1
+  @permission @ac-7.8 @r1
   Scenario Outline: The Privacy page is public and the same for every visitor
     Given <visitor>
     When the Privacy page is opened
@@ -507,7 +548,7 @@ Feature: Operator console and privacy
       | Kofi is signed in                                               |
       | Ada is signed in                                                |
 
-  @permission @ac-7.7 @r1
+  @permission @ac-7.8 @r1
   Scenario: The public Privacy page contains no Candidate or account data
     Given no one is signed in
     When a visitor opens the Privacy page
@@ -515,7 +556,7 @@ Feature: Operator console and privacy
 
   # ── Duplicate / idempotency ─────────────────────────────────
 
-  @duplicate @ac-7.4 @depends-on-epic-0001-slice-7 @r1
+  @duplicate @ac-7.4 @slice-D @r1
   Scenario: Pausing an already paused Candidate changes nothing and writes no second change
     Given Wanjiru's Operator pause is "on"
     And Ada is signed in
@@ -541,7 +582,7 @@ Feature: Operator console and privacy
     Then the console lists only Ada's row
     And the console offers the create invite action
 
-  @empty-state @ac-7.2 @depends-on-epic-0001-slice-5 @depends-on-epic-0001-slice-7
+  @empty-state @ac-7.2 @slice-E @slice-D
   Scenario: A Candidate with no activity this month shows zero counts and zero spend
     Given Kofi has no spend and no Applications this month
     And Ada is signed in
@@ -559,7 +600,7 @@ Feature: Operator console and privacy
 
   # ── Concurrent / race ───────────────────────────────────────
 
-  @concurrent @ac-7.5 @depends-on-epic-0001-slice-7
+  @concurrent @ac-7.5 @slice-D
   Scenario: Two quick ceiling changes are both audited in order
     Given Wanjiru's monthly ceiling is "USD 5.00"
     And Ada is signed in in two browser tabs
@@ -567,7 +608,7 @@ Feature: Operator console and privacy
     Then Wanjiru's ceiling is the value of the later committed change
     And the audit log holds two entries whose old and new values chain from "USD 5.00" to the final value
 
-  @concurrent @manual @ac-7.3 @depends-on-epic-0001-slice-5
+  @concurrent @manual @ac-7.3 @slice-E
   Scenario: Console counts refresh without exposing the records behind them
     Given Ada has the Operator console open
     When Wanjiru gets a new Confirmed Submission
@@ -578,11 +619,11 @@ Feature: Operator console and privacy
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   53  (52 automated, 1 @manual)
+# Total scenarios:   56  (55 automated, 1 @manual; 4 tagged @r2)
 # Path coverage:     happy, sad, validation, boundary, permission,
 #                    duplicate, empty-state, concurrent
 # r1:                O1 copy in design-spec.r1; O2 refused actions audited with reason; O3 Privacy
-#                    page public, names the data controller (D6); O4 gate "no" before slice 5;
+#                    page public, names the data controller (D6); O4 obsolete in r2 (real gate state, AC 7.7);
 #                    O5 all four invite dates; O6 Operator pause lifted only by the Operator;
 #                    A4 AI terms approval state; AC 12.4 typed-email Operator deletion + notice.
 # Gaps:              None

@@ -6,6 +6,7 @@ import { DatabaseModule } from "../db/database.module.js"
 import { DiscoveryWorkerModule } from "../discovery/discovery.module.js"
 import { NotificationWorkerModule } from "../notification/notification.module.js"
 import { ClockModule } from "../shared/clock.js"
+import { SpendModule } from "../spend/spend.module.js"
 import { SubmissionWorkerModule } from "../submission/submission.module.js"
 import { DiscoveryJobs } from "./discovery-jobs.js"
 import { JobQueue, WORKER_CONFIG } from "./job-queue.js"
@@ -20,7 +21,7 @@ import type { WorkerConfig } from "./worker.config.js"
  * Discovery's providers inject nothing else from APP_CONFIG.
  */
 function workerAppConfig(config: WorkerConfig): SharedRuntimeConfig & { documentStorageDir: string } {
-  return { databaseUrl: config.databaseUrl, anthropic: config.anthropic, documentStorageDir: config.documentStorageDir, formAgentEnabled: config.formAgentEnabled === true }
+  return { databaseUrl: config.databaseUrl, anthropic: config.anthropic, documentStorageDir: config.documentStorageDir, formAgentEnabled: config.formAgentEnabled === true, ...(config.spend ? { spend: config.spend } : {}) }
 }
 
 /** The `worker` process: scheduled and queued jobs (slice 3: discovery and posting evaluation; slice 5: submission; slice 6: notifications). */
@@ -29,7 +30,7 @@ export class WorkerModule {
   static forRoot(config: WorkerConfig): DynamicModule {
     return {
       module: WorkerModule,
-      imports: [ConfigModule.forRoot(workerAppConfig(config)), ClockModule, DatabaseModule, DiscoveryWorkerModule, SubmissionWorkerModule.forRoot(config.browser ?? null), NotificationWorkerModule.forRoot(config.mailer ?? null)],
+      imports: [ConfigModule.forRoot(workerAppConfig(config)), ClockModule, DatabaseModule, SpendModule, DiscoveryWorkerModule, SubmissionWorkerModule.forRoot(config.browser ?? null), NotificationWorkerModule.forRoot(config.mailer ?? null)],
       // JobQueue first: Nest runs bootstrap hooks in order, so the heartbeat starts after pg-boss.
       providers: [{ provide: WORKER_CONFIG, useValue: config }, JobQueue, DiscoveryJobs, SubmissionJobs, NotificationJobs, WorkerHeartbeat],
       exports: [JobQueue],

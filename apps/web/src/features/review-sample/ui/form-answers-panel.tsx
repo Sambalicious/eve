@@ -14,17 +14,19 @@ const f = submissionCopy.sample.formAnswers
  * Form answers panel (F2 step 3, C-SAMPLE-14 to 17): one row per planned
  * answer in form order, with its source. A sensitive value never reaches the
  * page; its cell says so and offers no reveal. Rows stack as label/value pairs
- * below 768px.
+ * below 768px. The Application page reuses it as the Answers table
+ * (`#answers`) with its own heading.
  */
-export function FormAnswersPanel({ applicationId, company }: { applicationId: string; company: string }) {
+export function FormAnswersPanel({ applicationId, company, title = f.title, showHelp = true }: { applicationId: string; company: string; title?: string; showHelp?: boolean }) {
   const query = useFormAnswers(applicationId)
   return (
     <Card>
       <CardHeader>
         <CardTitle>
-          <h2 id="answers" className="text-lg font-semibold">{f.title}</h2>
+          {/* `#answers` is the target of E1's "View the answers used" (CR6-01); it takes focus from the hash. */}
+          <h2 id="answers" tabIndex={-1} className="scroll-mt-20 text-lg font-semibold outline-none">{title}</h2>
         </CardTitle>
-        <CardDescription>{f.help(company)}</CardDescription>
+        {showHelp && <CardDescription>{f.help(company)}</CardDescription>}
       </CardHeader>
       <CardContent>
         {query.isError ? (

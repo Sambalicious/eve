@@ -1,6 +1,8 @@
-# Source: EPIC-0002 prd.md — User story 7; Acceptance criteria 4.1–4.17 (with 5.1 and 5.13 where a preference
-#   change reaches Eligibility, and 6.1 for isolation)
-# AC IDs are <section>.<position> in the PRD's acceptance criteria (4.9 = ninth bullet of section 4).
+# Revision r2 (2026-10-21)
+# Source: EPIC-0002 prd.r2.md — User story 7; Acceptance criteria 4.1–4.18 (with 5.1, 5.10, 5.14 and 5.19 where a
+#   preference change reaches Eligibility, 6.1 for isolation and 7.3 for the console)
+# AC IDs are <section>.<position> in prd.r2.md's acceptance criteria (4.10 = tenth bullet of section 4).
+#   r2 retagged every scenario to prd.r2 positions; section 4 content is unchanged from r1.
 # Personas:
 #   Operator  Ada Okafor    sub "google-sub-ada-0001"     email "ada.okafor@gmail.com"
 #   Candidate Kofi Mensah   sub "google-sub-kofi-0101"    email "kofi.mensah@gmail.com"
@@ -17,8 +19,8 @@
 #   ILS, TRY. NGN, KES, GHS, EGP, AED and SAR have no rate and cannot be chosen.
 # Every save sends baseVersion; each evaluation run reads one preferences version; every Eligibility result,
 #   ranking and Application records the version it used.
-# Re-check of queued postings (AC 4.17) is a Submission concern; those scenarios carry
-#   @depends-on-epic-0001-slice-5. Re-evaluation uses already-extracted posting facts and adds no extraction call.
+# Re-check of queued postings (AC 4.18) is a Submission concern; those scenarios carry @slice-E
+#   (submission per Candidate, converted from the built EPIC-0001 slice 5). Re-evaluation uses already-extracted posting facts and adds no extraction call.
 # Times are UTC unless a time zone is named.
 
 Feature: Job Preferences
@@ -82,36 +84,36 @@ Feature: Job Preferences
     When Kofi chooses home country "Kenya" and adds work authorization "South Africa"
     Then Kofi's work authorization list is "Kenya, South Africa"
 
-  @happy @ac-4.6
+  @happy @ac-4.7
   Scenario: Sponsorship need defaults to yes
     When Kofi opens onboarding step 3 for the first time
     Then sponsorship need is "yes"
 
-  @happy @ac-4.11 @ac-4.12
+  @happy @ac-4.12 @ac-4.13
   Scenario: Seniority levels and employment types default to all values
     When Kofi opens onboarding step 3 for the first time
     Then seniority levels "junior, mid, senior, staff, principal" are all selected
     And employment types "direct, employer of record, contract" are all selected
 
-  @happy @ac-4.13
+  @happy @ac-4.14
   Scenario: The daily cap defaults to 5
     When Kofi opens onboarding step 3 for the first time
     Then the daily cap is 5
 
-  @happy @ac-4.9
+  @happy @ac-4.10
   Scenario: Pay floor and preferred pay are stored separately
     When Kofi saves pay floor "EUR 4,000.00 per month gross" and preferred pay "EUR 5,500.00 per month net"
     Then Kofi's pay floor is "EUR 4,000.00 per month gross"
     And Kofi's preferred pay is "EUR 5,500.00 per month net"
     And no gross-salary field holds the value 5,500.00
 
-  @happy @ac-4.10
+  @happy @ac-4.11
   Scenario: Kofi ranks role families into tiers and excludes one
     When Kofi sets backend to tier 1, fullstack to tier 2, frontend and mobile to tier 3, people management to excluded, and the rest to tier 3
     Then Kofi's Role Preference holds those tiers
     And people management is excluded
 
-  @happy @ac-4.10 @ac-5.9
+  @happy @ac-4.11 @ac-5.14
   Scenario: A ranking edit changes the order of the next evaluation
     Given Kofi has backend in tier 1 and frontend in tier 3
     And two eligible strong-Match postings: "Backend Engineer" at "Paystack" and "Frontend Engineer" at "Flutterwave"
@@ -119,12 +121,12 @@ Feature: Job Preferences
     And the next evaluation runs for Kofi
     Then "Frontend Engineer" at "Flutterwave" ranks above "Backend Engineer" at "Paystack"
 
-  @happy @ac-4.14
+  @happy @ac-4.15
   Scenario: Kofi saves up to 3 document emphasis themes
     When Kofi saves the themes "designing reliable payment APIs", "scaling Postgres", "mentoring developers"
     Then Kofi's document emphasis themes are those 3 phrases
 
-  @happy @ac-4.14
+  @happy @ac-4.15
   Scenario: Document emphasis themes never bypass the claim check
     Given Kofi's theme is "leading Kubernetes migrations"
     And Kofi's approved Career Profile has no fact about Kubernetes
@@ -140,7 +142,7 @@ Feature: Job Preferences
     And a preference change is stored at "2026-10-23T09:00:00Z"
     And the previous value "EUR 4,000.00 per month gross" is kept for audit
 
-  @happy @ac-4.17
+  @happy @ac-4.18
   Scenario: A change applies to the next evaluation
     Given Kofi excludes no industries
     And a posting from "Betway" was evaluated eligible for Kofi on "2026-10-22"
@@ -148,7 +150,7 @@ Feature: Job Preferences
     And the next evaluation runs at "2026-10-23T07:00:00Z"
     Then a new "Betway" posting is violated on the industry rule for Kofi
 
-  @happy @ac-4.17 @depends-on-epic-0001-slice-5
+  @happy @ac-4.18 @slice-E
   Scenario: A queued posting is re-checked against new preferences before its next submission attempt
     Given a posting "Senior Backend Engineer" at "Acme Payments" with pay range "EUR 3,800–4,200 per month" is queued for Kofi
     And Kofi's pay floor is "EUR 4,000.00 per month gross"
@@ -157,7 +159,7 @@ Feature: Job Preferences
     Then the posting is re-checked and violated on the pay rule
     And the posting is not submitted
 
-  @happy @ac-4.17 @depends-on-epic-0001-slice-5
+  @happy @ac-4.18 @slice-E
   Scenario: A queued posting that still passes the new preferences proceeds to submission
     Given a posting "Senior Backend Engineer" at "Acme Payments" with pay range "EUR 5,000–6,000 per month" is queued for Kofi
     When Kofi sets his pay floor to "EUR 4,500.00 per month gross"
@@ -165,14 +167,14 @@ Feature: Job Preferences
     Then the posting is re-checked and met on the pay rule
     And the submission attempt proceeds
 
-  @happy @ac-4.17 @depends-on-epic-0001-slice-5
+  @happy @ac-4.18 @slice-E
   Scenario: Submitted Applications keep the verdicts they were evaluated with
     Given Kofi's Application to "Betway" was submitted on "2026-10-21" with industry rule "met"
     When Kofi excludes "betting"
     Then the Application to "Betway" still shows industry rule "met"
     And the Application record shows the preference values it was evaluated with
 
-  @happy @ac-4.17 @depends-on-epic-0001-slice-5
+  @happy @ac-4.18 @slice-E
   Scenario: Re-checking a queued posting uses its shared posting facts without a new extraction
     Given a posting from "Betway" is queued for Kofi with extracted posting facts
     When Kofi excludes "betting"
@@ -188,7 +190,7 @@ Feature: Job Preferences
     Then the change is refused with a message naming work authorization
     And Kofi's work authorization is still "Kenya, South Africa"
 
-  @happy @ac-4.4 @r1
+  @happy @ac-4.4 @ac-4.5 @r1
   Scenario: Changing the home country adds the new one, keeps the old one and leaves time settings alone
     Given Kofi's home country is "Kenya", his work authorization is "Kenya", his time zone is "Africa/Nairobi" and his latest work hour is "23:00"
     When Kofi changes his home country to "Ghana"
@@ -196,19 +198,19 @@ Feature: Job Preferences
     And Kofi's time zone is still "Africa/Nairobi" and his latest work hour is still "23:00"
     And the form shows "Ghana is now included in your work authorization. Kenya is still there; remove it if it no longer applies. Check your time zone and latest work hour."
 
-  @happy @ac-4.4 @r1
+  @happy @ac-4.4 @ac-4.5 @r1
   Scenario: After a home country change the old home country can be removed
     Given Kofi changed his home country from "Kenya" to "Ghana" and his work authorization is "Ghana, Kenya"
     When Kofi removes "Kenya" from work authorization
     Then Kofi's work authorization is "Ghana"
 
-  @sad @ac-4.7
+  @sad @ac-4.8
   Scenario: The home country cannot be excluded for relocation
     Given Kofi's home country is "Kenya"
     When Kofi attempts to add "Kenya" to excluded relocation countries
     Then the change is refused with a message naming excluded relocation countries
 
-  @happy @ac-4.7 @r1
+  @happy @ac-4.8 @r1
   Scenario: Changing the home country to an excluded relocation country removes it from the excluded list
     Given Kofi's home country is "Kenya" and his excluded relocation countries are "South Africa, Egypt"
     When Kofi changes his home country to "South Africa"
@@ -224,7 +226,7 @@ Feature: Job Preferences
     And Kofi's daily cap is still 3
     And no preference change is stored
 
-  @sad @ac-4.5
+  @sad @ac-4.6
   Scenario: Remote-only preference makes relocation postings violated at the next evaluation
     Given Kofi's work arrangement is "remote only"
     When a relocation posting to "Germany" is evaluated for Kofi
@@ -232,7 +234,7 @@ Feature: Job Preferences
 
   # ── Validation ──────────────────────────────────────────────
 
-  @validation @ac-4.9 @ac-4.16
+  @validation @ac-4.10 @ac-4.16
   Scenario Outline: Pay floor amount validation
     When Kofi saves pay floor amount "<amount>" in "EUR" per "month" gross
     Then the change is "<result>"
@@ -250,7 +252,7 @@ Feature: Job Preferences
       |          | refused with a message naming the pay floor |
       | four     | refused with a message naming the pay floor |
 
-  @validation @ac-4.9 @r1
+  @validation @ac-4.10 @r1
   Scenario Outline: Pay floor currency is limited to currencies with an exchange rate
     When Kofi saves pay floor "4000.00" in "<currency>" per "<period>"
     Then the change is "<result>"
@@ -271,7 +273,7 @@ Feature: Job Preferences
       | EUR      | week   | refused with a message naming the period                 |
       | EUR      | hour   | refused with a message naming the period                 |
 
-  @happy @ac-4.9 @r1
+  @happy @ac-4.10 @r1
   Scenario: The currency choice lists exactly the currencies in the exchange-rate table
     Given the exchange-rate table holds USD, EUR, GBP, CAD, AUD, CHF, SEK, NOK, DKK, PLN, CZK, INR, SGD, NZD, ZAR, JPY, BRL, MXN, ILS and TRY
     When Kofi opens the pay floor currency choice
@@ -280,13 +282,13 @@ Feature: Job Preferences
     And "NGN", "KES", "GHS", "EGP", "AED" and "SAR" are not offered
     And the help line reads "Only currencies Eve has an exchange rate for can be chosen. Jobs paying in other currencies are still found and marked Unverified for pay."
 
-  @happy @ac-4.9 @r1
+  @happy @ac-4.10 @r1
   Scenario: A currency added to the exchange-rate table becomes choosable
     Given the exchange-rate table gains a dated rate for "KES"
     When Kofi opens the pay floor currency choice
     Then "KES" is offered
 
-  @validation @ac-4.9 @r1
+  @validation @ac-4.10 @r1
   Scenario Outline: Preferred pay validation
     When Kofi saves preferred pay "<amount>" in "<currency>" per "<period>" net
     Then the change is "<result>"
@@ -299,7 +301,7 @@ Feature: Job Preferences
       | 5500.00  | XYZ      | month  | refused with a message naming preferred pay   |
       | 5500.00  | NGN      | month  | refused with a message naming preferred pay   |
 
-  @validation @ac-4.13
+  @validation @ac-4.14
   Scenario Outline: Daily cap must be a whole number from 1 to 5
     When Kofi saves daily cap "<value>"
     Then the change is "<result>"
@@ -359,7 +361,7 @@ Feature: Job Preferences
       | africa/nairobi      | refused with a message naming the time zone |
       |                     | refused with a message naming the time zone |
 
-  @validation @ac-4.2 @ac-4.4 @ac-4.7
+  @validation @ac-4.2 @ac-4.4 @ac-4.8
   Scenario Outline: Country fields accept only supported countries
     When Kofi saves "<field>" with "<country>"
     Then the change is refused with a message naming "<field>"
@@ -371,7 +373,7 @@ Feature: Job Preferences
       | work authorization             | Narnia    |
       | excluded relocation countries  | Atlantis  |
 
-  @validation @ac-4.5
+  @validation @ac-4.6
   Scenario Outline: Work arrangement requires at least one option
     When Kofi saves work arrangement "<value>"
     Then the change is "<result>"
@@ -383,7 +385,7 @@ Feature: Job Preferences
       | both            | accepted                                          |
       | none            | refused with a message naming the work arrangement |
 
-  @validation @ac-4.6
+  @validation @ac-4.7
   Scenario Outline: Sponsorship need accepts only yes or no
     When Kofi saves sponsorship need "<value>"
     Then the change is "<result>"
@@ -394,7 +396,7 @@ Feature: Job Preferences
       | no    | accepted                                          |
       | maybe | refused with a message naming the sponsorship need |
 
-  @validation @ac-4.8
+  @validation @ac-4.9
   Scenario Outline: Excluded industries come only from the fixed catalog
     When Kofi saves excluded industries "<value>"
     Then the change is "<result>"
@@ -408,13 +410,13 @@ Feature: Job Preferences
       | fast food                                 | refused with a message naming the excluded industries |
       | Crypto                                    | refused with a message naming the excluded industries |
 
-  @validation @ac-4.8
+  @validation @ac-4.9
   Scenario: Every excluded industry catalog entry has a backend keyword floor
     Given the fixed excluded-industry catalog of 7 entries
     When each entry's keyword floor is checked
     Then every entry has at least one keyword in backend code
 
-  @validation @ac-4.10
+  @validation @ac-4.11
   Scenario Outline: Role families come only from the fixed catalog and tier values
     When Kofi sets role family "<family>" to "<tier>"
     Then the change is "<result>"
@@ -427,12 +429,12 @@ Feature: Job Preferences
       | backend             | tier 4   | refused with a message naming role families  |
       | backend             | tier 0   | refused with a message naming role families  |
 
-  @validation @ac-4.10
+  @validation @ac-4.11
   Scenario: Excluding every role family is refused
     When Kofi sets all 8 role families to excluded
     Then the change is refused with a message naming role families
 
-  @validation @ac-4.11 @ac-4.12
+  @validation @ac-4.12 @ac-4.13
   Scenario Outline: Seniority and employment types require at least one value from their lists
     When Kofi saves "<field>" as "<value>"
     Then the change is "<result>"
@@ -446,7 +448,7 @@ Feature: Job Preferences
       | employment types |                      | refused with a message naming employment types  |
       | employment types | internship           | refused with a message naming employment types  |
 
-  @validation @ac-4.14
+  @validation @ac-4.15
   Scenario Outline: Document emphasis theme validation
     When Kofi saves document emphasis themes <themes>
     Then the change is "<result>"
@@ -462,29 +464,29 @@ Feature: Job Preferences
 
   # ── Boundary ────────────────────────────────────────────────
 
-  @boundary @ac-4.14
+  @boundary @ac-4.15
   Scenario: A theme of exactly 60 characters is accepted
     When Kofi saves the theme "building reliable payment APIs used by millions of customers" of 60 characters
     Then Kofi's document emphasis themes hold that phrase
 
-  @boundary @ac-4.9
+  @boundary @ac-4.10
   Scenario: The smallest positive pay floor with 2 decimals is accepted
     When Kofi saves pay floor "0.01" in "USD" per "month" gross
     Then Kofi's pay floor is "USD 0.01 per month gross"
 
-  @boundary @ac-4.10
+  @boundary @ac-4.11
   Scenario: Exactly one family in a tier is enough
     When Kofi sets backend to tier 1 and the other 7 role families to excluded
     Then Kofi's Role Preference is saved with backend in tier 1
 
-  @boundary @ac-4.13 @depends-on-epic-0001-slice-5
+  @boundary @ac-4.14 @slice-E
   Scenario: Lowering the cap below today's count stops further automatic submissions that day
     Given Kofi's daily cap is 5 and he has 3 automatic submissions today in "Africa/Nairobi"
     When Kofi sets his daily cap to 2
     Then no further automatic submission runs for Kofi today
     And the queued postings carry to Kofi's next day
 
-  @boundary @ac-4.3 @ac-5.5 @r1
+  @boundary @ac-4.3 @ac-5.10 @r1
   Scenario Outline: The latest work hour boundary under the Candidate's time zone
     Given Kofi's time zone is "Africa/Nairobi" and his latest work hour is "23:00"
     When a posting requiring regular work ending at "<end>" "Africa/Nairobi" time is evaluated for Kofi
@@ -561,7 +563,7 @@ Feature: Job Preferences
     Then the request is refused
     And no data is returned
 
-  @permission @ac-4.1 @ac-5.13
+  @permission @ac-4.1 @ac-5.19
   Scenario: Changing Kofi's preferences does not change Wanjiru's verdicts
     Given Kofi and Wanjiru both have pay floor "USD 3,000.00 per month gross"
     And a posting with pay range "USD 3,200–3,500 per month" was evaluated met on pay for both
@@ -572,7 +574,7 @@ Feature: Job Preferences
 
   # ── Duplicate / idempotency ─────────────────────────────────
 
-  @duplicate @ac-4.16 @r1
+  @duplicate @ac-4.16 @ac-4.17 @r1
   Scenario: Resending the same save with an already-used baseVersion is refused as stale
     Given Kofi's preferences were at version 3
     And Kofi saved daily cap 2 with baseVersion 3, creating version 4
@@ -603,13 +605,13 @@ Feature: Job Preferences
     Then no Job Preferences record exists for Kofi
     And onboarding step 3 shows the defaults for an unset home country
 
-  @empty-state @ac-4.7 @ac-4.8
+  @empty-state @ac-4.8 @ac-4.9
   Scenario: Excluding no relocation countries and no industries is allowed
     When Kofi saves Job Preferences with no excluded relocation countries and no excluded industries
     Then Kofi's Job Preferences are saved
     And the industry rule excludes no employer for Kofi
 
-  @empty-state @ac-4.17 @depends-on-epic-0001-slice-5
+  @empty-state @ac-4.18 @slice-E
   Scenario: A preference change with nothing queued re-checks nothing
     Given Kofi has no postings queued for submission
     When Kofi sets his daily cap to 2
@@ -618,7 +620,7 @@ Feature: Job Preferences
 
   # ── Concurrent / race ───────────────────────────────────────
 
-  @concurrent @ac-4.16 @r1
+  @concurrent @ac-4.16 @ac-4.17 @r1
   Scenario: Two simultaneous saves from two tabs apply one and refuse the other as stale
     Given Kofi has Settings open in 2 browser tabs, both loaded at preferences version 4
     When Kofi saves daily cap 2 in one tab and pay floor "EUR 4,500.00" in the other at the same instant
@@ -627,7 +629,7 @@ Feature: Job Preferences
     And nothing from the refused save is merged
     And exactly one new preferences version is stored
 
-  @sad @ac-4.16 @r1
+  @sad @ac-4.16 @ac-4.17 @r1
   Scenario: A save based on an old version is refused with 409 and the edits stay on screen
     Given Kofi's preferences are at version 6
     And Kofi's Settings tab loaded version 5
@@ -637,40 +639,40 @@ Feature: Job Preferences
     And the edited daily cap 2 stays on screen until reload
     And Kofi's preferences are still version 6 with their previous daily cap
 
-  @happy @ac-4.16 @r1
+  @happy @ac-4.16 @ac-4.17 @r1
   Scenario: Reloading after a stale refusal lets Kofi save on the latest version
     Given Kofi's save from a tab at version 5 was refused because the current version is 6
     When Kofi chooses "Reload preferences" and saves daily cap 2 with baseVersion 6
     Then Kofi's preferences are at version 7 with daily cap 2
 
-  @validation @ac-4.16 @r1
+  @validation @ac-4.16 @ac-4.17 @r1
   Scenario: A save without a baseVersion is refused
     Given Kofi's preferences are at version 6
     When a request saves Kofi's daily cap as 2 without a baseVersion
     Then the request is refused
     And Kofi's preferences are still version 6
 
-  @concurrent @ac-4.17 @depends-on-epic-0001-slice-5
+  @concurrent @ac-4.18 @slice-E
   Scenario: A preference change during a submission attempt applies before the next attempt
     Given a submission attempt for a "Betway" posting is running for Kofi
     When Kofi excludes "betting" during that attempt
     Then the running attempt finishes with the verdicts it started with
     And any later attempt for a "Betway" posting is re-checked and violated on the industry rule
 
-  @concurrent @ac-4.17 @r1
+  @concurrent @ac-4.18 @r1
   Scenario: A preference change during the daily evaluation applies from the next run
     Given Kofi's evaluation for 40 postings started at "2026-10-23T07:05:00Z" reading preferences version 4
     When Kofi saves pay floor "EUR 4,500.00 per month gross" as version 5 at "2026-10-23T07:06:00Z"
     Then every Eligibility result in that run records preferences version 4
     And the next run reads preferences version 5
 
-  @happy @ac-4.17 @r1 @depends-on-epic-0001-slice-5
+  @happy @ac-4.18 @r1 @slice-E
   Scenario: Eligibility results, rankings and Applications record the preferences version used
     Given Kofi's preferences are at version 4
     When a posting is evaluated, ranked and submitted for Kofi
     Then its Eligibility result, ranking entry and Application each record preferences version 4
 
-  @manual @concurrent @ac-4.17 @r1
+  @manual @concurrent @ac-4.18 @r1
   Scenario: A run that spans a preference save produces results consistent with one version
     Given Kofi's evaluation for 400 postings is running and takes several minutes
     When Kofi saves preferences three times during the run

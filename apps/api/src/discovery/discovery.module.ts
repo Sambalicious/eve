@@ -28,6 +28,6 @@ export class DiscoveryModule {}
 @Module({
   imports: [AiModule],
   providers: [DiscoveryRepository, DiscoveryPipeline, PostingEvaluator, { provide: BOARD_HTTP, useFactory: () => createBoardHttp() }],
-  exports: [DiscoveryPipeline, PostingEvaluator],
+  exports: [DiscoveryPipeline, PostingEvaluator, DiscoveryRepository],
 })
 export class DiscoveryWorkerModule {}

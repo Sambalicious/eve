@@ -6,6 +6,9 @@ import { APP_CONFIG } from "../config/config.module.js"
 import type { AppConfig } from "../config/env.js"
 import type { BlockedReason, BlockedSubReason } from "../db/schema.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
+import { SPEND_CONFIG } from "../spend/spend-config.js"
+import { SpendLedger } from "../spend/spend-ledger.js"
+import type { SpendConfig } from "../spend/spend-math.js"
 import { type AnswerSources, type FieldAnswer, type FormField, type SchemaQuestion, answerFor, answeredWorkFields, assignAnswers, blockedQuestion, planAnswers } from "./answer-assignment.js"
 import { BrowserMutex } from "./browser-mutex.js"
 import { FormAgentRunner } from "./form-agent/form-agent-runner.js"
@@ -75,7 +78,9 @@ export class SubmissionService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(CLOCK) private readonly clock: Clock,
     private readonly mutex: BrowserMutex,
-    @Inject(QUESTION_SCHEMAS) private readonly schemas: QuestionSchemaSource
+    @Inject(QUESTION_SCHEMAS) private readonly schemas: QuestionSchemaSource,
+    private readonly ledger: SpendLedger,
+    @Inject(SPEND_CONFIG) private readonly spend: SpendConfig
   ) {}
 
   /**
@@ -182,6 +187,7 @@ export class SubmissionService {
     }
     const applicationHost = new URL(applyUrl).host
     let attemptId: string | null = null
+    let browserReservation: string | null = null
     try {
       const page = await session.open(applyUrl)
       if (page.host !== applicationHost) throw new IncompleteError("redirect", INCOMPLETE_DETAIL.redirect(page.host))
@@ -203,6 +209,11 @@ export class SubmissionService {
       const claim = await this.repository.claim(applicationId, kind, watDay(this.clock.now()), this.clock.now())
       if ("refused" in claim) return await this.refuse(applicationId, kind, claim.refused, company)
       attemptId = claim.attemptId
+      // Slice 7 (architecture r1 journey 2 step 5): the browser attempt's cost is reserved before any field is filled.
+      // A refusal (global pause, cost pause, or the ceiling) releases the claim with nothing filled or submitted.
+      const browserCost = await this.ledger.reserve({ category: "browser", purpose: "browser_attempt", estimateMicros: this.spend.browserAttemptMicros, action: "form filling", applicationId, attemptId, haltOnGlobalPause: true })
+      if (!browserCost.ok) throw new PausedError()
+      browserReservation = browserCost.id
 
       const files = await this.documentPaths(applicationId)
       for (const answer of plan.answers) {
@@ -210,7 +221,7 @@ export class SubmissionService {
         await this.checkpoint(session, applicationHost)
       }
       if (agentReady) {
-        const agent = await this.formAgent.run(applicationId, {
+        const agent = await this.formAgent.run(applicationId, attemptId, {
           session,
           sources,
           leftovers: plan.leftovers,
@@ -277,6 +288,8 @@ export class SubmissionService {
       throw error
     } finally {
       await session.close().catch(() => undefined)
+      // The browser ran from the claim on, so its reservation stands as the actual cost.
+      if (browserReservation !== null) await this.ledger.settle(browserReservation, this.spend.browserAttemptMicros).catch(() => undefined)
     }
   }
 

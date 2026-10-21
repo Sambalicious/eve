@@ -180,26 +180,99 @@ export function SettingsSkeleton() {
           <SkeletonButton className="w-28" />
         </div>
       </SkeletonSection>
+      <SkeletonSection layout="split" titleWidth="w-28">
+        <MonthlyCostRowsSkeleton />
+      </SkeletonSection>
     </div>
   )
 }
 
-/** Data and privacy: the AI provider section with the terms summary and its action. */
+/** The minimal requisition records table while it loads. */
+export function RecordsTableSkeleton() {
+  return (
+    <div className="flex flex-col text-sm" aria-hidden="true">
+      <div className="flex h-9 items-center gap-6 border-b">
+        {["w-16", "w-8", "w-24", "w-8", "w-20"].map((width, i) => (
+          <SkeletonText key={i} className="w-auto text-[0.78125rem]" widths={[width]} />
+        ))}
+      </div>
+      {Array.from({ length: 2 }, (_, i) => (
+        <div key={i} className="flex items-center gap-6 border-b py-3 last:border-0">
+          <SkeletonText className="w-24" widths={["w-20"]} />
+          <SkeletonText className="flex-1 text-[13px]" widths={["w-48 max-w-full"]} />
+          <SkeletonText className="w-20 text-[13px]" widths={["w-16"]} />
+          <SkeletonText className="w-24" widths={["w-20"]} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** Applications: "Select all on this page", then the table (checkbox, name, requisition ID, status, created). */
+export function ApplicationsListSkeleton() {
+  return (
+    <div className="flex flex-col gap-3" aria-hidden="true">
+      <div className="flex min-h-9 items-center gap-2">
+        <Skeleton className="size-4 rounded-[4px]" />
+        <SkeletonText className="w-auto text-sm" widths={["w-36"]} />
+      </div>
+      <div className="flex flex-col text-sm">
+        <div className="hidden h-9 items-center gap-6 border-b md:flex">
+          <div className="w-8" />
+          <SkeletonText className="min-w-56 flex-1 text-[0.78125rem]" widths={["w-20"]} />
+          <SkeletonText className="w-28 text-[0.78125rem]" widths={["w-24"]} />
+          <SkeletonText className="w-32 text-[0.78125rem]" widths={["w-12"]} />
+          <SkeletonText className="w-24 text-[0.78125rem]" widths={["w-14"]} />
+        </div>
+        {Array.from({ length: 5 }, (_, i) => (
+          <div key={i} className="flex items-start gap-3 border-b py-3 last:border-0 md:items-center md:gap-6">
+            <div className="w-auto md:w-8">
+              <Skeleton className="size-4 rounded-[4px]" />
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col gap-1 md:min-w-56 md:flex-row md:items-center md:gap-6">
+              <SkeletonText className="flex-1" widths={[["w-72", "w-60", "w-80", "w-64", "w-56"][i] + " max-w-full"]} />
+              <SkeletonText className="text-[13px] md:w-28" widths={["w-20"]} />
+              <div className="md:w-32">
+                <SkeletonBadge className="w-28" />
+              </div>
+              <SkeletonText className="hidden w-24 md:flex" widths={["w-20"]} />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** The AI provider section (terms summary and its action) while the provider read loads. */
+export function AiProviderSkeleton() {
+  return (
+    <SkeletonSection layout="split" titleWidth="w-52">
+      <div className="flex flex-col gap-3" aria-hidden="true">
+        <div className="flex max-w-[72ch] flex-col gap-2">
+          {Array.from({ length: 3 }, (_, i) => (
+            <SkeletonText key={i} className="text-sm" widths={["w-full", i === 1 ? "w-1/2" : "w-3/4"]} />
+          ))}
+        </div>
+        <SkeletonText className="text-xs" widths={["w-full max-w-[60ch]"]} />
+        <div className="pt-2">
+          <SkeletonButton className="w-36" />
+        </div>
+      </div>
+    </SkeletonSection>
+  )
+}
+
+/** Data and privacy on first load: AI provider, Retention and the minimal records table. */
 export function PrivacySkeleton() {
   return (
     <div className="flex flex-col gap-7" aria-hidden="true">
-      <SkeletonSection layout="split" titleWidth="w-52">
-        <div className="flex flex-col gap-3">
-          <div className="flex max-w-[72ch] flex-col gap-2">
-            {Array.from({ length: 3 }, (_, i) => (
-              <SkeletonText key={i} className="text-sm" widths={["w-full", i === 1 ? "w-1/2" : "w-3/4"]} />
-            ))}
-          </div>
-          <SkeletonText className="text-xs" widths={["w-full max-w-[60ch]"]} />
-          <div className="pt-2">
-            <SkeletonButton className="w-36" />
-          </div>
-        </div>
+      <AiProviderSkeleton />
+      <SkeletonSection layout="split" titleWidth="w-20">
+        <SkeletonText className="max-w-[60ch] text-sm" widths={["w-full", "w-1/2"]} />
+      </SkeletonSection>
+      <SkeletonSection layout="split" titleWidth="w-48" descriptionWidths={["w-full", "w-full", "w-1/2"]}>
+        <RecordsTableSkeleton />
       </SkeletonSection>
     </div>
   )
@@ -266,3 +339,30 @@ export function SignInCardSkeleton() {
     </Card>
   )
 }
+
+/** Settings "Monthly cost" content (same as spend-breakdown's MonthlyCostSkeleton): total, bar, five categories and the ceiling row. */
+function MonthlyCostRowsSkeleton() {
+  return (
+    <div className="flex flex-col gap-4" aria-hidden="true">
+      <SkeletonText className="text-sm" widths={["w-48"]} />
+      <Skeleton className="h-1 w-full rounded-full" />
+      <div className="flex flex-col divide-y text-sm">
+        {["w-14", "w-6", "w-16", "w-20", "w-12"].map((width, i) => (
+          <div key={i} className="flex justify-between py-2">
+            <SkeletonText className="w-auto" widths={[width]} />
+            <SkeletonText className="w-auto" widths={["w-16"]} />
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <SkeletonText className="text-sm" widths={["w-32"]} />
+          <SkeletonText className="text-sm" widths={["w-20"]} />
+          <SkeletonText className="text-[0.8125rem]" widths={["w-full", "w-1/2"]} />
+        </div>
+        <SkeletonButton size="sm" className="w-44" />
+      </div>
+    </div>
+  )
+}
+

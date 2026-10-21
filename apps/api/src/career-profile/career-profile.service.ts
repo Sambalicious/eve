@@ -185,6 +185,7 @@ export class CareerProfileService implements OnApplicationBootstrap, OnApplicati
         maxOutputTokens: EXTRACTION_MAX_OUTPUT_TOKENS,
         timeoutMs: EXTRACTION_TIMEOUT_MS,
         resumeUploadId: uploadId,
+        cost: { action: "Career Profile drafting" },
       })
       if (!result.ok) {
         await this.repository.finishUpload(uploadId, { status: "failed", reason: result.failure }, this.clock.now())

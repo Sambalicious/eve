@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { type SpendConfig, SpendEnvError, parseSpendEnv } from "../spend/spend-math.js"
+
 const DEFAULT_PORT = 3000
 
 /**
@@ -48,10 +50,12 @@ export type AppConfig = Readonly<{
   documentStorageDir: string
   /** Off by default: leftover required fields block as Missing Approved Answer and no model is called. */
   formAgentEnabled: boolean
+  /** Slice 7: ceiling, prices and caps from the server environment (`SPEND_*`). */
+  spend?: SpendConfig
 }>
 
 /** The part of the config shared by the api and the worker: what ModelGateway and DatabaseModule read. */
-export type SharedRuntimeConfig = Pick<AppConfig, "databaseUrl" | "anthropic"> & Readonly<{ formAgentEnabled?: boolean }>
+export type SharedRuntimeConfig = Pick<AppConfig, "databaseUrl" | "anthropic"> & Readonly<{ formAgentEnabled?: boolean; spend?: SpendConfig }>
 
 /**
  * The key is held in a closure, so serialising or logging the config never
@@ -86,6 +90,13 @@ export function parseConfig(env: Readonly<Record<string, string | undefined>>): 
     throw new InvalidConfigError(keys)
   }
   const parsed = result.data
+  let spend: SpendConfig
+  try {
+    spend = parseSpendEnv(env)
+  } catch (error) {
+    if (error instanceof SpendEnvError) throw new InvalidConfigError(error.invalidKeys)
+    throw error
+  }
   return {
     nodeEnv: parsed.NODE_ENV,
     host: parsed.HOST,
@@ -99,5 +110,6 @@ export function parseConfig(env: Readonly<Record<string, string | undefined>>): 
     resumeStorageDir: parsed.RESUME_STORAGE_DIR,
     documentStorageDir: parsed.DOCUMENT_STORAGE_DIR,
     formAgentEnabled: parsed.SUBMISSION_FORM_AGENT_ENABLED === "1",
+    spend,
   }
 }

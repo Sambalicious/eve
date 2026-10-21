@@ -25,7 +25,7 @@ export function SetupChecklistSkeleton() {
   )
 }
 
-/** Automation status, Today's cap and Needs you cards while the status reads load. */
+/** Automation status, Today's cap, Spend and Needs you cards while the status reads load. */
 export function StatusCardsSkeleton() {
   return (
     <div className="flex flex-col gap-4" aria-hidden="true">
@@ -49,6 +49,19 @@ export function StatusCardsSkeleton() {
           </p>
           <Skeleton className="h-1 w-full rounded-full" />
           <SkeletonText className="text-xs" widths={["w-full", "w-1/2"]} />
+        </CardContent>
+      </Card>
+      <Card size="sm">
+        <CardHeader>
+          <SkeletonText className="text-sm leading-snug" widths={["w-12"]} />
+        </CardHeader>
+        <CardContent className="flex flex-col gap-2">
+          <p className="flex items-baseline gap-2">
+            <SkeletonText className="w-auto text-3xl" widths={["w-24"]} />
+            <SkeletonText className="text-sm" widths={["w-40"]} />
+          </p>
+          <Skeleton className="h-1 w-full rounded-full" />
+          <SkeletonText className="text-sm" widths={["w-24"]} />
         </CardContent>
       </Card>
       <Card size="sm">

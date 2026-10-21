@@ -1,4 +1,5 @@
 import type { BlockedReason, BlockedSubReason, EvidenceKind } from "../db/schema.js"
+import { formatUsd } from "../spend/spend-math.js"
 
 /**
  * Email content (design-spec r4, "Email templates", E1 to E3). Pure functions:
@@ -40,6 +41,24 @@ function formatWatDate(day: string): string {
   return `${date} ${MONTHS[month - 1]} ${year}`
 }
 
+const FULL_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"] as const
+
+/** "2026-10-01" -> "October 2026". */
+function formatMonth(day: string): string {
+  const [year, month] = day.split("-").map(Number) as [number, number]
+  return `${FULL_MONTHS[month - 1]} ${year}`
+}
+
+/** SEC-602: employer-controlled text is capped and defanged so mail clients don't turn it into links. */
+const UNTRUSTED_MAX = 120
+/** A stored C-BLOCK detail can quote a page label; it is a sentence, so its cap is longer. */
+const DETAIL_MAX = 400
+
+export function untrusted(text: string, max = UNTRUSTED_MAX): string {
+  const defanged = text.replace(/:\/\//g, "[:]//").replace(/\bwww\./gi, (match) => `${match.slice(0, 3)}[.]`)
+  return defanged.length > max ? `${defanged.slice(0, max - 1)}…` : defanged
+}
+
 /** The first day of the month after `day`, as "1 Nov 2026". */
 function firstOfNextMonth(day: string): string {
   const [year, month] = day.split("-").map(Number) as [number, number]
@@ -76,7 +95,8 @@ function evidencePhrase(evidence: ConfirmedEmailInput["evidence"]): string {
   return evidence.kind === "confirmation_page" ? "the confirmation page" : "your mark"
 }
 
-export function renderConfirmed(input: ConfirmedEmailInput, base: string): RenderedEmail {
+export function renderConfirmed(raw: ConfirmedEmailInput, base: string): RenderedEmail {
+  const input = { ...raw, role: untrusted(raw.role), company: untrusted(raw.company), requisitionId: untrusted(raw.requisitionId) }
   const facts = [
     `Role: ${input.role}`,
     `Company: ${input.company}`,
@@ -148,7 +168,8 @@ const WHAT_TO_DO: Readonly<Record<BlockedReason, string>> = {
   automation_incomplete: `${APPLY_YOURSELF} The assistant won't try this form again.`,
 }
 
-export function renderBlocked(input: BlockedEmailInput, base: string): RenderedEmail {
+export function renderBlocked(raw: BlockedEmailInput, base: string): RenderedEmail {
+  const input = { ...raw, role: untrusted(raw.role), company: untrusted(raw.company), requisitionId: untrusted(raw.requisitionId), detail: raw.detail === null ? null : untrusted(raw.detail, DETAIL_MAX) }
   const label = BLOCKED_REASON_LABEL[input.reason]
   const seventh = input.reason === "automation_incomplete"
   const details = [
@@ -182,6 +203,10 @@ export type DailySummaryInput = Readonly<{
   skipped: readonly Readonly<{ role: string; company: string; reason: string; manualPossible: boolean }>[]
   globalPaused: boolean
   costPaused: boolean
+  /** Slice 7: the cost pause cleared on its own today, at 00:00 WAT on the 1st (C-COST-6). */
+  costResumedToday: boolean
+  /** Slice 7: this month's spend and ceiling, for the "Spend" section (CR6-05). Null leaves it out. */
+  spend: Readonly<{ spentMicros: number; ceilingMicros: number }> | null
 }>
 
 function section(heading: string, lines: readonly string[], none: string): Block[] {
@@ -208,21 +233,24 @@ export function renderDailySummary(input: DailySummaryInput, base: string): Rend
     ? `Paid automation is paused for the monthly cost ceiling. It resumes on ${firstOfNextMonth(input.watDay)}, or sooner if you raise this month's ceiling.`
     : input.globalPaused
       ? "Automation is paused."
-      : null
-  const submittedLines = input.submitted.map((item) => `${item.role} at ${item.company} (${item.requisitionId})`)
+      : input.costResumedToday
+        ? "A new month started, so paid automation resumed."
+        : null
+  const line = (item: Readonly<{ role: string; company: string }>) => `${untrusted(item.role)} at ${untrusted(item.company)}`
+  const submittedLines = input.submitted.map((item) => `${line(item)} (${untrusted(item.requisitionId)})`)
   const blocks: Block[] = [
     { kind: "heading", text: "Submitted" },
     { kind: "lines", lines: submittedLines.length > 0 ? [`Automatic submissions: ${input.automaticToday} of ${DAILY_CAP}.`, ...submittedLines] : ["No Applications were submitted today."] },
     { kind: "heading", text: "Needs you" },
     ...needsYou,
-    ...section("Uncertain Submissions", input.uncertain.map(uncertainLine), "No Uncertain Submissions."),
-    ...section("Failures", input.failures.map((item) => `${item.role} at ${item.company}: ${item.reason}`), "Nothing failed."),
+    ...section("Uncertain Submissions", input.uncertain.map((item) => uncertainLine({ ...item, role: untrusted(item.role), company: untrusted(item.company) })), "No Uncertain Submissions."),
+    ...section("Failures", input.failures.map((item) => `${line(item)}: ${item.reason}`), "Nothing failed."),
     ...section(
       "Skipped",
-      input.skipped.map((item) => `${item.role} at ${item.company}: ${item.reason}${item.manualPossible ? ". You can prepare it as a Manual Application." : ""}`),
+      input.skipped.map((item) => `${line(item)}: ${item.reason}${item.manualPossible ? ". You can prepare it as a Manual Application." : ""}`),
       "Nothing was skipped."
     ),
-    // "Spend" (E3 section 6) needs the monthly spend ledger, which is slice 7 (cost ceiling): omitted until then.
+    ...(input.spend ? section("Spend", [`USD ${formatUsd(input.spend.spentMicros)} of USD ${formatUsd(input.spend.ceilingMicros)} this month.`], "") : []),
     ...(status ? [{ kind: "p", text: status } as const] : []),
     { kind: "link", label: "Open your dashboard", href: `${base}/dashboard`, style: "colon" },
   ]
@@ -231,6 +259,56 @@ export function renderDailySummary(input: DailySummaryInput, base: string): Rend
     `${input.skipped.length} skipped, ${input.failures.length} failed, ${input.uncertain.length} uncertain.`,
     blocks
   )
+}
+
+// ── E4 ───────────────────────────────────────────────────────
+
+export type CostPauseEmailInput = Readonly<{
+  /** First of the WAT month the pause belongs to. */
+  month: string
+  spentMicros: number
+  ceilingMicros: number
+  /** `{action label}`; null leaves the "Next paid action" line out. */
+  action: string | null
+  estimateMicros: number | null
+  pausedAt: Date
+  globalPaused: boolean
+}>
+
+const LIMIT_MICROS = 100_000_000
+const DEFAULT_CEILING = "50.00"
+
+export function renderCostPause(input: CostPauseEmailInput, base: string): RenderedEmail {
+  const ceiling = formatUsd(input.ceilingMicros)
+  const resumes = firstOfNextMonth(input.month)
+  const atLimit = input.ceilingMicros >= LIMIT_MICROS
+  const facts = [
+    `Spent this month: USD ${formatUsd(input.spentMicros)}`,
+    `This month's ceiling: USD ${ceiling}`,
+    ...(input.action !== null && input.estimateMicros !== null ? [`Next paid action: ${input.action}, estimated USD ${formatUsd(input.estimateMicros)}`] : []),
+    `Paused at: ${formatWat(input.pausedAt)}`,
+  ]
+  const sooner = atLimit
+    ? "- This month's ceiling is already at the USD 100.00 limit, so it can't be raised again."
+    : `- Sooner, if you raise this month's ceiling to an amount that leaves room for the next paid action. You can raise it to at most USD 100.00, and the raise lasts until the end of ${formatMonth(input.month)}.`
+  const blocks: Block[] = [
+    { kind: "p", text: `Paid automation is paused. The next paid action would have taken this month's spend over USD ${ceiling}, so the assistant stopped before running it.` },
+    { kind: "lines", lines: facts },
+    { kind: "p", text: "What's stopped: every paid action, including discovery, document generation, Eligibility and Match checks, and the browser that fills and submits forms. Nothing is sent to employers while this pause is on." },
+    { kind: "p", text: "What still works: your dashboard. You can still paste job links. They're saved now, then checked for Eligibility and Match once the pause ends, because checking is a paid AI call." },
+    { kind: "p", text: "Applications that were mid-way stay where they are. If the pause hit before the submit click, the Application wasn't submitted and goes ahead after the pause ends." },
+    { kind: "lines", lines: ["When it resumes:", `- On its own at 00:00 WAT on ${resumes}, when a new month starts and the ceiling returns to USD ${DEFAULT_CEILING}.`, sooner] },
+    {
+      kind: "p",
+      text: input.globalPaused
+        ? "Your global pause is also on. Ending the cost pause won't resume automation until you also select Resume automation in the dashboard."
+        : "Your global pause is off. You don't need to do anything else.",
+    },
+    ...(atLimit ? [] : [{ kind: "link", label: "Raise this month's ceiling", href: `${base}/settings#cost`, style: "colon" } as const]),
+    { kind: "link", label: "See this month's spend", href: `${base}/settings#cost`, style: "colon" },
+    { kind: "p", text: "You'll get one email for this pause. The daily summary repeats the status until it ends." },
+  ]
+  return render("Paid automation paused: monthly cost ceiling", `Nothing paid runs until ${resumes}, unless you raise this month's ceiling.`, blocks)
 }
 
 // ── Rendering ────────────────────────────────────────────────

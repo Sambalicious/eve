@@ -1,6 +1,6 @@
 # EPIC-0001 API contract handoff, slices 1 to 4
 
-Owner: Backend Engineer. Version `v1.10.0` (slice 6 content; includes the `v1.5.1` package rename to `@eve/*`). Source of truth for types and schemas: `packages/contracts` (`@eve/contracts`). Import constants and schemas from that package; do not retype them.
+Owner: Backend Engineer. Version `v1.11.0` (slice 7 content; includes the `v1.5.1` package rename to `@eve/*`). Source of truth for types and schemas: `packages/contracts` (`@eve/contracts`). Import constants and schemas from that package; do not retype them.
 
 Scope: slice 1 (health, Google sign-in, session, logout, global auth rule), slice 2 (AI provider approval, Career Profile, Approved Answers, salary answers, work authorization), slice 3 (Job Sources, the employer list, discovery, pasted links, Eligibility, Match and ranking) and slice 4 (Applications in the prepared state, Tailored Documents, contact details). Every /v1 endpoint follows the rules in "Authentication" and "Error format".
 
@@ -597,6 +597,41 @@ Emails link only to dashboard routes: `/applications/{id}#resume`, `#cover-lette
 - Unauthenticated: `401 unauthenticated` or `401 session_expired`, error envelope only, and the handler does not run, so no state changes. This is the backend behaviour behind every "An unauthenticated request cannot ..." and "Unauthenticated requests receive no data" scenario.
 - State-changing methods also need `x-csrf-token`, else `403 csrf_invalid` with the handler not run.
 
+
+### Slice 7: cost ceiling, pauses, deletion, Outcomes (v1.11.0)
+
+Money is a two-decimal USD string, rounded up to the cent. All routes need a session; state-changing routes need the CSRF header.
+
+`GET /v1/controls` (`CONTROLS_PATH`, `controlsSchema`)
+- `globalPaused`, `globalPausedAt` (the first time it was turned on; null when off).
+- `costPause`: null when off, else `{ pausedAt, month, resumesAt, nextAction, nextActionEstimate }`. `resumesAt` is 00:00 WAT on the 1st of next month (C-COST-1, C-COST-4). `nextAction` is one of `discovery run`, `document generation`, `Eligibility and Match check`, `form filling`, `Career Profile drafting`, or null when the pause came from settled spend going over. Set only by the backend.
+- `spend`: `{ month, spent, ceiling, defaultCeiling, raised, maxCeiling: "100.00", canRaise, percentUsed, byCategory: { hosting, ai, browser, discovery, email } }`. `spent` counts settled actual cost plus reservations in flight. Hosting (default USD 24.00) accrues when the month is first used. Use `percentUsed >= 80` for C-COST-3, `raised` for C-COST-5, and `canRaise: false` for C-COST-9.
+
+`PUT /v1/controls/global-pause` `{ paused: boolean }` -> `200 Controls`
+- Turning it on twice keeps the first `globalPausedAt`. Turning it off clears only the global pause. The cost pause and the Activation Gate are unchanged (global-pause.feature). **Errors:** `400`, `401`, `403 csrf_invalid`.
+
+`PUT /v1/controls/ceiling` `{ month: "YYYY-MM-01", ceiling: "<typed text>" }` -> `200 RaiseCeilingResponse`
+- `{ result: "raised", controls, costPauseCleared }`: the current WAT month only, at most USD 100.00, and it lasts to the end of the month. `costPauseCleared` is true when the new ceiling leaves room for the refused action (C-COST-8 vs C-COST-10).
+- `{ result: "refused", refusal, message }`: validation in C-VAL-COST order 1, 2, 4, 5, 3, first match wins. `refusal` is `ceiling_empty` (1), `ceiling_invalid` (2), `ceiling_above_limit` (4), `ceiling_not_above_spend` (5) or `ceiling_not_above_current` (3), and `message` is the exact C-VAL-COST text with amounts filled in. A refusal is a `200`, not an error code, so `ApiErrorCode` is unchanged.
+- **Errors:** `400` (body, or a month other than the current WAT month), `401`, `403 csrf_invalid`.
+
+Gateway, pause and cost effects without a new endpoint
+- Document generation refused or stopped by either pause is not a failure. The call is aborted within 5 s of a global pause, well inside AC 10.1's minute. The Application returns to `documents_ready` when its earlier documents are still stored, else to `prepared`, with `failure: null`, and the dashboard shows the pause from `GET /v1/controls`. `ResumeDrafting.failureReason` gains `cost_paused` (the web's drafting copy has a default branch for later values).
+- A posting check refused by the cost ceiling is not a failure: the posting stays `waiting_to_be_checked` and is queued again by the worker once the cost pause ends.
+- A submission refused by either pause, before or during the attempt, releases the claim (back to `queued`, nothing submitted). A form-agent cap (USD 0.03 per attempt, USD 5 a month) blocks with `automation_incomplete` / `budget`.
+- `NotificationStatus.costPauseEmailFailedAt` (optional, nullable): when the cost-pause email (E4) failed every attempt. It shows C-NOTIFY-1 with "cost pause" and links to `/settings#cost`. `latestFailure` keeps its three email types.
+
+Manual Outcomes (`records.ts`)
+- `GET /v1/applications/{id}/outcomes` -> `{ outcomes: Outcome[] }`, oldest first. `POST` `{ type }` -> `201 Outcome`. `PATCH /v1/outcomes/{id}` `{ type }` -> `200 Outcome`: only the type changes and `excerpt` is kept. `type`: `confirmation`, `rejection`, `interview_invitation`, `request_for_action`. `source` is always `candidate` ("Recorded by you"). **Errors:** `400`, `401`, `403`, `404`, `409 application_state_conflict` (details deleted).
+
+Deleting detailed records (AC 10.3, 10.4)
+- `POST /v1/applications/delete-details` `{ applicationIds: uuid[1..100] }` -> `200 { deletedCount }`. This deletes the Tailored Documents (and their files), the stored form read, Outcomes, notification rows and submission events, and clears the detailed fields. Already-deleted Applications are not counted, so it is idempotent. **Errors:** `400`, `401`, `403`, `404` (any unknown ID; nothing deleted), `409 application_state_conflict` (an attempt in flight; nothing deleted).
+- The Application row stays as the minimal record and keeps blocking a second Application for the requisition. `ApplicationSummary.detailsDeletedAt` (optional, nullable) is set; `documents` is empty and `roleTitle` is null. A deleted Application can't be generated, submitted or given Outcomes (`409`).
+- `GET /v1/minimal-records` -> `{ records: [{ applicationId, company, applicationUrl, requisitionId, createdAt, detailsDeletedAt, finalStatus }] }`. `finalStatus`: the latest Outcome type, else the submission state, else the documents state, captured at deletion.
+- `DELETE /v1/minimal-records/{id}` -> `204`: removes the record so the requisition can be found again (C-CONFIRM-13). **Errors:** `401`, `403`, `404`, `409` (details not deleted).
+
+Form answers (CR5E-01)
+- `FormAnswer.manualOnly?: true` marks a missing row that no Approved Answer can fill (a work question read from the page). Offer only the Manual Application path for it.
 ## Sign-in page query contract
 
 The backend sends the browser to `/sign-in` with these parameters (schema `signInPageQuerySchema`). The web app adds `reason=expired` itself.
@@ -642,3 +677,4 @@ This closes the two contract gaps in `design-spec.r1.md` F0: the start URL and h
 | v1.8.0 | 2026-10-20 | Slice 5 repair F-QA5-01. `SampleResult.result` gains `pending`: approval records the decision and queues the sample for the worker (pg-boss `submission.sample`, one job per Application, no retries), which submits it with the browser. The web polls `GET /v1/applications/{id}/submission` through `submit_claimed`/`submitting` until `state` is an outcome or `sample.state` is `awaiting_review` again (`C-SAMPLE-13`). `not_submitted` from the approval now means paused at approval. No new endpoint or error code. A blank `ANTHROPIC_API_KEY` is treated as unset (F-QA5-02). |
 | v1.9.0 | 2026-10-20 | Slice 5 security repair. New error code `gate_passed` (409) on `POST /v1/applications/{id}/sample` after the gate (SEC-507, F-QA5B-01); exhaustive maps over `ApiErrorCode` must add it. No endpoint or field change. Behaviour without contract change: a Submission is Confirmed only on evidence from the page after the click that is on the application host, has no form or field error left, and was not on the page before the click; an application ID needs at least one digit (SEC-501, SEC-502). Only the worker runs crash recovery (SEC-508), and one browser session runs at a time (SEC-503). |
 | v1.10.0 | 2026-10-20 | Slice 6. Added `GET /v1/notifications/status` (`notificationStatusSchema`, `NOTIFICATION_STATUS_PATH`) for `C-NOTIFY-1`, closing the design-spec r4 contract gap for the latest notification failure. No error-code change; additive. Behaviour without contract change: marking an Uncertain Submission confirmed now queues the success email (E1 "Marked confirmed by you"); an Uncertain Submission never gets its own email. |
+| v1.11.0 | 2026-10-21 | Slice 7. Added `GET /v1/controls`, `PUT /v1/controls/global-pause`, `PUT /v1/controls/ceiling` (validation refusals are a `200` `result: "refused"` with the C-VAL-COST text), manual Outcomes (`GET`/`POST /v1/applications/{id}/outcomes`, `PATCH /v1/outcomes/{id}`) and deletion (`POST /v1/applications/delete-details`, `GET /v1/minimal-records`, `DELETE /v1/minimal-records/{id}`). Additive only, no exhaustive web map changes needed: optional `ApplicationSummary.detailsDeletedAt`, `FormAnswer.manualOnly`, `NotificationStatus.costPauseEmailFailedAt`; `ResumeDrafting.failureReason` gains `cost_paused`. No new `ApiErrorCode`. A pause during document generation returns the Application to `documents_ready` or `prepared` instead of a failure. |
