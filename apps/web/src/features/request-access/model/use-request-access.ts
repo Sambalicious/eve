@@ -1,5 +1,7 @@
 import { useId } from "react"
-import { useMutation, useQuery } from "@tanstack/react-query"
+// No `useMutation`: its module lives in a chunk shared with dashboard routes,
+// and the form keeps its in-flight state itself (F-QA-E3B-01, see ui/fields.tsx).
+import { useQuery } from "@tanstack/react-query"
 
 import { fetchProof, sendAccessRequest, type AccessRequestInput } from "../api/access-request-repository"
 import { proofWaitMs } from "./form-state"
@@ -19,7 +21,7 @@ export class ProofUnavailableError extends Error {
 /**
  * The dialog's server state (architecture r1 7.6, 8.3). Each open fetches a
  * new fill-time proof; nothing is fetched on page load. `send` waits for the
- * proof alignment rule, then posts.
+ * proof alignment rule, then posts; the form guards against double sends.
  */
 export function useRequestAccess(openedAt: number) {
   const openId = useId()
@@ -31,8 +33,6 @@ export function useRequestAccess(openedAt: number) {
     retry: false,
     refetchOnWindowFocus: false,
   })
-  const mutation = useMutation({ mutationFn: (input: AccessRequestInput) => sendAccessRequest(input) })
-
   /**
    * Sends the values. `refreshProof` is the Try again path: a failed or
    * missing proof is fetched again first. A plain Send with no proof fails as
@@ -51,7 +51,7 @@ export function useRequestAccess(openedAt: number) {
     }
     const wait = proofWaitMs({ openedAt, proofAt, now: Date.now() })
     if (wait > 0) await sleep(wait)
-    await mutation.mutateAsync({ ...values, proof: token })
+    await sendAccessRequest({ ...values, proof: token })
   }
 
   return { send }

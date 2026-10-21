@@ -87,6 +87,18 @@ const formLazy = !eager && lazyRef && !entryClosure.has(KEYS.form)
 results.push({ name: "form chunk is lazy", ok: formLazy })
 console.log(`${formLazy ? "PASS" : "FAIL"}  form chunk reached only through dynamicImports from the landing closure (eager=${eager}, dynamic=${lazyRef})`)
 
+// F-QA-E3B-01: Try again refetches only the form chunk under `?retry=N`, and a
+// browser keeps a failed static import in its module map. So every static
+// import of the form chunk must already be loaded by the time the dialog opens
+// (the entry or landing closure). A separate dependency chunk that failed once
+// could never be fetched again without a reload.
+const formDeps = [...formClosure].filter((key) => key !== KEYS.form)
+results.push({ name: "form chunk has no separate dependency chunks", ok: formDeps.length === 0 })
+console.log(
+  `${formDeps.length === 0 ? "PASS" : "FAIL"}  form chunk statically imports only the entry and landing closures` +
+    (formDeps.length ? `  (extra: ${formDeps.map((k) => chunk(k).file).join(", ")})` : "")
+)
+
 const dashboardBytes = gz(chunk(KEYS.dashboard).file)
 check("dashboard chunk drift", Math.abs(dashboardBytes - LIMITS.dashboardBaseline), LIMITS.dashboardDrift, `(now ${dashboardBytes} B, baseline ${LIMITS.dashboardBaseline} B)`)
 

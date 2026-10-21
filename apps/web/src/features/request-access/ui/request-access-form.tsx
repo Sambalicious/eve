@@ -1,13 +1,10 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import { ACCESS_REQUEST_HONEYPOT_FIELD, trimAccessRequestEmail } from "@eve/contracts"
-import { CircleAlert, CircleCheck, Clock, WifiOff } from "lucide-react"
+import { CircleAlert, CircleCheck, WifiOff } from "lucide-react"
 
 import { Alert, AlertDescription } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
-import { ButtonSpinner } from "@/shared/ui/button-spinner"
 import { DialogClose, DialogDescription } from "@/shared/ui/dialog"
-import { Input } from "@/shared/ui/input"
-import { Textarea } from "@/shared/ui/textarea"
 import { requestCopy as c } from "../model/copy"
 import {
   emailErrorFor,
@@ -20,6 +17,7 @@ import {
   type SendPanel,
 } from "../model/form-state"
 import { useRequestAccess } from "../model/use-request-access"
+import { ClockIcon, FormInput, FormSpinner, FormTextarea } from "./fields"
 
 export interface RequestAccessFormProps {
   /** `Date.now()` when the dialog opened, for the fill-time alignment rule. */
@@ -152,7 +150,7 @@ export function RequestAccessForm({ openedAt, onAnnounce }: RequestAccessFormPro
           <label htmlFor={ids.email} className="text-[13.5px] leading-snug font-medium">
             {c.emailLabel}
           </label>
-          <Input
+          <FormInput
             ref={emailRef}
             id={ids.email}
             data-autofocus=""
@@ -184,7 +182,7 @@ export function RequestAccessForm({ openedAt, onAnnounce }: RequestAccessFormPro
           <label htmlFor={ids.note} className="text-[13.5px] leading-snug font-medium">
             {c.noteLabel}
           </label>
-          <Textarea
+          <FormTextarea
             ref={noteRef}
             id={ids.note}
             name="note"
@@ -235,7 +233,7 @@ export function RequestAccessForm({ openedAt, onAnnounce }: RequestAccessFormPro
             focusableWhenDisabled
             className="h-11 max-[399px]:w-full min-[400px]:h-8 pointer-coarse:h-11"
           >
-            {pending && <ButtonSpinner />}
+            {pending && <FormSpinner />}
             <span className="grid">
               <span className={pending ? "invisible [grid-area:1/1]" : "[grid-area:1/1]"}>{c.submit}</span>
               <span className={pending ? "[grid-area:1/1]" : "invisible [grid-area:1/1]"} aria-hidden={!pending}>
@@ -277,7 +275,7 @@ export function RequestAccessForm({ openedAt, onAnnounce }: RequestAccessFormPro
 
 function SendPanelAlert({ panel, pending, onRetry }: { panel: Panel; pending: boolean; onRetry: () => void }) {
   const warning = panel.kind === "rate_ip" || panel.kind === "rate_global"
-  const Icon = warning ? Clock : panel.kind === "network" && panel.offline ? WifiOff : CircleAlert
+  const Icon = warning ? ClockIcon : panel.kind === "network" && panel.offline ? WifiOff : CircleAlert
   return (
     <Alert
       role={undefined}
