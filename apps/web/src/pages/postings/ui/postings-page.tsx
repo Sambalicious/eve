@@ -64,6 +64,11 @@ export function PostingsPage() {
               {tab === "ranked" && page.waitingToBeCheckedCount > 0 && (
                 <WaitingNotice count={page.waitingToBeCheckedCount} />
               )}
+              {/*
+               * Design-spec r2 B2 precedence after the load error: rows, FilterEmpty,
+               * criteria empty state (no selection on), EmptyState. FilterEmpty is
+               * checked first only because it implies totalCount 0, so no rows.
+               */}
               {isFilterEmpty ? (
                 <FilterEmpty onClear={view.clearFilters} />
               ) : view.rows.length > 0 ? (
@@ -83,7 +88,7 @@ export function PostingsPage() {
                     {view.loadMore.isShown && <LoadMore {...view.loadMore} />}
                   </div>
                 </div>
-              ) : tab === "ranked" && page.criteriaEmptyState ? (
+              ) : tab === "ranked" && !view.isFiltered && page.criteriaEmptyState ? (
                 <CriteriaEmptyState />
               ) : (
                 <EmptyState first={view.isFirstRun || tab !== "ranked"} />

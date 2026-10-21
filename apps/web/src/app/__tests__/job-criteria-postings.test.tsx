@@ -1,7 +1,9 @@
 import { screen, waitFor, within } from "@testing-library/react"
+import { JOB_POSTINGS_PATH } from "@eve/contracts"
+import { http } from "msw"
 import { describe, expect, it } from "vitest"
 
-import { rankedPosting, strongMatch } from "@/shared/testing"
+import { apiErrorResponse, rankedPosting, server, strongMatch } from "@/shared/testing"
 import { criteriaSection, openWithCriteria } from "./job-criteria-helpers"
 
 const NOT_CHECKED = "Technologies not checked"
@@ -173,6 +175,133 @@ describe("Postings page under Job criteria (postings-page.feature)", () => {
     openWithCriteria("/postings?tab=all", { discovery: { criteriaEmptyState: true, postings: [] } })
     expect(await screen.findByText("No Job Postings yet")).toBeVisible()
     expect(screen.queryByText(EMPTY_TITLE)).not.toBeInTheDocument()
+  })
+})
+
+/** r7 slice 8 coexistence (decision D1) and design-spec r2 B2 "Empty-state precedence on Ranked". */
+describe("Postings page: slice 8 filters under Job criteria (postings-page.feature r7)", () => {
+  const FILTER_EMPTY = "No postings match these filters"
+  const search = () => screen.getByRole("searchbox", { name: "Search job titles" })
+  const rankedNames = async () =>
+    within(await table())
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => within(row).getAllByRole("link")[0].textContent)
+
+  it("@ac-6.1 role family and title search narrow the Ranked tab's criteria-matching postings; Clear filters restores them", async () => {
+    const umbrella = skipped("Senior React Developer", "Umbrella", "technology_mismatch", 8)
+    const piedPiper = skipped("Senior React Engineer", "Pied Piper", "weak_core_match")
+    const { user, discovery } = openWithCriteria("/postings", {
+      criteria: { frameworks: ["React"] },
+      discovery: {
+        postings: [
+          rankedPosting({ title: "Senior React Engineer", company: "Globex", roleFamily: "senior_frontend", rank: 1 }),
+          rankedPosting({ title: "React Tech Lead", company: "Initech", roleFamily: "technical_lead", rank: 2 }),
+          rankedPosting({ title: "Senior Frontend Engineer", company: "Hooli", roleFamily: "senior_frontend", rank: 3 }),
+          umbrella,
+          piedPiper,
+        ],
+      },
+    })
+    await waitFor(async () => expect(await rankedNames()).toHaveLength(3))
+
+    await user.click(screen.getByRole("button", { name: /^Role family/ }))
+    const panel = await screen.findByRole("dialog", { name: "Role family" })
+    await user.click(within(panel).getByRole("checkbox", { name: "Senior frontend" }))
+    await user.keyboard("{Escape}")
+    await user.type(search(), "React{Enter}")
+
+    await waitFor(async () => expect(await rankedNames()).toEqual(["Senior React Engineer at Globex"]))
+    expect(screen.queryByRole("link", { name: "Senior React Developer at Umbrella" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "Senior React Engineer at Pied Piper" })).not.toBeInTheDocument()
+    expect(discovery.listRequests.at(-1)?.toString()).toContain("tab=ranked")
+
+    await user.click(screen.getByRole("button", { name: "Clear filters" }))
+    await waitFor(async () =>
+      expect(await rankedNames()).toEqual(["Senior React Engineer at Globex", "React Tech Lead at Initech", "Senior Frontend Engineer at Hooli"])
+    )
+    // Filters never change a status or a skip reason.
+    await user.click(screen.getByRole("tab", { name: "Skipped and excluded" }))
+    const region = await table()
+    expect(within(region).getByText(TECH_LINE)).toBeVisible()
+    expect(within(region).getByText("Skipped: core Match 60% is below your 70%.")).toBeVisible()
+  })
+
+  it("@ac-6.1 @ac-6.3 a selection that empties Ranked shows slice 8's filter-empty state, even when criteriaEmptyState is true", async () => {
+    const { user } = openWithCriteria("/postings", {
+      criteria: { minCoreMatchPercent: 90 },
+      discovery: {
+        criteriaEmptyState: true,
+        postings: [
+          rankedPosting({ title: "Senior React Engineer", company: "Globex", roleFamily: "senior_frontend" }),
+          skipped("Frontend Engineer", "Initech", "weak_core_match", 6, 10, 90),
+        ],
+      },
+    })
+    await table()
+    await user.type(search(), "Kotlin{Enter}")
+
+    expect(await screen.findByRole("heading", { level: 2, name: FILTER_EMPTY })).toBeVisible()
+    expect(screen.queryByText(EMPTY_TITLE)).not.toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "Change job criteria" })).not.toBeInTheDocument()
+    expect(screen.getAllByRole("button", { name: "Clear filters" })).toHaveLength(1)
+  })
+
+  it("@ac-6.3 a selection on an already criteria-empty Ranked tab still shows filter-empty; Clear filters then shows the criteria empty state", async () => {
+    const { user } = openWithCriteria("/postings?tab=ranked&families=mobile", {
+      criteria: { minCoreMatchPercent: 90 },
+      discovery: { criteriaEmptyState: true, postings: [skipped("Frontend Engineer", "Initech", "weak_core_match", 6, 10, 90)] },
+    })
+    expect(await screen.findByRole("heading", { level: 2, name: FILTER_EMPTY })).toBeVisible()
+    expect(screen.queryByText(EMPTY_TITLE)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Clear filters" }))
+    expect(await screen.findByRole("heading", { level: 2, name: EMPTY_TITLE })).toBeVisible()
+    expect(screen.queryByText(FILTER_EMPTY)).not.toBeInTheDocument()
+  })
+
+  it("@ac-6.3 with no selection and criteriaEmptyState false, Ranked keeps the built empty state", async () => {
+    openWithCriteria("/postings?tab=ranked", {
+      discovery: { criteriaEmptyState: false, postings: [skipped("Frontend Engineer", "Initech", "weak_core_match")] },
+    })
+    expect(await screen.findByText("Nothing eligible right now")).toBeVisible()
+    expect(screen.queryByText(EMPTY_TITLE)).not.toBeInTheDocument()
+    expect(screen.queryByText(FILTER_EMPTY)).not.toBeInTheDocument()
+  })
+
+  it("a load error wins over every empty state", async () => {
+    openWithCriteria("/postings?tab=ranked&keyword=kotlin", { discovery: { criteriaEmptyState: true, postings: [] } })
+    server.use(http.get(JOB_POSTINGS_PATH, () => apiErrorResponse("internal_error")))
+    expect(await screen.findByText("Couldn't load this page.")).toBeVisible()
+    expect(screen.queryByText(EMPTY_TITLE)).not.toBeInTheDocument()
+    expect(screen.queryByText(FILTER_EMPTY)).not.toBeInTheDocument()
+  })
+
+  it("@ac-6.4 the not-checked badge renders on rows loaded by Load more, and skip lines on paged Skipped rows", async () => {
+    const ranked = Array.from({ length: 27 }, (_, i) =>
+      rankedPosting({ title: `R${String(i + 1).padStart(2, "0")} Engineer`, company: "Acme", rank: i + 1, technologiesNotChecked: i >= 25 })
+    )
+    const skips = Array.from({ length: 27 }, (_, i) =>
+      skipped(`S${String(i + 1).padStart(2, "0")} Engineer`, "Acme", i % 2 === 0 ? "weak_core_match" : "technology_mismatch", 6, 10, 70)
+    )
+    const { user } = openWithCriteria("/postings", { criteria: { frameworks: ["React"] }, discovery: { postings: [...ranked, ...skips] } })
+    await waitFor(async () => expect(await rankedNames()).toHaveLength(25))
+    expect(screen.queryByText(NOT_CHECKED)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Load more" }))
+    await waitFor(async () => expect(await rankedNames()).toHaveLength(27))
+    for (const name of ["R26 Engineer at Acme", "R27 Engineer at Acme"]) {
+      for (const row of rowsFor(name)) expect(within(row).getByText(NOT_CHECKED)).toBeInTheDocument()
+    }
+
+    await user.click(screen.getByRole("tab", { name: "Skipped and excluded" }))
+    await waitFor(async () => expect(await rankedNames()).toHaveLength(25))
+    await user.click(screen.getByRole("button", { name: "Load more" }))
+    await waitFor(async () => expect(await rankedNames()).toHaveLength(27))
+    const [s26] = rowsFor("S26 Engineer at Acme")
+    const [s27] = rowsFor("S27 Engineer at Acme")
+    expect(within(s26).getByText(TECH_LINE)).toBeVisible()
+    expect(within(s27).getByText("Skipped: core Match 60% is below your 70%.")).toBeVisible()
   })
 })
 
