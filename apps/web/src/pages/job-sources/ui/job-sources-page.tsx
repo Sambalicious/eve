@@ -6,7 +6,7 @@ import { EmployerListCard } from "@/features/approve-employer-list"
 import { RemoteBoardsTable } from "@/features/manage-job-source"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
-import { Skeleton } from "@/shared/ui/skeleton"
+import { JobSourcesSkeleton } from "@/components/page-skeletons"
 
 /** Job Sources (`/sources`): the Employer list card above the remote-job boards. */
 export function JobSourcesPage() {
@@ -23,11 +23,7 @@ export function JobSourcesPage() {
             <RemoteBoardsTable boards={sources.data.remoteBoards} />
           </>
         ) : (
-          <div className="flex flex-col gap-2" aria-hidden="true">
-            {Array.from({ length: 8 }, (_, i) => (
-              <Skeleton key={i} className="h-12 w-full" />
-            ))}
-          </div>
+          <JobSourcesSkeleton />
         )}
       </div>
     </AppShell>

@@ -16,7 +16,7 @@ import { Alert, AlertTitle } from "@/shared/ui/alert"
 import { ButtonLink } from "@/shared/ui/button-link"
 import { QuietEmpty } from "@/shared/ui/section"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
-import { Skeleton } from "@/shared/ui/skeleton"
+import { PostingsListSkeleton } from "@/components/page-skeletons"
 import { Tabs, TabsList, TabsTrigger } from "@/shared/ui/tabs"
 
 const TABS: readonly PostingsTab[] = ["ranked", "skipped", "all"]
@@ -77,7 +77,7 @@ export function PostingsPage() {
               isFirstRun={isRankedEmpty && all.data?.postings.length === 0}
             />
           ) : (
-            <ListSkeleton />
+            <PostingsListSkeleton />
           )}
         </section>
       </div>
@@ -141,20 +141,5 @@ function EmptyState({ first }: { first: boolean }) {
         )
       }
     />
-  )
-}
-
-function ListSkeleton() {
-  return (
-    <div className="flex flex-col divide-y" aria-hidden="true">
-      {Array.from({ length: 6 }, (_, i) => (
-        <div key={i} className="flex items-center gap-6 py-4">
-          <Skeleton className="h-4 w-6" />
-          <Skeleton className="h-4 flex-1 max-w-80" />
-          <Skeleton className="ml-auto h-4 w-24" />
-          <Skeleton className="h-4 w-16" />
-        </div>
-      ))}
-    </div>
   )
 }

@@ -20,7 +20,7 @@ import { useScrollToHash } from "@/shared/lib/use-scroll-to-hash"
 import { Button } from "@/shared/ui/button"
 import { SectionNote } from "@/shared/ui/section"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
-import { Skeleton } from "@/shared/ui/skeleton"
+import { AnswersSkeleton } from "@/components/page-skeletons"
 import { answeredTopics, canAddTo, groupAnswers } from "../model/answer-groups"
 import { AnswerSection } from "./answer-list"
 
@@ -147,18 +147,5 @@ function AnswerGroupsView({
         onDelete={onDelete}
       />
     </>
-  )
-}
-
-function AnswersSkeleton() {
-  return (
-    <div className="flex flex-col divide-y" aria-hidden="true">
-      {Array.from({ length: 6 }, (_, i) => (
-        <div key={i} className="flex flex-col gap-2 py-4">
-          <Skeleton className="h-3 w-24" />
-          <Skeleton className="h-4 w-64" />
-        </div>
-      ))}
-    </div>
   )
 }

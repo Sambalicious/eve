@@ -11,6 +11,31 @@ async function card() {
   return screen.findByRole("region", { name: "Contact details" })
 }
 
+function sidebarFooter() {
+  return document.querySelector<HTMLElement>('[data-slot="sidebar-footer"]')
+}
+
+describe("Sidebar user name", () => {
+  it("shows the contact details name instead of \"Candidate\"", async () => {
+    openDocuments("/settings")
+
+    await card()
+    await waitFor(() => expect(within(sidebarFooter()!).getByText("Ada Okafor")).toBeVisible())
+    expect(within(sidebarFooter()!).queryByText("Candidate")).not.toBeInTheDocument()
+  })
+
+  it("falls back to \"Candidate\" until a name is saved, then shows the saved name", async () => {
+    const { user } = openDocuments("/settings", { contact: { fullName: "", lines: [] } })
+
+    const region = await card()
+    await waitFor(() => expect(within(sidebarFooter()!).getByText("Candidate")).toBeVisible())
+    await user.type(within(region).getByLabelText("Full name (Required)"), "Ada Okafor")
+    await user.click(within(region).getByRole("button", { name: "Save changes" }))
+
+    await waitFor(() => expect(within(sidebarFooter()!).getByText("Ada Okafor")).toBeVisible())
+  })
+})
+
 describe("Settings: contact details (C-SET-3 to C-SET-6)", () => {
   it("shows the heading, C-SET-4 help, the required name and one input per saved line", async () => {
     openDocuments("/settings")

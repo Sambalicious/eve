@@ -4,7 +4,7 @@ import { createBrowserRouter, type RouteObject } from "react-router-dom"
 import { sessionQueryKey, signInPathAfterUnauthorized } from "@/entities/session"
 import type { ApiError } from "@/shared/api"
 import { createAppQueryClient } from "./providers/query-client"
-import { RootFallback, RootLayout } from "./router/root-layout"
+import { HydrateFallback, RootLayout } from "./router/root-layout"
 import { routes } from "./router/routes"
 
 type AppRouter = ReturnType<typeof createBrowserRouter>
@@ -24,7 +24,7 @@ export function createApp(createRouter: RouterFactory = createBrowserRouter) {
   }
   const queryClient = createAppQueryClient(sendToSignIn)
   const router = createRouter([
-    { element: <RootLayout />, HydrateFallback: RootFallback, children: routes },
+    { element: <RootLayout />, HydrateFallback, children: routes },
   ])
   return { queryClient, router }
 }

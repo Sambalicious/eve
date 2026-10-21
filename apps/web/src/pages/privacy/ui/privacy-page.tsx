@@ -6,7 +6,7 @@ import { AiProviderCard } from "@/features/approve-ai-provider"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { useScrollToHash } from "@/shared/lib/use-scroll-to-hash"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
-import { Skeleton } from "@/shared/ui/skeleton"
+import { PrivacySkeleton } from "@/components/page-skeletons"
 
 /**
  * Data and privacy (`/privacy`). Slice 2 builds the "AI provider" section
@@ -25,7 +25,7 @@ export function PrivacyPage() {
         ) : provider.data ? (
           <AiProviderCard provider={provider.data} />
         ) : (
-          <Skeleton aria-hidden="true" className="h-56 w-full" />
+          <PrivacySkeleton />
         )}
       </div>
     </AppShell>

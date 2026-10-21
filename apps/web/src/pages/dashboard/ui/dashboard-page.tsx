@@ -22,7 +22,7 @@ import { ButtonLink } from "@/shared/ui/button-link"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
 import { SectionNote, SectionStack } from "@/shared/ui/section"
-import { Skeleton } from "@/shared/ui/skeleton"
+import { SetupChecklistSkeleton, StatusCardsSkeleton } from "@/components/page-skeletons"
 
 /** C-HOME-1 and C-HOME-2. */
 const HOME_TITLE = "Home"
@@ -83,7 +83,7 @@ export function DashboardPage() {
           ) : setup.items ? (
             <SetupChecklist items={setup.items} />
           ) : (
-            <Skeleton aria-hidden="true" className="h-56 w-full" />
+            <SetupChecklistSkeleton />
           )}
           {status.data ? (
             // CRI-01: stacked. Three columns of about 240px in the 760px column were cramped, and C-NOTIFY-1 sits
@@ -102,6 +102,8 @@ export function DashboardPage() {
                 uncertain={uncertain}
               />
             </div>
+          ) : status.isPending ? (
+            <StatusCardsSkeleton />
           ) : (
             <>
               {sources.data && (
