@@ -14,8 +14,8 @@ const TITLE = "Applications"
 /**
  * Applications (`/applications`), the part slice 7 needs: every Application
  * with details, row checkboxes, "Select all on this page" and the bulk
- * "Delete detailed records ({n})" toolbar. Filter tabs, search, pagination and
- * the submission columns of F9 are not in this slice (OPEN[frontend-engineer]).
+ * "Delete detailed records ({n})" toolbar, 25 rows per page. Filter tabs, search
+ * and the submission columns of F9 are not in this slice (OPEN[frontend-engineer]).
  */
 export function ApplicationsPage() {
   useDocumentTitle(TITLE)

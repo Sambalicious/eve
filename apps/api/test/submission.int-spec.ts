@@ -19,6 +19,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { createDatabase } from "../src/db/create-database.js"
 import { normaliseExistingApplicationUrls } from "../src/db/migrations/0008-submission-repair.js"
+import { RecordsService } from "../src/records/records.service.js"
 import { SampleSubmissionRunner } from "../src/submission/sample-submission-runner.js"
 import { SubmissionRepository, COMPANY_LOCK_NAMESPACE, companyLockKey } from "../src/submission/submission.repository.js"
 import { SubmissionService } from "../src/submission/submission.service.js"
@@ -1572,5 +1573,77 @@ describe("work authorization from the ATS schema or an Approved Answer only (sco
     expect(await service().readForm(id)).toBe("read")
     const body = formAnswersResponseSchema.parse((await candidate.get(`/v1/applications/${id}/form-answers`).expect(200)).body)
     expect(body.answers.at(-1)).toMatchObject({ question: NIGERIA, source: "settings_work_authorization", value: "Yes" })
+  })
+})
+
+describe("repair wave 1 (slice 7): late writers on a deleted record, and browser reservations (SEC-701, SEC-702)", () => {
+  const deleteDuringOpen = (id: string) => async () => {
+    expect(await app.get(RecordsService).deleteDetails([id])).toEqual({ deletedCount: 1 })
+  }
+  const browserSpend = (id: string) => database.db.selectFrom("spend_entry").select(["status", "category"]).where("application_id", "=", id).where("category", "=", "browser").execute()
+
+  beforeEach(async () => {
+    await database.db.deleteFrom("application_form_read").execute()
+    await database.db.deleteFrom("spend_entry").execute()
+  })
+
+  it("a pre-claim block (blockBeforeClaim) on a record deleted while the page opened writes nothing back", async () => {
+    await passGate()
+    const { id } = await queued()
+    forms.use({ host: APPLY_HOST, text: "Sign in to continue. Email Password", controls: STANDARD_FORM, onOpen: deleteDuringOpen(id) })
+    expect(await service().submit(id, "automatic")).toEqual({ result: "blocked" })
+    expect(await row(id)).toMatchObject({ submission_state: "queued", blocked_reason: null, blocked_detail: null, blocked_question: null })
+    expect(await outbox(id)).toEqual([])
+    expect(forms.clicks).toEqual([])
+  })
+
+  it("the outbox insert is a no-op for a deleted Application", async () => {
+    const { id } = await readyApplication()
+    await app.get(RecordsService).deleteDetails([id])
+    const repository = app.get(SubmissionRepository)
+    await repository.outbox(repository.database, id, "blocked", new Date())
+    expect(await outbox(id)).toEqual([])
+  })
+
+  it("a sample form read (readForm) on a record deleted while the page opened stores no form read", async () => {
+    const { id } = await readyApplication()
+    await database.db.updateTable("application").set({ sample_state: "approved" }).where("id", "=", id).execute()
+    forms.use({ host: APPLY_HOST, controls: STANDARD_FORM, onOpen: deleteDuringOpen(id) })
+    expect(await service().readForm(id)).toBe("not_ready")
+    expect(await database.db.selectFrom("application_form_read").select("application_id").where("application_id", "=", id).execute()).toEqual([])
+  })
+
+  it("the browser is reserved before the page opens, for an attempt and for a sample form read", async () => {
+    await passGate()
+    const { id } = await queued()
+    let reservedAtOpen: Awaited<ReturnType<typeof browserSpend>> = []
+    forms.use({ host: APPLY_HOST, controls: STANDARD_FORM, onOpen: async () => void (reservedAtOpen = await browserSpend(id)) })
+    expect(await service().submit(id, "automatic")).toEqual({ result: "confirmed" })
+    expect(reservedAtOpen).toEqual([{ status: "reserved", category: "browser" }])
+    expect(await browserSpend(id)).toEqual([{ status: "settled", category: "browser" }])
+
+    const sample = await readyApplication("Globex")
+    let sampleAtOpen: Awaited<ReturnType<typeof browserSpend>> = []
+    forms.use({ host: APPLY_HOST, controls: STANDARD_FORM, onOpen: async () => void (sampleAtOpen = await browserSpend(sample.id)) })
+    expect(await service().readForm(sample.id)).toBe("read")
+    expect(sampleAtOpen).toEqual([{ status: "reserved", category: "browser" }])
+    expect(await browserSpend(sample.id)).toEqual([{ status: "settled", category: "browser" }])
+  })
+
+  it("a refused browser reservation opens no page, for an attempt and for a sample form read", async () => {
+    await passGate()
+    const { id } = await queued()
+    const sample = await readyApplication("Globex")
+    const ledger = app.get(SpendLedger)
+    const original = ledger.reserve.bind(ledger)
+    ledger.reserve = async (request) => (request.category === "browser" ? { ok: false, refusal: "cost_paused" } : original(request))
+    try {
+      expect(await service().submit(id, "automatic")).toEqual({ result: "refused", refusal: "paused" })
+      expect(await service().readForm(sample.id)).toBe("paused")
+    } finally {
+      ledger.reserve = original
+    }
+    expect(forms.opened).toBe(0)
+    expect(await row(id)).toMatchObject({ submission_state: "queued", attempt_id: null })
   })
 })
