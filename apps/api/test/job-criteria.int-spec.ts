@@ -546,6 +546,60 @@ describe("re-decision on save (re-decision-on-save.feature)", () => {
     for (const id of mismatched) expect((await posting(id)).skip_reason).toBe("technology_mismatch")
   })
 
+  // SEC-008, AC 5.11: only code writes stored technology entries, but a malformed one must never fail a save.
+  describe("malformed stored technology entries (SEC-008, AC 5.11)", () => {
+    const malformed = [
+      ["a missing name", { quote: "We use React." }],
+      ["a null name", { name: null, quote: "We use React." }],
+      ["a number name", { name: 42, quote: "We use React." }],
+      ["an object name", { name: { react: true }, quote: "We use React." }],
+      ["an array name", { name: ["React"], quote: "We use React." }],
+      ["a boolean name", { name: true, quote: "We use React." }],
+      ["a bare string entry", "React"],
+      ["a null entry", null],
+      ["a number entry", 7],
+    ] as const
+
+    async function storeRaw(id: string, entries: unknown[]) {
+      await sql`update job_posting set technologies = ${JSON.stringify(entries)}::jsonb where id = ${id}`.execute(database.db)
+    }
+
+    it.each(malformed)("an entry with %s counts as not mentioned and the save succeeds", async (_label, entry) => {
+      const id = await seed({ covered: 8 })
+      await storeRaw(id, [entry])
+      await save({ frameworks: ["React"] }).expect(200)
+      expect(await posting(id)).toMatchObject({ status: "skipped", skip_reason: "technology_mismatch" })
+      expect((await stored()).frameworks).toEqual(["React"])
+    })
+
+    it.each(malformed)("with %s, the other stored entries are matched as usual", async (_label, entry) => {
+      const id = await seed({ status: "skipped", skipReason: "technology_mismatch", covered: 8 })
+      await storeRaw(id, [entry, { name: "React", quote: "We use React." }])
+      await save({ frameworks: ["React"] }).expect(200)
+      expect(await posting(id)).toMatchObject({ status: "ranked", skip_reason: null })
+    })
+
+    it("a malformed entry does not touch other postings' re-decision in the same save", async () => {
+      const bad = await seed({ covered: 8 })
+      await storeRaw(bad, [{ name: null, quote: "x" }])
+      const good = await seed({ covered: 8, technologies: tech("React") })
+      const php = await seed({ covered: 8, technologies: tech("PHP") })
+      const response = await save({ minCoreMatchPercent: 75, frameworks: ["React"] }).expect(200)
+      expect(response.body).toMatchObject({ minCoreMatchPercent: 75, frameworks: ["React"], version: 2 })
+      expect((await posting(good)).status).toBe("ranked")
+      expect((await posting(php)).skip_reason).toBe("technology_mismatch")
+      expect((await posting(bad)).skip_reason).toBe("technology_mismatch")
+      expect(await evidence(bad)).toMatchObject({ threshold: "0.750", criteria_version: 2, criteria_technologies: ["react"] })
+    })
+
+    it("with the criterion off, a posting holding only malformed entries stays ranked", async () => {
+      const id = await seed({ covered: 8 })
+      await storeRaw(id, [{ name: null, quote: "x" }, 42])
+      await save({ minCoreMatchPercent: 70 }).expect(200)
+      expect((await posting(id)).status).toBe("ranked")
+    })
+  })
+
   it("a save with no stored postings succeeds", async () => {
     const response = await save({ minCoreMatchPercent: 80, frameworks: ["React"] }).expect(200)
     expect(response.body.minCoreMatchPercent).toBe(80)

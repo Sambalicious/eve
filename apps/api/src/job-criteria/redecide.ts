@@ -8,8 +8,11 @@ export type StoredDecision = Readonly<{
   verdict: string
   coveredCount: number
   totalCount: number
-  /** null = no technology data. */
-  technologyNames: readonly string[] | null
+  /**
+   * null = no technology data. Elements come from stored jsonb, so they are not
+   * trusted to be strings: a malformed entry is ignored (SEC-008, AC 5.11).
+   */
+  technologyNames: readonly unknown[] | null
 }>
 
 export type ChangedDecision = Readonly<{
@@ -38,7 +41,7 @@ export function redecide(rows: readonly StoredDecision[], criteria: DecisionCrit
   for (const row of rows) {
     if (!isRedecidable(row)) continue
     considered += 1
-    const decision = decideJobCriteria({ coveredCount: row.coveredCount, totalCount: row.totalCount, technologyNames: row.technologyNames }, criteria)
+    const decision = decideJobCriteria({ coveredCount: row.coveredCount, totalCount: row.totalCount, technologyNames: wellFormedNames(row.technologyNames) }, criteria)
     if (decision.status === row.status && decision.skipReason === row.skipReason && decision.match.verdict === row.verdict) continue
     changed.push({
       id: row.id,
@@ -50,4 +53,15 @@ export function redecide(rows: readonly StoredDecision[], criteria: DecisionCrit
     })
   }
   return { considered, changed }
+}
+
+/**
+ * SEC-008 (AC 5.11): keeps only string names. A malformed stored entry counts
+ * as not mentioned; the other entries are matched as usual. A list of only
+ * malformed entries is still technology data that mentions nothing, never
+ * "not checked".
+ */
+export function wellFormedNames(names: readonly unknown[] | null): string[] | null {
+  if (names === null) return null
+  return names.filter((name): name is string => typeof name === "string")
 }

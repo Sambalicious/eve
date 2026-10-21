@@ -25,6 +25,7 @@ type DecisionRow = {
   verdict: string
   covered_count: number
   total_count: number
+  /** String names only (SEC-008): entries that are not objects with a string name are left out in SQL. */
   names: string[] | null
 }
 
@@ -39,7 +40,8 @@ export class JobCriteriaRepository {
   /**
    * One transaction (AC 5.5): lock the criteria row FOR UPDATE, store the new
    * values with version + 1, re-decide every ranked or skipped posting with
-   * Match evidence from stored counts and names, write only the changed rows,
+   * Match evidence from stored counts and names (malformed entries ignored,
+   * SEC-008), write only the changed rows,
    * then stamp threshold, criteria version and canonical entries on every
    * ranked or skipped posting's evidence. Any failure rolls all of it back.
    * Never touches an Application, AI call or spend row (AC 5.3, 5.8).
@@ -66,7 +68,8 @@ export class JobCriteriaRepository {
       const { rows } = await sql<DecisionRow>`
         select p.id, p.status, p.skip_reason, m.verdict, m.covered_count, m.total_count,
                case when p.technologies is null then null
-                    else array(select jsonb_array_elements(p.technologies) ->> 'name') end as names
+                    else array(select e ->> 'name' from jsonb_array_elements(p.technologies) as e
+                               where jsonb_typeof(e) = 'object' and jsonb_typeof(e -> 'name') = 'string') end as names
         from job_posting p
         join match_evidence m on m.job_posting_id = p.id
         where p.status in ('ranked', 'skipped')`.execute(trx)
