@@ -263,6 +263,35 @@ describe("bidi control characters in a quote (SEC-005, AC 4.10)", () => {
   })
 })
 
+// Replaces the QA scratch probe (zz-qa-perf-probe.spec.ts). The model's quotes are untrusted and need not be
+// distinctive: 40 one-character quotes that occur thousands of times must not cost seconds of worker CPU.
+describe("verification cost on short, frequent quotes (AC 4.9)", () => {
+  const BUDGET_MS = 500
+  const sentence = "We use a React app. "
+  const postings = [
+    ["30,000", sentence.repeat(1500)],
+    ["210,000", sentence.repeat(10500)],
+  ] as const
+
+  it.each(
+    postings.flatMap(([size, text]) => [
+      [size, ".", text],
+      [size, "a", text],
+    ])
+  )(
+    "a %s-character posting with 40 items each quoting %j finishes under 500 ms and keeps nothing",
+    (_size, quote, text) => {
+      const items = Array.from({ length: 40 }, () => ({ name: "Nonexistent", quote }))
+      const started = performance.now()
+      const result = verifyTechnologies(parsed(items), text)
+      const elapsed = performance.now() - started
+      expect(result).toEqual({ technologies: [], droppedCount: 40 })
+      expect(elapsed).toBeLessThan(BUDGET_MS)
+    },
+    5000
+  )
+})
+
 describe("nameAppearsInQuote (AC 4.2)", () => {
   it.each([
     ["React", "Experience with React/Redux"],
