@@ -1,6 +1,8 @@
+# Revision r4 (2026-10-21)
+# Revision r3 (2026-10-21)
 # Revision r2 (2026-10-21)
-# Source: EPIC-0002 prd.r2.md — User story 9; Acceptance criteria 6.1–6.8 (with 7.1, 12.1 where an isolation check touches them)
-# AC IDs are <section>.<position> in prd.r2.md's acceptance criteria (6.2 = second bullet of section 6).
+# Source: EPIC-0002 prd.r4.md — User story 9; Acceptance criteria 6.1–6.10 (with 7.1, 9.14, 12.1 where an isolation check touches them)
+# AC IDs are <section>.<position> in prd.r4.md's acceptance criteria (6.2 = second bullet of section 6).
 # Personas:
 #   Operator:    Ada Okafor,    Google sub "google-sub-ada-0001",     email "ada.okafor@gmail.com"
 #   Candidate A: Kofi Mensah,   Google sub "google-sub-kofi-0101",    email "kofi.mensah@gmail.com",   home country Ghana
@@ -19,6 +21,19 @@
 #   "feature_not_yet_available", naming the feature "submission" or "notifications". The Candidate's
 #   capabilities read "not_yet" until the converting slice lands. Existing applications are not guarded:
 #   they are per Candidate from slice A and serve invitees from slice C.
+# r3 (prd.r4.md AC 6.1, 6.7, 6.8; architecture.r4.md "Fail closed before conversion", C24 to C26): slice 7 is
+#   built single-Candidate. Slice A re-keys Outcomes, minimal records (Applications whose details were
+#   deleted) and the Candidate's own spend entries. The records routes (Outcomes, delete detailed records,
+#   minimal records) are not guarded: they serve invitees from slice C on their own Applications. The
+#   controls routes (spend, ceiling raise, global pause) are guarded with feature "spend" until slice D,
+#   then Operator-only (404). A minimal record blocks a re-application by its own Candidate only, and
+#   clearing it never removes another Candidate's Application, evaluation or shared posting. The waiting
+#   status of a pasted link lives on the Candidate's posting state, not on the shared posting (C26).
+# (r3, owner 2026-10-21) prd.r4.md D14: evidence is names only. The "evidence file name" rows cover the names recorded in
+#   submission events; no evidence file is stored or served.
+# r3 (R3-3, AC 6.7): postings are evaluated for the Operator only until slice D. Untagged scenarios that
+#   evaluate a non-Operator Candidate's postings hold end to end from slice D; at slice B they run as rule
+#   and repository tests with that Candidate's Job Preferences, without the paid evaluation call.
 
 Feature: Data isolation between Candidates
   As a Candidate
@@ -60,8 +75,7 @@ Feature: Data isolation between Candidates
       | record kind                      |
       | Application submission state     |
       | submission event                 |
-      # (r2) Pending prd.r2 Open question 5: an evidence file exists only if persistent storage is chosen.
-      | submission evidence file         |
+      | evidence file name               |
       | application form read            |
       | per-day cap count                |
       | Activation Gate state            |
@@ -72,7 +86,15 @@ Feature: Data isolation between Candidates
     Examples: Submission and Activation Gate records
       | record kind            |
       | Application            |
+
+    @r3
+    Examples: Built slice 7 records, re-keyed in slice A
+      | record kind            |
       | Outcome                |
+      | minimal record         |
+      | own spend entry        |
+      | form-agent spend entry |
+      | waiting posting state  |
 
     @slice-D
     Examples: Cost and pause records
@@ -100,7 +122,12 @@ Feature: Data isolation between Candidates
     Examples: Submission records
       | record kind            |
       | Application            |
+
+    @r3
+    Examples: Built slice 7 records
+      | record kind            |
       | Outcome                |
+      | minimal record         |
 
   @happy @ac-6.1
   Scenario: A write is stored against the Candidate in the session
@@ -137,7 +164,6 @@ Feature: Data isolation between Candidates
     Examples: Submission and Activation Gate resources
       | resource               | id                  |
       | Application            | app_wanjiru_0009    |
-      | Outcome                | out_wanjiru_0004    |
       | Activation Gate sample | gts_wanjiru_0003    |
       | Blocked Application    | app_wanjiru_0011    |
       | Uncertain Submission   | app_wanjiru_0012    |
@@ -145,14 +171,20 @@ Feature: Data isolation between Candidates
     @slice-E @r2
     Examples: Built submission evidence
       | resource                  | id                       |
-      # (r2) Pending prd.r2 Open question 5: an evidence file exists only if persistent storage is chosen.
-      | submission evidence file  | att_wanjiru_0003-confirm |
+      | evidence file name        | att_wanjiru_0003-confirm |
       | application form read     | afr_wanjiru_0009         |
 
     @slice-F @r2
     Examples: Notification records
       | resource                  | id                       |
       | notification status       | ntf_wanjiru_0001         |
+
+    @r3
+    Examples: Built slice 7 records
+      | resource                  | id                       |
+      | Outcome                   | out_wanjiru_0004         |
+      | Application Outcomes list | app_wanjiru_0009         |
+      | minimal record            | app_wanjiru_0015         |
 
     @slice-D
     Examples: Cost and pause resources
@@ -184,10 +216,16 @@ Feature: Data isolation between Candidates
       | Activation Gate sample | gts_wanjiru_0003 | approve                 |
       | Blocked Application    | app_wanjiru_0011 | mark manually completed |
       | Uncertain Submission   | app_wanjiru_0012 | mark not submitted      |
-      | Outcome                | out_wanjiru_0004 | edit                    |
       | Application            | app_wanjiru_0009 | approve same-company review |
-      | Application            | app_wanjiru_0009 | delete detailed record  |
       | automatic submission switch | aut_wanjiru_0001 | turn on            |
+
+    @r3
+    Examples: Built slice 7 record actions
+      | resource               | id               | action                  |
+      | Outcome                | out_wanjiru_0004 | edit                    |
+      | Application            | app_wanjiru_0009 | record an Outcome on    |
+      | Application            | app_wanjiru_0009 | delete detailed record  |
+      | minimal record         | app_wanjiru_0015 | clear                   |
 
     @slice-D
     Examples: Pause actions
@@ -436,6 +474,138 @@ Feature: Data isolation between Candidates
     Then Wanjiru's Application is not submitted automatically
     And Wanjiru's Activation Gate status shows 3 of 5 samples
 
+  # ── r3: minimal records and the records routes per Candidate (AC 6.8, R3-4) ──
+
+  @happy @ac-6.7 @ac-6.8 @r3
+  Scenario Outline: The records routes serve an invitee on their own Applications from slice C
+    Given slices A to C are built
+    And Kofi has an Application "app_kofi_0003" for Hubtel requisition "HB-77"
+    And Kofi is signed in
+    When Kofi <action>
+    Then the request succeeds for Kofi's own Application
+    And no record of Ada or Wanjiru changes
+
+    Examples:
+      | action                                                     |
+      | records an Outcome of type "interview_invitation" on it    |
+      | edits that Outcome's type to "rejection"                   |
+      | deletes the detailed records of "app_kofi_0003"            |
+      | lists his minimal records                                  |
+      | clears the minimal record "app_kofi_0003"                  |
+
+  @happy @ac-6.8 @r3
+  Scenario: A Candidate's minimal records list holds only their own minimal records
+    Given Kofi has minimal records for requisitions "HB-77" and "HB-80"
+    And Wanjiru has a minimal record for requisition "FW-221"
+    When Kofi lists his minimal records
+    Then Kofi sees exactly the minimal records for "HB-77" and "HB-80"
+
+  @duplicate @ac-6.8 @r3
+  Scenario: A minimal record blocks a second Application for the same requisition by the same Candidate
+    Given Kofi has a minimal record for Paystack requisition "PSK-2291" at "https://boards.greenhouse.io/paystack/jobs/2291"
+    When Kofi pastes the link "https://boards.greenhouse.io/paystack/jobs/2291"
+    Then no second Application is created for Kofi for "PSK-2291"
+    And Kofi still has exactly one record for "PSK-2291"
+
+  @happy @ac-6.8 @r3
+  Scenario: Another Candidate's minimal record does not block a Candidate from the same requisition
+    Given Kofi has a minimal record for Paystack requisition "PSK-2291" at "https://boards.greenhouse.io/paystack/jobs/2291"
+    And Wanjiru has no record for "PSK-2291"
+    When Wanjiru pastes the link "https://boards.greenhouse.io/paystack/jobs/2291"
+    Then the link is accepted for Wanjiru as her own Job Posting
+    And Kofi's minimal record for "PSK-2291" is unchanged
+
+  @happy @ac-6.8 @r3
+  Scenario: Clearing a minimal record on a shared posting leaves the other Candidate's Application and evaluation untouched
+    Given the Job Posting for Paystack requisition "PSK-2291" is shared by Kofi and Wanjiru
+    And Kofi has a minimal record for "PSK-2291"
+    And Wanjiru has an Application for "PSK-2291" with an Eligibility result and Match evidence
+    When Kofi clears his minimal record for "PSK-2291"
+    Then Kofi has no record of "PSK-2291"
+    And Wanjiru's Application, Eligibility result and Match evidence for "PSK-2291" are unchanged
+    And the shared Job Posting for "PSK-2291" still exists
+
+  @happy @ac-6.8 @r3
+  Scenario: Clearing a minimal record on a posting no other Candidate uses removes the shared posting
+    Given only Kofi has ever had a record of Paystack requisition "PSK-3010"
+    And Kofi has a minimal record for "PSK-3010"
+    When Kofi clears his minimal record for "PSK-3010"
+    Then no Job Posting for "PSK-3010" remains
+    And Kofi can paste the link to "PSK-3010" again and it is accepted as new
+
+  @happy @ac-6.8 @r3
+  Scenario: Clearing a minimal record keeps a shared posting another Candidate has only evaluated
+    Given the Job Posting for Paystack requisition "PSK-2291" was evaluated for Wanjiru and skipped
+    And Kofi has a minimal record for "PSK-2291"
+    When Kofi clears his minimal record for "PSK-2291"
+    Then Wanjiru's skipped result for "PSK-2291" is unchanged
+    And the shared Job Posting for "PSK-2291" still exists
+
+  @happy @ac-6.8 @r3
+  Scenario: Deleting one Candidate's detailed records leaves the other Candidate's records on the same posting
+    Given Kofi and Wanjiru each have an Application with Tailored Documents and Outcomes for Paystack requisition "PSK-2291"
+    When Kofi deletes the detailed records of his Application for "PSK-2291"
+    Then Kofi has a minimal record for "PSK-2291"
+    And Wanjiru's Application, Tailored Documents and Outcomes for "PSK-2291" are unchanged
+
+  @permission @ac-6.2 @ac-6.8 @r3
+  Scenario: Deleting detailed records with another Candidate's Application ID returns 404 and deletes nothing
+    Given Wanjiru owns the Application "app_wanjiru_0009"
+    And Kofi owns the Application "app_kofi_0003"
+    And Kofi is signed in
+    When Kofi asks to delete the detailed records of "app_kofi_0003" and "app_wanjiru_0009" in one request
+    Then the response is a 404 not-found response
+    And neither Application's detailed records are deleted
+
+  @concurrent @ac-6.8 @r3
+  Scenario: Two Candidates clearing their minimal records on one shared posting at the same moment keep the posting consistent
+    Given Kofi and Wanjiru each have a minimal record for Paystack requisition "PSK-2291" and no other record uses the posting
+    When Kofi and Wanjiru clear their minimal records for "PSK-2291" at the same moment
+    Then neither Candidate has a record of "PSK-2291"
+    And either the shared Job Posting for "PSK-2291" is removed or it is kept with no Candidate record pointing at a missing posting
+
+  # ── r3: waiting postings per Candidate (C26) ────────────────
+
+  @happy @ac-6.1 @r3
+  Scenario: The waiting status of a pasted link belongs to the Candidate who pasted it
+    Given the Job Posting for "https://jobs.lever.co/flutterwave/be-221" is "waiting to be checked" for Kofi
+    And the same Job Posting is "ranked" for Ada
+    When Ada opens her Job Postings list
+    Then Ada sees the posting as "ranked"
+    And Kofi's posting state is still "waiting to be checked"
+
+  @happy @ac-6.1 @r3
+  Scenario: Releasing one Candidate's waiting postings evaluates them for that Candidate only
+    Given the Job Posting for "https://jobs.lever.co/flutterwave/be-221" is "waiting to be checked" for Kofi and for Wanjiru
+    When Kofi's waiting postings are released
+    Then the posting is evaluated for Kofi
+    And the posting is still "waiting to be checked" for Wanjiru
+
+  # ── r3: slice 7 controls before slice D (AC 6.7, R3-3) ──────
+
+  @permission @ac-6.7 @until-slice-D @r3
+  Scenario: Before slice D an invitee's controls request reveals nothing of the installation's spend
+    Given slices A to C are built and slice D is not
+    And the October 2026 installation spend is "USD 31.75" against "USD 50.00"
+    And Kofi is signed in to the dashboard
+    When Kofi requests the controls
+    Then the request returns "409" with the code "feature_not_yet_available" and the feature "spend"
+    And the response does not contain "31.75" or "50.00"
+
+  @happy @ac-6.7 @until-slice-D @r3
+  Scenario: Before slice D the spend capability says not yet for an invitee and available for the Operator
+    Given slices A to C are built and slice D is not
+    When Kofi and Ada each read who they are
+    Then Kofi's spend capability is "not_yet"
+    And Ada's spend capability is "available"
+
+  @happy @ac-6.7 @until-slice-D @r3
+  Scenario: Before slice D an invitee's drafting writes one spend entry carrying their Candidate ID
+    Given slices A to C are built and slice D is not
+    When Kofi's Career Profile drafting runs once
+    Then exactly one spend entry with Kofi's Candidate ID is written
+    And no spend entry with Kofi's Candidate ID is written by any posting evaluation
+
   # ── r2: fail closed before conversion (AC 6.6, R2-7) ───────
 
   @sad @ac-6.6 @until-slice-E @r2
@@ -524,7 +694,7 @@ Feature: Data isolation between Candidates
       | Ada  | available  | available     |
       | Kofi | not_yet    | not_yet       |
 
-  @happy @ac-6.6 @ac-3.9 @r2
+  @happy @ac-3.9 @ac-6.6 @r2
   Scenario: Existing applications are not guarded and work for an invitee before slice E
     Given slices A to C are built and slice E is not
     And Kofi is signed in to the dashboard
@@ -552,9 +722,112 @@ Feature: Data isolation between Candidates
     Then Ada's run claims only Ada's Application
     And Kofi's sample is refused
 
+  # ── r4: EPIC-0003 access requests are installation data (AC 6.11, C35, C36) ──
+
+  @permission @ac-6.11 @slice-A1 @r4
+  Scenario Outline: No Candidate scope can read access-request data
+    Given EPIC-0003 has merged and stores 2 access requests, 1 silent-drop row, 1 "access_request" outbox row and 1 "access_request_cap" outbox row
+    When code running in <scope> reads "<source>"
+    Then it reads zero rows
+
+    Examples:
+      | scope                           | source                                              |
+      | Kofi's Candidate scope          | access_request                                      |
+      | Kofi's Candidate scope          | access_request_drop                                 |
+      | Kofi's Candidate scope          | notification outbox rows of kind access_request     |
+      | Kofi's Candidate scope          | notification outbox rows of kind access_request_cap |
+      | Ada's Candidate scope           | access_request                                      |
+      | Ada's Candidate scope           | access_request_drop                                 |
+      | Ada's Candidate scope           | notification outbox rows of kind access_request     |
+      | the shared scope                | access_request                                      |
+      | the shared scope                | access_request_drop                                 |
+      | the shared scope                | notification outbox rows of kind access_request_cap |
+      | a transaction with no scope set | access_request                                      |
+
+  @happy @ac-6.11 @slice-A1 @r4
+  Scenario: The installation scope reads every access-request row and no Candidate row
+    Given EPIC-0003 stores 2 access requests, 1 silent-drop row and 2 access-request outbox rows
+    And Kofi has 3 notification outbox rows
+    When code running in the installation scope reads access requests, silent-drop rows and the notification outbox
+    Then it reads 2 access requests, 1 silent-drop row and 2 outbox rows
+    And it reads none of Kofi's outbox rows
+
+  @permission @ac-6.11 @slice-A1 @r4
+  Scenario: Only the access-request module, its sender branch and its retention jobs open the installation scope
+    Given the api and worker source
+    When the lint rule for the installation scope runs
+    Then it passes only where the access-request module, the sender's access-request rendering and status count, and the access-request retention jobs open the installation scope
+    And a test file that opens the installation scope from a Candidate repository fails the lint rule
+
+  @permission @ac-6.11 @slice-A1 @r4
+  Scenario: Every installation-only table has row security and exactly one installation policy
+    Given the database after the tenancy migration
+    When the row-security catalog test runs
+    Then "access_request" and "access_request_drop" have row security enabled and exactly one policy, the installation policy
+    And the notification outbox has the Candidate policy and the installation policy and no shared policy
+
+  @validation @ac-6.11 @slice-A1 @r4
+  Scenario Outline: An outbox row's Candidate ID must match its kind
+    When a notification outbox row of kind "<kind>" is written <with or without> a Candidate ID
+    Then the write is <result>
+
+    Examples:
+      | kind               | with or without | result   |
+      | access_request     | without         | accepted |
+      | access_request_cap | without         | accepted |
+      | access_request     | with Kofi's     | refused  |
+      | confirmed          | without         | refused  |
+      | daily_summary      | with Kofi's     | accepted |
+
+  @permission @ac-6.11 @r4
+  Scenario Outline: No Candidate reads an access request or its count through any route
+    Given EPIC-0003 stores 3 waiting access requests, one of them from "kofi.mensah@gmail.com" before Kofi was invited
+    And Kofi is signed in
+    When Kofi requests "<surface>"
+    Then the response holds no access-request email, note, status, IP hash or count
+
+    Examples:
+      | surface                              |
+      | the notification status              |
+      | his profile and capabilities         |
+      | his Job Postings list                |
+      | his data export                      |
+      | his notification settings            |
+      | the audit entries about himself      |
+
+  @permission @ac-6.11 @r4
+  Scenario: A visitor who later becomes a Candidate does not get their earlier request
+    Given "tunde.bello@gmail.com" sent an access request on "2026-11-01" as a visitor
+    And Ada invites "tunde.bello@gmail.com" and Tunde accepts on "2026-11-03"
+    When Tunde's Candidate data is listed
+    Then no access request belongs to Tunde's Candidate
+    And the access request from "2026-11-01" is still installation data with no Candidate ID
+
+  @permission @ac-6.2 @ac-6.11 @r4
+  Scenario: No authenticated route serves an access request by ID
+    Given the access request "ar-0001" is stored
+    When Kofi and Ada each request any authenticated route with the ID "ar-0001"
+    Then each response is the 404 not-found response
+
+  @happy @ac-6.11 @slice-A1 @r4
+  Scenario: The EPIC-0003 public routes stay outside sign-in and the cross-Candidate registry
+    Given the route table at boot
+    When the 404 registry test runs
+    Then the two EPIC-0003 public access-request routes are listed in the public-route list
+    And they are not listed in the cross-Candidate registry
+    And the test fails if any route is in neither list
+
+  @happy @ac-6.11 @slice-A1 @r4
+  Scenario: The access-request retention jobs keep their schedules in the installation scope
+    Given EPIC-0003 has merged
+    When the access-request IP-hash job runs at its 15-minute schedule and the retention job runs at 03:30 UTC
+    Then the IP hash of each request older than 24 hours is cleared
+    And each request older than 90 days and its orphaned outbox rows are deleted
+    And neither job reads a Candidate row
+
   # ── AI prompts ──────────────────────────────────────────────
 
-  @permission @ac-6.7
+  @permission @ac-6.9
   Scenario Outline: An AI call made for one Candidate contains no other Candidate's data
     Given Kofi's Career Profile includes the fact "Led migration of Hubtel checkout to React Native"
     And Wanjiru's Career Profile includes the fact "Built M-Pesa reconciliation service in Go"
@@ -575,7 +848,7 @@ Feature: Data isolation between Candidates
       | call                         |
       | form filling                 |
 
-  @permission @ac-6.7
+  @permission @ac-6.9
   Scenario: The shared posting fact extraction prompt contains no Candidate's data
     Given Kofi and Wanjiru both have approved Career Profiles and Job Preferences
     When shared posting fact extraction runs for the Job Posting "Senior Backend Engineer" at "Paystack"
@@ -584,7 +857,7 @@ Feature: Data isolation between Candidates
 
   # ── Logs and error reports ──────────────────────────────────
 
-  @permission @ac-6.8
+  @permission @ac-6.10
   Scenario Outline: Logs and error reports carry Candidate IDs, never career data
     Given Kofi's "<content kind>" contains the text "<text>"
     When a "<job>" job for Kofi fails with an error
@@ -598,7 +871,7 @@ Feature: Data isolation between Candidates
       | Tailored Document text     | Dear Paystack hiring team                    | Tailored Document generation |
       | Eligibility analysis       | Remote, open to candidates in Ghana          | Eligibility evaluation       |
 
-  @permission @ac-6.8
+  @permission @ac-6.10
   Scenario: A refused cross-Candidate request is logged without the requested resource's content
     Given Kofi is signed in
     When Kofi requests Wanjiru's Approved Answer "ans_wanjiru_0014"
@@ -658,7 +931,7 @@ Feature: Data isolation between Candidates
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   52  (51 automated, 1 @manual; 11 tagged @r2); outlines expand across tagged Examples blocks
+# Total scenarios:   67  (66 automated, 1 @manual; 15 tagged @r3 in r3). Earlier: 52  (51 automated, 1 @manual; 11 tagged @r2); outlines expand across tagged Examples blocks
 # Path coverage:     happy, sad, validation (worker refusal), boundary, permission,
 #                    duplicate, empty-state, concurrent
 # r1:                DI1 confirmed (timing is Security's call, not asserted); DI2 route-table

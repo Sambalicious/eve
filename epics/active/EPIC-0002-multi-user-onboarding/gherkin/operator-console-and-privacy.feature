@@ -1,7 +1,9 @@
+# Revision r4 (2026-10-21)
+# Revision r3 (2026-10-21)
 # Revision r2 (2026-10-21)
-# Source: EPIC-0002 prd.r2.md — User stories 3, 9; Acceptance criteria 7.1–7.8 (with 3.2 for the Privacy page text,
+# Source: EPIC-0002 prd.r4.md — User stories 3, 9; Acceptance criteria 7.1–7.10 (with 3.2 for the Privacy page text,
 # 12.5 and 12.9 for Operator deletion) and PM decisions O2, O5, O6, A4, D6; architecture.r1.md UI-API console fields.
-# AC IDs are <section>.<position> in prd.r2.md's acceptance criteria (7.3 = third bullet of section 7).
+# AC IDs are <section>.<position> in prd.r4.md's acceptance criteria (7.3 = third bullet of section 7).
 # r2: O4 is obsolete (AC 7.7). Slice 5 is built and slice A carries the owner's gate state over, so the
 #   console shows each Candidate's real gate state from its first release. The r1 scenario
 #   "Activation Gate passed shows "no" before EPIC-0001 slice 5 exists" is replaced.
@@ -85,7 +87,7 @@ Feature: Operator console and privacy
       | version 2                  | lapsed                |
       | none                       | never approved        |
 
-  @happy @ac-7.2 @ac-7.7 @ac-1.2 @r2
+  @happy @ac-1.3 @ac-7.2 @ac-7.7 @r2
   Scenario: The Operator's row shows her real carried-over gate state from the first console release
     Given before migration Ada's Activation Gate passed at "2026-10-18T16:20:00+01:00"
     And the multi-Candidate migration has run
@@ -131,6 +133,14 @@ Feature: Operator console and privacy
     And the row shows spend "USD 2.40 of USD 5.00"
     And the row shows 7 Confirmed Submissions, 1 Uncertain Submission and 2 Blocked Applications
 
+  @happy @ac-7.2 @ac-9.8 @slice-D @r3
+  Scenario: The console shows the Operator's own ceiling as following the global ceiling
+    Given the October 2026 global ceiling is "USD 50.00"
+    And Ada has not set her own monthly ceiling and her own October spend is "USD 18.40"
+    When Ada opens her own row in the Operator console
+    Then the row shows spend "USD 18.40 of USD 50.00"
+    And the row says the ceiling follows the global ceiling
+
   @happy @ac-7.2
   Scenario Outline: The console shows the onboarding step a Candidate has reached
     Given Kwame accepted his invite and has completed onboarding steps up to "<last completed>"
@@ -170,7 +180,7 @@ Feature: Operator console and privacy
       | data kind                | value                                          |
       | Outcome                  | Interview invitation from Paystack             |
 
-  @sad @ac-1.5 @r2
+  @sad @ac-1.6 @r2
   Scenario: The Operator's email shows "not recorded yet" until her first sign-in after migration
     Given the multi-Candidate migration has run
     And Ada has not signed in since the migration
@@ -246,7 +256,7 @@ Feature: Operator console and privacy
       | unpause Wanjiru's automation                        | Wanjiru's Operator pause is "off"                            |
       | turn on the global pause                            | the global pause is "on"                                     |
 
-  @happy @ac-7.4 @ac-12.5 @ac-12.9 @r1
+  @happy @ac-7.4 @ac-12.5 @ac-12.11 @r1
   Scenario: The Operator deletes a revoked Candidate's data after typing their email
     Given Kofi's access was revoked on "2026-10-18"
     And Ada is signed in
@@ -254,7 +264,7 @@ Feature: Operator console and privacy
     Then Kofi's data deletion starts
     And Kofi's row shows the state "deleted" after deletion completes
 
-  @happy @ac-12.9 @r1
+  @happy @ac-12.11 @r1
   Scenario: The deleted Candidate is emailed that the Operator deleted the account
     Given Kofi's access was revoked on "2026-10-18"
     And Ada deleted Kofi's data from the Operator console after typing "kofi.mensah@gmail.com"
@@ -262,7 +272,7 @@ Feature: Operator console and privacy
     Then exactly one confirmation email is sent to "kofi.mensah@gmail.com"
     And the email says the Operator deleted the account
 
-  @validation @ac-12.5 @ac-12.9 @r1
+  @validation @ac-12.5 @ac-12.11 @r1
   Scenario Outline: Operator deletion is refused unless the typed email matches the Candidate's
     Given Kofi's access was revoked on "2026-10-18"
     And Ada is signed in
@@ -277,7 +287,7 @@ Feature: Operator console and privacy
       | ada.okafor@gmail.com     |
       | wanjiru.kamau@gmail.com  |
 
-  @happy @ac-7.5 @ac-12.9 @r1
+  @happy @ac-7.5 @ac-12.11 @r1
   Scenario: Audit entries about a deleted Candidate are kept with the ID replaced
     Given the audit log has 3 entries targeting Kofi
     And Ada deleted Kofi's data after he was revoked
@@ -509,9 +519,93 @@ Feature: Operator console and privacy
     When a request with Kofi's former session asks for the Candidate list
     Then the request is refused as unauthenticated
 
+  # ── r4: EPIC-0003 access-request alert and emails (AC 7.8, 7.9, C34) ──
+
+  @happy @ac-7.8 @r4
+  Scenario: The Operator's notification status carries the access-request counts
+    Given EPIC-0003 stores 2 waiting and 1 failed access-request emails
+    And Ada is signed in
+    When Ada's dashboard reads the notification status
+    Then it holds access-request counts of 2 waiting and 1 failed
+    And Home shows the EPIC-0003 access-request alert
+
+  @permission @ac-6.11 @ac-7.8 @r4
+  Scenario Outline: A Candidate other than the Operator never gets the access-request field or alert
+    Given EPIC-0003 stores 2 waiting and 1 failed access-request emails
+    And <candidate> is signed in
+    When the dashboard reads the notification status and opens Home
+    Then the notification status has no access-request field
+    And Home shows no access-request alert
+
+    Examples:
+      | candidate                                        |
+      | Kofi                                             |
+      | Wanjiru, whose onboarding is at step 3           |
+      | Kofi, whose access was restored after revocation |
+
+  @permission @ac-7.8 @r4
+  Scenario: An invitee's notification status is the same with and without waiting access requests
+    Given Kofi is signed in
+    And Kofi's notification status is read while no access request is stored
+    When 4 access requests are stored and Kofi's notification status is read again
+    Then the two responses are byte-equal
+
+  @permission @ac-7.8 @r4
+  Scenario: The web alert needs both the field and the Operator role
+    Given Kofi is signed in
+    And a test makes Kofi's notification status carry access-request counts
+    When Kofi opens Home
+    Then Home shows no access-request alert
+
+  @empty-state @ac-7.8 @r4
+  Scenario: The Operator sees no alert when no access-request email is waiting or failed
+    Given EPIC-0003 stores 3 access requests whose emails were all sent
+    And Ada is signed in
+    When Ada opens Home
+    Then Home shows no access-request alert
+
+  @happy @ac-7.8 @until-slice-C @r4
+  Scenario: Before slice C the alert shows to every signed-in session, as EPIC-0003 built it
+    Given slice C is not built and EPIC-0003 has merged
+    And 1 access-request email is waiting
+    When the single signed-in Candidate opens Home
+    Then Home shows the EPIC-0003 access-request alert
+
+  @happy @ac-7.9 @r4
+  Scenario Outline: Access-request emails go to the Operator's notification address only
+    Given "NOTIFY_TO" is "<notify to>" and Ada's captured sign-in email is "ada.okafor@gmail.com"
+    And Kofi and Wanjiru are active Candidates
+    When the visitor "tunde.bello@gmail.com" sends an access request and the sender runs
+    Then the access-request email is addressed to "<recipient>" only
+    And no email about the request is addressed to Kofi, Wanjiru or "tunde.bello@gmail.com"
+
+    Examples:
+      | notify to              | recipient              |
+      | ada.alerts@okafor.dev  | ada.alerts@okafor.dev  |
+      | (empty)                | ada.okafor@gmail.com   |
+
+  @sad @ac-7.9 @r4
+  Scenario: With no Operator address yet an access-request email waits as pending
+    Given "NOTIFY_TO" is empty and Ada has not signed in since the migration
+    When a visitor sends an access request and the sender runs
+    Then the access-request email stays pending
+    And no email is sent to any Candidate
+
+  @happy @ac-7.9 @r4
+  Scenario: Access-request emails keep their EPIC-0003 content
+    Given the EPIC-0003 access-request email render for a request is recorded before slice A1
+    When the same request's email is rendered after slice F
+    Then the render is byte-equal to the recorded one
+
+  @permission @ac-7.9 @r4
+  Scenario: The Operator's address never reaches an api response
+    Given "NOTIFY_TO" is "ada.alerts@okafor.dev"
+    When Ada and Kofi each read their profile, notification settings and notification status
+    Then no response contains "ada.alerts@okafor.dev"
+
   # ── Privacy page ────────────────────────────────────────────
 
-  @happy @ac-3.2 @ac-7.8 @r1
+  @happy @ac-3.2 @ac-7.10 @r1
   Scenario Outline: The Privacy page states the same facts as onboarding step 1
     Given no one is signed in
     When a visitor opens the Privacy page
@@ -527,14 +621,14 @@ Feature: Operator console and privacy
       | AI calls run under the Operator's Anthropic account                                                            |
       | deleted data remains in server backups for up to 30 days                                                       |
 
-  @happy @ac-3.3 @ac-7.8 @r1
+  @happy @ac-3.3 @ac-7.10 @r1
   Scenario: The Privacy page shows the current consent text version
     Given the consent text version is "consent-2026-10-20"
     When a visitor opens the Privacy page
     Then the page shows the consent text version "consent-2026-10-20"
     And its facts match onboarding step 1 for version "consent-2026-10-20"
 
-  @permission @ac-7.8 @r1
+  @permission @ac-7.10 @r1
   Scenario Outline: The Privacy page is public and the same for every visitor
     Given <visitor>
     When the Privacy page is opened
@@ -548,11 +642,47 @@ Feature: Operator console and privacy
       | Kofi is signed in                                               |
       | Ada is signed in                                                |
 
-  @permission @ac-7.8 @r1
+  @permission @ac-7.10 @r1
   Scenario: The public Privacy page contains no Candidate or account data
     Given no one is signed in
     When a visitor opens the Privacy page
     Then the page contains no Candidate email, name, count or spend
+
+  @happy @ac-7.10 @r4
+  Scenario: The Privacy page keeps EPIC-0003's paragraph on access requests
+    Given EPIC-0003 has merged
+    When a visitor who is not signed in opens the Privacy page
+    Then the page holds EPIC-0003's paragraph on access requests
+
+  @permission @ac-7.10 @r4
+  Scenario: The Privacy page opens for a visitor with no session and no redirect to sign-in
+    Given no session cookie is sent
+    When the Privacy page route is requested
+    Then the response status is 200
+    And the response is not a redirect
+
+  @happy @ac-7.10 @r4
+  Scenario Outline: Search-engine settings for Privacy, consent and sign-in
+    When the "<page>" is fetched by a crawler with no session
+    Then its robots setting is "<robots>"
+
+    Examples:
+      | page                       | robots  |
+      | Privacy page               | index   |
+      | onboarding consent page    | noindex |
+      | sign-in page               | noindex |
+
+  @happy @ac-7.10 @r4
+  Scenario: The landing page's Privacy link opens the public Privacy page
+    Given EPIC-0003 has merged
+    When a visitor who is not signed in follows the Privacy link on the landing page
+    Then the Privacy page is shown without a sign-in prompt
+
+  @happy @ac-7.10 @r4
+  Scenario: The Privacy page's canonical address is consistent with EPIC-0003's search-engine rules
+    When a crawler fetches the Privacy page
+    Then its canonical address is the Privacy page's public address
+    And the crawler rules file does not disallow the Privacy page
 
   # ── Duplicate / idempotency ─────────────────────────────────
 
@@ -619,7 +749,7 @@ Feature: Operator console and privacy
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   56  (55 automated, 1 @manual; 4 tagged @r2)
+# Total scenarios:   57  (56 automated, 1 @manual; 1 tagged @r3 in r3). Earlier: 56  (55 automated, 1 @manual; 4 tagged @r2)
 # Path coverage:     happy, sad, validation, boundary, permission,
 #                    duplicate, empty-state, concurrent
 # r1:                O1 copy in design-spec.r1; O2 refused actions audited with reason; O3 Privacy
