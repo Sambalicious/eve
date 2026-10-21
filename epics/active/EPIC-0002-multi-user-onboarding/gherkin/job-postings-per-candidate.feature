@@ -706,7 +706,7 @@ Feature: Job Postings per Candidate
     When Kofi saves the title keyword "react" and the next release runs
     Then "React Engineer A" and "React Engineer B" keep ranks 1 and 2
 
-  @happy @ac-1.8 @ac-4.12 @slice-B @r4
+  @happy @ac-1.7 @ac-4.12 @slice-B @r4
   Scenario: The migrated Operator has no saved keyword and no excluded family
     When Ada's migrated Job Preferences are read
     Then Ada has no saved title keyword

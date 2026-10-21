@@ -13,7 +13,8 @@
 #   (one time-zone change per 24 hours, 409 timezone_change_rate_limited; stale save 409 preferences_stale),
 #   design-spec.r1.md F4 and copy C-PREF-*, C-VAL-PREF-*.
 # "Refused with a message naming the <field>" means the inline error for that field in design-spec.r1.md
-#   (C-PREF-1..15 error column), plus the form's error summary "Fix {n} field(s) before saving:". Scenarios
+#   (C-PREF-1..15 error column; r4: the saved keyword skip rule (D15) and excluded families are specified in
+#   job-postings-per-candidate.feature, prd.r4.md AC 4.12 to 4.16), plus the form's error summary "Fix {n} field(s) before saving:". Scenarios
 #   quote exact copy where r1 added or changed it.
 # Settings and onboarding step 3 edit the same record with the same rules.
 # Pay currencies are exactly those in the exchange-rate table (apps/api/src/discovery/fx-rates.ts, ECB rates
@@ -182,6 +183,18 @@ Feature: Job Preferences
     When Kofi excludes "betting"
     And the next submission attempt for that posting starts
     Then no new posting fact extraction call is made for that posting
+
+  @happy @ac-4.11 @r4
+  Scenario: The role family catalog is the nine slice 8 families
+    When Kofi opens the role family tiers in Job Preferences
+    Then exactly these families are offered: senior_frontend, tech_lead, fullstack, product_engineering, backend, mobile, devops_platform, people_management, other
+    And each offers the values tier 1, tier 2, tier 3 and excluded
+
+  @happy @ac-4.12 @slice-B @r4
+  Scenario: Kofi saves a title keyword in Job Preferences
+    When Kofi saves the title keyword "react" in Settings
+    Then Kofi's Job Preferences hold the title keyword "react" in a new preferences version
+    And the keyword field is labelled by copy slot prefs.keyword.label
 
   # ── Sad path ────────────────────────────────────────────────
 
@@ -418,7 +431,7 @@ Feature: Job Preferences
     When each entry's keyword floor is checked
     Then every entry has at least one keyword in backend code
 
-  @validation @ac-4.11
+  @validation @ac-4.11 @r4
   Scenario Outline: Role families come only from the fixed catalog and tier values
     When Kofi sets role family "<family>" to "<tier>"
     Then the change is "<result>"
@@ -427,13 +440,14 @@ Feature: Job Preferences
       | family              | tier     | result                                       |
       | backend             | tier 1   | accepted                                     |
       | mobile              | excluded | accepted                                     |
+      | devops_platform     | tier 2   | accepted                                     |
       | data engineering    | tier 1   | refused with a message naming role families  |
       | backend             | tier 4   | refused with a message naming role families  |
       | backend             | tier 0   | refused with a message naming role families  |
 
-  @validation @ac-4.11
+  @validation @ac-4.11 @r4
   Scenario: Excluding every role family is refused
-    When Kofi sets all 8 role families to excluded
+    When Kofi sets all 9 role families to excluded
     Then the change is refused with a message naming role families
 
   @validation @ac-4.17 @ac-4.18
@@ -476,9 +490,9 @@ Feature: Job Preferences
     When Kofi saves pay floor "0.01" in "USD" per "month" gross
     Then Kofi's pay floor is "USD 0.01 per month gross"
 
-  @boundary @ac-4.11
+  @boundary @ac-4.11 @r4
   Scenario: Exactly one family in a tier is enough
-    When Kofi sets backend to tier 1 and the other 7 role families to excluded
+    When Kofi sets backend to tier 1 and the other 8 role families to excluded
     Then Kofi's Role Preference is saved with backend in tier 1
 
   @boundary @ac-4.19 @slice-E

@@ -722,6 +722,109 @@ Feature: Data isolation between Candidates
     Then Ada's run claims only Ada's Application
     And Kofi's sample is refused
 
+  # ── r4: EPIC-0003 access requests are installation data (AC 6.11, C35, C36) ──
+
+  @permission @ac-6.11 @slice-A1 @r4
+  Scenario Outline: No Candidate scope can read access-request data
+    Given EPIC-0003 has merged and stores 2 access requests, 1 silent-drop row, 1 "access_request" outbox row and 1 "access_request_cap" outbox row
+    When code running in <scope> reads "<source>"
+    Then it reads zero rows
+
+    Examples:
+      | scope                           | source                                              |
+      | Kofi's Candidate scope          | access_request                                      |
+      | Kofi's Candidate scope          | access_request_drop                                 |
+      | Kofi's Candidate scope          | notification outbox rows of kind access_request     |
+      | Kofi's Candidate scope          | notification outbox rows of kind access_request_cap |
+      | Ada's Candidate scope           | access_request                                      |
+      | Ada's Candidate scope           | access_request_drop                                 |
+      | Ada's Candidate scope           | notification outbox rows of kind access_request     |
+      | the shared scope                | access_request                                      |
+      | the shared scope                | access_request_drop                                 |
+      | the shared scope                | notification outbox rows of kind access_request_cap |
+      | a transaction with no scope set | access_request                                      |
+
+  @happy @ac-6.11 @slice-A1 @r4
+  Scenario: The installation scope reads every access-request row and no Candidate row
+    Given EPIC-0003 stores 2 access requests, 1 silent-drop row and 2 access-request outbox rows
+    And Kofi has 3 notification outbox rows
+    When code running in the installation scope reads access requests, silent-drop rows and the notification outbox
+    Then it reads 2 access requests, 1 silent-drop row and 2 outbox rows
+    And it reads none of Kofi's outbox rows
+
+  @permission @ac-6.11 @slice-A1 @r4
+  Scenario: Only the access-request module, its sender branch and its retention jobs open the installation scope
+    Given the api and worker source
+    When the lint rule for the installation scope runs
+    Then it passes only where the access-request module, the sender's access-request rendering and status count, and the access-request retention jobs open the installation scope
+    And a test file that opens the installation scope from a Candidate repository fails the lint rule
+
+  @permission @ac-6.11 @slice-A1 @r4
+  Scenario: Every installation-only table has row security and exactly one installation policy
+    Given the database after the tenancy migration
+    When the row-security catalog test runs
+    Then "access_request" and "access_request_drop" have row security enabled and exactly one policy, the installation policy
+    And the notification outbox has the Candidate policy and the installation policy and no shared policy
+
+  @validation @ac-6.11 @slice-A1 @r4
+  Scenario Outline: An outbox row's Candidate ID must match its kind
+    When a notification outbox row of kind "<kind>" is written <with or without> a Candidate ID
+    Then the write is <result>
+
+    Examples:
+      | kind               | with or without | result   |
+      | access_request     | without         | accepted |
+      | access_request_cap | without         | accepted |
+      | access_request     | with Kofi's     | refused  |
+      | confirmed          | without         | refused  |
+      | daily_summary      | with Kofi's     | accepted |
+
+  @permission @ac-6.11 @r4
+  Scenario Outline: No Candidate reads an access request or its count through any route
+    Given EPIC-0003 stores 3 waiting access requests, one of them from "kofi.mensah@gmail.com" before Kofi was invited
+    And Kofi is signed in
+    When Kofi requests "<surface>"
+    Then the response holds no access-request email, note, status, IP hash or count
+
+    Examples:
+      | surface                              |
+      | the notification status              |
+      | his profile and capabilities         |
+      | his Job Postings list                |
+      | his data export                      |
+      | his notification settings            |
+      | the audit entries about himself      |
+
+  @permission @ac-6.11 @r4
+  Scenario: A visitor who later becomes a Candidate does not get their earlier request
+    Given "tunde.bello@gmail.com" sent an access request on "2026-11-01" as a visitor
+    And Ada invites "tunde.bello@gmail.com" and Tunde accepts on "2026-11-03"
+    When Tunde's Candidate data is listed
+    Then no access request belongs to Tunde's Candidate
+    And the access request from "2026-11-01" is still installation data with no Candidate ID
+
+  @permission @ac-6.2 @ac-6.11 @r4
+  Scenario: No authenticated route serves an access request by ID
+    Given the access request "ar-0001" is stored
+    When Kofi and Ada each request any authenticated route with the ID "ar-0001"
+    Then each response is the 404 not-found response
+
+  @happy @ac-6.11 @slice-A1 @r4
+  Scenario: The EPIC-0003 public routes stay outside sign-in and the cross-Candidate registry
+    Given the route table at boot
+    When the 404 registry test runs
+    Then the two EPIC-0003 public access-request routes are listed in the public-route list
+    And they are not listed in the cross-Candidate registry
+    And the test fails if any route is in neither list
+
+  @happy @ac-6.11 @slice-A1 @r4
+  Scenario: The access-request retention jobs keep their schedules in the installation scope
+    Given EPIC-0003 has merged
+    When the access-request IP-hash job runs at its 15-minute schedule and the retention job runs at 03:30 UTC
+    Then the IP hash of each request older than 24 hours is cleared
+    And each request older than 90 days and its orphaned outbox rows are deleted
+    And neither job reads a Candidate row
+
   # ── AI prompts ──────────────────────────────────────────────
 
   @permission @ac-6.9

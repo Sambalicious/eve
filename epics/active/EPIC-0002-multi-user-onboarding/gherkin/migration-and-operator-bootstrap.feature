@@ -8,14 +8,17 @@
 # Exact UI and boot error copy is not defined by the PRD (GAP-G1). Scenarios assert the refusal,
 #   the named key or setting, and unchanged state, not full message strings.
 # r2: the built state the migration carries over (main fbe2b50; slice/06-notifications f086dc9):
-#   - (r3) schema is at 0010-cost-ceiling (slice 7, candidate 26c498c); the tenancy migration takes the next
-#     free number, 0011. r2 said 0009 and 0010.
+#   - (r4, prd.r4.md AC 1.1, C27) main has 0010-cost-ceiling (slice 7) and 0011-postings-paging-filter (slice 8);
+#     EPIC-0003 renumbers its access-request migration to 0012. The tenancy migration takes the next free number
+#     when A1 starts: expected 0013-multi-candidate, with the D11 cutover at 0014-spend-per-candidate. Scenarios
+#     use those expected values and "0012-access-request" as the schema before tenancy; if EPIC-0003 has not
+#     merged, read 0011-postings-paging-filter, 0012 and 0013. r3 said 0011 and 0012; r2 said 0009 and 0010.
 #   - slice 5 tables: existing_application, activation_state (singleton), submission_day (one row per
 #     WAT day, key wat_day), submission_event, application_form_read, and the application submission
 #     columns (submitted_wat_day, queued_for_wat_day).
 #   - slice 6 tables: notification_outbox (kind, status pending|sending|sent|failed|skipped, attempts,
 #     next_attempt_at, last_error, wat_day), notification_sender_state (stays installation-wide).
-# r2 alignment (architecture.r2.md migration column map, final; r3: the migration is 0011): migration 0011 renames
+# r2 alignment (architecture.r2.md migration column map, final; r4: the migration is 0013): the tenancy migration renames
 #   submission_day.wat_day -> day, application.submitted_wat_day -> submitted_local_day,
 #   application.queued_for_wat_day -> queued_for_local_day, notification_outbox.wat_day -> local_day,
 #   and adds application.submitted_local_day_zone = "Africa/Lagos" for existing rows. Values are copied
@@ -33,7 +36,7 @@
 #     and carry no Candidate ID. A month's spend is settled actual plus open reservations, in micro-USD.
 #   - spend_month (one row per WAT month, ceiling, raised_at) and the slice 7 control_state columns (global
 #     pause and its time; cost pause, its month, refused action, estimate, last cleared time) stay
-#     installation-wide and untouched until slice D (migration 0012, spend-ceilings.feature).
+#     installation-wide and untouched until slice D (cutover migration, expected 0014, spend-ceilings.feature).
 #   - notification_outbox kind cost_pause (E4, with payload) becomes Ada's; outcome rows become Ada's;
 #     application.details_deleted_at and final_status are copied, and a minimal record keeps blocking.
 #   - Form-agent caps as built: USD 0.03 per attempt, USD 5.00 per month. Until slice D they count the
@@ -45,7 +48,7 @@ Feature: Migration of the existing Candidate and Operator bootstrap
   So that inviting others does not change how Eve works for me
 
   Background:
-    Given a single-Candidate installation at schema "0010-cost-ceiling" where "CANDIDATE_GOOGLE_SUB" is "google-sub-ada-0001"
+    Given a single-Candidate installation at schema "0012-access-request" where "CANDIDATE_GOOGLE_SUB" is "google-sub-ada-0001"
     And the installation holds Ada's resume upload, Career Profile versions 1 and 2, 14 Approved Answers, salary answers, preferred pay, contact details, settings, AI provider approval, 212 Job Postings with Eligibility results and Match evidence, 9 Applications with Tailored Documents, AI call records and 1 active session
     And "evaluation_setting" holds time zone "Africa/Lagos" and latest work hour "23:00"
     And "candidate_setting" holds work authorization "none outside Nigeria"
@@ -59,11 +62,29 @@ Feature: Migration of the existing Candidate and Operator bootstrap
     And that Candidate is bound to Google sub "google-sub-ada-0001"
     And that Candidate has the Operator role
 
-  @happy @ac-1.2 @r2 @r3
-  Scenario: The tenancy migration takes the next free number after 0010
+  @happy @ac-1.1 @ac-1.2 @r4
+  Scenario Outline: The tenancy migration takes the next free number when slice A1 starts
+    Given "main" ends at migration "<last on main>" when slice A1 starts
     When the list of applied migrations is read after the multi-Candidate migration runs
-    Then the multi-Candidate migration is recorded as "0011" immediately after "0010-cost-ceiling"
-    And no migration numbered "0006" to "0010" was replaced
+    Then the multi-Candidate migration is recorded as "<tenancy>" immediately after "<last on main>"
+    And no earlier migration number was replaced or reused
+
+    Examples:
+      | last on main                | tenancy               |
+      | 0012-access-request         | 0013-multi-candidate  |
+      | 0011-postings-paging-filter | 0012-multi-candidate  |
+
+  @happy @ac-1.1 @r4
+  Scenario: With EPIC-0003 merged first the expected numbers are 0012, 0013 and 0014
+    Given EPIC-0003 merged after slice 8 with its access-request migration renumbered to "0012-access-request"
+    When slices A1 and D have both been applied
+    Then the applied migrations end "0010-cost-ceiling", "0011-postings-paging-filter", "0012-access-request", "0013-multi-candidate", "0014-spend-per-candidate"
+
+  @sad @ac-1.1 @r4
+  Scenario: Two migrations with the same number are refused
+    Given the migration list holds "0011-postings-paging-filter" and an unrenumbered "0011-access-request"
+    When the migration list test runs
+    Then the test fails naming the duplicate number "0011"
 
   @happy @ac-1.2
   Scenario Outline: Every existing row is assigned to the owner's Candidate
@@ -478,7 +499,7 @@ Feature: Migration of the existing Candidate and Operator bootstrap
 
   # ── Happy path: Job Preferences ─────────────────────────────
 
-  @happy @ac-1.7
+  @happy @ac-1.7 @r4
   Scenario: The owner's Job Preferences are created from the current values
     When the multi-Candidate migration runs
     Then Ada's Job Preferences are:
@@ -495,7 +516,9 @@ Feature: Migration of the existing Candidate and Operator bootstrap
       | preferred pay                  | USD 5,000.00 per month net                                                                     |
       | role families tier 1           | frontend, hands-on technical lead                                                              |
       | role families tier 2           | fullstack, product engineering                                                                 |
-      | role families tier 3           | backend, mobile, people management, other                                                      |
+      | role families tier 3           | backend, mobile, DevOps and platform, people management, other                                 |
+      | role families excluded         | none                                                                                           |
+      | saved title keyword            | none                                                                                           |
       | seniority levels               | junior, mid, senior, staff, principal                                                          |
       | employment types               | direct, employer of record, contract                                                           |
       | daily cap                      | 5                                                                                              |
@@ -549,15 +572,16 @@ Feature: Migration of the existing Candidate and Operator bootstrap
       | Activation Gate                 | pending, 3 samples counted  |
       | Activation Gate                 | passed on 2026-10-18        |
 
-  @happy @ac-1.15
+  @happy @ac-1.15 @r4
   Scenario: The regression set gives the migrated owner identical results
-    Given a regression set of 30 fixture postings covering every EPIC-0001 AC 4 Eligibility rule outcome
+    Given the A0 regression set of at least 40 fixture postings covering every EPIC-0001 AC 4 Eligibility rule outcome, every slice 8 role family and every pre-filter outcome
     And the pre-migration code's verdicts, Unverified labels, Match results and ranking order are recorded for that set
     When the regression set is evaluated for Ada after migration
     Then every posting has the same verdict per rule as recorded
     And every posting has the same Unverified labels as recorded
     And every posting has the same Match result as recorded
     And the ranking order is identical to the recorded order
+    And every posting has the same pre-filter result, role family and folded title as recorded
 
   @happy @ac-1.15 @ac-5.12 @ac-5.13
   Scenario: The new seniority and employment type rules add no label for the migrated owner
@@ -708,8 +732,8 @@ Feature: Migration of the existing Candidate and Operator bootstrap
   # ── Happy path: the migration test ──────────────────────────
 
   @happy @ac-1.21 @r2 @r3
-  Scenario Outline: The seeded schema 0010 migration test keeps every value and every count
-    Given a database at schema "0010" seeded with rows in every slice 5, slice 6 and slice 7 table
+  Scenario Outline: The seeded pre-tenancy migration test keeps every value and every count
+    Given a database at schema "0012-access-request" seeded with rows in every slice 5, slice 6 and slice 7 table
     And the seed holds an Application in each submission state, outbox rows in every status, a daily summary row, a pending and a sent cost pause row, spend entries in every category and status including form-agent rows and a reserved row, Outcomes of every type and a minimal record
     And the seed's Activation Gate is "<gate>", its cost pause is "<cost pause>" and its global pause is "<global pause>"
     And the seed holds a raised current month and an unraised earlier month
@@ -726,11 +750,93 @@ Feature: Migration of the existing Candidate and Operator bootstrap
 
   @happy @ac-1.21 @r3
   Scenario: The seeded migration test leaves shared spend rows without a Candidate and keeps each month's total
-    Given a database at schema "0010" seeded with hosting, discovery and email spend entries in August, September and October 2026
+    Given a database at schema "0012-access-request" seeded with hosting, discovery and email spend entries in August, September and October 2026
     And each month's spend total is recorded to the micro-USD
     When the multi-Candidate migration runs
     Then every hosting, discovery and email spend entry carries no Candidate ID
     And each month's spend total equals the recorded total
+
+  # ── r4: slice 8 and EPIC-0003 state through the tenancy migration (AC 1.13, 1.14, 1.21) ──
+
+  @happy @ac-1.13 @ac-1.21 @r4
+  Scenario: The seeded migration test holds postings in every role family and status
+    Given a database at schema "0012-access-request" seeded with postings in each of the nine role families and in every status, each with its folded title set
+    And the seed holds one untitled posting, one posting relabelled from "other" by migration "0011-postings-paging-filter" and one pre-filter skip
+    And every posting's title, folded title and role family are recorded
+    When the multi-Candidate migration runs
+    Then every posting's title, folded title and role family are byte-equal to the recorded values
+
+  @happy @ac-1.13 @r4
+  Scenario: The tenancy migration copies folded titles and role families and recomputes neither
+    Given the stored posting "Platform Engineer" has folded title "platform engineer" and role family "devops_platform"
+    And the title fold and the role family classifier would now give a different result for that title
+    When the multi-Candidate migration runs
+    Then the posting's folded title is still "platform engineer" and its role family is still "devops_platform"
+    And the tenancy migration imports neither the title fold nor the role family classifier
+
+  @happy @ac-1.13 @r4
+  Scenario: Pre-filter skips stay skipped and are not re-run
+    Given 6 stored postings were skipped by the pre-filter with the reason "not_software_role"
+    When the multi-Candidate migration runs
+    Then each of those 6 postings is still skipped for Ada with the reason "not_software_role"
+    And each is marked as a shared pre-filter skip on the shared posting
+    And the pre-filter did not run during the migration
+
+  @happy @ac-1.13 @r4
+  Scenario Outline: The owner's Job Postings pages are the same before and after migration
+    Given Ada's "totalCount", first two pages in order and rank numbers for tab "<tab>" and filter "<filter>" were recorded before migration
+    When the multi-Candidate migration runs
+    Then Ada's "totalCount", first two pages in order and rank numbers for that tab and filter equal the recorded values
+
+    Examples:
+      | tab     | filter                      |
+      | ranked  | none                        |
+      | skipped | none                        |
+      | all     | none                        |
+      | ranked  | families senior_frontend    |
+      | ranked  | families devops_platform    |
+      | ranked  | families backend,mobile     |
+      | all     | keyword react               |
+      | all     | keyword Réact               |
+      | all     | keyword engineer            |
+      | skipped | families backend,mobile     |
+
+  @happy @ac-1.14 @ac-1.21 @r4
+  Scenario: Access-request rows are byte-equal and belong to no Candidate after migration
+    Given EPIC-0003 has merged
+    And the seed holds an access request with an IP hash, one whose IP hash was cleared, one silent-drop row, an "access_request" outbox row that is pending, one that is sent and an "access_request_cap" outbox row
+    And every access-request row is recorded
+    When the multi-Candidate migration runs
+    Then every access-request row is byte-equal to its recorded value
+    And none of them carries a Candidate ID
+
+  @happy @ac-1.14 @r4
+  Scenario: A waiting access-request email is sent once after migration and a sent one is not resent
+    Given EPIC-0003 has merged
+    And before migration one "access_request" outbox row is pending and one is sent
+    When the multi-Candidate migration runs and the sender runs twice
+    Then the pending row's email is sent exactly once
+    And the sent row's email is not sent again
+
+  @happy @ac-1.14 @ac-1.21 @r4
+  Scenario: After migration the owner's scope reads no access-request row and the installation scope reads all
+    Given EPIC-0003 has merged and the seed holds 2 access requests, 1 silent-drop row and 3 access-request outbox rows
+    When the multi-Candidate migration runs
+    Then code running in Ada's Candidate scope reads zero access-request rows
+    And code running in the installation scope reads 2 access requests, 1 silent-drop row and 3 access-request outbox rows
+
+  @happy @ac-1.14 @r4
+  Scenario: Without EPIC-0003 merged the migration needs no access-request seed
+    Given EPIC-0003 has not merged and the schema before tenancy is "0011-postings-paging-filter"
+    When the multi-Candidate migration runs as "0012-multi-candidate"
+    Then the migration completes
+    And the migration test's access-request assertions are skipped with the reason that EPIC-0003 is not merged
+
+  @happy @ac-1.13 @ac-1.15 @r4
+  Scenario: The A0 Job Postings page snapshot equals the migrated owner's pages
+    Given the A0 page snapshot "job-postings-page.snap.json" is committed
+    When the A0 page spec runs against the migrated owner through the per-Candidate query
+    Then every entry equals the snapshot
 
   # ── Sad path ────────────────────────────────────────────────
 
@@ -749,7 +855,7 @@ Feature: Migration of the existing Candidate and Operator bootstrap
     And the migration is forced to fail while assigning notification outbox rows
     When the multi-Candidate migration runs
     Then every slice 5 and slice 6 row equals its recorded value
-    And the schema is still at "0010-cost-ceiling"
+    And the schema is still at "0012-access-request"
 
   @sad @ac-1.20 @r3
   Scenario: A migration failing on the spend entries leaves slice 7 rows untouched
@@ -758,7 +864,7 @@ Feature: Migration of the existing Candidate and Operator bootstrap
     When the multi-Candidate migration runs
     Then every slice 7 row equals its recorded value
     And no spend entry carries a Candidate ID
-    And the schema is still at "0010-cost-ceiling"
+    And the schema is still at "0012-access-request"
 
   @sad @ac-1.20
   Scenario Outline: After a failed migration the services refuse to start
@@ -831,7 +937,7 @@ Feature: Migration of the existing Candidate and Operator bootstrap
     Then the migration stops before any change
     And its error names the setting "hours_cutoff"
     And the database row count per table equals the recorded counts
-    And the schema is still at "0010-cost-ceiling"
+    And the schema is still at "0012-access-request"
 
   @validation @ac-1.8 @r2
   Scenario Outline: The migration refuses a work authorization text the classifier does not read as Nigeria only

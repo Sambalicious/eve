@@ -66,6 +66,29 @@ Feature: Data export, account deletion and revocation
       | Match evidence          |
       | Outcome                 |
 
+  @happy @ac-12.9 @slice-B @r4
+  Scenario: The export holds the saved title keyword and role family tiers in every preferences version
+    Given Kofi saved preferences version 3 with title keyword "react" and "mobile" set to "excluded"
+    And Kofi saved preferences version 4 with no title keyword and "mobile" in tier 2
+    When Kofi requests a data export
+    Then the preferences versions file holds version 3 with title keyword "react" and all nine family tiers including "mobile" "excluded"
+    And it holds version 4 with no title keyword and "mobile" in tier 2
+
+  @permission @ac-12.9 @ac-6.11 @r4
+  Scenario: The export holds no access request, even one the Candidate sent as a visitor
+    Given "kofi.mensah@gmail.com" sent an access request with the note "Saw the demo at DevFest" before Kofi was invited
+    And EPIC-0003 stores 3 other access requests
+    When Kofi requests a data export
+    Then no file in the ZIP contains "Saw the demo at DevFest"
+    And no file in the ZIP holds an access request, its status or a count of access requests
+
+  @happy @ac-12.9 @r4
+  Scenario: Account deletion leaves access requests to EPIC-0003's retention
+    Given "kofi.mensah@gmail.com" sent an access request on "2026-10-25" before Kofi was invited
+    When Kofi deletes his account and deletion completes
+    Then the access request from "2026-10-25" is still stored
+    And it is deleted by EPIC-0003's retention job 90 days after it was sent
+
   @happy @ac-12.1 @ac-12.10 @r1
   Scenario Outline: The export holds one JSON file per additional area
     Given Kofi is signed in to the dashboard

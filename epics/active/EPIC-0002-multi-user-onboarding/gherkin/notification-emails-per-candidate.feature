@@ -302,6 +302,8 @@ Feature: Notification emails per Candidate
       | blocked email                    | 2    |
       | success email                    | 3    |
       | daily summary                    | 4    |
+      | access-request cap alert         | 1    |
+      | access-request email             | 4    |
 
   @boundary @ac-11.11 @slice-F @r1
   Scenario: Sending resumes by band as the oldest sends leave the rolling 24 hours window
@@ -816,6 +818,56 @@ Feature: Notification emails per Candidate
     When Kofi opens Home
     Then Home shows "2 emails were not sent because the server's daily email limit was reached"
     And no daily summary is sent to "kofi.mensah@gmail.com"
+
+  # ── r4: EPIC-0003 access-request emails in the 400 cap (AC 11.12) ──
+
+  @boundary @ac-11.12 @slice-F @r4
+  Scenario Outline: Access-request emails take their EPIC-0003 bands in the admission
+    Given the rolling 24 hours count is <count>
+    When an "<kind>" email is due
+    Then it is <result>
+
+    Examples:
+      | kind               | count | result  |
+      | access_request     | 359   | sent    |
+      | access_request     | 360   | dropped |
+      | access_request_cap | 399   | sent    |
+      | access_request_cap | 400   | dropped |
+
+  @happy @ac-11.12 @slice-F @r4
+  Scenario: A sent access-request email counts toward the 400
+    Given the rolling 24 hours count is 120
+    When one "access_request" email is sent
+    Then the rolling 24 hours count is 121
+
+  @sad @ac-11.12 @slice-F @r4
+  Scenario: A dropped access-request email leaves its request stored
+    Given the rolling 24 hours count is 365
+    And the visitor "tunde.bello@gmail.com" sends an access request
+    When the sender reaches the "access_request" email
+    Then the email is dropped and recorded with band 4 and no Candidate ID
+    And the access request is still stored
+
+  @permission @ac-11.12 @slice-F @r4
+  Scenario: Dropped access-request emails never appear in a Candidate's dropped-email notice
+    Given 3 "access_request" emails and 2 of Kofi's daily summaries were dropped in the last 24 hours
+    When Kofi's next daily summary is sent and his dashboard notice is read
+    Then the notice counts 2 dropped emails
+    And it names no access-request email
+
+  @happy @ac-11.12 @slice-F @r4
+  Scenario: The console's dropped count by band includes access-request emails
+    Given 3 "access_request" emails and 1 of Kofi's daily summaries were dropped in the last 24 hours
+    And Ada is signed in
+    When Ada opens the console email budget
+    Then the band 4 dropped count is 4
+
+  @happy @ac-11.12 @until-slice-F @r4
+  Scenario: Before slice F access-request emails keep sending as EPIC-0003 built them
+    Given slices A to E are built and slice F is not
+    When a visitor sends an access request and the sender runs
+    Then one access-request email is sent to the Operator's notification address within 2 minutes
+    And no Candidate's notification outbox row is read in the installation scope
 
   # ── r2: fail closed before slice F (AC 6.6, R2-7) ───────────
 

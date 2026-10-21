@@ -33,7 +33,7 @@
 #   Slice D converts the built ledger (no second ledger): the built ceiling becomes the global ceiling,
 #   the built cost pause the global cost pause, plus per-Candidate ceilings and cost pauses, per-Candidate
 #   form-agent caps (R3-2), the Operator's own ceiling following the global ceiling (R3-1), and migration
-#   0012, which moves spend months from WAT to UTC (D11). After D the controls routes are the Operator's
+#   0014-spend-per-candidate (r4 numbering rule; r3 said 0012), which moves spend months from WAT to UTC (D11). After D the controls routes are the Operator's
 #   and return 404 to everyone else; a Candidate reads their own spend through their own spend view.
 #   Copy: design-spec.r3.md, referenced by component ID only (C-SPEND-*, C-COST-*, C-PRE-D-*, C-GPAUSE-*).
 # Slice tags: @slice-D ceilings and cost pauses; @slice-E submission browser time per Candidate; @slice-F
@@ -292,26 +292,26 @@ Feature: Spend ceilings
     Then exactly one of them proceeds
     And Kofi's October 2026 form-agent spend never exceeds "USD 5.00"
 
-  # ── r3: the D11 cutover to UTC months in migration 0012 (AC 9.3, 9.4) ──
+  # ── r3: the D11 cutover to UTC months in migration 0014 (r4; r3 said 0012) (AC 9.3, 9.4) ──
 
   @happy @ac-9.4 @slice-D @r3
   Scenario: Past WAT months keep their bounds after the cutover
     Given spend months August and September 2026 exist with WAT bounds
-    When migration "0012-spend-per-candidate" runs at "2026-10-22T21:00:00Z"
+    When migration "0014-spend-per-candidate" runs at "2026-10-22T21:00:00Z"
     Then August 2026 runs from "2026-07-31T23:00:00Z" to "2026-08-31T23:00:00Z"
     And September 2026 runs from "2026-08-31T23:00:00Z" to "2026-09-30T23:00:00Z"
 
   @happy @ac-9.3 @ac-9.4 @slice-D @r3
   Scenario: The current month keeps its WAT start and ends at 00:00 UTC
     Given today is "2026-10-22" and October 2026 started at "2026-09-30T23:00:00Z"
-    When migration "0012-spend-per-candidate" runs at "2026-10-22T21:00:00Z"
+    When migration "0014-spend-per-candidate" runs at "2026-10-22T21:00:00Z"
     Then October 2026 runs from "2026-09-30T23:00:00Z" to "2026-11-01T00:00:00Z"
     And November 2026 runs from "2026-11-01T00:00:00Z" to "2026-12-01T00:00:00Z"
 
   @happy @ac-9.4 @slice-D @r3
   Scenario Outline: No spend entry changes month and no month's total changes
     Given before the cutover the spend total for "<month>" is "<micros>" micro-USD across "<entries>" entries
-    When migration "0012-spend-per-candidate" runs at "2026-10-22T21:00:00Z"
+    When migration "0014-spend-per-candidate" runs at "2026-10-22T21:00:00Z"
     Then the spend total for "<month>" is "<micros>" micro-USD across "<entries>" entries
     And every one of those entries still names "<month>"
 
@@ -323,7 +323,7 @@ Feature: Spend ceilings
 
   @boundary @ac-9.3 @ac-9.4 @slice-D @r3
   Scenario Outline: An entry in the extra hour belongs to the extended current month
-    Given migration "0012-spend-per-candidate" ran at "2026-10-22T21:00:00Z"
+    Given migration "0014-spend-per-candidate" ran at "2026-10-22T21:00:00Z"
     When a paid action for Wanjiru is reserved at "<time>"
     Then the entry counts toward "<month>"
 
@@ -337,7 +337,7 @@ Feature: Spend ceilings
   @happy @ac-9.4 @slice-D @r3
   Scenario: A raise in force at the cutover lasts until the new end of the month
     Given the October 2026 ceiling was raised to "USD 80.00" before the cutover
-    And migration "0012-spend-per-candidate" ran at "2026-10-22T21:00:00Z"
+    And migration "0014-spend-per-candidate" ran at "2026-10-22T21:00:00Z"
     And the October 2026 global total is "USD 61.00"
     When Eve estimates a paid Match action for Wanjiru at "USD 0.30" at "2026-10-31T23:30:00Z"
     Then the paid action is checked against the October 2026 global ceiling "USD 80.00"
@@ -346,7 +346,7 @@ Feature: Spend ceilings
   @boundary @ac-9.4 @slice-D @r3
   Scenario Outline: A raise at the cutover expires at 00:00 UTC on the 1st
     Given the October 2026 ceiling was raised to "USD 80.00" before the cutover
-    And migration "0012-spend-per-candidate" ran at "2026-10-22T21:00:00Z"
+    And migration "0014-spend-per-candidate" ran at "2026-10-22T21:00:00Z"
     When the time reaches "<time>"
     Then the global monthly ceiling in force is "<ceiling>"
 
@@ -359,7 +359,7 @@ Feature: Spend ceilings
   @boundary @ac-9.3 @ac-9.4 @slice-D @r3
   Scenario Outline: A cost pause in force at the cutover lifts at 00:00 UTC, not 00:00 WAT
     Given the global cost pause has been on for October 2026 since "2026-10-20T10:00:00Z"
-    And migration "0012-spend-per-candidate" ran at "2026-10-22T21:00:00Z"
+    And migration "0014-spend-per-candidate" ran at "2026-10-22T21:00:00Z"
     When the time reaches "<time>"
     Then the global cost pause is "<state>"
 
@@ -372,7 +372,7 @@ Feature: Spend ceilings
   @happy @ac-9.4 @slice-D @r3
   Scenario: The Operator's cost-pause resume time reads the new month end
     Given the global cost pause has been on for October 2026 since "2026-10-20T10:00:00Z"
-    And migration "0012-spend-per-candidate" ran at "2026-10-22T21:00:00Z"
+    And migration "0014-spend-per-candidate" ran at "2026-10-22T21:00:00Z"
     When Ada reads the controls
     Then the cost pause resumes at "2026-11-01T00:00:00Z"
     And the resume time is shown as the UTC time with its WAT equivalent
@@ -380,14 +380,14 @@ Feature: Spend ceilings
   @happy @ac-7.5 @ac-9.4 @slice-D @r3
   Scenario: The cutover writes exactly one audit row
     Given the October 2026 ceiling was raised to "USD 80.00" and the cost pause is on
-    When migration "0012-spend-per-candidate" runs at "2026-10-22T21:00:00Z"
+    When migration "0014-spend-per-candidate" runs at "2026-10-22T21:00:00Z"
     Then exactly one audit log entry with action "spend_month_cutover" and actor "system" exists
     And it records month "2026-10-01", old end "2026-10-31T23:00:00Z", new end "2026-11-01T00:00:00Z", raised "true" and cost paused "true"
 
   @validation @ac-9.4 @slice-D @r3
   Scenario Outline: The cutover refuses to run from 22:00 UTC on a month's last day to 01:00 UTC on the 1st
     Given the spend months, spend entries, control state and audit log are recorded
-    When migration "0012-spend-per-candidate" is run at "<time>"
+    When migration "0014-spend-per-candidate" is run at "<time>"
     Then the migration "<result>"
 
     Examples:
@@ -401,15 +401,15 @@ Feature: Spend ceilings
 
   @sad @ac-9.4 @slice-D @r3
   Scenario: A refused cutover leaves the WAT ledger working as built
-    Given migration "0012-spend-per-candidate" was refused at "2026-10-31T22:30:00Z"
+    Given migration "0014-spend-per-candidate" was refused at "2026-10-31T22:30:00Z"
     When the time reaches "2026-10-31T23:00:00Z"
     Then the built WAT rollover starts November 2026 at "2026-10-31T23:00:00Z"
     And no audit log entry with action "spend_month_cutover" exists
-    And the schema is still before "0012-spend-per-candidate"
+    And the schema is still before "0014-spend-per-candidate"
 
   @duplicate @ac-9.4 @slice-D @r3
   Scenario: Running the cutover a second time changes nothing and writes no second audit row
-    Given migration "0012-spend-per-candidate" ran at "2026-10-22T21:00:00Z"
+    Given migration "0014-spend-per-candidate" ran at "2026-10-22T21:00:00Z"
     When the migrations run again at "2026-10-23T09:00:00Z"
     Then October 2026 still ends at "2026-11-01T00:00:00Z"
     And exactly one audit log entry with action "spend_month_cutover" exists
@@ -417,14 +417,14 @@ Feature: Spend ceilings
   @empty-state @ac-9.4 @slice-D @r3
   Scenario: A cutover with no raise and no cost pause records both as false
     Given the October 2026 ceiling is "USD 50.00" with no raise and no cost pause is on
-    When migration "0012-spend-per-candidate" runs at "2026-10-22T21:00:00Z"
+    When migration "0014-spend-per-candidate" runs at "2026-10-22T21:00:00Z"
     Then the "spend_month_cutover" audit entry records raised "false" and cost paused "false"
     And October 2026 ends at "2026-11-01T00:00:00Z"
 
   @happy @ac-9.3 @slice-D @r3
   Scenario: After the cutover the global pause is unaffected
     Given the global pause has been on since "2026-10-20T08:12:00+01:00"
-    When migration "0012-spend-per-candidate" runs at "2026-10-22T21:00:00Z"
+    When migration "0014-spend-per-candidate" runs at "2026-10-22T21:00:00Z"
     And the time reaches "2026-11-01T00:00:00Z"
     Then the global pause is still on since "2026-10-20T08:12:00+01:00"
 

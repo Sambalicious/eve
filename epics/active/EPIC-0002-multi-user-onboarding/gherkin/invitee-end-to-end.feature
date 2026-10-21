@@ -425,6 +425,14 @@ Feature: End-to-end flow for an invitee
       | untrusted-content.feature |
       | outcome-tracking.feature  |
 
+    @slice-B @r4
+    Examples: EPIC-0001 slice 8, per Candidate from A1 and B (the invitee's own counts, ranks and cursors)
+      | epic-0001 feature                   |
+      | postings-paging-and-filter.feature  |
+      | postings-page-filter.feature        |
+      | role-family-classification.feature  |
+      | pre-filter-titles.feature           |
+
     @slice-D
     Examples: EPIC-0001 slice 7, converted in slice D
       | epic-0001 feature    |

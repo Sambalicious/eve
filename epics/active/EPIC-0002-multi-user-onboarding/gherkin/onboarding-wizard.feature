@@ -26,6 +26,8 @@
 #   existing-applications routes unguarded and scoped per Candidate from slice A, so invitees use them as
 #   soon as they can sign in. Completing step 6 before slice E sets the completed time, but the gate cannot
 #   pass until slice E, because samples are refused for non-Operators until then (@slice-E scenarios).
+# r4 (prd.r4.md AC 3.7, R4-5, C33): the step 2 not-ready message names no address, because EPIC-0003 AC 11.22
+#   keeps the Operator's address out of every browser. Copy is slot C-WIZ-S2-NONE in copy-deck.r4.md.
 # Background states AI terms version 1 recorded; the step 2 scenarios with no terms recorded override it
 #   explicitly with "Ada's terms record is absent".
 # Job Preferences field validation lives in job-preferences.feature; this file covers step order and saving.
@@ -348,14 +350,39 @@ Feature: Onboarding wizard
     When Kofi approves AI provider terms record version 2 from step 2
     Then step 4 is available
 
-  @sad @ac-3.1 @ac-3.7 @ac-8.2 @r1 @w3
+  @sad @ac-3.1 @ac-3.7 @ac-8.2 @r1 @w3 @r4
   Scenario: Step 2 is blocked while the Operator has recorded no AI terms
     Given Ada's terms record is absent
     And Kofi has completed step 1
     When Kofi opens step 2
-    Then step 2 shows "Eve isn't ready for AI yet" with the text "Eve isn't ready for AI yet. Ask ada.okafor@gmail.com to finish setup."
+    Then step 2 shows the title and the body of copy slot C-WIZ-S2-NONE as separate elements
     And the "Approve Anthropic" action is unavailable
     And steps 3 to 7 are locked
+
+  @permission @ac-3.7 @r4
+  Scenario: The step 2 not-ready page shows no Operator address
+    Given Ada's terms record is absent
+    And Ada's captured sign-in email is "ada.okafor@gmail.com" and "NOTIFY_TO" is "ada.alerts@okafor.dev"
+    And Kofi has completed step 1
+    When Kofi opens step 2
+    Then the page text contains neither "ada.okafor@gmail.com" nor "ada.alerts@okafor.dev"
+    And the page names no email address
+
+  @permission @ac-3.7 @r4
+  Scenario Outline: No api response to an invitee carries the Operator's email
+    Given Ada's terms record is absent
+    And Ada's captured sign-in email is "ada.okafor@gmail.com"
+    And Kofi is on onboarding step 2
+    When Kofi's dashboard requests "<surface>"
+    Then the response does not contain "ada.okafor@gmail.com"
+
+    Examples:
+      | surface                         |
+      | his profile and capabilities    |
+      | his onboarding step states      |
+      | the AI terms state              |
+      | the consent text                |
+      | the step 2 approval refusal     |
 
   @sad @ac-3.1 @ac-3.7 @r1 @w3
   Scenario: A request to complete step 2 with no terms recorded is refused

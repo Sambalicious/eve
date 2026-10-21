@@ -519,6 +519,90 @@ Feature: Operator console and privacy
     When a request with Kofi's former session asks for the Candidate list
     Then the request is refused as unauthenticated
 
+  # ── r4: EPIC-0003 access-request alert and emails (AC 7.8, 7.9, C34) ──
+
+  @happy @ac-7.8 @r4
+  Scenario: The Operator's notification status carries the access-request counts
+    Given EPIC-0003 stores 2 waiting and 1 failed access-request emails
+    And Ada is signed in
+    When Ada's dashboard reads the notification status
+    Then it holds access-request counts of 2 waiting and 1 failed
+    And Home shows the EPIC-0003 access-request alert
+
+  @permission @ac-6.11 @ac-7.8 @r4
+  Scenario Outline: A Candidate other than the Operator never gets the access-request field or alert
+    Given EPIC-0003 stores 2 waiting and 1 failed access-request emails
+    And <candidate> is signed in
+    When the dashboard reads the notification status and opens Home
+    Then the notification status has no access-request field
+    And Home shows no access-request alert
+
+    Examples:
+      | candidate                                        |
+      | Kofi                                             |
+      | Wanjiru, whose onboarding is at step 3           |
+      | Kofi, whose access was restored after revocation |
+
+  @permission @ac-7.8 @r4
+  Scenario: An invitee's notification status is the same with and without waiting access requests
+    Given Kofi is signed in
+    And Kofi's notification status is read while no access request is stored
+    When 4 access requests are stored and Kofi's notification status is read again
+    Then the two responses are byte-equal
+
+  @permission @ac-7.8 @r4
+  Scenario: The web alert needs both the field and the Operator role
+    Given Kofi is signed in
+    And a test makes Kofi's notification status carry access-request counts
+    When Kofi opens Home
+    Then Home shows no access-request alert
+
+  @empty-state @ac-7.8 @r4
+  Scenario: The Operator sees no alert when no access-request email is waiting or failed
+    Given EPIC-0003 stores 3 access requests whose emails were all sent
+    And Ada is signed in
+    When Ada opens Home
+    Then Home shows no access-request alert
+
+  @happy @ac-7.8 @until-slice-C @r4
+  Scenario: Before slice C the alert shows to every signed-in session, as EPIC-0003 built it
+    Given slice C is not built and EPIC-0003 has merged
+    And 1 access-request email is waiting
+    When the single signed-in Candidate opens Home
+    Then Home shows the EPIC-0003 access-request alert
+
+  @happy @ac-7.9 @r4
+  Scenario Outline: Access-request emails go to the Operator's notification address only
+    Given "NOTIFY_TO" is "<notify to>" and Ada's captured sign-in email is "ada.okafor@gmail.com"
+    And Kofi and Wanjiru are active Candidates
+    When the visitor "tunde.bello@gmail.com" sends an access request and the sender runs
+    Then the access-request email is addressed to "<recipient>" only
+    And no email about the request is addressed to Kofi, Wanjiru or "tunde.bello@gmail.com"
+
+    Examples:
+      | notify to              | recipient              |
+      | ada.alerts@okafor.dev  | ada.alerts@okafor.dev  |
+      | (empty)                | ada.okafor@gmail.com   |
+
+  @sad @ac-7.9 @r4
+  Scenario: With no Operator address yet an access-request email waits as pending
+    Given "NOTIFY_TO" is empty and Ada has not signed in since the migration
+    When a visitor sends an access request and the sender runs
+    Then the access-request email stays pending
+    And no email is sent to any Candidate
+
+  @happy @ac-7.9 @r4
+  Scenario: Access-request emails keep their EPIC-0003 content
+    Given the EPIC-0003 access-request email render for a request is recorded before slice A1
+    When the same request's email is rendered after slice F
+    Then the render is byte-equal to the recorded one
+
+  @permission @ac-7.9 @r4
+  Scenario: The Operator's address never reaches an api response
+    Given "NOTIFY_TO" is "ada.alerts@okafor.dev"
+    When Ada and Kofi each read their profile, notification settings and notification status
+    Then no response contains "ada.alerts@okafor.dev"
+
   # ── Privacy page ────────────────────────────────────────────
 
   @happy @ac-3.2 @ac-7.10 @r1
@@ -563,6 +647,42 @@ Feature: Operator console and privacy
     Given no one is signed in
     When a visitor opens the Privacy page
     Then the page contains no Candidate email, name, count or spend
+
+  @happy @ac-7.10 @r4
+  Scenario: The Privacy page keeps EPIC-0003's paragraph on access requests
+    Given EPIC-0003 has merged
+    When a visitor who is not signed in opens the Privacy page
+    Then the page holds EPIC-0003's paragraph on access requests
+
+  @permission @ac-7.10 @r4
+  Scenario: The Privacy page opens for a visitor with no session and no redirect to sign-in
+    Given no session cookie is sent
+    When the Privacy page route is requested
+    Then the response status is 200
+    And the response is not a redirect
+
+  @happy @ac-7.10 @r4
+  Scenario Outline: Search-engine settings for Privacy, consent and sign-in
+    When the "<page>" is fetched by a crawler with no session
+    Then its robots setting is "<robots>"
+
+    Examples:
+      | page                       | robots  |
+      | Privacy page               | index   |
+      | onboarding consent page    | noindex |
+      | sign-in page               | noindex |
+
+  @happy @ac-7.10 @r4
+  Scenario: The landing page's Privacy link opens the public Privacy page
+    Given EPIC-0003 has merged
+    When a visitor who is not signed in follows the Privacy link on the landing page
+    Then the Privacy page is shown without a sign-in prompt
+
+  @happy @ac-7.10 @r4
+  Scenario: The Privacy page's canonical address is consistent with EPIC-0003's search-engine rules
+    When a crawler fetches the Privacy page
+    Then its canonical address is the Privacy page's public address
+    And the crawler rules file does not disallow the Privacy page
 
   # ── Duplicate / idempotency ─────────────────────────────────
 
