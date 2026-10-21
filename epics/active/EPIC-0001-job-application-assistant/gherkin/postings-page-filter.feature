@@ -15,6 +15,16 @@
 #     right now", C-LINK-11 (design-spec.r4.md).
 # URL parameter names follow the API (8W.3). They are the PRD's proposed names until the contract fixes them.
 # Every scenario is independent: it states its own session and data.
+# r3 (run epic-0001-slice-08d): prd-slice-08d-postings-follow-ups.md (sha256
+#     56613cc6340fdf1f9d15c9058c97ceaa79447dafecc974fce3e46adda7cffda8), ACs 8d.12, 8d.15, 8d.22 to 8d.25,
+#     and design-spec-slice-08-postings-paging-filter.r3.md "Required Gherkin changes (r3)". No quoted string
+#     changes. WEB-16 gains 4 Examples rows (8d.15). WEB-39 gains the role "status" step (8d.24). WEB-47 to
+#     WEB-51 added after WEB-46 so no ID shifts; each is tagged @slice-8d. WEB-50 (8d.23, Close size) and
+#     WEB-51 (8d.25, optional) go beyond the design's list so that every slice 8d AC has a scenario; the
+#     design states 8d.23 is no behaviour change, so WEB-50 confirms today's sizes.
+# Slice 8d notation: "%E2%80%8B" is U+200B (zero-width space), "%C2%AD" U+00AD (soft hyphen), "%CC%81"
+#     U+0301 (combining acute accent) and "%E2%81%A0" U+2060 (word joiner), percent-encoded in the URL.
+#     "fine pointer" and "coarse pointer" are the CSS pointer media features.
 
 @slice-8 @web
 Feature: Job Postings page filter, result count and Load more
@@ -193,7 +203,7 @@ Feature: Job Postings page filter, result count and Load more
     Then no request other than the Job Postings list request is sent
     And local storage and session storage hold no family or keyword value
 
-  @validation @ac-8W.6
+  @validation @ac-8W.6 @ac-8d.15
   Scenario Outline: An invalid URL value is dropped and the valid remainder is shown
     Given the Candidate is signed in to the dashboard with their Google account
     And ranked Job Postings exist in the "backend" and "mobile" families
@@ -212,6 +222,10 @@ Feature: Job Postings page filter, result count and Load more
       | /postings?tab=ranked&families=mobile&keyword=a×101 | the Ranked tab filtered by "Mobile" with no keyword | /postings?tab=ranked&families=mobile        |
       | /postings?tab=ranked&keyword=%20%20                | the Ranked tab with no keyword                      | /postings?tab=ranked                        |
       | /postings?tab=ranked&families=mobile,backend       | the Ranked tab filtered by "Backend" and "Mobile"   | /postings?tab=ranked&families=backend,mobile |
+      | /postings?tab=ranked&keyword=%E2%80%8B             | the Ranked tab with no keyword                      | /postings?tab=ranked                        |
+      | /postings?tab=ranked&keyword=%C2%AD                | the Ranked tab with no keyword                      | /postings?tab=ranked                        |
+      | /postings?tab=ranked&keyword=%CC%81                | the Ranked tab with no keyword                      | /postings?tab=ranked                        |
+      | /postings?tab=ranked&families=mobile&keyword=%E2%81%A0%E2%80%8B | the Ranked tab filtered by "Mobile" with no keyword | /postings?tab=ranked&families=mobile |
 
   # ── Tab changes and restarts (8W.4) ─────────────────────────
 
@@ -446,13 +460,14 @@ Feature: Job Postings page filter, result count and Load more
 
   # ── Waiting notice unchanged (8W.13) ────────────────────────
 
-  @happy @ac-8W.13 @ac-8P.11
+  @happy @ac-8W.13 @ac-8P.11 @ac-8d.24
   Scenario: The waiting-to-be-checked notice ignores the filter
     Given the Candidate is signed in to the dashboard with their Google account
     And 2 links were pasted and saved unevaluated during the cost pause
     And 5 ranked "senior_frontend" Job Postings exist
     When the Candidate opens "/postings?tab=ranked&families=mobile&keyword=flutter"
     Then the notice "2 saved link(s) aren't checked yet. They're checked when the cost pause ends, then ranked with the rest." is shown with the link "See them"
+    And the notice is a status message (role "status"), not an alert
 
   # ── Accessibility and viewport (8W.14) ──────────────────────
 
@@ -532,8 +547,90 @@ Feature: Job Postings page filter, result count and Load more
     When the Candidate opens the "Role family" panel again and selects "Close"
     Then the panel is closed, focus is on the "Role family" button, and "Senior frontend" is still checked
 
+  # ══ Slice 8d (r3) ═══════════════════════════════════════════
+
+  # ── Invisible-character keyword on the page (8d.15) ─────────
+
+  @slice-8d @validation @ac-8d.15
+  Scenario: A keyword of only invisible characters is no keyword
+    Given the Candidate is signed in to the dashboard with their Google account
+    And ranked Job Postings exist in the "backend" and "mobile" families
+    When the Candidate opens "/postings?tab=ranked&keyword=%E2%80%8B"
+    Then the view shows the Ranked tab unfiltered
+    And the count line does not say "matching"
+    And the rank hint is not shown
+    And "Clear filters" is not shown
+    And the list request carries no keyword
+    When the Candidate types a zero-width space (U+200B) into "Search job titles" and presses Enter
+    Then the URL is still "/postings?tab=ranked"
+    And the list is not requested again
+
+  # ── Role family panel: Shift+Tab from Close (8d.22) ─────────
+
+  @slice-8d @happy @ac-8d.22 @ac-8W.14
+  Scenario Outline: Shift+Tab from Close closes the Role family panel on the first press
+    Given the Candidate is signed in to the dashboard with their Google account
+    And 3 Job Postings exist
+    And the browser window is <width> px wide
+    And the Candidate is on "/postings?tab=ranked"
+    When the Candidate opens the "Role family" panel with the keyboard
+    And presses Shift+Tab once, moving focus to "Close"
+    And presses Shift+Tab once more
+    Then the panel is closed
+    And focus is on the "Role family" button
+
+    Examples:
+      | width |
+      | 375   |
+      | 1280  |
+
+  # ── Cancelled list request (8d.12) ──────────────────────────
+
+  @slice-8d @sad @ac-8d.12 @ac-8d.24
+  Scenario: A list request the server cancels shows the existing load error
+    Given the Candidate is signed in to the dashboard with their Google account
+    And every Job Postings list request returns 500 "internal_error" because the api cancelled the query
+    When the Candidate opens "/postings?tab=ranked"
+    Then after the automatic retries the alert "Couldn't load this page." is shown with the button "Try again"
+    And the filter bar is still usable
+    And the load error keeps role "alert"
+
+  # ── Close size confirmed (8d.23, D8d-8) ─────────────────────
+
+  @slice-8d @happy @ac-8d.23
+  Scenario Outline: The panel's Close button keeps its specified size for each pointer type
+    Given the Candidate is signed in to the dashboard with their Google account
+    And 3 Job Postings exist
+    And the browser window is <width> px wide with a <pointer> pointer
+    When the Candidate opens the "Role family" panel on "/postings?tab=ranked"
+    Then the "Close" button's target is <size> CSS px
+
+    Examples:
+      | width | pointer | size    |
+      | 1280  | fine    | 28 × 28 |
+      | 375   | coarse  | 40 × 40 |
+
+  # ── Load error action inside its border (8d.25, optional) ───
+  # Optional AC: if the fix needs more than a class change in the shared alert, 8d.25 is reported as not
+  # done and this scenario moves to a later slice; that does not block slice 8d.
+
+  @slice-8d @optional @ac-8d.25
+  Scenario Outline: The load error's "Try again" sits inside the alert's border
+    Given the Candidate is signed in to the dashboard with their Google account
+    And the browser window is <width> px wide with a <pointer> pointer
+    And the first Job Postings list request fails every time
+    When the Candidate opens "/postings?tab=ranked" and the alert "Couldn't load this page." is shown
+    Then the "Try again" button lies fully inside the alert's border
+    And the page has no horizontal scroll
+
+    Examples:
+      | width | pointer |
+      | 375   | coarse  |
+      | 1280  | fine    |
+
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Slice 8 coverage table (AC to scenario) and totals: see the SUMMARY at the end of
 # postings-paging-and-filter.feature.
-# Scenarios in this file: 46. Gaps: none for its ACs.
+# Scenarios in this file: 51 (46 slice 8, 5 slice 8d: WEB-47 to WEB-51; WEB-16 and WEB-39 extended).
+# Gaps: none for its ACs.
 # ─────────────────────────────────────────────────────────────────────

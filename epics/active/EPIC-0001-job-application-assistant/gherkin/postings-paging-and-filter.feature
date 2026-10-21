@@ -17,6 +17,19 @@
 #     so the same family set in another order or with a repeat, and the same keyword with extra leading or
 #     trailing whitespace, are the same filter (8F.2 "counts once", 8F.4 "trims"). Keyword case is not
 #     asserted for cursor binding.
+# r1 (run epic-0001-slice-08d): prd-slice-08d-postings-follow-ups.md (sha256
+#     56613cc6340fdf1f9d15c9058c97ceaa79447dafecc974fce3e46adda7cffda8), ACs 8d.7 to 8d.14, 8d.19, 8d.21,
+#     8d.26. PF-66 to PF-80 added after PF-65 so no ID shifts; each is tagged @slice-8d. The SUMMARY below
+#     now covers slice 8 and slice 8d. The slice 8d reader-order tests that make PF-57 executable are
+#     RF-27 to RF-31 (role-family-classification.feature).
+# Slice 8d notation: "keyword=%E2%80%8B" is the raw query string, percent-encoded as sent. A "MAC-valid
+#     cursor" is one the test builds and signs with the test key, so only its content is wrong. "micros" is
+#     the cursor's timestamp field in microseconds since 1970-01-01T00:00:00Z, in both the newest and ranked
+#     key forms. The bounds are -62135596800000000 (0001-01-01T00:00:00Z) and 253402300799999999
+#     (9999-12-31T23:59:59.999999Z), both inclusive.
+# "the generic error envelope" is the existing 500 body { "error": { "code": "internal_error",
+#     "message": "Something went wrong." } } with no postings. Scenarios tagged @technical have no
+#     Candidate-visible behaviour beyond "no 500 for bad input" and are run as repo integration or unit tests.
 
 @slice-8
 Feature: Job Postings list paging and the Posting filter
@@ -864,12 +877,213 @@ Feature: Job Postings list paging and the Posting filter
     And no posting that existed before page 1 appears twice across the loaded pages
     And none of the 40 new postings appears on a page after page 1
 
-# ── SUMMARY: slice 8 coverage (all four slice 8 files) ───────────────
+  # ══ Slice 8d (r1) ═══════════════════════════════════════════
+
+  # ── Out-of-range cursor timestamp (8d.7, 8d.8) ──────────────
+
+  @slice-8d @validation @ac-8d.7 @ac-8d.8 @ac-8P.10
+  Scenario Outline: A MAC-valid cursor whose timestamp is outside year 0001 to 9999 is refused, never a 500
+    Given the Candidate has an authenticated dashboard session
+    And 40 ranked and 20 skipped Job Postings exist
+    When the list is requested with tab "<tab>" and a MAC-valid <form> cursor whose micros is <micros>
+    Then the response is 400 bad_request with the message "The request is not valid."
+    And the response is never 500
+    And no database query is run for the page
+
+    Examples:
+      | tab     | form   | micros                |
+      | ranked  | ranked | 9223372036854775807   |
+      | ranked  | ranked | 9999999999999999999   |
+      | ranked  | ranked | -9223372036854775808  |
+      | ranked  | ranked | 253402300800000000    |
+      | ranked  | ranked | -62135596800000001    |
+      | all     | newest | 9223372036854775807   |
+      | all     | newest | 9999999999999999999   |
+      | skipped | newest | -9223372036854775808  |
+      | all     | newest | 253402300800000000    |
+      | skipped | newest | -62135596800000001    |
+
+  @slice-8d @boundary @ac-8d.7 @ac-8d.8
+  Scenario Outline: A MAC-valid cursor at or just inside a timestamp bound is accepted
+    Given the Candidate has an authenticated dashboard session
+    And 40 ranked and 20 skipped Job Postings exist
+    When the list is requested with tab "<tab>" and a MAC-valid <form> cursor whose micros is <micros>
+    Then the response is a success
+    And "totalCount" is <total>
+
+    Examples:
+      | tab     | form   | micros              | total |
+      | ranked  | ranked | 253402300799999999  | 40    |
+      | ranked  | ranked | 253402300799999998  | 40    |
+      | ranked  | ranked | -62135596800000000  | 40    |
+      | ranked  | ranked | -62135596799999999  | 40    |
+      | all     | newest | 253402300799999999  | 60    |
+      | all     | newest | 253402300799999998  | 60    |
+      | skipped | newest | -62135596800000000  | 20    |
+      | skipped | newest | -62135596799999999  | 20    |
+
+  @slice-8d @validation @ac-8d.8
+  Scenario: One out-of-range cursor sent over HTTP gets 400 and the api keeps serving
+    Given the Candidate has an authenticated dashboard session
+    And 30 ranked Job Postings exist
+    When the list is requested over HTTP with tab "ranked" and a MAC-valid ranked cursor whose micros is 9223372036854775807
+    Then the response is 400 bad_request
+    And the next list request with tab "ranked" and no cursor returns 25 postings
+
+  # ── Invisible-character keyword (8d.13, 8d.14) ──────────────
+
+  @slice-8d @validation @ac-8d.13 @ac-8d.14 @ac-8F.4
+  Scenario Outline: A keyword made only of invisible characters is no keyword
+    Given the Candidate has an authenticated dashboard session
+    And these Job Postings exist:
+      | label | title                   | status  |
+      | P1    | Senior React Engineer   | ranked  |
+      | P2    | Kotlin Developer        | ranked  |
+      | P3    | (null)                  | ranked  |
+      | P4    | Sales Engineer          | skipped |
+    And the list for tab "<tab>" without a keyword has been recorded
+    When the list is requested with tab "<tab>" and the raw query "keyword=<encoded>"
+    Then the response is 200
+    And its postings, their order, their ranks and "totalCount" equal the recorded list without a keyword
+    And the untitled posting "P3" is included
+
+    Examples:
+      | tab    | encoded              |
+      | ranked | %E2%80%8B            |
+      | ranked | %C2%AD               |
+      | ranked | %E2%81%A0%E2%80%8B   |
+      | ranked | %CC%81               |
+      | all    | %E2%80%8B            |
+      | all    | %CC%81               |
+
+  @slice-8d @validation @ac-8d.13
+  Scenario Outline: Every character the fold removes counts as no keyword, alone or mixed with whitespace
+    Given the Candidate has an authenticated dashboard session
+    And 3 titled and 1 untitled ranked Job Postings exist
+    When the list is requested with tab "ranked" and a keyword made only of <characters>
+    Then the response is 200 with all 4 postings
+    And "totalCount" is 4
+
+    Examples:
+      | characters                                                     |
+      | U+00AD (soft hyphen)                                           |
+      | U+034F (combining grapheme joiner)                             |
+      | U+180E (Mongolian vowel separator)                             |
+      | U+200B, U+200C, U+200D, U+200E and U+200F                      |
+      | U+202A, U+202B, U+202C, U+202D and U+202E                      |
+      | U+2060, U+2061, U+2062, U+2063 and U+2064                      |
+      | U+FEFF (byte order mark)                                       |
+      | U+FE0F (variation selector 16)                                 |
+      | U+0301 (combining acute accent)                                |
+      | U+200B surrounded by two spaces on each side                   |
+
+  @slice-8d @validation @ac-8d.13
+  Scenario Outline: A control character with invisible characters is still refused
+    Given the Candidate has an authenticated dashboard session
+    When the list is requested with tab "ranked" and the raw query "keyword=<encoded>"
+    Then the response is 400 bad_request
+
+    Examples:
+      | encoded          |
+      | %E2%80%8B%00     |
+      | %01%C2%AD        |
+      | %7F%CC%81        |
+
+  @slice-8d @boundary @ac-8d.13
+  Scenario: A visible letter with invisible characters is still a keyword
+    Given the Candidate has an authenticated dashboard session
+    And ranked Job Postings "Senior React Engineer" and "Kotlin Developer" exist
+    When the list is requested with tab "ranked" and the raw query "keyword=%E2%80%8Bk%C2%AD"
+    Then the response contains "Kotlin Developer" only
+    And "totalCount" is 1
+
+  @slice-8d @validation @ac-8d.14 @ac-8P.9
+  Scenario Outline: A cursor from the list without a keyword is accepted with an invisible keyword, and the reverse
+    Given the Candidate has an authenticated dashboard session
+    And 40 ranked Job Postings exist
+    And the list for tab "ranked" with limit 25 and <first> returned a "nextCursor"
+    When the list is requested with tab "ranked", limit 25, that cursor and <second>
+    Then the response is 200 with the 26th to 40th ranked postings
+
+    Examples:
+      | first                           | second                          |
+      | no keyword                      | the raw query "keyword=%E2%80%8B" |
+      | the raw query "keyword=%E2%80%8B" | no keyword                    |
+      | the raw query "keyword=%C2%AD"  | the raw query "keyword=%CC%81"  |
+
+  @slice-8d @technical @ac-8d.14
+  Scenario: The API and the web use one shared "folds to empty" rule
+    Given the shared contracts package
+    Then it exports one function that tells whether a keyword is empty after folding
+    And the Job Postings query schema and the web's postings URL parser both call that function
+    And for each keyword in PF-69 and PF-70 the function, the API and the web URL parser all treat it as no keyword
+
+  # ── Statement timeout (8d.9 to 8d.12) ───────────────────────
+
+  @slice-8d @technical @ac-8d.9 @ac-8d.11
+  Scenario Outline: Each process's database pool has its own statement timeout
+    Given a Postgres database with the runtime, owner and admin roles provisioned
+    When the <process> creates its database pool and runs "show statement_timeout"
+    Then the result is "<value>"
+
+    Examples:
+      | process                | value |
+      | api                    | 5s    |
+      | worker                 | 1min  |
+      | migrate step           | 0     |
+      | role provisioning step | 0     |
+
+  @slice-8d @technical @ac-8d.11
+  Scenario: A 6-second query on the api's pool is cancelled at 5 seconds and the pool keeps working
+    Given the api's database pool
+    When it runs "select pg_sleep(6)"
+    Then the query fails with SQLSTATE "57014" after about 5 seconds and before 6 seconds
+    And the next query on the same pool, "select 1", succeeds
+
+  @slice-8d @technical @ac-8d.9 @ac-8d.10
+  Scenario Outline: The worker and the migrate step allow statements longer than 5 seconds
+    Given the <process>'s database pool
+    When it runs "select pg_sleep(6)"
+    Then the query succeeds
+
+    Examples:
+      | process      |
+      | worker       |
+      | migrate step |
+
+  @slice-8d @technical @ac-8d.10
+  Scenario: The timeout is a connection setting, not a role setting or a migration
+    Given a Postgres database after every migration has run
+    Then no role has a stored "statement_timeout" setting
+    And no migration sets "statement_timeout"
+
+  @slice-8d @sad @ac-8d.12
+  Scenario: A list request whose query is cancelled by the timeout returns the generic error and the api keeps serving
+    Given the Candidate has an authenticated dashboard session
+    And 30 ranked Job Postings exist
+    And the test makes the Job Postings page query sleep 6 seconds once
+    When the Job Postings list is requested with tab "ranked"
+    Then within 6 seconds the response is 500 with the generic error envelope
+    And the server log records the error code "57014" for that request
+    And the log entry holds neither the SQL text nor its parameters
+    And the next list request with tab "ranked" returns 25 postings within 1 second
+
+  # ── Documentation (8d.19, 8d.21, 8d.26) ─────────────────────
+
+  @slice-8d @technical @ac-8d.19 @ac-8d.21 @ac-8d.26
+  Scenario: The API contract states the slice 8d rules and no stale keyword sentence
+    Given the API contract after slice 8d and slice 8d's API contract handoff
+    Then the contract states the cursor timestamp bound, the invisible-character keyword rule, the api and worker statement timeouts and the title fold backfill rule
+    And the keyword fold's source comment states that any change to the fold ships a migration that recomputes every titled row's stored folded title
+    And neither document says that the web's postings URL parser checks only the keyword length
+
+# ── SUMMARY: slice 8 and slice 8d coverage (all four slice 8 files) ─
 # Scenario ids are file prefix plus position of the Scenario or Scenario Outline in that file:
-#   PF  = postings-paging-and-filter.feature  (65)
-#   WEB = postings-page-filter.feature        (46)
-#   RF  = role-family-classification.feature  (25)
-#   PRE = pre-filter-titles.feature           (11)
+#   PF  = postings-paging-and-filter.feature  (80: 65 slice 8, PF-66 to PF-80 slice 8d)
+#   WEB = postings-page-filter.feature        (51: 46 slice 8, WEB-47 to WEB-51 slice 8d)
+#   RF  = role-family-classification.feature  (35: 25 slice 8, RF-26 to RF-35 slice 8d)
+#   PRE = pre-filter-titles.feature           (22: 11 slice 8, PRE-12 to PRE-22 slice 8d)
+# Slice 8d appended every new scenario after the last slice 8 one, so no slice 8 id changed.
 #
 # | AC     | Scenarios
 # | 8P.1   | PF-01, PF-30, PF-31, PF-62
@@ -880,42 +1094,42 @@ Feature: Job Postings list paging and the Posting filter
 # | 8P.6   | PF-09, PF-13, PF-14
 # | 8P.7   | PF-15, PF-16, PF-17, PF-18, PF-19, PF-20, PF-21, PF-65
 # | 8P.8   | PF-22, PF-23
-# | 8P.9   | PF-24, PF-25, PF-26, PF-27, PF-63, WEB-27
-# | 8P.10  | PF-28, PF-29
+# | 8P.9   | PF-24, PF-25, PF-26, PF-27, PF-63, PF-73, WEB-27
+# | 8P.10  | PF-28, PF-29, PF-66
 # | 8P.11  | PF-35, WEB-39
 # | 8P.12  | PF-32, PF-33, PF-34
 # | 8P.13  | PF-36
 # | 8F.1   | PF-20, PF-21, PF-37, PF-38, PF-39, PF-62, RF-25
 # | 8F.2   | PF-25, PF-40, PF-41, PF-42, PF-43
 # | 8F.3   | PF-38, PF-44
-# | 8F.4   | PF-26, PF-45, PF-46
+# | 8F.4   | PF-26, PF-45, PF-46, PF-69
 # | 8F.5   | PF-47, PF-48, PF-49
 # | 8F.6   | PF-50, PF-51
 # | 8F.7   | PF-52, PF-53
 # | 8F.8   | PF-07, PF-54, PF-55
-# | 8F.9   | PF-56, PF-57
+# | 8F.9   | PF-56, PF-57, RF-29
 # | 8K.1   | PF-10, PF-58, PF-60, PF-61, WEB-30
 # | 8K.2   | PF-58, PF-59
 # | 8K.3   | PF-60
 # | 8R.1   | PF-39, RF-07, RF-08, RF-13
-# | 8R.2   | RF-09, RF-10, RF-11, RF-12
+# | 8R.2   | RF-09, RF-10, RF-11, RF-12, RF-27, RF-28, RF-29, RF-30, RF-31
 # | 8R.3   | RF-01, RF-07
 # | 8R.4   | RF-03, RF-05, RF-06
 # | 8R.5   | RF-01, RF-02, RF-04
 # | 8R.6   | RF-01
 # | 8R.7   | WEB-01, WEB-02, WEB-03
-# | 8M.1   | RF-14, RF-15, RF-16, RF-24
+# | 8M.1   | RF-14, RF-15, RF-16, RF-24, RF-32, RF-33
 # | 8M.2   | RF-14, RF-17, RF-25
 # | 8M.3   | RF-13, RF-14, RF-18, RF-19
 # | 8M.4   | RF-20
-# | 8M.5   | RF-21, RF-22
+# | 8M.5   | RF-21, RF-22, RF-29
 # | 8M.6   | RF-23
 # | 8S.1   | PRE-01, PRE-02
 # | 8S.2   | PRE-01, PRE-03
-# | 8S.3   | PRE-04
-# | 8S.4   | PRE-01
+# | 8S.3   | PRE-04, PRE-16 (8S.3 as revised by 8d.3)
+# | 8S.4   | PRE-01, PRE-12 (8d.4 rows added, revision item 2)
 # | 8S.5   | PRE-07, PRE-08, PRE-09, PRE-10
-# | 8S.6   | PRE-05, PRE-06, PRE-07, PRE-11
+# | 8S.6   | PRE-05, PRE-06, PRE-07, PRE-11, PRE-21 (business-development list, revision item 3)
 # | 8W.1   | WEB-01, WEB-02, WEB-04
 # | 8W.2   | WEB-05, WEB-06, WEB-07, WEB-08, WEB-09, WEB-10
 # | 8W.3   | WEB-04, WEB-07, WEB-09, WEB-11, WEB-12, WEB-13, WEB-45
@@ -929,16 +1143,47 @@ Feature: Job Postings list paging and the Posting filter
 # | 8W.11  | WEB-31, WEB-32, WEB-33, WEB-34, WEB-35
 # | 8W.12  | WEB-14, WEB-33, WEB-34, WEB-36, WEB-37, WEB-38
 # | 8W.13  | WEB-39
-# | 8W.14  | WEB-40, WEB-41, WEB-42, WEB-43, WEB-46
+# | 8W.14  | WEB-40, WEB-41, WEB-42, WEB-43, WEB-46, WEB-48
 # | 8W.15  | WEB-44
 # | 8D.1   | none: documentation deliverable, checked by review (these files are part of it)
 # | 8D.2   | none: CONTEXT.md glossary change, checked by review
+# |        |
+# | 8d.1   | PRE-12, PRE-13, PRE-15, PRE-19
+# | 8d.2   | PRE-12, PRE-14, PRE-21
+# | 8d.3   | PRE-12, PRE-16
+# | 8d.4   | PRE-12 (all 32 rows, pre-filter level), RF-26 (the five F-QA8-03 rows through discovery, with family)
+# | 8d.5   | PRE-17, PRE-18, PRE-19
+# | 8d.6   | PRE-20, PRE-21, PRE-22, RF-26
+# | 8d.7   | PF-66, PF-67
+# | 8d.8   | PF-66, PF-67 (unit: the three extremes and each bound plus and minus one), PF-68 (HTTP integration)
+# | 8d.9   | PF-75, PF-77
+# | 8d.10  | PF-77, PF-78
+# | 8d.11  | PF-75, PF-76
+# | 8d.12  | PF-79, WEB-49
+# | 8d.13  | PF-69, PF-70, PF-71, PF-72
+# | 8d.14  | PF-69, PF-73, PF-74
+# | 8d.15  | WEB-16 (4 new rows), WEB-47
+# | 8d.16  | RF-27, RF-28
+# | 8d.17  | RF-29 (PF-57 and RF-22 variants), RF-30 (RF-11), RF-31 (a broken tier fails the test)
+# | 8d.18  | RF-32, RF-33, RF-34
+# | 8d.19  | PF-80
+# | 8d.20  | RF-35
+# | 8d.21  | PF-80
+# | 8d.22  | WEB-48 (375 and 1280 px, keyboard only; the unit test is the same behaviour at component level)
+# | 8d.23  | WEB-50 (confirms 28 × 28 fine, 40 × 40 coarse; no change)
+# | 8d.24  | WEB-39 (role "status"), WEB-49 (the load error keeps role "alert")
+# | 8d.25  | WEB-51 (@optional; may be reported as not done without blocking the slice)
+# | 8d.26  | PF-80 (contract content); the addendum and these files themselves are checked by review
+#
+# Slice 8d executable reader order: PF-57, RF-11 and RF-22 stay as written; RF-27 to RF-31 are the
+#     in-repo tests that run them (8d.16, 8d.17).
 #
 # ── TL;DR ────────────────────────────────────────────────────────────
-# Features:          4 (slice 8)
-# Total scenarios:   147  (146 automated, 1 @manual)
+# Features:          4 (slice 8, revised for slice 8d)
+# Total scenarios:   188  (186 automated, 1 @manual, 1 @optional; 147 slice 8, 41 slice 8d)
+#                    @technical (repo tests, no Candidate-visible behaviour): 16 of the slice 8d ones
 # Path coverage:     happy, sad, validation, boundary, permission,
 #                    duplicate, empty-state, concurrent (@manual)
-# Gaps:              8D.1 and 8D.2 are documentation ACs with no behaviour.
-#                    None for behavioural ACs.
+# Gaps:              8D.1 and 8D.2 are documentation ACs with no behaviour. None for behavioural ACs.
+#                    Slice 8d: none; all 26 ACs (8d.1 to 8d.26) map to at least one scenario.
 # ─────────────────────────────────────────────────────────────────────
