@@ -1,8 +1,9 @@
+# Revision r3 (2026-10-21)
 # Revision r2 (2026-10-21)
-# Source: EPIC-0002 prd.r2.md — User story 7; Acceptance criteria 4.1–4.18 (with 5.1, 5.10, 5.14 and 5.19 where a
+# Source: EPIC-0002 prd.r3.md — User story 7; Acceptance criteria 4.1–4.18 (with 5.1, 5.10, 5.14 and 5.19 where a
 #   preference change reaches Eligibility, 6.1 for isolation and 7.3 for the console)
-# AC IDs are <section>.<position> in prd.r2.md's acceptance criteria (4.10 = tenth bullet of section 4).
-#   r2 retagged every scenario to prd.r2 positions; section 4 content is unchanged from r1.
+# AC IDs are <section>.<position> in prd.r3.md's acceptance criteria (4.10 = tenth bullet of section 4).
+#   r2 retagged every scenario to prd.r2 positions, r3 to prd.r3; section 4 content is unchanged from r1.
 # Personas:
 #   Operator  Ada Okafor    sub "google-sub-ada-0001"     email "ada.okafor@gmail.com"
 #   Candidate Kofi Mensah   sub "google-sub-kofi-0101"    email "kofi.mensah@gmail.com"

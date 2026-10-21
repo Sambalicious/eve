@@ -1,6 +1,7 @@
+# Revision r3 (2026-10-21)
 # Revision r2 (2026-10-21)
-# Source: EPIC-0002 prd.r2.md — User stories 2, 6, 9; Acceptance criteria 8.1–8.5 (with 1.8, 3.1, 3.6, 5.18, 6.7, 7.1, 7.2, 7.4)
-# AC IDs are <section>.<position> in prd.r2.md's acceptance criteria (8.2 = second bullet of section 8).
+# Source: EPIC-0002 prd.r3.md — User stories 2, 6, 9; Acceptance criteria 8.1–8.5 (with 1.8, 3.1, 3.6, 5.18, 6.9, 7.1, 7.2, 7.4)
+# AC IDs are <section>.<position> in prd.r3.md's acceptance criteria (8.2 = second bullet of section 8).
 #   r2 changed only cross-references to other sections; section 8 is unchanged.
 # Personas:
 #   Operator and Candidate: Ada Okafor, "ada.okafor@gmail.com".
@@ -55,7 +56,7 @@ Feature: AI provider approval per Candidate
     Then Wanjiru's approval is stored with terms record version 2
     And Wanjiru's paid AI work may start again
 
-  @happy @ac-6.7 @ac-8.2
+  @happy @ac-6.9 @ac-8.2
   Scenario: After approval, a Candidate's career data goes to the provider in prompts containing only their data
     Given Wanjiru approved terms record version 1
     And Kofi approved terms record version 1

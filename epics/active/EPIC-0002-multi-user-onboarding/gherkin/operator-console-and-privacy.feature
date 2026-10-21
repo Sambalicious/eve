@@ -1,7 +1,8 @@
+# Revision r3 (2026-10-21)
 # Revision r2 (2026-10-21)
-# Source: EPIC-0002 prd.r2.md — User stories 3, 9; Acceptance criteria 7.1–7.8 (with 3.2 for the Privacy page text,
+# Source: EPIC-0002 prd.r3.md — User stories 3, 9; Acceptance criteria 7.1–7.8 (with 3.2 for the Privacy page text,
 # 12.5 and 12.9 for Operator deletion) and PM decisions O2, O5, O6, A4, D6; architecture.r1.md UI-API console fields.
-# AC IDs are <section>.<position> in prd.r2.md's acceptance criteria (7.3 = third bullet of section 7).
+# AC IDs are <section>.<position> in prd.r3.md's acceptance criteria (7.3 = third bullet of section 7).
 # r2: O4 is obsolete (AC 7.7). Slice 5 is built and slice A carries the owner's gate state over, so the
 #   console shows each Candidate's real gate state from its first release. The r1 scenario
 #   "Activation Gate passed shows "no" before EPIC-0001 slice 5 exists" is replaced.
@@ -85,7 +86,7 @@ Feature: Operator console and privacy
       | version 2                  | lapsed                |
       | none                       | never approved        |
 
-  @happy @ac-7.2 @ac-7.7 @ac-1.2 @r2
+  @happy @ac-1.2 @ac-7.2 @ac-7.7 @r2
   Scenario: The Operator's row shows her real carried-over gate state from the first console release
     Given before migration Ada's Activation Gate passed at "2026-10-18T16:20:00+01:00"
     And the multi-Candidate migration has run
@@ -130,6 +131,14 @@ Feature: Operator console and privacy
     And the row shows no pause kinds
     And the row shows spend "USD 2.40 of USD 5.00"
     And the row shows 7 Confirmed Submissions, 1 Uncertain Submission and 2 Blocked Applications
+
+  @happy @ac-7.2 @ac-9.8 @slice-D @r3
+  Scenario: The console shows the Operator's own ceiling as following the global ceiling
+    Given the October 2026 global ceiling is "USD 50.00"
+    And Ada has not set her own monthly ceiling and her own October spend is "USD 18.40"
+    When Ada opens her own row in the Operator console
+    Then the row shows spend "USD 18.40 of USD 50.00"
+    And the row says the ceiling follows the global ceiling
 
   @happy @ac-7.2
   Scenario Outline: The console shows the onboarding step a Candidate has reached
@@ -246,7 +255,7 @@ Feature: Operator console and privacy
       | unpause Wanjiru's automation                        | Wanjiru's Operator pause is "off"                            |
       | turn on the global pause                            | the global pause is "on"                                     |
 
-  @happy @ac-7.4 @ac-12.5 @ac-12.9 @r1
+  @happy @ac-7.4 @ac-12.5 @ac-12.10 @r1
   Scenario: The Operator deletes a revoked Candidate's data after typing their email
     Given Kofi's access was revoked on "2026-10-18"
     And Ada is signed in
@@ -254,7 +263,7 @@ Feature: Operator console and privacy
     Then Kofi's data deletion starts
     And Kofi's row shows the state "deleted" after deletion completes
 
-  @happy @ac-12.9 @r1
+  @happy @ac-12.10 @r1
   Scenario: The deleted Candidate is emailed that the Operator deleted the account
     Given Kofi's access was revoked on "2026-10-18"
     And Ada deleted Kofi's data from the Operator console after typing "kofi.mensah@gmail.com"
@@ -262,7 +271,7 @@ Feature: Operator console and privacy
     Then exactly one confirmation email is sent to "kofi.mensah@gmail.com"
     And the email says the Operator deleted the account
 
-  @validation @ac-12.5 @ac-12.9 @r1
+  @validation @ac-12.5 @ac-12.10 @r1
   Scenario Outline: Operator deletion is refused unless the typed email matches the Candidate's
     Given Kofi's access was revoked on "2026-10-18"
     And Ada is signed in
@@ -277,7 +286,7 @@ Feature: Operator console and privacy
       | ada.okafor@gmail.com     |
       | wanjiru.kamau@gmail.com  |
 
-  @happy @ac-7.5 @ac-12.9 @r1
+  @happy @ac-7.5 @ac-12.10 @r1
   Scenario: Audit entries about a deleted Candidate are kept with the ID replaced
     Given the audit log has 3 entries targeting Kofi
     And Ada deleted Kofi's data after he was revoked
@@ -619,7 +628,7 @@ Feature: Operator console and privacy
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   56  (55 automated, 1 @manual; 4 tagged @r2)
+# Total scenarios:   57  (56 automated, 1 @manual; 1 tagged @r3 in r3). Earlier: 56  (55 automated, 1 @manual; 4 tagged @r2)
 # Path coverage:     happy, sad, validation, boundary, permission,
 #                    duplicate, empty-state, concurrent
 # r1:                O1 copy in design-spec.r1; O2 refused actions audited with reason; O3 Privacy

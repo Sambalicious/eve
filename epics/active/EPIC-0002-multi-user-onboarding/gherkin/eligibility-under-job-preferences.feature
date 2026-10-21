@@ -1,6 +1,7 @@
+# Revision r3 (2026-10-21)
 # Revision r2 (2026-10-21)
-# Source: EPIC-0002 prd.r2.md — User stories 7, 8; Acceptance criteria 5.1–5.19 (with 4.18 for preference changes)
-# AC IDs are <section>.<position> in prd.r2.md's acceptance criteria (5.4 = fourth bullet of section 5).
+# Source: EPIC-0002 prd.r3.md — User stories 7, 8; Acceptance criteria 5.1–5.19 (with 4.18 for preference changes)
+# AC IDs are <section>.<position> in prd.r3.md's acceptance criteria (5.4 = fourth bullet of section 5).
 # r2: form work questions convert the built slice 5 classifier (classifyWorkQuestion in
 #   apps/api/src/submission/answer-assignment.ts), which today answers "Yes" to any sponsorship-only
 #   question, answers authorization only for Nigeria and blocks as "unclear" whenever the work
@@ -12,6 +13,9 @@
 #   missing from it (for a Ghana Candidate, "Nigeria") blocks as unclear rather than answering "No".
 # Slice tags: @slice-E for behaviour reached only through per-Candidate submission. Classifier results
 #   without a submission are slice B and untagged.
+# r3 (R3-3, AC 6.7): postings are evaluated for the Operator only until slice D. Untagged scenarios that
+#   evaluate a non-Operator Candidate's postings hold end to end from slice D; at slice B they run as rule
+#   and repository tests with that Candidate's Job Preferences, without the paid evaluation call.
 # Personas:
 #   Operator:    Ada Okafor,    Google sub "google-sub-ada-0001"     — migrated Job Preferences (see migration feature)
 #   Candidate:   Kofi Mensah,   Google sub "google-sub-kofi-0101"    — home country Ghana
@@ -641,7 +645,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
     Then the answer comes from classifying the schema text
     And the page text is not used as an answer source
 
-  @happy @ac-5.16 @ac-1.9 @r2
+  @happy @ac-1.12 @ac-5.16 @r2
   Scenario: Every label in the Operator's classifier regression set gets the same answer after conversion
     Given the slice A0 work-question regression set and Ada's recorded answers
     When every label is classified for Ada by the converted classifier
@@ -790,7 +794,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   71  (70 automated, 1 @manual; 9 tagged @r2)
+# Total scenarios:   71  (70 automated, 1 @manual; 0 tagged @r3 in r3). Earlier: 71  (70 automated, 1 @manual; 9 tagged @r2)
 # Path coverage:     happy, sad, boundary, permission, duplicate, empty-state, concurrent
 #                    (validation of preference input lives in the Job Preferences feature, AC 4)
 # r1:                E1 region table, E2 no-rate currency, E3 01:00–23:59 with end-at-hour passing,

@@ -1,8 +1,9 @@
+# Revision r3 (2026-10-21)
 # Revision r2 (2026-10-21)
-# Source: EPIC-0002 prd.r2.md — User story 1; Acceptance criteria 2.1–2.13 (with 7.1 for console access, 12.10 for
+# Source: EPIC-0002 prd.r3.md — User story 1; Acceptance criteria 2.1–2.13 (with 7.1 for console access, 12.10 for
 #   re-invite after deletion)
-# AC IDs are <section>.<position> in prd.r2.md's acceptance criteria (2.3 = third bullet of section 2).
-#   r2 retagged from r0 positions to prd.r2 positions. Scenarios for r1 owner decisions also carry the
+# AC IDs are <section>.<position> in prd.r3.md's acceptance criteria (2.3 = third bullet of section 2).
+#   r2 retagged from r0 positions to prd.r2 positions; r3 retagged to prd.r3. Scenarios for r1 owner decisions also carry the
 #   decision ID in lower case (@d3 restore on re-invite, now also tagged @ac-2.8).
 # Slice tags: @slice-E marks queued submission behaviour, per Candidate from EPIC-0002 slice E.
 # Personas:
@@ -607,7 +608,7 @@ Feature: Invites and sign-in
     When Ada revokes Kofi's access again
     Then Kofi's Candidate state is "revoked" with revocation time "2026-10-25T12:00:00Z"
 
-  @duplicate @ac-2.6 @ac-12.10
+  @duplicate @ac-2.6 @ac-12.11
   Scenario: Re-inviting a deleted Candidate's email creates a new, empty Candidate
     Given Kofi's Candidate for "kofi.mensah@gmail.com" was revoked and deleted
     And Ada created a new invite for "kofi.mensah@gmail.com"
