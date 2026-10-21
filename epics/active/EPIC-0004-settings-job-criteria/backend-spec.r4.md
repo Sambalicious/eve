@@ -1,6 +1,58 @@
 # EPIC-0004 Job criteria: backend implementation report (r4)
 
+> **r4b (units 5 and 6)** follows directly below; it resolves the r4 BLOCKER[qa].
+>
 > **Revision r4, run 3 (decisions D1 and D3 in `.runs/epic-0004/DECISIONS.md`, authority A2).** Merge of `origin/main` (slice 8), migration renumbered to `0012-job-criteria`, SEC-005 and SEC-008. The r3, r2, r1 and r0 reports below are unchanged and are superseded where they conflict. Implementation author: Backend Engineer (this run). Independent QA, Security and code review are still required on this candidate.
+
+## r4b changes (units 5 and 6; orchestrator decision in `.runs/epic-0004/PROGRESS.md`)
+
+These units resolve the r4 BLOCKER[qa] (the stray probe) and the verification-cost finding behind it.
+
+### Commits
+
+| Commit | Subject |
+|---|---|
+| `9d3332c` | Replace the QA scratch perf probe with a time-bounded verification-cost test (red until the anchoredSpans fix) |
+| `a4d2628` | Bound technology quote verification: character-window context, token widening cap, at most 64 occurrences per item |
+
+### Unit 5: probe removed, bounded test added
+
+`apps/api/src/discovery/zz-qa-perf-probe.spec.ts` was deleted. `technology-extraction.spec.ts` gains "verification cost on short, frequent quotes (AC 4.9)". It uses relative imports, a 5000 ms per-test timeout and a 500 ms elapsed bound. There are 4 cases: a 30,000-character posting (the prompt limit) and a 210,000-character posting, each with 40 items quoting `"."` and 40 items quoting `"a"`. Every case must keep no technologies (`droppedCount: 40`).
+
+**Red on the old code** (23:19Z to 23:21Z, `perl -e 'alarm …' pnpm exec vitest run --project unit src/discovery/technology-extraction.spec.ts -t …`):
+
+- 30,000 characters, `"."`: 37,566 ms. 30,000 characters, `"a"`: 26,629 ms. Both failed `toBeLessThan(500)`.
+- 210,000 characters: killed by a 60 s external alarm (exit 142).
+
+Vitest's per-test timeout cannot interrupt synchronous CPU work, which is why the external alarm was needed.
+
+### Unit 6: bounded `anchoredSpans`
+
+- **Context by characters.** The masking context (up to 3 tokens either side) is tokenised from a 512-character window, not from the whole prefix and suffix. When the window cuts a token and fewer than 4 tokens were read, the cut edge token is replaced by a sentinel that matches no name or known form. A partial token therefore never takes part in masking. The longest known multi-word form is 19 characters.
+- **Token widening cap.** A match is widened to whole tokens for at most 600 characters each way, the quote cap. A match inside a longer token cannot be checked and is skipped.
+- **At most 64 occurrences per item.** Only occurrences that pass the boundary check count toward the cap. The first occurrence that verifies keeps the item. This early stop already existed in `verifyItem`, and it now applies within the cap.
+
+Every existing SEC-001, AC 4.2, 4.9 and 4.10 test passes unchanged. New tests pin the bounds:
+
+- Masking by "React Native" still applies 112,000 characters into a posting.
+- A verifying occurrence that is the 64th boundary occurrence is kept; the 65th is not examined.
+- A match inside a token over 600 characters is skipped, and Vue is still kept.
+
+**Green** (`a4d2628`): the cost cases take 121 ms, 67 ms, 81 ms and 148 ms. `technology-extraction.spec.ts` passes all 115 tests. Source sha256 prefixes: `technology-extraction.ts` `570181f93750`, `technology-extraction.spec.ts` `78dc81628801`.
+
+**Behaviour change, deliberately limited:** an item verifies only through its first 64 boundary occurrences, and never inside a single token over 600 characters. Neither limit is reachable by a real technology mention in a 30,000-character prompt, except a name buried in a 600-character token, which is not a word.
+
+### Results (candidate `a4d2628`; logs in `.runs/epic-0004/be-r4-logs/`)
+
+Machine load was high: the 1-minute load average was 37.
+
+| Check | Command (dir) | Time (UTC) | Exit | Result | Log |
+|---|---|---|---|---|---|
+| API unit, full | `pnpm --filter @eve/api test:unit --reporter=dot` (root) | 23:25:16Z to 23:25:43Z | 0 | 51 files, **2646 passed**; finishes in 27 s | api-unit-r4b.log |
+| API integration | `pnpm --filter @eve/api test:int --reporter=dot` (root, Docker 28.3.2) | 23:25:49Z to 23:28:05Z | 0 | 34 files, **994 passed** | api-int-r4b.log |
+| Lint | `pnpm lint --force` (root) | 23:28Z | 0 | 3 of 3 tasks successful | lint-r4b.log |
+
+The r4 BLOCKER[qa] and the verification-cost finding are resolved. Still open from r4: the notes to the Frontend Engineer, DevOps and the Gherkin owner (AC 5.11 scenario). SEC-002, SEC-003 and SEC-006 remain open and non-blocking (D3).
 
 ## r4 changes
 
