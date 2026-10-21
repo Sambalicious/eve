@@ -329,6 +329,7 @@ html.session-pending [data-landing-root] {
 }
 .hf-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   padding: 16px;
 }
@@ -336,6 +337,9 @@ html.session-pending [data-landing-root] {
   display: grid;
   align-content: start;
   gap: 16px;
+  min-width: 0;
+}
+.hf-block {
   min-width: 0;
 }
 .hf-block + .hf-block {
@@ -383,6 +387,7 @@ html.session-pending [data-landing-root] {
 .hf-quote {
   border-left: 2px solid color-mix(in oklch, var(--primary) 35%, transparent);
   padding-left: 12px;
+  overflow-wrap: anywhere;
 }
 .hf-chunk {
   display: inline-block;
@@ -399,6 +404,7 @@ html.session-pending [data-landing-root] {
   grid-area: 1 / 1;
 }
 .hf-mail {
+  min-width: 0;
   border-radius: 10px;
   box-shadow: 0 0 0 1px var(--border);
   outline: 1px solid transparent;

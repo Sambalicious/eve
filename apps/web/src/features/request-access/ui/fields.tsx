@@ -33,8 +33,8 @@ export function FormTextarea({ className, ...props }: React.ComponentProps<"text
 }
 
 /** Same as `@/shared/ui/button-spinner`; `LoaderCircle` is already in the entry chunk. */
-export function FormSpinner() {
-  return <LoaderCircle aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />
+export function FormSpinner({ className, ...props }: React.ComponentProps<typeof LoaderCircle>) {
+  return <LoaderCircle aria-hidden="true" className={cn("size-4 animate-spin motion-reduce:animate-none", className)} {...props} />
 }
 
 const Clock = createLucideIcon("clock", [

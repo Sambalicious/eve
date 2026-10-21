@@ -233,7 +233,8 @@ export function RequestAccessForm({ openedAt, onAnnounce }: RequestAccessFormPro
             focusableWhenDisabled
             className="h-11 max-[399px]:w-full min-[400px]:h-8 pointer-coarse:h-11"
           >
-            {pending && <FormSpinner />}
+            {/* Always rendered so the idle and pending widths match (design-spec r2 Loading). */}
+            <FormSpinner data-slot="submit-spinner" className={pending ? undefined : "invisible"} />
             <span className="grid">
               <span className={pending ? "invisible [grid-area:1/1]" : "[grid-area:1/1]"}>{c.submit}</span>
               <span className={pending ? "[grid-area:1/1]" : "invisible [grid-area:1/1]"} aria-hidden={!pending}>

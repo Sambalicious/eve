@@ -289,6 +289,30 @@ describe("request access dialog (request-access.feature, client scenarios)", () 
     expect(api.bodies).toHaveLength(1)
   })
 
+  it("Send keeps the same classes and spinner slot idle and submitting, so its width doesn't change", async () => {
+    useApi({ delayMs: 2000 })
+    const { user } = await setup()
+    await openDialog(user)
+    await user.type(email(), "ada@example.com")
+    const idleClass = send().className
+    const idleSlot = send().querySelector('[data-slot="submit-spinner"]')
+    expect(idleSlot, "spinner slot is rendered while idle").not.toBeNull()
+    expect(idleSlot).toHaveClass("invisible")
+    const idleSlotClass = idleSlot!.getAttribute("class")!.replace(/\binvisible\b/, "").trim()
+
+    await user.click(send())
+
+    expect(send()).toHaveTextContent("Sending request…")
+    expect(send().className).toBe(idleClass)
+    const pendingSlot = send().querySelector('[data-slot="submit-spinner"]')
+    expect(pendingSlot).not.toHaveClass("invisible")
+    expect(pendingSlot!.getAttribute("class")!.replace(/\binvisible\b/, "").trim()).toBe(idleSlotClass)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2100)
+    })
+    await successShown()
+  })
+
   it.each([
     ["no response", "network" as const],
     ["a server error", "server_error" as const],

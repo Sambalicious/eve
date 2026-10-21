@@ -24,7 +24,8 @@ interface OverlayHeaderProps {
 /**
  * The shared overlay header (architecture r1 8.2, design-spec r2 S2): title
  * and close control on one row, a divider below. Padding 16 16 16 24, title
- * Bricolage 20/600, ghost `icon-sm` close. The title wraps to two lines
+ * Bricolage 20/600, ghost close at 32px (40px on coarse pointers) with a
+ * 16px icon. The title wraps to two lines
  * before it truncates; the close control never shrinks.
  */
 export function OverlayHeader({ title, closeLabel, titleSlot = "dialog", closePlacement = "inline", children, className }: OverlayHeaderProps) {
@@ -33,7 +34,7 @@ export function OverlayHeader({ title, closeLabel, titleSlot = "dialog", closePl
   const close = (
     <Close
       data-slot="overlay-close"
-      render={<Button variant="ghost" size="icon-sm" className="shrink-0" />}
+      render={<Button variant="ghost" size="icon-sm" className="size-8 shrink-0 pointer-coarse:size-10" />}
     >
       <XIcon aria-hidden="true" />
       <span className="sr-only">{closeLabel}</span>
@@ -53,7 +54,7 @@ export function OverlayHeader({ title, closeLabel, titleSlot = "dialog", closePl
       >
         {title}
       </Title>
-      {closePlacement === "inline" ? close : <span aria-hidden="true" className="size-7 shrink-0 pointer-coarse:size-10" />}
+      {closePlacement === "inline" ? close : <span aria-hidden="true" className="size-8 shrink-0 pointer-coarse:size-10" />}
     </div>
   )
   if (closePlacement === "inline") return header
@@ -65,7 +66,7 @@ export function OverlayHeader({ title, closeLabel, titleSlot = "dialog", closePl
       <div data-slot="overlay-body" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {children}
       </div>
-      <div className="absolute top-3.5 right-4 pointer-coarse:top-2">{close}</div>
+      <div className="absolute top-3 right-4 pointer-coarse:top-2">{close}</div>
     </div>
   )
 }
