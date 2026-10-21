@@ -3,9 +3,13 @@ import { randomUUID } from "node:crypto"
 import { Inject, Injectable } from "@nestjs/common"
 import { type Kysely, sql } from "kysely"
 
+import type { PostingsTabValue } from "@eve/contracts"
+
 import { DATABASE } from "../db/database.module.js"
 import type { Database, JobPostingStatus, RemoteBoardKey, StoredMatchItem, StoredRule } from "../db/schema.js"
+import { type PageFilter, countMatching, ranksOf, readPage } from "./job-postings-query.js"
 import type { StructuredFields } from "./rules/eligibility.js"
+import { foldForKeywords } from "./rules/rule-result.js"
 
 export type NewPosting = Readonly<{
   applicationUrl: string
@@ -81,6 +85,7 @@ export class DiscoveryRepository {
         attribution_name: posting.attribution?.name ?? null,
         attribution_url: posting.attribution?.url ?? null,
         title: posting.title,
+        title_folded: posting.title === null || posting.title.trim() === "" ? null : foldForKeywords(posting.title),
         company: posting.company,
         posting_text: posting.postingText,
         structured: JSON.stringify(posting.structured),
@@ -124,10 +129,17 @@ export class DiscoveryRepository {
     return this.db.selectFrom("job_posting").selectAll().where("id", "=", id).executeTakeFirst()
   }
 
-  listPostings(statuses: readonly JobPostingStatus[] | null) {
-    let query = this.db.selectFrom("job_posting").selectAll()
-    if (statuses) query = query.where("status", "in", statuses)
-    return query.orderBy("discovered_at", "desc").orderBy("id").limit(500).execute()
+  /** Slice 8: one keyset page of the list, with its global ranks (job-postings-query.ts). */
+  readPage(input: Parameters<typeof readPage>[1]) {
+    return readPage(this.db, input)
+  }
+
+  countMatching(tab: PostingsTabValue, filter: PageFilter): Promise<number> {
+    return countMatching(this.db, tab, filter)
+  }
+
+  ranksOf(ids: readonly string[]): Promise<Map<string, number>> {
+    return ranksOf(this.db, ids)
   }
 
   /** Postings saved during a cost pause, oldest first (cost-ceiling.feature @r4). */
@@ -143,16 +155,6 @@ export class DiscoveryRepository {
       .where("status", "=", "waiting_to_be_checked")
       .executeTakeFirstOrThrow()
       .then((row) => Number(row.n))
-  }
-
-  /** Ranked postings for the Role Preference order. */
-  rankedForOrdering() {
-    return this.db
-      .selectFrom("job_posting")
-      .innerJoin("match_evidence", "match_evidence.job_posting_id", "job_posting.id")
-      .select(["job_posting.id", "job_posting.role_family", "job_posting.discovered_at", "job_posting.origin", "match_evidence.covered_count", "match_evidence.total_count"])
-      .where("job_posting.status", "=", "ranked")
-      .execute()
   }
 
   /** `date` columns are read as text so no time zone can shift the day. */
