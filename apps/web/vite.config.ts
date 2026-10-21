@@ -73,7 +73,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["./src/shared/testing/setup.ts"],
-    include: ["src/**/*.test.{ts,tsx}"],
+    include: ["src/**/*.test.{ts,tsx}", "scripts/**/*.test.ts"],
     restoreMocks: true,
     // Per-test durations for flakiness reviews (not committed).
     reporters: ["default", ["json", { outputFile: "node_modules/.tmp/test-results.json" }]],

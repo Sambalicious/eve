@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest"
 import { LandingContent } from "@/pages/landing"
 import { renderLanding } from "./prerender"
 
+const ALT = 'The Eve wordmark above the line "Applies for you. Asks instead of guessing."'
+
 /** Normalizes markup so server and client output compare structurally. */
 const normalize = (markup: string) => {
   const box = document.createElement("div")
@@ -51,6 +53,30 @@ describe("prerender (architecture r1 section 5)", () => {
     expect(about.find((t) => t.attrs.rel === "canonical")?.attrs.href).toBe("https://eve.example/")
     expect(about.find((t) => t.attrs.property === "og:url")?.attrs.content).toBe("https://eve.example/about")
     expect(about.find((t) => t.attrs.property === "og:image")?.attrs.content).toBe("https://eve.example/og-image.png")
+  })
+
+  it("emits the og:image block only with VITE_PUBLIC_ORIGIN set (design-spec.r3-og.md Emission)", () => {
+    const gated = ["og:image", "og:image:width", "og:image:height", "og:image:type", "twitter:image"]
+    const value = (tags: ReturnType<typeof renderLanding>["head"]["tags"], key: string) =>
+      tags.find((t) => t.attrs.property === key || t.attrs.name === key)?.attrs.content
+    for (const path of ["/", "/about"] as const) {
+      const withOrigin = renderLanding(path, "https://eve.example").head.tags
+      expect(value(withOrigin, "og:image")).toBe("https://eve.example/og-image.png")
+      expect(value(withOrigin, "twitter:image")).toBe("https://eve.example/og-image.png")
+      expect(value(withOrigin, "og:image:width")).toBe("1200")
+      expect(value(withOrigin, "og:image:height")).toBe("630")
+      expect(value(withOrigin, "og:image:type")).toBe("image/png")
+
+      const without = renderLanding(path, undefined).head.tags
+      for (const key of gated) expect(value(without, key)).toBeUndefined()
+      expect(without.some((t) => Object.values(t.attrs).some((v) => v.includes("og-image")))).toBe(false)
+
+      for (const tags of [withOrigin, without]) {
+        expect(value(tags, "og:image:alt")).toBe(ALT)
+        expect(value(tags, "twitter:image:alt")).toBe(ALT)
+        expect(value(tags, "twitter:card")).toBe("summary_large_image")
+      }
+    }
   })
 
   it("uses the deck's title and description", () => {
