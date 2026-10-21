@@ -1,5 +1,7 @@
-# Source: EPIC-0002 prd.r1.md — User stories 2, 6, 9; Acceptance criteria 8.1–8.5 (with 3.1, 3.5, 5.12, 6.6, 7.4, 7.5)
-# AC IDs are <section>.<position> in the PRD's acceptance criteria (8.2 = second bullet of section 8).
+# Revision r2 (2026-10-21)
+# Source: EPIC-0002 prd.r2.md — User stories 2, 6, 9; Acceptance criteria 8.1–8.5 (with 1.8, 3.1, 3.6, 5.18, 6.7, 7.1, 7.2, 7.4)
+# AC IDs are <section>.<position> in prd.r2.md's acceptance criteria (8.2 = second bullet of section 8).
+#   r2 changed only cross-references to other sections; section 8 is unchanged.
 # Personas:
 #   Operator and Candidate: Ada Okafor, "ada.okafor@gmail.com".
 #   Invitee Candidates: Wanjiru Kamau, "wanjiru.kamau@gmail.com"; Kofi Boateng, "kofi.boateng@gmail.com".
@@ -14,7 +16,8 @@
 # not the Operator's approval, so shared extraction stops until the Operator approves as a Candidate;
 # A3 every terms field required, "date checked" not in the future; A4 the console shows approval state;
 # A5 an identical save creates no new version.
-# Match, documents and resume drafting exist today; form filling is EPIC-0001 slice 5. Tagged accordingly.
+# Match, documents and resume drafting exist today. Form filling is built in EPIC-0001 slice 5 and runs per
+#   Candidate from EPIC-0002 slice E; scenarios that need it carry @slice-E.
 
 Feature: AI provider approval per Candidate
   As a Candidate
@@ -28,7 +31,7 @@ Feature: AI provider approval per Candidate
 
   # ── Happy path ──────────────────────────────────────────────
 
-  @happy @ac-8.1 @ac-7.4
+  @happy @ac-7.4 @ac-8.1
   Scenario: The Operator records the provider terms once as the shared terms record
     Given Ada is signed in to the Operator console
     When Ada records a new terms record with provider "Anthropic", date checked "2026-10-20", a training line, a retention line and a "What's sent" line
@@ -36,7 +39,7 @@ Feature: AI provider approval per Candidate
     And exactly one current terms record exists for the installation
     And an audit log entry records the action, the time, and old version 1 and new version 2
 
-  @happy @ac-8.2 @ac-3.1
+  @happy @ac-3.1 @ac-8.2
   Scenario: An invitee approves the current terms record in onboarding step 2
     Given Wanjiru has accepted an invite and completed onboarding step 1
     And Wanjiru has not approved any terms record
@@ -52,7 +55,7 @@ Feature: AI provider approval per Candidate
     Then Wanjiru's approval is stored with terms record version 2
     And Wanjiru's paid AI work may start again
 
-  @happy @ac-8.2 @ac-6.6
+  @happy @ac-6.7 @ac-8.2
   Scenario: After approval, a Candidate's career data goes to the provider in prompts containing only their data
     Given Wanjiru approved terms record version 1
     And Kofi approved terms record version 1
@@ -81,7 +84,7 @@ Feature: AI provider approval per Candidate
       | Ada       |
       | Wanjiru   |
 
-  @happy @ac-8.5 @ac-5.12
+  @happy @ac-5.18 @ac-8.5
   Scenario: Shared posting fact extraction runs under the Operator's approval and carries no Candidate data
     Given Ada approved terms record version 1
     And Wanjiru and Kofi have not approved any terms record
@@ -90,7 +93,7 @@ Feature: AI provider approval per Candidate
     And the request contains only the posting's own text and URL
     And the request contains no Career Profile fact, Approved Answer, Job Preference or contact detail of any Candidate
 
-  @happy @ac-8.5 @ac-5.12
+  @happy @ac-5.18 @ac-8.5
   Scenario: Shared extraction results are reused for every Candidate, including ones who have not approved
     Given Ada approved terms record version 1
     And the posting facts for "Senior Backend Engineer" at "Paystack" were extracted once
@@ -125,7 +128,7 @@ Feature: AI provider approval per Candidate
     Then the count of outbound provider requests containing any of Wanjiru's data is 0
     And provider requests for Ada and Kofi are made
 
-  @sad @ac-8.4 @depends-on-epic-0001-slice-5
+  @sad @ac-8.4 @slice-E
   Scenario Outline: Paid AI work stops for a Candidate whose approval lapsed
     Given Wanjiru approved terms record version 1
     And Ada has recorded terms record version 2
@@ -140,7 +143,7 @@ Feature: AI provider approval per Candidate
       | Tailored Documents           |
       | form filling                 |
 
-  @sad @ac-8.4 @depends-on-epic-0001-slice-5 @r1
+  @sad @ac-8.4 @slice-E @r1
   Scenario: A lapsed approval mid form filling lets the running request finish and starts no new one
     Given Eve is filling the form for Wanjiru's requisition "FW-221" and has not clicked submit
     And one provider request for that form is running
@@ -182,7 +185,7 @@ Feature: AI provider approval per Candidate
     When Ada approves terms record version 2 as a Candidate
     Then posting facts are extracted for the 3 waiting Job Postings
 
-  @sad @ac-8.2 @ac-3.5
+  @sad @ac-3.6 @ac-8.2
   Scenario: Resume upload is unavailable until the Candidate approves the terms record
     Given Wanjiru has completed onboarding step 1
     And Wanjiru has not approved any terms record
@@ -269,7 +272,7 @@ Feature: AI provider approval per Candidate
     Then the Match proceeds
     And the banner asking Wanjiru to review the terms is no longer shown
 
-  @boundary @ac-8.4 @ac-1.3
+  @boundary @ac-1.8 @ac-8.4
   Scenario: The migrated Operator's carried-over approval is bound to terms record version 1
     Given the multi-Candidate migration has run
     And before migration the singleton AI provider approval was dated "2026-10-18"
@@ -279,7 +282,7 @@ Feature: AI provider approval per Candidate
 
   # ── Permission ──────────────────────────────────────────────
 
-  @permission @ac-8.1 @ac-7.1
+  @permission @ac-7.1 @ac-8.1
   Scenario: A Candidate who is not the Operator cannot change the terms record
     Given Wanjiru is signed in to the dashboard
     When a request from Wanjiru's session asks to record a new terms record
@@ -287,7 +290,7 @@ Feature: AI provider approval per Candidate
     And the current terms record is still version 1
     And no Candidate's approval lapses
 
-  @permission @ac-8.2 @ac-6.2
+  @permission @ac-6.2 @ac-8.2
   Scenario: A Candidate cannot approve the terms on another Candidate's behalf
     Given Kofi is signed in to the dashboard
     And Wanjiru has not approved any terms record
@@ -295,7 +298,7 @@ Feature: AI provider approval per Candidate
     Then the request returns "404"
     And Wanjiru has no stored approval
 
-  @permission @ac-8.2 @ac-7.4
+  @permission @ac-7.4 @ac-8.2
   Scenario: The Operator cannot approve the terms on a Candidate's behalf
     Given Ada is signed in to the Operator console
     And Wanjiru has not approved any terms record
@@ -367,7 +370,7 @@ Feature: AI provider approval per Candidate
     Then Kofi has no stored approval
     And no provider request containing Kofi's data has been made
 
-  @empty-state @ac-8.5 @ac-8.3 @r1
+  @empty-state @ac-8.3 @ac-8.5 @r1
   Scenario: With no invitee approved, shared extraction still runs under the Operator's approval
     Given Ada approved terms record version 1
     And Wanjiru and Kofi have not approved any terms record
@@ -378,7 +381,7 @@ Feature: AI provider approval per Candidate
 
   # ── Concurrent / race ───────────────────────────────────────
 
-  @concurrent @ac-8.4 @ac-8.3 @r1
+  @concurrent @ac-8.3 @ac-8.4 @r1
   Scenario: A terms change during a running discovery run stops new requests for lapsed Candidates
     Given Wanjiru approved terms record version 1
     And Match is running for Wanjiru across 10 Job Postings
