@@ -51,7 +51,7 @@ export class DocumentsRepository {
         created_at: at,
         updated_at: at,
       })
-      .onConflict((oc) => oc.columns(["application_url", "requisition_id"]).doNothing())
+      .onConflict((oc) => oc.columns(["candidate_id", "application_url", "requisition_id"]).doNothing())
       .returning("id")
       .executeTakeFirst()
     if (inserted) return { id: inserted.id, created: true }

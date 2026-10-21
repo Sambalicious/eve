@@ -36,7 +36,7 @@ await db.query(`insert into career_profile_version (version, status, source, res
 const SPONSOR_Q = "Will you now or in the future require sponsorship for employment visa status?"
 await db.query(
   `insert into approved_answer (id, answer_group, topic, skill, question, answer_key, value, created_at, updated_at)
-   values ($1, 'custom', null, null, $2, $3, 'Yes', now(), now()) on conflict (answer_key) do nothing`,
+   values ($1, 'custom', null, null, $2, $3, 'Yes', now(), now()) on conflict (candidate_id, answer_key) do nothing`,
   [randomUUID(), SPONSOR_Q, `custom:${SPONSOR_Q.toLowerCase()}`]
 )
 

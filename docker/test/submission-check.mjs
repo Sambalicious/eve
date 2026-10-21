@@ -76,7 +76,7 @@ await db.updateTable("activation_state").set({ gate_passed_at: new Date(), autom
 // Lever and Ashby publish no schema. Late 705dede review: these saved work answers never fill their page-read questions;
 // Lever/Ashby pages carry a sponsorship question only in the sponsor-answered and work-auth variants.
 const approve = (question, value) =>
-  db.insertInto("approved_answer").values({ id: randomUUID(), answer_group: "custom", topic: null, skill: null, question, answer_key: `custom:${question.toLowerCase()}`, value, created_at: new Date(), updated_at: new Date() }).onConflict((oc) => oc.column("answer_key").doNothing()).execute()
+  db.insertInto("approved_answer").values({ id: randomUUID(), answer_group: "custom", topic: null, skill: null, question, answer_key: `custom:${question.toLowerCase()}`, value, created_at: new Date(), updated_at: new Date() }).onConflict((oc) => oc.columns(["candidate_id", "answer_key"]).doNothing()).execute()
 await approve(SPONSOR_Q, "Yes")
 await approve("Will you now or in the future require visa sponsorship?", "Yes")
 
@@ -146,7 +146,7 @@ const scenarios = [
 
 for (const scenario of scenarios) {
   // Test database only: earlier Confirmed attempts move to a past WAT day so the daily cap of 5 never refuses a scenario.
-  await db.updateTable("application").set({ submitted_wat_day: "2000-01-01" }).where("submission_kind", "=", "automatic").where("submission_state", "=", "confirmed").execute()
+  await db.updateTable("application").set({ submitted_local_day: "2000-01-01" }).where("submission_kind", "=", "automatic").where("submission_state", "=", "confirmed").execute()
   await scenario.before?.()
   const id = await queuedApplication(scenario.system, scenario.host, scenario.company, scenario.variant)
   let outcome

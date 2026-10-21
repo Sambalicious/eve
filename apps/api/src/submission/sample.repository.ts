@@ -124,8 +124,8 @@ export class SampleRepository {
       .leftJoin("eligibility_result", "eligibility_result.job_posting_id", "job_posting.id")
       .selectAll("application")
       .select((eb) => [
-        eb.cast<string | null>("application.submitted_wat_day", "text").as("submitted_wat_day"),
-        eb.cast<string | null>("application.queued_for_wat_day", "text").as("queued_for_wat_day"),
+        eb.cast<string | null>("application.submitted_local_day", "text").as("submitted_local_day"),
+        eb.cast<string | null>("application.queued_for_local_day", "text").as("queued_for_local_day"),
         "job_posting.application_system",
         "match_evidence.covered_count",
         "match_evidence.total_count",

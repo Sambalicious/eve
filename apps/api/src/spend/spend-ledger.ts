@@ -267,7 +267,7 @@ export class SpendLedger {
     }
     await trx
       .insertInto("notification_outbox")
-      .values({ id: randomUUID(), application_id: null, kind: "cost_pause", wat_day: null, payload: JSON.stringify(payload), created_at: facts.at, sent_at: null })
+      .values({ id: randomUUID(), application_id: null, kind: "cost_pause", local_day: null, payload: JSON.stringify(payload), created_at: facts.at, sent_at: null })
       .execute()
   }
 }

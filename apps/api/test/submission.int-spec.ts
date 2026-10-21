@@ -353,7 +353,7 @@ describe("Blocked Applications before the click (AC 6.7 to 6.12, 7.2)", () => {
     const { id } = await queued()
     expect(await service().submit(id, "automatic")).toEqual({ result: "blocked" })
     expect(forms.clicks).toEqual([])
-    expect(await row(id)).toMatchObject({ blocked_reason: "automation_incomplete", blocked_sub_reason: subReason, blocked_detail: detail, submitted_wat_day: null })
+    expect(await row(id)).toMatchObject({ blocked_reason: "automation_incomplete", blocked_sub_reason: subReason, blocked_detail: detail, submitted_local_day: null })
   })
 
   it("a seventh-reason Blocked Application cannot return to automatic submission", async () => {
@@ -514,7 +514,7 @@ describe("daily cap, duplicates and same company (daily-cap-and-duplicates.featu
     // The 6th attempt does not start: no browser page is opened.
     expect(forms.opened).toBe(openedBefore)
     expect(await row(ids[5]!)).toMatchObject({ submission_state: "queued" })
-    const day = await database.db.selectFrom("application").select(sql<string>`queued_for_wat_day::text`.as("d")).where("id", "=", ids[5]!).executeTakeFirstOrThrow()
+    const day = await database.db.selectFrom("application").select(sql<string>`queued_for_local_day::text`.as("d")).where("id", "=", ids[5]!).executeTakeFirstOrThrow()
     expect(day.d).toBe("2026-10-21")
     const status = submissionStatusSchema.parse((await candidate.get("/v1/submission/status").expect(200)).body)
     expect(status).toMatchObject({ todayCount: 5, queuedForTomorrow: 1 })
@@ -1139,7 +1139,7 @@ describe("form agent on leftover fields (submission.feature @ac-10.7, untrusted-
     const { id } = await queued()
     expect(await agentService().submit(id, "automatic")).toEqual({ result: "blocked" })
     expect(forms.clicks).toEqual([])
-    expect(await row(id)).toMatchObject({ blocked_reason: "missing_approved_answer", submitted_wat_day: null })
+    expect(await row(id)).toMatchObject({ blocked_reason: "missing_approved_answer", submitted_local_day: null })
   })
 
   it("an injected label cannot make the agent submit or type: an unknown key is rejected and nothing is clicked", async () => {
@@ -1178,7 +1178,7 @@ describe("form agent on leftover fields (submission.feature @ac-10.7, untrusted-
       expect(forms.clicks).toEqual([])
       const sent = anthropic.requests.map((request) => FakeAnthropic.promptOf(request)).join("\n")
       expect(sent).not.toContain("authorized to work in Nigeria")
-      expect(await row(id)).toMatchObject({ blocked_reason: "missing_approved_answer", submitted_wat_day: null })
+      expect(await row(id)).toMatchObject({ blocked_reason: "missing_approved_answer", submitted_local_day: null })
     })
 
     it.each([
@@ -1222,7 +1222,7 @@ describe("GET /v1/submissions list by submission state (no N+1 for the web)", ()
   it("lists Blocked (not held), Uncertain and held Applications, each with its Submission, newest first", async () => {
     const blocked = await inState("Initech", { submission_state: "blocked", submission_kind: "automatic", blocked_reason: "login", blocked_detail: "Sign in", blocked_at: new Date("2026-10-20T08:00:00Z") })
     const held = await inState("Globex", { submission_state: "blocked", submission_kind: "automatic", blocked_reason: "same_company_review", blocked_at: new Date("2026-10-20T08:30:00Z") })
-    const uncertain = await inState("Hooli", { submission_state: "uncertain", submission_kind: "automatic", attempt_id: randomUUID(), attempt_number: 1, submit_clicked_at: new Date("2026-10-20T07:00:00Z"), submitted_wat_day: "2026-10-20" })
+    const uncertain = await inState("Hooli", { submission_state: "uncertain", submission_kind: "automatic", attempt_id: randomUUID(), attempt_number: 1, submit_clicked_at: new Date("2026-10-20T07:00:00Z"), submitted_local_day: "2026-10-20" })
     await inState("Umbrella", { submission_state: "confirmed", submission_kind: "automatic" })
 
     const parse = (body: unknown) => submissionListResponseSchema.parse(body)

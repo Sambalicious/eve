@@ -20,12 +20,12 @@ export class SalaryRepository {
     return this.db.selectFrom("gross_salary_answer").selectAll().where("kind", "=", kind).executeTakeFirst()
   }
 
-  async upsertGross(row: Omit<GrossRow, "amount"> & { amount: string }): Promise<void> {
+  async upsertGross(row: Omit<GrossRow, "amount" | "candidate_id"> & { amount: string }): Promise<void> {
     await this.db
       .insertInto("gross_salary_answer")
       .values(row)
       .onConflict((oc) =>
-        oc.column("kind").doUpdateSet({
+        oc.columns(["candidate_id", "kind"]).doUpdateSet({
           amount: row.amount,
           currency: row.currency,
           period: row.period,
@@ -47,7 +47,7 @@ export class SalaryRepository {
     await this.db
       .insertInto("preferred_net_pay")
       .values({ amount, currency, updated_at: updatedAt })
-      .onConflict((oc) => oc.column("singleton").doUpdateSet({ amount, currency, updated_at: updatedAt }))
+      .onConflict((oc) => oc.column("candidate_id").doUpdateSet({ amount, currency, updated_at: updatedAt }))
       .execute()
   }
 

@@ -32,7 +32,7 @@ export class NotificationStatusService {
       pendingCount: Number(pending.count),
       latestFailure:
         failure && failure.kind !== "uncertain" && failure.kind !== "cost_pause"
-          ? { failedAt: failure.last_failed_at.toISOString(), emailType: EMAIL_TYPE[failure.kind], applicationId: failure.application_id, watDay: failure.wat_day }
+          ? { failedAt: failure.last_failed_at.toISOString(), emailType: EMAIL_TYPE[failure.kind], applicationId: failure.application_id, watDay: failure.local_day }
           : null,
       costPauseEmailFailedAt: costPause ? costPause.last_failed_at.toISOString() : null,
     }

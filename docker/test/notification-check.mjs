@@ -38,7 +38,7 @@ async function application(company, extra) {
   )
   return id
 }
-const submitted = { submission_kind: "automatic", submitted_wat_day: day, submit_clicked_at: new Date() }
+const submitted = { submission_kind: "automatic", submitted_local_day: day, submit_clicked_at: new Date() }
 
 const confirmedId = await application("Confirmed Co", { ...submitted, submission_state: "confirmed", confirmed_at: new Date(), evidence_kind: "confirmation_page" })
 await application("In Flight Co", { ...submitted, submission_state: "submitting" })

@@ -103,7 +103,7 @@ export class CareerProfileRepository {
   }
 
   /** Returns false when a resume is already being drafted (partial unique index). */
-  async startUpload(row: ResumeUploadRow): Promise<boolean> {
+  async startUpload(row: Omit<ResumeUploadRow, "candidate_id">): Promise<boolean> {
     try {
       await this.db.insertInto("resume_upload").values(row).execute()
       return true

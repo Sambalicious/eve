@@ -52,10 +52,10 @@ export class NotificationRepository {
         .updateTable("notification_outbox")
         .set((eb) => ({ status: "sending", claimed_at: now, attempts: eb("attempts", "+", 1) }))
         .where("id", "in", due.map((row) => row.id))
-        .returning(["id", "kind", "application_id", sql<string | null>`wat_day::text`.as("wat_day"), "attempts", "payload"])
+        .returning(["id", "kind", "application_id", sql<string | null>`local_day::text`.as("local_day"), "attempts", "payload"])
         .execute()
       return rows
-        .map((row) => ({ id: row.id, kind: row.kind as ClaimedNotification["kind"], applicationId: row.application_id, watDay: row.wat_day, attempts: row.attempts, payload: row.payload }))
+        .map((row) => ({ id: row.id, kind: row.kind as ClaimedNotification["kind"], applicationId: row.application_id, watDay: row.local_day, attempts: row.attempts, payload: row.payload }))
         .sort((a, b) => due.findIndex((d) => d.id === a.id) - due.findIndex((d) => d.id === b.id))
     })
   }
@@ -94,8 +94,8 @@ export class NotificationRepository {
   async enqueueDailySummary(day: string, at: Date): Promise<boolean> {
     const result = await this.db
       .insertInto("notification_outbox")
-      .values({ id: randomUUID(), application_id: null, kind: "daily_summary", wat_day: day, created_at: at, sent_at: null })
-      .onConflict((oc) => oc.column("wat_day").where("kind", "=", "daily_summary").doNothing())
+      .values({ id: randomUUID(), application_id: null, kind: "daily_summary", local_day: day, created_at: at, sent_at: null })
+      .onConflict((oc) => oc.columns(["candidate_id", "local_day"]).where("kind", "=", "daily_summary").doNothing())
       .returning("id")
       .executeTakeFirst()
     return result !== undefined
@@ -106,7 +106,7 @@ export class NotificationRepository {
   async latestFailure(kinds: readonly NotificationKind[]) {
     const failed = await this.db
       .selectFrom("notification_outbox")
-      .select(["kind", "application_id", sql<string | null>`wat_day::text`.as("wat_day"), "last_failed_at"])
+      .select(["kind", "application_id", sql<string | null>`local_day::text`.as("local_day"), "last_failed_at"])
       .where("kind", "in", kinds)
       .where("status", "=", "failed")
       .where("last_failed_at", "is not", null)
@@ -131,7 +131,7 @@ export class NotificationRepository {
         "application.company",
         "application.requisition_id",
         "application.submission_kind",
-        sql<string | null>`application.submitted_wat_day::text`.as("submitted_wat_day"),
+        sql<string | null>`application.submitted_local_day::text`.as("submitted_local_day"),
         "application.submit_clicked_at",
         "application.confirmed_at",
         "application.evidence_kind",
@@ -157,7 +157,7 @@ export class NotificationRepository {
       .selectFrom("application")
       .select((eb) => eb.fn.countAll<string>().as("count"))
       .where("submission_kind", "=", "automatic")
-      .where(sql<boolean>`submitted_wat_day = ${day}::date`)
+      .where(sql<boolean>`submitted_local_day = ${day}::date`)
       .where("submission_state", "=", "confirmed")
       .executeTakeFirstOrThrow()
     return Number(row.count)
@@ -173,7 +173,7 @@ export class NotificationRepository {
         .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
         .select([role.as("role"), "application.company", "application.requisition_id"])
         .where("application.submission_state", "=", "confirmed")
-        .where(sql<boolean>`application.submitted_wat_day = ${day}::date`)
+        .where(sql<boolean>`application.submitted_local_day = ${day}::date`)
         .orderBy("application.submit_clicked_at")
         .limit(LIST_LIMIT)
         .execute(),
@@ -182,7 +182,7 @@ export class NotificationRepository {
         .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
         .select([role.as("role"), "application.company", "application.submit_clicked_at", "application.updated_at", "application.captcha_after_submit"])
         .where("application.submission_state", "=", "uncertain")
-        .where(sql<boolean>`application.submitted_wat_day = ${day}::date`)
+        .where(sql<boolean>`application.submitted_local_day = ${day}::date`)
         .orderBy("application.submit_clicked_at")
         .limit(LIST_LIMIT)
         .execute(),

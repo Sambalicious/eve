@@ -227,10 +227,10 @@ describe("E1: one email per Confirmed Submission (AC 7.1, 7.4, 7.5)", () => {
   it("F-QA6-01: 'Automatic submissions today' counts only Confirmed Submissions, like the daily summary and the dashboard", async () => {
     const { id } = await queuedApplication({ company: "Acme Payments" })
     expect(await submissions().submit(id, "automatic")).toEqual({ result: "confirmed" })
-    const day = (await applicationRow(id)).submitted_wat_day
+    const day = (await applicationRow(id)).submitted_local_day
     for (const state of ["submitting", "submit_claimed", "uncertain"] as const) {
       const other = await queuedApplication({ company: `In flight ${state}` })
-      await database.db.updateTable("application").set({ submission_state: state, submitted_wat_day: day, submit_clicked_at: clock.now() }).where("id", "=", other.id).execute()
+      await database.db.updateTable("application").set({ submission_state: state, submitted_local_day: day, submit_clicked_at: clock.now() }).where("id", "=", other.id).execute()
     }
     await send()
     const confirmed = smtp.received.filter((email) => header(email.raw, "Subject")?.startsWith("Applied:"))
@@ -389,7 +389,7 @@ describe("C-NOTIFY-1: GET /v1/notifications/status", () => {
     const failedAt = new Date("2026-10-20T10:00:00Z")
     await database.db
       .insertInto("notification_outbox")
-      .values({ id: randomUUID(), application_id: null, kind: "cost_pause", wat_day: null, payload: JSON.stringify({ month: "2026-10-01", spentMicros: 1, ceilingMicros: 2, action: null, estimateMicros: null, pausedAt: failedAt.toISOString() }), created_at: failedAt, sent_at: null, status: "failed", attempts: 4, last_failed_at: failedAt })
+      .values({ id: randomUUID(), application_id: null, kind: "cost_pause", local_day: null, payload: JSON.stringify({ month: "2026-10-01", spentMicros: 1, ceilingMicros: 2, action: null, estimateMicros: null, pausedAt: failedAt.toISOString() }), created_at: failedAt, sent_at: null, status: "failed", attempts: 4, last_failed_at: failedAt })
       .execute()
     expect(notificationStatusSchema.parse((await candidate.get(NOTIFICATION_STATUS_PATH).expect(200)).body)).toEqual({
       senderConfigured: true,
@@ -423,7 +423,7 @@ describe("E3: the daily summary (AC 7.3)", () => {
     const uncertain = await queuedApplication({ company: "Umbrella", role: "Fullstack Engineer" })
     await database.db
       .updateTable("application")
-      .set({ submission_state: "uncertain", submitted_wat_day: "2026-10-20", submit_clicked_at: new Date("2026-10-20T09:15:00Z"), captcha_after_submit: true })
+      .set({ submission_state: "uncertain", submitted_local_day: "2026-10-20", submit_clicked_at: new Date("2026-10-20T09:15:00Z"), captcha_after_submit: true })
       .where("id", "=", uncertain.id)
       .execute()
     const closed = await queuedApplication({ company: "Initech", role: "Fullstack Engineer", status: "excluded" })
@@ -448,12 +448,12 @@ describe("E3: the daily summary (AC 7.3)", () => {
     expect(text).toContain("Fullstack Engineer at Umbrella, submitted 10:15 WAT. A CAPTCHA appeared after the submit click, so receipt can't be confirmed; it won't be retried.")
     expect(text).toContain("Fullstack Engineer at Initech: posting closed")
     expect(text).not.toContain("Yesterday Co")
-    const summaryRows = await database.db.selectFrom("notification_outbox").select(["status", sql<string>`wat_day::text`.as("day")]).where("kind", "=", "daily_summary").execute()
+    const summaryRows = await database.db.selectFrom("notification_outbox").select(["status", sql<string>`local_day::text`.as("day")]).where("kind", "=", "daily_summary").execute()
     expect(summaryRows).toEqual([{ status: "sent", day: "2026-10-20" }])
   })
 
   it("an empty day still gets one summary with the none lines", async () => {
-    await database.db.insertInto("notification_outbox").values({ id: randomUUID(), application_id: null, kind: "daily_summary", wat_day: "2026-10-20", created_at: clock.now(), sent_at: null }).execute()
+    await database.db.insertInto("notification_outbox").values({ id: randomUUID(), application_id: null, kind: "daily_summary", local_day: "2026-10-20", created_at: clock.now(), sent_at: null }).execute()
     await send()
     const text = texts()[0]!
     for (const line of ["Nothing was skipped.", "Nothing failed.", "No Uncertain Submissions."]) expect(text).toContain(line)

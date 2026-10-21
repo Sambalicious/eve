@@ -5,7 +5,9 @@ import { Migrator } from "kysely/migration"
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest"
 
 import { createDatabase } from "../src/db/create-database.js"
-import { migrations } from "../src/db/migrations/index.js"
+import { migrationsFor } from "../src/db/migrations/index.js"
+
+const migrations = migrationsFor({ operatorGoogleSub: "google-sub-owner" })
 
 /**
  * Migration 0009 on a database that already has slice 5 outbox rows: pending

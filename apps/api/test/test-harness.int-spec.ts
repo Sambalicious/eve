@@ -10,7 +10,7 @@ describe("test database harness", () => {
     const [a, b] = await Promise.all([startMigratedDatabase(), startMigratedDatabase()])
     try {
       expect(a.roles.database).not.toBe(b.roles.database)
-      await a.db.insertInto("candidate_setting").values({ work_authorization: "x" }).onConflict((oc) => oc.column("singleton").doUpdateSet({ work_authorization: "only-in-a" })).execute()
+      await a.db.insertInto("candidate_setting").values({ work_authorization: "x" }).onConflict((oc) => oc.column("candidate_id").doUpdateSet({ work_authorization: "only-in-a" })).execute()
       const inB = await b.db.selectFrom("candidate_setting").select("work_authorization").executeTakeFirstOrThrow()
       expect(inB.work_authorization).toBe("none outside Nigeria")
       const runtime = createDatabase(a.url)

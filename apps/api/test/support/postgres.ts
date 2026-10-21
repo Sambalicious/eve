@@ -21,6 +21,7 @@ export type TestDatabase = Readonly<{
   adminUrl: string
   /** Owner connection, for test setup and assertions. */
   db: Kysely<Database>
+  /** Empties every application table except the identity rows migration 0013 created (the owner Candidate and the marker). */
   truncateAll(): Promise<void>
   /** Closes the owner pool and drops the database. Fails if a connection is still open. */
   stop(): Promise<void>
@@ -59,7 +60,8 @@ export async function startMigratedDatabase(): Promise<TestDatabase> {
     db,
     truncateAll: async () => {
       const tables = await sql<{ tablename: string }>`
-        select tablename from pg_tables where schemaname = 'public' and tablename not like 'kysely_%'`.execute(db)
+        select tablename from pg_tables where schemaname = 'public' and tablename not like 'kysely_%'
+          and tablename not in ('candidate', 'migration_marker')`.execute(db)
       const names = tables.rows.map((row) => sql.id(row.tablename))
       if (names.length > 0) await sql`truncate ${sql.join(names)} cascade`.execute(db)
     },

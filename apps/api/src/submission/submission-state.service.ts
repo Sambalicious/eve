@@ -54,7 +54,7 @@ export class SubmissionStateService {
         .selectFrom("application")
         .select((eb) => eb.fn.countAll<string>().as("count"))
         .where("submission_state", "=", "queued")
-        .where(sql<boolean>`queued_for_wat_day = ${nextWatDay(today)}::date`)
+        .where(sql<boolean>`queued_for_local_day = ${nextWatDay(today)}::date`)
         .executeTakeFirstOrThrow(),
     ])
     return {
@@ -88,7 +88,7 @@ export class SubmissionStateService {
       .selectFrom("application")
       .selectAll()
       // Date columns as YYYY-MM-DD text, as findApplication reads them (pg would give a local-midnight Date).
-      .select((eb) => [eb.cast<string | null>("submitted_wat_day", "text").as("submitted_wat_day"), eb.cast<string | null>("queued_for_wat_day", "text").as("queued_for_wat_day")])
+      .select((eb) => [eb.cast<string | null>("submitted_local_day", "text").as("submitted_local_day"), eb.cast<string | null>("queued_for_local_day", "text").as("queued_for_local_day")])
       .where((eb) => {
         const blocked = eb.and([eb("submission_state", "=", "blocked"), eb("blocked_reason", "!=", "same_company_review")])
         const held = eb.and([eb("submission_state", "=", "blocked"), eb("blocked_reason", "=", "same_company_review")])
@@ -227,7 +227,7 @@ export class SubmissionStateService {
         .set({
           submission_state: fresh ? "queued" : "not_submitted",
           sample_counts: false,
-          submitted_wat_day: null,
+          submitted_local_day: null,
           attempt_id: null,
           captcha_after_submit: false,
           marked_not_submitted_at: now,
@@ -249,7 +249,7 @@ export class SubmissionStateService {
       const now = this.clock.now()
       await trx
         .updateTable("application")
-        .set({ submission_state: "manual", manual_completed_at: now, submitted_wat_day: null, updated_at: now })
+        .set({ submission_state: "manual", manual_completed_at: now, submitted_local_day: null, updated_at: now })
         .where("id", "=", id)
         .execute()
     })
@@ -371,7 +371,7 @@ export class SubmissionStateService {
   }
 }
 
-type ApplicationRow = Selectable<ApplicationTable> & { submitted_wat_day: string | null; queued_for_wat_day: string | null }
+type ApplicationRow = Selectable<ApplicationTable> & { submitted_local_day: string | null; queued_for_local_day: string | null }
 
 function sampleOutcome(row: ApplicationRow): SampleResult["result"] {
   // Approved, waiting for the worker's job (F-QA5-01).
@@ -402,7 +402,7 @@ export function submissionOf(row: ApplicationRow): Submission {
     kind: row.submission_kind,
     attemptNumber: row.attempt_number,
     submittedAt: iso(row.submit_clicked_at),
-    submittedWatDay: row.submitted_wat_day,
+    submittedWatDay: row.submitted_local_day,
     evidence:
       row.evidence_kind && row.confirmed_at ? { kind: row.evidence_kind, text: row.evidence_text, observedAt: row.confirmed_at.toISOString() } : null,
     captchaAfterSubmit: row.captcha_after_submit,
@@ -411,7 +411,7 @@ export function submissionOf(row: ApplicationRow): Submission {
     blockedDetail: row.blocked_detail,
     blockedQuestion: row.blocked_question,
     blockedAt: iso(row.blocked_at),
-    queuedForWatDay: row.queued_for_wat_day,
+    queuedForWatDay: row.queued_for_local_day,
     sample: row.sample_state ? { state: row.sample_state, rejectReason: row.sample_reject_reason, counts: row.sample_counts } : null,
     declinedReason: row.declined_reason,
     declinedAt: iso(row.declined_at),

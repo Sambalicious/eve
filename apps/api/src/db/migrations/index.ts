@@ -11,12 +11,10 @@ import * as submissionRepair from "./0008-submission-repair.js"
 import * as notificationSender from "./0009-notification-sender.js"
 import * as costCeiling from "./0010-cost-ceiling.js"
 import * as postingsPagingFilter from "./0011-postings-paging-filter.js"
+import { type MultiCandidateContext, multiCandidateMigration } from "./0013-multi-candidate.js"
 
-/**
- * Every migration, in order. Listing them statically keeps the compiled
- * output free of filesystem lookups. Never rename or reorder an entry.
- */
-export const migrations: Record<string, Migration> = {
+/** Migrations that need nothing from the environment. */
+const STATIC_MIGRATIONS: Record<string, Migration> = {
   "0001-dashboard-auth": dashboardAuth,
   "0002-career-profile": careerProfile,
   "0003-salary-amount-max": salaryAmountMax,
@@ -29,3 +27,15 @@ export const migrations: Record<string, Migration> = {
   "0010-cost-ceiling": costCeiling,
   "0011-postings-paging-filter": postingsPagingFilter,
 }
+
+/**
+ * Every migration, in order. Listing them statically keeps the compiled
+ * output free of filesystem lookups. Never rename or reorder an entry.
+ * 0012 is reserved for EPIC-0003 (access request); EPIC-0002 A1 is 0013.
+ */
+export function migrationsFor(context: MultiCandidateContext): Record<string, Migration> {
+  return { ...STATIC_MIGRATIONS, "0013-multi-candidate": multiCandidateMigration(context) }
+}
+
+/** With no bound owner `sub`: enough for an empty database (a fresh install or a test template). */
+export const migrations: Record<string, Migration> = migrationsFor({ operatorGoogleSub: undefined })

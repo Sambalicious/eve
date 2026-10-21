@@ -133,7 +133,7 @@ export class SubmissionService {
     const now = this.clock.now()
     await this.repository.database
       .updateTable("application")
-      .set({ queued_for_wat_day: nextWatDay(watDay(now)), updated_at: now })
+      .set({ queued_for_local_day: nextWatDay(watDay(now)), updated_at: now })
       .where("id", "in", ids)
       .where("submission_state", "=", "queued")
       .execute()
@@ -366,7 +366,7 @@ export class SubmissionService {
     if (refusal === "cap_reached" && kind === "automatic") {
       await this.repository.database
         .updateTable("application")
-        .set({ queued_for_wat_day: nextWatDay(watDay(now)), updated_at: now })
+        .set({ queued_for_local_day: nextWatDay(watDay(now)), updated_at: now })
         .where("id", "=", applicationId)
         .execute()
     }

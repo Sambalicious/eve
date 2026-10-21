@@ -113,7 +113,7 @@ export class NotificationSender {
         employmentType: facts.employment_type,
         unverified: unverifiedRules(facts.rules),
         coverLetterStatus: facts.cover_letter_status,
-        automaticToday: facts.submitted_wat_day ? await this.repository.automaticCount(facts.submitted_wat_day) : 0,
+        automaticToday: facts.submitted_local_day ? await this.repository.automaticCount(facts.submitted_local_day) : 0,
       },
       base
     )

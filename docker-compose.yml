@@ -54,6 +54,8 @@ services:
     environment:
       DATABASE_URL: ${MIGRATION_DATABASE_URL:?set in .env}
       RUNTIME_DATABASE_ROLE: ${DB_RUNTIME_ROLE:?set in .env}
+      # EPIC-0002 migration 0013 binds the existing data to this owner, once; empty is fine on a fresh install.
+      CANDIDATE_GOOGLE_SUB: ${CANDIDATE_GOOGLE_SUB:-}
     depends_on:
       provision-roles:
         condition: service_completed_successfully

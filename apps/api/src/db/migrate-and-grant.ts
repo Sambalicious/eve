@@ -1,6 +1,7 @@
 import { grantRuntimeAccess } from "./database-roles.js"
 import { createDatabase } from "./create-database.js"
 import { JOB_QUEUE_SCHEMA, installJobQueueSchema } from "./job-queue-schema.js"
+import type { MultiCandidateContext } from "./migrations/0013-multi-candidate.js"
 import { migrateToLatest } from "./migrator.js"
 
 /**
@@ -8,10 +9,14 @@ import { migrateToLatest } from "./migrator.js"
  * schema, then DML grants for the runtime role on everything that exists.
  * Returns the application migrations applied.
  */
-export async function migrateAndGrant(ownerDatabaseUrl: string, runtimeRole: string): Promise<string[]> {
+export async function migrateAndGrant(
+  ownerDatabaseUrl: string,
+  runtimeRole: string,
+  context: MultiCandidateContext = { operatorGoogleSub: undefined }
+): Promise<string[]> {
   const db = createDatabase(ownerDatabaseUrl)
   try {
-    const applied = await migrateToLatest(db)
+    const applied = await migrateToLatest(db, context)
     await installJobQueueSchema(ownerDatabaseUrl)
     await grantRuntimeAccess(db, runtimeRole, ["public", JOB_QUEUE_SCHEMA])
     return applied

@@ -26,7 +26,7 @@ export class SubmissionRepository {
     return this.db
       .selectFrom("application")
       .selectAll()
-      .select((eb) => [eb.cast<string | null>("submitted_wat_day", "text").as("submitted_wat_day"), eb.cast<string | null>("queued_for_wat_day", "text").as("queued_for_wat_day")])
+      .select((eb) => [eb.cast<string | null>("submitted_local_day", "text").as("submitted_local_day"), eb.cast<string | null>("queued_for_local_day", "text").as("queued_for_local_day")])
       .where("id", "=", id)
       .executeTakeFirst()
   }
@@ -143,8 +143,8 @@ export class SubmissionRepository {
       // CR5-04: the Candidate approved this Application's same-company hold; every other rule still applies.
       if (app.same_company_approved_at === null && (await this.hasOtherActiveAtCompany(trx, app.id, app.company))) return { refused: "same_company" as const }
       if (kind === "automatic") {
-        await trx.insertInto("submission_day").values({ wat_day: day }).onConflict((oc) => oc.column("wat_day").doNothing()).execute()
-        await sql`select wat_day from submission_day where wat_day = ${day}::date for update`.execute(trx)
+        await trx.insertInto("submission_day").values({ day }).onConflict((oc) => oc.columns(["candidate_id", "day"]).doNothing()).execute()
+        await sql`select day from submission_day where day = ${day}::date for update`.execute(trx)
         if ((await this.automaticCount(trx, day)) >= DAILY_CAP) return { refused: "cap_reached" as const }
       }
       const attemptId = randomUUID()
@@ -155,8 +155,8 @@ export class SubmissionRepository {
           submission_kind: kind,
           attempt_id: attemptId,
           attempt_number: app.attempt_number + 1,
-          submitted_wat_day: day,
-          queued_for_wat_day: null,
+          submitted_local_day: day,
+          queued_for_local_day: null,
           updated_at: at,
         })
         .where("id", "=", applicationId)
@@ -175,7 +175,7 @@ export class SubmissionRepository {
       .selectFrom("application")
       .select((eb) => eb.fn.countAll<string>().as("count"))
       .where("submission_kind", "=", "automatic")
-      .where(sql<boolean>`submitted_wat_day = ${day}::date`)
+      .where(sql<boolean>`submitted_local_day = ${day}::date`)
       .where("submission_state", "in", ["submit_claimed", "submitting", "confirmed"])
       .executeTakeFirstOrThrow()
     return Number(row.count)
@@ -234,7 +234,7 @@ export class SubmissionRepository {
   async dropQueued(applicationId: string, at: Date): Promise<void> {
     await this.db
       .updateTable("application")
-      .set({ submission_state: "not_submitted", queued_for_wat_day: null, updated_at: at })
+      .set({ submission_state: "not_submitted", queued_for_local_day: null, updated_at: at })
       .where("id", "=", applicationId)
       .where("submission_state", "=", "queued")
       .execute()
@@ -284,7 +284,7 @@ export class SubmissionRepository {
   async releaseClaim(applicationId: string, attemptId: string, kind: "automatic" | "sample", at: Date): Promise<void> {
     await this.db
       .updateTable("application")
-      .set({ submission_state: kind === "automatic" ? "queued" : null, attempt_id: null, submitted_wat_day: null, attempt_number: sql`attempt_number - 1`, updated_at: at })
+      .set({ submission_state: kind === "automatic" ? "queued" : null, attempt_id: null, submitted_local_day: null, attempt_number: sql`attempt_number - 1`, updated_at: at })
       .where("id", "=", applicationId)
       .where("attempt_id", "=", attemptId)
       .where("submission_state", "=", "submit_claimed")
@@ -308,7 +308,7 @@ export class SubmissionRepository {
           // FE5-B5: the Missing Approved Answer question as the form asked it.
           blocked_question: block.reason === "missing_approved_answer" ? (block.question ?? null) : null,
           blocked_at: at,
-          submitted_wat_day: null,
+          submitted_local_day: null,
           updated_at: at,
         })
         .where("id", "=", applicationId)

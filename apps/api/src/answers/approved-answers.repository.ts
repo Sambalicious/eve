@@ -23,7 +23,7 @@ export class ApprovedAnswersRepository {
   }
 
   /** Returns undefined when an answer for the same question already exists. */
-  async insert(row: ApprovedAnswerRow): Promise<ApprovedAnswerRow | undefined> {
+  async insert(row: Omit<ApprovedAnswerRow, "candidate_id">): Promise<ApprovedAnswerRow | undefined> {
     try {
       return await this.db.insertInto("approved_answer").values(row).returningAll().executeTakeFirstOrThrow()
     } catch (error) {

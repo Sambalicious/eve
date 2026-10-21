@@ -7,6 +7,7 @@ export interface DashboardSessionTable {
   google_sub: string
   created_at: Generated<Date>
   last_active_at: Date
+  candidate_id: Generated<string>
 }
 
 export interface SignInAttemptTable {
@@ -32,6 +33,8 @@ export interface AiProviderApprovalTable {
 export type AiCallStatus = "started" | "succeeded" | "invalid_output" | "provider_error" | "timed_out"
 
 export interface AiCallTable {
+  /** EPIC-0002 A1: null only for shared work (posting extraction after slice B). */
+  candidate_id: Generated<string | null>
   id: string
   purpose: string
   provider: string
@@ -51,6 +54,8 @@ export interface AiCallTable {
 export type ResumeUploadStatus = "drafting" | "drafted" | "failed"
 
 export interface ResumeUploadTable {
+  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
+  candidate_id: Generated<string>
   id: string
   original_filename: string
   media_type: string
@@ -78,6 +83,8 @@ export type StoredSection = {
 }
 
 export interface CareerProfileVersionTable {
+  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
+  candidate_id: Generated<string>
   version: number
   status: CareerProfileVersionStatus
   source: "resume" | "edit"
@@ -89,6 +96,8 @@ export interface CareerProfileVersionTable {
 }
 
 export interface ApprovedAnswerTable {
+  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
+  candidate_id: Generated<string>
   id: string
   answer_group: "standard" | "sensitive" | "custom"
   topic: string | null
@@ -101,6 +110,8 @@ export interface ApprovedAnswerTable {
 }
 
 export interface GrossSalaryAnswerTable {
+  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
+  candidate_id: Generated<string>
   kind: "gross_salary_policy" | "current_salary"
   /** numeric(12,2): pg returns a string. */
   amount: ColumnType<string, string, string>
@@ -110,14 +121,16 @@ export interface GrossSalaryAnswerTable {
 }
 
 export interface PreferredNetPayTable {
-  singleton: Generated<boolean>
+  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
+  candidate_id: Generated<string>
   amount: ColumnType<string, string, string>
   currency: string
   updated_at: Date
 }
 
 export interface CandidateSettingTable {
-  singleton: Generated<boolean>
+  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
+  candidate_id: Generated<string>
   work_authorization: string
   updated_at: Generated<Date>
 }
@@ -208,6 +221,8 @@ export interface JobPostingTable {
 }
 
 export interface EligibilityResultTable {
+  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
+  candidate_id: Generated<string>
   job_posting_id: string
   arrangement: "remote" | "relocation" | "onsite"
   relocation_country: string | null
@@ -223,6 +238,8 @@ export type StoredRule = { rule: string; result: string; quote: string | null }
 export type StoredMatchItem = { group: "core" | "mandatory" | "nice_to_have"; text: string; factId: string | null }
 
 export interface MatchEvidenceTable {
+  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
+  candidate_id: Generated<string>
   job_posting_id: string
   career_profile_version: number
   verdict: "strong" | "weak"
@@ -235,7 +252,8 @@ export interface MatchEvidenceTable {
 }
 
 export interface CandidateContactTable {
-  singleton: Generated<boolean>
+  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
+  candidate_id: Generated<string>
   full_name: Generated<string>
   lines: ColumnType<string[], string | undefined, string>
   updated_at: Generated<Date>
@@ -244,6 +262,8 @@ export interface CandidateContactTable {
 export type ApplicationState = "prepared" | "generating" | "documents_ready" | "documents_blocked" | "documents_failed"
 
 export interface ApplicationTable {
+  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
+  candidate_id: Generated<string>
   id: string
   job_posting_id: string
   application_url: string
@@ -264,7 +284,7 @@ export interface ApplicationTable {
   attempt_number: Generated<number>
   submit_clicked_at: Generated<Date | null>
   /** `date` column, read as text. */
-  submitted_wat_day: Generated<string | null>
+  submitted_local_day: Generated<string | null>
   confirmed_at: Generated<Date | null>
   evidence_kind: Generated<EvidenceKind | null>
   evidence_text: Generated<string | null>
@@ -279,7 +299,7 @@ export interface ApplicationTable {
   sample_counts: Generated<boolean>
   declined_reason: Generated<string | null>
   manual_completed_at: Generated<Date | null>
-  queued_for_wat_day: Generated<string | null>
+  queued_for_local_day: Generated<string | null>
   // Migration 0007.
   declined_at: Generated<Date | null>
   marked_not_submitted_at: Generated<Date | null>
@@ -289,9 +309,13 @@ export interface ApplicationTable {
   // Migration 0010 (slice 7, AC 10.3).
   details_deleted_at: Generated<Date | null>
   final_status: Generated<string | null>
+  // Migration 0013: the zone `submitted_local_day` was computed in, stored once.
+  submitted_local_day_zone: Generated<string | null>
 }
 
 export interface ApplicationFormReadTable {
+  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
+  candidate_id: Generated<string>
   application_id: string
   host: string
   controls: ColumnType<StoredFormControl[], string, string>
@@ -334,10 +358,15 @@ export type BlockedReason =
 export type BlockedSubReason = "budget" | "redirect" | "submit_attempt" | "value_mismatch"
 
 export interface SubmissionDayTable {
-  wat_day: string
+  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
+  candidate_id: Generated<string>
+  /** The Candidate's local date (for the Operator, the WAT date). */
+  day: string
 }
 
 export interface ExistingApplicationTable {
+  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
+  candidate_id: Generated<string>
   id: string
   company: string
   role_title: string
@@ -348,13 +377,16 @@ export interface ExistingApplicationTable {
 }
 
 export interface ActivationStateTable {
-  singleton: Generated<boolean>
+  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
+  candidate_id: Generated<string>
   existing_applications_completed_at: Date | null
   gate_passed_at: Date | null
   automatic_enabled: Generated<boolean>
 }
 
 export interface SubmissionEventTable {
+  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
+  candidate_id: Generated<string>
   id: string
   application_id: string | null
   kind: string
@@ -367,6 +399,8 @@ export type NotificationStatus = "pending" | "sending" | "sent" | "failed" | "sk
 export type NotificationError = "auth_failed" | "send_refused" | "timeout" | "connection_failed" | "interrupted" | "unknown"
 
 export interface NotificationOutboxTable {
+  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
+  candidate_id: Generated<string>
   id: string
   application_id: string | null
   kind: NotificationKind
@@ -374,7 +408,7 @@ export interface NotificationOutboxTable {
   sent_at: Date | null
   // Migration 0009 (slice 6): the sender's bookkeeping.
   /** `date` column, read as text; set only for `daily_summary`. */
-  wat_day: ColumnType<string | null, string | null | undefined, string | null>
+  local_day: ColumnType<string | null, string | null | undefined, string | null>
   status: Generated<NotificationStatus>
   attempts: Generated<number>
   next_attempt_at: Generated<Date | null>
@@ -423,6 +457,8 @@ export interface SpendEntryTable {
 export type OutcomeType = "confirmation" | "rejection" | "interview_invitation" | "request_for_action"
 
 export interface OutcomeTable {
+  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
+  candidate_id: Generated<string>
   id: string
   application_id: string
   type: OutcomeType
@@ -439,6 +475,8 @@ export interface NotificationSenderStateTable {
 }
 
 export interface TailoredDocumentTable {
+  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
+  candidate_id: Generated<string>
   id: string
   application_id: string
   kind: "resume" | "cover_letter"
@@ -451,7 +489,27 @@ export interface TailoredDocumentTable {
   created_at: Date
 }
 
+export type CandidateRole = "operator" | "candidate"
+
+export interface CandidateTable {
+  id: Generated<string>
+  email: string | null
+  google_sub: string | null
+  role: CandidateRole
+  state: Generated<"active" | "revoked" | "deleting">
+  onboarded_at: Date | null
+  created_at: Generated<Date>
+  revoked_at: Date | null
+}
+
+export interface MigrationMarkerTable {
+  name: string
+  applied_at: Generated<Date>
+}
+
 export interface Database {
+  candidate: CandidateTable
+  migration_marker: MigrationMarkerTable
   dashboard_session: DashboardSessionTable
   sign_in_attempt: SignInAttemptTable
   ai_provider_approval: AiProviderApprovalTable

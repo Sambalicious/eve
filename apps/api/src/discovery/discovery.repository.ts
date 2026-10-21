@@ -224,7 +224,7 @@ export class DiscoveryRepository {
       await trx
         .insertInto("eligibility_result")
         .values({ job_posting_id: id, ...eligibility })
-        .onConflict((oc) => oc.column("job_posting_id").doUpdateSet(eligibility))
+        .onConflict((oc) => oc.columns(["candidate_id", "job_posting_id"]).doUpdateSet(eligibility))
         .execute()
       const match = {
         career_profile_version: record.match.careerProfileVersion,
@@ -239,7 +239,7 @@ export class DiscoveryRepository {
       await trx
         .insertInto("match_evidence")
         .values({ job_posting_id: id, ...match })
-        .onConflict((oc) => oc.column("job_posting_id").doUpdateSet(match))
+        .onConflict((oc) => oc.columns(["candidate_id", "job_posting_id"]).doUpdateSet(match))
         .execute()
       await trx
         .updateTable("job_posting")
