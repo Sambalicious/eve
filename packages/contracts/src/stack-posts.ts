@@ -1,0 +1,186 @@
+import { z } from "zod"
+
+/**
+ * v1.13.0 (EPIC-0005): Stack posts. Alert feed verification, registration,
+ * removal and listing, and the stored Stack posts list. Every route needs the
+ * Candidate's session; writes need the CSRF header.
+ */
+export const STACK_POSTS_PATH = "/v1/stack-posts"
+export const ALERT_FEEDS_PATH = "/v1/stack-posts/alert-feeds"
+export const ALERT_FEED_VERIFICATION_PATH = "/v1/stack-posts/alert-feeds/verification"
+
+/** AC 4.2 (ADR 0012): the only accepted feed URL shape, checked after trimming. */
+export const ALERT_FEED_URL_PATTERN = /^https:\/\/www\.google\.com\/alerts\/feeds\/[0-9]+\/[0-9]+$/
+export const ALERT_FEED_URL_MAX_LENGTH = 512
+export const ALERT_FEED_LIMIT = 10
+export const ALERT_FEED_LABEL_MAX = 60
+export const VERIFICATION_BASIS_MAX = 500
+export const STACK_POSTS_PAGE_SIZE = 50
+/** AC 5.5: caps on the stored plain text, in code points after cleaning. */
+export const STACK_POST_TITLE_MAX = 300
+export const STACK_POST_SNIPPET_MAX = 1000
+
+/** True when `url` (already trimmed) is an Alert feed URL Eve may register and read. */
+export function isAlertFeedUrl(url: string): boolean {
+  return url.length <= ALERT_FEED_URL_MAX_LENGTH && ALERT_FEED_URL_PATTERN.test(url)
+}
+
+/**
+ * D-E5-2: "…" plus the last 6 digits of the whole URL, slashes ignored.
+ * "/alerts/feeds/1/42" gives "…142"; "/1/2" gives "…12". The server computes it;
+ * the web app never has a full URL after registration (D-E5-5).
+ */
+export function maskAlertFeedUrl(url: string): string {
+  return `…${url.replace(/[^0-9]/g, "").slice(-6)}`
+}
+
+/** The six read failures, shared by registration and scheduled reads (D-E5-1, ADR 0012). */
+export const alertFeedFailureReasonSchema = z.enum(["not_reachable", "unexpected_response", "redirected", "not_a_feed", "too_large", "timed_out"])
+export type AlertFeedFailureReason = z.infer<typeof alertFeedFailureReasonSchema>
+
+/**
+ * Copy deck C-SP-FAIL-*: the reason phrase for the page row, the start of the
+ * registration field error and the email. An unknown code reads as
+ * "Unexpected response".
+ */
+export const ALERT_FEED_FAILURE_PHRASES: Readonly<Record<AlertFeedFailureReason, string>> = {
+  not_reachable: "Not reachable",
+  unexpected_response: "Unexpected response",
+  redirected: "Redirected (not followed)",
+  not_a_feed: "Not a feed",
+  too_large: "Too large",
+  timed_out: "Timed out",
+}
+
+export function alertFeedFailurePhrase(reason: string): string {
+  const parsed = alertFeedFailureReasonSchema.safeParse(reason)
+  return parsed.success ? ALERT_FEED_FAILURE_PHRASES[parsed.data] : ALERT_FEED_FAILURE_PHRASES.unexpected_response
+}
+
+export const stackPostsFieldSchema = z.enum(["url", "label", "verifiedOn", "verificationBasis", "page"])
+export const stackPostsFieldProblemSchema = z.enum([
+  "invalid",
+  "missing",
+  "too_long",
+  "future_date",
+  "invalid_format",
+  "duplicate",
+  "limit_reached",
+  ...alertFeedFailureReasonSchema.options,
+])
+
+/** One field-level error on `400 bad_request` from a Stack posts route. Never echoes a value. */
+export const stackPostsFieldErrorSchema = z
+  .object({ field: stackPostsFieldSchema, position: z.null(), problem: stackPostsFieldProblemSchema })
+  .strict()
+export type StackPostsFieldError = z.infer<typeof stackPostsFieldErrorSchema>
+
+const isoDate = /^\d{4}-\d{2}-\d{2}$/
+
+/** A real calendar date in `YYYY-MM-DD` form (AC 3.2). */
+export function isCalendarDate(value: string): boolean {
+  if (!isoDate.test(value)) return false
+  const [year, month, day] = value.split("-").map(Number) as [number, number, number]
+  const date = new Date(Date.UTC(year, month - 1, day))
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+}
+
+/**
+ * `PUT /v1/stack-posts/alert-feeds/verification`. Both fields are required, so
+ * a body cannot clear a recorded verification (AC 3.1, 3.4). The server also
+ * refuses a date after today in WAT (`future_date`).
+ */
+export const alertFeedVerificationRequestSchema = z
+  .object({
+    verifiedOn: z.string().refine(isCalendarDate),
+    verificationBasis: z.string().trim().min(1).max(VERIFICATION_BASIS_MAX),
+  })
+  .strict()
+export type AlertFeedVerificationRequest = z.infer<typeof alertFeedVerificationRequestSchema>
+
+export const alertFeedVerificationSchema = z
+  .object({ verifiedOn: z.string().regex(isoDate), verificationBasis: z.string(), updatedAt: z.iso.datetime() })
+  .strict()
+export type AlertFeedVerification = z.infer<typeof alertFeedVerificationSchema>
+
+/** `POST /v1/stack-posts/alert-feeds`. `url` is trimmed; `label` is trimmed and blank means none. */
+export const registerAlertFeedRequestSchema = z
+  .object({
+    url: z.string().trim().refine(isAlertFeedUrl),
+    label: z
+      .string()
+      .trim()
+      .max(ALERT_FEED_LABEL_MAX)
+      .nullish()
+      .transform((value) => (value ? value : null)),
+  })
+  .strict()
+export type RegisterAlertFeedRequest = z.infer<typeof registerAlertFeedRequestSchema>
+
+export const alertFeedSchema = z
+  .object({
+    id: z.uuid(),
+    label: z.string().nullable(),
+    /** D-E5-2, e.g. "…654321". */
+    maskedUrl: z.string(),
+    createdAt: z.iso.datetime(),
+    /** Last successful read; the registration fetch counts. */
+    lastReadAt: z.iso.datetime().nullable(),
+    failure: z.object({ reason: alertFeedFailureReasonSchema, at: z.iso.datetime() }).strict().nullable(),
+  })
+  .strict()
+export type AlertFeed = z.infer<typeof alertFeedSchema>
+
+export const alertFeedsResponseSchema = z
+  .object({
+    verification: alertFeedVerificationSchema.nullable(),
+    /** Oldest first. Never carries a full URL (D-E5-5). */
+    feeds: z.array(alertFeedSchema),
+    limit: z.literal(ALERT_FEED_LIMIT),
+  })
+  .strict()
+export type AlertFeedsResponse = z.infer<typeof alertFeedsResponseSchema>
+
+/** `201` from registration: the only response that carries the full feed URL (D-E5-5). */
+export const registerAlertFeedResponseSchema = z
+  .object({ feed: alertFeedSchema.extend({ url: z.string() }).strict(), storedPosts: z.int().min(0) })
+  .strict()
+export type RegisterAlertFeedResponse = z.infer<typeof registerAlertFeedResponseSchema>
+
+export const stackPostKindSchema = z.enum(["post", "article"])
+export type StackPostKind = z.infer<typeof stackPostKindSchema>
+
+export const stackPostSchema = z
+  .object({
+    id: z.uuid(),
+    canonicalUrl: z.string(),
+    kind: stackPostKindSchema,
+    title: z.string(),
+    snippet: z.string(),
+    /** Published (else updated) date from the feed, or the first-seen time when the feed had none. */
+    date: z.iso.datetime(),
+    /** "posted": from the feed; "found": the first-seen time (AC 5.7). */
+    dateKind: z.enum(["posted", "found"]),
+    /** Job criteria entries in the Candidate's entered form, fixed when first stored (AC 5.6). */
+    matchedTechnologies: z.array(z.string()),
+    /** Null: the source feed was removed ("Removed feed"). */
+    source: z.object({ label: z.string().nullable(), maskedUrl: z.string() }).strict().nullable(),
+    firstSeenAt: z.iso.datetime(),
+  })
+  .strict()
+export type StackPost = z.infer<typeof stackPostSchema>
+
+export const stackPostsResponseSchema = z
+  .object({
+    items: z.array(stackPostSchema),
+    page: z.int().positive(),
+    pageSize: z.literal(STACK_POSTS_PAGE_SIZE),
+    totalCount: z.int().min(0),
+    /** 0 when there are no posts. */
+    totalPages: z.int().min(0),
+  })
+  .strict()
+export type StackPostsResponse = z.infer<typeof stackPostsResponseSchema>
+
+/** `?page=` value: a positive integer written in digits, at most 9 of them. Omitted means 1. */
+export const STACK_POSTS_PAGE_PATTERN = /^[1-9][0-9]{0,8}$/
