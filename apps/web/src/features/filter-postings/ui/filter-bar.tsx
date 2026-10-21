@@ -1,4 +1,4 @@
-import { useRef, useState, type RefObject } from "react"
+import { useRef, useState, type KeyboardEvent, type RefObject } from "react"
 import { ChevronDown, Search, X } from "lucide-react"
 
 import {
@@ -120,8 +120,8 @@ export function FilterBar({
  * The Role family panel (design r2 B2, Candidate decision D13): a non-modal
  * popover with the title "Role family" and Close on one header line, a divider,
  * then the nine family checkboxes in a fieldset. Each check applies at once and
- * the panel stays open. Escape, Close and "Show all role families" return focus
- * to the button; an outside click leaves focus where it landed.
+ * the panel stays open. Escape, Close, Shift+Tab from Close (8d.22) and "Show all
+ * role families" return focus to the button; an outside click leaves focus where it landed.
  */
 function FamilyPanel({
   selected,
@@ -145,6 +145,16 @@ function FamilyPanel({
     setOpen(next)
   }
   const { familyMenu } = postingsCopy
+
+  // Design r3: Shift+Tab from Close closes the panel on that same press and focuses the
+  // button, as Escape does. Without this the first press lands on the button with the
+  // panel still open (the portal sits after it), and only a second press closes it.
+  function onCloseKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (event.key !== "Tab" || !event.shiftKey) return
+    event.preventDefault()
+    setOpen(false)
+    triggerRef.current?.focus()
+  }
 
   const toggle = (family: RoleFamily, checked: boolean) => {
     const next = new Set(selected)
@@ -188,6 +198,7 @@ function FamilyPanel({
           <PopoverClose
             render={<Button variant="ghost" size="icon-sm" className="pointer-coarse:size-10" />}
             aria-label={familyMenu.close}
+            onKeyDown={onCloseKeyDown}
           >
             <X aria-hidden="true" />
           </PopoverClose>
