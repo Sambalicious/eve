@@ -28,6 +28,8 @@ import { apiErrorResponse, TEST_CSRF_TOKEN } from "./contract-handlers"
 export interface DiscoveryState {
   postings: JobPostingDetail[]
   waitingToBeCheckedCount: number
+  /** v1.12.0 (AC 6.3): the server computes it from counts; tests set it directly. */
+  criteriaEmptyState: boolean
   sources: JobSourcesResponse
   /** What the next pasted, new link becomes. */
   nextPasted: (url: string) => JobPostingDetail
@@ -58,6 +60,8 @@ export function rankedPosting(overrides: Partial<JobPostingDetail> = {}): JobPos
     rank: 1,
     unverifiedLabels: [],
     match: null,
+    technologiesNotChecked: false,
+    technologies: null,
     discoveredAt: NOW,
     postingText: "Acme builds payment APIs for merchants.\nRemote, open to candidates in Nigeria.",
     employmentType: "direct",
@@ -170,14 +174,18 @@ function board(
 
 function summaryOf(detail: JobPostingDetail): JobPostingSummary {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { postingText, employmentType, eligibility, match, ...summary } = detail
-  return { ...summary, match: match && { coveredCount: match.coveredCount, totalCount: match.totalCount } }
+  const { postingText, employmentType, eligibility, match, technologies, ...summary } = detail
+  return {
+    ...summary,
+    match: match && { coveredCount: match.coveredCount, totalCount: match.totalCount, thresholdPercent: match.thresholdPercent },
+  }
 }
 
 export function createDiscoveryApi(initial: Partial<DiscoveryState> = {}) {
   const state: DiscoveryState = {
     postings: [],
     waitingToBeCheckedCount: 0,
+    criteriaEmptyState: false,
     sources: draftSources(),
     nextPasted: (url) =>
       rankedPosting({ applicationUrl: url, applyUrl: url, status: "checking", rank: null, eligibility: null, match: null, title: null, company: null }),
@@ -204,6 +212,7 @@ export function createDiscoveryApi(initial: Partial<DiscoveryState> = {}) {
       return respond(jobPostingsResponseSchema, {
         postings: byTab(tab).map(summaryOf),
         waitingToBeCheckedCount: state.waitingToBeCheckedCount,
+        criteriaEmptyState: state.criteriaEmptyState,
       })
     }),
     http.get(`${JOB_POSTINGS_PATH}/:id`, ({ params }) => {

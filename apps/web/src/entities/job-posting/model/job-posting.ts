@@ -15,6 +15,8 @@ export type SkipReason =
   | "uncovered_mandatory_prerequisite"
   | "weak_core_match"
   | "no_core_responsibilities"
+  /** Contract v1.12.0 (EPIC-0004). */
+  | "technology_mismatch"
 
 export type EvaluationFailure =
   | "not_approved"
@@ -64,13 +66,27 @@ export interface JobPosting {
   readonly roleFamily: RoleFamily | null
   readonly rank: number | null
   readonly unverifiedLabels: readonly RuleName[]
-  readonly coverage: { readonly covered: number; readonly total: number } | null
+  /** `thresholdPercent` is the minimum core Match the stored decision used (contract v1.12.0). */
+  readonly coverage: { readonly covered: number; readonly total: number; readonly thresholdPercent: number } | null
+  /** True only when the technology criterion is on now and the posting has no technology data (AC 4.5, 3.6). */
+  readonly technologiesNotChecked: boolean
   readonly discoveredAt: string
 }
 
 export interface JobPostingList {
   readonly postings: readonly JobPosting[]
   readonly waitingToBeCheckedCount: number
+  /** AC 6.3: the Ranked tab is empty because of the Job criteria. Same value on every tab. */
+  readonly criteriaEmptyState: boolean
+}
+
+/** One verified technology the posting mentions (AC 4.4). */
+export interface PostingTechnology {
+  readonly name: string
+  /** Verbatim posting text. Render as text, never HTML. */
+  readonly quote: string
+  /** Matches an entry in the Candidate's lists. Always false while both lists are empty. */
+  readonly inCriteria: boolean
 }
 
 export interface EligibilityRule {
@@ -117,6 +133,8 @@ export interface JobPostingDetail extends JobPosting {
   readonly employmentType: EmploymentType | null
   readonly eligibility: Eligibility | null
   readonly match: Match | null
+  /** `null` = no technology data ("not checked"); `[]` = checked, none found. */
+  readonly technologies: readonly PostingTechnology[] | null
 }
 
 /** C-MATCH-2: coverage rounded down, so 69.9% never reads as a pass. */

@@ -1,12 +1,14 @@
 import { Inject, Injectable, Logger } from "@nestjs/common"
-import type {
-  EligibilitySettings,
-  JobPostingDetail,
-  JobPostingSummary,
-  JobPostingsResponse,
-  JobSourcesResponse,
-  PasteJobLinkResponse,
-  VerifyJobSourceRequest,
+import {
+  DEFAULT_JOB_CRITERIA,
+  normaliseTechnologyName,
+  type EligibilitySettings,
+  type JobPostingDetail,
+  type JobPostingSummary,
+  type JobPostingsResponse,
+  type JobSourcesResponse,
+  type PasteJobLinkResponse,
+  type VerifyJobSourceRequest,
 } from "@eve/contracts"
 
 import type { JobPostingStatus, JobPostingTable, StoredSection } from "../db/schema.js"
@@ -16,10 +18,14 @@ import { checkPastedLink } from "./application-url.js"
 import { DiscoveryPipeline } from "./discovery-pipeline.js"
 import { DiscoveryRepository } from "./discovery.repository.js"
 import { PostingEvaluator, careerFacts } from "./posting-evaluator.js"
+import type { StoredJobCriteria } from "./discovery.repository.js"
+import { canonicalEntries } from "./rules/job-criteria.js"
 import { type RoleFamily, rankPostings } from "./rules/ranking.js"
 import { boardUrl } from "./sources/ats-readers.js"
 
-type PostingRow = Readonly<Omit<JobPostingTable, "posting_text" | "structured"> & { posting_text: string; structured: unknown }>
+type PostingRow = Readonly<
+  Omit<JobPostingTable, "posting_text" | "structured" | "technologies"> & { posting_text: string; structured: unknown; technologies_missing: boolean }
+>
 
 const TAB_STATUSES: Readonly<Record<"ranked" | "skipped" | "all", readonly JobPostingStatus[] | null>> = {
   ranked: ["ranked"],
@@ -99,21 +105,31 @@ export class DiscoveryService {
   }
 
   async listPostings(tab: "ranked" | "skipped" | "all"): Promise<JobPostingsResponse> {
-    const rows = await this.repository.listPostings(TAB_STATUSES[tab])
-    const summaries = await this.summaries(rows)
+    const [rows, criteria, counts, waiting] = await Promise.all([
+      this.repository.listPostings(TAB_STATUSES[tab]),
+      this.repository.readCriteria(),
+      this.repository.criteriaEmptyStateCounts(),
+      this.repository.countWaiting(),
+    ])
+    const summaries = await this.summaries(rows, criteria)
     const postings = tab === "ranked" ? [...summaries].sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0)) : summaries
-    return { postings, waitingToBeCheckedCount: await this.repository.countWaiting() }
+    // AC 6.3: from counts over every posting, so the 500-row list limit can't affect it.
+    const criteriaEmptyState = counts.ranked === 0 && counts.criteriaSkipped > 0 && !isDefaultCriteria(criteria)
+    return { postings, waitingToBeCheckedCount: waiting, criteriaEmptyState }
   }
 
   async posting(id: string): Promise<JobPostingDetail> {
     const row = await this.repository.findPosting(id)
     if (!row) throw new ApiException("not_found")
-    const [summary] = await this.summaries([row])
-    const [eligibility, match, profile] = await Promise.all([
+    const criteria = await this.repository.readCriteria()
+    const [summary] = await this.summaries([row], criteria)
+    const [eligibility, match, profile, technologies] = await Promise.all([
       this.repository.findEligibility(id),
       this.repository.findMatch(id),
       this.repository.approvedFacts(),
+      this.repository.findTechnologies(id),
     ])
+    const entries = new Set(canonicalEntries(criteria.frameworks, criteria.technologies))
     const factText = new Map(careerFacts((profile?.sections ?? []) as StoredSection[]).map((fact) => [fact.id, fact.text]))
     const items = (group: "core" | "mandatory" | "nice_to_have") =>
       (match?.items ?? [])
@@ -122,6 +138,10 @@ export class DiscoveryService {
     return {
       ...(summary as JobPostingSummary),
       postingText: row.posting_text,
+      // AC 4.4, 3.6: listed whether or not the criterion is on; inCriteria is false when it is off.
+      technologies:
+        technologies?.map((technology) => ({ name: technology.name, quote: technology.quote, inCriteria: entries.has(normaliseTechnologyName(technology.name)) })) ??
+        null,
       employmentType: eligibility?.employment_type ?? null,
       eligibility: eligibility
         ? {
@@ -172,7 +192,7 @@ export class DiscoveryService {
     }
     const row = await this.repository.findPosting(stored.id)
     if (!row) throw new ApiException("internal_error")
-    const [summary] = await this.summaries([row])
+    const [summary] = await this.summaries([row], await this.repository.readCriteria())
     return { created: stored.created, posting: summary as JobPostingSummary }
   }
 
@@ -192,14 +212,20 @@ export class DiscoveryService {
     return this.eligibilitySettings()
   }
 
-  private async summaries(rows: readonly PostingRow[]): Promise<JobPostingSummary[]> {
+  private async summaries(rows: readonly PostingRow[], criteria: StoredJobCriteria): Promise<JobPostingSummary[]> {
+    const technologyCriterionOn = criteria.frameworks.length + criteria.technologies.length > 0
     const ids = rows.map((row) => row.id)
     const [counts, labels, ranked] = await Promise.all([
       this.repository.findMatchCounts(ids),
       this.repository.findUnverifiedLabels(ids),
       rows.some((row) => row.status === "ranked") ? this.repository.rankedForOrdering() : Promise.resolve([]),
     ])
-    const countBy = new Map(counts.map((row) => [row.job_posting_id, { coveredCount: row.covered_count, totalCount: row.total_count }]))
+    const countBy = new Map(
+      counts.map((row) => [
+        row.job_posting_id,
+        { coveredCount: row.covered_count, totalCount: row.total_count, thresholdPercent: Math.round(Number(row.threshold) * 100) },
+      ])
+    )
     const labelsBy = new Map(
       labels.map((row) => [
         row.job_posting_id,
@@ -235,6 +261,8 @@ export class DiscoveryService {
       rank: row.status === "ranked" ? (rankBy.get(row.id) ?? null) : null,
       unverifiedLabels: labelsBy.get(row.id) ?? [],
       match: countBy.get(row.id) ?? null,
+      // AC 4.5, 3.6: criterion on now, Match evidence exists, no technology data.
+      technologiesNotChecked: technologyCriterionOn && countBy.has(row.id) && row.technologies_missing,
       discoveredAt: row.discovered_at.toISOString(),
     }))
   }
@@ -253,4 +281,11 @@ function isTimeZone(zone: string): boolean {
   } catch {
     return false
   }
+}
+
+/** AC 6.3: "differ from the defaults (70%, empty lists)". */
+function isDefaultCriteria(criteria: StoredJobCriteria): boolean {
+  return (
+    criteria.minCoreMatchPercent === DEFAULT_JOB_CRITERIA.minCoreMatchPercent && criteria.frameworks.length === 0 && criteria.technologies.length === 0
+  )
 }

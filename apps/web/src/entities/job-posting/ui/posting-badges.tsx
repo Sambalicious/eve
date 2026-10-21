@@ -147,3 +147,13 @@ export function EmployerPageLink({ href, className }: { href: string; className?
     </a>
   )
 }
+
+/** "Technologies not checked" (C-JC-ROW-NOTCHECKED / C-JC-TECH-NOTCHECKED): a quiet outline fact, no action. */
+export function TechnologiesNotCheckedBadge() {
+  return (
+    <Badge variant="outline">
+      <CircleDashed aria-hidden="true" />
+      {jobPostingCopy.criteria.notChecked}
+    </Badge>
+  )
+}

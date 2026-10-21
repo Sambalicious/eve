@@ -1,6 +1,6 @@
 # EPIC-0001 API contract handoff, slices 1 to 4
 
-Owner: Backend Engineer. Version `v1.11.0` (slice 7 content; includes the `v1.5.1` package rename to `@eve/*`). Source of truth for types and schemas: `packages/contracts` (`@eve/contracts`). Import constants and schemas from that package; do not retype them.
+Owner: Backend Engineer. Version `v1.12.0` (EPIC-0004 Job criteria; slice 7 content; includes the `v1.5.1` package rename to `@eve/*`). Source of truth for types and schemas: `packages/contracts` (`@eve/contracts`). Import constants and schemas from that package; do not retype them.
 
 Scope: slice 1 (health, Google sign-in, session, logout, global auth rule), slice 2 (AI provider approval, Career Profile, Approved Answers, salary answers, work authorization), slice 3 (Job Sources, the employer list, discovery, pasted links, Eligibility, Match and ranking) and slice 4 (Applications in the prepared state, Tailored Documents, contact details). Every /v1 endpoint follows the rules in "Authentication" and "Error format".
 
@@ -45,6 +45,8 @@ Every error from every `/v1` endpoint, including unknown routes, uses this body 
 ```
 
 Schema: `apiErrorResponseSchema` (strict, no extra keys). Error bodies never carry domain data.
+
+v1.12.0: `bad_request` from `PUT /v1/candidate-settings/job-criteria` may also carry `fieldErrors: [{ field, position, problem }]` (schema `fieldErrorSchema`). It never echoes a value. Full definition in `epics/active/EPIC-0004-settings-job-criteria/api-contract.md`.
 
 v1.3.0: `resume_unreadable` also carries `reason` (schema `resumeRefusalReasonSchema`), which names the limit and never file content:
 
@@ -388,7 +390,7 @@ Schemas and path constants live in `packages/contracts/src/discovery.ts`: `JOB_S
   | `origin` | `employer_board`, `remote_board`, `pasted_link` | |
   | `attribution` | `{ name, url }` or null | Remote boards only. Show "via {name}" as a followed link to `url` wherever the posting is shown (Himalayas, Remote OK, We Work Remotely terms). |
   | `status` | `checking`, `waiting_to_be_checked`, `ranked`, `excluded`, `skipped`, `evaluation_failed` | "Checking", "Waiting to be checked", Ranked tab, Skipped and excluded tab. |
-  | `skipReason` | `unsupported_application_system`, `not_software_role`, `violated_rule`, `uncovered_mandatory_prerequisite`, `weak_core_match`, `no_core_responsibilities`, or null | `C-SKIP-3`, (none), `C-SKIP-1`, `C-SKIP-2`, `C-SKIP-4`, `C-SKIP-4a`. |
+  | `skipReason` | `unsupported_application_system`, `not_software_role`, `violated_rule`, `uncovered_mandatory_prerequisite`, `weak_core_match`, `no_core_responsibilities`, `technology_mismatch` (v1.12.0), or null | `C-SKIP-3`, (none), `C-SKIP-1`, `C-SKIP-2`, `C-JC-SKIP-WEAK` (EPIC-0004; was `C-SKIP-4`), `C-SKIP-4a`, `C-JC-SKIP-TECH`. |
   | `skipDetail` | string or null | `violated_rule`: the first violated rule in AC order (`location`, `sponsorship`, `pay`, `hours`, `industry`). `uncovered_mandatory_prerequisite`: the requirement text. `unsupported_application_system`: the system name. |
   | `evaluationFailure` | `not_approved`, `not_configured`, `provider_error`, `invalid_output`, `timed_out`, `no_career_profile`, `posting_unavailable`, or null | Set with status `evaluation_failed`. |
   | `roleFamily` | `senior_frontend`, `technical_lead`, `fullstack`, `product_engineering`, `people_management`, `other`, or null | People-management roles are never `technical_lead` (AC 4.12). |
@@ -405,7 +407,7 @@ Schemas and path constants live in `packages/contracts/src/discovery.ts`: `JOB_S
   - `postingText`: the stored posting text (untrusted; render as text, never HTML).
   - `employmentType`: `direct`, `employer_of_record`, `contract`, or null (AC 4.8).
   - `eligibility`: null until evaluated, else `{ arrangement: "remote"|"relocation"|"onsite", relocationCountry, rules, normalizedMonthlyMaxUsd, fxRateDate, evaluatedAt }`. `rules` is always five entries in the order location, sponsorship, pay, hours, industry: `{ rule, result: "met"|"unverified"|"violated"|"not_applicable", quote }`. `quote` null means "The posting doesn't say." Sponsorship on a remote posting is `not_applicable` with `quote: null` (`C-ELIG-1`). `normalizedMonthlyMaxUsd` is a 2-decimal string such as `"2000.27"` ("Normalized: USD 2,000.27 per month gross"), or null when pay is undisclosed or in a currency the rate table lacks. `fxRateDate` is the rate table's date for non-USD pay.
-  - `match`: null until evaluated, else `{ verdict: "strong"|"weak", weakReason: "unmet_mandatory"|"coverage_below_threshold"|"no_core_responsibilities"|null, coveredCount, totalCount, thresholdPercent, careerProfileVersion, coreResponsibilities, mandatoryPrerequisites, niceToHave }`. Each item is `{ text, factId, factText }`; `factId: null` is "Not covered". `thresholdPercent` is the threshold used for this evaluation (70 by default) for `C-MATCH-1` and `C-MATCH-4`. Coverage percent for `C-MATCH-2` is `floor(coveredCount * 100 / totalCount)`, computed by the dashboard for display only; the verdict is the backend's. `weakReason` picks `C-MATCH-3`, `C-MATCH-4` or `C-MATCH-5`.
+  - `match`: null until evaluated, else `{ verdict: "strong"|"weak", weakReason: "unmet_mandatory"|"coverage_below_threshold"|"no_core_responsibilities"|null, coveredCount, totalCount, thresholdPercent, careerProfileVersion, coreResponsibilities, mandatoryPrerequisites, niceToHave }`. Each item is `{ text, factId, factText }`; `factId: null` is "Not covered". `thresholdPercent` is the minimum core Match this stored decision used (v1.12.0: the Candidate's Job criteria, 70 by default) for `C-MATCH-1` and `C-MATCH-4`. Coverage percent for `C-MATCH-2` is `floor(coveredCount * 100 / totalCount)`, computed by the dashboard for display only; the verdict is the backend's. `weakReason` picks `C-MATCH-3`, `C-MATCH-4` or `C-MATCH-5`.
 - **Errors:** `401`, `404`.
 
 #### `POST /v1/job-postings/links`
@@ -423,12 +425,12 @@ Schemas and path constants live in `packages/contracts/src/discovery.ts`: `JOB_S
 - **Auth required:** yes (PUT needs `x-csrf-token`).
 - **GET:** `200`, `{ "hoursCutoff": "23:00", "hoursTimeZone": "Africa/Lagos" }`.
 - **PUT body:** the same shape, strict. `hoursCutoff` is `HH:MM` 24-hour; `hoursTimeZone` is an IANA zone. `200` with the stored values. Applies to evaluations after the change (AC 4.6).
-- **Errors:** `400 bad_request` (bad time, unknown zone, or any extra key such as `matchThreshold`: the Match threshold has no endpoint, AC 4.11), `401`, `403`.
+- **Errors:** `400 bad_request` (bad time, unknown zone, or any extra key such as `matchThreshold`; since v1.12.0 the minimum core Match is set through `PUT /v1/candidate-settings/job-criteria`), `401`, `403`.
 
 #### Backend-only behaviour (no endpoint)
 
 - **Scheduled discovery:** pg-boss queue `discovery.daily`, singleton policy, cron `0 8 * * *` in `Africa/Lagos`. Each run does nothing while the global pause is on or until the employer list is approved; otherwise it reads each listed employer board and each enabled, verified, available remote board at most once per Africa/Lagos day, with backoff on 429 and 5xx, and queues `evaluate.posting` for new postings.
-- **Match threshold:** `evaluation_setting.match_threshold`, default `0.700`. Change it in SQL (`update evaluation_setting set match_threshold = 0.6`); no code change, no endpoint, and posting text or model output cannot change it.
+- **Match threshold:** superseded in v1.12.0 (EPIC-0004). The minimum core Match is the Candidate's Job criteria (`GET`/`PUT /v1/candidate-settings/job-criteria`). `evaluation_setting.match_threshold` remains in the database for rollback only and is read by no code after migration 0011. Posting text and model output still cannot change the threshold.
 - **Pay:** monthly gross maximum in USD; yearly / 12, hourly x 40 x 52 / 12; non-USD at the fixed ECB rate table dated 2026-10-16 in `apps/api/src/discovery/fx-rates.ts`. Floor USD 2,000.00.
 
 ### Slice 4: Applications and Tailored Documents (v1.5.0)
@@ -678,3 +680,4 @@ This closes the two contract gaps in `design-spec.r1.md` F0: the start URL and h
 | v1.9.0 | 2026-10-20 | Slice 5 security repair. New error code `gate_passed` (409) on `POST /v1/applications/{id}/sample` after the gate (SEC-507, F-QA5B-01); exhaustive maps over `ApiErrorCode` must add it. No endpoint or field change. Behaviour without contract change: a Submission is Confirmed only on evidence from the page after the click that is on the application host, has no form or field error left, and was not on the page before the click; an application ID needs at least one digit (SEC-501, SEC-502). Only the worker runs crash recovery (SEC-508), and one browser session runs at a time (SEC-503). |
 | v1.10.0 | 2026-10-20 | Slice 6. Added `GET /v1/notifications/status` (`notificationStatusSchema`, `NOTIFICATION_STATUS_PATH`) for `C-NOTIFY-1`, closing the design-spec r4 contract gap for the latest notification failure. No error-code change; additive. Behaviour without contract change: marking an Uncertain Submission confirmed now queues the success email (E1 "Marked confirmed by you"); an Uncertain Submission never gets its own email. |
 | v1.11.0 | 2026-10-21 | Slice 7. Added `GET /v1/controls`, `PUT /v1/controls/global-pause`, `PUT /v1/controls/ceiling` (validation refusals are a `200` `result: "refused"` with the C-VAL-COST text), manual Outcomes (`GET`/`POST /v1/applications/{id}/outcomes`, `PATCH /v1/outcomes/{id}`) and deletion (`POST /v1/applications/delete-details`, `GET /v1/minimal-records`, `DELETE /v1/minimal-records/{id}`). Additive only, no exhaustive web map changes needed: optional `ApplicationSummary.detailsDeletedAt`, `FormAnswer.manualOnly`, `NotificationStatus.costPauseEmailFailedAt`; `ResumeDrafting.failureReason` gains `cost_paused`. No new `ApiErrorCode`. A pause during document generation returns the Application to `documents_ready` or `prepared` instead of a failure. |
+| v1.12.0 | 2026-10-21 | EPIC-0004 Job criteria. Added `GET`/`PUT /v1/candidate-settings/job-criteria` (`JOB_CRITERIA_PATH`, `jobCriteriaRequestSchema`, `jobCriteriaResponseSchema`) and optional `fieldErrors` on `bad_request` from that PUT. `skipReason` gains `technology_mismatch`. `JobPostingSummary.match` gains `thresholdPercent`; summaries gain `technologiesNotChecked`; the detail gains `technologies`; `JobPostingsResponse` gains `criteriaEmptyState`. Shared alias table and `normaliseTechnologyName` exported. No new `ApiErrorCode`. Full handoff: `epics/active/EPIC-0004-settings-job-criteria/api-contract.md`. |

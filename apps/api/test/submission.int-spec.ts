@@ -22,6 +22,7 @@ import { normaliseExistingApplicationUrls } from "../src/db/migrations/0008-subm
 import { SampleSubmissionRunner } from "../src/submission/sample-submission-runner.js"
 import { SubmissionRepository, COMPANY_LOCK_NAMESPACE, companyLockKey } from "../src/submission/submission.repository.js"
 import { SubmissionService } from "../src/submission/submission.service.js"
+import { JOB_CRITERIA_PATH } from "@eve/contracts"
 import { SpendLedger } from "../src/spend/spend-ledger.js"
 import { Browser } from "./support/browser.js"
 import { FakeAnthropic } from "./support/fake-anthropic.js"
@@ -1243,6 +1244,93 @@ describe("GET /v1/submissions list by submission state (no N+1 for the web)", ()
   })
 })
 
+describe("EPIC-0004 r5 (prd.r2 AC 4.6, 5.6, 5.8): a criteria save and the pre-submission status check", () => {
+  /** Stored evaluation of the queued Application's posting, as the evaluator leaves it after EPIC-0004. */
+  async function evaluated(applicationUrl: string, covered: number, technologies: { name: string; quote: string }[] | null) {
+    const posting = await database.db.selectFrom("job_posting").select("id").where("application_url", "=", applicationUrl).executeTakeFirstOrThrow()
+    await database.db
+      .updateTable("job_posting")
+      .set({ technologies: technologies === null ? null : JSON.stringify(technologies) })
+      .where("id", "=", posting.id)
+      .execute()
+    await database.db
+      .insertInto("match_evidence")
+      .values({ job_posting_id: posting.id, career_profile_version: 1, verdict: "strong", weak_reason: null, covered_count: covered, total_count: 10, threshold: "0.700", items: "[]", evaluated_at: new Date(), criteria_version: 1 })
+      .execute()
+    return posting.id
+  }
+  const stored = async (postingId: string) => ({
+    posting: await database.db.selectFrom("job_posting").select(["status", "skip_reason", "technologies", "evaluated_at"]).where("id", "=", postingId).executeTakeFirstOrThrow(),
+    evidence: await database.db.selectFrom("match_evidence").selectAll().where("job_posting_id", "=", postingId).executeTakeFirstOrThrow(),
+  })
+  const saveCriteria = (body: Record<string, unknown>) => candidate.put(JOB_CRITERIA_PATH).send({ minCoreMatchPercent: 70, frameworks: [], technologies: [], ...body }).expect(200)
+
+  beforeEach(async () => {
+    await database.db.deleteFrom("match_evidence").execute()
+    await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [], version: 1 }).execute()
+  })
+
+  // criteria-decision.feature r5 "A criteria save moves a queued Application's posting out of Ranked … with no model call"
+  it("saving 80 skips a queued 7 of 10 posting as weak_core_match; submission drops it, makes no model call and leaves the decision unchanged", async () => {
+    await passGate()
+    const application = await queued("Initech")
+    const postingId = await evaluated(application.url, 7, null)
+    await saveCriteria({ minCoreMatchPercent: 80 })
+    const afterSave = await stored(postingId)
+    expect(afterSave.posting).toMatchObject({ status: "skipped", skip_reason: "weak_core_match" })
+    anthropic.reset()
+    const aiCalls = () => database.db.selectFrom("ai_call").select(sql<number>`count(*)::int`.as("n")).executeTakeFirstOrThrow()
+    const aiCallsBefore = await aiCalls()
+
+    expect(await service().submit(application.id, "automatic")).toEqual({ result: "refused", refusal: "posting_closed" })
+    expect(await row(application.id)).toMatchObject({ submission_state: "not_submitted", submit_clicked_at: null })
+    expect(forms.opened).toBe(0)
+    expect(anthropic.requests).toHaveLength(0)
+    expect(await aiCalls()).toEqual(aiCallsBefore)
+    const events = await database.db.selectFrom("submission_event").select("kind").where("application_id", "=", application.id).execute()
+    expect(events.map((event) => event.kind)).toContain("queued_posting_dropped")
+    expect(await stored(postingId)).toEqual(afterSave)
+  })
+
+  // technology-extraction.feature r5 "A criteria save moves a queued Application's posting out of Ranked … with no model call"
+  it("saving React skips a queued Vue/Laravel posting as technology_mismatch; submission drops it with no model call and the technologies stay Vue and Laravel", async () => {
+    await passGate()
+    const application = await queued("Initech")
+    const technologies = [
+      { name: "Vue", quote: "We use Vue and Laravel." },
+      { name: "Laravel", quote: "We use Vue and Laravel." },
+    ]
+    const postingId = await evaluated(application.url, 8, technologies)
+    await saveCriteria({ frameworks: ["React"] })
+    expect((await stored(postingId)).posting).toMatchObject({ status: "skipped", skip_reason: "technology_mismatch" })
+    anthropic.reset()
+
+    expect(await service().submit(application.id, "automatic")).toEqual({ result: "refused", refusal: "posting_closed" })
+    expect((await row(application.id)).submission_state).toBe("not_submitted")
+    expect(forms.opened).toBe(0)
+    expect(anthropic.requests).toHaveLength(0)
+    expect((await stored(postingId)).posting.technologies).toEqual(technologies)
+  })
+
+  // re-decision-on-save.feature "A posting that becomes ranked follows the normal flow and daily cap"
+  it("a posting a save moves to Ranked is still held by the daily cap of 5", async () => {
+    await passGate()
+    for (let index = 0; index < 5; index += 1) expect(await service().submit((await queued(`Cap ${index}`)).id, "automatic")).toEqual({ result: "confirmed" })
+    const application = await queued("Initech")
+    const postingId = await evaluated(application.url, 6, null)
+    await database.db.updateTable("job_posting").set({ status: "skipped", skip_reason: "weak_core_match" }).where("id", "=", postingId).execute()
+    await database.db.updateTable("match_evidence").set({ verdict: "weak", weak_reason: "coverage_below_threshold" }).where("job_posting_id", "=", postingId).execute()
+    await saveCriteria({ minCoreMatchPercent: 60 })
+    expect((await stored(postingId)).posting.status).toBe("ranked")
+    const openedBefore = forms.opened
+
+    expect(await service().submit(application.id, "automatic")).toEqual({ result: "refused", refusal: "cap_reached" })
+    expect(forms.opened).toBe(openedBefore)
+    expect(await row(application.id)).toMatchObject({ submission_state: "queued", submit_clicked_at: null })
+    expect(submissionStatusSchema.parse((await candidate.get("/v1/submission/status").expect(200)).body)).toMatchObject({ todayCount: 5, queuedForTomorrow: 1 })
+  })
+})
+
 describe("Activation Gate samples: preparation, lists, summary (FE5-B1, activation-gate.feature AC 2.1)", () => {
   /** A ready Application whose posting is eligible with a strong Match (the sample criteria). */
   async function candidateApplication(company: string, options: { verdict?: "strong" | "weak"; eligible?: boolean; coverage?: number; unverified?: boolean } = {}) {
@@ -1251,7 +1339,7 @@ describe("Activation Gate samples: preparation, lists, summary (FE5-B1, activati
     const rules = [{ rule: "location", result: options.unverified ? "unverified" : "met", quote: null }]
     await database.db.insertInto("eligibility_result").values({ job_posting_id, arrangement: "remote", relocation_country: null, employment_type: "direct", rules: JSON.stringify(rules), eligible: options.eligible ?? true, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: new Date() }).execute()
     const strong = (options.verdict ?? "strong") === "strong"
-    await database.db.insertInto("match_evidence").values({ job_posting_id, career_profile_version: 1, verdict: strong ? "strong" : "weak", weak_reason: strong ? null : "coverage_below_threshold", covered_count: options.coverage ?? 8, total_count: 10, threshold: "0.700", items: "[]", evaluated_at: new Date() }).execute()
+    await database.db.insertInto("match_evidence").values({ job_posting_id, career_profile_version: 1, verdict: strong ? "strong" : "weak", weak_reason: strong ? null : "coverage_below_threshold", covered_count: options.coverage ?? 8, total_count: 10, threshold: "0.700", items: "[]", evaluated_at: new Date(), criteria_version: 1 }).execute()
     return application
   }
   const approveProfile = () =>

@@ -8,6 +8,7 @@ import {
   PostingStatusBadge,
   roleFamilyLabel,
   skipLine,
+  TechnologiesNotCheckedBadge,
   UnverifiedLabels,
   type JobPosting,
 } from "@/entities/job-posting"
@@ -159,17 +160,19 @@ function StatusCell({ posting }: { posting: JobPosting }) {
   const reason =
     posting.status === "evaluation_failed" && posting.evaluationFailure
       ? evaluationFailureLine[posting.evaluationFailure]
-      : skipLine(
-          posting.skipReason,
-          posting.skipDetail,
-          posting.applicationSystem
-        )
+      : skipLine(posting)
+  // Design-spec decision on PRD Open question 5: ranked rows only.
+  const notChecked = posting.status === "ranked" && posting.technologiesNotChecked
+  const hasBadges = posting.status !== "ranked" || posting.isManual || notChecked
   return (
     <div className="flex flex-col items-start gap-1">
-      <div className="flex flex-wrap gap-1">
-        <PostingStatusBadge posting={posting} />
-        {posting.isManual && <ManualApplicationBadge />}
-      </div>
+      {hasBadges && (
+        <div className="flex flex-wrap gap-1">
+          <PostingStatusBadge posting={posting} />
+          {posting.isManual && <ManualApplicationBadge />}
+          {notChecked && <TechnologiesNotCheckedBadge />}
+        </div>
+      )}
       {reason && (
         <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
           {reason}

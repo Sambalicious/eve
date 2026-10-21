@@ -1,0 +1,231 @@
+import { describe, expect, it } from "vitest"
+
+import { postingExtractionSchema } from "./posting-extraction.js"
+import { nameAppearsInQuote, verifyTechnologies } from "./technology-extraction.js"
+
+const BASE = {
+  workArrangement: "remote",
+  locationQuote: null,
+  relocationCountry: null,
+  relocationQuote: null,
+  sponsorshipQuote: null,
+  payQuote: null,
+  hoursQuote: null,
+  employerBusiness: null,
+  businessQuote: null,
+  employmentType: null,
+  coreResponsibilities: [],
+  mandatoryPrerequisites: [],
+  niceToHave: [],
+}
+
+/** What the tolerant schema hands verifyTechnologies for a raw model `technologies` value. */
+function parsed(technologies: unknown) {
+  const body = technologies === "omit" ? BASE : { ...BASE, technologies }
+  const result = postingExtractionSchema.safeParse(body)
+  if (!result.success) throw new Error("the extraction must still parse")
+  return result.data.technologies
+}
+
+const names = (result: ReturnType<typeof verifyTechnologies>) => result.technologies?.map((item) => item.name) ?? null
+
+describe("tolerant technologies field (AC 4.8)", () => {
+  it.each([["omit"], [null], ["React, TypeScript"], [{ name: "React" }], [3]])("%j parses as no technology data and the extraction succeeds", (value) => {
+    expect(verifyTechnologies(parsed(value), "anything").technologies).toBeNull()
+  })
+
+  it("a valid empty array is technology data with zero technologies", () => {
+    expect(verifyTechnologies(parsed([]), "We build in Vue.").technologies).toEqual([])
+  })
+
+  it("an array whose items are all dropped is technology data with zero technologies", () => {
+    const result = verifyTechnologies(parsed([{ name: "React", quote: "We build in React." }, { name: "", quote: "We build in Vue." }]), "We build in Vue.")
+    expect(result.technologies).toEqual([])
+    expect(result.droppedCount).toBe(2)
+  })
+})
+
+describe("item verification (AC 4.1, 4.2, 4.9)", () => {
+  const text = "You will build features in React and TypeScript on a Node.js backend."
+
+  it("keeps names the quote uses, each with its quote", () => {
+    const result = verifyTechnologies(parsed([{ name: "React", quote: text }, { name: "TypeScript", quote: text }, { name: "Node.js", quote: text }]), text)
+    expect(result.technologies).toEqual([
+      { name: "React", quote: text },
+      { name: "TypeScript", quote: text },
+      { name: "Node.js", quote: text },
+    ])
+  })
+
+  it("accepts the canonical name when the alias table maps it", () => {
+    const posting = "Our frontend is ReactJS with a Golang API."
+    const result = verifyTechnologies(parsed([{ name: "React", quote: "Our frontend is ReactJS" }, { name: "Go", quote: "a Golang API" }]), posting)
+    expect(names(result)).toEqual(["React", "Go"])
+  })
+
+  it("matches quotes with the same normalisation as other quotes", () => {
+    const posting = "Strong   experience with\nKubernetes  and Terraform."
+    expect(names(verifyTechnologies(parsed([{ name: "Kubernetes", quote: "Strong experience with Kubernetes and Terraform." }]), posting))).toEqual(["Kubernetes"])
+  })
+
+  it("keeps a verbatim name such as Phoenix", () => {
+    const posting = "Experience with Elixir and Phoenix is a plus."
+    expect(names(verifyTechnologies(parsed([{ name: "Phoenix", quote: posting }]), posting))).toEqual(["Phoenix"])
+  })
+
+  it("drops a technology whose quote is not in the posting", () => {
+    expect(names(verifyTechnologies(parsed([{ name: "React", quote: "We build in React." }]), "We build in Vue."))).toEqual([])
+  })
+
+  it.each([
+    ["Our UI is built with Preact.", "React"],
+    ["Legacy AngularJS app to maintain.", "Angular"],
+    ["Scripts in JavaScript run in browsers.", "Java"],
+    ["We deploy to Heroku.", "AWS"],
+    ["Mobile app written in React Native.", "React"],
+    ["Our stack is modern and fast.", "TypeScript"],
+  ])("drops %j when the model returns %j", (text, name) => {
+    expect(names(verifyTechnologies(parsed([{ name, quote: text }]), text))).toEqual([])
+  })
+
+  it.each([
+    ["R", "kept"],
+    ["Amazon Web Services Elastic Container Service for Kubernetes", "kept"],
+    ["Amazon Web Services Elastic Container Service for Kubernetes2", "dropped"],
+  ])("a name of %j is %s alone, and Vue is still kept", (name, result) => {
+    const posting = `We use ${name} and also Vue daily.`
+    const output = names(verifyTechnologies(parsed([{ name, quote: posting }, { name: "Vue", quote: posting }]), posting))
+    expect(output).toEqual(result === "kept" ? [name, "Vue"] : ["Vue"])
+  })
+
+  it.each([
+    [{ name: "", quote: "We use React and Vue." }],
+    [{ quote: "We use React and Vue." }],
+    [{ name: "React" }],
+    [{ name: 42, quote: "We use React and Vue." }],
+    [{ name: "React", quote: ["We use"] }],
+    [{ name: null, quote: "We use React and Vue." }],
+    ["React"],
+  ])("drops the malformed item %j alone", (bad) => {
+    const posting = "We use React and Vue."
+    expect(names(verifyTechnologies(parsed([bad, { name: "Vue", quote: posting }]), posting))).toEqual(["Vue"])
+  })
+
+  const many = (count: number) => Array.from({ length: count }, (_, i) => `Tool${i + 1}`)
+  const posting = (tools: string[]) => tools.map((tool) => `We use ${tool} here.`).join(" ")
+  const items = (tools: string[]) => tools.map((tool) => ({ name: tool, quote: `We use ${tool} here.` }))
+
+  it.each([
+    [1, 1, 1],
+    [39, 39, 39],
+    [40, 40, 40],
+    [45, 41, 40],
+    [60, 60, 40],
+  ])("posting names %i, model returns %i passing items: keeps the first %i in model order", (named, returned, stored) => {
+    const tools = many(named)
+    const result = verifyTechnologies(parsed(items(tools.slice(0, returned))), posting(tools))
+    expect(names(result)).toEqual(tools.slice(0, stored))
+  })
+
+  it("dropped items do not count toward the 40 kept", () => {
+    const tools = many(45)
+    const returned = items(tools).map((item, index) => (index === 2 || index === 9 ? { ...item, quote: "Not in the posting at all." } : item))
+    const result = verifyTechnologies(parsed(returned), posting(tools))
+    expect(names(result)).toEqual([...tools.slice(0, 2), ...tools.slice(3, 9), ...tools.slice(10, 42)])
+  })
+
+  it("a matching technology beyond the 40th passing item is discarded", () => {
+    const tools = [...many(40), "Elixir"]
+    expect(names(verifyTechnologies(parsed(items(tools)), posting(tools)))).not.toContain("Elixir")
+  })
+})
+
+// SEC-001 (security-review.md): the quote must sit in the posting on word boundaries, and the name is checked
+// against the posting's own whole tokens at that place, never against a model-cut fragment.
+describe("quotes anchored on word boundaries (SEC-001, AC 4.2)", () => {
+  const keep = (name: string, quote: string, posting: string) => names(verifyTechnologies(parsed([{ name, quote }]), posting))
+
+  it.each([
+    ["Java", "java", "Frontend role. Scripts in JavaScript run in browsers."],
+    ["Java", "Java", "We write JavaScript and TypeScript."],
+    ["Go", "go", "Good communication and trust in a nice team."],
+    ["Rust", "rust", "Good communication and trust in a nice team."],
+    ["C", "c", "Good communication and trust in a nice team."],
+    ["React", "react", "Our UI is built with Preact."],
+    ["React", "react", "We value reactive programming."],
+    ["React", "React", "Reactive streams power our backend."],
+    ["Go", "Go", "Strong Golang-adjacent tooling knowledge is a plus."],
+    ["Java", "java", "We use Java8 everywhere."],
+    ["C", "C", "Services in C# and .NET."],
+    ["C", "C", "Performance work in C++ is required."],
+    ["React", "React", "Mobile app written in React Native."],
+    ["Angular", "Angular", "Legacy AngularJS app to maintain."],
+    ["Java", "ava", "Frontend role. Java is used."],
+  ])("drops %j with quote %j on %j", (name, quote, posting) => {
+    expect(keep(name, quote, posting)).toEqual([])
+  })
+
+  it.each([
+    ["C#", "C#", "Services in C# and .NET."],
+    ["C#", "Services in C# and .NET", "Our Services in C# and .NET run on Azure."],
+    [".NET", ".NET", "Services in C# and .NET."],
+    ["C++", "C++", "Performance work in C++ is required."],
+    ["C++", "work in C++ is", "Performance work in C++ is required."],
+    ["Node.js", "Node.js", "A Node.js backend serves the API."],
+    ["Node", "Node", "A Node.js backend serves the API."],
+    ["Vue.js", "Vue.js", "The UI uses Vue.js 3."],
+    ["Vue", "Vue.js", "The UI uses Vue.js 3."],
+    ["Go", "Go", "Our services are written in Go."],
+    ["Go", "go", "Our services are written in Go."],
+    ["Java", "Java", "Backend in Java, frontend in JavaScript."],
+    ["React", "React/Redux", "Experience with React/Redux is required."],
+    ["React", "react", "We build in React."],
+    ["React Native", "React Native", "Mobile app written in React Native."],
+    ["C", "C", "Firmware in C and Rust."],
+  ])("keeps %j with quote %j on %j", (name, quote, posting) => {
+    expect(keep(name, quote, posting)).toEqual([name])
+  })
+
+  it("a quote that occurs once inside a word and once on boundaries is kept by the boundary occurrence", () => {
+    expect(keep("Java", "java", "JavaScript today; Java tomorrow.")).toEqual(["Java"])
+  })
+
+  it("a partial-word quote no longer ranks a JavaScript-only posting under the criterion Java", () => {
+    const result = verifyTechnologies(parsed([{ name: "Java", quote: "java" }]), "Frontend role. Scripts in JavaScript run in browsers.")
+    expect(result).toEqual({ technologies: [], droppedCount: 1 })
+  })
+})
+
+describe("quote length cap (SEC-004, AC 4.9)", () => {
+  it.each([
+    [600, ["React", "Vue"]],
+    [601, ["Vue"]],
+  ])("a %i-character quote: kept items are %j", (length, expected) => {
+    const prefix = "We build in React "
+    const long = `${prefix}${"x".repeat(length - prefix.length)}`
+    const posting = `${long} and also Vue daily.`
+    const result = verifyTechnologies(parsed([{ name: "React", quote: long }, { name: "Vue", quote: "also Vue daily" }]), posting)
+    expect(names(result)).toEqual(expected)
+  })
+})
+
+describe("nameAppearsInQuote (AC 4.2)", () => {
+  it.each([
+    ["React", "Experience with React/Redux"],
+    ["React Native", "Mobile app written in React Native."],
+    ["Node.js", "a Node.js backend"],
+    ["Tailwind", "styled with Tailwind CSS"],
+    ["GCP", "on Google Cloud Platform"],
+    ["C#", "Services in C# and .NET"],
+  ])("%j is in %j", (name, quote) => {
+    expect(nameAppearsInQuote(name, quote)).toBe(true)
+  })
+
+  it.each([
+    ["C", "Services in C# and .NET"],
+    ["Java", "JavaScript everywhere"],
+    ["Go", "on Google Cloud"],
+  ])("%j is not in %j", (name, quote) => {
+    expect(nameAppearsInQuote(name, quote)).toBe(false)
+  })
+})

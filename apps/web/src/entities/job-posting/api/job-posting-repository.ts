@@ -14,7 +14,11 @@ import type { JobPosting, JobPostingDetail, JobPostingList, PostingsTab } from "
 export async function fetchJobPostings(tab: PostingsTab): Promise<JobPostingList> {
   const response = await apiRequest(`${JOB_POSTINGS_PATH}?tab=${tab}`)
   const body = jobPostingsResponseSchema.parse(await response.json())
-  return { postings: body.postings.map(toJobPosting), waitingToBeCheckedCount: body.waitingToBeCheckedCount }
+  return {
+    postings: body.postings.map(toJobPosting),
+    waitingToBeCheckedCount: body.waitingToBeCheckedCount,
+    criteriaEmptyState: body.criteriaEmptyState,
+  }
 }
 
 export async function fetchJobPosting(id: string): Promise<JobPostingDetail> {
@@ -50,7 +54,12 @@ function toJobPosting(body: JobPostingSummary): JobPosting {
     roleFamily: body.roleFamily,
     rank: body.rank,
     unverifiedLabels: [...body.unverifiedLabels],
-    coverage: body.match && { covered: body.match.coveredCount, total: body.match.totalCount },
+    coverage: body.match && {
+      covered: body.match.coveredCount,
+      total: body.match.totalCount,
+      thresholdPercent: body.match.thresholdPercent,
+    },
+    technologiesNotChecked: body.technologiesNotChecked,
     discoveredAt: body.discoveredAt,
   }
 }
@@ -60,6 +69,7 @@ function toJobPostingDetail(body: JobPostingDetailBody): JobPostingDetail {
   return {
     ...toJobPosting(body),
     postingText: body.postingText,
+    technologies: body.technologies && body.technologies.map((t) => ({ name: t.name, quote: t.quote, inCriteria: t.inCriteria })),
     employmentType: body.employmentType,
     eligibility: eligibility && {
       arrangement: eligibility.arrangement,

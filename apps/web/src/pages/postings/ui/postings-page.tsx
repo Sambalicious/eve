@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { BriefcaseBusiness, Clock } from "lucide-react"
+import { BriefcaseBusiness, Clock, ListChecks } from "lucide-react"
 import { Link, useSearchParams } from "react-router-dom"
 
 import { AppShell } from "@/components/app-shell"
@@ -112,12 +112,31 @@ function TabBody({
       )}
       {data.postings.length > 0 ? (
         <PostingList postings={data.postings} showRank={tab === "ranked"} />
+      ) : tab === "ranked" && data.criteriaEmptyState ? (
+        <CriteriaEmptyState />
       ) : isFirstRun || tab !== "ranked" ? (
         <EmptyState first />
       ) : (
         <EmptyState first={false} />
       )}
     </div>
+  )
+}
+
+/** AC 6.3: Ranked is empty because of the saved Job criteria (C-JC-EMPTY-*). Outline action: "Check link" stays the page's only primary. */
+function CriteriaEmptyState() {
+  const copy = jobPostingCopy.criteria
+  return (
+    <QuietEmpty
+      icon={<ListChecks />}
+      title={copy.emptyTitle}
+      description={copy.emptyBody}
+      action={
+        <ButtonLink to={copy.settingsHref} variant="outline">
+          {copy.change}
+        </ButtonLink>
+      }
+    />
   )
 }
 

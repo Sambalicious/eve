@@ -2,6 +2,7 @@ import {
   apiErrorResponseSchema,
   CSRF_HEADER,
   type ApiErrorCode,
+  type FieldError,
   type ResumeRefusalReason,
 } from "@eve/contracts"
 
@@ -14,13 +15,22 @@ export class ApiError extends Error {
   readonly status: number
   readonly code: ApiErrorCode | null
   readonly reason: ResumeRefusalReason | null
+  /** v1.12.0: field-level problems, sent only on `bad_request` from the Job criteria PUT; empty otherwise. */
+  readonly fieldErrors: readonly FieldError[]
 
-  constructor(status: number, code: ApiErrorCode | null, message: string, reason: ResumeRefusalReason | null = null) {
+  constructor(
+    status: number,
+    code: ApiErrorCode | null,
+    message: string,
+    reason: ResumeRefusalReason | null = null,
+    fieldErrors: readonly FieldError[] = []
+  ) {
     super(message)
     this.name = "ApiError"
     this.status = status
     this.code = code
     this.reason = reason
+    this.fieldErrors = fieldErrors
   }
 }
 
@@ -87,6 +97,6 @@ async function toApiError(response: Response): Promise<ApiError> {
   if (!envelope.success) {
     return new ApiError(response.status, null, `HTTP ${response.status}`)
   }
-  const { code, message, reason } = envelope.data.error
-  return new ApiError(response.status, code, message, reason ?? null)
+  const { code, message, reason, fieldErrors } = envelope.data.error
+  return new ApiError(response.status, code, message, reason ?? null, fieldErrors ?? [])
 }
