@@ -746,7 +746,12 @@ html.motion-ok.motion-ready [data-reveal]:not([data-revealed]) .reveal-item {
 }
 
 /* ── Request access dialog (design-spec r2 S2 motion) ─────────── */
+/* Every state composes its scale with the same translate, so only scale and
+   opacity animate. The body scrolls inside the capped panel (overlay-body). */
 .request-dialog {
+  max-height: calc(100dvh - 32px);
+  overflow: hidden;
+  transform: translate(-50%, -50%) scale(1);
   transition:
     opacity var(--duration-dialog-in) var(--ease-standard),
     transform var(--duration-dialog-in) var(--ease-standard);
@@ -774,7 +779,7 @@ html.motion-ok.motion-ready [data-reveal]:not([data-revealed]) .reveal-item {
 @media (max-width: 639px) {
   .request-dialog {
     top: max(16px, env(safe-area-inset-top));
-    transform: translate(-50%, 0);
+    transform: translate(-50%, 0) scale(1);
   }
   .request-dialog[data-starting-style] {
     transform: translate(-50%, 0) scale(0.97);
@@ -788,6 +793,12 @@ html.motion-ok.motion-ready [data-reveal]:not([data-revealed]) .reveal-item {
     top: 8px;
     transform: translate(-50%, 0);
     max-height: calc(100dvh - 16px);
+  }
+  .request-dialog[data-starting-style] {
+    transform: translate(-50%, 0) scale(0.97);
+  }
+  .request-dialog[data-ending-style] {
+    transform: translate(-50%, 0) scale(0.98);
   }
 }
 .request-swap {

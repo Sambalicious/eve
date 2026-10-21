@@ -72,7 +72,7 @@ export function RequestAccess() {
           initialFocus={panelRef}
           tabIndex={-1}
           aria-modal="true"
-          className="request-dialog fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-32px)] w-[min(440px,calc(100%-32px))] flex-col rounded-2xl bg-popover text-sm text-popover-foreground shadow-overlay ring-1 ring-border outline-none"
+          className="request-dialog fixed top-1/2 left-1/2 z-50 flex w-[min(440px,calc(100%-32px))] flex-col rounded-2xl bg-popover text-sm text-popover-foreground shadow-overlay ring-1 ring-border outline-none"
         >
           <OverlayHeader title={c.title} closeLabel={c.closeLabel} closePlacement="end">
             {chunk.status === "ready" ? (
