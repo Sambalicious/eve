@@ -5,6 +5,7 @@ import {
   JOB_POSTINGS_PATH,
   JOB_SOURCES_PATH,
   jobPostingDetailSchema,
+  jobPostingsQuerySchema,
   jobPostingsResponseSchema,
   jobSourcesResponseSchema,
   pasteJobLinkRequestSchema,
@@ -184,6 +185,8 @@ export function createDiscoveryApi(initial: Partial<DiscoveryState> = {}) {
     ...initial,
   }
   const requests: { method: string; path: string; body: unknown }[] = []
+  /** Every `GET /v1/job-postings` query string, in order (`tab=all&cursor=…`). */
+  const listRequests: URLSearchParams[] = []
   const respond = <T,>(schema: { parse: (input: unknown) => T }, body: T, status = 200) =>
     HttpResponse.json(schema.parse(body) as JsonBodyType, { status })
   const csrfRefused = (request: Request) => request.headers.get(CSRF_HEADER) !== TEST_CSRF_TOKEN
@@ -199,11 +202,33 @@ export function createDiscoveryApi(initial: Partial<DiscoveryState> = {}) {
 
   const handlers = [
     http.get(JOB_POSTINGS_PATH, ({ request }) => {
-      const tab = new URL(request.url).searchParams.get("tab") ?? "all"
-      if (!["ranked", "skipped", "all"].includes(tab)) return apiErrorResponse("bad_request")
+      const search = new URL(request.url).searchParams
+      listRequests.push(search)
+      const keys = [...search.keys()]
+      if (new Set(keys).size !== keys.length) return apiErrorResponse("bad_request")
+      const parsed = jobPostingsQuerySchema.safeParse(Object.fromEntries(search))
+      if (!parsed.success) return apiErrorResponse("bad_request")
+      const { tab, limit, families, keyword, cursor } = parsed.data
+      // The view a cursor belongs to: tab and normalised filter, as the API binds it (v1.12.0).
+      const view = JSON.stringify([tab, families, keyword === null ? "" : fold(keyword)])
+      let offset = 0
+      if (cursor !== null) {
+        const decoded = readCursor(cursor)
+        if (!decoded || decoded.view !== view) return apiErrorResponse("bad_request")
+        offset = decoded.offset
+      }
+      const matching = byTab(tab).filter(
+        (p) =>
+          (families.length === 0 || (p.roleFamily !== null && families.includes(p.roleFamily))) &&
+          (keyword === null || (p.title !== null && fold(p.title).includes(fold(keyword))))
+      )
+      const page = matching.slice(offset, offset + limit)
+      const next = offset + limit < matching.length ? writeCursor({ view, offset: offset + limit }) : null
       return respond(jobPostingsResponseSchema, {
-        postings: byTab(tab).map(summaryOf),
+        postings: page.map(summaryOf),
         waitingToBeCheckedCount: state.waitingToBeCheckedCount,
+        nextCursor: next,
+        totalCount: matching.length,
       })
     }),
     http.get(`${JOB_POSTINGS_PATH}/:id`, ({ params }) => {
@@ -273,10 +298,31 @@ export function createDiscoveryApi(initial: Partial<DiscoveryState> = {}) {
     }
   }
 
-  return { state, requests, handlers }
+  return { state, requests, listRequests, handlers }
 }
 
 export type DiscoveryApi = ReturnType<typeof createDiscoveryApi>
+
+/** Case-, accent- and whitespace-insensitive, like the API's title fold. */
+function fold(text: string): string {
+  return text.normalize("NFKD").replace(/\p{M}/gu, "").replace(/\s+/g, " ").toLowerCase()
+}
+
+/** The fake's cursor: opaque to the client, an offset bound to one view. */
+function writeCursor(value: { view: string; offset: number }): string {
+  return btoa(JSON.stringify(value))
+}
+
+function readCursor(cursor: string): { view: string; offset: number } | null {
+  try {
+    const value: unknown = JSON.parse(atob(cursor))
+    if (typeof value !== "object" || value === null) return null
+    const { view, offset } = value as Record<string, unknown>
+    return typeof view === "string" && typeof offset === "number" ? { view, offset } : null
+  } catch {
+    return null
+  }
+}
 
 /** Read-only defaults: no postings, the draft list. Keeps unrelated tests off unhandled requests. */
 export const freshDiscoveryHandlers = createDiscoveryApi().handlers.filter((_, i) => i === 0 || i === 3)

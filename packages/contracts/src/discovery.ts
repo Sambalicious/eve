@@ -110,14 +110,24 @@ export const evaluationFailureSchema = z.enum([
   "posting_unavailable",
 ])
 
+/**
+ * Role families in display order (PRD slice 8, 8R.7): Role Preference tiers
+ * first, then the last tier. v1.12.0 adds `backend`, `mobile` and
+ * `devops_platform`, which rank in the last tier with `people_management` and
+ * `other`.
+ */
 export const roleFamilySchema = z.enum([
   "senior_frontend",
   "technical_lead",
   "fullstack",
   "product_engineering",
+  "backend",
+  "mobile",
+  "devops_platform",
   "people_management",
   "other",
 ])
+export type RoleFamilyValue = z.infer<typeof roleFamilySchema>
 
 export const employmentTypeSchema = z.enum(["direct", "employer_of_record", "contract"])
 
@@ -156,13 +166,118 @@ export const jobPostingSummarySchema = z
 export type JobPostingSummary = z.infer<typeof jobPostingSummarySchema>
 
 export const jobPostingsResponseSchema = z
-  .object({ postings: z.array(jobPostingSummarySchema), waitingToBeCheckedCount: z.int().nonnegative() })
+  .object({
+    postings: z.array(jobPostingSummarySchema),
+    /** Every `waiting_to_be_checked` posting; ignores the tab, the Posting filter and the cursor (8P.11). */
+    waitingToBeCheckedCount: z.int().nonnegative(),
+    /** v1.12.0: opaque; pass it back as `cursor` with the same tab and filter. Null on the last page. */
+    nextCursor: z.string().min(1).nullable(),
+    /** v1.12.0: exact number of postings matching the tab and the Posting filter when this page was served. */
+    totalCount: z.int().nonnegative(),
+  })
   .strict()
 export type JobPostingsResponse = z.infer<typeof jobPostingsResponseSchema>
 
+/** v1.12.0 (slice 8): page size bounds and the longest cursor or keyword the API accepts. */
+export const JOB_POSTINGS_DEFAULT_LIMIT = 25
+export const JOB_POSTINGS_MAX_LIMIT = 100
+export const JOB_POSTINGS_CURSOR_MAX_LENGTH = 1024
+export const POSTING_KEYWORD_MAX_LENGTH = 100
+
+export const postingsTabSchema = z.enum(["ranked", "skipped", "all"])
+export type PostingsTabValue = z.infer<typeof postingsTabSchema>
+
+/** Canonical positive integer text only: "25" yes; "025", "25.0", "1e2", "+5" no (8P.1). */
+const limitSchema = z
+  .string()
+  .regex(/^[1-9]\d{0,2}$/)
+  .transform(Number)
+  .pipe(z.int().min(1).max(JOB_POSTINGS_MAX_LIMIT))
+
+/**
+ * Comma-separated role family keys, sent once (`families=backend,mobile`).
+ * Exact keys only; an empty item is refused; a repeated key counts once. The
+ * parsed value is deduplicated and in display order, so `mobile,backend` and
+ * `backend,mobile,backend` are the same filter. Empty means no family filter.
+ */
+const familiesSchema = z.string().transform((value, ctx) => {
+  if (value === "") return []
+  const keys = value.split(",")
+  const families = new Set<RoleFamilyValue>()
+  for (const key of keys) {
+    const parsed = roleFamilySchema.safeParse(key)
+    if (!parsed.success) {
+      ctx.addIssue({ code: "custom", message: "unknown role family" })
+      return z.NEVER
+    }
+    families.add(parsed.data)
+  }
+  return roleFamilySchema.options.filter((family) => families.has(family))
+})
+
+/**
+ * v1.12.1 (F-QA8-01): C0 control characters other than whitespace (U+0000 to
+ * U+0008, U+000E to U+001F) and DEL (U+007F). Tab, line feed, vertical tab,
+ * form feed and carriage return are whitespace: trimmed at the ends and folded
+ * to one space inside, like any other whitespace.
+ */
+function hasNonWhitespaceControl(value: string): boolean {
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index)
+    if (code <= 0x08 || (code >= 0x0e && code <= 0x1f) || code === 0x7f) return true
+  }
+  return false
+}
+
+/**
+ * A title keyword (8F.4): trimmed; at most 100 UTF-16 code units after
+ * trimming; no non-whitespace control character (v1.12.1). Parses to the
+ * trimmed string, which may be empty (no keyword).
+ */
+export const postingKeywordSchema = z
+  .string()
+  .refine((value) => !hasNonWhitespaceControl(value))
+  .transform((value) => value.trim())
+  // `.length` (UTF-16 code units), the unit the browser's maxlength counts; zod's max counts differently.
+  .refine((value) => value.length <= POSTING_KEYWORD_MAX_LENGTH)
+
+/** Blank means no keyword. */
+const keywordSchema = postingKeywordSchema.transform((value) => (value === "" ? null : value))
+
+/**
+ * Query of `GET /v1/job-postings`. Strict: unknown parameters are refused,
+ * and every parameter is sent at most once (a repeated parameter is a 400).
+ */
 export const jobPostingsQuerySchema = z
-  .object({ tab: z.enum(["ranked", "skipped", "all"]).default("all") })
+  .object({
+    tab: postingsTabSchema.default("all"),
+    limit: limitSchema.default(JOB_POSTINGS_DEFAULT_LIMIT),
+    families: familiesSchema.default([]),
+    keyword: keywordSchema.default(null),
+    cursor: z.string().min(1).max(JOB_POSTINGS_CURSOR_MAX_LENGTH).nullable().default(null),
+  })
   .strict()
+export type JobPostingsQuery = z.infer<typeof jobPostingsQuerySchema>
+
+/**
+ * Builds a list URL in the order tab, families, keyword, limit, cursor. Leaves
+ * out an empty family list, a blank keyword, the default limit and a null cursor.
+ */
+export function jobPostingsPath(query: {
+  tab: PostingsTabValue
+  families?: readonly RoleFamilyValue[]
+  keyword?: string | null
+  limit?: number
+  cursor?: string | null
+}): string {
+  const params = new URLSearchParams({ tab: query.tab })
+  if (query.families && query.families.length > 0) params.set("families", query.families.join(","))
+  const keyword = query.keyword?.trim() ?? ""
+  if (keyword !== "") params.set("keyword", keyword)
+  if (query.limit !== undefined && query.limit !== JOB_POSTINGS_DEFAULT_LIMIT) params.set("limit", String(query.limit))
+  if (query.cursor) params.set("cursor", query.cursor)
+  return `${JOB_POSTINGS_PATH}?${params.toString()}`
+}
 
 export const eligibilityRuleSchema = z
   .object({

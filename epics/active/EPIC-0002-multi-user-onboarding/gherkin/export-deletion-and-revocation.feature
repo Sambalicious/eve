@@ -1,5 +1,7 @@
-# Source: EPIC-0002 prd.md — User stories 1, 9 and 10; Acceptance criteria 12.1–12.6 (with 2.2, 2.3, 2.8, 3.2, 7.4, 7.5, 7.7, 9.1)
-# AC IDs are <section>.<position> in the PRD's acceptance criteria (12.3 = third bullet of section 12).
+# Revision r2 (2026-10-21)
+# Source: EPIC-0002 prd.r2.md — User stories 1, 9 and 10; Acceptance criteria 12.1–12.11 (with 2.3, 2.5, 2.8,
+#   2.11–2.13, 3.2, 7.4, 7.5, 7.8, 9.3)
+# AC IDs are <section>.<position> in prd.r2.md's acceptance criteria (12.3 = third bullet of section 12).
 # Personas:
 #   Operator: Ada Okafor, Google sub "google-sub-ada-0001", verified email "ada.okafor@gmail.com".
 #   Invitee:  Kofi Mensah, Google sub "google-sub-kofi-0101", verified email "kofi.mensah@gmail.com".
@@ -7,9 +9,16 @@
 # Scenarios assert the refusal, the named reason and unchanged state, not full message strings (GAP-D1).
 # r1: prd.r1.md AC 2 (D3 restore, queued email discard), AC 12 (X1 deletion job, export layout,
 #     anonymised audit and spend, requisition records removed), A1 (running AI requests finish) and
-#     architecture.r1.md deletion and export sections. D1 build order: EPIC-0001 slices run 7, 5, 6.
-# Submission and queued submission jobs are EPIC-0001 slice 5; the deletion confirmation email uses
-# slice 6; spend entries come from slice 7. Scenarios needing them carry @depends-on-epic-0001-slice-N.
+#     architecture.r1.md deletion and export sections.
+# r2 (AC 12.7): export and deletion cover the built slice 5 and slice 6 data. Submission state, evidence and
+#   Blocked reason are exported with each Application; evidence files go in the ZIP only if prd.r2 Open
+#   question 5 chooses persistent storage (otherwise names only); outbox rows are deleted
+#   and never exported. Export, deletion and the end-to-end check are EPIC-0002 slice G.
+# Slice tags name the slice whose per-Candidate behaviour a scenario needs: @slice-D spend entries (EPIC-0001
+#   slice 7, built per Candidate), @slice-E submission jobs, @slice-F the deletion confirmation email.
+# r2 alignment (architecture.r2.md): the deletion confirmation (E8) ships in slice G. It does not use the
+#   outbox; the deletion job sends it after taking a band 1 slot from slice F's cap, so it needs slice F
+#   and keeps @slice-F. Revocation and deletion mark the Candidate's unsent outbox rows "discarded".
 
 Feature: Data export, account deletion and revocation
   As a Candidate
@@ -50,7 +59,7 @@ Feature: Data export, account deletion and revocation
       | Match evidence          |
       | Outcome                 |
 
-  @happy @ac-12.1 @r1
+  @happy @ac-12.1 @ac-12.8 @r1
   Scenario Outline: The export holds one JSON file per additional area
     Given Kofi is signed in to the dashboard
     When Kofi requests a data export
@@ -66,7 +75,7 @@ Feature: Data export, account deletion and revocation
       | preferences versions        |
       | audit entries about Kofi    |
 
-  @happy @ac-12.1 @r1
+  @happy @ac-12.1 @ac-12.8 @r1
   Scenario: The export ZIP includes a README.txt naming each file
     Given Kofi is signed in to the dashboard
     When Kofi requests a data export
@@ -82,7 +91,7 @@ Feature: Data export, account deletion and revocation
     Then the ZIP contains "kofi-mensah-resume.pdf" with SHA-256 "4b1e9c7a2d5f8e0b3c6a9d2f5e8b1c4a7d0e3f6b9c2a5d8e1f4b7c0a3d6e9f2b"
     And the ZIP contains all 14 Tailored Document files with their recorded SHA-256 values
 
-  @happy @ac-12.1 @ac-6.1
+  @happy @ac-6.1 @ac-12.1
   Scenario: The export contains no other Candidate's data
     Given Wanjiru has Approved Answer "notice period" set to "Four weeks, negotiable" and the resume "wanjiru-kamau-resume.pdf"
     And Ada has the Application for requisition "R-1042" at "Acme Payments"
@@ -105,6 +114,70 @@ Feature: Data export, account deletion and revocation
     Then the new ZIP contains Career Profile version 3
     And the export from "2026-11-03T09:00:00Z" contains versions 1 and 2 only
 
+  @happy @ac-12.7 @r2
+  Scenario Outline: Each exported Application carries its built submission fields
+    Given Kofi's Application for requisition "<requisition>" has submission state "<state>"
+    And Kofi is signed in to the dashboard
+    When Kofi requests a data export and opens "export.json" in the ZIP
+    Then that Application's entry holds its submission state "<state>", submission kind, attempt number and evidence
+    And it holds its Blocked reason and detail when it has one
+
+    Examples:
+      | requisition | state     |
+      | BE-771      | confirmed |
+      | BE-802      | blocked   |
+      | BE-805      | uncertain |
+      | BE-810      | manual    |
+
+  # (r2) Pending prd.r2 Open question 5 (names-only evidence export, or persistent evidence storage). Blocking for slice G only.
+  @happy @ac-12.7 @r2 @pending-evidence-decision
+  Scenario: The export ZIP holds every submission evidence file unchanged
+    Given Kofi's submission attempts recorded 4 evidence files with recorded SHA-256 values
+    And Kofi is signed in to the dashboard
+    When Kofi requests a data export
+    Then the ZIP holds all 4 evidence files
+    And each has its recorded SHA-256
+
+  @sad @ac-12.7 @r2
+  Scenario: Outbox rows are never exported
+    Given Kofi has 3 notification outbox rows of kinds "confirmed", "blocked" and "daily_summary"
+    And Kofi is signed in to the dashboard
+    When Kofi requests a data export
+    Then no file in the ZIP holds an outbox row, its status, attempts or last error
+    And "README.txt" names no outbox file
+
+  @happy @ac-12.7 @r2
+  Scenario Outline: Deletion removes the built slice 5 and slice 6 records
+    Given Kofi has at least one "<record kind>" record
+    And Kofi has deleted his account
+    When the deletion completes
+    Then no "<record kind>" record owned by Kofi exists
+
+    Examples:
+      | record kind               |
+      | submission event          |
+      # (r2) Pending prd.r2 Open question 5: under names-only storage this row means the evidence names.
+      | submission evidence file  |
+      | application form read     |
+      | per-day cap count         |
+      | notification outbox row   |
+      | automatic submission switch |
+
+  @sad @ac-12.7 @ac-6.6 @r2
+  Scenario: Deleting an invitee leaves the Operator's built submission and outbox records untouched
+    Given Ada has 4 submission events, 2 per-day cap counts and 3 outbox rows
+    When Kofi's deletion completes
+    Then Ada still has 4 submission events, 2 per-day cap counts and 3 outbox rows
+
+  # (r2) Pending prd.r2 Open question 5. Holds under either answer; README wording follows the decision.
+  @empty-state @ac-12.7 @r2 @pending-evidence-decision
+  Scenario: An export for a Candidate with no submissions holds no evidence files
+    Given Wanjiru has finished onboarding and has no Application with a submission attempt
+    And Wanjiru is signed in to the dashboard
+    When Wanjiru requests a data export
+    Then the ZIP holds no evidence file
+    And "README.txt" lists the evidence area as empty
+
   # ── Deletion: happy path ────────────────────────────────────
 
   @happy @ac-12.2
@@ -114,7 +187,7 @@ Feature: Data export, account deletion and revocation
     Then Kofi's account deletion starts
     And Kofi is signed out
 
-  @happy @ac-12.2
+  @happy @ac-12.2 @ac-12.6
   Scenario Outline: Deletion removes every row Kofi owns
     Given Kofi has deleted his account
     When the deletion completes
@@ -151,14 +224,14 @@ Feature: Data export, account deletion and revocation
       | minimal requisition record   |
       | queued email                 |
 
-  @happy @ac-12.2 @ac-6.4
+  @happy @ac-6.4 @ac-12.2
   Scenario: Deletion removes every stored file Kofi owns
     Given Kofi has deleted his account
     When the deletion completes
     Then Kofi's per-Candidate storage location holds no files
     And "kofi-mensah-resume.pdf" and Kofi's 14 Tailored Document files cannot be read from the server's live storage
 
-  @happy @ac-12.2 @depends-on-epic-0001-slice-7
+  @happy @ac-12.2 @ac-12.6 @slice-D
   Scenario: Spend entries are kept with the Candidate ID replaced by "deleted"
     Given Kofi's spend entries for November 2026 total USD 3.40
     And the month's total spend across all entries is USD 21.75
@@ -167,7 +240,7 @@ Feature: Data export, account deletion and revocation
     And the month's total spend is still USD 21.75
     And no spend entry carries Kofi's Candidate ID
 
-  @happy @ac-12.2 @ac-2.3
+  @happy @ac-2.5 @ac-12.2
   Scenario: Deletion frees the seat
     Given the seat limit is 5
     And Ada, Kofi, Wanjiru and 2 pending invites use 5 seats
@@ -175,7 +248,7 @@ Feature: Data export, account deletion and revocation
     Then 4 seats are in use
     And Ada can create an invite for "amara.obi@gmail.com"
 
-  @happy @ac-12.2 @ac-7.5 @r1
+  @happy @ac-7.5 @ac-12.2 @ac-12.6 @r1
   Scenario: Audit entries about the deleted Candidate are kept anonymised
     Given the audit log holds 4 entries about Kofi, including Ada's ceiling change from USD 5.00 to USD 8.00
     When Kofi's deletion completes
@@ -183,13 +256,13 @@ Feature: Data export, account deletion and revocation
     And their values are limited to Operator console fields
     And no audit entry carries Kofi's Candidate ID or email
 
-  @happy @ac-12.2 @r1
+  @happy @ac-12.2 @ac-12.6 @r1
   Scenario: No row anywhere holds the deleted Candidate's ID or email after deletion
     When Kofi's deletion job finishes and the confirmation email is sent
     Then no database row contains Kofi's Candidate ID or "kofi.mensah@gmail.com"
     And the only traces are spend and audit rows marked "deleted"
 
-  @happy @ac-12.3 @depends-on-epic-0001-slice-6 @r1
+  @happy @ac-12.3 @ac-12.4 @slice-F @r1
   Scenario: Deletion completes within 1 hour and sends one band 1 confirmation email
     Given Kofi confirmed deletion at "2026-11-03T09:00:00Z"
     When the deletion runs
@@ -198,19 +271,19 @@ Feature: Data export, account deletion and revocation
     And the email says Kofi deleted the account
     And the email names no company, role, requisition or Career Profile content
 
-  @happy @ac-12.3 @r1
+  @happy @ac-12.3 @ac-12.4 @r1
   Scenario: The deletion job record holds only the address, request time and job ID
     When Kofi confirms deletion at "2026-11-03T09:00:00Z"
     Then a deletion job record holds "kofi.mensah@gmail.com", the request time "2026-11-03T09:00:00Z" and a job ID
     And the deletion job record holds no Candidate ID and no other Candidate data
 
-  @happy @ac-12.3 @depends-on-epic-0001-slice-6 @r1
+  @happy @ac-12.3 @ac-12.4 @slice-F @r1
   Scenario: The deletion job erases the address once the confirmation is sent
     Given Kofi's deletion job record holds "kofi.mensah@gmail.com"
     When Kofi's data is removed and the confirmation email is sent
     Then the deletion job record no longer holds "kofi.mensah@gmail.com"
 
-  @happy @ac-12.3 @ac-3.2 @ac-7.7
+  @happy @ac-3.2 @ac-7.8 @ac-12.4
   Scenario Outline: The 30-day backup retention is disclosed before deletion
     Given Kofi is signed in to the dashboard
     When Kofi opens "<place>"
@@ -222,14 +295,14 @@ Feature: Data export, account deletion and revocation
       | the Privacy page                   |
       | the account deletion confirmation  |
 
-  @happy @ac-12.3
+  @happy @ac-12.4
   Scenario: Deleted data leaves off-box backups once they age out
     Given Kofi's deletion completed on "2026-11-03"
     And off-box backups taken on or before "2026-11-03" contain Kofi's data
     When the backup retention job runs on "2026-12-04"
     Then no off-box backup contains Kofi's data
 
-  @happy @ac-12.4 @ac-7.4 @r1
+  @happy @ac-7.4 @ac-12.5 @ac-12.9 @r1
   Scenario: The Operator deletes a revoked Candidate's data by typing that Candidate's email
     Given Ada has revoked Kofi's access
     And Ada is signed in to the Operator console
@@ -238,28 +311,28 @@ Feature: Data export, account deletion and revocation
     And no row or file owned by Kofi exists
     And Kofi's spend entries remain with the Candidate ID "deleted"
 
-  @happy @ac-12.4 @depends-on-epic-0001-slice-6 @r1
+  @happy @ac-12.5 @ac-12.9 @slice-F @r1
   Scenario: A Candidate deleted by the Operator receives the confirmation saying the Operator deleted it
     Given Ada has revoked Kofi's access
     When Ada deletes Kofi's data and the deletion completes
     Then exactly one band 1 deletion confirmation email is sent to "kofi.mensah@gmail.com"
     And the email says the Operator deleted the account
 
-  @validation @ac-12.4 @r1
+  @validation @ac-12.5 @ac-12.9 @r1
   Scenario: The Operator's deletion is refused when the typed email is not the revoked Candidate's
     Given Ada has revoked Kofi's access
     When Ada deletes Kofi's data and types "ada.okafor@gmail.com" to confirm
     Then the deletion is refused with a message saying the email does not match
     And Kofi's data still exists
 
-  @happy @ac-12.4 @ac-7.5
+  @happy @ac-7.5 @ac-12.9
   Scenario: The Operator's deletion of a Candidate is written to the audit log
     Given Ada has revoked Kofi's access
     When Ada deletes Kofi's data
     Then the audit log records the action "delete Candidate data", Kofi's Candidate ID and the time
     And the audit entry contains no career data
 
-  @happy @ac-12.5
+  @happy @ac-12.10
   Scenario: Re-inviting a deleted Candidate's email creates a new, empty Candidate
     Given Kofi's deletion has completed
     And Ada creates an invite for "kofi.mensah@gmail.com"
@@ -270,21 +343,21 @@ Feature: Data export, account deletion and revocation
 
   # ── Revocation: happy path ──────────────────────────────────
 
-  @happy @ac-2.8
+  @happy @ac-2.11
   Scenario: Revoking a Candidate ends sessions and refuses the next sign-in
     Given Kofi is signed in to the dashboard in 2 browsers
     When Ada revokes Kofi's access at "2026-11-03T09:00:00Z"
     Then both of Kofi's sessions end by "2026-11-03T09:01:00Z"
     And Kofi's next sign-in with Google sub "google-sub-kofi-0101" is refused
 
-  @happy @ac-2.8 @ac-12.4
+  @happy @ac-2.11 @ac-12.9
   Scenario: Revocation keeps the Candidate's data until it is deleted
     When Ada revokes Kofi's access
     Then Kofi's Career Profile, Approved Answers, Applications, Tailored Documents and files still exist
     And Kofi's seat is released
     And the Operator console shows Kofi as "revoked"
 
-  @happy @ac-2.8 @depends-on-epic-0001-slice-5
+  @happy @ac-2.11 @ac-2.12 @slice-E
   Scenario Outline: A revoked Candidate's queued jobs stop within 1 minute
     Given Kofi has a queued "<job>" job
     When Ada revokes Kofi's access at "2026-11-03T09:00:00Z"
@@ -297,28 +370,28 @@ Feature: Data export, account deletion and revocation
       | document generation  |
       | submission           |
 
-  @happy @ac-2.8 @depends-on-epic-0001-slice-5
+  @happy @ac-2.11 @ac-2.12 @slice-E
   Scenario: A revoked Candidate is excluded from the next discovery run
     Given Ada has revoked Kofi's access
     When the shared discovery fetch runs at 07:00 UTC
     Then no posting is evaluated for Kofi
     And no Application is created for Kofi
 
-  @happy @ac-2.8 @depends-on-epic-0001-slice-6 @r1
+  @happy @ac-2.11 @ac-2.13 @slice-F @r1
   Scenario: Revocation discards the Candidate's queued unsent emails
     Given Kofi has 1 blocked email and 1 daily summary queued and unsent
     When Ada revokes Kofi's access
     Then both emails are marked discarded
     And neither email is sent later
 
-  @happy @ac-2.8 @r1
+  @happy @ac-2.11 @ac-2.12 @r1
   Scenario: AI requests already running at revocation finish and no new request starts
     Given a document generation AI request for Kofi is running
     When Ada revokes Kofi's access at "2026-11-03T09:00:00Z"
     Then the running request finishes
     And no new AI request for Kofi starts after "2026-11-03T09:00:00Z"
 
-  @happy @ac-2.2 @ac-12.5 @r1
+  @happy @ac-2.3 @ac-12.10 @r1
   Scenario: Re-inviting a revoked, undeleted Candidate restores the same account for the same Google sub
     Given Ada has revoked Kofi's access and Kofi's data was not deleted
     And a seat is free
@@ -328,7 +401,7 @@ Feature: Data export, account deletion and revocation
     And Kofi's Career Profile, Approved Answers, Applications, Job Preferences, approvals and onboarding progress are unchanged
     And the invite is consumed
 
-  @happy @ac-2.2 @ac-10.1 @depends-on-epic-0001-slice-5 @r1
+  @happy @ac-2.3 @ac-10.2 @slice-E @r1
   Scenario: A restored Candidate's queued work stays paused until the pauses are lifted
     Given Ada restored Kofi's account by re-invite
     And Kofi has 2 postings queued for submission
@@ -336,7 +409,7 @@ Feature: Data export, account deletion and revocation
     Then no submission is made for Kofi
     And Kofi's dashboard shows the Operator pause, which only Ada can lift
 
-  @sad @ac-2.2 @r1
+  @sad @ac-2.3 @r1
   Scenario: A different Google account accepting a restore invite is refused as email mismatch
     Given Ada has revoked Kofi's access and Kofi's data was not deleted
     And Ada creates an invite for "kofi.mensah@gmail.com"
@@ -345,7 +418,7 @@ Feature: Data export, account deletion and revocation
     And the invite stays pending
     And Kofi's Candidate stays revoked
 
-  @boundary @ac-2.3 @r1
+  @boundary @ac-2.5 @r1
   Scenario: Restoring a revoked Candidate needs a free seat
     Given Ada has revoked Kofi's access and Kofi's data was not deleted
     And the seat limit is 5 and 5 seats are in use
@@ -369,14 +442,14 @@ Feature: Data export, account deletion and revocation
     Then the deletion is refused with a message saying the email does not match
     And Kofi's account and data are unchanged
 
-  @sad @ac-12.2 @depends-on-epic-0001-slice-5
+  @sad @ac-12.2 @slice-E
   Scenario: Deletion during a running submission stops the job without a later submission
     Given Kofi's submission for requisition "BE-771" is in progress in the browser
     When Kofi confirms deletion of his account
     Then no further submission attempt starts for Kofi
     And no Application, document or Outcome of Kofi's remains after the deletion completes
 
-  @sad @ac-12.3 @depends-on-epic-0001-slice-6 @r1
+  @sad @ac-12.3 @ac-12.4 @slice-F @r1
   Scenario: A failed confirmation email is retried without undoing or repeating the deletion
     Given Gmail SMTP refuses the send
     When Kofi's deletion completes
@@ -384,7 +457,7 @@ Feature: Data export, account deletion and revocation
     And the deletion runs exactly once
     And the confirmation send is retried with backoff
 
-  @sad @ac-12.3 @depends-on-epic-0001-slice-6 @r1
+  @sad @ac-12.3 @ac-12.4 @slice-F @r1
   Scenario: After 24 hours of failed sends the address is erased anyway
     Given Kofi's deletion finished at "2026-11-03T09:30:00Z"
     And every confirmation send has failed since then
@@ -401,7 +474,7 @@ Feature: Data export, account deletion and revocation
     Then Kofi's deletion completes by "2026-11-03T10:00:00Z"
     And no row or file owned by Kofi exists
 
-  @sad @ac-12.2 @ac-6.7
+  @sad @ac-6.8 @ac-12.2
   Scenario: Logs from deletion contain no career data
     When Kofi's deletion completes
     Then the api and worker logs for the deletion contain Kofi's former Candidate ID
@@ -409,7 +482,7 @@ Feature: Data export, account deletion and revocation
 
   # ── Validation ──────────────────────────────────────────────
 
-  @validation @ac-12.2
+  @validation @ac-2.2 @ac-12.2
   Scenario Outline: The typed confirmation email is compared lower-cased and trimmed
     Given Kofi is signed in to the dashboard
     When Kofi asks to delete his account and types "<typed>" to confirm
@@ -433,21 +506,21 @@ Feature: Data export, account deletion and revocation
     When Kofi downloads the export at "2026-11-04T09:00:00Z"
     Then the ZIP is returned
 
-  @boundary @ac-12.3
+  @boundary @ac-12.4
   Scenario: Deletion is complete at exactly 1 hour at the latest
     Given Kofi has 2,000 Applications and 4,000 Tailored Document files
     And Kofi confirmed deletion at "2026-11-03T09:00:00Z"
     When the deletion runs
     Then the deletion is complete no later than "2026-11-03T10:00:00Z"
 
-  @boundary @ac-12.3
+  @boundary @ac-12.4
   Scenario: Backups from the day before deletion still hold data until day 30
     Given Kofi's deletion completed on "2026-11-03"
     When the off-box backups are inspected on "2026-12-02"
     Then a backup taken on "2026-11-02" may still contain Kofi's data
     And no backup taken after "2026-11-03T10:00:00Z" contains Kofi's data
 
-  @boundary @ac-2.8
+  @boundary @ac-2.11
   Scenario: Revocation stops sessions at the 1 minute limit
     Given Kofi is signed in to the dashboard
     When Ada revokes Kofi's access at "2026-11-03T09:00:00Z"
@@ -456,7 +529,7 @@ Feature: Data export, account deletion and revocation
 
   # ── Permission ──────────────────────────────────────────────
 
-  @permission @ac-12.1 @ac-6.2
+  @permission @ac-6.2 @ac-12.1
   Scenario: One Candidate cannot download another Candidate's export
     Given Kofi requested a data export
     And Wanjiru is signed in to the dashboard
@@ -464,7 +537,7 @@ Feature: Data export, account deletion and revocation
     Then the response is "404"
     And the response reveals nothing about whether the export exists
 
-  @permission @ac-12.1 @ac-7.3
+  @permission @ac-7.3 @ac-12.1
   Scenario: The Operator cannot download a Candidate's export
     Given Kofi requested a data export
     And Ada is signed in to the Operator console
@@ -486,7 +559,7 @@ Feature: Data export, account deletion and revocation
     Then the data export action is unavailable
     And a request from Ada's session to create a data export is refused
 
-  @permission @ac-12.4
+  @permission @ac-12.9
   Scenario: The Operator cannot delete an active Candidate's data without revoking first
     Given Ada is signed in to the Operator console
     And Kofi is active
@@ -494,7 +567,7 @@ Feature: Data export, account deletion and revocation
     Then the deletion is refused with a message saying Kofi must be revoked first
     And Kofi's data is unchanged
 
-  @permission @ac-12.6 @ac-2.8
+  @permission @ac-2.11 @ac-12.11
   Scenario Outline: The Operator cannot delete or revoke their own account from the dashboard
     Given Ada is signed in to the dashboard
     When a request from Ada's session asks to "<action>" Ada's own account
@@ -506,14 +579,14 @@ Feature: Data export, account deletion and revocation
       | delete |
       | revoke |
 
-  @permission @ac-12.2 @ac-6.2
+  @permission @ac-6.2 @ac-12.2
   Scenario: One Candidate cannot delete another Candidate's account
     Given Wanjiru is signed in to the dashboard
     When a request from Wanjiru's session asks to delete Kofi's account and confirms "kofi.mensah@gmail.com"
     Then the response is "404"
     And Kofi's account and data are unchanged
 
-  @permission @ac-12.4 @ac-7.1
+  @permission @ac-7.1 @ac-12.9
   Scenario: A non-Operator Candidate cannot use the Operator deletion or revocation path
     Given Ada has revoked Kofi's access
     And Wanjiru is signed in to the dashboard
@@ -521,7 +594,7 @@ Feature: Data export, account deletion and revocation
     Then the response is "404"
     And Kofi's data still exists
 
-  @permission @ac-2.8 @ac-12.4
+  @permission @ac-2.11 @ac-12.9
   Scenario: A revoked Candidate cannot export or delete their data themselves
     Given Ada has revoked Kofi's access
     When Kofi signs in with Google sub "google-sub-kofi-0101"
@@ -538,14 +611,14 @@ Feature: Data export, account deletion and revocation
     Then a second ZIP is generated
     And each export expires 24 hours after its own request
 
-  @duplicate @ac-12.2 @ac-12.3 @depends-on-epic-0001-slice-6
+  @duplicate @ac-12.2 @ac-12.4 @slice-F
   Scenario: Confirming deletion twice runs one deletion and sends one email
     Given Kofi confirmed deletion in one browser
     When the same confirmation is submitted again from a second browser
     Then exactly one deletion runs
     And exactly one deletion confirmation email is sent to "kofi.mensah@gmail.com"
 
-  @duplicate @ac-2.8
+  @duplicate @ac-2.11
   Scenario: Revoking an already revoked Candidate changes nothing
     Given Ada has revoked Kofi's access
     When Ada revokes Kofi's access again
@@ -553,7 +626,7 @@ Feature: Data export, account deletion and revocation
     And Kofi's data is unchanged
     And no second audit entry with changed values is written
 
-  @duplicate @ac-2.2 @ac-12.5 @r1
+  @duplicate @ac-2.3 @ac-12.10 @r1
   Scenario: A restore re-invite never creates a second Candidate
     Given Ada has revoked Kofi's access and Kofi's data was not deleted
     And Ada creates an invite for "kofi.mensah@gmail.com"
@@ -578,7 +651,7 @@ Feature: Data export, account deletion and revocation
     Then Wanjiru's deletion completes within 1 hour
     And her seat is freed
 
-  @empty-state @ac-12.2 @depends-on-epic-0001-slice-7
+  @empty-state @ac-12.2 @slice-D
   Scenario: Deleting a Candidate with no spend leaves monthly totals unchanged
     Given Wanjiru has no spend entries
     And the month's total spend is USD 21.75
@@ -588,7 +661,7 @@ Feature: Data export, account deletion and revocation
 
   # ── Concurrent / race ───────────────────────────────────────
 
-  @concurrent @ac-12.2 @ac-6.3
+  @concurrent @ac-6.3 @ac-12.2
   Scenario: Deleting one Candidate while another Candidate's jobs run affects only the deleted Candidate
     Given Wanjiru's document generation and submission jobs are running
     When Kofi's deletion runs
@@ -601,7 +674,7 @@ Feature: Data export, account deletion and revocation
     When Kofi confirms deletion of his account
     Then no export ZIP for Kofi exists after the deletion completes
 
-  @concurrent @manual @ac-12.4 @ac-2.8
+  @concurrent @manual @ac-2.11 @ac-12.9
   Scenario: The Operator deletes a revoked Candidate's data while the revocation is still stopping jobs
     Given Ada revoked Kofi's access at "2026-11-03T09:00:00Z"
     And Kofi's submission job is still stopping
@@ -611,7 +684,7 @@ Feature: Data export, account deletion and revocation
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   66  (65 automated, 1 @manual; 20 tagged @r1, plus one @r1 Examples block);
+# Total scenarios:   72  (71 automated, 1 @manual; 20 tagged @r1, plus one @r1 Examples block; 6 tagged @r2);
 #                    Outline rows not counted separately
 # Path coverage:     happy, sad, validation, boundary, permission,
 #                    duplicate, empty-state, concurrent

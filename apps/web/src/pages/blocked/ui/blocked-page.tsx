@@ -11,7 +11,7 @@ import { BlockedCard, groupByReason } from "@/features/resolve-submission"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/shared/ui/empty"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
-import { Skeleton } from "@/shared/ui/skeleton"
+import { BlockedSkeleton } from "@/components/page-skeletons"
 
 const c = submissionCopy.blocked
 
@@ -35,7 +35,7 @@ export function BlockedPage() {
         {isError ? (
           <LoadErrorAlert onRetry={() => void Promise.all([blockedQuery.refetch(), heldQuery.refetch()])} />
         ) : !rows ? (
-          <Skeleton aria-hidden="true" className="h-40 w-full" />
+          <BlockedSkeleton />
         ) : rows.length === 0 ? (
           <Empty className="border">
             <EmptyHeader>

@@ -1,5 +1,17 @@
-# Source: EPIC-0002 prd.md — User stories 7, 8; Acceptance criteria 5.1–5.13 (with 4.15 for preference changes)
-# AC IDs are <section>.<position> in the PRD's acceptance criteria (5.4 = fourth bullet of section 5).
+# Revision r2 (2026-10-21)
+# Source: EPIC-0002 prd.r2.md — User stories 7, 8; Acceptance criteria 5.1–5.19 (with 4.18 for preference changes)
+# AC IDs are <section>.<position> in prd.r2.md's acceptance criteria (5.4 = fourth bullet of section 5).
+# r2: form work questions convert the built slice 5 classifier (classifyWorkQuestion in
+#   apps/api/src/submission/answer-assignment.ts), which today answers "Yes" to any sponsorship-only
+#   question, answers authorization only for Nigeria and blocks as "unclear" whenever the work
+#   authorization setting names anything else. After slice B it reads the Candidate's home country,
+#   work-authorized countries and sponsorship need. Its SEC-509 to SEC-515 limits stay for everyone.
+# r2 alignment (architecture.r2.md "Work-authorization and sponsorship answers"): only a whole label naming
+#   one authorized country by its formal name is answered "Yes"; a city ("Accra") blocks as unclear, as
+#   "Lagos" does today. The "other places" list is today's list minus authorized countries, so a country
+#   missing from it (for a Ghana Candidate, "Nigeria") blocks as unclear rather than answering "No".
+# Slice tags: @slice-E for behaviour reached only through per-Candidate submission. Classifier results
+#   without a submission are slice B and untagged.
 # Personas:
 #   Operator:    Ada Okafor,    Google sub "google-sub-ada-0001"     — migrated Job Preferences (see migration feature)
 #   Candidate:   Kofi Mensah,   Google sub "google-sub-kofi-0101"    — home country Ghana
@@ -22,7 +34,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
 
   # ── Shared posting facts ────────────────────────────────────
 
-  @happy @ac-5.12
+  @happy @ac-5.18
   Scenario: Posting facts are extracted once and shared by every Candidate
     Given the shared daily fetch at 07:00 UTC returns the Job Posting "Senior Backend Engineer" at "Paystack"
     And Ada, Kofi and Wanjiru all have the Paystack board enabled
@@ -30,14 +42,14 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
     Then posting fact extraction runs exactly once for the Paystack posting
     And Ada, Kofi and Wanjiru each receive their own Eligibility result for the posting from the same extracted facts
 
-  @happy @ac-5.12
+  @happy @ac-5.18
   Scenario: Extracted posting facts hold no Candidate-dependent value
     Given the Job Posting "Senior Backend Engineer" at "Paystack" says "Remote, EMEA. Contract via Deel. Paystack builds payment infrastructure for African businesses."
     When posting fact extraction runs
     Then the extracted facts record arrangement "remote", the quote "Remote, EMEA", employer business "payment infrastructure for African businesses" and employment type "employer of record"
     And the extracted facts carry no Candidate ID and no rule result
 
-  @happy @ac-5.13
+  @happy @ac-5.19
   Scenario: One posting gets opposite verdicts for two Candidates with opposite preferences
     Given Kofi's work arrangement is "remote only" and his excluded industries include "crypto and web3"
     And Wanjiru's work arrangement is "relocation only" and her excluded industries are empty
@@ -47,7 +59,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
     And Wanjiru's location rule result is "violated" because she accepts relocation only
     And neither Candidate's result names the other Candidate's preferences
 
-  @happy @ac-5.13
+  @happy @ac-5.19
   Scenario: The same posting is eligible for one Candidate and excluded for another
     Given Kofi's home country is "Ghana" and Wanjiru's home country is "Kenya"
     And both accept remote work
@@ -76,7 +88,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
       | pay floor                     | USD 3,000 per month gross   | USD 24,000–30,000 per year                            | pay      | violated    |
       | latest work hour              | 20:00 in Africa/Accra       | Core hours 12:00–20:30 UTC                            | hours    | violated    |
 
-  @happy @ac-5.1 @manual
+  @happy @manual @ac-5.1
   Scenario: Rule code holds no Candidate-specific value
     Given the backend Eligibility and ranking rule code
     When it is searched for the owner's former constants
@@ -137,7 +149,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
 
   # ── Region table (r1 E1) ────────────────────────────────────
 
-  @happy @ac-5.2 @r1
+  @happy @ac-5.2 @ac-5.3 @ac-5.4 @r1
   Scenario Outline: A remote posting limited to a region is read through the fixed region table
     Given the Candidate's home country is "<home>" and their work authorization is "<authorized>"
     And the Candidate accepts remote work
@@ -162,7 +174,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
       | NG   | NG, AU     | APAC            | met        |
       | NG   | NG, AU     | Asia            | violated   |
 
-  @sad @ac-5.2 @r1
+  @sad @ac-5.2 @ac-5.3 @ac-5.4 @r1
   Scenario Outline: A region name not in the table is not read as a region
     Given Kofi's home country is "GH" and his work authorization is "GH, DE"
     And a remote Job Posting says "Remote, <name> only"
@@ -175,14 +187,14 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
       | Western Europe           |
       | Sub-Saharan Africa       |
 
-  @sad @ac-5.2 @r1
+  @sad @ac-5.2 @ac-5.3 @ac-5.4 @r1
   Scenario: An explicit home-country exclusion wins over an included region
     Given Wanjiru's home country is "KE" and her work authorization is "KE"
     And a remote Job Posting says "Remote, Africa. We cannot hire in Kenya."
     When the posting is evaluated for Wanjiru
     Then the location rule result is "violated"
 
-  @happy @ac-5.2 @r1
+  @happy @ac-5.2 @ac-5.3 @ac-5.4 @r1
   Scenario: A posting naming several regions is met when any of them includes an authorized country
     Given Kofi's home country is "GH" and his work authorization is "GH"
     And a remote Job Posting says "Remote, North America or Africa"
@@ -191,7 +203,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
 
   # ── Excluded work-authorized country (r1 E6) ────────────────
 
-  @happy @ac-5.2 @r1
+  @happy @ac-5.2 @ac-5.5 @r1
   Scenario Outline: Excluding a work-authorized country leaves location Unverified unless an authorized country is included
     Given Wanjiru's home country is "KE" and her work authorization is "KE, ZA, GB"
     And a remote Job Posting says "<text>"
@@ -208,7 +220,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
 
   # ── Relocation and sponsorship ──────────────────────────────
 
-  @sad @ac-5.3
+  @sad @ac-5.6
   Scenario: Relocation to one of the Candidate's excluded relocation countries is violated
     Given Kofi's excluded relocation countries are "Germany, Qatar"
     And Kofi accepts relocation
@@ -216,7 +228,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
     When the posting is evaluated for Kofi
     Then the location rule result is "violated"
 
-  @happy @ac-5.3
+  @happy @ac-5.6 @ac-5.9
   Scenario: Relocation to a work-authorized country makes sponsorship not applicable
     Given Wanjiru's work authorization is "Kenya, South Africa"
     And Wanjiru's sponsorship need is "yes"
@@ -225,7 +237,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
     Then the sponsorship rule result is "Not applicable"
     And the location rule result is not "violated"
 
-  @happy @ac-5.3
+  @happy @ac-5.6
   Scenario Outline: Relocation outside work authorization follows EPIC-0001 sponsorship rules when sponsorship is needed
     Given Wanjiru's work authorization is "Kenya"
     And Wanjiru's sponsorship need is "yes"
@@ -239,7 +251,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
       | Relocation to Amsterdam required              | Unverified |
       | We are unable to sponsor visas for this role  | violated   |
 
-  @happy @ac-5.3
+  @happy @ac-5.6
   Scenario: When sponsorship need is no, the sponsorship rule is not applicable
     Given Kofi's sponsorship need is "no"
     And a relocation Job Posting to "Netherlands" says "We are unable to sponsor visas for this role"
@@ -247,14 +259,14 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
     Then the sponsorship rule result is "Not applicable"
     And no "Unverified: sponsorship" label is added
 
-  @sad @ac-5.3
+  @sad @ac-5.6
   Scenario: Relocation postings are violated when the Candidate accepts remote only
     Given Kofi's work arrangement is "remote only"
     And a relocation Job Posting to "Canada" says "Relocation to Toronto with visa sponsorship"
     When the posting is evaluated for Kofi
     Then the location rule result is "violated"
 
-  @happy @ac-5.3 @r1
+  @happy @ac-5.6 @ac-5.9 @r1
   Scenario Outline: Relocation to the home country or a work-authorized country makes sponsorship not applicable
     Given Wanjiru's home country is "Kenya" and her work authorization is "Kenya, South Africa"
     And Wanjiru's sponsorship need is "yes"
@@ -269,7 +281,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
       | Kenya        | Relocation to Mombasa required                         |
       | South Africa | Relocation to Johannesburg required                    |
 
-  @happy @ac-5.3 @ac-5.10 @r1 @depends-on-epic-0001-slice-5
+  @happy @ac-5.6 @ac-5.9 @ac-5.15 @r1 @slice-E
   Scenario: The form's sponsorship question is answered "No" for relocation to the home country
     Given Wanjiru's home country is "Kenya" and her sponsorship need is "yes"
     And an Application form for a role in "Kenya" asks "Will you now or in the future require visa sponsorship?"
@@ -278,7 +290,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
 
   # ── Pay ─────────────────────────────────────────────────────
 
-  @boundary @ac-5.4
+  @boundary @ac-5.7
   Scenario Outline: Pay range maximum against a EUR monthly gross floor, converted through USD
     Given Wanjiru's pay floor is "EUR 4,000.00 per month gross"
     And the exchange rate on "2026-10-20" is "1 EUR = 1.25 USD"
@@ -297,7 +309,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
       | USD 25.00–28.85 per hour    | EUR 4,000.53  | met      |
       | USD 25.00–28.84 per hour    | EUR 3,999.15  | violated |
 
-  @boundary @ac-5.4
+  @boundary @ac-5.7
   Scenario Outline: A yearly floor compares against annualised pay
     Given Kofi's pay floor is "GBP 30,000.00 per year gross"
     And the exchange rate on "2026-10-20" is "1 GBP = 1.30 USD"
@@ -311,14 +323,14 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
       | USD 3,000–3,249 per month    | violated |
       | GBP 25,000–30,000 per year   | met      |
 
-  @happy @ac-5.4
+  @happy @ac-5.7
   Scenario: Undisclosed pay is Unverified whatever the Candidate's floor
     Given Wanjiru's pay floor is "EUR 4,000.00 per month gross"
     And a Job Posting publishes no pay information
     When the posting is evaluated for Wanjiru
     Then the pay rule result is "Unverified"
 
-  @sad @ac-5.4 @r1
+  @sad @ac-5.7 @ac-5.8 @r1
   Scenario Outline: Pay in a currency with no exchange rate is Unverified, never met or violated
     Given Wanjiru's pay floor is "EUR 4,000.00 per month gross"
     And the exchange-rate table has no rate for "<currency>" on "2026-10-20"
@@ -335,7 +347,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
 
   # ── Hours ───────────────────────────────────────────────────
 
-  @boundary @ac-5.5
+  @boundary @ac-5.10
   Scenario Outline: Required work ending after the Candidate's latest work hour in their time zone is violated
     Given Wanjiru's time zone is "Africa/Nairobi" and her latest work hour is "21:00"
     And a Job Posting requires regular working hours "<hours>"
@@ -349,7 +361,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
       | 09:00–17:00 UTC-5  | violated |
       | 09:00–17:00 UTC+1  | met      |
 
-  @boundary @ac-5.5 @r1
+  @boundary @ac-5.10 @r1
   Scenario Outline: The latest work hour range edges, with work ending exactly at the hour passing
     Given Kofi's time zone is "Africa/Accra" and his latest work hour is "<latest>"
     And a Job Posting requires regular working hours "<hours>"
@@ -364,7 +376,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
       | 21:00  | 13:01–21:01 UTC  | violated |
     # 00:00 cannot be saved as a latest work hour (r1 E3); its refusal is covered in job-preferences.feature.
 
-  @happy @ac-5.5
+  @happy @ac-5.10
   Scenario: Unstated hours are Unverified
     Given Wanjiru's time zone is "Africa/Nairobi" and her latest work hour is "21:00"
     And a Job Posting states no working hours
@@ -373,7 +385,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
 
   # ── Industry ────────────────────────────────────────────────
 
-  @sad @ac-5.6
+  @sad @ac-5.11
   Scenario Outline: An employer in any of the Candidate's excluded industries is violated, judged by its business
     Given Kofi's excluded industries are "crypto and web3; weapons and defense; tobacco and vaping"
     And a Job Posting for "Senior Frontend Engineer" at an employer whose business is "<business>"
@@ -386,7 +398,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
       | defense drone manufacturer            |
       | e-cigarette and vaping retailer       |
 
-  @happy @ac-5.6
+  @happy @ac-5.11
   Scenario: An industry the Candidate has not excluded is met even if another Candidate excluded it
     Given Ada's excluded industries include "gambling"
     And Kofi's excluded industries are "crypto and web3"
@@ -395,14 +407,14 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
     Then Kofi's industry rule result is "met"
     And Ada's industry rule result for the same posting is "violated"
 
-  @happy @ac-5.6
+  @happy @ac-5.11
   Scenario: A role mentioning an excluded topic at an employer outside it is met
     Given Kofi's excluded industries are "crypto and web3"
     And a Job Posting for "Frontend Engineer, Blockchain Analytics Dashboard" at an employer whose business is "accounting software for SMEs"
     When the posting is evaluated for Kofi
     Then the industry rule result is "met"
 
-  @empty-state @ac-5.6
+  @empty-state @ac-5.11
   Scenario: A Candidate with no excluded industries gets industry "met" for every employer business
     Given Wanjiru's excluded industries are empty
     And a Job Posting at an employer whose business is "sports betting"
@@ -411,7 +423,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
 
   # ── Seniority ───────────────────────────────────────────────
 
-  @happy @ac-5.7
+  @happy @ac-5.12
   Scenario Outline: Seniority result follows the levels the Candidate accepts
     Given Wanjiru's accepted seniority levels are "senior, staff"
     And a Job Posting has the title "<title>"
@@ -426,7 +438,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
       | Principal Engineer, Payments   | violated   |
       | Backend Engineer               | Unverified |
 
-  @happy @ac-5.7
+  @happy @ac-5.12
   Scenario: Seniority is not applicable and adds no label when all levels are accepted
     Given Kofi's accepted seniority levels are "junior, mid, senior, staff, principal"
     And a Job Posting has the title "Backend Engineer"
@@ -434,7 +446,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
     Then the seniority rule result is "Not applicable"
     And no "Unverified: seniority" label is added
 
-  @boundary @ac-5.7
+  @boundary @ac-5.12
   Scenario: A Candidate accepting exactly one level gets violated for every other stated level
     Given Kofi's accepted seniority levels are "mid"
     And a Job Posting has the title "Senior Frontend Engineer"
@@ -443,7 +455,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
 
   # ── Employment type ─────────────────────────────────────────
 
-  @happy @ac-5.8
+  @happy @ac-5.13
   Scenario Outline: Employment type result follows the types the Candidate accepts
     Given Wanjiru's accepted employment types are "direct"
     And a Job Posting's extracted employment type is "<type>"
@@ -457,7 +469,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
       | contract           | violated   |
       | unstated           | Unverified |
 
-  @happy @ac-5.8
+  @happy @ac-5.13
   Scenario: Employment type is not applicable and adds no label when all types are accepted
     Given Kofi's accepted employment types are "direct, employer of record, contract"
     And a Job Posting states no employment type
@@ -467,7 +479,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
 
   # ── Role family and ranking ─────────────────────────────────
 
-  @sad @ac-5.9
+  @sad @ac-5.14
   Scenario: A posting classified into an excluded family is skipped with its reason
     Given Wanjiru's role families set "frontend" to "excluded"
     And a Job Posting has the title "Senior Frontend Engineer"
@@ -475,7 +487,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
     Then the posting is skipped with the reason "excluded role family"
     And no Application is created for Wanjiru
 
-  @happy @ac-5.9
+  @happy @ac-5.14
   Scenario: Ranking orders eligible postings by each Candidate's own tiers
     Given Ada's tiers put "frontend" in tier 1 and "backend" in tier 3
     And Wanjiru's tiers put "backend" in tier 1 and "frontend" in tier 3
@@ -484,7 +496,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
     Then Ada's order is "Flutterwave" then "Paystack"
     And Wanjiru's order is "Paystack" then "Flutterwave"
 
-  @happy @ac-5.9
+  @happy @ac-5.14
   Scenario: Within a tier, higher Match coverage ranks first, then earlier discovery
     Given Kofi's tiers put "backend" and "mobile" in tier 1
     And these eligible Job Postings for Kofi:
@@ -495,14 +507,14 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
     When ranking runs for Kofi
     Then Kofi's order is "Chipper Cash", "Moniepoint", "Paystack"
 
-  @happy @ac-5.9
+  @happy @ac-5.14
   Scenario: Backend and mobile postings are classified into their own families
     Given Kofi's tiers put "backend" in tier 1, "mobile" in tier 2 and "other" in tier 3
     When Job Postings titled "Senior Go Backend Engineer" and "Senior iOS Engineer" are classified
     Then "Senior Go Backend Engineer" is classified as "backend"
     And "Senior iOS Engineer" is classified as "mobile"
 
-  @sad @ac-5.9
+  @sad @ac-5.14
   Scenario Outline: People management is never classified as hands-on technical lead
     Given Kofi's tiers put "hands-on technical lead" in tier 1 and "people management" to "excluded"
     And a Job Posting has the title "<title>" and says "<text>"
@@ -515,7 +527,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
       | Head of Engineering           | Own hiring, performance reviews and budgets                 | people management       |
       | Tech Lead, Backend            | Write code daily and lead technical design for 4 engineers  | hands-on technical lead |
 
-  @boundary @ac-5.9
+  @boundary @ac-5.14
   Scenario: A Candidate with only one family in a tier skips every posting in other families
     Given Wanjiru's role families put "backend" in tier 1 and every other family to "excluded"
     And Job Postings titled "Senior Backend Engineer", "Senior Frontend Engineer" and "Senior Android Engineer" are eligible on every other rule
@@ -525,7 +537,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
 
   # ── Form answers from Job Preferences ───────────────────────
 
-  @happy @ac-5.10 @depends-on-epic-0001-slice-5
+  @happy @ac-5.15 @slice-E
   Scenario Outline: Sponsorship questions are answered from the preference and the destination
     Given Wanjiru's work authorization is "Kenya, South Africa"
     And Wanjiru's sponsorship need is "<need>"
@@ -540,7 +552,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
       | yes  | Kenya         | No     |
       | no   | Netherlands   | No     |
 
-  @happy @ac-5.10 @depends-on-epic-0001-slice-5
+  @happy @ac-5.15 @slice-E
   Scenario: Location and authorization questions are answered truthfully from Job Preferences
     Given Kofi's home country is "Ghana" and his work authorization is "Ghana"
     And an Application form asks "Which country do you currently live in?" and "Are you authorized to work in the United Kingdom?"
@@ -548,9 +560,103 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
     Then the answer to "Which country do you currently live in?" is "Ghana"
     And the answer to "Are you authorized to work in the United Kingdom?" is "No"
 
+  @happy @ac-5.15 @r2
+  Scenario Outline: The converted classifier places authorization labels against the Candidate's countries
+    Given Kofi's home country is "Ghana" and his work authorization is "Ghana, United Kingdom"
+    When the label "<label>" is classified for Kofi
+    Then the result is "<result>"
+
+    Examples:
+      | label                                                     | result         |
+      | Are you legally authorized to work in Ghana?              | authorized     |
+      | Are you authorized to work in the United Kingdom?         | authorized     |
+      | Are you legally authorized to work in the United States?  | not authorized |
+
+  @happy @ac-5.15 @r2
+  Scenario Outline: A sponsorship-only question is answered from the sponsorship need, not a fixed "Yes"
+    Given Kofi's home country is "Ghana", his work authorization is "Ghana" and his sponsorship need is "<need>"
+    When the label "Will you now or in the future require visa sponsorship?" is answered for Kofi for a role in "<destination>"
+    Then the answer is "<answer>"
+
+    Examples:
+      | need | destination | answer |
+      | yes  | Germany     | Yes    |
+      | no   | Germany     | No     |
+      | yes  | Ghana       | No     |
+
+  @happy @ac-5.15 @r2
+  Scenario: A work authorization naming more than the home country no longer blocks every authorization question
+    Given Wanjiru's home country is "Kenya" and her work authorization is "Kenya, South Africa"
+    When the label "Are you legally authorized to work in South Africa?" is classified for Wanjiru
+    Then the result is "authorized"
+
+  @sad @ac-5.16 @r2
+  Scenario Outline: A label the converted classifier cannot place against the Candidate's countries blocks as unclear
+    Given Kofi's home country is "Ghana" and his work authorization is "Ghana"
+    When the label "<label>" is classified for Kofi
+    Then the result is "unclear"
+
+    Examples:
+      | label                                                         |
+      | Are you authorized to work in Africa?                         |
+      | Are you authorized to work in Ghana and the United Kingdom?   |
+      | Do you require sponsorship to work in Accra?                  |
+      | Are you authorized to work in your country of residence?      |
+      | Are you authorized to work in Accra without sponsorship?      |
+      | Are you authorized to work in Nigeria?                        |
+
+  @sad @ac-5.16 @r2
+  Scenario Outline: The slice 5 safety limits block work questions for every Candidate
+    Given <who>'s work authorization lists only their home country
+    And an Application form has the work question "<label>" of kind "<kind>"
+    When the form is filled for <who>
+    Then the Application becomes a Blocked Application for manual completion
+    And no answer is entered for that question
+
+    Examples:
+      | who  | label                                                         | kind                    |
+      | Ada  | Are you not authorized to work in Nigeria?                    | negated                 |
+      | Kofi | Are you not authorized to work in Ghana?                      | negated                 |
+      | Kofi | Are you authorized to work in Ghana? Do you need a visa?      | two-part                |
+      | Kofi | Аre you authorized to work in Ghana?                          | non-ASCII look-alike    |
+      | Kofi | Are you authorized to work in Ghana?                          | tampered hidden content |
+
+  @sad @ac-5.16 @slice-E @r2
+  Scenario Outline: Unmatched work questions on Lever, Ashby and Greenhouse block for manual completion
+    Given Kofi's Application is on "<system>" and its work question has no matching schema text or exact custom Approved Answer
+    When the form is filled for Kofi
+    Then the Application becomes a Blocked Application for manual completion
+
+    Examples:
+      | system     |
+      | Lever      |
+      | Ashby      |
+      | Greenhouse |
+
+  @permission @ac-5.16 @r2
+  Scenario: A work answer never comes from page text
+    Given Kofi's Greenhouse form shows page text "Applicants from Ghana are authorized" next to the question "Are you authorized to work in Ghana?"
+    And the Greenhouse schema text for the question is "Are you authorized to work in Ghana?"
+    When the form is filled for Kofi
+    Then the answer comes from classifying the schema text
+    And the page text is not used as an answer source
+
+  @happy @ac-5.16 @ac-1.9 @r2
+  Scenario: Every label in the Operator's classifier regression set gets the same answer after conversion
+    Given the slice A0 work-question regression set and Ada's recorded answers
+    When every label is classified for Ada by the converted classifier
+    Then every answer equals the recorded answer
+
+  @concurrent @ac-5.15 @ac-6.3 @slice-E @r2
+  Scenario: Forms filled for two Candidates at once use each Candidate's own countries
+    Given Kofi (home Ghana) and Wanjiru (home Kenya) each have a form asking "Are you authorized to work in Kenya?"
+    When both forms are filled at the same moment
+    Then Kofi's answer is "No"
+    And Wanjiru's answer is "Yes"
+
   # ── Match ───────────────────────────────────────────────────
 
-  @happy @ac-5.11
+  @happy @ac-5.17
   Scenario: Match uses only the evaluated Candidate's approved Career Profile
     Given Kofi's approved Career Profile backs 4 of 5 core responsibilities of the Job Posting "Senior Backend Engineer" at "Paystack"
     And Wanjiru's approved Career Profile backs 2 of 5 core responsibilities of the same posting
@@ -559,14 +665,14 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
     And Wanjiru's Match coverage is 40% and it is not a strong core Match
     And every Match evidence fact for Kofi comes from Kofi's approved Career Profile
 
-  @sad @ac-5.11
+  @sad @ac-5.17
   Scenario: An unapproved Career Profile version is not used for Match
     Given Kofi's approved Career Profile is version 1
     And Kofi has an unapproved version 2 that adds the fact "Built Kafka event pipelines"
     When Match is evaluated for Kofi
     Then no Match evidence cites "Built Kafka event pipelines"
 
-  @boundary @ac-5.11
+  @boundary @ac-5.17
   Scenario Outline: The 70% threshold is one shared backend setting
     Given the Match threshold backend setting is 70%
     And Kofi's approved Career Profile backs <backed> of 10 core responsibilities with no unmet mandatory requirement
@@ -578,7 +684,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
       | 7      | yes    |
       | 6      | no     |
 
-  @permission @ac-5.11
+  @permission @ac-5.17
   Scenario: A Candidate has no setting to change the Match threshold
     Given Kofi is signed in
     When Kofi opens Settings and Job Preferences
@@ -587,7 +693,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
 
   # ── Preference change re-evaluation ─────────────────────────
 
-  @happy @ac-5.13 @ac-4.15
+  @happy @ac-4.18 @ac-5.19
   Scenario: Changing one Candidate's preferences does not change another Candidate's verdicts
     Given Kofi and Wanjiru both have the Job Posting "Frontend Engineer" at "Yellow Card" evaluated with industry "met"
     When Kofi adds "crypto and web3" to his excluded industries
@@ -595,7 +701,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
     Then Kofi's industry result for the posting is "violated"
     And Wanjiru's stored Eligibility result for the posting is unchanged
 
-  @happy @ac-4.15
+  @happy @ac-4.18
   Scenario: A preference change applies to the next evaluation
     Given Wanjiru's pay floor is "EUR 4,000.00 per month gross"
     And a new Job Posting publishing "EUR 36,000–42,000 per year" is fetched tomorrow
@@ -603,7 +709,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
     And tomorrow's evaluation runs
     Then the pay rule result for the new posting is "met"
 
-  @sad @ac-4.15 @depends-on-epic-0001-slice-5
+  @sad @ac-4.18 @slice-E
   Scenario: A queued Application is re-checked against new preferences before its next submission attempt
     Given Kofi has a queued, unsubmitted Application for "Senior Backend Engineer" at "Paystack" with employment type "contract"
     When Kofi changes his accepted employment types to "direct"
@@ -611,27 +717,27 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
     Then the Application is re-evaluated before submission
     And it is not submitted because the employment type rule result is "violated"
 
-  @happy @ac-4.15 @depends-on-epic-0001-slice-5
+  @happy @ac-4.18 @slice-E
   Scenario: An already submitted Application keeps the verdicts it was evaluated with
     Given Kofi has a Confirmed Submission for "Senior Frontend Engineer" at "Flutterwave" evaluated with seniority "Not applicable"
     When Kofi changes his accepted seniority levels to "staff, principal"
     Then the Flutterwave Application still shows seniority "Not applicable"
     And its stored Eligibility results are unchanged
 
-  @happy @ac-4.15 @r1
+  @happy @ac-4.18 @r1
   Scenario: Every Eligibility result and ranking records the preferences version it used
     Given Wanjiru's preferences version is 7
     When her daily evaluation runs over 12 Job Postings
     Then each of the 12 Eligibility results records preferences version 7
     And her ranking for the day records preferences version 7
 
-  @happy @ac-4.15 @r1 @depends-on-epic-0001-slice-5
+  @happy @ac-4.18 @r1 @slice-E
   Scenario: An Application records the preferences version it was evaluated with
     Given Wanjiru's preferences version is 7
     When an Application is created for her from that day's ranking
     Then the Application records preferences version 7
 
-  @sad @ac-4.15 @r1 @depends-on-epic-0001-slice-5
+  @sad @ac-4.18 @r1 @slice-E
   Scenario: A queued Application re-checked under a newer version records that version
     Given Kofi has a queued Application evaluated with preferences version 4
     And Kofi's current preferences version is 5
@@ -639,7 +745,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
     Then the re-check uses preferences version 5
     And a newly violated rule holds the Application with that rule as the reason
 
-  @duplicate @ac-4.15
+  @duplicate @ac-4.18
   Scenario: Saving identical preferences twice changes no verdict
     Given Wanjiru's Job Posting evaluations are recorded
     When Wanjiru saves her Job Preferences with no field changed, twice
@@ -648,14 +754,14 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
 
   # ── Empty state ─────────────────────────────────────────────
 
-  @empty-state @ac-5.12
+  @empty-state @ac-5.18
   Scenario: A Candidate who has not finished onboarding receives no Eligibility results
     Given Kwame Asante is at onboarding step 4
     When the daily evaluation runs after the shared fetch
     Then no Eligibility result, Match evidence or ranking exists for Kwame
     And shared posting facts are still extracted for the other Candidates
 
-  @empty-state @ac-5.9
+  @empty-state @ac-5.14
   Scenario: A day with no eligible postings for a Candidate gives an empty ranking
     Given every Job Posting fetched today is violated on location for Wanjiru
     When ranking runs for Wanjiru
@@ -664,7 +770,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
 
   # ── Concurrent / race ───────────────────────────────────────
 
-  @concurrent @ac-5.13
+  @concurrent @ac-5.19
   Scenario: Evaluating the same posting for several Candidates at once gives each their own verdict
     Given the Job Posting "Senior Backend Engineer" at "Paystack" says "Remote, Kenya only. USD 4,000–5,000 per month."
     And Ada's home country is "Nigeria", Kofi's is "Ghana" and Wanjiru's is "Kenya", all accepting remote work
@@ -673,7 +779,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
     And Kofi's location rule result is "violated"
     And Wanjiru's location rule result is "met"
 
-  @concurrent @ac-4.15 @r1
+  @concurrent @ac-4.18 @r1
   Scenario: A run uses the preferences version read at its start, even if preferences change mid-run
     Given Kofi's preferences version is 4 with excluded industries "none"
     And Kofi's daily evaluation starts and reads preferences version 4
@@ -684,11 +790,12 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   62  (61 automated, 1 @manual)
+# Total scenarios:   71  (70 automated, 1 @manual; 9 tagged @r2)
 # Path coverage:     happy, sad, boundary, permission, duplicate, empty-state, concurrent
 #                    (validation of preference input lives in the Job Preferences feature, AC 4)
 # r1:                E1 region table, E2 no-rate currency, E3 01:00–23:59 with end-at-hour passing,
 #                    E4 one preferences version per run, E5 home/authorized relocation, E6 resolved.
+# r2:                converted slice 5 classifier (AC 5.15) and its kept safety limits (AC 5.16).
 # Gaps:              None
 # Blocker:           None. (Worldwide wording is not a region and stays Unverified per prd.r1 AC 5,
 #                    preserving EPIC-0001 verdicts; treating it as met is in the Future backlog.)

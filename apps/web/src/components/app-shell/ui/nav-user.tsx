@@ -1,7 +1,7 @@
-
+import * as React from "react"
 import { EllipsisVertical } from "lucide-react"
 
-import { SignOutMenuItem } from "@/features/sign-out"
+import { SignOutDialog, SignOutMenuItem } from "@/features/sign-out"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,6 +15,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/shared/ui/sidebar"
+import { Skeleton } from "@/shared/ui/skeleton"
 
 export function NavUser({
   user,
@@ -25,6 +26,8 @@ export function NavUser({
     avatar: string
   }
 }) {
+  const [confirmingSignOut, setConfirmingSignOut] = React.useState(false)
+  const triggerRef = React.useRef<HTMLButtonElement>(null)
   return (
     <SidebarMenu>
       <SidebarMenuItem>
@@ -32,6 +35,7 @@ export function NavUser({
           <DropdownMenuTrigger
             render={
               <SidebarMenuButton
+                ref={triggerRef}
                 size="lg"
                 className="data-popup-open:bg-sidebar-accent data-popup-open:text-sidebar-accent-foreground cursor-pointer"
               />
@@ -67,10 +71,25 @@ export function NavUser({
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              <SignOutMenuItem />
+              <SignOutMenuItem onSelect={() => setConfirmingSignOut(true)} />
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
+        <SignOutDialog open={confirmingSignOut} onOpenChange={setConfirmingSignOut} finalFocus={triggerRef} />
+      </SidebarMenuItem>
+    </SidebarMenu>
+  )
+}
+
+/** Same box as the account button (size lg: 48px tall, 32px initial, name line). */
+export function NavUserSkeleton() {
+  return (
+    <SidebarMenu aria-hidden="true">
+      <SidebarMenuItem>
+        <div data-slot="nav-user-skeleton" className="flex h-12 w-full items-center gap-2 p-2">
+          <Skeleton className="size-8 shrink-0 rounded-full" />
+          <Skeleton className="h-3.5 w-28" />
+        </div>
       </SidebarMenuItem>
     </SidebarMenu>
   )

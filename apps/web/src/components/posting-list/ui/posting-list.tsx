@@ -5,8 +5,8 @@ import {
   evaluationFailureLine,
   jobPostingCopy,
   ManualApplicationBadge,
+  postingsCopy,
   PostingStatusBadge,
-  roleFamilyLabel,
   skipLine,
   UnverifiedLabels,
   type JobPosting,
@@ -47,7 +47,7 @@ export function PostingList({
               {showRank && <TableHead className="w-12">Rank</TableHead>}
               <TableHead>Role</TableHead>
               <TableHead className="hidden lg:table-cell">
-                {jobPostingCopy.roleFamilyLabel}
+                {postingsCopy.list.familyColumn}
               </TableHead>
               <TableHead>Eligibility</TableHead>
               <TableHead>Match</TableHead>
@@ -70,7 +70,7 @@ export function PostingList({
                 </TableCell>
                 <TableCell className="hidden whitespace-normal lg:table-cell">
                   {posting.roleFamily
-                    ? roleFamilyLabel[posting.roleFamily]
+                    ? postingsCopy.family[posting.roleFamily]
                     : ""}
                 </TableCell>
                 <TableCell className="min-w-40 whitespace-normal">
@@ -126,6 +126,7 @@ function PostingTitle({ posting }: { posting: JobPosting }) {
     <div className="flex min-w-0 flex-col gap-0.5">
       <Link
         to={`/postings/${posting.id}`}
+        data-posting-link={posting.id}
         className="font-medium underline-offset-4 [overflow-wrap:anywhere] hover:underline"
       >
         {postingName(posting)}

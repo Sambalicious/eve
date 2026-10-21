@@ -7,7 +7,7 @@ import { applicationsQueryOptions } from "@/entities/application"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
 import { QuietEmpty } from "@/shared/ui/section"
-import { Skeleton } from "@/shared/ui/skeleton"
+import { ApplicationsListSkeleton } from "@/components/page-skeletons"
 
 const TITLE = "Applications"
 
@@ -27,7 +27,7 @@ export function ApplicationsPage() {
         {list.isError ? (
           <LoadErrorAlert onRetry={() => void list.refetch()} />
         ) : !applications ? (
-          <Skeleton aria-hidden="true" className="h-48 w-full" />
+          <ApplicationsListSkeleton />
         ) : applications.length === 0 ? (
           // OPEN[designer]: no empty-state copy for `/applications`.
           <QuietEmpty icon={<History />} title="No Applications yet" />

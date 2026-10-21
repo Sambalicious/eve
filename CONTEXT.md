@@ -47,8 +47,16 @@ How well the Career Profile covers the core responsibilities of a Job Posting, s
 _Avoid_: Score, fit
 
 **Role Preference**:
-The ranking order of role families: senior frontend and hands-on technical lead first, then fullstack and product engineering.
+The ranking order of role families: senior frontend and hands-on technical lead first, then fullstack and product engineering, then backend, mobile, DevOps and platform, people management, and other.
 _Avoid_: Role filter
+
+**Role family**:
+The kind of role a Job Posting's title describes: senior frontend, hands-on technical lead, fullstack, product engineering, backend, mobile, DevOps and platform, people management, or other. Classified in backend code from the title, with no AI call.
+_Avoid_: Category, role type
+
+**Posting filter**:
+A role family and title keyword filter on the Job Postings page. It narrows what the Candidate sees and never changes Eligibility, Match, ranking, rank numbers, or submission. It lives in the page URL and is not saved.
+_Avoid_: Role filter, search, preference
 
 ### Applications
 
@@ -107,6 +115,7 @@ _Avoid_: Orphan email
 ### Roles and matching
 
 - Rank all eligible roles by Role Preference. Do not exclude fullstack or product engineering.
+- Backend, mobile, and DevOps and platform roles rank last with people management and other. The Posting filter never changes rank.
 - Team lead means hands-on technical lead, not people management.
 - Emphasize building projects from scratch to production, accelerating team delivery, and mentoring developers.
 - Apply on a strong core Match: at least 70% of core responsibilities backed by a Career Profile fact, and no unmet mandatory requirement. Missing nice-to-have skills is acceptable. The threshold is tuned during the Activation Gate sample review.

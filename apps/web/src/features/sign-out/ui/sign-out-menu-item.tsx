@@ -1,18 +1,11 @@
 import { LogOut } from "lucide-react"
 
 import { DropdownMenuItem } from "@/shared/ui/dropdown-menu"
-import { useSignOut } from "../model/use-sign-out"
 
-/** "Sign out" entry for the account menu. */
-export function SignOutMenuItem() {
-  const { signOut, isSigningOut } = useSignOut()
-
+/** "Sign out" entry for the account menu. It only asks; `SignOutDialog` confirms. */
+export function SignOutMenuItem({ onSelect }: { onSelect: () => void }) {
   return (
-    <DropdownMenuItem
-      className="cursor-pointer"
-      disabled={isSigningOut}
-      onClick={signOut}
-    >
+    <DropdownMenuItem className="cursor-pointer" onClick={onSelect}>
       <LogOut aria-hidden="true" />
       Sign out
     </DropdownMenuItem>

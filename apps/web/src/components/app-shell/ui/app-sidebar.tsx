@@ -18,8 +18,9 @@ import { Wordmark } from "@/shared/ui/logo"
 
 import { useCareerProfileBadge } from "../model/use-career-profile-badge"
 import { useNeedsYouBadges } from "../model/use-needs-you-badges"
+import { useSidebarUser } from "../model/use-sidebar-user"
 import { NavMain, type NavItem } from "./nav-main"
-import { NavUser } from "./nav-user"
+import { NavUser, NavUserSkeleton } from "./nav-user"
 import {
   Sidebar,
   SidebarContent,
@@ -30,20 +31,15 @@ import {
   SidebarMenuItem,
 } from "@/shared/ui/sidebar"
 
-const user = {
-  name: "Candidate",
-  email: "",
-  avatar: "",
-}
+type NavGroup = { label: string; items: NavItem[] }
+type Badges = { profile?: string | null; samples?: string | null; blocked?: string | null; uncertain?: string | null }
 
 /**
  * Navigation groups from design-spec.r2 (Navigation). Only routes that exist
  * are listed; the Needs you and Work groups and the other Setup items arrive
  * with their slices.
  */
-function useNavGroups(): { label: string; items: NavItem[] }[] {
-  const careerProfileBadge = useCareerProfileBadge()
-  const needsYou = useNeedsYouBadges()
+function navGroups(badges: Badges): NavGroup[] {
   return [
     {
       label: "Overview",
@@ -52,9 +48,9 @@ function useNavGroups(): { label: string; items: NavItem[] }[] {
     {
       label: "Needs you",
       items: [
-        { title: "Activation Gate", url: "/activation", icon: ListChecks, badge: needsYou.samples },
-        { title: "Blocked Applications", url: "/blocked", icon: Hand, badge: needsYou.blocked },
-        { title: "Uncertain Submissions", url: "/uncertain", icon: CircleQuestionMark, badge: needsYou.uncertain },
+        { title: "Activation Gate", url: "/activation", icon: ListChecks, badge: badges.samples },
+        { title: "Blocked Applications", url: "/blocked", icon: Hand, badge: badges.blocked },
+        { title: "Uncertain Submissions", url: "/uncertain", icon: CircleQuestionMark, badge: badges.uncertain },
       ],
     },
     {
@@ -68,12 +64,7 @@ function useNavGroups(): { label: string; items: NavItem[] }[] {
     {
       label: "Setup",
       items: [
-        {
-          title: "Career Profile",
-          url: "/profile",
-          icon: UserRoundCheck,
-          badge: careerProfileBadge,
-        },
+        { title: "Career Profile", url: "/profile", icon: UserRoundCheck, badge: badges.profile },
         { title: "Approved Answers", url: "/answers", icon: MessageSquareText },
         { title: "Job Sources", url: "/sources", icon: Rss },
         { title: "Settings", url: "/settings", icon: Settings },
@@ -83,8 +74,11 @@ function useNavGroups(): { label: string; items: NavItem[] }[] {
   ]
 }
 
-export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
-  const navGroups = useNavGroups()
+function SidebarFrame({
+  groups,
+  footer,
+  ...props
+}: React.ComponentProps<typeof Sidebar> & { groups: NavGroup[]; footer: React.ReactNode }) {
   return (
     <Sidebar {...props}>
       <SidebarHeader>
@@ -101,13 +95,32 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        {navGroups.map((group) => (
+        {groups.map((group) => (
           <NavMain key={group.label} label={group.label} items={group.items} />
         ))}
       </SidebarContent>
-      <SidebarFooter>
-        <NavUser user={user} />
-      </SidebarFooter>
+      <SidebarFooter>{footer}</SidebarFooter>
     </Sidebar>
   )
+}
+
+export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
+  const profile = useCareerProfileBadge()
+  const needsYou = useNeedsYouBadges()
+  const user = useSidebarUser()
+  return (
+    <SidebarFrame
+      {...props}
+      groups={navGroups({ profile, ...needsYou })}
+      footer={user ? <NavUser user={user} /> : <NavUserSkeleton />}
+    />
+  )
+}
+
+/**
+ * The same sidebar before the session is confirmed: the navigation without
+ * counts and the account button as a skeleton. It makes no API requests.
+ */
+export function AppSidebarSkeleton(props: React.ComponentProps<typeof Sidebar>) {
+  return <SidebarFrame {...props} groups={navGroups({})} footer={<NavUserSkeleton />} />
 }

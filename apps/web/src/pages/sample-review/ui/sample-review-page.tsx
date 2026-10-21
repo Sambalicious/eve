@@ -21,7 +21,7 @@ import { hasErrorCode } from "@/shared/api"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/shared/ui/breadcrumb"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
-import { Skeleton } from "@/shared/ui/skeleton"
+import { SampleReviewSkeleton } from "@/components/page-skeletons"
 
 const g = submissionCopy.gate
 const sc = submissionCopy.sample
@@ -80,7 +80,7 @@ export function SampleReviewPage() {
         ) : app.isError || submission.isError ? (
           <LoadErrorAlert onRetry={() => void Promise.all([app.refetch(), submission.refetch()])} />
         ) : !app.data || !submission.data ? (
-          <Skeleton aria-hidden="true" className="h-56 w-full" />
+          <SampleReviewSkeleton />
         ) : (
           <>
             <header className="flex flex-col gap-2">

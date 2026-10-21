@@ -24,6 +24,8 @@ interface ConfirmDialogProps {
   isPending: boolean
   destructive?: boolean
   onConfirm: () => void
+  /** Where focus goes on close, when the element that opened it is gone (for example a closed menu's item). */
+  finalFocus?: React.RefObject<HTMLElement | null>
 }
 
 /**
@@ -41,11 +43,12 @@ export function ConfirmDialog({
   isPending,
   destructive = false,
   onConfirm,
+  finalFocus,
 }: ConfirmDialogProps) {
   const cancelRef = React.useRef<HTMLButtonElement>(null)
   return (
     <AlertDialog open={open} onOpenChange={(next) => !isPending && onOpenChange(next)}>
-      <AlertDialogContent initialFocus={cancelRef}>
+      <AlertDialogContent initialFocus={cancelRef} finalFocus={finalFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           {body && <AlertDialogDescription>{body}</AlertDialogDescription>}

@@ -7,7 +7,7 @@ import { AiProviderCard } from "@/features/approve-ai-provider"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { useScrollToHash } from "@/shared/lib/use-scroll-to-hash"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
-import { Skeleton } from "@/shared/ui/skeleton"
+import { AiProviderSkeleton } from "@/components/page-skeletons"
 import { MinimalRecordsSection, RetentionSection } from "./minimal-records"
 
 /**
@@ -29,7 +29,7 @@ export function PrivacyPage() {
         ) : provider.data ? (
           <AiProviderCard provider={provider.data} />
         ) : (
-          <Skeleton aria-hidden="true" className="h-56 w-full" />
+          <AiProviderSkeleton />
         )}
         <RetentionSection />
         <MinimalRecordsSection records={records.data} isError={records.isError} onRetry={() => void records.refetch()} />

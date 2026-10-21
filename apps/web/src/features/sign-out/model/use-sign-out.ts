@@ -37,5 +37,14 @@ export function useSignOut() {
     },
   })
 
-  return { signOut: () => mutation.mutate(), isSigningOut: mutation.isPending }
+  return {
+    /** `onFailed` runs when the Candidate stays signed in, after the error toast. */
+    signOut: (onFailed?: () => void) =>
+      mutation.mutate(undefined, {
+        onError: (error) => {
+          if (!isUnauthorizedError(error)) onFailed?.()
+        },
+      }),
+    isSigningOut: mutation.isPending,
+  }
 }

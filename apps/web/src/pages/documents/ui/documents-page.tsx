@@ -13,7 +13,7 @@ import {
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { QuietEmpty } from "@/shared/ui/section"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
-import { Skeleton } from "@/shared/ui/skeleton"
+import { DocumentsListSkeleton } from "@/components/page-skeletons"
 import {
   Table,
   TableBody,
@@ -39,15 +39,7 @@ export function DocumentsPage() {
         {list.isError ? (
           <LoadErrorAlert onRetry={() => void list.refetch()} />
         ) : !list.data ? (
-          <div className="flex flex-col divide-y" aria-hidden="true">
-            {Array.from({ length: 4 }, (_, i) => (
-              <div key={i} className="flex items-center gap-6 py-4">
-                <Skeleton className="h-4 max-w-72 flex-1" />
-                <Skeleton className="h-4 w-24" />
-                <Skeleton className="h-4 w-24" />
-              </div>
-            ))}
-          </div>
+          <DocumentsListSkeleton />
         ) : list.data.length === 0 ? (
           <QuietEmpty
             icon={<FileText />}
