@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, describe, expect, it } from "vitest"
+import { compile } from "tailwindcss"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
 import { createToastManager, Toaster } from "./toast"
 
@@ -20,7 +21,9 @@ const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)"
 function mockMatchMedia({ width, reducedMotion = false }: { width: number; reducedMotion?: boolean }) {
   window.matchMedia = (query: string): MediaQueryList => {
     let matches = false
-    if (query === MOBILE_QUERY) matches = width < 768
+    // Tailwind emits md as (width >= 48rem) and max-md as (width < 48rem).
+    if (query === MOBILE_QUERY || query === "(width < 48rem)") matches = width < 768
+    if (query === "(width >= 48rem)") matches = width >= 768
     if (query === REDUCED_MOTION_QUERY) matches = reducedMotion
     return {
       matches,
@@ -115,6 +118,122 @@ function isClosing(el: HTMLElement) {
   return el.hasAttribute("data-ending-style") || !el.isConnected
 }
 
+/**
+ * Longer than the toast's 500ms exit transition (toast.tsx) plus a frame. A
+ * negative "does not close" assertion is only meaningful after this window.
+ */
+const DISMISS_WINDOW_MS = 700
+
+async function waitPastDismissWindow() {
+  await act(() => new Promise((resolve) => setTimeout(resolve, DISMISS_WINDOW_MS)))
+}
+
+/**
+ * Asserts a wrong-direction swipe leaves the toast open after the dismiss
+ * window, then calibrates the wait: a right-direction swipe on the same toast,
+ * given the same wait, must close it.
+ */
+async function expectSwipeKeepsThenCloses(el: HTMLElement, wrongDy: number, rightDy: number) {
+  act(() => swipe(el, 0, wrongDy))
+  await waitPastDismissWindow()
+  expect(el).toBeInTheDocument()
+  expect(el).not.toHaveAttribute("data-ending-style")
+  act(() => swipe(el, 0, rightDy))
+  await waitPastDismissWindow()
+  expect(isClosing(el)).toBe(true)
+}
+
+/**
+ * jsdom does not evaluate media queries in stylesheets. This compiles the
+ * toast's real class list with Tailwind, keeps each @media block only when the
+ * mocked matchMedia says it matches (so prefers-reduced-motion follows the
+ * test's setting), and injects the result, so getComputedStyle reflects the
+ * CSS a browser would apply.
+ */
+/**
+ * Read with Node, not `?raw` (Vitest's CSS handling returns ""). Loaded
+ * dynamically with local types so the app's type program gets no Node globals.
+ */
+async function tailwindUtilities(): Promise<string> {
+  const fs = (await import(/* @vite-ignore */ "node:fs" as string)) as { readFileSync(path: string, encoding: "utf8"): string }
+  const nodeModule = (await import(/* @vite-ignore */ "node:module" as string)) as {
+    createRequire(url: string): { resolve(id: string): string }
+  }
+  return fs.readFileSync(nodeModule.createRequire(import.meta.url).resolve("tailwindcss/utilities.css"), "utf8")
+}
+
+async function applyTailwind(el: HTMLElement) {
+  const content = await tailwindUtilities()
+  const compiler = await compile('@import "tailwindcss/utilities";', {
+    loadStylesheet: async (id, base) => ({ path: id, base, content }),
+  })
+  const raw = document.createElement("style")
+  raw.textContent = compiler.build(classTokens(el))
+  document.head.append(raw)
+  const flattened: string[] = []
+  for (const rule of Array.from(raw.sheet?.cssRules ?? [])) {
+    if (rule instanceof CSSMediaRule) {
+      if (window.matchMedia(rule.media.mediaText).matches) {
+        flattened.push(...Array.from(rule.cssRules, (inner) => inner.cssText))
+      }
+    } else if (rule instanceof CSSStyleRule) {
+      flattened.push(rule.cssText)
+    }
+  }
+  raw.textContent = flattened.map(expandTransitionShorthand).join("\n")
+}
+
+/** Splits on commas outside parentheses. */
+function splitTopLevel(value: string) {
+  const parts: string[] = []
+  let depth = 0
+  let current = ""
+  for (const ch of value) {
+    if (ch === "(") depth++
+    if (ch === ")") depth--
+    if (ch === "," && depth === 0) {
+      parts.push(current.trim())
+      current = ""
+    } else current += ch
+  }
+  parts.push(current.trim())
+  return parts
+}
+
+/**
+ * jsdom keeps `transition:` as a shorthand and leaves the longhands at their
+ * defaults, so a later `transition-property` rule cannot be compared with it.
+ * Rewrites it into the longhands a browser would derive, in place.
+ */
+function expandTransitionShorthand(cssText: string) {
+  return cssText.replace(/(^|[;{\s])transition:\s*([^;}]+)/g, (_, lead: string, declared: string) => {
+    const important = /!\s*important\s*$/.test(declared) ? " !important" : ""
+    const value = declared.replace(/!\s*important\s*$/, "")
+    const layers = splitTopLevel(value).map((layer) => {
+      const tokens = layer.match(/[\w-]+\([^)]*\)|[^\s]+/g) ?? []
+      const times = tokens.filter((t) => /^[\d.]+m?s$/.test(t))
+      const property = tokens.find((t) => !/^[\d.]+m?s$/.test(t) && !/^(ease|linear|step|cubic-bezier)/.test(t)) ?? "all"
+      return { property, duration: times[0] ?? "0s" }
+    })
+    return `${lead}transition-property: ${layers.map((l) => l.property).join(", ")}${important}; transition-duration: ${layers.map((l) => l.duration).join(", ")}${important}`
+  })
+}
+
+/** Transition properties and the longest duration in ms, from the computed style. */
+function computedTransition(el: HTMLElement) {
+  const style = getComputedStyle(el)
+  const properties = style.transitionProperty.split(",").map((p) => p.trim())
+  const durations = style.transitionDuration
+    .split(",")
+    .map((d) => d.trim())
+    .map((d) => (d.endsWith("ms") ? parseFloat(d) : parseFloat(d) * 1000))
+  return {
+    properties,
+    maxMs: Math.max(...durations),
+    enterDistance: style.getPropertyValue("--enter-distance").trim(),
+  }
+}
+
 describe("Toast placement at 375px (below 768px), Save in the lower half", () => {
   beforeEach(() => mockMatchMedia({ width: 375 }))
 
@@ -175,9 +294,7 @@ describe("Toast placement at 375px (below 768px), Save in the lower half", () =>
     renderToaster()
     placeButton("Save changes", 796)
     const { toastEl } = await showSaved()
-    act(() => swipe(toastEl, 0, 120))
-    expect(toastEl).toBeInTheDocument()
-    expect(toastEl).not.toHaveAttribute("data-ending-style")
+    await expectSwipeKeepsThenCloses(toastEl, 120, -120)
   })
 })
 
@@ -315,28 +432,46 @@ describe("Toast placement at 1280px (768px and up, unchanged)", () => {
   it("does not dismiss when swiped up", async () => {
     renderToaster()
     const { toastEl } = await showSaved()
-    act(() => swipe(toastEl, 0, -120))
-    expect(toastEl).toBeInTheDocument()
-    expect(toastEl).not.toHaveAttribute("data-ending-style")
+    await expectSwipeKeepsThenCloses(toastEl, -120, 120)
   })
 })
 
-describe.each([375, 1280])("Reduced motion at %ipx", (width) => {
-  beforeEach(() => mockMatchMedia({ width, reducedMotion: true }))
+describe.each([
+  { width: 375, saveY: 796, position: "top" },
+  { width: 375, saveY: 88, position: "bottom" },
+  { width: 1280, saveY: 88, position: "bottom" },
+])("Reduced motion at $width px, $position toast", ({ width, saveY, position }) => {
+  afterEach(() => document.head.querySelectorAll("style").forEach((s) => s.remove()))
 
-  it("fades over 150ms with no translate on enter and exit", async () => {
+  async function shownToast(reducedMotion: boolean) {
+    mockMatchMedia({ width, reducedMotion })
     renderToaster()
+    placeButton("Save changes", saveY)
     const { toastEl } = await showSaved()
-    const tokens = classTokens(toastEl)
-    expect(tokens).toEqual(
-      expect.arrayContaining([
-        "motion-reduce:transition-opacity",
-        "motion-reduce:duration-150",
-        "motion-reduce:[--enter-distance:0px]",
-        "motion-reduce:data-starting-style:opacity-0",
-        "motion-reduce:data-ending-style:opacity-0",
-      ])
+    expect(toastEl).toHaveAttribute("data-position", position)
+    await applyTailwind(toastEl)
+    return toastEl
+  }
+
+  it("with reduce: the computed transition is opacity only, 150ms or less, with no translate", async () => {
+    const toastEl = await shownToast(true)
+    const t = computedTransition(toastEl)
+    expect(t.properties).toEqual(["opacity"])
+    expect(t.maxMs).toBeGreaterThan(0)
+    expect(t.maxMs).toBeLessThanOrEqual(150)
+    expect(t.enterDistance).toBe("0px")
+    // Enter and exit fade instead of sliding.
+    expect(classTokens(toastEl)).toEqual(
+      expect.arrayContaining(["motion-reduce:data-starting-style:opacity-0", "motion-reduce:data-ending-style:opacity-0"])
     )
+  })
+
+  it("without reduce: the same toast slides (control, so the check above can fail)", async () => {
+    const toastEl = await shownToast(false)
+    const t = computedTransition(toastEl)
+    expect(t.properties).toContain("transform")
+    expect(t.maxMs).toBeGreaterThan(150)
+    expect(t.enterDistance).not.toBe("0px")
   })
 })
 
