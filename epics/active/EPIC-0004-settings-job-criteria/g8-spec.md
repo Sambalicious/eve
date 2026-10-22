@@ -15,7 +15,7 @@ It also names the SEC-016 trade-off as accepted: a posting built to waste checks
 
 **(b) What the Candidate sees.** No change. "Skipped: doesn't mention your frameworks or technologies." (C-JC-SKIP-TECH) stands. The detail page is unchanged. Reasons, in full in `copy-deck.md` "Decision r3":
 
-1. Only a posting whose own text is built to waste checks reaches the limit. Ordinary postings use none of it.
+1. Only a posting whose own text is built to waste checks reaches the limit. Ordinary postings use a small part of it (QA measured 3,182 checks for a realistic 40-sentence answer and 15,022, about 30%, for 40 prose quotes of 600 characters) and keep every item.
 2. "Mention" in this product means a mention Eve verified by quote. A posting with no verified mention "doesn't mention" the entries in that sense. AC 4.2 and 4.11 drops give the same line, so the allowance gets no special wording.
 3. A "couldn't finish checking" line would invite a manual look at a hostile posting and would blur into "Technologies not checked", which means the posting was *not* skipped (AC 4.5).
 4. If real postings ever hit the limit, the fix is the constant or the check order, and the `technologyItemsDroppedByBudget` log count shows it. Copy can't fix that.
@@ -42,13 +42,17 @@ Scenario: "Items left when the technology check allowance runs out are dropped a
 | Row `before`: an item checked before the allowance runs out stays kept | "items checked before the budget runs out are kept; later items are dropped even when they would verify" (React kept) | `technology-extraction.spec.ts:421` |
 | Row `after`: a later item is dropped even when it would verify | same test (Vue after 5 junk items is dropped) | `technology-extraction.spec.ts:421` |
 | Row `after`: zero kept technologies with the criterion on gives `technology_mismatch` | "zero verified technologies counts as mentioning none when the criterion is on" | `rules/job-criteria.spec.ts:84` |
-| Ordinary postings use none of the allowance | "an unspent budget adds no budget field"; two realistic 40-item answers keep every item | `technology-extraction.spec.ts:436`, `:442`, `:463` |
+| Ordinary postings keep every item (no budget drops) | "an unspent budget adds no budget field"; two realistic 40-item answers keep every item | `technology-extraction.spec.ts:436`, `:442`, `:463` |
 | Row `before` end to end: ranked, React kept, log count > 0, no posting text or quote in logs | "40 spaced repetitive quotes spend the comparison budget: evaluation succeeds, the drop count is logged, the posting text is not" | `test/criteria-evaluation.int-spec.ts:476` |
 | Ordinary evaluation logs zero allowance drops | "an ordinary evaluation logs zero budget drops" | `test/criteria-evaluation.int-spec.ts:501` |
 
 Gap (non-blocking, not a BLOCKER): row `after` has no single end-to-end test. Its two halves are asserted separately (`technology-extraction.spec.ts:421` gives `[]`, `job-criteria.spec.ts:84` turns `[]` into `technology_mismatch`), and Security probe G1c ran the chain end to end (`.runs/g4/reports/security.md`, SEC-016). A later test run may add an int-spec case with React after the 40 junk quotes. The test names still say "AC 4.12 proposal"; renaming them is optional and outside this docs run.
 
 Tests were not run here (docs only, no install). They are on `main` and passed at `d8f5a31` (PROGRESS.md 2026-10-22T16:24:42Z: api unit 3126, int 1196).
+
+## Correction r1 (QA-G8-2)
+
+Reason 1 here and in `copy-deck.md` Decision r3 said ordinary postings use none of the allowance. That was false: `.runs/g8/reports/qa.md` measured 4 checks for one item, 3,182 for a realistic 40-sentence answer and 15,022 (30%) for 40 prose quotes of 600 characters. Both places now say ordinary postings use a small part of it, up to about 30%, and keep every item. The mapping row now names what the cited tests assert (no budget drops). The Copywriter decision is unchanged: no visible change, C-JC-SKIP-TECH stands.
 
 ## Blockers
 

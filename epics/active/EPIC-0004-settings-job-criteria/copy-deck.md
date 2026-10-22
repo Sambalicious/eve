@@ -2,6 +2,8 @@
 
 Revised r3 (O5, run G8, prd.r4.md AC 4.12): decision on the technology check allowance. No new or changed strings. See "Decision r3: technology check allowance (AC 4.12)" below.
 
+Revised r3a (QA-G8-2): reason 1 of Decision r3 no longer says ordinary postings use none of the allowance; measured use is up to about 30%. Decision and strings unchanged.
+
 Revised r2: save-error conditions follow design-spec.r1.md J2 step 4 (5xx and network failures always show C-JC-SAVE-ERR-NET; the API message is verbatim only for 4xx). Strings unchanged.
 
 Revised r1: Save label is "Save changes" and the tab is "Skipped and excluded" (Gherkin r2); resolved Conflicts removed.
@@ -118,7 +120,7 @@ Decided by the Copywriter, delegated by the Candidate (DECISIONS.md "Answers 202
 
 Reasons:
 
-1. **Who hits it.** Only a posting whose own text is built to waste checks (SEC-016). Ordinary postings use none of the allowance; realistic 40-item answers keep every item. A message would explain an event the Candidate should never meet, about a posting that is hostile to them.
+1. **Who hits it.** Only a posting whose own text is built to waste checks (SEC-016). Ordinary postings use a small part of the allowance (measured up to about 30% for a realistic 40-item answer of long prose quotes) and keep every item. A message would explain an event the Candidate should never meet, about a posting that is hostile to them.
 2. **The line stays true.** "Mention" in this product means a mention Eve verified by quote (glossary row "mention", CONTEXT.md "Technology"). An allowance drop leaves the posting with no verified mention of the Candidate's entries, so "doesn't mention" holds in Eve's sense. A quote-verification failure (AC 4.2) or the 64-occurrence bound (AC 4.11) gives the same skip with the same line, and the allowance should not be the one drop that gets its own wording.
 3. **A different line would mislead.** Wording such as "Eve couldn't finish checking this posting's technologies" invites the Candidate to treat a hostile posting as worth a manual look, and it reads like C-JC-ROW-NOTCHECKED, which means the opposite outcome (not skipped). Mixing the two would blur AC 4.5.
 4. **The fix lives elsewhere.** If the allowance drops real postings, the answer is to raise the constant or reorder checks (SEC-016 optional hardening), which the `technologyItemsDroppedByBudget` log count shows during the Open question 3 review. Copy cannot fix it.
