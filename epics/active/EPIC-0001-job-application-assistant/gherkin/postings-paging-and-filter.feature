@@ -27,6 +27,10 @@
 #     the cursor's timestamp field in microseconds since 1970-01-01T00:00:00Z, in both the newest and ranked
 #     key forms. The bounds are -62135596800000000 (0001-01-01T00:00:00Z) and 253402300799999999
 #     (9999-12-31T23:59:59.999999Z), both inclusive.
+# r2 (repair wave 1, run epic-0001-slice-08d-b, CR8D-01, SEC-8D-01): PF-66 gains an Examples block of
+#     MAC-valid cursors whose micros is not a decimal integer string, and a step that the server log never
+#     echoes the micros value. A micros cell is the exact string placed in the signed cursor. No scenario
+#     was added or moved.
 # "the generic error envelope" is the existing 500 body { "error": { "code": "internal_error",
 #     "message": "Something went wrong." } } with no postings. Scenarios tagged @technical have no
 #     Candidate-visible behaviour beyond "no 500 for bad input" and are run as repo integration or unit tests.
@@ -882,15 +886,16 @@ Feature: Job Postings list paging and the Posting filter
   # ── Out-of-range cursor timestamp (8d.7, 8d.8) ──────────────
 
   @slice-8d @validation @ac-8d.7 @ac-8d.8 @ac-8P.10
-  Scenario Outline: A MAC-valid cursor whose timestamp is outside year 0001 to 9999 is refused, never a 500
+  Scenario Outline: A MAC-valid cursor whose timestamp is outside year 0001 to 9999 or not a number is refused, never a 500
     Given the Candidate has an authenticated dashboard session
     And 40 ranked and 20 skipped Job Postings exist
     When the list is requested with tab "<tab>" and a MAC-valid <form> cursor whose micros is <micros>
     Then the response is 400 bad_request with the message "The request is not valid."
     And the response is never 500
     And no database query is run for the page
+    And the server log does not contain the cursor's micros value
 
-    Examples:
+    Examples: Out of range
       | tab     | form   | micros                |
       | ranked  | ranked | 9223372036854775807   |
       | ranked  | ranked | 9999999999999999999   |
@@ -902,6 +907,21 @@ Feature: Job Postings list paging and the Posting filter
       | skipped | newest | -9223372036854775808  |
       | all     | newest | 253402300800000000    |
       | skipped | newest | -62135596800000001    |
+
+    Examples: Not a decimal integer (r2, CR8D-01)
+      | tab     | form   | micros |
+      | ranked  | ranked | abc    |
+      | ranked  | ranked | 1.5    |
+      | ranked  | ranked | 1e5    |
+      | ranked  | ranked | -      |
+      | ranked  | ranked | --1    |
+      | ranked  | ranked | 12 34  |
+      | all     | newest | abc    |
+      | all     | newest | 1.5    |
+      | skipped | newest | 1e5    |
+      | all     | newest | -      |
+      | skipped | newest | --1    |
+      | all     | newest | 12 34  |
 
   @slice-8d @boundary @ac-8d.7 @ac-8d.8
   Scenario Outline: A MAC-valid cursor at or just inside a timestamp bound is accepted
@@ -1154,7 +1174,7 @@ Feature: Job Postings list paging and the Posting filter
 # | 8d.4   | PRE-12 (all 32 rows, pre-filter level), RF-26 (the five F-QA8-03 rows through discovery, with family)
 # | 8d.5   | PRE-17, PRE-18, PRE-19
 # | 8d.6   | PRE-20, PRE-21, PRE-22, RF-26
-# | 8d.7   | PF-66, PF-67
+# | 8d.7   | PF-66 (out of range and, r2, non-numeric micros), PF-67
 # | 8d.8   | PF-66, PF-67 (unit: the three extremes and each bound plus and minus one), PF-68 (HTTP integration)
 # | 8d.9   | PF-75, PF-77
 # | 8d.10  | PF-77, PF-78
@@ -1172,7 +1192,7 @@ Feature: Job Postings list paging and the Posting filter
 # | 8d.22  | WEB-48 (375 and 1280 px, keyboard only; the unit test is the same behaviour at component level)
 # | 8d.23  | WEB-50 (confirms 28 × 28 fine, 40 × 40 coarse; no change)
 # | 8d.24  | WEB-39 (role "status"), WEB-49 (the load error keeps role "alert")
-# | 8d.25  | WEB-51 (@optional; may be reported as not done without blocking the slice)
+# | 8d.25  | WEB-51 (required since PRD r1, N4)
 # | 8d.26  | PF-80 (contract content); the addendum and these files themselves are checked by review
 #
 # Slice 8d executable reader order: PF-57, RF-11 and RF-22 stay as written; RF-27 to RF-31 are the
@@ -1180,10 +1200,12 @@ Feature: Job Postings list paging and the Posting filter
 #
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          4 (slice 8, revised for slice 8d)
-# Total scenarios:   188  (186 automated, 1 @manual, 1 @optional; 147 slice 8, 41 slice 8d)
+# Total scenarios:   188  (187 automated, 1 @manual; 147 slice 8, 41 slice 8d)
 #                    @technical (repo tests, no Candidate-visible behaviour): 16 of the slice 8d ones
 # Path coverage:     happy, sad, validation, boundary, permission,
 #                    duplicate, empty-state, concurrent (@manual)
 # Gaps:              8D.1 and 8D.2 are documentation ACs with no behaviour. None for behavioural ACs.
 #                    Slice 8d: none; all 26 ACs (8d.1 to 8d.26) map to at least one scenario.
+# r2 (PRD addendum r1, 44f6807d…): PRE-12, PRE-13, PRE-14 and PF-66 gained Examples rows; WEB-51 is
+#                    required. Scenario counts and ids are unchanged.
 # ─────────────────────────────────────────────────────────────────────

@@ -20,11 +20,14 @@
 #     and design-spec-slice-08-postings-paging-filter.r3.md "Required Gherkin changes (r3)". No quoted string
 #     changes. WEB-16 gains 4 Examples rows (8d.15). WEB-39 gains the role "status" step (8d.24). WEB-47 to
 #     WEB-51 added after WEB-46 so no ID shifts; each is tagged @slice-8d. WEB-50 (8d.23, Close size) and
-#     WEB-51 (8d.25, optional) go beyond the design's list so that every slice 8d AC has a scenario; the
+#     WEB-51 (8d.25; optional in r3, required since r4) go beyond the design's list so that every slice 8d AC has a scenario; the
 #     design states 8d.23 is no behaviour change, so WEB-50 confirms today's sizes.
 # Slice 8d notation: "%E2%80%8B" is U+200B (zero-width space), "%C2%AD" U+00AD (soft hyphen), "%CC%81"
 #     U+0301 (combining acute accent) and "%E2%81%A0" U+2060 (word joiner), percent-encoded in the URL.
 #     "fine pointer" and "coarse pointer" are the CSS pointer media features.
+# r4 (repair wave 1, run epic-0001-slice-08d-b): PRD addendum r1 (sha256
+#     44f6807d95630e145a9b17c25a598941a881505fba01afed1f75a21955c59593) makes 8d.25 required (N4, CR8D-04):
+#     WEB-51 drops @optional and is tagged @happy. No step, id or quoted string changed.
 
 @slice-8 @web
 Feature: Job Postings page filter, result count and Load more
@@ -610,11 +613,10 @@ Feature: Job Postings page filter, result count and Load more
       | 1280  | fine    | 28 × 28 |
       | 375   | coarse  | 40 × 40 |
 
-  # ── Load error action inside its border (8d.25, optional) ───
-  # Optional AC: if the fix needs more than a class change in the shared alert, 8d.25 is reported as not
-  # done and this scenario moves to a later slice; that does not block slice 8d.
+  # ── Load error action inside its border (8d.25) ─────────────
+  # r4: required since PRD addendum r1 (Candidate decision N4, CR8D-04); @optional dropped.
 
-  @slice-8d @optional @ac-8d.25
+  @slice-8d @happy @ac-8d.25
   Scenario Outline: The load error's "Try again" sits inside the alert's border
     Given the Candidate is signed in to the dashboard with their Google account
     And the browser window is <width> px wide with a <pointer> pointer

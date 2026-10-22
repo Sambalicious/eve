@@ -14,6 +14,13 @@
 #     against a copy of the slice 8 pre-filter with the 8d.1 and 8d.2 lists applied (as the PM did).
 #     The five F-QA8-03 titles are added as passes in PRE-12 rather than to PRE-04, because PRE-04 asserts
 #     behaviour unchanged since before slice 8 and these titles were skipped then.
+# r2 (repair wave 1, run epic-0001-slice-08d-b): PRD addendum r1 (sha256
+#     44f6807d95630e145a9b17c25a598941a881505fba01afed1f75a21955c59593), 8d.2 (r1) and the r1 rows of 8d.4
+#     (N5, CR8D-02, CR8D-03, SEC-8D-02). PRE-12 gains the 4 r1 pass rows and the 16 r1 skip rows. PRE-14
+#     gains further punctuation, space-form, inclusive and singular "negocio" variants. PRE-13 gains
+#     inclusive software titles and near misses that still pass. No scenario was added or moved. Every
+#     pass/skip value in PRE-12 to PRE-16 was checked against the PM's r1 rule copy
+#     (.runs/slice-08d/logs/pm/pf.r1.mjs): all rows match, including every r0 row.
 
 @slice-8
 Feature: Pre-filter skips sales, support, solutions and field engineer titles
@@ -223,6 +230,13 @@ Feature: Pre-filter skips sales, support, solutions and field engineer titles
       | Anwendungsentwickler (m/w/d)      | passes |
       | Programmierer                     | passes |
 
+    Examples: Passes (r1: inclusive forms and "e-commerce" stay software titles)
+      | title                      | result |
+      | Développeur(se) Frontend   | passes |
+      | Développeur-euse Backend   | passes |
+      | Desarrollador/a Full Stack | passes |
+      | Développeur e-commerce     | passes |
+
     Examples: Skipped
       | title                              | result                            |
       | Développeur commercial             | is skipped as "not_software_role" |
@@ -240,6 +254,25 @@ Feature: Pre-filter skips sales, support, solutions and field engineer titles
       | Ingénieur civil                    | is skipped as "not_software_role" |
       | Produktentwickler                  | is skipped as "not_software_role" |
       | Sales Engineer                     | is skipped as "not_software_role" |
+
+    Examples: Skipped (r1: space form, punctuation, inclusive forms, singular "negocio", dotless i)
+      | title                          | result                            |
+      | Développeur d affaires         | is skipped as "not_software_role" |
+      | Développeuse d affaires        | is skipped as "not_software_role" |
+      | Développeur daffaires          | is skipped as "not_software_role" |
+      | Développeur d’affaires         | is skipped as "not_software_role" |
+      | Développeur dʼaffaires         | is skipped as "not_software_role" |
+      | Développeur d‘affaires         | is skipped as "not_software_role" |
+      | Développeur d′affaires         | is skipped as "not_software_role" |
+      | Développeur d`affaires         | is skipped as "not_software_role" |
+      | Développeur-commercial         | is skipped as "not_software_role" |
+      | Développeur·euse d'affaires    | is skipped as "not_software_role" |
+      | Développeur(se) commercial(e)  | is skipped as "not_software_role" |
+      | Développeur(e) d'affaires      | is skipped as "not_software_role" |
+      | Desarrollador de negocio       | is skipped as "not_software_role" |
+      | Desenvolvedor de negócio       | is skipped as "not_software_role" |
+      | Desarrollador comercıal        | is skipped as "not_software_role" |
+      | Desarrollador(a) de negocios   | is skipped as "not_software_role" |
 
   # ── Every added word or phrase passes, after folding (8d.1) ─
 
@@ -293,6 +326,17 @@ Feature: Pre-filter skips sales, support, solutions and field engineer titles
       | Softwareingenieur      | passes |
       | Softwareingenieurin    | passes |
 
+    Examples: Inclusive forms and near misses of the business-development list (r1)
+      | title                        | result |
+      | Développeur(se) Full Stack   | passes |
+      | Développeur·euse React       | passes |
+      | Desarrollador/a Backend      | passes |
+      | Desenvolvedor(a) Mobile      | passes |
+      | Développeur affaires         | passes |
+      | Développeur commerce         | passes |
+      | Desarrollador de negociación | passes |
+      | Desenvolvedor de negociação  | passes |
+
   # ── Business-development titles are skipped (8d.2, D8d-2) ──
 
   @slice-8d @sad @ac-8d.2
@@ -317,6 +361,20 @@ Feature: Pre-filter skips sales, support, solutions and field engineer titles
       | Desenvolvedor de Vendas      | is skipped as "not_software_role" |
       | Desenvolvedora de vendas     | is skipped as "not_software_role" |
       | Desenvolvedora de Negócios   | is skipped as "not_software_role" |
+
+    Examples: Punctuation, space form, inclusive forms and singular "negocio" (r1)
+      | title                         | result                            |
+      | Développeuse-commerciale      | is skipped as "not_software_role" |
+      | Développeur – commercial      | is skipped as "not_software_role" |
+      | Développeur (e) commercial    | is skipped as "not_software_role" |
+      | Développeuse(e) d'affaires    | is skipped as "not_software_role" |
+      | Développeur·se commerciale    | is skipped as "not_software_role" |
+      | Développeur d'affaires publiques | is skipped as "not_software_role" |
+      | Desarrolladora de negocio     | is skipped as "not_software_role" |
+      | Desarrollador(a) comercial    | is skipped as "not_software_role" |
+      | Desenvolvedora de negócio     | is skipped as "not_software_role" |
+      | Desenvolvedora(a) de negócios | is skipped as "not_software_role" |
+      | Desenvolvedor/a de vendas     | is skipped as "not_software_role" |
 
   # ── Boundary: whole words only (8d.1, D8d-2, D8d-3) ─────────
 
