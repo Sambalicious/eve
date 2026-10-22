@@ -5,6 +5,7 @@ import { clearSessionHint, sessionQueryKey, signInPathAfterUnauthorized } from "
 import type { ApiError } from "@/shared/api"
 import { createAppQueryClient } from "./providers/query-client"
 import { HydrateFallback, RootLayout } from "./router/root-layout"
+import { RouteError } from "./router/route-error"
 import { routes } from "./router/routes"
 
 type AppRouter = ReturnType<typeof createBrowserRouter>
@@ -25,7 +26,7 @@ export function createApp(createRouter: RouterFactory = createBrowserRouter) {
   }
   const queryClient = createAppQueryClient(sendToSignIn)
   const router = createRouter([
-    { element: <RootLayout />, HydrateFallback, children: routes },
+    { element: <RootLayout />, HydrateFallback, errorElement: <RouteError />, children: routes },
   ])
   return { queryClient, router }
 }
