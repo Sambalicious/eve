@@ -352,13 +352,6 @@ export class DiscoveryRepository {
     return wellFormedTechnologies(row?.technologies ?? null)
   }
 
-  /** Postings among `ids` with no technology data (`technologies is null`), without reading the jsonb. */
-  async idsWithoutTechnologies(ids: readonly string[]): Promise<Set<string>> {
-    if (ids.length === 0) return new Set()
-    const rows = await this.db.selectFrom("job_posting").select("id").where("id", "in", ids).where("technologies", "is", null).execute()
-    return new Set(rows.map((row) => row.id))
-  }
-
   /** AC 6.3 inputs over every posting, not the 500-row list: ranked count and criteria-skip count. */
   async criteriaEmptyStateCounts(): Promise<{ ranked: number; criteriaSkipped: number }> {
     const row = await this.db
