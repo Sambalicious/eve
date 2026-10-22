@@ -100,7 +100,7 @@ function isClosing(el: HTMLElement) {
   return el.getAttribute("data-removed") === "true" || !el.isConnected
 }
 
-/** Longer than Sonner's exit (400 ms) plus a frame. Negative asserts are only meaningful after it. */
+/** Longer than the toast's 150 ms exit (Sonner unmounts 200 ms after the dismiss) plus a frame. Negative asserts are only meaningful after it. */
 const DISMISS_WINDOW_MS = 700
 
 async function waitPastDismissWindow() {
@@ -249,6 +249,29 @@ describe("One position at a time at 375px (r1 rule 3)", () => {
       /\[data-sonner-toast\]\[data-orphaned\]\s*\{[^}]*transform:\s*none\s*!important;[^}]*opacity:\s*0\s*!important;[^}]*transition:\s*opacity 150ms/
     )
   })
+
+  it("a submit press whose toast goes to the other half fades the toasts it closes in place (r2 CR-03)", async () => {
+    render(
+      <>
+        <form onSubmit={(e) => e.preventDefault()}>
+          <button type="submit" onClick={() => setTimeout(() => toast.error("Couldn't save. Nothing changed. Try again."), 100)}>
+            Submit form
+          </button>
+        </form>
+        <Trigger />
+        <Toaster />
+      </>
+    )
+    placeButton("Save changes", 796)
+    const { user, toastEl: first } = await showSaved()
+    expect(position(first)).toBe("top")
+    placeButton("Submit form", 88)
+    await user.click(screen.getByRole("button", { name: "Submit form" }))
+    await waitFor(() => expect(first).toHaveAttribute("data-removed", "true"))
+    expect(first).toHaveAttribute("data-orphaned")
+    await screen.findByText("Couldn't save. Nothing changed. Try again.")
+    expect(position(toastOf("Couldn't save. Nothing changed. Try again."))).toBe("bottom")
+  })
 })
 
 describe("Toast placement at 1280px (768px and up, unchanged)", () => {
@@ -293,13 +316,12 @@ describe("Toast placement at 1280px (768px and up, unchanged)", () => {
 })
 
 describe("Reduced motion", () => {
-  it("with reduce: every toast transitions opacity only, 150ms or less, with no translate", async () => {
+  it("with reduce: every toast transitions opacity only, exactly 150ms, with no translate", async () => {
     const css = await toastCss()
     const block = /@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? ""
-    expect(block).toMatch(/\[data-sonner-toast\][^{]*\{[^}]*transform:\s*none\s*!important;[^}]*transition:\s*opacity (\d+)ms/)
-    const ms = Number(/transition:\s*opacity (\d+)ms/.exec(block)?.[1])
-    expect(ms).toBeGreaterThan(0)
-    expect(ms).toBeLessThanOrEqual(150)
+    expect(block).toMatch(/\[data-sonner-toast\][^{]*\{[^}]*transform:\s*none\s*!important;/)
+    expect(block).toMatch(/transition:\s*opacity 150ms cubic-bezier\(0\.25, 1, 0\.5, 1\)\s*!important;/)
+    // Computed per-layer timing under reduced motion is asserted in toast-motion.test.tsx.
   })
 })
 

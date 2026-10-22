@@ -146,7 +146,14 @@ function supersedeOtherHalf(position: AppPosition) {
 /** F2 rule 4: below 768px a submit press closes the previous attempt's app toasts. */
 function closeAppToastsOnSubmit() {
   if (!isMobileViewport()) return
-  for (const [id, entry] of [...entries]) if (!entry.toasterId) toast.dismiss(id)
+  // The press is already recorded, so the half its toast will use is known
+  // now. A closing toast on the other half fades in place (r2 CR-03).
+  const next = decidePosition("eve-next-press")
+  for (const [id, entry] of [...entries]) {
+    if (entry.toasterId) continue
+    if (entry.position && entry.position !== next) orphan(id)
+    toast.dismiss(id)
+  }
 }
 
 function show(tone: ToastTone, title: string, options: ToastOptions = {}): string | number {
