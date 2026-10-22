@@ -26,7 +26,7 @@ export function foldForKeywords(text: string): string {
 }
 
 /**
- * v1.12.2 (8d.13): true when `keyword` is empty or only whitespace after
+ * v1.13.1 (8d.13): true when `keyword` is empty or only whitespace after
  * `foldForKeywords`, for example zero-width spaces, a soft hyphen, word joiners,
  * bidi controls, a byte order mark, variation selectors or a combining mark on
  * its own. Such a keyword can match nothing the fold keeps, so it is no keyword.

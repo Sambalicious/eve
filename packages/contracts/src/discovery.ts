@@ -99,6 +99,8 @@ export const skipReasonSchema = z.enum([
   "uncovered_mandatory_prerequisite",
   "weak_core_match",
   "no_core_responsibilities",
+  /** v1.12.0 (EPIC-0004 AC 5.1 step 5): the technology criterion is on and the posting mentions no listed entry. */
+  "technology_mismatch",
 ])
 export type SkipReason = z.infer<typeof skipReasonSchema>
 
@@ -159,9 +161,22 @@ export const jobPostingSummarySchema = z
     rank: z.int().positive().nullable(),
     unverifiedLabels: z.array(ruleNameSchema),
     match: z
-      .object({ coveredCount: z.int().nonnegative(), totalCount: z.int().nonnegative() })
+      .object({
+        coveredCount: z.int().nonnegative(),
+        totalCount: z.int().nonnegative(),
+        /**
+         * v1.12.0: the minimum core Match the stored decision used, as a whole percent.
+         * The `weak_core_match` line is "core Match {⌊covered·100/total⌋}% is below your {thresholdPercent}%".
+         */
+        thresholdPercent: z.int().min(1).max(100),
+      })
       .strict()
       .nullable(),
+    /**
+     * v1.12.0 (AC 4.5, 3.6): true only when the technology criterion is on now, the posting has
+     * Match evidence, and it has no technology data (evaluated before EPIC-0004 or with a malformed field).
+     */
+    technologiesNotChecked: z.boolean(),
     discoveredAt: z.iso.datetime({ offset: true }),
   })
   .strict()
@@ -176,6 +191,13 @@ export const jobPostingsResponseSchema = z
     nextCursor: z.string().min(1).nullable(),
     /** v1.12.0: exact number of postings matching the tab and the Posting filter when this page was served. */
     totalCount: z.int().nonnegative(),
+    /**
+     * v1.13.0 (EPIC-0004 AC 6.3): true only when no posting is ranked, at least one is skipped as
+     * `weak_core_match` or `technology_mismatch`, and the criteria differ from 70 with empty lists.
+     * Computed from counts over all postings, ignoring the tab, the Posting filter and the cursor
+     * (decision D1). Same value on every tab and page.
+     */
+    criteriaEmptyState: z.boolean(),
   })
   .strict()
 export type JobPostingsResponse = z.infer<typeof jobPostingsResponseSchema>
@@ -243,7 +265,7 @@ export const postingKeywordSchema = z
   // `.length` (UTF-16 code units), the unit the browser's maxlength counts; zod's max counts differently.
   .refine((value) => value.length <= POSTING_KEYWORD_MAX_LENGTH)
 
-/** Blank means no keyword; so does a keyword that folds to empty (v1.12.2, 8d.13: zero-width, format or combining characters only). */
+/** Blank means no keyword; so does a keyword that folds to empty (v1.13.1, 8d.13: zero-width, format or combining characters only). */
 const keywordSchema = postingKeywordSchema.transform((value) => (keywordFoldsToEmpty(value) ? null : value))
 
 /**
@@ -305,7 +327,7 @@ export const matchResultSchema = z
     weakReason: z.enum(["unmet_mandatory", "coverage_below_threshold", "no_core_responsibilities"]).nullable(),
     coveredCount: z.int().nonnegative(),
     totalCount: z.int().nonnegative(),
-    /** Threshold in force, as a whole percent (70 by default). Read-only: there is no endpoint to change it. */
+    /** The minimum core Match this decision used, as a whole percent (v1.12.0: the Candidate's Job criteria). */
     thresholdPercent: z.int().min(1).max(100),
     careerProfileVersion: z.int().positive(),
     coreResponsibilities: z.array(matchItemSchema),
@@ -314,8 +336,24 @@ export const matchResultSchema = z
   })
   .strict()
 
+/** v1.12.0 (AC 4.4): one verified technology the posting mentions, with its verbatim quote. */
+export const postingTechnologySchema = z
+  .object({
+    name: z.string(),
+    quote: z.string(),
+    /** True when it matches an entry in the Candidate's lists. Always false when both lists are empty. */
+    inCriteria: z.boolean(),
+  })
+  .strict()
+export type PostingTechnology = z.infer<typeof postingTechnologySchema>
+
 export const jobPostingDetailSchema = jobPostingSummarySchema
   .extend({
+    /**
+     * v1.12.0: verified technologies in model order (at most 40). `null` = no technology data
+     * ("not checked"); `[]` = checked and none found. Shown whether or not the criterion is on.
+     */
+    technologies: z.array(postingTechnologySchema).nullable(),
     postingText: z.string(),
     employmentType: employmentTypeSchema.nullable(),
     eligibility: z

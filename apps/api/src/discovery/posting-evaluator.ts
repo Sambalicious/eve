@@ -14,7 +14,8 @@ import {
   buildExtractionPrompt,
   postingExtractionSchema,
 } from "./posting-extraction.js"
-import { decidePosting } from "./posting-verdict.js"
+import { assessPosting, finishVerdict } from "./posting-verdict.js"
+import { canonicalEntries, decisionCriteria } from "./rules/job-criteria.js"
 import type { StructuredFields } from "./rules/eligibility.js"
 import { RULE_NAMES } from "./rules/rule-result.js"
 import { EMPTY_STRUCTURED } from "./sources/discovered-posting.js"
@@ -77,47 +78,67 @@ export class PostingEvaluator {
       }
       const settings = await this.repository.readSettings()
       const evaluatedAt = this.clock.now()
-      const verdict = decidePosting({
+      // AC 4.3, 5.6: everything up to here reads no Job criteria. They are read under lock when the verdict is written.
+      const assessment = assessPosting({
         title: posting.title,
         postingText: posting.posting_text,
         structured: structuredOf(posting.structured),
         extraction: result.object,
         approvedFactIds: new Set(facts.map((fact) => fact.id)),
-        matchThreshold: settings.matchThreshold,
         hours: { hoursCutoff: settings.hoursCutoff, hoursTimeZone: settings.hoursTimeZone },
         rates: FX_RATES,
         evaluatedOn: evaluatedAt,
       })
-      const { rules } = verdict.eligibility
-      await this.repository.recordEvaluation(postingId, {
-        status: verdict.status,
-        skipReason: verdict.skipReason,
-        skipDetail: verdict.skipDetail,
-        roleFamily: verdict.roleFamily,
-        eligibility: {
-          arrangement: verdict.eligibility.arrangement,
-          relocationCountry: verdict.eligibility.relocationCountry,
-          employmentType: verdict.eligibility.employmentType,
-          rules: RULE_NAMES.map((rule) => ({ rule, result: rules[rule].result, quote: rules[rule].quote })),
-          eligible: verdict.decision.eligible,
-          normalizedMonthlyMaxUsd: rules.pay.normalizedMonthlyMaxUsd,
-          fxRateDate: rules.pay.fxRateDate,
+      const { rules } = assessment.eligibility
+      const { match } = assessment
+      const criteria = await this.repository.recordEvaluation(
+        postingId,
+        {
+          roleFamily: assessment.roleFamily,
+          eligibility: {
+            arrangement: assessment.eligibility.arrangement,
+            relocationCountry: assessment.eligibility.relocationCountry,
+            employmentType: assessment.eligibility.employmentType,
+            rules: RULE_NAMES.map((rule) => ({ rule, result: rules[rule].result, quote: rules[rule].quote })),
+            eligible: assessment.decision.eligible,
+            normalizedMonthlyMaxUsd: rules.pay.normalizedMonthlyMaxUsd,
+            fxRateDate: rules.pay.fxRateDate,
+          },
+          match: {
+            careerProfileVersion: profile.version,
+            coveredCount: match.coveredCount,
+            totalCount: match.totalCount,
+            items: [
+              ...match.core.map((item) => ({ group: "core" as const, ...item })),
+              ...match.mandatory.map((item) => ({ group: "mandatory" as const, ...item })),
+              ...match.niceToHave.map((item) => ({ group: "nice_to_have" as const, ...item })),
+            ],
+          },
+          technologies: assessment.technologies,
+          evaluatedAt,
         },
-        match: {
-          careerProfileVersion: profile.version,
-          verdict: verdict.match.verdict,
-          weakReason: verdict.match.weakReason,
-          coveredCount: verdict.match.coveredCount,
-          totalCount: verdict.match.totalCount,
-          threshold: verdict.match.threshold,
-          items: [
-            ...verdict.match.core.map((item) => ({ group: "core" as const, ...item })),
-            ...verdict.match.mandatory.map((item) => ({ group: "mandatory" as const, ...item })),
-            ...verdict.match.niceToHave.map((item) => ({ group: "nice_to_have" as const, ...item })),
-          ],
-        },
-        evaluatedAt,
-      })
+        (stored) => {
+          const verdict = finishVerdict(assessment, decisionCriteria(stored))
+          return {
+            status: verdict.status,
+            skipReason: verdict.skipReason,
+            skipDetail: verdict.skipDetail,
+            verdict: verdict.matchVerdict.verdict,
+            weakReason: verdict.matchVerdict.weakReason,
+            criteriaTechnologies: canonicalEntries(stored.frameworks, stored.technologies),
+          }
+        }
+      )
+      this.logger.log(
+        JSON.stringify({
+          event: "posting.evaluated",
+          postingId,
+          criteriaVersion: criteria.version,
+          technologies: assessment.technologies === null ? null : assessment.technologies.length,
+          droppedQuoteCount: assessment.droppedQuoteCount,
+          technologyItemsDropped: assessment.droppedTechnologyCount,
+        })
+      )
       return "evaluated"
     } catch (error) {
       this.logger.error(`Evaluating posting ${postingId} failed: ${error instanceof Error ? error.name : "unknown"}`)

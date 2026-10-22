@@ -1,0 +1,112 @@
+import { Inject, Injectable } from "@nestjs/common"
+import type { JobCriteriaRequest } from "@eve/contracts"
+import { type Kysely, sql } from "kysely"
+
+import { DATABASE } from "../db/database.module.js"
+import type { Database } from "../db/schema.js"
+import { type StoredJobCriteria, criteriaOf } from "../discovery/discovery.repository.js"
+import { canonicalEntries, decisionCriteria } from "../discovery/rules/job-criteria.js"
+import { type ChangedDecision, type StoredDecision, redecide } from "./redecide.js"
+
+export type SaveResult = Readonly<{
+  criteria: StoredJobCriteria
+  considered: number
+  changed: readonly ChangedDecision[]
+}>
+
+/** Architecture "Save and re-decision": bounds a save waiting on an evaluation, and a stuck save. */
+const SAVE_LOCK_TIMEOUT = "3s"
+const SAVE_STATEMENT_TIMEOUT = "10s"
+
+type DecisionRow = {
+  id: string
+  status: string
+  skip_reason: string | null
+  verdict: string
+  covered_count: number
+  total_count: number
+  /** String names only (SEC-008): entries that are not objects with a string name are left out in SQL. */
+  names: string[] | null
+}
+
+@Injectable()
+export class JobCriteriaRepository {
+  constructor(@Inject(DATABASE) private readonly db: Kysely<Database>) {}
+
+  async read(): Promise<StoredJobCriteria> {
+    return criteriaOf(await this.db.selectFrom("job_criteria").selectAll().executeTakeFirstOrThrow())
+  }
+
+  /**
+   * One transaction (AC 5.5): lock the criteria row FOR UPDATE, store the new
+   * values with version + 1, re-decide every ranked or skipped posting with
+   * Match evidence from stored counts and names (malformed entries ignored,
+   * SEC-008), write only the changed rows,
+   * then stamp threshold, criteria version and canonical entries on every
+   * ranked or skipped posting's evidence. Any failure rolls all of it back.
+   * Never touches an Application, AI call or spend row (AC 5.3, 5.8).
+   */
+  async saveAndRedecide(request: JobCriteriaRequest): Promise<SaveResult> {
+    return this.db.transaction().execute(async (trx) => {
+      await sql`set local lock_timeout = ${sql.lit(SAVE_LOCK_TIMEOUT)}`.execute(trx)
+      await sql`set local statement_timeout = ${sql.lit(SAVE_STATEMENT_TIMEOUT)}`.execute(trx)
+      await trx.selectFrom("job_criteria").select("version").forUpdate().executeTakeFirstOrThrow()
+      const updated = await trx
+        .updateTable("job_criteria")
+        .set({
+          min_core_match_percent: request.minCoreMatchPercent,
+          frameworks: request.frameworks,
+          technologies: request.technologies,
+          version: sql<number>`version + 1`,
+          updated_at: sql<Date>`now()`,
+        })
+        .returningAll()
+        .executeTakeFirstOrThrow()
+      const criteria = criteriaOf(updated)
+      const entries = canonicalEntries(criteria.frameworks, criteria.technologies)
+
+      const { rows } = await sql<DecisionRow>`
+        select p.id, p.status, p.skip_reason, m.verdict, m.covered_count, m.total_count,
+               case when p.technologies is null then null
+                    else array(select e ->> 'name' from jsonb_array_elements(p.technologies) as e
+                               where jsonb_typeof(e) = 'object' and jsonb_typeof(e -> 'name') = 'string') end as names
+        from job_posting p
+        join match_evidence m on m.job_posting_id = p.id
+        where p.status in ('ranked', 'skipped')`.execute(trx)
+      const { considered, changed } = redecide(rows.map(toStoredDecision), decisionCriteria(criteria))
+
+      if (changed.length > 0) {
+        const ids = changed.map((row) => row.id)
+        await sql`
+          update job_posting p
+          set status = c.status, skip_reason = c.reason, skip_detail = null
+          from unnest(${ids}::uuid[], ${changed.map((row) => row.status)}::text[], ${changed.map((row) => row.skipReason)}::text[]) as c(id, status, reason)
+          where p.id = c.id`.execute(trx)
+        await sql`
+          update match_evidence m
+          set verdict = c.verdict, weak_reason = c.weak_reason
+          from unnest(${ids}::uuid[], ${changed.map((row) => row.verdict)}::text[], ${changed.map((row) => row.weakReason)}::text[]) as c(id, verdict, weak_reason)
+          where m.job_posting_id = c.id`.execute(trx)
+      }
+      await sql`
+        update match_evidence
+        set threshold = ${criteria.minCoreMatchPercent}::numeric / 100,
+            criteria_version = ${criteria.version},
+            criteria_technologies = ${entries}::text[]
+        where job_posting_id in (select id from job_posting where status in ('ranked', 'skipped'))`.execute(trx)
+      return { criteria, considered, changed }
+    })
+  }
+}
+
+function toStoredDecision(row: DecisionRow): StoredDecision {
+  return {
+    id: row.id,
+    status: row.status,
+    skipReason: row.skip_reason,
+    verdict: row.verdict,
+    coveredCount: row.covered_count,
+    totalCount: row.total_count,
+    technologyNames: row.names,
+  }
+}

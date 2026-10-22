@@ -151,7 +151,9 @@ export class SubmissionService {
     const posting = await this.repository.findPostingForApplication(applicationId)
     if (!app || !posting || app.state !== "documents_ready" || posting.apply_mode !== "automatic") return { result: "refused", refusal: "not_ready" }
     if (kind === "automatic" && posting.status !== "ranked" && app.submission_state === "queued") {
-      // AC 6.2: a queued posting is evaluated again before submission; one no longer ranked (closed, excluded) is dropped.
+      // AC 6.2 (EPIC-0004 prd.r2 AC 4.6, 5.6): a status check, not an evaluation. It makes no model call and
+      // reads the stored status, which every Job criteria save has already re-decided. A queued posting no longer
+      // ranked (closed, excluded, or skipped by the criteria) is dropped.
       await this.repository.dropQueued(applicationId, now)
       return { result: "refused", refusal: "posting_closed" }
     }

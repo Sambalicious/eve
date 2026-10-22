@@ -33,7 +33,10 @@ export class ApiExceptionFilter implements ExceptionFilter {
       reply.clearCookie(SESSION_COOKIE, clearCookieOptions)
     }
     const reason = exception instanceof ApiException && code === "resume_unreadable" ? exception.reason : undefined
-    const body: ApiErrorResponse = { error: { code, message: API_ERROR_MESSAGES[code], ...(reason ? { reason } : {}) } }
+    const fieldErrors = exception instanceof ApiException && code === "bad_request" && exception.fieldErrors?.length ? [...exception.fieldErrors] : undefined
+    const body: ApiErrorResponse = {
+      error: { code, message: API_ERROR_MESSAGES[code], ...(reason ? { reason } : {}), ...(fieldErrors ? { fieldErrors } : {}) },
+    }
     reply.status(status).send(body)
   }
 

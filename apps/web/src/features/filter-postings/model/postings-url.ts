@@ -17,7 +17,7 @@ export interface PostingsView {
  * 8W.6). Invalid values are dropped without an error: unknown, wrong-case or
  * empty family items, a keyword the API would refuse (`postingKeywordSchema`,
  * v1.12.1: over 100 characters after trimming, or a non-whitespace control character),
- * and a keyword that folds to empty (`keywordFoldsToEmpty`, v1.12.2: only zero-width,
+ * and a keyword that folds to empty (`keywordFoldsToEmpty`, v1.13.1: only zero-width,
  * format or combining characters), which the API treats as no keyword.
  */
 export function readPostingsView(params: URLSearchParams): PostingsView {

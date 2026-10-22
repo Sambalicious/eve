@@ -1,13 +1,15 @@
 import { Inject, Injectable, Logger } from "@nestjs/common"
-import type {
-  EligibilitySettings,
-  JobPostingDetail,
-  JobPostingSummary,
-  JobPostingsQuery,
-  JobPostingsResponse,
-  JobSourcesResponse,
-  PasteJobLinkResponse,
-  VerifyJobSourceRequest,
+import {
+  DEFAULT_JOB_CRITERIA,
+  normaliseTechnologyName,
+  type EligibilitySettings,
+  type JobPostingDetail,
+  type JobPostingSummary,
+  type JobPostingsQuery,
+  type JobPostingsResponse,
+  type JobSourcesResponse,
+  type PasteJobLinkResponse,
+  type VerifyJobSourceRequest,
 } from "@eve/contracts"
 
 import { APP_CONFIG } from "../config/config.module.js"
@@ -20,13 +22,22 @@ import { DiscoveryPipeline } from "./discovery-pipeline.js"
 import { DiscoveryRepository } from "./discovery.repository.js"
 import { type PageFilter, type PageRow, keyOf } from "./job-postings-query.js"
 import { PostingEvaluator, careerFacts } from "./posting-evaluator.js"
+import type { StoredJobCriteria } from "./discovery.repository.js"
 import { type CursorBinding, InvalidCursorError, PostingCursorCodec } from "./posting-cursor.js"
+import { canonicalEntries } from "./rules/job-criteria.js"
 import { foldForKeywords } from "./rules/rule-result.js"
 import { boardUrl } from "./sources/ats-readers.js"
 
 type PostingRow = Readonly<
-  Omit<JobPostingTable, "posting_text" | "structured" | "title_folded"> & { posting_text?: string; structured?: unknown; title_folded?: string | null }
+  Omit<JobPostingTable, "posting_text" | "structured" | "title_folded" | "technologies"> & {
+    posting_text?: string
+    structured?: unknown
+    title_folded?: string | null
+    technologies_missing: boolean
+  }
 >
+
+type MatchCounts = NonNullable<JobPostingSummary["match"]>
 
 @Injectable()
 export class DiscoveryService {
@@ -109,6 +120,10 @@ export class DiscoveryService {
    * Slice 8: one keyset page of a tab under the Posting filter (8P, 8F, 8K).
    * Any cursor the server did not issue for this tab and normalised filter is
    * a 400, never a 500 and never another order (8P.9, 8P.10).
+   *
+   * EPIC-0004 (decision D1, AC 6.1, 6.3): the Posting filter narrows the
+   * criteria-decided tabs; `criteriaEmptyState` is computed from counts over
+   * every posting with no tab, filter or cursor applied.
    */
   async listPostings(query: JobPostingsQuery): Promise<JobPostingsResponse> {
     const filter: PageFilter = { families: query.families, foldedKeyword: query.keyword === null ? null : foldForKeywords(query.keyword) }
@@ -122,26 +137,32 @@ export class DiscoveryService {
         throw error
       }
     }
-    const [rows, totalCount, waitingToBeCheckedCount] = await Promise.all([
+    const [rows, totalCount, waitingToBeCheckedCount, criteria, counts] = await Promise.all([
       this.repository.readPage({ tab: query.tab, filter, after, limit: query.limit }),
       this.repository.countMatching(query.tab, filter),
       this.repository.countWaiting(),
+      this.repository.readCriteria(),
+      this.repository.criteriaEmptyStateCounts(),
     ])
     const page = rows.slice(0, query.limit)
     const last = page.at(-1)
     const nextCursor = rows.length > query.limit && last ? this.cursors.encode(binding, keyOf(query.tab, last)) : null
-    return { postings: await this.pageSummaries(page), waitingToBeCheckedCount, nextCursor, totalCount }
+    const criteriaEmptyState = counts.ranked === 0 && counts.criteriaSkipped > 0 && !isDefaultCriteria(criteria)
+    return { postings: await this.pageSummaries(page, criteria), waitingToBeCheckedCount, nextCursor, totalCount, criteriaEmptyState }
   }
 
   async posting(id: string): Promise<JobPostingDetail> {
     const row = await this.repository.findPosting(id)
     if (!row) throw new ApiException("not_found")
-    const [summary] = await this.summaries([row])
-    const [eligibility, match, profile] = await Promise.all([
+    const criteria = await this.repository.readCriteria()
+    const [summary] = await this.summaries([row], criteria)
+    const [eligibility, match, profile, technologies] = await Promise.all([
       this.repository.findEligibility(id),
       this.repository.findMatch(id),
       this.repository.approvedFacts(),
+      this.repository.findTechnologies(id),
     ])
+    const entries = new Set(canonicalEntries(criteria.frameworks, criteria.technologies))
     const factText = new Map(careerFacts((profile?.sections ?? []) as StoredSection[]).map((fact) => [fact.id, fact.text]))
     const items = (group: "core" | "mandatory" | "nice_to_have") =>
       (match?.items ?? [])
@@ -150,6 +171,10 @@ export class DiscoveryService {
     return {
       ...(summary as JobPostingSummary),
       postingText: row.posting_text ?? "",
+      // AC 4.4, 3.6: listed whether or not the criterion is on; inCriteria is false when it is off.
+      technologies:
+        technologies?.map((technology) => ({ name: technology.name, quote: technology.quote, inCriteria: entries.has(normaliseTechnologyName(technology.name)) })) ??
+        null,
       employmentType: eligibility?.employment_type ?? null,
       eligibility: eligibility
         ? {
@@ -200,7 +225,7 @@ export class DiscoveryService {
     }
     const row = await this.repository.findPosting(stored.id)
     if (!row) throw new ApiException("internal_error")
-    const [summary] = await this.summaries([row])
+    const [summary] = await this.summaries([row], await this.repository.readCriteria())
     return { created: stored.created, posting: summary as JobPostingSummary }
   }
 
@@ -221,29 +246,40 @@ export class DiscoveryService {
   }
 
   /** Summaries of single postings (detail, pasted link); the rank comes from the same SQL order as the list. */
-  private async summaries(rows: readonly PostingRow[]): Promise<JobPostingSummary[]> {
+  private async summaries(rows: readonly PostingRow[], criteria: StoredJobCriteria): Promise<JobPostingSummary[]> {
     const ids = rows.map((row) => row.id)
     const [counts, ranks] = await Promise.all([
       this.repository.findMatchCounts(ids),
       this.repository.ranksOf(rows.filter((row) => row.status === "ranked").map((row) => row.id)),
     ])
-    const countBy = new Map(counts.map((row) => [row.job_posting_id, { coveredCount: row.covered_count, totalCount: row.total_count }]))
-    return this.toSummaries(rows, (row) => countBy.get(row.id) ?? null, (row) => ranks.get(row.id) ?? null)
+    const countBy = new Map(
+      counts.map((row) => [
+        row.job_posting_id,
+        { coveredCount: row.covered_count, totalCount: row.total_count, thresholdPercent: thresholdPercent(row.threshold) },
+      ])
+    )
+    return this.toSummaries(rows, criteria, (row) => countBy.get(row.id) ?? null, (row) => ranks.get(row.id) ?? null)
   }
 
-  private pageSummaries(rows: readonly PageRow[]): Promise<JobPostingSummary[]> {
+  private pageSummaries(rows: readonly PageRow[], criteria: StoredJobCriteria): Promise<JobPostingSummary[]> {
     return this.toSummaries(
       rows,
-      (row) => (row.covered_count === null || row.total_count === null ? null : { coveredCount: row.covered_count, totalCount: row.total_count }),
+      criteria,
+      (row) =>
+        row.covered_count === null || row.total_count === null || row.threshold === null
+          ? null
+          : { coveredCount: row.covered_count, totalCount: row.total_count, thresholdPercent: thresholdPercent(row.threshold) },
       (row) => row.rank
     )
   }
 
   private async toSummaries<Row extends PostingRow>(
     rows: readonly Row[],
-    matchOf: (row: Row) => JobPostingSummary["match"],
+    criteria: StoredJobCriteria,
+    matchOf: (row: Row) => MatchCounts | null,
     rankOf: (row: Row) => number | null
   ): Promise<JobPostingSummary[]> {
+    const technologyCriterionOn = criteria.frameworks.length + criteria.technologies.length > 0
     const labels = await this.repository.findUnverifiedLabels(rows.map((row) => row.id))
     const labelsBy = new Map(
       labels.map((row) => [
@@ -270,9 +306,15 @@ export class DiscoveryService {
       rank: row.status === "ranked" ? rankOf(row) : null,
       unverifiedLabels: labelsBy.get(row.id) ?? [],
       match: matchOf(row),
+      // AC 4.5, 3.6: criterion on now, Match evidence exists, no technology data.
+      technologiesNotChecked: technologyCriterionOn && matchOf(row) !== null && row.technologies_missing,
       discoveredAt: row.discovered_at.toISOString(),
     }))
   }
+}
+
+function thresholdPercent(threshold: string): number {
+  return Math.round(Number(threshold) * 100)
 }
 
 function dateOnly(value: Date | string | null): string | null {
@@ -288,4 +330,11 @@ function isTimeZone(zone: string): boolean {
   } catch {
     return false
   }
+}
+
+/** AC 6.3: "differ from the defaults (70%, empty lists)". */
+function isDefaultCriteria(criteria: StoredJobCriteria): boolean {
+  return (
+    criteria.minCoreMatchPercent === DEFAULT_JOB_CRITERIA.minCoreMatchPercent && criteria.frameworks.length === 0 && criteria.technologies.length === 0
+  )
 }
