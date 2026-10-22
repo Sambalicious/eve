@@ -21,7 +21,7 @@ import {
   CURRENT_SALARY_PATH,
   DEFAULT_WORK_AUTHORIZATION,
   JOB_CRITERIA_PATH,
-  jobCriteriaFieldSchema,
+  jobCriteriaFieldErrors,
   jobCriteriaRequestSchema,
   jobCriteriaResponseSchema,
   type ApiErrorResponse,
@@ -467,50 +467,6 @@ export function createCareerSetupApi(initial: Partial<CareerSetupState> = {}) {
 }
 
 export type CareerSetupApi = ReturnType<typeof createCareerSetupApi>
-
-/**
- * Mirrors the API's `jobCriteriaFieldErrors` (apps/api/src/job-criteria/field-errors.ts):
- * a non-object body or an unknown key gets a plain `bad_request`; otherwise one
- * error per (field, position), first problem wins, values never echoed.
- * Exported for `job-criteria-field-errors.test.ts`, which holds it to the API's
- * mapping on the same inputs (CR-07), so the two cannot drift silently.
- */
-export function jobCriteriaFieldErrors(body: unknown, issues: readonly { code: string; path: readonly PropertyKey[]; message: string }[]): FieldError[] {
-  if (typeof body !== "object" || body === null || Array.isArray(body)) return []
-  if (issues.some((issue) => issue.code === "unrecognized_keys" || issue.path.length === 0)) return []
-  const errors: FieldError[] = []
-  const seen = new Set<string>()
-  for (const issue of issues) {
-    const [head, index] = issue.path
-    const field = jobCriteriaFieldSchema.safeParse(head)
-    if (!field.success) return []
-    let error: FieldError
-    if (field.data === "minCoreMatchPercent") error = { field: field.data, position: null, problem: "invalid" }
-    else if (index === undefined) error = { field: field.data, position: null, problem: issue.code === "too_big" ? "too_many_entries" : "invalid" }
-    else if (typeof index !== "number") return []
-    else error = { field: field.data, position: index + 1, problem: entryProblem(issue) }
-    const key = `${error.field}:${error.position ?? ""}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    errors.push(error)
-  }
-  return errors
-}
-
-function entryProblem(issue: { code: string; message: string }): FieldError["problem"] {
-  switch (issue.code) {
-    case "too_small":
-      return "entry_empty"
-    case "too_big":
-      return "entry_too_long"
-    case "invalid_format":
-      return "entry_disallowed_characters"
-    case "custom":
-      return issue.message === "duplicate_entry" ? "duplicate_entry" : "invalid"
-    default:
-      return "invalid"
-  }
-}
 
 /** `400 bad_request` with `fieldErrors` when there are any (contract v1.13.0). */
 function badRequestWithFieldErrors(fieldErrors: FieldError[]) {

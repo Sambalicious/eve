@@ -30,6 +30,29 @@ Each commit passed a staged-diff secret scan (`.runs` temp script: key, token an
 
 The candidate changed, so the run needs QA on the add-entry path and a fresh independent review of `8b26cfe..5bdf7fc`.
 
+## r4b: F3 repair wave 1, frontend (finding-f3-mapping, review-c1 CR-01)
+
+Base: backend `0ab49a3` moved `jobCriteriaFieldErrors` into `@eve/contracts`; HEAD before this change `67b6ab1`.
+
+| Change | Detail |
+|---|---|
+| MSW fake | `apps/web/src/shared/testing/career-setup-api.ts` imports `jobCriteriaFieldErrors` from `@eve/contracts`. Its own copy (`jobCriteriaFieldErrors`, `entryProblem`) and the now-unused `jobCriteriaFieldSchema` import are deleted. |
+| Cross-app test | `apps/web/src/shared/testing/job-criteria-field-errors.test.ts` deleted (20 tests). With one shared function there is nothing to compare; the mapping cases live in `packages/contracts/src/job-criteria.spec.ts`. |
+| API re-export | `apps/api/src/job-criteria/field-errors.ts` deleted. Grep before deletion: its only importer was the deleted web test; `job-criteria.controller.ts` already imports from `@eve/contracts`. |
+| Boundary | Grep for `apps/api`, `../../api/` (two or more levels up) and `@eve/api` in string literals under `apps/web` (excluding node_modules, dist): 0 matches. `apps/web/package.json` has no `@eve/api` dependency. The other `../api/` hits are FSD slice segments (`entities/*/api`), not apps/api. |
+
+| Command | Exit | Result |
+|---|---|---|
+| `pnpm --filter @eve/contracts build` | 0 | built |
+| `pnpm --filter web test` | 0 | 64 files, 1,069 tests passed (r4: 65 files, 1,089; the difference is the deleted parity test) |
+| `pnpm --filter web typecheck` | 0 | clean |
+| `pnpm --filter @eve/api typecheck` | 0 | clean |
+| `pnpm lint --force` | 0 | 3/3 tasks, 0 cached |
+
+Staged-diff secret scan (key, token, password and private-key patterns): clean.
+
+Re-verification needed: QA (the job criteria save-error tests now run on the contracts mapping) and a fresh independent review of this commit together with the backend wave 1 commits.
+
 ## TL;DR
 
 Three commits. `checkNewEntry` now refuses `"."`, `"-"` and `" - "` with the characters error, using the shared rule (CR-01). A parity test holds the MSW field-error fake to the API mapping, and mutations prove it catches drift (CR-07). The duplicate import is merged (CR-09). Web tests (1,089), typecheck and lint pass. One unrelated load flake passed on rerun.
