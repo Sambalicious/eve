@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger } from "@nestjs/common"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import type { StoredRule } from "../db/schema.js"
 import { SpendLedger } from "../spend/spend-ledger.js"
+import { StackPostsSummaryReader } from "../stack-posts/stack-posts-summary.js"
 import { type DailySummaryInput, type RenderedEmail, renderBlocked, renderConfirmed, renderCostPause, renderDailySummary } from "./email-content.js"
 import { MAILER, type Mailer, MailerError } from "./mailer.js"
 import type { MailerConfig } from "./mailer-config.js"
@@ -50,7 +51,8 @@ export class NotificationSender {
     @Inject(MAILER) private readonly mailer: Mailer,
     @Inject(MAILER_CONFIG) private readonly config: MailerConfig | null,
     @Inject(CLOCK) private readonly clock: Clock,
-    private readonly ledger: SpendLedger
+    private readonly ledger: SpendLedger,
+    private readonly stackPosts: StackPostsSummaryReader
   ) {}
 
   get configured(): boolean {
@@ -91,7 +93,7 @@ export class NotificationSender {
 
   /** Null: nothing to send any more (the Application was deleted), so the row is closed as sent. */
   private async render(row: ClaimedNotification, base: string): Promise<RenderedEmail | null> {
-    if (row.kind === "daily_summary") return renderDailySummary(await this.summaryInput(row.watDay!), base)
+    if (row.kind === "daily_summary") return renderDailySummary({ ...(await this.summaryInput(row.watDay!)), stackPosts: await this.stackPosts.summary(row.id, row.claimedAt) }, base)
     if (row.kind === "cost_pause") {
       if (!row.payload) return null
       return renderCostPause({ ...row.payload, pausedAt: new Date(row.payload.pausedAt), globalPaused: await this.repository.globalPaused() }, base)

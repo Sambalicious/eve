@@ -14,7 +14,7 @@ import { Card, CardContent, CardFooter, CardHeader } from "@/shared/ui/card"
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog"
 import { uncertainLine } from "../model/uncertain-line"
 import { useUncertainCard } from "../model/use-uncertain-card"
-import { ExternalButton } from "./external-button"
+import { ExternalButton } from "@/shared/ui/external-button"
 
 const u = submissionCopy.uncertain
 

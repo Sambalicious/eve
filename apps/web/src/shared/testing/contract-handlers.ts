@@ -60,6 +60,7 @@ const ERROR_MESSAGES = {
   automation_incomplete_not_requeueable: "This Application can't go back to automatic submission. The assistant couldn't complete this form, so it won't try again. Apply yourself with the prepared documents, then mark it completed manually.",
   posting_declined: "You declined this posting, so it can't be approved.",
   gate_passed: "The Activation Gate has already passed, so no more samples are needed.",
+  alert_feeds_not_verified: "Record the permitted-use verification for Google Alerts feeds before registering a feed.",
 } as const satisfies Record<ApiErrorCode, string>
 
 const ERROR_STATUS = {
@@ -101,6 +102,7 @@ const ERROR_STATUS = {
   automation_incomplete_not_requeueable: 409,
   posting_declined: 409,
   gate_passed: 409,
+  alert_feeds_not_verified: 409,
 } as const satisfies Record<ApiErrorCode, number>
 
 /** The contract error envelope. `reason` is only valid with `resume_unreadable` (v1.3.0). */

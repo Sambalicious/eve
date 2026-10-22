@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import { fieldErrorSchema } from "./job-criteria.js"
+import { stackPostsFieldErrorSchema } from "./stack-posts.js"
 
 /** Machine-readable error codes returned by every /v1 endpoint. */
 export const apiErrorCodeSchema = z.enum([
@@ -49,6 +50,8 @@ export const apiErrorCodeSchema = z.enum([
   "posting_declined",
   // v1.9.0: SEC-507 / F-QA5B-01
   "gate_passed",
+  // v1.14.0: EPIC-0005 Stack posts
+  "alert_feeds_not_verified",
 ])
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>
 
@@ -65,6 +68,8 @@ export type ResumeRefusalReason = z.infer<typeof resumeRefusalReasonSchema>
  * `reason` is present only on `resume_unreadable` (v1.3.0) and names a limit,
  * never file content. `fieldErrors` (v1.13.0) is present only on `bad_request`
  * from `PUT /v1/candidate-settings/job-criteria` and never echoes a value.
+ * v1.14.0: `fieldErrors` is also present on `bad_request` from the Stack posts
+ * routes, with the `stackPostsFieldErrorSchema` shape.
  */
 export const apiErrorResponseSchema = z
   .object({
@@ -73,9 +78,11 @@ export const apiErrorResponseSchema = z
         code: apiErrorCodeSchema,
         message: z.string(),
         reason: resumeRefusalReasonSchema.optional(),
-        fieldErrors: z.array(fieldErrorSchema).min(1).optional(),
+        fieldErrors: z.array(z.union([fieldErrorSchema, stackPostsFieldErrorSchema])).min(1).optional(),
       })
       .strict(),
   })
   .strict()
 export type ApiErrorResponse = z.infer<typeof apiErrorResponseSchema>
+/** v1.14.0: any field-level error the envelope can carry. */
+export type ApiFieldError = NonNullable<ApiErrorResponse["error"]["fieldErrors"]>[number]

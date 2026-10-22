@@ -26,6 +26,8 @@ interface ConfirmDialogProps {
   onConfirm: () => void
   /** Where focus goes on close, when the element that opened it is gone (for example a closed menu's item). */
   finalFocus?: React.RefObject<HTMLElement | null>
+  /** A failure shown inside the dialog above the footer, when the dialog stays open after a refused request. */
+  alert?: React.ReactNode
 }
 
 /**
@@ -44,6 +46,7 @@ export function ConfirmDialog({
   destructive = false,
   onConfirm,
   finalFocus,
+  alert,
 }: ConfirmDialogProps) {
   const cancelRef = React.useRef<HTMLButtonElement>(null)
   return (
@@ -53,6 +56,7 @@ export function ConfirmDialog({
           <AlertDialogTitle>{title}</AlertDialogTitle>
           {body && <AlertDialogDescription>{body}</AlertDialogDescription>}
         </AlertDialogHeader>
+        {alert}
         <AlertDialogFooter>
           <AlertDialogCancel ref={cancelRef} disabled={isPending}>
             Cancel
