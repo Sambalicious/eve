@@ -117,9 +117,3 @@ export function finishVerdict(assessment: PostingAssessment, criteria: DecisionC
   )
   return { status: decided.status, skipReason: decided.skipReason, skipDetail: null, matchVerdict: decided.match }
 }
-
-/** The whole AC 5.1 order in one call, for unit tests. */
-export function decidePosting(input: AssessmentInput, criteria: DecisionCriteria): PostingAssessment & PostingVerdict {
-  const assessment = assessPosting(input)
-  return { ...assessment, ...finishVerdict(assessment, criteria) }
-}

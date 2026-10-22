@@ -15,7 +15,7 @@ export type SkipReason =
   | "uncovered_mandatory_prerequisite"
   | "weak_core_match"
   | "no_core_responsibilities"
-  /** Contract v1.12.0 (EPIC-0004). */
+  /** Contract v1.13.0 (EPIC-0004). */
   | "technology_mismatch"
 
 export type EvaluationFailure =
@@ -69,7 +69,7 @@ export interface JobPosting {
   readonly roleFamily: RoleFamily | null
   readonly rank: number | null
   readonly unverifiedLabels: readonly RuleName[]
-  /** `thresholdPercent` is the minimum core Match the stored decision used (contract v1.12.0). */
+  /** `thresholdPercent` is the minimum core Match the stored decision used (contract v1.13.0). */
   readonly coverage: { readonly covered: number; readonly total: number; readonly thresholdPercent: number } | null
   /** True only when the technology criterion is on now and the posting has no technology data (AC 4.5, 3.6). */
   readonly technologiesNotChecked: boolean

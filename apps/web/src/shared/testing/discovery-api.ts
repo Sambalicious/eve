@@ -29,7 +29,7 @@ import { apiErrorResponse, TEST_CSRF_TOKEN } from "./contract-handlers"
 export interface DiscoveryState {
   postings: JobPostingDetail[]
   waitingToBeCheckedCount: number
-  /** v1.12.0 (AC 6.3): the server computes it from counts; tests set it directly. */
+  /** v1.13.0 (AC 6.3): the server computes it from counts; tests set it directly. */
   criteriaEmptyState: boolean
   sources: JobSourcesResponse
   /** What the next pasted, new link becomes. */

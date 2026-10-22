@@ -91,7 +91,7 @@ export class ApiException extends HttpException {
     readonly code: ApiErrorCode,
     /** Only on `resume_unreadable` (contract v1.3.0). */
     readonly reason?: ResumeRefusalReason,
-    /** Only on `bad_request` from the Job criteria PUT (contract v1.12.0). */
+    /** Only on `bad_request` from the Job criteria PUT (contract v1.13.0). */
     readonly fieldErrors?: readonly FieldError[]
   ) {
     super(API_ERROR_MESSAGES[code], STATUS_BY_CODE[code])
