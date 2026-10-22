@@ -31,7 +31,8 @@ export function PostingsPage() {
   const searchRef = useRef<HTMLInputElement>(null)
   const view = usePostingsView({ listRef, searchRef })
   const { tab, page } = view
-  const isFilterEmpty = view.isFiltered && page?.totalCount === 0 && !view.isPlaceholder
+  const { content } = view
+  const isFilterEmpty = content === "filterEmpty"
 
   return (
     <AppShell title={jobPostingCopy.pageTitle}>
@@ -59,19 +60,12 @@ export function PostingsPage() {
               title={postingsCopy.loadError.alert}
               retryLabel={postingsCopy.loadError.retry}
             />
-          ) : page ? (
+          ) : page && content ? (
             <div className="flex flex-col gap-4">
               {tab === "ranked" && page.waitingToBeCheckedCount > 0 && (
                 <WaitingNotice count={page.waitingToBeCheckedCount} />
               )}
-              {/*
-               * Design-spec r2 B2 precedence after the load error: rows, FilterEmpty,
-               * criteria empty state (no selection on), EmptyState. FilterEmpty is
-               * checked first only because it implies totalCount 0, so no rows.
-               */}
-              {isFilterEmpty ? (
-                <FilterEmpty onClear={view.clearFilters} />
-              ) : view.rows.length > 0 ? (
+              {content === "list" ? (
                 <div className="flex flex-col gap-3">
                   <div className="flex flex-col gap-1 text-[0.8125rem] leading-[1.45] text-muted-foreground tabular-nums">
                     <p>{view.countLine}</p>
@@ -88,10 +82,23 @@ export function PostingsPage() {
                     {view.loadMore.isShown && <LoadMore {...view.loadMore} />}
                   </div>
                 </div>
-              ) : tab === "ranked" && !view.isFiltered && page.criteriaEmptyState ? (
-                <CriteriaEmptyState />
               ) : (
-                <EmptyState first={view.isFirstRun || tab !== "ranked"} />
+                // design-spec r2 B2. While a new view loads, the last settled empty state
+                // stays, dimmed like the rows (finding-r3-empty-flash).
+                <div
+                  className={cn(
+                    "transition-opacity duration-150 ease-[cubic-bezier(0.25,1,0.5,1)] motion-reduce:transition-none",
+                    view.isStale && "opacity-60 delay-150"
+                  )}
+                >
+                  {content === "filterEmpty" ? (
+                    <FilterEmpty onClear={view.clearFilters} />
+                  ) : content === "criteriaEmpty" ? (
+                    <CriteriaEmptyState />
+                  ) : (
+                    <EmptyState first={content === "firstRun"} />
+                  )}
+                </div>
               )}
             </div>
           ) : (

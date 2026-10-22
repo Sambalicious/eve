@@ -14,6 +14,7 @@ import {
   type JobPostingPage,
 } from "@/entities/job-posting"
 import { NO_FILTER, usePostingsUrl } from "@/features/filter-postings"
+import type { PostingsTab } from "@/entities/job-posting"
 import { ApiError } from "@/shared/api"
 import { useAnnouncer } from "./use-announcer"
 
@@ -56,6 +57,14 @@ export function usePostingsView({
 
   const needsAnyCheck = !isFiltered && tab === "ranked" && !!latest && rows.length === 0 && !isPlaceholder
   const any = useQuery({ ...anyJobPostingQueryOptions(), enabled: needsAnyCheck })
+
+  // What a settled view shows (design-spec r2 B2), or undefined while it isn't settled: a
+  // placeholder load, or the first-run check still pending. Until then the last settled
+  // content stays on screen, dimmed (finding-r3-empty-flash), so no other empty state flashes.
+  const current = settledContent({ latest, rows: rows.length, isPlaceholder, isFiltered, tab, anyPending: any.isPending, anyExists: any.data })
+  const [lastSettled, setLastSettled] = useState<PostingsContent | undefined>(current)
+  if (current !== undefined && current !== lastSettled) setLastSettled(current)
+  const shown = current ?? lastSettled
 
   // A settled tab or filter change announces the new count, or the filter empty state's title.
   const viewKey = options.queryKey.join("|")
@@ -139,7 +148,10 @@ export function usePostingsView({
     isError: list.isError && !list.data,
     retry: () => void list.refetch(),
     countLine,
-    isFirstRun: needsAnyCheck && any.data === false,
+    /** The empty state to show, or "list" / null (skeleton) when rows or nothing settled yet decide instead. */
+    content: rows.length > 0 ? ("list" as const) : shown === "list" ? null : (shown ?? null),
+    /** The shown content belongs to the last settled view; the new one is still loading. */
+    isStale: current === undefined,
     loadMore: {
       isShown: hasMore,
       isBusy: isLoadMoreBusy,
@@ -149,4 +161,31 @@ export function usePostingsView({
     },
     status: message,
   }
+}
+
+/** What the tab section shows once a view has settled: the list or one of the B2 empty states. */
+export type PostingsContent = "list" | "filterEmpty" | "criteriaEmpty" | "firstRun" | "rankedEmpty"
+
+/**
+ * design-spec r2 B2 precedence for a settled page (the load error is handled before this):
+ * filter-empty, rows, criteria empty state (Ranked, no selection), then the built empty
+ * state. Undefined while unsettled.
+ */
+export function settledContent(view: {
+  latest: JobPostingPage | undefined
+  rows: number
+  isPlaceholder: boolean
+  isFiltered: boolean
+  tab: PostingsTab
+  anyPending: boolean
+  anyExists: boolean | undefined
+}): PostingsContent | undefined {
+  const { latest, rows, isPlaceholder, isFiltered, tab } = view
+  if (!latest || isPlaceholder) return undefined
+  if (isFiltered && latest.totalCount === 0) return "filterEmpty"
+  if (rows > 0) return "list"
+  if (tab !== "ranked") return "firstRun"
+  if (!isFiltered && latest.criteriaEmptyState) return "criteriaEmpty"
+  if (view.anyPending) return undefined
+  return view.anyExists === false ? "firstRun" : "rankedEmpty"
 }

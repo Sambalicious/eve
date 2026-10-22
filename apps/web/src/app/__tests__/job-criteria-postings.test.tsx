@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import { JOB_POSTINGS_PATH } from "@eve/contracts"
 import { http } from "msw"
 import { describe, expect, it } from "vitest"
@@ -421,5 +421,177 @@ describe("Posting detail: Technologies mentioned (technology-extraction.feature,
     const posting = rankedPosting({ status: "skipped", rank: null, skipReason: "weak_core_match", match: withMatch(7, 10, 80), technologies: [] })
     openWithCriteria(`/postings/${posting.id}`, { criteria: { minCoreMatchPercent: 80 }, discovery: { postings: [posting] } })
     expect(await screen.findByText("Skipped: core Match 70% is below your 80%.")).toBeVisible()
+  })
+})
+
+/**
+ * finding-r3-empty-flash (design-review.r2 BLOCKER[frontend-engineer]): while a new view loads and the
+ * previous one had no rows, the last settled empty state stays, dimmed like the rows, until the new page
+ * arrives. No other empty state may appear in between.
+ */
+describe("Postings page: the last settled empty state stays while a view loads (finding-r3-empty-flash)", () => {
+  const FILTER_EMPTY = "No postings match these filters"
+  const NOTHING_ELIGIBLE = "Nothing eligible right now"
+  const FIRST_RUN = "No Job Postings yet"
+  const search = () => screen.getByRole("searchbox", { name: "Search job titles" })
+
+  /** Holds every list request until `release()`; held requests then fall through to the fake API. */
+  function holdListRequests() {
+    const held: Array<() => void> = []
+    let open = false
+    server.use(
+      http.get(JOB_POSTINGS_PATH, () => (open ? undefined : new Promise<undefined>((resolve) => held.push(() => resolve(undefined)))))
+    )
+    return {
+      release: () => {
+        open = true
+        act(() => held.splice(0).forEach((resolve) => resolve()))
+      },
+    }
+  }
+
+  /** Records whether `text` was ever in the document, so a one-frame flash is caught too. */
+  function watchFor(...texts: string[]) {
+    const seen = new Set<string>()
+    const check = () => texts.forEach((t) => document.body.textContent?.includes(t) && seen.add(t))
+    const observer = new MutationObserver(check)
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+    return {
+      seen: () => {
+        check()
+        observer.disconnect()
+        return [...seen]
+      },
+    }
+  }
+
+  async function dimmed(title: string) {
+    const heading = await screen.findByRole("heading", { level: 2, name: title })
+    await waitFor(() => expect(heading.closest(".transition-opacity")).toHaveClass("opacity-60"))
+  }
+
+  it("Ranked: typing a filter keeps the criteria empty state, dimmed, until the filter-empty page arrives", async () => {
+    const watch = watchFor(NOTHING_ELIGIBLE, FIRST_RUN)
+    const { user } = openWithCriteria("/postings", {
+      criteria: { minCoreMatchPercent: 90 },
+      discovery: { criteriaEmptyState: true, postings: [skipped("Frontend Engineer", "Initech", "weak_core_match", 6, 10, 90)] },
+    })
+    expect(await screen.findByRole("heading", { level: 2, name: EMPTY_TITLE })).toBeVisible()
+    const gate = holdListRequests()
+
+    await user.type(search(), "React{Enter}")
+    await dimmed(EMPTY_TITLE)
+    expect(screen.queryByText(FILTER_EMPTY)).not.toBeInTheDocument()
+
+    gate.release()
+    const filterEmpty = await screen.findByRole("heading", { level: 2, name: FILTER_EMPTY })
+    expect(filterEmpty.closest(".transition-opacity")).not.toHaveClass("opacity-60")
+    expect(screen.queryByText(EMPTY_TITLE)).not.toBeInTheDocument()
+    expect(watch.seen()).toEqual([])
+  })
+
+  it("Ranked: Clear filters keeps the filter-empty state, dimmed, until the criteria empty state arrives", async () => {
+    const watch = watchFor(NOTHING_ELIGIBLE, FIRST_RUN)
+    const { user } = openWithCriteria("/postings?tab=ranked&families=mobile", {
+      criteria: { minCoreMatchPercent: 90 },
+      discovery: { criteriaEmptyState: true, postings: [skipped("Frontend Engineer", "Initech", "weak_core_match", 6, 10, 90)] },
+    })
+    await screen.findByRole("heading", { level: 2, name: FILTER_EMPTY })
+    const gate = holdListRequests()
+
+    await user.click(screen.getByRole("button", { name: "Clear filters" }))
+    await dimmed(FILTER_EMPTY)
+    // One Clear filters at most: the filter bar's own stays hidden while FilterEmpty shows.
+    expect(screen.getAllByRole("button", { name: "Clear filters" })).toHaveLength(1)
+
+    gate.release()
+    expect(await screen.findByRole("heading", { level: 2, name: EMPTY_TITLE })).toBeVisible()
+    expect(screen.queryByText(FILTER_EMPTY)).not.toBeInTheDocument()
+    expect(watch.seen()).toEqual([])
+  })
+
+  it("Ranked: Clear filters on a new installation goes from filter-empty straight to first-run, never Nothing eligible", async () => {
+    const watch = watchFor(NOTHING_ELIGIBLE)
+    const { user } = openWithCriteria("/postings?tab=ranked&keyword=kotlin", { discovery: { criteriaEmptyState: false, postings: [] } })
+    await screen.findByRole("heading", { level: 2, name: FILTER_EMPTY })
+    const gate = holdListRequests()
+
+    await user.click(screen.getByRole("button", { name: "Clear filters" }))
+    await dimmed(FILTER_EMPTY)
+
+    gate.release()
+    expect(await screen.findByText(FIRST_RUN)).toBeVisible()
+    expect(watch.seen()).toEqual([])
+  })
+
+  it("Ranked: Clear filters with no postings ranked and no criteria cause shows Nothing eligible only once the page arrives", async () => {
+    const { user } = openWithCriteria("/postings?tab=ranked&keyword=kotlin", {
+      discovery: { criteriaEmptyState: false, postings: [skipped("Frontend Engineer", "Initech", "weak_core_match")] },
+    })
+    await screen.findByRole("heading", { level: 2, name: FILTER_EMPTY })
+    const gate = holdListRequests()
+
+    await user.click(screen.getByRole("button", { name: "Clear filters" }))
+    await dimmed(FILTER_EMPTY)
+    expect(screen.queryByText(NOTHING_ELIGIBLE)).not.toBeInTheDocument()
+
+    gate.release()
+    expect(await screen.findByText(NOTHING_ELIGIBLE)).toBeVisible()
+    expect(screen.queryByText(FILTER_EMPTY)).not.toBeInTheDocument()
+  })
+
+  it("Skipped: Clear filters keeps the filter-empty state, dimmed, until the rows arrive", async () => {
+    const watch = watchFor(NOTHING_ELIGIBLE, FIRST_RUN)
+    const { user } = openWithCriteria("/postings?tab=skipped&keyword=kotlin", {
+      discovery: { postings: [skipped("Frontend Engineer", "Initech", "weak_core_match")] },
+    })
+    await screen.findByRole("heading", { level: 2, name: FILTER_EMPTY })
+    const gate = holdListRequests()
+
+    await user.click(screen.getByRole("button", { name: "Clear filters" }))
+    await dimmed(FILTER_EMPTY)
+
+    gate.release()
+    expect(await screen.findAllByRole("link", { name: "Frontend Engineer at Initech" })).not.toHaveLength(0)
+    expect(watch.seen()).toEqual([])
+  })
+
+  it("All: typing a filter on an empty tab keeps its empty state, dimmed, until the filter-empty page arrives", async () => {
+    const { user } = openWithCriteria("/postings?tab=all", { discovery: { postings: [] } })
+    await screen.findByRole("heading", { level: 2, name: FIRST_RUN })
+    const gate = holdListRequests()
+
+    await user.type(search(), "React{Enter}")
+    await dimmed(FIRST_RUN)
+    expect(screen.queryByText(FILTER_EMPTY)).not.toBeInTheDocument()
+
+    gate.release()
+    expect(await screen.findByRole("heading", { level: 2, name: FILTER_EMPTY })).toBeVisible()
+    expect(screen.queryByText(FIRST_RUN)).not.toBeInTheDocument()
+  })
+
+  it("a tab change from an empty Ranked tab keeps the Ranked empty state, dimmed, until the Skipped rows arrive", async () => {
+    const watch = watchFor(NOTHING_ELIGIBLE, FIRST_RUN)
+    const { user } = openWithCriteria("/postings", {
+      criteria: { minCoreMatchPercent: 90 },
+      discovery: { criteriaEmptyState: true, postings: [skipped("Frontend Engineer", "Initech", "weak_core_match", 6, 10, 90)] },
+    })
+    await screen.findByRole("heading", { level: 2, name: EMPTY_TITLE })
+    const gate = holdListRequests()
+
+    await user.click(screen.getByRole("tab", { name: "Skipped and excluded" }))
+    await dimmed(EMPTY_TITLE)
+
+    gate.release()
+    expect(await screen.findAllByRole("link", { name: "Frontend Engineer at Initech" })).not.toHaveLength(0)
+    expect(screen.queryByText(EMPTY_TITLE)).not.toBeInTheDocument()
+    expect(watch.seen()).toEqual([])
+  })
+
+  it("a first visit to an empty Ranked tab never shows Nothing eligible before first-run", async () => {
+    const watch = watchFor(NOTHING_ELIGIBLE)
+    openWithCriteria("/postings")
+    expect(await screen.findByText(FIRST_RUN)).toBeVisible()
+    expect(watch.seen()).toEqual([])
   })
 })
