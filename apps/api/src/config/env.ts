@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import { type AccessRequestKeys, accessRequestKeys } from "../access-request/access-request-keys.js"
+import { API_STATEMENT_TIMEOUT_MS } from "../db/create-database.js"
 import { type SpendConfig, SpendEnvError, parseSpendEnv } from "../spend/spend-math.js"
 
 const DEFAULT_PORT = 3000
@@ -70,6 +71,8 @@ export type AppConfig = Readonly<{
   spend?: SpendConfig
   /** EPIC-0003: the public request-access endpoint. */
   accessRequest: AccessRequestConfig
+  /** Slice 8d (8d.9): the api pool's `statement_timeout`, `API_STATEMENT_TIMEOUT_MS`. Not configurable from the environment. */
+  statementTimeoutMs: number
 }>
 
 export type AccessRequestLimits = Readonly<{ perIpHour: number; perIpDay: number; globalDay: number }>
@@ -83,7 +86,7 @@ export type AccessRequestConfig = Readonly<{
 }>
 
 /** The part of the config shared by the api and the worker: what ModelGateway and DatabaseModule read. */
-export type SharedRuntimeConfig = Pick<AppConfig, "databaseUrl" | "anthropic"> & Readonly<{ formAgentEnabled?: boolean; spend?: SpendConfig }>
+export type SharedRuntimeConfig = Pick<AppConfig, "databaseUrl" | "anthropic" | "statementTimeoutMs"> & Readonly<{ formAgentEnabled?: boolean; spend?: SpendConfig }>
 
 /**
  * The key is held in a closure, so serialising or logging the config never
@@ -148,5 +151,6 @@ export function parseConfig(env: Readonly<Record<string, string | undefined>>): 
       },
       keys: accessRequestKeys(parsed.ACCESS_REQUEST_SECRET),
     },
+    statementTimeoutMs: API_STATEMENT_TIMEOUT_MS,
   }
 }

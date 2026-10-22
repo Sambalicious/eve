@@ -23,7 +23,16 @@ export class BrowserMutex {
   /** Waits for the lock, runs `work`, and always releases it. */
   withLock<T>(work: () => Promise<T>): Promise<T> {
     return this.db.connection().execute(async (connection) => {
-      await sql`select pg_advisory_lock(${BROWSER_MUTEX_KEY})`.execute(connection)
+      // Slice 8d (D8d-4): waiting for another browser session can take minutes, longer than the worker's
+      // statement_timeout. Lift it for this wait only; RESET restores the connection's startup value.
+      await sql`set statement_timeout = 0`.execute(connection)
+      try {
+        await sql`select pg_advisory_lock(${BROWSER_MUTEX_KEY})`.execute(connection)
+      } catch (error) {
+        await restoreTimeoutOrEndSession(connection)
+        throw error
+      }
+      await restoreTimeoutOrEndSession(connection)
       try {
         return await work()
       } finally {
@@ -43,5 +52,21 @@ export class BrowserMutex {
         await sql`select pg_advisory_unlock(${BROWSER_MUTEX_KEY})`.execute(connection)
       }
     })
+  }
+}
+
+/**
+ * CR8D-06: restores the connection's startup `statement_timeout` after the
+ * lease wait. If the RESET fails, the connection must not go back to the pool
+ * holding the session lock with no timeout: the session is ended, which frees
+ * the advisory lock, and pg-pool drops the dead client. The original error
+ * still reaches the caller, so the attempt fails instead of running unbounded.
+ */
+async function restoreTimeoutOrEndSession(connection: Kysely<Database>): Promise<void> {
+  try {
+    await sql`reset statement_timeout`.execute(connection)
+  } catch (error) {
+    await sql`select pg_terminate_backend(pg_backend_pid())`.execute(connection).catch(() => undefined)
+    throw error
   }
 }

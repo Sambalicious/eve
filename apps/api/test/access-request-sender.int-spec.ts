@@ -46,7 +46,7 @@ async function bootWorker(mailerConfigValue: MailerConfig | null): Promise<INest
   const { ClockModule } = await import("../src/shared/clock.js")
   const moduleRef = await Test.createTestingModule({
     imports: [
-      ConfigModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5") }),
+      ConfigModule.forRoot({ databaseUrl: database.url, statementTimeoutMs: 60_000, anthropic: anthropicConfig(undefined, "claude-haiku-5-5") }),
       ClockModule,
       DatabaseModule,
       NotificationWorkerModule.forRoot(

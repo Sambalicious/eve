@@ -7,6 +7,7 @@ import { EXTRACTION_CHILD } from "../../src/career-profile/resume-text.js"
 import { TEST_EXTRACTION_CHILD } from "./extraction-child.js"
 import { accessRequestKeys } from "../../src/access-request/access-request-keys.js"
 import { type AccessRequestConfig, type AppConfig, anthropicConfig } from "../../src/config/env.js"
+import { API_STATEMENT_TIMEOUT_MS } from "../../src/db/create-database.js"
 import { configureHttpApp, createFastifyAdapter } from "../../src/http/create-http-app.js"
 import { CLOCK } from "../../src/shared/clock.js"
 import { FORM_SESSION_FACTORY, type FormSessionFactory, unavailableFormSessions } from "../../src/submission/form-session.js"
@@ -60,6 +61,8 @@ export function testConfig(
     googleClientId: TEST_CLIENT_ID,
     googleClientSecret: TEST_CLIENT_SECRET,
     candidateGoogleSub: CANDIDATE_SUB,
+    // Slice 8d (8d.9): the api's real value, so every api integration test runs under the 5 s timeout.
+    statementTimeoutMs: API_STATEMENT_TIMEOUT_MS,
   }
 }
 

@@ -37,7 +37,7 @@ describe("jobCriteriaRequestSchema (AC 2.7, 3.1, 3.2, 3.7, 1.4)", () => {
     }
   )
 
-  it.each([".", "-", "_", "...", " - ", "._-", ". -_", "\u037A", "\uFF9E"])("refuses %j, which keeps no letter or digit after normalisation (CR-01, O3)", (value) => {
+  it.each([".", "-", "_", "...", " - ", "._-", ". -_", "./-", "\u037A", "\uFF9E"])("refuses %j, which keeps no letter or digit after normalisation (CR-01, O3)", (value) => {
     const result = jobCriteriaRequestSchema.safeParse({ ...valid, technologies: [value] })
     expect(result.success).toBe(false)
     expect(result.error?.issues.map((issue) => [issue.code, issue.path])).toEqual([["invalid_format", ["technologies", 0]]])

@@ -69,7 +69,7 @@ async function costPauseEmails() {
 beforeAll(async () => {
   database = await startMigratedDatabase()
   const moduleRef = await Test.createTestingModule({
-    imports: [ConfigModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig("sk-ant-test-SYNTHETIC", "claude-haiku-5-5"), spend: SPEND }), ClockModule, DatabaseModule, AiModule],
+    imports: [ConfigModule.forRoot({ databaseUrl: database.url, statementTimeoutMs: 5_000, anthropic: anthropicConfig("sk-ant-test-SYNTHETIC", "claude-haiku-5-5"), spend: SPEND }), ClockModule, DatabaseModule, AiModule],
   })
     .overrideProvider(MODEL_CLIENT)
     .useValue(client)
@@ -126,7 +126,7 @@ describe("spend is tracked per calendar month across every category (@ac-10.2)",
 
   it("hosting accrues once when the month is first used", async () => {
     const withHosting = Test.createTestingModule({
-      imports: [ConfigModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "m"), spend: { ...SPEND, hostingMonthlyMicros: 24 * USD } }), ClockModule, DatabaseModule, AiModule],
+      imports: [ConfigModule.forRoot({ databaseUrl: database.url, statementTimeoutMs: 5_000, anthropic: anthropicConfig(undefined, "m"), spend: { ...SPEND, hostingMonthlyMicros: 24 * USD } }), ClockModule, DatabaseModule, AiModule],
     })
       .overrideProvider(CLOCK)
       .useValue(clock)

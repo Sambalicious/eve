@@ -30,11 +30,6 @@ export const TIER: Readonly<Record<RoleFamily, number>> = {
   other: 2,
 }
 
-/** Tier of a stored family; null and unknown values rank as `other`. */
-export function tierOf(family: string | null): number {
-  return family !== null && Object.hasOwn(TIER, family) ? TIER[family as RoleFamily] : TIER.other
-}
-
 const MANAGEMENT_TITLE = /\b(engineering manager|manager,? engineering|head of engineering|director|vp|vice president|people manager)\b/
 const MANAGEMENT_DUTIES = /\b(hiring|performance reviews?|line management|people management|direct reports|career development of)\b/
 const HANDS_ON = /\b(code|coding|hands-on|hands on|build|implement|write|ship|react|typescript|frontend|front-end)\b/

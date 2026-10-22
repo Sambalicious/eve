@@ -8,6 +8,7 @@ import {
 } from "@nestjs/common"
 import { ACCESS_REQUEST_PATH, type AccessRequestFieldCode, type ApiErrorCode, type ApiErrorResponse } from "@eve/contracts"
 import type { FastifyReply, FastifyRequest } from "fastify"
+import pg from "pg"
 
 import { API_ERROR_MESSAGES, ApiException } from "./api-exception.js"
 
@@ -62,9 +63,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
       this.logger.debug?.(`Client error ${clientStatus}: ${clientCode}`)
       return { status: clientStatus, code: clientCode }
     }
-    this.logger.error(
-      exception instanceof Error ? `${exception.name}: ${exception.message}` : "Unknown error"
-    )
+    this.logger.error(describeServerError(exception))
     return { status: HttpStatus.INTERNAL_SERVER_ERROR, code: "internal_error" }
   }
 }
@@ -100,4 +99,15 @@ function isInvalidJsonOnAccessRequest(exception: unknown, request: FastifyReques
 
 function accessRequestFields(exception: unknown): AccessRequestFieldCode[] {
   return exception instanceof ApiException && exception.fields ? [...exception.fields] : ["body.invalid_json"]
+}
+
+/**
+ * The log line for a 500. Slice 8d (8d.12, SEC-803): a Postgres error is logged
+ * by its SQLSTATE only (for example `57014` when the statement timeout cancels a
+ * query). Its message can quote parameter values, and the SQL text and
+ * parameters are never logged.
+ */
+export function describeServerError(exception: unknown): string {
+  if (exception instanceof pg.DatabaseError) return `Database error ${exception.code ?? "unknown"}`
+  return exception instanceof Error ? `${exception.name}: ${exception.message}` : "Unknown error"
 }

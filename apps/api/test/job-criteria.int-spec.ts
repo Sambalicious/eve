@@ -264,6 +264,9 @@ describe("GET and PUT /v1/candidate-settings/job-criteria (job-criteria-settings
       ["the framework entry \"Rust!\"", { frameworks: ["Rust!"] }, { field: "frameworks", position: 1, problem: "entry_disallowed_characters" }],
       ["the technology entry \".\" (CR-01, O3)", { technologies: ["."] }, { field: "technologies", position: 1, problem: "entry_disallowed_characters" }],
       ["the framework entry \" - \" (CR-01, O3)", { frameworks: [" - "] }, { field: "frameworks", position: 1, problem: "entry_disallowed_characters" }],
+      ["the framework entry \"-\" (O3, G2)", { frameworks: ["-"] }, { field: "frameworks", position: 1, problem: "entry_disallowed_characters" }],
+      ["the technology entry \"_\" (O3, G2)", { technologies: ["_"] }, { field: "technologies", position: 1, problem: "entry_disallowed_characters" }],
+      ["the technology entry \"./-\" (O3, G2)", { technologies: ["./-"] }, { field: "technologies", position: 1, problem: "entry_disallowed_characters" }],
     ])("refuses %s with a field error on that list", async (_label, body, fieldError) => {
       const response = await save(body).expect(400)
       expect(response.body.error.code).toBe("bad_request")

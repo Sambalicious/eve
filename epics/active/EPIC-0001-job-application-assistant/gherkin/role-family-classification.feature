@@ -7,6 +7,16 @@
 #     scenario names duties, as the PRD's 8R.6 table was checked that way.
 # Family keys are contract values. "the classifier" is the deterministic backend rule (no AI call).
 # Every scenario is independent: it states its own data.
+# r1 (run epic-0001-slice-08d): prd-slice-08d-postings-follow-ups.md (sha256
+#     56613cc6340fdf1f9d15c9058c97ceaa79447dafecc974fce3e46adda7cffda8), ACs 8d.4 (discovery rows), 8d.16,
+#     8d.17, 8d.18, 8d.20; revision item 6 (8R.6 note). RF-26 to RF-30 added after RF-25 so no ID shifts;
+#     each is tagged @slice-8d. RF-01 to RF-25 are unchanged: the classifier and TIER stay as in 121802c.
+# Note (revision item 6): the 8R.6 table in RF-01 describes the classifier. Since slice 8d the "Head of
+#     Infrastructure" row and the other F-QA8-03 titles also reach the classifier through discovery (RF-26).
+# The PRD's Gherkin list asks to add the five F-QA8-03 titles as "passes" to "the 8S.3 outline" in this
+#     file. That outline is PRE-04 in pre-filter-titles.feature, and this file has none; the five titles
+#     are asserted as "passes" in PRE-12 (the 8d.4 table) instead, because PRE-04 lists behaviour unchanged
+#     since before slice 8 and these titles were skipped then.
 
 @slice-8
 Feature: Backend, mobile, and DevOps and platform role families
@@ -331,8 +341,104 @@ Feature: Backend, mobile, and DevOps and platform role families
     Then the response contains "Senior Backend Engineer at Acme"
     And its rank is the same as before the reclassification
 
+  # ══ Slice 8d (r1) ═══════════════════════════════════════════
+
+  # ── F-QA8-03 titles through discovery (8d.4) ────────────────
+
+  @slice-8d @happy @ac-8d.4 @ac-8d.6
+  Scenario Outline: An F-QA8-03 title found on an employer board is evaluated and ranked with its family
+    Given the Career Profile is approved
+    And the enabled fake Job Source "Hooli careers board" lists one posting "<title>" that passes Eligibility with a strong core Match
+    When the assistant runs discovery
+    Then a Job Posting "<title>" is stored with status "ranked"
+    And its stored role family is "<family>"
+    And exactly one evaluation AI call was made for it
+
+    Examples:
+      | title                           | family          |
+      | Head of Infrastructure          | devops_platform |
+      | Site Reliability Specialist     | devops_platform |
+      | Infrastructure Specialist       | devops_platform |
+      | Cloud Infrastructure Specialist | devops_platform |
+      | DÉVELOPPEUR MOBILE              | mobile          |
+
+  # ── Reader order pinned by repo tests (8d.16, 8d.17; makes RF-11, RF-22 and PF-57 executable) ─
+
+  @slice-8d @technical @ac-8d.16 @ac-8R.2
+  Scenario: The submission queue attempts postings in exactly the Ranked tab order
+    Given the Activation Gate has passed and automatic submission is on, with submission recorded and not executed
+    And 14 eligible strong-Match Job Postings stored across the families "senior_frontend", "fullstack", "backend", "mobile", "devops_platform" and "other", from employer boards and remote boards, with 4 pairs of tied Match coverage
+    And the Ranked tab order is read by requesting the Job Postings list with tab "ranked" and limit 5, following "nextCursor" to the end
+    When the daily submission run attempts every posting
+    Then the order of attempted postings equals the Ranked tab order
+
+  @slice-8d @technical @ac-8d.16 @ac-8R.2
+  Scenario: The Activation Gate sample queue picks the Ranked top 5 under its one-per-company rule
+    Given 14 eligible strong-Match Job Postings stored across six families and both origins, where the Ranked ranks 2 and 3 are at the same company "Globex"
+    And the Ranked tab order is read by requesting the Job Postings list with tab "ranked" and limit 5, following "nextCursor" to the end
+    When the samples are prepared
+    Then the 5 sampled postings are the first 5 postings of the Ranked tab order after dropping each posting whose company already has a sample
+    And they are in Ranked tab order
+
+  @slice-8d @technical @ac-8d.17 @ac-8F.9 @ac-8M.5 @ac-8R.2
+  Scenario Outline: The three readers agree in every variant
+    Given 14 eligible strong-Match Job Postings stored across six families and both origins, with tied Match coverage
+    And <variant>
+    When the Ranked tab order, the submission queue order and the sample queue are each read
+    Then the submission queue order equals the Ranked tab order
+    And the sample queue is the Ranked top 5 under the one-per-company rule
+
+    Examples:
+      | variant                                                                                                                                                        |
+      | no list request is made between submissions                                                                                                                    |
+      | before each submission the list is requested with assorted tabs, families, keywords and cursors (PF-57)                                                        |
+      | 4 of them are stored as "other" with titles "Senior Backend Engineer", "Flutter Developer", "DevOps Engineer" and "Software Engineer", and the reclassification has run (RF-22) |
+
+  @slice-8d @technical @ac-8d.17 @ac-8R.2
+  Scenario: A backend, a mobile and a DevOps and platform posting hold the same place in all three readers
+    Given eligible strong-Match Job Postings "Senior Backend Engineer at Acme" (backend, 100%), "iOS Engineer at Globex" (mobile, 90%), "SRE at Initech" (devops_platform, 80%) and "Fullstack Engineer at Hooli" (fullstack, 70%), all from employer boards
+    When the Ranked tab, the submission queue and the sample queue each order them
+    Then each reader gives the order "Fullstack Engineer at Hooli, Senior Backend Engineer at Acme, iOS Engineer at Globex, SRE at Initech"
+
+  @slice-8d @technical @ac-8d.17
+  Scenario: The reader-order test fails when one reader's tier table is changed
+    Given the reader-order test suite of RF-27 to RF-30
+    When the tier of "backend" is changed to 0 for the submission queue only
+    Then the reader-order test suite fails
+
+  # ── Migration 0011 frozen (8d.18) ───────────────────────────
+
+  @slice-8d @technical @ac-8d.18 @ac-8M.1
+  Scenario: Migration 0011 carries its own fold and classifier and imports neither live function
+    Given the source of migration 0011
+    Then it defines its own copies of the slice 8 fold and of the classifier steps it uses
+    And it imports neither the keyword fold nor the role family classifier from application code
+
+  @slice-8d @technical @ac-8d.18 @ac-8M.1
+  Scenario: The frozen copies agree with the live functions today
+    Given every title in role-family-classification.feature and pre-filter-titles.feature, plus 500 generated titles
+    When each title is folded and classified by migration 0011's frozen copies and by the live functions of 121802c
+    Then both give the same folded title and the same role family for every title
+
+  @slice-8d @technical @ac-8d.18
+  Scenario: An installation that already applied 0011 does not run it again
+    Given an installation whose migration record lists "0011"
+    And one stored ranked Job Posting "Software Engineer" with stored role family "other"
+    When the migrations run after slice 8d
+    Then migration 0011 is not applied again
+    And the posting's role family is still "other"
+
+  # ── Housekeeping (8d.20) ────────────────────────────────────
+
+  @slice-8d @technical @ac-8d.20
+  Scenario: The unused tier helper is gone and the tier table is unchanged
+    Given the repository after slice 8d
+    When the source is searched for "tierOf"
+    Then there is no match
+    And the tier table gives tier 0 to "senior_frontend" and "technical_lead", tier 1 to "fullstack" and "product_engineering", and tier 2 to "backend", "mobile", "devops_platform", "people_management" and "other"
+
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Slice 8 coverage table (AC to scenario) and totals: see the SUMMARY at the end of
 # postings-paging-and-filter.feature.
-# Scenarios in this file: 25. Gaps: none for its ACs.
+# Scenarios in this file: 35 (25 slice 8, 10 slice 8d: RF-26 to RF-35). Gaps: none for its ACs.
 # ─────────────────────────────────────────────────────────────────────
