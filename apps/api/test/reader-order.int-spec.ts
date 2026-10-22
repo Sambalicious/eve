@@ -117,7 +117,7 @@ async function seed(input: Seed): Promise<string> {
     .execute()
   await database.db
     .insertInto("match_evidence")
-    .values({ job_posting_id: id, career_profile_version: 1, verdict: "strong", weak_reason: null, covered_count: input.covered, total_count: 10, threshold: "0.700", items: "[]", evaluated_at: input.discoveredAt })
+    .values({ job_posting_id: id, career_profile_version: 1, verdict: "strong", weak_reason: null, covered_count: input.covered, total_count: 10, threshold: "0.700", items: "[]", evaluated_at: input.discoveredAt, criteria_version: 1 })
     .execute()
   const applicationId = input.applicationId ?? randomUUID()
   await database.db
