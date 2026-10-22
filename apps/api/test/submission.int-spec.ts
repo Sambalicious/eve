@@ -30,6 +30,7 @@ import { FakeAnthropic } from "./support/fake-anthropic.js"
 import type { FormControl } from "../src/submission/form-session.js"
 import { FakeAtsForms, STANDARD_FORM, STANDARD_SCHEMA } from "./support/fake-ats-form.js"
 import { FakeGoogle } from "./support/fake-google.js"
+import { asOperator } from "./support/operator-scope.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
@@ -156,8 +157,8 @@ async function queued(company?: string) {
   return application
 }
 
-const service = () => app.get(SubmissionService)
-const agentService = () => agentApp.get(SubmissionService)
+const service = () => asOperator(app, app.get(SubmissionService))
+const agentService = () => asOperator(agentApp, agentApp.get(SubmissionService))
 /**
  * F-QA5-01: approval answers `pending` and queues the sample for the worker.
  * Here the worker step runs in-process with the same fake form, then the

@@ -21,9 +21,6 @@ const RAW_DATABASE_ALLOWED = [
 ]
 
 const LEGACY_RAW_DATABASE = [
-  "src/ai/ai-call.repository.ts",
-  "src/ai/ai-provider.repository.ts",
-  "src/ai/model-gateway.ts",
   "src/spend/controls.service.ts",
   "src/spend/spend-ledger.ts",
   "src/submission/sample.repository.ts",
