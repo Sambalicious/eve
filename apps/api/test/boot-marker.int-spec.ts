@@ -69,6 +69,10 @@ describe("boot refusal without the multi-candidate marker", () => {
     await expect(boot(url)).rejects.toThrow(/multi_candidate migration marker is missing; run the migrate step/)
   })
 
+  it("keeps CR-04: an unreachable database does not block boot (health reports 503 instead)", async () => {
+    await expect(boot("postgres://nobody:nothing@127.0.0.1:1/none")).resolves.toBeUndefined()
+  })
+
   it("refuses when the marker row is gone", async () => {
     await migrated.db.deleteFrom("migration_marker").execute()
     try {

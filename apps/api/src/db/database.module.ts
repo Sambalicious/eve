@@ -2,6 +2,7 @@ import {
   Global,
   Inject,
   Injectable,
+  Logger,
   Module,
   type OnApplicationShutdown,
   type OnModuleInit,
@@ -40,12 +41,30 @@ export async function assertMigrationMarker(db: Kysely<Database>): Promise<void>
   if (marker.rows[0]?.present !== true) throw new MissingMigrationMarkerError()
 }
 
+/** A connection that never reached Postgres (node socket/DNS errors), not an answer from the server (SQLSTATE). */
+function isUnreachable(error: unknown): boolean {
+  const code = typeof error === "object" && error !== null && "code" in error ? String((error as { code: unknown }).code) : ""
+  return /^E[A-Z_]+$/.test(code)
+}
+
 @Injectable()
 class DatabaseLifecycle implements OnModuleInit, OnApplicationShutdown {
+  private readonly logger = new Logger("DatabaseLifecycle")
+
   constructor(@Inject(DATABASE) private readonly db: Kysely<Database>) {}
 
+  /**
+   * A database that answers without the marker refuses boot. One that cannot be
+   * reached keeps CR-04: the process starts and /v1/health reports 503 until it
+   * returns (compose starts api and worker only after `migrate` completed).
+   */
   async onModuleInit(): Promise<void> {
-    await assertMigrationMarker(this.db)
+    try {
+      await assertMigrationMarker(this.db)
+    } catch (error) {
+      if (!isUnreachable(error)) throw error
+      this.logger.warn(`Migration marker not checked: database unreachable (${(error as { code: string }).code})`)
+    }
   }
 
   async onApplicationShutdown(): Promise<void> {
