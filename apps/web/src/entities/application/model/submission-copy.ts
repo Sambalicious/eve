@@ -138,6 +138,15 @@ export const submissionCopy = {
       body: (company: string) =>
         `This sends the Application to ${company} now, with the documents and answers shown. It doesn't count toward the daily cap.`,
     },
+    /**
+     * g9 criteria note (g9-design-spec.md): `review-sample.criteria-note.title` and
+     * `review-sample.criteria-note.body`. Byte-exact. The reason line is `skipLine()`
+     * and the link is `jobPostingCopy.criteria.change` (entities/job-posting).
+     */
+    criteriaNote: {
+      title: "This posting no longer meets your job criteria.",
+      body: "You can still approve or reject this sample.",
+    },
     rejectDialog: { title: "Reject this sample?", field: "Why are you rejecting this sample?", confirm: "Reject sample", pending: "Rejecting…" },
     /** C-SAMPLE-1 to C-SAMPLE-6 and C-SAMPLE-9, C-SAMPLE-10. */
     confirmed: (company: string, evidence: string, n: number) => `Submitted to ${company}. Confirmed by ${evidence}. ${n} of 5 samples approved.`,
