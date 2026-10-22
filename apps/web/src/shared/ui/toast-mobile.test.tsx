@@ -16,7 +16,7 @@ import { Toaster, toast } from "./toast"
 /** toast.css as written (Vitest's CSS handling returns "" for `?raw`). Node types stay out of the app program. */
 async function toastCss(): Promise<string> {
   const fs = (await import(/* @vite-ignore */ "node:fs" as string)) as { readFileSync(path: string, encoding: "utf8"): string }
-  return fs.readFileSync(new URL("../../app/styles/toast.css", import.meta.url).pathname, "utf8")
+  return fs.readFileSync(`${decodeURIComponent(import.meta.url.replace(/^file:\/\//, "").replace(/[^/]+$/, ""))}../../app/styles/toast.css`, "utf8")
 }
 
 const MOBILE_QUERY = "(max-width: 767px)"
