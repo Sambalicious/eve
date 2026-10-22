@@ -119,6 +119,13 @@ async function seed(db: Db, gatePassed: boolean): Promise<void> {
       values (${randomUUID()}, ${application}, ${kind}, ${t0}, ${status === "sent" ? t0 : null}, ${status}, ${index % 4}, ${status === "pending" ? "2026-10-20T09:05:00Z" : null},
         ${status === "sending" ? t0 : null}, ${status === "failed" ? "timeout" : null}, ${status === "failed" ? t0 : null})`)
   }
+  // Postings with no Application: one pre-filter skip, one Match skip, one waiting during a cost pause, one failed (item 6 backfill).
+  for (const [index, [status, reason, failure]] of ([["skipped", "not_software_role", null], ["skipped", "weak_core_match", null], ["waiting_to_be_checked", null, null], ["evaluation_failed", null, "provider_error"]] as const).entries()) {
+    const url = `https://jobs.lever.co/acme/${index}`
+    await q(sql`insert into job_posting (id, application_url, requisition_id, apply_url, application_system, apply_mode, origin, title, company, structured, status, skip_reason, skip_detail, evaluation_failure, role_family, discovered_at, evaluated_at, title_folded)
+      values (${randomUUID()}, ${url}, ${`L-${index}`}, ${url}, 'lever', 'automatic', ${index % 2 === 0 ? "pasted_link" : "remote_board"}, 'Office Manager', 'Acme', '{}', ${status}, ${reason}, ${reason === "weak_core_match" ? "detail" : null}, ${failure},
+        ${status === "waiting_to_be_checked" ? null : "other"}, ${`2026-10-19T0${index}:00:00.123456Z`}, ${status === "waiting_to_be_checked" ? null : t0}, 'office manager')`)
+  }
   await q(sql`insert into ai_call (id, purpose, provider, model, status, resume_upload_id, started_at) values (${randomUUID()}, 'career_profile_extraction', 'anthropic', 'claude-haiku-5-5', 'started', ${resume}, ${t0})`)
   await q(sql`insert into submission_event (id, application_id, kind, detail, created_at) values (${randomUUID()}, null, 'pre_gate_refused', 'x', ${t0})`)
   await q(sql`insert into notification_outbox (id, application_id, kind, created_at, wat_day, status) values
@@ -140,7 +147,7 @@ const RENAMES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   application: { submitted_wat_day: "submitted_local_day", queued_for_wat_day: "queued_for_local_day" },
 }
 const DROPPED: readonly string[] = ["singleton"]
-const ADDED: Readonly<Record<string, readonly string[]>> = { application: ["submitted_local_day_zone"] }
+const ADDED: Readonly<Record<string, readonly string[]>> = { application: ["submitted_local_day_zone"], job_posting: ["prefilter_skip"] }
 
 /** Every row as text per column, keyed by its old column names, in a stable order. */
 async function snapshot(db: Db, table: string, after: boolean): Promise<Record<string, string | null>[]> {
@@ -169,9 +176,9 @@ describe("migration 0014 on the owner's live data (AC 1)", () => {
 
   it("runs after 0012-job-criteria (EPIC-0004), leaving 0013 to EPIC-0003", async () => {
     expect(await appliedNames(db)).toContain("0014-multi-candidate")
-    expect((await appliedNames(db)).at(-1)).toBe("0016-owner-preferences")
+    expect((await appliedNames(db)).at(-1)).toBe("0017-candidate-posting")
     expect(Object.keys(ALL).filter((name) => name.startsWith("0013"))).toEqual([])
-    expect(Object.keys(ALL).slice(-4)).toEqual(["0012-job-criteria", "0014-multi-candidate", "0015-row-level-security", "0016-owner-preferences"])
+    expect(Object.keys(ALL).slice(-5)).toEqual(["0012-job-criteria", "0014-multi-candidate", "0015-row-level-security", "0016-owner-preferences", "0017-candidate-posting"])
   })
 
   it("creates one Candidate for the owner, the Operator, with the bound sub and no email yet", async () => {
@@ -354,7 +361,7 @@ describe("migration 0015 rollback, alone and together with 0014", () => {
     await sql`drop policy application_candidate on application`.execute(db)
     const retry = await migrate(db)
     expect(retry.error).toBeUndefined()
-    expect((await appliedNames(db)).at(-1)).toBe("0016-owner-preferences")
+    expect((await appliedNames(db)).at(-1)).toBe("0017-candidate-posting")
     expect(await defaults(db)).toEqual([])
   })
 
@@ -473,5 +480,100 @@ describe("migration 0016: owner Job Preferences v1 and AI terms record", () => {
     ])
     const terms = await sql<{ rls: boolean }>`select relrowsecurity as rls from pg_class where relname = 'ai_terms_record'`.execute(db)
     expect(terms.rows[0]?.rls).toBe(false)
+  })
+})
+
+/**
+ * EPIC-0002 A1 item 6 (architecture r2 "Shared posting split", r4 step 5).
+ * Migration 0017 copies each posting's per-Candidate state to the owner's
+ * `candidate_posting` row, byte-equal, records the pre-filter skip as a shared
+ * fact, and rolls back whole when any step fails.
+ */
+describe("migration 0017: job_posting / candidate_posting split", () => {
+  const PER_CANDIDATE = ["origin", "status", "skip_reason", "skip_detail", "evaluation_failure", "discovered_at", "evaluated_at"]
+  const THROUGH_0016 = Object.fromEntries(Object.entries(ALL).filter(([name]) => name < "0017"))
+
+  async function postingState(db: Db, table: "job_posting" | "candidate_posting"): Promise<Record<string, string | null>[]> {
+    const id = table === "job_posting" ? sql.ref("id") : sql.ref("job_posting_id")
+    const columns = sql.join(PER_CANDIDATE.map((name) => sql`${sql.ref(name)}::text as ${sql.id(name)}`))
+    const { rows } = await sql<Record<string, string | null>>`select ${id}::text as id, ${columns} from ${sql.table(table)} order by 1`.execute(db)
+    return rows
+  }
+
+  async function databaseAt0016(): Promise<Db> {
+    const db = await databaseAtPrevious()
+    await seed(db, true)
+    const { error } = await new Migrator({ db, provider: { getMigrations: async () => THROUGH_0016 } }).migrateToLatest()
+    if (error) throw error
+    return db
+  }
+
+  it("copies every posting's state to the owner's candidate_posting row, byte-equal", async () => {
+    const db = await databaseAtPrevious()
+    await seed(db, true)
+    const before = await postingState(db, "job_posting")
+    expect(new Set(before.map((row) => row.status))).toEqual(new Set(["ranked", "skipped", "waiting_to_be_checked", "evaluation_failed"]))
+    expect((await migrate(db)).error).toBeUndefined()
+    expect(await postingState(db, "candidate_posting")).toEqual(before)
+    const owners = await sql<{ n: number; owned: number }>`
+      select count(*)::int as n, count(*) filter (where cp.candidate_id = c.id)::int as owned from candidate_posting cp join candidate c on c.role = 'operator'`.execute(db)
+    expect(owners.rows[0]).toEqual({ n: before.length, owned: before.length })
+    // The old columns keep their values for one release; no code writes them.
+    expect(await postingState(db, "job_posting")).toEqual(before)
+  })
+
+  it("records the pre-filter skip on job_posting.prefilter_skip, only for not_software_role skips", async () => {
+    const db = await databaseAtPrevious()
+    await seed(db, true)
+    expect((await migrate(db)).error).toBeUndefined()
+    const { rows } = await sql<{ status: string; skip_reason: string | null; prefilter_skip: string | null }>`
+      select status, skip_reason, prefilter_skip from job_posting where prefilter_skip is not null or skip_reason is not null`.execute(db)
+    expect(rows.sort((a, b) => String(a.skip_reason).localeCompare(String(b.skip_reason)))).toEqual([
+      { status: "skipped", skip_reason: "not_software_role", prefilter_skip: "not_software_role" },
+      { status: "skipped", skip_reason: "weak_core_match", prefilter_skip: null },
+    ])
+  })
+
+  it("a held posting cannot be deleted while a Candidate's candidate_posting row references it", async () => {
+    const db = await databaseAtPrevious()
+    await seed(db, true)
+    expect((await migrate(db)).error).toBeUndefined()
+    await expect(sql`delete from job_posting where application_url = 'https://jobs.lever.co/acme/0'`.execute(db)).rejects.toThrow(/candidate_posting_job_posting_id_fkey/)
+  })
+
+  it("forces RLS on candidate_posting with candidate_posting_candidate and leaves job_posting shared", async () => {
+    const db = await databaseAtPrevious()
+    await seed(db, true)
+    expect((await migrate(db)).error).toBeUndefined()
+    const { rows } = await sql<{ name: string; rls: boolean; forced: boolean; policies: string[] | null }>`
+      select c.relname as name, c.relrowsecurity as rls, c.relforcerowsecurity as forced,
+        (select array_agg(p.polname::text order by p.polname)::text[] from pg_policy p where p.polrelid = c.oid) as policies
+      from pg_class c where c.relname in ('candidate_posting', 'job_posting') order by 1`.execute(db)
+    expect(rows).toEqual([
+      { name: "candidate_posting", rls: true, forced: true, policies: ["candidate_posting_candidate"] },
+      { name: "job_posting", rls: false, forced: false, policies: null },
+    ])
+  })
+
+  it("a failure inside 0017 leaves the database at 0016: no candidate_posting, no prefilter_skip, status still required, rows unchanged", async () => {
+    const db = await databaseAt0016()
+    const before = await snapshot(db, "job_posting", false)
+    // A name clash on the last index makes 0017 fail after its backfill.
+    await sql`create index candidate_posting_status_newest_idx on job_posting (title)`.execute(db)
+
+    const { error } = await migrate(db)
+    expect(String((error as Error | undefined)?.message ?? "")).toMatch(/candidate_posting_status_newest_idx.*already exists/)
+    expect((await appliedNames(db)).at(-1)).toBe("0016-owner-preferences")
+    const state = await sql<{ table: boolean; column: number; nullable: string; fks: number }>`
+      select to_regclass('public.candidate_posting') is not null as table,
+        (select count(*)::int from information_schema.columns where table_name = 'job_posting' and column_name = 'prefilter_skip') as column,
+        (select is_nullable from information_schema.columns where table_name = 'job_posting' and column_name = 'status') as nullable,
+        (select count(*)::int from pg_constraint where conname like 'candidate_posting%') as fks`.execute(db)
+    expect(state.rows[0]).toEqual({ table: false, column: 0, nullable: "NO", fks: 0 })
+    expect(await snapshot(db, "job_posting", false)).toEqual(before)
+
+    await sql`drop index candidate_posting_status_newest_idx`.execute(db)
+    expect((await migrate(db)).error).toBeUndefined()
+    expect((await appliedNames(db)).at(-1)).toBe("0017-candidate-posting")
   })
 })

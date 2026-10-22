@@ -237,6 +237,24 @@ export interface JobPostingTable {
   title_folded: Generated<string | null>
 }
 
+/**
+ * EPIC-0002 A1 item 6 (migration 0017): one Candidate's state for a shared
+ * `job_posting`. RLS keys on `candidate_id`. Before the split these columns
+ * lived on `job_posting`, where a second Candidate's write replaced the first's.
+ */
+export interface CandidatePostingTable {
+  candidate_id: string
+  job_posting_id: string
+  /** How this Candidate got the posting; `job_posting.origin` stays "how it was first found". */
+  origin: "employer_board" | "remote_board" | "pasted_link"
+  status: JobPostingStatus
+  skip_reason: string | null
+  skip_detail: string | null
+  evaluation_failure: string | null
+  discovered_at: Date
+  evaluated_at: Date | null
+}
+
 export interface EligibilityResultTable {
   /** EPIC-0002 A1: the owning Candidate (0014), named on every write; RLS keys on it (0015). */
   candidate_id: string
@@ -585,6 +603,7 @@ export interface Database {
   employer_board: EmployerBoardTable
   remote_board: RemoteBoardTable
   job_posting: JobPostingTable
+  candidate_posting: CandidatePostingTable
   eligibility_result: EligibilityResultTable
   match_evidence: MatchEvidenceTable
   candidate_contact: CandidateContactTable
