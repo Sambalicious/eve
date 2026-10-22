@@ -186,6 +186,29 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
     expect((await candidate.get(ALERT_FEEDS_PATH).expect(200)).body.verification.verifiedOn).toBe("2026-10-20")
   })
 
+  // alert-feed-verification.feature @concurrent @ac-3.4 "Two tabs updating the verification leave the last successful save stored" (F-QA-E5-01)
+  it("two tabs: both saves succeed and the last one is stored", async () => {
+    await candidate.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-15", verificationBasis: "Basis A" }).expect(200)
+    const tabA = await candidate.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-15", verificationBasis: "Basis B" }).expect(200)
+    const tabB = await candidate.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-15", verificationBasis: "Basis C" }).expect(200)
+    expect(alertFeedsResponseSchema.parse(tabA.body).verification?.verificationBasis).toBe("Basis B")
+    expect(alertFeedsResponseSchema.parse(tabB.body).verification?.verificationBasis).toBe("Basis C")
+    const rows = await database.db.selectFrom("alert_feed_verification").select("verification_basis").execute()
+    expect(rows).toEqual([{ verification_basis: "Basis C" }])
+    expect((await candidate.get(ALERT_FEEDS_PATH).expect(200)).body.verification.verificationBasis).toBe("Basis C")
+  })
+
+  it("two tabs saving at the same moment: both succeed and exactly one of the two is stored", async () => {
+    const [b, c] = await Promise.all([
+      candidate.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-15", verificationBasis: "Basis B" }),
+      candidate.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-16", verificationBasis: "Basis C" }),
+    ])
+    expect([b.status, c.status]).toEqual([200, 200])
+    const rows = await sql<{ verified_on: string; verification_basis: string }>`select verified_on::text, verification_basis from alert_feed_verification`.execute(database.db)
+    expect(rows.rows).toHaveLength(1)
+    expect([[{ verified_on: "2026-10-15", verification_basis: "Basis B" }], [{ verified_on: "2026-10-16", verification_basis: "Basis C" }]]).toContainEqual(rows.rows)
+  })
+
   it("accepts a basis of exactly 500 characters after trimming", async () => {
     await candidate.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-20", verificationBasis: ` ${"b".repeat(500)} ` }).expect(200)
   })
@@ -523,6 +546,30 @@ describe("scheduled read (StackPostsReader against Postgres)", () => {
     await seedPosts(1, { firstSeen: () => new Date("2026-01-01T00:00:00Z") })
     expect(await reader.runRead()).toMatchObject({ outcome: "completed", postsDeleted: 1 })
     expect(feeds.requests).toEqual([])
+  })
+
+  // stack-post-ingestion.feature @ac-5.8 "A post that retention deleted is stored again as new when seen again" (F-QA-E5-01)
+  it("a post deleted by retention is stored again as new on a later read", async () => {
+    await verify().expect(200)
+    const feedId = await registered(FEED_A)
+    const target = "https://www.linkedin.com/posts/ada-obi_x-1"
+    await database.db
+      .insertInto("stack_post")
+      .values({ id: randomUUID(), canonical_url: target, kind: "post", title: "Old", snippet: "Old", published_at: null, matched_technologies: [], source_feed_id: feedId, first_seen_at: new Date("2026-06-01T00:00:00Z") })
+      .execute()
+    feeds.on(FEED_A, { kind: "body", body: atomFeed([]) })
+    clock.set("2026-10-21T08:00:00.000Z")
+    expect(await reader.runRead()).toMatchObject({ postsDeleted: 1 })
+    expect(await postRows()).toEqual([])
+
+    feeds.on(FEED_A, { kind: "body", body: atomFeed([{ title: "React again", link: googleRedirect(target) }]) })
+    clock.set("2026-10-21T13:00:00.000Z")
+    expect(await reader.runRead()).toMatchObject({ feedsRead: 1, postsStored: 1, postsDeleted: 0 })
+    expect((await postRows()).map((row) => [row.canonical_url, row.title, row.first_seen_at.toISOString(), row.source_feed_id])).toEqual([
+      [target, "React again", "2026-10-21T13:00:00.000Z", feedId],
+    ])
+    const page = stackPostsResponseSchema.parse((await candidate.get(STACK_POSTS_PATH).expect(200)).body)
+    expect(page.items.map((item) => item.canonicalUrl)).toEqual([target])
   })
 
   it("retention: older than 90 days by first-seen is deleted (exactly 90 kept), published date ignored", async () => {
