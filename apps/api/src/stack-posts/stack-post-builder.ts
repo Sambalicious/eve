@@ -120,6 +120,7 @@ function closingTagPositions(html: string, name: "script" | "style"): { firstAft
  * `&#0;` decodes to U+0000, which Postgres `text` rejects, so one such entry
  * would fail a registration (500) or every scheduled read of its feed.
  */
+// eslint-disable-next-line no-control-regex -- matching control characters is the purpose
 const CONTROL_CHARACTERS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/gu
 
 /** AC 5.5: plain text, control characters removed, whitespace collapsed, capped in code points after cleaning. */
