@@ -1,8 +1,6 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common"
-import type { Kysely } from "kysely"
 
-import { DATABASE } from "../db/database.module.js"
-import type { Database } from "../db/schema.js"
+import { TenantDatabase } from "../db/tenant-database.js"
 import { NotificationSender } from "../notification/notification-sender.js"
 import { NotificationRepository } from "../notification/notification.repository.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
@@ -27,6 +25,10 @@ export const DAILY_SUMMARY_CRON = "0 21 * * *"
  * (NOTIFY_DAILY_SUMMARY_ENABLED=1), like discovery stays inert until approved.
  * Both queues are singletons with retries off: retries are the sender's own,
  * per outbox row.
+ *
+ * EPIC-0002 A1 (architecture r2, Worker job scoping): Operator only until
+ * slice F. The send and summary jobs run in the Operator's scope, so they
+ * claim and summarise Operator rows only; boot recovery iterates Candidates.
  */
 @Injectable()
 export class NotificationJobs implements OnApplicationBootstrap {
@@ -36,15 +38,15 @@ export class NotificationJobs implements OnApplicationBootstrap {
     private readonly queue: JobQueue,
     private readonly sender: NotificationSender,
     private readonly repository: NotificationRepository,
-    @Inject(DATABASE) private readonly db: Kysely<Database>,
+    private readonly tenant: TenantDatabase,
     @Inject(WORKER_CONFIG) private readonly config: WorkerConfig,
     @Inject(CLOCK) private readonly clock: Clock
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
     const now = this.clock.now()
-    await this.recordSenderState(now)
-    const interrupted = await this.repository.failInterrupted(now)
+    await this.repository.recordSenderState(this.sender.configured, now)
+    const interrupted = (await this.tenant.eachCandidate(() => this.repository.failInterrupted(now))).reduce((sum, count) => sum + count, 0)
     if (interrupted > 0) this.logger.warn(`Marked ${interrupted} interrupted notification(s) failed; they are not resent`)
     if (!this.sender.configured) this.logger.warn(`Notifications off: Gmail SMTP not configured${(this.config.mailerMissing ?? []).length > 0 ? ` (check ${(this.config.mailerMissing ?? []).join(", ")})` : ""}`)
 
@@ -66,7 +68,7 @@ export class NotificationJobs implements OnApplicationBootstrap {
   }
 
   async sendDue() {
-    const result = await this.sender.sendDue()
+    const result = await this.tenant.asOperator(() => this.sender.sendDue())
     if (result.sent + result.retrying + result.failed > 0) this.logger.log(`Notifications: ${result.sent} sent, ${result.retrying} to retry, ${result.failed} failed`)
     return result
   }
@@ -74,17 +76,8 @@ export class NotificationJobs implements OnApplicationBootstrap {
   /** AC 7.3: one summary per WAT day, queued for the sender; a rerun the same day adds nothing. */
   async enqueueDailySummary(): Promise<boolean> {
     const now = this.clock.now()
-    const created = await this.repository.enqueueDailySummary(watDay(now), now)
+    const created = await this.tenant.asOperator(() => this.repository.enqueueDailySummary(watDay(now), now))
     if (created) await this.sendDue()
     return created
-  }
-
-  private async recordSenderState(at: Date): Promise<void> {
-    const configured = this.sender.configured
-    await this.db
-      .insertInto("notification_sender_state")
-      .values({ singleton: true, configured, updated_at: at })
-      .onConflict((oc) => oc.column("singleton").doUpdateSet({ configured, updated_at: at }))
-      .execute()
   }
 }

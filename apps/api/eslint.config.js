@@ -25,13 +25,10 @@ const LEGACY_RAW_DATABASE = [
   "src/ai/ai-provider.repository.ts",
   "src/ai/model-gateway.ts",
   "src/discovery/discovery.repository.ts",
-  "src/notification/notification-status.service.ts",
-  "src/notification/notification.repository.ts",
   "src/spend/controls.service.ts",
   "src/spend/spend-ledger.ts",
   "src/submission/sample.repository.ts",
   "src/submission/submission.repository.ts",
-  "src/worker/notification-jobs.ts",
 ]
 
 const RAW_DATABASE_PATTERNS = ["**/db/database.module.js", "**/db/database-token.js", "**/db/create-database.js"]

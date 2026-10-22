@@ -10,6 +10,7 @@ import { sql } from "kysely"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { anthropicConfig } from "../src/config/env.js"
+import { TenantDatabase } from "../src/db/tenant-database.js"
 import { GmailSmtpMailer } from "../src/notification/mailer.js"
 import { type MailerConfig, mailerConfig } from "../src/notification/mailer-config.js"
 import { MAX_ATTEMPTS, NotificationSender, RETRY_DELAYS_MS } from "../src/notification/notification-sender.js"
@@ -187,7 +188,8 @@ async function queuedApplication(seed: PostingSeed = {}) {
 }
 
 const submissions = () => app.get(SubmissionService)
-const send = () => sender.get(NotificationSender).sendDue()
+/** The worker sends in the Operator's scope (Operator rows only until slice F). */
+const send = () => sender.get(TenantDatabase).asOperator(() => sender.get(NotificationSender).sendDue())
 const applicationRow = (id: string) => database.db.selectFrom("application").selectAll().where("id", "=", id).executeTakeFirstOrThrow()
 const outboxRows = () => database.db.selectFrom("notification_outbox").selectAll().orderBy("created_at").execute()
 const texts = () => smtp.received.map((email) => plainText(email.raw))
