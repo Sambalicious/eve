@@ -372,17 +372,14 @@ export class DiscoveryRepository {
     return criteriaOf(await this.tenant.run((tx, candidateId) => criteriaRow(tx, candidateId).executeTakeFirstOrThrow()))
   }
 
-  /** The verified technologies of one posting; null = no technology data. */
+  /**
+   * The verified technologies of one posting; null = no technology data.
+   * SEC-011 (AC 5.11): only `{ name: string, quote: string }` entries are
+   * returned. Anything else stored is dropped, so the detail never fails on it.
+   */
   async findTechnologies(id: string): Promise<StoredTechnology[] | null> {
     const row = await this.tenant.run((tx) => tx.selectFrom("job_posting").select("technologies").where("id", "=", id).executeTakeFirst())
-    return row?.technologies ?? null
-  }
-
-  /** Postings among `ids` with no technology data (`technologies is null`), without reading the jsonb. */
-  async idsWithoutTechnologies(ids: readonly string[]): Promise<Set<string>> {
-    if (ids.length === 0) return new Set()
-    const rows = await this.tenant.run((tx) => tx.selectFrom("job_posting").select("id").where("id", "in", ids).where("technologies", "is", null).execute())
-    return new Set(rows.map((row) => row.id))
+    return wellFormedTechnologies(row?.technologies ?? null)
   }
 
   /** AC 6.3 inputs over every posting, not the 500-row list: ranked count and criteria-skip count. */
@@ -501,6 +498,17 @@ export function criteriaRow(tx: CandidateTx, candidateId: string) {
 
 export function criteriaOf(row: Readonly<{ min_core_match_percent: number; frameworks: string[]; technologies: string[]; version: number }>): StoredJobCriteria {
   return { minCoreMatchPercent: row.min_core_match_percent, frameworks: row.frameworks, technologies: row.technologies, version: row.version }
+}
+
+/** Keeps stored entries shaped `{ name: string, quote: string }`; a stored non-array is data that mentions nothing. */
+export function wellFormedTechnologies(stored: unknown): StoredTechnology[] | null {
+  if (stored === null) return null
+  if (!Array.isArray(stored)) return []
+  return stored.flatMap((entry: unknown) => {
+    if (typeof entry !== "object" || entry === null) return []
+    const { name, quote } = entry as Record<string, unknown>
+    return typeof name === "string" && typeof quote === "string" ? [{ name, quote }] : []
+  })
 }
 
 /** Postgres `lock_not_available` (55P03): a `lock_timeout` expired. */

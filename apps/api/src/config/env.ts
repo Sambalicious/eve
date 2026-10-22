@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { API_STATEMENT_TIMEOUT_MS } from "../db/create-database.js"
 import { type SpendConfig, SpendEnvError, parseSpendEnv } from "../spend/spend-math.js"
 
 const DEFAULT_PORT = 3000
@@ -60,10 +61,12 @@ export type AppConfig = Readonly<{
   formAgentEnabled: boolean
   /** Slice 7: ceiling, prices and caps from the server environment (`SPEND_*`). */
   spend?: SpendConfig
+  /** Slice 8d (8d.9): the api pool's `statement_timeout`, `API_STATEMENT_TIMEOUT_MS`. Not configurable from the environment. */
+  statementTimeoutMs: number
 }>
 
 /** The part of the config shared by the api and the worker: what ModelGateway and DatabaseModule read. */
-export type SharedRuntimeConfig = Pick<AppConfig, "databaseUrl" | "anthropic"> & Readonly<{ formAgentEnabled?: boolean; spend?: SpendConfig }>
+export type SharedRuntimeConfig = Pick<AppConfig, "databaseUrl" | "anthropic" | "statementTimeoutMs"> & Readonly<{ formAgentEnabled?: boolean; spend?: SpendConfig }>
 
 /**
  * The key is held in a closure, so serialising or logging the config never
@@ -120,5 +123,6 @@ export function parseConfig(env: Readonly<Record<string, string | undefined>>): 
     documentStorageDir: parsed.DOCUMENT_STORAGE_DIR,
     formAgentEnabled: parsed.SUBMISSION_FORM_AGENT_ENABLED === "1",
     spend,
+    statementTimeoutMs: API_STATEMENT_TIMEOUT_MS,
   }
 }

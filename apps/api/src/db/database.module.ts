@@ -78,7 +78,7 @@ class DatabaseLifecycle implements OnModuleInit, OnApplicationShutdown {
     {
       provide: DATABASE,
       inject: [APP_CONFIG],
-      useFactory: (config: SharedRuntimeConfig) => createDatabase(config.databaseUrl),
+      useFactory: (config: SharedRuntimeConfig) => createDatabase(config.databaseUrl, { statementTimeoutMs: config.statementTimeoutMs }),
     },
     DatabaseLifecycle,
     TenantDatabase,

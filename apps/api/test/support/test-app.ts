@@ -6,6 +6,7 @@ import { AppModule } from "../../src/app.module.js"
 import { EXTRACTION_CHILD } from "../../src/career-profile/resume-text.js"
 import { TEST_EXTRACTION_CHILD } from "./extraction-child.js"
 import { type AppConfig, anthropicConfig } from "../../src/config/env.js"
+import { API_STATEMENT_TIMEOUT_MS } from "../../src/db/create-database.js"
 import { configureHttpApp, createFastifyAdapter } from "../../src/http/create-http-app.js"
 import { CLOCK } from "../../src/shared/clock.js"
 import { FORM_SESSION_FACTORY, type FormSessionFactory, unavailableFormSessions } from "../../src/submission/form-session.js"
@@ -28,7 +29,7 @@ export const TEST_ANTHROPIC_MODEL = "claude-haiku-5-5"
 
 export function testConfig(
   databaseUrl: string,
-  overrides: Partial<Pick<AppConfig, "anthropic" | "resumeStorageDir" | "documentStorageDir" | "formAgentEnabled">> = {}
+  overrides: Partial<Pick<AppConfig, "anthropic" | "resumeStorageDir" | "documentStorageDir" | "formAgentEnabled" | "statementTimeoutMs">> = {}
 ): AppConfig {
   return {
     anthropic: anthropicConfig(TEST_ANTHROPIC_KEY, TEST_ANTHROPIC_MODEL),
@@ -44,6 +45,9 @@ export function testConfig(
     publicOrigin: PUBLIC_ORIGIN,
     googleClientId: TEST_CLIENT_ID,
     googleClientSecret: TEST_CLIENT_SECRET,
+    // Slice 8d (8d.9): the api's real value, so every api integration test runs under the 5 s timeout.
+    // A test of worker-side code may pass the worker's value.
+    statementTimeoutMs: overrides.statementTimeoutMs ?? API_STATEMENT_TIMEOUT_MS,
   }
 }
 
@@ -55,7 +59,7 @@ export async function createTestApp(options: {
   databaseUrl: string
   clock: TestClock
   extraControllers?: Type[]
-  config?: Partial<Pick<AppConfig, "anthropic" | "resumeStorageDir" | "documentStorageDir" | "formAgentEnabled">>
+  config?: Partial<Pick<AppConfig, "anthropic" | "resumeStorageDir" | "documentStorageDir" | "formAgentEnabled" | "statementTimeoutMs">>
   /** Slice 5: the browser seam. Defaults to no browser, as in the api process. */
   formSessions?: FormSessionFactory
   /** Scope 05d: the ATS question schema reader. Defaults to none; tests never reach a real ATS API. */

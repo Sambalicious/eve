@@ -1,12 +1,11 @@
 import { Body, Controller, Get, Header, Put } from "@nestjs/common"
-import { type JobCriteriaResponse, jobCriteriaRequestSchema } from "@eve/contracts"
+import { type JobCriteriaResponse, jobCriteriaFieldErrors, jobCriteriaRequestSchema } from "@eve/contracts"
 
 import { ApiException } from "../http/api-exception.js"
-import { jobCriteriaFieldErrors } from "./field-errors.js"
 import { JobCriteriaService } from "./job-criteria.service.js"
 
 /**
- * `GET`/`PUT /v1/candidate-settings/job-criteria` (contract v1.12.0). The
+ * `GET`/`PUT /v1/candidate-settings/job-criteria` (contract v1.13.0). The
  * global guard requires the Candidate's session on both and the CSRF header on
  * PUT. No version precondition (AC 1.4).
  */

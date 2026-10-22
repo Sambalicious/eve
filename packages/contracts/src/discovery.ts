@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { keywordFoldsToEmpty } from "./keyword-fold.js"
+
 /** v1.4.0 (slice 3): Job Sources, the employer list, Job Postings, Eligibility and Match. */
 export const JOB_SOURCES_PATH = "/v1/job-sources"
 export const EMPLOYER_LIST_APPROVE_PATH = "/v1/job-sources/employer-list/approve"
@@ -97,7 +99,7 @@ export const skipReasonSchema = z.enum([
   "uncovered_mandatory_prerequisite",
   "weak_core_match",
   "no_core_responsibilities",
-  /** v1.12.0 (EPIC-0004 AC 5.1 step 5): the technology criterion is on and the posting mentions no listed entry. */
+  /** v1.13.0 (EPIC-0004 AC 5.1 step 5): the technology criterion is on and the posting mentions no listed entry. */
   "technology_mismatch",
 ])
 export type SkipReason = z.infer<typeof skipReasonSchema>
@@ -163,7 +165,7 @@ export const jobPostingSummarySchema = z
         coveredCount: z.int().nonnegative(),
         totalCount: z.int().nonnegative(),
         /**
-         * v1.12.0: the minimum core Match the stored decision used, as a whole percent.
+         * v1.13.0: the minimum core Match the stored decision used, as a whole percent.
          * The `weak_core_match` line is "core Match {⌊covered·100/total⌋}% is below your {thresholdPercent}%".
          */
         thresholdPercent: z.int().min(1).max(100),
@@ -171,7 +173,7 @@ export const jobPostingSummarySchema = z
       .strict()
       .nullable(),
     /**
-     * v1.12.0 (AC 4.5, 3.6): true only when the technology criterion is on now, the posting has
+     * v1.13.0 (AC 4.5, 3.6): true only when the technology criterion is on now, the posting has
      * Match evidence, and it has no technology data (evaluated before EPIC-0004 or with a malformed field).
      */
     technologiesNotChecked: z.boolean(),
@@ -263,8 +265,8 @@ export const postingKeywordSchema = z
   // `.length` (UTF-16 code units), the unit the browser's maxlength counts; zod's max counts differently.
   .refine((value) => value.length <= POSTING_KEYWORD_MAX_LENGTH)
 
-/** Blank means no keyword. */
-const keywordSchema = postingKeywordSchema.transform((value) => (value === "" ? null : value))
+/** Blank means no keyword; so does a keyword that folds to empty (v1.13.1, 8d.13: zero-width, format or combining characters only). */
+const keywordSchema = postingKeywordSchema.transform((value) => (keywordFoldsToEmpty(value) ? null : value))
 
 /**
  * Query of `GET /v1/job-postings`. Strict: unknown parameters are refused,
@@ -295,7 +297,7 @@ export function jobPostingsPath(query: {
   const params = new URLSearchParams({ tab: query.tab })
   if (query.families && query.families.length > 0) params.set("families", query.families.join(","))
   const keyword = query.keyword?.trim() ?? ""
-  if (keyword !== "") params.set("keyword", keyword)
+  if (!keywordFoldsToEmpty(keyword)) params.set("keyword", keyword)
   if (query.limit !== undefined && query.limit !== JOB_POSTINGS_DEFAULT_LIMIT) params.set("limit", String(query.limit))
   if (query.cursor) params.set("cursor", query.cursor)
   return `${JOB_POSTINGS_PATH}?${params.toString()}`
@@ -325,7 +327,7 @@ export const matchResultSchema = z
     weakReason: z.enum(["unmet_mandatory", "coverage_below_threshold", "no_core_responsibilities"]).nullable(),
     coveredCount: z.int().nonnegative(),
     totalCount: z.int().nonnegative(),
-    /** The minimum core Match this decision used, as a whole percent (v1.12.0: the Candidate's Job criteria). */
+    /** The minimum core Match this decision used, as a whole percent (v1.13.0: the Candidate's Job criteria). */
     thresholdPercent: z.int().min(1).max(100),
     careerProfileVersion: z.int().positive(),
     coreResponsibilities: z.array(matchItemSchema),
@@ -334,7 +336,7 @@ export const matchResultSchema = z
   })
   .strict()
 
-/** v1.12.0 (AC 4.4): one verified technology the posting mentions, with its verbatim quote. */
+/** v1.13.0 (AC 4.4): one verified technology the posting mentions, with its verbatim quote. */
 export const postingTechnologySchema = z
   .object({
     name: z.string(),
@@ -348,7 +350,7 @@ export type PostingTechnology = z.infer<typeof postingTechnologySchema>
 export const jobPostingDetailSchema = jobPostingSummarySchema
   .extend({
     /**
-     * v1.12.0: verified technologies in model order (at most 40). `null` = no technology data
+     * v1.13.0: verified technologies in model order (at most 40). `null` = no technology data
      * ("not checked"); `[]` = checked and none found. Shown whether or not the criterion is on.
      */
     technologies: z.array(postingTechnologySchema).nullable(),

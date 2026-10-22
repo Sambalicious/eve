@@ -486,3 +486,150 @@ describe("listing (F4)", () => {
     await candidate.put("/v1/eligibility-settings").send({ hoursCutoff: "22:00", hoursTimeZone: "Mars/Olympus" }).expect(400)
   })
 })
+
+/**
+ * Slice 8d through discovery (pre-filter-titles.feature PRE-17 to PRE-21,
+ * role-family-classification.feature RF-26). Fake boards behind MSW, the fake
+ * Anthropic provider; no network host is reached.
+ */
+describe("slice 8d: newly passing titles through discovery (8d.4 to 8d.6)", () => {
+  const otherBoardsEmpty = [
+    http.get("https://api.ashbyhq.com/posting-api/job-board/:token", () => HttpResponse.json({ jobs: [] })),
+    http.get("https://api.lever.co/v0/postings/:token", () => HttpResponse.json([])),
+  ]
+  /** The employer board "canonical" lists these titles, requisition ids R-1, R-2, ...; every other employer board is empty. */
+  function canonicalBoard(titles: readonly string[], requisitions?: readonly string[]) {
+    return http.get("https://boards-api.greenhouse.io/v1/boards/:token/jobs", ({ params }) =>
+      HttpResponse.json(
+        params.token === "canonical"
+          ? {
+              jobs: titles.map((title, index) => {
+                const requisition = requisitions?.[index] ?? `R-${index + 1}`
+                // Greenhouse job URLs carry a numeric job id; only then is the posting automatic and evaluated.
+                return { id: 9000 + index, title, absolute_url: `https://boards.greenhouse.io/canonical/jobs/${9000 + index}`, requisition_id: requisition, content: POSTING_TEXT }
+              }),
+            }
+          : { jobs: [] }
+      )
+    )
+  }
+  // The slice 7 ceiling tests above leave spend at the ceiling; each test here starts from an empty ledger.
+  beforeEach(async () => {
+    await database.db.deleteFrom("spend_entry").execute()
+    await database.db.deleteFrom("spend_month").execute()
+  })
+  const approveList = () => database.db.updateTable("employer_list_state").set({ approved_at: new Date() }).execute()
+  const postingByTitle = (title: string) =>
+    database.db.selectFrom("job_posting").select(["id", "status", "skip_reason", "role_family"]).where("title", "=", title).execute()
+  const evaluationCallsFor = async (postingId: string) =>
+    (await database.db.selectFrom("ai_call").select("id").where("job_posting_id", "=", postingId).execute()).length
+
+  it.each([
+    ["Head of Infrastructure", "devops_platform"],
+    ["Site Reliability Specialist", "devops_platform"],
+    ["Infrastructure Specialist", "devops_platform"],
+    ["Cloud Infrastructure Specialist", "devops_platform"],
+    ["DÉVELOPPEUR MOBILE", "mobile"],
+  ])("RF-26, PRE-20: %s found on an employer board is evaluated once and ranked as %s", async (title, family) => {
+    await approveAnthropicAndProfile()
+    await approveList()
+    google.server.use(canonicalBoard([title]), ...otherBoardsEmpty)
+    const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())
+    expect(summary).toMatchObject({ started: true, stored: 1 })
+    expect(summary.postingIdsToEvaluate).toHaveLength(1)
+    anthropic.replyWithObject(STRONG_EXTRACTION)
+    expect(await asOwner(() => app.get(PostingEvaluator).evaluate(summary.postingIdsToEvaluate[0]!))).toBe("evaluated")
+    const [row] = await postingByTitle(title)
+    expect(row).toMatchObject({ status: "ranked", skip_reason: null, role_family: family })
+    expect(anthropic.requests).toHaveLength(1)
+    expect(await evaluationCallsFor(row!.id)).toBe(1)
+  })
+
+  it("PRE-17: a stored skipped DÉVELOPPEUR MOBILE stays skipped when discovery finds it again, with no AI call", async () => {
+    await approveAnthropicAndProfile()
+    await approveList()
+    const url = "https://boards.greenhouse.io/canonical/jobs/9000"
+    await database.db
+      .insertInto("job_posting")
+      .values({ id: crypto.randomUUID(), application_url: url, requisition_id: "R-301", apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "DÉVELOPPEUR MOBILE", title_folded: "developpeur mobile", company: "Acme", posting_text: POSTING_TEXT, status: "skipped", skip_reason: "not_software_role", skip_detail: null, evaluation_failure: null, role_family: null, discovered_at: new Date("2026-10-01T08:00:00Z"), evaluated_at: null })
+      .execute()
+    google.server.use(canonicalBoard(["DÉVELOPPEUR MOBILE"], ["R-301"]), ...otherBoardsEmpty)
+    const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())
+    expect(summary).toMatchObject({ stored: 0, alreadyStored: 1, postingIdsToEvaluate: [] })
+    expect(await postingByTitle("DÉVELOPPEUR MOBILE")).toEqual([expect.objectContaining({ status: "skipped", skip_reason: "not_software_role", role_family: null })])
+    expect(anthropic.requests).toHaveLength(0)
+  })
+
+  it("PRE-18: postings stored before slice 8d keep their status and skip reason, and none is evaluated", async () => {
+    await approveAnthropicAndProfile()
+    await approveList()
+    const titles = ["Head of Infrastructure", "Site Reliability Specialist", "Softwareentwickler (m/w/d)", "Desarrolladora Backend"]
+    for (const [index, title] of titles.entries()) {
+      const url = `https://boards.greenhouse.io/canonical/jobs/${9000 + index}`
+      await database.db
+        .insertInto("job_posting")
+        .values({ id: crypto.randomUUID(), application_url: url, requisition_id: `R-${index + 1}`, apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title, title_folded: null, company: "Hooli", posting_text: POSTING_TEXT, status: "skipped", skip_reason: "not_software_role", skip_detail: null, evaluation_failure: null, role_family: null, discovered_at: new Date("2026-10-01T08:00:00Z"), evaluated_at: null })
+        .execute()
+    }
+    google.server.use(canonicalBoard(titles), ...otherBoardsEmpty)
+    const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())
+    expect(summary).toMatchObject({ stored: 0, alreadyStored: 4, postingIdsToEvaluate: [] })
+    const rows = await database.db.selectFrom("job_posting").select(["status", "skip_reason"]).execute()
+    expect(rows).toEqual(titles.map(() => ({ status: "skipped", skip_reason: "not_software_role" })))
+    expect(anthropic.requests).toHaveLength(0)
+  })
+
+  it("PRE-19: a newly found Desarrolladora Backend goes on to evaluation from an employer board", async () => {
+    await approveAnthropicAndProfile()
+    await approveList()
+    google.server.use(canonicalBoard(["Desarrolladora Backend"]), ...otherBoardsEmpty)
+    const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())
+    expect(summary.postingIdsToEvaluate).toHaveLength(1)
+    expect(await postingByTitle("Desarrolladora Backend")).toEqual([expect.objectContaining({ status: "checking", skip_reason: null })])
+  })
+
+  it("PRE-19: a newly found Desarrolladora Backend goes on to evaluation from a remote board", async () => {
+    await approveAnthropicAndProfile()
+    await database.db.updateTable("remote_board").set({ enabled: true, available: true, verified_on: "2026-10-19", verification_basis: "Terms permit API use" }).where("key", "=", "remoteok").execute()
+    await approveList()
+    google.server.use(
+      http.get("https://boards-api.greenhouse.io/v1/boards/:token/jobs", () => HttpResponse.json({ jobs: [] })),
+      ...otherBoardsEmpty,
+      http.get("https://remoteok.com/api", () =>
+        HttpResponse.json([
+          { legal: "API Terms of Service" },
+          { id: "77", position: "Desarrolladora Backend", company: "Umbrella", url: "https://remoteok.com/remote-jobs/77", description: "Apply: https://jobs.lever.co/umbrella/dev-77." },
+        ])
+      ),
+      http.get("https://api.lever.co/v0/postings/umbrella/dev-77", () =>
+        HttpResponse.json({ id: "dev-77", text: "Desarrolladora Backend", hostedUrl: "https://jobs.lever.co/umbrella/dev-77", descriptionPlain: POSTING_TEXT })
+      )
+    )
+    const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())
+    expect(summary.postingIdsToEvaluate).toHaveLength(1)
+    expect(await database.db.selectFrom("job_posting").select(["origin", "status", "skip_reason"]).where("title", "=", "Desarrolladora Backend").execute()).toEqual([
+      { origin: "remote_board", status: "checking", skip_reason: null },
+    ])
+  })
+
+  it("PRE-19: a pasted Desarrolladora Backend link goes on to evaluation", async () => {
+    await approveAnthropicAndProfile()
+    google.server.use(leverPosting(POSTING_TEXT, "Desarrolladora Backend"))
+    anthropic.replyWithObject(STRONG_EXTRACTION)
+    const pasted = pasteJobLinkResponseSchema.parse((await paste(LEVER_URL)).body)
+    const detail = jobPostingDetailSchema.parse((await candidate.get(`/v1/job-postings/${pasted.posting.id}`).expect(200)).body)
+    expect(detail.skipReason).not.toBe("not_software_role")
+    expect(detail.status).toBe("ranked")
+    expect(anthropic.requests).toHaveLength(1)
+  })
+
+  it("PRE-21: a business-development title is stored skipped with no AI call and no role family", async () => {
+    await approveAnthropicAndProfile()
+    await approveList()
+    google.server.use(canonicalBoard(["Développeur d'affaires"]), ...otherBoardsEmpty)
+    const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())
+    expect(summary).toMatchObject({ stored: 1, postingIdsToEvaluate: [] })
+    expect(await postingByTitle("Développeur d'affaires")).toEqual([expect.objectContaining({ status: "skipped", skip_reason: "not_software_role", role_family: null })])
+    expect(anthropic.requests).toHaveLength(0)
+  })
+})

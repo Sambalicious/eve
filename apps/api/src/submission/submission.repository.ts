@@ -250,6 +250,7 @@ export class SubmissionRepository {
         .leftJoin("match_evidence", (join) => join.onRef("match_evidence.job_posting_id", "=", "job_posting.id").on("match_evidence.candidate_id", "=", candidateId))
         .select([
         "application.id",
+        "job_posting.id as job_posting_id",
         "job_posting.role_family",
         "job_posting.discovered_at",
         "job_posting.origin",

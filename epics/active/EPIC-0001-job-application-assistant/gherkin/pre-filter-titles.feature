@@ -7,6 +7,20 @@
 # The Candidate-facing line for this reason is the existing one in the dashboard
 #     ("Skipped: not a software engineering role."); slice 8 does not change it.
 # Every scenario is independent: it states its own data.
+# r1 (run epic-0001-slice-08d): prd-slice-08d-postings-follow-ups.md (sha256
+#     56613cc6340fdf1f9d15c9058c97ceaa79447dafecc974fce3e46adda7cffda8), ACs 8d.1 to 8d.6, D8d-1 to D8d-3.
+#     PRE-12 to PRE-22 added after PRE-11 so no ID shifts; each is tagged @slice-8d. PRE-04's comment now
+#     cites 8d.3. The 8d.4 "passes"/"skipped" values in PRE-12 to PRE-16 were checked by the Gherkin writer
+#     against a copy of the slice 8 pre-filter with the 8d.1 and 8d.2 lists applied (as the PM did).
+#     The five F-QA8-03 titles are added as passes in PRE-12 rather than to PRE-04, because PRE-04 asserts
+#     behaviour unchanged since before slice 8 and these titles were skipped then.
+# r2 (repair wave 1, run epic-0001-slice-08d-b): PRD addendum r1 (sha256
+#     44f6807d95630e145a9b17c25a598941a881505fba01afed1f75a21955c59593), 8d.2 (r1) and the r1 rows of 8d.4
+#     (N5, CR8D-02, CR8D-03, SEC-8D-02). PRE-12 gains the 4 r1 pass rows and the 16 r1 skip rows. PRE-14
+#     gains further punctuation, space-form, inclusive and singular "negocio" variants. PRE-13 gains
+#     inclusive software titles and near misses that still pass. No scenario was added or moved. Every
+#     pass/skip value in PRE-12 to PRE-16 was checked against the PM's r1 rule copy
+#     (.runs/slice-08d/logs/pm/pf.r1.mjs): all rows match, including every r0 row.
 
 @slice-8
 Feature: Pre-filter skips sales, support, solutions and field engineer titles
@@ -93,7 +107,8 @@ Feature: Pre-filter skips sales, support, solutions and field engineer titles
       | Chrome Web Architect                 | passes                             |
       | Three.js Web Specialist              | passes                             |
 
-  # ── Unchanged pre-filter behaviour (8S.3) ───────────────────
+  # ── Unchanged pre-filter behaviour (8S.3, as revised by 8d.3) ─
+  # Every rule here holds after slice 8d too (8d.3). The slice 8d additions are PRE-12 to PRE-16.
 
   @happy @ac-8S.3
   Scenario Outline: Other pre-filter rules behave as before slice 8
@@ -181,8 +196,292 @@ Feature: Pre-filter skips sales, support, solutions and field engineer titles
     And no AI call is made
     And the Ranked tab has no new posting
 
+  # ══ Slice 8d (r1): pre-filter pass-through (8d.1 to 8d.6) ═══
+
+  # ── Happy path: the 8d.4 title table ────────────────────────
+  # check-prefilter:on
+
+  @slice-8d @happy @ac-8d.1 @ac-8d.2 @ac-8d.3 @ac-8d.4
+  Scenario Outline: Slice 8d titles give the pre-filter result shown
+    Given a newly discovered Job Posting titled "<title>"
+    When the pre-filter checks the posting
+    Then the posting <result>
+
+    Examples: Passes (F-QA8-03 titles)
+      | title                           | result |
+      | Head of Infrastructure          | passes |
+      | Site Reliability Specialist     | passes |
+      | Infrastructure Specialist       | passes |
+      | Cloud Infrastructure Specialist | passes |
+      | DÉVELOPPEUR MOBILE              | passes |
+
+    Examples: Passes (French, Spanish, Portuguese and German developer titles)
+      | title                             | result |
+      | Développeuse React                | passes |
+      | Développeur·euse Full Stack       | passes |
+      | Ingénieure développement logiciel | passes |
+      | Desarrollador Frontend Senior     | passes |
+      | Desarrolladora Backend            | passes |
+      | Ingeniero de Software Senior      | passes |
+      | Desenvolvedora Mobile             | passes |
+      | Engenheira de Software            | passes |
+      | Softwareentwickler (m/w/d)        | passes |
+      | Frontend-Entwickler               | passes |
+      | Anwendungsentwickler (m/w/d)      | passes |
+      | Programmierer                     | passes |
+
+    Examples: Passes (r1: inclusive forms and "e-commerce" stay software titles)
+      | title                      | result |
+      | Développeur(se) Frontend   | passes |
+      | Développeur-euse Backend   | passes |
+      | Desarrollador/a Full Stack | passes |
+      | Développeur e-commerce     | passes |
+
+    Examples: Skipped
+      | title                              | result                            |
+      | Développeur commercial             | is skipped as "not_software_role" |
+      | Développeuse commerciale           | is skipped as "not_software_role" |
+      | Développeur d'affaires             | is skipped as "not_software_role" |
+      | Ingénieur développement commercial | is skipped as "not_software_role" |
+      | Desarrollador de Negocios          | is skipped as "not_software_role" |
+      | Desarrolladora de ventas           | is skipped as "not_software_role" |
+      | Desenvolvedor de Negócios          | is skipped as "not_software_role" |
+      | Développeur marketing              | is skipped as "not_software_role" |
+      | Head of Infrastructure Sales       | is skipped as "not_software_role" |
+      | Infrastructure Project Manager     | is skipped as "not_software_role" |
+      | IT Infrastructure Manager          | is skipped as "not_software_role" |
+      | Data Center Technician             | is skipped as "not_software_role" |
+      | Ingénieur civil                    | is skipped as "not_software_role" |
+      | Produktentwickler                  | is skipped as "not_software_role" |
+      | Sales Engineer                     | is skipped as "not_software_role" |
+
+    Examples: Skipped (r1: space form, punctuation, inclusive forms, singular "negocio", dotless i)
+      | title                          | result                            |
+      | Développeur d affaires         | is skipped as "not_software_role" |
+      | Développeuse d affaires        | is skipped as "not_software_role" |
+      | Développeur daffaires          | is skipped as "not_software_role" |
+      | Développeur d’affaires         | is skipped as "not_software_role" |
+      | Développeur dʼaffaires         | is skipped as "not_software_role" |
+      | Développeur d‘affaires         | is skipped as "not_software_role" |
+      | Développeur d′affaires         | is skipped as "not_software_role" |
+      | Développeur d`affaires         | is skipped as "not_software_role" |
+      | Développeur-commercial         | is skipped as "not_software_role" |
+      | Développeur·euse d'affaires    | is skipped as "not_software_role" |
+      | Développeur(se) commercial(e)  | is skipped as "not_software_role" |
+      | Développeur(e) d'affaires      | is skipped as "not_software_role" |
+      | Desarrollador de negocio       | is skipped as "not_software_role" |
+      | Desenvolvedor de negócio       | is skipped as "not_software_role" |
+      | Desarrollador comercıal        | is skipped as "not_software_role" |
+      | Desarrollador(a) de negocios   | is skipped as "not_software_role" |
+
+  # ── Every added word or phrase passes, after folding (8d.1) ─
+
+  @slice-8d @happy @ac-8d.1
+  Scenario Outline: Every added software word or phrase lets the title through, whatever its case and accents
+    Given a newly discovered Job Posting titled "<title>"
+    When the pre-filter checks the posting
+    Then the posting <result>
+
+    Examples: English phrases
+      | title                     | result |
+      | Site Reliability Lead     | passes |
+      | HEAD OF INFRASTRUCTURE    | passes |
+      | infrastructure specialist | passes |
+
+    Examples: French
+      | title                    | result |
+      | Développeur              | passes |
+      | DEVELOPPEUSE             | passes |
+      | Programmeur              | passes |
+      | Programmeuse             | passes |
+      | Ingénieur logiciel       | passes |
+      | Ingénieure logiciel      | passes |
+      | Ingénieur développement  | passes |
+      | Ingenieure developpement | passes |
+
+    Examples: Spanish
+      | title                 | result |
+      | Desarrollador Python  | passes |
+      | Desarrolladora        | passes |
+      | Programador           | passes |
+      | Programadora          | passes |
+      | Ingeniero de software | passes |
+      | Ingeniera de Software | passes |
+
+    Examples: Portuguese
+      | title                    | result |
+      | DESENVOLVEDOR FULL STACK | passes |
+      | Desenvolvedora           | passes |
+      | Engenheiro de Software   | passes |
+
+    Examples: German
+      | title                  | result |
+      | Entwickler             | passes |
+      | Entwicklerin           | passes |
+      | Softwareentwicklerin   | passes |
+      | Webentwickler          | passes |
+      | Webentwicklerin        | passes |
+      | Anwendungsentwicklerin | passes |
+      | Programmiererin        | passes |
+      | Softwareingenieur      | passes |
+      | Softwareingenieurin    | passes |
+
+    Examples: Inclusive forms and near misses of the business-development list (r1)
+      | title                        | result |
+      | Développeur(se) Full Stack   | passes |
+      | Développeur·euse React       | passes |
+      | Desarrollador/a Backend      | passes |
+      | Desenvolvedor(a) Mobile      | passes |
+      | Développeur affaires         | passes |
+      | Développeur commerce         | passes |
+      | Desarrollador de negociación | passes |
+      | Desenvolvedor de negociação  | passes |
+
+  # ── Business-development titles are skipped (8d.2, D8d-2) ──
+
+  @slice-8d @sad @ac-8d.2
+  Scenario Outline: A business-development title with a developer word is skipped
+    Given a newly discovered Job Posting titled "<title>"
+    When the pre-filter checks the posting
+    Then the posting <result>
+
+    Examples:
+      | title                        | result                            |
+      | Développeur commercial React | is skipped as "not_software_role" |
+      | Développeuse d’affaires      | is skipped as "not_software_role" |
+      | Développeuse d'affaires      | is skipped as "not_software_role" |
+      | Développeur daffaires        | is skipped as "not_software_role" |
+      | Développement commercial     | is skipped as "not_software_role" |
+      | Desarrollador comercial      | is skipped as "not_software_role" |
+      | Desarrolladora comercial     | is skipped as "not_software_role" |
+      | Desarrollador de ventas      | is skipped as "not_software_role" |
+      | Desarrolladora de Negocios   | is skipped as "not_software_role" |
+      | Desenvolvedor comercial      | is skipped as "not_software_role" |
+      | Desenvolvedora comercial     | is skipped as "not_software_role" |
+      | Desenvolvedor de Vendas      | is skipped as "not_software_role" |
+      | Desenvolvedora de vendas     | is skipped as "not_software_role" |
+      | Desenvolvedora de Negócios   | is skipped as "not_software_role" |
+
+    Examples: Punctuation, space form, inclusive forms and singular "negocio" (r1)
+      | title                         | result                            |
+      | Développeuse-commerciale      | is skipped as "not_software_role" |
+      | Développeur – commercial      | is skipped as "not_software_role" |
+      | Développeur (e) commercial    | is skipped as "not_software_role" |
+      | Développeuse(e) d'affaires    | is skipped as "not_software_role" |
+      | Développeur·se commerciale    | is skipped as "not_software_role" |
+      | Développeur d'affaires publiques | is skipped as "not_software_role" |
+      | Desarrolladora de negocio     | is skipped as "not_software_role" |
+      | Desarrollador(a) comercial    | is skipped as "not_software_role" |
+      | Desenvolvedora de negócio     | is skipped as "not_software_role" |
+      | Desenvolvedora(a) de negócios | is skipped as "not_software_role" |
+      | Desenvolvedor/a de vendas     | is skipped as "not_software_role" |
+
+  # ── Boundary: whole words only (8d.1, D8d-2, D8d-3) ─────────
+
+  @slice-8d @boundary @ac-8d.1
+  Scenario Outline: A developer word inside a longer word, or an English phrase cut short, does not let the title through
+    Given a newly discovered Job Posting titled "<title>"
+    When the pre-filter checks the posting
+    Then the posting <result>
+
+    Examples:
+      | title                      | result                            |
+      | Produktentwickler          | is skipped as "not_software_role" |
+      | Hardwareentwickler         | is skipped as "not_software_role" |
+      | Desarrolladores            | is skipped as "not_software_role" |
+      | Programadores              | is skipped as "not_software_role" |
+      | Infrastructure Specialists | is skipped as "not_software_role" |
+      | Infrastructure Lead        | is skipped as "not_software_role" |
+      | Reliability Specialist     | is skipped as "not_software_role" |
+
+  # ── Other rules unchanged for non-English titles (8d.3) ─────
+
+  @slice-8d @sad @ac-8d.3
+  Scenario Outline: Existing non-software, HR and customer-facing engineer rules still skip non-English developer titles
+    Given a newly discovered Job Posting titled <title>
+    When the pre-filter checks the posting
+    Then the posting <result>
+
+    Examples:
+      | title                         | result                            |
+      | "Développeur marketing"       | is skipped as "not_software_role" |
+      | "Desarrolladora de marketing" | is skipped as "not_software_role" |
+      | "Designer / Développeur"      | is skipped as "not_software_role" |
+      | "Entwickler (m/w/d) Sales"    | is skipped as "not_software_role" |
+      | "HR Entwickler"               | is skipped as "not_software_role" |
+      | "Ingénieur Sales Engineer"    | is skipped as "not_software_role" |
+      | "Softwareentwickler Vertrieb" | passes                            |
+      | "Senior Product Designer"     | is skipped as "not_software_role" |
+      | "Backend Developer"           | passes                            |
+      | null                          | passes                            |
+      | ""                            | passes                            |
+      | "   "                         | passes                            |
+
+  # check-prefilter:off
+
+  # ── New postings only (8d.5) ────────────────────────────────
+
+  @slice-8d @duplicate @ac-8d.5
+  Scenario: A stored skipped "DÉVELOPPEUR MOBILE" stays skipped when discovery finds it again
+    Given a Job Posting "DÉVELOPPEUR MOBILE at Acme" with requisition ID "R-301" was stored before slice 8d with status "skipped" and skip reason "not_software_role"
+    When discovery finds the same requisition "R-301" again after slice 8d
+    Then no second Job Posting is stored
+    And "DÉVELOPPEUR MOBILE at Acme" still has status "skipped" and skip reason "not_software_role"
+    And no AI call is made for it
+
+  @slice-8d @sad @ac-8d.5
+  Scenario: Postings stored before slice 8d keep their status and skip reason
+    Given these Job Postings were stored before slice 8d:
+      | title                                 | status  | skip reason       |
+      | Head of Infrastructure at Hooli       | skipped | not_software_role |
+      | Site Reliability Specialist at Globex | skipped | not_software_role |
+      | Softwareentwickler (m/w/d) at Initech | skipped | not_software_role |
+      | Desarrolladora Backend at Umbrella    | skipped | not_software_role |
+    When slice 8d is deployed and discovery runs the next morning
+    Then each posting keeps its stored status and skip reason
+    And none of them is evaluated
+
+  @slice-8d @happy @ac-8d.5 @ac-8d.1
+  Scenario Outline: A newly found developer title passes the pre-filter from discovery or a pasted link
+    Given the Career Profile is approved
+    And a new <origin> Job Posting titled "Desarrolladora Backend" is found after slice 8d
+    When the assistant stores it
+    Then the posting goes on to evaluation
+    And it is never stored with skip reason "not_software_role"
+
+    Examples:
+      | origin         |
+      | employer board |
+      | remote board   |
+      | pasted link    |
+
+  # ── Cost (8d.6) ─────────────────────────────────────────────
+
+  @slice-8d @happy @ac-8d.6
+  Scenario: A title that newly passes costs exactly one evaluation
+    Given the Career Profile is approved
+    And the enabled Job Source "Hooli careers board" lists one posting "Infrastructure Specialist"
+    When the assistant runs discovery
+    Then exactly one evaluation AI call is made for "Infrastructure Specialist"
+
+  @slice-8d @happy @ac-8d.2 @ac-8d.6
+  Scenario: A business-development title is skipped with no AI call
+    Given the Career Profile is approved
+    And the enabled Job Source "Globex careers board" lists a posting "Développeur d'affaires"
+    When the assistant runs discovery
+    Then a Job Posting "Développeur d'affaires" is stored with status "skipped" and skip reason "not_software_role"
+    And no AI call is made for it
+    And its role family is null
+
+  @slice-8d @technical @ac-8d.6
+  Scenario: The pre-filter makes no AI call and no network request for any slice 8d title
+    Given the AI provider and all outbound network access fail every request
+    When the pre-filter checks every title in the 8d.4 table
+    Then every check returns the result in the table
+    And no AI call and no outbound network request was made
+
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Slice 8 coverage table (AC to scenario) and totals: see the SUMMARY at the end of
 # postings-paging-and-filter.feature.
-# Scenarios in this file: 11. Gaps: none for its ACs.
+# Scenarios in this file: 22 (11 slice 8, 11 slice 8d: PRE-12 to PRE-22). Gaps: none for its ACs.
 # ─────────────────────────────────────────────────────────────────────

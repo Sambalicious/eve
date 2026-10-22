@@ -1,5 +1,6 @@
 import { FX_RATES } from "../../fx-rates.js"
-import { decidePosting } from "../../posting-verdict.js"
+import { type AssessmentInput, assessPosting, finishVerdict, type PostingAssessment, type PostingVerdict } from "../../posting-verdict.js"
+import type { DecisionCriteria } from "../job-criteria.js"
 import { decisionCriteria } from "../job-criteria.js"
 import { rankPostings } from "../ranking.js"
 import { OWNER_FACT_IDS, OWNER_POSTINGS } from "./owner-postings.js"
@@ -18,6 +19,12 @@ export const OWNER_EVALUATION = Object.freeze({
 
 /** The owner's migrated Job criteria (EPIC-0004 0012): 70 percent, no frameworks or technologies, so step 5 is off. */
 export const OWNER_CRITERIA = decisionCriteria({ minCoreMatchPercent: Math.round(OWNER_EVALUATION.matchThreshold * 100), frameworks: [], technologies: [] })
+
+/** The whole AC 5.1 order in one call (main moved its own copy into posting-verdict.spec.ts, CR-06). */
+function decidePosting(input: AssessmentInput, criteria: DecisionCriteria): PostingAssessment & PostingVerdict {
+  const assessment = assessPosting(input)
+  return { ...assessment, ...finishVerdict(assessment, criteria) }
+}
 
 export const OWNER_SNAPSHOT_FILE = "owner-regression.snap.json"
 

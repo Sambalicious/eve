@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest"
 
 import { anthropicConfig } from "../src/config/env.js"
 import { ConfigModule } from "../src/config/config.module.js"
-import { createDatabase } from "../src/db/create-database.js"
+import { API_STATEMENT_TIMEOUT_MS, createDatabase } from "../src/db/create-database.js"
 import { DatabaseModule } from "../src/db/database.module.js"
 import { migrationsFor } from "../src/db/migrations/index.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
@@ -50,7 +50,7 @@ async function databaseBefore0014(): Promise<string> {
 
 async function boot(databaseUrl: string) {
   const moduleRef = await Test.createTestingModule({
-    imports: [ConfigModule.forRoot({ databaseUrl, anthropic: anthropicConfig(undefined, "claude-haiku-5-5") }), DatabaseModule],
+    imports: [ConfigModule.forRoot({ databaseUrl, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), statementTimeoutMs: API_STATEMENT_TIMEOUT_MS }), DatabaseModule],
   }).compile()
   try {
     await moduleRef.init()

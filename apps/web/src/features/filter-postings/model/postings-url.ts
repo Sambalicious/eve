@@ -1,4 +1,4 @@
-import { postingKeywordSchema } from "@eve/contracts"
+import { keywordFoldsToEmpty, postingKeywordSchema } from "@eve/contracts"
 
 import { ROLE_FAMILIES, type PostingFilter, type PostingsTab, type RoleFamily } from "@/entities/job-posting"
 
@@ -15,8 +15,10 @@ export interface PostingsView {
 /**
  * Reads the tab and the Posting filter from `/postings` search params (8W.3,
  * 8W.6). Invalid values are dropped without an error: unknown, wrong-case or
- * empty family items, and a keyword the API would refuse (`postingKeywordSchema`,
- * v1.12.1: over 100 characters after trimming, or a non-whitespace control character).
+ * empty family items, a keyword the API would refuse (`postingKeywordSchema`,
+ * v1.12.1: over 100 characters after trimming, or a non-whitespace control character),
+ * and a keyword that folds to empty (`keywordFoldsToEmpty`, v1.13.1: only zero-width,
+ * format or combining characters), which the API treats as no keyword.
  */
 export function readPostingsView(params: URLSearchParams): PostingsView {
   const rawTab = params.get("tab")
@@ -28,8 +30,14 @@ function readFilter(params: URLSearchParams): PostingFilter {
   const items = new Set((params.get("families") ?? "").split(","))
   const families = ROLE_FAMILIES.filter((family) => items.has(family))
   const parsed = postingKeywordSchema.safeParse(params.get("keyword") ?? "")
-  const keyword = parsed.success && parsed.data !== "" ? parsed.data : null
+  const keyword = parsed.success ? toKeyword(parsed.data) : null
   return { families, keyword }
+}
+
+/** The keyword in force for typed or read text: trimmed, or null when it folds to empty (8d.15). */
+export function toKeyword(text: string): string | null {
+  const trimmed = text.trim()
+  return keywordFoldsToEmpty(trimmed) ? null : trimmed
 }
 
 /**
@@ -42,8 +50,8 @@ export function postingsSearch(view: { tab: PostingsTab | null; filter: PostingF
   if (view.tab !== null) parts.push(`tab=${view.tab}`)
   const families = ROLE_FAMILIES.filter((family: RoleFamily) => view.filter.families.includes(family))
   if (families.length > 0) parts.push(`families=${families.join(",")}`)
-  const keyword = view.filter.keyword?.trim() ?? ""
-  if (keyword !== "") parts.push(`keyword=${encodeURIComponent(keyword)}`)
+  const keyword = toKeyword(view.filter.keyword ?? "")
+  if (keyword !== null) parts.push(`keyword=${encodeURIComponent(keyword)}`)
   return parts.join("&")
 }
 

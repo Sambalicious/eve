@@ -4,8 +4,10 @@ import type { INestApplication } from "@nestjs/common"
 import { JOB_CRITERIA_PATH, jobPostingDetailSchema, pasteJobLinkResponseSchema } from "@eve/contracts"
 import { sql } from "kysely"
 import { HttpResponse, http } from "msw"
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { WORKER_STATEMENT_TIMEOUT_MS } from "../src/db/create-database.js"
+import { DiscoveryRepository } from "../src/discovery/discovery.repository.js"
 import { DiscoveryService } from "../src/discovery/discovery.service.js"
 import { PostingEvaluator } from "../src/discovery/posting-evaluator.js"
 import { Browser } from "./support/browser.js"
@@ -51,7 +53,8 @@ beforeAll(async () => {
   google.listen()
   anthropic = new FakeAnthropic(google.server)
   outbound = new OutboundRecorder(google.server)
-  app = await createTestApp({ databaseUrl: database.url, clock })
+  // The evaluator runs in the worker (60 s statement_timeout). Under the api 5 s value the statement timeout (57014) races the 5 s verdict lock_timeout (55P03) in CR-04.
+  app = await createTestApp({ databaseUrl: database.url, clock, config: { statementTimeoutMs: WORKER_STATEMENT_TIMEOUT_MS } })
   candidate = await signInCandidate(new Browser(app, google))
   await candidate.post("/v1/ai-provider/approval").send({ termsCheckedOn: "2026-10-16" }).expect(200)
   await database.db
@@ -325,6 +328,47 @@ describe("criteria saved while an evaluation is in flight (AC 5.10)", () => {
     expect(await result(id)).toMatchObject({ status: "skipped", skip_reason: "weak_core_match", match: { criteria_version: 5, threshold: "0.800" } })
     expect(anthropic.requests).toHaveLength(1)
   })
+
+  it("a lock held past the verdict lock_timeout is retried once, then the verdict uses the committed save (CR-04)", async () => {
+    await database.db.updateTable("job_criteria").set({ version: 4 }).execute()
+    const id = await stored(postingText(10))
+    anthropic.replyWithObject(extraction(7, 10))
+    let commit!: () => void
+    const locked = new Promise<void>((resolve) => {
+      void database.db.transaction().execute(async (trx) => {
+        await trx.selectFrom("job_criteria").selectAll().forUpdate().execute()
+        await trx.updateTable("job_criteria").set({ min_core_match_percent: 80, version: sql<number>`version + 1` }).execute()
+        resolve()
+        await new Promise<void>((done) => (commit = done))
+      })
+    })
+    await locked
+    const repository = app.get(DiscoveryRepository) as unknown as { recordEvaluationOnce: (...args: unknown[]) => Promise<unknown> }
+    const outcomes: string[] = []
+    const original = repository.recordEvaluationOnce.bind(repository)
+    const spy = vi.spyOn(repository, "recordEvaluationOnce").mockImplementation((...args: unknown[]) =>
+      original(...args).then(
+        (value) => (outcomes.push("ok"), value),
+        (error: { code?: string }) => {
+          outcomes.push(error.code ?? "error")
+          throw error
+        }
+      )
+    )
+    try {
+      const run = evaluator().evaluate(id)
+      // The first verdict transaction times out after the 5 s lock_timeout (55P03); release while the retry waits.
+      await vi.waitFor(() => expect(outcomes).toEqual(["55P03"]), { timeout: 15_000, interval: 100 })
+      commit()
+      expect(await run).toBe("evaluated")
+      expect(outcomes).toEqual(["55P03", "ok"])
+    } finally {
+      commit()
+      spy.mockRestore()
+    }
+    expect(await result(id)).toMatchObject({ status: "skipped", skip_reason: "weak_core_match", match: { criteria_version: 5, threshold: "0.800" } })
+    expect(anthropic.requests).toHaveLength(1)
+  }, 40_000)
 
   it("a save of 70 during an evaluation started at 80 ranks the posting", async () => {
     await criteria({ minCoreMatchPercent: 80 })

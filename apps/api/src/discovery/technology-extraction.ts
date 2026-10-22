@@ -1,6 +1,7 @@
 import { KNOWN_TECHNOLOGY_FORMS, normaliseTechnologyName, stripTechnologyName } from "@eve/contracts"
 
 import { normaliseForQuote } from "../career-profile/source-quote.js"
+import { POSTING_TEXT_LIMIT } from "./posting-extraction.js"
 
 /** AC 4.1, 4.9: the first 40 items that pass are kept; the rest are discarded. */
 export const TECHNOLOGY_ITEM_LIMIT = 40
@@ -29,8 +30,12 @@ const MAX_KNOWN_SPAN = 4
  *   512 always holds the 3 neighbouring tokens unless one is very long.
  * - MAX_TOKEN_CHARS: how far a match is widened to whole tokens. A token
  *   longer than the quote cap cannot be checked and the occurrence is skipped.
- * - MAX_OCCURRENCES: boundary-valid occurrences examined per item. The first
- *   one that verifies keeps the item.
+ * - MAX_OCCURRENCES: raw occurrences (every `indexOf` hit, boundary-rejected
+ *   ones included) examined per item (AC 4.11, SEC-009). The first one that
+ *   verifies keeps the item.
+ *
+ * Verification also reads only the first POSTING_TEXT_LIMIT characters: the
+ * text the model saw, so a quote from later in the posting cannot verify.
  */
 const CONTEXT_WINDOW_CHARS = 512
 const MAX_TOKEN_CHARS = 600
@@ -58,7 +63,7 @@ const MULTI_WORD_FORMS: ReadonlySet<string> = new Set([...KNOWN_TECHNOLOGY_FORMS
  */
 export function verifyTechnologies(raw: readonly unknown[] | undefined, postingText: string): TechnologyVerification {
   if (raw === undefined) return { technologies: null, droppedCount: 0 }
-  const haystack = normaliseForQuote(postingText)
+  const haystack = normaliseForQuote(postingText.slice(0, POSTING_TEXT_LIMIT))
   const kept: VerifiedTechnology[] = []
   let dropped = 0
   for (const item of raw) {
@@ -94,10 +99,10 @@ const WORD_CHAR = /[\p{L}\p{N}]/u
 type AnchoredSpan = Readonly<{ left: string[]; core: string[]; right: string[] }>
 
 /**
- * SEC-001 (AC 4.2). Every place the normalised quote occurs in the normalised
- * posting on word boundaries: letters and digits are word characters, so an
- * edge is valid unless a word character of the quote touches a word character
- * of the posting ("java" never anchors inside "javascript", "go" never inside
+ * SEC-001 (AC 4.2). Each place, among the first MAX_OCCURRENCES raw hits,
+ * where the normalised quote occurs in the normalised posting on word
+ * boundaries: letters and digits are word characters, so an edge is valid
+ * unless a word character of the quote touches a word character of the posting ("java" never anchors inside "javascript", "go" never inside
  * "good"). Symbols keep names like C#, C++, .NET and Node.js anchorable.
  *
  * Each match is widened to whole posting tokens (out to the nearest
@@ -111,12 +116,12 @@ function* anchoredSpans(needle: string, haystack: string): Generator<AnchoredSpa
   const last = needle[needle.length - 1] ?? ""
   let examined = 0
   for (let at = haystack.indexOf(needle); at !== -1 && examined < MAX_OCCURRENCES; at = haystack.indexOf(needle, at + 1)) {
+    examined += 1
     const end = at + needle.length
     const before = haystack[at - 1]
     const after = haystack[end]
     if (before !== undefined && WORD_CHAR.test(first) && WORD_CHAR.test(before)) continue
     if (after !== undefined && WORD_CHAR.test(last) && WORD_CHAR.test(after)) continue
-    examined += 1
     const start = tokenStart(haystack, at)
     const stop = tokenStop(haystack, end)
     if (start === null || stop === null) continue
