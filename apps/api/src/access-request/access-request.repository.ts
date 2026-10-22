@@ -3,13 +3,17 @@ import { randomUUID } from "node:crypto"
 import { Inject, Injectable } from "@nestjs/common"
 import { type Kysely, type Transaction, sql } from "kysely"
 
+import { API_STATEMENT_TIMEOUT_MS } from "../db/create-database.js"
 import { DATABASE } from "../db/database.module.js"
 import type { AccessRequestDropReason, AccessRequestStatus, Database } from "../db/schema.js"
+import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import { decideGlobal, decidePerIp, utcDayStart } from "./rate-limit.js"
 
 const DAY_MS = 24 * 3_600_000
 /** One installation-wide lock: every count, insert and outbox write happens after it. */
 const LOCK_NAME = "eve.access_request"
+/** 2 s advisory-lock wait (architecture.r1), strictly under the api's statement timeout (QA-G5-2). */
+export const SUBMIT_TIMEOUTS = transactionTimeouts(2_000, API_STATEMENT_TIMEOUT_MS)
 
 export type AccessRequestLimitsInput = Readonly<{ perIpHour: number; perIpDay: number; globalDay: number; perIpEnabled: boolean }>
 
@@ -41,7 +45,7 @@ export class AccessRequestRepository {
 
   async submit(input: SubmissionInput): Promise<SubmissionOutcome> {
     return this.db.transaction().execute(async (trx) => {
-      await sql`set local lock_timeout = '2s'`.execute(trx)
+      await applyTransactionTimeouts(trx, SUBMIT_TIMEOUTS)
       await sql`select pg_advisory_xact_lock(hashtext(${LOCK_NAME}))`.execute(trx)
 
       if (input.limits.perIpEnabled) {
