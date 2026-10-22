@@ -1,6 +1,6 @@
 # EPIC-0005 API contract handoff: Stack posts
 
-Owner: Backend Engineer. Contract version `v1.14.0`, additive over EPIC-0004 `v1.13.0` (EPIC-0004 was developed as `v1.12.0` and this contract as `v1.13.0`; both were renumbered at the merge, see the EPIC-0001 `api-contract.md` changelog). Derived from the code at branch `feat/epic-0005-stack-posts` (controller `apps/api/src/stack-posts/stack-posts.controller.ts`, service `stack-posts.service.ts`, field errors `field-errors.ts`, schemas `packages/contracts/src/stack-posts.ts`, links `packages/contracts/src/stack-search-links.ts`). Integration tests that exercise every rule below: `apps/api/test/stack-posts.int-spec.ts`.
+Owner: Backend Engineer. Contract version `v1.14.1`, a patch over `v1.14.0` (EPIC-0005 follow-ups, run `epic-0005-f`). `v1.14.0` was additive over EPIC-0004 `v1.13.0` (EPIC-0004 was developed as `v1.12.0` and this contract as `v1.13.0`; both were renumbered at the merge, see the EPIC-0001 `api-contract.md` changelog). Derived from the code at branch `feat/epic-0005-follow-ups` (controller `apps/api/src/stack-posts/stack-posts.controller.ts`, service `stack-posts.service.ts`, field errors `field-errors.ts`, schemas `packages/contracts/src/stack-posts.ts`, links `packages/contracts/src/stack-search-links.ts`). Integration tests that exercise every rule below: `apps/api/test/stack-posts.int-spec.ts`.
 
 Source of truth for types: `@eve/contracts`. Import the constants, schemas and helpers. Do not retype them.
 
@@ -9,6 +9,7 @@ New exports:
 - Paths: `STACK_POSTS_PATH` (`/v1/stack-posts`), `ALERT_FEEDS_PATH` (`/v1/stack-posts/alert-feeds`), `ALERT_FEED_VERIFICATION_PATH` (`/v1/stack-posts/alert-feeds/verification`).
 - Limits: `ALERT_FEED_LIMIT` (10), `ALERT_FEED_LABEL_MAX` (60), `VERIFICATION_BASIS_MAX` (500), `ALERT_FEED_URL_MAX_LENGTH` (512), `STACK_POSTS_PAGE_SIZE` (50), `STACK_POST_TITLE_MAX` (300), `STACK_POST_SNIPPET_MAX` (1000).
 - Validation helpers: `ALERT_FEED_URL_PATTERN`, `isAlertFeedUrl(trimmed)`, `isCalendarDate(value)`, `STACK_POSTS_PAGE_PATTERN`.
+- v1.14.1 text helpers: `codePointLength(text)` and `hasDisallowedControlCharacters(text, { allowLineBreaks })`. The web form, the API and the zod schemas all use these two, so the client and the server agree on every label and basis.
 - Display helpers: `maskAlertFeedUrl(url)`, `alertFeedFailureReasonSchema`, `AlertFeedFailureReason`, `ALERT_FEED_FAILURE_PHRASES`, `alertFeedFailurePhrase(code)`.
 - Schemas and types: `alertFeedVerificationRequestSchema`, `alertFeedVerificationSchema`, `registerAlertFeedRequestSchema`, `alertFeedSchema`, `alertFeedsResponseSchema`, `registerAlertFeedResponseSchema`, `stackPostKindSchema`, `stackPostSchema`, `stackPostsResponseSchema`, `stackPostsFieldSchema`, `stackPostsFieldProblemSchema`, `stackPostsFieldErrorSchema`, plus the inferred types (`AlertFeed`, `AlertFeedsResponse`, `RegisterAlertFeedResponse`, `StackPost`, `StackPostsResponse`, `StackPostsFieldError`, …).
 - Search links: `buildStackSearchGroups(frameworks, technologies)`, `StackSearchGroup`, `STACK_SEARCH_GROUP_SIZE` (8), `LINKEDIN_CONTENT_SEARCH_BASE`, `GOOGLE_SEARCH_BASE`, `GOOGLE_ALERTS_URL`.
@@ -38,7 +39,7 @@ None. Success bodies are the resource itself. Every Stack posts response carries
 
 The envelope is unchanged: `{ "error": { "code", "message", "fieldErrors"? } }` (`apiErrorResponseSchema`, strict).
 
-**v1.14.0 `fieldErrors`.** On `400 bad_request` from a Stack posts route, `error` may carry `fieldErrors` with the `stackPostsFieldErrorSchema` shape. They never echo a submitted value.
+**`fieldErrors` (v1.14.0, `invalid_characters` added in v1.14.1).** On `400 bad_request` from a Stack posts route, `error` may carry `fieldErrors` with the `stackPostsFieldErrorSchema` shape. They never echo a submitted value.
 
 ```ts
 fieldErrors?: Array<{
@@ -46,11 +47,14 @@ fieldErrors?: Array<{
   position: null
   problem:
     | "invalid" | "missing" | "too_long" | "future_date"         // verification, label, page
+    | "invalid_characters"                                         // v1.14.1: label, verificationBasis
     | "invalid_format" | "duplicate" | "limit_reached"           // url, before any fetch
     | "not_reachable" | "unexpected_response" | "redirected"     // url, after the one fetch
     | "not_a_feed" | "too_large" | "timed_out"
 }>  // at least 1 item when present
 ```
+
+A `400 bad_request` with `fieldErrors` lists **every** bad field of the body in one response (v1.14.1, CR-E5-01). Each field appears at most once.
 
 A `400 bad_request` **without** `fieldErrors` means the body cannot be named by field: it is not a JSON object, or it has a key the schema does not allow. Show the generic form error in that case.
 
@@ -74,13 +78,22 @@ A `400 bad_request` **without** `fieldErrors` means the body cannot be named by 
 | `url` / `too_large` | C-SP-FEED-ERR-TOOLARGE |
 | `url` / `timed_out` | C-SP-FEED-ERR-TIMEOUT |
 | `label` / `too_long`, `label` / `invalid` | C-SP-FEED-LABEL-ERR-LONG |
+| `label` / `invalid_characters` | C-SP-FEED-LABEL-ERR-CHARS ("The label has a tab or hidden character. Type it again.") |
 | `verifiedOn` / `missing`, `invalid` | C-SP-VERIFY-DATE-ERR |
 | `verifiedOn` / `future_date` | C-SP-VERIFY-DATE-FUTURE |
 | `verificationBasis` / `missing`, `invalid` | C-SP-VERIFY-BASIS-ERR |
 | `verificationBasis` / `too_long` | C-SP-VERIFY-BASIS-LONG |
+| `verificationBasis` / `invalid_characters` | C-SP-VERIFY-BASIS-ERR-CHARS ("The basis has hidden characters Eve can't save. Type it again or paste it as plain text.") |
 | `page` / `invalid` | none; the page normalises `?page=` before calling (design) |
 
-Use `alertFeedFailurePhrase(code)` for the reason phrase on a failing feed row. An unknown code reads as "Unexpected response".
+Use `alertFeedFailurePhrase(code)` for the reason phrase on a failing feed row. An unknown code reads as "Unexpected response". An unknown `problem` falls back to the field's general error line.
+
+**Text rules for `label` and `verificationBasis` (v1.14.1; architecture.r1.md item 4).** The same rules apply in the form, the API and the database:
+
+1. Trim with `String.prototype.trim()`.
+2. Count Unicode code points (`codePointLength`). "😀" counts 1, the flag "🇳🇬" counts 2, a ZWJ family emoji counts each of its code points, CRLF counts 2. Postgres `char_length` gives the same count, so a value the API accepts always fits the column.
+3. Control characters (`hasDisallowedControlCharacters`): a `label` may contain no character in U+0000 to U+001F or U+007F. Tab and line breaks are refused too. A `verificationBasis` follows the same rule, except that TAB (U+0009), LF (U+000A) and CR (U+000D) are allowed. Characters outside that range (U+0085, U+00A0, emoji, accents) are allowed.
+4. Per field the server reports the first that applies: `missing` (basis blank after trimming), then `invalid_characters`, then `too_long`. A value with a raw U+0000 is now a `400` field error. In v1.14.0 it gave `500 internal_error`.
 
 ## Endpoints
 
@@ -130,7 +143,7 @@ Example:
 | Field | Type | Rules |
 |---|---|---|
 | `verifiedOn` | string | Required. A real calendar date `YYYY-MM-DD`. Not after today in WAT (Africa/Lagos). |
-| `verificationBasis` | string | Required. Trimmed; 1 to 500 characters after trimming. |
+| `verificationBasis` | string | Required. Trimmed; 1 to 500 code points after trimming; no control character except TAB, LF and CR (see "Text rules"). |
 
 - **Success:** `200`, the same `AlertFeedsResponse` as the `GET`. The basis is stored trimmed.
 - **Errors:**
@@ -142,10 +155,18 @@ Example:
 | `verifiedOn` after today in WAT | 400 | `verifiedOn` / `future_date` |
 | `verificationBasis` missing, `null`, or blank after trimming | 400 | `verificationBasis` / `missing` |
 | `verificationBasis` not a string | 400 | `verificationBasis` / `invalid` |
-| `verificationBasis` over 500 after trimming | 400 | `verificationBasis` / `too_long` |
+| `verificationBasis` holds a control character other than TAB, LF or CR (v1.14.1) | 400 | `verificationBasis` / `invalid_characters` |
+| `verificationBasis` over 500 code points after trimming | 400 | `verificationBasis` / `too_long` |
 | Unknown key, or body not an object | 400 | none |
 
-All field errors in one body are reported together, `verifiedOn` first.
+All field errors in one body are reported together, `verifiedOn` first. v1.14.1 (CR-E5-01): this now includes `future_date`. For example, `{ "verifiedOn": "<tomorrow in WAT>", "verificationBasis": "   " }` gives:
+
+```json
+{ "error": { "code": "bad_request", "message": "The request is not valid.",
+             "fieldErrors": [{ "field": "verifiedOn", "position": null, "problem": "future_date" },
+                             { "field": "verificationBasis", "position": null, "problem": "missing" }] } }
+```
+
 - **Notes:** upsert of one installation-wide record; the last successful save wins. Both fields are required, so no body can clear a recorded verification, and no route deletes it. An invalid save keeps the previous record. Saving changes no feed, post or Job Source.
 
 ### `POST /v1/stack-posts/alert-feeds`
@@ -156,7 +177,7 @@ All field errors in one body are reported together, `verifiedOn` first.
 | Field | Type | Rules |
 |---|---|---|
 | `url` | string | Required. Trimmed, then must match `^https://www\.google\.com/alerts/feeds/[0-9]+/[0-9]+$` exactly and be at most 512 characters. |
-| `label` | string \| null | Optional. Trimmed; blank after trimming means no label; at most 60 characters after trimming. |
+| `label` | string \| null | Optional. Trimmed; blank after trimming means no label; at most 60 code points after trimming; no control character, tab and line breaks included (see "Text rules"). |
 
 - **Success:** `201` `RegisterAlertFeedResponse`:
 
@@ -166,14 +187,15 @@ All field errors in one body are reported together, `verifiedOn` first.
 
 `feed.lastReadAt` is the registration time. `storedPosts` counts the new Stack posts stored from the registration fetch; posts already stored from another feed are not counted.
 
-- **Server check order (binding):** (1) session, (2) CSRF, (3) body shape, URL format and label length, all field errors at once, (4) verification, (5) the 10-feed limit, (6) duplicate URL, (7) one fetch of the feed, with no retry and no redirect followed. Steps 1 to 6 make no request to Google. When limit and duplicate both apply, `limit_reached` is reported.
+- **Server check order (binding):** (1) session, (2) CSRF, (3) body shape, URL format and the label rules, all field errors at once (a bad URL and a bad label give both errors in one response), (4) verification, (5) the 10-feed limit, (6) duplicate URL, (7) one fetch of the feed, with no retry and no redirect followed. Steps 1 to 6 make no request to Google. When limit and duplicate both apply, `limit_reached` is reported.
 - **Errors:**
 
 | Situation | Status | `code` | `fieldErrors` | Fetch made? |
 |---|---|---|---|---|
 | URL fails the pattern after trimming (http, other host, port, user info, query, fragment, trailing slash, non-digits, over 512) | 400 | `bad_request` | `url` / `invalid_format` | No |
 | `url` missing or not a string | 400 | `bad_request` | `url` / `invalid_format` | No |
-| Label over 60 after trimming | 400 | `bad_request` | `label` / `too_long` | No |
+| Label holds a control character, tab or line break included (v1.14.1) | 400 | `bad_request` | `label` / `invalid_characters` | No |
+| Label over 60 code points after trimming | 400 | `bad_request` | `label` / `too_long` | No |
 | Label not a string or null | 400 | `bad_request` | `label` / `invalid` | No |
 | Unknown key, or body not an object | 400 | `bad_request` | none | No |
 | No verification recorded | 409 | `alert_feeds_not_verified` | none | No |
@@ -264,11 +286,14 @@ StackPost = {
 
 - Scheduled reads run at 02:00, 08:00, 14:00 and 20:00 WAT (pg-boss queue `stack-posts.read`, singleton, no retry of a failed run). A run skips everything during the global pause or without a verification. The cost-ceiling pause does not stop reads.
 - Each read retries 429 and 5xx twice (1 s, then 4 s) and then records `unexpected_response`. The other five reasons are recorded at once. One feed's failure never stops the others.
+- v1.14.1 (CR-E5-03): an internal error while reading one feed (a database error, a bug in parsing or matching, a stored URL that fails the allowlist) changes nothing on that feed. `lastReadAt` and `failure` keep their previous values, so the page shows whatever it showed before. The run counts the feed as failed and the operator log names the feed id, the mask, the error class and a source `file:line`. There is no seventh reason code and no copy for it.
 - After every run, posts first seen more than 90 days earlier are deleted, then all but the newest 2,000 by first-seen time.
 - The daily summary email gains a "Stack posts" section (no new endpoint).
+- v1.14.1 (D-E5-14, AC 8.5): the email's text/plain part ends with the count line `{k} skipped, {f} failed, {u} uncertain, {n} new Stack posts.` (C-SP-EMAIL-TEXT-SUMMARY), after "Open your dashboard: {url}" and a blank line. It is byte for byte the HTML preheader. Without a verification, `, {n} new Stack posts` is left out. In the text part the sign-in footer now comes before the dashboard link; the HTML part is unchanged.
 
 ## Changelog
 
 | Version | Date | Changes |
 |---|---|---|
+| v1.14.1 | 2026-10-22 | EPIC-0005 follow-ups (patch). `stackPostsFieldProblemSchema` gains `invalid_characters` (fields `label` and `verificationBasis`). Label and basis lengths count code points after trimming, and control characters are refused (TAB, LF and CR allowed in the basis only); a raw U+0000 now gives a 400 field error, not a 500. `PUT …/verification` reports `future_date` together with the other field errors. New helpers `codePointLength` and `hasDisallowedControlCharacters`. No route, status, `ApiErrorCode`, response shape or migration changes. Clients with a non-exhaustive `problem` map keep working; the web adds C-SP-FEED-LABEL-ERR-CHARS and C-SP-VERIFY-BASIS-ERR-CHARS. Index entry: EPIC-0001 `api-contract.md` changelog. |
 | v1.14.0 | 2026-10-21 | EPIC-0005 (developed as v1.13.0; renumbered at the rebase onto EPIC-0004). Added `GET /v1/stack-posts`, `GET` and `POST /v1/stack-posts/alert-feeds`, `PUT /v1/stack-posts/alert-feeds/verification`, `DELETE /v1/stack-posts/alert-feeds/{id}`. New `ApiErrorCode` `alert_feeds_not_verified` (409). `fieldErrors` widens to a union with `stackPostsFieldErrorSchema`. Shared `buildStackSearchGroups`, `maskAlertFeedUrl`, `ALERT_FEED_URL_PATTERN`, `alertFeedFailurePhrase`. Exhaustive maps over `ApiErrorCode` must add the new code. Index entry: EPIC-0001 `api-contract.md` changelog. |
