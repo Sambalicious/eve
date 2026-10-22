@@ -169,7 +169,7 @@ export const stackPostsCopy = {
   postsDesc: "LinkedIn posts and articles from your Alert feeds, newest first.",
   /** C-SP-KIND-POST, C-SP-KIND-ARTICLE. */
   kind: { post: "Post", article: "Article" },
-  /** C-SP-UNTITLED-POST, C-SP-UNTITLED-ARTICLE (PENDING in the deck; built as proposed). */
+  /** C-SP-UNTITLED-POST, C-SP-UNTITLED-ARTICLE (final in copy deck r1, D-E5-10). */
   untitled: { post: "Untitled LinkedIn post", article: "Untitled LinkedIn article" },
   /** C-SP-POSTED, C-SP-FOUND. */
   posted: (date: string) => `Posted ${formatWatDate(date)}`,
