@@ -145,6 +145,11 @@ function budgetEntries(): RawEntry[] {
 
 describe("matching cost (CR-E5-02)", () => {
   const COST_BUDGET_MS = 1_000
+  // Only the second toStackPosts call is held to COST_BUDGET_MS. Entry
+  // generation, the warm-up, and the per-criterion reference check below are
+  // untimed and can pass vitest's default 5 s testTimeout on a loaded machine
+  // (F-INT-E5F-01), so the test as a whole gets a generous explicit timeout.
+  const TEST_TIMEOUT_MS = 30_000
 
   it(`converts ${MAX_ENTRIES} entries of 300 + 1,000 characters against 40 criteria within ${COST_BUDGET_MS} ms after a warm-up`, () => {
     const entries = budgetEntries()
@@ -159,5 +164,5 @@ describe("matching cost (CR-E5-02)", () => {
     for (const [index, post] of posts.entries()) {
       expect(post.matchedTechnologies).toEqual(perCriterionMatch(BUDGET_CRITERIA, entries[index]!.title, entries[index]!.snippet))
     }
-  })
+  }, TEST_TIMEOUT_MS)
 })
