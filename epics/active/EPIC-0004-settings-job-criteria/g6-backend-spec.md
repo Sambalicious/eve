@@ -125,3 +125,54 @@ Mode: reporting_only. Estimate unavailable: no shared whole-feature estimate was
 ## TL;DR
 
 SEC-003 is fixed. `POST /v1/applications` checks the status and inserts in one transaction, under `job_criteria FOR SHARE` (criteria row first, the same lock order as the save and the evaluator, so there is no deadlock), using an `insert … select … where status = 'ranked'`. Concurrency tests cover both interleavings and 10 real races. For SEC-002, sample preparation now takes the same share lock, so a posting a save is skipping cannot become a new sample. Approving a sample already under review is unchanged, because prd.r3 AC 5.8 makes such samples "unaffected": BLOCKER[product-manager]. Contract unchanged, no migration. All checks green: contracts 335, unit 2659, integration 1003, typecheck and lint clean.
+
+## r1: repair wave 1 (QA-G6-1, QA-G6-2, finding-g6-timeouts)
+
+Author: Backend Engineer (g6), the same author. This is author evidence, not independent QA or review. Base: origin/main 5988fa7 (it includes #19, `applyTransactionTimeouts` and its guard spec), merged into the branch as 6fb2a09 with no conflicts.
+
+### What changed
+
+- **Create (`DocumentsRepository.createIfRanked`).** The direct `set local lock_timeout = '5s'` is gone. The transaction now starts with `applyTransactionTimeouts(trx, CREATE_TIMEOUTS)`, where `CREATE_TIMEOUTS = transactionTimeouts(5_000, 10_000)`, the verdict pair. Why this pair: a create waits on the same row as the evaluator (`job_criteria`, behind a save's FOR UPDATE). The save's own bounds are lock 3 s and statement 10 s, so a stuck save ends within 10 s. A 5 s lock wait for the create stays strictly shorter than its local 10 s statement bound, so it ends with `55P03` instead of the api pool's 5 s `57014`.
+- **Sample preparation (`SampleService.prepare`).** Before this change it set no timeout. In the api, its criteria share-lock wait behind a save therefore ended at the pool's 5 s `statement_timeout` with `57014`, the same masking class. In the worker (60 s pool) it waited up to 60 s. `SampleRepository.transaction` now calls `applyTransactionTimeouts(trx, PREPARE_TIMEOUTS)` first, also 5 s / 10 s. The bound covers both of its lock waits: the activation row FOR UPDATE (a concurrent preparation) and the criteria FOR SHARE. In the worker, the daily preparation now gives up after 5 s on a lock instead of 60 s, and fails like any other preparation error (it retries on the next run).
+- **Guard spec.** `transaction-timeouts.spec.ts` now also lists `CREATE_TIMEOUTS` and `PREPARE_TIMEOUTS` in the lock < statement check, and pins both to `VERDICT_TIMEOUTS`.
+
+### Error mapping (unchanged contract)
+
+A lock timeout (`55P03`) is not retried in either path. The global `ApiExceptionFilter` maps it to `500 internal_error` and logs `Database error 55P03`. This is what the original spec says ("If that wait times out, the response is `500 internal_error`"). The difference is that the path now really is the lock timeout, after 5 s. `POST /v1/applications` and `POST /v1/samples/prepare` both answer this way. No contract change.
+
+### Tests (written first)
+
+| Test | Red (before the fix) | Green |
+|---|---|---|
+| job-criteria.int-spec SEC-003 "a create held behind a save past the 5 s lock_timeout ends with 55P03, not 57014, and answers 500 internal_error" | `expected [ '57014' ] to deeply equal [ '55P03' ]` (/tmp/g6r1-red.log) | pass |
+| submission.int-spec "a preparation held behind a save past the 5 s lock_timeout ends with 55P03…" | same, `57014` (/tmp/g6r1-red.log) | pass |
+| job-criteria.int-spec "insertOnce copies only a ranked posting (QA-G6-2)": (a) skipped, no Application → `undefined`, no row; (b) skipped, existing Application → `{ id, created: false }` | These pass on the current code because they pin an existing guard. Mutation check instead: with `and p.status = 'ranked'` removed (M2), case (a) fails (/tmp/g6r1-m2.log). M2 is now killed. | pass |
+| transaction-timeouts.spec (guard, #19) | failed on the merged tree with the direct `set local lock_timeout` (QA /tmp/qa1-g6-merged-guard.log) | 13 passed |
+
+Each timeout test records the error code with a pass-through `vi.spyOn` on `createIfRanked` or `shareCriteria`. The lock is held by a real transaction holding `job_criteria FOR UPDATE`.
+
+### Verification (worktree g6, HEAD 43f1618, 2026-10-22 UTC, load 12 to 28)
+
+| Check | Command (repo root) | UTC | Exit | Result | Log |
+|---|---|---|---|---|---|
+| contracts build | `pnpm --filter @eve/contracts build` | 14:03 | 0 | built | /tmp/g6r1-cbuild.log |
+| contracts test | `pnpm --filter @eve/contracts test` | 14:03 | 0 | 9 files, 388 passed | /tmp/g6r1-ctest.log |
+| api typecheck | `pnpm --filter @eve/api typecheck` | 14:03 | 0 | clean | /tmp/g6r1-tc.log |
+| api unit | `pnpm --filter @eve/api test:unit` | 14:03 | 0 | 56 files, 2906 passed (includes the guard spec) | /tmp/g6r1-unit.log |
+| api integration | `pnpm --filter @eve/api test:int` | 14:04:09 to 14:06:20 | 0 | 36 files, 1098 passed (includes CR-04) | /tmp/g6r1-int.log |
+| CR-04 alone | `vitest run --project integration test/criteria-evaluation.int-spec.ts -t CR-04` | 14:06 | 0 | pass, 5.3 s | /tmp/g6r1-cr04.log |
+| lint | `pnpm lint --force` | 14:06 | 0 | 3 of 3 tasks | /tmp/g6r1-lint.log |
+
+### Commits
+
+- 6fb2a09: merge origin/main (A2).
+- 1d307c5: create and sample preparation use `applyTransactionTimeouts` (5 s / 10 s), the guard spec lists both, and the two 55P03 tests.
+- 43f1618: QA-G6-2 `insertOnce` status-condition tests.
+
+### Blockers
+
+No new blockers. BLOCKER[product-manager] for SEC-002 approval (O6) stands as above.
+
+### TL;DR r1
+
+Merged main (#19). Create and sample preparation now set lock 5 s < statement 10 s through `applyTransactionTimeouts`. Before, both ended a wait behind a save with `57014`; now they end with `55P03`, mapped to `500 internal_error` as specified. Both cases were tests that failed first. QA-G6-2 tests now kill mutation M2. The guard spec, CR-04, and all suites pass.
