@@ -66,33 +66,43 @@ function StackPostRow({ post }: { post: StackPost }) {
           <CalendarDays aria-hidden="true" className="size-3.5" />
           {post.dateKind === "found" ? c.found(post.date) : c.posted(post.date)}
         </span>
-        <span aria-hidden="true">·</span>
         {chips.length > 0 ? (
-          <span className="inline-flex flex-wrap items-center gap-1">
-            <span className="sr-only">{c.techSr}</span>
-            {chips.map((tech) => (
-              <Badge key={tech} variant="secondary" className="max-w-full">
-                <span className="truncate">{tech}</span>
-              </Badge>
-            ))}
-            {more > 0 && (
-              <Badge variant="secondary">
-                <span aria-hidden="true">{c.techMore(more)}</span>
-                <span className="sr-only">{c.techMoreSr(more)}</span>
-              </Badge>
-            )}
+          <span className="inline-flex min-w-0 items-center gap-1">
+            <Separator />
+            <span className="inline-flex min-w-0 flex-wrap items-center gap-1">
+              <span className="sr-only">{c.techSr}</span>
+              {chips.map((tech) => (
+                <Badge key={tech} variant="secondary" className="max-w-full">
+                  <span className="truncate">{tech}</span>
+                </Badge>
+              ))}
+              {more > 0 && (
+                <Badge variant="secondary">
+                  <span aria-hidden="true">{c.techMore(more)}</span>
+                  <span className="sr-only">{c.techMoreSr(more)}</span>
+                </Badge>
+              )}
+            </span>
           </span>
         ) : (
-          <span>{c.noTech}</span>
+          <span className="inline-flex items-center gap-1.5">
+            <Separator />
+            {c.noTech}
+          </span>
         )}
-        <span aria-hidden="true">·</span>
         <span className="inline-flex items-center gap-1 [overflow-wrap:anywhere]">
+          <Separator />
           <Rss aria-hidden="true" className="size-3.5 shrink-0" />
           {sourceText(post.source)}
         </span>
       </p>
     </li>
   )
+}
+
+/** The "·" between meta items. It sits inside the item after it, so a wrapped line never ends with it (design-review N-2). */
+function Separator() {
+  return <span aria-hidden="true" className="mr-0.5">·</span>
 }
 
 /**

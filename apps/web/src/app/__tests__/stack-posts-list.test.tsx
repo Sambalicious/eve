@@ -111,6 +111,26 @@ describe("Posts list (posts-list.feature)", () => {
     expect(paragraph.textContent).toHaveLength(1000)
   })
 
+  it("design-review N-2: each meta separator wraps with the item after it, never standing alone at a line end", async () => {
+    const feed = storedFeed({ url: FEED_A, label: "React posts" })
+    openStackPosts({
+      stack: {
+        verification: verifiedOn20Oct,
+        feeds: [feed],
+        posts: [storedPost({ feedId: feed.id }), storedPost({ title: "No tech", matchedTechnologies: [], date: "2026-10-01T07:00:00.000Z" })],
+      },
+    })
+    const posts = await loadedPosts()
+    for (const row of within(posts).getAllByRole("listitem")) {
+      const meta = within(row).getByText(/^(Posted|Found) /).closest("p")
+      expect(meta).not.toBeNull()
+      const items = Array.from(meta?.children ?? [])
+      expect(items.map((item) => item.textContent?.trim())).not.toContain("·")
+      expect(items).toHaveLength(3)
+      for (const item of items.slice(1)) expect(item.firstElementChild).toHaveTextContent(/^·$/)
+    }
+  })
+
   it("more than 4 technologies show 4 chips then +n, read as 'and n more'", async () => {
     openStackPosts({
       stack: { verification: verifiedOn20Oct, posts: [storedPost({ matchedTechnologies: ["A1", "B2", "C3", "D4", "E5", "F6"] })] },
