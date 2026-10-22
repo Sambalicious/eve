@@ -20,12 +20,13 @@ export class SessionService {
     @Inject(CLOCK) private readonly clock: Clock
   ) {}
 
-  /** Creates a session for the Candidate and returns the raw ID for the cookie. */
-  async start(googleSub: string): Promise<string> {
+  /** Creates a session bound to the Candidate's row and returns the raw ID for the cookie. */
+  async start(candidateId: string, googleSub: string): Promise<string> {
     const sessionId = generateSecureToken()
     await this.sessions.insert({
       idHash: hashToken(sessionId),
       csrfToken: generateSecureToken(),
+      candidateId,
       googleSub,
       lastActiveAt: this.clock.now(),
     })

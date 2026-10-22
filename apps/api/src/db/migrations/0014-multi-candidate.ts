@@ -221,7 +221,6 @@ async function bindSessions(db: Kysely<unknown>, ownerId: string, sub: string | 
   await sql`alter table dashboard_session add column candidate_id uuid`.execute(db)
   await sql`update dashboard_session set candidate_id = ${ownerId}`.execute(db)
   await sql`alter table dashboard_session alter column candidate_id set not null`.execute(db)
-  await sql`alter table dashboard_session alter column candidate_id set default ${sql.lit(ownerId)}::uuid`.execute(db)
   await sql`alter table dashboard_session add constraint dashboard_session_candidate_fk foreign key (candidate_id) references candidate (id) on delete cascade`.execute(db)
   await sql`create index dashboard_session_candidate_idx on dashboard_session (candidate_id)`.execute(db)
 }

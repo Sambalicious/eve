@@ -5,9 +5,8 @@ import {
   toSafeReturnPath,
 } from "@eve/contracts"
 
-import { APP_CONFIG } from "../config/config.module.js"
-import type { AppConfig } from "../config/env.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
+import { CandidateIdentityRepository } from "./candidate-identity.repository.js"
 import { SIGN_IN_ATTEMPT_TTL_MS } from "./cookies.js"
 import { GoogleOidcClient } from "./google-oidc.client.js"
 import { generateSecureToken, hashToken } from "./secure-token.js"
@@ -34,7 +33,7 @@ export class SignInService {
     private readonly google: GoogleOidcClient,
     private readonly attempts: SignInAttemptRepository,
     private readonly sessions: SessionService,
-    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly candidates: CandidateIdentityRepository,
     @Inject(CLOCK) private readonly clock: Clock
   ) {}
 
@@ -80,9 +79,9 @@ export class SignInService {
 
     try {
       const identity = await this.google.completeAuthorization(callbackQuery, attempt)
-      const decision = decideSignIn(identity, this.config.candidateGoogleSub)
+      const decision = decideSignIn(identity, await this.candidates.findBySub(identity.sub))
       if (decision.kind === "refused") {
-        this.logger.warn("Refused sign-in from a Google account that is not bound to the Candidate")
+        this.logger.warn("Refused sign-in from a Google account not bound to an active Candidate")
         return {
           kind: "not-signed-in",
           error: "account_refused",
@@ -90,7 +89,9 @@ export class SignInService {
           ...(decision.displayEmail ? { email: decision.displayEmail } : {}),
         }
       }
-      const sessionId = await this.sessions.start(decision.googleSub)
+      // decideSignIn accepts only a verified email, so the captured address is Google-verified.
+      if (identity.email) await this.candidates.captureEmailIfMissing(decision.candidateId, identity.email)
+      const sessionId = await this.sessions.start(decision.candidateId, decision.googleSub)
       return { kind: "signed-in", sessionId, returnPath }
     } catch (error) {
       this.logFailure("callback", error)

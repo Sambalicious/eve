@@ -17,6 +17,7 @@ export class SessionRepository {
   async insert(session: {
     idHash: string
     csrfToken: string
+    candidateId: string
     googleSub: string
     lastActiveAt: Date
   }): Promise<void> {
@@ -25,6 +26,7 @@ export class SessionRepository {
       .values({
         id_hash: session.idHash,
         csrf_token: session.csrfToken,
+        candidate_id: session.candidateId,
         google_sub: session.googleSub,
         last_active_at: session.lastActiveAt,
       })

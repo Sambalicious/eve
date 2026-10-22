@@ -7,7 +7,8 @@ export interface DashboardSessionTable {
   google_sub: string
   created_at: Generated<Date>
   last_active_at: Date
-  candidate_id: Generated<string>
+  /** EPIC-0002 A1: the signed-in Candidate's row; every session names it (no default). */
+  candidate_id: string
 }
 
 export interface SignInAttemptTable {

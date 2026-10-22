@@ -43,7 +43,10 @@ await db.query(
 // A dashboard session as sign-in would create it: the cookie carries the token, the database only its hash.
 const token = randomBytes(32).toString("base64url")
 const csrf = randomBytes(32).toString("base64url")
-await db.query("insert into dashboard_session (id_hash, csrf_token, google_sub, last_active_at) values ($1, $2, $3, now())", [createHash("sha256").update(token).digest("hex"), csrf, CANDIDATE_SUB])
+await db.query(
+  "insert into dashboard_session (id_hash, csrf_token, google_sub, last_active_at, candidate_id) values ($1, $2, $3, now(), (select id from candidate where google_sub = $3))",
+  [createHash("sha256").update(token).digest("hex"), csrf, CANDIDATE_SUB]
+)
 const headers = { cookie: `__Host-ja_session=${token}`, "x-csrf-token": csrf }
 const api = async (method, path) => {
   const response = await fetch(`${API}${path}`, { method, headers, signal: AbortSignal.timeout(15_000) })

@@ -147,7 +147,7 @@ describe("writes outside the scope are refused", () => {
     const defaults = await sql<{ table: string }>`
       select table_name as table from information_schema.columns
       where table_schema = 'public' and column_name = 'candidate_id' and column_default is not null order by table_name`.execute(database.db)
-    expect(defaults.rows.map((row) => row.table)).toEqual(["dashboard_session"])
+    expect(defaults.rows.map((row) => row.table)).toEqual([])
   })
 
   it("ai_call: a shared scope reads and writes only rows with no Candidate", async () => {

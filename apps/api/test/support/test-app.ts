@@ -10,13 +10,14 @@ import { configureHttpApp, createFastifyAdapter } from "../../src/http/create-ht
 import { CLOCK } from "../../src/shared/clock.js"
 import { FORM_SESSION_FACTORY, type FormSessionFactory, unavailableFormSessions } from "../../src/submission/form-session.js"
 import { QUESTION_SCHEMAS, type QuestionSchemaSource, noQuestionSchemas } from "../../src/submission/question-schema.js"
+import { TEMPLATE_OPERATOR_SUB } from "./postgres-cluster.js"
 import type { TestClock } from "./test-clock.js"
 
 export const TEST_CLIENT_ID = "test-client.apps.googleusercontent.com"
 export const TEST_CLIENT_SECRET = "test-client-secret"
 export const PUBLIC_ORIGIN = "https://dashboard.test"
-/** Google `sub` of "ada.okafor@gmail.com", bound to the Candidate at installation. */
-export const CANDIDATE_SUB = "100000000000000000001"
+/** Google `sub` of "ada.okafor@gmail.com", bound to the Operator row by migration 0014 (test template). */
+export const CANDIDATE_SUB = TEMPLATE_OPERATOR_SUB
 export const CANDIDATE_EMAIL = "ada.okafor@gmail.com"
 export const OTHER_SUB = "100000000000000000999"
 export const OTHER_EMAIL = "someone.else@gmail.com"

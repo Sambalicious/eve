@@ -15,6 +15,12 @@ const ROLE_PASSWORDS = {
   runtime: { name: "ja_runtime", password: "runtime-password-for-tests" },
 } as const
 
+/**
+ * Google `sub` of the test owner, bound to the Operator row by migration 0014 in
+ * the template (as `CANDIDATE_GOOGLE_SUB` binds it once in production).
+ */
+export const TEMPLATE_OPERATOR_SUB = "100000000000000000001"
+
 export function rolesFor(database: string): DatabaseRoles {
   return { database, ...ROLE_PASSWORDS }
 }
@@ -50,6 +56,6 @@ export async function startCluster(): Promise<{ container: StartedPostgreSqlCont
     await templateAdmin.destroy()
   }
   const roles = rolesFor(TEMPLATE_DATABASE)
-  await migrateAndGrant(urlFor(adminUrl, roles.owner, TEMPLATE_DATABASE), roles.runtime.name)
+  await migrateAndGrant(urlFor(adminUrl, roles.owner, TEMPLATE_DATABASE), roles.runtime.name, { operatorGoogleSub: TEMPLATE_OPERATOR_SUB })
   return { container, adminUrl }
 }
