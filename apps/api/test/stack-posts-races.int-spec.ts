@@ -13,7 +13,7 @@ import { DiscoveryPipeline } from "../src/discovery/discovery-pipeline.js"
 import { type AlertFeedGetOptions, type AlertFeedHttp, createAlertFeedHttp } from "../src/stack-posts/alert-feed-http.js"
 import { StackPostsSummaryReader } from "../src/stack-posts/stack-posts-summary.js"
 import { StackPostsReader } from "../src/stack-posts/stack-posts-reader.js"
-import { StackPostsRepository } from "../src/stack-posts/stack-posts.repository.js"
+import { SUMMARY_WINDOW_LOCK_KEY, StackPostsRepository } from "../src/stack-posts/stack-posts.repository.js"
 import { FEED_A, FEED_B, atomFeed, googleRedirect } from "./support/alert-feed-fixtures.js"
 import { Browser } from "./support/browser.js"
 import { OutboundRecorder } from "./support/fake-anthropic.js"
@@ -115,8 +115,8 @@ class GatedFeedHttp implements AlertFeedHttp {
 }
 const gated = new GatedFeedHttp()
 
-/** Parks matching writes on `table` at the trigger point until `releaseLock()`. */
-async function parkWrites(table: "stack_post", when: "before" | "after", condition: string): Promise<void> {
+/** Parks matching writes on `table` at the trigger point (`event`, default insert) until `releaseLock()`. */
+async function parkWrites(table: "stack_post", when: "before" | "after", condition: string, event: "insert" | "update" = "insert"): Promise<void> {
   await holder.query("select pg_advisory_lock($1)", [LOCK_KEY])
   await sql
     .raw(
@@ -128,13 +128,19 @@ async function parkWrites(table: "stack_post", when: "before" | "after", conditi
          end if;
          return new;
        end $$;
-       create trigger qa_park ${when} insert on ${table} for each row execute function qa_park();`
+       create trigger qa_park ${when} ${event} on ${table} for each row execute function qa_park();`
     )
     .execute(database.db)
 }
 
 async function parkedCount(): Promise<number> {
   const { rows } = await holder.query<{ n: number }>("select count(*)::int as n from pg_locks where locktype = 'advisory' and objid = $1 and not granted and database = (select oid from pg_database where datname = current_database())", [LOCK_KEY])
+  return rows[0]!.n
+}
+
+/** Sessions waiting for the summary-window advisory lock (`SUMMARY_WINDOW_LOCK_KEY`, taken by the summary exclusively). */
+async function windowLockWaiters(): Promise<number> {
+  const { rows } = await holder.query<{ n: number }>("select count(*)::int as n from pg_locks where locktype = 'advisory' and objid = $1 and not granted and database = (select oid from pg_database where datname = current_database())", [SUMMARY_WINDOW_LOCK_KEY])
   return rows[0]!.n
 }
 
@@ -212,6 +218,8 @@ const feedRows = () => database.db.selectFrom("alert_feed").selectAll().orderBy(
 const fieldErrors = (body: unknown) => apiErrorResponseSchema.parse(body).error.fieldErrors
 const SHARED_POST = "https://www.linkedin.com/posts/ada-obi_x-1"
 const sharedFeed = (title: string) => atomFeed([{ title, link: googleRedirect(SHARED_POST), content: "React and TypeScript" }])
+
+const sharedFirstSeen = async () => (await database.db.selectFrom("stack_post").select("first_seen_at").where("canonical_url", "=", SHARED_POST).execute()).map((row) => row.first_seen_at)
 
 async function registeredQuietly(url: string, body = atomFeed([])): Promise<string> {
   feeds.on(url, { kind: "body", body })
@@ -540,6 +548,37 @@ describe("daily-summary.feature @concurrent @ac-8.2 (a post stored while the sum
     await run
     const next = await render(new Date("2026-10-22T20:00:00.000Z"))
     const appearances = [thisOne.includes(SHARED_POST), next.includes(SHARED_POST)].filter(Boolean).length
+    expect(appearances, "the post must be listed in exactly one of the two summaries (never in neither)").toBe(1)
+  })
+
+  // CR-E5F-01/02, F-QA-E5F-04: the window-lock half of the F-QA-E5F-01 fix. The writer has run its re-stamp (no claim
+  // was visible, so first_seen_at stays before the claim) and holds the shared window lock, but has not committed,
+  // while a summary claims and reads. The summary's exclusive lock must make it wait for the commit and list the post.
+  // Fails if either lock is removed: the summary then reads without the row, and the next window starts past its stamp.
+  it("first seen before this summary's claim, re-stamped but not committed when it claims and reads: listed in exactly one summary", async () => {
+    await verify().expect(200)
+    const feedA = await registeredQuietly(FEED_A)
+    await outboxRow(new Date("2026-10-20T20:00:00Z"), "sent")
+    feeds.on(FEED_A, { kind: "body", body: sharedFeed("Racing post") })
+    // The writer parks in an AFTER UPDATE trigger: the only update of stack_post in a write is settleFirstSeen's re-stamp.
+    await parkWrites("stack_post", "after", `new.source_feed_id = '${feedA}'::uuid`, "update")
+    clock.set("2026-10-21T19:59:59.900Z")
+    const run = reader.runRead()
+    await until(async () => (await parkedCount()) === 1)
+    const [stamped] = await sharedFirstSeen()
+    expect(stamped, "the re-stamp is uncommitted, so other sessions do not see the row yet").toBeUndefined()
+    let rendered = false
+    const thisOne = render(new Date("2026-10-21T20:00:00.000Z")).finally(() => (rendered = true))
+    // Observed, not ordered: the summary either waits on the window lock (locks in place) or finishes without waiting.
+    await until(async () => rendered || (await windowLockWaiters()) === 1)
+    await releaseLock()
+    await run
+    // Summary N is marked sent before summary N+1 claims, as the sender does.
+    const thisSummary = await thisOne
+    const firstSeen = await sharedFirstSeen()
+    expect(firstSeen, "the re-stamp saw no claim, so the post keeps its pre-claim time").toEqual([new Date("2026-10-21T19:59:59.900Z")])
+    const next = await render(new Date("2026-10-22T20:00:00.000Z"))
+    const appearances = [thisSummary.includes(SHARED_POST), next.includes(SHARED_POST)].filter(Boolean).length
     expect(appearances, "the post must be listed in exactly one of the two summaries (never in neither)").toBe(1)
   })
 })

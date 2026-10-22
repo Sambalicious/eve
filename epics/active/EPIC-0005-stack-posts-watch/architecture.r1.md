@@ -533,4 +533,8 @@ Patch release over v1.14.0, for the Backend Engineer's `api-contract.md` changel
 - "Found" times on the page can move forward by the gap between a write's stamp and a concurrent claim, normally milliseconds. Raising the time never hides a post from the page or from retention.
 - No migration, contract or route change. Contract version stays v1.15.1.
 
-**Tests.** `stack-posts-races.int-spec.ts` @ac-8.2 "first seen before this summary's claim but committed after it rendered" was `it.fails` (red: `expected +0 to be 1`) and is now a normal `it` (green 3/3). The other two @ac-8.2 cases and `stack-posts-summary.int-spec.ts` guard the unchanged window semantics.
+**Tests.** Each half of the fix has its own guard in `stack-posts-races.int-spec.ts` @ac-8.2:
+
+- Re-stamp: "first seen before this summary's claim but committed after it rendered" parks the writer after its insert, before `settleFirstSeen`. It was `it.fails` (red: `expected +0 to be 1`) and is now a normal `it`. It fails if the re-stamp is removed (QA mutation B). It does not exercise the lock.
+- Window lock (repair wave 3, CR-E5F-01/02, F-QA-E5F-04): "first seen before this summary's claim, re-stamped but not committed when it claims and reads" parks the writer in an `after update` trigger, so after the re-stamp and before commit, while a summary claims and renders. It fails with `expected +0 to be 1` when the writer's shared lock is removed and when the summary's exclusive lock is removed (mutation runs recorded in `backend-report.md`, "Repair wave 3").
+- The other two @ac-8.2 cases and `stack-posts-summary.int-spec.ts` guard the unchanged window semantics only. They do not guard this fix.
