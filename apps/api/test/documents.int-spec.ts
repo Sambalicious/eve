@@ -114,12 +114,12 @@ async function setup(options: { approve?: boolean; contact?: boolean; draft?: bo
   if (options.approve !== false) await candidate.post("/v1/ai-provider/approval").send({ termsCheckedOn: "2026-10-16" }).expect(200)
   await database.db
     .insertInto("career_profile_version")
-    .values({ version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: JSON.stringify(V1), created_at: new Date(), approved_at: new Date() })
+    .values({ candidate_id: database.operatorId, version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: JSON.stringify(V1), created_at: new Date(), approved_at: new Date() })
     .execute()
   if (options.draft) {
     await database.db
       .insertInto("career_profile_version")
-      .values({ version: 2, status: "draft", source: "edit", resume_upload_id: null, sections: JSON.stringify(V2_DRAFT), created_at: new Date(), approved_at: null })
+      .values({ candidate_id: database.operatorId, version: 2, status: "draft", source: "edit", resume_upload_id: null, sections: JSON.stringify(V2_DRAFT), created_at: new Date(), approved_at: null })
       .execute()
   }
   if (options.contact !== false) {

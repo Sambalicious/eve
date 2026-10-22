@@ -166,7 +166,8 @@ describe("migration 0013 on the owner's live data (AC 1)", () => {
   })
 
   it("takes the next free number after 0011, leaving 0012 to EPIC-0003", async () => {
-    expect((await appliedNames(db)).at(-1)).toBe("0013-multi-candidate")
+    expect(await appliedNames(db)).toContain("0013-multi-candidate")
+    expect((await appliedNames(db)).at(-1)).toBe("0014-row-level-security")
     expect(Object.keys(ALL)).not.toContain("0012")
   })
 
@@ -207,12 +208,12 @@ describe("migration 0013 on the owner's live data (AC 1)", () => {
   })
 
   it("a summary row written before migration still blocks a second summary for that day", async () => {
-    await expect(sql`insert into notification_outbox (id, kind, created_at, local_day) values (${randomUUID()}, 'daily_summary', now(), '2026-10-20')`.execute(db)).rejects.toThrow(/notification_outbox_summary_once/)
+    await expect(sql`insert into notification_outbox (candidate_id, id, kind, created_at, local_day) values ((select id from candidate where role = 'operator'), ${randomUUID()}, 'daily_summary', now(), '2026-10-20')`.execute(db)).rejects.toThrow(/notification_outbox_summary_once/)
   })
 
   it("existing applications keep their URLs and still block a duplicate for the owner", async () => {
-    await expect(sql`insert into existing_application (id, company, role_title, application_url, requisition_id, applied_on, created_at)
-      values (${randomUUID()}, 'Acme', 'FE', 'https://boards.greenhouse.io/acme/jobs/99', null, '2026-09-03', now())`.execute(db)).rejects.toThrow(/existing_application_key_idx/)
+    await expect(sql`insert into existing_application (candidate_id, id, company, role_title, application_url, requisition_id, applied_on, created_at)
+      values ((select id from candidate where role = 'operator'), ${randomUUID()}, 'Acme', 'FE', 'https://boards.greenhouse.io/acme/jobs/99', null, '2026-09-03', now())`.execute(db)).rejects.toThrow(/existing_application_key_idx/)
   })
 
   it("the owner's sessions keep working; a session for any other Google account is removed", async () => {

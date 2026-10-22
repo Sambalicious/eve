@@ -116,7 +116,7 @@ async function approveAnthropicAndProfile(): Promise<void> {
   await candidate.post("/v1/ai-provider/approval").send({ termsCheckedOn: "2026-10-16" }).expect(200)
   await database.db
     .insertInto("career_profile_version")
-    .values({ version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: JSON.stringify(SECTIONS), created_at: new Date(), approved_at: new Date() })
+    .values({ candidate_id: database.operatorId, version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: JSON.stringify(SECTIONS), created_at: new Date(), approved_at: new Date() })
     .execute()
 }
 
@@ -246,7 +246,7 @@ describe("pasted links (AC 3.3)", () => {
 
     await database.db
       .insertInto("career_profile_version")
-      .values({ version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: JSON.stringify(SECTIONS), created_at: new Date(), approved_at: new Date() })
+      .values({ candidate_id: database.operatorId, version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: JSON.stringify(SECTIONS), created_at: new Date(), approved_at: new Date() })
       .execute()
     expect(await asOwner(() => app.get(PostingEvaluator).evaluate(pasted.posting.id))).toBe("failed")
     const after = jobPostingDetailSchema.parse((await candidate.get(`/v1/job-postings/${pasted.posting.id}`).expect(200)).body)

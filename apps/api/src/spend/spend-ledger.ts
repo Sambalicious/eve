@@ -275,11 +275,13 @@ export class SpendLedger {
       estimateMicros: facts.estimate,
       pausedAt: facts.at.toISOString(),
     }
-    const operator = await trx.selectFrom("candidate").select("id").where("role", "=", "operator").executeTakeFirstOrThrow()
-    await trx
-      .insertInto("notification_outbox")
-      .values({ id: randomUUID(), candidate_id: operator.id, application_id: null, kind: "cost_pause", local_day: null, payload: JSON.stringify(payload), created_at: facts.at, sent_at: null })
-      .execute()
+    // The email is the Operator's row (RLS): written in the Operator's scope, in this same transaction.
+    await this.tenant.operatorStepWithin(trx, (tx, operatorId) =>
+      tx
+        .insertInto("notification_outbox")
+        .values({ id: randomUUID(), candidate_id: operatorId, application_id: null, kind: "cost_pause", local_day: null, payload: JSON.stringify(payload), created_at: facts.at, sent_at: null })
+        .execute()
+    )
   }
 }
 

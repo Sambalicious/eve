@@ -45,6 +45,25 @@ export class TenantDatabase {
   }
 
   /**
+   * One Operator-scoped step inside a shared transaction (A1 unit 3: the E4
+   * cost-pause email must commit with the pause itself). Sets `eve.candidate_id`
+   * to the Operator for `work`, then clears it again, so the rest of the shared
+   * transaction still sees no Candidate row. Reads the Operator from the
+   * identity table; never takes an ID from the caller.
+   */
+  async operatorStepWithin<T>(shared: SharedTx, work: (tx: CandidateTx, operatorId: string) => Promise<T>): Promise<T> {
+    const operator = await shared.selectFrom("candidate").select("id").where("role", "=", "operator").executeTakeFirst()
+    if (!operator) throw new Error("No Operator: the multi-candidate migration has not run")
+    const id = assertCandidateId(operator.id)
+    await sql`select set_config('eve.candidate_id', ${id}, true)`.execute(shared)
+    // On failure the transaction rolls back and the setting with it; resetting
+    // first would fail on an aborted transaction and hide the real error.
+    const result = await work(shared as unknown as CandidateTx, id)
+    await sql`select set_config('eve.candidate_id', '', true)`.execute(shared)
+    return result
+  }
+
+  /**
    * A transaction for the ambient scope's Candidate; throws before any query
    * outside a scope. `work` also gets the ID, so queries name `candidate_id`
    * explicitly (app scoping, which RLS backs up).

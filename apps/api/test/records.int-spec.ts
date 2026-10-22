@@ -54,7 +54,7 @@ async function application(seed: Seed = {}): Promise<{ id: string; files: string
   const id = randomUUID()
   await database.db
     .insertInto("application")
-    .values({ id, job_posting_id: postingId, application_url: url, requisition_id: requisition, company: seed.company ?? "Acme Payments", role_title: "Senior Frontend Engineer", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date("2026-10-01T10:00:00Z"), updated_at: new Date("2026-10-01T10:00:00Z") })
+    .values({ candidate_id: database.operatorId, id, job_posting_id: postingId, application_url: url, requisition_id: requisition, company: seed.company ?? "Acme Payments", role_title: "Senior Frontend Engineer", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date("2026-10-01T10:00:00Z"), updated_at: new Date("2026-10-01T10:00:00Z") })
     .execute()
   if (seed.submissionState !== undefined && seed.submissionState !== null) {
     await database.db
@@ -73,11 +73,11 @@ async function application(seed: Seed = {}): Promise<{ id: string; files: string
     files.push(pdf, docx)
     await database.db
       .insertInto("tailored_document")
-      .values({ id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: "{}", pdf_storage_name: pdf, docx_storage_name: docx, pdf_sha256: "x", docx_sha256: "x", created_at: new Date() })
+      .values({ candidate_id: database.operatorId, id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: "{}", pdf_storage_name: pdf, docx_storage_name: docx, pdf_sha256: "x", docx_sha256: "x", created_at: new Date() })
       .execute()
   }
-  await database.db.insertInto("application_form_read").values({ application_id: id, host: "boards.greenhouse.io", controls: JSON.stringify([{ ref: "e1", label: "Email", kind: "text", required: true }]), read_at: new Date() }).execute()
-  await database.db.insertInto("submission_event").values({ id: randomUUID(), application_id: id, kind: "evidence_pre_submit", detail: "a1-pre_submit.yml,a1-pre_submit.png", created_at: new Date() }).execute()
+  await database.db.insertInto("application_form_read").values({ candidate_id: database.operatorId, application_id: id, host: "boards.greenhouse.io", controls: JSON.stringify([{ ref: "e1", label: "Email", kind: "text", required: true }]), read_at: new Date() }).execute()
+  await database.db.insertInto("submission_event").values({ candidate_id: database.operatorId, id: randomUUID(), application_id: id, kind: "evidence_pre_submit", detail: "a1-pre_submit.yml,a1-pre_submit.png", created_at: new Date() }).execute()
   return { id, files }
 }
 
@@ -130,7 +130,7 @@ describe("manual Outcomes (outcome-tracking.feature @r5, AC 8.1 to 8.3)", () => 
     const { id } = await application()
     const excerpt = "Thanks for applying to Acme Payments. We received your application for Senior Frontend Engineer."
     const outcomeId = randomUUID()
-    await database.db.insertInto("outcome").values({ id: outcomeId, application_id: id, type: "confirmation", excerpt, created_at: new Date(), updated_at: new Date() }).execute()
+    await database.db.insertInto("outcome").values({ candidate_id: database.operatorId, id: outcomeId, application_id: id, type: "confirmation", excerpt, created_at: new Date(), updated_at: new Date() }).execute()
     const edited = outcomeSchema.parse((await candidate.patch(outcomePath(outcomeId)).send({ type: "rejection" }).expect(200)).body)
     expect(edited).toMatchObject({ type: "rejection", excerpt })
   })

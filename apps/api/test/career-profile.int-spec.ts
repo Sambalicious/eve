@@ -310,7 +310,7 @@ describe("drafting finishes after a draft appeared (CR2-06)", () => {
     clock.set(new Date(uploadStartedAt.getTime() + 60_000))
     await database.db
       .insertInto("career_profile_version")
-      .values({ version: 1, status: "draft", source: "edit", resume_upload_id: null, sections: JSON.stringify([]), created_at: clock.now(), approved_at: null })
+      .values({ candidate_id: database.operatorId, version: 1, status: "draft", source: "edit", resume_upload_id: null, sections: JSON.stringify([]), created_at: clock.now(), approved_at: null })
       .execute()
     anthropic.releaseHeld()
     await app.get(CareerProfileService).settled()
@@ -498,7 +498,7 @@ describe("restart recovery", () => {
   it("marks a drafting upload left by a previous process as failed on boot", async () => {
     await database.db
       .insertInto("resume_upload")
-      .values({
+      .values({ candidate_id: database.operatorId,
         id: "11111111-1111-4111-8111-111111111111",
         original_filename: "ada.pdf",
         media_type: PDF_TYPE,

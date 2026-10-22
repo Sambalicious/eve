@@ -12,6 +12,7 @@ import * as notificationSender from "./0009-notification-sender.js"
 import * as costCeiling from "./0010-cost-ceiling.js"
 import * as postingsPagingFilter from "./0011-postings-paging-filter.js"
 import { type MultiCandidateContext, multiCandidateMigration } from "./0013-multi-candidate.js"
+import * as rowLevelSecurity from "./0014-row-level-security.js"
 
 /** Migrations that need nothing from the environment. */
 const STATIC_MIGRATIONS: Record<string, Migration> = {
@@ -34,7 +35,7 @@ const STATIC_MIGRATIONS: Record<string, Migration> = {
  * 0012 is reserved for EPIC-0003 (access request); EPIC-0002 A1 is 0013.
  */
 export function migrationsFor(context: MultiCandidateContext): Record<string, Migration> {
-  return { ...STATIC_MIGRATIONS, "0013-multi-candidate": multiCandidateMigration(context) }
+  return { ...STATIC_MIGRATIONS, "0013-multi-candidate": multiCandidateMigration(context), "0014-row-level-security": rowLevelSecurity }
 }
 
 /** With no bound owner `sub`: enough for an empty database (a fresh install or a test template). */

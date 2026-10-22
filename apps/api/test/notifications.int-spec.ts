@@ -172,17 +172,17 @@ async function queuedApplication(seed: PostingSeed = {}) {
   const row = await database.db.selectFrom("job_posting").select(["application_url", "requisition_id", "company", "title"]).where("id", "=", postingId).executeTakeFirstOrThrow()
   await database.db
     .insertInto("eligibility_result")
-    .values({ job_posting_id: postingId, arrangement: "remote", relocation_country: null, employment_type: "direct", rules: JSON.stringify([{ rule: "location", result: "met", quote: "Remote" }, { rule: "pay", result: "unverified", quote: null }]), eligible: true, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: clock.now() })
+    .values({ candidate_id: database.operatorId, job_posting_id: postingId, arrangement: "remote", relocation_country: null, employment_type: "direct", rules: JSON.stringify([{ rule: "location", result: "met", quote: "Remote" }, { rule: "pay", result: "unverified", quote: null }]), eligible: true, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: clock.now() })
     .execute()
   const id = randomUUID()
   await database.db
     .insertInto("application")
-    .values({ id, job_posting_id: postingId, application_url: row.application_url, requisition_id: row.requisition_id, company: row.company, role_title: row.title, state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: clock.now(), updated_at: clock.now(), submission_state: "queued", submission_kind: "automatic" })
+    .values({ candidate_id: database.operatorId, id, job_posting_id: postingId, application_url: row.application_url, requisition_id: row.requisition_id, company: row.company, role_title: row.title, state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: clock.now(), updated_at: clock.now(), submission_state: "queued", submission_kind: "automatic" })
     .execute()
   for (const kind of ["resume", "cover_letter"] as const) {
     await database.db
       .insertInto("tailored_document")
-      .values({ id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: "{}", pdf_storage_name: `${randomUUID()}.pdf`, docx_storage_name: `${randomUUID()}.docx`, pdf_sha256: "x", docx_sha256: "x", created_at: clock.now() })
+      .values({ candidate_id: database.operatorId, id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: "{}", pdf_storage_name: `${randomUUID()}.pdf`, docx_storage_name: `${randomUUID()}.docx`, pdf_sha256: "x", docx_sha256: "x", created_at: clock.now() })
       .execute()
   }
   return { id, requisition: row.requisition_id }
@@ -392,7 +392,7 @@ describe("C-NOTIFY-1: GET /v1/notifications/status", () => {
     const failedAt = new Date("2026-10-20T10:00:00Z")
     await database.db
       .insertInto("notification_outbox")
-      .values({ id: randomUUID(), application_id: null, kind: "cost_pause", local_day: null, payload: JSON.stringify({ month: "2026-10-01", spentMicros: 1, ceilingMicros: 2, action: null, estimateMicros: null, pausedAt: failedAt.toISOString() }), created_at: failedAt, sent_at: null, status: "failed", attempts: 4, last_failed_at: failedAt })
+      .values({ candidate_id: database.operatorId, id: randomUUID(), application_id: null, kind: "cost_pause", local_day: null, payload: JSON.stringify({ month: "2026-10-01", spentMicros: 1, ceilingMicros: 2, action: null, estimateMicros: null, pausedAt: failedAt.toISOString() }), created_at: failedAt, sent_at: null, status: "failed", attempts: 4, last_failed_at: failedAt })
       .execute()
     expect(notificationStatusSchema.parse((await candidate.get(NOTIFICATION_STATUS_PATH).expect(200)).body)).toEqual({
       senderConfigured: true,
@@ -456,7 +456,7 @@ describe("E3: the daily summary (AC 7.3)", () => {
   })
 
   it("an empty day still gets one summary with the none lines", async () => {
-    await database.db.insertInto("notification_outbox").values({ id: randomUUID(), application_id: null, kind: "daily_summary", local_day: "2026-10-20", created_at: clock.now(), sent_at: null }).execute()
+    await database.db.insertInto("notification_outbox").values({ candidate_id: database.operatorId, id: randomUUID(), application_id: null, kind: "daily_summary", local_day: "2026-10-20", created_at: clock.now(), sent_at: null }).execute()
     await send()
     const text = texts()[0]!
     for (const line of ["Nothing was skipped.", "Nothing failed.", "No Uncertain Submissions."]) expect(text).toContain(line)

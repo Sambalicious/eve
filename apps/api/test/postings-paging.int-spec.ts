@@ -85,7 +85,7 @@ async function seed(input: Seed = {}): Promise<string> {
     const total = input.total ?? 10
     await database.db
       .insertInto("match_evidence")
-      .values({ job_posting_id: id, career_profile_version: 1, verdict: "strong", weak_reason: null, covered_count: input.covered ?? total, total_count: total, threshold: "0.700", items: "[]", evaluated_at: new Date(BASE) })
+      .values({ candidate_id: database.operatorId, job_posting_id: id, career_profile_version: 1, verdict: "strong", weak_reason: null, covered_count: input.covered ?? total, total_count: total, threshold: "0.700", items: "[]", evaluated_at: new Date(BASE) })
       .execute()
   }
   return id

@@ -57,7 +57,7 @@ async function inFlight(state: "submit_claimed" | "submitting"): Promise<string>
     .execute()
   await database.db
     .insertInto("application")
-    .values({ id, job_posting_id: postingId, application_url: url, requisition_id: id.slice(0, 6), company: `Co ${id.slice(0, 4)}`, role_title: "Senior Frontend Engineer", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date(), updated_at: new Date(), submission_state: state, submission_kind: "automatic", attempt_id: randomUUID(), submit_clicked_at: state === "submitting" ? new Date() : null })
+    .values({ candidate_id: database.operatorId, id, job_posting_id: postingId, application_url: url, requisition_id: id.slice(0, 6), company: `Co ${id.slice(0, 4)}`, role_title: "Senior Frontend Engineer", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date(), updated_at: new Date(), submission_state: state, submission_kind: "automatic", attempt_id: randomUUID(), submit_clicked_at: state === "submitting" ? new Date() : null })
     .execute()
   return id
 }

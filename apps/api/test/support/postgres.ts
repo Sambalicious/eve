@@ -19,11 +19,17 @@ export type TestDatabase = Readonly<{
   ownerUrl: string
   /** Bootstrap superuser, connected to this file's database. Tests use it only to provision and inspect. */
   adminUrl: string
-  /** Owner connection, for test setup and assertions. */
+  /**
+   * Bootstrap superuser on this file's database, for test setup and assertions.
+   * EPIC-0002 A1 unit 3: every Candidate table forces RLS, which binds the owner
+   * role too; only a superuser sees every Candidate's rows, as a fixture must.
+   */
   db: Kysely<Database>
+  /** The owner Candidate (the Operator) migration 0013 created; fixtures name it as `candidate_id`. */
+  operatorId: string
   /** Empties every application table except the identity rows migration 0013 created (the owner Candidate and the marker). */
   truncateAll(): Promise<void>
-  /** Closes the owner pool and drops the database. Fails if a connection is still open. */
+  /** Closes the fixture pool and drops the database. Fails if a connection is still open. */
   stop(): Promise<void>
 }>
 
@@ -50,14 +56,16 @@ export async function startMigratedDatabase(): Promise<TestDatabase> {
   const adminUrl = urlFor(clusterUrl, undefined, name)
   await withAdmin(adminUrl, (admin) => grantDatabaseAccess(admin, roles))
   const ownerUrl = urlFor(clusterUrl, roles.owner, name)
-  const db = createDatabase(ownerUrl)
-  let ownerPoolOpen = true
+  const db = createDatabase(adminUrl)
+  const operator = await db.selectFrom("candidate").select("id").where("role", "=", "operator").executeTakeFirstOrThrow()
+  let poolOpen = true
   return {
     roles,
     url: urlFor(clusterUrl, roles.runtime, name),
     ownerUrl,
     adminUrl,
     db,
+    operatorId: operator.id,
     truncateAll: async () => {
       const tables = await sql<{ tablename: string }>`
         select tablename from pg_tables where schemaname = 'public' and tablename not like 'kysely_%'
@@ -66,8 +74,8 @@ export async function startMigratedDatabase(): Promise<TestDatabase> {
       if (names.length > 0) await sql`truncate ${sql.join(names)} cascade`.execute(db)
     },
     stop: async () => {
-      if (ownerPoolOpen) {
-        ownerPoolOpen = false
+      if (poolOpen) {
+        poolOpen = false
         await db.destroy()
       }
       // Without FORCE: Postgres waits up to 5 s for closing sessions, then refuses

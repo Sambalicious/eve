@@ -46,7 +46,7 @@ describe("TenantDatabase.forCandidate (architecture r2, Tenancy mechanism 3)", (
   it("rolls back the work when the callback throws", async () => {
     await expect(
       tenant.forCandidate(operatorId, async (tx) => {
-        await tx.insertInto("approved_answer").values({ id: "00000000-0000-4000-8000-0000000000a1", answer_key: "k-rollback", answer_group: "custom", topic: null, skill: null, question: "q", value: "v", created_at: new Date(), updated_at: new Date() }).execute()
+        await tx.insertInto("approved_answer").values({ id: "00000000-0000-4000-8000-0000000000a1", candidate_id: operatorId, answer_key: "k-rollback", answer_group: "custom", topic: null, skill: null, question: "q", value: "v", created_at: new Date(), updated_at: new Date() }).execute()
         throw new Error("boom")
       })
     ).rejects.toThrow("boom")
@@ -63,6 +63,15 @@ describe("TenantDatabase.forShared (architecture r2, Tenancy mechanism 2)", () =
     }))
     expect(values.scope).toBe("shared")
     expect(values.candidate ?? "").toBe("")
+  })
+
+  it("operatorStepWithin scopes one step to the Operator, then the shared transaction sees no Candidate again", async () => {
+    const values = await tenant.forShared(async (tx) => {
+      const inside = await tenant.operatorStepWithin(tx, async (step, id) => ({ id, setting: (await setting("eve.candidate_id").execute(step)).rows[0]?.value }))
+      return { inside, after: (await setting("eve.candidate_id").execute(tx)).rows[0]?.value }
+    })
+    expect(values.inside).toEqual({ id: operatorId, setting: operatorId })
+    expect(values.after ?? "").toBe("")
   })
 })
 

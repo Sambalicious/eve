@@ -34,7 +34,7 @@ export type AiCallStatus = "started" | "succeeded" | "invalid_output" | "provide
 
 export interface AiCallTable {
   /** EPIC-0002 A1: null only for shared work (posting extraction after slice B). */
-  candidate_id: Generated<string | null>
+  candidate_id: string | null
   id: string
   purpose: string
   provider: string
@@ -54,8 +54,8 @@ export interface AiCallTable {
 export type ResumeUploadStatus = "drafting" | "drafted" | "failed"
 
 export interface ResumeUploadTable {
-  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
-  candidate_id: Generated<string>
+  /** EPIC-0002 A1: the owning Candidate (0013), named on every write; RLS keys on it (0014). */
+  candidate_id: string
   id: string
   original_filename: string
   media_type: string
@@ -83,8 +83,8 @@ export type StoredSection = {
 }
 
 export interface CareerProfileVersionTable {
-  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
-  candidate_id: Generated<string>
+  /** EPIC-0002 A1: the owning Candidate (0013), named on every write; RLS keys on it (0014). */
+  candidate_id: string
   version: number
   status: CareerProfileVersionStatus
   source: "resume" | "edit"
@@ -96,8 +96,8 @@ export interface CareerProfileVersionTable {
 }
 
 export interface ApprovedAnswerTable {
-  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
-  candidate_id: Generated<string>
+  /** EPIC-0002 A1: the owning Candidate (0013), named on every write; RLS keys on it (0014). */
+  candidate_id: string
   id: string
   answer_group: "standard" | "sensitive" | "custom"
   topic: string | null
@@ -110,8 +110,8 @@ export interface ApprovedAnswerTable {
 }
 
 export interface GrossSalaryAnswerTable {
-  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
-  candidate_id: Generated<string>
+  /** EPIC-0002 A1: the owning Candidate (0013), named on every write; RLS keys on it (0014). */
+  candidate_id: string
   kind: "gross_salary_policy" | "current_salary"
   /** numeric(12,2): pg returns a string. */
   amount: ColumnType<string, string, string>
@@ -121,16 +121,16 @@ export interface GrossSalaryAnswerTable {
 }
 
 export interface PreferredNetPayTable {
-  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
-  candidate_id: Generated<string>
+  /** EPIC-0002 A1: the owning Candidate (0013), named on every write; RLS keys on it (0014). */
+  candidate_id: string
   amount: ColumnType<string, string, string>
   currency: string
   updated_at: Date
 }
 
 export interface CandidateSettingTable {
-  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
-  candidate_id: Generated<string>
+  /** EPIC-0002 A1: the owning Candidate (0013), named on every write; RLS keys on it (0014). */
+  candidate_id: string
   work_authorization: string
   updated_at: Generated<Date>
 }
@@ -221,8 +221,8 @@ export interface JobPostingTable {
 }
 
 export interface EligibilityResultTable {
-  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
-  candidate_id: Generated<string>
+  /** EPIC-0002 A1: the owning Candidate (0013), named on every write; RLS keys on it (0014). */
+  candidate_id: string
   job_posting_id: string
   arrangement: "remote" | "relocation" | "onsite"
   relocation_country: string | null
@@ -238,8 +238,8 @@ export type StoredRule = { rule: string; result: string; quote: string | null }
 export type StoredMatchItem = { group: "core" | "mandatory" | "nice_to_have"; text: string; factId: string | null }
 
 export interface MatchEvidenceTable {
-  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
-  candidate_id: Generated<string>
+  /** EPIC-0002 A1: the owning Candidate (0013), named on every write; RLS keys on it (0014). */
+  candidate_id: string
   job_posting_id: string
   career_profile_version: number
   verdict: "strong" | "weak"
@@ -252,8 +252,8 @@ export interface MatchEvidenceTable {
 }
 
 export interface CandidateContactTable {
-  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
-  candidate_id: Generated<string>
+  /** EPIC-0002 A1: the owning Candidate (0013), named on every write; RLS keys on it (0014). */
+  candidate_id: string
   full_name: Generated<string>
   lines: ColumnType<string[], string | undefined, string>
   updated_at: Generated<Date>
@@ -262,8 +262,8 @@ export interface CandidateContactTable {
 export type ApplicationState = "prepared" | "generating" | "documents_ready" | "documents_blocked" | "documents_failed"
 
 export interface ApplicationTable {
-  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
-  candidate_id: Generated<string>
+  /** EPIC-0002 A1: the owning Candidate (0013), named on every write; RLS keys on it (0014). */
+  candidate_id: string
   id: string
   job_posting_id: string
   application_url: string
@@ -314,8 +314,8 @@ export interface ApplicationTable {
 }
 
 export interface ApplicationFormReadTable {
-  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
-  candidate_id: Generated<string>
+  /** EPIC-0002 A1: the owning Candidate (0013), named on every write; RLS keys on it (0014). */
+  candidate_id: string
   application_id: string
   host: string
   controls: ColumnType<StoredFormControl[], string, string>
@@ -358,15 +358,15 @@ export type BlockedReason =
 export type BlockedSubReason = "budget" | "redirect" | "submit_attempt" | "value_mismatch"
 
 export interface SubmissionDayTable {
-  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
-  candidate_id: Generated<string>
+  /** EPIC-0002 A1: the owning Candidate (0013), named on every write; RLS keys on it (0014). */
+  candidate_id: string
   /** The Candidate's local date (for the Operator, the WAT date). */
   day: string
 }
 
 export interface ExistingApplicationTable {
-  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
-  candidate_id: Generated<string>
+  /** EPIC-0002 A1: the owning Candidate (0013), named on every write; RLS keys on it (0014). */
+  candidate_id: string
   id: string
   company: string
   role_title: string
@@ -377,16 +377,16 @@ export interface ExistingApplicationTable {
 }
 
 export interface ActivationStateTable {
-  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
-  candidate_id: Generated<string>
+  /** EPIC-0002 A1: the owning Candidate (0013), named on every write; RLS keys on it (0014). */
+  candidate_id: string
   existing_applications_completed_at: Date | null
   gate_passed_at: Date | null
   automatic_enabled: Generated<boolean>
 }
 
 export interface SubmissionEventTable {
-  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
-  candidate_id: Generated<string>
+  /** EPIC-0002 A1: the owning Candidate (0013), named on every write; RLS keys on it (0014). */
+  candidate_id: string
   id: string
   application_id: string | null
   kind: string
@@ -399,8 +399,8 @@ export type NotificationStatus = "pending" | "sending" | "sent" | "failed" | "sk
 export type NotificationError = "auth_failed" | "send_refused" | "timeout" | "connection_failed" | "interrupted" | "unknown"
 
 export interface NotificationOutboxTable {
-  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
-  candidate_id: Generated<string>
+  /** EPIC-0002 A1: the owning Candidate (0013), named on every write; RLS keys on it (0014). */
+  candidate_id: string
   id: string
   application_id: string | null
   kind: NotificationKind
@@ -457,8 +457,8 @@ export interface SpendEntryTable {
 export type OutcomeType = "confirmation" | "rejection" | "interview_invitation" | "request_for_action"
 
 export interface OutcomeTable {
-  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
-  candidate_id: Generated<string>
+  /** EPIC-0002 A1: the owning Candidate (0013), named on every write; RLS keys on it (0014). */
+  candidate_id: string
   id: string
   application_id: string
   type: OutcomeType
@@ -475,8 +475,8 @@ export interface NotificationSenderStateTable {
 }
 
 export interface TailoredDocumentTable {
-  /** EPIC-0002 A1 (0013): the owning Candidate; defaults to the transaction's Candidate. */
-  candidate_id: Generated<string>
+  /** EPIC-0002 A1: the owning Candidate (0013), named on every write; RLS keys on it (0014). */
+  candidate_id: string
   id: string
   application_id: string
   kind: "resume" | "cover_letter"

@@ -122,7 +122,7 @@ async function readyApplication(company = "Acme Payments", requisition = `R-${ra
   const id = randomUUID()
   await database.db
     .insertInto("application")
-    .values({
+    .values({ candidate_id: database.operatorId,
       id,
       job_posting_id: postingId,
       application_url: url,
@@ -141,7 +141,7 @@ async function readyApplication(company = "Acme Payments", requisition = `R-${ra
   for (const kind of ["resume", "cover_letter"] as const) {
     await database.db
       .insertInto("tailored_document")
-      .values({ id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: "{}", pdf_storage_name: `${randomUUID()}.pdf`, docx_storage_name: `${randomUUID()}.docx`, pdf_sha256: "x", docx_sha256: "x", created_at: new Date() })
+      .values({ candidate_id: database.operatorId, id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: "{}", pdf_storage_name: `${randomUUID()}.pdf`, docx_storage_name: `${randomUUID()}.docx`, pdf_sha256: "x", docx_sha256: "x", created_at: new Date() })
       .execute()
   }
   return { id, url, requisition }
@@ -274,7 +274,7 @@ describe("no evidence, CAPTCHA after submit, click errors (AC 6.14)", () => {
   })
 
   it("CR5-06: crash recovery of the fifth counting sample passes the gate in the same transaction", async () => {
-    await database.db.insertInto("career_profile_version").values({ version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: "[]", created_at: new Date(), approved_at: new Date() }).execute()
+    await database.db.insertInto("career_profile_version").values({ candidate_id: database.operatorId, version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: "[]", created_at: new Date(), approved_at: new Date() }).execute()
     await database.db.updateTable("activation_state").set({ existing_applications_completed_at: new Date() }).execute()
     for (let index = 0; index < 4; index += 1) {
       const { id } = await readyApplication(`Counted ${index}`)
@@ -339,7 +339,7 @@ describe("Blocked Applications before the click (AC 6.7 to 6.12, 7.2)", () => {
     await passGate()
     await database.db
       .insertInto("approved_answer")
-      .values({ id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: "Why do you want to work at Northwind Health?", answer_key: "custom:why", value: "I want to build patient-facing tools that ship weekly.", created_at: new Date(), updated_at: new Date() })
+      .values({ candidate_id: database.operatorId, id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: "Why do you want to work at Northwind Health?", answer_key: "custom:why", value: "I want to build patient-facing tools that ship weekly.", created_at: new Date(), updated_at: new Date() })
       .execute()
     forms.use({ host: APPLY_HOST, controls: [...STANDARD_FORM, { ref: "q", label: "Why do you want to work at Northwind Health?", kind: "textarea", required: true }] })
     const { id } = await queued()
@@ -398,7 +398,7 @@ describe("Activation Gate (activation-gate.feature AC 2)", () => {
   it("approving a sample submits it immediately, outside the cap, and five counting samples pass the gate once", async () => {
     await database.db
       .insertInto("career_profile_version")
-      .values({ version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: "[]", created_at: new Date(), approved_at: new Date() })
+      .values({ candidate_id: database.operatorId, version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: "[]", created_at: new Date(), approved_at: new Date() })
       .execute()
     await candidate.post("/v1/existing-applications/complete").expect(200)
     for (let index = 0; index < 5; index += 1) {
@@ -488,7 +488,7 @@ describe("Activation Gate (activation-gate.feature AC 2)", () => {
   ] as const)("an approved sample with a %s is not submitted and does not count", async (condition, result) => {
     const { id, url, requisition } = await readyApplication("Initech", "R-2001", { postingStatus: condition === "excluded posting" ? "excluded" : "ranked" })
     if (condition === "existing application") {
-      await database.db.insertInto("existing_application").values({ id: randomUUID(), company: "Initech", role_title: "x", application_url: url, requisition_id: requisition, applied_on: "2026-09-30", created_at: new Date() }).execute()
+      await database.db.insertInto("existing_application").values({ candidate_id: database.operatorId, id: randomUUID(), company: "Initech", role_title: "x", application_url: url, requisition_id: requisition, applied_on: "2026-09-30", created_at: new Date() }).execute()
     }
     if (condition === "missing Approved Answer") forms.use({ host: APPLY_HOST, controls: [...STANDARD_FORM, { ref: "q", label: "Notice period", kind: "text", required: true }] })
     await candidate.post(`/v1/applications/${id}/sample`).expect(200)
@@ -578,7 +578,7 @@ describe("daily cap, duplicates and same company (daily-cap-and-duplicates.featu
     await expect(
       database.db
         .insertInto("application")
-        .values({ id: randomUUID(), job_posting_id: posting.id, application_url: url, requisition_id: requisition, company: "x", role_title: "x", state: "prepared", career_profile_version: null, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date(), updated_at: new Date() })
+        .values({ candidate_id: database.operatorId, id: randomUUID(), job_posting_id: posting.id, application_url: url, requisition_id: requisition, company: "x", role_title: "x", state: "prepared", career_profile_version: null, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date(), updated_at: new Date() })
         .execute()
     ).rejects.toThrow()
   })
@@ -685,10 +685,10 @@ describe("daily cap, duplicates and same company (daily-cap-and-duplicates.featu
     it("migration 0008 normalises rows written before it and keeps the earliest of two spellings", async () => {
       const at = (iso: string) => new Date(iso)
       await database.db.insertInto("existing_application").values([
-        { id: randomUUID(), company: "Old", role_title: "x", application_url: `${GREENHOUSE}/?gh_src=old`, requisition_id: "REQ-1", applied_on: "2026-09-01", created_at: at("2026-10-01T00:00:00Z") },
-        { id: randomUUID(), company: "Old again", role_title: "x", application_url: `https://WWW.boards.greenhouse.io/acmepayments/jobs/4471002#x`, requisition_id: "REQ-1", applied_on: "2026-09-02", created_at: at("2026-10-02T00:00:00Z") },
-        { id: randomUUID(), company: "Lever", role_title: "x", application_url: `${LEVER}/apply?lever-source=x`, requisition_id: null, applied_on: "2026-09-03", created_at: at("2026-10-03T00:00:00Z") },
-        { id: randomUUID(), company: "Not a URL", role_title: "x", application_url: "not a url", requisition_id: null, applied_on: "2026-09-04", created_at: at("2026-10-04T00:00:00Z") },
+        { candidate_id: database.operatorId, id: randomUUID(), company: "Old", role_title: "x", application_url: `${GREENHOUSE}/?gh_src=old`, requisition_id: "REQ-1", applied_on: "2026-09-01", created_at: at("2026-10-01T00:00:00Z") },
+        { candidate_id: database.operatorId, id: randomUUID(), company: "Old again", role_title: "x", application_url: `https://WWW.boards.greenhouse.io/acmepayments/jobs/4471002#x`, requisition_id: "REQ-1", applied_on: "2026-09-02", created_at: at("2026-10-02T00:00:00Z") },
+        { candidate_id: database.operatorId, id: randomUUID(), company: "Lever", role_title: "x", application_url: `${LEVER}/apply?lever-source=x`, requisition_id: null, applied_on: "2026-09-03", created_at: at("2026-10-03T00:00:00Z") },
+        { candidate_id: database.operatorId, id: randomUUID(), company: "Not a URL", role_title: "x", application_url: "not a url", requisition_id: null, applied_on: "2026-09-04", created_at: at("2026-10-04T00:00:00Z") },
       ]).execute()
       await normaliseExistingApplicationUrls(database.db as never)
       const rows = await database.db.selectFrom("existing_application").select(["company", "application_url", "requisition_id"]).orderBy("created_at").execute()
@@ -705,12 +705,12 @@ describe("daily cap, duplicates and same company (daily-cap-and-duplicates.featu
     const at = (iso: string) => new Date(iso)
     await database.db.insertInto("existing_application").values([
       // The reviewer's rows: the first normalised once onto the second's raw value.
-      { id: randomUUID(), company: "Double slash", role_title: "x", application_url: "https://h.com/x//apply", requisition_id: null, applied_on: "2026-09-01", created_at: at("2026-10-01T00:00:00Z") },
-      { id: randomUUID(), company: "Trailing slash", role_title: "x", application_url: "https://h.com/x/", requisition_id: null, applied_on: "2026-09-02", created_at: at("2026-10-02T00:00:00Z") },
-      { id: randomUUID(), company: "Doubled apply", role_title: "x", application_url: "https://h.com/y/apply/apply", requisition_id: "R", applied_on: "2026-09-03", created_at: at("2026-10-04T00:00:00Z") },
-      { id: randomUUID(), company: "Earlier y", role_title: "x", application_url: "https://h.com/y/apply", requisition_id: "R", applied_on: "2026-09-04", created_at: at("2026-10-03T00:00:00Z") },
-      { id: randomUUID(), company: "Already final", role_title: "x", application_url: "https://h.com/z", requisition_id: null, applied_on: "2026-09-05", created_at: at("2026-10-05T00:00:00Z") },
-      { id: randomUUID(), company: "Swaps onto z", role_title: "x", application_url: "https://h.com/z/apply", requisition_id: "Q", applied_on: "2026-09-06", created_at: at("2026-10-06T00:00:00Z") },
+      { candidate_id: database.operatorId, id: randomUUID(), company: "Double slash", role_title: "x", application_url: "https://h.com/x//apply", requisition_id: null, applied_on: "2026-09-01", created_at: at("2026-10-01T00:00:00Z") },
+      { candidate_id: database.operatorId, id: randomUUID(), company: "Trailing slash", role_title: "x", application_url: "https://h.com/x/", requisition_id: null, applied_on: "2026-09-02", created_at: at("2026-10-02T00:00:00Z") },
+      { candidate_id: database.operatorId, id: randomUUID(), company: "Doubled apply", role_title: "x", application_url: "https://h.com/y/apply/apply", requisition_id: "R", applied_on: "2026-09-03", created_at: at("2026-10-04T00:00:00Z") },
+      { candidate_id: database.operatorId, id: randomUUID(), company: "Earlier y", role_title: "x", application_url: "https://h.com/y/apply", requisition_id: "R", applied_on: "2026-09-04", created_at: at("2026-10-03T00:00:00Z") },
+      { candidate_id: database.operatorId, id: randomUUID(), company: "Already final", role_title: "x", application_url: "https://h.com/z", requisition_id: null, applied_on: "2026-09-05", created_at: at("2026-10-05T00:00:00Z") },
+      { candidate_id: database.operatorId, id: randomUUID(), company: "Swaps onto z", role_title: "x", application_url: "https://h.com/z/apply", requisition_id: "Q", applied_on: "2026-09-06", created_at: at("2026-10-06T00:00:00Z") },
     ]).execute()
     await normaliseExistingApplicationUrls(database.db as never)
     const rows = await database.db.selectFrom("existing_application").select(["company", "application_url", "requisition_id"]).orderBy("created_at").execute()
@@ -830,7 +830,7 @@ describe("slice 7: cost ceiling and form-agent caps on the submission path (AC 1
   const customAnswer = () =>
     database.db
       .insertInto("approved_answer")
-      .values({ id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: "Why are you interested in this role?", answer_key: "custom:why", value: "I like shipping weekly.", created_at: new Date(), updated_at: new Date() })
+      .values({ candidate_id: database.operatorId, id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: "Why are you interested in this role?", answer_key: "custom:why", value: "I like shipping weekly.", created_at: new Date(), updated_at: new Date() })
       .execute()
   const formAgentSpend = (applicationId: string) =>
     database.db.selectFrom("spend_entry").select(["reserved_micros", "actual_micros", "status", "attempt_id"]).where("application_id", "=", applicationId).where("sub_budget", "=", "form_agent").execute()
@@ -1024,7 +1024,7 @@ describe("form agent on leftover fields (submission.feature @ac-10.7, untrusted-
   const customAnswer = () =>
     database.db
       .insertInto("approved_answer")
-      .values({ id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: "Why are you interested in this role?", answer_key: "custom:why", value: "I like shipping weekly.", created_at: new Date(), updated_at: new Date() })
+      .values({ candidate_id: database.operatorId, id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: "Why are you interested in this role?", answer_key: "custom:why", value: "I like shipping weekly.", created_at: new Date(), updated_at: new Date() })
       .execute()
 
   describe("repair wave 3: SUBMISSION_FORM_AGENT_ENABLED off (the default)", () => {
@@ -1051,8 +1051,8 @@ describe("form agent on leftover fields (submission.feature @ac-10.7, untrusted-
       database.db
         .insertInto("approved_answer")
         .values([
-          { id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: "Are you eligible for employment in Nigeria?", answer_key: "custom:eligible", value: "Yes", created_at: new Date("2026-10-01"), updated_at: new Date() },
-          { id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: "Why are you interested in this role?", answer_key: "custom:why", value: "I like shipping weekly.", created_at: new Date("2026-10-02"), updated_at: new Date() },
+          { candidate_id: database.operatorId, id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: "Are you eligible for employment in Nigeria?", answer_key: "custom:eligible", value: "Yes", created_at: new Date("2026-10-01"), updated_at: new Date() },
+          { candidate_id: database.operatorId, id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: "Why are you interested in this role?", answer_key: "custom:why", value: "I like shipping weekly.", created_at: new Date("2026-10-02"), updated_at: new Date() },
         ])
         .execute()
 
@@ -1162,7 +1162,7 @@ describe("form agent on leftover fields (submission.feature @ac-10.7, untrusted-
     const workAnswer = () =>
       database.db
         .insertInto("approved_answer")
-        .values({ id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: "Are you authorized to work in Nigeria?", answer_key: "custom:work-ng", value: "Yes", created_at: new Date(), updated_at: new Date() })
+        .values({ candidate_id: database.operatorId, id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: "Are you authorized to work in Nigeria?", answer_key: "custom:work-ng", value: "Yes", created_at: new Date(), updated_at: new Date() })
         .execute()
     const US = "Are you authorized to work in the United States?"
 
@@ -1254,13 +1254,13 @@ describe("Activation Gate samples: preparation, lists, summary (FE5-B1, activati
     const application = await readyApplication(company)
     const { job_posting_id } = await row(application.id)
     const rules = [{ rule: "location", result: options.unverified ? "unverified" : "met", quote: null }]
-    await database.db.insertInto("eligibility_result").values({ job_posting_id, arrangement: "remote", relocation_country: null, employment_type: "direct", rules: JSON.stringify(rules), eligible: options.eligible ?? true, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: new Date() }).execute()
+    await database.db.insertInto("eligibility_result").values({ candidate_id: database.operatorId, job_posting_id, arrangement: "remote", relocation_country: null, employment_type: "direct", rules: JSON.stringify(rules), eligible: options.eligible ?? true, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: new Date() }).execute()
     const strong = (options.verdict ?? "strong") === "strong"
-    await database.db.insertInto("match_evidence").values({ job_posting_id, career_profile_version: 1, verdict: strong ? "strong" : "weak", weak_reason: strong ? null : "coverage_below_threshold", covered_count: options.coverage ?? 8, total_count: 10, threshold: "0.700", items: "[]", evaluated_at: new Date() }).execute()
+    await database.db.insertInto("match_evidence").values({ candidate_id: database.operatorId, job_posting_id, career_profile_version: 1, verdict: strong ? "strong" : "weak", weak_reason: strong ? null : "coverage_below_threshold", covered_count: options.coverage ?? 8, total_count: 10, threshold: "0.700", items: "[]", evaluated_at: new Date() }).execute()
     return application
   }
   const approveProfile = () =>
-    database.db.insertInto("career_profile_version").values({ version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: "[]", created_at: new Date(), approved_at: new Date() }).execute()
+    database.db.insertInto("career_profile_version").values({ candidate_id: database.operatorId, version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: "[]", created_at: new Date(), approved_at: new Date() }).execute()
   const prepare = async () => prepareSamplesResultSchema.parse((await candidate.post("/v1/samples/prepare").expect(200)).body)
   const samples = async (state: string) => samplesResponseSchema.parse((await candidate.get(`/v1/samples?state=${state}`).expect(200)).body).rows
 
@@ -1300,7 +1300,7 @@ describe("Activation Gate samples: preparation, lists, summary (FE5-B1, activati
   it("skips duplicates and a second Application at the same company; unverified labels are listed", async () => {
     await approveProfile()
     const duplicate = await candidateApplication("Dup Co")
-    await database.db.insertInto("existing_application").values({ id: randomUUID(), company: "Dup Co", role_title: "x", application_url: duplicate.url, requisition_id: duplicate.requisition, applied_on: "2026-09-30", created_at: new Date() }).execute()
+    await database.db.insertInto("existing_application").values({ candidate_id: database.operatorId, id: randomUUID(), company: "Dup Co", role_title: "x", application_url: duplicate.url, requisition_id: duplicate.requisition, applied_on: "2026-09-30", created_at: new Date() }).execute()
     await candidateApplication("Twin Co", { coverage: 9 })
     await candidateApplication("twin co", { coverage: 8 })
     await candidateApplication("Unverified Co", { unverified: true, coverage: 7 })
@@ -1358,7 +1358,7 @@ describe("Activation Gate samples: preparation, lists, summary (FE5-B1, activati
 
 describe("sample form answers (FE5-B2, AC 2.1, C-SAMPLE-14 to 17)", () => {
   it("before the form is read there are no answers; reading it records controls only and lists every planned answer", async () => {
-    await database.db.insertInto("approved_answer").values({ id: randomUUID(), answer_group: "sensitive", topic: "veteran_status", skill: null, question: null, answer_key: "sensitive:veteran_status", value: "I am not a veteran", created_at: new Date(), updated_at: new Date() }).execute()
+    await database.db.insertInto("approved_answer").values({ candidate_id: database.operatorId, id: randomUUID(), answer_group: "sensitive", topic: "veteran_status", skill: null, question: null, answer_key: "sensitive:veteran_status", value: "I am not a veteran", created_at: new Date(), updated_at: new Date() }).execute()
     forms.use({ host: APPLY_HOST, controls: [...STANDARD_FORM, { ref: "vet", label: "Are you a protected veteran?", kind: "select", required: false }, { ref: "q", label: "Describe a project you are proud of.", kind: "textarea", required: true }] })
     const { id } = await readyApplication()
     expect(formAnswersResponseSchema.parse((await candidate.get(`/v1/applications/${id}/form-answers`).expect(200)).body)).toEqual({ available: false, readAt: null, answers: [] })
@@ -1477,7 +1477,7 @@ describe("work authorization from the ATS schema or an Approved Answer only (sco
 
   it("SEC-514: a work question that was blocked-free (Approved Answer) loses its match after the read: aborted", async () => {
     await passGate()
-    await database.db.insertInto("approved_answer").values({ id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: NIGERIA, answer_key: `custom:${NIGERIA.toLowerCase()}`, value: "Yes", created_at: new Date(), updated_at: new Date() }).execute()
+    await database.db.insertInto("approved_answer").values({ candidate_id: database.operatorId, id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: NIGERIA, answer_key: `custom:${NIGERIA.toLowerCase()}`, value: "Yes", created_at: new Date(), updated_at: new Date() }).execute()
     const before = workAuth(NIGERIA, { fieldName: "x", fieldId: "x" })
     forms.use({ host: "jobs.lever.co", controls: [...STANDARD_FORM, before], controlsAfterFill: [...STANDARD_FORM, { ...before, label: TOGO }], schema: null })
     const { id } = await queued()
@@ -1505,7 +1505,7 @@ describe("work authorization from the ATS schema or an Approved Answer only (sco
   })
 
   const saveAnswer = (question: string, value: string) =>
-    database.db.insertInto("approved_answer").values({ id: randomUUID(), answer_group: "custom", topic: null, skill: null, question, answer_key: `custom:${question.toLowerCase()}`, value, created_at: new Date(), updated_at: new Date() }).execute()
+    database.db.insertInto("approved_answer").values({ candidate_id: database.operatorId, id: randomUUID(), answer_group: "custom", topic: null, skill: null, question, answer_key: `custom:${question.toLowerCase()}`, value, created_at: new Date(), updated_at: new Date() }).execute()
 
   it.each([
     ["lever", "jobs.lever.co"],

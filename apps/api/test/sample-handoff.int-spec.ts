@@ -90,12 +90,12 @@ async function sample(company: string): Promise<string> {
     .execute()
   await database.db
     .insertInto("application")
-    .values({ id, job_posting_id: postingId, application_url: url, requisition_id: `R-${id.slice(0, 6)}`, company, role_title: "Senior Frontend Engineer", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date(), updated_at: new Date() })
+    .values({ candidate_id: database.operatorId, id, job_posting_id: postingId, application_url: url, requisition_id: `R-${id.slice(0, 6)}`, company, role_title: "Senior Frontend Engineer", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date(), updated_at: new Date() })
     .execute()
   for (const kind of ["resume", "cover_letter"] as const) {
     await database.db
       .insertInto("tailored_document")
-      .values({ id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: "{}", pdf_storage_name: `${randomUUID()}.pdf`, docx_storage_name: `${randomUUID()}.docx`, pdf_sha256: "x", docx_sha256: "x", created_at: new Date() })
+      .values({ candidate_id: database.operatorId, id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: "{}", pdf_storage_name: `${randomUUID()}.pdf`, docx_storage_name: `${randomUUID()}.docx`, pdf_sha256: "x", docx_sha256: "x", created_at: new Date() })
       .execute()
   }
   await candidate.post(`/v1/applications/${id}/sample`).expect(200)
@@ -118,7 +118,7 @@ async function settled(id: string, timeoutMs = 30_000) {
 
 describe("sample approval hands off to the worker (F-QA5-01, activation-gate.feature AC 2.2, 2.4)", () => {
   it("the api answers pending and opens no page; the worker job submits; the gate passes at the fifth", async () => {
-    await database.db.insertInto("career_profile_version").values({ version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: "[]", created_at: new Date(), approved_at: new Date() }).execute()
+    await database.db.insertInto("career_profile_version").values({ candidate_id: database.operatorId, version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: "[]", created_at: new Date(), approved_at: new Date() }).execute()
     await candidate.post("/v1/existing-applications/complete").expect(200)
     for (let index = 0; index < 5; index += 1) {
       const id = await sample(`Handoff ${index}`)
