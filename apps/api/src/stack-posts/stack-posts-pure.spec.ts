@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { atomFeed, atomFeedOfBytes, fixture, googleRedirect } from "../../test/support/alert-feed-fixtures.js"
 import { BOARD_API_HOSTS } from "../discovery/sources/board-http.js"
 import { ALERT_FEED_MAX_BYTES, ALERT_FEED_RETRY_DELAYS_MS, ALERT_FEED_TIMEOUT_MS, AlertFeedError, BOARD_LIMITS, assertAlertFeedUrl } from "./alert-feed-http.js"
-import { MAX_ENTRIES, NotAFeedError, parseAlertFeed } from "./alert-feed-parser.js"
+import { FIELD_TEXT_MAX, MAX_DEPTH, MAX_ENTRIES, NotAFeedError, parseAlertFeed } from "./alert-feed-parser.js"
 import { feedDate, matchTechnologies, plainText, toStackPosts } from "./stack-post-builder.js"
 import { stackPostTarget } from "./stack-post-target.js"
 
@@ -79,6 +79,68 @@ describe("parseAlertFeed", () => {
     const body = atomFeedOfBytes(1024 * 1024)
     expect(Buffer.byteLength(body)).toBe(1024 * 1024)
     expect(parseAlertFeed(body)).toHaveLength(1)
+  })
+})
+
+/**
+ * SEC-E5-01: parse and strip cost must stay linear in the input. Before the
+ * fix, 100k nested elements took minutes and plainText on 100k "<" took ~5 s.
+ * The 1 s budget is far above the linear cost (milliseconds) and far below the
+ * old cost, so the tests are not timing-flaky.
+ */
+const COST_BUDGET_MS = 1_000
+function elapsedMs(run: () => unknown): number {
+  const start = performance.now()
+  run()
+  return performance.now() - start
+}
+const ATOM_OPEN = '<feed xmlns="http://www.w3.org/2005/Atom">'
+
+describe("hostile input cost (SEC-E5-01)", () => {
+  it(`refuses nesting deeper than ${MAX_DEPTH} as not a feed, and accepts exactly ${MAX_DEPTH}`, () => {
+    const nested = (levels: number) => `${ATOM_OPEN}${"<x>".repeat(levels - 1)}${"</x>".repeat(levels - 1)}</feed>`
+    expect(parseAlertFeed(nested(MAX_DEPTH))).toEqual([])
+    expect(() => parseAlertFeed(nested(MAX_DEPTH + 1))).toThrow(NotAFeedError)
+  })
+
+  it("refuses 100k nested elements (top level and inside a field) within the budget", () => {
+    const deep = `${ATOM_OPEN}${"<x>".repeat(100_000)}`
+    const inField = `${ATOM_OPEN}<entry><title type="html">${"<x>".repeat(100_000)}`
+    for (const body of [deep, inField]) {
+      expect(elapsedMs(() => expect(() => parseAlertFeed(body)).toThrow(NotAFeedError))).toBeLessThan(COST_BUDGET_MS)
+    }
+  })
+
+  it(`keeps at most ${FIELD_TEXT_MAX} characters of raw text per field`, () => {
+    const [entry] = parseAlertFeed(atomFeed([{ title: "t".repeat(FIELD_TEXT_MAX + 10), content: "c".repeat(900_000) }]))
+    expect(entry!.title).toHaveLength(FIELD_TEXT_MAX)
+    expect(entry!.snippet).toHaveLength(FIELD_TEXT_MAX)
+  })
+
+  it.each([
+    ["100k '<'", "<".repeat(100_000)],
+    ["100k '<script'", "<script".repeat(100_000)],
+    ["100k '<script>' with no close", "<script>".repeat(100_000)],
+    ["100k '< /'", "< /".repeat(100_000)],
+    ["100k '<' then one '>'", `${"<".repeat(100_000)}>`],
+    ["100k '<script>' then one close", `${"<script>".repeat(100_000)}</script>`],
+    ["100k '<b>x'", "<b>x".repeat(100_000)],
+    ["'<' then 500k spaces", `<${" ".repeat(500_000)}script`],
+  ])("plainText of %s finishes within the budget", (_name, raw) => {
+    expect(elapsedMs(() => plainText(raw, true, 1000))).toBeLessThan(COST_BUDGET_MS)
+  })
+
+  it.each([
+    ["a < b and c > d", "a d"],
+    ["x <script>alert(1)</script> y", "x y"],
+    ["x <SCRIPT type=t>a</ script > y", "x y"],
+    ["x <style>p{}</style>y <script>z", "x y z"],
+    ["one<br/>two</p>three<h2>four</h2><pre>five</pre>", "one two three four five"],
+    ["unclosed <b tag", "unclosed <b tag"],
+    ["<b>React</b>, <i>Next.js</i>", "React, Next.js"],
+    [`a<${" ".repeat(100)}br>b`, "a b"],
+  ])("strips %j to %j (same output as before the rewrite)", (raw, plain) => {
+    expect(plainText(raw, true, 300)).toBe(plain)
   })
 })
 

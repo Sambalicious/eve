@@ -10,6 +10,13 @@ import { SaxesParser, type SaxesTagNS } from "saxes"
 export const ATOM_NS = "http://www.w3.org/2005/Atom"
 /** Defence against a hostile but small feed. */
 export const MAX_ENTRIES = 100
+/**
+ * SEC-E5-01: Atom and RSS need at most 4 levels (5 with xhtml content); a
+ * deeper document is refused as not a feed before saxes' per-level cost adds up.
+ */
+export const MAX_DEPTH = 16
+/** SEC-E5-01: raw text kept per field. Far above the stored caps (300 and 1,000 after cleaning). */
+export const FIELD_TEXT_MAX = 16 * 1024
 
 export class NotAFeedError extends Error {
   constructor() {
@@ -79,6 +86,7 @@ export function parseAlertFeed(xml: string): RawEntry[] {
   })
   parser.on("opentag", (tag) => {
     depth += 1
+    if (depth > MAX_DEPTH) throw new NotAFeedError()
     if (depth === 1) {
       if (tag.local === "feed" && tag.uri === ATOM_NS) format = "atom"
       else if (tag.name === "rss" && tag.uri === "") format = "rss"
@@ -115,7 +123,7 @@ export function parseAlertFeed(xml: string): RawEntry[] {
     }
   })
   const onText = (value: string) => {
-    if (field) text += value
+    if (field && text.length < FIELD_TEXT_MAX) text += value.slice(0, FIELD_TEXT_MAX - text.length)
   }
   parser.on("text", onText)
   parser.on("cdata", onText)
