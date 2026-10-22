@@ -7,6 +7,7 @@ import type { PostingsTabValue } from "@eve/contracts"
 
 import { DATABASE } from "../db/database.module.js"
 import type { Database, JobPostingStatus, RemoteBoardKey, StoredMatchItem, StoredRule, StoredTechnology } from "../db/schema.js"
+import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import { type PageFilter, countMatching, ranksOf, readPage } from "./job-postings-query.js"
 import type { StructuredFields } from "./rules/eligibility.js"
 import { foldForKeywords } from "./rules/rule-result.js"
@@ -100,8 +101,13 @@ const POSTING_LIST_COLUMNS = [
   "evaluated_at",
 ] as const
 
-/** Bounds the evaluator's wait for a Job criteria save (architecture "Risks: lock waits in the worker"). */
-const VERDICT_LOCK_TIMEOUT = "5s"
+/**
+ * Bounds the evaluator's wait for a Job criteria save (architecture "Risks: lock
+ * waits in the worker"): 5 s. The evaluator runs in the worker and, for a pasted
+ * link, in the api, whose pool statement_timeout is also 5 s; the local 10 s
+ * statement bound lets the lock wait end with 55P03, which is retried (QA-G5-2).
+ */
+export const VERDICT_TIMEOUTS = transactionTimeouts(5_000, 10_000)
 
 @Injectable()
 export class DiscoveryRepository {
@@ -284,7 +290,7 @@ export class DiscoveryRepository {
     decide: (criteria: StoredJobCriteria) => CriteriaVerdict
   ): Promise<StoredJobCriteria> {
     return this.db.transaction().execute(async (trx) => {
-      await sql`set local lock_timeout = ${sql.lit(VERDICT_LOCK_TIMEOUT)}`.execute(trx)
+      await applyTransactionTimeouts(trx, VERDICT_TIMEOUTS)
       const row = await trx.selectFrom("job_criteria").selectAll().forShare().executeTakeFirstOrThrow()
       const criteria = criteriaOf(row)
       const verdict = decide(criteria)

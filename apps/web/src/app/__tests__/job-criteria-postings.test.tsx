@@ -417,6 +417,29 @@ describe("Posting detail: Technologies mentioned (technology-extraction.feature,
     expect(within(section).getByRole("button", { name: "Show less" })).toHaveAttribute("aria-expanded", "true")
   })
 
+  /**
+   * SEC-011 / CR-02 (technology-extraction.feature r9): the API drops malformed stored entries before
+   * it answers (job-criteria.int-spec.ts covers that against Postgres), and postingTechnologySchema is
+   * strict, so a malformed entry can never reach the web as valid contract data. The fake therefore
+   * returns what the API sends for the scenario's six stored entries: only the well-formed one.
+   */
+  it("@ac-4.4 @ac-5.11 the detail page loads with only the well-formed technology the API kept from malformed stored entries", async () => {
+    const posting = rankedPosting({
+      title: "Frontend Engineer",
+      company: "Initech",
+      match: withMatch(8, 10, 70, "strong"),
+      technologies: [{ name: "React", quote: "We use React.", inCriteria: true }],
+    })
+    openWithCriteria(`/postings/${posting.id}`, { criteria: { frameworks: ["React"] }, discovery: { postings: [posting] } })
+    const section = await region()
+    const rows = within(section).getAllByRole("listitem")
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toBe(within(section).getByRole("listitem", { name: "React, in your criteria" }))
+    expect(within(rows[0]).getByText("We use React.").tagName).toBe("BLOCKQUOTE")
+    expect(within(rows[0]).getByText("In your criteria")).toBeVisible()
+    expect(screen.getByRole("region", { name: "Match" })).toBeVisible()
+  })
+
   it("the detail reason alert shows the numbered weak-Match line", async () => {
     const posting = rankedPosting({ status: "skipped", rank: null, skipReason: "weak_core_match", match: withMatch(7, 10, 80), technologies: [] })
     openWithCriteria(`/postings/${posting.id}`, { criteria: { minCoreMatchPercent: 80 }, discovery: { postings: [posting] } })

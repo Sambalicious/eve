@@ -1,3 +1,4 @@
+# Revised r9: SEC-011 / CR-02, the posting detail page ignores a malformed stored technology entry (prd.r3.md AC 4.4, 5.11)
 # Revised r8: AC 4.11 quote verification bounds, 64-occurrence boundary (QA-10, prd.r3.md r3b)
 # Revised r7: D2 drops the failed-check retry row (QA-08; no retry path exists); D3 adds AC 4.10 bidi quote drop (SEC-005) (prd.r3.md)
 # Revised r6: re-pasting a known link triggers no fetch or evaluation (EPIC-0001); AC 4.6 outline rows are a cost-pause release and a failed-check retry (prd.r2.md r2b)
@@ -287,6 +288,23 @@ Feature: Technology extraction from Job Postings
       | with the name null quoting "We use React and Vue." |
       | that is the string "React"                       |
 
+  @sad @ac-4.4 @ac-5.11
+  Scenario: The posting detail page ignores a malformed stored technology entry and still loads
+    # Revised r9: SEC-011 / CR-02. AC 5.11 names re-decision only; this applies its rule to the detail read.
+    Given the Candidate's frameworks are "React"
+    And the Job Posting "Frontend Engineer at Initech" has core Match 8 of 10 and these stored technology entries:
+      | entry                                    |
+      | a name that is the number 42             |
+      | a quote but no name                      |
+      | null                                     |
+      | the string "React"                       |
+      | the name "Vue" with a quote that is 7    |
+      | the name "React" quoting "We use React." |
+    When the Candidate opens the posting detail page
+    Then the posting detail page loads
+    And the section "Technologies mentioned" lists exactly "React" with the quote "We use React."
+    And "React" under "Technologies mentioned" is marked "In your criteria"
+
   @sad @ac-4.9
   Scenario: Dropped items have no effect on the posting's other verdicts
     Given the Candidate's minimum core Match is 70 and both lists are empty
@@ -393,9 +411,10 @@ Feature: Technology extraction from Job Postings
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   34  (32 automated, 2 @manual) — 8 are Scenario Outlines
+# Total scenarios:   35  (33 automated, 2 @manual) — 8 are Scenario Outlines
 # Path coverage:     happy, sad, validation, boundary, empty-state
 # Gaps:              None.
 # Revised r7:        AC 4.6 outline down to one row (cost-pause release); +2 scenarios for AC 4.10.
 # Revised r8:        +1 scenario for AC 4.11 (64-occurrence bound).
+# Revised r9:        +1 scenario for SEC-011 (malformed stored entry on the detail read).
 # ─────────────────────────────────────────────────────────────────────
