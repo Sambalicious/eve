@@ -115,6 +115,17 @@ describe("Stack posts page frame (stack-posts-page.feature)", () => {
     const reloaded = await loadedFeeds()
     expect(await within(reloaded).findByRole("listitem", { name: "React posts, feed ending 6 5 4 3 2 1" })).toBeVisible()
   }, 15000)
+
+  it("Alert feeds shows its load error with Try again without hiding the other sections", async () => {
+    openStackPosts({ criteria: { frameworks: ["React"] }, stack: { verification: verifiedOn20Oct, posts: [storedPost()] } })
+    server.use(http.get(ALERT_FEEDS_PATH, () => apiErrorResponse("internal_error")))
+    const feeds = await region("Alert feeds")
+    expect(await within(feeds).findByText("Couldn't load this page.", {}, { timeout: 8000 })).toBeVisible()
+    expect(within(feeds).getByRole("button", { name: "Try again" })).toBeVisible()
+    expect(within(feeds).queryByRole("textbox", { name: "Feed URL" })).not.toBeInTheDocument()
+    expect(within(await region("Search links")).getAllByRole("link", { name: /LinkedIn posts for React/ })).toHaveLength(1)
+    expect(within(await loadedPosts()).getByRole("listitem", { name: "Hooks in practice" })).toBeVisible()
+  }, 15000)
 })
 
 describe("Search links (search-links.feature)", () => {
