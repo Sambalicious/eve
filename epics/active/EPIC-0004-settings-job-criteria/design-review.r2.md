@@ -109,3 +109,53 @@ This is a design verification only. It isn't a release approval.
 - `CircleQuestionMark` shows on rows and the detail page; Unverified keeps `CircleDashed`.
 - Load-more rows carry the badge (ranked) and both skip lines (skipped).
 - No Settings regressions.
+
+## r2b: run 3 wave 1 re-review (commit 7e9cc99)
+
+Re-review of the `finding-r3-empty-flash` fix (`frontend-spec.r3.md`, "r3b changes"). Candidate: `epic-0004/job-criteria` at `4ba2f41` (fix `7e9cc99`).
+
+### Build
+
+- **Stub:** the same `.runs/epic-0004/stub/server.mjs` on `127.0.0.1:4791`, with one addition: a `listDelay` switch that holds every `GET /v1/job-postings` response. It was set to 2000 ms for the transition checks.
+- **Web:** the `apps/web` Vite dev server on `127.0.0.1:5792`.
+- **Contexts:** fresh browser contexts at 1280×900 and 375×812.
+- **How states were recorded:** a `MutationObserver` on the tab section recorded every distinct first line of text, with `aria-busy`, so a one-frame state would also be caught. The opacity of the shown state was read about 1 s into each 2 s request.
+- **Cleanup:** both processes are stopped, ports 4791 and 5792 are free, and the browser is closed.
+- **Screenshots:** `.runs/epic-0004/reports/r3b-*.png`.
+
+### Result: BLOCKER `finding-r3-empty-flash` RESOLVED
+
+"Nothing eligible right now" appeared in **no** recorded trace, at either width.
+
+| Path (2 s delayed list) | Recorded sequence (1280; 375 identical) | Shown state at about 1 s | Evidence |
+|---|---|---|---|
+| Criteria-empty Ranked, type "Backend" | criteria empty → [busy] criteria empty → filter-empty | criteria empty state at opacity 0.6 | `r3b-type-filter-mid-*.png` |
+| Filter-empty Ranked, Clear filters (unfiltered view not cached; page loaded on `?keyword=Backend`) | [busy] filter-empty → criteria empty | filter-empty at opacity 0.6, one "Clear filters" on screen | `r3b-clear-filters-uncached-mid-*.png`, `-end-*.png` |
+| Filter-empty Ranked, Clear filters, no postings at all | [busy] filter-empty → filter-empty (still dimmed while the first-run check runs) → "No Job Postings yet" | filter-empty at opacity 0.6 until first-run settles | `r3b-clear-to-firstrun-3s-*.png` |
+| Criteria-empty Ranked → Skipped and excluded tab | criteria empty → [busy] criteria empty → "Showing 25 of 30 postings" | criteria empty state at opacity 0.6 | `r3b-tab-change-mid-*.png` |
+| Skipped rows, type "zzzz" | rows → [busy] rows (dimmed, "matching") → filter-empty | rows at opacity 0.6 (slice 8 WEB-18b, unchanged) | — |
+| First visit, empty Ranked, no postings | [busy] skeleton → skeleton (first-run check pending) → "No Job Postings yet" | skeleton | `r3b-first-visit-1s-*.png`, `-3s-*.png`, `-end-*.png` |
+| First visit, criteria-empty Ranked | [busy] skeleton → criteria empty | skeleton | — |
+
+Cached transitions also go straight to their final state, with no intermediate one: Clear filters back to an already loaded Ranked view, and the tab change back to Ranked. Those aren't placeholder loads (`r3b-clear-filters-mid-*.png`, `r3b-tab-back-mid-*.png`).
+
+### Notes, not blocking
+
+- **NIT (designer, informational):** when Clear filters leads to "no postings at all", the dimmed filter-empty state stays for the length of a second request: the first-run check, `tab=all&limit=1`. With the 2 s stub that was about 2 s after the list itself arrived. Its "Clear filters" button stays visible but dimmed during that time.
+
+  This matches r3b ("unsettled while the first-run check is pending"), and it never shows wrong copy. A shorter path would be to read first-run from the unfiltered list's `totalCount` when the tab is All. That is a slice 8 optimisation and needs no change now.
+- **Screenshot artefact:** one first-visit screenshot at 375 (`r3b-first-visit-3s-375.png`) rendered in the dark theme. A later fresh context reported `<html class="light">`, no `prefers-color-scheme: dark` and empty `localStorage`, and every other capture is light. I couldn't reproduce it, and I'm recording it only so nobody mistakes it for a design change.
+
+### Spot-checks, no regression (1280 and 375)
+
+- "Technologies not checked" uses `lucide-circle-question-mark` on rows and on the detail page.
+- "Load more" loads rows 26 to 30 with the badge (count 12 → 22), and the status reads "5 more postings loaded. All 30 are shown.".
+- Settled B2 precedence is unchanged:
+  - filter-empty beats criteria-empty;
+  - Clear filters leads to criteria-empty, or to first-run when there are no postings;
+  - the filter bar hides its own "Clear filters" while filter-empty shows.
+- Settings: `#job-criteria` focuses H2 "Job criteria", and a 500 shows "Couldn't save your job criteria. Nothing changed. Try again." (`r3b-settings-500-*.png`).
+
+### r2b verdict
+
+**Passes. No blockers remain.** The empty-state flash is gone for typing a filter, Clear filters, a tab change and a first visit. The last settled state stays dimmed at 0.6 while a view loads, and nothing checked has regressed. This is a design verification only. It isn't a release approval.
