@@ -261,11 +261,15 @@ function ToastList() {
     placement.retain(ids ? ids.split(" ") : [])
   }, [ids, placement])
 
+  // An exiting toast from the other half would be re-anchored inside the flipped viewport and
+  // run its exit slide through the new toast (review CR-03, measured per frame). It fades in place instead.
   return placed.map(({ item, position }) => (
     <Toast
       key={item.id}
       toast={item}
       data-position={position}
+      data-orphaned={item.transitionStatus === "ending" && position !== viewportPosition ? "" : undefined}
+      className="data-orphaned:[transform:none]! data-orphaned:opacity-0! data-orphaned:[transition:opacity_150ms]!"
       swipeDirection={SWIPE_BY_POSITION[position]}
     >
       <ToastContent>
