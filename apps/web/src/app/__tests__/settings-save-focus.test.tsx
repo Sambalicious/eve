@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react"
-import { http, HttpResponse } from "msw"
+import { http, HttpResponse, type JsonBodyType } from "msw"
 import { describe, expect, it } from "vitest"
 import { CANDIDATE_CONTACT_PATH, JOB_CRITERIA_PATH, WORK_AUTHORIZATION_PATH } from "@eve/contracts"
 
@@ -18,7 +18,7 @@ import { openWithCriteria } from "./job-criteria-helpers"
 type Section = {
   name: string
   path: string
-  response: unknown
+  response: JsonBodyType
   /** A text field in the section, for implicit (Enter) form submission. */
   field: (region: HTMLElement) => HTMLElement
 }
@@ -45,8 +45,8 @@ const sections: Section[] = [
 ]
 
 /** Holds every PUT to `path` until `release` is called, counting requests. */
-function holdSaves(path: string, response: unknown) {
-  const held = { count: 0, release: () => undefined as void }
+function holdSaves(path: string, response: JsonBodyType) {
+  const held = { count: 0, release: (): void => undefined }
   const gate = new Promise<void>((resolve) => (held.release = resolve))
   server.use(
     http.put(path, async () => {
