@@ -20,7 +20,8 @@ import { createDatabase } from "../src/db/create-database.js"
 import type { Database } from "../src/db/schema.js"
 import { CLOCK } from "../src/shared/clock.js"
 import { ALERT_FEED_HTTP } from "../src/stack-posts/alert-feed-http.provider.js"
-import { ALERT_FEED_MAX_BYTES, type AlertFeedHttp, createAlertFeedHttp } from "../src/stack-posts/alert-feed-http.js"
+import { ALERT_FEED_MAX_BYTES, AlertFeedError, type AlertFeedHttp, createAlertFeedHttp } from "../src/stack-posts/alert-feed-http.js"
+import type { MatchCriteria } from "../src/stack-posts/stack-post-builder.js"
 import { StackPostsReader } from "../src/stack-posts/stack-posts-reader.js"
 import { RETENTION_MAX_POSTS, StackPostsRepository } from "../src/stack-posts/stack-posts.repository.js"
 import { STACK_POSTS_READ_CRON, STACK_POSTS_READ_QUEUE, StackPostsJobs } from "../src/worker/stack-posts-jobs.js"
@@ -82,6 +83,8 @@ beforeAll(async () => {
   feeds = await FakeFeedServer.start()
   const http = feedClient(feeds.origin)
   app = await createTestApp({ databaseUrl: database.url, clock, alertFeedHttp: http })
+  // TestingModuleBuilder.compile() installs its own TestingLogger; put the capture back so the log checks see real lines.
+  Logger.overrideLogger(capture)
   browser = new Browser(app, google)
   candidate = await signInCandidate(browser)
   reader = new StackPostsReader(new StackPostsRepository(runtime), http, clock)
@@ -94,6 +97,9 @@ beforeEach(async () => {
   sleeps.length = 0
   onSleep = async () => undefined
   logs.length = 0
+  // Compiling a Nest testing module (here or in a test) installs its own TestingLogger. Re-install the capture
+  // so the afterEach URL-privacy check sees every line (found while adding CR-E5-03).
+  Logger.overrideLogger(capture)
   for (const table of ["stack_post", "stack_post_run", "alert_feed", "alert_feed_verification", "ai_call", "spend_entry"] as const) {
     await database.db.deleteFrom(table).execute()
   }
@@ -529,6 +535,105 @@ describe("scheduled read (StackPostsReader against Postgres)", () => {
     expect((await feedRows())[0]).toMatchObject({ last_failure_reason: null })
   })
 
+  // alert-feeds.feature r3 (CR-E5-03): "An internal error during a scheduled read leaves the feed's stored state unchanged and is counted on the run"
+  describe("internal errors leave the feed's stored state unchanged (CR-E5-03)", () => {
+    const SECRET_MESSAGE = `boom ${FEED_A_DIGITS}`
+    type FeedState = Pick<Awaited<ReturnType<typeof feedRows>>[number], "last_read_at" | "last_failure_reason" | "last_failed_at">
+    const stateOf = async (id: string): Promise<FeedState> => {
+      const row = (await feedRows()).find((feed) => feed.id === id)!
+      return { last_read_at: row.last_read_at, last_failure_reason: row.last_failure_reason, last_failed_at: row.last_failed_at }
+    }
+
+    /** A reader whose entry-to-post step throws for one feed. */
+    class FaultyBuildReader extends StackPostsReader {
+      constructor(private readonly faultyFeedId: string) {
+        super(new StackPostsRepository(runtime), feedClient(feeds.origin), clock)
+      }
+      protected override buildPosts(feedId: string, body: string, criteria: MatchCriteria) {
+        if (feedId === this.faultyFeedId) throw new TypeError(SECRET_MESSAGE)
+        return super.buildPosts(feedId, body, criteria)
+      }
+    }
+
+    async function setUp(before: "healthy" | "failing"): Promise<{ a: string; b: string }> {
+      await verify().expect(200)
+      clock.set("2026-10-21T07:00:00.000Z")
+      const a = await registered(FEED_A)
+      clock.set("2026-10-21T07:00:01.000Z")
+      const b = await registered(FEED_B)
+      if (before === "failing") {
+        await database.db.updateTable("alert_feed").set({ last_failure_reason: "timed_out", last_failed_at: new Date("2026-10-21T01:00:00Z") }).where("id", "=", a).execute()
+      }
+      feeds.on(FEED_A, { kind: "body", body: atomFeed([{ title: "React A", link: "https://www.linkedin.com/posts/ada-obi_a-1" }]) })
+      feeds.on(FEED_B, { kind: "body", body: atomFeed([{ title: "TypeScript B", link: "https://www.linkedin.com/posts/ada-obi_b-1" }]) })
+      clock.set("2026-10-21T13:00:00.000Z")
+      return { a, b }
+    }
+
+    async function expectInternalErrorOutcome(run: () => Promise<unknown>, a: string, b: string): Promise<void> {
+      const before = await stateOf(a)
+      expect(await run()).toMatchObject({ outcome: "completed", feedsRead: 1, feedsFailed: 1, postsStored: 1 })
+      expect(await stateOf(a)).toEqual(before)
+      const posts = await postRows()
+      expect(posts.map((post) => [post.title, post.source_feed_id])).toEqual([["TypeScript B", b]])
+      const [run1] = await database.db.selectFrom("stack_post_run").selectAll().execute()
+      expect(run1).toMatchObject({ outcome: "completed", feeds_read: 1, feeds_failed: 1 })
+      const errorLines = logs.filter((entry) => entry.includes("internal error"))
+      expect(errorLines).toHaveLength(1)
+      expect(errorLines[0]).toMatch(new RegExp(`^Alert feed ${a} \\(…654321\\) read failed: internal error [A-Z]\\w+ at [\\w.-]+\\.[jt]s:\\d+`))
+      expect(logs.join("\n")).not.toContain("boom")
+    }
+
+    it("the database refuses the write that records the read: no failure mark, last read kept", async () => {
+      const { a, b } = await setUp("healthy")
+      await sql
+        .raw(
+          `create function e5f_refuse() returns trigger language plpgsql as $$ begin raise exception 'boom ${FEED_A_DIGITS}'; end $$;
+           create trigger e5f_refuse before update on alert_feed for each row when (new.id = '${a}') execute function e5f_refuse();`
+        )
+        .execute(database.db)
+      try {
+        await expectInternalErrorOutcome(() => reader.runRead(), a, b)
+        expect(await stateOf(a)).toEqual({ last_read_at: new Date("2026-10-21T07:00:00Z"), last_failure_reason: null, last_failed_at: null })
+      } finally {
+        await sql.raw("drop trigger e5f_refuse on alert_feed; drop function e5f_refuse();").execute(database.db)
+      }
+    })
+
+    it("the entry-to-post step throws: a healthy feed stays healthy", async () => {
+      const { a, b } = await setUp("healthy")
+      await expectInternalErrorOutcome(() => new FaultyBuildReader(a).runRead(), a, b)
+      const list = alertFeedsResponseSchema.parse((await candidate.get(ALERT_FEEDS_PATH).expect(200)).body).feeds
+      expect(list.find((feed) => feed.id === a)).toMatchObject({ lastReadAt: "2026-10-21T07:00:00.000Z", failure: null })
+    })
+
+    it("the entry-to-post step throws: a feed failing with timed_out keeps that reason and time", async () => {
+      const { a, b } = await setUp("failing")
+      await expectInternalErrorOutcome(() => new FaultyBuildReader(a).runRead(), a, b)
+      const list = alertFeedsResponseSchema.parse((await candidate.get(ALERT_FEEDS_PATH).expect(200)).body).feeds
+      expect(list.find((feed) => feed.id === a)).toMatchObject({ failure: { reason: "timed_out", at: "2026-10-21T01:00:00.000Z" } })
+    })
+
+    it("the stored URL fails the outbound allowlist check: no failure mark", async () => {
+      const { a, b } = await setUp("healthy")
+      const real = feedClient(feeds.origin)
+      const http: AlertFeedHttp = {
+        get: (url, options) => (url === FEED_A ? Promise.reject(new AlertFeedError("url_not_allowed")) : real.get(url, options)),
+      }
+      await expectInternalErrorOutcome(() => new StackPostsReader(new StackPostsRepository(runtime), http, clock).runRead(), a, b)
+    })
+
+    it("does not hide a real fetch failure in the same run", async () => {
+      const { a, b } = await setUp("healthy")
+      feeds.on(FEED_A, { kind: "status", status: 404 })
+      const before = await stateOf(b)
+      expect(await new FaultyBuildReader(b).runRead()).toMatchObject({ feedsRead: 0, feedsFailed: 2 })
+      expect(await stateOf(a)).toMatchObject({ last_failure_reason: "unexpected_response", last_failed_at: new Date("2026-10-21T13:00:00Z") })
+      expect(await stateOf(b)).toEqual(before)
+      expect(await database.db.selectFrom("stack_post_run").select("feeds_failed").execute()).toEqual([{ feeds_failed: 2 }])
+    })
+  })
+
   it("removing a feed during its retry wait makes no further request and records no failure (AC 4.8)", async () => {
     await verify().expect(200)
     const id = await registered(FEED_A)
@@ -648,6 +753,7 @@ describe("worker wiring (AC 4.5, 4.7)", () => {
       .overrideProvider(ALERT_FEED_HTTP)
       .useValue(feedClient(feeds.origin))
       .compile()
+    Logger.overrideLogger(capture)
     await worker.init()
   })
 
