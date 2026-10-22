@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 
-import type { INestApplication } from "@nestjs/common"
+import { type INestApplication, Logger } from "@nestjs/common"
 import { JOB_CRITERIA_PATH, jobPostingDetailSchema, pasteJobLinkResponseSchema } from "@eve/contracts"
 import { sql } from "kysely"
 import { HttpResponse, http } from "msw"
@@ -468,6 +468,44 @@ describe("technology extraction through the single model call (AC 4.1 to 4.9)", 
       expect(row).toMatchObject({ status: "skipped", skip_reason: "technology_mismatch", match: { covered_count: 8, total_count: 10 } })
     }
   )
+
+  // SEC-009 part 2 (AC 4.9, AC 4.12 proposal): the per-call comparison budget drops the rest and the evaluation succeeds.
+  it("40 spaced repetitive quotes spend the comparison budget: evaluation succeeds, the drop count is logged, the posting text is not", async () => {
+    await criteria({ frameworks: ["React"] })
+    const marker = "PostingMarkerG4zq"
+    const text = postingText(10, `${marker} We use React. ${"a ".repeat(14_000)}`)
+    const spaced = "a ".repeat(300).slice(0, 600)
+    const items = [{ name: "React", quote: "We use React." }, ...Array.from({ length: 40 }, () => ({ name: "Nonexistent", quote: spaced }))]
+    const log = vi.spyOn(Logger.prototype, "log")
+    try {
+      const started = performance.now()
+      const id = await evaluate(text, extraction(8, 10, items))
+      expect(performance.now() - started).toBeLessThan(5_000)
+      const row = await result(id)
+      expect(row.technologies).toEqual([{ name: "React", quote: "We use React." }])
+      expect(row).toMatchObject({ status: "ranked", match: { covered_count: 8, total_count: 10 } })
+      const lines = log.mock.calls.map(([message]) => String(message))
+      const evaluated = lines.map((line) => (line.startsWith("{") ? (JSON.parse(line) as Record<string, unknown>) : null)).find((entry) => entry?.event === "posting.evaluated" && entry.postingId === id)
+      expect(evaluated).toMatchObject({ technologies: 1, technologyItemsDropped: 40 })
+      expect(evaluated?.technologyItemsDroppedByBudget).toBeGreaterThan(0)
+      expect(lines.join("\n")).not.toContain(marker)
+      expect(lines.join("\n")).not.toContain(spaced.slice(0, 40))
+    } finally {
+      log.mockRestore()
+    }
+  })
+
+  it("an ordinary evaluation logs zero budget drops", async () => {
+    const log = vi.spyOn(Logger.prototype, "log")
+    try {
+      const text = postingText(10, "We use React.")
+      const id = await evaluate(text, extraction(8, 10, [{ name: "React", quote: "We use React." }]))
+      const evaluated = log.mock.calls.map(([message]) => String(message)).filter((line) => line.startsWith("{")).map((line) => JSON.parse(line) as Record<string, unknown>).find((entry) => entry.event === "posting.evaluated" && entry.postingId === id)
+      expect(evaluated).toMatchObject({ technologies: 1, technologyItemsDropped: 0, technologyItemsDroppedByBudget: 0 })
+    } finally {
+      log.mockRestore()
+    }
+  })
 
   it("a matching technology past the 40th passing item is discarded and the posting skips", async () => {
     await criteria({ frameworks: ["Elixir"] })
