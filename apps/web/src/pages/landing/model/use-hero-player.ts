@@ -9,7 +9,12 @@ const REDUCE = "(prefers-reduced-motion: reduce)"
 const FINE_HOVER = "(hover: hover) and (pointer: fine)"
 const WIDE = "(min-width: 768px)"
 const FONT_WAIT_MS = 300
-const THRESHOLDS = [0, 0.25, 0.5, 0.75, 1]
+const THRESHOLDS = [0, 0.2, 0.25, 0.5, 0.75, 1]
+/** F-QA-E3C-01 ruling: start at 20% visible, or after 600 ms in view at any ratio. */
+const START_RATIO = 0.2
+const DWELL_MS = 600
+// Browsers may report a crossing just under the threshold.
+const RATIO_SLACK = 0.001
 
 interface HeroRefs {
   frameRef: RefObject<HTMLDivElement | null>
@@ -19,7 +24,8 @@ interface HeroRefs {
 /**
  * Wires the hero frame (design-spec r1 4.4 to 4.6, architecture r1 section 4).
  * Starts once motion is allowed, the tab is visible, two frames have painted,
- * fonts are ready (or 300 ms passed) and the frame is half visible. Pause
+ * fonts are ready (or 300 ms passed) and the frame is 20% visible or has
+ * been in view for 600 ms (F-QA-E3C-01 ruling). Pause
  * reasons: hover on fine pointers, window blur, hidden tab, off-screen.
  * Reduced motion turned on finishes the run and hides Replay.
  */
@@ -84,6 +90,7 @@ export function useHeroPlayer({ frameRef, demoRef }: HeroRefs) {
 
     let started = !autoStart
     let inView = false
+    let dwellTimer: number | undefined
     let painted = false
     let fontsReady = false
     const tryStart = () => {
@@ -111,9 +118,19 @@ export function useHeroPlayer({ frameRef, demoRef }: HeroRefs) {
       ([entry]) => {
         if (!entry) return
         const rootHeight = entry.rootBounds?.height ?? window.innerHeight
-        inView = entry.intersectionRatio >= 0.5 || entry.intersectionRect.height >= 0.5 * rootHeight
-        if (entry.isIntersecting) player.resume("offscreen")
-        else player.pause("offscreen")
+        inView = entry.intersectionRatio >= START_RATIO - RATIO_SLACK || entry.intersectionRect.height >= 0.5 * rootHeight
+        if (entry.isIntersecting) {
+          player.resume("offscreen")
+          dwellTimer ??= window.setTimeout(() => {
+            dwellTimer = undefined
+            inView = true
+            tryStart()
+          }, DWELL_MS)
+        } else {
+          player.pause("offscreen")
+          window.clearTimeout(dwellTimer)
+          dwellTimer = undefined
+        }
         tryStart()
       },
       { threshold: THRESHOLDS }
@@ -144,6 +161,7 @@ export function useHeroPlayer({ frameRef, demoRef }: HeroRefs) {
     return () => {
       cancelAnimationFrame(raf)
       window.clearTimeout(fontTimer)
+      window.clearTimeout(dwellTimer)
       observer.disconnect()
       document.removeEventListener("visibilitychange", onVisibility)
       window.removeEventListener("blur", onBlur)

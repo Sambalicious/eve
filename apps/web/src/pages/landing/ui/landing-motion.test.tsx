@@ -136,16 +136,70 @@ describe("hero frame motion (hero-frame.feature, reduced-motion-preferences.feat
     vi.unstubAllGlobals()
   })
 
-  it("arms on first paint and starts only once the frame is half visible", async () => {
+  it("arms on first paint and starts once the frame is 20% visible (F-QA-E3C-01 ruling)", async () => {
     const world = motionWorld()
     await renderLanding()
     expect(frame().dataset.motion).toBe("armed")
-    world.showFrame(0.3)
+    world.showFrame(0.1)
     expect(sceneAnimations(world.animations)).toHaveLength(0)
-    world.showFrame(0.6)
+    // 1280x800: 36% of the frame is in view at load.
+    world.showFrame(0.2)
     expect(frame().dataset.motion).toBe("playing")
     const groups = new Set(sceneAnimations(world.animations).map((a) => a.element.getAttribute("data-a")))
     expect(groups).toEqual(new Set(["posting", "elig-label", "rule", "rule-badge", "match-badge", "match-line", "fact", "arrow", "line-label", "chunk", "status-row", "status-prev", "status-next", "evidence", "mail"]))
+  })
+
+  it("observes the 0.2 threshold", async () => {
+    motionWorld()
+    const thresholds: (number | number[] | undefined)[] = []
+    const Base = globalThis.IntersectionObserver
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class extends Base {
+        constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+          super(callback, options)
+          thresholds.push(options?.threshold)
+        }
+      }
+    )
+    await renderLanding()
+    expect(thresholds.some((t) => Array.isArray(t) && t.includes(0.2))).toBe(true)
+  })
+
+  it("starts after the frame has been in view for 600 ms, even below 20%", async () => {
+    const world = motionWorld()
+    await renderLanding()
+    world.showFrame(0.1)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(599)
+    })
+    expect(sceneAnimations(world.animations)).toHaveLength(0)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2)
+    })
+    expect(frame().dataset.motion).toBe("playing")
+  })
+
+  it("leaving the viewport resets the 600 ms dwell", async () => {
+    const world = motionWorld()
+    await renderLanding()
+    world.showFrame(0.1)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+    world.showFrame(0)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+    world.showFrame(0.1)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+    expect(sceneAnimations(world.animations)).toHaveLength(0)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+    expect(frame().dataset.motion).toBe("playing")
   })
 
   it("animates only transform and opacity, with backwards fill", async () => {
