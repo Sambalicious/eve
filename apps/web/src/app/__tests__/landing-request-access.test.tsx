@@ -509,6 +509,32 @@ describe("request access dialog (request-access.feature, client scenarios)", () 
     expect(api.bodies).toHaveLength(3)
   })
 
+  it.each([
+    ["Try again", "network then rate_ip", ["network", "rate_ip"], c.rateIp],
+    ["Send request", "network then network", ["network", "network"], c.network],
+  ] as const)(
+    "a retry via %s that fails after the old toast's dismissal lands still shows the new toast (F-QA-E3C-02, %s)",
+    async (via, _label, replies, text) => {
+      // 120 ms lets Sonner deliver the dismissal (rAF) and start the removal before the new failure.
+      useApi({ replies: [...replies], delayMs: 120 })
+      const { user } = await setup()
+      await openDialog(user)
+      await user.type(email(), "ada@example.com")
+      await user.click(send())
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200)
+      })
+      const first = await toastWith(c.network)
+      if (via === "Try again") await user.click(within(first).getByRole("button", { name: "Try again" }))
+      else await user.click(send())
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000)
+      })
+      await toastWith(text)
+      expect(api.bodies).toHaveLength(2)
+    }
+  )
+
   it("pressing Send again dismisses the open toast while the request is pending", async () => {
     useApi({ replies: ["network", "accept"], delayMs: 2000 })
     const { user } = await setup()

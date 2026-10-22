@@ -24,7 +24,7 @@ export interface RequestAccessFormProps {
   openedAt: number
   /** Puts text in the dialog's polite status region (success only, design-spec r3). */
   onAnnounce: (text: string) => void
-  /** The dialog's own toaster; send failures render there as one toast (`${toasterId}-send`). */
+  /** The dialog's own toaster; send failures render there one at a time (`${toasterId}-send-N`). */
   toasterId: string
 }
 
@@ -40,7 +40,15 @@ export function RequestAccessForm({ openedAt, onAnnounce, toasterId }: RequestAc
   const [email, setEmail] = useState("")
   const [note, setNote] = useState("")
   const [errors, setErrors] = useState<FieldErrors>({})
-  const sendToastId = `${toasterId}-send`
+  // A fresh id per failure (F-QA-E3C-02): Sonner 2.0.8 removes a toast re-created
+  // under an id whose dismissal it is still delivering, so reusing one id can
+  // leave the retry's failure with no toast. One toast at a time still holds:
+  // the previous one is dismissed before each send.
+  const sendToast = useRef<{ n: number; id: string | null }>({ n: 0, id: null })
+  const dismissSendToast = () => {
+    if (sendToast.current.id !== null) toast.dismiss(sendToast.current.id)
+    sendToast.current.id = null
+  }
   const [pending, setPending] = useState(false)
   const [done, setDone] = useState(false)
   const inFlight = useRef(false)
@@ -79,7 +87,7 @@ export function RequestAccessForm({ openedAt, onAnnounce, toasterId }: RequestAc
     const checked = validateForm(email, note)
     if (!checked.ok) {
       setErrors(checked.errors)
-      toast.dismiss(sendToastId)
+      dismissSendToast()
       focusField(checked.first)
       return
     }
@@ -87,7 +95,7 @@ export function RequestAccessForm({ openedAt, onAnnounce, toasterId }: RequestAc
     setPending(true)
     setErrors({})
     // A new send removes the open send toast, so two never stack for one form.
-    toast.dismiss(sendToastId)
+    dismissSendToast()
     try {
       await send({ email: checked.email, note: checked.note, honeypot: honeypotRef.current?.value ?? "" }, { refreshProof })
       if (!mounted.current) return
@@ -110,8 +118,11 @@ export function RequestAccessForm({ openedAt, onAnnounce, toasterId }: RequestAc
   }
 
   function showSendToast(kind: SendPanel, offline: boolean) {
+    dismissSendToast()
+    const id = `${toasterId}-send-${++sendToast.current.n}`
+    sendToast.current.id = id
     const options = {
-      id: sendToastId,
+      id,
       toasterId,
       duration: Infinity,
       // Focus closing the toast lands on Send request (r3 Announcements and focus).

@@ -85,8 +85,7 @@ export function RequestAccess() {
           load()
         } else {
           // F9: a toast never outlives the form it is about.
-          toast.dismiss(REQUEST_TOAST_IDS.send)
-          toast.dismiss(REQUEST_TOAST_IDS.load)
+          toast.dismissToaster(REQUEST_TOASTER)
         }
       }}
       onOpenChangeComplete={(isOpen) => {

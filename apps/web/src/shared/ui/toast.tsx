@@ -145,6 +145,10 @@ export const toast = {
     }
     sonner.dismiss(id)
   },
+  /** Dismisses every toast shown in one dialog toaster (ids may differ per toast). */
+  dismissToaster: (toasterId: string) => {
+    for (const [id, entry] of [...entries]) if (entry.toasterId === toasterId) toast.dismiss(id)
+  },
 }
 
 type EveToastProps = {
