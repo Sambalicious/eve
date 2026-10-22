@@ -21,8 +21,6 @@ const RAW_DATABASE_ALLOWED = [
 ]
 
 const LEGACY_RAW_DATABASE = [
-  "src/spend/controls.service.ts",
-  "src/spend/spend-ledger.ts",
   "src/submission/sample.repository.ts",
   "src/submission/submission.repository.ts",
 ]
