@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { foldForKeywords } from "./rule-result.js"
-import { type RoleFamily, classifyRoleFamily, rankPostings } from "./ranking.js"
+import { type RoleFamily, TIER, classifyRoleFamily, rankPostings } from "./ranking.js"
 
 /**
  * The pre-slice-8 classifier, frozen verbatim from main 49d8a53
@@ -169,5 +169,15 @@ describe("slice 8 role families (role-family-classification.feature)", () => {
       { id: "umbrella", family: "mobile", coverage: 0.7, discoveredAt: new Date("2026-10-01T08:00:00Z"), fromEmployerBoard: true },
     ])
     expect(order).toEqual(["acme", "hooli", "initech", "globex", "umbrella"])
+  })
+})
+
+describe("slice 8d housekeeping (RF-35, 8d.20)", () => {
+  it("the tier table is unchanged and the unused tier helper is gone", async () => {
+    expect(TIER).toEqual({
+      senior_frontend: 0, technical_lead: 0, fullstack: 1, product_engineering: 1,
+      backend: 2, mobile: 2, devops_platform: 2, people_management: 2, other: 2,
+    })
+    expect(Object.keys(await import("./ranking.js")).sort()).toEqual(["TIER", "classifyRoleFamily", "rankPostings"])
   })
 })

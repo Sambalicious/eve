@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto"
 
-import type { INestApplication } from "@nestjs/common"
-import { type JobPostingsResponse, jobPostingSummarySchema, jobPostingsResponseSchema } from "@eve/contracts"
+import { type INestApplication, Logger } from "@nestjs/common"
+import { type JobPostingsResponse, jobPostingSummarySchema, jobPostingsResponseSchema, keywordFoldsToEmpty } from "@eve/contracts"
 import { sql } from "kysely"
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { reclassifyOtherPostings } from "../src/db/migrations/0011-postings-paging-filter.js"
 import { DiscoveryRepository } from "../src/discovery/discovery.repository.js"
+import { PostingCursorCodec } from "../src/discovery/posting-cursor.js"
 import { type RoleFamily, rankPostings } from "../src/discovery/rules/ranking.js"
 import { foldForKeywords } from "../src/discovery/rules/rule-result.js"
 import { EMPTY_STRUCTURED } from "../src/discovery/sources/discovered-posting.js"
@@ -949,5 +950,176 @@ describe("reclassification of stored postings (8M) and new postings (8R)", () =>
     })
     const row = await database.db.selectFrom("job_posting").select("title_folded").where("id", "=", stored.id).executeTakeFirstOrThrow()
     expect(row.title_folded).toBe("developpeur frontend")
+  })
+})
+
+/**
+ * Slice 8d over HTTP (postings-paging-and-filter.feature PF-66 to PF-74). The
+ * test builds MAC-valid cursors with the api's own key: DiscoveryService keys
+ * the codec with the Google client secret, which the test app sets to
+ * TEST_CLIENT_SECRET.
+ */
+describe("slice 8d: out-of-range cursor timestamps (8d.7, 8d.8)", () => {
+  const codec = new PostingCursorCodec(TEST_CLIENT_SECRET)
+  const cursorFor = (tab: "ranked" | "all" | "skipped", micros: string) =>
+    codec.encode(
+      { tab, families: [], foldedKeyword: null },
+      tab === "ranked"
+        ? { kind: "ranked", tier: 0, covered: 0, total: 0, fromEmployerBoard: false, discoveredUs: micros, id: "00000000-0000-4000-8000-000000000000" }
+        : { kind: "newest", discoveredUs: micros, id: "00000000-0000-4000-8000-000000000000" }
+    )
+  const seedForty = async () => {
+    for (let index = 0; index < 40; index++) await seed({ status: "ranked" })
+    for (let index = 0; index < 20; index++) await seed({ status: "skipped" })
+  }
+
+  it.each([
+    ["ranked", "9223372036854775807"],
+    ["ranked", "9999999999999999999"],
+    ["ranked", "-9223372036854775808"],
+    ["ranked", "253402300800000000"],
+    ["ranked", "-62135596800000001"],
+    ["all", "9223372036854775807"],
+    ["all", "9999999999999999999"],
+    ["skipped", "-9223372036854775808"],
+    ["all", "253402300800000000"],
+    ["skipped", "-62135596800000001"],
+  ] as const)("PF-66: tab %s with micros %s is 400, never 500, and runs no page query", async (tab, micros) => {
+    await seedForty()
+    const repository = app.get(DiscoveryRepository)
+    const readPage = vi.spyOn(repository, "readPage")
+    try {
+      const response = await candidate.get(`/v1/job-postings?tab=${tab}&cursor=${encodeURIComponent(cursorFor(tab, micros))}`)
+      expect(response.status).toBe(400)
+      expect(response.body).toEqual({ error: { code: "bad_request", message: "The request is not valid." } })
+      expect(readPage).not.toHaveBeenCalled()
+    } finally {
+      readPage.mockRestore()
+    }
+  })
+
+  it.each([
+    ["ranked", "abc"],
+    ["ranked", "1.5"],
+    ["ranked", "1e5"],
+    ["ranked", "-"],
+    ["ranked", "--1"],
+    ["ranked", "12 34"],
+    ["all", "abc"],
+    ["all", "1.5"],
+    ["skipped", "1e5"],
+    ["all", "-"],
+    ["skipped", "--1"],
+    ["all", "12 34"],
+  ] as const)("PF-66 r2 (CR8D-01): tab %s with non-numeric micros %j is 400, runs no page query, and logs nothing about it", async (tab, micros) => {
+    await seedForty()
+    const repository = app.get(DiscoveryRepository)
+    const readPage = vi.spyOn(repository, "readPage")
+    const logged: string[] = []
+    const capture = (...args: unknown[]) => {
+      logged.push(args.map(String).join(" "))
+    }
+    const spies = (["log", "error", "warn", "debug", "verbose"] as const).map((level) => vi.spyOn(Logger.prototype, level).mockImplementation(capture))
+    try {
+      const response = await candidate.get(`/v1/job-postings?tab=${tab}&cursor=${encodeURIComponent(cursorFor(tab, micros))}`)
+      expect(response.status).toBe(400)
+      expect(response.body).toEqual({ error: { code: "bad_request", message: "The request is not valid." } })
+      expect(readPage).not.toHaveBeenCalled()
+      // The only line a 400 logs is the debug "Client error 400: bad_request"; nothing quotes the value or a BigInt failure.
+      expect(logged.filter((line) => line !== "Client error 400: bad_request")).toEqual([])
+    } finally {
+      readPage.mockRestore()
+      for (const spy of spies) spy.mockRestore()
+    }
+  })
+
+  it.each([
+    ["ranked", "253402300799999999", 40],
+    ["ranked", "253402300799999998", 40],
+    ["ranked", "-62135596800000000", 40],
+    ["ranked", "-62135596799999999", 40],
+    ["all", "253402300799999999", 60],
+    ["all", "253402300799999998", 60],
+    ["skipped", "-62135596800000000", 20],
+    ["skipped", "-62135596799999999", 20],
+  ] as const)("PF-67: tab %s with micros %s succeeds with totalCount %i", async (tab, micros, total) => {
+    await seedForty()
+    const page = await list(`tab=${tab}&cursor=${encodeURIComponent(cursorFor(tab, micros))}`)
+    expect(page.totalCount).toBe(total)
+  })
+
+  it("PF-68: one out-of-range cursor over HTTP gets 400 and the api keeps serving", async () => {
+    for (let index = 0; index < 30; index++) await seed({ status: "ranked" })
+    await list(`tab=ranked&cursor=${encodeURIComponent(cursorFor("ranked", "9223372036854775807"))}`, 400)
+    expect((await list("tab=ranked")).postings).toHaveLength(25)
+  })
+})
+
+describe("slice 8d: a keyword of only invisible characters is no keyword (8d.13, 8d.14)", () => {
+  const seedFour = async () => {
+    await seed({ title: "Senior React Engineer", status: "ranked" })
+    await seed({ title: "Kotlin Developer", status: "ranked" })
+    await seed({ title: null, status: "ranked" })
+    await seed({ title: "Sales Engineer", status: "skipped" })
+  }
+
+  it.each([
+    ["ranked", "%E2%80%8B"],
+    ["ranked", "%C2%AD"],
+    ["ranked", "%E2%81%A0%E2%80%8B"],
+    ["ranked", "%CC%81"],
+    ["all", "%E2%80%8B"],
+    ["all", "%CC%81"],
+  ])("PF-69: tab %s keyword=%s equals the list without a keyword, untitled included", async (tab, encoded) => {
+    await seedFour()
+    const without = await list(`tab=${tab}`)
+    const withKeyword = await list(`tab=${tab}&keyword=${encoded}`)
+    expect(withKeyword).toEqual(without)
+    expect(withKeyword.postings.some((posting) => posting.title === null)).toBe(true)
+  })
+
+  it.each([
+    "%C2%AD", "%CD%8F", "%E1%A0%8E", "%E2%80%8B%E2%80%8C%E2%80%8D%E2%80%8E%E2%80%8F", "%E2%80%AA%E2%80%AB%E2%80%AC%E2%80%AD%E2%80%AE",
+    "%E2%81%A0%E2%81%A1%E2%81%A2%E2%81%A3%E2%81%A4", "%EF%BB%BF", "%EF%B8%8F", "%CC%81", "%20%20%E2%80%8B%20%20",
+  ])("PF-70: keyword=%s returns all 4 postings", async (encoded) => {
+    await seed({ title: "Senior React Engineer" })
+    await seed({ title: "Kotlin Developer" })
+    await seed({ title: "Flutter Developer" })
+    await seed({ title: null })
+    const page = await list(`tab=ranked&keyword=${encoded}`)
+    expect(page.postings).toHaveLength(4)
+    expect(page.totalCount).toBe(4)
+  })
+
+  it.each(["%E2%80%8B%00", "%01%C2%AD", "%7F%CC%81"])("PF-71: keyword=%s with a control character is 400", async (encoded) => {
+    await list(`tab=ranked&keyword=${encoded}`, 400)
+  })
+
+  it("PF-72: a visible letter among invisible characters is still a keyword", async () => {
+    await seed({ title: "Senior React Engineer" })
+    await seed({ title: "Kotlin Developer" })
+    const page = await list("tab=ranked&keyword=%E2%80%8Bk%C2%AD")
+    expect(page.postings.map((posting) => posting.title)).toEqual(["Kotlin Developer"])
+    expect(page.totalCount).toBe(1)
+  })
+
+  it.each([
+    ["", "&keyword=%E2%80%8B"],
+    ["&keyword=%E2%80%8B", ""],
+    ["&keyword=%C2%AD", "&keyword=%CC%81"],
+  ])("PF-73: a cursor issued with %j is accepted with %j", async (first, second) => {
+    for (let index = 0; index < 40; index++) await seed({ status: "ranked", covered: 100 - index, total: 100 })
+    const reference = ids(await follow("tab=ranked&limit=100"))
+    const page = await list(`tab=ranked&limit=25${first}`)
+    const next = await list(`tab=ranked&limit=25${second}&cursor=${encodeURIComponent(page.nextCursor!)}`)
+    expect(next.postings.map((posting) => posting.id)).toEqual(reference.slice(25, 40))
+  })
+
+  it("PF-74: the API schema uses the shared contracts rule (keywordFoldsToEmpty)", async () => {
+    await seedFour()
+    for (const keyword of ["\u200b", "\u00ad", "\u2060\u200b", "\u0301", "\ufeff", "\ufe0f", "  \u200b  "]) {
+      expect(keywordFoldsToEmpty(keyword)).toBe(true)
+      expect((await list(`tab=all&keyword=${encodeURIComponent(keyword)}`)).totalCount).toBe(4)
+    }
   })
 })

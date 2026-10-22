@@ -117,9 +117,10 @@ export function PostingsPage() {
 }
 
 /** `postings.waitingNotice.*`. Ignores the filter, and its link drops it: waiting postings have no role family (8W.13). */
+/** C-LINK-11. A calm, persistent fact: a polite status, not an alert (design r3, 8d.24). */
 function WaitingNotice({ count }: { count: number }) {
   return (
-    <Alert>
+    <Alert role="status">
       <Clock aria-hidden="true" />
       <AlertTitle className="font-normal">
         {postingsCopy.waitingNotice.text(count)}{" "}
