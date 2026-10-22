@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { http, HttpResponse, type JsonBodyType } from "msw"
 import { describe, expect, it } from "vitest"
 import { CANDIDATE_CONTACT_PATH, JOB_CRITERIA_PATH, WORK_AUTHORIZATION_PATH } from "@eve/contracts"
@@ -101,6 +101,9 @@ describe("Settings Save buttons keep focus while saving (decision O4)", () => {
     const field = section.field(region)
     field.focus()
     await user.keyboard("{Enter}")
+
+    // Any other submission path (a direct submit event) is ignored too.
+    fireEvent.submit(field.closest("form")!)
 
     expect(held.count).toBe(1)
     held.release()
