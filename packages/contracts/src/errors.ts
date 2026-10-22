@@ -49,6 +49,8 @@ export const apiErrorCodeSchema = z.enum([
   "posting_declined",
   // v1.9.0: SEC-507 / F-QA5B-01
   "gate_passed",
+  // v1.14.0: SEC-006 (EPIC-0004), sent with a Retry-After header
+  "too_many_requests",
 ])
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>
 
