@@ -119,7 +119,7 @@ function isClosing(el: HTMLElement) {
 }
 
 /**
- * Longer than the toast's 500ms exit transition (toast.tsx) plus a frame. A
+ * Longer than the toast's 150ms exit transition (toast.tsx) plus a frame. A
  * negative "does not close" assertion is only meaningful after this window.
  */
 const DISMISS_WINDOW_MS = 700
@@ -219,19 +219,44 @@ function expandTransitionShorthand(cssText: string) {
   })
 }
 
-/** Transition properties and the longest duration in ms, from the computed style. */
+/**
+ * Transition properties, per-layer durations in ms and the longest one, from the
+ * computed style. A duration list shorter than the property list repeats to
+ * cover every property (CSS Transitions §2), so `durations` has one entry per
+ * layer in declared order.
+ */
 function computedTransition(el: HTMLElement) {
   const style = getComputedStyle(el)
   const properties = style.transitionProperty.split(",").map((p) => p.trim())
-  const durations = style.transitionDuration
+  const declared = style.transitionDuration
     .split(",")
     .map((d) => d.trim())
     .map((d) => (d.endsWith("ms") ? parseFloat(d) : parseFloat(d) * 1000))
+  const durations = properties.map((_, i) => declared[i % declared.length])
   return {
     properties,
+    durations,
     maxMs: Math.max(...durations),
     enterDistance: style.getPropertyValue("--enter-distance").trim(),
   }
+}
+
+/**
+ * A detached copy of the toast with exit attributes set. Base UI removes the real
+ * toast after its exit and jsdom never fires `transitionend` (design-spec.r2).
+ */
+function exitingClone(el: HTMLElement, attributes: string[]) {
+  const clone = el.cloneNode(true) as HTMLElement
+  clone.setAttribute("data-test-clone", "")
+  for (const name of attributes) clone.setAttribute(name, "")
+  document.body.append(clone)
+  return clone
+}
+
+/** jsdom keeps Tailwind v4's `opacity: 0%` as written; a browser computes the number `0`. */
+function computedOpacity(el: HTMLElement) {
+  const value = getComputedStyle(el).opacity.trim()
+  return value.endsWith("%") ? parseFloat(value) / 100 : parseFloat(value)
 }
 
 describe("Toast placement at 375px (below 768px), Save in the lower half", () => {
@@ -472,7 +497,93 @@ describe.each([
     const t = computedTransition(toastEl)
     expect(t.properties).toContain("transform")
     expect(t.maxMs).toBeGreaterThan(150)
+    expect(t.maxMs).toBeLessThanOrEqual(220)
     expect(t.enterDistance).not.toBe("0px")
+  })
+})
+
+/** EPIC-F2 design-spec.r2.md, "Acceptance checks" > "Unit tests". */
+const DESIGN_EASE = "cubic-bezier(0.25,1,0.5,1)"
+
+describe.each([
+  { width: 375, saveY: 796, position: "top" },
+  { width: 375, saveY: 88, position: "bottom" },
+  { width: 1280, saveY: 88, position: "bottom" },
+])("Toast motion timing at $width px, $position toast (r2)", ({ width, saveY, position }) => {
+  afterEach(() => {
+    document.head.querySelectorAll("style").forEach((s) => s.remove())
+    document.body.querySelectorAll("[data-test-clone]").forEach((c) => c.remove())
+  })
+
+  async function shownToast(reducedMotion: boolean) {
+    mockMatchMedia({ width, reducedMotion })
+    renderToaster()
+    placeButton("Save changes", saveY)
+    const { toastEl } = await showSaved()
+    expect(toastEl).toHaveAttribute("data-position", position)
+    await applyTailwind(toastEl)
+    return toastEl
+  }
+
+  function content(toastEl: HTMLElement) {
+    const el = toastEl.querySelector<HTMLElement>('[data-slot="toast-content"]')
+    if (!el) throw new Error("toast content not found")
+    return el
+  }
+
+  it("resting, motion allowed: transform 200, opacity 200, height 150, on the DESIGN.md curve", async () => {
+    const toastEl = await shownToast(false)
+    const t = computedTransition(toastEl)
+    expect(t.properties).toEqual(["transform", "opacity", "height"])
+    expect(t.durations).toEqual([200, 200, 150])
+    expect(t.maxMs).toBeGreaterThan(150)
+    expect(t.maxMs).toBeLessThanOrEqual(220)
+    expect(toastEl.className).toContain(DESIGN_EASE)
+    expect(toastEl.className).not.toContain("cubic-bezier(0.22,1,0.36,1)")
+    expect(toastEl.className).not.toContain("500ms")
+    expect(t.enterDistance).toBe("150%")
+  })
+
+  it("exiting, motion allowed: every layer takes 150ms", async () => {
+    const toastEl = await shownToast(false)
+    const t = computedTransition(exitingClone(toastEl, ["data-ending-style"]))
+    expect(t.properties).toEqual(["transform", "opacity", "height"])
+    expect(t.durations).toEqual([150, 150, 150])
+  })
+
+  it("reduced motion, resting and exiting: opacity only, exactly 150ms, no slide", async () => {
+    const toastEl = await shownToast(true)
+    for (const el of [toastEl, exitingClone(toastEl, ["data-ending-style"])]) {
+      const t = computedTransition(el)
+      expect(t.properties).toEqual(["opacity"])
+      expect(t.durations).toEqual([150])
+      expect(t.enterDistance).toBe("0px")
+    }
+  })
+
+  it.each([false, true])("orphaned (reduced motion %s): opacity 150ms, transform none, opacity 0", async (reducedMotion) => {
+    const toastEl = await shownToast(reducedMotion)
+    const orphan = exitingClone(toastEl, ["data-ending-style", "data-orphaned"])
+    const t = computedTransition(orphan)
+    expect(t.properties).toEqual(["opacity"])
+    expect(t.durations).toEqual([150])
+    expect(getComputedStyle(orphan).transform).toBe("none")
+    expect(computedOpacity(orphan)).toBe(0)
+  })
+
+  it("content fade: opacity 200ms, 150ms with reduced motion", async () => {
+    const allowed = content(await shownToast(false))
+    await applyTailwind(allowed)
+    expect(computedTransition(allowed).properties).toEqual(["opacity"])
+    expect(computedTransition(allowed).durations).toEqual([200])
+    expect(allowed.className).toContain(DESIGN_EASE)
+  })
+
+  it("content fade with reduced motion: opacity 150ms", async () => {
+    const reduced = content(await shownToast(true))
+    await applyTailwind(reduced)
+    expect(computedTransition(reduced).properties).toEqual(["opacity"])
+    expect(computedTransition(reduced).durations).toEqual([150])
   })
 })
 

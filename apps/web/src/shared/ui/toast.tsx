@@ -63,9 +63,11 @@ function Toast({ className, ...props }: ToastPrimitive.Root.Props) {
         "data-[position=top]:top-0 data-[position=top]:bottom-auto data-[position=top]:origin-top",
         "[--stack-sign:-1] [--enter-sign:1] [--enter-distance:150%] data-[position=top]:[--stack-sign:1] data-[position=top]:[--enter-sign:-1]",
         "[--gap:0.75rem] [--height:var(--toast-frontmost-height,var(--toast-height))] [--offset-y:calc(var(--stack-sign)*(var(--toast-offset-y)+var(--toast-index)*var(--gap))+var(--toast-swipe-movement-y))] [--peek:0.75rem] [--scale:calc(max(0,1-(var(--toast-index)*0.1)))] [--shrink:calc(1-var(--scale))]",
-        "h-(--height) [transform:translateX(var(--toast-swipe-movement-x))_translateY(calc(var(--toast-swipe-movement-y)+var(--stack-sign)*(var(--toast-index)*var(--peek)+var(--shrink)*var(--height))))_scale(var(--scale))] [transition:transform_500ms_cubic-bezier(0.22,1,0.36,1),opacity_500ms,height_150ms]",
+        "h-(--height) [transform:translateX(var(--toast-swipe-movement-x))_translateY(calc(var(--toast-swipe-movement-y)+var(--stack-sign)*(var(--toast-index)*var(--peek)+var(--shrink)*var(--height))))_scale(var(--scale))] [transition:transform_200ms_cubic-bezier(0.25,1,0.5,1),opacity_200ms_cubic-bezier(0.25,1,0.5,1),height_150ms_cubic-bezier(0.25,1,0.5,1)]",
+        // DESIGN.md motion: enter and reflow 200ms, every exit 150ms (design-spec.r2).
+        "data-ending-style:[transition-duration:150ms]",
         // Reduced motion: opacity only. --enter-distance 0 removes every slide; swipe still follows the finger.
-        "motion-reduce:transition-opacity motion-reduce:duration-150 motion-reduce:[--enter-distance:0px] motion-reduce:data-starting-style:opacity-0 motion-reduce:data-ending-style:opacity-0",
+        "motion-reduce:transition-opacity motion-reduce:duration-150 motion-reduce:ease-[cubic-bezier(0.25,1,0.5,1)] motion-reduce:[--enter-distance:0px] motion-reduce:data-starting-style:opacity-0 motion-reduce:data-ending-style:opacity-0",
         "after:absolute after:top-full after:left-0 after:h-[calc(var(--gap)+1px)] after:w-full after:content-[''] data-[position=top]:after:top-auto data-[position=top]:after:bottom-full",
         "data-expanded:h-(--toast-height) data-expanded:[transform:translateX(var(--toast-swipe-movement-x))_translateY(var(--offset-y))]",
         "data-limited:opacity-0 data-starting-style:[transform:translateY(calc(var(--enter-sign)*var(--enter-distance)))]",
@@ -90,7 +92,7 @@ function ToastContent({ className, ...props }: ToastPrimitive.Content.Props) {
     <ToastPrimitive.Content
       data-slot="toast-content"
       className={cn(
-        "flex h-full items-center gap-3 overflow-hidden p-4 transition-opacity duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] data-behind:opacity-0 data-expanded:opacity-100",
+        "flex h-full items-center gap-3 overflow-hidden p-4 transition-opacity duration-200 ease-[cubic-bezier(0.25,1,0.5,1)] motion-reduce:duration-150 data-behind:opacity-0 data-expanded:opacity-100",
         className
       )}
       {...props}
@@ -269,7 +271,7 @@ function ToastList() {
       toast={item}
       data-position={position}
       data-orphaned={item.transitionStatus === "ending" && position !== viewportPosition ? "" : undefined}
-      className="data-orphaned:[transform:none]! data-orphaned:opacity-0! data-orphaned:[transition:opacity_150ms]!"
+      className="data-orphaned:[transform:none]! data-orphaned:opacity-0! data-orphaned:[transition:opacity_150ms_cubic-bezier(0.25,1,0.5,1)]!"
       swipeDirection={SWIPE_BY_POSITION[position]}
     >
       <ToastContent>
