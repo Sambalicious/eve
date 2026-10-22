@@ -11,17 +11,12 @@ export type RuleOutcome = Readonly<{
   quote: string | null
 }>
 
-/** Lower-cased, accents folded, whitespace collapsed, dotted initialisms undotted ("U.S." to "us"): the form keyword floors match against. */
-export function foldForKeywords(text: string): string {
-  return text
-    .replace(/\b(?:[A-Za-z]\.){2,}/g, (abbreviation) => abbreviation.replace(/\./g, ""))
-    .replace(/\p{Default_Ignorable_Code_Point}/gu, "")
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .replace(/[\u2010-\u2015\u2212]/g, "-")
-    .replace(/\s+/g, " ")
-    .toLowerCase()
-}
+/**
+ * Lower-cased, accents folded, whitespace collapsed, dotted initialisms undotted ("U.S." to "us"): the form keyword
+ * floors match against. Slice 8d: the one definition is in `@eve/contracts` (shared with the web). Its backfill rule
+ * applies here too: any change to the fold ships a migration that recomputes `job_posting.title_folded` (8d.19).
+ */
+export { foldForKeywords } from "@eve/contracts"
 
 /** The sentence (or line) of `text` that contains the match at `index`, trimmed. */
 export function sentenceAround(text: string, index: number, length: number): string {
