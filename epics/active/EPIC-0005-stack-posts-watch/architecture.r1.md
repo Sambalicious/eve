@@ -4,7 +4,7 @@ Inputs: `prd.md`, `prd.r1.md` (read only; another worker edits it), `design-spec
 
 This document resolves the Designer's `BLOCKER[architect]` (see "Error codes" and "API sketch"). The Backend Engineer owns the final contract. Names here are binding where marked **binding**. Everything else is a sketch.
 
-r1 (run epic-0005-f): see "Revision r1 (follow-ups)" at the end. It decides internal read errors (item 2), the label and basis character rules (item 4) and the matching approach (item 1), and lists the v1.15.1 contract change.
+r1 (run epic-0005-f): see "Revision r1 (follow-ups)" at the end. It decides internal read errors (item 2), the label and basis character rules (item 4) and the matching approach (item 1), and lists the v1.15.1 contract change. r2 (repair wave 2): see "Revision r2" at the end; it closes the daily-summary race F-QA-E5F-01.
 
 ### Core technical problem
 
@@ -501,3 +501,36 @@ Patch release over v1.14.0, for the Backend Engineer's `api-contract.md` changel
 - `label` and `verificationBasis` lengths are counted in code points after trimming, and control characters are refused as above. A value the old schema refused with a 500 now gets a 400 field error.
 - New shared helpers `codePointLength` and `hasDisallowedControlCharacters` in `packages/contracts`.
 - No route, status, error code, response shape or migration changes. Item 2 and item 1 change no contract.
+
+### Revision r2 (repair wave 2, F-QA-E5F-01)
+
+**Problem.** A write (scheduled read or registration) stamps `first_seen_at` with the app clock before its transaction commits. A summary that claims after the stamp but reads before the commit cannot see the row, and the next summary's window starts at that claim, past the stamp. The post is in neither email, which breaks daily-summary.feature @ac-8.2.
+
+**Options weighed.**
+
+| Option | Race-free? | Schema change | Verdict |
+|---|---|---|---|
+| A. Stamp `clock_timestamp()` as the last statement before commit | No. Commit is not atomic with the statement, so a claim can still land between the stamp and the commit. Also drops the injected clock that tests and D-E5-3 boundaries rely on. | None | Rejected |
+| B. Commit-ordered high-water mark (sequence, `xmin`, `pg_snapshot_xmin`) as the window bound | Yes, if done right. It needs a new column on `stack_post` and on `notification_outbox`, and snapshot arithmetic that is hard to review. | Migration | Rejected: more than needed |
+| C. `summarised_by` marker: the summary takes every post not yet summarised | Yes. But a failed send must undo its marks, the first summary's 24 h rule (D-E5-3) needs a separate time bound, and retention interacts with unmarked rows. | Migration | Rejected: changes D-E5-3 semantics |
+| **D. Advisory lock plus re-stamp past the latest claim** | Yes (argument below) | **None** | **Chosen** |
+
+**Design (binding).** One transaction-scoped advisory lock, `SUMMARY_WINDOW_LOCK_KEY` (`stack-posts.repository.ts`).
+
+- Every transaction that inserts posts ends with two statements, run only when it inserted rows. First, `pg_advisory_xact_lock_shared(key)`. Then `update stack_post set first_seen_at = greatest(first_seen_at, max(daily_summary claimed_at) + 1 ms)` for the rows it inserted.
+- The summary reads its count and its rows in one transaction that first takes `pg_advisory_xact_lock(key)` exclusively.
+
+**Why exactly one summary.** Let S be a summary claimed at C, and W a write whose final stamp is F.
+
+- If W takes the shared lock before S's read: S waits for W's commit and sees the row. W's `max(claimed_at)` either saw C (then F > C, so S excludes the row and the next summary, whose window starts at C, lists it) or did not (then F is W's own stamp, and the row falls in S's window or the next by its time; the windows meet exactly).
+- If W takes the shared lock after S's read: S's claim committed before S's read. W's update runs in a later statement snapshot under READ COMMITTED, so it sees C and sets F > C. S could not see the row; the next summary's window (C, C2] or a later one lists it.
+- In no case is F ≤ C while S cannot see the row. That case is the old defect.
+
+**Scope and limits.**
+
+- The windows, `lower`/`upper`, the first summary's 24 h rule (D-E5-3) and the sent/failed rules are unchanged. A failed summary still moves no `lower`. A post raised past a failed claim falls in the retry's or the next summary's window, because both claim later.
+- Writes wait at most for one summary's two short `stack_post` queries. A summary waits at most for the in-flight writes' last statement and commit. Both stay bounded by the existing per-process statement timeouts.
+- "Found" times on the page can move forward by the gap between a write's stamp and a concurrent claim, normally milliseconds. Raising the time never hides a post from the page or from retention.
+- No migration, contract or route change. Contract version stays v1.15.1.
+
+**Tests.** `stack-posts-races.int-spec.ts` @ac-8.2 "first seen before this summary's claim but committed after it rendered" was `it.fails` (red: `expected +0 to be 1`) and is now a normal `it` (green 3/3). The other two @ac-8.2 cases and `stack-posts-summary.int-spec.ts` guard the unchanged window semantics.

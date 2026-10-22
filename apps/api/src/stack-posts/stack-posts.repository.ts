@@ -42,6 +42,14 @@ export const RETENTION_MAX_POSTS = 2000
 
 type Db = Kysely<Database> | Transaction<Database>
 
+/**
+ * F-QA-E5F-01 (architecture.r1.md "Revision r2"): the advisory lock that orders
+ * a write's final `first_seen_at` against the daily summary's read of posts.
+ * Writers hold it shared from their last statement to commit; the summary holds
+ * it exclusively while it reads. Transaction-scoped, so it can never leak.
+ */
+export const SUMMARY_WINDOW_LOCK_KEY = 72_005_100
+
 /** Data access for the Stack posts module. The only writer of its four tables. */
 @Injectable()
 export class StackPostsRepository {
@@ -111,8 +119,9 @@ export class StackPostsRepository {
         .values({ id: randomUUID(), url, label, created_at: at, last_read_at: at, last_failure_reason: null, last_failed_at: null })
         .returningAll()
         .executeTakeFirstOrThrow()
-      const storedPosts = await insertPosts(trx, posts, row.id, at)
-      return { kind: "stored", feed: toFeedRow(row), storedPosts } as const
+      const inserted = await insertPosts(trx, posts, row.id, at)
+      await settleFirstSeen(trx, inserted)
+      return { kind: "stored", feed: toFeedRow(row), storedPosts: inserted.length } as const
     })
   }
 
@@ -126,9 +135,10 @@ export class StackPostsRepository {
     return this.db.transaction().execute(async (trx) => {
       const feed = await trx.selectFrom("alert_feed").select("id").where("id", "=", feedId).forShare().executeTakeFirst()
       if (!feed) return null
-      const stored = await insertPosts(trx, posts, feedId, at)
+      const inserted = await insertPosts(trx, posts, feedId, at)
       await trx.updateTable("alert_feed").set({ last_read_at: at, last_failure_reason: null, last_failed_at: null }).where("id", "=", feedId).execute()
-      return stored
+      await settleFirstSeen(trx, inserted)
+      return inserted.length
     })
   }
 
@@ -232,10 +242,13 @@ function toFeedRow(row: Database["alert_feed"]): FeedRow {
   }
 }
 
-/** `on conflict (canonical_url) do nothing` keeps the first source and the original matches (AC 5.3, 5.6). */
-async function insertPosts(trx: Transaction<Database>, posts: readonly CandidateStackPost[], feedId: string, at: Date): Promise<number> {
-  if (posts.length === 0) return 0
-  const result = await trx
+/**
+ * `on conflict (canonical_url) do nothing` keeps the first source and the original matches (AC 5.3, 5.6).
+ * Returns the ids of the rows this call inserted.
+ */
+async function insertPosts(trx: Transaction<Database>, posts: readonly CandidateStackPost[], feedId: string, at: Date): Promise<string[]> {
+  if (posts.length === 0) return []
+  const rows = await trx
     .insertInto("stack_post")
     .values(
       posts.map((post) => ({
@@ -251,6 +264,36 @@ async function insertPosts(trx: Transaction<Database>, posts: readonly Candidate
       }))
     )
     .onConflict((oc) => oc.column("canonical_url").doNothing())
-    .executeTakeFirst()
-  return Number(result.numInsertedOrUpdatedRows ?? 0n)
+    .returning("id")
+    .execute()
+  return rows.map((row) => row.id)
+}
+
+/**
+ * The last statements of every transaction that stores posts (F-QA-E5F-01,
+ * architecture.r1.md "Revision r2"). A post must be in exactly one daily
+ * summary (AC 8.2), but its time was taken before the transaction commits,
+ * and a summary that claims in between cannot see it yet.
+ *
+ * 1. Take the window lock shared. This waits for a summary that is reading
+ *    posts now, and makes any summary that starts reading later wait for this
+ *    commit. It is its own statement so that step 2's snapshot is taken after
+ *    the lock is held.
+ * 2. Raise `first_seen_at` to just past the latest `daily_summary` claim. A
+ *    summary that claimed before this point either already read (it could not
+ *    see the row, and the post moves to the next window) or reads after this
+ *    commit (it sees the row, outside its window, and the next one lists it).
+ *    A summary that claims after this point waits for the commit and lists it.
+ *
+ * 1 ms, not 1 µs: claim times are read back into a millisecond `Date`.
+ */
+async function settleFirstSeen(trx: Transaction<Database>, ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return
+  await sql`select pg_advisory_xact_lock_shared(${SUMMARY_WINDOW_LOCK_KEY})`.execute(trx)
+  await sql`update stack_post
+    set first_seen_at = greatest(
+      first_seen_at,
+      (select max(claimed_at) from notification_outbox where kind = 'daily_summary') + interval '1 millisecond'
+    )
+    where id = any(${[...ids]}::uuid[])`.execute(trx)
 }
