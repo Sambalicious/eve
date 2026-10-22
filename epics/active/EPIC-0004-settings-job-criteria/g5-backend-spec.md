@@ -29,7 +29,7 @@ Rules:
 
 ## API contract
 
-Contract version `v1.14.0`. Handoff: `api-contract.r3.md` (sha256 `face3efaabcbc789…`). The EPIC-0001 `api-contract.md` error table and changelog gained matching rows.
+Contract version `v1.15.0`. Handoff: `api-contract.r3.md` (sha256 `face3efaabcbc789…`). The EPIC-0001 `api-contract.md` error table and changelog gained matching rows.
 
 **`PUT /v1/candidate-settings/job-criteria`**, a change to its error list only:
 
@@ -108,4 +108,4 @@ Author: g5 Backend Engineer. This is author evidence, not independent QA or code
 
 ## TL;DR
 
-`PUT /v1/candidate-settings/job-criteria` now allows 10 attempts per 60 s per session. The guard is in-process, has no new dependency and is keyed by the hashed session ID. The next attempt gets `429 too_many_requests` with `Retry-After`, and nothing is saved. Contract `v1.14.0`: new error code, documented in EPIC-0001 `api-contract.md` and `api-contract.r3.md`. Contracts, api typecheck, unit, integration and lint all pass. The web shows a 429 as the API message, verbatim. Web typecheck needs a 2-line `contract-handlers.ts` patch, which is provided but not committed because frontend is out of scope.
+`PUT /v1/candidate-settings/job-criteria` now allows 10 attempts per 60 s per session. The guard is in-process, has no new dependency and is keyed by the hashed session ID. The next attempt gets `429 too_many_requests` with `Retry-After`, and nothing is saved. Contract `v1.15.0`: new error code, documented in EPIC-0001 `api-contract.md` and `api-contract.r3.md`. Contracts, api typecheck, unit, integration and lint all pass. The web shows a 429 as the API message, verbatim. Web typecheck needs a 2-line `contract-handlers.ts` patch, which is provided but not committed because frontend is out of scope.

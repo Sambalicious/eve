@@ -15,7 +15,7 @@ function hostFor(reply: ReturnType<typeof fakeReply>): ArgumentsHost {
   return { switchToHttp: () => ({ getResponse: () => reply }) } as unknown as ArgumentsHost
 }
 
-describe("ApiExceptionFilter and too_many_requests (SEC-006, contract v1.14.0)", () => {
+describe("ApiExceptionFilter and too_many_requests (SEC-006, contract v1.15.0)", () => {
   it("sends 429, the envelope with no extra keys, and Retry-After in whole seconds", () => {
     const reply = fakeReply()
     new ApiExceptionFilter().catch(ApiException.tooManyRequests(42), hostFor(reply))

@@ -1,0 +1,63 @@
+import { readFileSync, readdirSync, statSync } from "node:fs"
+import { join } from "node:path"
+
+import { describe, expect, it } from "vitest"
+
+import { VERDICT_TIMEOUTS } from "../discovery/discovery.repository.js"
+import { SAVE_TIMEOUTS } from "../job-criteria/job-criteria.repository.js"
+import { API_STATEMENT_TIMEOUT_MS, WORKER_STATEMENT_TIMEOUT_MS } from "./create-database.js"
+import { transactionTimeouts } from "./transaction-timeouts.js"
+
+/**
+ * QA-G5-2: a lock wait must end with lock_not_available (55P03), which callers
+ * retry or map, never with query_canceled (57014) from statement_timeout. That
+ * holds only while every lock_timeout is strictly shorter than the
+ * statement_timeout in force for the same statement.
+ */
+describe("transaction timeout hierarchy (QA-G5-2)", () => {
+  it.each([
+    ["verdict (DiscoveryRepository.recordEvaluation)", VERDICT_TIMEOUTS],
+    ["save (JobCriteriaRepository.saveAndRedecide)", SAVE_TIMEOUTS],
+  ])("%s: lock_timeout is strictly shorter than its local statement_timeout", (_name, timeouts) => {
+    expect(timeouts.lockTimeoutMs).toBeGreaterThan(0)
+    expect(timeouts.lockTimeoutMs).toBeLessThan(timeouts.statementTimeoutMs)
+  })
+
+  it("keeps architecture.r1.md's values: verdict lock 5 s, save lock 3 s, both statements 10 s", () => {
+    expect(VERDICT_TIMEOUTS).toEqual({ lockTimeoutMs: 5_000, statementTimeoutMs: 10_000 })
+    expect(SAVE_TIMEOUTS).toEqual({ lockTimeoutMs: 3_000, statementTimeoutMs: 10_000 })
+  })
+
+  it("the api pool's 5 s statement_timeout alone would not leave room for the verdict's 5 s lock wait", () => {
+    // Why the transaction sets its own statement_timeout: the evaluator runs in both processes.
+    expect(VERDICT_TIMEOUTS.lockTimeoutMs).toBeGreaterThanOrEqual(API_STATEMENT_TIMEOUT_MS)
+    expect(VERDICT_TIMEOUTS.lockTimeoutMs).toBeLessThan(WORKER_STATEMENT_TIMEOUT_MS)
+  })
+
+  it.each([
+    [5_000, 5_000],
+    [6_000, 5_000],
+    [0, 5_000],
+    [-1, 5_000],
+    [1.5, 5_000],
+  ])("rejects lock %d ms with statement %d ms", (lock, statement) => {
+    expect(() => transactionTimeouts(lock, statement)).toThrow(/lock_timeout/)
+  })
+
+  it("no source file sets lock_timeout except through the transaction-timeouts helper", () => {
+    const root = join(import.meta.dirname, "..")
+    const offenders = sourceFiles(root)
+      .filter((file) => !file.endsWith("transaction-timeouts.ts"))
+      .filter((file) => /\bset\s+(local\s+|session\s+)?lock_timeout|set_config\(\s*'lock_timeout'/i.test(readFileSync(file, "utf8")))
+      .map((file) => file.slice(root.length + 1))
+    expect(offenders).toEqual([])
+  })
+})
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name)
+    if (statSync(path).isDirectory()) return sourceFiles(path)
+    return path.endsWith(".ts") && !path.endsWith(".spec.ts") ? [path] : []
+  })
+}

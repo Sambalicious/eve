@@ -218,7 +218,7 @@ describe("Job criteria: failed saves (AC 1.3, design-spec.r1 J2 step 4)", () => 
     expect(screen.queryByText("Saved.")).not.toBeInTheDocument()
   })
 
-  it("SEC-006 (contract v1.14.0): a 429 too_many_requests shows the API message verbatim and keeps the unsaved input", async () => {
+  it("SEC-006 (contract v1.15.0): a 429 too_many_requests shows the API message verbatim and keeps the unsaved input", async () => {
     const view = await setup("/settings")
     server.use(
       http.put(JOB_CRITERIA_PATH, () =>
@@ -429,6 +429,12 @@ describe("Job criteria: list entries (AC 3.1 to 3.3)", () => {
     ["Go;", "Technologies"],
     ["Python (3)", "Technologies"],
     ["Elixir*", "Technologies"],
+    // O3 (G2 Gherkin r9): allowed symbols only, but nothing left after normalisation
+    [".", "Technologies"],
+    ["-", "Technologies"],
+    [" - ", "Technologies"],
+    ["_", "Technologies"],
+    ["./-", "Technologies"],
   ] as const)("refuses %j in %s with the characters error, keeping the text", async (entry, list) => {
     const view = await setup("/settings")
     await view.addEntry(list, entry)

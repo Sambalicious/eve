@@ -16,6 +16,7 @@ import { NotificationModule } from "./notification/notification.module.js"
 import { ApiExceptionFilter } from "./http/api-exception.filter.js"
 import { ClockModule } from "./shared/clock.js"
 import { RecordsModule } from "./records/records.module.js"
+import { StackPostsModule } from "./stack-posts/stack-posts.module.js"
 import { ControlsModule } from "./spend/controls.module.js"
 import { SubmissionModule } from "./submission/submission.module.js"
 
@@ -41,6 +42,7 @@ export class AppModule {
         NotificationModule,
         ControlsModule,
         RecordsModule,
+        StackPostsModule,
       ],
       providers: [{ provide: APP_FILTER, useClass: ApiExceptionFilter }],
     }

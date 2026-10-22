@@ -8,6 +8,7 @@ import {
   History,
   LayoutDashboard,
   MessageSquareText,
+  Newspaper,
   Rss,
   Settings,
   ShieldCheck,
@@ -59,6 +60,7 @@ function navGroups(badges: Badges): NavGroup[] {
         { title: "Job Postings", url: "/postings", icon: BriefcaseBusiness },
         { title: "Applications", url: "/applications", icon: History },
         { title: "Documents", url: "/documents", icon: FileText },
+        { title: "Stack posts", url: "/stack-posts", icon: Newspaper },
       ],
     },
     {

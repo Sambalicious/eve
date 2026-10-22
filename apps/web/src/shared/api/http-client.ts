@@ -2,7 +2,7 @@ import {
   apiErrorResponseSchema,
   CSRF_HEADER,
   type ApiErrorCode,
-  type FieldError,
+  type ApiFieldError,
   type ResumeRefusalReason,
 } from "@eve/contracts"
 
@@ -15,15 +15,15 @@ export class ApiError extends Error {
   readonly status: number
   readonly code: ApiErrorCode | null
   readonly reason: ResumeRefusalReason | null
-  /** v1.13.0: field-level problems, sent only on `bad_request` from the Job criteria PUT; empty otherwise. */
-  readonly fieldErrors: readonly FieldError[]
+  /** v1.13.0/v1.14.0: field-level problems on `bad_request` from the Job criteria PUT or a Stack posts route; empty otherwise. */
+  readonly fieldErrors: readonly ApiFieldError[]
 
   constructor(
     status: number,
     code: ApiErrorCode | null,
     message: string,
     reason: ResumeRefusalReason | null = null,
-    fieldErrors: readonly FieldError[] = []
+    fieldErrors: readonly ApiFieldError[] = []
   ) {
     super(message)
     this.name = "ApiError"

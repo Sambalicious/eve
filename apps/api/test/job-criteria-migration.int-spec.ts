@@ -19,6 +19,8 @@ import { OutboundRecorder } from "./support/fake-anthropic.js"
  * the column and dropping the check (architecture "Storage").
  */
 const before0012 = Object.fromEntries(Object.entries(migrations).filter(([name]) => name < "0012"))
+/** The image that introduced 0012. Later migrations (EPIC-0005 0013) are out of this file's scope. */
+const through0012 = Object.fromEntries(Object.entries(migrations).filter(([name]) => name < "0013"))
 const opened: { name: string; db: Kysely<unknown> }[] = []
 /** QA-05: records every non-loopback request made while 0012 runs. */
 const network = setupServer()
@@ -65,7 +67,7 @@ async function migrate(db: Kysely<unknown>): Promise<{ error: unknown; log: Reco
     }
     return (write as (c: string | Uint8Array, ...r: unknown[]) => boolean)(chunk, ...rest)
   })
-  const { error } = await new Migrator({ db, provider: { getMigrations: async () => migrations } }).migrateToLatest()
+  const { error } = await new Migrator({ db, provider: { getMigrations: async () => through0012 } }).migrateToLatest()
   vi.restoreAllMocks()
   return { error, log: lines[0] ? (JSON.parse(lines[0]) as Record<string, unknown>) : null }
 }
@@ -223,7 +225,7 @@ describe("migration 0012-job-criteria (migration-and-compatibility.feature)", ()
     const db = await freshDatabase()
     await migrate(db)
     await sql`update job_criteria set min_core_match_percent = 80, frameworks = '{React}', version = 2`.execute(db)
-    const { error } = await new Migrator({ db, provider: { getMigrations: async () => migrations } }).migrateToLatest()
+    const { error } = await new Migrator({ db, provider: { getMigrations: async () => through0012 } }).migrateToLatest()
     expect(error).toBeUndefined()
     expect(await criteria(db)).toEqual([expect.objectContaining({ min_core_match_percent: 80, frameworks: ["React"] })])
   })
@@ -279,7 +281,7 @@ describe("rollback to the previous image after 0012", () => {
 
     // Roll forward: restore the marker; the new image has nothing pending and does not re-run 0012.
     await sql`insert into kysely_migration (name, timestamp) values ('0012-job-criteria', now()::text)`.execute(db)
-    const forward = await new Migrator({ db, provider: { getMigrations: async () => migrations } }).migrateToLatest()
+    const forward = await new Migrator({ db, provider: { getMigrations: async () => through0012 } }).migrateToLatest()
     expect(forward.error).toBeUndefined()
     expect(forward.results).toEqual([])
   })

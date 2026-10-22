@@ -1,6 +1,6 @@
 # g5 Frontend spec delta: SEC-006 Job criteria save limit (web)
 
-Run g5, branch `fix/sec-006-job-criteria-rate-limit`. Inputs: `g5-backend-spec.md`, `api-contract.r3.md` (contract v1.14.0), `copy-deck.md` C-JC-SAVE-ERR-API.
+Run g5, branch `fix/sec-006-job-criteria-rate-limit`. Inputs: `g5-backend-spec.md`, `api-contract.r3.md` (contract v1.15.0), `copy-deck.md` C-JC-SAVE-ERR-API.
 
 ## TL;DR
 
@@ -13,7 +13,7 @@ Run g5, branch `fix/sec-006-job-criteria-rate-limit`. Inputs: `g5-backend-spec.m
 | Commit | File | Change |
 |---|---|---|
 | `1a9a078` | `apps/web/src/shared/testing/contract-handlers.ts` | Applied `.runs/g/g5/web-contract-handlers.patch`: `too_many_requests` in `ERROR_MESSAGES` and `ERROR_STATUS` (429). |
-| `a856b63` | `apps/web/src/app/__tests__/job-criteria-settings.test.tsx` | New case in "Job criteria: failed saves": `SEC-006 (contract v1.14.0): a 429 too_many_requests shows the API message verbatim and keeps the unsaved input`. The MSW handler returns the contract envelope with status 429 and `Retry-After: 42`. |
+| `a856b63` | `apps/web/src/app/__tests__/job-criteria-settings.test.tsx` | New case in "Job criteria: failed saves": `SEC-006 (contract v1.15.0): a 429 too_many_requests shows the API message verbatim and keeps the unsaved input`. The MSW handler returns the contract envelope with status 429 and `Retry-After: 42`. |
 
 The test passed on its first run. That is expected: it is a regression test for behaviour the UI already has. The task forbids product changes. The UI does not read `Retry-After`; the contract and copy deck do not ask it to.
 

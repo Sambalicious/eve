@@ -9,7 +9,7 @@ import { JobCriteriaService } from "./job-criteria.service.js"
  * `GET`/`PUT /v1/candidate-settings/job-criteria` (contract v1.13.0). The
  * global guard requires the Candidate's session on both and the CSRF header on
  * PUT. No version precondition (AC 1.4). PUT is limited to 10 attempts per
- * minute per session (v1.14.0, SEC-006).
+ * minute per session (v1.15.0, SEC-006).
  */
 @Controller("v1/candidate-settings/job-criteria")
 export class JobCriteriaController {

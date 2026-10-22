@@ -21,7 +21,7 @@ describe("contract schemas", () => {
     ).toBe(false)
   })
 
-  it("v1.14.0 (SEC-006): accepts too_many_requests, which carries neither reason nor fieldErrors", () => {
+  it("v1.15.0 (SEC-006): accepts too_many_requests, which carries neither reason nor fieldErrors", () => {
     const message = "Too many requests. Wait a minute, then try again."
     expect(apiErrorResponseSchema.safeParse({ error: { code: "too_many_requests", message } }).success).toBe(true)
     expect(

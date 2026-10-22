@@ -21,7 +21,7 @@ export class JobCriteriaSaveLimiter extends SlidingWindowLimiter {
 
 /**
  * Limits `PUT /v1/candidate-settings/job-criteria` to 10 attempts per minute
- * per session (contract v1.14.0). Route guards run after the global AuthGuard,
+ * per session (contract v1.15.0). Route guards run after the global AuthGuard,
  * so requests without a valid session or CSRF token are refused before they
  * are counted. Every authenticated attempt counts, valid or not. The key is the
  * SHA-256 of the session ID, the same hash the session table stores.

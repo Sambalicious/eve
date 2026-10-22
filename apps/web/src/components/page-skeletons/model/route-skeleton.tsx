@@ -22,6 +22,7 @@ import {
   SampleTabsSkeleton,
   UncertainSkeleton,
 } from "../ui/work-skeletons"
+import { StackPostsSkeleton } from "../ui/stack-posts-skeletons"
 
 export interface RouteSkeleton {
   /** The page's static AppShell title and description; none for a page titled by its data. */
@@ -74,6 +75,7 @@ const ROUTES: readonly [pattern: string, skeleton: () => RouteSkeleton][] = [
     }),
   ],
   ["/documents", () => ({ title: "Documents", content: container("max-w-[1120px]", <DocumentsListSkeleton />, "gap-4") })],
+  ["/stack-posts", () => ({ title: "Stack posts", content: container("max-w-[1120px]", <StackPostsSkeleton />) })],
   [
     "/activation",
     () => ({
