@@ -30,6 +30,14 @@ _Avoid_: Listing, ad, opening
 A place the assistant discovers Job Postings: an employer job board or an approved remote-job board, or a link the Candidate pastes.
 _Avoid_: Feed, scraper
 
+**Alert feed**:
+A Google Alerts RSS feed the Candidate created and registered so the assistant can list Stack posts. It is not a Job Source and never yields Job Postings. "Feed" alone is ambiguous; say Alert feed.
+_Avoid_: Job Source, feed (alone), RSS feed, scraper
+
+**Stack post**:
+A LinkedIn post or article, found through an Alert feed, that the assistant lists for the Candidate to read because it may mention their frameworks or technologies. It is never a Job Posting and never enters ranking, Applications, the Activation Gate, or the daily cap.
+_Avoid_: Lead, job post, article (for both kinds), result
+
 **Application System**:
 The software that hosts an employer's application form. Version one supports Greenhouse, Lever, and Ashby.
 _Avoid_: ATS (when you mean the form host), portal
