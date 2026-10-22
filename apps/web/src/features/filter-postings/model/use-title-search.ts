@@ -1,11 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react"
 
+import { toKeyword } from "./postings-url"
+
 /** Quiet time after the last keystroke before the keyword applies (8W.2). */
 export const TITLE_SEARCH_DEBOUNCE_MS = 300
 
 /**
  * The title search field. It shows what the Candidate typed; the committed
- * keyword is trimmed and null when blank. Typing commits after 300 ms of quiet,
+ * keyword is trimmed, and null when blank or when it folds to empty (only
+ * invisible characters, 8d.15), so typing those changes nothing. Typing commits after 300 ms of quiet,
  * Enter commits at once, Escape (when non-empty) and the clear button empty the
  * field and commit at once.
  *
@@ -71,7 +74,7 @@ export function useTitleSearch({
 
   function commit(value: string) {
     cancel()
-    const next = normalise(value)
+    const next = toKeyword(value)
     if (next === keywordRef.current) return
     keywordRef.current = next
     setOwnKeyword(next)
@@ -112,9 +115,4 @@ export function useTitleSearch({
   }
 
   return { text, onChange, onKeyDown, clear, reset }
-}
-
-function normalise(value: string): string | null {
-  const trimmed = value.trim()
-  return trimmed === "" ? null : trimmed
 }
