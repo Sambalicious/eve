@@ -267,7 +267,7 @@ Tests: **P** `app/__tests__/stack-posts-page.test.tsx`, **F** `app/__tests__/sta
 
 - Client-side duplicate check is not possible: the page never holds stored URLs (D-E5-5), so duplicate refusal is server-only. Design spec F4 step 3 lists a client duplicate check; this is the only way to satisfy both. Finding for Designer, not a blocker.
 - Visual checks at 375/1280 (2-line clamp heights, one-line snippet, grid breakpoints, wrapping of 8 × 40-char groups) are unrun by the author; jsdom has no layout. Designer review with Playwright MCP must cover them.
-- New-row fade-in / removed-row fade-out motion (design spec Interaction patterns) is not implemented; only the disclosure chevron rotation is. 📌 Deferred; no Gherkin asserts it.
+- New-row fade-in / removed-row fade-out motion was deferred here. It is built in "Follow-ups r1" below (N-1).
 - The pause note relies on `/v1/controls` (30 s poll). If that query fails the note is simply absent; the global banner owns pause state anyway.
 
 ## Blockers and repair handoff
@@ -288,6 +288,54 @@ Findings from `design-review.md` and `qa-report.md`. Candidate `feat/epic-0005-s
 | F-QA-E5-02 | Test only. | P "Alert feeds shows its load error with Try again…". Fails when the `feeds.isError` branch is removed from the page (mutation check, reverted). |
 | F-QA-E5-03 (frontend docs) | EPIC-0005 contract references in `apps/web` comments and this spec relabelled v1.14.0. | — |
 | design-review N-2 (optional) | Each "·" separator now sits inside the meta item after it, so a wrapped line never ends with a dangling separator. | L "design-review N-2: each meta separator wraps with the item after it…" failed on the pre-change markup. |
+
+## Follow-ups r1
+
+Run `epic-0005-f`, branch `feat/epic-0005-follow-ups`, base `8483825` (backend v1.14.1). Author: Frontend Engineer (actor `frontend-session`). Inputs (sha256, first 12): `api-contract.md` v1.14.1 `327dd014b8b6`, `design-spec.r1.md` `2a21a27ed178`, `copy-deck.md` r1 `a13aa141be9c`, `architecture.r1.md` r1 `b9e8321a9ee5`, Gherkin r3 (`stack-posts-page` `cd71ed310612`, `alert-feed-verification` `9a8b03c71c49`, `alert-feeds` `bc1f80e61cf6`, `posts-list` `3ee49cf23a46`). Every test below was red before its change and green after it. Logs: `RUN_ROOT/logs/fe-*.log`.
+
+| Item | Commit | Change |
+|---|---|---|
+| MSW fake v1.14.1 | `4fad251` | `shared/testing/stack-posts-api.ts` uses `codePointLength` and `hasDisallowedControlCharacters`. Per field it reports missing, then `invalid_characters`, then `too_long`, and it lists every bad field in one 400. New `stack-posts-api.test.ts` sends raw requests to the fake. |
+| CR-E5-01, CR-E5-04, SEC-E5-06 | `d0f863a` | `model/validation.ts` checks the label and basis with the shared helpers, in code points after trimming. The basis allows TAB, LF and CR; the label allows no control character. Both fields are checked on every submit. `write-failure.ts` maps `invalid_characters` to C-SP-FEED-LABEL-ERR-CHARS and C-SP-VERIFY-BASIS-ERR-CHARS. The basis counter is `codePointLength(basis.trim())`. New copy keys `feedLabelErrChars` and `verifyBasisErrChars`. |
+| D-E5-10 | `7f82ef6` | The PENDING comment on C-SP-UNTITLED-* now reads final. No text change. The test also asserts the muted class and the canonical href. |
+| F-QA-E5-06 | `21e87fb` | The EPIC-0005 keyboard reading-order test in `stack-posts-page.test.tsx` gets a 15 s budget. EPIC-0003 tests are unchanged. |
+| N-1 | `0ca7a3a` | `model/use-feed-row-presence.ts` gives each row a phase. Rows present on load are `present`. A row added later is `entering`: `animate-in fade-in`, 150ms, DESIGN.md ease-out `cubic-bezier(0.25,1,0.5,1)`. A removed row is `leaving`: it stays in place, fades out over 120ms with `fill-mode-forwards`, then unmounts. The animation is opacity only, and sibling rows move without animation. Under `prefers-reduced-motion` (`shared/lib/use-reduced-motion.ts`) every row is `present` and a removed row goes at once; `motion-reduce:animate-none` is a CSS backup. A leaving row is `inert` and `aria-hidden`. The remove dialog's `finalFocus` is set to the next control (next row's Remove, else the previous row's, else the URL input) before the dialog closes, so focus never returns to the fading row. |
+
+Built CSS, checked in Chromium via Playwright MCP on a static page that holds the built stylesheet:
+- Entering row: animation `enter`, 0.15s, `cubic-bezier(0.25, 1, 0.5, 1)`.
+- Leaving row: animation `exit`, 0.12s, keyframes opacity 1 → 0, fill `forwards`.
+- With `reducedMotion: reduce`, both rows show animation `none` at opacity 1.
+
+The live page at 375/1280 was not driven. Designer review covers it.
+
+### Gherkin r3 coverage (UI)
+
+P = `app/__tests__/stack-posts-alert-feeds.test.tsx`, L = `app/__tests__/stack-posts-list.test.tsx`, V = `features/manage-alert-feeds/model/validation.test.ts`, W = `.../write-failure.test.ts`, H = `.../use-feed-row-presence.test.ts`, F = `shared/testing/stack-posts-api.test.ts`.
+
+| Scenario (r3) | Component | Tests |
+|---|---|---|
+| AFV: The verification form shows the date and basis errors at the same time | `checkVerification`, `VerifyForm` | P "CR-E5-01 the date and basis errors show together after one submit"; P "CR-E5-01 a 400 listing both fields…"; V "all failing fields are reported together"; W "every field error of one 400…" |
+| AFV: Pasting a basis with a hidden control character shows the hidden-characters error | same | P "SEC-E5-06 a pasted basis with a hidden control character…" (U+0007, described by, value kept, no PUT); V control-character rows |
+| AFV: Basis length is counted in code points (form rows: 500 and 501 "😀", counter) | same | P "CR-E5-04 the basis counter counts code points…"; V "basis length counts code points" (flag counts 2, CRLF counts 2) |
+| AFV: A basis with tabs and line breaks is saved as typed | same | P "SEC-E5-06 a basis with tabs and line breaks…"; F stored rows. A textarea's value turns CRLF into LF (HTML spec), so a basis typed in the form is stored with LF. The Gherkin CRLF row is a raw API request, so there is no conflict. |
+| AFV: The API returns every field error of a verification save together | backend | F mirrors the rows |
+| AF: Pasting a label with a tab shows the tab-or-hidden-character error | `checkFeedForm`, `RegisterFeedForm` | P "SEC-E5-06 a pasted label with a tab…" (described by, value kept, focus, no POST); P "server invalid_characters on the label…"; W; V |
+| AF: Label length is counted in code points (form rows) | same | P "CR-E5-04 label length counts code points…"; V |
+| AF: The API refuses a label that contains a control character / allows characters outside C0 and DEL | backend | V and F mirror the rows |
+| AF: The API returns the URL and label errors of a registration together | backend | V "URL and label errors together"; F |
+| AF: An internal error during a scheduled read leaves the feed's stored state unchanged | backend; the row renders stored state as before | Existing row tests (no web change) |
+| SPP: Alert feed rows fade in and out only when reduced motion is not requested | `useFeedRowPresence`, `FeedRow` | P "N-1 a newly registered row fades in over 150ms…"; P "N-1 a removed row fades out over 120ms…"; P "N-1 under prefers-reduced-motion…"; H (7 cases, including the same final list with either preference) |
+| SPP: Removing a feed during its fade-out leaves focus and the list consistent | `FeedsList` focus return | P "N-1 a removed row fades out…" (no focus event inside the row; focus on the next Remove; only "TS posts" remains) |
+| SPP: A field validation error is linked to its field and announced (r3 rows) | `FieldError` + `aria-describedby` | P SEC-E5-06 basis and label tests |
+| PL: A row with an empty title shows the untitled link text | `StackPostList` | L "@ac-5.5 @ac-7.2 untitled posts…" (text, muted, href, accessible name) |
+
+Final run at `0ca7a3a` (clean tree before and after):
+- web: 71 files, 1290/1290 tests
+- `tsc -b`: exit 0
+- `eslint .`: exit 0
+- contracts: 476/476
+
+One earlier partial run of `stack-posts-list.test.tsx` timed out on an unrelated test at host load 38.9. It passed on rerun at 466ms. This is the F-QA-E5-06 load class, not a change in behaviour.
 
 ## Development setup
 
