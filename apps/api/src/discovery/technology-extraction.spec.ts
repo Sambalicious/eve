@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { postingExtractionSchema } from "./posting-extraction.js"
+import { POSTING_TEXT_LIMIT } from "./posting-extraction.js"
 import { nameAppearsInQuote, verifyTechnologies } from "./technology-extraction.js"
 
 const BASE = {
@@ -296,7 +297,8 @@ describe("verification bounds keep the anchored-name rules (SEC-001, AC 4.2)", (
   const filler = "Lorem ipsum dolor sit amet. ".repeat(4000)
 
   it("masking by a longer known name still applies deep inside a long posting", () => {
-    const posting = `${filler}We build with React Native daily. ${filler}`
+    // CR-03: placed near the end of the first 30,000 characters, the part the model saw and verification reads.
+    const posting = `${"Lorem ipsum dolor sit amet. ".repeat(1000)}We build with React Native daily. ${filler}`
     expect(names(verifyTechnologies(parsed([{ name: "React", quote: "React" }, { name: "React Native", quote: "React Native" }]), posting))).toEqual([
       "React Native",
     ])
@@ -316,6 +318,41 @@ describe("verification bounds keep the anchored-name rules (SEC-001, AC 4.2)", (
     const posting = `Stack: ${"x".repeat(700)}.React.${"y".repeat(700)} and Vue.`
     expect(names(verifyTechnologies(parsed([{ name: "React", quote: "React" }, { name: "Vue", quote: "Vue" }]), posting))).toEqual(["Vue"])
   })
+})
+
+describe("verification reads what the model read and counts raw hits (CR-03, SEC-009, AC 4.11)", () => {
+  const BUDGET_MS = 500
+
+  it("a quote found only after the first 30,000 characters is dropped", () => {
+    const posting = `${"Lorem ipsum dolor sit amet. ".repeat(1100)}We build with Elixir daily.`
+    expect(posting.indexOf("Elixir")).toBeGreaterThan(POSTING_TEXT_LIMIT)
+    expect(verifyTechnologies(parsed([{ name: "Elixir", quote: "We build with Elixir daily." }]), posting)).toEqual({ technologies: [], droppedCount: 1 })
+  })
+
+  it("a quote inside the first 30,000 characters still verifies when the posting is longer", () => {
+    const posting = `We build with Elixir daily. ${"Lorem ipsum dolor sit amet. ".repeat(2000)}`
+    expect(names(verifyTechnologies(parsed([{ name: "Elixir", quote: "We build with Elixir daily." }]), posting))).toEqual(["Elixir"])
+  })
+
+  it("boundary-rejected occurrences count toward the 64: a 65th raw hit is never examined", () => {
+    const posting = `${"Preact, ".repeat(64)}and plain React.`
+    expect(names(verifyTechnologies(parsed([{ name: "React", quote: "React" }]), posting))).toEqual([])
+  })
+
+  it("a verifying occurrence that is the 64th raw hit keeps the item", () => {
+    const posting = `${"Preact, ".repeat(63)}and plain React.`
+    expect(names(verifyTechnologies(parsed([{ name: "React", quote: "React" }]), posting))).toEqual(["React"])
+  })
+
+  it("a 2,000,000-character run with 40 items of 600-character word-run quotes finishes under 500 ms", () => {
+    const posting = "a".repeat(2_000_000)
+    const items = Array.from({ length: 40 }, () => ({ name: "Nonexistent", quote: "a".repeat(600) }))
+    const started = performance.now()
+    const result = verifyTechnologies(parsed(items), posting)
+    const elapsed = performance.now() - started
+    expect(result).toEqual({ technologies: [], droppedCount: 40 })
+    expect(elapsed).toBeLessThan(BUDGET_MS)
+  }, 10_000)
 })
 
 describe("nameAppearsInQuote (AC 4.2)", () => {
