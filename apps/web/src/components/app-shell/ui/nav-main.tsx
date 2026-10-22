@@ -31,7 +31,7 @@ export function NavMain({ label, items }: { label: string; items: NavItem[] }) {
               tooltip={item.badge ? `${item.title}, ${item.badge}` : item.title}
               className="cursor-pointer"
               isActive={location.pathname === item.url}
-              render={<Link to={item.url} />}
+              render={<Link to={item.url} aria-current={location.pathname === item.url ? "page" : undefined} />}
             >
               <item.icon aria-hidden="true" />
               <span>{item.title}</span>

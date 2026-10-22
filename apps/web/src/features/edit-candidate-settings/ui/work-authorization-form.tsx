@@ -38,6 +38,7 @@ export function WorkAuthorizationForm({
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
+    if (isSaving) return
     const trimmed = value.trim()
     const problem =
       trimmed === ""
@@ -75,7 +76,7 @@ export function WorkAuthorizationForm({
           {error && <FieldError id={`${id}-error`}>{error}</FieldError>}
         </div>
         <div>
-          <Button type="submit" aria-busy={isSaving} disabled={isSaving}>
+          <Button type="submit" aria-busy={isSaving} disabled={isSaving} focusableWhenDisabled>
             {isSaving && <ButtonSpinner />}
             {isSaving ? "Saving…" : "Save changes"}
           </Button>

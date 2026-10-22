@@ -12,6 +12,7 @@ import * as notificationSender from "./0009-notification-sender.js"
 import * as costCeiling from "./0010-cost-ceiling.js"
 import * as postingsPagingFilter from "./0011-postings-paging-filter.js"
 import * as jobCriteria from "./0012-job-criteria.js"
+import * as stackPosts from "./0013-stack-posts.js"
 import { type MultiCandidateContext, multiCandidateMigration } from "./0014-multi-candidate.js"
 import * as rowLevelSecurity from "./0015-row-level-security.js"
 import * as ownerPreferences from "./0016-owner-preferences.js"
@@ -31,6 +32,7 @@ const STATIC_MIGRATIONS: Record<string, Migration> = {
   "0010-cost-ceiling": costCeiling,
   "0011-postings-paging-filter": postingsPagingFilter,
   "0012-job-criteria": jobCriteria,
+  "0013-stack-posts": stackPosts,
 }
 
 /**

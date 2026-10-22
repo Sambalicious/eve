@@ -56,6 +56,7 @@ export function ContactDetailsForm({ contact }: { contact: ContactDetails }) {
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
+    if (isSaving) return
     const result = validateContact(
       fullName,
       lines.map((l) => l.value)
@@ -173,7 +174,7 @@ export function ContactDetailsForm({ contact }: { contact: ContactDetails }) {
           </div>
         </fieldset>
         <div>
-          <Button type="submit" aria-busy={isSaving} disabled={isSaving}>
+          <Button type="submit" aria-busy={isSaving} disabled={isSaving} focusableWhenDisabled>
             {isSaving && <ButtonSpinner />}
             {isSaving ? "Saving…" : "Save changes"}
           </Button>

@@ -1,3 +1,5 @@
+import { type AlertFeedFailureReason, type StackSearchGroup, alertFeedFailurePhrase } from "@eve/contracts"
+
 import type { BlockedReason, BlockedSubReason, EvidenceKind } from "../db/schema.js"
 import { formatUsd } from "../spend/spend-math.js"
 
@@ -14,8 +16,12 @@ type Block =
   | Readonly<{ kind: "p"; text: string }>
   | Readonly<{ kind: "lines"; lines: readonly string[] }>
   | Readonly<{ kind: "heading"; text: string }>
-  /** `colon`: "label: href" in text; `paren`: "label (href)". */
-  | Readonly<{ kind: "link"; label: string; href: string; style: "colon" | "paren" }>
+  /** `colon`: "label: href" in text; `paren`: "label (href)". `external`: opens in a new tab without opener or referrer (EPIC-0005 AC 1.4). */
+  | Readonly<{ kind: "link"; label: string; href: string; style: "colon" | "paren"; external?: true }>
+  /** EPIC-0005 B4: a label line, then links inline (HTML, " · ") or one "label: href" per line (text). Always external. */
+  | Readonly<{ kind: "inline-links"; label: string; links: readonly Readonly<{ label: string; href: string }>[] }>
+  /** EPIC-0005 B4: a post title linked to LinkedIn, then one meta line. External. */
+  | Readonly<{ kind: "post"; title: string; href: string; meta: string }>
 
 const FOOTER = "Links open your Eve dashboard and ask you to sign in."
 const DAILY_CAP = 5
@@ -207,7 +213,75 @@ export type DailySummaryInput = Readonly<{
   costResumedToday: boolean
   /** Slice 7: this month's spend and ceiling, for the "Spend" section (CR6-05). Null leaves it out. */
   spend: Readonly<{ spentMicros: number; ceilingMicros: number }> | null
+  /** EPIC-0005: the "Stack posts" section, after "Skipped" and before "Spend". Absent leaves it out. */
+  stackPosts?: StackPostsSection
 }>
+
+/** EPIC-0005 AC 8: no snippets (D-E5-4); failing feeds by name and mask, never the URL (AC 7.4). */
+export type StackPostsSection = Readonly<{
+  groups: readonly StackSearchGroup[]
+  verified: boolean
+  newPosts: readonly Readonly<{ title: string; kind: "post" | "article"; canonicalUrl: string; date: Date; dateKind: "posted" | "found"; matchedTechnologies: readonly string[] }>[]
+  newCount: number
+  failingFeeds: readonly Readonly<{ label: string | null; maskedUrl: string; reason: AlertFeedFailureReason }>[]
+}>
+
+/** Copy deck C-SP-EMAIL-* and C-SP-UNTITLED-* (the untitled text is PENDING a Candidate decision). */
+const STACK_COPY = {
+  heading: "Stack posts",
+  linksIntro: "Past-week searches from your job criteria. Some results will still be hiring posts or job ads.",
+  linkLinkedIn: "LinkedIn posts",
+  linkGooglePosts: "Google posts",
+  linkGoogleArticles: "Google articles",
+  linksEmpty: "Search links need Frameworks or Technologies in your job criteria. Both lists are empty.",
+  linksEmptyLink: "Add job criteria",
+  newTitle: (n: number) => `New Stack posts: ${n}`,
+  more: (n: number) => `${n} more on your Stack posts page`,
+  noneNew: "No new Stack posts.",
+  failTitle: "Failing Alert feeds",
+  fallbackName: "Alert feed",
+  untitled: { post: "Untitled LinkedIn post", article: "Untitled LinkedIn article" },
+  summaryCount: (n: number) => (n === 1 ? "1 new Stack post" : `${n} new Stack posts`),
+} as const
+
+function stackPostsBlocks(section: StackPostsSection, base: string): Block[] {
+  const blocks: Block[] = [{ kind: "heading", text: STACK_COPY.heading }]
+  if (section.groups.length === 0) {
+    blocks.push({ kind: "p", text: STACK_COPY.linksEmpty }, { kind: "link", label: STACK_COPY.linksEmptyLink, href: `${base}/settings#job-criteria`, style: "colon" })
+  } else {
+    blocks.push({ kind: "p", text: STACK_COPY.linksIntro })
+    for (const group of section.groups) {
+      blocks.push({
+        kind: "inline-links",
+        label: group.label,
+        links: [
+          { label: STACK_COPY.linkLinkedIn, href: group.linkedin },
+          { label: STACK_COPY.linkGooglePosts, href: group.googlePosts },
+          { label: STACK_COPY.linkGoogleArticles, href: group.googleArticles },
+        ],
+      })
+    }
+  }
+  if (!section.verified) return blocks
+  if (section.newCount === 0) blocks.push({ kind: "p", text: STACK_COPY.noneNew })
+  else {
+    blocks.push({ kind: "p", text: STACK_COPY.newTitle(section.newCount) })
+    for (const post of section.newPosts) {
+      const date = `${post.dateKind === "posted" ? "Posted" : "Found"} ${formatWatDate(watDate(post.date))}`
+      const techs = post.matchedTechnologies.map((name) => untrusted(name)).join(", ")
+      blocks.push({ kind: "post", title: post.title === "" ? STACK_COPY.untitled[post.kind] : untrusted(post.title), href: post.canonicalUrl, meta: techs ? `${date} · ${techs}` : date })
+    }
+    const remaining = section.newCount - section.newPosts.length
+    if (remaining > 0) blocks.push({ kind: "link", label: STACK_COPY.more(remaining), href: `${base}/stack-posts`, style: "colon" })
+  }
+  if (section.failingFeeds.length > 0) {
+    blocks.push(
+      { kind: "p", text: STACK_COPY.failTitle },
+      { kind: "lines", lines: section.failingFeeds.map((feed) => `${feed.label ? untrusted(feed.label) : STACK_COPY.fallbackName} (${feed.maskedUrl}): ${alertFeedFailurePhrase(feed.reason)}`) }
+    )
+  }
+  return blocks
+}
 
 function section(heading: string, lines: readonly string[], none: string): Block[] {
   return [{ kind: "heading", text: heading }, { kind: "lines", lines: lines.length > 0 ? lines : [none] }]
@@ -250,13 +324,14 @@ export function renderDailySummary(input: DailySummaryInput, base: string): Rend
       input.skipped.map((item) => `${line(item)}: ${item.reason}${item.manualPossible ? ". You can prepare it as a Manual Application." : ""}`),
       "Nothing was skipped."
     ),
+    ...(input.stackPosts ? stackPostsBlocks(input.stackPosts, base) : []),
     ...(input.spend ? section("Spend", [`USD ${formatUsd(input.spend.spentMicros)} of USD ${formatUsd(input.spend.ceilingMicros)} this month.`], "") : []),
     ...(status ? [{ kind: "p", text: status } as const] : []),
     { kind: "link", label: "Open your dashboard", href: `${base}/dashboard`, style: "colon" },
   ]
   return render(
     `Eve, ${formatWatDate(input.watDay)}: ${input.submitted.length} submitted, ${needYou} need you`,
-    `${input.skipped.length} skipped, ${input.failures.length} failed, ${input.uncertain.length} uncertain.`,
+    `${input.skipped.length} skipped, ${input.failures.length} failed, ${input.uncertain.length} uncertain${input.stackPosts?.verified ? `, ${STACK_COPY.summaryCount(input.stackPosts.newCount)}` : ""}.`,
     blocks
   )
 }
@@ -327,8 +402,16 @@ function textOf(block: Block): string {
       return block.lines.join("\n")
     case "link":
       return block.style === "colon" ? `${block.label}: ${block.href}` : `${block.label} (${block.href})`
+    case "inline-links":
+      return [block.label, ...block.links.map((link) => `${link.label}: ${link.href}`)].join("\n")
+    case "post":
+      return `${block.title}: ${block.href}\n${block.meta}`
   }
 }
+
+const EXTERNAL = 'target="_blank" rel="noopener noreferrer"'
+const A_STYLE = 'style="color:#0a0a0a;text-decoration:underline"'
+const externalLink = (href: string, label: string) => `<a href="${escapeHtml(href)}" ${EXTERNAL} ${A_STYLE}>${escapeHtml(label)}</a>`
 
 const P = 'style="margin:0 0 16px;font-size:14px;line-height:20px;color:#0a0a0a"'
 
@@ -341,7 +424,13 @@ function htmlOf(block: Block): string {
     case "lines":
       return `<p ${P}>${block.lines.map(escapeHtml).join("<br>")}</p>`
     case "link":
-      return `<p ${P}><a href="${escapeHtml(block.href)}" style="color:#0a0a0a;text-decoration:underline">${escapeHtml(block.label)}</a></p>`
+      return block.external
+        ? `<p ${P}>${externalLink(block.href, block.label)}</p>`
+        : `<p ${P}><a href="${escapeHtml(block.href)}" style="color:#0a0a0a;text-decoration:underline">${escapeHtml(block.label)}</a></p>`
+    case "inline-links":
+      return `<p ${P}>${escapeHtml(block.label)}<br>${block.links.map((link) => externalLink(link.href, link.label)).join(" · ")}</p>`
+    case "post":
+      return `<p ${P}>${externalLink(block.href, block.title)}<br>${escapeHtml(block.meta)}</p>`
   }
 }
 

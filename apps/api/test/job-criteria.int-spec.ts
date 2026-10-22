@@ -15,6 +15,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { SESSION_COOKIE } from "../src/auth/cookies.js"
 import { foldForKeywords } from "../src/discovery/rules/rule-result.js"
 import { JobCriteriaRepository } from "../src/job-criteria/job-criteria.repository.js"
+import { JobCriteriaSaveLimiter } from "../src/job-criteria/job-criteria-save-limit.guard.js"
 import { Browser } from "./support/browser.js"
 import { FakeAnthropic, OutboundRecorder } from "./support/fake-anthropic.js"
 import { FakeGoogle } from "./support/fake-google.js"
@@ -53,6 +54,8 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   clock.set("2026-10-21T09:00:00.000Z")
+  // SEC-006: these tests share one session at a fixed time; the limit has its own spec.
+  app.get(JobCriteriaSaveLimiter).reset()
   google.server.resetHandlers()
   anthropic.install()
   anthropic.reset()
@@ -264,6 +267,9 @@ describe("GET and PUT /v1/candidate-settings/job-criteria (job-criteria-settings
       ["the framework entry \"Rust!\"", { frameworks: ["Rust!"] }, { field: "frameworks", position: 1, problem: "entry_disallowed_characters" }],
       ["the technology entry \".\" (CR-01, O3)", { technologies: ["."] }, { field: "technologies", position: 1, problem: "entry_disallowed_characters" }],
       ["the framework entry \" - \" (CR-01, O3)", { frameworks: [" - "] }, { field: "frameworks", position: 1, problem: "entry_disallowed_characters" }],
+      ["the framework entry \"-\" (O3, G2)", { frameworks: ["-"] }, { field: "frameworks", position: 1, problem: "entry_disallowed_characters" }],
+      ["the technology entry \"_\" (O3, G2)", { technologies: ["_"] }, { field: "technologies", position: 1, problem: "entry_disallowed_characters" }],
+      ["the technology entry \"./-\" (O3, G2)", { technologies: ["./-"] }, { field: "technologies", position: 1, problem: "entry_disallowed_characters" }],
     ])("refuses %s with a field error on that list", async (_label, body, fieldError) => {
       const response = await save(body).expect(400)
       expect(response.body.error.code).toBe("bad_request")

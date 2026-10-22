@@ -218,6 +218,30 @@ describe("Job criteria: failed saves (AC 1.3, design-spec.r1 J2 step 4)", () => 
     expect(screen.queryByText("Saved.")).not.toBeInTheDocument()
   })
 
+  it("SEC-006 (contract v1.15.0): a 429 too_many_requests shows the API message verbatim and keeps the unsaved input", async () => {
+    const view = await setup("/settings")
+    server.use(
+      http.put(JOB_CRITERIA_PATH, () =>
+        HttpResponse.json(
+          { error: { code: "too_many_requests", message: "Too many requests. Wait a minute, then try again." } },
+          { status: 429, headers: { "Retry-After": "42" } }
+        )
+      )
+    )
+    await view.setMatch("85")
+    await view.addEntry("Frameworks", "Svelte")
+    await view.user.click(view.save())
+
+    const alert = await within(view.region).findByRole("alert")
+    expect(alert).toHaveTextContent(/^Too many requests\. Wait a minute, then try again\.$/)
+    await waitFor(() => expect(alert).toHaveFocus())
+    expect(alert).not.toHaveTextContent(RETRY)
+    expect(view.match()).toHaveValue("85")
+    expect(view.chipTexts("Frameworks")).toEqual(["Svelte"])
+    expect(view.career.state.jobCriteria).toMatchObject({ minCoreMatchPercent: 70, frameworks: [], version: 1 })
+    expect(screen.queryByText("Saved.")).not.toBeInTheDocument()
+  })
+
   it("a 500 with a message shows the retry line, never the server message, keeps the input and stores nothing", async () => {
     const view = await setup("/settings")
     view.career.failNextJobCriteriaSave()
@@ -405,6 +429,12 @@ describe("Job criteria: list entries (AC 3.1 to 3.3)", () => {
     ["Go;", "Technologies"],
     ["Python (3)", "Technologies"],
     ["Elixir*", "Technologies"],
+    // O3 (G2 Gherkin r9): allowed symbols only, but nothing left after normalisation
+    [".", "Technologies"],
+    ["-", "Technologies"],
+    [" - ", "Technologies"],
+    ["_", "Technologies"],
+    ["./-", "Technologies"],
   ] as const)("refuses %j in %s with the characters error, keeping the text", async (entry, list) => {
     const view = await setup("/settings")
     await view.addEntry(list, entry)

@@ -19,7 +19,7 @@ import { OutboundRecorder } from "./support/fake-anthropic.js"
  * the column and dropping the check (architecture "Storage").
  */
 const before0012 = Object.fromEntries(Object.entries(migrations).filter(([name]) => name < "0012"))
-/** Up to 0012 only: the EPIC-0002 tenancy migrations (0014, 0015) are tested in multi-candidate-migration and row-level-security. */
+/** The image that introduced 0012. Later migrations (EPIC-0005 0013, the EPIC-0002 tenancy migrations 0014 and 0015) are tested in their own files. */
 const through0012 = Object.fromEntries(Object.entries(migrations).filter(([name]) => name < "0013"))
 const opened: { name: string; db: Kysely<unknown> }[] = []
 /** QA-05: records every non-loopback request made while 0012 runs. */

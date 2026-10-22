@@ -15,6 +15,8 @@ export type ClaimedNotification = Readonly<{
   attempts: number
   /** Set for `cost_pause` (E4 facts captured when the pause started). */
   payload: CostPausePayload | null
+  /** EPIC-0005 D-E5-3: this attempt's claim time bounds the daily summary's "new" Stack posts. */
+  claimedAt: Date
 }>
 
 const LIST_LIMIT = 200
@@ -60,10 +62,10 @@ export class NotificationRepository {
         .set((eb) => ({ status: "sending", claimed_at: now, attempts: eb("attempts", "+", 1) }))
         .where("candidate_id", "=", candidateId)
         .where("id", "in", due.map((row) => row.id))
-        .returning(["id", "kind", "application_id", sql<string | null>`local_day::text`.as("local_day"), "attempts", "payload"])
+        .returning(["id", "kind", "application_id", sql<string | null>`local_day::text`.as("local_day"), "attempts", "payload", "claimed_at"])
         .execute()
       return rows
-        .map((row) => ({ id: row.id, kind: row.kind as ClaimedNotification["kind"], applicationId: row.application_id, watDay: row.local_day, attempts: row.attempts, payload: row.payload }))
+        .map((row) => ({ id: row.id, kind: row.kind as ClaimedNotification["kind"], applicationId: row.application_id, watDay: row.local_day, attempts: row.attempts, payload: row.payload, claimedAt: row.claimed_at ?? now }))
         .sort((a, b) => due.findIndex((d) => d.id === a.id) - due.findIndex((d) => d.id === b.id))
     })
   }
