@@ -1,6 +1,6 @@
 # EPIC-0001 API contract handoff, slices 1 to 4
 
-Owner: Backend Engineer. Version `v1.15.0` (EPIC-0004 SEC-006 save limit on v1.14.0 EPIC-0005 Stack posts and v1.13.1: slice 8d, the v1.13.0 Job criteria and slice 8 content; includes the `v1.5.1` package rename to `@eve/*`). Source of truth for types and schemas: `packages/contracts` (`@eve/contracts`). Import constants and schemas from that package; do not retype them.
+Owner: Backend Engineer. Version `v1.16.0` (slice 9 automatic 12-month expiry on v1.15.0 EPIC-0004 SEC-006 save limit on v1.14.0 EPIC-0005 Stack posts and v1.13.1: slice 8d, the v1.13.0 Job criteria and slice 8 content; includes the `v1.5.1` package rename to `@eve/*`). Source of truth for types and schemas: `packages/contracts` (`@eve/contracts`). Import constants and schemas from that package; do not retype them.
 
 Scope: slice 1 (health, Google sign-in, session, logout, global auth rule), slice 2 (AI provider approval, Career Profile, Approved Answers, salary answers, work authorization), slice 3 (Job Sources, the employer list, discovery, pasted links, Eligibility, Match and ranking) and slice 4 (Applications in the prepared state, Tailored Documents, contact details). Every /v1 endpoint follows the rules in "Authentication" and "Error format".
 
@@ -752,6 +752,28 @@ Form answers (CR5E-01)
 - `tierOf` removed (unused). `TIER` unchanged.
 - No new `ApiErrorCode`, no new endpoint, no response field change.
 
+### Slice 9: automatic 12-month expiry (v1.16.0)
+
+All changes are additive. No new `ApiErrorCode`. Every date below is a WAT (Africa/Lagos) calendar date `YYYY-MM-DD`; render it as a calendar date, never through the browser time zone.
+
+- New `GET /v1/retention` (`RETENTION_PATH`) -> `200 RetentionResponse` (`retentionResponseSchema`), `cache-control: no-store`. Counts and dates only, no company, role or requisition. Read-only: no API starts, stops or configures the job (D-E8). **Errors:** `401`, `403` (global auth rule).
+  - `rule: { months: 12 }` (fixed).
+  - `dueNext30Days: { count, earliestOn }`: live Applications not waiting on a decision whose expiry date is today to today + 30, inclusive. `earliestOn` is null when `count` is 0 (E5.2).
+  - `overdueDue: { count }`: live, not in flight, not waiting, expiry date before today. Normally 0; above 0 means a run is behind or rows were locked.
+  - `waitingForDecision: { count }`: waiting on a Candidate decision (`submission_state` `uncertain`, `blocked` or `queued`, or a Sample awaiting review) and 30 or more days past the expiry date (E5.5). A waiting Application 1 to 29 days past its date is in no count (E5.8, D-E12).
+  - `graceEndsOn`: the launch grace end while today is before it, else null (E4.6). Before the first run it reads as today + 30.
+  - `lastRun: { watDate, outcome, deletedCount } | null`: the latest run. `outcome` is `completed`, `skipped_global_paused`, `skipped_launch_grace` or `failed`; a run still `running` after 1 hour reads as `failed`; a run `running` for less than 1 hour is not reported. Null before the first run.
+  - `lastFailure: { watDate } | null`: the latest failed run with no later `completed` run (E6.4). A skipped run does not clear it.
+- Expiry date (E1): the WAT creation date one year later; 29 February goes to 28 February. During the launch grace an earlier date reads as the grace end. Due from 00:00 WAT on that date.
+- `ApplicationSummary` and `ApplicationDetail` add `expiresOn: string | null` (`YYYY-MM-DD`): the expiry date while the details exist, `null` once deleted (by the Candidate or by expiry). Always sent; the schema marks it optional so an older api still parses.
+- `GET /v1/applications?retention=due|waiting` (`applicationsRetentionFilterSchema`): `due` lists exactly the Applications counted in `dueNext30Days`, `waiting` exactly those in `waitingForDecision`, earliest expiry first (ties: creation time, then id), at most 500. An empty result is `200 { applications: [] }`. Any other value, an empty value or a repeated parameter is ignored and returns the normal list (newest first); never `400` (E5.7, D-E11).
+- `GET /v1/minimal-records` records add `deletedBy: "candidate" | "expiry"`: who deleted the details. Records deleted before v1.16.0 read as `candidate`. Always sent; optional in the schema for older apis (E5.3, E6.1).
+- Automatic deletion (worker job `retention.daily`, 03:00 WAT) removes exactly what `POST /v1/applications/delete-details` removes and sets the same `finalStatus` and `detailsDeletedAt`; an expired Application then refuses document generation, submission and Outcomes with the existing `409 application_state_conflict` (E2.5). The job skips Applications in flight (as manual deletion's `409` set) and those waiting on a decision; manual deletion still does not wait for a decision (E3.6).
+- Files: the worker cannot unlink document files (read-only volume). The api runs a sweep 60 s after start and then hourly that removes document files older than 24 hours that no Tailored Document references. Manual deletion still removes its files at once.
+- Daily summary email: on a WAT day when the job deleted at least one Application, the summary adds one line with the count (E5.4). No separate email.
+- Operator switch, not API: the worker env `RETENTION_JOB_DISABLED=1` unschedules the job; `docker-compose.yml` and `.env.example` ship it as `1` until database backups are confirmed. The API responses above are the same either way (`lastRun` stays null until a run happens).
+- Migration `0014-retention`: adds `application.details_deleted_by` and the `retention_run` table. No change to existing rows' API output except `deletedBy` defaulting to `candidate`.
+
 ## Sign-in page query contract
 
 The backend sends the browser to `/sign-in` with these parameters (schema `signInPageQuerySchema`). The web app adds `reason=expired` itself.
@@ -804,3 +826,4 @@ This closes the two contract gaps in `design-spec.r1.md` F0: the start URL and h
 | v1.13.1 | 2026-10-22 | Slice 8d (developed as v1.12.2 in parallel with EPIC-0004; renumbered at the merge, no migration). `keyword`: a value that is empty after `foldForKeywords` (zero-width, format, bidi, variation-selector or combining characters only) is no keyword; it used to filter to titled postings. New exports `keywordFoldsToEmpty` and `foldForKeywords`. `cursor`: a validly signed cursor with a timestamp outside year 0001 to 9999 or not a decimal integer is `400` (was `500`). The api's statement timeout (5 s) cancels a runaway query as `500 internal_error`. No new `ApiErrorCode`, endpoint or field. |
 | v1.14.0 | 2026-10-21 | EPIC-0005 Stack posts (developed as v1.13.0; renumbered at the rebase onto committed EPIC-0004). Added `GET /v1/stack-posts`, `GET`/`POST /v1/stack-posts/alert-feeds`, `PUT /v1/stack-posts/alert-feeds/verification`, `DELETE /v1/stack-posts/alert-feeds/{id}`. New error code `alert_feeds_not_verified` (409); `fieldErrors` widens to a union with `stackPostsFieldErrorSchema`. Shared `buildStackSearchGroups`, `maskAlertFeedUrl`, `ALERT_FEED_URL_PATTERN`. Exhaustive maps over `ApiErrorCode` must add the code. Full handoff: `epics/active/EPIC-0005-stack-posts-watch/api-contract.md`. |
 | v1.15.0 | 2026-10-22 | EPIC-0004 SEC-006 (developed as v1.14.0 in parallel with EPIC-0005; renumbered at the merge). `PUT /v1/candidate-settings/job-criteria` is limited to 10 attempts per 60 s per session, sliding window, in the api process. The next attempt is `429 too_many_requests` with a `Retry-After` header in whole seconds; nothing is stored or re-decided. Missing-session and CSRF refusals come first and are not counted; a `400` attempt is counted. New error code `too_many_requests` (429); exhaustive maps over `ApiErrorCode` must add it. No endpoint or field change. Full handoff: `epics/active/EPIC-0004-settings-job-criteria/api-contract.r3.md`. |
+| v1.16.0 | 2026-10-22 | Slice 9, automatic 12-month expiry. Added `GET /v1/retention` (`RETENTION_PATH`, `retentionResponseSchema`), `ApplicationSummary.expiresOn` (WAT date or null), `GET /v1/applications?retention=due\|waiting` (`applicationsRetentionFilterSchema`; unknown values ignored), `MinimalRecord.deletedBy` (`candidate`\|`expiry`). Worker job `retention.daily`, api orphan-file sweep, daily summary line, migration `0014-retention`. No new `ApiErrorCode`. |

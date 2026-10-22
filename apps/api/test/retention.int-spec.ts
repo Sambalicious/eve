@@ -265,10 +265,8 @@ describe("E2 what is deleted and what stays", () => {
     await (await fresh()).post(DELETE_DETAILS_PATH).send({ applicationIds: [manual.id] }).expect(200)
     const summary = await runner.run()
     expect(summary).toMatchObject({ due: 1, deleted: 1, filesReleased: 2 })
-    const strip = (r: Record<string, unknown>) => {
-      const { id: _id, job_posting_id: _p, application_url: _u, requisition_id: _r, details_deleted_by: _b, ...rest } = r
-      return rest
-    }
+    const differing = new Set(["id", "job_posting_id", "application_url", "requisition_id", "details_deleted_by"])
+    const strip = (r: Record<string, unknown>) => Object.fromEntries(Object.entries(r).filter(([key]) => !differing.has(key)))
     const [m, a] = [await row(manual.id), await row(automatic.id)]
     expect(strip(a)).toEqual(strip(m))
     expect([m.details_deleted_by, a.details_deleted_by]).toEqual(["candidate", "expiry"])
