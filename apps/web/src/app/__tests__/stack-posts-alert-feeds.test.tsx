@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import { http, HttpResponse } from "msw"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { ALERT_FEED_VERIFICATION_PATH, ALERT_FEEDS_PATH, CSRF_HEADER, type ApiErrorResponse } from "@eve/contracts"
 
 import { apiErrorResponse, FEED_A, FEED_B, server, storedFeed, storedPost, TEST_CSRF_TOKEN, verifiedOn20Oct } from "@/shared/testing"
@@ -583,6 +583,64 @@ describe("Alert feeds (alert-feeds.feature)", () => {
     expect(within(feeds).getByText("1 of 10")).toBeVisible()
   })
 
+  it("@ac-1.3 N-1 a newly registered row fades in over 150ms; rows present at load do not animate", async () => {
+    const { user } = openStackPosts({ stack: { verification: verifiedOn20Oct, feeds: [storedFeed({ url: FEED_A, label: "React posts" })] } })
+    const feeds = await loadedFeeds()
+    const existing = within(feeds).getByRole("listitem", { name: /^React posts/ })
+    expect(existing).toHaveAttribute("data-motion", "present")
+    expect(existing.className).not.toMatch(/animate-/)
+    await register(user, feeds, FEED_B, "TS posts")
+    const added = await within(feeds).findByRole("listitem", { name: /^TS posts/ })
+    expect(added).toHaveAttribute("data-motion", "entering")
+    expect(added).toHaveClass("animate-in", "fade-in", "duration-150", "motion-reduce:animate-none")
+    expect(within(feeds).getByRole("listitem", { name: /^React posts/ })).toHaveAttribute("data-motion", "present")
+  })
+
+  it("@ac-1.3 N-1 a removed row fades out over 120ms, out of reach, then leaves; focus never lands on it", async () => {
+    const a = storedFeed({ url: FEED_A, label: "React posts" })
+    const b = storedFeed({ url: FEED_B, label: "TS posts" })
+    const { user } = openStackPosts({ stack: { verification: verifiedOn20Oct, feeds: [a, b] } })
+    const feeds = await loadedFeeds()
+    const row = within(feeds).getByRole("listitem", { name: /^React posts/ })
+    const focusedInRow: string[] = []
+    row.addEventListener("focusin", (event) => focusedInRow.push((event.target as HTMLElement).outerHTML))
+    await user.keyboard("{Tab}")
+    within(row).getByRole("button", { name: /^Remove React posts/ }).focus()
+    await user.keyboard("{Enter}")
+    const dialog = await screen.findByRole("alertdialog", { name: "Remove this Alert feed?" })
+    focusedInRow.length = 0
+    await user.click(within(dialog).getByRole("button", { name: "Remove feed" }))
+    expect(await findToast("Alert feed removed.")).toBeInTheDocument()
+    await waitFor(() => expect(row).toHaveAttribute("data-motion", "leaving"))
+    expect(row).toHaveClass("animate-out", "fade-out", "duration-[120ms]", "fill-mode-forwards")
+    expect(row).toHaveAttribute("inert")
+    expect(within(feeds).queryByRole("listitem", { name: /^React posts/ })).not.toBeInTheDocument()
+    await waitFor(() => expect(within(feeds).getByRole("button", { name: /^Remove TS posts/ })).toHaveFocus())
+    await waitFor(() => expect(row).not.toBeInTheDocument())
+    expect(focusedInRow).toEqual([])
+    expect(within(feeds).getAllByRole("listitem").map((li) => li.getAttribute("aria-label"))).toEqual(["TS posts, feed ending 2 2 2 3 3 3"])
+  })
+
+  it("@ac-1.3 N-1 under prefers-reduced-motion rows appear and leave at once, with no animation classes", async () => {
+    const matchMedia = window.matchMedia
+    vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({
+      ...matchMedia(query),
+      matches: query === "(prefers-reduced-motion: reduce)",
+    }))
+    const { user } = openStackPosts({ stack: { verification: verifiedOn20Oct, feeds: [storedFeed({ url: FEED_A, label: "React posts" })] } })
+    const feeds = await loadedFeeds()
+    await register(user, feeds, FEED_B, "TS posts")
+    const added = await within(feeds).findByRole("listitem", { name: /^TS posts/ })
+    expect(added).toHaveAttribute("data-motion", "present")
+    expect(added.className).not.toMatch(/animate-|fade-/)
+    const row = within(feeds).getByRole("listitem", { name: /^React posts/ })
+    await user.click(within(row).getByRole("button", { name: /^Remove React posts/ }))
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove feed" }))
+    await findToast("Alert feed removed.")
+    await waitFor(() => expect(row).not.toBeInTheDocument())
+    expect(within(feeds).getAllByRole("listitem", { hidden: true })).toHaveLength(1)
+  })
+
   it("@ac-4.8 removing the last feed moves focus to the URL input and shows the no-feeds line", async () => {
     const { user } = openStackPosts({ stack: { verification: verifiedOn20Oct, feeds: [storedFeed()] } })
     const feeds = await loadedFeeds()
@@ -590,7 +648,8 @@ describe("Alert feeds (alert-feeds.feature)", () => {
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove feed" }))
     await findToast("Alert feed removed.")
     await waitFor(() => expect(within(feeds).getByRole("textbox", { name: "Feed URL" })).toHaveFocus())
-    expect(within(feeds).getByText("None added yet. Create an alert from a query in Search links.")).toBeVisible()
+    // N-1: the last row fades out for 120ms before the no-feeds line replaces it.
+    expect(await within(feeds).findByText("None added yet. Create an alert from a query in Search links.")).toBeVisible()
   })
 
   it.each([
