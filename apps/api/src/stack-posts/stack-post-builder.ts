@@ -146,7 +146,7 @@ export function feedDate(value: string | null, now: Date): Date | null {
  */
 export function matchTechnologies(criteria: MatchCriteria | TechnologyIndex, title: string, snippet: string): string[] {
   const index = "entries" in criteria ? criteria : criteriaIndex(criteria)
-  return namesAppearingInText(index, `${title} \n ${snippet}`)
+  return namesAppearingInText(index, title, snippet)
 }
 
 function criteriaIndex(criteria: MatchCriteria): TechnologyIndex {

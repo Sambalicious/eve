@@ -278,17 +278,20 @@ export function buildTechnologyIndex(names: readonly string[]): TechnologyIndex 
 }
 
 /**
- * The indexed names that appear in `text`, in index order. Same rule as
- * calling `nameAppearsInQuote` once per name, but the text is tokenised and
- * its known spans computed once, and each token run is looked up in the index
- * (CR-E5-02: the per-name loop cost names x text with a large constant).
+ * The indexed names that appear in the text made of `parts` (joined by a
+ * space), in index order. Same rule as calling `nameAppearsInQuote` once per
+ * name on the joined text, but the text is tokenised and its known spans
+ * computed once, and each token run is looked up in the index (CR-E5-02: the
+ * per-name loop cost names x text with a large constant).
  * Like `nameAppearsInQuote` it is not charged to the SEC-009 comparison
  * budget (that bounds `verifyTechnologies` over model quotes); the caller caps
- * `text` (Stack post title and snippet, AC 5.5) and it is read once.
+ * each part (Stack post title and snippet, AC 5.5), and `fieldTokens` bounds
+ * each part's normalised form by its raw length (CR-E5F-07), so the cost is
+ * linear in the capped raw text.
  */
-export function namesAppearingInText(index: TechnologyIndex, text: string): string[] {
+export function namesAppearingInText(index: TechnologyIndex, ...parts: readonly string[]): string[] {
   if (index.entries.length === 0) return []
-  const tokens = tokenise(normaliseForQuote(text))
+  const tokens = parts.flatMap(fieldTokens)
   const found = new Set<string>()
   for (const token of tokens) {
     if (!token.includes("/")) continue
@@ -307,6 +310,38 @@ export function namesAppearingInText(index: TechnologyIndex, text: string): stri
     }
   }
   return index.entries.filter((entry) => found.has(entry.canonical)).map((entry) => entry.name)
+}
+
+/**
+ * Bounds on one field's normalised form in `namesAppearingInText`
+ * (CR-E5F-07). NFKC can expand one character up to 18 times (U+FDFA gives
+ * 18 characters and 4 words), so a capped title or snippet could otherwise
+ * cost many times the matching work of its cap, which is linear in tokens.
+ *
+ * - Characters: at most 4 times the field's length. Ordinary text grows by a
+ *   few characters ("ﬁ" gives "fi"); even a field of nothing but "…" (which
+ *   gives "...") is 3 times its length.
+ * - Tokens: at most half the field's length, rounded up. Each token needs a
+ *   character and a separator after it, so only text whose characters expand
+ *   into several words ("⑴" gives "(1)", U+FDFA gives 4 words) can have more.
+ *
+ * Text under both bounds (all ordinary text) is matched exactly as
+ * `nameAppearsInQuote` would. Over a bound, the field is cut at a token
+ * boundary and later names are not found; a cut never creates a match.
+ */
+const NORMALISED_GROWTH_LIMIT = 4
+
+function fieldTokens(text: string): string[] {
+  const normalised = normaliseForQuote(text)
+  const limit = text.length * NORMALISED_GROWTH_LIMIT
+  let kept = normalised
+  if (normalised.length > limit) {
+    const boundary = normalised[limit] === " " ? limit : normalised.lastIndexOf(" ", limit)
+    kept = boundary > 0 ? normalised.slice(0, boundary) : ""
+  }
+  const tokens = tokenise(kept)
+  const maxTokens = Math.ceil(text.length / 2)
+  return tokens.length > maxTokens ? tokens.slice(0, maxTokens) : tokens
 }
 
 /** The name must be a whole run of `core` tokens; `left` and `right` only feed the known-name masking. */

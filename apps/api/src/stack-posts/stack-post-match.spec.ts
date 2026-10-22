@@ -66,6 +66,10 @@ const TEXTS: ReadonlyArray<[string, string]> = [
   ["...React...", "--TypeScript--"],
   ["React/", "/TypeScript and a/b/c"],
   ["Spring", "Boot"],
+  // Ordinary text that grows under NFKC stays below the growth limit, so it matches as before (CR-E5F-07).
+  ["React… and TypeScript…", "ﬁxed Node.js in ½ the time™"],
+  ["…".repeat(100) + " React", "C# ﬀ " + "…".repeat(300) + " Go"],
+  ["Ｒｅａｃｔ　Ｎａｔｉｖｅ", "㎏ ㍿ React"],
 ]
 
 describe("indexed matcher equals the per-criterion rule (CR-E5-02)", () => {
@@ -165,7 +169,40 @@ function leastCpuMs<T>(run: () => T): { ms: number; wallMs: number; result: T } 
   return { ms, wallMs, result }
 }
 
-describe("matching cost (CR-E5-02, CR-E5F-01)", () => {
+/** 100 entries filled to the caps with `unit`, e.g. U+FDFA, which NFKC expands to 18 characters and 4 words (CR-E5F-07). */
+function expandingEntries(unit: string): RawEntry[] {
+  const fill = (length: number) => unit.repeat(Math.ceil(length / unit.length)).slice(0, length)
+  return Array.from({ length: MAX_ENTRIES }, (_, index) => ({
+    title: fill(300),
+    titleIsHtml: false,
+    link: `https://www.linkedin.com/posts/expanding_${index + 1}`,
+    published: null,
+    updated: null,
+    snippet: fill(1_000),
+    snippetIsHtml: false,
+  }))
+}
+
+describe("text with more tokens than half its length after NFKC (CR-E5F-07)", () => {
+  // Intentional divergence from nameAppearsInQuote, on pathological text only: each field keeps at most
+  // ceil(length / 2) tokens (and 4 times its length in characters), so names after the cut are not found.
+  // Ordinary text never reaches either bound (see the mixed-criteria rows above).
+  it("finds names before the cut and none after it; a cut never creates a match", () => {
+    const criteria = { frameworks: ["React"], technologies: ["TypeScript"] }
+    const title = `React ${"\uFDFA".repeat(298)}`
+    const snippet = `${"\uFDFA".repeat(900)} TypeScript`
+    expect(perCriterionMatch(criteria, title, snippet)).toEqual(["React", "TypeScript"])
+    expect(matchTechnologies(criteria, title, snippet)).toEqual(["React"])
+  })
+
+  it("does not join the cut title and the snippet into one name", () => {
+    const criteria = { frameworks: ["React Native"], technologies: [] }
+    expect(matchTechnologies(criteria, `${"\uFDFA".repeat(10)} React`, "Native")).toEqual([])
+    expect(matchTechnologies(criteria, "React", "Native")).toEqual(perCriterionMatch(criteria, "React", "Native"))
+  })
+})
+
+describe("matching cost (CR-E5-02, CR-E5F-01, CR-E5F-07)", () => {
   const COST_BUDGET_MS = 1_000
   // Only the timed toStackPosts calls are held to COST_BUDGET_MS. Entry
   // generation, the warm-up, the repeated calls and the per-criterion
@@ -184,5 +221,21 @@ describe("matching cost (CR-E5-02, CR-E5F-01)", () => {
     for (const [index, post] of posts.entries()) {
       expect(post.matchedTechnologies).toEqual(perCriterionMatch(BUDGET_CRITERIA, entries[index]!.title, entries[index]!.snippet))
     }
+  }, TEST_TIMEOUT_MS)
+
+  it.each([
+    ["U+FDFA (18 characters, 4 words)", "\uFDFA"],
+    ["U+FDFA and a space", "\uFDFA "],
+    ["U+FDFB (8 characters, 2 words)", "\uFDFB"],
+    ["U+337F and a space (4 characters per 2)", "\u337F "],
+    ["U+2026 (3 characters, one token)", "\u2026"],
+    ["U+FB01 and a slash", "\uFB01/"],
+  ])(`converts ${MAX_ENTRIES} entries filled to the caps with %s within ${COST_BUDGET_MS} ms of CPU`, (_name, unit) => {
+    const entries = expandingEntries(unit)
+    const { ms, wallMs, result: posts } = leastCpuMs(() => toStackPosts(entries, BUDGET_CRITERIA, NOW))
+    expect(posts).toHaveLength(MAX_ENTRIES)
+    console.info(`CR-E5F-07 timed conversion (${_name}): ${ms.toFixed(1)} ms CPU (${wallMs.toFixed(1)} ms wall), least of ${RUNS}`)
+    expect(ms).toBeLessThan(COST_BUDGET_MS)
+    expect(posts.every((post) => post.matchedTechnologies.length === 0)).toBe(true)
   }, TEST_TIMEOUT_MS)
 })

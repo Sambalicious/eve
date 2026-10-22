@@ -538,3 +538,18 @@ Patch release over v1.14.0, for the Backend Engineer's `api-contract.md` changel
 - Re-stamp: "first seen before this summary's claim but committed after it rendered" parks the writer after its insert, before `settleFirstSeen`. It was `it.fails` (red: `expected +0 to be 1`) and is now a normal `it`. It fails if the re-stamp is removed (QA mutation B). It does not exercise the lock.
 - Window lock (repair wave 3, CR-E5F-01/02, F-QA-E5F-04): "first seen before this summary's claim, re-stamped but not committed when it claims and reads" parks the writer in an `after update` trigger, so after the re-stamp and before commit, while a summary claims and renders. It fails with `expected +0 to be 1` when the writer's shared lock is removed and when the summary's exclusive lock is removed (mutation runs recorded in `backend-report.md`, "Repair wave 3").
 - The other two @ac-8.2 cases and `stack-posts-summary.int-spec.ts` guard the unchanged window semantics only. They do not guard this fix.
+
+### Revision r3 (repair wave 3, CR-E5F-01, CR-E5F-03, CR-E5F-07)
+
+**Matcher cost on text that expands under NFKC (CR-E5F-07).** The title and snippet caps (300 and 1,000 UTF-16 units, AC 5.5) apply before normalisation. NFKC can expand one character up to 18 times (U+FDFA gives 18 characters and 4 words), so 100 entries at the caps filled with U+FDFA took about 4.5 s of CPU against the 1,000 ms budget. `namesAppearingInText` now takes the title and snippet as separate fields and bounds each field's normalised form by the field's raw length:
+
+- at most 4 times its length in characters, cut at a token boundary;
+- at most `ceil(length / 2)` tokens.
+
+Ordinary text never reaches either bound. A token needs a character and a separator, and the largest ordinary growth is "…" to "..." (3 times, one token). For that text the result is unchanged and equals the per-criterion `nameAppearsInQuote` rule; the generated 2,000-text table and the mixed-criteria rows (now including "…", "ﬁ", "½", "™", full-width and squared forms) still agree.
+
+**Intentional divergence, pathological input only.** In a field whose characters expand into several words (U+FDFA, U+FDFB, "⑴", U+337F and the like) or grow over 4 times, names after the cut are not found. A cut never creates a match, and it never joins the end of the title to the start of the snippet. Measured worst cases (least of 5, CPU): plain caps 254 ms; U+FDFA 713 ms; U+FDFB 679 ms; U+337F plus space 576 ms (host load about 50).
+
+**Budget measurement (CR-E5F-01).** The 1,000 ms budget is unchanged. The test now takes the least of 5 calls after a warm-up, measured as process CPU time, so other processes cannot push a fast matcher over the budget while a slow one is over it on every call. The random-table test and the lint guard have explicit timeouts; the lint guard warms ESLint in `beforeAll` (CR-E5F-03).
+
+No migration, contract or route change. Contract version stays v1.15.1.
