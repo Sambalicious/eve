@@ -72,6 +72,12 @@ async function showSaved() {
   return { user, toastEl }
 }
 
+/** jsdom has no layout. Pins a button's centre y in the 375x812 viewport (mid = 434). */
+function placeButton(name: string, centerY: number) {
+  screen.getByRole("button", { name }).getBoundingClientRect = () =>
+    ({ top: centerY - 16, bottom: centerY + 16, height: 32, left: 16, right: 130, width: 114, x: 16, y: centerY - 16 }) as DOMRect
+}
+
 function viewport() {
   const el = document.querySelector<HTMLElement>('[data-slot="toast-viewport"]')
   if (!el) throw new Error("toast viewport not found")
@@ -109,22 +115,26 @@ function isClosing(el: HTMLElement) {
   return el.hasAttribute("data-ending-style") || !el.isConnected
 }
 
-describe("Toast placement at 375px (below 768px)", () => {
+describe("Toast placement at 375px (below 768px), Save in the lower half", () => {
   beforeEach(() => mockMatchMedia({ width: 375 }))
 
   it("marks each toast as top-positioned", async () => {
     renderToaster()
+    placeButton("Save changes", 796)
     const { toastEl } = await showSaved()
     expect(toastEl).toHaveAttribute("data-position", "top")
   })
 
-  it("places the viewport under the sticky header and safe area, centred between safe-area gutters", () => {
+  it("places the viewport under the sticky header and safe area, centred between safe-area gutters", async () => {
     renderToaster()
+    placeButton("Save changes", 796)
+    await showSaved()
     const tokens = classTokens(viewport())
+    expect(viewport()).toHaveAttribute("data-position", "top")
     expect(tokens).toEqual(
       expect.arrayContaining([
-        "top-[calc(var(--header-height,3.5rem)+env(safe-area-inset-top,0px)+0.5rem)]",
-        "bottom-auto",
+        "max-md:data-[position=top]:top-[calc(var(--header-height,3.5rem)+env(safe-area-inset-top,0px)+0.5rem)]",
+        "max-md:data-[position=top]:bottom-auto",
         "left-[max(1rem,env(safe-area-inset-left,0px))]",
         "right-[max(1rem,env(safe-area-inset-right,0px))]",
         "mx-auto",
@@ -138,6 +148,7 @@ describe("Toast placement at 375px (below 768px)", () => {
 
   it("anchors top-positioned toasts to the top and enters from above", async () => {
     renderToaster()
+    placeButton("Save changes", 796)
     const { toastEl } = await showSaved()
     expect(classTokens(toastEl)).toEqual(
       expect.arrayContaining([
@@ -154,6 +165,7 @@ describe("Toast placement at 375px (below 768px)", () => {
 
   it("dismisses when swiped up", async () => {
     renderToaster()
+    placeButton("Save changes", 796)
     const { toastEl } = await showSaved()
     act(() => swipe(toastEl, 0, -120))
     await waitFor(() => expect(isClosing(toastEl)).toBe(true))
@@ -161,10 +173,103 @@ describe("Toast placement at 375px (below 768px)", () => {
 
   it("does not dismiss when swiped down", async () => {
     renderToaster()
+    placeButton("Save changes", 796)
     const { toastEl } = await showSaved()
     act(() => swipe(toastEl, 0, 120))
     expect(toastEl).toBeInTheDocument()
     expect(toastEl).not.toHaveAttribute("data-ending-style")
+  })
+})
+
+describe("Toast placement at 375px (below 768px), Save in the upper half (r1)", () => {
+  beforeEach(() => mockMatchMedia({ width: 375 }))
+
+  it("marks the toast and the viewport bottom-positioned, above the home indicator", async () => {
+    renderToaster()
+    placeButton("Save changes", 88)
+    const { toastEl } = await showSaved()
+    expect(toastEl).toHaveAttribute("data-position", "bottom")
+    expect(viewport()).toHaveAttribute("data-position", "bottom")
+    expect(classTokens(viewport())).toEqual(
+      expect.arrayContaining([
+        "max-md:data-[position=bottom]:top-auto",
+        "max-md:data-[position=bottom]:bottom-[max(1rem,calc(env(safe-area-inset-bottom,0px)+0.5rem))]",
+      ])
+    )
+  })
+
+  it("dismisses when swiped down", async () => {
+    renderToaster()
+    placeButton("Save changes", 88)
+    const { toastEl } = await showSaved()
+    act(() => swipe(toastEl, 0, 120))
+    await waitFor(() => expect(isClosing(toastEl)).toBe(true))
+  })
+})
+
+describe("Toast with no recent trigger at 375px (r1)", () => {
+  beforeEach(() => mockMatchMedia({ width: 375 }))
+
+  it("goes to the top", async () => {
+    const manager = renderToaster()
+    act(() => {
+      manager.add({ title: "Saved.", type: "success" })
+    })
+    const [title] = await screen.findAllByText("Saved.")
+    expect(title.closest('[data-slot="toast"]')).toHaveAttribute("data-position", "top")
+  })
+})
+
+describe("Pressing a submit button closes visible toasts (r1 rule 4)", () => {
+  function renderForm() {
+    const manager = createToastManager()
+    render(
+      <Toaster toastManager={manager}>
+        <form onSubmit={(e) => e.preventDefault()}>
+          <button type="submit">Submit form</button>
+        </form>
+      </Toaster>
+    )
+    act(() => {
+      manager.add({ title: "Saved.", type: "success" })
+    })
+    return manager
+  }
+
+  it("closes them at 375px and keeps focus on the pressed button", async () => {
+    mockMatchMedia({ width: 375 })
+    renderForm()
+    const [title] = await screen.findAllByText("Saved.")
+    const toastEl = title.closest<HTMLElement>('[data-slot="toast"]')!
+    const submit = screen.getByRole("button", { name: "Submit form" })
+    await userEvent.setup().click(submit)
+    await waitFor(() => expect(isClosing(toastEl)).toBe(true))
+    expect(submit).toHaveFocus()
+  })
+
+  it("leaves them alone at 1280px", async () => {
+    mockMatchMedia({ width: 1280 })
+    renderForm()
+    const [title] = await screen.findAllByText("Saved.")
+    const toastEl = title.closest<HTMLElement>('[data-slot="toast"]')!
+    await userEvent.setup().click(screen.getByRole("button", { name: "Submit form" }))
+    expect(toastEl).toBeInTheDocument()
+    expect(toastEl).not.toHaveAttribute("data-ending-style")
+  })
+})
+
+describe("One position at a time at 375px (r1 rule 3)", () => {
+  beforeEach(() => mockMatchMedia({ width: 375 }))
+
+  it("closes a top toast when a newer toast goes to the bottom", async () => {
+    renderToaster()
+    placeButton("Save changes", 796)
+    const { toastEl: first } = await showSaved()
+    expect(first).toHaveAttribute("data-position", "top")
+    placeButton("Fail save", 88)
+    await userEvent.setup().click(screen.getByRole("button", { name: "Fail save" }))
+    await waitFor(() => expect(isClosing(first)).toBe(true))
+    expect(viewport()).toHaveAttribute("data-position", "bottom")
   })
 })
 

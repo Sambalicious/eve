@@ -2,6 +2,11 @@ import * as React from "react"
 import { Toast as ToastPrimitive } from "@base-ui/react/toast"
 import { cn } from "cn"
 
+import {
+  createToastPlacement,
+  type ToastPlacement,
+  type ToastPosition,
+} from "@/shared/lib/toast-placement"
 import { useIsMobile } from "@/shared/lib/use-mobile"
 import { Button } from "@/shared/ui/button"
 import {
@@ -29,9 +34,12 @@ function ToastViewport({ className, ...props }: ToastPrimitive.Viewport.Props) {
       data-slot="toast-viewport"
       className={cn(
         "pointer-events-none fixed z-50 mx-auto w-auto max-w-sm outline-none",
-        // Below md: top-centre, under the sticky header and the safe area. The
-        // portal renders outside the AppShell that sets --header-height, hence the fallback.
-        "top-[calc(var(--header-height,3.5rem)+env(safe-area-inset-top,0px)+0.5rem)] bottom-auto left-[max(1rem,env(safe-area-inset-left,0px))] right-[max(1rem,env(safe-area-inset-right,0px))]",
+        "left-[max(1rem,env(safe-area-inset-left,0px))] right-[max(1rem,env(safe-area-inset-right,0px))]",
+        // Below md, data-position (from the newest toast) picks the half. Top sits under the
+        // sticky header and safe area; the portal renders outside the AppShell that sets
+        // --header-height, hence the fallback. Bottom sits above the home indicator.
+        "max-md:data-[position=top]:top-[calc(var(--header-height,3.5rem)+env(safe-area-inset-top,0px)+0.5rem)] max-md:data-[position=top]:bottom-auto",
+        "max-md:data-[position=bottom]:top-auto max-md:data-[position=bottom]:bottom-[max(1rem,calc(env(safe-area-inset-bottom,0px)+0.5rem))]",
         // md and up: bottom-right, as before.
         "md:top-auto md:bottom-4 md:right-4 md:left-auto md:mx-0 md:w-full",
         className
@@ -42,7 +50,7 @@ function ToastViewport({ className, ...props }: ToastPrimitive.Viewport.Props) {
 }
 
 /**
- * `data-position="top"` (set by ToastList below 768px) anchors the stack to the
+ * `data-position="top"` (set by ToastList below 768px, design-spec.r1) anchors the stack to the
  * top, stacks it downward and enters from above. The stack and enter
  * directions are signs, so one set of transforms serves both positions.
  */
@@ -188,24 +196,80 @@ function ToastIcon({ type }: { type: string | undefined }) {
 }
 
 type SwipeDirection = "up" | "down" | "left" | "right"
-const MOBILE_SWIPE: SwipeDirection[] = ["up", "right"]
-const DESKTOP_SWIPE: SwipeDirection[] = ["down", "right"]
+const SWIPE_BY_POSITION: Record<ToastPosition, SwipeDirection[]> = {
+  top: ["up", "right"],
+  bottom: ["down", "right"],
+}
 
-function ToastList() {
+const ToastPlacementContext = React.createContext<ToastPlacement | null>(null)
+
+function useToastPlacement(): ToastPlacement {
+  const placement = React.useContext(ToastPlacementContext)
+  if (!placement) throw new Error("Toast placement is only available inside <Toaster>")
+  return placement
+}
+
+/**
+ * Tracks the last pressed control for mobile placement (design-spec.r1 rule 1)
+ * and, below 768px, closes visible toasts when a submit button is pressed
+ * (rule 4), before the form submits.
+ */
+function ToastPlacementProvider({ children }: { children: React.ReactNode }) {
+  const { close } = ToastPrimitive.useToastManager()
+  const isMobile = useIsMobile()
+  const [placement] = React.useState(() => createToastPlacement())
+  React.useEffect(
+    () => placement.install(isMobile ? () => close() : undefined),
+    [placement, isMobile, close]
+  )
+
+  return <ToastPlacementContext.Provider value={placement}>{children}</ToastPlacementContext.Provider>
+}
+
+/** The newest live toast decides the viewport's half; an empty viewport keeps the default. */
+function usePlacedToasts() {
   const { toasts } = ToastPrimitive.useToastManager()
   const isMobile = useIsMobile()
-  const position = isMobile ? "top" : "bottom"
-  const swipeDirection = isMobile ? MOBILE_SWIPE : DESKTOP_SWIPE
+  const placement = useToastPlacement()
+  const placed = toasts.map((item) => ({ item, position: placement.positionFor(item.id, isMobile) }))
+  const newest = placed.find(({ item }) => item.transitionStatus !== "ending") ?? placed[0]
+  const viewportPosition: ToastPosition = newest?.position ?? (isMobile ? "top" : "bottom")
+  return { placed, viewportPosition }
+}
 
-  return toasts.map((toastItem) => (
+function PlacedToastViewport({ children }: { children: React.ReactNode }) {
+  const { viewportPosition } = usePlacedToasts()
+  return <ToastViewport data-position={viewportPosition}>{children}</ToastViewport>
+}
+
+function ToastList() {
+  const { close } = ToastPrimitive.useToastManager()
+  const placement = useToastPlacement()
+  const { placed, viewportPosition } = usePlacedToasts()
+
+  // Rule 3: one position at a time. Live toasts on the other half are superseded.
+  const superseded = placed
+    .filter(({ item, position }) => item.transitionStatus !== "ending" && position !== viewportPosition)
+    .map(({ item }) => item.id)
+    .join(" ")
+  React.useEffect(() => {
+    if (superseded) superseded.split(" ").forEach((id) => close(id))
+  }, [superseded, close])
+
+  const ids = placed.map(({ item }) => item.id).join(" ")
+  React.useEffect(() => {
+    placement.retain(ids ? ids.split(" ") : [])
+  }, [ids, placement])
+
+  return placed.map(({ item, position }) => (
     <Toast
-      key={toastItem.id}
-      toast={toastItem}
+      key={item.id}
+      toast={item}
       data-position={position}
-      swipeDirection={swipeDirection}
+      swipeDirection={SWIPE_BY_POSITION[position]}
     >
       <ToastContent>
-        <ToastIcon type={toastItem.type} />
+        <ToastIcon type={item.type} />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <ToastTitle />
           <ToastDescription />
@@ -224,12 +288,14 @@ function Toaster({
 }: ToastPrimitive.Provider.Props) {
   return (
     <ToastProvider toastManager={toastManager} {...props}>
-      {children}
-      <ToastPortal>
-        <ToastViewport>
-          <ToastList />
-        </ToastViewport>
-      </ToastPortal>
+      <ToastPlacementProvider>
+        {children}
+        <ToastPortal>
+          <PlacedToastViewport>
+            <ToastList />
+          </PlacedToastViewport>
+        </ToastPortal>
+      </ToastPlacementProvider>
     </ToastProvider>
   )
 }
