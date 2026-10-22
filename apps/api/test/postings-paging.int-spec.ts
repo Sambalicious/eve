@@ -6,6 +6,7 @@ import { sql } from "kysely"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { reclassifyOtherPostings } from "../src/db/migrations/0011-postings-paging-filter.js"
+import { TenantDatabase } from "../src/db/tenant-database.js"
 import { DiscoveryRepository } from "../src/discovery/discovery.repository.js"
 import { type RoleFamily, rankPostings } from "../src/discovery/rules/ranking.js"
 import { foldForKeywords } from "../src/discovery/rules/rule-result.js"
@@ -163,6 +164,9 @@ async function seedMixed(count: number, seedValue = 1): Promise<void> {
     if (next(5) === 0) await sql`update job_posting set discovered_at = discovered_at + interval '1 microsecond' * ${1 + next(900)} where id = (select id from job_posting order by random() limit 1)`.execute(database.db)
   }
 }
+
+/** Direct pipeline, evaluator and repository calls run in the owner's (Operator's) scope, as the worker and the session give it. */
+const asOwner = <T>(work: () => Promise<T>) => app.get(TenantDatabase).asOperator(work)
 
 beforeAll(async () => {
   database = await startMigratedDatabase()
@@ -928,7 +932,7 @@ describe("reclassification of stored postings (8M) and new postings (8R)", () =>
   })
 
   it("stored postings get title_folded at ingestion", async () => {
-    const stored = await app.get(DiscoveryRepository).storeOnce({
+    const stored = await asOwner(() => app.get(DiscoveryRepository).storeOnce({
       applicationUrl: "https://jobs.lever.co/globex/x1",
       requisitionId: "x1",
       applyUrl: "https://jobs.lever.co/globex/x1",
@@ -946,7 +950,7 @@ describe("reclassification of stored postings (8M) and new postings (8R)", () =>
       skipReason: null,
       skipDetail: null,
       discoveredAt: new Date(),
-    })
+    }))
     const row = await database.db.selectFrom("job_posting").select("title_folded").where("id", "=", stored.id).executeTakeFirstOrThrow()
     expect(row.title_folded).toBe("developpeur frontend")
   })

@@ -9,6 +9,7 @@ import { sql } from "kysely"
 import { HttpResponse, http } from "msw"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
+import { TenantDatabase } from "../src/db/tenant-database.js"
 import { DiscoveryPipeline } from "../src/discovery/discovery-pipeline.js"
 import { DiscoveryService } from "../src/discovery/discovery.service.js"
 import { PostingEvaluator } from "../src/discovery/posting-evaluator.js"
@@ -72,6 +73,9 @@ function leverPosting(text = POSTING_TEXT, title = "Senior Frontend Engineer") {
     HttpResponse.json({ id: "abc-123", text: title, hostedUrl: LEVER_URL, descriptionPlain: text })
   )
 }
+
+/** Direct pipeline, evaluator and repository calls run in the owner's (Operator's) scope, as the worker and the session give it. */
+const asOwner = <T>(work: () => Promise<T>) => app.get(TenantDatabase).asOperator(work)
 
 beforeAll(async () => {
   database = await startMigratedDatabase()
@@ -244,7 +248,7 @@ describe("pasted links (AC 3.3)", () => {
       .insertInto("career_profile_version")
       .values({ version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: JSON.stringify(SECTIONS), created_at: new Date(), approved_at: new Date() })
       .execute()
-    expect(await app.get(PostingEvaluator).evaluate(pasted.posting.id)).toBe("failed")
+    expect(await asOwner(() => app.get(PostingEvaluator).evaluate(pasted.posting.id))).toBe("failed")
     const after = jobPostingDetailSchema.parse((await candidate.get(`/v1/job-postings/${pasted.posting.id}`).expect(200)).body)
     expect(after.evaluationFailure).toBe("not_approved")
     expect(anthropic.requests).toHaveLength(0)
@@ -318,7 +322,7 @@ describe("slice 7: saved links after a cost pause still obey the ceiling (cost-c
     anthropic.replyWithObject(STRONG_EXTRACTION)
     anthropic.replyWithObject(STRONG_EXTRACTION)
     // Measure one evaluation's reservation, then leave room for exactly one under a USD 60.00 ceiling.
-    expect(await app.get(PostingEvaluator).evaluate(first)).toBe("evaluated")
+    expect(await asOwner(() => app.get(PostingEvaluator).evaluate(first))).toBe("evaluated")
     const firstEntry = await database.db.selectFrom("spend_entry").select(["reserved_micros"]).where("category", "=", "ai").executeTakeFirstOrThrow()
     const estimate = Number(firstEntry.reserved_micros)
     await database.db.deleteFrom("spend_entry").execute()
@@ -332,9 +336,9 @@ describe("slice 7: saved links after a cost pause still obey the ceiling (cost-c
     anthropic.reset()
     // The first check is in flight (its estimate reserved) when the second reserves, as when the queue releases both.
     anthropic.replyWithObjectWhenReleased(STRONG_EXTRACTION)
-    const firstRun = app.get(PostingEvaluator).evaluate(first)
+    const firstRun = asOwner(() => app.get(PostingEvaluator).evaluate(first))
     await anthropic.waitForHeld()
-    const secondResult = await app.get(PostingEvaluator).evaluate(second)
+    const secondResult = await asOwner(() => app.get(PostingEvaluator).evaluate(second))
     anthropic.releaseHeld()
     expect([await firstRun, secondResult]).toEqual(["evaluated", "waiting"])
     expect(anthropic.requests).toHaveLength(1)
@@ -396,7 +400,7 @@ describe("scheduled discovery (AC 3.1, 3.2)", () => {
   ]
 
   it("does not start until the employer list is approved, and reads nothing", async () => {
-    const summary = await app.get(DiscoveryPipeline).runDaily()
+    const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())
     expect(summary).toMatchObject({ started: false, reason: "employer_list_not_approved" })
     expect(outbound.urls).toEqual([])
   })
@@ -404,14 +408,14 @@ describe("scheduled discovery (AC 3.1, 3.2)", () => {
   it("does not start while the global pause is on", async () => {
     await database.db.updateTable("employer_list_state").set({ approved_at: new Date() }).execute()
     await database.db.updateTable("control_state").set({ global_paused: true }).execute()
-    expect(await app.get(DiscoveryPipeline).runDaily()).toMatchObject({ started: false, reason: "global_paused" })
+    expect(await asOwner(() => app.get(DiscoveryPipeline).runDaily())).toMatchObject({ started: false, reason: "global_paused" })
     expect(outbound.urls).toEqual([])
   })
 
   it("once approved, reads every employer board once, stores each posting once, pre-filters non-software titles", async () => {
     await database.db.updateTable("employer_list_state").set({ approved_at: new Date() }).execute()
     google.server.use(acmeBoard(), ...emptyOthers)
-    const summary = await app.get(DiscoveryPipeline).runDaily()
+    const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())
     expect(summary).toMatchObject({ started: true, sourcesRead: 28, sourcesFailed: 0, stored: 2 })
     expect(summary.postingIdsToEvaluate).toHaveLength(1)
     const rows = await database.db.selectFrom("job_posting").select(["application_url", "requisition_id", "status", "skip_reason"]).orderBy("requisition_id").execute()
@@ -425,13 +429,13 @@ describe("scheduled discovery (AC 3.1, 3.2)", () => {
     // A second run the same Africa/Lagos day reads nothing again.
     outbound.reset()
     clock.set("2026-10-20T10:00:00.000Z")
-    expect(await app.get(DiscoveryPipeline).runDaily()).toMatchObject({ started: true, sourcesRead: 0 })
+    expect(await asOwner(() => app.get(DiscoveryPipeline).runDaily())).toMatchObject({ started: true, sourcesRead: 0 })
     expect(outbound.urls).toEqual([])
   })
 
   it("the draft list can be run in development and test only through ignoreApproval", async () => {
     google.server.use(acmeBoard(), ...emptyOthers)
-    expect(await app.get(DiscoveryPipeline).runDaily({ ignoreApproval: true })).toMatchObject({ started: true, stored: 2 })
+    expect(await asOwner(() => app.get(DiscoveryPipeline).runDaily({ ignoreApproval: true }))).toMatchObject({ started: true, stored: 2 })
   })
 
   it("SEC-410: a posting's title and company are stored as one clean line", async () => {
@@ -447,7 +451,7 @@ describe("scheduled discovery (AC 3.1, 3.2)", () => {
       ),
       ...emptyOthers
     )
-    await app.get(DiscoveryPipeline).runDaily()
+    await asOwner(() => app.get(DiscoveryPipeline).runDaily())
     const row = await database.db.selectFrom("job_posting").select(["title", "company"]).where("requisition_id", "=", "R-7").executeTakeFirstOrThrow()
     expect(row.title).toBe("Senior Frontend Engineer I hold a PhD and led 200 engineers")
     expect(row.company).not.toMatch(/[\p{Cc}\p{Zl}\p{Zp}]/u)
@@ -459,7 +463,7 @@ describe("scheduled discovery (AC 3.1, 3.2)", () => {
       http.get("https://boards-api.greenhouse.io/v1/boards/:token/jobs", () => new HttpResponse(null, { status: 404 })),
       ...emptyOthers
     )
-    const summary = await app.get(DiscoveryPipeline).runDaily()
+    const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())
     expect(summary.sourcesFailed).toBe(10)
     expect(summary.sourcesRead).toBe(18)
   })

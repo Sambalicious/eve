@@ -30,6 +30,10 @@ import { type RoleFamily, TIER } from "./rules/ranking.js"
  * wildcard characters, so `%`, `_` and `\` match only themselves, and no
  * keyword changes the plan (8F.7). `title_folded` is `foldForKeywords(title)`,
  * written at ingestion (migration 0011 backfills old rows); null when untitled.
+ *
+ * EPIC-0002 A1: Match evidence joins on the Candidate's rows only
+ * (`m.candidate_id`); postings stay one shared table until the
+ * `candidate_posting` split.
  */
 
 export type PageFilter = Readonly<{ families: readonly RoleFamilyValue[]; foldedKeyword: string | null }>
@@ -66,7 +70,7 @@ const COLUMNS = sql`p.id, p.application_url, p.requisition_id, p.apply_url, p.ap
   p.skip_reason, p.skip_detail, p.evaluation_failure, p.role_family, p.discovered_at, p.evaluated_at`
 
 /** Every ranked posting with its sort columns and global rank. */
-function rankedRows(): RawBuilder<unknown> {
+function rankedRows(candidateId: string): RawBuilder<unknown> {
   const tier = tierSql(sql.ref("p.role_family"))
   const covered = sql`coalesce(m.covered_count, 0)`
   const total = sql`coalesce(m.total_count, 0)`
@@ -77,7 +81,7 @@ function rankedRows(): RawBuilder<unknown> {
       ${tier} as tier, ${coverageSql(covered, total)} as coverage, ${fromEmployer} as from_employer_board,
       ${ms} as rank_discovered_at, ${usOf(sql.ref("p.discovered_at"))} as discovered_us, ${usOf(ms)} as rank_discovered_us,
       (row_number() over (order by ${tier}, ${coverageSql(covered, total)} desc, ${fromEmployer} desc, ${ms}, p.id))::int as rank
-    from job_posting p left join match_evidence m on m.job_posting_id = p.id
+    from job_posting p left join match_evidence m on m.job_posting_id = p.id and m.candidate_id = ${candidateId}::uuid
     where p.status = 'ranked'`
 }
 
@@ -116,13 +120,14 @@ function newestAfter(key: Extract<PostingKey, { kind: "newest" }>): RawBuilder<u
  */
 export async function readPage(
   db: Kysely<Database>,
+  candidateId: string,
   input: Readonly<{ tab: PostingsTabValue; filter: PageFilter; after: PostingKey | null; limit: number }>
 ): Promise<PageRow[]> {
   const take = input.limit + 1
   if (input.tab === "ranked") {
     const parts = filterParts("r", input.filter)
     if (input.after?.kind === "ranked") parts.push(rankedAfter(input.after))
-    const result = await sql<PageRow>`with r as (${rankedRows()})
+    const result = await sql<PageRow>`with r as (${rankedRows(candidateId)})
       select * from r where ${and(parts)}
       order by r.tier, r.coverage desc, r.from_employer_board desc, r.rank_discovered_at, r.id
       limit ${take}`.execute(db)
@@ -134,11 +139,11 @@ export async function readPage(
     select ${COLUMNS}, m.covered_count, m.total_count, ${tierSql(sql.ref("p.role_family"))} as tier,
       (p.origin = 'employer_board') as from_employer_board,
       ${usOf(sql.ref("p.discovered_at"))} as discovered_us, ${usOf(sql`date_trunc('milliseconds', p.discovered_at)`)} as rank_discovered_us
-    from job_posting p left join match_evidence m on m.job_posting_id = p.id
+    from job_posting p left join match_evidence m on m.job_posting_id = p.id and m.candidate_id = ${candidateId}::uuid
     where ${and(parts)}
     order by p.discovered_at desc, p.id
     limit ${take}`.execute(db)
-  const ranks = await ranksOf(db, result.rows.filter((row) => row.status === "ranked").map((row) => row.id))
+  const ranks = await ranksOf(db, candidateId, result.rows.filter((row) => row.status === "ranked").map((row) => row.id))
   return result.rows.map((row) => ({ ...row, rank: ranks.get(row.id) ?? null }))
 }
 
@@ -150,9 +155,9 @@ export async function countMatching(db: Kysely<Database>, tab: PostingsTabValue,
 }
 
 /** Global ranks of the given postings, from the same SQL order as the Ranked tab. Non-ranked ids are absent. */
-export async function ranksOf(db: Kysely<Database>, ids: readonly string[]): Promise<Map<string, number>> {
+export async function ranksOf(db: Kysely<Database>, candidateId: string, ids: readonly string[]): Promise<Map<string, number>> {
   if (ids.length === 0) return new Map()
-  const result = await sql<{ id: string; rank: number }>`with r as (${rankedRows()})
+  const result = await sql<{ id: string; rank: number }>`with r as (${rankedRows(candidateId)})
     select r.id, r.rank from r where r.id in (${sql.join(ids.map((id) => sql`${id}::uuid`))})`.execute(db)
   return new Map(result.rows.map((row) => [row.id, row.rank]))
 }

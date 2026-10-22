@@ -1,5 +1,6 @@
 import { Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common"
 
+import { TenantDatabase } from "../db/tenant-database.js"
 import { DiscoveryPipeline, DISCOVERY_TIME_ZONE } from "../discovery/discovery-pipeline.js"
 import { DiscoveryRepository } from "../discovery/discovery.repository.js"
 import { PostingEvaluator } from "../discovery/posting-evaluator.js"
@@ -22,6 +23,10 @@ export const DISCOVERY_CRON = "0 8 * * *"
  * always registered; the handler itself checks the global pause and the
  * employer-list approval, so the run is a no-op until the Candidate approves
  * (AC 3.2) and resumes on its own once they do.
+ *
+ * EPIC-0002 A1 (architecture r2, Worker job scoping): Operator only until
+ * slice B/C. Every handler runs in the Operator's scope; `evaluate.posting`
+ * keeps its `{ postingId }` payload until B adds `candidateId`.
  */
 @Injectable()
 export class DiscoveryJobs implements OnApplicationBootstrap {
@@ -32,7 +37,8 @@ export class DiscoveryJobs implements OnApplicationBootstrap {
     private readonly pipeline: DiscoveryPipeline,
     private readonly evaluator: PostingEvaluator,
     private readonly ledger: SpendLedger,
-    private readonly repository: DiscoveryRepository
+    private readonly repository: DiscoveryRepository,
+    private readonly tenant: TenantDatabase
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -44,7 +50,7 @@ export class DiscoveryJobs implements OnApplicationBootstrap {
       await this.runDiscovery()
     })
     await boss.work<{ postingId: string }>(EVALUATE_POSTING_QUEUE, async (jobs) => {
-      for (const job of jobs) await this.evaluator.evaluate(job.data.postingId)
+      for (const job of jobs) await this.tenant.asOperator(() => this.evaluator.evaluate(job.data.postingId))
     })
     await boss.createQueue(SPEND_TICK_QUEUE, { policy: "singleton", retryLimit: 0 })
     await boss.schedule(SPEND_TICK_QUEUE, SPEND_TICK_CRON, null, { tz: DISCOVERY_TIME_ZONE })
@@ -60,6 +66,10 @@ export class DiscoveryJobs implements OnApplicationBootstrap {
    * paid automation again before the month goes over its ceiling.
    */
   async spendTick(): Promise<number> {
+    return this.tenant.asOperator(() => this.releaseWaiting())
+  }
+
+  private async releaseWaiting(): Promise<number> {
     if (await this.ledger.rollover()) this.logger.log("Cost pause cleared: a new month started")
     const control = await this.repository.readControl()
     if (control.cost_paused) return 0
@@ -69,6 +79,10 @@ export class DiscoveryJobs implements OnApplicationBootstrap {
   }
 
   async runDiscovery(): Promise<void> {
+    await this.tenant.asOperator(() => this.discover())
+  }
+
+  private async discover(): Promise<void> {
     const summary = await this.pipeline.runDaily()
     if (!summary.started) {
       this.logger.log(`Discovery not started: ${summary.reason}`)

@@ -2,6 +2,7 @@ import type { INestApplication } from "@nestjs/common"
 import { CONTROLS_PATH, GLOBAL_PAUSE_PATH, MONTHLY_CEILING_PATH, controlsSchema, raiseCeilingResponseSchema } from "@eve/contracts"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
+import { TenantDatabase } from "../src/db/tenant-database.js"
 import { DiscoveryPipeline } from "../src/discovery/discovery-pipeline.js"
 import { SpendLedger } from "../src/spend/spend-ledger.js"
 import { Browser } from "./support/browser.js"
@@ -47,6 +48,9 @@ async function refused(ceiling: string) {
   if (body.result !== "refused") throw new Error("expected a refusal")
   return body
 }
+
+/** Direct pipeline, evaluator and repository calls run in the owner's (Operator's) scope, as the worker and the session give it. */
+const asOwner = <T>(work: () => Promise<T>) => app.get(TenantDatabase).asOperator(work)
 
 beforeAll(async () => {
   database = await startMigratedDatabase()
@@ -147,13 +151,13 @@ describe("the global pause (global-pause.feature, AC 10.1)", () => {
   it("while paused, discovery does not start; nothing resumes until unpaused (@ac-10.1)", async () => {
     await candidate.put(GLOBAL_PAUSE_PATH).send({ paused: true }).expect(200)
     clock.set("2026-10-21T08:00:00+01:00")
-    expect(await app.get(DiscoveryPipeline).runDaily({ ignoreApproval: true })).toMatchObject({ started: false, reason: "global_paused" })
+    expect(await asOwner(() => app.get(DiscoveryPipeline).runDaily({ ignoreApproval: true }))).toMatchObject({ started: false, reason: "global_paused" })
   })
 
   it("while cost-paused, discovery does not start, with no Job Source read (SEC-306)", async () => {
     await seedSpend(25.8 * USD)
     await costPauseNow()
-    expect(await app.get(DiscoveryPipeline).runDaily({ ignoreApproval: true })).toMatchObject({ started: false, reason: "cost_paused" })
+    expect(await asOwner(() => app.get(DiscoveryPipeline).runDaily({ ignoreApproval: true }))).toMatchObject({ started: false, reason: "cost_paused" })
   })
 
   it("an unauthenticated request cannot change it, and a request without the CSRF token is refused (@permission)", async () => {
