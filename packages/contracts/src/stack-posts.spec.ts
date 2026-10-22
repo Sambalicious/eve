@@ -5,10 +5,13 @@ import {
   ALERT_FEED_FAILURE_PHRASES,
   alertFeedFailurePhrase,
   alertFeedVerificationRequestSchema,
+  codePointLength,
+  hasDisallowedControlCharacters,
   isAlertFeedUrl,
   isCalendarDate,
   maskAlertFeedUrl,
   registerAlertFeedRequestSchema,
+  stackPostsFieldProblemSchema,
 } from "./stack-posts.js"
 import { buildStackSearchGroups } from "./stack-search-links.js"
 
@@ -212,5 +215,94 @@ describe("buildStackSearchGroups (AC 2.1-2.6, search-links.feature)", () => {
   it("returns no group for empty criteria and the same links on every call", () => {
     expect(buildStackSearchGroups([], [])).toEqual([])
     expect(buildStackSearchGroups(["React"], ["TypeScript"])).toEqual(buildStackSearchGroups(["React"], ["TypeScript"]))
+  })
+})
+
+/** v1.14.1, architecture.r1.md item 4 (CR-E5-04, SEC-E5-06): one length rule and one control-character rule. */
+describe("codePointLength (CR-E5-04)", () => {
+  it.each([
+    ["", 0],
+    ["abc", 3],
+    ["😀", 1],
+    ["🇳🇬", 2],
+    ["👨‍👩‍👧", 5],
+    ["\r\n", 2],
+    ["é", 1],
+    ["e\u0301", 2],
+    ["\uFFFD", 1],
+  ])("%j has %d code points", (text, length) => {
+    expect(codePointLength(text)).toBe(length)
+  })
+})
+
+describe("hasDisallowedControlCharacters (SEC-E5-06)", () => {
+  const C0 = Array.from({ length: 32 }, (_, code) => String.fromCharCode(code))
+  const LINE_BREAKS = ["\t", "\n", "\r"]
+
+  it.each(C0.map((char) => [char.charCodeAt(0).toString(16), char]))("U+%s is refused in a label", (_hex, char) => {
+    expect(hasDisallowedControlCharacters(`a${char}b`, { allowLineBreaks: false })).toBe(true)
+  })
+
+  it.each(C0.filter((char) => !LINE_BREAKS.includes(char)).map((char) => [char.charCodeAt(0).toString(16), char]))("U+%s is refused in a basis", (_hex, char) => {
+    expect(hasDisallowedControlCharacters(`a${char}b`, { allowLineBreaks: true })).toBe(true)
+  })
+
+  it("DEL is refused in both; tab, LF and CR only in a label", () => {
+    expect(hasDisallowedControlCharacters("a\u007fb", { allowLineBreaks: true })).toBe(true)
+    expect(hasDisallowedControlCharacters("a\u007fb", { allowLineBreaks: false })).toBe(true)
+    for (const char of LINE_BREAKS) expect(hasDisallowedControlCharacters(`a${char}b`, { allowLineBreaks: true })).toBe(false)
+  })
+
+  it.each(["React\u0085posts", "React\u00a0posts", "Réact 🚀 posts", "React posts 😀", "\u200b", ""])("allows %j (outside C0 and DEL)", (text) => {
+    expect(hasDisallowedControlCharacters(text, { allowLineBreaks: false })).toBe(false)
+  })
+})
+
+describe("label and basis rules in the request schemas (v1.14.1)", () => {
+  const emoji = (n: number) => "😀".repeat(n)
+
+  it.each([
+    [emoji(60), true],
+    [`    ${emoji(60)}    `, true],
+    [emoji(61), false],
+    [`${"a".repeat(59)}😀`, true],
+    [`${"a".repeat(59)}🇳🇬`, false],
+  ])("label %#: accepted %s (code points after trimming)", (label, accepted) => {
+    expect(registerAlertFeedRequestSchema.safeParse({ url: FEED_A, label }).success).toBe(accepted)
+  })
+
+  it.each(["lab\u0000el", "React\tposts", "React\nposts", "React\rposts", "React\u001b[2Jposts", "React\u007fposts"])("refuses the label %j", (label) => {
+    expect(registerAlertFeedRequestSchema.safeParse({ url: FEED_A, label }).success).toBe(false)
+  })
+
+  it.each([
+    [emoji(500), true],
+    [`     ${emoji(500)}     `, true],
+    [emoji(501), false],
+    [`${"a".repeat(499)}😀`, true],
+    [`${"a".repeat(499)}🇳🇬`, false],
+    [`${"a".repeat(498)}\r\nb`, false],
+  ])("basis %#: accepted %s (code points after trimming)", (verificationBasis, accepted) => {
+    expect(alertFeedVerificationRequestSchema.safeParse({ verifiedOn: "2026-10-20", verificationBasis }).success).toBe(accepted)
+  })
+
+  it.each(["basis\u0000x", "\u0000", "Reviewed\u001b[31m terms", "Reviewed\u007f terms", "Reviewed\u000b terms"])("refuses the basis %j", (verificationBasis) => {
+    expect(alertFeedVerificationRequestSchema.safeParse({ verifiedOn: "2026-10-20", verificationBasis }).success).toBe(false)
+  })
+
+  it.each([
+    ["Reviewed Google Alerts terms.\nSee notes.", "Reviewed Google Alerts terms.\nSee notes."],
+    ["Reviewed\r\nGoogle Alerts terms.", "Reviewed\r\nGoogle Alerts terms."],
+    ["Reviewed\tGoogle Alerts terms.", "Reviewed\tGoogle Alerts terms."],
+    ["\n\tReviewed terms.\r\n", "Reviewed terms."],
+  ])("stores the basis %j as %j", (verificationBasis, stored) => {
+    expect(alertFeedVerificationRequestSchema.parse({ verifiedOn: "2026-10-20", verificationBasis }).verificationBasis).toBe(stored)
+  })
+
+  it("adds the invalid_characters field problem", () => {
+    expect(stackPostsFieldProblemSchema.options).toContain("invalid_characters")
+    expect(
+      apiErrorResponseSchema.safeParse({ error: { code: "bad_request", message: "x", fieldErrors: [{ field: "label", position: null, problem: "invalid_characters" }] } }).success
+    ).toBe(true)
   })
 })
