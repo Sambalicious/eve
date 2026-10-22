@@ -169,7 +169,7 @@ export class NotificationRepository {
   async dailySummaryFacts(day: string) {
     const [start, end] = watDayBounds(day)
     const role = sql<string | null>`coalesce(application.role_title, job_posting.title)`
-    const [submitted, uncertain, failures, skipped, dropped, counts, control, automaticToday] = await Promise.all([
+    const [submitted, uncertain, failures, skipped, dropped, counts, control, automaticToday, retention] = await Promise.all([
       this.db
         .selectFrom("application")
         .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
@@ -226,9 +226,15 @@ export class NotificationRepository {
         .executeTakeFirstOrThrow(),
       this.db.selectFrom("control_state").select(["global_paused", "cost_paused", "cost_pause_cleared_at"]).executeTakeFirstOrThrow(),
       this.automaticCount(day),
+      // Automatic expiry (E5.4, D-E7): what that WAT day's runs deleted. Counts only.
+      this.db
+        .selectFrom("retention_run")
+        .select(sql<string>`coalesce(sum(deleted_count), 0)::text`.as("deleted"))
+        .where(sql<boolean>`wat_date = ${day}::date`)
+        .executeTakeFirstOrThrow(),
     ])
     const clearedAt = control.cost_pause_cleared_at
     const costResumedToday = !control.cost_paused && clearedAt !== null && clearedAt >= start && clearedAt < end
-    return { submitted, uncertain, failures, skipped, dropped, counts: { blocked: Number(counts.blocked), uncertain: Number(counts.uncertain) }, control, costResumedToday, automaticToday }
+    return { submitted, uncertain, failures, skipped, dropped, counts: { blocked: Number(counts.blocked), uncertain: Number(counts.uncertain) }, control, costResumedToday, automaticToday, retentionDeleted: Number(retention.deleted) }
   }
 }

@@ -85,6 +85,14 @@ export const applicationSummarySchema = z
      * or null means the details are present. Show the minimal record view and C-DATA-3.
      */
     detailsDeletedAt: z.iso.datetime({ offset: true }).nullable().optional(),
+    /**
+     * v1.16.0 (automatic expiry, E5.2, E5.6): the WAT date (`YYYY-MM-DD`) the
+     * detailed records are deleted on or after: the creation date one year later
+     * (29 Feb goes to 28 Feb), or the launch grace end if later. Null once the
+     * details are deleted. Always sent from v1.16.0; optional only so an older
+     * api's response still parses.
+     */
+    expiresOn: z.iso.date().nullable().optional(),
   })
   .strict()
 export type ApplicationSummary = z.infer<typeof applicationSummarySchema>

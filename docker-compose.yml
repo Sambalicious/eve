@@ -121,8 +121,11 @@ services:
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
       # The daily summary job is off unless exactly "1".
       NOTIFY_DAILY_SUMMARY_ENABLED: ${NOTIFY_DAILY_SUMMARY_ENABLED:-0}
+      # Automatic 12-month expiry (retention.daily, 03:00 WAT) is irreversible. Exactly "1" unschedules it.
+      # Shipped as 1 until database backups (ops/db-backups) are confirmed; set 0 to enable.
+      RETENTION_JOB_DISABLED: ${RETENTION_JOB_DISABLED:-1}
     volumes:
-      # Tailored Documents to upload (read-only here; the api writes them).
+      # Tailored Documents to upload (read-only here; the api writes them, and the api's hourly sweep removes released files).
       - document-data:/data/documents:ro
       # Per-attempt copies the browser uploads from (mounted read-only in browser).
       - submission-uploads:/data/uploads

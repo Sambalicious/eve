@@ -354,6 +354,30 @@ export interface ApplicationTable {
   // Migration 0010 (slice 7, AC 10.3).
   details_deleted_at: Generated<Date | null>
   final_status: Generated<string | null>
+  // Migration 0014 (automatic expiry, E6.1). Null on rows an older api deleted: read as "candidate".
+  details_deleted_by: Generated<DeletedBy | null>
+}
+
+/** Who deleted an Application's detailed records (E6.1). */
+export type DeletedBy = "candidate" | "expiry"
+
+export type RetentionRunOutcome = "running" | "completed" | "skipped_global_paused" | "skipped_launch_grace" | "failed"
+
+/** One row per `retention.daily` run (E6.2): counts only, no career data. */
+export interface RetentionRunTable {
+  id: string
+  /** `date` column. */
+  wat_date: ColumnType<Date | string, string, string>
+  started_at: Date
+  finished_at: Date | null
+  outcome: RetentionRunOutcome
+  due_count: Generated<number>
+  deleted_count: Generated<number>
+  skipped_in_flight: Generated<number>
+  skipped_pending_decision: Generated<number>
+  skipped_locked: Generated<number>
+  failed_count: Generated<number>
+  files_released: Generated<number>
 }
 
 export interface ApplicationFormReadTable {
@@ -553,4 +577,5 @@ export interface Database {
   alert_feed: AlertFeedTable
   stack_post: StackPostTable
   stack_post_run: StackPostRunTable
+  retention_run: RetentionRunTable
 }

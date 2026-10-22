@@ -267,3 +267,25 @@ describe("employer text in emails (SEC-602)", () => {
     expect(email.subject).not.toMatch(/https?:\/\/evil/)
   })
 })
+
+describe("E3 daily summary retention line (automatic-expiry.feature E5.4, D-E7, C-RET-20)", () => {
+  it("adds one Retention section with the count when that day's run deleted Applications, after Spend and before the status line", () => {
+    const email = renderDailySummary(summary({ retentionDeleted: 3, spend: { spentMicros: 1_000_000, ceilingMicros: 30_000_000 }, globalPaused: true }), BASE)
+    const line = "Detailed records of 3 Applications were deleted automatically today, after 12 months. Their minimal records stay."
+    expect(email.text.split(line)).toHaveLength(2)
+    expect(email.text).toContain(`${BASE}/privacy#records`)
+    expect(email.text.indexOf("Spend")).toBeLessThan(email.text.indexOf(line))
+    expect(email.text.indexOf(line)).toBeLessThan(email.text.indexOf("Automation is paused."))
+    expect(email.html).toContain("Retention")
+  })
+
+  it("uses the singular form for one Application", () => {
+    expect(renderDailySummary(summary({ retentionDeleted: 1 }), BASE).text).toContain("Detailed records of 1 Application were deleted automatically today, after 12 months. Its minimal record stays.")
+  })
+
+  it.each([[0], [undefined]])("has no retention line when the count is %j", (count) => {
+    const email = renderDailySummary(summary(count === undefined ? {} : { retentionDeleted: count }), BASE)
+    expect(email.text).not.toContain("deleted automatically")
+    expect(email.text).not.toContain("privacy#records")
+  })
+})

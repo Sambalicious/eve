@@ -10,6 +10,7 @@ import {
 } from "@eve/contracts"
 
 import { summaryOf } from "../documents/documents.service.js"
+import { readGraceEnd } from "../records/retention-view.js"
 import type { StoredRule } from "../db/schema.js"
 import { rankApplications } from "./rank-applications.js"
 import { ApiException } from "../http/api-exception.js"
@@ -69,9 +70,10 @@ export class SampleService {
 
   async list(state: SampleStateValue): Promise<SamplesResponse> {
     const rows = await this.samples.listByState(state)
+    const graceEnd = await readGraceEnd(this.submissions.database, this.clock.now())
     return {
       rows: rows.map((row) => ({
-        application: summaryOf(row),
+        application: summaryOf(row, graceEnd),
         submission: submissionOf(row),
         applicationSystem: row.application_system,
         match: row.covered_count === null || row.total_count === null ? null : { coveredCount: row.covered_count, totalCount: row.total_count },

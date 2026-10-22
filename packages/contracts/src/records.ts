@@ -60,9 +60,49 @@ export const minimalRecordSchema = z
     detailsDeletedAt: z.iso.datetime({ offset: true }),
     /** The final status, kept for the record: the latest Outcome type if one existed, else the submission or documents state. */
     finalStatus: z.string(),
+    /**
+     * v1.16.0 (automatic expiry, E5.3, E6.1): who deleted the detailed records.
+     * `candidate` shows "You", `expiry` shows "Automatic, 12 months". Always sent
+     * from v1.16.0; optional only so an older api's response still parses.
+     */
+    deletedBy: z.enum(["candidate", "expiry"]).optional(),
   })
   .strict()
 export type MinimalRecord = z.infer<typeof minimalRecordSchema>
 
 export const minimalRecordsResponseSchema = z.object({ records: z.array(minimalRecordSchema) }).strict()
 export type MinimalRecordsResponse = z.infer<typeof minimalRecordsResponseSchema>
+
+/**
+ * v1.16.0 (automatic expiry, PRD E5.2, E5.5, E5.6, E6.4, D-E13). Every date is a
+ * WAT calendar date `YYYY-MM-DD`; format it as a calendar date, never through
+ * the browser time zone.
+ */
+export const RETENTION_PATH = "/v1/retention"
+
+export const retentionRunOutcomeSchema = z.enum(["completed", "skipped_global_paused", "skipped_launch_grace", "failed"])
+export type RetentionRunOutcome = z.infer<typeof retentionRunOutcomeSchema>
+
+export const retentionResponseSchema = z
+  .object({
+    /** Fixed: detailed records go 12 months after creation. */
+    rule: z.object({ months: z.literal(12) }).strict(),
+    /** E5.2: live Applications not waiting on a decision whose expiry date is today to today + 30. `earliestOn` null when `count` is 0. */
+    dueNext30Days: z.object({ count: z.int().min(0), earliestOn: z.iso.date().nullable() }).strict(),
+    /** Live, not busy, not waiting, expiry date before today: normally 0; above 0 when a run is behind or rows were locked. */
+    overdueDue: z.object({ count: z.int().min(0) }).strict(),
+    /** E5.5: waiting on a decision and 30 days or more past the expiry date (C-RET-6). */
+    waitingForDecision: z.object({ count: z.int().min(0) }).strict(),
+    /** E4.6: the launch grace end date while today is before it, else null. */
+    graceEndsOn: z.iso.date().nullable(),
+    /** The latest run (a run still `running` after 1 hour reads as `failed`); null before the first run. */
+    lastRun: z.object({ watDate: z.iso.date(), outcome: retentionRunOutcomeSchema, deletedCount: z.int().min(0) }).strict().nullable(),
+    /** E6.4 (C-RET-9): the latest failed run with no later completed run, else null. */
+    lastFailure: z.object({ watDate: z.iso.date() }).strict().nullable(),
+  })
+  .strict()
+export type RetentionResponse = z.infer<typeof retentionResponseSchema>
+
+/** v1.16.0 (E5.7): `GET /v1/applications?retention=due|waiting`. Any other value is ignored (full list). */
+export const applicationsRetentionFilterSchema = z.enum(["due", "waiting"])
+export type ApplicationsRetentionFilter = z.infer<typeof applicationsRetentionFilterSchema>
