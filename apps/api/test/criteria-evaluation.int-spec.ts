@@ -510,6 +510,40 @@ describe("technology extraction through the single model call (AC 4.1 to 4.9)", 
     }
   })
 
+  // QA-G8-1, AC 4.12 and 4.9 (technology-extraction.feature r10 "Items left when the technology check allowance runs out…", row "after").
+  it("@ac-4.12 row after: React after 40 spaced quotes is dropped by the allowance, the posting skips as technology_mismatch, the log has the count and no text", async () => {
+    await criteria({ frameworks: ["React"] })
+    const marker = "PostingMarkerG8qa"
+    const text = postingText(10, `${marker} We use React. ${"a ".repeat(14_000)}`)
+    const react = { name: "React", quote: "We use React." }
+    const control = await evaluate(text, extraction(8, 10, [react]))
+    expect((await result(control)).technologies).toEqual([react])
+    const spaced = "a ".repeat(300).slice(0, 600)
+    const items = [...Array.from({ length: 40 }, () => ({ name: "Nonexistent", quote: spaced })), react]
+    const log = vi.spyOn(Logger.prototype, "log")
+    const warn = vi.spyOn(Logger.prototype, "warn")
+    const error = vi.spyOn(Logger.prototype, "error")
+    try {
+      const id = await evaluate(text, extraction(8, 10, items))
+      const row = await result(id)
+      expect(row.technologies).toEqual([])
+      expect(row).toMatchObject({ status: "skipped", skip_reason: "technology_mismatch", match: { covered_count: 8, total_count: 10 } })
+      expect((await detail(id)).technologiesNotChecked).toBe(false)
+      const lines = [...log.mock.calls, ...warn.mock.calls, ...error.mock.calls].map(([message]) => String(message))
+      const evaluated = lines.filter((line) => line.startsWith("{")).map((line) => JSON.parse(line) as Record<string, unknown>).find((entry) => entry.event === "posting.evaluated" && entry.postingId === id)
+      expect(evaluated).toMatchObject({ technologies: 0, technologyItemsDropped: 41 })
+      expect(evaluated?.technologyItemsDroppedByBudget).toBeGreaterThan(0)
+      const all = lines.join("\n")
+      expect(all).not.toContain(marker)
+      expect(all).not.toContain(react.quote)
+      expect(all).not.toContain(spaced.slice(0, 40))
+    } finally {
+      log.mockRestore()
+      warn.mockRestore()
+      error.mockRestore()
+    }
+  })
+
   it("a matching technology past the 40th passing item is discarded and the posting skips", async () => {
     await criteria({ frameworks: ["Elixir"] })
     const tools = [...Array.from({ length: 40 }, (_, i) => `Tool${i + 1}`), "Elixir"]
