@@ -103,7 +103,7 @@ const fe = (field: StackPostsFieldError["field"], problem: StackPostsFieldError[
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 
 /**
- * An in-memory Stack posts API (contract v1.13.0): every JSON body is parsed
+ * An in-memory Stack posts API (contract v1.14.0): every JSON body is parsed
  * with the contract schema before it is sent, writes check the CSRF header,
  * and the registration check order is the contract's. Ordering of posts is
  * the contract's (date, first seen, id; all descending).

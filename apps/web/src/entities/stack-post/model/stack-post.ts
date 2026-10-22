@@ -1,7 +1,7 @@
 import type { AlertFeedFailureReason, StackPostKind } from "@eve/contracts"
 
 /**
- * Stack posts as the dashboard uses them (EPIC-0005, contract v1.13.0). No type
+ * Stack posts as the dashboard uses them (EPIC-0005, contract v1.14.0). No type
  * here carries a full Alert feed URL: after registration the web app only ever
  * holds the server-computed mask (D-E5-5, D-E5-2).
  */

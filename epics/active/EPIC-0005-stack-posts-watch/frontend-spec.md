@@ -1,6 +1,6 @@
 # EPIC-0005 Frontend spec: Stack posts page
 
-Author: Frontend Engineer (actor `frontend-session`). Candidate: branch `feat/epic-0005-stack-posts`, implementation commits `701cdcd`, `7c955df`, `85d9091` on base `4142bec`. Inputs (sha256, first 12): `api-contract.md` v1.13.0 `bae749c9fadb`, `design-spec.r1.md` `2a21a27ed178`, `copy-deck.md` `e74dea211bb4`, `seo-plan.md` `7618c8f33334`, Gherkin r2 (`stack-posts-page` `0d7ed953f695`, `search-links` `49cd8a757f0f`, `alert-feed-verification` `63e38afcf3cf`, `alert-feeds` `c3aadf12a0f9`, `posts-list` `a74f28950e2a`).
+Author: Frontend Engineer (actor `frontend-session`). Candidate: branch `feat/epic-0005-stack-posts`, implementation commits `701cdcd`, `7c955df`, `85d9091` on base `4142bec`. Inputs (sha256, first 12): `api-contract.md` v1.14.0 (built against it as v1.13.0 `bae749c9fadb`; relabelled at the EPIC-0004 merge, F-QA-E5-03), `design-spec.r1.md` `2a21a27ed178`, `copy-deck.md` `e74dea211bb4`, `seo-plan.md` `7618c8f33334`, Gherkin r2 (`stack-posts-page` `0d7ed953f695`, `search-links` `49cd8a757f0f`, `alert-feed-verification` `63e38afcf3cf`, `alert-feeds` `c3aadf12a0f9`, `posts-list` `a74f28950e2a`).
 
 ## TL;DR
 
@@ -21,7 +21,7 @@ Author: Frontend Engineer (actor `frontend-session`). Candidate: branch `feat/ep
 
 ## API contract gaps
 
-None identified. Every screen state derives from v1.13.0: empty states from `verification`, `feeds.length`, `totalCount`; pagination status from `totalPages`; reason phrases from `alertFeedFailurePhrase`; masks from `maskedUrl`.
+None identified. Every screen state derives from v1.14.0: empty states from `verification`, `feeds.length`, `totalCount`; pagination status from `totalPages`; reason phrases from `alertFeedFailurePhrase`; masks from `maskedUrl`.
 
 ## Screen-to-endpoint mapping
 
@@ -112,7 +112,7 @@ Tests: **P** `app/__tests__/stack-posts-page.test.tsx`, **F** `app/__tests__/sta
 | 1.2 | Expired session sent to sign-in | `RequireSession` | P "an expired session…" |
 | 1.2 | Write without valid CSRF refused | Backend; UI sends token | F "writes carry the session's CSRF token"; 403 message shown verbatim: F "a 4xx with a message shows an alert in the dialog" |
 | 1.2 | Write without session refused before CSRF | Backend | — |
-| 1.2 | Second tab write reflected after reload | page queries (no cache across loads) | Covered by P "@ac-2.8 … next load"; not separately automated |
+| 1.2 | Second tab write reflected after reload | page queries (no cache across loads) | P "@ac-1.2 a write from a second tab is reflected after the first tab reloads" (repair wave 1, F-QA-E5-01) |
 | 1.3 | Keyboard reachable in reading order | all | P "every control is reachable by keyboard…" |
 | 1.3 | Every control has an accessible name | all | P "every control has an accessible name…" |
 | 1.3 | Field error linked and announced (4 rows) | dialog, form | F date/basis outline, future date, URL format, 61-char label |
@@ -250,7 +250,7 @@ Tests: **P** `app/__tests__/stack-posts-page.test.tsx`, **F** `app/__tests__/sta
 | 7.3 | Exactly one empty state | L "verified, no feeds… exactly one" |
 | 7.4 | Posts list never shows a full feed URL | L "the posts list never shows a full feed URL" |
 | 7.4 | Listing feeds returns only label + 6 | Backend; UI F rows |
-| 7.1 | New posts appear only after reload | Query has no polling; not separately automated |
+| 7.1 | New posts appear only after reload | L "@ac-7.1 new posts stored while page 2 is open appear only after reload" (repair wave 1, F-QA-E5-01) |
 | 7.1 | Paging during retention (@manual) | Backend |
 
 ### Backend-only files
@@ -260,7 +260,7 @@ Tests: **P** `app/__tests__/stack-posts-page.test.tsx`, **F** `app/__tests__/sta
 ## API state coverage
 
 - Search links: [x] loading (section skeleton) [x] success [x] empty (criteria) [x] error (`LoadErrorAlert`, P test)
-- Alert feeds: [x] loading [x] success [x] empty (unverified; verified with 0 feeds) [x] error (`LoadErrorAlert`; not separately tested)
+- Alert feeds: [x] loading [x] success [x] empty (unverified; verified with 0 feeds) [x] error (`LoadErrorAlert`, P "Alert feeds shows its load error…", repair wave 1, F-QA-E5-02)
 - Posts: [x] loading [x] success [x] empty (3 states) [x] error (P test) [x] page change (`aria-busy`, placeholder)
 
 ## Known risks and trade-offs
@@ -269,7 +269,6 @@ Tests: **P** `app/__tests__/stack-posts-page.test.tsx`, **F** `app/__tests__/sta
 - Visual checks at 375/1280 (2-line clamp heights, one-line snippet, grid breakpoints, wrapping of 8 × 40-char groups) are unrun by the author; jsdom has no layout. Designer review with Playwright MCP must cover them.
 - New-row fade-in / removed-row fade-out motion (design spec Interaction patterns) is not implemented; only the disclosure chevron rotation is. 📌 Deferred; no Gherkin asserts it.
 - The pause note relies on `/v1/controls` (30 s poll). If that query fails the note is simply absent; the global banner owns pause state anyway.
-- The Alert feeds load-error state is implemented but has no dedicated test.
 
 ## Blockers and repair handoff
 
@@ -277,6 +276,18 @@ No BLOCKER. Findings (non-blocking, for Designer):
 
 - Design F4 step 3 "URL already registered → C-SP-FEED-URL-ERR-DUP" as a client check conflicts with D-E5-5; implemented server-side only.
 - Remove dialog uses the shared `ConfirmDialog` with an added optional `alert` slot (design F5 step 4 needs an in-dialog alert; the built component had none).
+
+## Repair wave 1
+
+Findings from `design-review.md` and `qa-report.md`. Candidate `feat/epic-0005-stack-posts`; one commit per finding.
+
+| Finding | Change | Test (red, then green) |
+|---|---|---|
+| DR-E5-01 (blocker) | `PageLink` renders the enabled control with `ButtonLink` (variant `outline`, size `sm`), which merges classes through `cn()`, so `border-border` replaces the base `border-transparent`. The disabled control already used `cn()`. | L "DR-E5-01 enabled and disabled page controls both keep the outline button border" (page 2 of 3: Previous and Next enabled) failed on `border-transparent`; L "DR-E5-01 a disabled page control…" guards the disabled path. |
+| F-QA-E5-01 (frontend) | Tests only. | P "@ac-1.2 a write from a second tab…", L "@ac-7.1 new posts stored while page 2 is open…". Both fail when `refetchInterval: 100` is injected into the Stack posts queries (mutation check, reverted). |
+| F-QA-E5-02 | Test only. | P "Alert feeds shows its load error with Try again…". Fails when the `feeds.isError` branch is removed from the page (mutation check, reverted). |
+| F-QA-E5-03 (frontend docs) | EPIC-0005 contract references in `apps/web` comments and this spec relabelled v1.14.0. | — |
+| design-review N-2 (optional) | Each "·" separator now sits inside the meta item after it, so a wrapped line never ends with a dangling separator. | L "design-review N-2: each meta separator wraps with the item after it…" failed on the pre-change markup. |
 
 ## Development setup
 

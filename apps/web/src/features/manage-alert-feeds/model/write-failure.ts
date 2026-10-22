@@ -45,7 +45,7 @@ const URL_MESSAGES: Partial<Record<StackPostsFieldError["problem"], string>> = {
 export type FeedFieldMessages = { url?: string; label?: string }
 export type VerificationFieldMessages = { date?: string; basis?: string }
 
-/** Registration field errors to copy deck lines (api-contract v1.13.0, Mapping to copy). The first per field wins. */
+/** Registration field errors to copy deck lines (api-contract v1.14.0, Mapping to copy). The first per field wins. */
 export function feedFieldMessages(fieldErrors: readonly StackPostsFieldError[]): FeedFieldMessages {
   const messages: FeedFieldMessages = {}
   for (const { field, problem } of fieldErrors) {
