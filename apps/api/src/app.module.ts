@@ -12,6 +12,7 @@ import { DatabaseModule } from "./db/database.module.js"
 import { DiscoveryModule } from "./discovery/discovery.module.js"
 import { DocumentsModule } from "./documents/documents.module.js"
 import { HealthModule } from "./health/health.module.js"
+import { JobCriteriaModule } from "./job-criteria/job-criteria.module.js"
 import { NotificationModule } from "./notification/notification.module.js"
 import { ApiExceptionFilter } from "./http/api-exception.filter.js"
 import { ClockModule } from "./shared/clock.js"
@@ -35,6 +36,7 @@ export class AppModule {
         AnswersModule,
         CareerProfileModule,
         DiscoveryModule,
+        JobCriteriaModule,
         DocumentsModule,
         SubmissionModule,
         NotificationModule,

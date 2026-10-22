@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import { accessRequestFieldCodeSchema } from "./access-request.js"
+import { fieldErrorSchema } from "./job-criteria.js"
 
 /** Machine-readable error codes returned by every /v1 endpoint. */
 export const apiErrorCodeSchema = z.enum([
@@ -49,7 +50,7 @@ export const apiErrorCodeSchema = z.enum([
   "posting_declined",
   // v1.9.0: SEC-507 / F-QA5B-01
   "gate_passed",
-  // v1.13.0: EPIC-0003 public request access
+  // v1.14.0: EPIC-0003 public request access
   "origin_forbidden",
   "access_request_invalid",
   "rate_limited_ip",
@@ -68,8 +69,10 @@ export type ResumeRefusalReason = z.infer<typeof resumeRefusalReasonSchema>
 /**
  * The single error envelope used across the API. It never carries domain data.
  * `reason` is present only on `resume_unreadable` (v1.3.0) and names a limit,
- * never file content. `fields` (v1.13.0) is present only on `access_request_invalid`
- * and lists field codes, never submitted values.
+ * never file content. `fieldErrors` (v1.12.0) is present only on `bad_request`
+ * from `PUT /v1/candidate-settings/job-criteria` and never echoes a value.
+ * `fields` (v1.14.0) is present only on `access_request_invalid` and lists field
+ * codes, never submitted values.
  */
 export const apiErrorResponseSchema = z
   .object({
@@ -79,6 +82,7 @@ export const apiErrorResponseSchema = z
         message: z.string(),
         reason: resumeRefusalReasonSchema.optional(),
         fields: z.array(accessRequestFieldCodeSchema).optional(),
+        fieldErrors: z.array(fieldErrorSchema).min(1).optional(),
       })
       .strict(),
   })

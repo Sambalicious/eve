@@ -3,7 +3,7 @@ import { FileQuestion, Info } from "lucide-react"
 import { Link, useParams } from "react-router-dom"
 
 import { AppShell } from "@/components/app-shell"
-import { EligibilityPanel, MatchPanel } from "@/components/posting-evidence"
+import { EligibilityPanel, MatchPanel, TechnologiesPanel } from "@/components/posting-evidence"
 import { postingName } from "@/components/posting-list"
 import {
   AttributionLink,
@@ -21,6 +21,7 @@ import {
   skipLine,
   type JobPostingDetail,
 } from "@/entities/job-posting"
+import { isTechnologyCriterionOn, jobCriteriaQueryOptions } from "@/entities/candidate-settings"
 import { PrepareDocumentsButton } from "@/features/prepare-application"
 import { hasErrorCode } from "@/shared/api"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
@@ -88,14 +89,13 @@ export function PostingDetailPage() {
 }
 
 function PostingDetail({ posting }: { posting: JobPostingDetail }) {
+  // Only the "m of n are in your criteria" line needs this; until it loads, that line is hidden.
+  const criteria = useQuery(jobCriteriaQueryOptions())
+  const criterionOn = criteria.data ? isTechnologyCriterionOn(criteria.data) : null
   const reason =
     posting.status === "evaluation_failed" && posting.evaluationFailure
       ? evaluationFailureLine[posting.evaluationFailure]
-      : skipLine(
-          posting.skipReason,
-          posting.skipDetail,
-          posting.applicationSystem
-        )
+      : skipLine(posting)
   const now = new Date()
   return (
     <>
@@ -174,6 +174,11 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
               <EligibilityPanel eligibility={posting.eligibility} />
             )}
             {posting.match && <MatchPanel match={posting.match} />}
+            <TechnologiesPanel
+              technologies={posting.technologies}
+              notChecked={posting.technologiesNotChecked}
+              criterionOn={criterionOn}
+            />
           </div>
           <div className="min-w-0 border-t pt-7 xl:col-span-4 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-8">
             <div>

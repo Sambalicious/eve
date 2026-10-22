@@ -36,7 +36,7 @@ function email254(): string {
   return `${"a".repeat(64)}@${domain}`
 }
 
-describe("access-request contract constants (v1.13.0)", () => {
+describe("access-request contract constants (v1.14.0)", () => {
   it("pins the paths, limits and honeypot name", () => {
     expect(ACCESS_REQUEST_PATH).toBe("/v1/public/access-requests")
     expect(ACCESS_REQUEST_PROOF_PATH).toBe("/v1/public/access-requests/proof")

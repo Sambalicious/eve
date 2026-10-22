@@ -29,16 +29,20 @@ import { type RoleFamily, TIER } from "./rules/ranking.js"
  * keyword as `strpos(title_folded, folded keyword) > 0`. `strpos` has no
  * wildcard characters, so `%`, `_` and `\` match only themselves, and no
  * keyword changes the plan (8F.7). `title_folded` is `foldForKeywords(title)`,
- * written at ingestion (migration 0011 backfills old rows); null when untitled.
+ * written at ingestion (migration 0011-postings-paging-filter backfills old rows); null when untitled.
  */
 
 export type PageFilter = Readonly<{ families: readonly RoleFamilyValue[]; foldedKeyword: string | null }>
 
 export type PageRow = Readonly<
-  Omit<JobPostingTable, "posting_text" | "structured" | "title_folded"> & {
+  Omit<JobPostingTable, "posting_text" | "structured" | "title_folded" | "technologies"> & {
     rank: number | null
     covered_count: number | null
     total_count: number | null
+    /** EPIC-0004: the threshold the stored decision used (numeric text); null without Match evidence. */
+    threshold: string | null
+    /** EPIC-0004 AC 4.5: `technologies is null`; the list never carries the technology items. */
+    technologies_missing: boolean
     tier: number
     from_employer_board: boolean
     discovered_us: string
@@ -63,7 +67,8 @@ const timestampOf = (us: string) => sql`(timestamptz 'epoch' + ${us}::bigint * i
 
 const COLUMNS = sql`p.id, p.application_url, p.requisition_id, p.apply_url, p.application_system, p.apply_mode, p.origin,
   p.employer_board_id, p.remote_board_key, p.attribution_name, p.attribution_url, p.title, p.company, p.status,
-  p.skip_reason, p.skip_detail, p.evaluation_failure, p.role_family, p.discovered_at, p.evaluated_at`
+  p.skip_reason, p.skip_detail, p.evaluation_failure, p.role_family, p.discovered_at, p.evaluated_at,
+  (p.technologies is null) as technologies_missing`
 
 /** Every ranked posting with its sort columns and global rank. */
 function rankedRows(): RawBuilder<unknown> {
@@ -73,7 +78,7 @@ function rankedRows(): RawBuilder<unknown> {
   const ms = sql`date_trunc('milliseconds', p.discovered_at)`
   const fromEmployer = sql`(p.origin = 'employer_board')`
   return sql`
-    select ${COLUMNS}, p.title_folded, m.covered_count, m.total_count,
+    select ${COLUMNS}, p.title_folded, m.covered_count, m.total_count, m.threshold,
       ${tier} as tier, ${coverageSql(covered, total)} as coverage, ${fromEmployer} as from_employer_board,
       ${ms} as rank_discovered_at, ${usOf(sql.ref("p.discovered_at"))} as discovered_us, ${usOf(ms)} as rank_discovered_us,
       (row_number() over (order by ${tier}, ${coverageSql(covered, total)} desc, ${fromEmployer} desc, ${ms}, p.id))::int as rank
@@ -131,7 +136,7 @@ export async function readPage(
   const parts = [...tabParts("p", input.tab), ...filterParts("p", input.filter)]
   if (input.after?.kind === "newest") parts.push(newestAfter(input.after))
   const result = await sql<Omit<PageRow, "rank">>`
-    select ${COLUMNS}, m.covered_count, m.total_count, ${tierSql(sql.ref("p.role_family"))} as tier,
+    select ${COLUMNS}, m.covered_count, m.total_count, m.threshold, ${tierSql(sql.ref("p.role_family"))} as tier,
       (p.origin = 'employer_board') as from_employer_board,
       ${usOf(sql.ref("p.discovered_at"))} as discovered_us, ${usOf(sql`date_trunc('milliseconds', p.discovered_at)`)} as rank_discovered_us
     from job_posting p left join match_evidence m on m.job_posting_id = p.id

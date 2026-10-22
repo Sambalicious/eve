@@ -37,7 +37,7 @@ export const notificationStatusSchema = z
      */
     costPauseEmailFailedAt: z.iso.datetime({ offset: true }).nullable().optional(),
     /**
-     * v1.13.0 (EPIC-0003): access-request emails for the Home alert. Counts only, never
+     * v1.14.0 (EPIC-0003): access-request emails for the Home alert. Counts only, never
      * visitor data. `waiting`: windows not sent because the sender is unconfigured (0
      * when configured). `failed`: access-request and daily-cap emails that failed every
      * attempt. Neither kind is counted in `pendingCount` or `latestFailure`.

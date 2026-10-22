@@ -10,7 +10,7 @@ export interface NotificationFailure {
 }
 
 /**
- * Unsent access-request emails (v1.13.0), counts only, never visitor data.
+ * Unsent access-request emails (v1.14.0), counts only, never visitor data.
  * `waiting`: held because the sender isn't configured. `failed`: failed every attempt.
  */
 export interface AccessRequestCounts {

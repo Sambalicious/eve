@@ -1,5 +1,5 @@
 import { HttpException, HttpStatus } from "@nestjs/common"
-import type { AccessRequestFieldCode, ApiErrorCode, ResumeRefusalReason } from "@eve/contracts"
+import type { AccessRequestFieldCode, ApiErrorCode, FieldError, ResumeRefusalReason } from "@eve/contracts"
 
 const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   unauthenticated: HttpStatus.UNAUTHORIZED,
@@ -99,10 +99,12 @@ export class ApiException extends HttpException {
     readonly code: ApiErrorCode,
     /** Only on `resume_unreadable` (contract v1.3.0). */
     readonly reason?: ResumeRefusalReason,
-    /** Only on `access_request_invalid` (contract v1.13.0). Codes, never values. */
+    /** Only on `access_request_invalid` (contract v1.14.0). Codes, never values. */
     readonly fields?: readonly AccessRequestFieldCode[],
-    /** `Retry-After` seconds on the two 429 codes (contract v1.13.0). */
-    readonly retryAfterSeconds?: number
+    /** `Retry-After` seconds on the two 429 codes (contract v1.14.0). */
+    readonly retryAfterSeconds?: number,
+    /** Only on `bad_request` from the Job criteria PUT (contract v1.12.0). */
+    readonly fieldErrors?: readonly FieldError[]
   ) {
     super(API_ERROR_MESSAGES[code], STATUS_BY_CODE[code])
   }
@@ -117,5 +119,9 @@ export class ApiException extends HttpException {
 
   static resumeUnreadable(reason: ResumeRefusalReason): ApiException {
     return new ApiException("resume_unreadable", reason)
+  }
+
+  static badRequestWithFieldErrors(fieldErrors: readonly FieldError[]): ApiException {
+    return new ApiException("bad_request", undefined, undefined, undefined, fieldErrors.length > 0 ? fieldErrors : undefined)
   }
 }

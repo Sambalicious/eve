@@ -153,13 +153,34 @@ function FieldSkeleton({ label = "w-32", help }: { label?: string; help?: readon
   )
 }
 
-/** Settings: work authorization and contact details, both split sections. */
+/** Settings: work authorization, Job criteria and contact details (split sections), then Monthly cost. */
 export function SettingsSkeleton() {
   return (
     <div className="flex flex-col gap-7" aria-hidden="true">
       <SkeletonSection layout="split" titleWidth="w-48" descriptionWidths={["w-56"]}>
         <div className="flex flex-col gap-4">
           <FieldSkeleton label="w-32" help={["w-full", "w-2/3"]} />
+          <SkeletonButton className="w-28" />
+        </div>
+      </SkeletonSection>
+      <SkeletonSection layout="split" titleWidth="w-28" descriptionWidths={["w-full", "w-3/4"]}>
+        <div className="flex flex-col gap-6">
+          <div className="flex flex-col gap-1.5">
+            <SkeletonText className="text-sm" widths={["w-36"]} />
+            <SkeletonInput className="w-28" />
+            <SkeletonText className="text-sm leading-normal" widths={["w-full"]} />
+          </div>
+          {Array.from({ length: 2 }, (_, i) => (
+            <div key={i} className="flex flex-col gap-2">
+              <SkeletonText className="text-sm" widths={["w-24"]} />
+              <SkeletonText className="text-sm leading-normal" widths={["w-3/4"]} />
+              <div className="flex items-center gap-2">
+                <SkeletonInput />
+                <SkeletonButton size="sm" className="w-16" />
+              </div>
+              <SkeletonText className="text-sm" widths={["w-20"]} />
+            </div>
+          ))}
           <SkeletonButton className="w-28" />
         </div>
       </SkeletonSection>

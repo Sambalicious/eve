@@ -65,9 +65,11 @@ describe("migration 0004 (slice 3)", () => {
     ).rejects.toThrow(/remote_board_enabled_requires_verified/)
   })
 
-  it("defaults the backend settings: threshold 0.70, cutoff 23:00 Africa/Lagos", async () => {
+  it("defaults the backend settings: cutoff 23:00 Africa/Lagos; the Match line is job_criteria 70 (EPIC-0004 0011)", async () => {
     const settings = await database.db.selectFrom("evaluation_setting").selectAll().executeTakeFirstOrThrow()
-    expect(settings).toMatchObject({ match_threshold: "0.700", hours_cutoff: "23:00", hours_time_zone: "Africa/Lagos" })
+    expect(settings).toMatchObject({ hours_cutoff: "23:00", hours_time_zone: "Africa/Lagos" })
+    const criteria = await database.db.selectFrom("job_criteria").selectAll().executeTakeFirstOrThrow()
+    expect(criteria).toMatchObject({ min_core_match_percent: 70, frameworks: [], technologies: [], version: 1 })
     const control = await database.db.selectFrom("control_state").selectAll().executeTakeFirstOrThrow()
     expect(control).toMatchObject({ global_paused: false, cost_paused: false })
   })

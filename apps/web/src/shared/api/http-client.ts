@@ -3,6 +3,7 @@ import {
   CSRF_HEADER,
   type AccessRequestFieldCode,
   type ApiErrorCode,
+  type FieldError,
   type ResumeRefusalReason,
 } from "@eve/contracts"
 
@@ -10,20 +11,23 @@ import {
  * An error response from the API. `code` is null when the body is not the
  * contract envelope. `reason` is the contract's refusal reason, sent only with
  * `resume_unreadable` (v1.3.0); null otherwise. `fields` lists the field codes
- * sent with `access_request_invalid` (v1.13.0); empty otherwise.
+ * sent with `access_request_invalid` (v1.14.0); empty otherwise.
  */
 export class ApiError extends Error {
   readonly status: number
   readonly code: ApiErrorCode | null
   readonly reason: ResumeRefusalReason | null
   readonly fields: readonly AccessRequestFieldCode[]
+  /** v1.12.0: field-level problems, sent only on `bad_request` from the Job criteria PUT; empty otherwise. */
+  readonly fieldErrors: readonly FieldError[]
 
   constructor(
     status: number,
     code: ApiErrorCode | null,
     message: string,
     reason: ResumeRefusalReason | null = null,
-    fields: readonly AccessRequestFieldCode[] = []
+    fields: readonly AccessRequestFieldCode[] = [],
+    fieldErrors: readonly FieldError[] = []
   ) {
     super(message)
     this.name = "ApiError"
@@ -31,6 +35,7 @@ export class ApiError extends Error {
     this.code = code
     this.reason = reason
     this.fields = fields
+    this.fieldErrors = fieldErrors
   }
 }
 
@@ -69,7 +74,7 @@ export async function apiRequest(
 const PUBLIC_TIMEOUT_MS = 15_000
 
 /**
- * A request to a public endpoint (v1.13.0, `/v1/public/*`): no session cookie,
+ * A request to a public endpoint (v1.14.0, `/v1/public/*`): no session cookie,
  * so a stored request is never linked to an account, and no CSRF header. The
  * browser adds `Origin` itself. Gives up after `timeoutMs` (a `TimeoutError`).
  */
@@ -122,6 +127,6 @@ async function toApiError(response: Response): Promise<ApiError> {
   if (!envelope.success) {
     return new ApiError(response.status, null, `HTTP ${response.status}`)
   }
-  const { code, message, reason, fields } = envelope.data.error
-  return new ApiError(response.status, code, message, reason ?? null, fields ?? [])
+  const { code, message, reason, fields, fieldErrors } = envelope.data.error
+  return new ApiError(response.status, code, message, reason ?? null, fields ?? [], fieldErrors ?? [])
 }

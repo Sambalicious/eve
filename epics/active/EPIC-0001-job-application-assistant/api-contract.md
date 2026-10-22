@@ -1,6 +1,6 @@
 # EPIC-0001 API contract handoff, slices 1 to 4
 
-Owner: Backend Engineer. Version `v1.13.0` (slice 8 content plus the EPIC-0003 public request-access endpoint; includes the `v1.5.1` package rename to `@eve/*`). Source of truth for types and schemas: `packages/contracts` (`@eve/contracts`). Import constants and schemas from that package; do not retype them.
+Owner: Backend Engineer. Version `v1.14.0` (slice 8 content plus EPIC-0004 Job criteria and the EPIC-0003 public request-access endpoint; includes the `v1.5.1` package rename to `@eve/*`). Source of truth for types and schemas: `packages/contracts` (`@eve/contracts`). Import constants and schemas from that package; do not retype them.
 
 Scope: slice 1 (health, Google sign-in, session, logout, global auth rule), slice 2 (AI provider approval, Career Profile, Approved Answers, salary answers, work authorization), slice 3 (Job Sources, the employer list, discovery, pasted links, Eligibility, Match and ranking) and slice 4 (Applications in the prepared state, Tailored Documents, contact details). Every /v1 endpoint follows the rules in "Authentication" and "Error format".
 
@@ -46,13 +46,15 @@ Every error from every `/v1` endpoint, including unknown routes, uses this body 
 
 Schema: `apiErrorResponseSchema` (strict, no extra keys). Error bodies never carry domain data.
 
+v1.12.0: `bad_request` from `PUT /v1/candidate-settings/job-criteria` may also carry `fieldErrors: [{ field, position, problem }]` (schema `fieldErrorSchema`). It never echoes a value. Full definition in `epics/active/EPIC-0004-settings-job-criteria/api-contract.md`.
+
 v1.3.0: `resume_unreadable` also carries `reason` (schema `resumeRefusalReasonSchema`), which names the limit and never file content:
 
 ```json
 { "error": { "code": "resume_unreadable", "message": "Couldn't draft a Career Profile from this file.", "reason": "pages" } }
 ```
 
-v1.13.0: `access_request_invalid` also carries `fields` (schema `accessRequestFieldCodeSchema`), a list of field codes in field order, email first. It never echoes a submitted value:
+v1.14.0: `access_request_invalid` also carries `fields` (schema `accessRequestFieldCodeSchema`), a list of field codes in field order, email first. It never echoes a submitted value:
 
 ```json
 { "error": { "code": "access_request_invalid", "message": "Check the highlighted fields.", "fields": ["email.format", "note.too_long"] } }
@@ -108,10 +110,10 @@ No other error code carries `reason`.
 | `automation_incomplete_not_requeueable` | 409 | `This Application can't go back to automatic submission. The assistant couldn't complete this form, so it won't try again. Apply yourself with the prepared documents, then mark it completed manually.` | v1.6.0: `POST …/queue` on a seventh-reason Blocked Application (`C-BLOCK-14`). |
 | `posting_declined` | 409 | `You declined this posting, so it can't be approved.` | v1.6.0: same-company approve after a decline (`C-BLOCK-12d`, which adds the date from `declinedReason`'s Application). |
 | `gate_passed` | 409 | `The Activation Gate has already passed, so no more samples are needed.` | v1.9.0 (SEC-507, F-QA5B-01): `POST /v1/applications/{id}/sample` after the Activation Gate passed. An Application that is already a sample answers `200` as before. |
-| `origin_forbidden` | 403 | `This request must come from the Eve page.` | v1.13.0: `POST /v1/public/access-requests` whose `Origin` is missing, `null` or not exactly `PUBLIC_ORIGIN`. Nothing is stored or counted. |
-| `access_request_invalid` | 400 | `Check the highlighted fields.` | v1.13.0: `POST /v1/public/access-requests` body that fails validation, has an unknown key, is not valid JSON, or is over 4096 bytes. Carries `fields`. Nothing is stored or counted. |
-| `rate_limited_ip` | 429 | `Too many requests from this network. Try again later.` | v1.13.0: per-IP limit (3 per rolling hour, 10 per rolling 24 hours, deploy settings). Sends `Retry-After` in seconds. |
-| `rate_limited_global` | 429 | `Eve can't take more requests today. Try again tomorrow.` | v1.13.0: 50 accepted requests this UTC day (deploy setting). `Retry-After` is the seconds to 00:00 UTC. |
+| `origin_forbidden` | 403 | `This request must come from the Eve page.` | v1.14.0: `POST /v1/public/access-requests` whose `Origin` is missing, `null` or not exactly `PUBLIC_ORIGIN`. Nothing is stored or counted. |
+| `access_request_invalid` | 400 | `Check the highlighted fields.` | v1.14.0: `POST /v1/public/access-requests` body that fails validation, has an unknown key, is not valid JSON, or is over 4096 bytes. Carries `fields`. Nothing is stored or counted. |
+| `rate_limited_ip` | 429 | `Too many requests from this network. Try again later.` | v1.14.0: per-IP limit (3 per rolling hour, 10 per rolling 24 hours, deploy settings). Sends `Retry-After` in seconds. |
+| `rate_limited_global` | 429 | `Eve can't take more requests today. Try again tomorrow.` | v1.14.0: 50 accepted requests this UTC day (deploy setting). `Retry-After` is the seconds to 00:00 UTC. |
 
 Client errors (4xx) are logged at debug level only, never as errors (CR-05, SEC-006).
 
@@ -408,6 +410,7 @@ Schemas and path constants live in `packages/contracts/src/discovery.ts`: `JOB_S
 | `nextCursor` | non-empty string or `null` | Opaque. Pass it back as `cursor` to get the next page. `null` on the last page, including when the matching postings fit on one page or there are none. Never parse it. |
 | `totalCount` | non-negative int | Exact number of postings matching the tab and the Posting filter at the moment this page was served. Not capped, never an estimate. The same on every page while the data does not change. Use an unfiltered `tab=all&limit=1` request to ask "does any posting exist at all" (first-run check). |
 | `waitingToBeCheckedCount` | non-negative int | Every posting with status `waiting_to_be_checked`, whatever the tab, filter or cursor (`C-LINK-11`). |
+| `criteriaEmptyState` | boolean | v1.13.0 (EPIC-0004 AC 6.3). Computed over all postings; ignores the tab, the Posting filter and the cursor. See the EPIC-0004 handoff. |
 
 **Order.**
 
@@ -488,7 +491,7 @@ The classifier keeps its first five rules and their order; `mobile`, `backend` a
 | `origin` | `employer_board`, `remote_board`, `pasted_link` | |
 | `attribution` | `{ name, url }` or null | Remote boards only; show "via {name}" as a followed link. |
 | `status` | `checking`, `waiting_to_be_checked`, `ranked`, `excluded`, `skipped`, `evaluation_failed` | |
-| `skipReason` | `unsupported_application_system`, `not_software_role`, `violated_rule`, `uncovered_mandatory_prerequisite`, `weak_core_match`, `no_core_responsibilities`, or null | |
+| `skipReason` | `unsupported_application_system`, `not_software_role`, `violated_rule`, `uncovered_mandatory_prerequisite`, `weak_core_match`, `no_core_responsibilities`, `technology_mismatch` (v1.13.0), or null | |
 | `skipDetail` | string or null | |
 | `evaluationFailure` | `not_approved`, `not_configured`, `provider_error`, `invalid_output`, `timed_out`, `no_career_profile`, `posting_unavailable`, or null | |
 | `roleFamily` | one of the nine keys above, or null | v1.12.0 adds `backend`, `mobile`, `devops_platform`. Exhaustive maps over it must add them. |
@@ -510,7 +513,7 @@ The classifier keeps its first five rules and their order; `mobile`, `backend` a
   - `postingText`: the stored posting text (untrusted; render as text, never HTML).
   - `employmentType`: `direct`, `employer_of_record`, `contract`, or null (AC 4.8).
   - `eligibility`: null until evaluated, else `{ arrangement: "remote"|"relocation"|"onsite", relocationCountry, rules, normalizedMonthlyMaxUsd, fxRateDate, evaluatedAt }`. `rules` is always five entries in the order location, sponsorship, pay, hours, industry: `{ rule, result: "met"|"unverified"|"violated"|"not_applicable", quote }`. `quote` null means "The posting doesn't say." Sponsorship on a remote posting is `not_applicable` with `quote: null` (`C-ELIG-1`). `normalizedMonthlyMaxUsd` is a 2-decimal string such as `"2000.27"` ("Normalized: USD 2,000.27 per month gross"), or null when pay is undisclosed or in a currency the rate table lacks. `fxRateDate` is the rate table's date for non-USD pay.
-  - `match`: null until evaluated, else `{ verdict: "strong"|"weak", weakReason: "unmet_mandatory"|"coverage_below_threshold"|"no_core_responsibilities"|null, coveredCount, totalCount, thresholdPercent, careerProfileVersion, coreResponsibilities, mandatoryPrerequisites, niceToHave }`. Each item is `{ text, factId, factText }`; `factId: null` is "Not covered". `thresholdPercent` is the threshold used for this evaluation (70 by default) for `C-MATCH-1` and `C-MATCH-4`. Coverage percent for `C-MATCH-2` is `floor(coveredCount * 100 / totalCount)`, computed by the dashboard for display only; the verdict is the backend's. `weakReason` picks `C-MATCH-3`, `C-MATCH-4` or `C-MATCH-5`.
+  - `match`: null until evaluated, else `{ verdict: "strong"|"weak", weakReason: "unmet_mandatory"|"coverage_below_threshold"|"no_core_responsibilities"|null, coveredCount, totalCount, thresholdPercent, careerProfileVersion, coreResponsibilities, mandatoryPrerequisites, niceToHave }`. Each item is `{ text, factId, factText }`; `factId: null` is "Not covered". `thresholdPercent` is the minimum core Match this stored decision used (v1.12.0: the Candidate's Job criteria, 70 by default) for `C-MATCH-1` and `C-MATCH-4`. Coverage percent for `C-MATCH-2` is `floor(coveredCount * 100 / totalCount)`, computed by the dashboard for display only; the verdict is the backend's. `weakReason` picks `C-MATCH-3`, `C-MATCH-4` or `C-MATCH-5`.
 - **Errors:** `401`, `404`.
 
 #### `POST /v1/job-postings/links`
@@ -528,12 +531,12 @@ The classifier keeps its first five rules and their order; `mobile`, `backend` a
 - **Auth required:** yes (PUT needs `x-csrf-token`).
 - **GET:** `200`, `{ "hoursCutoff": "23:00", "hoursTimeZone": "Africa/Lagos" }`.
 - **PUT body:** the same shape, strict. `hoursCutoff` is `HH:MM` 24-hour; `hoursTimeZone` is an IANA zone. `200` with the stored values. Applies to evaluations after the change (AC 4.6).
-- **Errors:** `400 bad_request` (bad time, unknown zone, or any extra key such as `matchThreshold`: the Match threshold has no endpoint, AC 4.11), `401`, `403`.
+- **Errors:** `400 bad_request` (bad time, unknown zone, or any extra key such as `matchThreshold`; since v1.12.0 the minimum core Match is set through `PUT /v1/candidate-settings/job-criteria`), `401`, `403`.
 
 #### Backend-only behaviour (no endpoint)
 
 - **Scheduled discovery:** pg-boss queue `discovery.daily`, singleton policy, cron `0 8 * * *` in `Africa/Lagos`. Each run does nothing while the global pause is on or until the employer list is approved; otherwise it reads each listed employer board and each enabled, verified, available remote board at most once per Africa/Lagos day, with backoff on 429 and 5xx, and queues `evaluate.posting` for new postings.
-- **Match threshold:** `evaluation_setting.match_threshold`, default `0.700`. Change it in SQL (`update evaluation_setting set match_threshold = 0.6`); no code change, no endpoint, and posting text or model output cannot change it.
+- **Match threshold:** superseded in v1.12.0 (EPIC-0004). The minimum core Match is the Candidate's Job criteria (`GET`/`PUT /v1/candidate-settings/job-criteria`). `evaluation_setting.match_threshold` remains in the database for rollback only and is read by no code after migration 0011. Posting text and model output still cannot change the threshold.
 - **Pay:** monthly gross maximum in USD; yearly / 12, hourly x 40 x 52 / 12; non-USD at the fixed ECB rate table dated 2026-10-16 in `apps/api/src/discovery/fx-rates.ts`. Floor USD 2,000.00.
 
 ### Slice 4: Applications and Tailored Documents (v1.5.0)
@@ -745,7 +748,7 @@ Form answers (CR5E-01)
 - Migration `0011-postings-paging-filter`: adds `job_posting.title_folded`, keyset indexes, and relabels stored `other` rows to the new families (no AI, no status or rank change, idempotent).
 - No new `ApiErrorCode`.
 
-### Public request access (v1.13.0, EPIC-0003)
+### Public request access (v1.14.0, EPIC-0003)
 
 The only unauthenticated write in the API. Helpers and schemas: `packages/contracts/src/access-request.ts`. The dialog validates with the same `normalizeAccessRequest` the server uses, so trimming, code-point counting and field codes match on both sides.
 
@@ -826,4 +829,5 @@ This closes the two contract gaps in `design-spec.r1.md` F0: the start URL and h
 | v1.11.0 | 2026-10-21 | Slice 7. Added `GET /v1/controls`, `PUT /v1/controls/global-pause`, `PUT /v1/controls/ceiling` (validation refusals are a `200` `result: "refused"` with the C-VAL-COST text), manual Outcomes (`GET`/`POST /v1/applications/{id}/outcomes`, `PATCH /v1/outcomes/{id}`) and deletion (`POST /v1/applications/delete-details`, `GET /v1/minimal-records`, `DELETE /v1/minimal-records/{id}`). Additive only, no exhaustive web map changes needed: optional `ApplicationSummary.detailsDeletedAt`, `FormAnswer.manualOnly`, `NotificationStatus.costPauseEmailFailedAt`; `ResumeDrafting.failureReason` gains `cost_paused`. No new `ApiErrorCode`. A pause during document generation returns the Application to `documents_ready` or `prepared` instead of a failure. |
 | v1.12.0 | 2026-10-21 | Slice 8. `GET /v1/job-postings`: keyset paging (`limit` 1 to 100, default 25; opaque HMAC-protected `cursor` bound to tab and normalised filter), Posting filter (`families` comma list, any-of; `keyword` trimmed, at most 100, folded substring of the title, wildcards literal), response gains required `nextCursor` and `totalCount`; the 500-row cap is removed. Ranks stay global. `roleFamilySchema` gains `backend`, `mobile`, `devops_platform` (last tier), so exhaustive maps over `roleFamily` must add them; `jobPostingsResponseSchema` is strict, so test fakes must send the two new fields. A client still sending only `tab` now gets the first 25 rows. No new `ApiErrorCode`. Pre-filter skips customer-facing engineer titles for new postings; migration 0011 relabels stored `other` rows. |
 | v1.12.1 | 2026-10-21 | Slice 8 repair F-QA8-01. `keyword` refuses C0 control characters other than whitespace (U+0000 to U+0008, U+000E to U+001F) and DEL with `400 bad_request`; a NUL used to reach Postgres and return `500 internal_error`. Whitespace controls are unchanged. New export `postingKeywordSchema` (the keyword rule alone, for client-side URL validation). No other parameter changes: `tab`, `limit`, `families` and `cursor` already refused control characters. No new `ApiErrorCode`. |
-| v1.13.0 | 2026-10-21 | EPIC-0003 slice A (numbered v1.12.0 on its branch; renumbered on merge after slice 8). Migration `0012-access-request`. Added `GET /v1/public/access-requests/proof` and `POST /v1/public/access-requests` (`access-request.ts`: paths, limits, `accessRequestProofSchema`, `accessRequestBodySchema`, `accessRequestAcceptedSchema`, `accessRequestFieldCodeSchema`, `normalizeAccessRequest`, `countCodePoints`, `trimAccessRequestEmail`). New error codes `origin_forbidden` (403), `access_request_invalid` (400), `rate_limited_ip` and `rate_limited_global` (429); the error envelope gains optional `fields`, present only with `access_request_invalid`. `NotificationStatus` gains optional `accessRequests`. `@Public()` now applies to safe methods only. Additive, but exhaustive maps over `ApiErrorCode` must add the four codes. |
+| v1.13.0 | 2026-10-21 | EPIC-0004 Job criteria (developed as v1.12.0 in parallel with slice 8; renumbered at the merge, migration `0012-job-criteria`). Added `GET`/`PUT /v1/candidate-settings/job-criteria` (`JOB_CRITERIA_PATH`, `jobCriteriaRequestSchema`, `jobCriteriaResponseSchema`) and optional `fieldErrors` on `bad_request` from that PUT. `skipReason` gains `technology_mismatch`. `JobPostingSummary.match` gains `thresholdPercent`; summaries gain `technologiesNotChecked`; the detail gains `technologies`; `JobPostingsResponse` gains `criteriaEmptyState`. Shared alias table and `normaliseTechnologyName` exported. No new `ApiErrorCode`. Full handoff: `epics/active/EPIC-0004-settings-job-criteria/api-contract.md`. |
+| v1.14.0 | 2026-10-22 | EPIC-0003 slice A (numbered v1.12.0 on its branch, then v1.13.0 after slice 8; renumbered v1.14.0 on merge after EPIC-0004). Migration `0013-access-request`. Added `GET /v1/public/access-requests/proof` and `POST /v1/public/access-requests` (`access-request.ts`: paths, limits, `accessRequestProofSchema`, `accessRequestBodySchema`, `accessRequestAcceptedSchema`, `accessRequestFieldCodeSchema`, `normalizeAccessRequest`, `countCodePoints`, `trimAccessRequestEmail`). New error codes `origin_forbidden` (403), `access_request_invalid` (400), `rate_limited_ip` and `rate_limited_global` (429); the error envelope gains optional `fields`, present only with `access_request_invalid`. `NotificationStatus` gains optional `accessRequests`. `@Public()` now applies to safe methods only. Additive, but exhaustive maps over `ApiErrorCode` must add the four codes. |

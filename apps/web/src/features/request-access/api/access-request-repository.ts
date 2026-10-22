@@ -9,7 +9,7 @@ import {
 
 import { publicRequest } from "@/shared/api"
 
-/** `GET /v1/public/access-requests/proof` (v1.13.0): the server-signed fill-time proof. */
+/** `GET /v1/public/access-requests/proof` (v1.14.0): the server-signed fill-time proof. */
 export async function fetchProof(): Promise<string> {
   const response = await publicRequest(ACCESS_REQUEST_PROOF_PATH)
   return accessRequestProofSchema.parse(await response.json()).proof
