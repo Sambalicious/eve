@@ -4,6 +4,7 @@ import { type Kysely, sql } from "kysely"
 
 import { DATABASE } from "../db/database.module.js"
 import type { Database } from "../db/schema.js"
+import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import { type StoredJobCriteria, criteriaOf } from "../discovery/discovery.repository.js"
 import { canonicalEntries, decisionCriteria } from "../discovery/rules/job-criteria.js"
 import { type ChangedDecision, type StoredDecision, redecide } from "./redecide.js"
@@ -15,8 +16,7 @@ export type SaveResult = Readonly<{
 }>
 
 /** Architecture "Save and re-decision": bounds a save waiting on an evaluation, and a stuck save. */
-const SAVE_LOCK_TIMEOUT = "3s"
-const SAVE_STATEMENT_TIMEOUT = "10s"
+export const SAVE_TIMEOUTS = transactionTimeouts(3_000, 10_000)
 
 type DecisionRow = {
   id: string
@@ -48,8 +48,7 @@ export class JobCriteriaRepository {
    */
   async saveAndRedecide(request: JobCriteriaRequest): Promise<SaveResult> {
     return this.db.transaction().execute(async (trx) => {
-      await sql`set local lock_timeout = ${sql.lit(SAVE_LOCK_TIMEOUT)}`.execute(trx)
-      await sql`set local statement_timeout = ${sql.lit(SAVE_STATEMENT_TIMEOUT)}`.execute(trx)
+      await applyTransactionTimeouts(trx, SAVE_TIMEOUTS)
       await trx.selectFrom("job_criteria").select("version").forUpdate().executeTakeFirstOrThrow()
       const updated = await trx
         .updateTable("job_criteria")
