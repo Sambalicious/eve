@@ -4,6 +4,7 @@ import { STACK_POSTS_PATH } from "@eve/contracts"
 
 import { FEED_A, storedFeed, storedPost, verifiedOn20Oct, type StoredPost } from "@/shared/testing"
 import { loadedPosts, openStackPosts, postTitles } from "./stack-posts-helpers"
+import { renderApp } from "./test-app"
 
 const many = (count: number): StoredPost[] =>
   Array.from({ length: count }, (_, i) =>
@@ -179,6 +180,33 @@ describe("Posts list (posts-list.feature)", () => {
     expect(prev).toHaveClass("border-border")
     expect(prev).not.toHaveClass("border-transparent")
   })
+
+  it("@ac-7.1 new posts stored while page 2 is open appear only after reload (posts-list.feature)", async () => {
+    const view = openStackPosts({ path: "/stack-posts?page=2", stack: { verification: verifiedOn20Oct, posts: many(60) } })
+    const posts = await loadedPosts()
+    await waitFor(() => expect(postTitles(posts)).toHaveLength(10))
+    const before = postTitles(posts)
+    expect(before[0]).toBe("Post 0010")
+    const reads = view.stack.requestsTo("GET", `${STACK_POSTS_PATH}?page=2`).length
+
+    // A scheduled read stores 3 newer posts while page 2 is on screen.
+    view.stack.state.posts.push(
+      ...["New A", "New B", "New C"].map((title, i) =>
+        storedPost({ title, date: new Date(Date.UTC(2026, 5, 1) + i * 60_000).toISOString(), canonicalUrl: `https://www.linkedin.com/posts/new-${i}` })
+      )
+    )
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(postTitles(posts)).toEqual(before)
+    expect(within(posts).getByText("Page 2 of 2")).toBeVisible()
+    expect(view.stack.requestsTo("GET", `${STACK_POSTS_PATH}?page=2`)).toHaveLength(reads)
+
+    view.unmount()
+    renderApp("/stack-posts?page=2")
+    const reloaded = await loadedPosts()
+    await waitFor(() => expect(postTitles(reloaded)).toHaveLength(13))
+    expect(postTitles(reloaded)[0]).toBe("Post 0013")
+    expect(postTitles(reloaded)).not.toContain("New A")
+  }, 15000)
 
   it("@ac-7.1 the last of 2,000 posts is reachable on page 40", async () => {
     openStackPosts({ path: "/stack-posts?page=40", stack: { verification: verifiedOn20Oct, posts: many(2000) } })

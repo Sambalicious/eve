@@ -99,6 +99,22 @@ describe("Stack posts page frame (stack-posts-page.feature)", () => {
     expect(await within(links).findByText("Couldn't load this page.", {}, { timeout: 8000 })).toBeVisible()
     await loadedFeeds()
   }, 15000)
+
+  it("@ac-1.2 a write from a second tab is reflected after the first tab reloads", async () => {
+    const view = openStackPosts({ stack: { verification: verifiedOn20Oct } })
+    const tabA = await loadedFeeds()
+    expect(within(tabA).queryByRole("listitem")).not.toBeInTheDocument()
+
+    // Tab B registers "React posts" against the same server state.
+    view.stack.state.feeds.push(storedFeed({ label: "React posts" }))
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(within(tabA).queryByRole("listitem", { name: /^React posts/ })).not.toBeInTheDocument()
+
+    view.unmount()
+    renderApp("/stack-posts")
+    const reloaded = await loadedFeeds()
+    expect(await within(reloaded).findByRole("listitem", { name: "React posts, feed ending 6 5 4 3 2 1" })).toBeVisible()
+  }, 15000)
 })
 
 describe("Search links (search-links.feature)", () => {
