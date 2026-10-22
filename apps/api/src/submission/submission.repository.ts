@@ -5,6 +5,7 @@ import { type Kysely, type Transaction, sql } from "kysely"
 
 import { DATABASE } from "../db/database.module.js"
 import type { BlockedReason, BlockedSubReason, Database, EvidenceKind } from "../db/schema.js"
+import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import { normaliseApplicationUrl } from "../discovery/application-url.js"
 import type { AnswerSources } from "./answer-assignment.js"
 import type { FormControl } from "./form-session.js"
@@ -14,7 +15,15 @@ export const DAILY_CAP = 5
 /** States in which an Application is "active" for the same-company rule (AC 6.6). */
 export const ACTIVE_STATES = ["queued", "submit_claimed", "submitting", "confirmed", "uncertain", "blocked"] as const
 
-export type ClaimRefusal = "paused" | "gate_not_passed" | "automatic_disabled" | "cap_reached" | "duplicate" | "same_company" | "not_claimable"
+export type ClaimRefusal = "paused" | "gate_not_passed" | "automatic_disabled" | "cap_reached" | "duplicate" | "same_company" | "not_claimable" | "posting_closed"
+
+/**
+ * SEC-014: bounds an automatic claim's lock waits (the Job criteria share lock
+ * behind a save, the Application row, the company and day locks): 5 s lock,
+ * 10 s statement, the create's pair. The lock bound is shorter than the
+ * statement bound, so a wait behind a save ends with 55P03, not 57014 (QA-G5-2).
+ */
+export const CLAIM_TIMEOUTS = transactionTimeouts(5_000, 10_000)
 
 type Db = Kysely<Database> | Transaction<Database>
 
@@ -125,11 +134,14 @@ export class SubmissionRepository {
    */
   async claim(applicationId: string, kind: "automatic" | "sample", day: string, at: Date): Promise<{ attemptId: string } | { refused: ClaimRefusal }> {
     return this.db.transaction().execute(async (trx) => {
+      // SEC-014: automatic only. Samples keep their behaviour (O6): no criteria lock, no status re-check.
+      if (kind === "automatic") await this.shareCriteria(trx)
       const app = await trx.selectFrom("application").selectAll().where("id", "=", applicationId).forUpdate().executeTakeFirst()
       if (!app) return { refused: "not_claimable" as const }
       const claimable = kind === "sample" ? app.sample_state === "approved" && app.submission_state === null : app.submission_state === "queued"
       // AC 10.3: an Application whose detailed records were deleted is a minimal record; it is never submitted.
       if (!claimable || app.state !== "documents_ready" || app.details_deleted_at !== null) return { refused: "not_claimable" as const }
+      if (kind === "automatic" && (await this.dropUnlessRanked(trx, applicationId, at))) return { refused: "posting_closed" as const }
       const control = await trx.selectFrom("control_state").select(["global_paused", "cost_paused"]).forShare().executeTakeFirstOrThrow()
       if (control.global_paused || control.cost_paused) return { refused: "paused" as const }
       if (kind === "automatic") {
@@ -232,14 +244,55 @@ export class SubmissionRepository {
       .execute()
   }
 
-  async dropQueued(applicationId: string, at: Date): Promise<void> {
-    await this.db
+  async dropQueued(applicationId: string, at: Date, db: Db = this.db): Promise<void> {
+    await db
       .updateTable("application")
       .set({ submission_state: "not_submitted", queued_for_wat_day: null, updated_at: at })
       .where("id", "=", applicationId)
       .where("submission_state", "=", "queued")
       .execute()
-    await this.logEvent(applicationId, "queued_posting_dropped", null, at)
+    await this.logEvent(applicationId, "queued_posting_dropped", null, at, db)
+  }
+
+  /**
+   * SEC-014 (AC 5.8): the pre-submission status check, made atomic. Under the
+   * Job criteria share lock, a queued automatic Application whose posting is
+   * no longer ranked is dropped exactly as the unlocked check drops it. True
+   * when it was dropped. Runs after the browser lease is held and before any
+   * page opens; `claim` repeats it for the time the page is open.
+   */
+  async dropQueuedUnlessRanked(applicationId: string, at: Date): Promise<boolean> {
+    return this.db.transaction().execute(async (trx) => {
+      await this.shareCriteria(trx)
+      const app = await trx.selectFrom("application").select("submission_state").where("id", "=", applicationId).forUpdate().executeTakeFirst()
+      if (app?.submission_state !== "queued") return false
+      return this.dropUnlessRanked(trx, applicationId, at)
+    })
+  }
+
+  /**
+   * Sets CLAIM_TIMEOUTS, then takes the Job criteria row FOR SHARE: the lock
+   * order of architecture.r1 (criteria first, before any posting or Application
+   * row), as the save, the evaluator and the create (SEC-003) take it. A save
+   * that is re-deciding postings finishes first, so the posting read after this
+   * shows the committed decision; a save that starts later waits for this commit.
+   */
+  private async shareCriteria(trx: Transaction<Database>): Promise<void> {
+    await applyTransactionTimeouts(trx, CLAIM_TIMEOUTS)
+    await trx.selectFrom("job_criteria").select("version").forShare().executeTakeFirstOrThrow()
+  }
+
+  /** Drops the queued Application, in `trx`, when its posting is not ranked. Call under the criteria share lock. */
+  private async dropUnlessRanked(trx: Transaction<Database>, applicationId: string, at: Date): Promise<boolean> {
+    const posting = await trx
+      .selectFrom("application")
+      .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
+      .select("job_posting.status")
+      .where("application.id", "=", applicationId)
+      .executeTakeFirst()
+    if (posting?.status === "ranked") return false
+    await this.dropQueued(applicationId, at, trx)
+    return true
   }
 
   /** Nothing was sent for an approved sample: it waits for the Candidate's review again (C-SAMPLE-13). */
