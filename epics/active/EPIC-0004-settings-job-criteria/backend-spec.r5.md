@@ -38,3 +38,26 @@ The candidate changed: QA, Security (SEC-009/011 deltas) and a fresh independent
 ## TL;DR
 
 Seven commits close CR-01 to CR-06 and CR-08: the entry rule and contract r2, the detail read hardening, verification bounds, the lock-retry tests, dead code removal and comment renames. Every required check passes; the one int flake is pre-existing. The frontend must switch `checkNewEntry` to `isAllowedJobCriteriaEntry` (F3-FE-1). The base PR #11 has merged, so rebase this branch onto `main` before opening its PR.
+
+## r5b: F3 repair wave 1 (review-c1)
+
+| Finding | Commit | Change |
+|---|---|---|
+| review-c1 CR-01 (blocker, backend part) | `0ab49a3` | `jobCriteriaFieldErrors` now lives in `@eve/contracts/src/job-criteria.ts`, typed on `z.core.$ZodIssue`, and is exported. The controller imports it from `@eve/contracts`. To check that behaviour is unchanged, I ran 20 bodies through the old API function and then the new one: the outputs were byte-identical (`cmp`). That scratch spec was then deleted. The contracts unit tests now cover the mapping with explicit expected values for all six problem codes and the plain-`bad_request` cases. **`apps/api/src/job-criteria/field-errors.ts` is kept as a one-line re-export**, because `apps/web/src/shared/testing/job-criteria-field-errors.test.ts` still imports that path. Delete it once the frontend switches the fake to the contracts function and removes that test. |
+| CR-02 | `d89a561` | `api-contract.r2.md`: the PUT body table carries the O3 rule. Added an r2 changelog row (no version bump) and listed `jobCriteriaFieldErrors` among the exports. |
+| CR-03 | `712c193` | Merged the duplicate `./posting-extraction.js` import. |
+| CR-04 | `f6e546f` | The fixed 6.5 s sleep is replaced with `vi.waitFor(outcomes == ["55P03"], { timeout: 15 s })`. Test timeout raised from 30 s to 40 s. Observed run: 5.2 s. |
+
+Results (HEAD `f6e546f`, worktree root, load avg 12–24 on 14 cores):
+
+| Command | Exit | Result |
+|---|---|---|
+| `pnpm --filter @eve/contracts build` | 0 | built |
+| `pnpm --filter @eve/contracts test` | 0 | 8 files, 335 passed |
+| `pnpm --filter @eve/api typecheck` | 0 | clean |
+| `pnpm --filter @eve/api test:unit` | 0 | 52 files, 2,659 passed |
+| `pnpm --filter @eve/api test:int` (Docker) | 0 | 34 files, 998 passed |
+| `pnpm lint --force` | 0 | 3/3 tasks |
+| `apps/web`: `pnpm typecheck`; `vitest run job-criteria-field-errors.test.ts` | 0 | clean; 20 passed (the re-export keeps the old import working) |
+
+Frontend next: point `career-setup-api.ts` at the contracts `jobCriteriaFieldErrors`, delete the fake's copy and the cross-app parity test, then ask the backend to delete the re-export file.
