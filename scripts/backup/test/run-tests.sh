@@ -58,7 +58,8 @@ cleanup() {
   if ((UNIT_ONLY == 0)); then
     "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
     "${DRILL_COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
-    docker volume rm -f "$DOC_VOL" "$RES_VOL" "${DRILL_PROJECT}_documents" "${DRILL_PROJECT}_resumes" >/dev/null 2>&1 || true
+    docker rm -f "${PROJECT}-deadhelper" "${PROJECT}-otherhelper" "${PROJECT}-probe-default" "${PROJECT}-probe-none" >/dev/null 2>&1 || true
+    docker volume rm -f "$DOC_VOL" "$RES_VOL" "${DRILL_PROJECT}_documents" "${DRILL_PROJECT}_resumes" "${DRILL_PROJECT}_w1" "${DRILL_PROJECT}_w2" ja-ops-backup-test-foreign_documents >/dev/null 2>&1 || true
   fi
   if [[ -n "${BACKUP_TEST_KEEP_OUTPUT:-}" ]]; then
     # Debug aid: keep outputs, but never the keys.
@@ -215,6 +216,78 @@ out="$(env -i PATH="$FAKE:$PATH" HOME="$HOME" bash "$SCRIPTS/restore-drill.sh" -
 check "restore drill refuses the eve project name" test "$out" != "${out/reason=live-project/}"
 check "refusal outputs never contain the identity contents" bash -c '! grep -rq AGE-SECRET-KEY "$1"/refuse-*.out' _ "$T"
 
+# ------------------------------------------------ repair wave 1 (unit, red first)
+echo "# unit: repair wave 1"
+# F-QA-B-01: inline comments and trailing spaces in .env.
+cat >"$T/inline.env" <<EOF
+BACKUP_AGE_RECIPIENT=$RECIPIENT      # the public key only
+BACKUP_DIR=                       # empty means ~/eve-backups
+POSTGRES_DB=job_assistant   
+DB_OWNER_PASSWORD=pa#ss word#x
+DB_OWNER_ROLE="ja owner # quoted"   # trailing comment after quotes
+BACKUP_RESUME_VOLUME=  vol_r	
+EOF
+parsed="$(env -i PATH="$PATH" HOME="$HOME" bash -c '. "$1"; eve_load_env "$2"; printf "[%s][%s][%s][%s][%s][%s]" "$BACKUP_AGE_RECIPIENT" "$BACKUP_DIR" "$POSTGRES_DB" "$DB_OWNER_PASSWORD" "$DB_OWNER_ROLE" "$BACKUP_RESUME_VOLUME"' _ "$SCRIPTS/lib.sh" "$T/inline.env")"
+check "env parser strips unquoted ' # comment' and surrounding spaces/tabs, keeps '#' inside a value and inside quotes" \
+  test "$parsed" = "[$RECIPIENT][][job_assistant][pa#ss word#x][ja owner # quoted][vol_r]"
+# The exact Install snippet from the docs must give a run that passes config (fake docker stops it at the db step).
+snippet="$(awk '/^## Install/{i=1} i && /^   ```sh$/{c++; next} i && c==2 && /^   ```$/{exit} i && c==2 {sub(/^   /,""); print}' "$SCRIPTS/../../docs/ops/backups.md")"
+check "the docs' Install .env snippet has no inline comments" bash -c '[[ -n $1 ]] && ! printf "%s\n" "$1" | grep -E "^[A-Z_]+=.*[[:space:]]#"' _ "$snippet"
+{ printf '%s\n' "$snippet" | sed "s|^BACKUP_AGE_RECIPIENT=.*|BACKUP_AGE_RECIPIENT=$RECIPIENT|"; echo POSTGRES_DB=job_assistant; echo DB_OWNER_ROLE=ja_owner; } >"$T/snippet.env"
+out="$(env -i PATH="$FAKE:$PATH" HOME="$T/snippet-home" bash "$SCRIPTS/backup.sh" --env-file "$T/snippet.env" 2>&1)"; rc=$?
+check "a run configured from the docs snippet passes config (fails later at step=db with fake docker, not step=config)" bash -c '[[ $1 == 1 && $2 == *"step=db reason=no-postgres"* ]]' _ "$rc" "$out"
+cp "$T/inline.env" "$T/inline2.env" && sed -i.bak '/^DB_OWNER_ROLE=/d;/^BACKUP_RESUME_VOLUME=/d' "$T/inline2.env" && echo DB_OWNER_ROLE=ja_owner >>"$T/inline2.env"
+out="$(env -i PATH="$FAKE:$PATH" HOME="$T/inline-home" bash "$SCRIPTS/backup.sh" --env-file "$T/inline2.env" 2>&1)"; rc=$?
+check "a run whose .env has inline comments and trailing spaces passes config (step=db)" bash -c '[[ $1 == 1 && $2 == *"step=db reason=no-postgres"* ]]' _ "$rc" "$out"
+
+# SEC-B-04 / F-QA-B-04: live names by pattern (case-insensitive) and configured names.
+live_ok=1
+for n in eve EVE Eve eve-prod eve_ eve2 evening-x job-assistant job_assistant JOB-ASSISTANT Job_Assistant_x job-assistant_document-data eve_documents; do
+  eve_is_live_name "$n" || { live_ok=0; echo "# not live: $n"; }
+done
+for n in scratch ja-ops-backup-test steve my-eve ja_assistant jobassistant job.assistant; do
+  eve_is_live_name "$n" && { live_ok=0; echo "# wrongly live: $n"; }
+done
+check "eve_is_live_name: any eve* / job[-_]assistant* name in any case is live; others are not" test "$live_ok" = 1
+check "restore refuses project eve-prod" live_refusal --target-project eve-prod --documents-dir "$T" --resumes-dir "$T"
+check "restore refuses project job_assistant" live_refusal --target-project job_assistant --documents-dir "$T" --resumes-dir "$T"
+check "restore refuses upper-case volume EVE_Documents" live_refusal --target-project scratch --documents-volume EVE_Documents --resumes-volume scratch_r
+check "restore refuses volume Job_Assistant_x" live_refusal --target-project scratch --documents-volume scratch_d --resumes-volume Job_Assistant_x
+printf 'BACKUP_COMPOSE_PROJECT=ja-live\nBACKUP_DOCUMENT_VOLUME=live_docs\nBACKUP_RESUME_VOLUME=live_res\n' >"$T/live.env"
+check "restore refuses the configured BACKUP_COMPOSE_PROJECT (ja-live from --env-file)" live_refusal --env-file "$T/live.env" --target-project ja-live --documents-dir "$T" --resumes-dir "$T"
+check "restore refuses the configured BACKUP_DOCUMENT_VOLUME" live_refusal --env-file "$T/live.env" --target-project scratch --documents-volume live_docs --resumes-volume scratch_r
+check "restore refuses the configured BACKUP_RESUME_VOLUME" live_refusal --env-file "$T/live.env" --target-project scratch --documents-volume scratch_d --resumes-volume live_res
+drill_refusal() { rm -f "$T/docker.calls"; local out rc; out="$(env -i PATH="$FAKE:$PATH" HOME="$HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/fakeset" --set 20261023T010000Z "$@" 2>&1)"; rc=$?; [[ $rc == 2 && $out == *"reason=live-project"* && ! -e $T/docker.calls ]]; }
+check "drill refuses project job_assistant (no docker call)" drill_refusal --project job_assistant --env-file /dev/null
+check "drill refuses project eve-prod (no docker call)" drill_refusal --project eve-prod --env-file /dev/null
+check "drill refuses the configured BACKUP_COMPOSE_PROJECT" drill_refusal --project ja-live --env-file "$T/live.env"
+
+# F-QA-B-03: restore reads BACKUP_DIR from .env.
+printf 'BACKUP_DIR=%s\n' "$T/fakeset" >"$T/restore-dir.env"
+mkdir -p "$T/rd0" "$T/rr0"
+rm -f "$T/docker.calls"
+out="$(env -i PATH="$FAKE:$PATH" HOME="$HOME" bash "$SCRIPTS/restore.sh" --env-file "$T/restore-dir.env" --identity "$KEY" --set 20261023T010000Z --no-verify-log --target-project scratch --documents-dir "$T/rd0" --resumes-dir "$T/rr0" 2>&1)"
+check "restore finds the set in BACKUP_DIR from --env-file (no backup-file-missing; reaches docker)" bash -c '[[ $1 != *backup-file-missing* && $1 == *"step=db reason=no-postgres"* ]]' _ "$out"
+
+# SEC-B-05: lock semantics (portable link lock), checked without docker.
+lockcase() { # lockcase NAME SETUP EXPECTED_RC
+  local d="$T/lock-$1"; mkdir -p "$d"; chmod 700 "$d"; : >"$d/backup.log"; chmod 600 "$d/backup.log"
+  eval "$2"
+  env_file "$T/lock.env" "$RECIPIENT" "$d"
+  env -i PATH="$FAKE:$PATH" HOME="$HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/lock.env" >"$T/lock-$1.out" 2>&1
+  [[ $? == "$3" ]]
+}
+sleep 300 & SLEEPER=$!
+check "a lock held by a live backup.sh process refuses the run (exit 3)" lockcase live 'bash -c "exec -a backup.sh sleep 30" & echo $! >"$d/.backup.lock"; sleep 0.2' 3
+check "a lock whose pid is a live process that is not backup.sh is taken over (pid reuse)" lockcase reuse 'echo $SLEEPER >"$d/.backup.lock"' 1
+check "a lock whose pid is dead is taken over" lockcase dead 'echo 999999 >"$d/.backup.lock"' 1
+check "an empty lock file younger than 10 minutes counts as busy (exit 3)" lockcase emptyfresh ': >"$d/.backup.lock"' 3
+check "an empty lock file older than 10 minutes is taken over" lockcase emptyold ': >"$d/.backup.lock"; touch -t 202001010000 "$d/.backup.lock"' 1
+check "a legacy lock directory with a dead pid is taken over" lockcase legacy 'mkdir "$d/.backup.lock"; echo 999999 >"$d/.backup.lock/pid"' 1
+check "a takeover leaves no lock behind after the run ends" bash -c '! ls -A "$1"/lock-dead "$1"/lock-reuse | grep -q "backup.lock"' _ "$T"
+kill "$SLEEPER" 2>/dev/null; wait "$SLEEPER" 2>/dev/null
+pkill -f "exec -a backup.sh sleep 30" 2>/dev/null || true
+
 if ((UNIT_ONLY)); then
   echo "1..$N"
   echo "# pass=$PASS fail=$FAIL"
@@ -329,19 +402,22 @@ env_file "$T/test3.env" "$RECIPIENT" ""
 env -i PATH="$PATH" HOME="$HOMET" bash "$SCRIPTS/backup.sh" --env-file "$T/test3.env" >/dev/null 2>&1; rc=$?
 check "unset BACKUP_DIR defaults to ~/eve-backups" test "$rc" = 0 -a -f "$HOMET/eve-backups/backup.log"
 
-# Lock (B.8).
-mkdir "$B/.backup.lock" && echo "$$" >"$B/.backup.lock/pid"
+# Lock (B.8). The lock is a file holding the pid of a running backup.sh (SEC-B-05).
+bash -c 'exec -a backup.sh sleep 60' & HOLDER=$!
+sleep 0.2
+echo "$HOLDER" >"$B/.backup.lock"
 before="$(ls "$B" | grep -c '\.age$')"
 run_backup "$T/lock.out"; rc=$?
 check "a held lock refuses the run: exit 3, step=lock reason=busy, nothing written" bash -c '[[ $1 == 3 ]] && grep -q "status=failed step=lock reason=busy" "$2" && [[ $(ls "$3" | grep -c "\.age$") == $4 ]]' _ "$rc" "$T/lock.out" "$B" "$before"
-check "the refused run leaves the other run's lock in place" test -f "$B/.backup.lock/pid"
-echo 999999 >"$B/.backup.lock/pid"
+check "the refused run leaves the other run's lock in place" bash -c '[[ $(cat "$1/.backup.lock") == $2 ]]' _ "$B" "$HOLDER"
+kill "$HOLDER" 2>/dev/null; wait "$HOLDER" 2>/dev/null
+echo 999999 >"$B/.backup.lock"
 run_backup "$T/stale-lock.out"; rc=$?
 check "a stale lock (dead pid) is taken over: exit 0" test "$rc" = 0
-rm -rf "$B/.backup.lock"
+rm -f "$B/.backup.lock"
 # Two runs at once: start one, wait until it holds the lock, start the second.
 ( run_backup "$T/conc1.out"; echo $? >"$T/conc1.rc" ) &
-for _ in $(seq 100); do [[ -d "$B/.backup.lock" ]] && break; sleep 0.05; done
+for _ in $(seq 100); do [[ -s "$B/.backup.lock" ]] && break; sleep 0.05; done
 run_backup "$T/conc2.out"; echo $? >"$T/conc2.rc"
 wait
 check "concurrent runs: the first succeeds, the second refuses with exit 3" test "$(cat "$T/conc1.rc") $(cat "$T/conc2.rc")" = "0 3"
@@ -375,6 +451,111 @@ wait "$kpid" 2>/dev/null
 check "an interrupted run leaves no *.partial and no lock" bash -c '! ls -A "$1" | grep -q -e partial -e "^\.backup\.lock$"' _ "$B"
 check "files are written as *.partial while their pipeline runs" test "$saw_partial" -ge 1
 echo "# saw_partial=$saw_partial"
+
+# ------------------------------------------- repair wave 1 (integration, red first)
+echo "# integration: repair wave 1"
+# SEC-B-01: every helper `docker run` uses --log-driver none. A wrapper records the
+# docker CLI arguments (never values of -e, which are names only) and runs the real docker.
+REAL_DOCKER="$(command -v docker)"
+WRAP="$T/wrapbin"
+mkdir -p "$WRAP"
+cat >"$WRAP/docker" <<EOF
+#!/bin/sh
+if [ "\$1" = run ]; then printf '%s\n' "\$*" | tr '\n' ' ' >>"$T/docker-run.args"; echo >>"$T/docker-run.args"; fi
+exec "$REAL_DOCKER" "\$@"
+EOF
+cat >"$WRAP/age" <<EOF
+#!/bin/sh
+# SEC-B-03 probe: record whether age ever sees PGPASSWORD (yes/no only, never the value).
+if [ -n "\${PGPASSWORD+x}" ]; then echo yes >>"$T/age-pgpassword.seen"; else echo no >>"$T/age-pgpassword.seen"; fi
+exec "$(command -v age)" "\$@"
+EOF
+chmod 755 "$WRAP/docker" "$WRAP/age"
+rm -f "$T/docker-run.args" "$T/age-pgpassword.seen"
+env -i PATH="$WRAP:$PATH" HOME="$HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/test.env" >"$T/wrap.out" 2>&1; rc=$?
+check "wrapped backup run exits 0" test "$rc" = 0
+check "SEC-B-01: both helper docker run calls in backup.sh pass --log-driver none" \
+  bash -c '[[ $(grep -c . "$1") == 2 ]] && [[ $(grep -c -- "--log-driver none" "$1") == 2 ]]' _ "$T/docker-run.args"
+check "SEC-B-03: age never sees PGPASSWORD in its environment" bash -c 'grep -q no "$1" && ! grep -q yes "$1"' _ "$T/age-pgpassword.seen"
+# Direct probe of the daemon: the exact helper flags keep the plaintext out of docker logs,
+# while the same container without the flag would have logged it (the test can detect a leak).
+probe() { # probe NAME [extra docker args]: runs the archive snippet over the seeded docs volume, prints docker logs
+  local name="$1"; shift
+  "$REAL_DOCKER" run --name "$name" "$@" -i --network none --read-only --tmpfs /tmp --cap-drop ALL --cap-add DAC_READ_SEARCH \
+    -v "$DOC_VOL:/src:ro" --entrypoint sh postgres:17-alpine -c "$EVE_ARCHIVE_SH" </dev/null >/dev/null 2>&1
+  "$REAL_DOCKER" logs "$name" 2>&1 || true
+  "$REAL_DOCKER" rm -f "$name" >/dev/null 2>&1 || true
+}
+probe "${PROJECT}-probe-default" >"$T/probe-default.log"
+probe "${PROJECT}-probe-none" --log-driver none >"$T/probe-none.log"
+check "control: without --log-driver none the daemon log holds the plaintext marker" grep -q -F "$MARK_PROFILE" "$T/probe-default.log"
+check "SEC-B-01: with --log-driver none, docker logs of the helper holds no plaintext" bash -c '! grep -q -F "$1" "$2" && ! grep -q -F "$3" "$2"' _ "$MARK_PROFILE" "$T/probe-none.log" "$MARK_DOCNAME"
+rm -f "$T/probe-default.log"
+# restore.sh helpers too (hygiene): run a restore through the wrapper.
+rm -f "$T/docker-run.args"
+"${DRILL_COMPOSE[@]}" up -d --wait >/dev/null 2>&1
+eve_wait_pg "$DRILL_PROJECT" job_assistant postgres || echo "# drill postgres not ready"
+WSET="$(sed -nE 's/.* status=ok set=([0-9]{8}T[0-9]{6}Z) .*/\1/p' "$T/wrap.out" | tail -n 1)"
+env -i PATH="$WRAP:$PATH" HOME="$HOME" bash "$SCRIPTS/restore.sh" --env-file /dev/null --identity "$KEY" --target-project "$DRILL_PROJECT" --target-db-user postgres \
+  --set "$WSET" --backup-dir "$B" --documents-volume "${DRILL_PROJECT}_w1" --resumes-volume "${DRILL_PROJECT}_w2" >"$T/wrap-restore.out" 2>&1; rc=$?
+check "wrapped restore exits 0" test "$rc" = 0
+check "every docker run in restore.sh passes --log-driver none" bash -c '[[ $(grep -c . "$1") -ge 4 ]] && ! grep -v -- "--log-driver none" "$1" | grep -q .' _ "$T/docker-run.args"
+"${DRILL_COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1
+docker volume rm -f "${DRILL_PROJECT}_w1" "${DRILL_PROJECT}_w2" >/dev/null 2>&1 || true
+
+# SEC-B-02: a BACKUP_DIR with spaces and a '*'. Failing and interrupted runs must not
+# remove anything outside the folder (cron runs from the repo root).
+SB="$T/bk a * b"
+DECOY="$T/decoy cwd"
+mkdir -p "$DECOY" && for n in keep1 keep2 "keep 3" b a; do echo d >"$DECOY/$n"; done
+# Files (not folders) named after the path's words: a folder would make the old `rm` fail
+# under set -e and stop the loop before it reached '*', hiding the bug.
+echo d >"$T/bk" && echo d >"$T/a"
+env_file "$T/glob.env" "$RECIPIENT" "$SB"
+(cd "$DECOY" && env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/glob.env" >"$T/glob-ok.out" 2>&1); rc=$?
+check "backup into 'bk a * b' succeeds" bash -c '[[ $1 == 0 ]] && ls "$2" | grep -c "\.age$" | grep -qx 3' _ "$rc" "$SB"
+sed -i.bak "s/^BACKUP_RESUME_VOLUME=.*/BACKUP_RESUME_VOLUME=${PROJECT}_missing/" "$T/glob.env" && rm -f "$T/glob.env.bak"
+(cd "$DECOY" && env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/glob.env" >"$T/glob-fail.out" 2>&1); rc=$?
+check "failing run in 'bk a * b' exits 1 at step=resumes" bash -c '[[ $1 == 1 ]] && grep -q "step=resumes reason=no-volume" "$2"' _ "$rc" "$T/glob-fail.out"
+check "SEC-B-02: after the failed run every decoy in the working directory survives" bash -c 'for n in keep1 keep2 "keep 3" a b; do [[ -f "$1/$n" ]] || exit 1; done' _ "$DECOY"
+check "SEC-B-02: sibling files named after the path's words survive" test -f "$T/bk" -a -f "$T/a"
+check "SEC-B-02: no .partial left in the spaced folder" bash -c '! ls -A "$1" | grep -q partial' _ "$SB"
+# Control (after the checks, since it deletes $T/bk and $T/a): the dfb5e23 unquoted loop over
+# this path deletes files in the working directory, so the checks above can fail.
+mkdir -p "$T/control cwd" && echo d >"$T/control cwd/victim"
+(cd "$T/control cwd" && RUN_PARTIALS=" $SB/eve-db-x.dump.age.partial" bash -c 'for p in $RUN_PARTIALS; do rm -f -- "$p"; done')
+check "control: the dfb5e23 unquoted cleanup loop over 'bk a * b' would delete a file in the working directory" test ! -e "$T/control cwd/victim"
+sed -i.bak "s/^BACKUP_RESUME_VOLUME=.*/BACKUP_RESUME_VOLUME=$RES_VOL/" "$T/glob.env" && rm -f "$T/glob.env.bak"
+( cd "$DECOY" && exec env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/glob.env" >"$T/glob-kill.out" 2>&1 ) &
+kpid=$!
+for _ in $(seq 300); do ls "$SB" | grep -q '\.partial$' && break; sleep 0.02; done
+kill -TERM "$kpid" 2>/dev/null; wait "$kpid" 2>/dev/null
+check "SEC-B-02: an interrupted run in the spaced folder removes its partial and keeps the decoys" \
+  bash -c '! ls -A "$1" | grep -q -e partial -e "^\.backup\.lock$" && [[ $(ls "$2" | grep -c .) == 5 ]]' _ "$SB" "$DECOY"
+
+# SEC-B-04: the drill refuses to tear down a project it did not create.
+docker volume create "ja-ops-backup-test-foreign_documents" >/dev/null
+echo keep | docker run --rm -i --log-driver none -v "ja-ops-backup-test-foreign_documents:/v" --entrypoint sh postgres:17-alpine -c 'cat >/v/f' >/dev/null
+env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --project ja-ops-backup-test-foreign --env-file /dev/null >"$T/drill-foreign.out" 2>&1; rc=$?
+check "SEC-B-04: drill refuses a project whose volume it did not label (exit 2), and the volume and its data survive" \
+  bash -c '[[ $1 == 2 ]] && grep -q "reason=foreign-project" "$2" && docker run --rm --log-driver none -v ja-ops-backup-test-foreign_documents:/v --entrypoint cat postgres:17-alpine /v/f | grep -qx keep' _ "$rc" "$T/drill-foreign.out"
+docker volume rm -f "ja-ops-backup-test-foreign_documents" >/dev/null 2>&1
+
+# F-QA-B-02: a dead run's .work dir and helper container are cleaned up under the lock.
+mkdir -p "$B/.work.deadrun" && echo "EVECOUNTS tables=1 rows=1 counts=0000000000000000" >"$B/.work.deadrun/db.err"
+DIRKEY="$(eve_dir_key "$B")"
+docker create --name "${PROJECT}-deadhelper" --label eve.backup.helper=1 --label "eve.backup.dir=$DIRKEY" \
+  -v "$DOC_VOL:/src:ro" --entrypoint true postgres:17-alpine >/dev/null
+docker create --name "${PROJECT}-otherhelper" --label eve.backup.helper=1 --label "eve.backup.dir=someotherdir" \
+  --entrypoint true postgres:17-alpine >/dev/null
+echo 999999 >"$B/.backup.lock"
+run_backup "$T/takeover.out"; rc=$?
+check "F-QA-B-02: the run after a dead one exits 0" test "$rc" = 0
+check "F-QA-B-02: the dead run's .work dir is removed" test ! -e "$B/.work.deadrun"
+check "F-QA-B-02: the dead run's helper container for this BACKUP_DIR is removed" bash -c '! docker inspect "$1" >/dev/null 2>&1' _ "${PROJECT}-deadhelper"
+check "F-QA-B-02: a helper container labelled for another BACKUP_DIR is left alone" docker inspect "${PROJECT}-otherhelper"
+docker rm -f "${PROJECT}-otherhelper" >/dev/null 2>&1
+check "helper containers of a finished run are gone" bash -c '[[ -z $(docker ps -aq --filter label=eve.backup.helper=1 --filter "label=eve.backup.dir=$1") ]]' _ "$DIRKEY"
 
 # Restore drill (B.10): isolated postgres and volumes, counts and references.
 LATEST="$(sed -nE 's/.* status=ok set=([0-9]{8}T[0-9]{6}Z) .*/\1/p' "$B/backup.log" | tail -n 1)"

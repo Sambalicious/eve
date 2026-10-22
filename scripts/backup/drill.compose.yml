@@ -6,6 +6,9 @@
 # them with the project (`down --volumes` only removes pgdata).
 services:
   postgres:
+    # restore-drill.sh only tears down a project whose containers carry this label.
+    labels:
+      eve.backup.drill: "1"
     image: ${BACKUP_HELPER_IMAGE:-postgres:17-alpine}
     environment:
       POSTGRES_USER: postgres

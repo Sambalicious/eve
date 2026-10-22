@@ -21,7 +21,10 @@ How it works:
 - Each file is written as `*.partial` and renamed only after its pipeline succeeds. An interrupted run never leaves a file that looks complete.
 - The run sets `umask 077`. `BACKUP_DIR` is `0700`, and every file and `backup.log` is `0600`, owned by the user who runs it.
 - The row counts are taken inside the same snapshot as the dump. The restore check then compares like with like.
-- A lock (`BACKUP_DIR/.backup.lock`) stops two runs from overlapping. The second run exits 3 with `step=lock reason=busy`. A lock left by a killed run is taken over.
+- A lock file (`BACKUP_DIR/.backup.lock`, holding the run's pid) stops two runs from overlapping. It is created atomically with its pid already in it. The second run exits 3 with `step=lock reason=busy`. A lock whose pid is gone, or is no longer a `backup.sh` process, is taken over. An empty lock counts as busy for 10 minutes.
+- After a run is killed (even with `kill -9`), the next run cleans up under the lock: the dead run's `.work.*` folder, its leftover `*.partial` files, and its helper containers (labelled `eve.backup.helper=1` and with a key for this `BACKUP_DIR`).
+- The helper containers run with `--log-driver none`. Their output is the plaintext tar, and any Docker log driver would copy it to the Docker host disk or ship it elsewhere.
+- The run refuses to follow a symlinked `backup.log`, and it creates each `.partial` without overwriting an existing path.
 - Retention runs only after a complete set is written. It deletes any backup file whose **file-name** timestamp is more than 30 days old, plus any `*.partial` left by a killed run. It goes by the name, not the mtime, because sync tools change mtimes. It never deletes the newest complete set, and it never deletes a file that does not match the backup name pattern. A failed run deletes nothing.
 - The private key is never needed on the server. Only the public key (`age1…`) goes in `.env`.
 
@@ -38,12 +41,14 @@ How it works:
    ```
 
    It prints `Public key: age1…`. Keep `~/eve-backup-identity.txt` safe and **off the server** (a password manager or an offline disk). Without it, no backup can be restored. If you lose it, every existing backup is unreadable.
-3. In the server's `.env`, set:
+3. In the server's `.env`, set the public key only. Leave `BACKUP_DIR` empty for `~/eve-backups`:
 
    ```sh
-   BACKUP_AGE_RECIPIENT=age1...      # the public key only
-   BACKUP_DIR=                       # empty means ~/eve-backups
+   BACKUP_AGE_RECIPIENT=age1...
+   BACKUP_DIR=
    ```
+
+   Keep comments on their own lines. The scripts drop an unquoted ` # comment` at the end of a line and trim spaces around values, as `docker compose` does. A `#` with no space before it stays part of the value.
 
    `.env.example` lists the optional keys (`BACKUP_RETENTION_DAYS`, `BACKUP_COMPOSE_PROJECT`, `BACKUP_DOCUMENT_VOLUME`, `BACKUP_RESUME_VOLUME`, `BACKUP_HELPER_IMAGE`). The defaults match `docker-compose.yml`.
 4. Run one backup by hand from the repository folder, with the stack up:
@@ -104,7 +109,7 @@ scripts/backup/backup-status.sh
 It exits 0 when it is fresh. It exits 1 when there is no successful run in the last 26 hours, or when the newest run failed. This makes it easy to wire into any monitor. Use `--max-age-hours N` to change the window. Without the script:
 
 ```sh
-grep -E 'status=(ok|failed)' ~/eve-backups/backup.log | tail -n 1
+grep -E 'status=(ok|failed)' ~/eve-backups/backup.log | tail -n 1   # use your BACKUP_DIR if you set one
 ```
 
 The log holds only times, the run mode, step names, durations, encrypted byte sizes, file counts, the table count, the total row count, a 16-character digest of the per-table counts, and the number of files retention deleted. It never holds passwords, connection URLs, the age key, file names from inside the volumes, or any row values. A failure ends with exactly one line:
@@ -139,6 +144,13 @@ The target database must exist and contain no tables. Target volumes and folders
 By default, `restore.sh` refuses the live project (`eve`, `job-assistant`) and the live volumes (`job-assistant_*`, `eve_*`) before it contacts Docker. Restoring over live data is covered only in the disaster runbook below.
 
 `--no-owner --no-acl` means the restored objects belong to `--target-db-user`. The drill uses the drill database's own superuser, so nothing needs to exist first. For the real disaster restore, run `provision-roles` first and restore as `DB_OWNER_ROLE`. `migrate` then re-applies the runtime role's grants (see the runbook).
+
+`restore.sh` reads `BACKUP_DIR` and the configured names from `.env` (or `--env-file PATH`). Besides the default names, it refuses, in any letter case:
+
+- any `eve*`, `job-assistant*` or `job_assistant*` project or volume;
+- the configured `BACKUP_COMPOSE_PROJECT`, `BACKUP_DOCUMENT_VOLUME` and `BACKUP_RESUME_VOLUME`.
+
+The drill applies the same project rule. It also refuses a project that already has containers or file volumes it did not create itself (it labels its own with `eve.backup.drill=1`).
 
 Run `scripts/backup/restore.sh --help` for every option.
 
@@ -202,7 +214,7 @@ Use this only when the live data is lost or damaged. It replaces the live databa
      --replace-live-data
    ```
 
-   `PGPASSWORD` is needed only if local connections ask for a password. The script never prints it. Run `unset PGPASSWORD` afterwards. The flag `--replace-live-data` is the only way past the live-target refusal.
+   `PGPASSWORD` is needed only if local connections ask for a password. The script never prints it. Run `unset PGPASSWORD` afterwards. The set is looked up in `BACKUP_DIR` from `.env`; add `--backup-dir DIR` if the files are elsewhere. The flag `--replace-live-data` is the only way past the live-target refusal.
 6. The archives keep the original owners and modes (`node`, `0700`/`0600`). Check this with `docker run --rm -v job-assistant_document-data:/d alpine ls -ln /d | head -3`.
 7. Re-apply the grants and start the stack: `docker compose run --rm migrate && docker compose up -d`.
 8. Remove the identity file from the server.
@@ -215,11 +227,12 @@ Until there is a cloud upload, get copies off the machine by pointing `BACKUP_DI
 BACKUP_DIR=/home/eve/Sync/eve-backups
 ```
 
+- **Every sync peer must be trusted.** age encrypts to your public key, but it does not prove who wrote a file. A peer that can write into the folder can plant a symlink, swap in a forged set (encrypted to the same public key) together with a matching `backup.log` line, or delete backups. Use a **send-only** (one-way) sync from the server: for example, Syncthing "Send Only" on the server and "Receive Only" on the other device, or a mount that only the server writes to. Do not use two-way sync.
 - The files are already encrypted, so the sync provider sees only ciphertext. The file names show the backup times, but nothing else.
 - Retention deletes sync too. After 30 days, the copies disappear from the other side as well. If you want a longer history somewhere, use a sync mode that keeps deleted files, and know that this keeps data past ADR 0004's 30 days.
 - **Never put the age private key in the same synced folder**, or anywhere on the server. The public key in `.env` is enough to make backups.
 - `backup.log` syncs as well. It holds no secrets or career data.
-- The lock is a folder (`.backup.lock`) inside `BACKUP_DIR`. Exclude `.backup.lock` and `.work.*` from syncing if the client allows it. Two machines must never share one `BACKUP_DIR`.
+- The lock is a file (`.backup.lock`) inside `BACKUP_DIR`. Exclude `.backup.lock*` and `.work.*` from syncing if the client allows it. Two machines must never share one `BACKUP_DIR`.
 
 ## Tests
 

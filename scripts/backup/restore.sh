@@ -11,13 +11,15 @@
 #   restore.sh --identity FILE --target-project NAME [--target-db NAME] [--target-db-user NAME]
 #              (--set UTC_TS [--backup-dir DIR] | --db F --documents F --resumes F [--backup-dir DIR])
 #              (--documents-volume V | --documents-dir D) (--resumes-volume V | --resumes-dir D)
-#              [--no-verify-log] [--replace-live-data]
+#              [--env-file PATH] [--no-verify-log] [--replace-live-data]
 #
 # The target database must exist and hold no tables; target volumes and
 # directories must be empty. Restores use --no-owner --no-acl: objects belong
-# to --target-db-user. The live project (eve, job-assistant) and the live
-# volumes (job-assistant_*, eve_*) are refused unless --replace-live-data is
-# given; that flag is documented only in the disaster runbook.
+# to --target-db-user. BACKUP_DIR and the live names are read from .env
+# (--env-file, default <repo>/.env). Refused unless --replace-live-data is given
+# (documented only in the disaster runbook): any eve* or job-assistant* /
+# job_assistant* project or volume in any letter case, and the configured
+# BACKUP_COMPOSE_PROJECT, BACKUP_DOCUMENT_VOLUME and BACKUP_RESUME_VOLUME.
 # The identity is read from FILE by age only: never copied, printed or logged.
 # Output holds counts only, never file names or row values.
 # Exit: 0 restored and verified, 1 a step or check failed, 2 refused (arguments or live target).
@@ -28,10 +30,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
 . "$SCRIPT_DIR/lib.sh"
 
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+ENV_FILE="$REPO_ROOT/.env"
 IDENTITY="" PROJECT="" TARGET_DB="" TARGET_USER="" SET_TS="" BACKUP_DIR_ARG=""
 DB_FILE="" DOC_FILE="" RES_FILE="" DOC_VOLUME="" DOC_DIR="" RES_VOLUME="" RES_DIR=""
 VERIFY_LOG=1 REPLACE_LIVE=0
-HELPER_IMAGE="${BACKUP_HELPER_IMAGE:-postgres:17-alpine}"
 
 say() { printf '%s eve-restore %s\n' "$(eve_now_iso)" "$*"; }
 refuse() { say "status=refused reason=$1"; exit 2; }
@@ -54,6 +57,7 @@ while (($#)); do
     --documents-dir) need "$@"; DOC_DIR="$2"; shift ;;
     --resumes-volume) need "$@"; RES_VOLUME="$2"; shift ;;
     --resumes-dir) need "$@"; RES_DIR="$2"; shift ;;
+    --env-file) need "$@"; ENV_FILE="$2"; shift ;;
     --no-verify-log) VERIFY_LOG=0 ;;
     --replace-live-data) REPLACE_LIVE=1 ;;
     -h | --help) sed -n '2,25p' "$0"; exit 0 ;;
@@ -61,6 +65,15 @@ while (($#)); do
   esac
   shift
 done
+
+# F-QA-B-03 / SEC-B-04: read BACKUP_DIR and the configured live names from .env.
+eve_load_env "$ENV_FILE"
+# Restore never needs the owner password from .env; a target that asks for one gets PGPASSWORD.
+unset DB_OWNER_PASSWORD
+HELPER_IMAGE="${BACKUP_HELPER_IMAGE:-postgres:17-alpine}"
+LIVE_PROJECT="${BACKUP_COMPOSE_PROJECT:-eve}"
+LIVE_DOC_VOLUME="${BACKUP_DOCUMENT_VOLUME:-job-assistant_document-data}"
+LIVE_RES_VOLUME="${BACKUP_RESUME_VOLUME:-job-assistant_resume-data}"
 
 # --- argument and live-target checks: nothing is contacted before these pass ---
 [[ -n "$IDENTITY" ]] || refuse no-identity
@@ -81,9 +94,10 @@ done
 [[ -z "$DOC_VOLUME" || "$DOC_VOLUME" != "$RES_VOLUME" ]] || refuse same-volume-twice
 
 live=""
-eve_is_live_project "$PROJECT" && live="$live project"
-[[ -n "$DOC_VOLUME" ]] && eve_is_live_volume "$DOC_VOLUME" && live="$live documents-volume"
-[[ -n "$RES_VOLUME" ]] && eve_is_live_volume "$RES_VOLUME" && live="$live resumes-volume"
+is_live_volume() { eve_is_live_name "$1" || eve_is_live_volume "$1" || [[ "$1" == "$LIVE_DOC_VOLUME" || "$1" == "$LIVE_RES_VOLUME" ]]; }
+{ eve_is_live_name "$PROJECT" || eve_is_live_project "$PROJECT" || [[ "$PROJECT" == "$LIVE_PROJECT" ]]; } && live="$live project"
+[[ -n "$DOC_VOLUME" ]] && is_live_volume "$DOC_VOLUME" && live="$live documents-volume"
+[[ -n "$RES_VOLUME" ]] && is_live_volume "$RES_VOLUME" && live="$live resumes-volume"
 if [[ -n "$live" && "$REPLACE_LIVE" != 1 ]]; then
   refuse "live-target${live// /,}"
 fi
@@ -153,14 +167,14 @@ unpack() {
   if [[ -n "$volume" ]]; then
     set +e
     age -d -i "$IDENTITY" "$file" 2>"$WORK/age.err" |
-      docker run --rm -i --network none --entrypoint sh -v "$volume:/dst" "$HELPER_IMAGE" -c \
+      docker run --rm -i --log-driver none --network none --entrypoint sh -v "$volume:/dst" "$HELPER_IMAGE" -c \
         '[ -z "$(ls -A /dst)" ] || { echo EVEFAIL not-empty >&2; exit 9; }; tar -xf - -C /dst' 2>"$WORK/tar.err"
     st=("${PIPESTATUS[@]}")
     set -e
     ((st[0] == 0)) || return 12
     ((st[1] == 9)) && return 14
     ((st[1] == 0)) || return 11
-    docker run --rm --network none --entrypoint sh -v "$volume:/dst:ro" "$HELPER_IMAGE" -c "$COUNT_FILES_SH" || return 11
+    docker run --rm --log-driver none --network none --entrypoint sh -v "$volume:/dst:ro" "$HELPER_IMAGE" -c "$COUNT_FILES_SH" || return 11
   else
     set +e
     age -d -i "$IDENTITY" "$file" 2>"$WORK/age.err" | tar -xf - -C "$dir" 2>"$WORK/tar.err"
@@ -204,7 +218,7 @@ q_names() {
 list_files() {
   local volume="$1" dir="$2"
   if [[ -n "$volume" ]]; then
-    docker run --rm --network none --entrypoint sh -v "$volume:/dst:ro" "$HELPER_IMAGE" -c 'cd /dst && find . -type f | sed "s|^\./||"'
+    docker run --rm --log-driver none --network none --entrypoint sh -v "$volume:/dst:ro" "$HELPER_IMAGE" -c 'cd /dst && find . -type f | sed "s|^\./||"'
   else
     (cd "$dir" && find . -type f | sed 's|^\./||')
   fi

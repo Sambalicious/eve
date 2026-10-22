@@ -39,10 +39,12 @@ done
 
 [[ -n "$IDENTITY" ]] || refuse no-identity
 [[ "$PROJECT" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || refuse bad-project
-eve_is_live_project "$PROJECT" && refuse live-project
-case "$PROJECT" in job-assistant* | eve*) refuse live-project ;; esac
-
 eve_load_env "$ENV_FILE"
+unset DB_OWNER_PASSWORD
+# SEC-B-04: the drill deletes its project's volumes, so refuse every live-looking name.
+eve_is_live_name "$PROJECT" && refuse live-project
+eve_is_live_project "$PROJECT" && refuse live-project
+[[ "$PROJECT" == "${BACKUP_COMPOSE_PROJECT:-eve}" ]] && refuse live-project
 BACKUP_DIR="$(eve_expand_home "${DIR_ARG:-${BACKUP_DIR:-~/eve-backups}}")"
 DB_NAME="${POSTGRES_DB:-job_assistant}"
 [[ "$DB_NAME" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || refuse bad-db-name
@@ -65,17 +67,28 @@ teardown() {
   exit "$rc"
 }
 trap teardown EXIT
+# SEC-B-04: never tear down a project the drill did not create. Every existing
+# container of the project, and each file volume, must carry the drill label.
+foreign="$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" 2>/dev/null | while read -r id; do
+  [[ "$(docker inspect -f '{{index .Config.Labels "eve.backup.drill"}}' "$id" 2>/dev/null)" == 1 ]] || echo "$id"
+done)"
+for v in "${PROJECT}_documents" "${PROJECT}_resumes"; do
+  if docker volume inspect "$v" >/dev/null 2>&1; then
+    [[ "$(docker volume inspect -f '{{index .Labels "eve.backup.drill"}}' "$v" 2>/dev/null)" == 1 ]] || foreign="$foreign $v"
+  fi
+done
+if [[ -n "${foreign// /}" ]]; then KEEP=1; refuse foreign-project; fi
 "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
 docker volume rm -f "${PROJECT}_documents" "${PROJECT}_resumes" >/dev/null 2>&1 || true
 say "step=start project=$PROJECT set=$SET_TS"
 "${COMPOSE[@]}" up -d --wait >/dev/null 2>&1 || { say "status=failed step=start reason=compose-up"; exit 1; }
 eve_wait_pg "$PROJECT" "$DB_NAME" postgres || { say "status=failed step=start reason=postgres-not-ready"; exit 1; }
 # Named volumes are created only when a service mounts them: create them now.
-docker volume create --label "com.docker.compose.project=$PROJECT" "${PROJECT}_documents" >/dev/null
-docker volume create --label "com.docker.compose.project=$PROJECT" "${PROJECT}_resumes" >/dev/null
+docker volume create --label "com.docker.compose.project=$PROJECT" --label eve.backup.drill=1 "${PROJECT}_documents" >/dev/null
+docker volume create --label "com.docker.compose.project=$PROJECT" --label eve.backup.drill=1 "${PROJECT}_resumes" >/dev/null
 
 set +e
-"$SCRIPT_DIR/restore.sh" --identity "$IDENTITY" --set "$SET_TS" --backup-dir "$BACKUP_DIR" \
+"$SCRIPT_DIR/restore.sh" --env-file "$ENV_FILE" --identity "$IDENTITY" --set "$SET_TS" --backup-dir "$BACKUP_DIR" \
   --target-project "$PROJECT" --target-db "$DB_NAME" --target-db-user postgres \
   --documents-volume "${PROJECT}_documents" --resumes-volume "${PROJECT}_resumes"
 rc=$?

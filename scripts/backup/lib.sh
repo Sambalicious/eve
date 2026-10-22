@@ -33,8 +33,9 @@ eve_epoch_of_ts() {
   echo $(((era * 146097 + doe - 719468) * 86400 + hh * 3600 + mi * 60 + ss))
 }
 
-# Reads only the whitelisted keys from an env file. Values already set in the
-# environment win. No shell expansion: the file is parsed, never sourced.
+# Reads only the whitelisted keys from an env file into shell variables (not
+# exported, so child processes such as age never inherit them). Values already
+# set in the environment win. No shell expansion: the file is parsed, never sourced.
 eve_load_env() {
   local file="$1" line key val isset
   [[ -f "$file" ]] || return 0
@@ -49,10 +50,30 @@ eve_load_env() {
     [[ -n "$isset" ]] && continue
     val="${line#*=}"
     val="${val%$'\r'}"
-    if [[ "$val" =~ ^\"(.*)\"$ ]] || [[ "$val" =~ ^\'(.*)\'$ ]]; then val="${BASH_REMATCH[1]}"; fi
+    val="$(eve_env_value "$val")"
     printf -v "$key" '%s' "$val"
-    export "${key?}"
   done <"$file"
+}
+
+# One .env value: surrounding spaces and tabs trimmed. A quoted value keeps
+# everything inside its quotes; anything after the closing quote is dropped.
+# An unquoted value ends at the first " #" (space or tab, then #), like
+# docker compose; a "#" with no space before it is part of the value.
+eve_env_value() {
+  local v="$1" ws=$' \t' q
+  v="${v#"${v%%[!$ws]*}"}"
+  q="${v:0:1}"
+  if [[ "$q" == '"' || "$q" == "'" ]]; then
+    local rest="${v:1}"
+    if [[ "$rest" == *"$q"* ]]; then
+      printf '%s' "${rest%%"$q"*}"
+      return
+    fi
+  fi
+  v="${v%%[$ws]#*}"
+  [[ "$v" == "#"* && "$1" != "$v" && "$1" != "#"* ]] && v=""
+  v="${v%"${v##*[!$ws]}"}"
+  printf '%s' "$v"
 }
 
 eve_expand_home() {
@@ -72,6 +93,18 @@ eve_check_recipient() {
   age -r "$r" -o /dev/null </dev/null >/dev/null 2>&1 || return 2
   return 0
 }
+
+# Any eve* or job-assistant* / job_assistant* name, in any letter case, is
+# treated as the live stack. Restore and drill also add the configured names.
+eve_is_live_name() {
+  local n
+  n="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  case "$n" in eve* | job-assistant* | job_assistant*) return 0 ;; esac
+  return 1
+}
+
+# A short stable key for BACKUP_DIR, used to label this folder's helper containers.
+eve_dir_key() { printf '%s' "$1" | shasum -a 256 2>/dev/null | cut -c1-16 || printf '%s' "$1" | sha256sum | cut -c1-16; }
 
 eve_is_live_project() {
   case " $EVE_LIVE_PROJECTS " in *" $1 "*) return 0 ;; esac
