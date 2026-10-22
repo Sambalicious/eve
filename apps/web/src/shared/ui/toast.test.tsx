@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { createToastManager, Toaster } from "./toast"
 
 /**
- * EPIC-F2 design-spec.md, "Exact props and classes per breakpoint".
+ * EPIC-F2 design-spec.r1.md, "Behaviour below 768px" and "Exact classes and props".
  *
  * jsdom does not lay out or evaluate CSS media queries, so placement per
  * breakpoint is checked two ways: the `data-position` and swipe behaviour that
@@ -370,6 +370,7 @@ describe("Pressing a submit button closes visible toasts (r1 rule 4)", () => {
     const [title] = await screen.findAllByText("Saved.")
     const toastEl = title.closest<HTMLElement>('[data-slot="toast"]')!
     await userEvent.setup().click(screen.getByRole("button", { name: "Submit form" }))
+    await waitPastDismissWindow()
     expect(toastEl).toBeInTheDocument()
     expect(toastEl).not.toHaveAttribute("data-ending-style")
   })

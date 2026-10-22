@@ -130,6 +130,9 @@ export function createToastPlacement({
         onSubmitPress = undefined
       }
     },
+    // Called during render on purpose: the half must be known before the first paint so a toast
+    // never moves. Idempotent: the first decision per id is cached, and a discarded render only
+    // leaves a cached entry that retain() prunes.
     positionFor(toastId, isMobile) {
       if (!isMobile) return "bottom"
       const known = decided.get(toastId)
