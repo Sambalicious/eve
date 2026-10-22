@@ -5,7 +5,7 @@ import { jobPostingsQueryKey } from "@/entities/job-posting"
 import { ensureCsrfToken } from "@/entities/session"
 import { ApiError, isUnauthorizedError } from "@/shared/api"
 import { toastSuccess } from "@/shared/lib/action-failed"
-import type { FieldError } from "@eve/contracts"
+import { type FieldError, fieldErrorSchema } from "@eve/contracts"
 import { jobCriteriaCopy } from "./copy"
 
 /** Why a save failed, in the terms the form shows (design-spec J2). */
@@ -31,8 +31,9 @@ export function toSaveFailure(error: unknown): SaveFailure {
   if (!(error instanceof ApiError) || error.code === null) return retry
   if (error.status >= 500 || error.status < 400) return retry
   if (error.status === 409) return { kind: "conflict", message: error.message || jobCriteriaCopy.conflict }
-  if (error.code === "bad_request" && error.fieldErrors.length > 0) {
-    return { kind: "fields", fieldErrors: error.fieldErrors, message: error.message || jobCriteriaCopy.saveFailed }
+  const fieldErrors = error.fieldErrors.filter((item): item is FieldError => fieldErrorSchema.safeParse(item).success)
+  if (error.code === "bad_request" && fieldErrors.length > 0) {
+    return { kind: "fields", fieldErrors, message: error.message || jobCriteriaCopy.saveFailed }
   }
   return error.message.trim() === "" ? retry : { kind: "message", message: error.message }
 }

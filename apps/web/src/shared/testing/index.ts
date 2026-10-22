@@ -47,3 +47,15 @@ export {
 } from "./submission-api"
 export { freshNotificationHandlers, notificationFailure, notificationStatusHandler } from "./notifications-api"
 export { controls, costPause, createControlsApi, type ControlsApi, type ControlsApiState } from "./controls-api"
+export {
+  createStackPostsApi,
+  FEED_A,
+  FEED_B,
+  storedFeed,
+  storedPost,
+  verifiedOn20Oct,
+  type StackPostsApi,
+  type StackPostsApiState,
+  type StoredFeed,
+  type StoredPost,
+} from "./stack-posts-api"

@@ -12,6 +12,7 @@ import * as notificationSender from "./0009-notification-sender.js"
 import * as costCeiling from "./0010-cost-ceiling.js"
 import * as postingsPagingFilter from "./0011-postings-paging-filter.js"
 import * as jobCriteria from "./0012-job-criteria.js"
+import * as stackPosts from "./0013-stack-posts.js"
 
 /**
  * Every migration, in order. Listing them statically keeps the compiled
@@ -30,4 +31,5 @@ export const migrations: Record<string, Migration> = {
   "0010-cost-ceiling": costCeiling,
   "0011-postings-paging-filter": postingsPagingFilter,
   "0012-job-criteria": jobCriteria,
+  "0013-stack-posts": stackPosts,
 }

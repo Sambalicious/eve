@@ -19,7 +19,7 @@ import { ConfirmDialog } from "@/shared/ui/confirm-dialog"
 import { ReasonDialog } from "@/shared/ui/reason-dialog"
 import { blockedActions } from "../model/blocked-actions"
 import { useBlockedCard } from "../model/use-blocked-card"
-import { ExternalButton } from "./external-button"
+import { ExternalButton } from "@/shared/ui/external-button"
 
 const c = submissionCopy.blocked
 const REASON_MAX = 500
