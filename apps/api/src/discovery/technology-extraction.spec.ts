@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { postingExtractionSchema } from "./posting-extraction.js"
-import { POSTING_TEXT_LIMIT } from "./posting-extraction.js"
+import { POSTING_TEXT_LIMIT, postingExtractionSchema } from "./posting-extraction.js"
 import { nameAppearsInQuote, verifyTechnologies } from "./technology-extraction.js"
 
 const BASE = {
