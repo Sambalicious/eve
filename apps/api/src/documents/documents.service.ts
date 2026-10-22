@@ -75,10 +75,9 @@ export class DocumentsService implements OnApplicationBootstrap {
 
   /** Scope item 1: only a ranked (eligible, strong-Match) Job Posting becomes an Application, once per requisition. */
   async createApplication(jobPostingId: string): Promise<CreateApplicationResponse> {
-    const posting = await this.repository.findPosting(jobPostingId)
-    if (!posting) throw new ApiException("not_found")
-    if (posting.status !== "ranked") throw new ApiException("application_not_eligible")
-    const result = await this.repository.createOnce(posting, this.clock.now())
+    const result = await this.repository.createIfRanked(jobPostingId, this.clock.now())
+    if (result.outcome === "not_found") throw new ApiException("not_found")
+    if (result.outcome === "not_eligible") throw new ApiException("application_not_eligible")
     const row = await this.repository.findApplication(result.id)
     if (!row) throw new ApiException("internal_error")
     return { created: result.created, application: summaryOf(row) }
