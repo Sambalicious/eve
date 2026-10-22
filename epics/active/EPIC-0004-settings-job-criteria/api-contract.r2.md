@@ -1,12 +1,12 @@
 # EPIC-0004 API contract handoff: Job criteria (r2)
 
-> **r2 (follow-up F3, 2026-10-22, decision O3 / code-review CR-01).** An entry must keep at least one letter or digit after normalisation. Otherwise it is refused as `entry_disallowed_characters`, so `"."`, `"-"`, `"_"` and `" - "` are refused. Every normalised form, including an empty one, counts toward `duplicate_entry`. New export `isAllowedJobCriteriaEntry(trimmed)` runs the whole character rule; clients use it instead of `JOB_CRITERIA_ENTRY_PATTERN` alone. No version bump: the response shapes and problem codes are unchanged, and v1.13.0 has not shipped. Everything else is unchanged from r1.
+> **r2 (follow-up F3, 2026-10-22, decision O3 / code-review CR-01).** An entry must keep at least one letter or digit after normalisation. Otherwise it is refused as `entry_disallowed_characters`, so `"."`, `"-"`, `"_"` and `" - "` are refused. Every normalised form, including an empty one, counts toward `duplicate_entry`. New export `isAllowedJobCriteriaEntry(trimmed)` runs the whole character rule; clients use it instead of `JOB_CRITERIA_ENTRY_PATTERN` alone. New export `jobCriteriaFieldErrors(body, issues)` is the one Zod-issue-to-`fieldErrors` mapping the API runs. No version bump: the response shapes and problem codes are unchanged, and v1.13.0 has not shipped. Everything else is unchanged from r1.
 
 > **r1 (merge with slice 8, 2026-10-21).** `main` shipped slice 8 as contract `v1.12.0` and `v1.12.1` while this epic was developed as `v1.12.0`. The EPIC-0004 additions are renumbered **`v1.13.0`**, on top of `v1.12.1`. The only shape change is `GET /v1/job-postings`, which now carries slice 8 paging and the Posting filter plus `criteriaEmptyState` (decision D1, prd.r3 AC 6.1, 6.3). Everything else is unchanged from `api-contract.md`.
 
 Owner: Backend Engineer. Contract version `v1.13.0`, additive over EPIC-0001 `api-contract.md` `v1.12.1` (slice 8). Source of truth for types: `packages/contracts` (`@eve/contracts`). Import the constants, schemas and normaliser from that package. Do not retype them.
 
-New exports: `JOB_CRITERIA_PATH`, `jobCriteriaRequestSchema`, `jobCriteriaResponseSchema`, `JobCriteriaRequest`, `JobCriteriaResponse`, `JOB_CRITERIA_ENTRY_PATTERN`, `isAllowedJobCriteriaEntry`, `JOB_CRITERIA_ENTRY_MAX_LENGTH` (40), `JOB_CRITERIA_LIST_MAX_ENTRIES` (20), `DEFAULT_JOB_CRITERIA`, `findDuplicateEntries`, `fieldErrorSchema`, `FieldError`, `jobCriteriaFieldSchema`, `jobCriteriaFieldProblemSchema`, `postingTechnologySchema`, `PostingTechnology`, `TECHNOLOGY_ALIASES`, `normaliseTechnologyName`, `stripTechnologyName`, `KNOWN_TECHNOLOGY_FORMS`.
+New exports: `JOB_CRITERIA_PATH`, `jobCriteriaRequestSchema`, `jobCriteriaResponseSchema`, `JobCriteriaRequest`, `JobCriteriaResponse`, `JOB_CRITERIA_ENTRY_PATTERN`, `isAllowedJobCriteriaEntry`, `jobCriteriaFieldErrors`, `JOB_CRITERIA_ENTRY_MAX_LENGTH` (40), `JOB_CRITERIA_LIST_MAX_ENTRIES` (20), `DEFAULT_JOB_CRITERIA`, `findDuplicateEntries`, `fieldErrorSchema`, `FieldError`, `jobCriteriaFieldSchema`, `jobCriteriaFieldProblemSchema`, `postingTechnologySchema`, `PostingTechnology`, `TECHNOLOGY_ALIASES`, `normaliseTechnologyName`, `stripTechnologyName`, `KNOWN_TECHNOLOGY_FORMS`.
 
 ## Base URL
 
@@ -82,7 +82,7 @@ Example:
   | Field | Type | Rules |
   |---|---|---|
   | `minCoreMatchPercent` | JSON number | Whole value 1 to 100. `70` and `70.0` both store 70. |
-  | `frameworks` | string[] | 0 to 20 entries. Each entry is trimmed, then must be 1 to 40 characters matching `JOB_CRITERIA_ENTRY_PATTERN` (`/^[\p{L}0-9 .+#\-/_]+$/u`). |
+  | `frameworks` | string[] | 0 to 20 entries. Each entry is trimmed, then must be 1 to 40 characters matching `JOB_CRITERIA_ENTRY_PATTERN` (`/^[\p{L}0-9 .+#\-/_]+$/u`), and at least one letter or digit after `normaliseTechnologyName` (`isAllowedJobCriteriaEntry`, r2). |
   | `technologies` | string[] | Same rules. |
 
   There is no duplicate across or within the lists after `normaliseTechnologyName`. Frameworks are checked first, so the later entry is the one reported. Send the whole section every time. There is no partial update and no version field (AC 1.4).
@@ -204,5 +204,6 @@ Example:
 
 | Version | Date | Changes |
 |---|---|---|
+| v1.13.0 (r2 clarification, no version bump) | 2026-10-22 | Decision O3 (code review CR-01): an entry with no letter or digit after `normaliseTechnologyName` (`"."`, `"-"`, `"_"`, `" - "`) is refused as `entry_disallowed_characters`, and an empty normalised form counts toward `duplicate_entry`. New exports `isAllowedJobCriteriaEntry` and `jobCriteriaFieldErrors`; the API and the web fake share the mapping. No shape or error-code change. |
 | v1.13.0 | 2026-10-21 | Merge with slice 8 (`v1.12.0`, `v1.12.1`). EPIC-0004 renumbered from `v1.12.0`. `GET /v1/job-postings` carries slice 8 paging and the Posting filter plus `criteriaEmptyState`, which ignores the tab, filter and cursor. No other change. |
 | v1.12.0 (EPIC-0004 branch; superseded by v1.13.0) | 2026-10-21 | EPIC-0004. Added `GET`/`PUT /v1/candidate-settings/job-criteria` and optional `error.fieldErrors` on that PUT's `bad_request`. Added `skipReason: "technology_mismatch"`, `JobPostingSummary.match.thresholdPercent`, `JobPostingSummary.technologiesNotChecked`, `JobPostingDetail.technologies` and `JobPostingsResponse.criteriaEmptyState`. Exported the alias table and normaliser. No new error code. The EPIC-0001 contract has the matching changelog row. |
