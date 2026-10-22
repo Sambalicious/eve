@@ -327,13 +327,12 @@ function expectLayers(f, t, expected, label) {
 /** Every computed layer has this duration and the DESIGN.md curve; transition-property is exactly `properties`. */
 function expectComputed(f, t, properties, ms, label) {
   if (!t) return f.push(`${label}: not recorded`)
-  const css = t.layers.filter((l) => l.src === "css" || properties.includes(l.property))
   const got = t.css.property.split(",").map((p) => p.trim())
   if (got.join(", ") !== properties.join(", ")) f.push(`${label}: transition-property ${t.css.property}`)
-  for (const l of css) {
+  for (const l of t.layers.filter((layer) => layer.src === "css")) {
     const want = Array.isArray(ms) ? ms[properties.indexOf(l.property)] : ms
-    if (l.src === "css" && l.ms !== want) f.push(`${label}: ${l.property} ${l.ms}ms, expected ${want}`)
-    if (l.src === "css" && l.easing !== EASE) f.push(`${label}: ${l.property} easing ${l.easing}`)
+    if (l.ms !== want) f.push(`${label}: ${l.property} ${l.ms}ms, expected ${want}`)
+    if (l.easing !== EASE) f.push(`${label}: ${l.property} easing ${l.easing}`)
   }
 }
 
