@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import { atomFeed, atomFeedOfBytes, fixture, googleRedirect } from "../../test/support/alert-feed-fixtures.js"
 import { BOARD_API_HOSTS } from "../discovery/sources/board-http.js"
+import { decodeEntities } from "../discovery/sources/discovered-posting.js"
 import { ALERT_FEED_MAX_BYTES, ALERT_FEED_RETRY_DELAYS_MS, ALERT_FEED_TIMEOUT_MS, AlertFeedError, BOARD_LIMITS, assertAlertFeedUrl } from "./alert-feed-http.js"
 import { FIELD_TEXT_MAX, MAX_DEPTH, MAX_ENTRIES, NotAFeedError, parseAlertFeed } from "./alert-feed-parser.js"
 import { feedDate, matchTechnologies, plainText, toStackPosts } from "./stack-post-builder.js"
@@ -141,6 +142,33 @@ describe("hostile input cost (SEC-E5-01)", () => {
     [`a<${" ".repeat(100)}br>b`, "a b"],
   ])("strips %j to %j (same output as before the rewrite)", (raw, plain) => {
     expect(plainText(raw, true, 300)).toBe(plain)
+  })
+})
+
+/** The pre-SEC-E5-01 stripper, kept only as the reference the linear one must equal. */
+function regexFeedText(html: string): string {
+  return decodeEntities(
+    html
+      .replace(/<\s*(script|style)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, " ")
+      .replace(/<\s*\/?\s*(br|p|div|li|ul|ol|h\d|tr|td|table|blockquote)\b[^>]*>/gi, " ")
+      .replace(/<[^>]*>/g, "")
+  )
+    .replace(/\s+/gu, " ")
+    .trim()
+}
+
+describe("linear stripper equals the previous regexes (SEC-E5-01)", () => {
+  const TOKENS = ["<", ">", "/", " ", "a", "p", "script", "style", "<b>", "</b>", "<script>", "</script>", "<style>", "</style>", "<p>", "</p>", "<br/>", "&lt;", "&amp;", " ".repeat(80), "\n\t", "< /", "<SCRIPT ", "</ Script >", "<h2>", "<td", "<pre>", "\u00a0"]
+
+  it("on 50,000 generated inputs (fixed seed)", () => {
+    let seed = 42
+    const random = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31
+    const differing: string[] = []
+    for (let n = 0; n < 50_000; n += 1) {
+      const raw = Array.from({ length: 1 + Math.floor(random() * 12) }, () => TOKENS[Math.floor(random() * TOKENS.length)]).join("")
+      if (plainText(raw, true, 100_000) !== regexFeedText(raw)) differing.push(raw)
+    }
+    expect(differing.slice(0, 5)).toEqual([])
   })
 })
 
