@@ -44,7 +44,10 @@ const MAX_OCCURRENCES = 64
  * SEC-009 part 2 (AC 4.9, AC 4.12 proposal): name comparisons allowed per
  * `verifyTechnologies` call, across all items. One comparison is one
  * canonical-form check of a token run: an n-gram or "/" part against the name,
- * or a 2 to 4 token run against the known multi-word forms. Spaced repetitive
+ * or a 2 to 4 token run against the known multi-word forms. A run longer than
+ * COMPARISON_CHARS costs one comparison per started COMPARISON_CHARS, because
+ * the check normalises the whole run (dot runs: few runs, each ~600
+ * characters, cost ~300 ms unweighted). Spaced repetitive
  * quotes ("a a a …") otherwise cost 64 occurrences x ~300 tokens x 12 run
  * sizes per item, about 3 to 6 s for 40 items. A realistic item verifies at
  * its first occurrence for a few hundred comparisons, so 40 real items use a
@@ -52,6 +55,7 @@ const MAX_OCCURRENCES = 64
  * are dropped under AC 4.9; the evaluation still succeeds.
  */
 export const TECHNOLOGY_COMPARISON_BUDGET = 50_000
+const COMPARISON_CHARS = 64
 /** Stands in for a context token the window may have cut; equals no name or known form. */
 const CUT_TOKEN = "\u0000"
 
@@ -265,16 +269,18 @@ function nameInTokens(name: string, span: AnchoredSpan, budget: Pick<ComparisonB
   for (const token of core) {
     if (!token.includes("/")) continue
     const parts = token.split("/")
-    charge(parts.length)
+    charge(parts.reduce((sum, part) => sum + comparisonCost(part.length), 0))
     if (parts.some((part) => normaliseTechnologyName(part) === target)) return true
   }
   const tokens = [...span.left, ...core, ...span.right]
   const offset = span.left.length
-  charge(knownSpanCount(tokens.length))
+  const ends = runEnds(tokens)
+  const runLength = (start: number, size: number) => (ends[start + size] ?? 0) - (ends[start] ?? 0) + size - 1
+  charge(knownSpanCost(tokens.length, runLength))
   const known = knownSpans(tokens)
   for (let size = 1; size <= Math.min(MAX_NGRAM, core.length); size += 1) {
     for (let start = offset; start + size <= offset + core.length; start += 1) {
-      charge(1)
+      charge(comparisonCost(runLength(start, size)))
       if (normaliseTechnologyName(tokens.slice(start, start + size).join(" ")) !== target) continue
       const insideLongerName = known.some((outer) => outer.start <= start && start + size <= outer.end && outer.end - outer.start > size && outer.canonical !== target)
       if (!insideLongerName) return true
@@ -285,11 +291,25 @@ function nameInTokens(name: string, span: AnchoredSpan, budget: Pick<ComparisonB
 
 type KnownSpan = Readonly<{ start: number; end: number; canonical: string }>
 
-/** How many runs `knownSpans` compares for `length` tokens. */
-function knownSpanCount(length: number): number {
-  let count = 0
-  for (let size = 2; size <= MAX_KNOWN_SPAN; size += 1) count += Math.max(0, length - size + 1)
-  return count
+/** Budget units for one canonical-form check of a run of `chars` characters (at least 1). */
+function comparisonCost(chars: number): number {
+  return Math.max(1, Math.ceil(chars / COMPARISON_CHARS))
+}
+
+/** Prefix sums of token lengths: `ends[i]` is the length of tokens 0 to i-1. */
+function runEnds(tokens: readonly string[]): number[] {
+  const ends = [0]
+  for (const token of tokens) ends.push((ends[ends.length - 1] ?? 0) + token.length)
+  return ends
+}
+
+/** Budget units for every run `knownSpans` checks; `runLength` gives a run's joined length. */
+function knownSpanCost(length: number, runLength: (start: number, size: number) => number): number {
+  let cost = 0
+  for (let size = 2; size <= MAX_KNOWN_SPAN; size += 1) {
+    for (let start = 0; start + size <= length; start += 1) cost += comparisonCost(runLength(start, size))
+  }
+  return cost
 }
 
 /** Runs of 2 to 4 tokens that form a name the alias table knows. */
