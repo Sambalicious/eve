@@ -1,7 +1,7 @@
 import {
   JOB_CRITERIA_ENTRY_MAX_LENGTH,
-  JOB_CRITERIA_ENTRY_PATTERN,
   JOB_CRITERIA_LIST_MAX_ENTRIES,
+  isAllowedJobCriteriaEntry,
   normaliseTechnologyName,
   type FieldError,
 } from "@eve/contracts"
@@ -26,7 +26,8 @@ export function parseMinCoreMatch(text: string): { ok: true; value: number } | {
 
 /**
  * AC 3.1 to 3.3, checked when an entry is added, in the design-spec order:
- * empty, full, too long, characters, duplicate in either list after the shared
+ * empty, full, too long, characters (AC 3.1 plus O3: a letter or digit must
+ * survive normalising, so "." and "-" are refused), duplicate in either list after the shared
  * normaliser and alias table (`@eve/contracts`, the same code the API runs).
  */
 export function checkNewEntry(
@@ -39,7 +40,7 @@ export function checkNewEntry(
   if (entry === "") return { ok: false, error: errors.empty }
   if (lists[list].length >= JOB_CRITERIA_LIST_MAX_ENTRIES) return { ok: false, error: errors.full }
   if (entry.length > JOB_CRITERIA_ENTRY_MAX_LENGTH) return { ok: false, error: errors.long }
-  if (!JOB_CRITERIA_ENTRY_PATTERN.test(entry)) return { ok: false, error: errors.chars }
+  if (!isAllowedJobCriteriaEntry(entry)) return { ok: false, error: errors.chars }
   const normalised = normaliseTechnologyName(entry)
   const taken = LIST_NAMES.some((name) => lists[name].some((existing) => normaliseTechnologyName(existing) === normalised))
   if (taken) return { ok: false, error: errors.duplicate }

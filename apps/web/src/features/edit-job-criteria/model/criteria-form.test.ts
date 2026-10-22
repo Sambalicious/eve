@@ -37,6 +37,14 @@ describe("checkNewEntry (AC 3.1 to 3.3, 3.5)", () => {
     expect(checkNewEntry(entry, "frameworks", empty)).toEqual({ ok: false, error: ERR.chars })
   )
 
+  it.each([".", "-", " - ", "_", "./-"])("refuses %j, which has no letter or digit left after normalising (CR-01)", (entry) =>
+    expect(checkNewEntry(entry, "technologies", empty)).toEqual({ ok: false, error: ERR.chars })
+  )
+
+  it.each(["C#", "C++", ".NET", "Node.js", "-x"])("still accepts %j, which keeps a letter or digit (CR-01)", (entry) =>
+    expect(checkNewEntry(entry, "frameworks", empty)).toEqual({ ok: true, entry })
+  )
+
   it.each(["", "   ", "\t"])("refuses the empty entry %j", (entry) =>
     expect(checkNewEntry(entry, "technologies", empty)).toEqual({ ok: false, error: ERR.empty })
   )
