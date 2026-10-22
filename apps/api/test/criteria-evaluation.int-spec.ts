@@ -9,6 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { DiscoveryRepository } from "../src/discovery/discovery.repository.js"
 import { DiscoveryService } from "../src/discovery/discovery.service.js"
 import { PostingEvaluator } from "../src/discovery/posting-evaluator.js"
+import { JobCriteriaSaveLimiter } from "../src/job-criteria/job-criteria-save-limit.guard.js"
 import { Browser } from "./support/browser.js"
 import { FakeAnthropic, OutboundRecorder } from "./support/fake-anthropic.js"
 import { FakeGoogle } from "./support/fake-google.js"
@@ -62,6 +63,8 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await app.get(DiscoveryService).settled()
+  // SEC-006: these tests share one session at a fixed time; the limit has its own spec.
+  app.get(JobCriteriaSaveLimiter).reset()
   google.server.resetHandlers()
   anthropic.install()
   anthropic.reset()
