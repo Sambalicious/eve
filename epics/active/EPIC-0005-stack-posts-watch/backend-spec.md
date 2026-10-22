@@ -284,6 +284,13 @@ Backend gaps: none found for automated scenarios.
 - **Retention cap query** sorts the whole table each run. It is cheap at a 2,000-row cap but would need a different plan if the cap rose a lot.
 - **`stack_post_run` and logs** are the only operability signal. No metric or alert exists for repeated failing runs beyond the daily email's failing-feed list.
 
+## Repair wave 1 (security hardening)
+
+- **SEC-E5-01.** `parseAlertFeed` refuses XML nested deeper than `MAX_DEPTH = 16` as `not_a_feed` (Atom/RSS need at most 5) and keeps at most `FIELD_TEXT_MAX = 16 KiB` of raw text per field. `feedHtmlToText` keeps the output of the three earlier regexes exactly (a seeded 50,000-input differential test compares them) but runs each pass as one forward scan, so its cost is linear. 100k nested elements or 100k `<` now take milliseconds instead of a minute.
+- **SEC-E5-02.** `apps/api/eslint.config.js` enforces ADR 0012: under `src/stack-posts/**`, only `alert-feed-http.ts` (and spec files) may use `fetch`, `globalThis.fetch`, `XMLHttpRequest`, `WebSocket` or import `undici`, `node:http(s)`, `http2`, `net`, `tls`, `axios`, `got` or `node-fetch`.
+- **SEC-E5-03.** `plainText` removes C0 control characters (except tab, newline and carriage return) and DEL after decoding, so `&#0;` can no longer make Postgres reject an insert.
+- **SEC-E5-04.** The test origin seam needs `ALERT_FEED_TEST_ORIGIN_ENABLED=1` and a loopback origin (see Development setup).
+
 ## Blockers and repair handoff
 
 None for the backend scope.
