@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { FEED_A, atomFeed, atomFeedOfBytes } from "../../test/support/alert-feed-fixtures.js"
 import { FakeFeedServer } from "../../test/support/fake-feed-server.js"
-import { ALERT_FEED_MAX_BYTES, AlertFeedError, createAlertFeedHttp } from "./alert-feed-http.js"
+import { ALERT_FEED_MAX_BYTES, AlertFeedError, alertFeedTestOriginFromEnv, createAlertFeedHttp } from "./alert-feed-http.js"
 
 /**
  * The real client against a local feed server reached through the test
@@ -122,5 +122,54 @@ describe("createAlertFeedHttp", () => {
 
   it("refuses a test origin in production", () => {
     expect(() => createAlertFeedHttp({ testOrigin: "http://fake-feeds:8080", production: true })).toThrow()
+  })
+})
+
+describe("ALERT_FEED_TEST_ORIGIN (SEC-E5-04)", () => {
+  const ORIGIN = "http://127.0.0.1:8099"
+
+  it("is unused when unset or blank, whatever the other variables say", () => {
+    expect(alertFeedTestOriginFromEnv({})).toBeUndefined()
+    expect(alertFeedTestOriginFromEnv({ ALERT_FEED_TEST_ORIGIN: "  ", ALERT_FEED_TEST_ORIGIN_ENABLED: "1", NODE_ENV: "production" })).toBeUndefined()
+  })
+
+  it.each(["http://127.0.0.1:8099", "http://localhost:8080", "http://127.0.0.1:1", "http://localhost:65535/"])("accepts loopback %s with ALERT_FEED_TEST_ORIGIN_ENABLED=1", (origin) => {
+    expect(alertFeedTestOriginFromEnv({ ALERT_FEED_TEST_ORIGIN: origin, ALERT_FEED_TEST_ORIGIN_ENABLED: "1", NODE_ENV: "test" })).toBe(new URL(origin).origin)
+  })
+
+  it.each([undefined, "", "0", "true", "yes", " 1"])("refuses to start without the exact opt-in (ALERT_FEED_TEST_ORIGIN_ENABLED=%j)", (enabled) => {
+    const env = { ALERT_FEED_TEST_ORIGIN: ORIGIN, NODE_ENV: "development", ...(enabled === undefined ? {} : { ALERT_FEED_TEST_ORIGIN_ENABLED: enabled }) }
+    expect(() => alertFeedTestOriginFromEnv(env)).toThrow(/ALERT_FEED_TEST_ORIGIN_ENABLED/)
+  })
+
+  it("refuses to start in production even with the opt-in", () => {
+    expect(() => alertFeedTestOriginFromEnv({ ALERT_FEED_TEST_ORIGIN: ORIGIN, ALERT_FEED_TEST_ORIGIN_ENABLED: "1", NODE_ENV: "production" })).toThrow(/production/)
+  })
+
+  it.each([
+    "http://fake-feeds:8080",
+    "https://127.0.0.1:8099",
+    "http://127.0.0.2:8099",
+    "http://[::1]:8099",
+    "http://10.0.0.5:8080",
+    "http://169.254.169.254",
+    "http://localhost.evil.example:80",
+    "http://user:pw@127.0.0.1:8099",
+    "http://127.0.0.1:8099/alerts",
+    "http://127.0.0.1:8099?x=1",
+    "http://127.0.0.1",
+    "not a url",
+  ])("refuses the non-loopback or non-plain origin %s", (origin) => {
+    expect(() => alertFeedTestOriginFromEnv({ ALERT_FEED_TEST_ORIGIN: origin, ALERT_FEED_TEST_ORIGIN_ENABLED: "1", NODE_ENV: "test" })).toThrow(/loopback/)
+  })
+
+  it("createAlertFeedHttp itself refuses a non-loopback test origin", () => {
+    expect(() => createAlertFeedHttp({ testOrigin: "http://fake-feeds:8080" })).toThrow(/loopback/)
+    expect(() => createAlertFeedHttp({ testOrigin: ORIGIN })).not.toThrow()
+  })
+
+  it("the error never contains the configured value", () => {
+    const secretish = "http://10.1.2.3:4567"
+    expect(() => alertFeedTestOriginFromEnv({ ALERT_FEED_TEST_ORIGIN: secretish, ALERT_FEED_TEST_ORIGIN_ENABLED: "1" })).toThrow(expect.objectContaining({ message: expect.not.stringContaining("10.1.2.3") }))
   })
 })

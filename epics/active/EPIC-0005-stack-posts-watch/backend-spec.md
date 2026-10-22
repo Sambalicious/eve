@@ -297,7 +297,7 @@ Pre-existing, outside EPIC-0005 scope, reported for routing (not a blocker of th
 - Unit tests: `cd apps/api && npx vitest run --project unit` (no Docker).
 - Integration tests: `cd apps/api && npx vitest run --project integration` (Docker). Stack posts only: add `test/stack-posts.int-spec.ts test/stack-posts-summary.int-spec.ts`.
 - Migrations: `0013-stack-posts` runs with the existing migrator (`pnpm --filter api migrate` after build, or compose's migrate step).
-- Environment: no new required variable. `ALERT_FEED_TEST_ORIGIN` (optional, browser QA only) points the Alert feed client at a local feed server after the allowlist check; the api refuses to start with it when `NODE_ENV=production`.
+- Environment: no new required variable. `ALERT_FEED_TEST_ORIGIN` (optional, browser QA only) points the Alert feed client at a local feed server after the allowlist check. Repair wave 1 (SEC-E5-04): it also needs `ALERT_FEED_TEST_ORIGIN_ENABLED=1` and must be `http://127.0.0.1:<port>` or `http://localhost:<port>`; the api and worker refuse to start otherwise, and always when `NODE_ENV=production`.
 - Seed data: none needed. Register a feed through the page or the API against a local feed server, or insert `stack_post` rows directly for list QA.
 
 ## TL;DR for downstream agents

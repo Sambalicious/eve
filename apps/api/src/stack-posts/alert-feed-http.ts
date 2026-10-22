@@ -42,8 +42,9 @@ export type AlertFeedHttpOptions = Readonly<{
   timeoutMs?: number
   maxBytes?: number
   /**
-   * Browser QA only: replaces the origin after the allowlist check passed on
-   * the real URL. Refused in production by `createAlertFeedHttp`.
+   * Tests and browser QA only: replaces the origin after the allowlist check
+   * passed on the real URL. Must be a loopback origin; refused in production
+   * by `createAlertFeedHttp` (SEC-E5-04).
    */
   testOrigin?: string
   production?: boolean
@@ -73,10 +74,46 @@ export function assertAlertFeedUrl(url: string): string {
   return parsed.pathname
 }
 
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost"])
+
+/**
+ * SEC-E5-04: a test origin is only `http://127.0.0.1:<port>` or
+ * `http://localhost:<port>` with nothing else (no path, query, credentials).
+ * Returns the normalised origin; the error never repeats the value.
+ */
+function loopbackOrigin(value: string): string {
+  let parsed: URL | null = null
+  try {
+    parsed = new URL(value)
+  } catch {
+    parsed = null
+  }
+  const plain = parsed !== null && parsed.username === "" && parsed.password === "" && (parsed.pathname === "/" || parsed.pathname === "") && parsed.search === "" && parsed.hash === ""
+  if (parsed === null || !plain || parsed.protocol !== "http:" || !LOOPBACK_HOSTS.has(parsed.hostname) || parsed.port === "") {
+    throw new Error("ALERT_FEED_TEST_ORIGIN must be a loopback origin: http://127.0.0.1:<port> or http://localhost:<port>")
+  }
+  return parsed.origin
+}
+
+/**
+ * SEC-E5-04: reads the browser-QA test origin from the environment. Unset or
+ * blank: undefined (production behaviour). Set: the process refuses to start
+ * unless `ALERT_FEED_TEST_ORIGIN_ENABLED` is exactly "1", `NODE_ENV` is not
+ * production, and the value is a loopback origin.
+ */
+export function alertFeedTestOriginFromEnv(env: Readonly<Record<string, string | undefined>>): string | undefined {
+  const value = env["ALERT_FEED_TEST_ORIGIN"]?.trim()
+  if (!value) return undefined
+  if (env["NODE_ENV"] === "production") throw new Error("ALERT_FEED_TEST_ORIGIN must not be set in production")
+  if (env["ALERT_FEED_TEST_ORIGIN_ENABLED"] !== "1") throw new Error("ALERT_FEED_TEST_ORIGIN is set but ALERT_FEED_TEST_ORIGIN_ENABLED is not \"1\"")
+  return loopbackOrigin(value)
+}
+
 export function createAlertFeedHttp(options: AlertFeedHttpOptions = {}): AlertFeedHttp {
   if (options.testOrigin !== undefined && options.production === true) {
     throw new Error("ALERT_FEED_TEST_ORIGIN must not be set in production")
   }
+  if (options.testOrigin !== undefined) loopbackOrigin(options.testOrigin)
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
   const timeoutMs = options.timeoutMs ?? ALERT_FEED_TIMEOUT_MS
   const maxBytes = options.maxBytes ?? ALERT_FEED_MAX_BYTES
