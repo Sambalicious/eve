@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url"
 
 import { ESLint } from "eslint"
-import { describe, expect, it } from "vitest"
+import { beforeAll, describe, expect, it } from "vitest"
 
 /**
  * SEC-E5-02 / SEC-E5-07 (ADR 0012): the lint guard must fail every way of
@@ -20,7 +20,20 @@ async function guardMessages(code: string, filePath = MODULE_FILE): Promise<stri
   return result!.messages.filter((message) => message.message.includes("ADR 0012")).map((message) => message.ruleId ?? "")
 }
 
-describe("ADR 0012 lint guard (SEC-E5-02, SEC-E5-07)", () => {
+/**
+ * CR-E5F-03: the first `lintText` loads the typed config and the
+ * typescript-eslint parser, which takes seconds on a loaded host. It runs
+ * once in `beforeAll` with its own timeout, and each probe gets an explicit
+ * timeout instead of vitest's default 5 s.
+ */
+const WARM_UP_TIMEOUT_MS = 120_000
+const PROBE_TIMEOUT_MS = 30_000
+
+describe("ADR 0012 lint guard (SEC-E5-02, SEC-E5-07)", { timeout: PROBE_TIMEOUT_MS }, () => {
+  beforeAll(async () => {
+    await eslint.lintText("export const warmUp = 1\n", { filePath: MODULE_FILE })
+  }, WARM_UP_TIMEOUT_MS)
+
   it.each([
     ["global fetch", `export const run = () => fetch("https://example.com")`],
     ["globalThis.fetch", `export const run = () => globalThis.fetch("https://example.com")`],

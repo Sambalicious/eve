@@ -79,7 +79,7 @@ describe("indexed matcher equals the per-criterion rule (CR-E5-02)", () => {
     expect(matchTechnologies(MIXED_CRITERIA, title, snippet)).toEqual(perCriterionMatch(MIXED_CRITERIA, title, snippet))
   })
 
-  it("agrees on a generated table of 2,000 random texts over the criteria vocabulary", () => {
+  it("agrees on a generated table of 2,000 random texts over the criteria vocabulary", { timeout: 60_000 }, () => {
     const vocabulary = [
       ...MIXED_CRITERIA.frameworks,
       ...MIXED_CRITERIA.technologies,
@@ -143,24 +143,44 @@ function budgetEntries(): RawEntry[] {
   }))
 }
 
-describe("matching cost (CR-E5-02)", () => {
-  const COST_BUDGET_MS = 1_000
-  // Only the second toStackPosts call is held to COST_BUDGET_MS. Entry
-  // generation, the warm-up, and the per-criterion reference check below are
-  // untimed and can pass vitest's default 5 s testTimeout on a loaded machine
-  // (F-INT-E5F-01), so the test as a whole gets a generous explicit timeout.
-  const TEST_TIMEOUT_MS = 30_000
+/**
+ * CPU time of `run`, the least of `RUNS` calls after a warm-up call
+ * (CR-E5F-01). CPU time rather than wall time, and the least of several
+ * calls, so other processes on a loaded host cannot push a fast matcher over
+ * the budget, while a slow matcher is over it on every call.
+ */
+const RUNS = 5
+function leastCpuMs<T>(run: () => T): { ms: number; wallMs: number; result: T } {
+  let result = run()
+  let ms = Number.POSITIVE_INFINITY
+  let wallMs = Number.POSITIVE_INFINITY
+  for (let call = 0; call < RUNS; call += 1) {
+    const wallStart = performance.now()
+    const start = process.cpuUsage()
+    result = run()
+    const used = process.cpuUsage(start)
+    ms = Math.min(ms, (used.user + used.system) / 1_000)
+    wallMs = Math.min(wallMs, performance.now() - wallStart)
+  }
+  return { ms, wallMs, result }
+}
 
-  it(`converts ${MAX_ENTRIES} entries of 300 + 1,000 characters against 40 criteria within ${COST_BUDGET_MS} ms after a warm-up`, () => {
+describe("matching cost (CR-E5-02, CR-E5F-01)", () => {
+  const COST_BUDGET_MS = 1_000
+  // Only the timed toStackPosts calls are held to COST_BUDGET_MS. Entry
+  // generation, the warm-up, the repeated calls and the per-criterion
+  // reference check are untimed and can pass vitest's default 5 s testTimeout
+  // on a loaded machine (F-INT-E5F-01, CR-E5F-01), so each test gets a
+  // generous explicit timeout.
+  const TEST_TIMEOUT_MS = 60_000
+
+  it(`converts ${MAX_ENTRIES} entries of 300 + 1,000 characters against 40 criteria within ${COST_BUDGET_MS} ms of CPU after a warm-up`, () => {
     const entries = budgetEntries()
     expect(entries.every((entry) => entry.title.length === 300 && entry.snippet.length === 1_000)).toBe(true)
-    toStackPosts(entries, BUDGET_CRITERIA, NOW)
-    const start = performance.now()
-    const posts = toStackPosts(entries, BUDGET_CRITERIA, NOW)
-    const elapsed = performance.now() - start
+    const { ms, wallMs, result: posts } = leastCpuMs(() => toStackPosts(entries, BUDGET_CRITERIA, NOW))
     expect(posts).toHaveLength(MAX_ENTRIES)
-    console.info(`CR-E5-02 timed conversion: ${elapsed.toFixed(1)} ms`)
-    expect(elapsed).toBeLessThan(COST_BUDGET_MS)
+    console.info(`CR-E5-02 timed conversion: ${ms.toFixed(1)} ms CPU (${wallMs.toFixed(1)} ms wall), least of ${RUNS}`)
+    expect(ms).toBeLessThan(COST_BUDGET_MS)
     for (const [index, post] of posts.entries()) {
       expect(post.matchedTechnologies).toEqual(perCriterionMatch(BUDGET_CRITERIA, entries[index]!.title, entries[index]!.snippet))
     }
