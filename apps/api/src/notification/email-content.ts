@@ -226,7 +226,7 @@ export type StackPostsSection = Readonly<{
   failingFeeds: readonly Readonly<{ label: string | null; maskedUrl: string; reason: AlertFeedFailureReason }>[]
 }>
 
-/** Copy deck C-SP-EMAIL-* and C-SP-UNTITLED-* (the untitled text is PENDING a Candidate decision). */
+/** Copy deck C-SP-EMAIL-* and C-SP-UNTITLED-* (final in copy deck r1, D-E5-10). */
 const STACK_COPY = {
   heading: "Stack posts",
   linksIntro: "Past-week searches from your job criteria. Some results will still be hiring posts or job ads.",
@@ -329,11 +329,9 @@ export function renderDailySummary(input: DailySummaryInput, base: string): Rend
     ...(status ? [{ kind: "p", text: status } as const] : []),
     { kind: "link", label: "Open your dashboard", href: `${base}/dashboard`, style: "colon" },
   ]
-  return render(
-    `Eve, ${formatWatDate(input.watDay)}: ${input.submitted.length} submitted, ${needYou} need you`,
-    `${input.skipped.length} skipped, ${input.failures.length} failed, ${input.uncertain.length} uncertain${input.stackPosts?.verified ? `, ${STACK_COPY.summaryCount(input.stackPosts.newCount)}` : ""}.`,
-    blocks
-  )
+  // C-SP-EMAIL-TEXT-SUMMARY (D-E5-14, AC 8.5): byte for byte the preheader, and the last line of the text part.
+  const summaryLine = `${input.skipped.length} skipped, ${input.failures.length} failed, ${input.uncertain.length} uncertain${input.stackPosts?.verified ? `, ${STACK_COPY.summaryCount(input.stackPosts.newCount)}` : ""}.`
+  return render(`Eve, ${formatWatDate(input.watDay)}: ${input.submitted.length} submitted, ${needYou} need you`, summaryLine, blocks, { textSummaryLine: summaryLine })
 }
 
 // ── E4 ───────────────────────────────────────────────────────
@@ -388,9 +386,19 @@ export function renderCostPause(input: CostPauseEmailInput, base: string): Rende
 
 // ── Rendering ────────────────────────────────────────────────
 
-function render(subject: string, preheader: string, blocks: readonly Block[]): RenderedEmail {
-  const all: readonly Block[] = [...blocks, { kind: "p", text: FOOTER }]
-  return { subject, preheader, text: all.map(textOf).join("\n\n") + "\n", html: htmlDocument(subject, preheader, all.map(htmlOf).join("\n")) }
+/**
+ * `textSummaryLine` (daily summary only, D-E5-14) ends the text part after
+ * "Open your dashboard: {url}" and a blank line. The footer then moves to just
+ * before that link in the text part, so the summary line is the last line; the
+ * HTML part is unchanged and keeps the line only in its hidden preheader.
+ */
+function render(subject: string, preheader: string, blocks: readonly Block[], options: Readonly<{ textSummaryLine?: string }> = {}): RenderedEmail {
+  const footer: Block = { kind: "p", text: FOOTER }
+  const all: readonly Block[] = [...blocks, footer]
+  const textBlocks: readonly Block[] = options.textSummaryLine
+    ? [...blocks.slice(0, -1), footer, ...blocks.slice(-1), { kind: "p", text: options.textSummaryLine }]
+    : all
+  return { subject, preheader, text: textBlocks.map(textOf).join("\n\n") + "\n", html: htmlDocument(subject, preheader, all.map(htmlOf).join("\n")) }
 }
 
 function textOf(block: Block): string {
