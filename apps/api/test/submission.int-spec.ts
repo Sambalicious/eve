@@ -1433,6 +1433,17 @@ describe("Activation Gate samples: preparation, lists, summary (FE5-B1, activati
     expect((await row(skipped.id)).sample_state).toBeNull()
   })
 
+  it("AC 5.8 (unchanged, SEC-002 BLOCKER[product-manager]): a sample already under review is approved and queued after a save skips its posting", async () => {
+    await approveProfile()
+    const shown = await candidateApplication("Shown Co")
+    expect(await prepare()).toEqual({ created: 1, stoppedBy: "no_candidates" })
+    const { job_posting_id } = await row(shown.id)
+    await database.db.updateTable("job_posting").set({ status: "skipped", skip_reason: "technology_mismatch" }).where("id", "=", job_posting_id).execute()
+    const approval = sampleResultSchema.parse((await candidate.post(`/v1/applications/${shown.id}/sample/approve`).expect(200)).body)
+    expect(approval.result).toBe("pending")
+    expect((await row(shown.id)).sample_state).toBe("approved")
+  })
+
   it("two concurrent preparations create the needed samples once", async () => {
     await approveProfile()
     for (let index = 0; index < 7; index += 1) await candidateApplication(`Race ${index}`)
