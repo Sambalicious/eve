@@ -756,6 +756,30 @@ describe("SEC-003: a criteria save and creating an Application (AC 5.8)", () => 
     expect(await applications(postingId)).toHaveLength(1)
   })
 
+  it("a create held behind a save past the 5 s lock_timeout ends with 55P03, not 57014, and answers 500 internal_error (g6 r1, QA-G6-1)", async () => {
+    const postingId = await seed({ covered: 7 })
+    const repository = app.get(DocumentsRepository)
+    const original = repository.createIfRanked.bind(repository)
+    const codes: string[] = []
+    const spy = vi.spyOn(repository, "createIfRanked").mockImplementation((...args) =>
+      original(...args).catch((error: { code?: string }) => {
+        codes.push(error.code ?? "error")
+        throw error
+      })
+    )
+    const held = await holdSaveThatSkips(postingId)
+    try {
+      const response = await create(postingId)
+      expect(codes).toEqual(["55P03"])
+      expect(response.status).toBe(500)
+      expect(apiErrorResponseSchema.parse(response.body).error.code).toBe("internal_error")
+    } finally {
+      spy.mockRestore()
+      await held.commit()
+    }
+    expect(await applications(postingId)).toEqual([])
+  }, 40_000)
+
   it("interleaved real saves and creates never deadlock and never create on a posting the save already skipped", async () => {
     for (let round = 0; round < 10; round += 1) {
       await database.db.deleteFrom("application").execute()

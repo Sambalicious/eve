@@ -5,6 +5,7 @@ import { type Kysely, type Transaction, sql } from "kysely"
 
 import { DATABASE } from "../db/database.module.js"
 import type { ApplicationState, Database } from "../db/schema.js"
+import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import type { DocumentContent, DocumentKind } from "./document-model.js"
 
 export type StoredDocument = Readonly<{
@@ -16,8 +17,13 @@ export type StoredDocument = Readonly<{
   docxSha256: string
 }>
 
-/** Same bound as the evaluator's verdict lock; a save holds the criteria row well under a second. */
-const CREATE_LOCK_TIMEOUT = "5s"
+/**
+ * Bounds a create's wait for a Job criteria save: the evaluator's verdict pair,
+ * 5 s lock, 10 s statement. The api pool's statement_timeout is also 5 s, so the
+ * local 10 s statement bound lets the wait end with 55P03 (QA-G5-2, g6 r1).
+ * A save holds the criteria row well under a second.
+ */
+export const CREATE_TIMEOUTS = transactionTimeouts(5_000, 10_000)
 
 export type CreateOutcome = Readonly<{ outcome: "not_found" } | { outcome: "not_eligible" } | { outcome: "ok"; id: string; created: boolean }>
 
@@ -42,7 +48,7 @@ export class DocumentsRepository {
    */
   async createIfRanked(postingId: string, at: Date): Promise<CreateOutcome> {
     return this.db.transaction().execute(async (trx) => {
-      await sql`set local lock_timeout = ${sql.lit(CREATE_LOCK_TIMEOUT)}`.execute(trx)
+      await applyTransactionTimeouts(trx, CREATE_TIMEOUTS)
       await trx.selectFrom("job_criteria").select("version").forShare().executeTakeFirstOrThrow()
       const posting = await trx.selectFrom("job_posting").select(["id", "status"]).where("id", "=", postingId).executeTakeFirst()
       if (!posting) return { outcome: "not_found" } as const

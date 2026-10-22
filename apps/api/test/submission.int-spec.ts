@@ -5,6 +5,7 @@ import { join } from "node:path"
 
 import type { INestApplication } from "@nestjs/common"
 import {
+  apiErrorResponseSchema,
   formAnswersResponseSchema,
   prepareSamplesResultSchema,
   sampleResultSchema,
@@ -15,12 +16,13 @@ import {
   submissionSummarySchema,
 } from "@eve/contracts"
 import { sql } from "kysely"
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { createDatabase } from "../src/db/create-database.js"
 import { normaliseExistingApplicationUrls } from "../src/db/migrations/0008-submission-repair.js"
 import { RecordsService } from "../src/records/records.service.js"
 import { SampleSubmissionRunner } from "../src/submission/sample-submission-runner.js"
+import { SampleRepository } from "../src/submission/sample.repository.js"
 import { SubmissionRepository, COMPANY_LOCK_NAMESPACE, companyLockKey } from "../src/submission/submission.repository.js"
 import { SubmissionService } from "../src/submission/submission.service.js"
 import { JOB_CRITERIA_PATH } from "@eve/contracts"
@@ -1432,6 +1434,40 @@ describe("Activation Gate samples: preparation, lists, summary (FE5-B1, activati
     expect((await row(kept.id)).sample_state).toBe("awaiting_review")
     expect((await row(skipped.id)).sample_state).toBeNull()
   })
+
+  it("a preparation held behind a save past the 5 s lock_timeout ends with 55P03, not 57014, and answers 500 internal_error (g6 r1)", async () => {
+    await approveProfile()
+    await candidateApplication("Waiting Co")
+    const repository = app.get(SampleRepository)
+    const original = repository.shareCriteria.bind(repository)
+    const codes: string[] = []
+    const spy = vi.spyOn(repository, "shareCriteria").mockImplementation((...args) =>
+      original(...args).catch((error: { code?: string }) => {
+        codes.push(error.code ?? "error")
+        throw error
+      })
+    )
+    let commit!: () => void
+    let done!: Promise<void>
+    await new Promise<void>((resolve) => {
+      done = database.db.transaction().execute(async (trx) => {
+        await trx.selectFrom("job_criteria").select("version").forUpdate().execute()
+        resolve()
+        await new Promise<void>((release) => (commit = release))
+      })
+    })
+    try {
+      const response = await candidate.post("/v1/samples/prepare")
+      expect(codes).toEqual(["55P03"])
+      expect(response.status).toBe(500)
+      expect(apiErrorResponseSchema.parse(response.body).error.code).toBe("internal_error")
+    } finally {
+      spy.mockRestore()
+      commit()
+      await done
+    }
+    expect(await samples("awaiting_review")).toEqual([])
+  }, 40_000)
 
   it("AC 5.8 (unchanged, SEC-002 BLOCKER[product-manager]): a sample already under review is approved and queued after a save skips its posting", async () => {
     await approveProfile()
