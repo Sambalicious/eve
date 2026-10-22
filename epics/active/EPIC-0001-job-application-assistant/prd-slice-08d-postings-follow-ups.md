@@ -4,6 +4,8 @@ Addendum to `prd-slice-08-postings-paging-filter.md` (sha256 `b0b6918da857fc7c8b
 
 Sources: QA F-QA8-03 (`slice-08b/reports/qa-report.md`, `qa-report.r1.md`), Security SEC-801 and SEC-803 (`security-review.md`), code review CR8-01 to CR8-07 (`code-review.md`), design review r1 notes (`design-review.r1.md`) and the DR8-01 recheck (`recheck-DR8-01.md`).
 
+(r1) Revision r1, repair wave 1 of run epic-0001-slice-08d-b. It applies the Candidate's overnight decisions N1, N2, N4 and N5 (`.runs/slice-08d-b/decisions-overnight-2026-10-21.md`) and the findings CR8D-02, CR8D-03, CR8D-04 (`.runs/slice-08d-b/reports/code-review.md`) and SEC-8D-02 (`.runs/slice-08d-b/reports/security-review.md`). Every changed paragraph, row or item is marked "(r1)". Nothing else changed.
+
 ### Problem statement
 
 Slice 8 shipped and is live. Its reviews left nine small items. One changes what the Candidate sees: five titles in the role family tables never reach the classifier through discovery, because the older software-word check in the pre-filter skips them first ("Head of Infrastructure", "Site Reliability Specialist", "Infrastructure Specialist", "Cloud Infrastructure Specialist", "DÉVELOPPEUR MOBILE"). Non-English developer titles in general are skipped the same way, although the keyword search already folds accents so that "developpeur" finds them. The rest are hardening and housekeeping. A cursor signed with the server's key but holding an impossible timestamp returns 500 instead of 400. The api's database pool has no statement timeout. A keyword made only of invisible characters acts as a "has a title" filter. Three reader-order scenarios are proved only by QA's scripts, not by repo tests. Migration 0011 imports live code. There is a dead export, and the family panel's Close button needs one extra Shift+Tab to close. None is urgent; together they close slice 8's review trail before EPIC-0002 builds on this page.
@@ -70,6 +72,11 @@ The Candidate from `prd.r4.md`: a senior frontend engineer and hands-on technica
   - German: "entwickler", "entwicklerin", "softwareentwickler", "softwareentwicklerin", "webentwickler", "webentwicklerin", "anwendungsentwickler", "anwendungsentwicklerin", "programmierer", "programmiererin", "softwareingenieur", "softwareingenieurin".
   Whole word means a `\b` boundary on both sides after folding, as for the existing words. "Frontend-Entwickler" passes because the hyphen is a boundary.
 - [ ] 8d.2 A new non-software list skips business-development titles that use a developer word, checked before the software-word list, with `not_software_role`: "developpeur commercial", "developpeuse commerciale", "developpeur d'affaires", "developpeuse d'affaires" (apostrophe `'` or `’`, with or without it), "developpement commercial", "desarrollador de negocios", "desarrolladora de negocios", "desarrollador comercial", "desarrolladora comercial", "desarrollador de ventas", "desarrolladora de ventas", "desenvolvedor de negocios", "desenvolvedora de negocios", "desenvolvedor comercial", "desenvolvedora comercial", "desenvolvedor de vendas", "desenvolvedora de vendas".
+  - (r1) The list also covers "d affaires" with a space (N5, CR8D-03): "Développeur d affaires" and "Développeuse d affaires" are skipped.
+  - (r1) The singular "de negocio" is covered as well as "de negocios", for both Spanish and Portuguese ("Desarrollador de negocio", "Desenvolvedor de negócio").
+  - (r1) Punctuation (CR8D-02, SEC-8D-02). The business-development check runs on its own normalised copy of the folded title. In that copy every punctuation character (Unicode `\p{P}`) becomes a space, and so do the backtick (U+0060) and the modifier apostrophe `ʼ` (U+02BC), which are not `\p{P}`. Dotless `ı` (U+0131) becomes `i`. Runs of spaces collapse to one. This covers hyphens and dashes, every apostrophe variant (`'` `’` `ʼ` `‘` `′` `` ` ``) and the brackets and middle dot of inclusive forms.
+  - (r1) An optional inclusive suffix may follow the developer word: "euse", "se" or "e" in French, "a" in Spanish and Portuguese. So "Développeur·euse d'affaires", "Développeur(se) commercial(e)", "Développeur(e) d'affaires" and "Desarrollador(a) de negocios" are skipped.
+  - (r1) The normalised copy is used only for this check. The shared `foldForKeywords`, the software-word check, the other skip lists, the classifier and the stored `title_folded` are unchanged, so no backfill is needed (8d.19).
 - [ ] 8d.3 Every other pre-filter rule is unchanged: the slice 8 engineer-title list (8S.1), the HR rule (8S.2), the existing non-software words, and "unknown titles pass". In particular a non-English title that also contains an existing non-software word without "engineer" ("Développeur marketing") is still skipped.
 - [ ] 8d.4 These titles give the result shown. It is a test table at the pre-filter level, and the five F-QA8-03 rows also run through discovery on a fake board, ending with the family shown:
 
@@ -92,6 +99,10 @@ The Candidate from `prd.r4.md`: a senior frontend engineer and hands-on technica
   | Frontend-Entwickler | passes | |
   | Anwendungsentwickler (m/w/d) | passes | |
   | Programmierer | passes | |
+  | (r1) Développeur(se) Frontend | passes | |
+  | (r1) Développeur-euse Backend | passes | |
+  | (r1) Desarrollador/a Full Stack | passes | |
+  | (r1) Développeur e-commerce | passes | |
   | Développeur commercial | skipped | |
   | Développeuse commerciale | skipped | |
   | Développeur d'affaires | skipped | |
@@ -107,8 +118,26 @@ The Candidate from `prd.r4.md`: a senior frontend engineer and hands-on technica
   | Ingénieur civil | skipped | |
   | Produktentwickler | skipped | |
   | Sales Engineer | skipped | |
+  | (r1) Développeur d affaires | skipped | |
+  | (r1) Développeuse d affaires | skipped | |
+  | (r1) Développeur daffaires | skipped | |
+  | (r1) Développeur d’affaires | skipped | |
+  | (r1) Développeur dʼaffaires | skipped | |
+  | (r1) Développeur d‘affaires | skipped | |
+  | (r1) Développeur d′affaires | skipped | |
+  | (r1) Développeur d`affaires | skipped | |
+  | (r1) Développeur-commercial | skipped | |
+  | (r1) Développeur·euse d'affaires | skipped | |
+  | (r1) Développeur(se) commercial(e) | skipped | |
+  | (r1) Développeur(e) d'affaires | skipped | |
+  | (r1) Desarrollador de negocio | skipped | |
+  | (r1) Desenvolvedor de negócio | skipped | |
+  | (r1) Desarrollador comercıal | skipped | |
+  | (r1) Desarrollador(a) de negocios | skipped | |
 
   The family column is filled only for the five F-QA8-03 rows; the classifier is unchanged, so the others get whatever 121802c gives them (for example "Softwareentwickler" is `other`). PM checked the pre-filter column against a copy of `pre-filters.ts` with 8d.1 and 8d.2 applied (`.runs/slice-08d/logs/pm/pf.mjs`, output `pf.out`; the slice 8 8S.3 and 8S.4 rows still give their slice 8 result, `pf-slice8.out`).
+
+  (r1) The r1 rows cover N5 and every slipping title in SEC-8D-02 and CR8D-02. "Desarrollador comercıal" uses the dotless `ı`. The four new pass rows show that inclusive forms and "e-commerce" do not turn a software title into a skip. PM re-checked the whole table against the r1 rule (`.runs/slice-08d/logs/pm/pf.r1.mjs`, output `pf.r1.out`: all 52 rows match). The slice 8 8S.3 and 8S.4 rows still give their slice 8 result. The r1 rule also gives the same result as the r0 rule on all 976 title cells in the slice's Gherkin files, so no row passes in r0 and skips in r1 (`flipcheck.mjs`, `flipcheck.out`). The r0 script and outputs are kept as `pf.r0.mjs`, `pf.r0.out` and `pf-slice8.r0.out`.
 - [ ] 8d.5 The change applies only to postings stored after it, from discovery and pasted links, as 8S.5. A posting stored before it as `skipped / not_software_role` keeps that status and reason, and a later discovery run that finds it again does not re-check it.
 - [ ] 8d.6 A title that newly passes costs exactly one evaluation, as any passing title. The pre-filter itself makes no AI call and no network request.
 
@@ -150,7 +179,7 @@ The Candidate from `prd.r4.md`: a senior frontend engineer and hands-on technica
 - [ ] 8d.22 With the family panel open, Shift+Tab from Close closes the panel on that press and puts focus on the "Role family" button (design spec r2 behaviour table). Tested at 375 and 1280 px with keyboard only, and in a unit test.
 - [ ] 8d.23 The desktop (fine pointer) Close size of 28 × 28 px is confirmed as the intended size, not a defect: it is the design spec r2 target ("Close 28px"), above WCAG 2.5.8's 24 px. On coarse pointers it stays 40 × 40. No change.
 - [ ] 8d.24 The waiting-to-be-checked notice on the Ranked tab uses `role="status"`, not `role="alert"`. Its copy, link and behaviour are unchanged (8W.13). Other `Alert` uses keep `role="alert"`.
-- [ ] 8d.25 (Optional; skip it if it is not trivial.) The `LoadErrorAlert` action no longer extends past the alert's bottom border on coarse pointers at 375 px. Because `shared/ui/alert.tsx` is shared, every page that uses `LoadErrorAlert` is rechecked at 375 px coarse and 1280 px. If the fix needs more than a class change in `alert.tsx`, it moves to a later slice and this AC is reported as not done, which does not block the slice.
+- [ ] 8d.25 (r1) Required (Candidate decision N4, CR8D-04). The `LoadErrorAlert` action no longer extends past the alert's bottom border on coarse pointers at 375 px. Because `shared/ui/alert.tsx` is shared, every page that uses `LoadErrorAlert` is rechecked at 375 px coarse and 1280 px.
 
 **8d.26. Docs**
 
@@ -175,19 +204,23 @@ Apply these to `prd-slice-08-postings-paging-filter.md` as a new revision, or re
 - `role-family-classification.feature`: in the 8S.3 outline, add "Head of Infrastructure", "Site Reliability Specialist", "Infrastructure Specialist", "Cloud Infrastructure Specialist" and "DÉVELOPPEUR MOBILE" as `passes`. Add one scenario: these five titles found on a fake employer board end ranked with the family in 8d.4. Leave the RF-01 to RF-03 outlines as they are.
 - `postings-paging-and-filter.feature`: add the invisible-keyword cases (8d.14) and the out-of-range cursor case (8d.7).
 - `postings-page-filter.feature`: add 8d.15, 8d.22 and 8d.24.
+- (r1) `pre-filter-titles.feature`: add the r1 rows of the 8d.4 table to the 8d.4 outline (PRE-12 and PRE-14), both the 16 new skip rows and the 4 new pass rows.
+- (r1) `postings-page-filter.feature`: drop `@optional` from WEB-51 (8d.25 is required).
 - New or extended scenarios for 8d.9 to 8d.12 and 8d.16 to 8d.20 may be technical (`@technical`) since they have no Candidate-visible behaviour beyond "no 500".
 
 ### Decisions
 
 - D8d-1 Languages: French, Spanish, Portuguese, German. They are the Latin-script languages remote and European boards most often use for engineering posts, and the keyword search already folds their accents. Words are fixed lists matched after the existing fold, so the pre-filter stays deterministic and makes no AI call. A wrong pass costs one evaluation; a wrong skip hides a job on the Skipped tab. That asymmetry (D8-13) favours a generous developer list with a narrow business exclusion.
-- D8d-2 French "développeur commercial / d'affaires" and its Spanish and Portuguese equivalents mean business development, not software. They are the one common false pass the developer words would create, so they get their own skip list. German "Produktentwickler" (physical product development) is not matched because only the listed whole words count.
+- D8d-2 French "développeur commercial / d'affaires" and its Spanish and Portuguese equivalents mean business development, not software. They are the one common false pass the developer words would create, so they get their own skip list. German "Produktentwickler" (physical product development) is not matched because only the listed whole words count. (r1) Employers write these titles with hyphens, varied apostrophes, inclusive forms and the singular "negocio". So the skip list matches on a punctuation-free copy of the title rather than on exact spellings. That copy is local to this check: changing the shared fold would force a `title_folded` backfill (8d.19) and change keyword matching for no gain. A false skip here would hide a software job. The check stays narrow and does not add a new skip word; the only additions are punctuation handling, the space form, inclusive suffixes and "negocio". The four r1 pass rows in 8d.4 pin that.
 - D8d-3 English additions are phrases, not single words. "Infrastructure" alone would let "IT Infrastructure Manager" and "Infrastructure Project Manager" through; "specialist" alone would let anything through. "Site reliability" is specific enough to stand alone. "Head of Infrastructure" passes as the F-QA8-03 row requires, and "Head of Infrastructure Sales" is still caught by the existing "sales" word.
 - D8d-4 Statement timeout as a connection setting in `createDatabase`, per process, not on the runtime role. The api and the worker share one runtime role, and the worker legitimately runs longer statements (discovery batches, retention purges), so a role-level value would force one number on both. A migration cannot set it either: the owner role has no `CREATEROLE`. Values: api 5 s (the slowest measured list query is about 50 ms at 60,000 postings, so 5 s is two orders of magnitude of headroom and still bounds a stuck request); worker 60 s; migrate and provisioning none. pg-boss's own pools keep their defaults: its queries are short and pg-boss manages them.
 - D8d-5 Invisible keyword: the test is "folds to empty", not a hand-picked character set. The stored `title_folded` and the request keyword use the same fold, so whatever the fold drops cannot match anything, and the spec should not list characters the code already defines. The rule sits in `packages/contracts` so the API and the page URL agree.
 - D8d-6 Cursor timestamp bound: year 0001 to 9999. Wide enough for any real `discovered_at`, inside both Postgres `timestamptz` and JavaScript `Date`, and simple to state.
 - D8d-7 Migration 0011 is frozen, and the fold backfill rule is documented. They solve two different problems. Freezing makes 0011 give the same result on any installation that applies it later (for example a restored pre-slice-8 backup), whatever later slices do to the classifier or fold; that is what 8M.1 promises. The backfill rule covers runtime drift between stored `title_folded` and request-time keyword folding, which freezing 0011 cannot fix. Migration 0008's live import (`normaliseApplicationUrl`) is left alone: it is outside this slice.
 - D8d-8 Close stays 28 px on fine pointers. It meets the design spec and WCAG 2.5.8; the recheck measured exactly that. Shift+Tab is fixed in code rather than by relaxing the spec, because the spec's behaviour is what keyboard users expect from a non-modal panel.
-- D8d-9 The waiting notice gets `role="status"` in this slice: it is one prop on a component inside the postings page. The 1 px alert overflow is optional because the fix lives in a shared component used by other pages.
+- D8d-9 The waiting notice gets `role="status"` in this slice: it is one prop on a component inside the postings page. (r1) The 1 px alert overflow fix (8d.25) is required: the Candidate included it (N4). Because the fix is in a shared component, every page that uses it is rechecked.
+- D8d-10 (r1) No Italian or Dutch developer words in this slice. French, Spanish, Portuguese and German only (Candidate decision N1). This was open question 1.
+- D8d-11 (r1) A query the 5 s statement timeout cancels on the api returns the existing generic 500 `internal_error` envelope, not `503 service_unavailable` (Candidate decision N2, 8d.12). This was open question 2.
 
 ### Assumptions
 
@@ -197,8 +230,7 @@ Apply these to `prd-slice-08-postings-paging-filter.md` as a new revision, or re
 
 ### Open questions
 
-1. Should Italian and Dutch developer words join the list now? Non-blocking: backlog, pending Skipped-tab evidence.
-2. Should a statement-timeout cancellation on the api return `503 service_unavailable` instead of the generic error? Non-blocking: 8d.12 keeps today's envelope; it can change later without a data change.
+(r1) None. The Candidate decided both earlier questions on 2026-10-21. Italian and Dutch are not added (N1, D8d-10); they stay in the Future backlog. A statement-timeout cancellation keeps the generic 500 (N2, D8d-11).
 
 ### Blockers
 
@@ -206,4 +238,4 @@ None.
 
 ### TL;DR for downstream agents
 
-Slice 8d closes slice 8's review items without touching the classifier, tiers or copy. The pre-filter's software-word list gains three English phrases ("site reliability", "head of infrastructure", "infrastructure specialist") and fixed French, Spanish, Portuguese and German developer words, and a new list skips business-development titles in those languages; new postings only, still deterministic with no AI call, test table in 8d.4. A validly signed cursor with a timestamp outside year 0001 to 9999 is a 400. The api's Kysely pool gets `statement_timeout` 5 s and the worker's 60 s, set per process in `createDatabase`; migrate and provisioning get none. A keyword that folds to empty (zero-width, format or combining characters only) is no keyword on the server and in the page URL, through one shared contracts function. Repo tests pin submission and sample queue order to the Ranked order (PF-57, RF-11, RF-22). Migration 0011 gets frozen copies of its fold and classifier, and `foldForKeywords` documents the `title_folded` backfill rule. `tierOf` goes. On the page, Shift+Tab from Close closes the family panel at once, Close stays 28 px on desktop, and the waiting notice becomes `role="status"`; the 1 px alert overflow fix is optional.
+Slice 8d closes slice 8's review items without touching the classifier, tiers or copy. The pre-filter's software-word list gains three English phrases ("site reliability", "head of infrastructure", "infrastructure specialist") and fixed French, Spanish, Portuguese and German developer words, and a new list skips business-development titles in those languages; new postings only, still deterministic with no AI call, test table in 8d.4. (r1) That skip list matches on a copy of the folded title with punctuation turned into spaces. It covers hyphens, every apostrophe variant, the "d affaires" space form, inclusive suffixes and singular "negocio". The shared fold is unchanged. A validly signed cursor with a timestamp outside year 0001 to 9999 is a 400. The api's Kysely pool gets `statement_timeout` 5 s and the worker's 60 s, set per process in `createDatabase`; migrate and provisioning get none. A keyword that folds to empty (zero-width, format or combining characters only) is no keyword on the server and in the page URL, through one shared contracts function. Repo tests pin submission and sample queue order to the Ranked order (PF-57, RF-11, RF-22). Migration 0011 gets frozen copies of its fold and classifier, and `foldForKeywords` documents the `title_folded` backfill rule. `tierOf` goes. On the page, Shift+Tab from Close closes the family panel at once, Close stays 28 px on desktop, and the waiting notice becomes `role="status"`. (r1) The 1 px alert overflow fix is required (N4). No Italian or Dutch words (N1). A timeout cancellation keeps the generic 500 (N2).
