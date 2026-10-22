@@ -11,7 +11,7 @@ import {
 
 import { summaryOf } from "../documents/documents.service.js"
 import type { StoredRule } from "../db/schema.js"
-import { type RoleFamily, rankPostings } from "../discovery/rules/ranking.js"
+import { rankApplications } from "./rank-applications.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { previewAnswers } from "./answer-preview.js"
@@ -47,15 +47,8 @@ export class SampleService {
       await this.samples.shareCriteria(trx)
       const rows = await this.samples.candidates(trx)
       const byId = new Map(rows.map((row) => [row.id, row]))
-      const order = rankPostings(
-        rows.map((row) => ({
-          id: row.id,
-          family: (row.role_family ?? "other") as RoleFamily,
-          coverage: row.total_count ? row.covered_count / row.total_count : 0,
-          discoveredAt: row.discovered_at,
-          fromEmployerBoard: row.origin === "employer_board",
-        }))
-      )
+      // Slice 8d (RF-28): the Ranked tab order, tie broken on the posting id.
+      const order = rankApplications(rows)
       const companies = new Set<string>()
       const picked: string[] = []
       for (const id of order) {

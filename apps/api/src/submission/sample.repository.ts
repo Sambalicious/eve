@@ -70,6 +70,7 @@ export class SampleRepository {
       .select([
         "application.id",
         "application.company",
+        "job_posting.id as job_posting_id",
         "job_posting.role_family",
         "job_posting.discovered_at",
         "job_posting.origin",

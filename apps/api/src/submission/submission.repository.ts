@@ -219,6 +219,7 @@ export class SubmissionRepository {
       .leftJoin("match_evidence", "match_evidence.job_posting_id", "job_posting.id")
       .select([
         "application.id",
+        "job_posting.id as job_posting_id",
         "job_posting.role_family",
         "job_posting.discovered_at",
         "job_posting.origin",
