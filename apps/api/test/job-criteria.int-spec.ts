@@ -751,6 +751,14 @@ describe("Postings read path (postings-page.feature, AC 4.4, 4.5, 6.3)", () => {
     ])
   })
 
+  it("the detail skips malformed stored technology entries instead of failing (CR-02, SEC-011, AC 5.11)", async () => {
+    await save({ frameworks: ["React"] }).expect(200)
+    const id = await seed({ covered: 8 })
+    const entries = [{ name: 42, quote: "q" }, { quote: "no name" }, null, "React", { name: "Vue", quote: 7 }, { name: "React", quote: "We use React." }]
+    await sql`update job_posting set technologies = ${JSON.stringify(entries)}::jsonb where id = ${id}`.execute(database.db)
+    expect((await detail(id)).technologies).toEqual([{ name: "React", quote: "We use React.", inCriteria: true }])
+  })
+
   it("the detail Match carries the threshold the stored decision used", async () => {
     const id = await seed({ covered: 8 })
     await save({ minCoreMatchPercent: 75 }).expect(200)
