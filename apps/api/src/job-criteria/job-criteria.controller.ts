@@ -1,8 +1,7 @@
 import { Body, Controller, Get, Header, Put } from "@nestjs/common"
-import { type JobCriteriaResponse, jobCriteriaRequestSchema } from "@eve/contracts"
+import { type JobCriteriaResponse, jobCriteriaFieldErrors, jobCriteriaRequestSchema } from "@eve/contracts"
 
 import { ApiException } from "../http/api-exception.js"
-import { jobCriteriaFieldErrors } from "./field-errors.js"
 import { JobCriteriaService } from "./job-criteria.service.js"
 
 /**
