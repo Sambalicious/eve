@@ -87,6 +87,23 @@ describe("useTitleSearch (8W.2)", () => {
     expect(result.current.text).toBe("  react  ")
   })
 
+  it("8d.15 typing only invisible characters commits nothing and keeps what was typed", () => {
+    const { result, onCommit } = setup()
+    act(() => result.current.onChange(change("\u200B")))
+    act(() => vi.advanceTimersByTime(300))
+    act(() => result.current.onKeyDown(key("Enter")))
+    expect(onCommit).not.toHaveBeenCalled()
+    expect(result.current.text).toBe("\u200B")
+  })
+
+  it("8d.15 replacing a keyword with only invisible characters removes the keyword", () => {
+    const { result, onCommit } = setup("react")
+    act(() => result.current.onChange(change("\u00AD\u2060")))
+    act(() => vi.advanceTimersByTime(300))
+    expect(onCommit.mock.calls).toEqual([[null]])
+    expect(result.current.text).toBe("\u00AD\u2060")
+  })
+
   it.each([
     ["cleared (Clear filters)", "react", null],
     ["changed (Back or a link)", "react", "vue"],

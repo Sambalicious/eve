@@ -2,9 +2,15 @@ import { describe, expect, it } from "vitest"
 
 import type { FxTable } from "./fx-rates.js"
 import { type PostingExtraction, buildExtractionPrompt, verifyExtraction } from "./posting-extraction.js"
-import { decidePosting } from "./posting-verdict.js"
-import { decisionCriteria } from "./rules/job-criteria.js"
+import { type AssessmentInput, type PostingAssessment, type PostingVerdict, assessPosting, finishVerdict } from "./posting-verdict.js"
+import { type DecisionCriteria, decisionCriteria } from "./rules/job-criteria.js"
 import { EMPTY_STRUCTURED } from "./sources/discovered-posting.js"
+
+/** The whole AC 5.1 order in one call: what the evaluator does across its two steps (CR-06). */
+function decidePosting(input: AssessmentInput, criteria: DecisionCriteria): PostingAssessment & PostingVerdict {
+  const assessment = assessPosting(input)
+  return { ...assessment, ...finishVerdict(assessment, criteria) }
+}
 
 const RATES: FxTable = { source: "test", date: "2026-10-20", usdPerUnit: { USD: 1 } }
 const FACTS = new Set(["F1", "F2", "F3", "F4"])

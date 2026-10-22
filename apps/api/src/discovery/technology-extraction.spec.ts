@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { postingExtractionSchema } from "./posting-extraction.js"
+import { POSTING_TEXT_LIMIT, postingExtractionSchema } from "./posting-extraction.js"
 import { nameAppearsInQuote, verifyTechnologies } from "./technology-extraction.js"
 
 const BASE = {
@@ -296,7 +296,8 @@ describe("verification bounds keep the anchored-name rules (SEC-001, AC 4.2)", (
   const filler = "Lorem ipsum dolor sit amet. ".repeat(4000)
 
   it("masking by a longer known name still applies deep inside a long posting", () => {
-    const posting = `${filler}We build with React Native daily. ${filler}`
+    // CR-03: placed near the end of the first 30,000 characters, the part the model saw and verification reads.
+    const posting = `${"Lorem ipsum dolor sit amet. ".repeat(1000)}We build with React Native daily. ${filler}`
     expect(names(verifyTechnologies(parsed([{ name: "React", quote: "React" }, { name: "React Native", quote: "React Native" }]), posting))).toEqual([
       "React Native",
     ])
@@ -318,6 +319,41 @@ describe("verification bounds keep the anchored-name rules (SEC-001, AC 4.2)", (
   })
 })
 
+describe("verification reads what the model read and counts raw hits (CR-03, SEC-009, AC 4.11)", () => {
+  const BUDGET_MS = 500
+
+  it("a quote found only after the first 30,000 characters is dropped", () => {
+    const posting = `${"Lorem ipsum dolor sit amet. ".repeat(1100)}We build with Elixir daily.`
+    expect(posting.indexOf("Elixir")).toBeGreaterThan(POSTING_TEXT_LIMIT)
+    expect(verifyTechnologies(parsed([{ name: "Elixir", quote: "We build with Elixir daily." }]), posting)).toEqual({ technologies: [], droppedCount: 1 })
+  })
+
+  it("a quote inside the first 30,000 characters still verifies when the posting is longer", () => {
+    const posting = `We build with Elixir daily. ${"Lorem ipsum dolor sit amet. ".repeat(2000)}`
+    expect(names(verifyTechnologies(parsed([{ name: "Elixir", quote: "We build with Elixir daily." }]), posting))).toEqual(["Elixir"])
+  })
+
+  it("boundary-rejected occurrences count toward the 64: a 65th raw hit is never examined", () => {
+    const posting = `${"Preact, ".repeat(64)}and plain React.`
+    expect(names(verifyTechnologies(parsed([{ name: "React", quote: "React" }]), posting))).toEqual([])
+  })
+
+  it("a verifying occurrence that is the 64th raw hit keeps the item", () => {
+    const posting = `${"Preact, ".repeat(63)}and plain React.`
+    expect(names(verifyTechnologies(parsed([{ name: "React", quote: "React" }]), posting))).toEqual(["React"])
+  })
+
+  it("a 2,000,000-character run with 40 items of 600-character word-run quotes finishes under 500 ms", () => {
+    const posting = "a".repeat(2_000_000)
+    const items = Array.from({ length: 40 }, () => ({ name: "Nonexistent", quote: "a".repeat(600) }))
+    const started = performance.now()
+    const result = verifyTechnologies(parsed(items), posting)
+    const elapsed = performance.now() - started
+    expect(result).toEqual({ technologies: [], droppedCount: 40 })
+    expect(elapsed).toBeLessThan(BUDGET_MS)
+  }, 10_000)
+})
+
 describe("nameAppearsInQuote (AC 4.2)", () => {
   it.each([
     ["React", "Experience with React/Redux"],
@@ -336,5 +372,177 @@ describe("nameAppearsInQuote (AC 4.2)", () => {
     ["Go", "on Google Cloud"],
   ])("%j is not in %j", (name, quote) => {
     expect(nameAppearsInQuote(name, quote)).toBe(false)
+  })
+})
+
+// SEC-009 part 2 (security-review.r1.md; .runs/f3/reports/security.md, security-r2.md): spaced, repetitive quotes
+// that verify on word boundaries cost about 300 tokens x 12 n-gram sizes per occurrence. A per-call comparison budget
+// bounds the whole call; items left when it runs out are dropped under AC 4.9 and the evaluation still succeeds.
+describe("per-call comparison budget (SEC-009 part 2, AC 4.9, AC 4.12 proposal)", () => {
+  const BUDGET_MS = 500
+  const forty = (quote: string, name = "Nonexistent") => Array.from({ length: 40 }, () => ({ name, quote }))
+
+  it.each([
+    ['"a a a"', "a ".repeat(300).slice(0, 600), "a ".repeat(15_000)],
+    ['"a a a" on a 2,000,000-character posting', "a ".repeat(300).slice(0, 600), "a ".repeat(1_000_000)],
+    ['"a,a"', "a,".repeat(300), "a,".repeat(15_000)],
+    ['"a b"', "a b ".repeat(150), "a b ".repeat(7500)],
+    ["a 12-token cycle", "a b c d e f g h i j k l ".repeat(25).slice(0, 600), "a b c d e f g h i j k l ".repeat(1250)],
+    ["dot runs", ("a" + ".".repeat(298) + "a ").repeat(2).slice(0, 600), ("a" + ".".repeat(298) + "a ").repeat(100)],
+  ])(
+    "40 spaced worst-case quotes (%s) finish under 500 ms, drop every item and the call succeeds",
+    (_label, quote, posting) => {
+      const started = performance.now()
+      const result = verifyTechnologies(parsed(forty(quote)), posting)
+      const elapsed = performance.now() - started
+      expect(result.technologies).toEqual([])
+      expect(result.droppedCount).toBe(40)
+      expect(elapsed).toBeLessThan(BUDGET_MS)
+    },
+    10_000
+  )
+
+  // QA-G4-1 (finding-g4-tests): dot runs are few, long tokens, so only the per-COMPARISON_CHARS charge spends the
+  // budget on them; without it the dot-run case finishes without the budget dropping anything.
+  it("the dot-run case is dropped by the budget (per-64-character charge)", () => {
+    const quote = ("a" + ".".repeat(298) + "a ").repeat(2).slice(0, 600)
+    const result = verifyTechnologies(parsed(forty(quote)), ("a" + ".".repeat(298) + "a ").repeat(100))
+    expect(result.droppedCount).toBe(40)
+    expect(result.budgetDroppedCount).toBeDefined()
+    expect(result.budgetDroppedCount).toBeGreaterThan(0)
+  })
+
+  it("reports how many items the spent budget dropped", () => {
+    const result = verifyTechnologies(parsed(forty("a ".repeat(300).slice(0, 600))), "a ".repeat(15_000))
+    expect(result.budgetDroppedCount).toBeGreaterThan(0)
+    expect(result.budgetDroppedCount).toBeLessThanOrEqual(40)
+  })
+
+  it("items checked before the budget runs out are kept; later items are dropped even when they would verify", () => {
+    const posting = `We build with React and Vue. ${"a ".repeat(14_000)}`
+    const spaced = "a ".repeat(300).slice(0, 600)
+    const items = [
+      { name: "React", quote: "We build with React" },
+      ...Array.from({ length: 5 }, () => ({ name: "Nonexistent", quote: spaced })),
+      { name: "Vue", quote: "React and Vue" },
+    ]
+    const result = verifyTechnologies(parsed(items), posting)
+    expect(names(result)).toEqual(["React"])
+    expect(result.droppedCount).toBe(6)
+    expect(result.budgetDroppedCount).toBeGreaterThanOrEqual(1)
+    expect(result.budgetDroppedCount).toBeLessThanOrEqual(6)
+  })
+
+  it("an unspent budget adds no budget field (existing result shape)", () => {
+    const result = verifyTechnologies(parsed([{ name: "React", quote: "React" }]), "We use React.")
+    expect(result).toEqual({ technologies: [{ name: "React", quote: "React" }], droppedCount: 0 })
+    expect("budgetDroppedCount" in result).toBe(false)
+  })
+
+  it("a realistic 40-item answer of sentence quotes on 28,000 characters of prose keeps every item", () => {
+    const technologies = [
+      "React", "Vue", "Angular", "Svelte", "TypeScript", "JavaScript", "Node.js", "Express", "NestJS", "Next.js",
+      "GraphQL", "PostgreSQL", "MySQL", "Redis", "Kafka", "RabbitMQ", "Docker", "Kubernetes", "Terraform", "AWS",
+      "GCP", "Azure", "Python", "Django", "Flask", "Go", "Rust", "Java", "Kotlin", "Spring",
+      "Elixir", "Phoenix", "Ruby", "Rails", "Swift", "Tailwind", "Vite", "Jest", "Playwright", "React Native",
+    ]
+    const sentences = technologies.map(
+      (name, index) => `In team ${index} you will design, build and operate production services with ${name} alongside other engineers every week.`
+    )
+    const filler = "Our customers rely on us to ship careful, well tested work and to keep improving it over time. "
+    const posting = `${filler.repeat(124)}${sentences.join(" ")} ${filler.repeat(124)}`
+    expect(posting.length).toBeGreaterThan(28_000)
+    expect(posting.length).toBeLessThan(POSTING_TEXT_LIMIT)
+    const items = technologies.map((name, index) => ({ name, quote: sentences[index] as string }))
+    const result = verifyTechnologies(parsed(items), posting)
+    expect(names(result)).toEqual(technologies)
+    expect(result.droppedCount).toBe(0)
+    expect("budgetDroppedCount" in result).toBe(false)
+  })
+
+  it("a realistic 40-item answer of near-600-character prose quotes, name last, keeps every item", () => {
+    const words = "you will design build test review and operate careful production services for our customers with".split(" ")
+    const prose = (index: number) => Array.from({ length: 90 }, (_, at) => words[(at + index) % words.length]).join(" ")
+    const technologies = Array.from({ length: 40 }, (_, index) => `Tech${index}`)
+    const quotes = technologies.map((name, index) => `${prose(index)} ${name}.`)
+    expect(Math.min(...quotes.map((quote) => quote.length))).toBeGreaterThan(500)
+    expect(Math.max(...quotes.map((quote) => quote.length))).toBeLessThanOrEqual(600)
+    const posting = quotes.join(" ")
+    expect(posting.length).toBeLessThan(POSTING_TEXT_LIMIT)
+    const result = verifyTechnologies(parsed(technologies.map((name, index) => ({ name, quote: quotes[index] as string }))), posting)
+    expect(names(result)).toEqual(technologies)
+    expect("budgetDroppedCount" in result).toBe(false)
+  })
+})
+
+// QA-G4-1 (finding-g4-tests): the linear scan that replaced the edge-trim regex in `tokenise`. The trim is not
+// exported, so these tests reach it through the public `nameAppearsInQuote`, which tokenises the quote the same way
+// and is not budgeted.
+describe("edge-punctuation trim in tokenise (SEC-009 part 2, dot runs)", () => {
+  /** The trim as origin/main had it before SEC-009 part 2 (quadratic on a long inner run). */
+  const OLD_EDGE_TRIM = /^[.\-_]+|[.\-_]+$/gu
+  /** origin/main's TOKEN_SPLIT, so the reference tokenises exactly as the product does. */
+  const TOKEN_SPLIT = /[\s,;:()[\]{}!?"'|]+/u
+  const MAX_NGRAM = 12
+
+  it("a 50,000-character inner dot run is tokenised under 100 ms", () => {
+    const quote = `a${".".repeat(50_000)}a`
+    const started = performance.now()
+    expect(nameAppearsInQuote("Nonexistent", quote)).toBe(false)
+    expect(performance.now() - started).toBeLessThan(100)
+  })
+
+  /** Seeded PRNG (mulberry32) so a failure reproduces. */
+  function random(seed: number): () => number {
+    let state = seed >>> 0
+    return () => {
+      state = (state + 0x6d2b79f5) >>> 0
+      let t = state
+      t = Math.imul(t ^ (t >>> 15), t | 1)
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+      return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296
+    }
+  }
+
+  /** The old pipeline's answer: the name, stripped, is a run of at most 12 old-regex tokens. */
+  function referenceAppears(name: string, quote: string): boolean {
+    const strip = (text: string) => text.toLowerCase().replace(/[\s.\-_]/gu, "")
+    const target = strip(name)
+    if (target === "") return false
+    const tokens = quote
+      .toLowerCase()
+      .split(TOKEN_SPLIT)
+      .map((token) => token.replace(OLD_EDGE_TRIM, ""))
+      .filter((token) => token.length > 0)
+    for (let size = 1; size <= Math.min(MAX_NGRAM, tokens.length); size += 1) {
+      for (let start = 0; start + size <= tokens.length; start += 1) {
+        if (strip(tokens.slice(start, start + size).join(" ")) === target) return true
+      }
+    }
+    return false
+  }
+
+  it("matches the old regex trim on 1,000 seeded random quotes of '.', '-', '_' and letters", () => {
+    // x, y and z form no alias or known multi-word name, so masking never applies and the reference stays exact.
+    const next = random(0x5ec009)
+    const pick = <T>(items: readonly T[]) => items[Math.floor(next() * items.length)] as T
+    const token = () => {
+      const length = 1 + Math.floor(next() * 6)
+      const punctuationOnly = next() < 0.3
+      return Array.from({ length }, () => pick(punctuationOnly ? [".", "-", "_"] : [".", "-", "_", "x", "y", "z"])).join("")
+    }
+    let matched = 0
+    for (let run = 0; run < 1000; run += 1) {
+      const raw = Array.from({ length: 1 + Math.floor(next() * 24) }, token)
+      const quote = raw.join(pick([" ", " ", ", "]))
+      const from = Math.floor(next() * raw.length)
+      const name = next() < 0.8 ? raw.slice(from, from + 8 + Math.floor(next() * 10)).join(" ") : token()
+      const expected = referenceAppears(name, quote)
+      expect(nameAppearsInQuote(name, quote), `seed run ${run}: name ${JSON.stringify(name)} in ${JSON.stringify(quote)}`).toBe(expected)
+      if (expected) matched += 1
+    }
+    // Both outcomes are exercised, including names past the 12-token limit once punctuation-only tokens are dropped.
+    expect(matched).toBeGreaterThan(100)
+    expect(matched).toBeLessThan(900)
   })
 })

@@ -41,6 +41,8 @@ export type PostingAssessment = Readonly<{
   technologies: VerifiedTechnology[] | null
   droppedQuoteCount: number
   droppedTechnologyCount: number
+  /** SEC-009 part 2: how many of `droppedTechnologyCount` the per-call comparison budget dropped. */
+  budgetDroppedTechnologyCount: number
   base: BaseDecision
 }>
 
@@ -86,6 +88,7 @@ export function assessPosting(input: AssessmentInput): PostingAssessment {
     technologies: technologies.technologies,
     droppedQuoteCount: verified.droppedQuoteCount,
     droppedTechnologyCount: technologies.droppedCount,
+    budgetDroppedTechnologyCount: technologies.budgetDroppedCount ?? 0,
     base: baseDecision(decision, match),
   }
 }
@@ -116,10 +119,4 @@ export function finishVerdict(assessment: PostingAssessment, criteria: DecisionC
     criteria
   )
   return { status: decided.status, skipReason: decided.skipReason, skipDetail: null, matchVerdict: decided.match }
-}
-
-/** The whole AC 5.1 order in one call, for unit tests. */
-export function decidePosting(input: AssessmentInput, criteria: DecisionCriteria): PostingAssessment & PostingVerdict {
-  const assessment = assessPosting(input)
-  return { ...assessment, ...finishVerdict(assessment, criteria) }
 }

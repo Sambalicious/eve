@@ -1,5 +1,5 @@
 /**
- * The Candidate's Job criteria (EPIC-0004, contract v1.12.0): the minimum core
+ * The Candidate's Job criteria (EPIC-0004, contract v1.13.0): the minimum core
  * Match and the two technology lists Eve applies when it decides a posting.
  */
 export interface JobCriteria {

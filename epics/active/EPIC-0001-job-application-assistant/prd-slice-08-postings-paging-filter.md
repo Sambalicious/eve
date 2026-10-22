@@ -1,6 +1,8 @@
 # EPIC-0001 slice 8 PRD addendum: Job Postings paging, Posting filter, and more role families
 
-Addendum to `prd.r4.md`. It adds acceptance criteria for slice 8 and changes nothing else in r4. Terms follow `CONTEXT.md`. Binding scope: `.runs/slice-08/scope.md` (Candidate answers of 2026-10-21 07:29Z and 07:35Z). AC IDs use the form `8<group>.<position>`, for example `8P.3` is the third criterion under "8P. Paging".
+Addendum to `prd.r4.md`. It adds acceptance criteria for slice 8 and changes nothing else in r4.
+
+Slice 8d revision (run epic-0001-slice-08d): the revision list in `prd-slice-08d-postings-follow-ups.md` ("Revision list for the slice 8 PRD", items 1 to 8) is applied below, marked "(slice 8d)". Every other criterion stands. Terms follow `CONTEXT.md`. Binding scope: `.runs/slice-08/scope.md` (Candidate answers of 2026-10-21 07:29Z and 07:35Z). AC IDs use the form `8<group>.<position>`, for example `8P.3` is the third criterion under "8P. Paging".
 
 Base: `origin/main` 49d8a53 (slices 1 to 7). Field and parameter names marked "proposed" are suggestions. Backend owns the contract and may rename them in `api-contract.md` and `packages/contracts`.
 
@@ -88,7 +90,7 @@ The Candidate described in `prd.r4.md`: one senior frontend engineer and hands-o
   - a posting that leaves the tab or stops matching is not returned by later pages.
 - [ ] 8P.8 Rank numbers on later pages are computed when that page is served. If the ranking changed between loads, rank numbers across loaded pages can repeat or skip a number. The posting rows themselves follow 8P.7. Tests cover a ranked posting arriving before the cursor (numbers on later pages shift up by one, no posting repeats) and a ranked posting leaving the tab (numbers shift down by one, no posting repeats).
 - [ ] 8P.9 A cursor is bound to the tab, family set, and keyword it was issued for. A cursor used with a different tab, family set, or keyword is `400 bad_request`. `limit` may change between pages.
-- [ ] 8P.10 A cursor the server did not issue is `400 bad_request`: a random string, a truncated or hand-edited cursor (one character changed), an empty `cursor=`, or a cursor over 1,024 characters. It never causes a `500`, never returns postings in another order, and never returns postings from another tab. How the server makes cursors tamper-evident is a Backend decision.
+- [ ] 8P.10 A cursor the server did not issue is `400 bad_request`: a random string, a truncated or hand-edited cursor (one character changed), an empty `cursor=`, or a cursor over 1,024 characters. It never causes a `500`, never returns postings in another order, and never returns postings from another tab. How the server makes cursors tamper-evident is a Backend decision. (slice 8d) This includes a cursor with a valid MAC whose timestamp lies outside year 0001 to 9999 (8d.7).
 - [ ] 8P.11 `waitingToBeCheckedCount` is on every page, counts every posting with status `waiting_to_be_checked`, and ignores the tab, the Posting filter, and the cursor.
 - [ ] 8P.12 Unknown query parameters are still `400 bad_request`, as today (`jobPostingsQuerySchema` is strict). `tab` keeps its values `ranked`, `skipped`, `all` and its default `all`.
 - [ ] 8P.13 Every other field of `JobPostingSummary` is unchanged, apart from the three new `roleFamily` values in 8R.1.
@@ -98,7 +100,7 @@ The Candidate described in `prd.r4.md`: one senior frontend engineer and hands-o
 - [ ] 8F.1 The endpoint accepts a family filter (proposed: `families`, comma-separated role family keys, for example `families=backend,mobile`). A posting matches if its role family is any of the listed families. With no family filter, family does not narrow the list.
 - [ ] 8F.2 An unknown family key, a key in the wrong case, or a list with an empty item (`families=backend,`) is `400 bad_request`. A repeated key (`backend,backend`) is accepted and counts once. An empty value (`families=`) means no family filter.
 - [ ] 8F.3 A posting with no role family (null `roleFamily`: still checking, waiting, failed evaluation, or skipped by a pre-filter) never matches a family filter. It still appears when no family filter is set.
-- [ ] 8F.4 The endpoint accepts a title keyword (proposed: `keyword`). The server trims leading and trailing whitespace. An empty or whitespace-only keyword means no keyword. A keyword longer than 100 characters after trimming is `400 bad_request`. Exactly 100 characters is accepted.
+- [ ] 8F.4 The endpoint accepts a title keyword (proposed: `keyword`). The server trims leading and trailing whitespace. An empty or whitespace-only keyword means no keyword. A keyword longer than 100 characters after trimming is `400 bad_request`. Exactly 100 characters is accepted. (slice 8d) A keyword that is empty after `foldForKeywords` (only zero-width, format or combining characters) is no keyword (8d.13).
 - [ ] 8F.5 Keyword matching is a substring match on the title only, never the company or the description. It ignores case and accents, and treats runs of whitespace as one space. Examples that must hold:
   - `react` matches "Senior React Engineer" and "REACT NATIVE DEVELOPER";
   - `developpeur` and `Développeur` both match "Développeur Frontend Senior";
@@ -168,6 +170,8 @@ The Candidate described in `prd.r4.md`: one senior frontend engineer and hands-o
   | Data Engineer | `other` | no family word |
 
   The rows that land in steps 1 to 5 were checked against today's regexes in `apps/api/src/discovery/rules/ranking.ts` with empty duties.
+
+  (slice 8d) The table describes the classifier. Since slice 8d, the 'Head of Infrastructure' row and every RF title also reach the classifier through discovery (8d.4).
 - [ ] 8R.7 Display labels (Candidate-facing, used in the family filter, the posting list, and the posting detail page):
 
   | Key | Label |
@@ -197,7 +201,7 @@ The Candidate described in `prd.r4.md`: one senior frontend engineer and hands-o
 
 - [ ] 8S.1 A title containing any of these phrases (after folding) is skipped with `not_software_role`, even though it contains "engineer": "sales engineer", "sales engineering", "pre-sales engineer", "presales engineer", "pre sales engineer", "support engineer", "support engineering", "customer success engineer", "customer engineer", "solutions engineer", "solution engineer", "solutions engineering", "field engineer", "field application engineer", "field applications engineer".
 - [ ] 8S.2 "hr" and "human resources" match as whole words, not only "hr" followed by a space. A title containing either is skipped unless it also contains "engineer" or "developer" as a whole word. "Engineering" as a department name does not save it.
-- [ ] 8S.3 Every other pre-filter behaviour is unchanged: the software-word check, the existing non-software words, and "unknown titles pass".
+- [ ] 8S.3 (slice 8d, replaces the slice 8 text) Every other pre-filter behaviour is unchanged (the software-word check, the existing non-software words, and "unknown titles pass"), except the software-word additions and the business-development skip list in slice 8d (8d.1, 8d.2).
 - [ ] 8S.4 These titles must give the result shown (a test table):
 
   | Title | Result |
@@ -228,8 +232,45 @@ The Candidate described in `prd.r4.md`: one senior frontend engineer and hands-o
   | Solutions Architect | passes |
   | Senior Frontend Engineer | passes |
 
+  (slice 8d) Rows added from 8d.4, pre-filter column only:
+
+  | Title | Result |
+  |---|---|
+  | Head of Infrastructure | passes |
+  | Site Reliability Specialist | passes |
+  | Infrastructure Specialist | passes |
+  | Cloud Infrastructure Specialist | passes |
+  | DÉVELOPPEUR MOBILE | passes |
+  | Développeuse React | passes |
+  | Développeur·euse Full Stack | passes |
+  | Ingénieure développement logiciel | passes |
+  | Desarrollador Frontend Senior | passes |
+  | Desarrolladora Backend | passes |
+  | Ingeniero de Software Senior | passes |
+  | Desenvolvedora Mobile | passes |
+  | Engenheira de Software | passes |
+  | Softwareentwickler (m/w/d) | passes |
+  | Frontend-Entwickler | passes |
+  | Anwendungsentwickler (m/w/d) | passes |
+  | Programmierer | passes |
+  | Développeur commercial | skipped |
+  | Développeuse commerciale | skipped |
+  | Développeur d'affaires | skipped |
+  | Ingénieur développement commercial | skipped |
+  | Desarrollador de Negocios | skipped |
+  | Desarrolladora de ventas | skipped |
+  | Desenvolvedor de Negócios | skipped |
+  | Développeur marketing | skipped |
+  | Head of Infrastructure Sales | skipped |
+  | Infrastructure Project Manager | skipped |
+  | IT Infrastructure Manager | skipped |
+  | Data Center Technician | skipped |
+  | Ingénieur civil | skipped |
+  | Produktentwickler | skipped |
+  | Sales Engineer | skipped |
+
 - [ ] 8S.5 The new rules apply only to postings stored after the change, from discovery and from pasted links. Stored postings keep their status and skip reason. A stored ranked "Sales Engineer" stays ranked.
-- [ ] 8S.6 A posting skipped by these rules shows on the Skipped and excluded tab with the existing `not_software_role` reason, makes no AI call, and has a null role family.
+- [ ] 8S.6 A posting skipped by these rules shows on the Skipped and excluded tab with the existing `not_software_role` reason, makes no AI call, and has a null role family. (slice 8d) The same holds for the slice 8d business-development list (8d.2).
 
 **8W. Web: Job Postings page**
 
@@ -270,14 +311,14 @@ The Candidate's binding decisions are in the scope file. These are product decis
 - D8-10 Labels as in 8R.7. "Senior frontend" keeps its current label even for plain "Frontend Engineer" titles, because the key rename is EPIC-0002's.
 - D8-11 React Native stays `senior_frontend`. Today's frontend rule matches "react" and puts React Native titles in the first tier. Moving them to `mobile` would drop them to the last tier and change which postings get the five daily slots. The scope says new families change labels only and rule out ranking changes to existing families, so the first five classifier steps keep precedence over every new family. The same reasoning keeps "Backend Engineer (React, Node)" in `senior_frontend`. EPIC-0002 per-Candidate tiers are the place to revisit it (Future backlog).
 - D8-12 Reclassification touches only rows stored as `other`. Given D8-11, this is exactly the set the new rules can change, and it makes the rank guarantee in 8M.5 hold by construction.
-- D8-13 Pre-filter list as in 8S.1. Sales, pre-sales, support, customer success, and customer engineer titles are customer-facing roles that do not write product code for a living. "Solutions Engineer" is skipped: at SaaS employers it is a pre-sales role (demos, proofs of concept, integration help for prospects), not a senior frontend or fullstack role. "Field Engineer" and "Field Applications Engineer" are skipped: they mean on-site hardware, installation, or pre-sales support. "Forward Deployed Engineer" and "Implementation Engineer" pass, because they often write production code and the Match check will skip weak ones. A wrong skip still shows the posting on the Skipped tab with its reason. A wrong pass costs one AI evaluation. That asymmetry is why the list stays short.
+- D8-13 Pre-filter list as in 8S.1. Sales, pre-sales, support, customer success, and customer engineer titles are customer-facing roles that do not write product code for a living. "Solutions Engineer" is skipped: at SaaS employers it is a pre-sales role (demos, proofs of concept, integration help for prospects), not a senior frontend or fullstack role. "Field Engineer" and "Field Applications Engineer" are skipped: they mean on-site hardware, installation, or pre-sales support. "Forward Deployed Engineer" and "Implementation Engineer" pass, because they often write production code and the Match check will skip weak ones. A wrong skip still shows the posting on the Skipped tab with its reason. A wrong pass costs one AI evaluation. That asymmetry is why the list stays short. (slice 8d) Slice 8d lets infrastructure and reliability specialist titles and French, Spanish, Portuguese and German developer titles through, and skips business-development titles in those languages (D8d-1, D8d-2).
 - D8-14 "hr" and "human resources" match as whole words. A title with either is skipped unless it contains "engineer" or "developer" as a whole word, so "HR Business Partner, Engineering" is skipped and "Software Engineer, HR Tech" passes. The old rule exempted any title containing "engineering" and required a space after "hr", so "Head of HR, Engineering" passed.
 - D8-15 Pre-filter changes apply to newly stored postings only, as the scope says.
 - D8-16 Tab, families, and keyword are in the URL; loaded pages are not. Changing the tab keeps the filter. Nothing is saved per Candidate.
 - D8-17 While a filter is active, the "no postings match these filters" state wins over the first-run and "Nothing eligible" states. The Candidate's view is filtered, so a message about the whole database would mislead. Clearing the filter shows whichever state applies.
 - D8-18 The search debounce is 300 ms.
 - D8-19 The API default tab stays `all`; the web default tab stays Ranked. Both are today's behaviour.
-- Assumption: the installation holds at most tens of thousands of postings, so computing global rank over all ranked rows per request stays fast enough. Backend states the cost in the contract and may cache or store rank if a test shows otherwise.
+- Assumption: the installation holds at most tens of thousands of postings, so computing global rank over all ranked rows per request stays fast enough. Backend states the cost in the contract. (slice 8d) Since slice 8d the api's statement timeout is 5 s (8d.9); a stored rank is backlog.
 - Assumption: a ranked posting's sort key (family tier, Match coverage, origin, `discoveredAt`, id) does not change after evaluation, because postings are never re-evaluated. Reclassification keeps tiers. So on the Ranked tab, rows change between loads only by arriving or leaving.
 
 ### Proposed CONTEXT.md changes

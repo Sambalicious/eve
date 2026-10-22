@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto"
 
-import type { INestApplication } from "@nestjs/common"
+import { type INestApplication, Logger } from "@nestjs/common"
 import { JOB_CRITERIA_PATH, jobPostingDetailSchema, pasteJobLinkResponseSchema } from "@eve/contracts"
 import { sql } from "kysely"
 import { HttpResponse, http } from "msw"
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { DiscoveryRepository } from "../src/discovery/discovery.repository.js"
 import { DiscoveryService } from "../src/discovery/discovery.service.js"
 import { PostingEvaluator } from "../src/discovery/posting-evaluator.js"
 import { Browser } from "./support/browser.js"
@@ -324,6 +325,47 @@ describe("criteria saved while an evaluation is in flight (AC 5.10)", () => {
     expect(anthropic.requests).toHaveLength(1)
   })
 
+  it("a lock held past the verdict lock_timeout is retried once, then the verdict uses the committed save (CR-04)", async () => {
+    await database.db.updateTable("job_criteria").set({ version: 4 }).execute()
+    const id = await stored(postingText(10))
+    anthropic.replyWithObject(extraction(7, 10))
+    let commit!: () => void
+    const locked = new Promise<void>((resolve) => {
+      void database.db.transaction().execute(async (trx) => {
+        await trx.selectFrom("job_criteria").selectAll().forUpdate().execute()
+        await trx.updateTable("job_criteria").set({ min_core_match_percent: 80, version: sql<number>`version + 1` }).execute()
+        resolve()
+        await new Promise<void>((done) => (commit = done))
+      })
+    })
+    await locked
+    const repository = app.get(DiscoveryRepository) as unknown as { recordEvaluationOnce: (...args: unknown[]) => Promise<unknown> }
+    const outcomes: string[] = []
+    const original = repository.recordEvaluationOnce.bind(repository)
+    const spy = vi.spyOn(repository, "recordEvaluationOnce").mockImplementation((...args: unknown[]) =>
+      original(...args).then(
+        (value) => (outcomes.push("ok"), value),
+        (error: { code?: string }) => {
+          outcomes.push(error.code ?? "error")
+          throw error
+        }
+      )
+    )
+    try {
+      const run = evaluator().evaluate(id)
+      // The first verdict transaction times out after the 5 s lock_timeout (55P03); release while the retry waits.
+      await vi.waitFor(() => expect(outcomes).toEqual(["55P03"]), { timeout: 15_000, interval: 100 })
+      commit()
+      expect(await run).toBe("evaluated")
+      expect(outcomes).toEqual(["55P03", "ok"])
+    } finally {
+      commit()
+      spy.mockRestore()
+    }
+    expect(await result(id)).toMatchObject({ status: "skipped", skip_reason: "weak_core_match", match: { criteria_version: 5, threshold: "0.800" } })
+    expect(anthropic.requests).toHaveLength(1)
+  }, 40_000)
+
   it("a save of 70 during an evaluation started at 80 ranks the posting", async () => {
     await criteria({ minCoreMatchPercent: 80 })
     const id = await withHeldEvaluation(postingText(10), extraction(7, 10), () => criteria({ minCoreMatchPercent: 70 }))
@@ -426,6 +468,44 @@ describe("technology extraction through the single model call (AC 4.1 to 4.9)", 
       expect(row).toMatchObject({ status: "skipped", skip_reason: "technology_mismatch", match: { covered_count: 8, total_count: 10 } })
     }
   )
+
+  // SEC-009 part 2 (AC 4.9, AC 4.12 proposal): the per-call comparison budget drops the rest and the evaluation succeeds.
+  it("40 spaced repetitive quotes spend the comparison budget: evaluation succeeds, the drop count is logged, the posting text is not", async () => {
+    await criteria({ frameworks: ["React"] })
+    const marker = "PostingMarkerG4zq"
+    const text = postingText(10, `${marker} We use React. ${"a ".repeat(14_000)}`)
+    const spaced = "a ".repeat(300).slice(0, 600)
+    const items = [{ name: "React", quote: "We use React." }, ...Array.from({ length: 40 }, () => ({ name: "Nonexistent", quote: spaced }))]
+    const log = vi.spyOn(Logger.prototype, "log")
+    try {
+      const started = performance.now()
+      const id = await evaluate(text, extraction(8, 10, items))
+      expect(performance.now() - started).toBeLessThan(5_000)
+      const row = await result(id)
+      expect(row.technologies).toEqual([{ name: "React", quote: "We use React." }])
+      expect(row).toMatchObject({ status: "ranked", match: { covered_count: 8, total_count: 10 } })
+      const lines = log.mock.calls.map(([message]) => String(message))
+      const evaluated = lines.map((line) => (line.startsWith("{") ? (JSON.parse(line) as Record<string, unknown>) : null)).find((entry) => entry?.event === "posting.evaluated" && entry.postingId === id)
+      expect(evaluated).toMatchObject({ technologies: 1, technologyItemsDropped: 40 })
+      expect(evaluated?.technologyItemsDroppedByBudget).toBeGreaterThan(0)
+      expect(lines.join("\n")).not.toContain(marker)
+      expect(lines.join("\n")).not.toContain(spaced.slice(0, 40))
+    } finally {
+      log.mockRestore()
+    }
+  })
+
+  it("an ordinary evaluation logs zero budget drops", async () => {
+    const log = vi.spyOn(Logger.prototype, "log")
+    try {
+      const text = postingText(10, "We use React.")
+      const id = await evaluate(text, extraction(8, 10, [{ name: "React", quote: "We use React." }]))
+      const evaluated = log.mock.calls.map(([message]) => String(message)).filter((line) => line.startsWith("{")).map((line) => JSON.parse(line) as Record<string, unknown>).find((entry) => entry.event === "posting.evaluated" && entry.postingId === id)
+      expect(evaluated).toMatchObject({ technologies: 1, technologyItemsDropped: 0, technologyItemsDroppedByBudget: 0 })
+    } finally {
+      log.mockRestore()
+    }
+  })
 
   it("a matching technology past the 40th passing item is discarded and the posting skips", async () => {
     await criteria({ frameworks: ["Elixir"] })

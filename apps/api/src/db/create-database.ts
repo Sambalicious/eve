@@ -7,6 +7,29 @@ import type { Database } from "./schema.js"
 const logger = new Logger("DatabasePool")
 
 /**
+ * Slice 8d (8d.9, 8d.10, D8d-4, SEC-803): `statement_timeout` is a per-process
+ * connection setting, sent in each connection's startup packet, not a role
+ * setting and not a migration. The api and the worker share one runtime role
+ * but need different bounds:
+ * - api 5 s: the slowest measured list query is about 50 ms at 60,000 postings;
+ *   5 s still bounds a stuck request.
+ * - worker 60 s: discovery stores, evaluation and submission run single-row or
+ *   small statements well under a second at the Candidate's volume. The one
+ *   statement that legitimately waits longer, the browser lease wait in
+ *   BrowserMutex, lifts the timeout for that wait only.
+ * - migrate (owner) and role provisioning (admin): none, so a long migration or
+ *   backfill is never cut off. They call `createDatabase` without options.
+ * pg-boss's own pools keep pg-boss's defaults.
+ */
+export const API_STATEMENT_TIMEOUT_MS = 5_000
+export const WORKER_STATEMENT_TIMEOUT_MS = 60_000
+
+export type DatabaseOptions = Readonly<{
+  /** Milliseconds; omitted means Postgres's default (0, no timeout). */
+  statementTimeoutMs?: number
+}>
+
+/**
  * A Kysely instance over a pg pool. The server can end any pooled connection at
  * any time (restart, failover, admin terminate: FATAL 57P01), and pg reports it
  * as an `error` event. An EventEmitter `error` with no listener is thrown as an
@@ -18,8 +41,12 @@ const logger = new Logger("DatabasePool")
  *   client on release.
  * Both log the code only, never the message.
  */
-export function createDatabase(connectionString: string): Kysely<Database> {
-  const pool = new pg.Pool({ connectionString, max: 10 })
+export function createDatabase(connectionString: string, options: DatabaseOptions = {}): Kysely<Database> {
+  const pool = new pg.Pool({
+    connectionString,
+    max: 10,
+    ...(options.statementTimeoutMs === undefined ? {} : { statement_timeout: options.statementTimeoutMs }),
+  })
   pool.on("error", (error: Error & { code?: string }) => {
     logger.warn(`Idle database connection closed: ${error.code ?? error.name}`)
   })

@@ -51,8 +51,16 @@ A rule the Job Posting does not address. Unverified rules do not block an applic
 _Avoid_: Unknown, maybe
 
 **Match**:
-How well the Career Profile covers the core responsibilities of a Job Posting, separate from Eligibility. A strong core Match has at least 70% of core responsibilities backed by a Career Profile fact and no unmet mandatory requirement.
+How well the Career Profile covers the core responsibilities of a Job Posting, separate from Eligibility. A strong core Match has at least the Candidate's minimum core Match (default 70%) of core responsibilities backed by a Career Profile fact and no unmet mandatory requirement.
 _Avoid_: Score, fit
+
+**Job criteria**:
+The Candidate's minimum core Match and framework and technology lists that decide which eligible Job Postings are ranked.
+_Avoid_: Filters
+
+**Technology**:
+A framework, language, platform, or tool named in a Job Posting and verified by quote.
+_Avoid_: Skill (when you mean the posting's stack)
 
 **Role Preference**:
 The ranking order of role families: senior frontend and hands-on technical lead first, then fullstack and product engineering, then backend, mobile, DevOps and platform, people management, and other.
@@ -126,7 +134,7 @@ _Avoid_: Orphan email
 - Backend, mobile, and DevOps and platform roles rank last with people management and other. The Posting filter never changes rank.
 - Team lead means hands-on technical lead, not people management.
 - Emphasize building projects from scratch to production, accelerating team delivery, and mentoring developers.
-- Apply on a strong core Match: at least 70% of core responsibilities backed by a Career Profile fact, and no unmet mandatory requirement. Missing nice-to-have skills is acceptable. The threshold is tuned during the Activation Gate sample review.
+- Apply on a strong core Match: at least the minimum core Match of core responsibilities backed by a Career Profile fact, and no unmet mandatory requirement. Missing nice-to-have skills is acceptable. The Candidate sets the minimum core Match in Settings at any time. The default is 70%.
 
 ### Eligibility
 
