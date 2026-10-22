@@ -780,6 +780,26 @@ describe("SEC-003: a criteria save and creating an Application (AC 5.8)", () => 
     expect(await applications(postingId)).toEqual([])
   }, 40_000)
 
+  describe("insertOnce copies only a ranked posting (QA-G6-2)", () => {
+    const insertOnce = (postingId: string) =>
+      database.db.transaction().execute((trx) => app.get(DocumentsRepository).insertOnce(trx, postingId, clock.now()))
+
+    it("a skipped posting with no Application gives undefined and inserts no row", async () => {
+      const postingId = await seed({ status: "skipped", skipReason: "weak_core_match", covered: 3 })
+      expect(await insertOnce(postingId)).toBeUndefined()
+      expect(await applications(postingId)).toEqual([])
+    })
+
+    it("a skipped posting that already has an Application gives that Application with created: false", async () => {
+      const postingId = await seed({ covered: 7 })
+      const first = await insertOnce(postingId)
+      expect(first).toMatchObject({ created: true })
+      await database.db.updateTable("job_posting").set({ status: "skipped", skip_reason: "weak_core_match" }).where("id", "=", postingId).execute()
+      expect(await insertOnce(postingId)).toEqual({ id: first!.id, created: false })
+      expect(await applications(postingId)).toEqual([{ id: first!.id }])
+    })
+  })
+
   it("interleaved real saves and creates never deadlock and never create on a posting the save already skipped", async () => {
     for (let round = 0; round < 10; round += 1) {
       await database.db.deleteFrom("application").execute()
