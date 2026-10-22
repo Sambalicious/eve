@@ -1,0 +1,163 @@
+import { normaliseTechnologyName } from "@eve/contracts"
+import { describe, expect, it } from "vitest"
+
+import { nameAppearsInQuote } from "../discovery/technology-extraction.js"
+import type { RawEntry } from "./alert-feed-parser.js"
+import { MAX_ENTRIES } from "./alert-feed-parser.js"
+import { type MatchCriteria, matchTechnologies, toStackPosts } from "./stack-post-builder.js"
+
+/**
+ * CR-E5-02 (architecture.r1.md item 1). The indexed matcher must find exactly
+ * what the per-criterion rule finds, and convert the worst case (100 entries,
+ * 300 + 1,000 characters, 40 criteria) within the 1 s budget after a warm-up.
+ */
+
+/** The pre-r1 rule: one `nameAppearsInQuote` call per criteria entry. The reference the indexed matcher must equal. */
+function perCriterionMatch(criteria: MatchCriteria, title: string, snippet: string): string[] {
+  const text = `${title} \n ${snippet}`
+  const seen = new Set<string>()
+  const matched: string[] = []
+  for (const entry of [...criteria.frameworks, ...criteria.technologies]) {
+    const key = normaliseTechnologyName(entry)
+    if (key === "" || seen.has(key)) continue
+    if (nameAppearsInQuote(entry, text)) {
+      seen.add(key)
+      matched.push(entry)
+    }
+  }
+  return matched
+}
+
+const NOW = new Date("2026-10-21T13:00:00Z")
+
+/** Gherkin stack-post-ingestion.feature r3 "The faster matcher finds exactly what the per-criterion rule finds". */
+const GHERKIN_ROWS: ReadonlyArray<[string[], string[], string, string, string[]]> = [
+  [["React", "React Native"], ["TypeScript"], "Building with React Native", "nothing else", ["React Native"]],
+  [["React", "React Native"], ["TypeScript"], "React and React Native", "in TypeScript", ["React", "React Native", "TypeScript"]],
+  [["React"], ["Redux"], "Our React/Redux stack", "nothing else", ["React", "Redux"]],
+  [["Preact"], ["Java"], "Preact on a JavaScript site", "nothing else", ["Preact"]],
+  [["React"], ["TypeScript"], "REACT react React", "typescript TS", ["React", "TypeScript"]],
+  [["Next.js"], ["Node.js"], "NextJS with nodejs", "nothing else", ["Next.js", "Node.js"]],
+]
+
+const MIXED_CRITERIA: MatchCriteria = {
+  frameworks: ["React", "React Native", "Next.js", "Vue", "Preact", "Spring Boot", "nextjs", "Google Cloud Platform", "Ruby on Rails", "Express"],
+  technologies: ["TypeScript", "Java", "JavaScript", "Go", "C#", "C++", "C", ".NET", "Node.js", "CI/CD", "PostgreSQL", "k8s", "AWS", "Redux", "GraphQL", "Amazon Web Services"],
+}
+
+const TEXTS: ReadonlyArray<[string, string]> = [
+  ["Shipping with React", "and TypeScript at scale"],
+  ["ReactJS tips", "nothing else"],
+  ["Notes on JavaScript", "modern tooling"],
+  ["Java and Spring in 2026", "nothing else"],
+  ["React Native vs React", "rn and reactnative"],
+  ["Our React/Redux/GraphQL stack", "with gql"],
+  ["C# and C++ but not C", ".NET 8 and dotnet; C-level"],
+  ["CI/CD with k8s", "kubernetes, Postgres and postgres-sql"],
+  ["Google Cloud Platform migration", "google cloud, GCP, Amazon Web Services and AWS"],
+  ["Go, golang, good, going", "Gopher"],
+  ["Ruby on Rails is not Rails", "ruby rails"],
+  ["express.js", "Express Express ExpressJS"],
+  ["(React)", "[Next.js], {Vue}! 'Preact'? \"Spring Boot\"|"],
+  ["", ""],
+  ["React Native React Native", "React"],
+  ["Native React", "React-Native and react_native"],
+  ["Ｒｅａｃｔ full width", "ＴｙｐｅＳｃｒｉｐｔ"],
+  ["...React...", "--TypeScript--"],
+  ["React/", "/TypeScript and a/b/c"],
+  ["Spring", "Boot"],
+]
+
+describe("indexed matcher equals the per-criterion rule (CR-E5-02)", () => {
+  it.each(GHERKIN_ROWS)("frameworks %j, technologies %j, %j / %j -> %j", (frameworks, technologies, title, snippet, matched) => {
+    const criteria = { frameworks, technologies }
+    expect(matchTechnologies(criteria, title, snippet)).toEqual(matched)
+    expect(perCriterionMatch(criteria, title, snippet)).toEqual(matched)
+  })
+
+  it.each(TEXTS)("mixed criteria on %j / %j", (title, snippet) => {
+    expect(matchTechnologies(MIXED_CRITERIA, title, snippet)).toEqual(perCriterionMatch(MIXED_CRITERIA, title, snippet))
+  })
+
+  it("agrees on a generated table of 2,000 random texts over the criteria vocabulary", () => {
+    const vocabulary = [
+      ...MIXED_CRITERIA.frameworks,
+      ...MIXED_CRITERIA.technologies,
+      "reactjs", "rn", "ts", "js", "golang", "postgres", "gql", "Native", "Platform", "Cloud", "Google", "Rails", "on",
+      "and", "with", "/", "React/Redux", "C#/C++", "Javascript", "javascripts", "Reaction", "the", ",", "(", ")", ".",
+    ]
+    let seed = 42
+    const random = (n: number): number => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648
+      return seed % n
+    }
+    for (let sample = 0; sample < 2_000; sample += 1) {
+      const words = Array.from({ length: 1 + random(14) }, () => vocabulary[random(vocabulary.length)]!)
+      const joiner = [" ", "/", ", ", "-"][random(4)]!
+      const title = words.slice(0, random(words.length + 1)).join(joiner)
+      const snippet = words.slice(title.length > 0 ? 0 : 1).join(" ")
+      const pick = (list: readonly string[]) => list.filter(() => random(3) === 0)
+      const criteria = { frameworks: pick(MIXED_CRITERIA.frameworks), technologies: pick(MIXED_CRITERIA.technologies) }
+      expect(matchTechnologies(criteria, title, snippet), `${title} / ${snippet}`).toEqual(perCriterionMatch(criteria, title, snippet))
+    }
+  })
+})
+
+/** 20 Frameworks and 20 Technologies, up to 40 characters each, including multi-word names. */
+const BUDGET_CRITERIA: MatchCriteria = {
+  frameworks: [
+    "React", "React Native", "Next.js", "Vue", "Nuxt", "Angular", "Svelte", "SvelteKit", "Remix", "Astro",
+    "Spring Boot", "Ruby on Rails", "Django REST Framework", "Laravel", "Express", "NestJS", "FastAPI", "Flask",
+    "Google Cloud Platform", "A framework name that is forty chars long",
+  ],
+  technologies: [
+    "TypeScript", "JavaScript", "Java", "Go", "C#", "C++", ".NET", "Node.js", "CI/CD", "PostgreSQL",
+    "Kubernetes", "AWS", "Redux", "GraphQL", "Amazon Web Services", "Terraform", "Docker", "Rust", "Kotlin",
+    "A technology name that is forty chars lo",
+  ],
+}
+
+const FILLER = ["the", "team", "shipped", "a", "new", "feature", "using", "with", "and", "for", "our", "platform", "in", "production"]
+const NAMES = [...BUDGET_CRITERIA.frameworks, ...BUDGET_CRITERIA.technologies, "reactjs", "golang", "k8s", "React/Redux"]
+
+function mixedText(length: number, offset: number): string {
+  const words: string[] = []
+  let size = 0
+  for (let index = 0; size <= length; index += 1) {
+    const word = index % 4 === 0 ? NAMES[(index + offset) % NAMES.length]! : FILLER[(index + offset) % FILLER.length]!
+    words.push(word)
+    size += word.length + 1
+  }
+  return words.join(" ").slice(0, length)
+}
+
+function budgetEntries(): RawEntry[] {
+  return Array.from({ length: MAX_ENTRIES }, (_, index) => ({
+    title: mixedText(300, index),
+    titleIsHtml: false,
+    link: `https://www.linkedin.com/posts/fixture_${index + 1}`,
+    published: null,
+    updated: null,
+    snippet: mixedText(1_000, index * 7),
+    snippetIsHtml: false,
+  }))
+}
+
+describe("matching cost (CR-E5-02)", () => {
+  const COST_BUDGET_MS = 1_000
+
+  it(`converts ${MAX_ENTRIES} entries of 300 + 1,000 characters against 40 criteria within ${COST_BUDGET_MS} ms after a warm-up`, () => {
+    const entries = budgetEntries()
+    expect(entries.every((entry) => entry.title.length === 300 && entry.snippet.length === 1_000)).toBe(true)
+    toStackPosts(entries, BUDGET_CRITERIA, NOW)
+    const start = performance.now()
+    const posts = toStackPosts(entries, BUDGET_CRITERIA, NOW)
+    const elapsed = performance.now() - start
+    expect(posts).toHaveLength(MAX_ENTRIES)
+    console.info(`CR-E5-02 timed conversion: ${elapsed.toFixed(1)} ms`)
+    expect(elapsed).toBeLessThan(COST_BUDGET_MS)
+    for (const [index, post] of posts.entries()) {
+      expect(post.matchedTechnologies).toEqual(perCriterionMatch(BUDGET_CRITERIA, entries[index]!.title, entries[index]!.snippet))
+    }
+  })
+})

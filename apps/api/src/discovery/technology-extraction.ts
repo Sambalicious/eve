@@ -177,6 +177,54 @@ export function nameAppearsInQuote(name: string, quote: string): boolean {
   return nameInTokens(name, { left: [], core: tokenise(normaliseForQuote(quote)), right: [] })
 }
 
+/**
+ * Names indexed by canonical form, in the order given; the first name wins for
+ * a repeated form and a name with an empty form is left out. Build it once per
+ * run and reuse it for every text (CR-E5-02).
+ */
+export type TechnologyIndex = Readonly<{ entries: ReadonlyArray<Readonly<{ name: string; canonical: string }>>; canonicals: ReadonlySet<string> }>
+
+export function buildTechnologyIndex(names: readonly string[]): TechnologyIndex {
+  const entries: { name: string; canonical: string }[] = []
+  const canonicals = new Set<string>()
+  for (const name of names) {
+    const canonical = normaliseTechnologyName(name)
+    if (canonical === "" || canonicals.has(canonical)) continue
+    canonicals.add(canonical)
+    entries.push({ name, canonical })
+  }
+  return { entries, canonicals }
+}
+
+/**
+ * The indexed names that appear in `text`, in index order. Same rule as
+ * calling `nameAppearsInQuote` once per name, but the text is tokenised and
+ * its known spans computed once, and each token run is looked up in the index
+ * (CR-E5-02: the per-name loop cost names x text with a large constant).
+ */
+export function namesAppearingInText(index: TechnologyIndex, text: string): string[] {
+  if (index.entries.length === 0) return []
+  const tokens = tokenise(normaliseForQuote(text))
+  const found = new Set<string>()
+  for (const token of tokens) {
+    if (!token.includes("/")) continue
+    for (const part of token.split("/")) {
+      const canonical = normaliseTechnologyName(part)
+      if (index.canonicals.has(canonical)) found.add(canonical)
+    }
+  }
+  const known = knownSpans(tokens)
+  for (let start = 0; start < tokens.length; start += 1) {
+    for (let size = 1; size <= MAX_NGRAM && start + size <= tokens.length; size += 1) {
+      const canonical = normaliseTechnologyName(tokens.slice(start, start + size).join(" "))
+      if (found.has(canonical) || !index.canonicals.has(canonical)) continue
+      const insideLongerName = known.some((outer) => outer.start <= start && start + size <= outer.end && outer.end - outer.start > size && outer.canonical !== canonical)
+      if (!insideLongerName) found.add(canonical)
+    }
+  }
+  return index.entries.filter((entry) => found.has(entry.canonical)).map((entry) => entry.name)
+}
+
 /** The name must be a whole run of `core` tokens; `left` and `right` only feed the known-name masking. */
 function nameInTokens(name: string, span: AnchoredSpan): boolean {
   const target = normaliseTechnologyName(name)
