@@ -625,3 +625,56 @@ None. The contract (`api-contract.r1.md`) gives everything B2 needs: `totalCount
 - Precedence on Ranked: load error, rows, filter-empty, criteria empty state, built empty state. Tested at each step.
 - D4: "Technologies not checked" uses `CircleQuestionMark` on the row and the detail page. The detail page reuses the row's badge component.
 - 6 new tests cover the r7 scenarios, the precedence and paged rows. Web tests 1051/1051, typecheck clean, lint clean.
+
+## r3b changes (run 3, repair wave 1)
+
+Fixes `design-review.r2.md` BLOCKER[frontend-engineer] `finding-r3-empty-flash` (`.runs/epic-0004/reports/finding-r3-empty-flash.md`). This supersedes the r3 merge-review row "Criteria empty state (step 4)", which only stopped a criteria-state flash and still let the built "Nothing eligible right now" show during a placeholder load.
+
+### Cause
+
+During a placeholder load (`isPlaceholderData`), `isFilterEmpty` was false (it required `!isPlaceholder`) and the criteria branch was false (the new filter, or `criteriaEmptyState` on the old page), so an empty previous page fell through to the built `EmptyState`. `isFirstRun` was also false while the first-run check was pending, so a first visit to an empty Ranked tab showed "Nothing eligible right now" before "No Job Postings yet".
+
+### Fix
+
+- `pages/postings/model/use-postings-view.ts`: new pure `settledContent()` applies design-spec r2 B2 to a **settled** page and returns `"list" | "filterEmpty" | "criteriaEmpty" | "firstRun" | "rankedEmpty"`, or `undefined` while the view is unsettled (placeholder load, or the first-run check pending). The hook keeps the last settled value and exposes `content` (rows win as soon as they exist; nothing settled yet shows the skeleton) and `isStale`.
+- `pages/postings/ui/postings-page.tsx`: renders from `view.content`. The empty-state slot gets the same `opacity-60 delay-150` dimming as the rows while `isStale`. The filter bar's "Clear filters" still hides while `FilterEmpty` shows, including a stale one, so only one "Clear filters" is ever on screen.
+- Precedence is unchanged for settled views: load error, filter-empty, rows, criteria empty state (Ranked, no selection), built empty state.
+
+### Tests (written first, red before the fix)
+
+P = `apps/web/src/app/__tests__/job-criteria-postings.test.tsx`, describe "the last settled empty state stays while a view loads". The MSW list handler holds every request until the test releases it. A `MutationObserver` records whether "Nothing eligible right now" (and, where wrong, "No Job Postings yet") was ever in the DOM, so a one-frame flash also fails.
+
+| Path | Test | Red before the fix |
+|---|---|---|
+| Ranked, type a filter | criteria empty state stays dimmed, then filter-empty | no dimmed criteria state (built empty state showed) |
+| Ranked, Clear filters | filter-empty stays dimmed, then criteria empty state; one Clear filters | same |
+| Ranked, Clear filters, no postings | filter-empty dimmed, then first-run; never Nothing eligible | same |
+| Ranked, Clear filters, no criteria cause | filter-empty dimmed; Nothing eligible only after the page arrives | same |
+| Skipped, Clear filters | filter-empty dimmed, then rows | same |
+| All, type a filter on an empty tab | first-run dimmed, then filter-empty | first-run not dimmed |
+| Tab change from empty Ranked to Skipped | criteria state dimmed, then rows | same |
+| First visit to an empty Ranked tab | never Nothing eligible before first-run | `expected [ 'Nothing eligible right now' ] to deeply equal []` |
+
+Red run: 8 failed, 29 skipped (filter `-t "last settled"`). After the fix: P 37/37.
+
+Other placeholder paths checked: Skipped and All tabs share the same branch, so a filter change, Clear filters or a tab change all keep the last settled state (covered above). A view with rows already kept them dimmed (slice 8 WEB-18b, unchanged and passing). Polling refetches are not placeholder loads and do not dim.
+
+### r3b verification evidence
+
+Commit `7e9cc99`, clean `apps/web` tree. Load average 12.0 on 14 cores at the start.
+
+| Check | Command (repo root) | Time (UTC) | Exit | Result |
+|---|---|---|---|---|
+| All web tests | `pnpm --filter @eve/web test` | 2026-10-22T06:48Z | 0 | `Test Files 64 passed (64)`, `Tests 1059 passed (1059)` (r3: 1051, +8), `Duration 33.58s` |
+| Typecheck | `pnpm --filter @eve/web typecheck` (`tsc -b`) | 2026-10-22T06:48Z | 0 | clean, 0 `error TS` |
+| Lint | `pnpm lint --force` | 2026-10-22T06:48Z | 0 | `Tasks: 3 successful, 3 total`, `Cached: 0 cached, 3 total` |
+
+### r3b Blockers
+
+None.
+
+### r3b TL;DR
+
+- While a filter change, Clear filters or a tab change loads with no rows yet, the last settled empty state stays, dimmed like rows, until the new page arrives. "Nothing eligible right now" can no longer appear between states, including on a first visit.
+- B2 precedence for settled views is unchanged and now lives in one pure function, `settledContent()`.
+- 8 new delayed-response tests, written red first. Web 1059/1059, typecheck clean, lint clean.
