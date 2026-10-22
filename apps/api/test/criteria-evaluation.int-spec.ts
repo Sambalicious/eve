@@ -353,9 +353,8 @@ describe("criteria saved while an evaluation is in flight (AC 5.10)", () => {
     )
     try {
       const run = evaluator().evaluate(id)
-      // The first verdict transaction times out after 5 s (55P03); release while the retry waits.
-      await new Promise((resolve) => setTimeout(resolve, 6_500))
-      expect(outcomes).toEqual(["55P03"])
+      // The first verdict transaction times out after the 5 s lock_timeout (55P03); release while the retry waits.
+      await vi.waitFor(() => expect(outcomes).toEqual(["55P03"]), { timeout: 15_000, interval: 100 })
       commit()
       expect(await run).toBe("evaluated")
       expect(outcomes).toEqual(["55P03", "ok"])
@@ -365,7 +364,7 @@ describe("criteria saved while an evaluation is in flight (AC 5.10)", () => {
     }
     expect(await result(id)).toMatchObject({ status: "skipped", skip_reason: "weak_core_match", match: { criteria_version: 5, threshold: "0.800" } })
     expect(anthropic.requests).toHaveLength(1)
-  }, 30_000)
+  }, 40_000)
 
   it("a save of 70 during an evaluation started at 80 ranks the posting", async () => {
     await criteria({ minCoreMatchPercent: 80 })
