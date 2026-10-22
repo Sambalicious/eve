@@ -10,9 +10,11 @@ import type { Kysely } from "kysely"
 import { APP_CONFIG } from "../config/config.module.js"
 import type { SharedRuntimeConfig } from "../config/env.js"
 import { createDatabase } from "./create-database.js"
+import { DATABASE } from "./database-token.js"
 import type { Database } from "./schema.js"
+import { TenantDatabase } from "./tenant-database.js"
 
-export const DATABASE = Symbol("DATABASE")
+export { DATABASE }
 
 @Injectable()
 class DatabaseLifecycle implements OnApplicationShutdown {
@@ -32,7 +34,8 @@ class DatabaseLifecycle implements OnApplicationShutdown {
       useFactory: (config: SharedRuntimeConfig) => createDatabase(config.databaseUrl),
     },
     DatabaseLifecycle,
+    TenantDatabase,
   ],
-  exports: [DATABASE],
+  exports: [DATABASE, TenantDatabase],
 })
 export class DatabaseModule {}

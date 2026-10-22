@@ -1,0 +1,63 @@
+import { Inject, Injectable } from "@nestjs/common"
+import { type Kysely, type Transaction, sql } from "kysely"
+
+import { CandidateScope, assertCandidateId } from "./candidate-scope.js"
+import { DATABASE } from "./database-token.js"
+import type { Database } from "./schema.js"
+
+declare const candidateTx: unique symbol
+declare const sharedTx: unique symbol
+
+/** A transaction whose `eve.candidate_id` is set to one Candidate (RLS key). Only `TenantDatabase` makes one. */
+export type CandidateTx = Transaction<Database> & { readonly [candidateTx]: true }
+
+/** A transaction with `eve.scope = 'shared'` and no Candidate: shared rows only. */
+export type SharedTx = Transaction<Database> & { readonly [sharedTx]: true }
+
+/**
+ * The only door from Candidate code to Postgres (architecture r2, Tenancy
+ * mechanism 3). Every transaction it opens sets its scope with
+ * `set_config(..., true)`, which lasts until commit or rollback, so a pooled
+ * connection never carries one Candidate's setting into another's work.
+ */
+@Injectable()
+export class TenantDatabase {
+  constructor(@Inject(DATABASE) private readonly db: Kysely<Database>) {}
+
+  /** Runs `work` in a transaction scoped to `candidateId`. */
+  async forCandidate<T>(candidateId: string, work: (tx: CandidateTx) => Promise<T>): Promise<T> {
+    const id = assertCandidateId(candidateId)
+    return this.db.transaction().execute(async (trx) => {
+      await sql`select set_config('eve.candidate_id', ${id}, true)`.execute(trx)
+      return CandidateScope.run(id, () => work(trx as CandidateTx))
+    })
+  }
+
+  /**
+   * Shared work only (architecture r2: shared posting extraction and its
+   * `ai_call` rows). Never sets `eve.candidate_id`, so no Candidate row is visible.
+   */
+  forShared<T>(work: (tx: SharedTx) => Promise<T>): Promise<T> {
+    return this.db.transaction().execute(async (trx) => {
+      await sql`select set_config('eve.scope', 'shared', true)`.execute(trx)
+      return work(trx as SharedTx)
+    })
+  }
+
+  /** A transaction for the ambient scope's Candidate; throws before any query outside a scope. */
+  async run<T>(work: (tx: CandidateTx) => Promise<T>): Promise<T> {
+    return this.forCandidate(CandidateScope.require(), work)
+  }
+
+  /** The Operator's ID, from the identity table (Operator-only worker jobs, A1). */
+  async operatorId(): Promise<string> {
+    const row = await this.db.selectFrom("candidate").select("id").where("role", "=", "operator").executeTakeFirst()
+    if (!row) throw new Error("No Operator: the multi-candidate migration has not run")
+    return row.id
+  }
+
+  /** Runs `work` in the Operator's scope. */
+  async asOperator<T>(work: () => Promise<T>): Promise<T> {
+    return CandidateScope.run(await this.operatorId(), work)
+  }
+}
