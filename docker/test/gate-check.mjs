@@ -17,6 +17,13 @@ const ALLOWLIST = "/data/egress/allowlist.txt"
 const CANDIDATE_SUB = process.env.CANDIDATE_GOOGLE_SUB
 const db = new pg.Client({ connectionString: process.env.DATABASE_URL })
 await db.connect()
+// EPIC-0002 A1: every Candidate table forces RLS (migration 0016) and names its
+// Candidate on every write. This dedicated, unpooled client scopes itself to the
+// Operator for its whole session, as TenantDatabase.forCandidate does per
+// transaction in the app; the shared tables (job_posting, control_state) are unaffected.
+const OPERATOR_ID = (await db.query("select id from candidate where role = 'operator'")).rows[0]?.id
+if (!OPERATOR_ID) throw new Error("No Operator: run the migrate step first")
+await db.query("select set_config('eve.candidate_id', $1, false)", [OPERATOR_ID])
 const results = []
 const check = (name, ok, detail = {}) => {
   results.push(ok)
@@ -26,8 +33,8 @@ const check = (name, ok, detail = {}) => {
 // The gate starts un-passed in this test database only; the career profile is approved and existing applications are complete.
 await db.query("update activation_state set gate_passed_at = null, automatic_enabled = false, existing_applications_completed_at = now()")
 await db.query("update control_state set global_paused = false, cost_paused = false")
-await db.query(`insert into career_profile_version (version, status, source, resume_upload_id, sections, created_at, approved_at)
-  values (1, 'approved', 'edit', null, '[]', now(), now()) on conflict do nothing`)
+await db.query(`insert into career_profile_version (candidate_id, version, status, source, resume_upload_id, sections, created_at, approved_at)
+  values ($1, 1, 'approved', 'edit', null, '[]', now(), now()) on conflict do nothing`, [OPERATOR_ID])
 
 // The fixture Greenhouse host publishes no question schema, and a saved work
 // answer fills only a schema-matched field (late 705dede review), so the sample
@@ -35,9 +42,9 @@ await db.query(`insert into career_profile_version (version, status, source, res
 // to show it is never used on a page-read field.
 const SPONSOR_Q = "Will you now or in the future require sponsorship for employment visa status?"
 await db.query(
-  `insert into approved_answer (id, answer_group, topic, skill, question, answer_key, value, created_at, updated_at)
-   values ($1, 'custom', null, null, $2, $3, 'Yes', now(), now()) on conflict (candidate_id, answer_key) do nothing`,
-  [randomUUID(), SPONSOR_Q, `custom:${SPONSOR_Q.toLowerCase()}`]
+  `insert into approved_answer (candidate_id, id, answer_group, topic, skill, question, answer_key, value, created_at, updated_at)
+   values ($4, $1, 'custom', null, null, $2, $3, 'Yes', now(), now()) on conflict (candidate_id, answer_key) do nothing`,
+  [randomUUID(), SPONSOR_Q, `custom:${SPONSOR_Q.toLowerCase()}`, OPERATOR_ID]
 )
 
 // A dashboard session as sign-in would create it: the cookie carries the token, the database only its hash.
@@ -65,21 +72,21 @@ async function sampleApplication(company) {
   // EPIC-0002 A1 item 6: the owner's own state for the shared posting.
   await db.query(
     `insert into candidate_posting (candidate_id, job_posting_id, origin, status, discovered_at, evaluated_at)
-     values ((select id from candidate where role = 'operator'), $1, 'employer_board', 'ranked', now(), now())`,
-    [postingId]
+     values ($2, $1, 'employer_board', 'ranked', now(), now())`,
+    [postingId, OPERATOR_ID]
   )
   await db.query(
-    `insert into application (id, job_posting_id, application_url, requisition_id, company, role_title, state, career_profile_version, created_at, updated_at)
-     values ($1, $2, $3, $4, $5, 'Senior Frontend Engineer', 'documents_ready', 1, now(), now())`,
-    [id, postingId, url, `R-${company}`, company]
+    `insert into application (candidate_id, id, job_posting_id, application_url, requisition_id, company, role_title, state, career_profile_version, created_at, updated_at)
+     values ($6, $1, $2, $3, $4, $5, 'Senior Frontend Engineer', 'documents_ready', 1, now(), now())`,
+    [id, postingId, url, `R-${company}`, company, OPERATOR_ID]
   )
   for (const kind of ["resume", "cover_letter"]) {
     const name = `${kind}-${id}.pdf`
     await writeFile(`${DOCUMENTS}/${name}`, "%PDF-1.4 fixture", { mode: 0o644 })
     await db.query(
-      `insert into tailored_document (id, application_id, kind, career_profile_version, content, pdf_storage_name, docx_storage_name, pdf_sha256, docx_sha256, created_at)
-       values ($1, $2, $3, 1, '{}', $4, $5, 'x', 'x', now())`,
-      [randomUUID(), id, kind, name, `${kind}-${id}.docx`]
+      `insert into tailored_document (candidate_id, id, application_id, kind, career_profile_version, content, pdf_storage_name, docx_storage_name, pdf_sha256, docx_sha256, created_at)
+       values ($6, $1, $2, $3, 1, '{}', $4, $5, 'x', 'x', now())`,
+      [randomUUID(), id, kind, name, `${kind}-${id}.docx`, OPERATOR_ID]
     )
   }
   return id
