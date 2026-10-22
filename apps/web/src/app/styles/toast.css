@@ -14,6 +14,14 @@
 body:has([role="dialog"][data-open], [role="alertdialog"][data-open]) .eve-app-toaster[data-sonner-toaster] {
   z-index: 40;
 }
+/* EPIC-F2: from 600px each app toast is the toaster's width (384px from the
+   bottom right at 768px and up; centred between 16px gutters below 768px).
+   Sonner sizes only styled toasts; EveToast is headless. */
+@media (min-width: 601px) {
+  .eve-app-toaster[data-sonner-toaster] [data-sonner-toast] {
+    width: var(--width);
+  }
+}
 /* Sonner's narrow layout starts at max-width 600px; the spec keeps the app
    toaster bottom right at exactly 600px. */
 @media (width: 600px) {
@@ -110,4 +118,12 @@ body:has([role="dialog"][data-open], [role="alertdialog"][data-open]) .eve-app-t
     border-inline-start: 3px solid Highlight;
     box-shadow: none;
   }
+}
+
+/* EPIC-F2 r2 CR-03: a toast superseded by one on the other half fades in
+   place instead of sliding through the new toast. */
+.eve-app-toaster [data-sonner-toast][data-orphaned] {
+  transform: none !important;
+  opacity: 0 !important;
+  transition: opacity 150ms linear !important;
 }

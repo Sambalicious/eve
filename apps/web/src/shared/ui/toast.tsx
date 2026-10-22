@@ -2,6 +2,7 @@ import * as React from "react"
 import { Toaster as SonnerToaster, toast as sonner, type ToasterProps as SonnerProps } from "sonner"
 import { CircleAlert, CircleCheck, Info, TriangleAlert, XIcon } from "lucide-react"
 
+import { createToastPlacement, type ToastPlacement } from "@/shared/lib/toast-placement"
 import { Button } from "@/shared/ui/button"
 
 /**
@@ -51,7 +52,44 @@ export const TOAST_DURATION: Record<ToastTone, number> = {
   error: 8000,
 }
 
-type Entry = { render: (id: string | number) => React.ReactElement; duration: number; toasterId?: string }
+/**
+ * EPIC-F2 mobile placement (design-spec.r1 "Behaviour below 768px"), on
+ * Sonner's per-toast position. Below 768px an app toast goes to the half of
+ * the content area opposite the control that triggered it (capture-phase
+ * trigger record, content band from the header bottom to the bottom safe
+ * area), decided once when the toast is raised and never changed. From 768px
+ * every app toast is bottom right, as before. Dialog toasters keep their own
+ * position: the dialog reserves room for its toast, so it never covers Send.
+ */
+const MOBILE_QUERY = "(max-width: 767px)"
+type AppPosition = "top-center" | "bottom-center" | "bottom-right"
+const DESKTOP_POSITION: AppPosition = "bottom-right"
+
+let placement: ToastPlacement | null = null
+function getPlacement(): ToastPlacement {
+  placement ??= createToastPlacement()
+  return placement
+}
+
+function isMobileViewport(): boolean {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(MOBILE_QUERY).matches
+}
+
+function decidePosition(id: string | number): AppPosition {
+  if (!isMobileViewport()) return DESKTOP_POSITION
+  const p = getPlacement()
+  const half = p.positionFor(String(id), true)
+  p.retain([])
+  return half === "top" ? "top-center" : "bottom-center"
+}
+
+type Entry = {
+  render: (id: string | number) => React.ReactElement
+  duration: number
+  toasterId?: string
+  /** App toasts only: Sonner position, decided once (F2 rule 2). */
+  position?: AppPosition
+}
 const entries = new Map<string | number, Entry>()
 
 function emit(id: string | number, entry: Entry, duration = entry.duration) {
@@ -59,6 +97,7 @@ function emit(id: string | number, entry: Entry, duration = entry.duration) {
     id,
     duration,
     toasterId: entry.toasterId,
+    position: entry.position,
     onDismiss: () => entries.delete(id),
     onAutoClose: () => entries.delete(id),
   })
@@ -88,12 +127,38 @@ function releaseWhenModalCloses() {
   observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-open"] })
 }
 
+/** An exiting toast on the other half fades in place instead of sliding (F2 r2 CR-03). */
+function orphan(id: string | number) {
+  if (typeof document === "undefined") return
+  const item = document.querySelector(`[data-toast-id="${CSS.escape(String(id))}"]`)?.closest("[data-sonner-toast]")
+  item?.setAttribute("data-orphaned", "")
+}
+
+/** F2 rule 3: one half at a time. Live app toasts on the other half are superseded. */
+function supersedeOtherHalf(position: AppPosition) {
+  for (const [id, entry] of [...entries]) {
+    if (entry.toasterId || !entry.position || entry.position === position) continue
+    orphan(id)
+    toast.dismiss(id)
+  }
+}
+
+/** F2 rule 4: below 768px a submit press closes the previous attempt's app toasts. */
+function closeAppToastsOnSubmit() {
+  if (!isMobileViewport()) return
+  for (const [id, entry] of [...entries]) if (!entry.toasterId) toast.dismiss(id)
+}
+
 function show(tone: ToastTone, title: string, options: ToastOptions = {}): string | number {
   const id = options.id ?? `eve-toast-${++nextId}`
   const duration = options.duration ?? (tone === "error" && options.action ? Infinity : TOAST_DURATION[tone])
+  const existing = entries.get(id)
+  const position = options.toasterId ? undefined : (existing?.position ?? decidePosition(id))
+  if (position) supersedeOtherHalf(position)
   const entry: Entry = {
     duration,
     toasterId: options.toasterId,
+    position,
     render: (toastId) => (
       <EveToast
         id={toastId}
@@ -230,9 +295,19 @@ export type ToasterProps = {
   className?: string
 }
 
-/** Bottom toasts swipe down only (design-spec r3 Motion). */
+/** Dialog toasts swipe down only (design-spec r3 Motion). App toasts swipe toward their edge (F2). */
 const SWIPE: SonnerProps["swipeDirections"] = ["bottom"]
+/** From 768px: 16px from the bottom right, 384px wide (F2 "Desktop placement is unchanged"). */
+const APP_STYLE = { "--width": "384px" } as React.CSSProperties
 const MOBILE_OFFSET = { bottom: "calc(16px + env(safe-area-inset-bottom))", left: "16px", right: "16px" }
+/** App toaster below 768px (F2 classes): top under the sticky header, bottom above the home indicator. */
+const APP_OFFSET = {
+  top: "calc(var(--header-height, 3.5rem) + env(safe-area-inset-top, 0px) + 0.5rem)",
+  bottom: "max(1rem, calc(env(safe-area-inset-bottom, 0px) + 0.5rem))",
+  left: "16px",
+  right: "16px",
+}
+const APP_MOBILE_OFFSET = { ...APP_OFFSET }
 
 /**
  * Renders the toasts. The app root mounts one (bottom right from 600 px,
@@ -250,6 +325,17 @@ export function Toaster({
   className,
 }: ToasterProps) {
   const ref = React.useRef<HTMLElement>(null)
+
+  React.useEffect(() => {
+    if (id) return
+    // The app toaster owns the F2 trigger record and the submit-press rule.
+    return getPlacement().install(closeAppToastsOnSubmit)
+  }, [id])
+
+  React.useLayoutEffect(() => {
+    // Clicks inside the toast region are not triggers (toast-placement.ts).
+    if (!id) ref.current?.setAttribute("data-slot", "toast-viewport")
+  }, [id])
 
   React.useEffect(() => {
     if (id) return
@@ -284,11 +370,12 @@ export function Toaster({
       id={id}
       theme={theme}
       position={position}
-      offset={24}
-      mobileOffset={MOBILE_OFFSET}
+      offset={id ? 24 : APP_OFFSET}
+      mobileOffset={id ? MOBILE_OFFSET : APP_MOBILE_OFFSET}
       visibleToasts={visibleToasts}
       gap={8}
-      swipeDirections={SWIPE}
+      swipeDirections={id ? SWIPE : undefined}
+      style={id ? undefined : APP_STYLE}
       hotkey={hotkey}
       customAriaLabel={label}
       dir={typeof document === "undefined" ? "ltr" : (document.dir as "ltr" | "rtl") || "ltr"}

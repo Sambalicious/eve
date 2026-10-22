@@ -20,6 +20,10 @@
  *                          devDependency, by normal module resolution)
  *   TOAST_SWEEP_HEADED=1   show the browser
  *
+ * Port to Sonner (EPIC-0003): selectors read Sonner's DOM ([data-sonner-toast],
+ * data-y-position, data-removed) and the region is named "Messages"
+ * (app.toast.region_label). The measured cases and their thresholds are F2's.
+ *
  * Test double: the stub implements only PUT /v1/candidate-settings/job-criteria.
  * Work authorization and Contact details saves get a 404, so they show the
  * error toast (taller than "Saved."). Placement is the same for both.
@@ -162,21 +166,21 @@ function measure(page, buttonHandle) {
   return page.evaluate((pressed) => {
     const box = (e) => e.getBoundingClientRect()
     const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
-    const toasts = [...document.querySelectorAll('[data-slot="toast"]')]
-      .filter((t) => !t.hasAttribute("data-ending-style"))
-      .map((t) => ({ el: t, r: box(t), position: t.dataset.position, text: t.textContent.trim() }))
-    const viewport = document.querySelector('[data-slot="toast-viewport"]')
+    const toasts = [...document.querySelectorAll('[data-sonner-toast]')]
+      .filter((t) => t.getAttribute("data-removed") !== "true")
+      .map((t) => ({ el: t, r: box(t), position: t.dataset.yPosition, text: t.textContent.trim() }))
+    const viewport = document.querySelector('[data-sonner-toaster]')
     const form = pressed.closest("form")
     const errors = form ? [...form.querySelectorAll('[data-slot="alert"], [data-slot="field-error"]')].map(box).filter((r) => r.width > 0) : []
     const pr = box(pressed)
     const others = [...document.querySelectorAll("button, a, [role=button], input, textarea, select")]
-      .filter((c) => c !== pressed && !c.closest('[data-slot="toast-viewport"]'))
+      .filter((c) => c !== pressed && !c.closest('[data-sonner-toaster]'))
       .map((c) => ({ name: (c.getAttribute("aria-label") || c.textContent || c.getAttribute("placeholder") || c.tagName).trim().slice(0, 24), r: box(c) }))
       .filter((c) => c.r.width > 0 && c.r.bottom > 0 && c.r.top < innerHeight)
     return {
       count: toasts.length,
       toast: toasts[0] && { top: toasts[0].r.top, bottom: toasts[0].r.bottom, left: toasts[0].r.left, right: toasts[0].r.right, width: toasts[0].r.width, position: toasts[0].position, text: toasts[0].text },
-      viewportPosition: viewport?.dataset.position,
+      viewportPosition: viewport?.dataset.yPosition,
       pressed: pr.toJSON(),
       pressedHit: toasts.some((t) => hit(t.r, pr)),
       errorRects: errors.length,
@@ -187,7 +191,7 @@ function measure(page, buttonHandle) {
 }
 
 async function waitForToast(page, text) {
-  const sel = text ? `[data-slot="toast"]:not([data-ending-style]):has-text("${text}")` : '[data-slot="toast"]:not([data-ending-style])'
+  const sel = text ? `[data-sonner-toast]:not([data-removed="true"]):has-text("${text}")` : '[data-sonner-toast]:not([data-removed="true"])'
   await page.locator(sel).first().waitFor({ state: "visible", timeout: 15_000 })
 }
 
@@ -257,12 +261,20 @@ async function savedThenErrorCase(browser, id, size, position) {
     const handle = await button.elementHandle()
     await button.tap()
     await waitForToast(page, "Saved.")
-    const saved = page.locator('[data-slot="toast"]', { hasText: "Saved." }).first()
+    const saved = page.locator('[data-sonner-toast]', { hasText: "Saved." }).first()
     await page.waitForTimeout(300)
     await setStub({ put: "500", putDelay: "300" })
     await button.tap()
     // Rule 4: the old toast starts closing on the press, before the response.
-    const closedOnPress = await saved.evaluate((el) => el.hasAttribute("data-ending-style") || !el.isConnected).catch(() => true)
+    // Sonner commits a dismiss on the next animation frame, so allow 250 ms
+    // (still before the 300 ms delayed response) for data-removed to appear.
+    const closedOnPress = await saved
+      .evaluate((el) => new Promise((resolve) => {
+        const t0 = performance.now()
+        const tick = () => (el.getAttribute("data-removed") === "true" || !el.isConnected ? resolve(true) : performance.now() - t0 > 250 ? resolve(false) : requestAnimationFrame(tick))
+        tick()
+      }))
+      .catch(() => true)
     const form = page.getByRole("region", { name: "Job criteria" }).locator("form")
     await form.locator('[data-slot="alert"]').first().waitFor({ state: "visible", timeout: 10_000 })
     await page.waitForTimeout(MEASURE_MS)
@@ -315,17 +327,22 @@ async function swipeCase(browser, id, position) {
     await button.tap()
     await waitForToast(page, "Saved.")
     await page.waitForTimeout(MEASURE_MS)
-    const toast = page.locator('[data-slot="toast"]').first()
-    const got = await toast.getAttribute("data-position")
+    const toast = page.locator('[data-sonner-toast]').first()
+    const got = await toast.getAttribute("data-y-position")
     const b = await toast.boundingBox()
     const x = b.x + 60
-    const y = b.y + b.height / 2
+    // Start near the edge away from the swipe: a bottom toast sits 16px above the
+    // viewport edge and Chromium sends no pointer events past it, so a drag from
+    // the centre could not travel Sonner's 45px threshold (Base UI's was lower).
+    const y = dir > 0 ? b.y + 8 : b.y + b.height / 2
     await page.mouse.move(x, y)
     await page.mouse.down()
-    for (let i = 1; i <= 8; i++) await page.mouse.move(x, y + dir * i * 15)
+    // Keep the drag inside the viewport (Chromium drops moves past its edge); 8 steps, at least 48px.
+    const step = dir > 0 ? Math.min(15, Math.floor((page.viewportSize().height - 1 - y) / 8)) : 15
+    for (let i = 1; i <= 8; i++) await page.mouse.move(x, y + dir * i * step)
     await page.mouse.up()
     await page.waitForTimeout(900)
-    const left = await page.locator('[data-slot="toast"]:not([data-ending-style])').count()
+    const left = await page.locator('[data-sonner-toast]:not([data-removed="true"])').count()
     const f = []
     if (got !== position) f.push(`toast was ${got}`)
     if (left !== 0) f.push(`${left} toast(s) still live`)
@@ -380,7 +397,7 @@ async function screenReaderCase(browser, id, width) {
     await scrollTo(jc, "bottom")
     await jc.click()
     await waitForToast(page, "Saved.")
-    const region = page.getByRole("region", { name: "Notifications" })
+    const region = page.getByRole("region", { name: "Messages" })
     if ((await region.getAttribute("aria-live")) !== "polite") f.push("region not aria-live=polite")
     if ((await region.getByText("Saved.").count()) === 0) f.push("Saved. not in the live region")
     // Rule 4 closes the first toast on this press; focus must stay on the button.
@@ -394,7 +411,7 @@ async function screenReaderCase(browser, id, width) {
     const wa = saveButton(page, "Location and work authorization")
     await scrollTo(wa, "middle")
     await wa.click()
-    const alert = page.locator('[role="alert"]', { hasText: "Couldn't save your settings" })
+    const alert = page.getByRole("region", { name: "Messages" }).getByText("Couldn't save your settings")
     await alert.first().waitFor({ state: "attached", timeout: 10_000 })
     const focusWa = await wa.evaluate((el) => document.activeElement === el)
     record(
@@ -424,15 +441,16 @@ async function reducedMotionCase(browser, id, width, position) {
     await scrollTo(button, position === "top" ? "bottom" : "top")
     await button.tap().catch(() => button.click())
     await waitForToast(page, "Saved.")
-    const s = await page.locator('[data-slot="toast"]').first().evaluate((el) => {
+    const s = await page.locator('[data-sonner-toast]').first().evaluate((el) => {
       const cs = getComputedStyle(el)
-      return { property: cs.transitionProperty, duration: cs.transitionDuration, distance: cs.getPropertyValue("--enter-distance").trim(), position: el.dataset.position }
+      return { property: cs.transitionProperty, duration: cs.transitionDuration, transform: cs.transform, position: el.dataset.yPosition }
     })
     const f = []
     if (s.property !== "opacity") f.push(`transition-property ${s.property}`)
     const ms = Math.max(...s.duration.split(",").map((d) => parseFloat(d) * (d.trim().endsWith("ms") ? 1 : 1000)))
     if (ms > 150) f.push(`duration ${ms}ms`)
-    if (s.distance !== "0px") f.push(`--enter-distance ${s.distance}`)
+    // Sonner has no --enter-distance variable (Base UI's); "no translate" is read as the computed transform.
+    if (s.transform !== "none") f.push(`transform ${s.transform}`)
     if (mobile && s.position !== position) f.push(`toast was ${s.position}`)
     record(id, "Reduced motion", caseName, f, `${s.property} ${ms}ms, translate 0`)
   } catch (error) {
