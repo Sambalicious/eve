@@ -404,7 +404,7 @@ Designed for one Candidate, ≤ 10 feeds, ≤ 40 GETs a day, ≤ 2,000 rows. Eve
 ### Impact on existing code
 
 - `board-http.ts`: export `BOARD_RETRY_DELAYS_MS`, `BOARD_TIMEOUT_MS` and `BOARD_MAX_BYTES` (rename only, no behaviour change) so the "no looser" test compares real values.
-- `packages/contracts/src/errors.ts`: add `alert_feeds_not_verified`; widen `fieldErrors`. `api-exception.ts`: map it to 409 with its message. Contract version: the next free minor after merging origin/main (origin/main slice 8 and EPIC-0004 both claim v1.12.0; EPIC-0005 takes v1.13.0 or later). Update `api-contract.md` through the existing doc check (`api-contract-doc.spec.ts`).
+- `packages/contracts/src/errors.ts`: add `alert_feeds_not_verified`; widen `fieldErrors`. `api-exception.ts`: map it to 409 with its message. Contract version: the next free minor after merging origin/main (origin/main slice 8 and EPIC-0004 both claim v1.12.0; EPIC-0005 takes v1.13.0 or later; final label after the rebase: v1.14.0). Update `api-contract.md` through the existing doc check (`api-contract-doc.spec.ts`).
 - `notification/email-content.ts`, `notification-sender.ts`: summary input and section, new block kind. `notification.module.ts` imports the summary reader.
 - `worker.module.ts`: import `StackPostsWorkerModule`; `app.module.ts`: import `StackPostsModule`.
 - Web: `pages/stack-posts`, `entities/stack-post`, `entities/alert-feed`, `features/register-alert-feed`, `features/remove-alert-feed`, `features/verify-alert-feeds`, route `/stack-posts`, sidebar entry (Work group after Documents, `Newspaper`, D-E5-6), skeleton in `page-skeletons`.

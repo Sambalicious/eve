@@ -4,7 +4,7 @@ Author: DevOps Engineer. Docs only: no source, Compose, Dockerfile, `.env.exampl
 
 Candidate: `feat/epic-0005-stack-posts` at `91ce7e6` (worktree `job-assistant-e5`). Migration `apps/api/src/db/migrations/0013-stack-posts.ts`, sha256 prefix `5112b3358f86`.
 
-Inputs: `backend-spec.md`, `architecture.md`, `api-contract.md` (v1.13.0), `seo-plan.md` (crawl configuration), `docs/adr/0012-path-restricted-alert-feed-client.md`. Format reference: EPIC-0004 `devops-config.r1.md`. Checked against `docker-compose.yml`, `apps/api/Dockerfile`, `.env.example`, `apps/api/src/db/*`, `apps/api/src/stack-posts/*` and `apps/api/src/worker/stack-posts-jobs.ts`.
+Inputs: `backend-spec.md`, `architecture.md`, `api-contract.md` (v1.14.0; labelled v1.13.0 when this config was written), `seo-plan.md` (crawl configuration), `docs/adr/0012-path-restricted-alert-feed-client.md`. Format reference: EPIC-0004 `devops-config.r1.md`. Checked against `docker-compose.yml`, `apps/api/Dockerfile`, `.env.example`, `apps/api/src/db/*`, `apps/api/src/stack-posts/*` and `apps/api/src/worker/stack-posts-jobs.ts`.
 
 Cost reporting (`reporting_only`): Estimate unavailable. No shared whole-feature estimate was handed in, and this role has no price or token telemetry. Actual cost unavailable. The monthly infrastructure estimate below is separate. This epic does not change it.
 

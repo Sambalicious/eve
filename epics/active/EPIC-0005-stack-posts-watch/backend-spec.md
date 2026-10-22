@@ -1,6 +1,6 @@
 # EPIC-0005 Stack posts watch: Backend spec
 
-Author: Backend Engineer (implementation author; not QA or reviewer). Branch `feat/epic-0005-stack-posts` in worktree `job-assistant-e5`. Inputs: `prd.r1.md`, `gherkin/*.feature` (r2), `architecture.md`, `docs/adr/0012-*.md`, `design-spec.r1.md`, `copy-deck.md`, run decisions D-E5-1 to D-E5-9. Full Frontend handoff: [`api-contract.md`](./api-contract.md) (v1.13.0). Execution evidence: `RUN_ROOT/reports/backend-report.md`.
+Author: Backend Engineer (implementation author; not QA or reviewer). Branch `feat/epic-0005-stack-posts` in worktree `job-assistant-e5`. Inputs: `prd.r1.md`, `gherkin/*.feature` (r2), `architecture.md`, `docs/adr/0012-*.md`, `design-spec.r1.md`, `copy-deck.md`, run decisions D-E5-1 to D-E5-9. Full Frontend handoff: [`api-contract.md`](./api-contract.md) (v1.14.0). Execution evidence: `RUN_ROOT/reports/backend-report.md`.
 
 ## Technology choices
 
@@ -158,7 +158,7 @@ Backend-relevant scenarios only. UI-only scenarios are the Frontend's (listed at
 | 3.2 | @boundary | Far past date; leap day | `PUT` | Int upsert test (`2024-02-29`); Ctr accepted dates |
 | 3.4, 4.9 | @duplicate | Same save twice leaves one record; installation-wide, no candidate id | singleton PK | Int upsert test (one row); migration schema |
 | 3.1, 9.2 | @happy | Verification changes no Job Source | separate table | Separation spec; repository writes only its tables |
-| 3.4 | @concurrent | Two tabs: last successful save wins | upsert | repository `onConflict … doUpdateSet` (not raced in a test) |
+| 3.4 | @concurrent | Two tabs: last successful save wins | upsert | Int "two tabs: both saves succeed and the last one is stored" and "two tabs saving at the same moment…" (repair wave 1, F-QA-E5-01) |
 | 3.3 | @concurrent @manual | Registration racing first verification | locked insert re-checks verification | manual |
 | 3.3 | @sad, @empty-state | Form unavailable / Posts points to verification / page explains why | — | Frontend (from `verification: null`) |
 
@@ -215,7 +215,7 @@ Backend-relevant scenarios only. UI-only scenarios are the Frontend's (listed at
 | 5.2 | Posts and articles on linkedin.com or a subdomain kept; others ignored; mixed feed; all ignored is not failing | target + builder | Pure; Int (fixture's job link ignored, `storedPosts 2`) |
 | 5.3 | Canonical URL; same post again; other feed keeps first source; same URL twice in one response | `on conflict do nothing` | Pure canonical table, collapse test; Int dedupe test (`?utm=1#x/` and direct link → one row, first source) |
 | 5.6 | Repeat sighting after criteria change keeps original matches | conflict keeps the row | Int dedupe test (criteria changed to Vue, matches stay React) |
-| 5.8 | Retention-deleted post stored again as new | unique key gone | covered by `on conflict` semantics; not separately tested |
+| 5.8 | Retention-deleted post stored again as new | unique key gone | Int "a post deleted by retention is stored again as new on a later read" (repair wave 1, F-QA-E5-01) |
 | 5.4, 4.9 | Only eight fields; first-seen is store time; no candidate id | schema | migration; Int first-seen assertion |
 | 5.5 | Plain text; untrusted rendered as text; instructions never acted on; caps after cleaning; tags not counted; empty title kept | builder | Pure `plainText`, `toStackPosts`; web renders text (Frontend) |
 | 5.6 | Matching via alias table, snippet-only, entered form, dedupe, no match kept, empty criteria, later edits do not re-match, no AI or spend | builder | Pure `matchTechnologies`; Int (no `ai_call`, `spend_entry`) |
@@ -302,4 +302,4 @@ Pre-existing, outside EPIC-0005 scope, reported for routing (not a blocker of th
 
 ## TL;DR for downstream agents
 
-The backend for Stack posts is complete on `feat/epic-0005-stack-posts`, with five session-guarded `/v1/stack-posts` routes. They cover verification (upsert, WAT date rule), feed registration (strict Google Alerts URL, limit 10, duplicate, one fetch with six failure reasons, full URL only in the 201), idempotent removal, and a paged posts list (50 per page, `totalCount`, `totalPages`). A pg-boss read at 02/08/14/20 WAT skips during the global pause and without a verification. It retries 429/5xx twice, dedupes by canonical LinkedIn URL and applies 90-day/2,000-post retention. The daily summary gains a section with no snippets, masked failing feeds and the D-E5-3 window keyed on claim time. Author evidence: Stack posts integration 85/85 (three runs), full integration 906/907 (the one failure is pre-existing at base 0b9ad46, not EPIC-0005), unit 2576/2576, tsc and lint clean. No backend blockers. QA, Security and independent review have not run. The Frontend builds against [`api-contract.md`](./api-contract.md) v1.13.0 and derives empty states from `verification`, `feeds.length` and `totalCount`.
+The backend for Stack posts is complete on `feat/epic-0005-stack-posts`, with five session-guarded `/v1/stack-posts` routes. They cover verification (upsert, WAT date rule), feed registration (strict Google Alerts URL, limit 10, duplicate, one fetch with six failure reasons, full URL only in the 201), idempotent removal, and a paged posts list (50 per page, `totalCount`, `totalPages`). A pg-boss read at 02/08/14/20 WAT skips during the global pause and without a verification. It retries 429/5xx twice, dedupes by canonical LinkedIn URL and applies 90-day/2,000-post retention. The daily summary gains a section with no snippets, masked failing feeds and the D-E5-3 window keyed on claim time. Author evidence: Stack posts integration 85/85 (three runs), full integration 906/907 (the one failure is pre-existing at base 0b9ad46, not EPIC-0005), unit 2576/2576, tsc and lint clean. No backend blockers. QA, Security and independent review have not run. The Frontend builds against [`api-contract.md`](./api-contract.md) v1.14.0 and derives empty states from `verification`, `feeds.length` and `totalCount`.

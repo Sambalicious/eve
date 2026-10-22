@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 /**
- * v1.13.0 (EPIC-0005): Stack posts. Alert feed verification, registration,
+ * v1.14.0 (EPIC-0005): Stack posts. Alert feed verification, registration,
  * removal and listing, and the stored Stack posts list. Every route needs the
  * Candidate's session; writes need the CSRF header.
  */

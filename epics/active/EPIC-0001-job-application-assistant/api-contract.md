@@ -104,7 +104,7 @@ No other error code carries `reason`.
 | `automation_incomplete_not_requeueable` | 409 | `This Application can't go back to automatic submission. The assistant couldn't complete this form, so it won't try again. Apply yourself with the prepared documents, then mark it completed manually.` | v1.6.0: `POST …/queue` on a seventh-reason Blocked Application (`C-BLOCK-14`). |
 | `posting_declined` | 409 | `You declined this posting, so it can't be approved.` | v1.6.0: same-company approve after a decline (`C-BLOCK-12d`, which adds the date from `declinedReason`'s Application). |
 | `gate_passed` | 409 | `The Activation Gate has already passed, so no more samples are needed.` | v1.9.0 (SEC-507, F-QA5B-01): `POST /v1/applications/{id}/sample` after the Activation Gate passed. An Application that is already a sample answers `200` as before. |
-| `alert_feeds_not_verified` | 409 | `Record the permitted-use verification for Google Alerts feeds before registering a feed.` | v1.13.0, EPIC-0005: registering an Alert feed before the Alert feed verification is recorded. No feed is fetched or stored. |
+| `alert_feeds_not_verified` | 409 | `Record the permitted-use verification for Google Alerts feeds before registering a feed.` | v1.14.0, EPIC-0005: registering an Alert feed before the Alert feed verification is recorded. No feed is fetched or stored. |
 
 Client errors (4xx) are logged at debug level only, never as errors (CR-05, SEC-006).
 

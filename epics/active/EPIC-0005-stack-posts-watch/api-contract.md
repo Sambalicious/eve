@@ -1,6 +1,6 @@
 # EPIC-0005 API contract handoff: Stack posts
 
-Owner: Backend Engineer. Contract version `v1.13.0`, additive over EPIC-0004 `api-contract.md` `v1.12.0`. Derived from the code at branch `feat/epic-0005-stack-posts` (controller `apps/api/src/stack-posts/stack-posts.controller.ts`, service `stack-posts.service.ts`, field errors `field-errors.ts`, schemas `packages/contracts/src/stack-posts.ts`, links `packages/contracts/src/stack-search-links.ts`). Integration tests that exercise every rule below: `apps/api/test/stack-posts.int-spec.ts`.
+Owner: Backend Engineer. Contract version `v1.14.0`, additive over EPIC-0004 `v1.13.0` (EPIC-0004 was developed as `v1.12.0` and this contract as `v1.13.0`; both were renumbered at the merge, see the EPIC-0001 `api-contract.md` changelog). Derived from the code at branch `feat/epic-0005-stack-posts` (controller `apps/api/src/stack-posts/stack-posts.controller.ts`, service `stack-posts.service.ts`, field errors `field-errors.ts`, schemas `packages/contracts/src/stack-posts.ts`, links `packages/contracts/src/stack-search-links.ts`). Integration tests that exercise every rule below: `apps/api/test/stack-posts.int-spec.ts`.
 
 Source of truth for types: `@eve/contracts`. Import the constants, schemas and helpers. Do not retype them.
 
@@ -38,7 +38,7 @@ None. Success bodies are the resource itself. Every Stack posts response carries
 
 The envelope is unchanged: `{ "error": { "code", "message", "fieldErrors"? } }` (`apiErrorResponseSchema`, strict).
 
-**v1.13.0 `fieldErrors`.** On `400 bad_request` from a Stack posts route, `error` may carry `fieldErrors` with the `stackPostsFieldErrorSchema` shape. They never echo a submitted value.
+**v1.14.0 `fieldErrors`.** On `400 bad_request` from a Stack posts route, `error` may carry `fieldErrors` with the `stackPostsFieldErrorSchema` shape. They never echo a submitted value.
 
 ```ts
 fieldErrors?: Array<{
@@ -271,4 +271,4 @@ StackPost = {
 
 | Version | Date | Changes |
 |---|---|---|
-| v1.13.0 | 2026-10-21 | EPIC-0005. Added `GET /v1/stack-posts`, `GET` and `POST /v1/stack-posts/alert-feeds`, `PUT /v1/stack-posts/alert-feeds/verification`, `DELETE /v1/stack-posts/alert-feeds/{id}`. New `ApiErrorCode` `alert_feeds_not_verified` (409). `fieldErrors` widens to a union with `stackPostsFieldErrorSchema`. Shared `buildStackSearchGroups`, `maskAlertFeedUrl`, `ALERT_FEED_URL_PATTERN`, `alertFeedFailurePhrase`. Exhaustive maps over `ApiErrorCode` must add the new code. Index entry: EPIC-0001 `api-contract.md` changelog. |
+| v1.14.0 | 2026-10-21 | EPIC-0005 (developed as v1.13.0; renumbered at the rebase onto EPIC-0004). Added `GET /v1/stack-posts`, `GET` and `POST /v1/stack-posts/alert-feeds`, `PUT /v1/stack-posts/alert-feeds/verification`, `DELETE /v1/stack-posts/alert-feeds/{id}`. New `ApiErrorCode` `alert_feeds_not_verified` (409). `fieldErrors` widens to a union with `stackPostsFieldErrorSchema`. Shared `buildStackSearchGroups`, `maskAlertFeedUrl`, `ALERT_FEED_URL_PATTERN`, `alertFeedFailurePhrase`. Exhaustive maps over `ApiErrorCode` must add the new code. Index entry: EPIC-0001 `api-contract.md` changelog. |

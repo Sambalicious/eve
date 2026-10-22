@@ -124,7 +124,7 @@ describe("reason phrases (copy deck C-SP-FAIL-*)", () => {
   })
 })
 
-describe("error envelope (v1.13.0)", () => {
+describe("error envelope (v1.14.0)", () => {
   it("accepts the Stack posts field errors and the new code", () => {
     expect(
       apiErrorResponseSchema.safeParse({ error: { code: "bad_request", message: "The request is not valid.", fieldErrors: [{ field: "url", position: null, problem: "redirected" }] } }).success
