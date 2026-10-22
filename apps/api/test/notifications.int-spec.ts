@@ -32,6 +32,7 @@ import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { PUBLIC_ORIGIN, TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { insertPostingFor } from "./support/candidate-posting.js"
 
 /**
  * Slice 6 notifications against real Postgres, the real api app, and an
@@ -107,7 +108,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   clock.set("2026-10-20T09:00:00.000Z")
   smtp.reset()
-  for (const table of ["notification_outbox", "notification_sender_state", "submission_event", "tailored_document", "application", "eligibility_result", "job_posting"] as const) {
+  for (const table of ["notification_outbox", "notification_sender_state", "submission_event", "tailored_document", "application", "eligibility_result", "candidate_posting", "job_posting"] as const) {
     await database.db.deleteFrom(table).execute()
   }
   await database.db.updateTable("activation_state").set({ gate_passed_at: new Date("2026-10-19T12:00:00Z"), automatic_enabled: true, existing_applications_completed_at: new Date() }).execute()
@@ -137,9 +138,7 @@ async function posting(seed: PostingSeed = {}): Promise<string> {
   const id = randomUUID()
   const requisition = seed.requisition ?? `R-${id.slice(0, 6)}`
   const url = `https://${APPLY_HOST}/${(seed.company ?? "acme").toLowerCase().replace(/\W+/g, "")}/jobs/${requisition}`
-  await database.db
-    .insertInto("job_posting")
-    .values({
+  await insertPostingFor(database.db, database.operatorId, {
       id,
       application_url: url,
       requisition_id: requisition,
@@ -162,7 +161,6 @@ async function posting(seed: PostingSeed = {}): Promise<string> {
       discovered_at: seed.evaluatedAt ?? clock.now(),
       evaluated_at: seed.evaluatedAt ?? clock.now(),
     })
-    .execute()
   return id
 }
 

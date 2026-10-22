@@ -21,6 +21,7 @@ import { insertSecondCandidate } from "./support/second-candidate.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { insertPostingFor } from "./support/candidate-posting.js"
 
 /**
  * EPIC-0002 A1 unit 3 (architecture r2, "Proof (tests that fail the build)").
@@ -70,10 +71,7 @@ const OWN_APPLICATION = "00000000-0000-4000-8000-0000000000d2"
 async function application(id: string, candidateId: string, roleTitle: string): Promise<void> {
   const postingId = randomUUID()
   const url = `https://boards.greenhouse.io/rls/jobs/${id.slice(-4)}`
-  await database.db
-    .insertInto("job_posting")
-    .values({ id: postingId, application_url: url, requisition_id: id.slice(-4), apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: roleTitle, company: "RLS Co", status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: new Date("2026-10-01"), evaluated_at: new Date("2026-10-01") })
-    .execute()
+  await insertPostingFor(database.db, candidateId, { id: postingId, application_url: url, requisition_id: id.slice(-4), apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: roleTitle, company: "RLS Co", status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: new Date("2026-10-01"), evaluated_at: new Date("2026-10-01") })
   await database.db
     .insertInto("application")
     .values({ id, candidate_id: candidateId, job_posting_id: postingId, application_url: url, requisition_id: id.slice(-4), company: "RLS Co", role_title: roleTitle, state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date("2026-10-01T10:00:00Z"), updated_at: new Date("2026-10-01T10:00:00Z") })

@@ -171,8 +171,10 @@ export class RecordsService {
       if (!row) throw new ApiException("not_found")
       if (row.details_deleted_at === null) throw new ApiException("application_state_conflict")
       await trx.deleteFrom("application").where("candidate_id", "=", candidateId).where("id", "=", applicationId).execute()
-      // The posting row would otherwise find the requisition already stored and never offer it again.
-      await sql`delete from job_posting where id = ${row.job_posting_id} and not exists (select 1 from application where job_posting_id = ${row.job_posting_id})`.execute(trx)
+      // This Candidate's posting row would otherwise find the requisition already stored and never offer it again.
+      // Their Eligibility and Match evidence go with it (foreign keys to candidate_posting, cascade).
+      await trx.deleteFrom("candidate_posting").where("candidate_id", "=", candidateId).where("job_posting_id", "=", row.job_posting_id).execute()
+      await deleteUnheldPosting(trx, row.job_posting_id)
     })
   }
 
@@ -185,6 +187,29 @@ export class RecordsService {
       )
     )
   }
+}
+
+/**
+ * Deletes the shared posting only when no Candidate holds it any more (item 6,
+ * architecture r4 C24). RLS hides other Candidates' rows, so this cannot check
+ * for them; the foreign keys can (`candidate_posting` and `application` both
+ * restrict, and foreign key checks ignore RLS). A refused delete is rolled back
+ * to a savepoint and the posting stays.
+ */
+async function deleteUnheldPosting(tx: CandidateTx, jobPostingId: string): Promise<void> {
+  await sql`savepoint shared_posting_cleanup`.execute(tx)
+  try {
+    await tx.deleteFrom("job_posting").where("id", "=", jobPostingId).execute()
+    await sql`release savepoint shared_posting_cleanup`.execute(tx)
+  } catch (error) {
+    if (!isForeignKeyViolation(error)) throw error
+    await sql`rollback to savepoint shared_posting_cleanup`.execute(tx)
+  }
+}
+
+/** Postgres `foreign_key_violation` (23503). */
+function isForeignKeyViolation(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && (error as { code: unknown }).code === "23503"
 }
 
 async function liveApplication(tx: CandidateTx, candidateId: string, applicationId: string): Promise<void> {

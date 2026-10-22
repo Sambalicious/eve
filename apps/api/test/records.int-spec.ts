@@ -27,6 +27,7 @@ import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { insertPostingFor } from "./support/candidate-posting.js"
 
 /**
  * Manual Outcomes (outcome-tracking.feature @r5, dashboard.feature) and deleting
@@ -47,10 +48,7 @@ async function application(seed: Seed = {}): Promise<{ id: string; files: string
   const postingId = randomUUID()
   const requisition = seed.requisition ?? `R-${postingId.slice(0, 6)}`
   const url = seed.url ?? `https://boards.greenhouse.io/acme/jobs/${requisition}`
-  await database.db
-    .insertInto("job_posting")
-    .values({ id: postingId, application_url: url, requisition_id: requisition, apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Frontend Engineer", company: seed.company ?? "Acme Payments", status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: new Date("2026-10-01"), evaluated_at: new Date("2026-10-01") })
-    .execute()
+  await insertPostingFor(database.db, database.operatorId, { id: postingId, application_url: url, requisition_id: requisition, apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Frontend Engineer", company: seed.company ?? "Acme Payments", status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: new Date("2026-10-01"), evaluated_at: new Date("2026-10-01") })
   const id = randomUUID()
   await database.db
     .insertInto("application")
@@ -96,7 +94,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   clock.set("2026-10-16T09:00:00.000Z")
-  for (const table of ["outcome", "notification_outbox", "submission_event", "application_form_read", "tailored_document", "application", "job_posting"] as const) await database.db.deleteFrom(table).execute()
+  for (const table of ["outcome", "notification_outbox", "submission_event", "application_form_read", "tailored_document", "application", "candidate_posting", "job_posting"] as const) await database.db.deleteFrom(table).execute()
 })
 
 afterAll(async () => {

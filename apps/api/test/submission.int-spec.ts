@@ -36,6 +36,7 @@ import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { insertPostingFor, postingsOf, setStateWhere } from "./support/candidate-posting.js"
 
 /**
  * Slice 5 submission against real Postgres and the real api app. The browser
@@ -73,7 +74,7 @@ beforeEach(async () => {
   anthropic.install()
   anthropic.reset()
   await database.db.deleteFrom("ai_provider_approval").execute()
-  for (const table of ["notification_outbox", "submission_event", "tailored_document", "application", "job_posting", "existing_application", "submission_day", "approved_answer", "career_profile_version"] as const) {
+  for (const table of ["notification_outbox", "submission_event", "tailored_document", "application", "candidate_posting", "job_posting", "existing_application", "submission_day", "approved_answer", "career_profile_version"] as const) {
     await database.db.deleteFrom(table).execute()
   }
   await database.db.updateTable("activation_state").set({ gate_passed_at: null, automatic_enabled: false, existing_applications_completed_at: null }).execute()
@@ -94,9 +95,7 @@ afterAll(async () => {
 async function readyApplication(company = "Acme Payments", requisition = `R-${randomUUID().slice(0, 6)}`, options: { postingStatus?: "ranked" | "excluded" } = {}) {
   const postingId = randomUUID()
   const url = `https://${APPLY_HOST}/${company.toLowerCase().replace(/\W+/g, "")}/jobs/${requisition}`
-  await database.db
-    .insertInto("job_posting")
-    .values({
+  await insertPostingFor(database.db, database.operatorId, {
       id: postingId,
       application_url: url,
       requisition_id: requisition,
@@ -119,7 +118,6 @@ async function readyApplication(company = "Acme Payments", requisition = `R-${ra
       discovered_at: new Date(),
       evaluated_at: new Date(),
     })
-    .execute()
   const id = randomUUID()
   await database.db
     .insertInto("application")
@@ -559,7 +557,7 @@ describe("daily cap, duplicates and same company (daily-cap-and-duplicates.featu
   it("a queued posting that has since been excluded (closed or re-evaluated) is dropped, with no page opened", async () => {
     await passGate()
     const { id } = await queued("Closed Co")
-    await database.db.updateTable("job_posting").set({ status: "excluded" }).where("company", "=", "Closed Co").execute()
+    await setStateWhere(database.db, database.operatorId, { column: "company", value: "Closed Co" }, { status: "excluded" })
     expect(await service().submit(id, "automatic")).toEqual({ result: "refused", refusal: "posting_closed" })
     expect(forms.opened).toBe(0)
     expect((await row(id)).submission_state).toBe("not_submitted")
@@ -1265,7 +1263,7 @@ describe("EPIC-0004 r5 (prd.r2 AC 4.6, 5.6, 5.8): a criteria save and the pre-su
     return posting.id
   }
   const stored = async (postingId: string) => ({
-    posting: await database.db.selectFrom("job_posting").select(["status", "skip_reason", "technologies", "evaluated_at"]).where("id", "=", postingId).executeTakeFirstOrThrow(),
+    posting: await postingsOf(database.db, database.operatorId).select(["status", "skip_reason", "technologies", "evaluated_at"]).where("id", "=", postingId).executeTakeFirstOrThrow(),
     evidence: await database.db.selectFrom("match_evidence").selectAll().where("job_posting_id", "=", postingId).executeTakeFirstOrThrow(),
   })
   const saveCriteria = (body: Record<string, unknown>) => candidate.put(JOB_CRITERIA_PATH).send({ minCoreMatchPercent: 70, frameworks: [], technologies: [], ...body }).expect(200)
@@ -1323,7 +1321,7 @@ describe("EPIC-0004 r5 (prd.r2 AC 4.6, 5.6, 5.8): a criteria save and the pre-su
     for (let index = 0; index < 5; index += 1) expect(await service().submit((await queued(`Cap ${index}`)).id, "automatic")).toEqual({ result: "confirmed" })
     const application = await queued("Initech")
     const postingId = await evaluated(application.url, 6, null)
-    await database.db.updateTable("job_posting").set({ status: "skipped", skip_reason: "weak_core_match" }).where("id", "=", postingId).execute()
+    await setStateWhere(database.db, database.operatorId, { column: "id", value: postingId }, { status: "skipped", skip_reason: "weak_core_match" })
     await database.db.updateTable("match_evidence").set({ verdict: "weak", weak_reason: "coverage_below_threshold" }).where("job_posting_id", "=", postingId).execute()
     await saveCriteria({ minCoreMatchPercent: 60 })
     expect((await stored(postingId)).posting.status).toBe("ranked")

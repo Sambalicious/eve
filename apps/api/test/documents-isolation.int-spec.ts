@@ -15,6 +15,7 @@ import { insertSecondCandidate } from "./support/second-candidate.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { insertPostingFor } from "./support/candidate-posting.js"
 
 /**
  * EPIC-0002 A1 unit 2 (documents group): Applications, Tailored Documents and
@@ -44,12 +45,9 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
-  for (const table of ["tailored_document", "application", "job_posting"] as const) await database.db.deleteFrom(table).execute()
+  for (const table of ["tailored_document", "application", "candidate_posting", "job_posting"] as const) await database.db.deleteFrom(table).execute()
   await database.db.deleteFrom("candidate_contact").where("candidate_id", "=", otherId).execute()
-  await database.db
-    .insertInto("job_posting")
-    .values({ id: POSTING_ID, application_url: URL, requisition_id: "4242", apply_url: URL, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Shared Role", company: "Shared Co", status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: new Date("2026-10-01"), evaluated_at: new Date("2026-10-01") })
-    .execute()
+  await insertPostingFor(database.db, database.operatorId, { id: POSTING_ID, application_url: URL, requisition_id: "4242", apply_url: URL, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Shared Role", company: "Shared Co", status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: new Date("2026-10-01"), evaluated_at: new Date("2026-10-01") })
   await database.db
     .insertInto("application")
     .values({ id: OTHER_APPLICATION_ID, candidate_id: otherId, job_posting_id: POSTING_ID, application_url: URL, requisition_id: "4242", company: "Shared Co", role_title: "OTHER-ROLE", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date("2026-10-01T10:00:00Z"), updated_at: new Date("2026-10-01T10:00:00Z") })

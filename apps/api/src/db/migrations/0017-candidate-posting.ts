@@ -67,6 +67,11 @@ export const up: Migration["up"] = async (db: Kysely<unknown>) => {
   await run(sql`update job_posting set prefilter_skip = 'not_software_role' where status = 'skipped' and skip_reason = 'not_software_role'`)
   await run(sql`alter table job_posting alter column status drop not null`)
 
+  for (const table of ["eligibility_result", "match_evidence"]) {
+    await run(sql`alter table ${sql.table(table)} add constraint ${sql.id(`${table}_candidate_posting_fk`)}
+      foreign key (candidate_id, job_posting_id) references candidate_posting (candidate_id, job_posting_id) on delete cascade`)
+  }
+
   await run(sql`create index candidate_posting_job_posting_idx on candidate_posting (job_posting_id)`)
   await run(sql`create index candidate_posting_newest_idx on candidate_posting (candidate_id, discovered_at desc, job_posting_id)`)
   await run(sql`create index candidate_posting_status_newest_idx on candidate_posting (candidate_id, status, discovered_at desc, job_posting_id)`)

@@ -534,6 +534,19 @@ describe("migration 0017: job_posting / candidate_posting split", () => {
     ])
   })
 
+  it("re-keys Eligibility and Match evidence to candidate_posting, and a held posting cannot be deleted", async () => {
+    const db = await databaseAtPrevious()
+    await seed(db, true)
+    expect((await migrate(db)).error).toBeUndefined()
+    const { rows } = await sql<{ conname: string; def: string }>`
+      select conname::text, pg_get_constraintdef(oid) as def from pg_constraint where conname like '%candidate_posting_fk' order by 1`.execute(db)
+    expect(rows).toEqual([
+      { conname: "eligibility_result_candidate_posting_fk", def: "FOREIGN KEY (candidate_id, job_posting_id) REFERENCES candidate_posting(candidate_id, job_posting_id) ON DELETE CASCADE" },
+      { conname: "match_evidence_candidate_posting_fk", def: "FOREIGN KEY (candidate_id, job_posting_id) REFERENCES candidate_posting(candidate_id, job_posting_id) ON DELETE CASCADE" },
+    ])
+    await expect(sql`delete from job_posting where application_url = 'https://jobs.lever.co/acme/0'`.execute(db)).rejects.toThrow(/candidate_posting_job_posting_id_fkey/)
+  })
+
   it("a held posting cannot be deleted while a Candidate's candidate_posting row references it", async () => {
     const db = await databaseAtPrevious()
     await seed(db, true)
@@ -568,7 +581,7 @@ describe("migration 0017: job_posting / candidate_posting split", () => {
       select to_regclass('public.candidate_posting') is not null as table,
         (select count(*)::int from information_schema.columns where table_name = 'job_posting' and column_name = 'prefilter_skip') as column,
         (select is_nullable from information_schema.columns where table_name = 'job_posting' and column_name = 'status') as nullable,
-        (select count(*)::int from pg_constraint where conname like 'candidate_posting%') as fks`.execute(db)
+        (select count(*)::int from pg_constraint where conname like '%candidate_posting%') as fks`.execute(db)
     expect(state.rows[0]).toEqual({ table: false, column: 0, nullable: "NO", fks: 0 })
     expect(await snapshot(db, "job_posting", false)).toEqual(before)
 

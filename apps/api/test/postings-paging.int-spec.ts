@@ -18,6 +18,7 @@ import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { holdAllPostings, insertPostingFor, postingsOf, setStateWhere } from "./support/candidate-posting.js"
 
 /**
  * Slice 8: GET /v1/job-postings paging, the Posting filter, global ranks and
@@ -55,9 +56,7 @@ async function seed(input: Seed = {}): Promise<string> {
   const url = `https://boards.greenhouse.io/acme/jobs/${id}`
   const status = input.status ?? "ranked"
   const title = input.title === undefined ? `Senior Frontend Engineer ${sequence}` : input.title
-  await database.db
-    .insertInto("job_posting")
-    .values({
+  await insertPostingFor(database.db, database.operatorId, {
       id,
       application_url: url,
       requisition_id: id,
@@ -81,7 +80,6 @@ async function seed(input: Seed = {}): Promise<string> {
       discovered_at: input.discoveredAt ?? new Date(BASE + sequence * 60_000),
       evaluated_at: null,
     })
-    .execute()
   if (input.total !== undefined || status === "ranked") {
     const total = input.total ?? 10
     await database.db
@@ -109,8 +107,7 @@ const ids = (pages: JobPostingsResponse[]) => pages.flatMap((page) => page.posti
 
 /** The rankPostings order over the stored ranked rows: the reference for every SQL order test. */
 async function referenceRankedOrder(): Promise<string[]> {
-  const rows = await database.db
-    .selectFrom("job_posting")
+  const rows = await postingsOf(database.db, database.operatorId)
     .leftJoin("match_evidence", "match_evidence.job_posting_id", "job_posting.id")
     .select(["job_posting.id", "job_posting.role_family", "job_posting.discovered_at", "job_posting.origin", "match_evidence.covered_count", "match_evidence.total_count"])
     .where("job_posting.status", "=", "ranked")
@@ -127,7 +124,7 @@ async function referenceRankedOrder(): Promise<string[]> {
 }
 
 async function referenceNewestOrder(statuses: Status[] | null): Promise<string[]> {
-  let query = database.db.selectFrom("job_posting").select(["id", sql<string>`(extract(epoch from discovered_at) * 1000000)::bigint::text`.as("us")])
+  let query = postingsOf(database.db, database.operatorId).select(["id", sql<string>`(extract(epoch from discovered_at) * 1000000)::bigint::text`.as("us")])
   if (statuses) query = query.where("status", "in", statuses)
   const rows = await query.execute()
   return rows.sort((a, b) => (BigInt(b.us) > BigInt(a.us) ? 1 : BigInt(b.us) < BigInt(a.us) ? -1 : a.id.localeCompare(b.id))).map((row) => row.id)
@@ -179,6 +176,7 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
+  await database.db.deleteFrom("candidate_posting").execute()
   await database.db.deleteFrom("job_posting").execute()
   sequence = 0
 })
@@ -215,6 +213,7 @@ describe("paging (8P.1 to 8P.6)", () => {
     await sql`insert into job_posting (id, application_url, requisition_id, apply_url, application_system, apply_mode, origin, title, company, structured, status, discovered_at)
       select gen_random_uuid(), 'https://x.test/' || g, g::text, 'https://x.test/' || g, 'Greenhouse', 'automatic', 'employer_board', 'Engineer', 'Co', '{}', 'skipped', now() - g * interval '1 second'
       from generate_series(1, 1204) g`.execute(database.db)
+    await holdAllPostings(database.db, database.operatorId)
     expect((await list("tab=all")).totalCount).toBe(1204)
   })
 
@@ -262,7 +261,8 @@ describe("paging (8P.1 to 8P.6)", () => {
 
   it("SQL Ranked order equals rankPostings on randomised data (ties, zero totals, null family, sub-millisecond times), and global ranks match", async () => {
     for (const seedValue of [3, 11, 29]) {
-      await database.db.deleteFrom("job_posting").execute()
+      await database.db.deleteFrom("candidate_posting").execute()
+  await database.db.deleteFrom("job_posting").execute()
       await seedMixed(150, seedValue)
       const reference = await referenceRankedOrder()
       const pages = await follow("tab=ranked&limit=7")
@@ -353,9 +353,11 @@ describe("changing data between pages (8P.7, 8P.8)", () => {
     for (let index = 0; index < 30; index++) created.push(await seed({ status: "skipped" }))
     // The 27th newest is index 3 (30 - 27).
     const target = created[3]!
-    await database.db.updateTable("job_posting").set({ status: "checking", title: "Frontend Engineer at Umbrella", title_folded: foldForKeywords("Frontend Engineer at Umbrella") }).where("id", "=", target).execute()
+    await database.db.updateTable("job_posting").set({ title: "Frontend Engineer at Umbrella", title_folded: foldForKeywords("Frontend Engineer at Umbrella") }).where("id", "=", target).execute()
+    await setStateWhere(database.db, database.operatorId, { column: "id", value: target }, { status: "checking" })
     const first = await list("tab=all&limit=25")
-    await database.db.updateTable("job_posting").set({ status: "ranked", role_family: "senior_frontend" }).where("id", "=", target).execute()
+    await database.db.updateTable("job_posting").set({ role_family: "senior_frontend" }).where("id", "=", target).execute()
+    await setStateWhere(database.db, database.operatorId, { column: "id", value: target }, { status: "ranked" })
     const second = await list(`tab=all&limit=25&cursor=${encodeURIComponent(first.nextCursor!)}`)
     expect(second.postings).toHaveLength(5)
     expect(second.postings[1]?.id).toBe(target)
@@ -376,7 +378,7 @@ describe("changing data between pages (8P.7, 8P.8)", () => {
   it("PF-20: a posting leaving the tab is not returned by later pages", async () => {
     await ranked30()
     const first = await list("tab=ranked&limit=25")
-    await database.db.updateTable("job_posting").set({ status: "skipped" }).where("title", "=", "R28").execute()
+    await setStateWhere(database.db, database.operatorId, { column: "title", value: "R28" }, { status: "skipped" })
     const second = await list(`tab=ranked&limit=25&cursor=${encodeURIComponent(first.nextCursor!)}`)
     expect(titles(second)).toEqual(["R26", "R27", "R29", "R30"])
   })
@@ -404,7 +406,7 @@ describe("changing data between pages (8P.7, 8P.8)", () => {
   it("PF-23: a ranked posting leaving before the cursor shifts later ranks down by one", async () => {
     await ranked30()
     const first = await list("tab=ranked&limit=25")
-    await database.db.updateTable("job_posting").set({ status: "skipped" }).where("title", "=", "R02").execute()
+    await setStateWhere(database.db, database.operatorId, { column: "title", value: "R02" }, { status: "skipped" })
     const second = await list(`tab=ranked&limit=25&cursor=${encodeURIComponent(first.nextCursor!)}`)
     expect(titles(second)).toEqual(["R26", "R27", "R28", "R29", "R30"])
     expect(second.postings.map((posting) => posting.rank)).toEqual([25, 26, 27, 28, 29])
@@ -749,6 +751,7 @@ describe("Posting filter (8F)", () => {
       select gen_random_uuid(), 'https://x.test/' || g, g::text, 'https://x.test/' || g, 'Greenhouse', 'automatic', 'employer_board',
         'Senior Engineer ' || g, 'senior engineer ' || g, 'Co', '{}', 'skipped', now() - g * interval '1 second'
       from generate_series(1, 2000) g`.execute(database.db)
+    await holdAllPostings(database.db, database.operatorId)
     const timed = async (keyword: string) => {
       const samples: number[] = []
       for (let run = 0; run < 5; run++) {

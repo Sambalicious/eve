@@ -22,6 +22,7 @@ import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { insertPostingFor } from "./support/candidate-posting.js"
 
 /**
  * F-QA5-01: the deployed wiring. The api has no browser (`unavailableFormSessions`,
@@ -63,7 +64,7 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
-  for (const table of ["notification_outbox", "submission_event", "tailored_document", "application", "job_posting", "career_profile_version"] as const) {
+  for (const table of ["notification_outbox", "submission_event", "tailored_document", "application", "candidate_posting", "job_posting", "career_profile_version"] as const) {
     await database.db.deleteFrom(table).execute()
   }
   await database.db.updateTable("activation_state").set({ gate_passed_at: null, automatic_enabled: false, existing_applications_completed_at: null }).execute()
@@ -84,10 +85,7 @@ async function sample(company: string): Promise<string> {
   const postingId = randomUUID()
   const id = randomUUID()
   const url = `https://${APPLY_HOST}/${company.toLowerCase().replace(/\W+/g, "")}/jobs/R-${id.slice(0, 6)}`
-  await database.db
-    .insertInto("job_posting")
-    .values({ id: postingId, application_url: url, requisition_id: `R-${id.slice(0, 6)}`, apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Frontend Engineer", company, posting_text: "Remote, open to candidates in Nigeria.", status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: new Date(), evaluated_at: new Date() })
-    .execute()
+  await insertPostingFor(database.db, database.operatorId, { id: postingId, application_url: url, requisition_id: `R-${id.slice(0, 6)}`, apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Frontend Engineer", company, posting_text: "Remote, open to candidates in Nigeria.", status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: new Date(), evaluated_at: new Date() })
   await database.db
     .insertInto("application")
     .values({ candidate_id: database.operatorId, id, job_posting_id: postingId, application_url: url, requisition_id: `R-${id.slice(0, 6)}`, company, role_title: "Senior Frontend Engineer", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date(), updated_at: new Date() })

@@ -10,12 +10,13 @@ import { insertSecondCandidate } from "./support/second-candidate.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { insertCandidatePosting, insertPostingFor } from "./support/candidate-posting.js"
 
 /**
- * EPIC-0002 A1 unit 2 (discovery group). `job_posting` stays one shared table
- * until the `candidate_posting` split, so a shared posting itself is visible;
- * what belongs to a Candidate is its Eligibility, Match evidence and Career
- * Profile facts. The other Candidate's evaluation of a shared posting never
+ * EPIC-0002 A1 unit 2 (discovery group). Both Candidates hold one shared
+ * posting; what belongs to a Candidate is their `candidate_posting` state,
+ * Eligibility, Match evidence and Career Profile facts (item 6 adds the state;
+ * candidate-posting-isolation.int-spec covers it). The other Candidate's evaluation of a shared posting never
  * appears in the owner's list, ranks or detail.
  */
 let database: TestDatabase
@@ -38,12 +39,11 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
-  for (const table of ["match_evidence", "eligibility_result", "career_profile_version", "job_posting"] as const) await database.db.deleteFrom(table).execute()
+  for (const table of ["match_evidence", "eligibility_result", "career_profile_version", "candidate_posting", "job_posting"] as const) await database.db.deleteFrom(table).execute()
   const at = new Date("2026-10-15T09:00:00.000Z")
-  await database.db
-    .insertInto("job_posting")
-    .values({ id: POSTING_ID, application_url: URL, requisition_id: "77", apply_url: URL, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Shared Frontend Role", company: "Shared Co", posting_text: "Remote.", status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: at, evaluated_at: at })
-    .execute()
+  await insertPostingFor(database.db, database.operatorId, { id: POSTING_ID, application_url: URL, requisition_id: "77", apply_url: URL, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Shared Frontend Role", company: "Shared Co", posting_text: "Remote.", status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: at, evaluated_at: at })
+  // The other Candidate holds the same shared posting with their own (ranked) state.
+  await insertCandidatePosting(database.db, otherId, POSTING_ID, { status: "ranked", evaluatedAt: at })
   await database.db
     .insertInto("eligibility_result")
     .values({ candidate_id: otherId, job_posting_id: POSTING_ID, arrangement: "remote", relocation_country: null, employment_type: "contract", rules: JSON.stringify([{ rule: "location", result: "unverified", quote: "OTHER-QUOTE" }]), eligible: true, normalized_monthly_max_usd: "9999.00", fx_rate_date: null, evaluated_at: at })

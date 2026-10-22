@@ -27,7 +27,8 @@ const cid = (): string => CandidateScope.require()
  * existing applications, activation state and outbox rows. Every statement runs
  * in a `CandidateTx` and names its `candidate_id`; methods that take a `db`
  * run inside the caller's `run` transaction. `job_posting` and `control_state`
- * are shared tables. Submission is Operator only until slice E.
+ * are shared tables; a posting's status, origin and discovery time are the
+ * Candidate's `candidate_posting` row (item 6). Submission is Operator only until slice E.
  */
 @Injectable()
 export class SubmissionRepository {
@@ -55,7 +56,8 @@ export class SubmissionRepository {
       tx
         .selectFrom("application")
         .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
-        .select(["job_posting.id", "job_posting.apply_url", "job_posting.application_url", "job_posting.status", "job_posting.apply_mode", "job_posting.application_system"])
+        .innerJoin("candidate_posting", (join) => join.onRef("candidate_posting.job_posting_id", "=", "job_posting.id").on("candidate_posting.candidate_id", "=", candidateId))
+        .select(["job_posting.id", "job_posting.apply_url", "job_posting.application_url", "candidate_posting.status", "job_posting.apply_mode", "job_posting.application_system"])
         .where("application.candidate_id", "=", candidateId)
         .where("application.id", "=", applicationId)
         .executeTakeFirst()
@@ -247,13 +249,14 @@ export class SubmissionRepository {
       tx
         .selectFrom("application")
         .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
+        .innerJoin("candidate_posting", (join) => join.onRef("candidate_posting.job_posting_id", "=", "job_posting.id").on("candidate_posting.candidate_id", "=", candidateId))
         .leftJoin("match_evidence", (join) => join.onRef("match_evidence.job_posting_id", "=", "job_posting.id").on("match_evidence.candidate_id", "=", candidateId))
         .select([
         "application.id",
         "job_posting.id as job_posting_id",
         "job_posting.role_family",
-        "job_posting.discovered_at",
-        "job_posting.origin",
+        "candidate_posting.discovered_at",
+        "candidate_posting.origin",
         "match_evidence.covered_count",
         "match_evidence.total_count",
       ])

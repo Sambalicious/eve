@@ -16,6 +16,7 @@ import { insertSecondCandidate } from "./support/second-candidate.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { insertPostingFor } from "./support/candidate-posting.js"
 
 /**
  * EPIC-0002 A1 unit 2 (records group): Outcomes and record deletion see only
@@ -36,10 +37,7 @@ const OUTCOME_ID = "00000000-0000-4000-8000-0000000000c3"
 async function otherApplication(id: string, deleted: boolean): Promise<void> {
   const postingId = randomUUID()
   const url = `https://boards.greenhouse.io/other/jobs/${id.slice(-4)}`
-  await database.db
-    .insertInto("job_posting")
-    .values({ id: postingId, application_url: url, requisition_id: id.slice(-4), apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Other Role", company: "Other Co", status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: new Date("2026-10-01"), evaluated_at: new Date("2026-10-01") })
-    .execute()
+  await insertPostingFor(database.db, otherId, { id: postingId, application_url: url, requisition_id: id.slice(-4), apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Other Role", company: "Other Co", status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: new Date("2026-10-01"), evaluated_at: new Date("2026-10-01") })
   await database.db
     .insertInto("application")
     .values({ id, candidate_id: otherId, job_posting_id: postingId, application_url: url, requisition_id: id.slice(-4), company: "Other Co", role_title: "Other Role", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date("2026-10-01T10:00:00Z"), updated_at: new Date("2026-10-01T10:00:00Z"), ...(deleted ? { details_deleted_at: new Date("2026-10-05T10:00:00Z"), final_status: "confirmed" } : {}) })
@@ -57,7 +55,7 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
-  for (const table of ["outcome", "application", "job_posting"] as const) await database.db.deleteFrom(table).execute()
+  for (const table of ["outcome", "application", "candidate_posting", "job_posting"] as const) await database.db.deleteFrom(table).execute()
   await otherApplication(LIVE_ID, false)
   await otherApplication(MINIMAL_ID, true)
   await database.db.insertInto("outcome").values({ id: OUTCOME_ID, candidate_id: otherId, application_id: LIVE_ID, type: "confirmation", excerpt: "OTHER-EXCERPT", created_at: new Date(), updated_at: new Date() }).execute()

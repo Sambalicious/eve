@@ -12,7 +12,8 @@ const cid = (): string => CandidateScope.require()
 /**
  * Queries for Activation Gate samples and the dashboard counts (FE5-B1). Each list is one query.
  * EPIC-0002 A1: the scope's Candidate's rows only; Candidate tables joined on
- * `candidate_id` too (`job_posting` is shared).
+ * `candidate_id` too. `job_posting` is shared facts; status and discovery
+ * time come from the Candidate's `candidate_posting` row (item 6).
  */
 @Injectable()
 export class SampleRepository {
@@ -64,6 +65,7 @@ export class SampleRepository {
     return db
       .selectFrom("application")
       .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
+      .innerJoin("candidate_posting", (join) => join.onRef("candidate_posting.job_posting_id", "=", "job_posting.id").on("candidate_posting.candidate_id", "=", candidateId))
       .innerJoin("eligibility_result", (join) => join.onRef("eligibility_result.job_posting_id", "=", "job_posting.id").on("eligibility_result.candidate_id", "=", candidateId))
       .innerJoin("match_evidence", (join) => join.onRef("match_evidence.job_posting_id", "=", "job_posting.id").on("match_evidence.candidate_id", "=", candidateId))
       .select([
@@ -71,8 +73,8 @@ export class SampleRepository {
         "application.company",
         "job_posting.id as job_posting_id",
         "job_posting.role_family",
-        "job_posting.discovered_at",
-        "job_posting.origin",
+        "candidate_posting.discovered_at",
+        "candidate_posting.origin",
         "match_evidence.covered_count",
         "match_evidence.total_count",
       ])
@@ -80,7 +82,7 @@ export class SampleRepository {
       .where("application.state", "=", "documents_ready")
       .where("application.submission_state", "is", null)
       .where("application.sample_state", "is", null)
-      .where("job_posting.status", "=", "ranked")
+      .where("candidate_posting.status", "=", "ranked")
       .where("job_posting.apply_mode", "=", "automatic")
       .where("eligibility_result.eligible", "=", true)
       .where("match_evidence.verdict", "=", "strong")

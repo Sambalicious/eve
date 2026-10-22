@@ -75,29 +75,30 @@ export type CriteriaVerdict = Readonly<{
   criteriaTechnologies: string[]
 }>
 
+/** A posting as one Candidate sees it: shared facts from `job_posting p`, their own state from `candidate_posting cp`. */
 const POSTING_LIST_COLUMNS = [
-  "id",
-  "application_url",
-  "requisition_id",
-  "apply_url",
-  "application_system",
-  "apply_mode",
-  "origin",
-  "employer_board_id",
-  "remote_board_key",
-  "attribution_name",
-  "attribution_url",
-  "title",
-  "company",
-  "posting_text",
-  "structured",
-  "status",
-  "skip_reason",
-  "skip_detail",
-  "evaluation_failure",
-  "role_family",
-  "discovered_at",
-  "evaluated_at",
+  "p.id",
+  "p.application_url",
+  "p.requisition_id",
+  "p.apply_url",
+  "p.application_system",
+  "p.apply_mode",
+  "cp.origin",
+  "p.employer_board_id",
+  "p.remote_board_key",
+  "p.attribution_name",
+  "p.attribution_url",
+  "p.title",
+  "p.company",
+  "p.posting_text",
+  "p.structured",
+  "cp.status",
+  "cp.skip_reason",
+  "cp.skip_detail",
+  "cp.evaluation_failure",
+  "p.role_family",
+  "cp.discovered_at",
+  "cp.evaluated_at",
 ] as const
 
 /** Bounds the evaluator's wait for a Job criteria save (architecture "Risks: lock waits in the worker"). */
@@ -105,11 +106,13 @@ const VERDICT_LOCK_TIMEOUT = "5s"
 
 /**
  * EPIC-0002 A1: every statement runs in the scope's `CandidateTx`. The
- * Candidate tables (`eligibility_result`, `match_evidence`,
- * `career_profile_version`, `job_criteria`) name `candidate_id`. `job_posting` (with its
- * status), the board catalog, `evaluation_setting`, `employer_list_state` and
- * `control_state` are shared tables until the `candidate_posting` split and
- * slices B and C; only the Operator reaches them until then.
+ * Candidate tables (`candidate_posting`, `eligibility_result`,
+ * `match_evidence`, `career_profile_version`, `job_criteria`) name
+ * `candidate_id`. `job_posting` holds shared posting facts only (item 6); a
+ * Candidate's status, skip and evaluation state is their `candidate_posting`
+ * row. The board catalog, `evaluation_setting`, `employer_list_state` and
+ * `control_state` stay shared until slices B and C; only the Operator reaches
+ * them until then.
  */
 @Injectable()
 export class DiscoveryRepository {
@@ -117,79 +120,62 @@ export class DiscoveryRepository {
 
   /**
    * Stores a posting once per (application URL, requisition ID) (AC 3.2). A
-   * concurrent insert of the same key loses on the unique index and reads the
+   * concurrent insert of the same key loses on the unique index and uses the
    * winner, so discovery and a pasted link at the same moment store one row.
+   * Then the scope's Candidate gets their `candidate_posting` row, also once:
+   * `created` is true only when this call created that Candidate's row, so a
+   * posting another Candidate already holds is new to this one (item 6).
+   * The pre-filter skip is also kept on the posting (`prefilter_skip`, r4).
    */
   async storeOnce(posting: NewPosting): Promise<StoredPosting> {
-    const id = randomUUID()
-    const inserted = await this.tenant.run((tx) =>
-      tx
-      .insertInto("job_posting")
-      .values({
-        id,
-        application_url: posting.applicationUrl,
-        requisition_id: posting.requisitionId,
-        apply_url: posting.applyUrl,
-        application_system: posting.applicationSystem,
-        apply_mode: posting.applyMode,
-        origin: posting.origin,
-        employer_board_id: posting.employerBoardId,
-        remote_board_key: posting.remoteBoardKey,
-        attribution_name: posting.attribution?.name ?? null,
-        attribution_url: posting.attribution?.url ?? null,
-        title: posting.title,
-        title_folded: posting.title === null || posting.title.trim() === "" ? null : foldForKeywords(posting.title),
-        company: posting.company,
-        posting_text: posting.postingText,
-        structured: JSON.stringify(posting.structured),
-        status: posting.status,
-        skip_reason: posting.skipReason,
-        skip_detail: posting.skipDetail,
-        evaluation_failure: null,
-        role_family: null,
-        discovered_at: posting.discoveredAt,
-        evaluated_at: null,
-      })
-      .onConflict((oc) => oc.columns(["application_url", "requisition_id"]).doNothing())
-      .returning("id")
-      .executeTakeFirst()
-    )
-    if (inserted) return { id: inserted.id, created: true }
-    const existing = await this.findByKey(posting.applicationUrl, posting.requisitionId)
-    if (!existing) throw new Error("Job Posting vanished after a conflicting insert")
-    return { id: existing.id, created: false }
+    return this.tenant.run(async (tx, candidateId) => {
+      const jobPostingId = await insertPostingOnce(tx, posting)
+      const held = await tx
+        .insertInto("candidate_posting")
+        .values({
+          candidate_id: candidateId,
+          job_posting_id: jobPostingId,
+          origin: posting.origin,
+          status: posting.status,
+          skip_reason: posting.skipReason,
+          skip_detail: posting.skipDetail,
+          evaluation_failure: null,
+          discovered_at: posting.discoveredAt,
+          evaluated_at: null,
+        })
+        .onConflict((oc) => oc.columns(["candidate_id", "job_posting_id"]).doNothing())
+        .returning("job_posting_id")
+        .executeTakeFirst()
+      return { id: jobPostingId, created: held !== undefined }
+    })
   }
 
   findByKey(applicationUrl: string, requisitionId: string) {
-    return this.tenant.run((tx) =>
-      tx
-        .selectFrom("job_posting")
-        .select(["id"])
-        .where("application_url", "=", applicationUrl)
-        .where("requisition_id", "=", requisitionId)
-        .executeTakeFirst()
-    )
+    return this.tenant.run((tx) => findPostingIdByKey(tx, applicationUrl, requisitionId))
   }
 
-  /** A pasted URL that matches a stored posting's application or apply URL, before any network read. */
+  /** A pasted URL that matches a posting this Candidate holds, by its application or apply URL, before any network read. */
   findByUrl(applicationUrl: string) {
-    return this.tenant.run((tx) =>
+    return this.tenant.run((tx, candidateId) =>
       tx
-        .selectFrom("job_posting")
-        .select(["id"])
-        .where((eb) => eb.or([eb("application_url", "=", applicationUrl), eb("apply_url", "=", applicationUrl)]))
-        .orderBy("discovered_at")
+        .selectFrom("job_posting as p")
+        .innerJoin("candidate_posting as cp", (join) => join.onRef("cp.job_posting_id", "=", "p.id").on("cp.candidate_id", "=", candidateId))
+        .select(["p.id"])
+        .where((eb) => eb.or([eb("p.application_url", "=", applicationUrl), eb("p.apply_url", "=", applicationUrl)]))
+        .orderBy("cp.discovered_at")
         .executeTakeFirst()
     )
   }
 
+  /** The posting as this Candidate sees it; undefined when they do not hold it (another Candidate's posting is not found). */
   findPosting(id: string) {
-    return this.tenant.run((tx) =>
+    return this.tenant.run((tx, candidateId) =>
       tx
-        .selectFrom("job_posting")
+        .selectFrom("job_posting as p")
+        .innerJoin("candidate_posting as cp", (join) => join.onRef("cp.job_posting_id", "=", "p.id").on("cp.candidate_id", "=", candidateId))
         .select(POSTING_LIST_COLUMNS)
-        .select(sql<boolean>`technologies is null`.as("technologies_missing"))
-        .where("id", "=", id)
+        .select(sql<boolean>`p.technologies is null`.as("technologies_missing"))
+        .where("p.id", "=", id)
         .executeTakeFirst()
     )
   }
@@ -200,7 +186,7 @@ export class DiscoveryRepository {
   }
 
   countMatching(tab: PostingsTabValue, filter: PageFilter): Promise<number> {
-    return this.tenant.run((tx) => countMatching(tx, tab, filter))
+    return this.tenant.run((tx, candidateId) => countMatching(tx, candidateId, tab, filter))
   }
 
   ranksOf(ids: readonly string[]): Promise<Map<string, number>> {
@@ -209,15 +195,26 @@ export class DiscoveryRepository {
 
   /** Postings saved during a cost pause, oldest first (cost-ceiling.feature @r4). */
   async waitingIds(limit: number): Promise<string[]> {
-    const rows = await this.tenant.run((tx) => tx.selectFrom("job_posting").select("id").where("status", "=", "waiting_to_be_checked").orderBy("discovered_at").orderBy("id").limit(limit).execute())
-    return rows.map((row) => row.id)
+    const rows = await this.tenant.run((tx, candidateId) =>
+      tx
+        .selectFrom("candidate_posting")
+        .select("job_posting_id")
+        .where("candidate_id", "=", candidateId)
+        .where("status", "=", "waiting_to_be_checked")
+        .orderBy("discovered_at")
+        .orderBy("job_posting_id")
+        .limit(limit)
+        .execute()
+    )
+    return rows.map((row) => row.job_posting_id)
   }
 
   countWaiting(): Promise<number> {
-    return this.tenant.run((tx) =>
+    return this.tenant.run((tx, candidateId) =>
       tx
-        .selectFrom("job_posting")
+        .selectFrom("candidate_posting")
         .select((eb) => eb.fn.countAll<string>().as("n"))
+        .where("candidate_id", "=", candidateId)
         .where("status", "=", "waiting_to_be_checked")
         .executeTakeFirstOrThrow()
         .then((row) => Number(row.n))
@@ -260,13 +257,14 @@ export class DiscoveryRepository {
     )
   }
 
-  /** Moves a posting to "checking" from one of `from`; false when it is in any other state. */
+  /** Moves this Candidate's posting to "checking" from one of `from`; false when it is in any other state. */
   async moveToChecking(id: string, from: readonly JobPostingStatus[]): Promise<boolean> {
-    const result = await this.tenant.run((tx) =>
+    const result = await this.tenant.run((tx, candidateId) =>
       tx
-        .updateTable("job_posting")
+        .updateTable("candidate_posting")
         .set({ status: "checking", evaluation_failure: null })
-        .where("id", "=", id)
+        .where("candidate_id", "=", candidateId)
+        .where("job_posting_id", "=", id)
         .where("status", "in", from)
         .executeTakeFirst()
     )
@@ -274,17 +272,20 @@ export class DiscoveryRepository {
   }
 
   async markFailed(id: string, failure: string, at: Date): Promise<void> {
-    await this.tenant.run((tx) =>
+    await this.tenant.run((tx, candidateId) =>
       tx
-        .updateTable("job_posting")
+        .updateTable("candidate_posting")
         .set({ status: "evaluation_failed", evaluation_failure: failure, evaluated_at: at })
-        .where("id", "=", id)
+        .where("candidate_id", "=", candidateId)
+        .where("job_posting_id", "=", id)
         .execute()
     )
   }
 
   async markWaiting(id: string): Promise<void> {
-    await this.tenant.run((tx) => tx.updateTable("job_posting").set({ status: "waiting_to_be_checked" }).where("id", "=", id).execute())
+    await this.tenant.run((tx, candidateId) =>
+      tx.updateTable("candidate_posting").set({ status: "waiting_to_be_checked" }).where("candidate_id", "=", candidateId).where("job_posting_id", "=", id).execute()
+    )
   }
 
   /**
@@ -351,16 +352,15 @@ export class DiscoveryRepository {
         .onConflict((oc) => oc.columns(["candidate_id", "job_posting_id"]).doUpdateSet(match))
         .execute()
       await trx
+        .updateTable("candidate_posting")
+        .set({ status: verdict.status, skip_reason: verdict.skipReason, skip_detail: verdict.skipDetail, evaluation_failure: null, evaluated_at: record.evaluatedAt })
+        .where("candidate_id", "=", candidateId)
+        .where("job_posting_id", "=", id)
+        .execute()
+      // Role family and technologies are facts about the posting, shared by every Candidate (r4).
+      await trx
         .updateTable("job_posting")
-        .set({
-          status: verdict.status,
-          skip_reason: verdict.skipReason,
-          skip_detail: verdict.skipDetail,
-          role_family: record.roleFamily,
-          evaluation_failure: null,
-          evaluated_at: record.evaluatedAt,
-          technologies: record.technologies === null ? null : JSON.stringify(record.technologies),
-        })
+        .set({ role_family: record.roleFamily, technologies: record.technologies === null ? null : JSON.stringify(record.technologies) })
         .where("id", "=", id)
         .execute()
       return criteria
@@ -384,9 +384,10 @@ export class DiscoveryRepository {
 
   /** AC 6.3 inputs over every posting, not the 500-row list: ranked count and criteria-skip count. */
   async criteriaEmptyStateCounts(): Promise<{ ranked: number; criteriaSkipped: number }> {
-    const row = await this.tenant.run((tx) =>
+    const row = await this.tenant.run((tx, candidateId) =>
       tx
-        .selectFrom("job_posting")
+        .selectFrom("candidate_posting")
+        .where("candidate_id", "=", candidateId)
         .select((eb) => [
           eb.fn.countAll<string>().filterWhere("status", "=", "ranked").as("ranked"),
           eb.fn
@@ -489,6 +490,44 @@ export class DiscoveryRepository {
       tx.selectFrom("career_profile_version").select(["version", "sections"]).where("candidate_id", "=", candidateId).where("status", "=", "approved").executeTakeFirst()
     )
   }
+}
+
+/** Inserts the shared posting once per requisition key; returns the stored id, this insert's or the winner's. */
+async function insertPostingOnce(tx: CandidateTx, posting: NewPosting): Promise<string> {
+  const inserted = await tx
+    .insertInto("job_posting")
+    .values({
+      id: randomUUID(),
+      application_url: posting.applicationUrl,
+      requisition_id: posting.requisitionId,
+      apply_url: posting.applyUrl,
+      application_system: posting.applicationSystem,
+      apply_mode: posting.applyMode,
+      origin: posting.origin,
+      employer_board_id: posting.employerBoardId,
+      remote_board_key: posting.remoteBoardKey,
+      attribution_name: posting.attribution?.name ?? null,
+      attribution_url: posting.attribution?.url ?? null,
+      title: posting.title,
+      title_folded: posting.title === null || posting.title.trim() === "" ? null : foldForKeywords(posting.title),
+      company: posting.company,
+      posting_text: posting.postingText,
+      structured: JSON.stringify(posting.structured),
+      role_family: null,
+      discovered_at: posting.discoveredAt,
+      prefilter_skip: posting.skipReason === "not_software_role" ? "not_software_role" : null,
+    })
+    .onConflict((oc) => oc.columns(["application_url", "requisition_id"]).doNothing())
+    .returning("id")
+    .executeTakeFirst()
+  if (inserted) return inserted.id
+  const existing = await findPostingIdByKey(tx, posting.applicationUrl, posting.requisitionId)
+  if (!existing) throw new Error("Job Posting vanished after a conflicting insert")
+  return existing.id
+}
+
+function findPostingIdByKey(tx: CandidateTx, applicationUrl: string, requisitionId: string) {
+  return tx.selectFrom("job_posting").select(["id"]).where("application_url", "=", applicationUrl).where("requisition_id", "=", requisitionId).executeTakeFirst()
 }
 
 /** The Candidate's one `job_criteria` row (EPIC-0002 A1: keyed by `candidate_id`, RLS-backed). */

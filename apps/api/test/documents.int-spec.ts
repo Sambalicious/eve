@@ -23,6 +23,7 @@ import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { insertPostingFor } from "./support/candidate-posting.js"
 
 let database: TestDatabase
 let google: FakeGoogle
@@ -97,6 +98,7 @@ beforeEach(async () => {
   await database.db.deleteFrom("tailored_document").execute()
   await database.db.deleteFrom("ai_call").execute()
   await database.db.deleteFrom("application").execute()
+  await database.db.deleteFrom("candidate_posting").execute()
   await database.db.deleteFrom("job_posting").execute()
   await database.db.deleteFrom("career_profile_version").execute()
   await database.db.deleteFrom("ai_provider_approval").execute()
@@ -129,9 +131,7 @@ async function setup(options: { approve?: boolean; contact?: boolean; draft?: bo
 
 async function posting(company: string, title: string, status = "ranked", requisition = `R-${company}`) {
   const id = crypto.randomUUID()
-  await database.db
-    .insertInto("job_posting")
-    .values({
+  await insertPostingFor(database.db, database.operatorId, {
       id,
       application_url: `https://boards.greenhouse.io/${company.toLowerCase().replace(/\W/g, "")}/jobs/1`,
       requisition_id: requisition,
@@ -154,7 +154,6 @@ async function posting(company: string, title: string, status = "ranked", requis
       discovered_at: new Date(),
       evaluated_at: new Date(),
     })
-    .execute()
   return id
 }
 

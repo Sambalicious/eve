@@ -15,6 +15,7 @@ import { insertSecondCandidate } from "./support/second-candidate.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { insertPostingFor } from "./support/candidate-posting.js"
 
 /**
  * EPIC-0002 A1 unit 2 (submission group): Submissions, samples, existing
@@ -38,10 +39,7 @@ const TODAY = "2026-10-20"
 async function otherApplication(id: string, company: string, values: Record<string, unknown>): Promise<void> {
   const postingId = randomUUID()
   const url = `https://boards.greenhouse.io/${company.toLowerCase()}/jobs/${id.slice(-2)}`
-  await database.db
-    .insertInto("job_posting")
-    .values({ id: postingId, application_url: url, requisition_id: id.slice(-2), apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "OTHER-ROLE", company, status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: clock.now(), evaluated_at: clock.now() })
-    .execute()
+  await insertPostingFor(database.db, otherId, { id: postingId, application_url: url, requisition_id: id.slice(-2), apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "OTHER-ROLE", company, status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: clock.now(), evaluated_at: clock.now() })
   await database.db
     .insertInto("application")
     .values({ id, candidate_id: otherId, job_posting_id: postingId, application_url: url, requisition_id: id.slice(-2), company, role_title: "OTHER-ROLE", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: clock.now(), updated_at: clock.now(), ...values } as never)
@@ -59,7 +57,7 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
-  for (const table of ["notification_outbox", "submission_event", "existing_application", "submission_day", "application", "job_posting"] as const) await database.db.deleteFrom(table).execute()
+  for (const table of ["notification_outbox", "submission_event", "existing_application", "submission_day", "application", "candidate_posting", "job_posting"] as const) await database.db.deleteFrom(table).execute()
   await database.db.updateTable("activation_state").set({ gate_passed_at: null, automatic_enabled: false, existing_applications_completed_at: null }).where("candidate_id", "!=", otherId).execute()
   await otherApplication(BLOCKED_ID, "Initech", { submission_state: "blocked", submission_kind: "automatic", blocked_reason: "missing_approved_answer", blocked_detail: "OTHER-DETAIL", blocked_at: clock.now() })
   await otherApplication(SAMPLE_ID, "Hooli", { sample_state: "awaiting_review" })

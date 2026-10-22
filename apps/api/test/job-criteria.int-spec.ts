@@ -22,6 +22,7 @@ import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { CANDIDATE_EMAIL, CANDIDATE_SUB, TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { holdAllPostings, insertPostingFor, postingsOf } from "./support/candidate-posting.js"
 
 /**
  * EPIC-0004 against the real api and Postgres: the Job criteria endpoint
@@ -57,6 +58,7 @@ beforeEach(async () => {
   anthropic.reset()
   outbound.reset()
   await database.db.deleteFrom("application").execute()
+  await database.db.deleteFrom("candidate_posting").execute()
   await database.db.deleteFrom("job_posting").execute()
   await database.db.deleteFrom("ai_call").execute()
   await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [], version: 1 }).execute()
@@ -89,9 +91,7 @@ async function seed(options: Seed = {}): Promise<string> {
   const id = randomUUID()
   const url = `https://boards.greenhouse.io/acme/jobs/${id}`
   const status = options.status ?? "ranked"
-  await database.db
-    .insertInto("job_posting")
-    .values({
+  await insertPostingFor(database.db, database.operatorId, {
       id,
       application_url: url,
       requisition_id: id.slice(0, 8),
@@ -116,7 +116,6 @@ async function seed(options: Seed = {}): Promise<string> {
       evaluated_at: clock.now(),
       technologies: options.technologies === undefined || options.technologies === null ? null : JSON.stringify(options.technologies),
     })
-    .execute()
   if (options.evidence !== false) {
     const covered = options.covered ?? 7
     const total = options.total ?? 10
@@ -149,7 +148,7 @@ function save(body: Record<string, unknown>) {
 }
 
 async function posting(id: string) {
-  return database.db.selectFrom("job_posting").select(["status", "skip_reason", "skip_detail", "evaluated_at"]).where("id", "=", id).executeTakeFirstOrThrow()
+  return postingsOf(database.db, database.operatorId).select(["status", "skip_reason", "skip_detail", "evaluated_at"]).where("id", "=", id).executeTakeFirstOrThrow()
 }
 
 async function evidence(id: string) {
@@ -862,6 +861,7 @@ describe("5,000 stored postings (AC 5.5)", () => {
       select gen_random_uuid(), 'https://x.test/' || g, 'R-' || g, 'https://x.test/' || g, 'Greenhouse', 'automatic', 'employer_board', 'Role ' || g, 'Co', 'Remote.', '{}', 'ranked', null, now(), now(),
              case g % 4 when 0 then null when 1 then '[]'::jsonb when 2 then '[{"name":"PHP","quote":"PHP"}]'::jsonb else '[{"name":"ReactJS","quote":"ReactJS"},{"name":"AWS","quote":"AWS"}]'::jsonb end
       from generate_series(1, ${count}) g`.execute(database.db)
+    await holdAllPostings(database.db, database.operatorId)
     await sql`
       insert into match_evidence (candidate_id, job_posting_id, career_profile_version, verdict, weak_reason, covered_count, total_count, threshold, items, evaluated_at, criteria_version)
       select ${database.operatorId}::uuid, p.id, 1, 'strong', null, 7 + (substring(p.requisition_id from 3)::int % 4), 10, 0.700, '[]', now(), 1 from job_posting p`.execute(database.db)
@@ -874,8 +874,8 @@ describe("5,000 stored postings (AC 5.5)", () => {
     const elapsed = performance.now() - started
     expect(elapsed).toBeLessThan(5_000)
     const { rows } = await sql<{ g: number; status: string; skip_reason: string | null; version: number }>`
-      select substring(p.requisition_id from 3)::int as g, p.status, p.skip_reason, m.criteria_version as version
-      from job_posting p join match_evidence m on m.job_posting_id = p.id`.execute(database.db)
+      select substring(p.requisition_id from 3)::int as g, cp.status, cp.skip_reason, m.criteria_version as version
+      from job_posting p join candidate_posting cp on cp.job_posting_id = p.id join match_evidence m on m.job_posting_id = p.id`.execute(database.db)
     expect(rows).toHaveLength(5_000)
     for (const row of rows) {
       const covered = 7 + (row.g % 4)

@@ -19,19 +19,21 @@ export type StoredDocument = Readonly<{
 /**
  * The scope's Candidate's Applications, Tailored Documents, contact details and
  * approved Career Profile. Every Candidate-table statement runs in its
- * `CandidateTx` and names its `candidate_id` (EPIC-0002 A1). `job_posting` is
- * still one shared table until the `candidate_posting` split.
+ * `CandidateTx` and names its `candidate_id` (EPIC-0002 A1). A posting's
+ * status is the Candidate's own `candidate_posting` row; a posting they do not
+ * hold is not found (item 6).
  */
 @Injectable()
 export class DocumentsRepository {
   constructor(private readonly tenant: TenantDatabase) {}
 
   findPosting(id: string) {
-    return this.tenant.run((tx) =>
+    return this.tenant.run((tx, candidateId) =>
       tx
-        .selectFrom("job_posting")
-        .select(["id", "status", "application_url", "requisition_id", "company", "title", "posting_text", "apply_mode"])
-        .where("id", "=", id)
+        .selectFrom("job_posting as p")
+        .innerJoin("candidate_posting as cp", (join) => join.onRef("cp.job_posting_id", "=", "p.id").on("cp.candidate_id", "=", candidateId))
+        .select(["p.id", "cp.status", "p.application_url", "p.requisition_id", "p.company", "p.title", "p.posting_text", "p.apply_mode"])
+        .where("p.id", "=", id)
         .executeTakeFirst()
     )
   }

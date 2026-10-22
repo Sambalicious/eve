@@ -31,8 +31,8 @@ type DecisionRow = {
 /**
  * EPIC-0002 A1: every statement runs in the scope's `CandidateTx`; the
  * Candidate's `job_criteria` row and `match_evidence` name `candidate_id`.
- * `job_posting` (with its status) stays shared until the `candidate_posting`
- * split; only the Operator reaches it until then.
+ * The re-decision reads and writes the Candidate's own `candidate_posting`
+ * rows (item 6), so one Candidate's save never changes another's status.
  */
 @Injectable()
 export class JobCriteriaRepository {
@@ -72,22 +72,23 @@ export class JobCriteriaRepository {
       const entries = canonicalEntries(criteria.frameworks, criteria.technologies)
 
       const { rows } = await sql<DecisionRow>`
-        select p.id, p.status, p.skip_reason, m.verdict, m.covered_count, m.total_count,
+        select p.id, cp.status, cp.skip_reason, m.verdict, m.covered_count, m.total_count,
                case when p.technologies is null then null
                     else array(select e ->> 'name' from jsonb_array_elements(p.technologies) as e
                                where jsonb_typeof(e) = 'object' and jsonb_typeof(e -> 'name') = 'string') end as names
-        from job_posting p
-        join match_evidence m on m.job_posting_id = p.id and m.candidate_id = ${candidateId}::uuid
-        where p.status in ('ranked', 'skipped')`.execute(trx)
+        from candidate_posting cp
+        join job_posting p on p.id = cp.job_posting_id
+        join match_evidence m on m.job_posting_id = cp.job_posting_id and m.candidate_id = cp.candidate_id
+        where cp.candidate_id = ${candidateId}::uuid and cp.status in ('ranked', 'skipped')`.execute(trx)
       const { considered, changed } = redecide(rows.map(toStoredDecision), decisionCriteria(criteria))
 
       if (changed.length > 0) {
         const ids = changed.map((row) => row.id)
         await sql`
-          update job_posting p
+          update candidate_posting cp
           set status = c.status, skip_reason = c.reason, skip_detail = null
           from unnest(${ids}::uuid[], ${changed.map((row) => row.status)}::text[], ${changed.map((row) => row.skipReason)}::text[]) as c(id, status, reason)
-          where p.id = c.id`.execute(trx)
+          where cp.candidate_id = ${candidateId}::uuid and cp.job_posting_id = c.id`.execute(trx)
         await sql`
           update match_evidence m
           set verdict = c.verdict, weak_reason = c.weak_reason
@@ -99,7 +100,8 @@ export class JobCriteriaRepository {
         set threshold = ${criteria.minCoreMatchPercent}::numeric / 100,
             criteria_version = ${criteria.version},
             criteria_technologies = ${entries}::text[]
-        where candidate_id = ${candidateId}::uuid and job_posting_id in (select id from job_posting where status in ('ranked', 'skipped'))`.execute(trx)
+        where candidate_id = ${candidateId}::uuid
+          and job_posting_id in (select job_posting_id from candidate_posting where candidate_id = ${candidateId}::uuid and status in ('ranked', 'skipped'))`.execute(trx)
       return { criteria, considered, changed }
     })
   }

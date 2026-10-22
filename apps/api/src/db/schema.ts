@@ -224,13 +224,17 @@ export interface JobPostingTable {
   company: string | null
   posting_text: Generated<string>
   structured: ColumnType<Record<string, unknown>, string | undefined, string>
-  status: JobPostingStatus
-  skip_reason: string | null
-  skip_detail: string | null
-  evaluation_failure: string | null
+  /*
+   * EPIC-0002 A1 item 6: status, skip_reason, skip_detail, evaluation_failure
+   * and evaluated_at moved to `candidate_posting` (migration 0017). The columns
+   * stay in the database, unwritten, for one release; they are left out of this
+   * type so no code can read or write them.
+   */
   role_family: string | null
+  /** When the posting was first stored; each Candidate's own time is `candidate_posting.discovered_at`. */
   discovered_at: Date
-  evaluated_at: Date | null
+  /** Migration 0017 (r4): the slice 8 pre-filter's skip, a posting fact decided once at first store. */
+  prefilter_skip: ColumnType<"not_software_role" | null, "not_software_role" | null | undefined, "not_software_role" | null>
   /** Migration 0012: null = no technology data ("not checked"); [] = checked, none found. */
   technologies: ColumnType<StoredTechnology[] | null, string | null | undefined, string | null>
   /** Slice 8: `foldForKeywords(title)`, written with the title; null when untitled. The title keyword matches against it. */

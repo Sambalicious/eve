@@ -18,6 +18,7 @@ import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 import { asOperator } from "./support/operator-scope.js"
+import { insertPostingFor, postingsOf, setStateWhere } from "./support/candidate-posting.js"
 
 /**
  * EPIC-0004 evaluations with real Postgres and the fake Anthropic endpoint:
@@ -70,6 +71,7 @@ beforeEach(async () => {
   anthropic.reset()
   anthropic.onRequest = null
   outbound.reset()
+  await database.db.deleteFrom("candidate_posting").execute()
   await database.db.deleteFrom("job_posting").execute()
   await database.db.updateTable("control_state").set({ global_paused: false, cost_paused: false }).execute()
   await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [], version: 1 }).execute()
@@ -113,10 +115,7 @@ function extraction(covered: number, total: number, technologies?: unknown, mand
 async function stored(text: string, status: "checking" | "waiting_to_be_checked" = "checking"): Promise<string> {
   const id = randomUUID()
   const url = `https://boards.greenhouse.io/globex/jobs/${id}`
-  await database.db
-    .insertInto("job_posting")
-    .values({ id, application_url: url, requisition_id: id.slice(0, 8), apply_url: url, application_system: "Greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Frontend Engineer", company: "Globex", posting_text: text, status, skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: null, discovered_at: clock.now(), evaluated_at: null })
-    .execute()
+  await insertPostingFor(database.db, database.operatorId, { id, application_url: url, requisition_id: id.slice(0, 8), apply_url: url, application_system: "Greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Frontend Engineer", company: "Globex", posting_text: text, status, skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: null, discovered_at: clock.now(), evaluated_at: null })
   return id
 }
 
@@ -135,7 +134,7 @@ async function criteria(body: { minCoreMatchPercent?: number; frameworks?: strin
 }
 
 async function result(id: string) {
-  const posting = await database.db.selectFrom("job_posting").select(["status", "skip_reason", "skip_detail", "technologies"]).where("id", "=", id).executeTakeFirstOrThrow()
+  const posting = await postingsOf(database.db, database.operatorId).select(["status", "skip_reason", "skip_detail", "technologies"]).where("id", "=", id).executeTakeFirstOrThrow()
   const match = await database.db.selectFrom("match_evidence").selectAll().where("job_posting_id", "=", id).executeTakeFirst()
   return { ...posting, match }
 }
@@ -534,7 +533,8 @@ describe("technology extraction through the single model call (AC 4.1 to 4.9)", 
       const id = await pastedId()
       // As the previous image left it: Match evidence with criteria_version 0 and no technology data.
       await database.db.updateTable("match_evidence").set({ criteria_version: 0, criteria_technologies: [] }).where("job_posting_id", "=", id).execute()
-      await database.db.updateTable("job_posting").set({ technologies: null, status: "evaluation_failed", evaluation_failure: "provider_error" }).where("id", "=", id).execute()
+      await database.db.updateTable("job_posting").set({ technologies: null }).where("id", "=", id).execute()
+      await setStateWhere(database.db, database.operatorId, { column: "id", value: id }, { status: "evaluation_failed", evaluation_failure: "provider_error" })
       await expectEvaluatedAgain(id)
       expect((await result(id)).match?.criteria_version).toBe(2)
     })
@@ -556,7 +556,7 @@ describe("technology extraction through the single model call (AC 4.1 to 4.9)", 
 
   it("@ac-4.7 an evaluation-failed posting with no text is not changed by a save", async () => {
     const id = await stored("", "checking")
-    await database.db.updateTable("job_posting").set({ status: "evaluation_failed", evaluation_failure: "posting_unavailable" }).where("id", "=", id).execute()
+    await setStateWhere(database.db, database.operatorId, { column: "id", value: id }, { status: "evaluation_failed", evaluation_failure: "posting_unavailable" })
     await criteria({ minCoreMatchPercent: 50, frameworks: ["React"] })
     expect((await result(id)).status).toBe("evaluation_failed")
     expect(anthropic.requests).toHaveLength(0)

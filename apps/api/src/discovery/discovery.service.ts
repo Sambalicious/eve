@@ -14,13 +14,13 @@ import {
 
 import { APP_CONFIG } from "../config/config.module.js"
 import type { AppConfig, SharedRuntimeConfig } from "../config/env.js"
-import type { JobPostingTable, StoredSection } from "../db/schema.js"
+import type { StoredSection } from "../db/schema.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { checkPastedLink } from "./application-url.js"
 import { DiscoveryPipeline } from "./discovery-pipeline.js"
 import { DiscoveryRepository } from "./discovery.repository.js"
-import { type PageFilter, type PageRow, keyOf } from "./job-postings-query.js"
+import { type CandidatePostingView, type PageFilter, type PageRow, keyOf } from "./job-postings-query.js"
 import { PostingEvaluator, careerFacts } from "./posting-evaluator.js"
 import type { StoredJobCriteria } from "./discovery.repository.js"
 import { type CursorBinding, InvalidCursorError, PostingCursorCodec } from "./posting-cursor.js"
@@ -29,7 +29,7 @@ import { foldForKeywords } from "./rules/rule-result.js"
 import { boardUrl } from "./sources/ats-readers.js"
 
 type PostingRow = Readonly<
-  Omit<JobPostingTable, "posting_text" | "structured" | "title_folded" | "technologies"> & {
+  CandidatePostingView & {
     posting_text?: string
     structured?: unknown
     title_folded?: string | null

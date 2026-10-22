@@ -144,7 +144,7 @@ export class SubmissionStateService {
       if (row.sample_state !== "awaiting_review") throw new ApiException("not_a_sample")
       const control = await trx.selectFrom("control_state").select(["global_paused", "cost_paused"]).executeTakeFirstOrThrow()
       if (control.global_paused || control.cost_paused) return "paused" as const
-      const posting = await trx.selectFrom("job_posting").select("status").where("id", "=", row.job_posting_id).executeTakeFirstOrThrow()
+      const posting = await trx.selectFrom("candidate_posting").select("status").where("candidate_id", "=", candidateId).where("job_posting_id", "=", row.job_posting_id).executeTakeFirstOrThrow()
       await trx.updateTable("application").set({ sample_state: "approved", updated_at: this.clock.now() }).where("candidate_id", "=", candidateId).where("id", "=", id).execute()
       if (posting.status === "excluded") {
         await trx.updateTable("application").set({ submission_state: "not_submitted", submission_kind: "sample" }).where("candidate_id", "=", candidateId).where("id", "=", id).execute()

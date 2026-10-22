@@ -32,7 +32,8 @@ function watDayBounds(day: string): readonly [Date, Date] {
  * EPIC-0002 A1: the scope's Candidate's rows only; every statement runs in its
  * `CandidateTx` and names its `candidate_id`. The worker runs the sender in the
  * Operator's scope (Operator rows only until slice F). `control_state` and
- * `job_posting` are shared tables read in the same transaction.
+ * `job_posting` (titles) are shared tables read in the same transaction; the
+ * skipped list reads the Candidate's `candidate_posting` rows.
  */
 @Injectable()
 export class NotificationRepository {
@@ -229,10 +230,7 @@ async function automaticCount(tx: CandidateTx, candidateId: string, day: string)
   return Number(row.count)
 }
 
-/**
- * Skipped postings are still read from the shared `job_posting` table (one
- * Candidate per installation until the `candidate_posting` split).
- */
+/** Skipped postings are the Candidate's own `candidate_posting` rows, with title and company from the shared posting (item 6). */
 async function dailySummaryFacts(tx: CandidateTx, candidateId: string, day: string) {
   const [start, end] = watDayBounds(day)
   const role = sql<string | null>`coalesce(application.role_title, job_posting.title)`
@@ -267,12 +265,15 @@ async function dailySummaryFacts(tx: CandidateTx, candidateId: string, day: stri
     .orderBy("application.updated_at")
     .limit(LIST_LIMIT)
     .execute()
+  const decidedAt = sql`coalesce(cp.evaluated_at, cp.discovered_at)`
   const skipped = await tx
-    .selectFrom("job_posting")
-    .select(["title", "company", "skip_reason", "skip_detail"])
-    .where("status", "in", ["skipped", "excluded"])
-    .where(sql<boolean>`coalesce(evaluated_at, discovered_at) >= ${start} and coalesce(evaluated_at, discovered_at) < ${end}`)
-    .orderBy(sql`coalesce(evaluated_at, discovered_at)`)
+    .selectFrom("candidate_posting as cp")
+    .innerJoin("job_posting as p", "p.id", "cp.job_posting_id")
+    .select(["p.title", "p.company", "cp.skip_reason", "cp.skip_detail"])
+    .where("cp.candidate_id", "=", candidateId)
+    .where("cp.status", "in", ["skipped", "excluded"])
+    .where(sql<boolean>`${decidedAt} >= ${start} and ${decidedAt} < ${end}`)
+    .orderBy(decidedAt)
     .limit(LIST_LIMIT)
     .execute()
   const dropped = await tx

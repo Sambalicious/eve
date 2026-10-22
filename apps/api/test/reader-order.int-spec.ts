@@ -19,6 +19,7 @@ import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { insertPostingFor } from "./support/candidate-posting.js"
 
 /**
  * Slice 8d (8d.16, 8d.17, CR8-02; RF-27 to RF-31): the three readers of the
@@ -65,7 +66,7 @@ beforeEach(async () => {
   vi.restoreAllMocks()
   applicationOf.clear()
   postingOf.clear()
-  for (const table of ["notification_outbox", "submission_event", "application_form_read", "tailored_document", "application", "job_posting", "career_profile_version"] as const) {
+  for (const table of ["notification_outbox", "submission_event", "application_form_read", "tailored_document", "application", "candidate_posting", "job_posting", "career_profile_version"] as const) {
     await database.db.deleteFrom(table).execute()
   }
   await database.db.updateTable("activation_state").set({ gate_passed_at: null, automatic_enabled: false }).execute()
@@ -86,9 +87,7 @@ afterAll(async () => {
 async function seed(input: Seed): Promise<string> {
   const id = input.postingId ?? randomUUID()
   const url = `https://boards.greenhouse.io/${input.company.toLowerCase().replace(/\W+/g, "")}/jobs/${id}`
-  await database.db
-    .insertInto("job_posting")
-    .values({
+  await insertPostingFor(database.db, database.operatorId, {
       id,
       application_url: url,
       requisition_id: id,
@@ -112,7 +111,6 @@ async function seed(input: Seed): Promise<string> {
       discovered_at: input.discoveredAt,
       evaluated_at: input.discoveredAt,
     })
-    .execute()
   await database.db
     .insertInto("eligibility_result")
     .values({ candidate_id: database.operatorId, job_posting_id: id, arrangement: "remote", relocation_country: null, employment_type: "direct", rules: "[]", eligible: true, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: input.discoveredAt })
