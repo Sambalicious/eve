@@ -1,0 +1,66 @@
+import { stackPostsFieldErrorSchema, type StackPostsFieldError } from "@eve/contracts"
+
+import { stackPostsCopy as c } from "@/entities/stack-post"
+import { ApiError, isUnauthorizedError } from "@/shared/api"
+
+/** Why a write on the Stack posts page failed, in the terms the page shows (design-spec r1, Error routing). */
+export type WriteFailure =
+  /** 400 with field errors: each goes to its field. */
+  | { readonly kind: "fields"; readonly fieldErrors: readonly StackPostsFieldError[] }
+  /** Other 4xx with a message: shown verbatim (C-SP-ERR-API). */
+  | { readonly kind: "message"; readonly message: string }
+  /** Any Eve 5xx, a network failure, an unparseable body or a 4xx without a message: the write's `*-ERR-NET` line. */
+  | { readonly kind: "retry" }
+  /** 401: the app-wide handler sends the Candidate to sign-in; the page shows nothing. */
+  | { readonly kind: "signed_out" }
+
+/**
+ * EPIC-0004 r1 routing, no exception (design-spec r1): a 5xx server message is
+ * never shown. A 400 without `fieldErrors` (body not nameable by field) shows
+ * its message like any other 4xx.
+ */
+export function toWriteFailure(error: unknown): WriteFailure {
+  if (isUnauthorizedError(error)) return { kind: "signed_out" }
+  if (!(error instanceof ApiError) || error.code === null) return { kind: "retry" }
+  if (error.status >= 500 || error.status < 400) return { kind: "retry" }
+  const fieldErrors = error.fieldErrors.filter(
+    (item): item is StackPostsFieldError => stackPostsFieldErrorSchema.safeParse(item).success
+  )
+  if (error.code === "bad_request" && fieldErrors.length > 0) return { kind: "fields", fieldErrors }
+  return error.message.trim() === "" ? { kind: "retry" } : { kind: "message", message: error.message }
+}
+
+const URL_MESSAGES: Partial<Record<StackPostsFieldError["problem"], string>> = {
+  invalid_format: c.feedUrlErrFormat,
+  duplicate: c.feedUrlErrDup,
+  limit_reached: c.feedErrLimit,
+  not_reachable: c.feedErrUnreachable,
+  unexpected_response: c.feedErrUnexpected,
+  redirected: c.feedErrRedirect,
+  not_a_feed: c.feedErrNotFeed,
+  too_large: c.feedErrTooLarge,
+  timed_out: c.feedErrTimeout,
+}
+
+export type FeedFieldMessages = { url?: string; label?: string }
+export type VerificationFieldMessages = { date?: string; basis?: string }
+
+/** Registration field errors to copy deck lines (api-contract v1.13.0, Mapping to copy). The first per field wins. */
+export function feedFieldMessages(fieldErrors: readonly StackPostsFieldError[]): FeedFieldMessages {
+  const messages: FeedFieldMessages = {}
+  for (const { field, problem } of fieldErrors) {
+    if (field === "url") messages.url ??= URL_MESSAGES[problem] ?? c.feedUrlErrFormat
+    if (field === "label") messages.label ??= c.feedLabelErrLong
+  }
+  return messages
+}
+
+/** Verification field errors to copy deck lines. */
+export function verificationFieldMessages(fieldErrors: readonly StackPostsFieldError[]): VerificationFieldMessages {
+  const messages: VerificationFieldMessages = {}
+  for (const { field, problem } of fieldErrors) {
+    if (field === "verifiedOn") messages.date ??= problem === "future_date" ? c.verifyDateFuture : c.verifyDateErr
+    if (field === "verificationBasis") messages.basis ??= problem === "too_long" ? c.verifyBasisLong : c.verifyBasisErr
+  }
+  return messages
+}
