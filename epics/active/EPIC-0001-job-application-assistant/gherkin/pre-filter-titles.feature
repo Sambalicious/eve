@@ -21,6 +21,14 @@
 #     inclusive software titles and near misses that still pass. No scenario was added or moved. Every
 #     pass/skip value in PRE-12 to PRE-16 was checked against the PM's r1 rule copy
 #     (.runs/slice-08d/logs/pm/pf.r1.mjs): all rows match, including every r0 row.
+# r3 (run epic-0001-slice-08e): prd-slice-08e-prefilter-follow-ups.md (sha256
+#     2f2219c579e07db0586c67fe4ed178a7d5ff9f435205eb6b123746117381ec35), ACs 8e.1 to 8e.9, D8e-1 to D8e-3.
+#     New rows sit in new Examples blocks tagged @slice-8e and @ac-8e.N inside PRE-12, PRE-13, PRE-14 and
+#     PRE-16 (a Gherkin row cannot carry a tag), so no scenario ID changes. PRE-23 (@technical, 8e.7
+#     linear time) is added after PRE-22. U+2215, U+02B9, U+02C8, U+02CB, U+A78B and U+A78C are written as
+#     the literal characters; a comment above each table names them. Every pass/skip value in PRE-12 to
+#     PRE-16 was checked against .runs/slice-08e/logs/pm/pre-filters.8e.ts: all rows match, and no
+#     existing row changes result against pre-filters.base.ts. 8e.10 (optional) is not specified here.
 
 @slice-8
 Feature: Pre-filter skips sales, support, solutions and field engineer titles
@@ -274,6 +282,30 @@ Feature: Pre-filter skips sales, support, solutions and field engineer titles
       | Desarrollador comercıal        | is skipped as "not_software_role" |
       | Desarrollador(a) de negocios   | is skipped as "not_software_role" |
 
+    @slice-8e @ac-8e.1 @ac-8e.6
+    Examples: Passes (8e: inclusive Ingénieur forms)
+      | title                              | result |
+      | Ingénieur(e) logiciel              | passes |
+      | Ingénieur·e logiciel               | passes |
+      | Ingénieur-e logiciel               | passes |
+      | Ingénieur(e) développement         | passes |
+      | Ingénieur·e développement logiciel | passes |
+      | Ingénieur-e développement          | passes |
+
+    @slice-8e @ac-8e.4 @ac-8e.6
+    Examples: Skipped (8e: symbols and apostrophe-like letters)
+      # Code points: "∕" is U+2215 (DIVISION SLASH), "ʹ" U+02B9, "ˈ" U+02C8, "ꞌ" U+A78C, "ˋ" U+02CB.
+      | title                       | result                            |
+      | Développeur+commercial      | is skipped as "not_software_role" |
+      | Développeur~commercial      | is skipped as "not_software_role" |
+      | Développeur\|commercial     | is skipped as "not_software_role" |
+      | Développeur=commercial      | is skipped as "not_software_role" |
+      | Développeur∕euse d'affaires | is skipped as "not_software_role" |
+      | Développeur dʹaffaires      | is skipped as "not_software_role" |
+      | Développeur dˈaffaires      | is skipped as "not_software_role" |
+      | Développeur dꞌaffaires      | is skipped as "not_software_role" |
+      | Développeur dˋaffaires      | is skipped as "not_software_role" |
+
   # ── Every added word or phrase passes, after folding (8d.1) ─
 
   @slice-8d @happy @ac-8d.1
@@ -337,6 +369,28 @@ Feature: Pre-filter skips sales, support, solutions and field engineer titles
       | Desarrollador de negociación | passes |
       | Desenvolvedor de negociação  | passes |
 
+    @slice-8e @ac-8e.1 @ac-8e.6
+    Examples: French (8e: inclusive Ingénieur forms, case and other separators)
+      | title                        | result |
+      | INGÉNIEUR(E) LOGICIEL SENIOR | passes |
+      | Ingénieur.e logiciel         | passes |
+      | Ingénieur/e développement    | passes |
+
+    @slice-8e @ac-8e.4 @ac-8e.6
+    Examples: Inclusive forms and near misses of the business-development list (8e: e-commerce, symbols, no word additions)
+      | title                            | result |
+      | Développeur E-Commerce           | passes |
+      | Développeur e commerce           | passes |
+      | Développeur Commercetools        | passes |
+      | Développeur(se) e-commerce       | passes |
+      | Développeur e+commerce           | passes |
+      | Développeur Business             | passes |
+      | Développeur Cial                 | passes |
+      | Développeur d'affaire            | passes |
+      | Desarrollador, negocios          | passes |
+      | Desarrollador de nuevos negocios | passes |
+      | Développeur+React                | passes |
+
   # ── Business-development titles are skipped (8d.2, D8d-2) ──
 
   @slice-8d @sad @ac-8d.2
@@ -375,6 +429,16 @@ Feature: Pre-filter skips sales, support, solutions and field engineer titles
       | Desenvolvedora de negócio     | is skipped as "not_software_role" |
       | Desenvolvedora(a) de negócios | is skipped as "not_software_role" |
       | Desenvolvedor/a de vendas     | is skipped as "not_software_role" |
+
+    @slice-8e @ac-8e.2 @ac-8e.4 @ac-8e.6
+    Examples: Separator variants (8e)
+      # Code points: "Ꞌ" is U+A78B (LATIN CAPITAL LETTER SALTILLO).
+      | title                                 | result                            |
+      | Desarrollador+comercial               | is skipped as "not_software_role" |
+      | Desenvolvedor\|de vendas              | is skipped as "not_software_role" |
+      | Développeuse dꞋaffaires               | is skipped as "not_software_role" |
+      | Ingénieur(e) développement commercial | is skipped as "not_software_role" |
+      | Ingénieur-e développement commercial  | is skipped as "not_software_role" |
 
   # ── Boundary: whole words only (8d.1, D8d-2, D8d-3) ─────────
 
@@ -416,6 +480,12 @@ Feature: Pre-filter skips sales, support, solutions and field engineer titles
       | null                          | passes                            |
       | ""                            | passes                            |
       | "   "                         | passes                            |
+
+    @slice-8e @ac-8e.2 @ac-8e.6
+    Examples: Inclusive Ingénieur forms with no software phrase (8e)
+      | title                    | result                            |
+      | "Ingénieur(e) civil"     | is skipped as "not_software_role" |
+      | "Ingénieur·e commercial" | is skipped as "not_software_role" |
 
   # check-prefilter:off
 
@@ -480,8 +550,19 @@ Feature: Pre-filter skips sales, support, solutions and field engineer titles
     Then every check returns the result in the table
     And no AI call and no outbound network request was made
 
+  # ── Boundary: linear time on long separator runs (8e.7) ─────
+
+  @slice-8e @technical @boundary @ac-8e.7
+  Scenario: A 200,000-character title of separators is decided in under 1 second
+    Given a title made of "Développeur ", then 200,000 "+" characters, then "commercial"
+    When the pre-filter checks the title
+    Then the result is returned in under 1 second
+    And the posting is skipped as "not_software_role"
+
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Slice 8 coverage table (AC to scenario) and totals: see the SUMMARY at the end of
 # postings-paging-and-filter.feature.
-# Scenarios in this file: 22 (11 slice 8, 11 slice 8d: PRE-12 to PRE-22). Gaps: none for its ACs.
+# Scenarios in this file: 23 (11 slice 8, 11 slice 8d: PRE-12 to PRE-22, 1 slice 8e: PRE-23).
+# Slice 8e: 8e.1 to 8e.4 and 8e.6 rows in PRE-12 to PRE-16; 8e.7 in PRE-23; 8e.5, 8e.8 and 8e.9 hold through
+#     the unchanged PRE-17 to PRE-22. 8e.10 (optional) and 8e.11 (docs) have no scenario. Gaps: none.
 # ─────────────────────────────────────────────────────────────────────
