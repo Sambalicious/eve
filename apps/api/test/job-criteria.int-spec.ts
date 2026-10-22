@@ -14,6 +14,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 import { SESSION_COOKIE } from "../src/auth/cookies.js"
 import { foldForKeywords } from "../src/discovery/rules/rule-result.js"
+import { DocumentsRepository } from "../src/documents/documents.repository.js"
 import { JobCriteriaRepository } from "../src/job-criteria/job-criteria.repository.js"
 import { Browser } from "./support/browser.js"
 import { FakeAnthropic, OutboundRecorder } from "./support/fake-anthropic.js"
@@ -680,6 +681,89 @@ describe("re-decision on save (re-decision-on-save.feature)", () => {
         expect((await posting(postingId)).status).toBe("skipped")
       }
     )
+  })
+})
+
+describe("SEC-003: a criteria save and creating an Application (AC 5.8)", () => {
+  const create = (jobPostingId: string) => candidate.post("/v1/applications").send({ jobPostingId })
+  const applications = (postingId: string) => database.db.selectFrom("application").select("id").where("job_posting_id", "=", postingId).execute()
+
+  /** Holds what a save holds mid-transaction: the criteria row FOR UPDATE and the posting already moved to Skipped. */
+  async function holdSaveThatSkips(postingId: string) {
+    let commit!: () => void
+    let done!: Promise<void>
+    await new Promise<void>((resolve) => {
+      done = database.db.transaction().execute(async (trx) => {
+        await trx.selectFrom("job_criteria").select("version").forUpdate().execute()
+        await trx.updateTable("job_criteria").set({ min_core_match_percent: 80, version: sql<number>`version + 1` }).execute()
+        await trx.updateTable("job_posting").set({ status: "skipped", skip_reason: "weak_core_match" }).where("id", "=", postingId).execute()
+        resolve()
+        await new Promise<void>((release) => (commit = release))
+      })
+    })
+    return { commit: async () => (commit(), await done) }
+  }
+
+  it("a create that starts while a save is skipping the posting waits for it and is refused", async () => {
+    const postingId = await seed({ covered: 7 })
+    const held = await holdSaveThatSkips(postingId)
+    let settled = false
+    const request = create(postingId).then((response) => ((settled = true), response))
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    const settledWhileHeld = settled
+    await held.commit()
+    const response = await request
+    expect(settledWhileHeld).toBe(false)
+    expect(response.status).toBe(409)
+    expect(apiErrorResponseSchema.parse(response.body).error.code).toBe("application_not_eligible")
+    expect(await applications(postingId)).toEqual([])
+  })
+
+  it("a save that starts while a create is inside its transaction waits for it; the Application stays (AC 5.8)", async () => {
+    const postingId = await seed({ covered: 7 })
+    const repository = app.get(DocumentsRepository)
+    const original = repository.insertOnce.bind(repository)
+    let entered!: () => void
+    let release!: () => void
+    const inside = new Promise<void>((resolve) => (entered = resolve))
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const spy = vi.spyOn(repository, "insertOnce").mockImplementation(async (...args) => {
+      entered()
+      await gate
+      return original(...args)
+    })
+    try {
+      // supertest sends only once awaited; .then starts the request now.
+      const creating = create(postingId).then((response) => response)
+      await inside
+      let saved = false
+      const saving = save({ minCoreMatchPercent: 80 }).then((response) => ((saved = true), response))
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      const savedWhileCreating = saved
+      const statusWhileCreating = (await posting(postingId)).status
+      release()
+      expect(savedWhileCreating).toBe(false)
+      expect(statusWhileCreating).toBe("ranked")
+      expect((await creating).status).toBe(201)
+      expect((await saving).status).toBe(200)
+    } finally {
+      spy.mockRestore()
+    }
+    expect((await posting(postingId)).skip_reason).toBe("weak_core_match")
+    expect(await applications(postingId)).toHaveLength(1)
+  })
+
+  it("interleaved real saves and creates never deadlock and never create on a posting the save already skipped", async () => {
+    for (let round = 0; round < 10; round += 1) {
+      await database.db.deleteFrom("application").execute()
+      await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [] }).execute()
+      const postingId = await seed({ covered: 7 })
+      const [saved, created] = await Promise.all([save({ minCoreMatchPercent: 80 }), create(postingId)])
+      expect(saved.status).toBe(200)
+      expect([201, 409]).toContain(created.status)
+      expect(await applications(postingId)).toHaveLength(created.status === 201 ? 1 : 0)
+      expect((await posting(postingId)).skip_reason).toBe("weak_core_match")
+    }
   })
 })
 

@@ -1406,6 +1406,33 @@ describe("Activation Gate samples: preparation, lists, summary (FE5-B1, activati
     expect(await samples("awaiting_review")).toEqual([])
   })
 
+  it("SEC-002/AC 5.8: a save that skips a candidate's posting during preparation keeps it from becoming a sample", async () => {
+    await approveProfile()
+    const kept = await candidateApplication("Kept Co")
+    const skipped = await candidateApplication("Skipped Co")
+    const { job_posting_id } = await row(skipped.id)
+    // A save mid-transaction: criteria row FOR UPDATE, the posting already moved to Skipped, not yet committed.
+    let commit!: () => void
+    let done!: Promise<void>
+    await new Promise<void>((resolve) => {
+      done = database.db.transaction().execute(async (trx) => {
+        await trx.selectFrom("job_criteria").select("version").forUpdate().execute()
+        await trx.updateTable("job_posting").set({ status: "skipped", skip_reason: "technology_mismatch" }).where("id", "=", job_posting_id).execute()
+        resolve()
+        await new Promise<void>((release) => (commit = release))
+      })
+    })
+    const preparing = candidate.post("/v1/samples/prepare").then((response) => response)
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    commit()
+    await done
+    const prepared = await preparing
+    expect(prepared.status).toBe(200)
+    expect(prepareSamplesResultSchema.parse(prepared.body)).toEqual({ created: 1, stoppedBy: "no_candidates" })
+    expect((await row(kept.id)).sample_state).toBe("awaiting_review")
+    expect((await row(skipped.id)).sample_state).toBeNull()
+  })
+
   it("two concurrent preparations create the needed samples once", async () => {
     await approveProfile()
     for (let index = 0; index < 7; index += 1) await candidateApplication(`Race ${index}`)

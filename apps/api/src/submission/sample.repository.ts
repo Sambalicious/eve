@@ -21,6 +21,15 @@ export class SampleRepository {
     return trx.selectFrom("activation_state").selectAll().forUpdate().executeTakeFirstOrThrow()
   }
 
+  /**
+   * The Job criteria row FOR SHARE (SEC-002), taken after the activation lock.
+   * A save holds it FOR UPDATE while it re-decides postings, so candidates read
+   * after this see only committed statuses, and a later save waits for commit.
+   */
+  async shareCriteria(trx: Transaction<Database>): Promise<void> {
+    await trx.selectFrom("job_criteria").select("version").forShare().executeTakeFirstOrThrow()
+  }
+
   readControl(db: Db) {
     return db.selectFrom("control_state").select(["global_paused", "cost_paused"]).executeTakeFirstOrThrow()
   }

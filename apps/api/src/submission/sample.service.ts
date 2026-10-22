@@ -43,6 +43,8 @@ export class SampleService {
       if (!(await this.samples.hasApprovedProfile(trx))) return { created: 0, stoppedBy: "career_profile_not_approved" as const }
       const needed = REQUIRED_SAMPLES - (await this.samples.openSamples(trx))
       if (needed <= 0) return { created: 0, stoppedBy: null }
+      // SEC-002 (AC 5.8): candidates must be ranked under committed criteria; a save re-deciding them finishes first.
+      await this.samples.shareCriteria(trx)
       const rows = await this.samples.candidates(trx)
       const byId = new Map(rows.map((row) => [row.id, row]))
       const order = rankPostings(
