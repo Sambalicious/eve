@@ -1,5 +1,7 @@
 # EPIC-0004 Copy deck: Job criteria in Settings
 
+Revised r3 (O5, run G8, prd.r4.md AC 4.12): decision on the technology check allowance. No new or changed strings. See "Decision r3: technology check allowance (AC 4.12)" below.
+
 Revised r2: save-error conditions follow design-spec.r1.md J2 step 4 (5xx and network failures always show C-JC-SAVE-ERR-NET; the API message is verbatim only for 4xx). Strings unchanged.
 
 Revised r1: Save label is "Save changes" and the tab is "Skipped and excluded" (Gherkin r2); resolved Conflicts removed.
@@ -39,7 +41,7 @@ Mechanics, matching built copy: sentence case; straight quotes; no em dashes, en
 | Eve | The product, as actor | The assistant, the system, we | Built copy uses "Eve" in Settings and "the assistant" in older Match copy; new strings use Eve. |
 | ranks / ranked | What happens to a posting that meets the criteria | Shows, approves, accepts | |
 | skips / Skipped | What happens to a posting that fails the criteria | Hides, rejects, filters out | Skipped postings stay visible on their tab. |
-| mention | A posting naming a technology in its text | Use, require | PRD AC 5.2 requires "doesn't mention". |
+| mention | A posting naming a technology in its text, verified by quote | Use, require | PRD AC 5.2 requires "doesn't mention". An item Eve drops (AC 4.2, 4.9 to 4.12) is not a mention (r3). |
 | re-check | What a save does to postings Eve already found | Re-evaluate, re-run, re-decide | No AI call; user-facing word only. |
 | In your criteria | Badge on a matched technology | Match, matched, preferred | Fixed (AC 4.4). |
 | Technologies not checked | Badge for no technology data | Unknown, missing, N/A | Fixed (AC 4.5). |
@@ -106,6 +108,26 @@ Char limits are hard maximums for the rendered string with typical variable valu
 
 Existing copy affected (not new slots): built `jobPostingCopy.skip.weak` ("Skipped: core Match isn't strong enough.") stays only as the `weak_core_match` fallback and for the daily email's existing wording. `skip.noCore` is unchanged for `no_core_responsibilities`.
 
+### Decision r3: technology check allowance (AC 4.12)
+
+Decided by the Copywriter, delegated by the Candidate (DECISIONS.md "Answers 2026-10-22T16:40Z", O5).
+
+**(a) AC 4.12 wording.** Recorded in prd.r4.md. The PRD calls the limit an "allowance" of 50,000 "checks", not a "comparison budget", so the AC reads in the same plain terms as AC 4.9 to 4.11. The Candidate never sees the word or the number: the allowance is internal and has no UI.
+
+**(b) What the Candidate sees.** Nothing new. C-JC-SKIP-TECH, "Skipped: doesn't mention your frameworks or technologies.", stands for a posting skipped after allowance drops. The detail page shows what it shows today: the kept technologies under C-JC-TECH-TITLE, or C-JC-TECH-NONE when none were kept.
+
+Reasons:
+
+1. **Who hits it.** Only a posting whose own text is built to waste checks (SEC-016). Ordinary postings use none of the allowance; realistic 40-item answers keep every item. A message would explain an event the Candidate should never meet, about a posting that is hostile to them.
+2. **The line stays true.** "Mention" in this product means a mention Eve verified by quote (glossary row "mention", CONTEXT.md "Technology"). An allowance drop leaves the posting with no verified mention of the Candidate's entries, so "doesn't mention" holds in Eve's sense. A quote-verification failure (AC 4.2) or the 64-occurrence bound (AC 4.11) gives the same skip with the same line, and the allowance should not be the one drop that gets its own wording.
+3. **A different line would mislead.** Wording such as "Eve couldn't finish checking this posting's technologies" invites the Candidate to treat a hostile posting as worth a manual look, and it reads like C-JC-ROW-NOTCHECKED, which means the opposite outcome (not skipped). Mixing the two would blur AC 4.5.
+4. **The fix lives elsewhere.** If the allowance drops real postings, the answer is to raise the constant or reorder checks (SEC-016 optional hardening), which the `technologyItemsDroppedByBudget` log count shows during the Open question 3 review. Copy cannot fix it.
+5. **Fixed text.** C-JC-SKIP-TECH is fixed by PRD AC 5.2 and quoted in five Gherkin places and the daily email (AC 5.9). A variant would need a new skip reason or detail field, a contract change, for no Candidate benefit.
+
+**(c) Visible changes.** None. No BLOCKER raised.
+
+Revisit when: the Open question 3 review finds `technologyItemsDroppedByBudget > 0` on a posting a person judges ordinary. Then the allowance or check order changes first; copy changes only if a drop can still reach ordinary postings.
+
 ### Launch copy
 
 **Not in scope**
@@ -131,7 +153,9 @@ Existing copy affected (not new slots): built `jobPostingCopy.skip.weak` ("Skipp
 
 ### Conflicts
 
+None.
+
 
 ### TL;DR for downstream agents
 
-The deck lives at `epics/active/EPIC-0004-settings-job-criteria/copy-deck.md`; slot keys are authoritative, so Frontend should put these strings in a `jobCriteriaCopy` object keyed by slot and extend `jobPostingCopy` with `C-JC-SKIP-WEAK`, `C-JC-SKIP-TECH` and the detail strings. Fixed strings ("Job criteria", "Saved.", "Enter a whole number from 1 to 100.", "Already in your list.", the two skip lines, "Technologies not checked", "In your criteria", "Technologies mentioned", the empty-state title and link) must match byte for byte. The four AC 3.2 entry errors are new: "Enter a name to add.", "This list is full at 20 entries. Remove one to add another.", "Use 40 characters or fewer for each entry.", "Use only letters, digits, spaces and these symbols: . + # - / _". API error messages render verbatim with no wrapper. The Save button reads "Save changes" and the tab is "Skipped and excluded". Gherkin r3 quotes these strings; QA asserts the deck text. The word "Filters" appears nowhere.
+The deck lives at `epics/active/EPIC-0004-settings-job-criteria/copy-deck.md`; slot keys are authoritative, so Frontend should put these strings in a `jobCriteriaCopy` object keyed by slot and extend `jobPostingCopy` with `C-JC-SKIP-WEAK`, `C-JC-SKIP-TECH` and the detail strings. Fixed strings ("Job criteria", "Saved.", "Enter a whole number from 1 to 100.", "Already in your list.", the two skip lines, "Technologies not checked", "In your criteria", "Technologies mentioned", the empty-state title and link) must match byte for byte. The four AC 3.2 entry errors are new: "Enter a name to add.", "This list is full at 20 entries. Remove one to add another.", "Use 40 characters or fewer for each entry.", "Use only letters, digits, spaces and these symbols: . + # - / _". API error messages render verbatim with no wrapper. The Save button reads "Save changes" and the tab is "Skipped and excluded". Gherkin r3 quotes these strings; QA asserts the deck text. The word "Filters" appears nowhere. Revised r3 adds no strings: postings skipped after the AC 4.12 allowance runs out use C-JC-SKIP-TECH unchanged.
