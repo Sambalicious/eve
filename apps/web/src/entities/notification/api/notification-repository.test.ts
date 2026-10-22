@@ -23,12 +23,12 @@ describe("notification repository (v1.10.0)", () => {
       senderConfigured: true,
       pendingCount: 2,
       latestFailure: { failedAt: "2026-10-20T09:15:00.000Z", emailType: "blocked_application", targetPath: `/applications/${APP_ID}` },
-      // v1.14.0: absent from this response, so no access-request counts.
+      // v1.16.0: absent from this response, so no access-request counts.
       accessRequests: null,
     })
   })
 
-  it("maps v1.14.0 accessRequests counts", async () => {
+  it("maps v1.16.0 accessRequests counts", async () => {
     server.use(
       http.get(NOTIFICATION_STATUS_PATH, () =>
         HttpResponse.json({ senderConfigured: false, pendingCount: 0, latestFailure: null, accessRequests: { waiting: 2, failed: 1 } })

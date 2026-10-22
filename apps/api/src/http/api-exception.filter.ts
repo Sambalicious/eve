@@ -21,6 +21,9 @@ const CLIENT_ERROR_CODES: ReadonlyMap<number, ApiErrorCode> = new Map([
 ])
 import { SESSION_COOKIE, clearCookieOptions } from "../auth/cookies.js"
 
+/** The 429 codes that carry a Retry-After header (contract v1.15.0 and v1.16.0). */
+const RETRY_AFTER_CODES: ReadonlySet<ApiErrorCode> = new Set(["too_many_requests", "rate_limited_ip", "rate_limited_global"])
+
 /** Renders every error as the contract envelope. Never echoes internal details. */
 @Catch()
 export class ApiExceptionFilter implements ExceptionFilter {
@@ -35,7 +38,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
     if (code === "unauthenticated" || code === "session_expired") {
       reply.clearCookie(SESSION_COOKIE, clearCookieOptions)
     }
-    if (exception instanceof ApiException && exception.retryAfterSeconds !== undefined) {
+    if (exception instanceof ApiException && RETRY_AFTER_CODES.has(code) && exception.retryAfterSeconds !== undefined) {
       void reply.header("retry-after", String(exception.retryAfterSeconds))
     }
     const reason = exception instanceof ApiException && code === "resume_unreadable" ? exception.reason : undefined

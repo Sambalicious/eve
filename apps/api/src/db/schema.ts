@@ -155,6 +155,53 @@ export interface JobCriteriaTable {
   updated_at: Generated<Date>
 }
 
+/** Migration 0013 (EPIC-0005): the Alert feed permitted-use verification, one row or none. */
+export interface AlertFeedVerificationTable {
+  singleton: Generated<boolean>
+  /** `date`, read as text. */
+  verified_on: ColumnType<string, string, string>
+  verification_basis: string
+  updated_at: Generated<Date>
+}
+
+export type AlertFeedFailureCode = "not_reachable" | "unexpected_response" | "redirected" | "not_a_feed" | "too_large" | "timed_out"
+
+/** Migration 0013: a registered Google Alerts feed. `url` is never returned after registration (D-E5-5). */
+export interface AlertFeedTable {
+  id: string
+  url: string
+  label: string | null
+  created_at: Date
+  last_read_at: Date | null
+  last_failure_reason: AlertFeedFailureCode | null
+  last_failed_at: Date | null
+}
+
+/** Migration 0013: one stored LinkedIn post or article (AC 5.4). */
+export interface StackPostTable {
+  id: string
+  canonical_url: string
+  kind: "post" | "article"
+  title: ColumnType<string, string | undefined, string>
+  snippet: ColumnType<string, string | undefined, string>
+  published_at: Date | null
+  matched_technologies: ColumnType<string[], string[] | undefined, string[]>
+  source_feed_id: string | null
+  first_seen_at: Date
+}
+
+/** Migration 0013: one scheduled read run (AC 6.6). */
+export interface StackPostRunTable {
+  id: string
+  started_at: Date
+  finished_at: Date | null
+  outcome: "running" | "completed" | "skipped_global_pause" | "skipped_unverified"
+  feeds_read: Generated<number>
+  feeds_failed: Generated<number>
+  posts_stored: Generated<number>
+  posts_deleted: Generated<number>
+}
+
 /** A verified technology on `job_posting.technologies` (AC 4.4). */
 export type StoredTechnology = { name: string; quote: string }
 
@@ -530,6 +577,10 @@ export interface Database {
   spend_month: SpendMonthTable
   spend_entry: SpendEntryTable
   outcome: OutcomeTable
+  alert_feed_verification: AlertFeedVerificationTable
+  alert_feed: AlertFeedTable
+  stack_post: StackPostTable
+  stack_post_run: StackPostRunTable
   access_request: AccessRequestTable
   access_request_drop: AccessRequestDropTable
 }

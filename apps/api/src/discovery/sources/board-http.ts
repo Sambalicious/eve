@@ -14,9 +14,9 @@ export const BOARD_API_HOSTS: ReadonlySet<string> = new Set([
   "remotive.com",
 ])
 
-const TIMEOUT_MS = 15_000
-const MAX_BYTES = 10 * 1024 * 1024
-const RETRY_DELAYS_MS: readonly number[] = [1_000, 4_000]
+export const BOARD_TIMEOUT_MS = 15_000
+export const BOARD_MAX_BYTES = 10 * 1024 * 1024
+export const BOARD_RETRY_DELAYS_MS: readonly number[] = [1_000, 4_000]
 
 export class BoardReadError extends Error {
   constructor(
@@ -42,7 +42,7 @@ export function createBoardHttp(options: { sleep?: (ms: number) => Promise<void>
       const response = await fetchOnce(url, accept)
       if (response.ok) return readCapped(response)
       const retryable = response.status === 429 || response.status >= 500
-      const delay = RETRY_DELAYS_MS[attempt]
+      const delay = BOARD_RETRY_DELAYS_MS[attempt]
       await response.body?.cancel()
       if (!retryable || delay === undefined) throw new BoardReadError("http_status", response.status)
       await sleep(delay)
@@ -66,7 +66,7 @@ async function fetchOnce(url: string, accept: string): Promise<Response> {
     return await fetch(url, {
       headers: { accept, "user-agent": "eve/0.1 (personal job search; one read per day)" },
       redirect: "error",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(BOARD_TIMEOUT_MS),
     })
   } catch (error) {
     throw new BoardReadError(error instanceof Error && error.name === "TimeoutError" ? "timeout" : "network")
@@ -75,8 +75,8 @@ async function fetchOnce(url: string, accept: string): Promise<Response> {
 
 async function readCapped(response: Response): Promise<string> {
   const declared = Number(response.headers.get("content-length") ?? "0")
-  if (declared > MAX_BYTES) throw new BoardReadError("too_large")
+  if (declared > BOARD_MAX_BYTES) throw new BoardReadError("too_large")
   const buffer = await response.arrayBuffer()
-  if (buffer.byteLength > MAX_BYTES) throw new BoardReadError("too_large")
+  if (buffer.byteLength > BOARD_MAX_BYTES) throw new BoardReadError("too_large")
   return new TextDecoder().decode(buffer)
 }

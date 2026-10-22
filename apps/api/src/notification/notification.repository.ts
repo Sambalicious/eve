@@ -17,6 +17,8 @@ export type ClaimedNotification = Readonly<{
   payload: CostPausePayload | null
   /** Set for `access_request`: the window's first request id (EPIC-0003). */
   accessRequestWindowId: string | null
+  /** EPIC-0005 D-E5-3: this attempt's claim time bounds the daily summary's "new" Stack posts. */
+  claimedAt: Date
 }>
 
 /** Every kind the sender emails. `uncertain` rows feed the daily summary and are never sent alone. */
@@ -62,7 +64,7 @@ export class NotificationRepository {
         .updateTable("notification_outbox")
         .set((eb) => ({ status: "sending", claimed_at: now, attempts: eb("attempts", "+", 1) }))
         .where("id", "in", due.map((row) => row.id))
-        .returning(["id", "kind", "application_id", sql<string | null>`wat_day::text`.as("wat_day"), "attempts", "payload", "access_request_window_id"])
+        .returning(["id", "kind", "application_id", sql<string | null>`wat_day::text`.as("wat_day"), "attempts", "payload", "access_request_window_id", "claimed_at"])
         .execute()
       return rows
         .map((row) => ({
@@ -73,6 +75,7 @@ export class NotificationRepository {
           attempts: row.attempts,
           payload: row.payload,
           accessRequestWindowId: row.access_request_window_id,
+          claimedAt: row.claimed_at ?? now,
         }))
         .sort((a, b) => due.findIndex((d) => d.id === a.id) - due.findIndex((d) => d.id === b.id))
     })

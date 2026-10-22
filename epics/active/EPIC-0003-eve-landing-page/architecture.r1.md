@@ -576,7 +576,7 @@ Honeypot:
 - Field name `kiwi` (`ACCESS_REQUEST_HONEYPOT_FIELD`), label `landing.request.honeypot_label` ("Leave this field empty"). Neither matches Chrome's or Safari's autofill heuristics, which key on email, name, company, url, website, phone and address (Designer board item 5).
 - The body always carries `kiwi: ""` from the dialog. A non-empty value after trimming is a drop with reason `honeypot`.
 
-##### 7.7 Migration `0013-access-request` (renumbered from `0011` on merge after slice 8, then from `0012` on merge after EPIC-0004)
+##### 7.7 Migration `0014-access-request` (renumbered from `0011` on merge after slice 8, from `0012` on merge after EPIC-0004, then from `0013` on merge after EPIC-0005)
 
 The number follows whatever EPIC-0002 has merged (PRD tech note). EPIC-0002 r2 plans its own `0010`, which collides with the `0010-cost-ceiling` already on main. Whoever merges second renumbers, and the migration list test catches a duplicate.
 
@@ -980,7 +980,7 @@ Two slices, built in parallel once the contract (7.3) is merged first as a small
 
 1. Contract commit (above).
 2. Config: the env keys `ACCESS_REQUEST_SECRET`, `TRUST_PROXY` and the three limits; `createFastifyAdapter(config)` with `trustProxy`; `AccessRequestKeys`; `client-ip.ts`; `fill-proof.ts`; `rate-limit.ts`. Unit tests pass.
-3. Migration `0013-access-request` and the `schema.ts` types. Migration tests pass.
+3. Migration `0014-access-request` and the `schema.ts` types. Migration tests pass.
 4. `@PublicWrite()`, the guard change (`@Public()` restricted to safe methods), `public-write-gate.ts`, and the filter mapping for invalid JSON. `public-routes.int-spec.ts` and the existing CSRF tests pass.
 5. `AccessRequestModule`: the proof route, the POST, the semaphore, and the transaction (limits, drops, coalescing, outbox, cap alert). `request-access.int-spec.ts` and the race tests pass.
 6. Sender: claim kinds and pause gating, `renderAccessRequest` and `renderAccessRequestCap`, `replyTo` and text-only mail, the window status writes, the `BAND_BY_KIND` table. Sender and email-content tests pass, including SEC-602 injection.

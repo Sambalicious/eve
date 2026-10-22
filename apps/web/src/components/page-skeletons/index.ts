@@ -28,4 +28,5 @@ export {
   SampleTabsSkeleton,
   UncertainSkeleton,
 } from "./ui/work-skeletons"
+export { AlertFeedsBodySkeleton, PostsBodySkeleton, SearchLinksBodySkeleton, StackPostsSkeleton } from "./ui/stack-posts-skeletons"
 export { routeSkeleton } from "./model/route-skeleton"

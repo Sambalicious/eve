@@ -28,6 +28,7 @@ import { SpendLedger } from "../src/spend/spend-ledger.js"
 import { Browser } from "./support/browser.js"
 import { FakeAnthropic } from "./support/fake-anthropic.js"
 import type { FormControl } from "../src/submission/form-session.js"
+import { JobCriteriaSaveLimiter } from "../src/job-criteria/job-criteria-save-limit.guard.js"
 import { FakeAtsForms, STANDARD_FORM, STANDARD_SCHEMA } from "./support/fake-ats-form.js"
 import { FakeGoogle } from "./support/fake-google.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
@@ -1267,6 +1268,8 @@ describe("EPIC-0004 r5 (prd.r2 AC 4.6, 5.6, 5.8): a criteria save and the pre-su
   const saveCriteria = (body: Record<string, unknown>) => candidate.put(JOB_CRITERIA_PATH).send({ minCoreMatchPercent: 70, frameworks: [], technologies: [], ...body }).expect(200)
 
   beforeEach(async () => {
+    // SEC-006: these tests share one session; the limit has its own spec.
+    app.get(JobCriteriaSaveLimiter).reset()
     await database.db.deleteFrom("match_evidence").execute()
     await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [], version: 1 }).execute()
   })

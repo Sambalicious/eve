@@ -19,7 +19,11 @@ import { OutboundRecorder } from "./support/fake-anthropic.js"
  * the column and dropping the check (architecture "Storage").
  */
 const before0012 = Object.fromEntries(Object.entries(migrations).filter(([name]) => name < "0012"))
-/** The image that shipped 0012 as its latest migration (later migrations, such as EPIC-0003's 0013, are out of scope for the 0012 rollback). */
+/**
+ * The image that shipped 0012 as its latest migration. Later migrations
+ * (EPIC-0005's 0013-stack-posts, EPIC-0003's 0014-access-request) are out of
+ * scope for the 0012 rollback.
+ */
 const through0012 = Object.fromEntries(Object.entries(migrations).filter(([name]) => name < "0013"))
 const opened: { name: string; db: Kysely<unknown> }[] = []
 /** QA-05: records every non-loopback request made while 0012 runs. */
@@ -67,7 +71,7 @@ async function migrate(db: Kysely<unknown>): Promise<{ error: unknown; log: Reco
     }
     return (write as (c: string | Uint8Array, ...r: unknown[]) => boolean)(chunk, ...rest)
   })
-  const { error } = await new Migrator({ db, provider: { getMigrations: async () => migrations } }).migrateToLatest()
+  const { error } = await new Migrator({ db, provider: { getMigrations: async () => through0012 } }).migrateToLatest()
   vi.restoreAllMocks()
   return { error, log: lines[0] ? (JSON.parse(lines[0]) as Record<string, unknown>) : null }
 }
@@ -225,7 +229,7 @@ describe("migration 0012-job-criteria (migration-and-compatibility.feature)", ()
     const db = await freshDatabase()
     await migrate(db)
     await sql`update job_criteria set min_core_match_percent = 80, frameworks = '{React}', version = 2`.execute(db)
-    const { error } = await new Migrator({ db, provider: { getMigrations: async () => migrations } }).migrateToLatest()
+    const { error } = await new Migrator({ db, provider: { getMigrations: async () => through0012 } }).migrateToLatest()
     expect(error).toBeUndefined()
     expect(await criteria(db)).toEqual([expect.objectContaining({ min_core_match_percent: 80, frameworks: ["React"] })])
   })

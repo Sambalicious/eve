@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 /**
- * v1.14.0 (EPIC-0003 slice A): the public request-access endpoint. The only
+ * v1.16.0 (EPIC-0003 slice A): the public request-access endpoint. The only
  * unauthenticated write in the API. See api-contract.md "Public request access".
  */
 export const ACCESS_REQUEST_PATH = "/v1/public/access-requests"

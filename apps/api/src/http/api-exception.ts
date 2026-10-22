@@ -1,5 +1,5 @@
 import { HttpException, HttpStatus } from "@nestjs/common"
-import type { AccessRequestFieldCode, ApiErrorCode, FieldError, ResumeRefusalReason } from "@eve/contracts"
+import type { AccessRequestFieldCode, ApiErrorCode, ApiFieldError, ResumeRefusalReason } from "@eve/contracts"
 
 const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   unauthenticated: HttpStatus.UNAUTHORIZED,
@@ -40,6 +40,8 @@ const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   automation_incomplete_not_requeueable: HttpStatus.CONFLICT,
   posting_declined: HttpStatus.CONFLICT,
   gate_passed: HttpStatus.CONFLICT,
+  alert_feeds_not_verified: HttpStatus.CONFLICT,
+  too_many_requests: HttpStatus.TOO_MANY_REQUESTS,
   origin_forbidden: HttpStatus.FORBIDDEN,
   access_request_invalid: HttpStatus.BAD_REQUEST,
   rate_limited_ip: HttpStatus.TOO_MANY_REQUESTS,
@@ -87,6 +89,8 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   automation_incomplete_not_requeueable: "This Application can't go back to automatic submission. The assistant couldn't complete this form, so it won't try again. Apply yourself with the prepared documents, then mark it completed manually.",
   posting_declined: "You declined this posting, so it can't be approved.",
   gate_passed: "The Activation Gate has already passed, so no more samples are needed.",
+  alert_feeds_not_verified: "Record the permitted-use verification for Google Alerts feeds before registering a feed.",
+  too_many_requests: "Too many requests. Wait a minute, then try again.",
   origin_forbidden: "This request must come from the Eve page.",
   access_request_invalid: "Check the highlighted fields.",
   rate_limited_ip: "Too many requests from this network. Try again later.",
@@ -99,12 +103,16 @@ export class ApiException extends HttpException {
     readonly code: ApiErrorCode,
     /** Only on `resume_unreadable` (contract v1.3.0). */
     readonly reason?: ResumeRefusalReason,
-    /** Only on `access_request_invalid` (contract v1.14.0). Codes, never values. */
+    /** Only on `access_request_invalid` (contract v1.16.0). Codes, never values. */
     readonly fields?: readonly AccessRequestFieldCode[],
-    /** `Retry-After` seconds on the two 429 codes (contract v1.14.0). */
+    /**
+     * Only on the 429 codes: `too_many_requests` (contract v1.15.0) and
+     * `rate_limited_ip` / `rate_limited_global` (v1.16.0). Sent as the
+     * Retry-After header, never in the body.
+     */
     readonly retryAfterSeconds?: number,
-    /** Only on `bad_request` from the Job criteria PUT (contract v1.13.0). */
-    readonly fieldErrors?: readonly FieldError[]
+    /** Only on `bad_request` from the Job criteria PUT (contract v1.13.0) or a Stack posts route (v1.14.0). */
+    readonly fieldErrors?: readonly ApiFieldError[]
   ) {
     super(API_ERROR_MESSAGES[code], STATUS_BY_CODE[code])
   }
@@ -117,11 +125,15 @@ export class ApiException extends HttpException {
     return new ApiException(code, undefined, undefined, retryAfterSeconds)
   }
 
+  static tooManyRequests(retryAfterSeconds: number): ApiException {
+    return new ApiException("too_many_requests", undefined, undefined, retryAfterSeconds)
+  }
+
   static resumeUnreadable(reason: ResumeRefusalReason): ApiException {
     return new ApiException("resume_unreadable", reason)
   }
 
-  static badRequestWithFieldErrors(fieldErrors: readonly FieldError[]): ApiException {
+  static badRequestWithFieldErrors(fieldErrors: readonly ApiFieldError[]): ApiException {
     return new ApiException("bad_request", undefined, undefined, undefined, fieldErrors.length > 0 ? fieldErrors : undefined)
   }
 }
