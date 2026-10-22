@@ -19,7 +19,25 @@ export const DEFAULT_JOB_CRITERIA = Object.freeze({ minCoreMatchPercent: 70, fra
 export const jobCriteriaListNames = ["frameworks", "technologies"] as const
 export type JobCriteriaListName = (typeof jobCriteriaListNames)[number]
 
-const entry = z.string().trim().min(1).max(JOB_CRITERIA_ENTRY_MAX_LENGTH).regex(JOB_CRITERIA_ENTRY_PATTERN)
+/**
+ * AC 3.1 plus decision O3 (CR-01), for a trimmed entry: only allowed
+ * characters, and at least one letter or digit left after normalisation. So
+ * ".", "-" and "_" are refused: they normalise to "", which no posting can
+ * match. Both refusals are `entry_disallowed_characters`.
+ */
+export function isAllowedJobCriteriaEntry(trimmed: string): boolean {
+  return JOB_CRITERIA_ENTRY_PATTERN.test(trimmed) && /[\p{L}\p{N}]/u.test(normaliseTechnologyName(trimmed))
+}
+
+const entry = z
+  .string()
+  .trim()
+  .min(1)
+  .max(JOB_CRITERIA_ENTRY_MAX_LENGTH)
+  .superRefine((value, ctx) => {
+    if (value === "" || isAllowedJobCriteriaEntry(value)) return
+    ctx.addIssue({ code: "invalid_format", format: "regex", pattern: JOB_CRITERIA_ENTRY_PATTERN.source, message: "entry_disallowed_characters", input: value })
+  })
 const list = z.array(entry).max(JOB_CRITERIA_LIST_MAX_ENTRIES)
 
 export type DuplicateEntry = Readonly<{ list: JobCriteriaListName; /** 1-based position of the later entry. */ position: number }>
@@ -27,8 +45,8 @@ export type DuplicateEntry = Readonly<{ list: JobCriteriaListName; /** 1-based p
 /**
  * AC 3.3 / 3.7: the later of two entries with equal normalised forms, within
  * one list or across both. Frameworks come before technologies. Entries that
- * are not strings, or are empty after trimming, are ignored here (they fail
- * their own checks).
+ * are not strings are ignored here (they fail their own check). An empty
+ * normalised form counts like any other, as api-contract.r2 states.
  */
 export function findDuplicateEntries(lists: Readonly<Record<JobCriteriaListName, unknown>>): DuplicateEntry[] {
   const seen = new Set<string>()
@@ -39,7 +57,6 @@ export function findDuplicateEntries(lists: Readonly<Record<JobCriteriaListName,
     entries.forEach((value: unknown, index) => {
       if (typeof value !== "string") return
       const normalised = normaliseTechnologyName(value)
-      if (normalised === "") return
       if (seen.has(normalised)) duplicates.push({ list: name, position: index + 1 })
       else seen.add(normalised)
     })

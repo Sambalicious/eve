@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { apiErrorResponseSchema } from "./errors.js"
-import { jobCriteriaRequestSchema, jobCriteriaResponseSchema } from "./job-criteria.js"
+import { findDuplicateEntries, isAllowedJobCriteriaEntry, jobCriteriaRequestSchema, jobCriteriaResponseSchema } from "./job-criteria.js"
 
 const valid = { minCoreMatchPercent: 70, frameworks: [], technologies: [] }
 
@@ -37,6 +37,21 @@ describe("jobCriteriaRequestSchema (AC 2.7, 3.1, 3.2, 3.7, 1.4)", () => {
     }
   )
 
+  it.each([".", "-", "_", "...", " - ", "._-", ". -_", "\u037A", "\uFF9E"])("refuses %j, which keeps no letter or digit after normalisation (CR-01, O3)", (value) => {
+    const result = jobCriteriaRequestSchema.safeParse({ ...valid, technologies: [value] })
+    expect(result.success).toBe(false)
+    expect(result.error?.issues.map((issue) => [issue.code, issue.path])).toEqual([["invalid_format", ["technologies", 0]]])
+    expect(isAllowedJobCriteriaEntry(value.trim())).toBe(false)
+  })
+
+  it.each(["C", "C#", "C++", "9", ".NET", "-a", "Élixir", "CI/CD"])("keeps %j, which has a letter or digit after normalisation", (value) => {
+    expect(isAllowedJobCriteriaEntry(value)).toBe(true)
+  })
+
+  it("refuses an entry outside AC 3.1 in the shared check too", () => {
+    expect(isAllowedJobCriteriaEntry("Rust!")).toBe(false)
+  })
+
   it("holds 20 entries per list and refuses 21", () => {
     const names = (n: number) => Array.from({ length: n }, (_, i) => `Tech${i}`)
     expect(jobCriteriaRequestSchema.safeParse({ ...valid, frameworks: names(20), technologies: names(20).map((n) => `${n}x`) }).success).toBe(true)
@@ -55,6 +70,13 @@ describe("jobCriteriaRequestSchema (AC 2.7, 3.1, 3.2, 3.7, 1.4)", () => {
     const result = jobCriteriaRequestSchema.safeParse({ ...valid, frameworks, technologies })
     expect(result.success).toBe(false)
     expect(result.error?.issues.map((issue) => issue.path)).toEqual([[list, position - 1]])
+  })
+
+  it("reports every entry that normalises to an earlier form, even an empty one (CR-01b)", () => {
+    expect(findDuplicateEntries({ frameworks: [".", "-"], technologies: ["_"] })).toEqual([
+      { list: "frameworks", position: 2 },
+      { list: "technologies", position: 1 },
+    ])
   })
 
   it("accepts entries that only look alike", () => {

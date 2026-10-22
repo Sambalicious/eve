@@ -262,6 +262,8 @@ describe("GET and PUT /v1/candidate-settings/job-criteria (job-criteria-settings
       ["the technology entry \"   \"", { technologies: ["   "] }, { field: "technologies", position: 1, problem: "entry_empty" }],
       ["a 41-character technology", { technologies: ["Amazon Web Services Elastic Beanstalk v23"] }, { field: "technologies", position: 1, problem: "entry_too_long" }],
       ["the framework entry \"Rust!\"", { frameworks: ["Rust!"] }, { field: "frameworks", position: 1, problem: "entry_disallowed_characters" }],
+      ["the technology entry \".\" (CR-01, O3)", { technologies: ["."] }, { field: "technologies", position: 1, problem: "entry_disallowed_characters" }],
+      ["the framework entry \" - \" (CR-01, O3)", { frameworks: [" - "] }, { field: "frameworks", position: 1, problem: "entry_disallowed_characters" }],
     ])("refuses %s with a field error on that list", async (_label, body, fieldError) => {
       const response = await save(body).expect(400)
       expect(response.body.error.code).toBe("bad_request")
