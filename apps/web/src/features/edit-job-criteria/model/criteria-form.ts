@@ -68,7 +68,7 @@ export const NO_SERVER_ERRORS: ServerFieldErrors = {
 }
 
 /**
- * Maps `fieldErrors` from a 400 to the form (contract v1.12.0). Returns null
+ * Maps `fieldErrors` from a 400 to the form (contract v1.13.0). Returns null
  * when an error can't be shown on a field (an `invalid` list or entry: the
  * form never sends those shapes), so the caller shows the API message instead.
  */

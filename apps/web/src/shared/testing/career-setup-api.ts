@@ -74,7 +74,7 @@ export interface CareerSetupState {
   answers: ApprovedAnswer[]
   salary: SalaryResponse
   workAuthorization: string
-  /** v1.12.0 (EPIC-0004). A migrated installation that never saved: 70, empty lists, version 1. */
+  /** v1.13.0 (EPIC-0004). A migrated installation that never saved: 70, empty lists, version 1. */
   jobCriteria: JobCriteriaResponse
 }
 
@@ -510,7 +510,7 @@ function entryProblem(issue: { code: string; message: string }): FieldError["pro
   }
 }
 
-/** `400 bad_request` with `fieldErrors` when there are any (contract v1.12.0). */
+/** `400 bad_request` with `fieldErrors` when there are any (contract v1.13.0). */
 function badRequestWithFieldErrors(fieldErrors: FieldError[]) {
   const body: ApiErrorResponse = {
     error: { code: "bad_request", message: "The request is not valid.", ...(fieldErrors.length > 0 && { fieldErrors }) },

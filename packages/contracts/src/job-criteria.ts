@@ -3,7 +3,7 @@ import { z } from "zod"
 import { normaliseTechnologyName } from "./technology-names.js"
 
 /**
- * v1.12.0 (EPIC-0004): the Candidate's Job criteria. `GET` and `PUT`; the PUT
+ * v1.13.0 (EPIC-0004): the Candidate's Job criteria. `GET` and `PUT`; the PUT
  * needs the CSRF header. No version precondition: the last successful save
  * wins (AC 1.4). `version` is read-only and increments on every save (AC 5.7).
  */

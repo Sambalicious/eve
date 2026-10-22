@@ -98,7 +98,7 @@ describe("checkNewEntry (AC 3.1 to 3.3, 3.5)", () => {
   )
 })
 
-describe("mapServerFieldErrors (contract v1.12.0 fieldErrors)", () => {
+describe("mapServerFieldErrors (contract v1.13.0 fieldErrors)", () => {
   const lists: Lists = { frameworks: ["React"], technologies: ["Go", "React.js"] }
 
   it("puts a Match error on the field and a duplicate on the chip at its position", () => {
