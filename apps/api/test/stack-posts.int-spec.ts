@@ -1,0 +1,610 @@
+import { randomUUID } from "node:crypto"
+import { createServer } from "node:net"
+
+import { type INestApplication, type INestApplicationContext, Logger, type LoggerService } from "@nestjs/common"
+import { Test } from "@nestjs/testing"
+import {
+  ALERT_FEEDS_PATH,
+  ALERT_FEED_VERIFICATION_PATH,
+  STACK_POSTS_PATH,
+  alertFeedsResponseSchema,
+  apiErrorResponseSchema,
+  registerAlertFeedResponseSchema,
+  stackPostsResponseSchema,
+} from "@eve/contracts"
+import { type Kysely, sql } from "kysely"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
+
+import { anthropicConfig } from "../src/config/env.js"
+import { createDatabase } from "../src/db/create-database.js"
+import type { Database } from "../src/db/schema.js"
+import { CLOCK } from "../src/shared/clock.js"
+import { ALERT_FEED_HTTP } from "../src/stack-posts/alert-feed-http.provider.js"
+import { ALERT_FEED_MAX_BYTES, type AlertFeedHttp, createAlertFeedHttp } from "../src/stack-posts/alert-feed-http.js"
+import { StackPostsReader } from "../src/stack-posts/stack-posts-reader.js"
+import { RETENTION_MAX_POSTS, StackPostsRepository } from "../src/stack-posts/stack-posts.repository.js"
+import { STACK_POSTS_READ_CRON, STACK_POSTS_READ_QUEUE, StackPostsJobs } from "../src/worker/stack-posts-jobs.js"
+import { WorkerHeartbeat } from "../src/worker/worker-heartbeat.js"
+import { WorkerModule } from "../src/worker/worker.module.js"
+import { FEED_A, FEED_A_DIGITS, FEED_B, atomFeed, atomFeedOfBytes, fixture, googleRedirect } from "./support/alert-feed-fixtures.js"
+import { Browser } from "./support/browser.js"
+import { OutboundRecorder } from "./support/fake-anthropic.js"
+import { FakeFeedServer } from "./support/fake-feed-server.js"
+import { FakeGoogle } from "./support/fake-google.js"
+import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
+import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
+import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
+import { TestClock } from "./support/test-clock.js"
+
+/**
+ * EPIC-0005 against the real api, real Postgres (runtime role) and a local
+ * feed server standing in for Google Alerts. The production Alert feed client
+ * is used with its `testOrigin` seam, a 300 ms timeout and a recorded sleep.
+ * No request leaves 127.0.0.1 (OutboundRecorder); no email, no AI.
+ */
+const FEED_URL = (n: number) => `https://www.google.com/alerts/feeds/${String(n).padStart(20, "0")}/${100000 + n}`
+const TIMEOUT_MS = 300
+
+let database: TestDatabase
+let runtime: Kysely<Database>
+let google: FakeGoogle
+let outbound: OutboundRecorder
+let feeds: FakeFeedServer
+let app: INestApplication
+let browser: Browser
+let candidate: SignedInCandidate
+let reader: StackPostsReader
+const sleeps: number[] = []
+let onSleep: (ms: number) => Promise<void> = async () => undefined
+const clock = new TestClock("2026-10-21T09:00:00.000Z")
+const logs: string[] = []
+const line = (message: unknown, ...rest: unknown[]) => void logs.push([message, ...rest].map(String).join(" "))
+const capture: LoggerService = { log: line, warn: line, error: line, debug: line, verbose: line }
+
+function feedClient(origin: string): AlertFeedHttp {
+  return createAlertFeedHttp({
+    testOrigin: origin,
+    timeoutMs: TIMEOUT_MS,
+    sleep: async (ms) => {
+      sleeps.push(ms)
+      await onSleep(ms)
+    },
+  })
+}
+
+beforeAll(async () => {
+  Logger.overrideLogger(capture)
+  database = await startMigratedDatabase()
+  runtime = createDatabase(database.url)
+  google = await FakeGoogle.create(TEST_CLIENT_ID, TEST_CLIENT_SECRET)
+  google.listen()
+  outbound = new OutboundRecorder(google.server)
+  feeds = await FakeFeedServer.start()
+  const http = feedClient(feeds.origin)
+  app = await createTestApp({ databaseUrl: database.url, clock, alertFeedHttp: http })
+  browser = new Browser(app, google)
+  candidate = await signInCandidate(browser)
+  reader = new StackPostsReader(new StackPostsRepository(runtime), http, clock)
+})
+
+beforeEach(async () => {
+  clock.set("2026-10-21T09:00:00.000Z")
+  feeds.reset()
+  outbound.reset()
+  sleeps.length = 0
+  onSleep = async () => undefined
+  logs.length = 0
+  for (const table of ["stack_post", "stack_post_run", "alert_feed", "alert_feed_verification", "ai_call", "spend_entry"] as const) {
+    await database.db.deleteFrom(table).execute()
+  }
+  await database.db.updateTable("control_state").set({ global_paused: false, cost_paused: false }).execute()
+  await database.db.updateTable("job_criteria").set({ frameworks: ["React", "NestJS"], technologies: ["TypeScript"] }).execute()
+})
+
+afterEach(() => {
+  // AC 7.4: no full feed URL in any log line, and nothing left 127.0.0.1 (AC 6.4, 6.7).
+  expect(logs.join("\n")).not.toContain(FEED_A_DIGITS)
+  expect(outbound.urls).toEqual([])
+})
+
+afterAll(async () => {
+  await app?.close()
+  await feeds?.close()
+  google?.close()
+  await runtime?.destroy()
+  await database?.stop()
+  Logger.overrideLogger(false)
+})
+
+const verify = () => candidate.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-20", verificationBasis: "Reviewed Google Alerts terms." })
+const register = (url: string, label: string | null = "React posts") => candidate.post(ALERT_FEEDS_PATH).send({ url, label })
+const feedRows = () => database.db.selectFrom("alert_feed").selectAll().orderBy("created_at").execute()
+const postRows = () => database.db.selectFrom("stack_post").selectAll().orderBy("first_seen_at").orderBy("canonical_url").execute()
+const fieldErrors = (body: unknown) => apiErrorResponseSchema.parse(body).error.fieldErrors
+
+const REACT_POST = "https://www.linkedin.com/posts/ada-obi_react-activity-7254-abcd"
+const validFeed = () => fixture("google-alerts.atom.xml")
+
+async function seedPosts(count: number, options: { firstSeen?: (i: number) => Date; published?: (i: number) => Date | null; feedId?: string | null } = {}): Promise<void> {
+  const rows = Array.from({ length: count }, (_, i) => ({
+    id: randomUUID(),
+    canonical_url: `https://www.linkedin.com/posts/seed-${i}-${randomUUID().slice(0, 8)}`,
+    kind: "post" as const,
+    title: `Seed ${i}`,
+    snippet: `Snippet ${i}`,
+    published_at: options.published ? options.published(i) : null,
+    matched_technologies: ["React"],
+    source_feed_id: options.feedId ?? null,
+    first_seen_at: options.firstSeen ? options.firstSeen(i) : new Date(Date.UTC(2026, 9, 1) + i * 60_000),
+  }))
+  for (let i = 0; i < rows.length; i += 500) await database.db.insertInto("stack_post").values(rows.slice(i, i + 500)).execute()
+}
+
+describe("session and CSRF (stack-posts-page.feature @ac-7.x)", () => {
+  it.each([STACK_POSTS_PATH, ALERT_FEEDS_PATH])("GET %s without a session is 401", async (path) => {
+    const response = await browser.http().get(path).expect(401)
+    expect(apiErrorResponseSchema.parse(response.body).error.code).toBe("unauthenticated")
+  })
+
+  it("a write without the CSRF token is 403 and changes nothing", async () => {
+    await verify().expect(200)
+    feeds.on(FEED_A, { kind: "body", body: validFeed() })
+    const response = await browser.http().post(ALERT_FEEDS_PATH).set("cookie", candidate.cookie).send({ url: FEED_A }).expect(403)
+    expect(apiErrorResponseSchema.parse(response.body).error.code).toBe("csrf_invalid")
+    expect(await feedRows()).toEqual([])
+    expect(feeds.requestsTo(FEED_A)).toBe(0)
+  })
+})
+
+describe("Alert feed verification (alert-feed-verification.feature)", () => {
+  it("records, returns trimmed and upserts the single installation-wide row", async () => {
+    const first = await candidate.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-20", verificationBasis: "  Reviewed terms.  " }).expect(200)
+    expect(first.headers["cache-control"]).toBe("no-store")
+    expect(alertFeedsResponseSchema.parse(first.body)).toMatchObject({ verification: { verifiedOn: "2026-10-20", verificationBasis: "Reviewed terms." }, feeds: [], limit: 10 })
+    await candidate.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2024-02-29", verificationBasis: "Updated." }).expect(200)
+    const rows = await sql<{ verified_on: string; verification_basis: string }>`select verified_on::text, verification_basis from alert_feed_verification`.execute(database.db)
+    expect(rows.rows).toEqual([{ verified_on: "2024-02-29", verification_basis: "Updated." }])
+  })
+
+  it("accepts today in WAT and refuses tomorrow in WAT", async () => {
+    clock.set("2026-10-21T23:30:00.000Z") // 00:30 WAT on the 22nd
+    await candidate.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-22", verificationBasis: "x" }).expect(200)
+    const response = await candidate.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-23", verificationBasis: "x" }).expect(400)
+    expect(fieldErrors(response.body)).toEqual([{ field: "verifiedOn", position: null, problem: "future_date" }])
+  })
+
+  it.each([
+    [{ verifiedOn: "2026-02-30", verificationBasis: "x" }, [{ field: "verifiedOn", position: null, problem: "invalid" }]],
+    [{ verifiedOn: "", verificationBasis: "x" }, [{ field: "verifiedOn", position: null, problem: "missing" }]],
+    [{ verifiedOn: "2026-10-20", verificationBasis: "   " }, [{ field: "verificationBasis", position: null, problem: "missing" }]],
+    [{ verifiedOn: "2026-10-20", verificationBasis: "x".repeat(501) }, [{ field: "verificationBasis", position: null, problem: "too_long" }]],
+    [{ verifiedOn: null, verificationBasis: null }, [{ field: "verifiedOn", position: null, problem: "missing" }, { field: "verificationBasis", position: null, problem: "missing" }]],
+  ])("refuses %j with field errors and keeps the recorded verification", async (body, expected) => {
+    await verify().expect(200)
+    const response = await candidate.put(ALERT_FEED_VERIFICATION_PATH).send(body).expect(400)
+    expect(fieldErrors(response.body)).toEqual(expected)
+    expect((await candidate.get(ALERT_FEEDS_PATH).expect(200)).body.verification.verifiedOn).toBe("2026-10-20")
+  })
+
+  it("accepts a basis of exactly 500 characters after trimming", async () => {
+    await candidate.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-20", verificationBasis: ` ${"b".repeat(500)} ` }).expect(200)
+  })
+})
+
+describe("registration (alert-feeds.feature)", () => {
+  it("before verification: 409 alert_feeds_not_verified and no request", async () => {
+    feeds.on(FEED_A, { kind: "body", body: validFeed() })
+    const response = await register(FEED_A).expect(409)
+    expect(apiErrorResponseSchema.parse(response.body).error).toEqual({
+      code: "alert_feeds_not_verified",
+      message: "Record the permitted-use verification for Google Alerts feeds before registering a feed.",
+    })
+    expect(feeds.requestsTo(FEED_A)).toBe(0)
+    expect(await feedRows()).toEqual([])
+  })
+
+  it("201 carries the full URL once; later reads show only the mask; posts from the one fetch are stored", async () => {
+    await verify().expect(200)
+    feeds.on(FEED_A, { kind: "body", body: validFeed() })
+    const response = await register(`  ${FEED_A} `, "  React posts  ").expect(201)
+    expect(response.headers["cache-control"]).toBe("no-store")
+    const body = registerAlertFeedResponseSchema.parse(response.body)
+    expect(body.feed).toMatchObject({ url: FEED_A, label: "React posts", maskedUrl: "…654321", lastReadAt: "2026-10-21T09:00:00.000Z", failure: null })
+    // Fixture: one LinkedIn post, one article, one job link (ignored).
+    expect(body.storedPosts).toBe(2)
+    expect(feeds.requestsTo(FEED_A)).toBe(1)
+
+    const list = await candidate.get(ALERT_FEEDS_PATH).expect(200)
+    expect(JSON.stringify(list.body)).not.toContain(FEED_A_DIGITS)
+    const masked = Object.fromEntries(Object.entries(body.feed).filter(([key]) => key !== "url"))
+    expect(alertFeedsResponseSchema.parse(list.body).feeds).toEqual([masked])
+    const posts = stackPostsResponseSchema.parse((await candidate.get(STACK_POSTS_PATH).expect(200)).body)
+    expect(JSON.stringify(posts)).not.toContain(FEED_A_DIGITS)
+    expect(posts.items.map((item) => [item.canonicalUrl, item.kind, item.matchedTechnologies, item.source])).toEqual([
+      [REACT_POST, "post", ["React", "NestJS"], { label: "React posts", maskedUrl: "…654321" }],
+      ["https://www.linkedin.com/pulse/typescript-at-scale-chidi-eze", "article", ["TypeScript"], { label: "React posts", maskedUrl: "…654321" }],
+    ])
+    expect(await database.db.selectFrom("ai_call").select("id").execute()).toEqual([])
+    expect(await database.db.selectFrom("spend_entry").select("id").execute()).toEqual([])
+  })
+
+  it("a label blank after trimming is stored as none; an RSS 2.0 feed and an empty feed register", async () => {
+    await verify().expect(200)
+    feeds.on(FEED_A, { kind: "body", body: fixture("google-alerts.rss2.xml") })
+    feeds.on(FEED_B, { kind: "body", body: atomFeed([]) })
+    expect((await register(FEED_A, "   ").expect(201)).body.feed.label).toBeNull()
+    const empty = await register(FEED_B, null).expect(201)
+    expect(empty.body).toMatchObject({ storedPosts: 0, feed: { maskedUrl: "…222333" } })
+  })
+
+  it("registration still runs during the global pause (AC 6.6)", async () => {
+    await verify().expect(200)
+    await database.db.updateTable("control_state").set({ global_paused: true }).execute()
+    feeds.on(FEED_A, { kind: "body", body: validFeed() })
+    await register(FEED_A).expect(201)
+  })
+
+  it.each([
+    ["http://www.google.com/alerts/feeds/1/2"],
+    ["https://google.com/alerts/feeds/1/2"],
+    ["https://www.google.com/alerts/feeds/1/2?x=1"],
+    ["https://www.google.com/alerts/feeds/1/2/"],
+    ["https://user:pw@www.google.com/alerts/feeds/1/2"],
+    ["https://www.google.com:443/alerts/feeds/1/2"],
+    [`https://www.google.com/alerts/feeds/1/${"9".repeat(500)}`],
+  ])("refuses %s as url/invalid_format before any request", async (url) => {
+    await verify().expect(200)
+    const response = await register(url).expect(400)
+    expect(fieldErrors(response.body)).toEqual([{ field: "url", position: null, problem: "invalid_format" }])
+    expect(feeds.requests).toEqual([])
+  })
+
+  it("a label over 60 after trimming is refused; 60 is accepted", async () => {
+    await verify().expect(200)
+    expect(fieldErrors((await register(FEED_A, "l".repeat(61)).expect(400)).body)).toEqual([{ field: "label", position: null, problem: "too_long" }])
+    expect(feeds.requests).toEqual([])
+    feeds.on(FEED_A, { kind: "body", body: atomFeed([]) })
+    await register(FEED_A, ` ${"l".repeat(60)} `).expect(201)
+  })
+
+  describe("the six fetch failure reasons (D-E5-1), each storing nothing", () => {
+    const cases: [string, Parameters<FakeFeedServer["on"]>[1], string][] = [
+      ["404", { kind: "status", status: 404 }, "unexpected_response"],
+      ["500 (no retry at registration)", { kind: "status", status: 500 }, "unexpected_response"],
+      ["403", { kind: "status", status: 403 }, "unexpected_response"],
+      ["204 empty", { kind: "status", status: 204 }, "unexpected_response"],
+      ["301", { kind: "redirect", status: 301, location: "https://evil.test/feed" }, "redirected"],
+      ["302", { kind: "redirect", status: 302, location: FEED_B }, "redirected"],
+      ["200 HTML", { kind: "body", body: fixture("html-page.html"), headers: { "content-type": "text/html" } }, "not_a_feed"],
+      ["200 malformed XML", { kind: "body", body: fixture("malformed.xml") }, "not_a_feed"],
+      ["200 XML not a feed", { kind: "body", body: fixture("not-a-feed.xml") }, "not_a_feed"],
+      ["200 DOCTYPE entity", { kind: "body", body: fixture("doctype-entity.xml") }, "not_a_feed"],
+      ["200 empty", { kind: "body", body: "" }, "not_a_feed"],
+      ["200 one byte over the cap", { kind: "body", body: atomFeedOfBytes(ALERT_FEED_MAX_BYTES + 1) }, "too_large"],
+      ["hang", { kind: "hang" }, "timed_out"],
+      ["socket reset", { kind: "reset" }, "not_reachable"],
+    ]
+    it.each(cases)("%s -> url/%s", async (_name, reply, problem) => {
+      await verify().expect(200)
+      feeds.on(FEED_A, reply)
+      const response = await register(FEED_A).expect(400)
+      expect(apiErrorResponseSchema.parse(response.body).error).toMatchObject({ code: "bad_request", fieldErrors: [{ field: "url", position: null, problem }] })
+      expect(feeds.requestsTo(FEED_A)).toBe(1)
+      expect(await feedRows()).toEqual([])
+      expect(await postRows()).toEqual([])
+      expect(sleeps).toEqual([])
+    })
+
+    it("a refused connection -> url/not_reachable", async () => {
+      await verify().expect(200)
+      const closedPort = await new Promise<number>((resolve) => {
+        const server = createServer().listen(0, "127.0.0.1", () => {
+          const { port } = server.address() as { port: number }
+          server.close(() => resolve(port))
+        })
+      })
+      const refusing = await createTestApp({ databaseUrl: database.url, clock, alertFeedHttp: feedClient(`http://127.0.0.1:${closedPort}`) })
+      try {
+        const other = await signInCandidate(new Browser(refusing, google))
+        // Sign-in talks to the MSW fake Google (intercepted, never sent); only the feed calls are audited here.
+        outbound.reset()
+        const response = await other.post(ALERT_FEEDS_PATH).send({ url: FEED_A }).expect(400)
+        expect(fieldErrors(response.body)).toEqual([{ field: "url", position: null, problem: "not_reachable" }])
+      } finally {
+        await refusing.close()
+      }
+    })
+
+    it("a response exactly at the cap is accepted", async () => {
+      await verify().expect(200)
+      feeds.on(FEED_A, { kind: "body", body: atomFeedOfBytes(ALERT_FEED_MAX_BYTES) })
+      await register(FEED_A).expect(201)
+    })
+  })
+
+  it("duplicate: refused with no request, also when it differs only by surrounding spaces", async () => {
+    await verify().expect(200)
+    feeds.on(FEED_A, { kind: "body", body: atomFeed([]) })
+    await register(FEED_A).expect(201)
+    for (const url of [FEED_A, `  ${FEED_A} `]) {
+      const response = await register(url, "React again").expect(400)
+      expect(fieldErrors(response.body)).toEqual([{ field: "url", position: null, problem: "duplicate" }])
+    }
+    expect(feeds.requestsTo(FEED_A)).toBe(1)
+    expect(await feedRows()).toHaveLength(1)
+  })
+
+  it("the 10th feed is accepted, an 11th is refused as limit_reached (also when it is a duplicate), and removing one frees a slot", async () => {
+    await verify().expect(200)
+    for (let n = 1; n <= 10; n += 1) {
+      feeds.on(FEED_URL(n), { kind: "body", body: atomFeed([]) })
+      await register(FEED_URL(n), null).expect(201)
+    }
+    feeds.on(FEED_A, { kind: "body", body: atomFeed([]) })
+    expect(fieldErrors((await register(FEED_A).expect(400)).body)).toEqual([{ field: "url", position: null, problem: "limit_reached" }])
+    expect(fieldErrors((await register(FEED_URL(3)).expect(400)).body)).toEqual([{ field: "url", position: null, problem: "limit_reached" }])
+    expect(feeds.requestsTo(FEED_A)).toBe(0)
+    const [first] = alertFeedsResponseSchema.parse((await candidate.get(ALERT_FEEDS_PATH).expect(200)).body).feeds
+    await candidate.delete(`${ALERT_FEEDS_PATH}/${first!.id}`).expect(204)
+    await register(FEED_A).expect(201)
+    expect(await feedRows()).toHaveLength(10)
+  })
+
+  it("concurrent: two identical registrations store one feed; two for the 10th slot leave 10", async () => {
+    await verify().expect(200)
+    feeds.on(FEED_A, { kind: "body", body: validFeed() })
+    const statuses = (await Promise.all([register(FEED_A), register(FEED_A)])).map((response) => response.status).sort()
+    expect(statuses).toEqual([201, 400])
+    expect(await feedRows()).toHaveLength(1)
+    expect(await postRows()).toHaveLength(2)
+
+    for (let n = 1; n <= 8; n += 1) {
+      feeds.on(FEED_URL(n), { kind: "body", body: atomFeed([]) })
+      await register(FEED_URL(n), null).expect(201)
+    }
+    feeds.on(FEED_URL(9), { kind: "body", body: atomFeed([]) })
+    feeds.on(FEED_URL(10), { kind: "body", body: atomFeed([]) })
+    const race = await Promise.all([register(FEED_URL(9), null), register(FEED_URL(10), null)])
+    expect(race.map((response) => response.status).sort()).toEqual([201, 400])
+    expect(fieldErrors(race.find((response) => response.status === 400)!.body)).toEqual([{ field: "url", position: null, problem: "limit_reached" }])
+    expect(await feedRows()).toHaveLength(10)
+  })
+
+  it("removal is idempotent, keeps the posts as 'Removed feed', and the URL can be registered again; a non-UUID id is 400", async () => {
+    await verify().expect(200)
+    feeds.on(FEED_A, { kind: "body", body: validFeed() })
+    const { id } = (await register(FEED_A).expect(201)).body.feed as { id: string }
+    await candidate.delete(`${ALERT_FEEDS_PATH}/${id}`).expect(204)
+    await candidate.delete(`${ALERT_FEEDS_PATH}/${id}`).expect(204)
+    await candidate.delete(`${ALERT_FEEDS_PATH}/not-a-uuid`).expect(400)
+    const posts = stackPostsResponseSchema.parse((await candidate.get(STACK_POSTS_PATH).expect(200)).body)
+    expect(posts.items.map((item) => item.source)).toEqual([null, null])
+    expect((await register(FEED_A, "React posts v2").expect(201)).body.storedPosts).toBe(0)
+  })
+})
+
+describe("scheduled read (StackPostsReader against Postgres)", () => {
+  async function registered(url: string, body = atomFeed([])): Promise<string> {
+    feeds.on(url, { kind: "body", body })
+    const response = await register(url, null).expect(201)
+    feeds.reset()
+    return (response.body.feed as { id: string }).id
+  }
+
+  it("skips during the global pause: no request, a run row, feeds untouched", async () => {
+    await verify().expect(200)
+    await registered(FEED_A)
+    await database.db.updateTable("control_state").set({ global_paused: true }).execute()
+    feeds.on(FEED_A, { kind: "body", body: validFeed() })
+    expect(await reader.runRead()).toMatchObject({ outcome: "skipped_global_pause", feedsRead: 0 })
+    expect(feeds.requests).toEqual([])
+    expect(await database.db.selectFrom("stack_post_run").select("outcome").execute()).toEqual([{ outcome: "skipped_global_pause" }])
+  })
+
+  it("skips without a verification and requests nothing", async () => {
+    await database.db.insertInto("alert_feed").values({ id: randomUUID(), url: FEED_A, label: null, created_at: clock.now(), last_read_at: null, last_failure_reason: null, last_failed_at: null }).execute()
+    feeds.on(FEED_A, { kind: "body", body: validFeed() })
+    expect((await reader.runRead()).outcome).toBe("skipped_unverified")
+    expect(feeds.requests).toEqual([])
+  })
+
+  it("a cost pause does not stop reads (AC 6.5); no AI call or spend", async () => {
+    await verify().expect(200)
+    await registered(FEED_A)
+    await database.db.updateTable("control_state").set({ cost_paused: true }).execute()
+    feeds.on(FEED_A, { kind: "body", body: validFeed() })
+    expect(await reader.runRead()).toMatchObject({ outcome: "completed", feedsRead: 1, postsStored: 2 })
+    expect(await database.db.selectFrom("ai_call").select("id").execute()).toEqual([])
+    expect(await database.db.selectFrom("spend_entry").select("id").execute()).toEqual([])
+  })
+
+  it("dedupes by canonical URL: a repeat read stores nothing; another feed keeps the first source and matches", async () => {
+    await verify().expect(200)
+    const a = await registered(FEED_A)
+    const b = await registered(FEED_B)
+    const dup = atomFeed([
+      { title: "React hooks", link: googleRedirect(`${REACT_POST}/?utm=1#x`) },
+      { title: "React hooks again", link: REACT_POST },
+    ])
+    feeds.on(FEED_A, { kind: "body", body: dup })
+    feeds.on(FEED_B, { kind: "status", status: 404 })
+    clock.set("2026-10-21T13:00:00.000Z")
+    expect(await reader.runRead()).toMatchObject({ feedsRead: 1, feedsFailed: 1, postsStored: 1 })
+
+    await database.db.updateTable("job_criteria").set({ frameworks: ["Vue"], technologies: [] }).execute()
+    feeds.on(FEED_A, { kind: "body", body: dup })
+    feeds.on(FEED_B, { kind: "body", body: dup })
+    clock.set("2026-10-21T19:00:00.000Z")
+    expect(await reader.runRead()).toMatchObject({ feedsRead: 2, feedsFailed: 0, postsStored: 0 })
+    const rows = await postRows()
+    expect(rows.map((row) => [row.canonical_url, row.source_feed_id, row.matched_technologies, row.first_seen_at.toISOString()])).toEqual([
+      [REACT_POST, a, ["React"], "2026-10-21T13:00:00.000Z"],
+    ])
+    const feedB = (await feedRows()).find((row) => row.id === b)!
+    expect(feedB).toMatchObject({ last_failure_reason: null, last_failed_at: null, last_read_at: new Date("2026-10-21T19:00:00.000Z") })
+  })
+
+  it("one feed failing never stops the others; the failing feed keeps its last read and shows reason and time", async () => {
+    await verify().expect(200)
+    await registered(FEED_A)
+    clock.set("2026-10-21T09:00:01.000Z")
+    await registered(FEED_B)
+    feeds.on(FEED_A, { kind: "body", body: fixture("malformed.xml") })
+    feeds.on(FEED_B, { kind: "body", body: validFeed() })
+    clock.set("2026-10-21T13:00:00.000Z")
+    expect(await reader.runRead()).toMatchObject({ outcome: "completed", feedsRead: 1, feedsFailed: 1, postsStored: 2 })
+    const list = alertFeedsResponseSchema.parse((await candidate.get(ALERT_FEEDS_PATH).expect(200)).body).feeds
+    expect(list.map((feed) => [feed.maskedUrl, feed.lastReadAt, feed.failure])).toEqual([
+      ["…654321", "2026-10-21T09:00:00.000Z", { reason: "not_a_feed", at: "2026-10-21T13:00:00.000Z" }],
+      ["…222333", "2026-10-21T13:00:00.000Z", null],
+    ])
+    expect(list.map((feed) => feed.createdAt)).toEqual(["2026-10-21T09:00:00.000Z", "2026-10-21T09:00:01.000Z"])
+  })
+
+  it.each([
+    ["timed_out", { kind: "hang" } as const],
+    ["redirected", { kind: "redirect", status: 302, location: "https://www.linkedin.com/" } as const],
+    ["too_large", { kind: "stream", chunkBytes: 64 * 1024 } as const],
+  ])("records %s", async (reason, reply) => {
+    await verify().expect(200)
+    await registered(FEED_A)
+    feeds.on(FEED_A, reply)
+    await reader.runRead()
+    expect((await feedRows())[0]).toMatchObject({ last_failure_reason: reason })
+  })
+
+  it("retries 5xx with the board delays, then records unexpected_response; a success on retry is not a failure", async () => {
+    await verify().expect(200)
+    await registered(FEED_A)
+    feeds.on(FEED_A, { kind: "status", status: 503 })
+    await reader.runRead()
+    expect(feeds.requestsTo(FEED_A)).toBe(3)
+    expect(sleeps).toEqual([1_000, 4_000])
+    expect((await feedRows())[0]).toMatchObject({ last_failure_reason: "unexpected_response" })
+
+    feeds.reset()
+    sleeps.length = 0
+    feeds.on(FEED_A, (attempt) => (attempt === 1 ? { kind: "status", status: 429 } : { kind: "body", body: validFeed() }))
+    expect(await reader.runRead()).toMatchObject({ feedsRead: 1, feedsFailed: 0, postsStored: 2 })
+    expect(sleeps).toEqual([1_000])
+    expect((await feedRows())[0]).toMatchObject({ last_failure_reason: null })
+  })
+
+  it("removing a feed during its retry wait makes no further request and records no failure (AC 4.8)", async () => {
+    await verify().expect(200)
+    const id = await registered(FEED_A)
+    feeds.on(FEED_A, { kind: "status", status: 503 })
+    onSleep = async () => {
+      await candidate.delete(`${ALERT_FEEDS_PATH}/${id}`).expect(204)
+    }
+    expect(await reader.runRead()).toMatchObject({ feedsRead: 0, feedsFailed: 0 })
+    expect(feeds.requestsTo(FEED_A)).toBe(1)
+    expect(await feedRows()).toEqual([])
+  })
+
+  it("with no feed registered, a run makes no request and still applies retention", async () => {
+    await verify().expect(200)
+    await seedPosts(1, { firstSeen: () => new Date("2026-01-01T00:00:00Z") })
+    expect(await reader.runRead()).toMatchObject({ outcome: "completed", postsDeleted: 1 })
+    expect(feeds.requests).toEqual([])
+  })
+
+  it("retention: older than 90 days by first-seen is deleted (exactly 90 kept), published date ignored", async () => {
+    await verify().expect(200)
+    clock.set("2026-10-21T14:00:00.000Z")
+    const seen = ["2026-07-23T14:00:01Z", "2026-07-23T14:00:00Z", "2026-07-23T13:59:59Z", "2026-01-01T00:00:00Z"]
+    await seedPosts(4, { firstSeen: (i) => new Date(seen[i]!), published: () => new Date("2026-10-20T00:00:00Z") })
+    await reader.runRead()
+    expect((await postRows()).map((row) => row.first_seen_at.toISOString())).toEqual(["2026-07-23T14:00:00.000Z", "2026-07-23T14:00:01.000Z"])
+  })
+
+  it("retention: age first, then only the newest 2,000 by first-seen, also when every feed failed", async () => {
+    await verify().expect(200)
+    await registered(FEED_A)
+    feeds.on(FEED_A, { kind: "status", status: 404 })
+    clock.set("2026-10-21T14:00:00.000Z")
+    await seedPosts(3, { firstSeen: () => new Date("2026-06-01T00:00:00Z") })
+    await seedPosts(RETENTION_MAX_POSTS + 5, { firstSeen: (i) => new Date(Date.UTC(2026, 9, 1) + i * 60_000), published: (i) => new Date(Date.UTC(2030, 0, 1) - i * 60_000) })
+    expect(await reader.runRead()).toMatchObject({ feedsFailed: 1, postsDeleted: 8 })
+    const remaining = await postRows()
+    expect(remaining).toHaveLength(RETENTION_MAX_POSTS)
+    expect(remaining[0]!.title).toBe("Seed 5")
+  })
+})
+
+describe("posts list paging (posts-list.feature)", () => {
+  it("empty: totalCount 0, totalPages 0", async () => {
+    expect((await candidate.get(STACK_POSTS_PATH).expect(200)).body).toEqual({ items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 })
+  })
+
+  it("51 posts: 50 then 1, newest first by coalesce(published, first seen); past the end is empty with real totals", async () => {
+    await seedPosts(51, { firstSeen: (i) => new Date(Date.UTC(2026, 9, 1) + i * 60_000) })
+    const page1 = stackPostsResponseSchema.parse((await candidate.get(STACK_POSTS_PATH).expect(200)).body)
+    expect(page1).toMatchObject({ page: 1, pageSize: 50, totalCount: 51, totalPages: 2 })
+    expect(page1.items).toHaveLength(50)
+    expect(page1.items[0]).toMatchObject({ title: "Seed 50", dateKind: "found", source: null })
+    const page2 = stackPostsResponseSchema.parse((await candidate.get(`${STACK_POSTS_PATH}?page=2`).expect(200)).body)
+    expect(page2.items.map((item) => item.title)).toEqual(["Seed 0"])
+    expect((await candidate.get(`${STACK_POSTS_PATH}?page=3`).expect(200)).body).toMatchObject({ items: [], page: 3, totalCount: 51, totalPages: 2 })
+  })
+
+  it("ties on date are broken by first-seen, newest first; a published date sorts as 'posted'", async () => {
+    const same = new Date("2026-10-20T10:00:00Z")
+    await seedPosts(2, { firstSeen: (i) => new Date(Date.UTC(2026, 9, 21, i)), published: () => same })
+    const items = stackPostsResponseSchema.parse((await candidate.get(STACK_POSTS_PATH).expect(200)).body).items
+    expect(items.map((item) => [item.title, item.dateKind, item.date])).toEqual([
+      ["Seed 1", "posted", same.toISOString()],
+      ["Seed 0", "posted", same.toISOString()],
+    ])
+  })
+
+  it("the last of 2,000 posts is on page 40", async () => {
+    await seedPosts(2000)
+    const page = stackPostsResponseSchema.parse((await candidate.get(`${STACK_POSTS_PATH}?page=40`).expect(200)).body)
+    expect(page).toMatchObject({ totalCount: 2000, totalPages: 40 })
+    expect(page.items.at(-1)!.title).toBe("Seed 0")
+  })
+
+  it.each(["0", "-1", "abc", "1.5", "01", "1e3", "1234567890"])("?page=%s is 400 page/invalid", async (value) => {
+    const response = await candidate.get(`${STACK_POSTS_PATH}?page=${encodeURIComponent(value)}`).expect(400)
+    expect(fieldErrors(response.body)).toEqual([{ field: "page", position: null, problem: "invalid" }])
+  })
+})
+
+describe("worker wiring (AC 4.5, 4.7)", () => {
+  let worker: INestApplicationContext
+
+  beforeAll(async () => {
+    worker = await Test.createTestingModule({
+      imports: [WorkerModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), documentStorageDir: "/nonexistent-document-dir" })],
+    })
+      .overrideProvider(WorkerHeartbeat)
+      .useValue({ onApplicationBootstrap: () => undefined, onApplicationShutdown: () => undefined })
+      .overrideProvider(CLOCK)
+      .useValue(clock)
+      .overrideProvider(ALERT_FEED_HTTP)
+      .useValue(feedClient(feeds.origin))
+      .compile()
+    await worker.init()
+  })
+
+  afterAll(async () => {
+    await worker?.close()
+  })
+
+  it("schedules stack-posts.read at 02:00, 08:00, 14:00, 20:00 Africa/Lagos, singleton, retries off", async () => {
+    const schedule = await sql<{ cron: string; timezone: string }>`select cron, timezone from pgboss.schedule where name = ${STACK_POSTS_READ_QUEUE}`.execute(database.db)
+    expect(schedule.rows).toEqual([{ cron: STACK_POSTS_READ_CRON, timezone: "Africa/Lagos" }])
+    expect(STACK_POSTS_READ_CRON).toBe("0 2,8,14,20 * * *")
+    const queue = await sql<{ policy: string; retry_limit: number }>`select policy, retry_limit from pgboss.queue where name = ${STACK_POSTS_READ_QUEUE}`.execute(database.db)
+    expect(queue.rows).toEqual([{ policy: "singleton", retry_limit: 0 }])
+  })
+
+  it("the job handler reads through the runtime role and stores posts", async () => {
+    await verify().expect(200)
+    feeds.on(FEED_A, { kind: "body", body: atomFeed([]) })
+    await register(FEED_A).expect(201)
+    feeds.on(FEED_A, { kind: "body", body: validFeed() })
+    expect(await worker.get(StackPostsJobs).runRead()).toMatchObject({ outcome: "completed", feedsRead: 1, postsStored: 2 })
+  })
+})
