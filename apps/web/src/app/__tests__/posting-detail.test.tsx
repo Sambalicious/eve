@@ -107,7 +107,8 @@ describe("Job Posting detail (F4)", () => {
       "coverage_below_threshold",
       { coveredCount: 2, totalCount: 3 },
       "Weak because only 66% of the core responsibilities are backed by a fact. It needs 70%.",
-      "Skipped: core Match isn't strong enough.",
+      // EPIC-0004 AC 2.6 supersedes C-SKIP-4 for weak_core_match (migration-and-compatibility.feature header).
+      "Skipped: core Match 66% is below your 70%.",
       "weak_core_match",
     ],
     [

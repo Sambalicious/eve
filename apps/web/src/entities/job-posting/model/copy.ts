@@ -1,4 +1,4 @@
-import type { EmploymentType, EvaluationFailure, RoleFamily, RuleName, RuleResult, SkipReason } from "./job-posting"
+import { coveragePercent, type EmploymentType, type EvaluationFailure, type JobPosting, type RoleFamily, type RuleName, type RuleResult } from "./job-posting"
 
 /** Copy from design-spec.r4.md (copy catalogue, status vocabulary). Exact strings. */
 export const jobPostingCopy = {
@@ -62,7 +62,12 @@ export const jobPostingCopy = {
     uncovered: (prerequisite: string) => `Skipped: uncovered mandatory prerequisite "${prerequisite}".`,
     unsupported: (system: string) =>
       `Not submitted automatically: ${system} isn't a supported Application System. You can prepare it as a Manual Application.`,
+    /** C-SKIP-4: now only the fallback when a weak_core_match row has no numbers. */
     weak: "Skipped: core Match isn't strong enough.",
+    /** EPIC-0004 C-JC-SKIP-WEAK (fixed). {p} = floor(covered × 100 / total), {t} = the decision's threshold. */
+    weakBelow: (percent: number, threshold: number) => `Skipped: core Match ${percent}% is below your ${threshold}%.`,
+    /** EPIC-0004 C-JC-SKIP-TECH (fixed). */
+    technology: "Skipped: doesn't mention your frameworks or technologies.",
     noCore: "Skipped: no core responsibilities found in the posting, so the Match can't be checked.",
   },
   /** Status vocabulary: "Manual Application", secondary badge. */
@@ -98,6 +103,37 @@ export const jobPostingCopy = {
   waitingNotice: (q: number) =>
     `${q} saved link(s) aren't checked yet. They're checked when the cost pause ends, then ranked with the rest.`,
   seeThem: "See them",
+  /** EPIC-0004 copy deck (copy-deck.md). Fixed strings are byte-exact. */
+  criteria: {
+    /** C-JC-ROW-NOTCHECKED and C-JC-TECH-NOTCHECKED. */
+    notChecked: "Technologies not checked",
+    /** C-JC-TECH-NOTCHECKED-BODY. */
+    notCheckedBody:
+      "Eve checked this posting before it read technologies, so the technology rule wasn't applied. It gets them on its next check.",
+    /** C-JC-EMPTY-TITLE, C-JC-EMPTY-BODY, C-JC-EMPTY-ACTION. */
+    emptyTitle: "No postings meet your job criteria.",
+    emptyBody: "Skipped ones are on the Skipped and excluded tab, each with its reason. Nothing was deleted.",
+    change: "Change job criteria",
+    /** Where "Change job criteria" leads. */
+    settingsHref: "/settings#job-criteria",
+    /** C-JC-TECH-TITLE. */
+    technologiesTitle: "Technologies mentioned",
+    /** C-JC-TECH-IN. */
+    inCriteria: "In your criteria",
+    /** C-JC-TECH-MATCHCOUNT, singular when m = 1. */
+    matchCount: (m: number, n: number) => (m === 1 ? `1 of ${n} is in your criteria.` : `${m} of ${n} are in your criteria.`),
+    /** C-JC-TECH-NOMATCH. */
+    noMatch: "None of these is in your criteria.",
+    /** C-JC-TECH-NONE. */
+    none: "None found in the posting.",
+    /** C-JC-TECH-SHOWALL / C-JC-TECH-SHOWLESS. */
+    showAll: (n: number) => `Show all ${n}`,
+    showLess: "Show less",
+    /** C-JC-TECH-QUOTE-SR. */
+    quotePrefix: "From the posting:",
+    /** Matched-row accessible name (copy-deck Accessibility text). */
+    rowLabelInCriteria: (name: string) => `${name}, in your criteria`,
+  },
 } as const
 
 /**
@@ -138,8 +174,15 @@ export const evaluationFailureLine: Record<EvaluationFailure, string> = {
   posting_unavailable: "Not checked: the posting couldn't be read.",
 }
 
-/** The skip line a posting shows, or null when its reason has no copy (not_software_role, OPEN[designer] FE3-1). */
-export function skipLine(reason: SkipReason | null, detail: string | null, system: string): string | null {
+/**
+ * The skip line a posting shows, or null when it has no reason. A
+ * `weak_core_match` line names the stored coverage and the decision's
+ * threshold (C-JC-SKIP-WEAK); without numbers it falls back to C-SKIP-4.
+ */
+export function skipLine(
+  posting: Pick<JobPosting, "skipReason" | "skipDetail" | "applicationSystem" | "coverage">
+): string | null {
+  const { skipReason: reason, skipDetail: detail, applicationSystem: system, coverage } = posting
   switch (reason) {
     case "violated_rule":
       return jobPostingCopy.skip.violated(detail ?? "")
@@ -148,9 +191,13 @@ export function skipLine(reason: SkipReason | null, detail: string | null, syste
     case "unsupported_application_system":
       return jobPostingCopy.skip.unsupported(detail ?? system)
     case "weak_core_match":
-      return jobPostingCopy.skip.weak
+      return coverage && coverage.total > 0
+        ? jobPostingCopy.skip.weakBelow(coveragePercent(coverage.covered, coverage.total), coverage.thresholdPercent)
+        : jobPostingCopy.skip.weak
     case "no_core_responsibilities":
       return jobPostingCopy.skip.noCore
+    case "technology_mismatch":
+      return jobPostingCopy.skip.technology
     case "not_software_role":
       return NOT_SOFTWARE_LINE
     case null:

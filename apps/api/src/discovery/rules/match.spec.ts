@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 
+import { matchVerdict } from "./job-criteria.js"
 import { type MatchInput, evaluateMatch } from "./match.js"
 import { classifyRoleFamily, rankPostings } from "./ranking.js"
 
@@ -9,8 +10,11 @@ function items(total: number, covered: number) {
   return Array.from({ length: total }, (_, index) => ({ text: `Responsibility ${index + 1}`, factId: index < covered ? "F1" : null }))
 }
 
-function match(partial: Partial<MatchInput>, threshold = 0.7) {
-  return evaluateMatch({ core: [], mandatory: [], niceToHave: [], ...partial }, FACTS, threshold)
+/** Match evidence plus the verdict under a minimum core Match (EPIC-0004: the Candidate's, default 70). */
+function match(partial: Partial<MatchInput>, minCoreMatchPercent = 70) {
+  const outcome = evaluateMatch({ core: [], mandatory: [], niceToHave: [], ...partial }, FACTS)
+  const counts = { coveredCount: outcome.coveredCount, totalCount: outcome.totalCount, unmetMandatoryCount: outcome.unmetMandatory.length }
+  return { ...outcome, ...matchVerdict(counts, minCoreMatchPercent) }
 }
 
 describe("strong core Match (AC 4.10, 4.11)", () => {
@@ -25,9 +29,9 @@ describe("strong core Match (AC 4.10, 4.11)", () => {
     expect(match({ core: items(total, covered) }).verdict).toBe(verdict)
   })
 
-  it("reports covered, total, threshold and the coverage reason", () => {
+  it("reports covered, total and the coverage reason", () => {
     const result = match({ core: items(3, 2) })
-    expect(result).toMatchObject({ coveredCount: 2, totalCount: 3, threshold: 0.7, weakReason: "coverage_below_threshold" })
+    expect(result).toMatchObject({ coveredCount: 2, totalCount: 3, weakReason: "coverage_below_threshold" })
   })
 
   it("one uncovered mandatory prerequisite fails the Match even at 100% coverage", () => {
@@ -66,8 +70,8 @@ describe("strong core Match (AC 4.10, 4.11)", () => {
     expect(result.verdict).toBe("weak")
   })
 
-  it("the threshold is a setting: 6 of 10 is strong at 60%", () => {
-    expect(match({ core: items(10, 6) }, 0.6).verdict).toBe("strong")
+  it("the threshold is the Candidate's minimum core Match: 6 of 10 is strong at 60%", () => {
+    expect(match({ core: items(10, 6) }, 60).verdict).toBe("strong")
   })
 
   it("never rounds: 69.99% fails a 70% threshold", () => {

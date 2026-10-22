@@ -10,6 +10,7 @@ export type {
   MatchItem,
   PostingFilter,
   PostingsTab,
+  PostingTechnology,
   RoleFamily,
   RuleName,
   RuleResult,
@@ -33,6 +34,7 @@ export {
   ManualApplicationBadge,
   PostingStatusBadge,
   RuleResultBadge,
+  TechnologiesNotCheckedBadge,
   UnverifiedLabels,
 } from "./ui/posting-badges"
 export { CHECKING_LIMIT_MS, isCheckingTooLong, waitingLine } from "./model/waiting-line"

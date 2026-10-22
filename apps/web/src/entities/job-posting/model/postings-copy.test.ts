@@ -23,7 +23,7 @@ function deckSlots(): Map<string, string> {
 function built(key: string): string | undefined {
   if (key === "postings.waitingNotice.text") return postingsCopy.waitingNotice.text(Number.NaN).replace("NaN", "{q}")
   if (key === "postingDetail.meta.familyLabel") return jobPostingCopy.roleFamilyLabel
-  if (key === "postings.list.skipNotSoftware") return skipLine("not_software_role", null, "") ?? undefined
+  if (key === "postings.list.skipNotSoftware") return skipLine({ skipReason: "not_software_role", skipDetail: null, applicationSystem: "", coverage: null }) ?? undefined
   let node: unknown = postingsCopy
   for (const part of key.split(".").slice(1)) {
     node = typeof node === "object" && node !== null ? (node as Record<string, unknown>)[part] : undefined

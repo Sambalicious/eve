@@ -1,5 +1,5 @@
 import { HttpException, HttpStatus } from "@nestjs/common"
-import type { ApiErrorCode, ResumeRefusalReason } from "@eve/contracts"
+import type { ApiErrorCode, FieldError, ResumeRefusalReason } from "@eve/contracts"
 
 const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   unauthenticated: HttpStatus.UNAUTHORIZED,
@@ -90,12 +90,18 @@ export class ApiException extends HttpException {
   constructor(
     readonly code: ApiErrorCode,
     /** Only on `resume_unreadable` (contract v1.3.0). */
-    readonly reason?: ResumeRefusalReason
+    readonly reason?: ResumeRefusalReason,
+    /** Only on `bad_request` from the Job criteria PUT (contract v1.12.0). */
+    readonly fieldErrors?: readonly FieldError[]
   ) {
     super(API_ERROR_MESSAGES[code], STATUS_BY_CODE[code])
   }
 
   static resumeUnreadable(reason: ResumeRefusalReason): ApiException {
     return new ApiException("resume_unreadable", reason)
+  }
+
+  static badRequestWithFieldErrors(fieldErrors: readonly FieldError[]): ApiException {
+    return new ApiException("bad_request", undefined, fieldErrors.length > 0 ? fieldErrors : undefined)
   }
 }
