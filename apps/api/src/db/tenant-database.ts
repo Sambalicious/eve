@@ -57,11 +57,18 @@ export class TenantDatabase {
   /**
    * Every Candidate's ID, from the identity table (architecture r2, Tenancy
    * mechanism 5). Cross-Candidate system work (boot recovery, sweeps) reads the
-   * IDs here, then does each Candidate's work in its own `forCandidate`.
+   * IDs here, then does each Candidate's work in its own scope.
    */
   async candidateIds(): Promise<string[]> {
     const rows = await this.db.selectFrom("candidate").select("id").orderBy("id").execute()
     return rows.map((row) => row.id)
+  }
+
+  /** Runs `work` once per Candidate, each in that Candidate's scope, one after another. */
+  async eachCandidate<T>(work: (candidateId: string) => Promise<T>): Promise<T[]> {
+    const results: T[] = []
+    for (const id of await this.candidateIds()) results.push(await CandidateScope.run(id, () => work(id)))
+    return results
   }
 
   /** The Operator's ID, from the identity table (Operator-only worker jobs, A1). */

@@ -25,7 +25,6 @@ const LEGACY_RAW_DATABASE = [
   "src/ai/ai-provider.repository.ts",
   "src/ai/model-gateway.ts",
   "src/discovery/discovery.repository.ts",
-  "src/documents/documents.repository.ts",
   "src/notification/notification-status.service.ts",
   "src/notification/notification.repository.ts",
   "src/spend/controls.service.ts",

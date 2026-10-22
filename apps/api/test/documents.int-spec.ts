@@ -14,6 +14,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 import { DocumentsRepository } from "../src/documents/documents.repository.js"
 import { DocumentsService } from "../src/documents/documents.service.js"
+import { TenantDatabase } from "../src/db/tenant-database.js"
 import { extractPdfText } from "../src/documents/render.js"
 import { Browser } from "./support/browser.js"
 import { FakeAnthropic } from "./support/fake-anthropic.js"
@@ -74,6 +75,9 @@ const GOOD = {
     ],
   },
 }
+
+/** Direct service and repository calls run in the owner's (Operator's) scope, as the session gives it. */
+const asOwner = <T>(work: () => Promise<T>) => app.get(TenantDatabase).asOperator(work)
 
 beforeAll(async () => {
   storage = await mkdtemp(join(tmpdir(), "ja-docs-int-"))
@@ -415,7 +419,8 @@ describe("repair wave 1: storage failure and restart (F-QA4-01, F-QA4-02)", () =
       await setup()
       anthropic.replyWithObject(GOOD)
       const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
-      await lockedApp.get(DocumentsService).generate(await startGeneratingRow(application.id))
+      const id = await startGeneratingRow(application.id)
+      await lockedApp.get(TenantDatabase).asOperator(() => lockedApp.get(DocumentsService).generate(id))
       const row = await database.db.selectFrom("application").selectAll().where("id", "=", application.id).executeTakeFirstOrThrow()
       expect(row).toMatchObject({ state: "documents_failed", failure: "storage_error" })
       expect(await database.db.selectFrom("tailored_document").select("id").where("application_id", "=", application.id).execute()).toEqual([])
@@ -604,12 +609,12 @@ describe("repair wave 1 (slice 7): deleting details holds against a generation i
     await setup()
     const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
     const repository = app.get(DocumentsRepository)
-    expect(await repository.startGenerating(application.id, new Date())).toBe(true)
+    expect(await asOwner(() => repository.startGenerating(application.id, new Date()))).toBe(true)
     const deletedAt = new Date("2026-10-20T08:00:00.000Z")
     await database.db.updateTable("application").set({ details_deleted_at: deletedAt, final_status: "generating" }).where("id", "=", application.id).execute()
-    await repository.markFailed(application.id, "provider_error", new Date())
-    await repository.markPaused(application.id, new Date())
-    expect(await repository.markBlocked(application.id, 1, "resume", "Ten years of Kubernetes", new Date())).toEqual([])
+    await asOwner(() => repository.markFailed(application.id, "provider_error", new Date()))
+    await asOwner(() => repository.markPaused(application.id, new Date()))
+    expect(await asOwner(() => repository.markBlocked(application.id, 1, "resume", "Ten years of Kubernetes", new Date()))).toEqual([])
     const row = await database.db.selectFrom("application").selectAll().where("id", "=", application.id).executeTakeFirstOrThrow()
     expect(row).toMatchObject({ state: "generating", failure: null, blocked_claim: null, blocked_document: null, details_deleted_at: deletedAt })
   })
@@ -618,6 +623,6 @@ describe("repair wave 1 (slice 7): deleting details holds against a generation i
     await setup()
     const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
     await database.db.updateTable("application").set({ details_deleted_at: new Date(), final_status: "prepared" }).where("id", "=", application.id).execute()
-    expect(await app.get(DocumentsRepository).startGenerating(application.id, new Date())).toBe(false)
+    expect(await asOwner(() => app.get(DocumentsRepository).startGenerating(application.id, new Date()))).toBe(false)
   })
 })
