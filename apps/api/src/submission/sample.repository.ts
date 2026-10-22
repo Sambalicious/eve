@@ -4,10 +4,19 @@ import { sql } from "kysely"
 
 import { CandidateScope } from "../db/candidate-scope.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
+import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 
 type Db = CandidateTx
 
 const cid = (): string => CandidateScope.require()
+
+/**
+ * Bounds a preparation's lock waits (the activation row, then the Job criteria
+ * share lock behind a save): 5 s lock, 10 s statement, the create's pair. In the
+ * api the pool's 5 s statement_timeout would otherwise end the criteria wait
+ * with 57014 instead of 55P03 (QA-G5-2, g6 r1).
+ */
+export const PREPARE_TIMEOUTS = transactionTimeouts(5_000, 10_000)
 
 /**
  * Queries for Activation Gate samples and the dashboard counts (FE5-B1). Each list is one query.
@@ -19,13 +28,26 @@ const cid = (): string => CandidateScope.require()
 export class SampleRepository {
   constructor(private readonly tenant: TenantDatabase) {}
 
+  /** A preparation transaction in the scope's Candidate's CandidateTx, with PREPARE_TIMEOUTS set before any locking statement. */
   transaction<T>(work: (trx: CandidateTx) => Promise<T>): Promise<T> {
-    return this.tenant.run((trx) => work(trx))
+    return this.tenant.run(async (trx) => {
+      await applyTransactionTimeouts(trx, PREPARE_TIMEOUTS)
+      return work(trx)
+    })
   }
 
   /** Serialises the Candidate's preparations: their activation row is the lock (released at commit). */
   lockActivation(trx: CandidateTx) {
     return trx.selectFrom("activation_state").selectAll().where("candidate_id", "=", cid()).forUpdate().executeTakeFirstOrThrow()
+  }
+
+  /**
+   * The scope's Candidate's Job criteria row FOR SHARE (SEC-002), taken after the activation lock.
+   * A save holds it FOR UPDATE while it re-decides postings, so candidates read
+   * after this see only committed statuses, and a later save waits for commit.
+   */
+  async shareCriteria(trx: CandidateTx): Promise<void> {
+    await trx.selectFrom("job_criteria").select("version").where("candidate_id", "=", cid()).forShare().executeTakeFirstOrThrow()
   }
 
   readControl(db: Db) {

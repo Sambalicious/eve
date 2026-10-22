@@ -3,8 +3,10 @@ import { randomUUID } from "node:crypto"
 import { Injectable } from "@nestjs/common"
 import { sql } from "kysely"
 
+import { CandidateScope } from "../db/candidate-scope.js"
 import type { ApplicationState } from "../db/schema.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
+import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import type { DocumentContent, DocumentKind } from "./document-model.js"
 
 export type StoredDocument = Readonly<{
@@ -15,6 +17,16 @@ export type StoredDocument = Readonly<{
   pdfSha256: string
   docxSha256: string
 }>
+
+/**
+ * Bounds a create's wait for a Job criteria save: the evaluator's verdict pair,
+ * 5 s lock, 10 s statement. The api pool's statement_timeout is also 5 s, so the
+ * local 10 s statement bound lets the wait end with 55P03 (QA-G5-2, g6 r1).
+ * A save holds the criteria row well under a second.
+ */
+export const CREATE_TIMEOUTS = transactionTimeouts(5_000, 10_000)
+
+export type CreateOutcome = Readonly<{ outcome: "not_found" } | { outcome: "not_eligible" } | { outcome: "ok"; id: string; created: boolean }>
 
 /**
  * The scope's Candidate's Applications, Tailored Documents, contact details and
@@ -39,43 +51,59 @@ export class DocumentsRepository {
   }
 
   /**
-   * One Application per requisition key (CONTEXT: never apply twice). A
-   * concurrent create of the same key loses on the unique index and reads the
-   * winner.
+   * SEC-003: the status check and the insert are one transaction. It takes the
+   * Job criteria row FOR SHARE first, the lock order the save (FOR UPDATE) and
+   * the evaluator (FOR SHARE) use, so a save that is re-deciding this posting
+   * finishes first and a save that starts later waits for this commit. The
+   * posting is read after the lock, so it shows the committed decision.
    */
-  async createOnce(posting: Readonly<{ id: string; application_url: string; requisition_id: string; company: string | null; title: string | null }>, at: Date) {
-    return this.tenant.run(async (tx, candidateId) => {
-      const inserted = await tx
-        .insertInto("application")
-        .values({
-          id: randomUUID(),
-          candidate_id: candidateId,
-          job_posting_id: posting.id,
-          application_url: posting.application_url,
-          requisition_id: posting.requisition_id,
-          company: posting.company,
-          role_title: posting.title,
-          state: "prepared",
-          career_profile_version: null,
-          blocked_document: null,
-          blocked_claim: null,
-          failure: null,
-          created_at: at,
-          updated_at: at,
-        })
-        .onConflict((oc) => oc.columns(["candidate_id", "application_url", "requisition_id"]).doNothing())
-        .returning("id")
-        .executeTakeFirst()
-      if (inserted) return { id: inserted.id, created: true }
-      const existing = await tx
-        .selectFrom("application")
-        .select("id")
+  async createIfRanked(postingId: string, at: Date): Promise<CreateOutcome> {
+    return this.tenant.run(async (trx, candidateId) => {
+      await applyTransactionTimeouts(trx, CREATE_TIMEOUTS)
+      await trx.selectFrom("job_criteria").select("version").where("candidate_id", "=", candidateId).forShare().executeTakeFirstOrThrow()
+      const posting = await trx
+        .selectFrom("candidate_posting")
+        .select(["job_posting_id", "status"])
         .where("candidate_id", "=", candidateId)
-        .where("application_url", "=", posting.application_url)
-        .where("requisition_id", "=", posting.requisition_id)
-        .executeTakeFirstOrThrow()
-      return { id: existing.id, created: false }
+        .where("job_posting_id", "=", postingId)
+        .executeTakeFirst()
+      if (!posting) return { outcome: "not_found" } as const
+      if (posting.status !== "ranked") return { outcome: "not_eligible" } as const
+      const result = await this.insertOnce(trx, postingId, at)
+      return result ? ({ outcome: "ok", ...result } as const) : ({ outcome: "not_eligible" } as const)
     })
+  }
+
+  /**
+   * One Application per requisition key per Candidate (CONTEXT: never apply
+   * twice). The insert copies the posting only while the scope's Candidate's
+   * `candidate_posting` row is ranked (SEC-003, item 6). A concurrent create of
+   * the same key loses on the unique index and reads the winner. Undefined when
+   * the posting is not ranked for them and no Application exists.
+   */
+  async insertOnce(trx: CandidateTx, postingId: string, at: Date): Promise<{ id: string; created: boolean } | undefined> {
+    const candidateId = CandidateScope.require()
+    const { rows } = await sql<{ id: string }>`
+      insert into application (id, candidate_id, job_posting_id, application_url, requisition_id, company, role_title, state,
+                               career_profile_version, blocked_document, blocked_claim, failure, created_at, updated_at)
+      select ${randomUUID()}::uuid, cp.candidate_id, p.id, p.application_url, p.requisition_id, p.company, p.title, 'prepared',
+             null, null, null, null, ${at}, ${at}
+      from job_posting p
+      join candidate_posting cp on cp.job_posting_id = p.id and cp.candidate_id = ${candidateId}::uuid
+      where p.id = ${postingId} and cp.status = 'ranked'
+      on conflict (candidate_id, application_url, requisition_id) do nothing
+      returning id`.execute(trx)
+    if (rows[0]) return { id: rows[0].id, created: true }
+    const existing = await trx
+      .selectFrom("application")
+      .innerJoin("job_posting", (join) =>
+        join.onRef("job_posting.application_url", "=", "application.application_url").onRef("job_posting.requisition_id", "=", "application.requisition_id")
+      )
+      .select("application.id")
+      .where("application.candidate_id", "=", candidateId)
+      .where("job_posting.id", "=", postingId)
+      .executeTakeFirst()
+    return existing ? { id: existing.id, created: false } : undefined
   }
 
   findApplication(id: string) {
