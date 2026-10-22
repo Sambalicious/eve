@@ -35,6 +35,7 @@ import type { FormControl } from "../src/submission/form-session.js"
 import { JobCriteriaSaveLimiter } from "../src/job-criteria/job-criteria-save-limit.guard.js"
 import { FakeAtsForms, STANDARD_FORM, STANDARD_SCHEMA } from "./support/fake-ats-form.js"
 import { FakeGoogle } from "./support/fake-google.js"
+import { untilLockWait } from "./support/lock-wait.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
@@ -776,7 +777,7 @@ describe("one browser session at a time, company claims under a lock (SEC-503)",
           settled = true
           return result
         })
-        await new Promise((resolve) => setTimeout(resolve, 300))
+        await untilLockWait(database.db, "the claim", "advisory")
         expect(settled).toBe(false)
         await sql`select pg_advisory_unlock(${COMPANY_LOCK_NAMESPACE}, ${companyLockKey("Locked Co")})`.execute(connection)
         expect(await claim).toHaveProperty("attemptId")
@@ -1416,7 +1417,7 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
       })
       await mutex.release()
       // The re-check waits for the save's commit instead of reading the old status.
-      await new Promise((resolve) => setTimeout(resolve, 300))
+      await untilLockWait(database.db, "the pre-open re-check", "row")
       expect(forms.opened).toBe(0)
       await save.commit()
       save = undefined
@@ -1486,7 +1487,7 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
           settled = true
           return result
         })
-      await new Promise((resolve) => setTimeout(resolve, 300))
+      await untilLockWait(database.db, "the claim", "row")
       expect(settled).toBe(false)
     } finally {
       await save.commit()
@@ -1636,7 +1637,7 @@ describe("Activation Gate samples: preparation, lists, summary (FE5-B1, activati
       })
     })
     const preparing = candidate.post("/v1/samples/prepare").then((response) => response)
-    await new Promise((resolve) => setTimeout(resolve, 500))
+    await untilLockWait(database.db, "the preparation", "row")
     commit()
     await done
     const prepared = await preparing

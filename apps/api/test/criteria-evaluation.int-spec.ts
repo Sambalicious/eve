@@ -13,6 +13,7 @@ import { JobCriteriaSaveLimiter } from "../src/job-criteria/job-criteria-save-li
 import { Browser } from "./support/browser.js"
 import { FakeAnthropic, OutboundRecorder } from "./support/fake-anthropic.js"
 import { FakeGoogle } from "./support/fake-google.js"
+import { untilLockWait } from "./support/lock-wait.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
@@ -321,7 +322,7 @@ describe("criteria saved while an evaluation is in flight (AC 5.10)", () => {
     })
     await locked
     const run = evaluator().evaluate(id)
-    await new Promise((resolve) => setTimeout(resolve, 300))
+    await untilLockWait(database.db, "the verdict transaction", "row")
     commit()
     expect(await run).toBe("evaluated")
     expect(await result(id)).toMatchObject({ status: "skipped", skip_reason: "weak_core_match", match: { criteria_version: 5, threshold: "0.800" } })

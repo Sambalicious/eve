@@ -20,6 +20,7 @@ import { JobCriteriaSaveLimiter } from "../src/job-criteria/job-criteria-save-li
 import { Browser } from "./support/browser.js"
 import { FakeAnthropic, OutboundRecorder } from "./support/fake-anthropic.js"
 import { FakeGoogle } from "./support/fake-google.js"
+import { untilLockWait } from "./support/lock-wait.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { CANDIDATE_EMAIL, CANDIDATE_SUB, TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
@@ -715,7 +716,7 @@ describe("SEC-003: a criteria save and creating an Application (AC 5.8)", () => 
     const held = await holdSaveThatSkips(postingId)
     let settled = false
     const request = create(postingId).then((response) => ((settled = true), response))
-    await new Promise((resolve) => setTimeout(resolve, 500))
+    await untilLockWait(database.db, "the create", "row")
     const settledWhileHeld = settled
     await held.commit()
     const response = await request
@@ -744,7 +745,7 @@ describe("SEC-003: a criteria save and creating an Application (AC 5.8)", () => 
       await inside
       let saved = false
       const saving = save({ minCoreMatchPercent: 80 }).then((response) => ((saved = true), response))
-      await new Promise((resolve) => setTimeout(resolve, 500))
+      await untilLockWait(database.db, "the save", "row")
       const savedWhileCreating = saved
       const statusWhileCreating = (await posting(postingId)).status
       release()
