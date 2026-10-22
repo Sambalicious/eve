@@ -6,8 +6,8 @@ import { createStackPostsApi, FEED_A } from "./stack-posts-api"
 import { TEST_CSRF_TOKEN } from "./contract-handlers"
 
 /**
- * The web fake answers the v1.14.1 field rules the same way the API does
- * (api-contract v1.14.1, Validation): every bad field in one 400, and per
+ * The web fake answers the v1.15.1 field rules the same way the API does
+ * (api-contract v1.15.1, Validation): every bad field in one 400, and per
  * field missing, then invalid_characters, then too_long, in code points.
  */
 async function send(method: "PUT" | "POST", path: string, body: unknown) {
@@ -28,7 +28,7 @@ function useFake() {
 
 afterEach(() => server.resetHandlers())
 
-describe("Stack posts web fake, verification (v1.14.1)", () => {
+describe("Stack posts web fake, verification (v1.15.1)", () => {
   it.each([
     ["2099-01-01", "   ", ["verificationBasis:missing", "verifiedOn:future_date"]],
     ["2099-01-01", "basis\u0000x", ["verificationBasis:invalid_characters", "verifiedOn:future_date"]],
@@ -49,7 +49,7 @@ describe("Stack posts web fake, verification (v1.14.1)", () => {
   })
 })
 
-describe("Stack posts web fake, registration (v1.14.1)", () => {
+describe("Stack posts web fake, registration (v1.15.1)", () => {
   it.each([
     ["https://www.google.com/search?q=react", "lab\u0000el", ["label:invalid_characters", "url:invalid_format"]],
     [FEED_A, "React\tposts", ["label:invalid_characters"]],

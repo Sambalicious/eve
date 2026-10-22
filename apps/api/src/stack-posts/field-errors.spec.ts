@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { registrationFieldErrors, verificationFieldErrors } from "./field-errors.js"
 
 /**
- * v1.14.1: CR-E5-01 (every field error together, future date included),
+ * v1.15.1: CR-E5-01 (every field error together, future date included),
  * CR-E5-04 (code points after trimming) and SEC-E5-06 (`invalid_characters`).
  * Per field the first that applies: missing, then invalid_characters, then too_long.
  */

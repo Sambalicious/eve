@@ -52,6 +52,8 @@ export const apiErrorCodeSchema = z.enum([
   "gate_passed",
   // v1.14.0: EPIC-0005 Stack posts
   "alert_feeds_not_verified",
+  // v1.15.0: SEC-006 (EPIC-0004), sent with a Retry-After header
+  "too_many_requests",
 ])
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>
 

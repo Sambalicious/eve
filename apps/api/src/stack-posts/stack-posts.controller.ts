@@ -15,7 +15,7 @@ import { StackPostsService } from "./stack-posts.service.js"
 const uuid = z.uuid()
 
 /**
- * EPIC-0005 routes (contract v1.14.1). The global guard requires the
+ * EPIC-0005 routes (contract v1.15.1). The global guard requires the
  * Candidate's session on every route and the CSRF header on PUT, POST and
  * DELETE. Responses are `no-store`: the registration response carries the
  * full feed URL once (D-E5-5).

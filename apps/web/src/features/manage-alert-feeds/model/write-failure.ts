@@ -45,7 +45,7 @@ const URL_MESSAGES: Partial<Record<StackPostsFieldError["problem"], string>> = {
 export type FeedFieldMessages = { url?: string; label?: string }
 export type VerificationFieldMessages = { date?: string; basis?: string }
 
-/** Registration field errors to copy deck lines (api-contract v1.14.1, Mapping to copy). The first per field wins. */
+/** Registration field errors to copy deck lines (api-contract v1.15.1, Mapping to copy). The first per field wins. */
 export function feedFieldMessages(fieldErrors: readonly StackPostsFieldError[]): FeedFieldMessages {
   const messages: FeedFieldMessages = {}
   for (const { field, problem } of fieldErrors) {
@@ -60,7 +60,7 @@ const BASIS_MESSAGES: Partial<Record<StackPostsFieldError["problem"], string>> =
   invalid_characters: c.verifyBasisErrChars,
 }
 
-/** Verification field errors to copy deck lines. A 400 lists every bad field (v1.14.1), so both fields can be set. */
+/** Verification field errors to copy deck lines. A 400 lists every bad field (v1.15.1), so both fields can be set. */
 export function verificationFieldMessages(fieldErrors: readonly StackPostsFieldError[]): VerificationFieldMessages {
   const messages: VerificationFieldMessages = {}
   for (const { field, problem } of fieldErrors) {

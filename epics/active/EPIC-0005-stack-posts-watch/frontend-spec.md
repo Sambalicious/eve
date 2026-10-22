@@ -291,11 +291,11 @@ Findings from `design-review.md` and `qa-report.md`. Candidate `feat/epic-0005-s
 
 ## Follow-ups r1
 
-Run `epic-0005-f`, branch `feat/epic-0005-follow-ups`, base `8483825` (backend v1.14.1). Author: Frontend Engineer (actor `frontend-session`). Inputs (sha256, first 12): `api-contract.md` v1.14.1 `327dd014b8b6`, `design-spec.r1.md` `2a21a27ed178`, `copy-deck.md` r1 `a13aa141be9c`, `architecture.r1.md` r1 `b9e8321a9ee5`, Gherkin r3 (`stack-posts-page` `cd71ed310612`, `alert-feed-verification` `9a8b03c71c49`, `alert-feeds` `bc1f80e61cf6`, `posts-list` `3ee49cf23a46`). Every test below was red before its change and green after it. Logs: `RUN_ROOT/logs/fe-*.log`.
+Run `epic-0005-f`, branch `feat/epic-0005-follow-ups`, base `8483825` (backend v1.15.1). Author: Frontend Engineer (actor `frontend-session`). Inputs (sha256, first 12): `api-contract.md` v1.15.1 `327dd014b8b6`, `design-spec.r1.md` `2a21a27ed178`, `copy-deck.md` r1 `a13aa141be9c`, `architecture.r1.md` r1 `b9e8321a9ee5`, Gherkin r3 (`stack-posts-page` `cd71ed310612`, `alert-feed-verification` `9a8b03c71c49`, `alert-feeds` `bc1f80e61cf6`, `posts-list` `3ee49cf23a46`). Every test below was red before its change and green after it. Logs: `RUN_ROOT/logs/fe-*.log`.
 
 | Item | Commit | Change |
 |---|---|---|
-| MSW fake v1.14.1 | `4fad251` | `shared/testing/stack-posts-api.ts` uses `codePointLength` and `hasDisallowedControlCharacters`. Per field it reports missing, then `invalid_characters`, then `too_long`, and it lists every bad field in one 400. New `stack-posts-api.test.ts` sends raw requests to the fake. |
+| MSW fake v1.15.1 | `4fad251` | `shared/testing/stack-posts-api.ts` uses `codePointLength` and `hasDisallowedControlCharacters`. Per field it reports missing, then `invalid_characters`, then `too_long`, and it lists every bad field in one 400. New `stack-posts-api.test.ts` sends raw requests to the fake. |
 | CR-E5-01, CR-E5-04, SEC-E5-06 | `d0f863a` | `model/validation.ts` checks the label and basis with the shared helpers, in code points after trimming. The basis allows TAB, LF and CR; the label allows no control character. Both fields are checked on every submit. `write-failure.ts` maps `invalid_characters` to C-SP-FEED-LABEL-ERR-CHARS and C-SP-VERIFY-BASIS-ERR-CHARS. The basis counter is `codePointLength(basis.trim())`. New copy keys `feedLabelErrChars` and `verifyBasisErrChars`. |
 | D-E5-10 | `7f82ef6` | The PENDING comment on C-SP-UNTITLED-* now reads final. No text change. The test also asserts the muted class and the canonical href. |
 | F-QA-E5-06 | `21e87fb` | The EPIC-0005 keyboard reading-order test in `stack-posts-page.test.tsx` gets a 15 s budget. EPIC-0003 tests are unchanged. |

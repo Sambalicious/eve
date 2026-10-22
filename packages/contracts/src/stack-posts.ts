@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 /**
- * v1.14.0 (EPIC-0005): Stack posts. v1.14.1: label and basis lengths in code
+ * v1.14.0 (EPIC-0005): Stack posts. v1.15.1: label and basis lengths in code
  * points, control characters refused with `invalid_characters`. Alert feed verification, registration,
  * removal and listing, and the stored Stack posts list. Every route needs the
  * Candidate's session; writes need the CSRF header.
@@ -22,7 +22,7 @@ export const STACK_POST_TITLE_MAX = 300
 export const STACK_POST_SNIPPET_MAX = 1000
 
 /**
- * v1.14.1 (CR-E5-04): the one length rule for a label or basis, used by the
+ * v1.15.1 (CR-E5-04): the one length rule for a label or basis, used by the
  * web form, the API and the zod schemas. Unicode code points, the unit
  * Postgres `char_length` counts in a UTF-8 database: "😀" is 1, the flag
  * "🇳🇬" is 2, CRLF is 2. Callers trim first.
@@ -37,7 +37,7 @@ const ANY_CONTROL = /[\u0000-\u001F\u007F]/u
 const CONTROL_EXCEPT_LINE_BREAKS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u
 
 /**
- * v1.14.1 (SEC-E5-06): true when `text` holds a character in U+0000 to
+ * v1.15.1 (SEC-E5-06): true when `text` holds a character in U+0000 to
  * U+001F or U+007F. With `allowLineBreaks` (the basis textarea), TAB, LF and
  * CR are allowed. A label is one line, so it allows none.
  */
@@ -91,7 +91,7 @@ export const stackPostsFieldProblemSchema = z.enum([
   "invalid_format",
   "duplicate",
   "limit_reached",
-  /** v1.14.1: `label` or `verificationBasis` holds a disallowed control character (SEC-E5-06). */
+  /** v1.15.1: `label` or `verificationBasis` holds a disallowed control character (SEC-E5-06). */
   "invalid_characters",
   ...alertFeedFailureReasonSchema.options,
 ])
@@ -117,7 +117,7 @@ export function isCalendarDate(value: string): boolean {
  * a body cannot clear a recorded verification (AC 3.1, 3.4). The server also
  * refuses a date after today in WAT (`future_date`). The basis is counted in
  * code points after trimming and may hold TAB, LF and CR but no other control
- * character (v1.14.1).
+ * character (v1.15.1).
  */
 export const alertFeedVerificationRequestSchema = z
   .object({
@@ -140,7 +140,7 @@ export type AlertFeedVerification = z.infer<typeof alertFeedVerificationSchema>
 /**
  * `POST /v1/stack-posts/alert-feeds`. `url` is trimmed; `label` is trimmed and
  * blank means none. The label is counted in code points and may hold no
- * control character, tab and line breaks included (v1.14.1).
+ * control character, tab and line breaks included (v1.15.1).
  */
 export const registerAlertFeedRequestSchema = z
   .object({

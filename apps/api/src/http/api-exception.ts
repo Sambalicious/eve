@@ -41,6 +41,7 @@ const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   posting_declined: HttpStatus.CONFLICT,
   gate_passed: HttpStatus.CONFLICT,
   alert_feeds_not_verified: HttpStatus.CONFLICT,
+  too_many_requests: HttpStatus.TOO_MANY_REQUESTS,
 }
 
 /** Message text for each error code. These strings are part of the API contract. */
@@ -85,6 +86,7 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   posting_declined: "You declined this posting, so it can't be approved.",
   gate_passed: "The Activation Gate has already passed, so no more samples are needed.",
   alert_feeds_not_verified: "Record the permitted-use verification for Google Alerts feeds before registering a feed.",
+  too_many_requests: "Too many requests. Wait a minute, then try again.",
 }
 
 /** An HTTP error carrying a contract error code. The filter renders it. */
@@ -94,9 +96,15 @@ export class ApiException extends HttpException {
     /** Only on `resume_unreadable` (contract v1.3.0). */
     readonly reason?: ResumeRefusalReason,
     /** Only on `bad_request` from the Job criteria PUT (contract v1.13.0) or a Stack posts route (v1.14.0). */
-    readonly fieldErrors?: readonly ApiFieldError[]
+    readonly fieldErrors?: readonly ApiFieldError[],
+    /** Only on `too_many_requests` (contract v1.15.0); sent as the Retry-After header, never in the body. */
+    readonly retryAfterSeconds?: number
   ) {
     super(API_ERROR_MESSAGES[code], STATUS_BY_CODE[code])
+  }
+
+  static tooManyRequests(retryAfterSeconds: number): ApiException {
+    return new ApiException("too_many_requests", undefined, undefined, retryAfterSeconds)
   }
 
   static resumeUnreadable(reason: ResumeRefusalReason): ApiException {

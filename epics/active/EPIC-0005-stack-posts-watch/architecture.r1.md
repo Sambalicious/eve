@@ -4,7 +4,7 @@ Inputs: `prd.md`, `prd.r1.md` (read only; another worker edits it), `design-spec
 
 This document resolves the Designer's `BLOCKER[architect]` (see "Error codes" and "API sketch"). The Backend Engineer owns the final contract. Names here are binding where marked **binding**. Everything else is a sketch.
 
-r1 (run epic-0005-f): see "Revision r1 (follow-ups)" at the end. It decides internal read errors (item 2), the label and basis character rules (item 4) and the matching approach (item 1), and lists the v1.14.1 contract change.
+r1 (run epic-0005-f): see "Revision r1 (follow-ups)" at the end. It decides internal read errors (item 2), the label and basis character rules (item 4) and the matching approach (item 1), and lists the v1.15.1 contract change.
 
 ### Core technical problem
 
@@ -493,7 +493,7 @@ Equivalence: a unit test runs the old loop (`nameAppearsInQuote` per entry) and 
 
 Timing budget (**binding**): in `stack-posts-pure.spec.ts`, reuse `COST_BUDGET_MS = 1_000`. Input: 100 entries (`MAX_ENTRIES`), each with a 300-character title and a 1,000-character snippet of mixed words and technology names, against 40 criteria entries (20 Frameworks, 20 Technologies, up to 40 characters each, including multi-word names). `toStackPosts` over all of it must finish within 1,000 ms, measured once after one warm-up call. That is about 8 times under the old cost and well above the expected linear cost, so it does not flake. `MAX_ENTRIES` stays 100.
 
-#### Contract handoff: v1.14.1
+#### Contract handoff: v1.15.1
 
 Patch release over v1.14.0, for the Backend Engineer's `api-contract.md` changelog and the EPIC-0001 index:
 

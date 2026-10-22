@@ -142,7 +142,7 @@ Non-blocking notes for downstream roles. None of these is a PRD gap.
 - Resolved in design-spec r1 and the deck: separate redirect slots (`C-SP-FEED-ERR-REDIRECT`, `C-SP-FAIL-REDIRECT`).
 - Architect: AC 5.8 says retention runs "after each read run". The scenarios apply retention to scheduled runs only, not to the registration fetch.
 - Resolved in design-spec r1: 4xx messages verbatim, Eve 5xx and network failures to `*-ERR-NET`. r2 encodes this for feed removal.
-- Resolved: the contract kept the six reason codes as named here. r3 adds `invalid_characters` (field problem, not a reason code) from contract v1.14.1.
+- Resolved: the contract kept the six reason codes as named here. r3 adds `invalid_characters` (field problem, not a reason code) from contract v1.15.1.
 - Resolved in r3 (D-E5-10, D-E5-11): untitled-post fallback text and the mask on labelled email failure lines are final and asserted.
 
 ## TL;DR

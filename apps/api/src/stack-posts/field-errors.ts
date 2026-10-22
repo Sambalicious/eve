@@ -12,7 +12,7 @@ import {
 /**
  * Field-level errors for the Stack posts request bodies (architecture
  * "Error codes"). Computed from the raw body, all at once, never echoing a
- * value. v1.14.1: every field rule is here, including the WAT future-date
+ * value. v1.15.1: every field rule is here, including the WAT future-date
  * check (CR-E5-01); lengths are code points after trimming (CR-E5-04); per
  * field the first of missing, invalid_characters, too_long (SEC-E5-06). An empty list means the body cannot be named by field (not an
  * object, or an unknown key): the caller sends a plain `bad_request`.

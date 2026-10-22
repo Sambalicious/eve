@@ -218,7 +218,7 @@ describe("buildStackSearchGroups (AC 2.1-2.6, search-links.feature)", () => {
   })
 })
 
-/** v1.14.1, architecture.r1.md item 4 (CR-E5-04, SEC-E5-06): one length rule and one control-character rule. */
+/** v1.15.1, architecture.r1.md item 4 (CR-E5-04, SEC-E5-06): one length rule and one control-character rule. */
 describe("codePointLength (CR-E5-04)", () => {
   it.each([
     ["", 0],
@@ -258,7 +258,7 @@ describe("hasDisallowedControlCharacters (SEC-E5-06)", () => {
   })
 })
 
-describe("label and basis rules in the request schemas (v1.14.1)", () => {
+describe("label and basis rules in the request schemas (v1.15.1)", () => {
   const emoji = (n: number) => "😀".repeat(n)
 
   it.each([

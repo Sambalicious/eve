@@ -18,7 +18,7 @@ export function todayWat(now: Date = new Date()): string {
 
 /**
  * Verification dialog checks on submit (design-spec F3 step 4). Mirrors the
- * server rules of api-contract v1.14.1: every failing field is reported at
+ * server rules of api-contract v1.15.1: every failing field is reported at
  * once, and per field the first of missing, invalid characters, too long.
  * Lengths are code points after trimming. The server still decides.
  */
