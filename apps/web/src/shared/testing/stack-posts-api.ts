@@ -4,7 +4,9 @@ import {
   ALERT_FEED_VERIFICATION_PATH,
   ALERT_FEEDS_PATH,
   alertFeedsResponseSchema,
+  codePointLength,
   CSRF_HEADER,
+  hasDisallowedControlCharacters,
   isAlertFeedUrl,
   isCalendarDate,
   maskAlertFeedUrl,
@@ -103,7 +105,7 @@ const fe = (field: StackPostsFieldError["field"], problem: StackPostsFieldError[
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 
 /**
- * An in-memory Stack posts API (contract v1.14.0): every JSON body is parsed
+ * An in-memory Stack posts API (contract v1.14.1): every JSON body is parsed
  * with the contract schema before it is sent, writes check the CSRF header,
  * and the registration check order is the contract's. Ordering of posts is
  * the contract's (date, first seen, id; all descending).
@@ -154,7 +156,9 @@ export function createStackPostsApi(initial: Partial<StackPostsApiState> = {}) {
       if (typeof verificationBasis !== "string" && verificationBasis !== undefined && verificationBasis !== null)
         errors.push(fe("verificationBasis", "invalid"))
       else if (typeof verificationBasis !== "string" || verificationBasis.trim() === "") errors.push(fe("verificationBasis", "missing"))
-      else if ([...verificationBasis.trim()].length > VERIFICATION_BASIS_MAX) errors.push(fe("verificationBasis", "too_long"))
+      else if (hasDisallowedControlCharacters(verificationBasis.trim(), { allowLineBreaks: true }))
+        errors.push(fe("verificationBasis", "invalid_characters"))
+      else if (codePointLength(verificationBasis.trim()) > VERIFICATION_BASIS_MAX) errors.push(fe("verificationBasis", "too_long"))
       if (errors.length > 0) return badRequest(errors)
       state.verification = { verifiedOn: verifiedOn as string, verificationBasis: (verificationBasis as string).trim(), updatedAt: NOW }
       return respond(alertFeedsResponseSchema, feedsBody())
@@ -169,7 +173,9 @@ export function createStackPostsApi(initial: Partial<StackPostsApiState> = {}) {
       if (url === null || !isAlertFeedUrl(url)) errors.push(fe("url", "invalid_format"))
       const rawLabel = body.label
       if (rawLabel !== undefined && rawLabel !== null && typeof rawLabel !== "string") errors.push(fe("label", "invalid"))
-      else if (typeof rawLabel === "string" && [...rawLabel.trim()].length > ALERT_FEED_LABEL_MAX) errors.push(fe("label", "too_long"))
+      else if (typeof rawLabel === "string" && hasDisallowedControlCharacters(rawLabel.trim(), { allowLineBreaks: false }))
+        errors.push(fe("label", "invalid_characters"))
+      else if (typeof rawLabel === "string" && codePointLength(rawLabel.trim()) > ALERT_FEED_LABEL_MAX) errors.push(fe("label", "too_long"))
       if (errors.length > 0) return badRequest(errors)
       if (!state.verification) return apiErrorResponse("alert_feeds_not_verified")
       if (state.feeds.length >= ALERT_FEED_LIMIT) return badRequest([fe("url", "limit_reached")])
