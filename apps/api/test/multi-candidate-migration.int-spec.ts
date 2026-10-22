@@ -300,3 +300,79 @@ describe("migration 0014 preflight and rollback (AC 1, R2-6)", () => {
     expect(columns.rows[0]?.n).toBe(0)
   })
 })
+
+/**
+ * EPIC-0002 A1 unit 4: rollback of 0015 (RLS) on its own and of 0014 + 0015 in
+ * one migrate run. A policy named like the one 0015 creates makes 0015 fail
+ * partway through its loop, after earlier tables already have RLS forced.
+ */
+describe("migration 0015 rollback, alone and together with 0014", () => {
+  const THROUGH_0014 = Object.fromEntries(Object.entries(ALL).filter(([name]) => name < "0015"))
+  const BLOCKER = sql`create policy application_candidate on application for select using (true)`
+
+  async function rlsTables(db: Db): Promise<string[]> {
+    const { rows } = await sql<{ name: string }>`
+      select c.relname as name from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and (c.relrowsecurity or c.relforcerowsecurity) order by 1`.execute(db)
+    return rows.map((row) => row.name)
+  }
+
+  async function policies(db: Db): Promise<string[]> {
+    const { rows } = await sql<{ name: string }>`select polname::text as name from pg_policy order by 1`.execute(db)
+    return rows.map((row) => row.name)
+  }
+
+  async function defaults(db: Db): Promise<string[]> {
+    const { rows } = await sql<{ name: string }>`
+      select table_name as name from information_schema.columns
+      where table_schema = 'public' and column_name = 'candidate_id' and column_default is not null order by 1`.execute(db)
+    return rows.map((row) => row.name)
+  }
+
+  it("a failure inside 0015 leaves the database at 0014: no RLS, no policy, owner defaults kept, rows unchanged", async () => {
+    const db = await databaseAtPrevious()
+    await seed(db, true)
+    const step = await new Migrator({ db, provider: { getMigrations: async () => THROUGH_0014 } }).migrateToLatest()
+    if (step.error) throw step.error
+    const defaultsBefore = await defaults(db)
+    expect(defaultsBefore.length).toBeGreaterThan(0)
+    const before = new Map<string, unknown>()
+    for (const table of COMPARED) before.set(table, await snapshot(db, table, true))
+    await BLOCKER.execute(db)
+
+    const { error } = await migrate(db)
+    expect(String((error as Error | undefined)?.message ?? "")).toMatch(/application_candidate.*already exists/)
+    expect((await appliedNames(db)).at(-1)).toBe("0014-multi-candidate")
+    expect(await rlsTables(db)).toEqual([])
+    expect(await policies(db)).toEqual(["application_candidate"])
+    expect(await defaults(db)).toEqual(defaultsBefore)
+    for (const table of COMPARED) expect(await snapshot(db, table, true)).toEqual(before.get(table))
+
+    // Roll forward once the blocker is gone.
+    await sql`drop policy application_candidate on application`.execute(db)
+    const retry = await migrate(db)
+    expect(retry.error).toBeUndefined()
+    expect((await appliedNames(db)).at(-1)).toBe("0015-row-level-security")
+    expect(await defaults(db)).toEqual([])
+  })
+
+  it("a failure in 0015 during one migrate run also rolls back 0014: no candidate table, no candidate_id, rows unchanged", async () => {
+    const db = await databaseAtPrevious()
+    await seed(db, true)
+    const before = new Map<string, unknown>()
+    for (const table of COMPARED) before.set(table, await snapshot(db, table, false))
+    await BLOCKER.execute(db)
+
+    const { error } = await migrate(db)
+    expect(error).toBeDefined()
+    expect((await appliedNames(db)).at(-1)).toBe("0012-job-criteria")
+    const candidate = await sql<{ present: boolean }>`select to_regclass('public.candidate') is not null as present`.execute(db)
+    expect(candidate.rows[0]?.present).toBe(false)
+    const columns = await sql<{ n: number }>`select count(*)::int as n from information_schema.columns where table_schema = 'public' and column_name = 'candidate_id'`.execute(db)
+    expect(columns.rows[0]?.n).toBe(0)
+    const renamed = await sql<{ n: number }>`select count(*)::int as n from information_schema.columns where table_schema = 'public' and column_name like '%wat_day%'`.execute(db)
+    expect(renamed.rows[0]?.n).toBeGreaterThanOrEqual(4)
+    expect(await rlsTables(db)).toEqual([])
+    for (const table of COMPARED) expect(await snapshot(db, table, false)).toEqual(before.get(table))
+  })
+})
