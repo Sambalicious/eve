@@ -283,6 +283,13 @@ describe("Toast placement at 1280px (768px and up, unchanged)", () => {
     const { toastEl } = await showSaved()
     await expectSwipeKeepsThenCloses(toastEl, -120, 120)
   })
+
+  it("turns text selection off from the press, so a mouse drag is not eaten by a selection", async () => {
+    // Sonner ignores pointer moves while text is selected; a drag across the
+    // toast text selects it before data-swiped is set (sweep S01).
+    const css = await toastCss()
+    expect(css).toMatch(/\[data-sonner-toast\]\[data-swiping="true"\][^{]*\{[^}]*(?<!-webkit-)user-select:\s*none/)
+  })
 })
 
 describe("Reduced motion", () => {

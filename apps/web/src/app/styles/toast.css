@@ -103,6 +103,18 @@ body:has([role="dialog"][data-open], [role="alertdialog"][data-open]) .eve-app-t
   }
 }
 
+/* Swipe to dismiss. Sonner ignores every pointer move while the page has a
+   text selection, and a mouse or pen drag across the toast selects its text
+   on the first move, so the drag never travels. Sonner only turns selection
+   off once a move has registered (data-swiped). Turn it off from the press
+   (data-swiping is set on pointerdown) so the drag can travel; outside a drag
+   the message stays selectable. */
+.eve-toaster [data-sonner-toast][data-swiping="true"],
+.eve-toaster [data-sonner-toast][data-swiping="true"] * {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 /* Reduced motion: no transform, opacity only (Sonner already drops its
    transitions; this guards the opacity fade at 100ms). */
 @media (prefers-reduced-motion: reduce) {
