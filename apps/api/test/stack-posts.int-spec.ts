@@ -215,6 +215,65 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
     expect([[{ verified_on: "2026-10-15", verification_basis: "Basis B" }], [{ verified_on: "2026-10-16", verification_basis: "Basis C" }]]).toContainEqual(rows.rows)
   })
 
+  // alert-feed-verification.feature r3 (CR-E5-01): "The API returns every field error of a verification save together"
+  it.each([
+    [{ verifiedOn: "2026-10-22", verificationBasis: "   " }, [["verifiedOn", "future_date"], ["verificationBasis", "missing"]]],
+    [{ verifiedOn: "2026-02-30", verificationBasis: "b".repeat(501) }, [["verifiedOn", "invalid"], ["verificationBasis", "too_long"]]],
+    [{ verifiedOn: "2099-01-01", verificationBasis: "basis\u0000x" }, [["verifiedOn", "future_date"], ["verificationBasis", "invalid_characters"]]],
+    [{}, [["verifiedOn", "missing"], ["verificationBasis", "missing"]]],
+  ])("returns every field error together for %j (CR-E5-01)", async (body, expected) => {
+    clock.set("2026-10-21T12:00:00.000Z")
+    const response = await candidate.put(ALERT_FEED_VERIFICATION_PATH).send(body).expect(400)
+    expect(fieldErrors(response.body)).toEqual(expected.map(([field, problem]) => ({ field, position: null, problem })))
+    expect(await database.db.selectFrom("alert_feed_verification").select("verified_on").execute()).toEqual([])
+  })
+
+  // alert-feed-verification.feature r3 (SEC-E5-06): control characters give a 400 field error, never a 500
+  it.each([
+    ["basis\u0000x", "invalid_characters"],
+    ["\u0000", "invalid_characters"],
+    ["Reviewed\u0001 terms", "invalid_characters"],
+    ["Reviewed\u001b[31m terms", "invalid_characters"],
+    ["Reviewed\u001f terms", "invalid_characters"],
+    ["Reviewed\u007f terms", "invalid_characters"],
+    ["Reviewed\u000b terms", "invalid_characters"],
+    ["Reviewed\u000c terms", "invalid_characters"],
+    ["   ", "missing"],
+    [`${"a".repeat(500)}\u0000`, "invalid_characters"],
+    [`${"a".repeat(501)}\u0000`, "invalid_characters"],
+  ])("refuses the raw JSON basis %j with %s and stores nothing (SEC-E5-06)", async (verificationBasis, problem) => {
+    const response = await candidate.put(ALERT_FEED_VERIFICATION_PATH).set("content-type", "application/json").send(JSON.stringify({ verifiedOn: "2026-10-20", verificationBasis })).expect(400)
+    expect(fieldErrors(response.body)).toEqual([{ field: "verificationBasis", position: null, problem }])
+    expect(await database.db.selectFrom("alert_feed_verification").select("verified_on").execute()).toEqual([])
+  })
+
+  it.each([
+    ["Reviewed Google Alerts terms.\nSee notes.", "Reviewed Google Alerts terms.\nSee notes."],
+    ["Reviewed\r\nGoogle Alerts terms.", "Reviewed\r\nGoogle Alerts terms."],
+    ["Reviewed\tGoogle Alerts terms.", "Reviewed\tGoogle Alerts terms."],
+    ["\n\tReviewed terms.\r\n", "Reviewed terms."],
+  ])("saves a basis with tabs and line breaks %j as %j", async (verificationBasis, stored) => {
+    await candidate.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-20", verificationBasis }).expect(200)
+    expect(await database.db.selectFrom("alert_feed_verification").select("verification_basis").execute()).toEqual([{ verification_basis: stored }])
+  })
+
+  // alert-feed-verification.feature r3 (CR-E5-04): code points, the same in the API and the database
+  it.each([
+    ["😀".repeat(500), 200],
+    [`     ${"😀".repeat(500)}     `, 200],
+    [`${"a".repeat(499)}😀`, 200],
+    ["😀".repeat(501), 400],
+    [`${"a".repeat(499)}🇳🇬`, 400],
+    [`${"a".repeat(498)}\r\nb`, 400],
+  ])("basis %#: %d (code points after trimming)", async (verificationBasis, status) => {
+    const response = await candidate.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-20", verificationBasis }).expect(status)
+    if (status === 400) expect(fieldErrors(response.body)).toEqual([{ field: "verificationBasis", position: null, problem: "too_long" }])
+    else {
+      const rows = await sql<{ length: number }>`select char_length(verification_basis) as length from alert_feed_verification`.execute(database.db)
+      expect(rows.rows).toEqual([{ length: 500 }])
+    }
+  })
+
   it("accepts a basis of exactly 500 characters after trimming", async () => {
     await candidate.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-20", verificationBasis: ` ${"b".repeat(500)} ` }).expect(200)
   })
@@ -301,6 +360,61 @@ describe("registration (alert-feeds.feature)", () => {
     expect(feeds.requests).toEqual([])
     feeds.on(FEED_A, { kind: "body", body: atomFeed([]) })
     await register(FEED_A, ` ${"l".repeat(60)} `).expect(201)
+  })
+
+  // alert-feeds.feature r3 (SEC-E5-06): "The API refuses a label that contains a control character"
+  it.each(["lab\u0000el", "React\tposts", "React\nposts", "React\rposts", "React\u001b[2Jposts", "React\u007fposts"])(
+    "refuses the raw JSON label %j with invalid_characters, stores nothing and requests nothing (SEC-E5-06)",
+    async (label) => {
+      await verify().expect(200)
+      feeds.on(FEED_A, { kind: "body", body: atomFeed([]) })
+      const response = await candidate.post(ALERT_FEEDS_PATH).set("content-type", "application/json").send(JSON.stringify({ url: FEED_A, label })).expect(400)
+      expect(fieldErrors(response.body)).toEqual([{ field: "label", position: null, problem: "invalid_characters" }])
+      expect(await feedRows()).toEqual([])
+      expect(feeds.requests).toEqual([])
+    }
+  )
+
+  it.each(["React\u0085posts", "React\u00a0posts", "Réact 🚀 posts", "React posts 😀"])("accepts and stores the label %j (outside C0 and DEL)", async (label) => {
+    await verify().expect(200)
+    feeds.on(FEED_A, { kind: "body", body: atomFeed([]) })
+    await register(FEED_A, label).expect(201)
+    expect((await feedRows()).map((row) => row.label)).toEqual([label])
+  })
+
+  // alert-feeds.feature r3 (CR-E5-01): "The API returns the URL and label errors of a registration together"
+  it("returns the URL and label errors of a registration together, with no outbound request", async () => {
+    await verify().expect(200)
+    const response = await candidate
+      .post(ALERT_FEEDS_PATH)
+      .set("content-type", "application/json")
+      .send(JSON.stringify({ url: "https://www.google.com/search?q=react", label: "lab\u0000el" }))
+      .expect(400)
+    expect(fieldErrors(response.body)).toEqual([
+      { field: "url", position: null, problem: "invalid_format" },
+      { field: "label", position: null, problem: "invalid_characters" },
+    ])
+    expect(feeds.requests).toEqual([])
+  })
+
+  // alert-feeds.feature r3 (CR-E5-04): "Label length is counted in code points, the same in the form, the API and the database"
+  it.each([
+    ["😀".repeat(60), 201],
+    [`    ${"😀".repeat(60)}    `, 201],
+    [`${"a".repeat(59)}😀`, 201],
+    ["😀".repeat(61), 400],
+    [`${"a".repeat(59)}🇳🇬`, 400],
+  ])("label %#: %d (code points after trimming)", async (label, status) => {
+    await verify().expect(200)
+    feeds.on(FEED_A, { kind: "body", body: atomFeed([]) })
+    const response = await register(FEED_A, label).expect(status)
+    if (status === 400) {
+      expect(fieldErrors(response.body)).toEqual([{ field: "label", position: null, problem: "too_long" }])
+      expect(feeds.requests).toEqual([])
+    } else {
+      const rows = await sql<{ length: number }>`select char_length(label) as length from alert_feed`.execute(database.db)
+      expect(rows.rows).toEqual([{ length: 60 }])
+    }
   })
 
   describe("the six fetch failure reasons (D-E5-1), each storing nothing", () => {

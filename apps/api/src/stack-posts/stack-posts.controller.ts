@@ -15,7 +15,7 @@ import { StackPostsService } from "./stack-posts.service.js"
 const uuid = z.uuid()
 
 /**
- * EPIC-0005 routes (contract v1.14.0). The global guard requires the
+ * EPIC-0005 routes (contract v1.14.1). The global guard requires the
  * Candidate's session on every route and the CSRF header on PUT, POST and
  * DELETE. Responses are `no-store`: the registration response carries the
  * full feed URL once (D-E5-5).
@@ -41,8 +41,10 @@ export class StackPostsController {
   @Put("alert-feeds/verification")
   @Header("cache-control", "no-store")
   saveVerification(@Body() body: unknown): Promise<AlertFeedsResponse> {
+    // CR-E5-01: the future-date rule sits with the other field rules, so one 400 lists every bad field.
+    const fieldErrors = verificationFieldErrors(body, this.service.today())
     const parsed = alertFeedVerificationRequestSchema.safeParse(body)
-    if (!parsed.success) throw ApiException.badRequestWithFieldErrors(verificationFieldErrors(body))
+    if (!parsed.success || fieldErrors.length > 0) throw ApiException.badRequestWithFieldErrors(fieldErrors)
     return this.service.saveVerification(parsed.data)
   }
 
