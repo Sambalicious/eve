@@ -15,7 +15,8 @@
     "test:int": "vitest run --project integration",
     "start:api": "node dist/main.api.js",
     "start:worker": "node dist/main.worker.js",
-    "migrate": "node dist/db/migrate.cli.js"
+    "migrate": "node dist/db/migrate.cli.js",
+    "operator:rebind-sub": "node dist/db/operator-rebind.cli.js"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "4.0.82",

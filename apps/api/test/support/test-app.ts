@@ -44,7 +44,6 @@ export function testConfig(
     publicOrigin: PUBLIC_ORIGIN,
     googleClientId: TEST_CLIENT_ID,
     googleClientSecret: TEST_CLIENT_SECRET,
-    candidateGoogleSub: CANDIDATE_SUB,
   }
 }
 

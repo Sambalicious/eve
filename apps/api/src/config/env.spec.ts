@@ -7,7 +7,6 @@ const validEnv = {
   PUBLIC_ORIGIN: "https://jobs.example.com/",
   GOOGLE_CLIENT_ID: "client-id",
   GOOGLE_CLIENT_SECRET: "client-secret-value",
-  CANDIDATE_GOOGLE_SUB: "100000000000000000001",
 }
 
 describe("parseConfig", () => {
@@ -15,7 +14,26 @@ describe("parseConfig", () => {
     const config = parseConfig(validEnv)
     expect(config.publicOrigin).toBe("https://jobs.example.com")
     expect(config.port).toBe(3000)
-    expect(config.candidateGoogleSub).toBe("100000000000000000001")
+    expect(config).not.toHaveProperty("candidateGoogleSub")
+  })
+
+  // EPIC-0002 A1 (architecture r2 "CANDIDATE_GOOGLE_SUB retirement"): the api boots
+  // only after the multi-candidate marker exists, and then the key must be gone.
+  it("refuses CANDIDATE_GOOGLE_SUB, which is retired after the multi-candidate migration", () => {
+    expect(() => parseConfig({ ...validEnv, CANDIDATE_GOOGLE_SUB: "100000000000000000001" })).toThrow(
+      "CANDIDATE_GOOGLE_SUB must be removed after the multi-candidate migration"
+    )
+    try {
+      parseConfig({ ...validEnv, CANDIDATE_GOOGLE_SUB: "100000000000000000001" })
+    } catch (error) {
+      expect(error).toBeInstanceOf(InvalidConfigError)
+      expect((error as InvalidConfigError).invalidKeys).toEqual(["CANDIDATE_GOOGLE_SUB"])
+      expect(String((error as Error).message)).not.toContain("100000000000000000001")
+    }
+  })
+
+  it("treats a blank CANDIDATE_GOOGLE_SUB (compose `${X:-}`) as unset", () => {
+    expect(() => parseConfig({ ...validEnv, CANDIDATE_GOOGLE_SUB: "  " })).not.toThrow()
   })
 
   it("names every missing key", () => {
@@ -29,7 +47,6 @@ describe("parseConfig", () => {
           "PUBLIC_ORIGIN",
           "GOOGLE_CLIENT_ID",
           "GOOGLE_CLIENT_SECRET",
-          "CANDIDATE_GOOGLE_SUB",
         ])
       )
     }

@@ -54,7 +54,8 @@ services:
     environment:
       DATABASE_URL: ${MIGRATION_DATABASE_URL:?set in .env}
       RUNTIME_DATABASE_ROLE: ${DB_RUNTIME_ROLE:?set in .env}
-      # EPIC-0002 migration 0013 binds the existing data to this owner, once; empty is fine on a fresh install.
+      # EPIC-0002 migration 0014 binds the existing data to this owner, once; empty is fine on a fresh install.
+      # Remove it from .env after that run; rebind later with `operator:rebind-sub` on the host.
       CANDIDATE_GOOGLE_SUB: ${CANDIDATE_GOOGLE_SUB:-}
     depends_on:
       provision-roles:
@@ -70,7 +71,7 @@ services:
       PORT: ${PORT:-3000}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?set in .env}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?set in .env}
-      CANDIDATE_GOOGLE_SUB: ${CANDIDATE_GOOGLE_SUB:?set in .env}
+      # CANDIDATE_GOOGLE_SUB is retired (EPIC-0002 A1): the api refuses to start if it is set.
       # Read from the environment only; never stored in the database or shown in the dashboard.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-haiku-5-5}
