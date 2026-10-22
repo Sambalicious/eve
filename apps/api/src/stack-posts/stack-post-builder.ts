@@ -115,9 +115,17 @@ function closingTagPositions(html: string, name: "script" | "style"): { firstAft
   }
 }
 
-/** AC 5.5: plain text, whitespace collapsed, capped in code points after cleaning. */
+/**
+ * SEC-E5-03: C0 controls except tab, newline and carriage return, plus DEL.
+ * `&#0;` decodes to U+0000, which Postgres `text` rejects, so one such entry
+ * would fail a registration (500) or every scheduled read of its feed.
+ */
+const CONTROL_CHARACTERS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/gu
+
+/** AC 5.5: plain text, control characters removed, whitespace collapsed, capped in code points after cleaning. */
 export function plainText(raw: string, isHtml: boolean, max: number): string {
-  const text = (isHtml ? feedHtmlToText(raw) : decodeEntities(raw)).replace(/\s+/gu, " ").trim()
+  const decoded = isHtml ? feedHtmlToText(raw) : decodeEntities(raw)
+  const text = decoded.replace(CONTROL_CHARACTERS, "").replace(/\s+/gu, " ").trim()
   const codePoints = Array.from(text)
   return codePoints.length > max ? codePoints.slice(0, max).join("") : text
 }

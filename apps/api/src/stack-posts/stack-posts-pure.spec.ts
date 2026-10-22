@@ -249,6 +249,27 @@ describe("plainText (AC 5.5)", () => {
   })
 })
 
+describe("control characters (SEC-E5-03)", () => {
+  it.each([
+    ["a&#0;b", true],
+    ["a&#x0;b", true],
+    ["a&#x00;b", false],
+    ["a&#1;&#8;&#11;&#12;&#14;&#31;&#127;b", true],
+  ])("plainText(%j) drops NUL and other control characters", (raw, isHtml) => {
+    expect(plainText(raw, isHtml, 300)).toBe("ab")
+  })
+
+  it("keeps tab, newline and carriage return as whitespace", () => {
+    expect(plainText("a&#9;b&#10;c&#13;d", true, 300)).toBe("a b c d")
+  })
+
+  it("an entry with &#0; in title and content is built without NUL", () => {
+    const body = atomFeed([{ title: "React&#0; hooks", content: "Hooks&#x0; in practice", link: "https://www.linkedin.com/posts/ada-obi_nul-1" }])
+    const [post] = toStackPosts(parseAlertFeed(body), CRITERIA, NOW)
+    expect(post).toMatchObject({ title: "React hooks", snippet: "Hooks in practice", matchedTechnologies: ["React"] })
+  })
+})
+
 describe("matchTechnologies (AC 5.6)", () => {
   it.each([
     ["Shipping with React", "and TypeScript at scale", ["React", "TypeScript"]],

@@ -228,6 +228,13 @@ describe("registration (alert-feeds.feature)", () => {
     expect(await database.db.selectFrom("spend_entry").select("id").execute()).toEqual([])
   })
 
+  it("an entry with &#0; registers (201) and is stored without NUL (SEC-E5-03)", async () => {
+    await verify().expect(200)
+    feeds.on(FEED_A, { kind: "body", body: atomFeed([{ title: "React&#0; hooks", content: "a&#x0;b", link: REACT_POST }]) })
+    expect((await register(FEED_A).expect(201)).body.storedPosts).toBe(1)
+    expect((await postRows()).map((row) => [row.title, row.snippet])).toEqual([["React hooks", "ab"]])
+  })
+
   it("a label blank after trimming is stored as none; an RSS 2.0 feed and an empty feed register", async () => {
     await verify().expect(200)
     feeds.on(FEED_A, { kind: "body", body: fixture("google-alerts.rss2.xml") })
@@ -442,6 +449,15 @@ describe("scheduled read (StackPostsReader against Postgres)", () => {
     ])
     const feedB = (await feedRows()).find((row) => row.id === b)!
     expect(feedB).toMatchObject({ last_failure_reason: null, last_failed_at: null, last_read_at: new Date("2026-10-21T19:00:00.000Z") })
+  })
+
+  it("a scheduled read of an entry with &#0; stores every entry and records no failure (SEC-E5-03)", async () => {
+    await verify().expect(200)
+    await registered(FEED_A)
+    feeds.on(FEED_A, { kind: "body", body: atomFeed([{ title: "NUL&#0; here", link: REACT_POST }, { title: "clean", link: "https://www.linkedin.com/posts/ada-obi_clean-1" }]) })
+    expect(await reader.runRead()).toMatchObject({ feedsRead: 1, feedsFailed: 0, postsStored: 2 })
+    expect((await feedRows())[0]).toMatchObject({ last_failure_reason: null })
+    expect((await postRows()).map((row) => row.title).sort()).toEqual(["NUL here", "clean"])
   })
 
   it("one feed failing never stops the others; the failing feed keeps its last read and shows reason and time", async () => {
