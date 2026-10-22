@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
+import { useId } from "react"
 import { Link, useParams } from "react-router-dom"
 
 import { AppShell } from "@/components/app-shell"
@@ -16,7 +17,16 @@ import {
   SubmissionStatusBadge,
 } from "@/entities/application"
 import { EmployerPageLink, jobPostingCopy, jobPostingQueryOptions, UnverifiedLabels } from "@/entities/job-posting"
-import { FormAnswersPanel, MissingAnswerWarning, sampleOutcome, SampleActionBar, SampleOutcomeAlert, useReviewSample } from "@/features/review-sample"
+import {
+  criteriaNoteReason,
+  FormAnswersPanel,
+  MissingAnswerWarning,
+  sampleOutcome,
+  SampleActionBar,
+  SampleCriteriaNote,
+  SampleOutcomeAlert,
+  useReviewSample,
+} from "@/features/review-sample"
 import { hasErrorCode } from "@/shared/api"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/shared/ui/breadcrumb"
@@ -48,6 +58,9 @@ export function SampleReviewPage() {
   const company = app.data?.company ?? app.data?.requisitionId ?? ""
   const sample = submission.data?.sample
   const isAwaiting = sample?.state === "awaiting_review" && (!review.result || review.result.result === "not_submitted")
+  // g9 (O6): while the sample is under review, say when its posting no longer meets the job criteria.
+  const criteriaNoteId = useId()
+  const criteriaReason = isAwaiting || review.submitting ? criteriaNoteReason(posting.data) : null
   const violated = posting.data?.eligibility?.rules.find((r) => r.result === "violated")
   const outcome =
     review.result && app.data
@@ -110,8 +123,9 @@ export function SampleReviewPage() {
               review.submitting && <SampleOutcomeAlert outcome={{ title: null, line: sc.approving, countLine: null, link: null, tone: "neutral" }} />
             )}
             {review.stalled && <p className="text-sm text-muted-foreground">{sc.stillSubmitting}</p>}
+            {criteriaReason && <SampleCriteriaNote id={criteriaNoteId} reason={criteriaReason} />}
             {isAwaiting && <MissingAnswerWarning applicationId={applicationId} />}
-            {isAwaiting && <SampleActionBar review={review} company={company} />}
+            {isAwaiting && <SampleActionBar review={review} company={company} approveDescribedBy={criteriaReason ? criteriaNoteId : undefined} />}
             {sample?.state === "rejected" && sample.rejectReason && (
               <p className="text-sm [overflow-wrap:anywhere]">
                 <span className="text-muted-foreground">{sc.rejectReasonLabel}</span> {sample.rejectReason}

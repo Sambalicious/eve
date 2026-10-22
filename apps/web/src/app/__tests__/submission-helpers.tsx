@@ -31,7 +31,9 @@ export function openSubmission(
   const documents = createDocumentsApi({ applications: entries.map((e) => e.app) })
   const submissions = Object.fromEntries(entries.map((e) => [e.app.id, e.submission]))
   const api = createSubmissionApi(documents, { ...initial, submissions })
-  server.use(signedInSession, ...createCareerSetupApi().handlers, ...createDiscoveryApi(discovery).handlers, ...documents.handlers, ...api.handlers)
+  const career = createCareerSetupApi()
+  const postings = createDiscoveryApi(discovery)
+  server.use(signedInSession, ...career.handlers, ...postings.handlers, ...documents.handlers, ...api.handlers)
   const user = userEvent.setup(options.fakeTimers ? { delay: null, advanceTimers: vi.advanceTimersByTime } : { delay: null })
-  return { ...renderApp(path), api, documents, user }
+  return { ...renderApp(path), api, documents, career, discovery: postings, user }
 }
