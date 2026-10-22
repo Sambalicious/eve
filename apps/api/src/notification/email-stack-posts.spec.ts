@@ -163,7 +163,7 @@ describe("new posts (AC 8.2-8.5, D-E5-4)", () => {
     expect(html).not.toContain("a".repeat(120))
   })
 
-  it("names an untitled post (PENDING copy C-SP-UNTITLED-POST)", () => {
+  it("names an untitled post (copy C-SP-UNTITLED-POST)", () => {
     expect(render(section({ newPosts: [post("")], newCount: 1 })).text).toContain("Untitled LinkedIn post: https://www.linkedin.com/posts/")
   })
 })
