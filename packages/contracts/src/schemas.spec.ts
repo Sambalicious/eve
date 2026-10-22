@@ -21,6 +21,14 @@ describe("contract schemas", () => {
     ).toBe(false)
   })
 
+  it("v1.15.0 (SEC-006): accepts too_many_requests, which carries neither reason nor fieldErrors", () => {
+    const message = "Too many requests. Wait a minute, then try again."
+    expect(apiErrorResponseSchema.safeParse({ error: { code: "too_many_requests", message } }).success).toBe(true)
+    expect(
+      apiErrorResponseSchema.safeParse({ error: { code: "too_many_requests", message, retryAfterSeconds: 40 } }).success
+    ).toBe(false)
+  })
+
   it("requires a csrf token in the session body and nothing else", () => {
     expect(sessionResponseSchema.safeParse({ csrfToken: "abc" }).success).toBe(true)
     expect(sessionResponseSchema.safeParse({}).success).toBe(false)

@@ -61,6 +61,7 @@ const ERROR_MESSAGES = {
   posting_declined: "You declined this posting, so it can't be approved.",
   gate_passed: "The Activation Gate has already passed, so no more samples are needed.",
   alert_feeds_not_verified: "Record the permitted-use verification for Google Alerts feeds before registering a feed.",
+  too_many_requests: "Too many requests. Wait a minute, then try again.",
 } as const satisfies Record<ApiErrorCode, string>
 
 const ERROR_STATUS = {
@@ -103,6 +104,7 @@ const ERROR_STATUS = {
   posting_declined: 409,
   gate_passed: 409,
   alert_feeds_not_verified: 409,
+  too_many_requests: 429,
 } as const satisfies Record<ApiErrorCode, number>
 
 /** The contract error envelope. `reason` is only valid with `resume_unreadable` (v1.3.0). */
