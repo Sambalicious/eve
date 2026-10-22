@@ -54,6 +54,16 @@ export class TenantDatabase {
     return this.forCandidate(candidateId, (tx) => work(tx, candidateId))
   }
 
+  /**
+   * Every Candidate's ID, from the identity table (architecture r2, Tenancy
+   * mechanism 5). Cross-Candidate system work (boot recovery, sweeps) reads the
+   * IDs here, then does each Candidate's work in its own `forCandidate`.
+   */
+  async candidateIds(): Promise<string[]> {
+    const rows = await this.db.selectFrom("candidate").select("id").orderBy("id").execute()
+    return rows.map((row) => row.id)
+  }
+
   /** The Operator's ID, from the identity table (Operator-only worker jobs, A1). */
   async operatorId(): Promise<string> {
     const row = await this.db.selectFrom("candidate").select("id").where("role", "=", "operator").executeTakeFirst()
