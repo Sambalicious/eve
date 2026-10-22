@@ -1,7 +1,8 @@
+# Revised r8: AC 5.11 malformed stored technology entry is ignored during re-decision (QA-09, prd.r3.md)
 # Revised r5: QA-02, re-decision failure is a 5xx and shows the retry line (job-criteria-settings.feature r4)
 # Revised r2: real UI labels (Designer), architecture.md decisions (Architect)
 # Revised r1 against prd.r1.md
-# Source: EPIC-0004 prd.r1.md — User story 5; Acceptance criteria 5.3–5.5, 5.7, 5.8, 5.10 (with 1.3, 1.4)
+# Source: EPIC-0004 prd.r1.md — User story 5; Acceptance criteria 5.3–5.5, 5.7, 5.8, 5.10, 5.11 (with 1.3, 1.4)
 # In-flight evaluations overlapping a save (AC 5.10) are specified in criteria-decision.feature; this file covers
 #   the discovery-run overlap from the save's side.
 # A successful Job criteria save re-decides every posting whose status is ranked or skipped and that has stored
@@ -208,6 +209,19 @@ Feature: Re-deciding stored postings when Job criteria are saved
     And "Frontend Engineer at Initech" is still ranked
     And "Platform Engineer at Hooli" is still skipped as "weak_core_match"
 
+  # ── Sad path: malformed stored data ─────────────────────────
+
+  @sad @ac-5.11
+  Scenario: A malformed stored technology entry is ignored during re-decision
+    # Revised r8
+    Given the Candidate's minimum core Match is 70 and both lists are empty
+    And the Job Posting "Frontend Engineer at Initech" is ranked with stored core Match 8 of 10 and stored technology entries: one with a null name and "React"
+    And the Job Posting "Platform Engineer at Hooli" is ranked with stored core Match 8 of 10 and one stored technology entry with a null name
+    When the Candidate saves frameworks "React"
+    Then the save succeeds
+    And "Frontend Engineer at Initech" is ranked
+    And "Platform Engineer at Hooli" is skipped with skip reason "technology_mismatch"
+
   # ── Boundary / performance ──────────────────────────────────
 
   @boundary @ac-5.5 @manual
@@ -272,7 +286,7 @@ Feature: Re-deciding stored postings when Job criteria are saved
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   27  (24 automated, 3 @manual) — 2 are Scenario Outlines
+# Total scenarios:   28  (25 automated, 3 @manual) — 2 are Scenario Outlines
 # Path coverage:     happy, sad, boundary, empty-state, concurrent, duplicate (identical save)
 # Gaps:              None.
 # ─────────────────────────────────────────────────────────────────────

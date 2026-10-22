@@ -1,8 +1,9 @@
+# Revised r8: AC 4.11 quote verification bounds, 64-occurrence boundary (QA-10, prd.r3.md r3b)
 # Revised r7: D2 drops the failed-check retry row (QA-08; no retry path exists); D3 adds AC 4.10 bidi quote drop (SEC-005) (prd.r3.md)
 # Revised r6: re-pasting a known link triggers no fetch or evaluation (EPIC-0001); AC 4.6 outline rows are a cost-pause release and a failed-check retry (prd.r2.md r2b)
 # Revised r5: QA-01, pre-submission check is not an evaluation; no model call, no technology data (prd.r2.md AC 4.6)
 # Revised r1 against prd.r1.md
-# Source: EPIC-0004 prd.r3.md — User story 3; Acceptance criteria 4.1–4.10 (with 3.5 for the shared alias table)
+# Source: EPIC-0004 prd.r3.md — User story 3; Acceptance criteria 4.1–4.11 (with 3.5 for the shared alias table)
 # AC 4.8: an omitted or non-array `technologies` field never fails the evaluation; it records "no technology data"
 #   (not checked). Only a valid array is technology data; a valid empty array, or one whose items are all dropped,
 #   means zero technologies. AC 4.9: items are checked in model order and dropped individually; the first 40 that
@@ -326,6 +327,22 @@ Feature: Technology extraction from Job Postings
     Then 40 verified technologies are stored
     And they are items 1 to 4 and 6 to 41 in the order the model returned them
 
+  @boundary @ac-4.11 @ac-4.9
+  Scenario Outline: A technology quote is verified through at most its first 64 occurrences
+    # Revised r8
+    Given the Candidate's frameworks are "React"
+    And a new Job Posting with core Match 8 of 10 whose text contains "React Native" <masked> times before its only standalone mention "We use React."
+    And the model returns "React" quoting "React"
+    When the assistant evaluates the Job Posting
+    Then the evaluation succeeds
+    And the verified technologies <result> "React"
+    And the Job Posting is <status>
+
+    Examples:
+      | masked | result         | status                                         |
+      | 63     | include        | ranked                                         |
+      | 64     | do not include | skipped with skip reason "technology_mismatch" |
+
   # ── Empty state ─────────────────────────────────────────────
 
   @empty-state @ac-4.5
@@ -376,8 +393,9 @@ Feature: Technology extraction from Job Postings
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   33  (31 automated, 2 @manual) — 7 are Scenario Outlines
+# Total scenarios:   34  (32 automated, 2 @manual) — 8 are Scenario Outlines
 # Path coverage:     happy, sad, validation, boundary, empty-state
 # Gaps:              None.
 # Revised r7:        AC 4.6 outline down to one row (cost-pause release); +2 scenarios for AC 4.10.
+# Revised r8:        +1 scenario for AC 4.11 (64-occurrence bound).
 # ─────────────────────────────────────────────────────────────────────
