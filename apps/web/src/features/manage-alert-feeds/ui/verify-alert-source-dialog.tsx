@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type FormEvent } from "react"
 import { CircleAlert } from "lucide-react"
+import { codePointLength, VERIFICATION_BASIS_MAX } from "@eve/contracts"
 
 import { stackPostsCopy as c, type AlertFeedVerification } from "@/entities/stack-post"
 import { Alert, AlertTitle } from "@/shared/ui/alert"
@@ -45,7 +46,7 @@ function VerifyForm({ current, onClose }: { current: AlertFeedVerification | nul
   const [errors, setErrors] = useState<VerificationFieldMessages>({})
   const [alert, setAlert] = useState<string | null>(null)
   const { save, isSaving } = useSaveVerification()
-  const count = [...basis.trim()].length
+  const count = codePointLength(basis.trim())
 
   const focusFirst = (next: VerificationFieldMessages) => {
     if (next.date) dateRef.current?.focus()
@@ -120,7 +121,7 @@ function VerifyForm({ current, onClose }: { current: AlertFeedVerification | nul
           <FieldDescription id={`${id}-basis-help`}>{c.verifyBasisHelp}</FieldDescription>
           <span
             id={`${id}-basis-count`}
-            className={`shrink-0 text-xs tabular-nums ${count > 500 ? "text-destructive-text" : "text-muted-foreground"}`}
+            className={`shrink-0 text-xs tabular-nums ${count > VERIFICATION_BASIS_MAX ? "text-destructive-text" : "text-muted-foreground"}`}
           >
             {c.verifyBasisCount(count)}
           </span>

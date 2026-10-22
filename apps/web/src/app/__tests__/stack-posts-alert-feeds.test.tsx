@@ -8,6 +8,8 @@ import { findToast } from "./career-setup-helpers"
 import { loadedFeeds, loadedPosts, openStackPosts } from "./stack-posts-helpers"
 
 const FORMAT_ERR = "This isn't a Google Alerts feed URL. Those start with https://www.google.com/alerts/feeds/"
+const BASIS_CHARS = "The basis has hidden characters Eve can't save. Type it again or paste it as plain text."
+const LABEL_CHARS = "The label has a tab or hidden character. Type it again."
 const FULL_URL_DIGITS = "01234567890123456789/9876543210987654321"
 
 /** Today in WAT, as the dialog's default and `max`. */
@@ -158,6 +160,89 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
     expect(await findToast("Verification saved.")).toBeInTheDocument()
   })
 
+  it("@ac-3.1 @ac-3.2 CR-E5-01 the date and basis errors show together after one submit", async () => {
+    const { user, stack } = openStackPosts()
+    const { date, basis, submit, dialog } = await openDialog(user, "Record verification")
+    await user.clear(date)
+    await user.type(date, tomorrowWat())
+    await user.type(basis, "   ")
+    await submit()
+    expect(within(dialog).getByText("Enter today or an earlier date.")).toBeVisible()
+    expect(within(dialog).getByText("Enter the basis for permitted use.")).toBeVisible()
+    expect(date).toHaveAccessibleDescription("Enter today or an earlier date.")
+    expect(basis).toHaveAccessibleDescription(expect.stringContaining("Enter the basis for permitted use."))
+    expect(stack.requestsTo("PUT", ALERT_FEED_VERIFICATION_PATH)).toEqual([])
+  })
+
+  it("@ac-3.1 @ac-3.2 CR-E5-01 a 400 listing both fields shows both errors at once and keeps the input", async () => {
+    const { user } = openStackPosts()
+    server.use(
+      http.put(ALERT_FEED_VERIFICATION_PATH, () => {
+        const body: ApiErrorResponse = {
+          error: {
+            code: "bad_request",
+            message: "The request is not valid.",
+            fieldErrors: [
+              { field: "verifiedOn", position: null, problem: "future_date" },
+              { field: "verificationBasis", position: null, problem: "invalid_characters" },
+            ],
+          },
+        }
+        return HttpResponse.json(body, { status: 400 })
+      })
+    )
+    const { basis, submit, dialog, date } = await openDialog(user, "Record verification")
+    await user.type(basis, "Reviewed Google Alerts terms.")
+    await submit()
+    expect(await within(dialog).findByText("Enter today or an earlier date.")).toBeVisible()
+    expect(within(dialog).getByText(BASIS_CHARS)).toBeVisible()
+    await waitFor(() => expect(date).toHaveFocus())
+    expect(basis).toHaveValue("Reviewed Google Alerts terms.")
+  })
+
+  it("@ac-3.1 @ac-1.3 SEC-E5-06 a pasted basis with a hidden control character shows the hidden-characters error", async () => {
+    const { user, stack } = openStackPosts()
+    const { basis, submit, dialog } = await openDialog(user, "Record verification")
+    await user.click(basis)
+    await user.paste("Reviewed\u0007 Google Alerts terms.")
+    await submit()
+    expect(within(dialog).getByText(BASIS_CHARS)).toBeVisible()
+    expect(basis).toHaveAccessibleDescription(expect.stringContaining(BASIS_CHARS))
+    expect(basis).toHaveValue("Reviewed\u0007 Google Alerts terms.")
+    expect(basis).toHaveFocus()
+    expect(stack.requestsTo("PUT", ALERT_FEED_VERIFICATION_PATH)).toEqual([])
+  })
+
+  it("@ac-3.1 SEC-E5-06 a basis with tabs and line breaks is saved as typed (trimmed)", async () => {
+    const { user, stack } = openStackPosts()
+    const { basis, submit } = await openDialog(user, "Record verification")
+    await user.click(basis)
+    await user.paste("\n\tReviewed\tGoogle\r\nAlerts terms.\r\n")
+    await submit()
+    expect(await findToast("Verification saved.")).toBeInTheDocument()
+    expect(stack.requestsTo("PUT", ALERT_FEED_VERIFICATION_PATH)[0]?.body).toEqual({
+      verifiedOn: todayWat(),
+      // A textarea's value normalises CRLF to LF (HTML spec), in browsers as in jsdom.
+      verificationBasis: "Reviewed\tGoogle\nAlerts terms.",
+    })
+  })
+
+  it("@ac-3.1 CR-E5-04 the basis counter counts code points: 500 emoji is 500 of 500 and saves, 501 is refused", async () => {
+    const { user, stack } = openStackPosts()
+    const { basis, submit, dialog } = await openDialog(user, "Record verification")
+    await user.click(basis)
+    await user.paste("😀".repeat(501))
+    expect(within(dialog).getByText("501 of 500")).toBeVisible()
+    await submit()
+    expect(within(dialog).getByText("Use 500 characters or fewer.")).toBeVisible()
+    expect(stack.requestsTo("PUT", ALERT_FEED_VERIFICATION_PATH)).toEqual([])
+    await user.clear(basis)
+    await user.paste("😀".repeat(500))
+    expect(within(dialog).getByText("500 of 500")).toBeVisible()
+    await submit()
+    expect(await findToast("Verification saved.")).toBeInTheDocument()
+  })
+
   it("@ac-1.2 a server field error on the date shows on the date field and keeps the typed date and basis", async () => {
     const { user } = openStackPosts()
     server.use(
@@ -287,6 +372,53 @@ describe("Alert feeds (alert-feeds.feature)", () => {
     expect(within(feeds).queryByText("Use 60 characters or fewer.")).not.toBeInTheDocument()
     await user.click(f.add())
     expect(await findToast("Alert feed added.")).toBeInTheDocument()
+  })
+
+  it("@ac-4.1 @ac-1.3 SEC-E5-06 a pasted label with a tab shows the tab-or-hidden-character error; nothing is sent", async () => {
+    const { user, stack } = openStackPosts({ stack: { verification: verifiedOn20Oct } })
+    const feeds = await loadedFeeds()
+    const f = form(feeds)
+    await user.type(f.url, FEED_A)
+    await user.click(f.label)
+    await user.paste("React\tposts")
+    await user.click(f.add())
+    expect(within(feeds).getByText(LABEL_CHARS)).toBeVisible()
+    expect(f.label).toHaveAccessibleDescription(expect.stringContaining(LABEL_CHARS))
+    expect(f.label).toHaveValue("React\tposts")
+    expect(f.label).toHaveFocus()
+    expect(stack.requestsTo("POST", ALERT_FEEDS_PATH)).toEqual([])
+  })
+
+  it("@ac-4.1 SEC-E5-06 a server invalid_characters on the label reads C-SP-FEED-LABEL-ERR-CHARS", async () => {
+    const { user } = openStackPosts({ stack: { verification: verifiedOn20Oct } })
+    server.use(
+      http.post(ALERT_FEEDS_PATH, () =>
+        HttpResponse.json(
+          { error: { code: "bad_request", message: "The request is not valid.", fieldErrors: [{ field: "label", position: null, problem: "invalid_characters" }] } },
+          { status: 400 }
+        )
+      )
+    )
+    const feeds = await loadedFeeds()
+    await register(user, feeds, FEED_A, "React posts")
+    expect(await within(feeds).findByText(LABEL_CHARS)).toBeVisible()
+  })
+
+  it("@ac-4.1 CR-E5-04 label length counts code points: 60 emoji are accepted, 61 refused", async () => {
+    const { user, stack } = openStackPosts({ stack: { verification: verifiedOn20Oct } })
+    const feeds = await loadedFeeds()
+    const f = form(feeds)
+    await user.type(f.url, FEED_A)
+    await user.click(f.label)
+    await user.paste("😀".repeat(61))
+    await user.click(f.add())
+    expect(within(feeds).getByText("Use 60 characters or fewer.")).toBeVisible()
+    expect(stack.requestsTo("POST", ALERT_FEEDS_PATH)).toEqual([])
+    await user.clear(f.label)
+    await user.paste("😀".repeat(60))
+    await user.click(f.add())
+    expect(await findToast("Alert feed added.")).toBeInTheDocument()
+    expect(stack.requestsTo("POST", ALERT_FEEDS_PATH)[0]?.body).toEqual({ url: FEED_A, label: "😀".repeat(60) })
   })
 
   it("@ac-4.3 @ac-1.2 a duplicate is refused with the API's error and keeps the typed URL and label", async () => {

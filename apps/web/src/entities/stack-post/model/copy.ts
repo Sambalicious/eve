@@ -87,13 +87,15 @@ export const stackPostsCopy = {
   required: "(Required)",
   /** C-SP-VERIFY-BASIS-HELP. */
   verifyBasisHelp: "What you checked and where, for example the Google Alerts terms you reviewed.",
-  /** C-SP-VERIFY-BASIS-COUNT. */
+  /** C-SP-VERIFY-BASIS-COUNT: {n} is code points after trimming. */
   verifyBasisCount: (n: number) => `${n} of 500`,
   /** C-SP-VERIFY-DATE-ERR (built C-VAL-SRC-1), -DATE-FUTURE, -BASIS-ERR (built), -BASIS-LONG. */
   verifyDateErr: "Enter the verification date.",
   verifyDateFuture: "Enter today or an earlier date.",
   verifyBasisErr: "Enter the basis for permitted use.",
   verifyBasisLong: "Use 500 characters or fewer.",
+  /** C-SP-VERIFY-BASIS-ERR-CHARS (copy deck r1). */
+  verifyBasisErrChars: "The basis has hidden characters Eve can't save. Type it again or paste it as plain text.",
   /** C-SP-VERIFY-SUBMIT, C-SP-SAVING, C-SP-CANCEL. */
   verifySubmit: "Save verification",
   saving: "Saving…",
@@ -127,6 +129,8 @@ export const stackPostsCopy = {
   feedUrlErrDup: "This feed is already registered.",
   feedErrLimit: "The limit is 10 Alert feeds. Remove one to add another.",
   feedLabelErrLong: "Use 60 characters or fewer.",
+  /** C-SP-FEED-LABEL-ERR-CHARS (copy deck r1). */
+  feedLabelErrChars: "The label has a tab or hidden character. Type it again.",
   feedErrUnreachable: "Not reachable. Eve couldn't connect to Google. Nothing was saved. Try again shortly.",
   feedErrUnexpected: "Unexpected response. Google didn't send the feed. Nothing was saved. Check the alert's RSS link.",
   feedErrRedirect:

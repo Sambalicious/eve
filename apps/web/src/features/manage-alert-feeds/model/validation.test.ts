@@ -31,6 +31,29 @@ describe("checkVerification (AFV)", () => {
   it.each(["", "   ", "\t\n "])("basis %j is blank", (b) => {
     expect(checkVerification({ date: "2026-10-20", basis: b }, NOW).basis).toBe("Enter the basis for permitted use.")
   })
+  it("all failing fields are reported together (CR-E5-01)", () => {
+    expect(checkVerification({ date: "2026-10-22", basis: "   " }, NOW)).toEqual({
+      date: "Enter today or an earlier date.",
+      basis: "Enter the basis for permitted use.",
+    })
+  })
+  const CHARS = "The basis has hidden characters Eve can't save. Type it again or paste it as plain text."
+  it.each(["basis\u0000x", "Reviewed\u0001 terms", "Reviewed\u0007 terms", "Reviewed\u001b[31m terms", "Reviewed\u000b terms", "Reviewed\u000c terms", "Reviewed\u007f terms"])(
+    "basis %j has a control character (SEC-E5-06)",
+    (b) => {
+      expect(checkVerification({ date: "2026-10-20", basis: b }, NOW).basis).toBe(CHARS)
+    }
+  )
+  it("invalid_characters comes before too_long; tab and line breaks are allowed", () => {
+    expect(checkVerification({ date: "2026-10-20", basis: `${"a".repeat(501)}\u0000` }, NOW).basis).toBe(CHARS)
+    expect(checkVerification({ date: "2026-10-20", basis: "Reviewed\tGoogle\r\nAlerts terms.\n" }, NOW)).toEqual({})
+  })
+  it("basis length counts code points (CR-E5-04)", () => {
+    expect(checkVerification({ date: "2026-10-20", basis: "😀".repeat(500) }, NOW)).toEqual({})
+    expect(checkVerification({ date: "2026-10-20", basis: "😀".repeat(501) }, NOW).basis).toBe("Use 500 characters or fewer.")
+    expect(checkVerification({ date: "2026-10-20", basis: `${"a".repeat(499)}🇳🇬` }, NOW).basis).toBe("Use 500 characters or fewer.")
+    expect(checkVerification({ date: "2026-10-20", basis: `${"a".repeat(498)}\r\na` }, NOW).basis).toBe("Use 500 characters or fewer.")
+  })
   it("basis length is measured after trimming", () => {
     expect(checkVerification({ date: "2026-10-20", basis: `     ${"a".repeat(500)}     ` }, NOW)).toEqual({})
     expect(checkVerification({ date: "2026-10-20", basis: "a".repeat(501) }, NOW).basis).toBe("Use 500 characters or fewer.")
@@ -61,5 +84,27 @@ describe("checkFeedForm (AF, design-spec F4 step 3 order)", () => {
     expect(checkFeedForm({ url: "nope", label: "" }, 10).url).toBe("The limit is 10 Alert feeds. Remove one to add another.")
     expect(checkFeedForm({ url: FEED_A, label: ` ${"a".repeat(60)} ` }, empty)).toEqual({})
     expect(checkFeedForm({ url: FEED_A, label: "a".repeat(61) }, empty).label).toBe("Use 60 characters or fewer.")
+  })
+  const LABEL_CHARS = "The label has a tab or hidden character. Type it again."
+  it.each(["lab\u0000el", "React\tposts", "React\nposts", "React\rposts", "React\u001b[2Jposts", "React\u007fposts"])(
+    "label %j has a control character (SEC-E5-06)",
+    (label) => {
+      expect(checkFeedForm({ url: FEED_A, label }, empty).label).toBe(LABEL_CHARS)
+    }
+  )
+  it("label invalid_characters comes before too_long; URL and label errors together", () => {
+    expect(checkFeedForm({ url: FEED_A, label: `${"a".repeat(30)}\t${"a".repeat(31)}` }, empty).label).toBe(LABEL_CHARS)
+    expect(checkFeedForm({ url: "https://www.google.com/search?q=react", label: "lab\u0000el" }, empty)).toEqual({
+      url: "This isn't a Google Alerts feed URL. Those start with https://www.google.com/alerts/feeds/",
+      label: LABEL_CHARS,
+    })
+  })
+  it.each(["React\u0085posts", "React\u00a0posts", "Réact 🚀 posts"])("label %j is allowed", (label) => {
+    expect(checkFeedForm({ url: FEED_A, label }, empty)).toEqual({})
+  })
+  it("label length counts code points (CR-E5-04)", () => {
+    expect(checkFeedForm({ url: FEED_A, label: ` ${"😀".repeat(60)} ` }, empty)).toEqual({})
+    expect(checkFeedForm({ url: FEED_A, label: "😀".repeat(61) }, empty).label).toBe("Use 60 characters or fewer.")
+    expect(checkFeedForm({ url: FEED_A, label: `${"a".repeat(59)}🇳🇬` }, empty).label).toBe("Use 60 characters or fewer.")
   })
 })
