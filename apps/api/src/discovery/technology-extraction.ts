@@ -40,6 +40,18 @@ const MAX_KNOWN_SPAN = 4
 const CONTEXT_WINDOW_CHARS = 512
 const MAX_TOKEN_CHARS = 600
 const MAX_OCCURRENCES = 64
+/**
+ * SEC-009 part 2 (AC 4.9, AC 4.12 proposal): name comparisons allowed per
+ * `verifyTechnologies` call, across all items. One comparison is one
+ * canonical-form check of a token run: an n-gram or "/" part against the name,
+ * or a 2 to 4 token run against the known multi-word forms. Spaced repetitive
+ * quotes ("a a a …") otherwise cost 64 occurrences x ~300 tokens x 12 run
+ * sizes per item, about 3 to 6 s for 40 items. A realistic item verifies at
+ * its first occurrence for a few hundred comparisons, so 40 real items use a
+ * small part of it. Once spent, the item being checked and every later item
+ * are dropped under AC 4.9; the evaluation still succeeds.
+ */
+export const TECHNOLOGY_COMPARISON_BUDGET = 50_000
 /** Stands in for a context token the window may have cut; equals no name or known form. */
 const CUT_TOKEN = "\u0000"
 
@@ -50,7 +62,34 @@ export type TechnologyVerification = Readonly<{
   technologies: VerifiedTechnology[] | null
   /** Items dropped by AC 4.9 checks (feeds the Open question 3 review). Excludes items past the 40th. */
   droppedCount: number
+  /**
+   * SEC-009 part 2: how many of `droppedCount` were dropped because the
+   * per-call comparison budget ran out. Present only when it did.
+   */
+  budgetDroppedCount?: number
 }>
+
+/** Comparisons left in this call; shared by every item. */
+class ComparisonBudget {
+  private remaining = TECHNOLOGY_COMPARISON_BUDGET
+
+  /** Spends `count` comparisons; false (and nothing left) when they are not available. */
+  spend(count: number): boolean {
+    if (count > this.remaining) {
+      this.remaining = 0
+      return false
+    }
+    this.remaining -= count
+    return true
+  }
+
+  get spent(): boolean {
+    return this.remaining === 0
+  }
+}
+
+/** Raised inside one item's check when the budget runs out; never escapes `verifyTechnologies`. */
+class BudgetSpent extends Error {}
 
 /** Multi-word names the table knows ("react native", "google cloud platform"), as stripped forms. */
 const MULTI_WORD_FORMS: ReadonlySet<string> = new Set([...KNOWN_TECHNOLOGY_FORMS].filter((form) => form.length > 0))
@@ -64,18 +103,32 @@ const MULTI_WORD_FORMS: ReadonlySet<string> = new Set([...KNOWN_TECHNOLOGY_FORMS
 export function verifyTechnologies(raw: readonly unknown[] | undefined, postingText: string): TechnologyVerification {
   if (raw === undefined) return { technologies: null, droppedCount: 0 }
   const haystack = normaliseForQuote(postingText.slice(0, POSTING_TEXT_LIMIT))
+  const budget = new ComparisonBudget()
   const kept: VerifiedTechnology[] = []
   let dropped = 0
+  let budgetDropped = 0
   for (const item of raw) {
     if (kept.length >= TECHNOLOGY_ITEM_LIMIT) break
-    const verified = verifyItem(item, haystack)
-    if (verified) kept.push(verified)
+    const verified = budget.spent ? "spent" : verifyWithinBudget(item, haystack, budget)
+    if (verified === "spent") {
+      dropped += 1
+      budgetDropped += 1
+    } else if (verified) kept.push(verified)
     else dropped += 1
   }
-  return { technologies: kept, droppedCount: dropped }
+  return budgetDropped === 0 ? { technologies: kept, droppedCount: dropped } : { technologies: kept, droppedCount: dropped, budgetDroppedCount: budgetDropped }
 }
 
-function verifyItem(item: unknown, haystack: string): VerifiedTechnology | null {
+function verifyWithinBudget(item: unknown, haystack: string, budget: ComparisonBudget): VerifiedTechnology | null | "spent" {
+  try {
+    return verifyItem(item, haystack, budget)
+  } catch (error) {
+    if (error instanceof BudgetSpent) return "spent"
+    throw error
+  }
+}
+
+function verifyItem(item: unknown, haystack: string, budget: ComparisonBudget): VerifiedTechnology | null {
   if (typeof item !== "object" || item === null) return null
   const { name, quote } = item as Record<string, unknown>
   if (typeof name !== "string" || typeof quote !== "string") return null
@@ -86,7 +139,7 @@ function verifyItem(item: unknown, haystack: string): VerifiedTechnology | null 
   const needle = normaliseForQuote(quote)
   if (needle.length === 0) return null
   for (const span of anchoredSpans(needle, haystack)) {
-    if (nameInTokens(trimmed, span)) return { name: trimmed, quote }
+    if (nameInTokens(trimmed, span, budget)) return { name: trimmed, quote }
   }
   return null
 }
@@ -165,8 +218,24 @@ function rightContext(haystack: string, stop: number): string[] {
 function tokenise(normalised: string): string[] {
   return normalised
     .split(TOKEN_SPLIT)
-    .map((token) => token.replace(/^[.\-_]+|[.\-_]+$/gu, ""))
+    .map(trimEdgePunctuation)
     .filter((token) => token.length > 0)
+}
+
+const EDGE_PUNCTUATION = new Set([".", "-", "_"])
+
+/**
+ * Removes leading and trailing ".", "-" and "_". Same result as
+ * `replace(/^[.\-_]+|[.\-_]+$/gu, "")`, in linear time: that regex retries
+ * `[.\-_]+$` from every position of an inner run, so a 300-character dot run
+ * cost quadratic time per token (SEC-009 part 2, "dot runs").
+ */
+function trimEdgePunctuation(token: string): string {
+  let start = 0
+  let end = token.length
+  while (start < end && EDGE_PUNCTUATION.has(token[start] ?? "")) start += 1
+  while (end > start && EDGE_PUNCTUATION.has(token[end - 1] ?? "")) end -= 1
+  return start === 0 && end === token.length ? token : token.slice(start, end)
 }
 
 /**
@@ -179,20 +248,33 @@ function tokenise(normalised: string): string[] {
  * not "React".
  */
 export function nameAppearsInQuote(name: string, quote: string): boolean {
-  return nameInTokens(name, { left: [], core: tokenise(normaliseForQuote(quote)), right: [] })
+  return nameInTokens(name, { left: [], core: tokenise(normaliseForQuote(quote)), right: [] }, UNLIMITED)
 }
 
+/** `nameAppearsInQuote` checks one quote the caller chose, so it is not budgeted. */
+const UNLIMITED: Pick<ComparisonBudget, "spend"> = { spend: () => true }
+
 /** The name must be a whole run of `core` tokens; `left` and `right` only feed the known-name masking. */
-function nameInTokens(name: string, span: AnchoredSpan): boolean {
+function nameInTokens(name: string, span: AnchoredSpan, budget: Pick<ComparisonBudget, "spend">): boolean {
   const target = normaliseTechnologyName(name)
   if (target === "") return false
   const { core } = span
-  if (core.some((token) => token.includes("/") && token.split("/").some((part) => normaliseTechnologyName(part) === target))) return true
+  const charge = (count: number) => {
+    if (!budget.spend(count)) throw new BudgetSpent()
+  }
+  for (const token of core) {
+    if (!token.includes("/")) continue
+    const parts = token.split("/")
+    charge(parts.length)
+    if (parts.some((part) => normaliseTechnologyName(part) === target)) return true
+  }
   const tokens = [...span.left, ...core, ...span.right]
   const offset = span.left.length
+  charge(knownSpanCount(tokens.length))
   const known = knownSpans(tokens)
   for (let size = 1; size <= Math.min(MAX_NGRAM, core.length); size += 1) {
     for (let start = offset; start + size <= offset + core.length; start += 1) {
+      charge(1)
       if (normaliseTechnologyName(tokens.slice(start, start + size).join(" ")) !== target) continue
       const insideLongerName = known.some((outer) => outer.start <= start && start + size <= outer.end && outer.end - outer.start > size && outer.canonical !== target)
       if (!insideLongerName) return true
@@ -202,6 +284,13 @@ function nameInTokens(name: string, span: AnchoredSpan): boolean {
 }
 
 type KnownSpan = Readonly<{ start: number; end: number; canonical: string }>
+
+/** How many runs `knownSpans` compares for `length` tokens. */
+function knownSpanCount(length: number): number {
+  let count = 0
+  for (let size = 2; size <= MAX_KNOWN_SPAN; size += 1) count += Math.max(0, length - size + 1)
+  return count
+}
 
 /** Runs of 2 to 4 tokens that form a name the alias table knows. */
 function knownSpans(tokens: readonly string[]): KnownSpan[] {

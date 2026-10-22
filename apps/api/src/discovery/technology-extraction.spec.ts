@@ -374,3 +374,93 @@ describe("nameAppearsInQuote (AC 4.2)", () => {
     expect(nameAppearsInQuote(name, quote)).toBe(false)
   })
 })
+
+// SEC-009 part 2 (security-review.r1.md; .runs/f3/reports/security.md, security-r2.md): spaced, repetitive quotes
+// that verify on word boundaries cost about 300 tokens x 12 n-gram sizes per occurrence. A per-call comparison budget
+// bounds the whole call; items left when it runs out are dropped under AC 4.9 and the evaluation still succeeds.
+describe("per-call comparison budget (SEC-009 part 2, AC 4.9, AC 4.12 proposal)", () => {
+  const BUDGET_MS = 500
+  const forty = (quote: string, name = "Nonexistent") => Array.from({ length: 40 }, () => ({ name, quote }))
+
+  it.each([
+    ['"a a a"', "a ".repeat(300).slice(0, 600), "a ".repeat(15_000)],
+    ['"a a a" on a 2,000,000-character posting', "a ".repeat(300).slice(0, 600), "a ".repeat(1_000_000)],
+    ['"a,a"', "a,".repeat(300), "a,".repeat(15_000)],
+    ['"a b"', "a b ".repeat(150), "a b ".repeat(7500)],
+    ["a 12-token cycle", "a b c d e f g h i j k l ".repeat(25).slice(0, 600), "a b c d e f g h i j k l ".repeat(1250)],
+    ["dot runs", ("a" + ".".repeat(298) + "a ").repeat(2).slice(0, 600), ("a" + ".".repeat(298) + "a ").repeat(100)],
+  ])(
+    "40 spaced worst-case quotes (%s) finish under 500 ms, drop every item and the call succeeds",
+    (_label, quote, posting) => {
+      const started = performance.now()
+      const result = verifyTechnologies(parsed(forty(quote)), posting)
+      const elapsed = performance.now() - started
+      expect(result.technologies).toEqual([])
+      expect(result.droppedCount).toBe(40)
+      expect(elapsed).toBeLessThan(BUDGET_MS)
+    },
+    10_000
+  )
+
+  it("reports how many items the spent budget dropped", () => {
+    const result = verifyTechnologies(parsed(forty("a ".repeat(300).slice(0, 600))), "a ".repeat(15_000))
+    expect(result.budgetDroppedCount).toBeGreaterThan(0)
+    expect(result.budgetDroppedCount).toBeLessThanOrEqual(40)
+  })
+
+  it("items checked before the budget runs out are kept; later items are dropped even when they would verify", () => {
+    const posting = `We build with React and Vue. ${"a ".repeat(14_000)}`
+    const spaced = "a ".repeat(300).slice(0, 600)
+    const items = [
+      { name: "React", quote: "We build with React" },
+      ...Array.from({ length: 5 }, () => ({ name: "Nonexistent", quote: spaced })),
+      { name: "Vue", quote: "React and Vue" },
+    ]
+    const result = verifyTechnologies(parsed(items), posting)
+    expect(names(result)).toEqual(["React"])
+    expect(result.droppedCount).toBe(6)
+    expect(result.budgetDroppedCount).toBeGreaterThanOrEqual(1)
+    expect(result.budgetDroppedCount).toBeLessThanOrEqual(6)
+  })
+
+  it("an unspent budget adds no budget field (existing result shape)", () => {
+    const result = verifyTechnologies(parsed([{ name: "React", quote: "React" }]), "We use React.")
+    expect(result).toEqual({ technologies: [{ name: "React", quote: "React" }], droppedCount: 0 })
+    expect("budgetDroppedCount" in result).toBe(false)
+  })
+
+  it("a realistic 40-item answer of sentence quotes on 28,000 characters of prose keeps every item", () => {
+    const technologies = [
+      "React", "Vue", "Angular", "Svelte", "TypeScript", "JavaScript", "Node.js", "Express", "NestJS", "Next.js",
+      "GraphQL", "PostgreSQL", "MySQL", "Redis", "Kafka", "RabbitMQ", "Docker", "Kubernetes", "Terraform", "AWS",
+      "GCP", "Azure", "Python", "Django", "Flask", "Go", "Rust", "Java", "Kotlin", "Spring",
+      "Elixir", "Phoenix", "Ruby", "Rails", "Swift", "Tailwind", "Vite", "Jest", "Playwright", "React Native",
+    ]
+    const sentences = technologies.map(
+      (name, index) => `In team ${index} you will design, build and operate production services with ${name} alongside other engineers every week.`
+    )
+    const filler = "Our customers rely on us to ship careful, well tested work and to keep improving it over time. "
+    const posting = `${filler.repeat(124)}${sentences.join(" ")} ${filler.repeat(124)}`
+    expect(posting.length).toBeGreaterThan(28_000)
+    expect(posting.length).toBeLessThan(POSTING_TEXT_LIMIT)
+    const items = technologies.map((name, index) => ({ name, quote: sentences[index] as string }))
+    const result = verifyTechnologies(parsed(items), posting)
+    expect(names(result)).toEqual(technologies)
+    expect(result.droppedCount).toBe(0)
+    expect("budgetDroppedCount" in result).toBe(false)
+  })
+
+  it("a realistic 40-item answer of near-600-character prose quotes, name last, keeps every item", () => {
+    const words = "you will design build test review and operate careful production services for our customers with".split(" ")
+    const prose = (index: number) => Array.from({ length: 90 }, (_, at) => words[(at + index) % words.length]).join(" ")
+    const technologies = Array.from({ length: 40 }, (_, index) => `Tech${index}`)
+    const quotes = technologies.map((name, index) => `${prose(index)} ${name}.`)
+    expect(Math.min(...quotes.map((quote) => quote.length))).toBeGreaterThan(500)
+    expect(Math.max(...quotes.map((quote) => quote.length))).toBeLessThanOrEqual(600)
+    const posting = quotes.join(" ")
+    expect(posting.length).toBeLessThan(POSTING_TEXT_LIMIT)
+    const result = verifyTechnologies(parsed(technologies.map((name, index) => ({ name, quote: quotes[index] as string }))), posting)
+    expect(names(result)).toEqual(technologies)
+    expect("budgetDroppedCount" in result).toBe(false)
+  })
+})

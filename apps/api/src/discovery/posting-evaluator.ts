@@ -137,6 +137,7 @@ export class PostingEvaluator {
           technologies: assessment.technologies === null ? null : assessment.technologies.length,
           droppedQuoteCount: assessment.droppedQuoteCount,
           technologyItemsDropped: assessment.droppedTechnologyCount,
+          technologyItemsDroppedByBudget: assessment.budgetDroppedTechnologyCount,
         })
       )
       return "evaluated"
