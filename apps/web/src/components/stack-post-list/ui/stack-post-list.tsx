@@ -1,10 +1,10 @@
 import { CalendarDays, ChevronLeft, ChevronRight, ExternalLink, FileText, MessageSquare, Rss } from "lucide-react"
-import { Link } from "react-router-dom"
 import { cn } from "cn"
 
 import { stackPostsCopy as c, type StackPost } from "@/entities/stack-post"
 import { Badge } from "@/shared/ui/badge"
 import { buttonVariants } from "@/shared/ui/button"
+import { ButtonLink } from "@/shared/ui/button-link"
 
 const MAX_CHIPS = 4
 
@@ -121,17 +121,17 @@ export function StackPostPagination({ page, totalPages }: { page: number; totalP
 }
 
 function PageLink({ to, children }: { to: string | null; children: React.ReactNode }) {
-  const className = buttonVariants({ variant: "outline", size: "sm" })
   if (to === null) {
     return (
-      <a role="link" aria-disabled="true" className={cn(className, "pointer-events-none opacity-50")}>
+      <a role="link" aria-disabled="true" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "pointer-events-none opacity-50")}>
         {children}
       </a>
     )
   }
+  // ButtonLink merges the variant through cn(), so the outline border wins over the base border-transparent (DR-E5-01).
   return (
-    <Link to={to} className={className}>
+    <ButtonLink to={to} variant="outline" size="sm">
       {children}
-    </Link>
+    </ButtonLink>
   )
 }

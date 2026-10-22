@@ -159,6 +159,27 @@ describe("Posts list (posts-list.feature)", () => {
     expect(currentPath()).toBe("/stack-posts?page=1")
   })
 
+  it("DR-E5-01 enabled and disabled page controls both keep the outline button border", async () => {
+    openStackPosts({ path: "/stack-posts?page=2", stack: { verification: verifiedOn20Oct, posts: many(101) } })
+    const nav = within(await loadedPosts()).getByRole("navigation", { name: "Posts pages" })
+    await within(nav).findByText("Page 2 of 3")
+    for (const name of ["Previous", "Next"]) {
+      const link = within(nav).getByRole("link", { name })
+      expect(link).not.toHaveAttribute("aria-disabled")
+      expect(link).toHaveClass("border-border")
+      expect(link).not.toHaveClass("border-transparent")
+    }
+  })
+
+  it("DR-E5-01 a disabled page control keeps the outline button border", async () => {
+    openStackPosts({ stack: { verification: verifiedOn20Oct, posts: many(51) } })
+    const nav = within(await loadedPosts()).getByRole("navigation", { name: "Posts pages" })
+    const prev = within(nav).getByRole("link", { name: "Previous" })
+    expect(prev).toHaveAttribute("aria-disabled", "true")
+    expect(prev).toHaveClass("border-border")
+    expect(prev).not.toHaveClass("border-transparent")
+  })
+
   it("@ac-7.1 the last of 2,000 posts is reachable on page 40", async () => {
     openStackPosts({ path: "/stack-posts?page=40", stack: { verification: verifiedOn20Oct, posts: many(2000) } })
     const posts = await loadedPosts()
