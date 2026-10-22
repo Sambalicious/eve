@@ -8,6 +8,12 @@
 #     The two automatic-expiry scenarios are tagged @post-mvp and kept as the backlog spec. Manual
 #     deletion scenarios stay in the MVP with "email excerpts" replaced by "Outcomes". Dialog titles are
 #     unchanged; their bodies still mention email excerpts in design-spec.r3.md and are not asserted.
+# r6: prd-12-month-expiry.md (sha256 0142c95c…, specs only, decision N7 2026-10-22) brings automatic
+#     expiry back as a specified, not yet built, feature; automatic-expiry.feature holds its full spec.
+#     The two automatic-expiry scenarios lose @post-mvp and gain @pending-build; "email excerpts" is
+#     now "Outcomes". The @r5 outline "Detailed records are kept until the Candidate deletes them"
+#     contradicts the addendum on 2026-10-20 and 2027-10-21. It stays as today's MVP behaviour,
+#     tagged @pending-build @retire-on-build: delete it in the same change that builds the expiry job.
 
 Feature: AI provider approval, data retention, and deletion
   As the Candidate
@@ -88,10 +94,10 @@ Feature: AI provider approval, data retention, and deletion
 
   # ── Retention: happy path ───────────────────────────────────
 
-  @happy @boundary @ac-10.3 @post-mvp
+  @happy @boundary @ac-10.3 @pending-build @r6
   Scenario Outline: Detailed records are deleted automatically 12 months after creation
     Given the Application for requisition "R-1042" at "Acme Payments" was created on "2025-10-20"
-    And it has detailed records: Application record, documents, answers, and email excerpts
+    And it has detailed records: Application record, documents, answers, and Outcomes
     When retention runs on "<date>"
     Then the detailed records are "<state>"
 
@@ -138,7 +144,8 @@ Feature: AI provider approval, data retention, and deletion
     When the Candidate opens the Application record for requisition "R-1042"
     Then the record links to Career Profile version 1, read-only
 
-  @happy @boundary @ac-10.3 @r5
+  # Retire on build: contradicted by prd-12-month-expiry.md E1.5 for 2026-10-20 and 2027-10-21.
+  @happy @boundary @ac-10.3 @r5 @pending-build @retire-on-build
   Scenario Outline: Detailed records are kept until the Candidate deletes them
     Given the Application for requisition "R-1042" at "Acme Payments" was created on "2025-10-20"
     And it has detailed records: Application record, documents, answers, and Outcomes
@@ -171,7 +178,7 @@ Feature: AI provider approval, data retention, and deletion
 
   # ── Empty state ─────────────────────────────────────────────
 
-  @empty-state @ac-10.3 @post-mvp
+  @empty-state @ac-10.3 @pending-build @r6
   Scenario: Retention with no records older than 12 months deletes nothing
     Given every Application was created after "2025-10-20"
     When retention runs on "2026-10-20"
