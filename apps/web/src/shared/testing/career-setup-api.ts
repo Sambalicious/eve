@@ -472,8 +472,10 @@ export type CareerSetupApi = ReturnType<typeof createCareerSetupApi>
  * Mirrors the API's `jobCriteriaFieldErrors` (apps/api/src/job-criteria/field-errors.ts):
  * a non-object body or an unknown key gets a plain `bad_request`; otherwise one
  * error per (field, position), first problem wins, values never echoed.
+ * Exported for `job-criteria-field-errors.test.ts`, which holds it to the API's
+ * mapping on the same inputs (CR-07), so the two cannot drift silently.
  */
-function jobCriteriaFieldErrors(body: unknown, issues: readonly { code: string; path: readonly PropertyKey[]; message: string }[]): FieldError[] {
+export function jobCriteriaFieldErrors(body: unknown, issues: readonly { code: string; path: readonly PropertyKey[]; message: string }[]): FieldError[] {
   if (typeof body !== "object" || body === null || Array.isArray(body)) return []
   if (issues.some((issue) => issue.code === "unrecognized_keys" || issue.path.length === 0)) return []
   const errors: FieldError[] = []
