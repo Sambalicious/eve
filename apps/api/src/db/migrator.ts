@@ -1,7 +1,7 @@
 import type { Kysely } from "kysely"
 import { Migrator } from "kysely/migration"
 
-import type { MultiCandidateContext } from "./migrations/0014-multi-candidate.js"
+import type { MultiCandidateContext } from "./migrations/0015-multi-candidate.js"
 import { migrationsFor } from "./migrations/index.js"
 import type { Database } from "./schema.js"
 
@@ -17,7 +17,7 @@ export class MigrationFailedError extends Error {
 
 /**
  * Applies every pending migration in one run. Returns the names applied.
- * `context.operatorGoogleSub` binds existing data to its owner in 0014; it is
+ * `context.operatorGoogleSub` binds existing data to its owner in 0015; it is
  * needed once, on the database that already holds the owner's data.
  */
 export async function migrateToLatest(db: Kysely<Database>, context: MultiCandidateContext = { operatorGoogleSub: undefined }): Promise<string[]> {

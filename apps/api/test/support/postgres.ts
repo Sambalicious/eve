@@ -25,9 +25,9 @@ export type TestDatabase = Readonly<{
    * role too; only a superuser sees every Candidate's rows, as a fixture must.
    */
   db: Kysely<Database>
-  /** The owner Candidate (the Operator) migration 0014 created; fixtures name it as `candidate_id`. */
+  /** The owner Candidate (the Operator) migration 0015 created; fixtures name it as `candidate_id`. */
   operatorId: string
-  /** Empties every application table except the identity rows migration 0014 created (the owner Candidate and the marker). */
+  /** Empties every application table except the identity rows migration 0015 created (the owner Candidate and the marker). */
   truncateAll(): Promise<void>
   /** Closes the fixture pool and drops the database. Fails if a connection is still open. */
   stop(): Promise<void>

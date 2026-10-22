@@ -233,7 +233,8 @@ describe("the rendered email (daily-summary.feature)", () => {
 
 describe("migration chain (D-E5-9)", () => {
   it("0013-stack-posts applies after 0011-postings-paging-filter and 0012-job-criteria on an empty database, and rolls back cleanly", async () => {
-    expect(Object.keys(migrations).slice(-3)).toEqual(["0011-postings-paging-filter", "0012-job-criteria", "0013-stack-posts"])
+    const names = Object.keys(migrations)
+    expect(names.slice(names.indexOf("0011-postings-paging-filter"), names.indexOf("0013-stack-posts") + 1)).toEqual(["0011-postings-paging-filter", "0012-job-criteria", "0013-stack-posts"])
     const admin = createDatabase(inject("postgresAdminUrl")) as unknown as Kysely<unknown>
     const name = `ja_sp_mig_${randomUUID().replaceAll("-", "").slice(0, 12)}`
     await sql`create database ${sql.id(name)}`.execute(admin)

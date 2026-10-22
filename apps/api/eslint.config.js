@@ -11,7 +11,7 @@ import { defineConfig, globalIgnores } from "eslint/config"
  *
  * LEGACY_RAW_DATABASE lists the classes still on the raw handle. Each A1 unit 2
  * commit removes its module group from this list; the list must be empty
- * before RLS is enabled (migration 0015).
+ * before RLS is enabled (migration 0016).
  */
 const RAW_DATABASE_ALLOWED = [
   "src/db/**",

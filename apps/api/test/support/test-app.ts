@@ -19,7 +19,7 @@ import type { TestClock } from "./test-clock.js"
 export const TEST_CLIENT_ID = "test-client.apps.googleusercontent.com"
 export const TEST_CLIENT_SECRET = "test-client-secret"
 export const PUBLIC_ORIGIN = "https://dashboard.test"
-/** Google `sub` of "ada.okafor@gmail.com", bound to the Operator row by migration 0014 (test template). */
+/** Google `sub` of "ada.okafor@gmail.com", bound to the Operator row by migration 0015 (test template). */
 export const CANDIDATE_SUB = TEMPLATE_OPERATOR_SUB
 export const CANDIDATE_EMAIL = "ada.okafor@gmail.com"
 export const OTHER_SUB = "100000000000000000999"

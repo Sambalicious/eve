@@ -42,7 +42,7 @@ async function databaseBefore0014(): Promise<string> {
   url.pathname = `/${name}`
   const db = createDatabase(url.toString()) as unknown as Kysely<unknown>
   opened.push({ name, db })
-  const before = Object.fromEntries(Object.entries(migrationsFor({ operatorGoogleSub: undefined })).filter(([n]) => n < "0014"))
+  const before = Object.fromEntries(Object.entries(migrationsFor({ operatorGoogleSub: undefined })).filter(([n]) => n < "0015"))
   const { error } = await new Migrator({ db, provider: { getMigrations: async () => before } }).migrateToLatest()
   if (error) throw error
   return url.toString()
@@ -64,7 +64,7 @@ describe("boot refusal without the multi-candidate marker", () => {
     await expect(boot(migrated.url)).resolves.toBeUndefined()
   })
 
-  it("refuses a database that has not run 0014 and names the step to run", async () => {
+  it("refuses a database that has not run 0015 and names the step to run", async () => {
     const url = await databaseBefore0014()
     await expect(boot(url)).rejects.toThrow(/multi_candidate migration marker is missing; run the migrate step/)
   })

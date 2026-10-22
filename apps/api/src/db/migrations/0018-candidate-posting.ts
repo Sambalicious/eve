@@ -3,7 +3,7 @@ import type { Migration } from "kysely/migration"
 
 /**
  * EPIC-0002 A1 item 6 (architecture r2 "Shared posting split"; r4 step 5).
- * Numbered 0017: 0016 is the owner's Job Preferences.
+ * Numbered 0018: 0017 is the owner's Job Preferences.
  *
  * `job_posting` keeps the shared facts of a posting. What one Candidate decided
  * about it moves to `candidate_posting`, one row per (Candidate, posting):
@@ -19,13 +19,13 @@ import type { Migration } from "kysely/migration"
  *    unchanged.
  * 3. `eligibility_result` and `match_evidence` reference the Candidate's
  *    `candidate_posting` row (r2 "re-key to it"); their primary key is already
- *    `(candidate_id, job_posting_id)` from 0014. Deleting a Candidate's row
+ *    `(candidate_id, job_posting_id)` from 0015. Deleting a Candidate's row
  *    deletes their evaluation with it.
  * 4. `candidate_posting.job_posting_id` is ON DELETE RESTRICT: a shared posting
  *    can only be deleted once no Candidate holds it. Foreign key checks ignore
  *    RLS, so this also covers rows the deleting Candidate cannot see.
  * 5. Indexes from 0011 with a leading `candidate_id`, then forced RLS and
- *    `candidate_posting_candidate`, as 0015 does for every Candidate table.
+ *    `candidate_posting_candidate`, as 0016 does for every Candidate table.
  *    Indexes and RLS come last on purpose: a failure there rolls back the
  *    backfill too (the migration test relies on it).
  *
@@ -58,7 +58,7 @@ export const up: Migration["up"] = async (db: Kysely<unknown>) => {
   if ((postings.rows[0]?.n ?? 0) > 0) {
     const operator = await sql<{ id: string }>`select id from candidate where role = 'operator'`.execute(db)
     const ownerId = operator.rows[0]?.id
-    if (ownerId === undefined) throw new Error("No Operator: migration 0014 must run first")
+    if (ownerId === undefined) throw new Error("No Operator: migration 0015 must run first")
     await run(sql`insert into candidate_posting (candidate_id, job_posting_id, origin, status, skip_reason, skip_detail, evaluation_failure, discovered_at, evaluated_at)
       select ${ownerId}::uuid, id, origin, status, skip_reason, skip_detail, evaluation_failure, discovered_at, evaluated_at from job_posting`)
   }

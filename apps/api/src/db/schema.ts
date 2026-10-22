@@ -55,7 +55,7 @@ export interface AiCallTable {
 export type ResumeUploadStatus = "drafting" | "drafted" | "failed"
 
 export interface ResumeUploadTable {
-  /** EPIC-0002 A1: the owning Candidate (0014), named on every write; RLS keys on it (0015). */
+  /** EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016). */
   candidate_id: string
   id: string
   original_filename: string
@@ -84,7 +84,7 @@ export type StoredSection = {
 }
 
 export interface CareerProfileVersionTable {
-  /** EPIC-0002 A1: the owning Candidate (0014), named on every write; RLS keys on it (0015). */
+  /** EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016). */
   candidate_id: string
   version: number
   status: CareerProfileVersionStatus
@@ -97,7 +97,7 @@ export interface CareerProfileVersionTable {
 }
 
 export interface ApprovedAnswerTable {
-  /** EPIC-0002 A1: the owning Candidate (0014), named on every write; RLS keys on it (0015). */
+  /** EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016). */
   candidate_id: string
   id: string
   answer_group: "standard" | "sensitive" | "custom"
@@ -111,7 +111,7 @@ export interface ApprovedAnswerTable {
 }
 
 export interface GrossSalaryAnswerTable {
-  /** EPIC-0002 A1: the owning Candidate (0014), named on every write; RLS keys on it (0015). */
+  /** EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016). */
   candidate_id: string
   kind: "gross_salary_policy" | "current_salary"
   /** numeric(12,2): pg returns a string. */
@@ -122,7 +122,7 @@ export interface GrossSalaryAnswerTable {
 }
 
 export interface PreferredNetPayTable {
-  /** EPIC-0002 A1: the owning Candidate (0014), named on every write; RLS keys on it (0015). */
+  /** EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016). */
   candidate_id: string
   amount: ColumnType<string, string, string>
   currency: string
@@ -130,7 +130,7 @@ export interface PreferredNetPayTable {
 }
 
 export interface CandidateSettingTable {
-  /** EPIC-0002 A1: the owning Candidate (0014), named on every write; RLS keys on it (0015). */
+  /** EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016). */
   candidate_id: string
   work_authorization: string
   updated_at: Generated<Date>
@@ -159,9 +159,9 @@ export interface EvaluationSettingTable {
   updated_at: Generated<Date>
 }
 
-/** Migration 0012 (EPIC-0004): the Candidate's Job criteria, one row per Candidate (0014). */
+/** Migration 0012 (EPIC-0004): the Candidate's Job criteria, one row per Candidate (0015). */
 export interface JobCriteriaTable {
-  /** EPIC-0002 A1: the owning Candidate (0014), named on every write; RLS keys on it (0015). */
+  /** EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016). */
   candidate_id: string
   min_core_match_percent: number
   frameworks: ColumnType<string[], string[] | undefined, string[]>
@@ -273,14 +273,14 @@ export interface JobPostingTable {
   structured: ColumnType<Record<string, unknown>, string | undefined, string>
   /*
    * EPIC-0002 A1 item 6: status, skip_reason, skip_detail, evaluation_failure
-   * and evaluated_at moved to `candidate_posting` (migration 0017). The columns
+   * and evaluated_at moved to `candidate_posting` (migration 0018). The columns
    * stay in the database, unwritten, for one release; they are left out of this
    * type so no code can read or write them.
    */
   role_family: string | null
   /** When the posting was first stored; each Candidate's own time is `candidate_posting.discovered_at`. */
   discovered_at: Date
-  /** Migration 0017 (r4): the slice 8 pre-filter's skip, a posting fact decided once at first store. */
+  /** Migration 0018 (r4): the slice 8 pre-filter's skip, a posting fact decided once at first store. */
   prefilter_skip: ColumnType<"not_software_role" | null, "not_software_role" | null | undefined, "not_software_role" | null>
   /** Migration 0012: null = no technology data ("not checked"); [] = checked, none found. */
   technologies: ColumnType<StoredTechnology[] | null, string | null | undefined, string | null>
@@ -289,7 +289,7 @@ export interface JobPostingTable {
 }
 
 /**
- * EPIC-0002 A1 item 6 (migration 0017): one Candidate's state for a shared
+ * EPIC-0002 A1 item 6 (migration 0018): one Candidate's state for a shared
  * `job_posting`. RLS keys on `candidate_id`. Before the split these columns
  * lived on `job_posting`, where a second Candidate's write replaced the first's.
  */
@@ -307,7 +307,7 @@ export interface CandidatePostingTable {
 }
 
 export interface EligibilityResultTable {
-  /** EPIC-0002 A1: the owning Candidate (0014), named on every write; RLS keys on it (0015). */
+  /** EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016). */
   candidate_id: string
   job_posting_id: string
   arrangement: "remote" | "relocation" | "onsite"
@@ -324,7 +324,7 @@ export type StoredRule = { rule: string; result: string; quote: string | null }
 export type StoredMatchItem = { group: "core" | "mandatory" | "nice_to_have"; text: string; factId: string | null }
 
 export interface MatchEvidenceTable {
-  /** EPIC-0002 A1: the owning Candidate (0014), named on every write; RLS keys on it (0015). */
+  /** EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016). */
   candidate_id: string
   job_posting_id: string
   career_profile_version: number
@@ -341,7 +341,7 @@ export interface MatchEvidenceTable {
 }
 
 export interface CandidateContactTable {
-  /** EPIC-0002 A1: the owning Candidate (0014), named on every write; RLS keys on it (0015). */
+  /** EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016). */
   candidate_id: string
   full_name: Generated<string>
   lines: ColumnType<string[], string | undefined, string>
@@ -351,7 +351,7 @@ export interface CandidateContactTable {
 export type ApplicationState = "prepared" | "generating" | "documents_ready" | "documents_blocked" | "documents_failed"
 
 export interface ApplicationTable {
-  /** EPIC-0002 A1: the owning Candidate (0014), named on every write; RLS keys on it (0015). */
+  /** EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016). */
   candidate_id: string
   id: string
   job_posting_id: string
@@ -398,12 +398,12 @@ export interface ApplicationTable {
   // Migration 0010 (slice 7, AC 10.3).
   details_deleted_at: Generated<Date | null>
   final_status: Generated<string | null>
-  // Migration 0014: the zone `submitted_local_day` was computed in, stored once.
+  // Migration 0015: the zone `submitted_local_day` was computed in, stored once.
   submitted_local_day_zone: Generated<string | null>
 }
 
 export interface ApplicationFormReadTable {
-  /** EPIC-0002 A1: the owning Candidate (0014), named on every write; RLS keys on it (0015). */
+  /** EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016). */
   candidate_id: string
   application_id: string
   host: string
@@ -447,14 +447,14 @@ export type BlockedReason =
 export type BlockedSubReason = "budget" | "redirect" | "submit_attempt" | "value_mismatch"
 
 export interface SubmissionDayTable {
-  /** EPIC-0002 A1: the owning Candidate (0014), named on every write; RLS keys on it (0015). */
+  /** EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016). */
   candidate_id: string
   /** The Candidate's local date (for the Operator, the WAT date). */
   day: string
 }
 
 export interface ExistingApplicationTable {
-  /** EPIC-0002 A1: the owning Candidate (0014), named on every write; RLS keys on it (0015). */
+  /** EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016). */
   candidate_id: string
   id: string
   company: string
@@ -466,7 +466,7 @@ export interface ExistingApplicationTable {
 }
 
 export interface ActivationStateTable {
-  /** EPIC-0002 A1: the owning Candidate (0014), named on every write; RLS keys on it (0015). */
+  /** EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016). */
   candidate_id: string
   existing_applications_completed_at: Date | null
   gate_passed_at: Date | null
@@ -474,7 +474,7 @@ export interface ActivationStateTable {
 }
 
 export interface SubmissionEventTable {
-  /** EPIC-0002 A1: the owning Candidate (0014), named on every write; RLS keys on it (0015). */
+  /** EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016). */
   candidate_id: string
   id: string
   application_id: string | null
@@ -488,7 +488,7 @@ export type NotificationStatus = "pending" | "sending" | "sent" | "failed" | "sk
 export type NotificationError = "auth_failed" | "send_refused" | "timeout" | "connection_failed" | "interrupted" | "unknown"
 
 export interface NotificationOutboxTable {
-  /** EPIC-0002 A1: the owning Candidate (0014), named on every write; RLS keys on it (0015). */
+  /** EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016). */
   candidate_id: string
   id: string
   application_id: string | null
@@ -546,7 +546,7 @@ export interface SpendEntryTable {
 export type OutcomeType = "confirmation" | "rejection" | "interview_invitation" | "request_for_action"
 
 export interface OutcomeTable {
-  /** EPIC-0002 A1: the owning Candidate (0014), named on every write; RLS keys on it (0015). */
+  /** EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016). */
   candidate_id: string
   id: string
   application_id: string
@@ -564,7 +564,7 @@ export interface NotificationSenderStateTable {
 }
 
 export interface TailoredDocumentTable {
-  /** EPIC-0002 A1: the owning Candidate (0014), named on every write; RLS keys on it (0015). */
+  /** EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016). */
   candidate_id: string
   id: string
   application_id: string
@@ -591,7 +591,7 @@ export interface CandidateTable {
   revoked_at: Date | null
 }
 
-/** EPIC-0002 A1 (0016): current Job Preferences per Candidate. Read by no code until slice B. */
+/** EPIC-0002 A1 (0017): current Job Preferences per Candidate. Read by no code until slice B. */
 export interface JobPreferencesTable {
   candidate_id: string
   version: number
@@ -607,7 +607,7 @@ export interface JobPreferencesVersionTable {
   saved_at: Generated<Date>
 }
 
-/** Shared, immutable AI provider terms versions (0016, from the slice 2 approval). Read by no code until slice C. */
+/** Shared, immutable AI provider terms versions (0017, from the slice 2 approval). Read by no code until slice C. */
 export interface AiTermsRecordTable {
   version: number
   provider: "anthropic"

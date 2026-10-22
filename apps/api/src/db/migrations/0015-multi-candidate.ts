@@ -2,8 +2,9 @@ import { type Kysely, sql } from "kysely"
 import type { Migration } from "kysely/migration"
 
 /**
- * EPIC-0002 A1 (architecture r2, "Migration of the owner"; numbered 0014:
- * 0012 is EPIC-0004 job criteria and 0013 is reserved for EPIC-0003). One Kysely migration, one
+ * EPIC-0002 A1 (architecture r2, "Migration of the owner"; numbered 0015:
+ * 0012 is EPIC-0004 job criteria, 0013 is EPIC-0005 stack posts and 0014 is
+ * reserved for EPIC-0003 access request). One Kysely migration, one
  * transaction: any refusal or failure leaves the database where it was.
  *
  * 1. `candidate` (identity), one Operator at most.
