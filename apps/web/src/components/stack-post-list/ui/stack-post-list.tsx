@@ -41,6 +41,7 @@ function StackPostRow({ post }: { post: StackPost }) {
           href={post.canonicalUrl}
           target="_blank"
           rel="noopener noreferrer"
+          aria-label={`${title} ${c.newTab}`}
           dir="auto"
           className={cn(
             "line-clamp-2 min-w-0 text-sm font-medium [overflow-wrap:anywhere] underline-offset-4 hover:underline",
@@ -49,7 +50,6 @@ function StackPostRow({ post }: { post: StackPost }) {
         >
           {title}
           <ExternalLink aria-hidden="true" className="ml-1 inline size-3.5 align-[-0.125em] text-muted-foreground" />
-          <span className="sr-only"> {c.newTab}</span>
         </a>
         <Badge variant="outline">
           {post.kind === "post" ? <MessageSquare aria-hidden="true" /> : <FileText aria-hidden="true" />}

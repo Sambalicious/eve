@@ -127,11 +127,11 @@ function GroupRow({ group, position, onCopied }: { group: StackSearchGroup; posi
               href={GOOGLE_ALERTS_URL}
               target="_blank"
               rel="noopener noreferrer"
+              aria-label={`${c.alertsOpen} ${c.newTab}`}
               className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-4"
             >
               {c.alertsOpen}
               <ExternalLink aria-hidden="true" className="size-3.5" />
-              <span className="sr-only">{c.newTab}</span>
             </a>
           </p>
           <div className="grid gap-3 lg:grid-cols-2">

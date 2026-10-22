@@ -1,0 +1,521 @@
+import { screen, waitFor, within } from "@testing-library/react"
+import { http, HttpResponse } from "msw"
+import { describe, expect, it } from "vitest"
+import { ALERT_FEED_VERIFICATION_PATH, ALERT_FEEDS_PATH, CSRF_HEADER, type ApiErrorResponse } from "@eve/contracts"
+
+import { apiErrorResponse, FEED_A, FEED_B, server, storedFeed, storedPost, TEST_CSRF_TOKEN, verifiedOn20Oct } from "@/shared/testing"
+import { findToast } from "./career-setup-helpers"
+import { loadedFeeds, loadedPosts, openStackPosts } from "./stack-posts-helpers"
+
+const FORMAT_ERR = "This isn't a Google Alerts feed URL. Those start with https://www.google.com/alerts/feeds/"
+const FULL_URL_DIGITS = "01234567890123456789/9876543210987654321"
+
+/** Today in WAT, as the dialog's default and `max`. */
+const todayWat = () => new Date(Date.now() + 60 * 60 * 1000).toISOString().slice(0, 10)
+const tomorrowWat = () => new Date(Date.now() + 25 * 60 * 60 * 1000).toISOString().slice(0, 10)
+
+async function openDialog(user: ReturnType<typeof openStackPosts>["user"], button: "Record verification" | "Update verification") {
+  const feeds = await loadedFeeds()
+  await user.click(within(feeds).getByRole("button", { name: button }))
+  const dialog = await screen.findByRole("dialog", { name: "Verify Google Alerts feeds" })
+  return {
+    dialog,
+    date: within(dialog).getByLabelText(/Verification date/) as HTMLInputElement,
+    basis: within(dialog).getByLabelText(/Basis for permitted use/) as HTMLTextAreaElement,
+    submit: () => user.click(within(dialog).getByRole("button", { name: "Save verification" })),
+  }
+}
+
+function form(feeds: HTMLElement) {
+  return {
+    url: within(feeds).getByRole("textbox", { name: "Feed URL" }) as HTMLInputElement,
+    label: within(feeds).getByRole("textbox", { name: "Label (optional)" }) as HTMLInputElement,
+    add: () => within(feeds).getByRole("button", { name: /Add feed|Checking feed…/ }),
+  }
+}
+
+async function register(user: ReturnType<typeof openStackPosts>["user"], feeds: HTMLElement, url: string, label = "") {
+  const f = form(feeds)
+  await user.clear(f.url)
+  if (url) await user.type(f.url, url)
+  await user.clear(f.label)
+  if (label) await user.type(f.label, label)
+  await user.click(f.add())
+  return f
+}
+
+describe("Alert feed verification (alert-feed-verification.feature)", () => {
+  it("@ac-3.1 @ac-3.3 unverified: badge, why text, the record action, no registration form; Posts points to verification", async () => {
+    const { user } = openStackPosts()
+    const feeds = await loadedFeeds()
+    expect(within(feeds).getByText("Not verified")).toBeVisible()
+    expect(
+      within(feeds).getByText(
+        "Eve reads no Alert feed until you record that reading them is permitted, the same rule as every Job Source. Search links work without it."
+      )
+    ).toBeVisible()
+    expect(within(feeds).queryByRole("textbox", { name: "Feed URL" })).not.toBeInTheDocument()
+    expect(within(feeds).queryByRole("button", { name: "Add feed" })).not.toBeInTheDocument()
+
+    const posts = await loadedPosts()
+    expect(within(posts).getByText("Posts start after verification")).toBeVisible()
+    expect(within(posts).getByText("Record permitted use under Alert feeds, then add a feed.")).toBeVisible()
+    await user.click(within(posts).getByRole("link", { name: "Go to Alert feeds" }))
+    await waitFor(() => expect(within(feeds).getByRole("heading", { name: "Alert feeds" })).toHaveFocus())
+  })
+
+  it("@ac-3.1 the dialog has a date field (default today WAT, max today) and a basis field", async () => {
+    const { user } = openStackPosts()
+    const { date, basis, dialog } = await openDialog(user, "Record verification")
+    expect(date).toHaveValue(todayWat())
+    expect(date).toHaveAttribute("max", todayWat())
+    expect(basis).toHaveValue("")
+    expect(basis).not.toHaveAttribute("maxlength")
+    expect(within(dialog).getByText("0 of 500")).toBeVisible()
+  })
+
+  it("@ac-3.1 @ac-3.4 @ac-1.2 records a verification: toast, record shown, CSRF sent, basis trimmed", async () => {
+    const { user, stack } = openStackPosts()
+    const { date, basis, submit } = await openDialog(user, "Record verification")
+    await user.clear(date)
+    await user.type(date, "2026-10-20")
+    await user.type(basis, "   Reviewed Google Alerts terms; RSS delivery is offered for this use.   ")
+    await submit()
+
+    expect(await findToast("Verification saved.")).toBeInTheDocument()
+    const feeds = await loadedFeeds()
+    expect(within(feeds).getByText("Verified 20 Oct 2026: Reviewed Google Alerts terms; RSS delivery is offered for this use.")).toBeVisible()
+    expect(within(feeds).getByRole("button", { name: "Update verification" })).toHaveFocus()
+    expect(stack.requestsTo("PUT", ALERT_FEED_VERIFICATION_PATH)[0].body).toEqual({
+      verifiedOn: "2026-10-20",
+      verificationBasis: "Reviewed Google Alerts terms; RSS delivery is offered for this use.",
+    })
+    expect(within(feeds).getByRole("textbox", { name: "Feed URL" })).toBeVisible()
+    expect(within(feeds).getByText("None added yet. Create an alert from a query in Search links.")).toBeVisible()
+  })
+
+  it("@ac-3.4 update pre-fills the stored date and basis; no remove action exists", async () => {
+    const { user, stack } = openStackPosts({ stack: { verification: { ...verifiedOn20Oct, verifiedOn: "2026-10-15" } } })
+    const feeds = await loadedFeeds()
+    expect(within(feeds).getByText("Verified 15 Oct 2026: Reviewed Google Alerts terms.")).toBeVisible()
+    expect(within(feeds).queryByRole("button", { name: /remove verification/i })).not.toBeInTheDocument()
+    const { date, basis, submit } = await openDialog(user, "Update verification")
+    expect(date).toHaveValue("2026-10-15")
+    expect(basis).toHaveValue("Reviewed Google Alerts terms.")
+    await user.clear(date)
+    await user.type(date, "2026-10-20")
+    await user.clear(basis)
+    await user.type(basis, "Re-read Google Alerts terms after their October update.")
+    await submit()
+    expect(await findToast("Verification saved.")).toBeInTheDocument()
+    expect(stack.state.verification).toMatchObject({ verifiedOn: "2026-10-20", verificationBasis: "Re-read Google Alerts terms after their October update." })
+  })
+
+  it.each([
+    ["2026-10-20", "", "basis", "Enter the basis for permitted use."],
+    ["2026-10-20", "   ", "basis", "Enter the basis for permitted use."],
+    ["", "Reviewed Google Alerts terms.", "date", "Enter the verification date."],
+  ])("@ac-3.1 @ac-1.3 date %j and basis %j: the %s field shows %j, linked and announced, nothing sent", async (d, b, fieldName, error) => {
+    const { user, stack } = openStackPosts()
+    const { date, basis, submit, dialog } = await openDialog(user, "Record verification")
+    await user.clear(date)
+    if (d) await user.type(date, d)
+    if (b) await user.type(basis, b)
+    await submit()
+    const field = fieldName === "date" ? date : basis
+    const message = within(dialog).getByText(error)
+    expect(message).toHaveAttribute("role", "alert")
+    expect(field).toHaveAttribute("aria-invalid", "true")
+    expect(field).toHaveAccessibleDescription(expect.stringContaining(error))
+    expect(field).toHaveFocus()
+    expect(stack.requestsTo("PUT", ALERT_FEED_VERIFICATION_PATH)).toEqual([])
+  })
+
+  it("@ac-3.2 @ac-1.3 a date after today in WAT is refused on the date field", async () => {
+    const { user, stack } = openStackPosts()
+    const { date, basis, submit, dialog } = await openDialog(user, "Record verification")
+    await user.clear(date)
+    await user.type(date, tomorrowWat())
+    await user.type(basis, "Reviewed Google Alerts terms.")
+    await submit()
+    expect(within(dialog).getByText("Enter today or an earlier date.")).toBeVisible()
+    expect(date).toHaveAccessibleDescription("Enter today or an earlier date.")
+    expect(stack.requestsTo("PUT", ALERT_FEED_VERIFICATION_PATH)).toEqual([])
+  })
+
+  it("@ac-3.1 basis length is measured after trimming: 500 + spaces is accepted, 501 refused", async () => {
+    const { user, stack } = openStackPosts()
+    const { basis, submit, dialog } = await openDialog(user, "Record verification")
+    await user.click(basis)
+    await user.paste("a".repeat(501))
+    expect(within(dialog).getByText("501 of 500")).toBeVisible()
+    await submit()
+    expect(within(dialog).getByText("Use 500 characters or fewer.")).toBeVisible()
+    expect(stack.requestsTo("PUT", ALERT_FEED_VERIFICATION_PATH)).toEqual([])
+    await user.clear(basis)
+    await user.paste(`     ${"a".repeat(500)}     `)
+    await submit()
+    expect(await findToast("Verification saved.")).toBeInTheDocument()
+  })
+
+  it("@ac-1.2 a server field error on the date shows on the date field and keeps the typed date and basis", async () => {
+    const { user } = openStackPosts()
+    server.use(
+      http.put(ALERT_FEED_VERIFICATION_PATH, () => {
+        const body: ApiErrorResponse = {
+          error: { code: "bad_request", message: "The request is not valid.", fieldErrors: [{ field: "verifiedOn", position: null, problem: "invalid" }] },
+        }
+        return HttpResponse.json(body, { status: 400 })
+      })
+    )
+    const { date, basis, submit, dialog } = await openDialog(user, "Record verification")
+    await user.clear(date)
+    await user.type(date, "2026-10-20")
+    await user.type(basis, "Reviewed Google Alerts terms.")
+    await submit()
+    expect(await within(dialog).findByText("Enter the verification date.")).toBeVisible()
+    expect(date).toHaveAccessibleDescription("Enter the verification date.")
+    expect(date).toHaveValue("2026-10-20")
+    expect(basis).toHaveValue("Reviewed Google Alerts terms.")
+  })
+
+  it.each([
+    ["a 4xx with a message", () => apiErrorResponse("csrf_invalid"), "The request is missing a valid CSRF token."],
+    ["a 500", () => apiErrorResponse("internal_error"), "Couldn't save the verification. Nothing changed. Try again."],
+    ["a network failure", () => HttpResponse.error(), "Couldn't save the verification. Nothing changed. Try again."],
+  ])("@ac-1.2 %s shows an alert in the dialog and keeps the input", async (_, reply, shown) => {
+    const { user } = openStackPosts()
+    server.use(http.put(ALERT_FEED_VERIFICATION_PATH, reply))
+    const { basis, submit, dialog } = await openDialog(user, "Record verification")
+    await user.type(basis, "Reviewed Google Alerts terms.")
+    await submit()
+    const alert = await within(dialog).findByRole("alert")
+    expect(alert).toHaveTextContent(shown)
+    await waitFor(() => expect(alert).toHaveFocus())
+    expect(basis).toHaveValue("Reviewed Google Alerts terms.")
+  })
+})
+
+describe("Alert feeds (alert-feeds.feature)", () => {
+  it("@ac-4.1 @ac-4.4 @ac-1.2 registers a feed with a label: toast, row with mask and last read, form cleared, posts refetched", async () => {
+    const { user, stack } = openStackPosts({ stack: { verification: verifiedOn20Oct, registrationFetch: { storedPosts: 2 } } })
+    const feeds = await loadedFeeds()
+    const f = await register(user, feeds, FEED_A, "React posts")
+
+    expect(await findToast("Alert feed added.")).toBeInTheDocument()
+    const row = await within(feeds).findByRole("listitem", { name: "React posts, feed ending 6 5 4 3 2 1" })
+    expect(row).toHaveTextContent("React posts")
+    expect(row).toHaveTextContent("…654321")
+    expect(row).toHaveTextContent("Last read 21 Oct 2026, 14:00 WAT")
+    expect(within(row).queryByText("Failing")).not.toBeInTheDocument()
+    expect(within(feeds).getByText("1 of 10")).toBeVisible()
+    expect(f.url).toHaveValue("")
+    expect(f.label).toHaveValue("")
+    expect(f.url).toHaveFocus()
+    expect(stack.requestsTo("POST", ALERT_FEEDS_PATH)).toHaveLength(1)
+    const posts = await loadedPosts()
+    expect(await within(posts).findByRole("listitem", { name: /^Registration post 1/ })).toBeVisible()
+    expect(within(posts).getAllByText("from React posts")).toHaveLength(2)
+  })
+
+  it("@ac-7.4 after registration the full URL is gone from the page, storage and a reload", async () => {
+    const { user, unmount } = openStackPosts({ stack: { verification: verifiedOn20Oct } })
+    const feeds = await loadedFeeds()
+    await register(user, feeds, FEED_A, "React posts")
+    await within(feeds).findByRole("listitem", { name: /^React posts/ })
+    await waitFor(() => expect(document.documentElement.outerHTML).not.toContain(FULL_URL_DIGITS))
+    expect(document.documentElement.outerHTML).not.toContain("/alerts/feeds/0")
+    expect(JSON.stringify({ ...localStorage })).not.toContain(FULL_URL_DIGITS)
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain(FULL_URL_DIGITS)
+    expect(document.title).toBe("Stack posts · Eve")
+    unmount()
+  })
+
+  it("@ac-4.1 a feed with no label (or a blank label) shows as Alert feed with its last 6 digits", async () => {
+    const { user, stack } = openStackPosts({ stack: { verification: verifiedOn20Oct } })
+    const feeds = await loadedFeeds()
+    await register(user, feeds, FEED_A, "    ")
+    expect(await within(feeds).findByRole("listitem", { name: "Alert feed, feed ending 6 5 4 3 2 1" })).toHaveTextContent("Alert feed…654321")
+    expect(stack.requestsTo("POST", ALERT_FEEDS_PATH)[0].body).toEqual({ url: FEED_A, label: null })
+  })
+
+  it("@ac-4.2 spaces around the URL are trimmed before sending", async () => {
+    const { user, stack } = openStackPosts({ stack: { verification: verifiedOn20Oct } })
+    const feeds = await loadedFeeds()
+    await register(user, feeds, `   ${FEED_A}  `, "React posts")
+    await findToast("Alert feed added.")
+    expect(stack.requestsTo("POST", ALERT_FEEDS_PATH)[0].body).toEqual({ url: FEED_A, label: "React posts" })
+  })
+
+  it.each([
+    "http://www.google.com/alerts/feeds/01234567890123456789/9876543210987654321",
+    "https://www.google.co.uk/alerts/feeds/01234567890123456789/9876543210987654321",
+    "https://WWW.GOOGLE.COM/alerts/feeds/01234567890123456789/9876543210987654321",
+    `${FEED_A}/`,
+    `${FEED_A}?hl=en`,
+    `${FEED_A}#top`,
+    "https://user:pw@www.google.com/alerts/feeds/01234567890123456789/9876543210987654321",
+    "https://www.google.com:443/alerts/feeds/01234567890123456789/9876543210987654321",
+    "https://www.google.com/alerts/feeds/01234567890123456789",
+    "https://www.google.com/alerts/feeds/0123456789abcdef/9876543210987654321",
+    "https://www.google.com/search?q=react",
+    "https://www.linkedin.com/feed/",
+    "www.google.com/alerts/feeds/01234567890123456789/9876543210987654321",
+    "",
+  ])("@ac-4.2 @ac-1.3 %j is refused on the URL field before any request", async (url) => {
+    const { user, stack } = openStackPosts({ stack: { verification: verifiedOn20Oct } })
+    const feeds = await loadedFeeds()
+    const f = await register(user, feeds, url, "React posts")
+    expect(within(feeds).getByText(FORMAT_ERR)).toHaveAttribute("role", "alert")
+    expect(f.url).toHaveAttribute("aria-invalid", "true")
+    expect(f.url).toHaveAccessibleDescription(expect.stringContaining(FORMAT_ERR))
+    expect(f.url).toHaveFocus()
+    expect(stack.requestsTo("POST", ALERT_FEEDS_PATH)).toEqual([])
+  })
+
+  it("@ac-4.1 @ac-1.3 a 61-character label is refused on the label field; 60 + padding is accepted", async () => {
+    const { user, stack } = openStackPosts({ stack: { verification: verifiedOn20Oct } })
+    const feeds = await loadedFeeds()
+    const f = await register(user, feeds, FEED_A, "a".repeat(61))
+    expect(within(feeds).getByText("Use 60 characters or fewer.")).toBeVisible()
+    expect(f.label).toHaveAccessibleDescription(expect.stringContaining("Use 60 characters or fewer."))
+    expect(f.label).toHaveFocus()
+    expect(stack.requestsTo("POST", ALERT_FEEDS_PATH)).toEqual([])
+    // Errors re-check on change once shown.
+    await user.clear(f.label)
+    await user.type(f.label, `    ${"a".repeat(60)}    `)
+    expect(within(feeds).queryByText("Use 60 characters or fewer.")).not.toBeInTheDocument()
+    await user.click(f.add())
+    expect(await findToast("Alert feed added.")).toBeInTheDocument()
+  })
+
+  it("@ac-4.3 @ac-1.2 a duplicate is refused with the API's error and keeps the typed URL and label", async () => {
+    const { user } = openStackPosts({ stack: { verification: verifiedOn20Oct, feeds: [storedFeed({ url: FEED_A, label: "React posts" })] } })
+    const feeds = await loadedFeeds()
+    const f = await register(user, feeds, FEED_A, "React posts")
+    expect(await within(feeds).findByText("This feed is already registered.")).toBeVisible()
+    expect(f.url).toHaveValue(FEED_A)
+    expect(f.label).toHaveValue("React posts")
+    expect(within(feeds).getAllByRole("listitem")).toHaveLength(1)
+  })
+
+  it("@ac-4.3 the 10th feed is accepted; an 11th is refused before any request, with the form still enabled", async () => {
+    const nine = Array.from({ length: 9 }, (_, i) => storedFeed({ url: `https://www.google.com/alerts/feeds/1/${i}`, label: `Feed ${i}` }))
+    const { user, stack } = openStackPosts({ stack: { verification: verifiedOn20Oct, feeds: nine } })
+    const feeds = await loadedFeeds()
+    await register(user, feeds, FEED_A, "Tenth")
+    await findToast("Alert feed added.")
+    expect(await within(feeds).findByText("10 of 10")).toBeVisible()
+
+    const f = await register(user, feeds, FEED_B, "Eleventh")
+    expect(f.add()).toBeEnabled()
+    expect(within(feeds).getByText("The limit is 10 Alert feeds. Remove one to add another.")).toBeVisible()
+    expect(stack.requestsTo("POST", ALERT_FEEDS_PATH)).toHaveLength(1)
+  })
+
+  it.each([
+    ["not_reachable", "Not reachable. Eve couldn't connect to Google. Nothing was saved. Try again shortly."],
+    ["unexpected_response", "Unexpected response. Google didn't send the feed. Nothing was saved. Check the alert's RSS link."],
+    ["redirected", "Redirected (not followed). Google pointed Eve elsewhere. Nothing was saved. Copy the RSS link again from Google Alerts."],
+    ["not_a_feed", "Not a feed. Google sent back a page, not a feed. Nothing was saved. Check the RSS link."],
+    ["too_large", "Too large. The feed is over Eve's size limit. Nothing was saved."],
+    ["timed_out", "Timed out. Google didn't answer in time. Nothing was saved. Try again."],
+  ] as const)("@ac-4.4 a registration fetch refused with %s shows its line on the URL field and keeps the input", async (code, line) => {
+    const { user, stack } = openStackPosts({ stack: { verification: verifiedOn20Oct, registrationFetch: code } })
+    const feeds = await loadedFeeds()
+    const f = await register(user, feeds, FEED_A, "React posts")
+    expect(await within(feeds).findByText(line)).toBeVisible()
+    await waitFor(() => expect(f.url).toHaveFocus())
+    expect(f.url).toHaveAttribute("aria-invalid", "true")
+    expect(f.url).toHaveValue(FEED_A)
+    expect(f.label).toHaveValue("React posts")
+    expect(stack.state.feeds).toEqual([])
+    expect(within(feeds).getByText("None added yet. Create an alert from a query in Search links.")).toBeVisible()
+  })
+
+  it("@ac-3.3 a not-verified refusal (409) shows the API message verbatim above Add", async () => {
+    const { user } = openStackPosts({ stack: { verification: verifiedOn20Oct } })
+    server.use(http.post(ALERT_FEEDS_PATH, () => apiErrorResponse("alert_feeds_not_verified")))
+    const feeds = await loadedFeeds()
+    await register(user, feeds, FEED_A, "React posts")
+    const alert = await within(feeds).findByRole("alert")
+    expect(alert).toHaveTextContent("Record the permitted-use verification for Google Alerts feeds before registering a feed.")
+    await waitFor(() => expect(alert).toHaveFocus())
+  })
+
+  it.each([
+    ["a 500", () => apiErrorResponse("internal_error")],
+    ["a network failure", () => HttpResponse.error()],
+  ])("@ac-1.2 %s on registration shows C-SP-FEED-ERR-NET and keeps the input", async (_, reply) => {
+    const { user } = openStackPosts({ stack: { verification: verifiedOn20Oct } })
+    server.use(http.post(ALERT_FEEDS_PATH, reply))
+    const feeds = await loadedFeeds()
+    const f = await register(user, feeds, FEED_A, "React posts")
+    expect(await within(feeds).findByRole("alert")).toHaveTextContent("Couldn't add the Alert feed. Nothing was saved. Try again.")
+    expect(f.url).toHaveValue(FEED_A)
+  })
+
+  it("@ac-4.4 double-submitting sends one registration (button busy while checking)", async () => {
+    const { user, stack } = openStackPosts({ stack: { verification: verifiedOn20Oct } })
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const real = stack.handlers.find((h) => h.info.method === "POST")!
+    server.use(
+      http.post(ALERT_FEEDS_PATH, async (info) => {
+        await gate
+        return (await real.run({ request: info.request, requestId: info.requestId }))?.response
+      })
+    )
+    const feeds = await loadedFeeds()
+    const f = form(feeds)
+    await user.type(f.url, FEED_A)
+    await user.click(f.add())
+    expect(await within(feeds).findByRole("button", { name: "Checking feed…" })).toHaveAttribute("aria-busy", "true")
+    expect(f.url).toHaveAttribute("readonly")
+    await user.click(f.add())
+    release()
+    await findToast("Alert feed added.")
+    expect(stack.requestsTo("POST", ALERT_FEEDS_PATH)).toHaveLength(1)
+  })
+
+  it("@ac-4.6 each feed shows label, mask and last read; a failing feed shows the badge, reason and time", async () => {
+    openStackPosts({
+      stack: {
+        verification: verifiedOn20Oct,
+        feeds: [
+          storedFeed({ url: FEED_A, label: "React posts", lastReadAt: "2026-10-21T13:00:00.000Z" }),
+          storedFeed({
+            url: FEED_B,
+            label: null,
+            lastReadAt: "2026-10-21T07:00:00.000Z",
+            failure: { reason: "redirected", at: "2026-10-21T13:00:00.000Z" },
+          }),
+        ],
+      },
+    })
+    const feeds = await loadedFeeds()
+    const healthy = within(feeds).getByRole("listitem", { name: "React posts, feed ending 6 5 4 3 2 1" })
+    expect(healthy).toHaveTextContent("Last read 21 Oct 2026, 14:00 WAT")
+    expect(within(healthy).queryByText("Failing")).not.toBeInTheDocument()
+    const failing = within(feeds).getByRole("listitem", { name: "Alert feed, feed ending 2 2 2 3 3 3" })
+    expect(within(failing).getByText("Failing")).toBeVisible()
+    expect(failing).toHaveTextContent("Redirected (not followed) · 21 Oct 2026, 14:00 WAT")
+    expect(failing).toHaveTextContent("Last read 21 Oct 2026, 08:00 WAT")
+    expect(within(feeds).getByText("2 of 10")).toBeVisible()
+    expect(within(feeds).getByText("Saved URLs stay hidden. To change one, remove the feed and add the new URL.")).toBeVisible()
+  })
+
+  it.each([
+    ["not_reachable", "Not reachable"],
+    ["unexpected_response", "Unexpected response"],
+    ["not_a_feed", "Not a feed"],
+    ["too_large", "Too large"],
+    ["timed_out", "Timed out"],
+  ] as const)("@ac-4.6 a feed failing with %s shows %s", async (reason, phrase) => {
+    openStackPosts({
+      stack: { verification: verifiedOn20Oct, feeds: [storedFeed({ failure: { reason, at: "2026-10-21T13:00:00.000Z" } })] },
+    })
+    const row = within(await loadedFeeds()).getByRole("listitem", { name: /^React posts/ })
+    expect(row).toHaveTextContent(`${phrase} · 21 Oct 2026, 14:00 WAT`)
+  })
+
+  it("@ac-7.4 rows offer no edit, reveal or copy-URL action and the page holds no full URL", async () => {
+    openStackPosts({ stack: { verification: verifiedOn20Oct, feeds: [storedFeed({ url: FEED_A, label: "React posts" })] } })
+    const row = within(await loadedFeeds()).getByRole("listitem", { name: /^React posts/ })
+    expect(within(row).getAllByRole("button").map((b) => b.textContent)).toEqual(["Remove"])
+    expect(document.body.innerHTML).not.toContain(FULL_URL_DIGITS)
+  })
+
+  it("@ac-4.8 @ac-1.2 removing a feed: confirm names the feed, toast, row gone, posts show Removed feed, focus moves on", async () => {
+    const a = storedFeed({ url: FEED_A, label: "React posts" })
+    const b = storedFeed({ url: FEED_B, label: "TS posts" })
+    const { user, stack } = openStackPosts({
+      stack: { verification: verifiedOn20Oct, feeds: [a, b], posts: [storedPost({ feedId: a.id, title: "Hooks in practice" })] },
+    })
+    const feeds = await loadedFeeds()
+    const posts = await loadedPosts()
+    expect(within(posts).getByText("from React posts")).toBeVisible()
+    await user.click(within(feeds).getByRole("button", { name: "Remove React posts, feed ending 6 5 4 3 2 1" }))
+    const dialog = await screen.findByRole("alertdialog", { name: "Remove this Alert feed?" })
+    expect(dialog).toHaveTextContent(
+      "Eve stops reading React posts …654321 now. Its posts stay until they age out. Adding it back needs its RSS link from Google Alerts, because Eve can't show the URL again."
+    )
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus())
+    await user.click(within(dialog).getByRole("button", { name: "Remove feed" }))
+
+    expect(await findToast("Alert feed removed.")).toBeInTheDocument()
+    await waitFor(() => expect(within(feeds).queryByRole("listitem", { name: /^React posts/ })).not.toBeInTheDocument())
+    await waitFor(() => expect(within(feeds).getByRole("button", { name: /^Remove TS posts/ })).toHaveFocus())
+    expect(await within(posts).findByText("Removed feed")).toBeVisible()
+    expect(stack.requestsTo("DELETE", ALERT_FEEDS_PATH)).toEqual([{ method: "DELETE", path: `${ALERT_FEEDS_PATH}/${a.id}`, body: null }])
+    expect(within(feeds).getByText("1 of 10")).toBeVisible()
+  })
+
+  it("@ac-4.8 removing the last feed moves focus to the URL input and shows the no-feeds line", async () => {
+    const { user } = openStackPosts({ stack: { verification: verifiedOn20Oct, feeds: [storedFeed()] } })
+    const feeds = await loadedFeeds()
+    await user.click(within(feeds).getByRole("button", { name: /^Remove React posts/ }))
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove feed" }))
+    await findToast("Alert feed removed.")
+    await waitFor(() => expect(within(feeds).getByRole("textbox", { name: "Feed URL" })).toHaveFocus())
+    expect(within(feeds).getByText("None added yet. Create an alert from a query in Search links.")).toBeVisible()
+  })
+
+  it.each([
+    ["a 4xx with a message", () => HttpResponse.json({ error: { code: "bad_request", message: "Stub removal refusal." } }, { status: 400 }), "Stub removal refusal."],
+    ["a 500", () => HttpResponse.json({ error: { code: "internal_error", message: "Internal error" } }, { status: 500 }), "Couldn't remove the Alert feed. Eve still reads it. Try again."],
+    ["a network failure", () => HttpResponse.error(), "Couldn't remove the Alert feed. Eve still reads it. Try again."],
+  ])("@ac-1.2 a failed removal (%s) shows the alert in the dialog and keeps the feed listed", async (_, reply, shown) => {
+    const { user } = openStackPosts({ stack: { verification: verifiedOn20Oct, feeds: [storedFeed()] } })
+    server.use(http.delete(`${ALERT_FEEDS_PATH}/:id`, reply))
+    const feeds = await loadedFeeds()
+    await user.click(within(feeds).getByRole("button", { name: /^Remove React posts/ }))
+    const dialog = await screen.findByRole("alertdialog", { name: "Remove this Alert feed?" })
+    await user.click(within(dialog).getByRole("button", { name: "Remove feed" }))
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(shown)
+    expect(screen.getByRole("alertdialog")).toBeVisible()
+    expect(within(feeds).getByRole("listitem", { name: /^React posts/, hidden: true })).toBeInTheDocument()
+  })
+
+  it("@ac-7.4 @ac-4.8 changes a URL by remove and re-add with the same label", async () => {
+    const { user } = openStackPosts({ stack: { verification: verifiedOn20Oct, feeds: [storedFeed({ url: FEED_A, label: "React posts" })] } })
+    const feeds = await loadedFeeds()
+    await user.click(within(feeds).getByRole("button", { name: /^Remove React posts/ }))
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove feed" }))
+    await findToast("Alert feed removed.")
+    await register(user, feeds, FEED_B, "React posts")
+    expect(await within(feeds).findByRole("listitem", { name: "React posts, feed ending 2 2 2 3 3 3" })).toHaveTextContent("…222333")
+  })
+
+  it("@ac-6.6 global pause: the note shows and registration still works", async () => {
+    const { user } = openStackPosts({ globalPaused: true, stack: { verification: verifiedOn20Oct } })
+    const feeds = await loadedFeeds()
+    expect(
+      await within(feeds).findByText(
+        "Scheduled reads are paused. You can still add feeds. Reads restart at the next scheduled time after you resume automation."
+      )
+    ).toBeVisible()
+    await register(user, feeds, FEED_A, "React posts")
+    expect(await findToast("Alert feed added.")).toBeInTheDocument()
+  })
+
+  it("no pause note without the global pause; the description names the read times", async () => {
+    openStackPosts({ stack: { verification: verifiedOn20Oct } })
+    const feeds = await loadedFeeds()
+    expect(within(feeds).queryByText(/Scheduled reads are paused/)).not.toBeInTheDocument()
+    expect(within(feeds).getByText("Eve reads your Google Alerts feeds at 02:00, 08:00, 14:00 and 20:00 WAT. It never opens LinkedIn.")).toBeVisible()
+  })
+
+  it("@ac-1.2 writes carry the session's CSRF token", async () => {
+    const seen: (string | null)[] = []
+    const { user } = openStackPosts({ stack: { verification: verifiedOn20Oct } })
+    server.events.on("request:start", ({ request }) => {
+      if (request.method !== "GET") seen.push(request.headers.get(CSRF_HEADER))
+    })
+    const feeds = await loadedFeeds()
+    await register(user, feeds, FEED_A, "React posts")
+    await findToast("Alert feed added.")
+    server.events.removeAllListeners("request:start")
+    expect(seen).toEqual([TEST_CSRF_TOKEN])
+  })
+})
