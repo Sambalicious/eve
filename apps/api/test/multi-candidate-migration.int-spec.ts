@@ -137,6 +137,14 @@ async function seed(db: Db, gatePassed: boolean): Promise<void> {
   await q(sql`insert into existing_application (id, company, role_title, application_url, requisition_id, applied_on, created_at) values
     (${randomUUID()}, 'Acme', 'FE', 'https://boards.greenhouse.io/acme/jobs/99', null, '2026-09-01', ${t0}),
     (${randomUUID()}, 'Acme', 'FE', 'https://boards.greenhouse.io/acme/jobs/99', 'R-99', '2026-09-02', ${t0})`)
+  // EPIC-0005 (0013): the owner's verification, a feed, a post from it and a read run.
+  const feed = randomUUID()
+  await q(sql`insert into alert_feed_verification (verified_on, verification_basis, updated_at) values ('2026-10-19', 'Reviewed terms.', ${t0})`)
+  await q(sql`insert into alert_feed (id, url, label, created_at, last_read_at, last_failure_reason, last_failed_at)
+    values (${feed}, 'https://www.google.com/alerts/feeds/01234567890123456789/9876543210987654321', 'React', ${t0}, ${t0}, 'redirected', ${t0})`)
+  await q(sql`insert into stack_post (id, canonical_url, kind, title, snippet, published_at, matched_technologies, source_feed_id, first_seen_at)
+    values (${randomUUID()}, 'https://www.linkedin.com/posts/ada_react-1', 'post', 'Hooks', 'Snippet', ${t0}, '{React}', ${feed}, ${t0})`)
+  await q(sql`insert into stack_post_run (id, started_at, finished_at, outcome, feeds_read, posts_stored) values (${randomUUID()}, ${t0}, ${t0}, 'completed', 1, 1)`)
   await q(sql`insert into dashboard_session (id_hash, csrf_token, google_sub, last_active_at) values ('h-owner', 'c', ${OWNER_SUB}, ${t0}), ('h-stranger', 'c', 'someone-else', ${t0})`)
 }
 
@@ -273,7 +281,7 @@ describe("migration 0015 preflight and rollback (AC 1, R2-6)", () => {
     for (const table of COMPARED) before.set(table, await snapshot(db, table, false))
     const { error } = await migrate(db)
     expect(String((error as Error | undefined)?.message ?? "")).toMatch(message)
-    expect((await appliedNames(db)).at(-1)).toBe("0012-job-criteria")
+    expect((await appliedNames(db)).at(-1)).toBe("0013-stack-posts")
     for (const table of COMPARED) expect(await snapshot(db, table, false)).toEqual(before.get(table))
     const candidate = await sql<{ t: string | null }>`select to_regclass('public.candidate')::text as t`.execute(db)
     expect(candidate.rows[0]?.t).toBeNull()
@@ -291,7 +299,7 @@ describe("migration 0015 preflight and rollback (AC 1, R2-6)", () => {
     await seed(db, true)
     const { error } = await migrate(db, null)
     expect(String((error as Error | undefined)?.message ?? "")).toMatch(/CANDIDATE_GOOGLE_SUB/)
-    expect((await appliedNames(db)).at(-1)).toBe("0012-job-criteria")
+    expect((await appliedNames(db)).at(-1)).toBe("0013-stack-posts")
   })
 
   it("rolls everything back when the last step fails", async () => {
@@ -303,7 +311,7 @@ describe("migration 0015 preflight and rollback (AC 1, R2-6)", () => {
     await sql`create table migration_marker (name text primary key)`.execute(db)
     const { error } = await migrate(db)
     expect(error).toBeDefined()
-    expect((await appliedNames(db)).at(-1)).toBe("0012-job-criteria")
+    expect((await appliedNames(db)).at(-1)).toBe("0013-stack-posts")
     for (const table of COMPARED) expect(await snapshot(db, table, false)).toEqual(before.get(table))
     const columns = await sql<{ n: number }>`select count(*)::int as n from information_schema.columns where table_schema = 'public' and column_name = 'candidate_id'`.execute(db)
     expect(columns.rows[0]?.n).toBe(0)
@@ -374,7 +382,7 @@ describe("migration 0016 rollback, alone and together with 0015", () => {
 
     const { error } = await migrate(db)
     expect(error).toBeDefined()
-    expect((await appliedNames(db)).at(-1)).toBe("0012-job-criteria")
+    expect((await appliedNames(db)).at(-1)).toBe("0013-stack-posts")
     const candidate = await sql<{ present: boolean }>`select to_regclass('public.candidate') is not null as present`.execute(db)
     expect(candidate.rows[0]?.present).toBe(false)
     const columns = await sql<{ n: number }>`select count(*)::int as n from information_schema.columns where table_schema = 'public' and column_name = 'candidate_id'`.execute(db)

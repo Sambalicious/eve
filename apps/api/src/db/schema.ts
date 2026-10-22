@@ -170,9 +170,10 @@ export interface JobCriteriaTable {
   updated_at: Generated<Date>
 }
 
-/** Migration 0013 (EPIC-0005): the Alert feed permitted-use verification, one row or none. */
+/** Migration 0013 (EPIC-0005): the Alert feed permitted-use verification, one row or none per Candidate (0015). */
 export interface AlertFeedVerificationTable {
-  singleton: Generated<boolean>
+  /** EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016). */
+  candidate_id: string
   /** `date`, read as text. */
   verified_on: ColumnType<string, string, string>
   verification_basis: string
@@ -183,6 +184,8 @@ export type AlertFeedFailureCode = "not_reachable" | "unexpected_response" | "re
 
 /** Migration 0013: a registered Google Alerts feed. `url` is never returned after registration (D-E5-5). */
 export interface AlertFeedTable {
+  /** EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016). */
+  candidate_id: string
   id: string
   url: string
   label: string | null
@@ -194,6 +197,8 @@ export interface AlertFeedTable {
 
 /** Migration 0013: one stored LinkedIn post or article (AC 5.4). */
 export interface StackPostTable {
+  /** EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016). */
+  candidate_id: string
   id: string
   canonical_url: string
   kind: "post" | "article"
@@ -207,6 +212,8 @@ export interface StackPostTable {
 
 /** Migration 0013: one scheduled read run (AC 6.6). */
 export interface StackPostRunTable {
+  /** EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016). */
+  candidate_id: string
   id: string
   started_at: Date
   finished_at: Date | null

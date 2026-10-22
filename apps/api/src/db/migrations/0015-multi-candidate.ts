@@ -30,6 +30,15 @@ export type MultiCandidateContext = Readonly<{ operatorGoogleSub: string | undef
  * lists: Candidate data (EPIC-0004 architecture "the Candidate's criteria are
  * Candidate data"; EPIC-0002 r2 "job_preferences" is Candidate data), until
  * slice B folds it into Job Preferences.
+ *
+ * The four EPIC-0005 Stack posts tables (0013) are Candidate data too: a
+ * Candidate's registered Alert feeds (their private Google Alerts URLs), the
+ * posts read from them and matched against their Job criteria, their
+ * permitted-use verification and their read runs (EPIC-0005 architecture
+ * "Scaling": `candidate_id` on all four, a per-Candidate verification and
+ * per-Candidate retention). OPEN[architect]: architecture r2 predates EPIC-0005;
+ * whether the verification should instead be one shared Operator record (like
+ * `remote_board.verified_on`) and the run log shared is for the Architect.
  */
 export const CANDIDATE_TABLES: readonly string[] = [
   "resume_upload",
@@ -51,6 +60,10 @@ export const CANDIDATE_TABLES: readonly string[] = [
   "notification_outbox",
   "outcome",
   "job_criteria",
+  "alert_feed_verification",
+  "alert_feed",
+  "stack_post",
+  "stack_post_run",
 ]
 
 /** Tables whose one row is created by an earlier migration as a default, not by the Candidate. */
@@ -160,7 +173,7 @@ async function rekey(db: Kysely<unknown>): Promise<void> {
   const run = (statement: ReturnType<typeof sql>) => statement.execute(db)
 
   // Singletons become one row per Candidate.
-  for (const table of ["activation_state", "preferred_net_pay", "candidate_contact", "candidate_setting", "job_criteria"]) {
+  for (const table of ["activation_state", "preferred_net_pay", "candidate_contact", "candidate_setting", "job_criteria", "alert_feed_verification"]) {
     await run(sql`alter table ${sql.table(table)} drop constraint ${sql.id(`${table}_pkey`)}`)
     await run(sql`alter table ${sql.table(table)} drop column singleton`)
     await run(sql`alter table ${sql.table(table)} add primary key (candidate_id)`)
@@ -198,6 +211,20 @@ async function rekey(db: Kysely<unknown>): Promise<void> {
   await run(sql`alter table submission_day drop constraint submission_day_pkey`)
   await run(sql`alter table submission_day rename column wat_day to day`)
   await run(sql`alter table submission_day add primary key (candidate_id, day)`)
+
+  // EPIC-0005: feed URLs and post URLs are unique per Candidate; list and retention indexes lead with the Candidate.
+  await run(sql`alter table alert_feed drop constraint alert_feed_url_key`)
+  await run(sql`create unique index alert_feed_candidate_url_idx on alert_feed (candidate_id, url)`)
+  await run(sql`drop index alert_feed_created_idx`)
+  await run(sql`create index alert_feed_created_idx on alert_feed (candidate_id, created_at, id)`)
+  await run(sql`alter table stack_post drop constraint stack_post_canonical_url_key`)
+  await run(sql`create unique index stack_post_candidate_url_idx on stack_post (candidate_id, canonical_url)`)
+  await run(sql`drop index stack_post_list_idx`)
+  await run(sql`create index stack_post_list_idx on stack_post (candidate_id, (coalesce(published_at, first_seen_at)) desc, first_seen_at desc, id desc)`)
+  await run(sql`drop index stack_post_first_seen_idx`)
+  await run(sql`create index stack_post_first_seen_idx on stack_post (candidate_id, first_seen_at)`)
+  await run(sql`drop index stack_post_run_started_idx`)
+  await run(sql`create index stack_post_run_started_idx on stack_post_run (candidate_id, started_at)`)
 
   await run(sql`drop index notification_outbox_due`)
   await run(sql`drop index notification_outbox_last_failed`)

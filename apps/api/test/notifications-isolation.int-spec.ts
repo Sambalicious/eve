@@ -7,6 +7,7 @@ import { TenantDatabase } from "../src/db/tenant-database.js"
 import type { RenderedEmail } from "../src/notification/email-content.js"
 import { NotificationRepository } from "../src/notification/notification.repository.js"
 import { NotificationSender } from "../src/notification/notification-sender.js"
+import { StackPostsSummaryReader } from "../src/stack-posts/stack-posts-summary.js"
 import { NotificationStatusService } from "../src/notification/notification-status.service.js"
 import { Browser } from "./support/browser.js"
 import { FakeGoogle } from "./support/fake-google.js"
@@ -37,7 +38,7 @@ const sent: RenderedEmail[] = []
 function recordingSender(): NotificationSender {
   const mailer = { send: async (email: RenderedEmail) => void sent.push(email) }
   const config = { user: "sender@example.test", to: "owner@example.test", dashboardOrigin: PUBLIC_ORIGIN } as never
-  return new NotificationSender(app.get(NotificationRepository), mailer, config, clock, { recordEmail: async () => undefined } as never)
+  return new NotificationSender(app.get(NotificationRepository), mailer, config, clock, { recordEmail: async () => undefined } as never, new StackPostsSummaryReader(app.get(TenantDatabase)))
 }
 
 beforeAll(async () => {

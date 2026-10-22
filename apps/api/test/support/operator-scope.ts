@@ -9,7 +9,11 @@ import { TenantDatabase } from "../../src/db/tenant-database.js"
  * runs inside `TenantDatabase.asOperator`.
  */
 export function asOperator<T extends object>(context: INestApplicationContext, target: T): T {
-  const tenant = context.get(TenantDatabase)
+  return asOperatorWith(context.get(TenantDatabase), target)
+}
+
+/** As `asOperator`, for a test that builds its own `TenantDatabase` (no Nest context). */
+export function asOperatorWith<T extends object>(tenant: TenantDatabase, target: T): T {
   return new Proxy(target, {
     get(object, property, receiver) {
       const value = Reflect.get(object, property, receiver) as unknown

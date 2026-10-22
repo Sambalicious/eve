@@ -26,6 +26,8 @@ import { RETENTION_MAX_POSTS, StackPostsRepository } from "../src/stack-posts/st
 import { STACK_POSTS_READ_CRON, STACK_POSTS_READ_QUEUE, StackPostsJobs } from "../src/worker/stack-posts-jobs.js"
 import { WorkerHeartbeat } from "../src/worker/worker-heartbeat.js"
 import { WorkerModule } from "../src/worker/worker.module.js"
+import { TenantDatabase } from "../src/db/tenant-database.js"
+import { asOperatorWith } from "./support/operator-scope.js"
 import { FEED_A, FEED_A_DIGITS, FEED_B, atomFeed, atomFeedOfBytes, fixture, googleRedirect } from "./support/alert-feed-fixtures.js"
 import { Browser } from "./support/browser.js"
 import { OutboundRecorder } from "./support/fake-anthropic.js"
@@ -84,7 +86,8 @@ beforeAll(async () => {
   app = await createTestApp({ databaseUrl: database.url, clock, alertFeedHttp: http })
   browser = new Browser(app, google)
   candidate = await signInCandidate(browser)
-  reader = new StackPostsReader(new StackPostsRepository(runtime), http, clock)
+  const tenant = new TenantDatabase(runtime)
+  reader = asOperatorWith(tenant, new StackPostsReader(new StackPostsRepository(tenant), http, clock))
 })
 
 beforeEach(async () => {
@@ -134,6 +137,7 @@ async function seedPosts(count: number, options: { firstSeen?: (i: number) => Da
     snippet: `Snippet ${i}`,
     published_at: options.published ? options.published(i) : null,
     matched_technologies: ["React"],
+    candidate_id: database.operatorId,
     source_feed_id: options.feedId ?? null,
     first_seen_at: options.firstSeen ? options.firstSeen(i) : new Date(Date.UTC(2026, 9, 1) + i * 60_000),
   }))
@@ -432,7 +436,7 @@ describe("scheduled read (StackPostsReader against Postgres)", () => {
   })
 
   it("skips without a verification and requests nothing", async () => {
-    await database.db.insertInto("alert_feed").values({ id: randomUUID(), url: FEED_A, label: null, created_at: clock.now(), last_read_at: null, last_failure_reason: null, last_failed_at: null }).execute()
+    await database.db.insertInto("alert_feed").values({ candidate_id: database.operatorId, id: randomUUID(), url: FEED_A, label: null, created_at: clock.now(), last_read_at: null, last_failure_reason: null, last_failed_at: null }).execute()
     feeds.on(FEED_A, { kind: "body", body: validFeed() })
     expect((await reader.runRead()).outcome).toBe("skipped_unverified")
     expect(feeds.requests).toEqual([])
@@ -555,7 +559,7 @@ describe("scheduled read (StackPostsReader against Postgres)", () => {
     const target = "https://www.linkedin.com/posts/ada-obi_x-1"
     await database.db
       .insertInto("stack_post")
-      .values({ id: randomUUID(), canonical_url: target, kind: "post", title: "Old", snippet: "Old", published_at: null, matched_technologies: [], source_feed_id: feedId, first_seen_at: new Date("2026-06-01T00:00:00Z") })
+      .values({ candidate_id: database.operatorId, id: randomUUID(), canonical_url: target, kind: "post", title: "Old", snippet: "Old", published_at: null, matched_technologies: [], source_feed_id: feedId, first_seen_at: new Date("2026-06-01T00:00:00Z") })
       .execute()
     feeds.on(FEED_A, { kind: "body", body: atomFeed([]) })
     clock.set("2026-10-21T08:00:00.000Z")
