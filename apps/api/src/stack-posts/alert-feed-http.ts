@@ -82,12 +82,7 @@ const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost"])
  * Returns the normalised origin; the error never repeats the value.
  */
 function loopbackOrigin(value: string): string {
-  let parsed: URL | null = null
-  try {
-    parsed = new URL(value)
-  } catch {
-    parsed = null
-  }
+  const parsed = URL.canParse(value) ? new URL(value) : null
   const plain = parsed !== null && parsed.username === "" && parsed.password === "" && (parsed.pathname === "/" || parsed.pathname === "") && parsed.search === "" && parsed.hash === ""
   if (parsed === null || !plain || parsed.protocol !== "http:" || !LOOPBACK_HOSTS.has(parsed.hostname) || parsed.port === "") {
     throw new Error("ALERT_FEED_TEST_ORIGIN must be a loopback origin: http://127.0.0.1:<port> or http://localhost:<port>")
