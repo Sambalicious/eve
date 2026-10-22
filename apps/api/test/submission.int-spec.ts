@@ -19,6 +19,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { createDatabase } from "../src/db/create-database.js"
 import { normaliseExistingApplicationUrls } from "../src/db/migrations/0008-submission-repair.js"
+import { TenantDatabase } from "../src/db/tenant-database.js"
 import { RecordsService } from "../src/records/records.service.js"
 import { SampleSubmissionRunner } from "../src/submission/sample-submission-runner.js"
 import { SubmissionRepository, COMPANY_LOCK_NAMESPACE, companyLockKey } from "../src/submission/submission.repository.js"
@@ -1577,8 +1578,10 @@ describe("work authorization from the ATS schema or an Approved Answer only (sco
 })
 
 describe("repair wave 1 (slice 7): late writers on a deleted record, and browser reservations (SEC-701, SEC-702)", () => {
+  // The Candidate's delete runs in the owner's (Operator's) scope, as the session gives it.
+  const deleteAsOwner = (id: string) => app.get(TenantDatabase).asOperator(() => app.get(RecordsService).deleteDetails([id]))
   const deleteDuringOpen = (id: string) => async () => {
-    expect(await app.get(RecordsService).deleteDetails([id])).toEqual({ deletedCount: 1 })
+    expect(await deleteAsOwner(id)).toEqual({ deletedCount: 1 })
   }
   const browserSpend = (id: string) => database.db.selectFrom("spend_entry").select(["status", "category"]).where("application_id", "=", id).where("category", "=", "browser").execute()
 
@@ -1599,7 +1602,7 @@ describe("repair wave 1 (slice 7): late writers on a deleted record, and browser
 
   it("the outbox insert is a no-op for a deleted Application", async () => {
     const { id } = await readyApplication()
-    await app.get(RecordsService).deleteDetails([id])
+    await deleteAsOwner(id)
     const repository = app.get(SubmissionRepository)
     await repository.outbox(repository.database, id, "blocked", new Date())
     expect(await outbox(id)).toEqual([])

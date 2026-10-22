@@ -2,12 +2,12 @@ import { randomUUID } from "node:crypto"
 
 import { Inject, Injectable, Logger } from "@nestjs/common"
 import type { MinimalRecordsResponse, Outcome, OutcomeTypeValue, OutcomesResponse } from "@eve/contracts"
-import { type Kysely, type Selectable, sql } from "kysely"
+import { type Selectable, sql } from "kysely"
 
 import { APP_CONFIG } from "../config/config.module.js"
 import type { AppConfig } from "../config/env.js"
-import { DATABASE } from "../db/database.module.js"
-import type { Database, OutcomeTable } from "../db/schema.js"
+import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
+import type { OutcomeTable } from "../db/schema.js"
 import { removeDocumentFile } from "../documents/document-storage.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
@@ -28,20 +28,25 @@ const GENERATING = "generating"
  * events (they name evidence files) and the detailed columns on the row.
  * Clearing the minimal record deletes the row, so the requisition can be
  * applied to again.
+ *
+ * EPIC-0002 A1: every statement runs in the session Candidate's `CandidateTx`
+ * and names its `candidate_id`; another Candidate's IDs are 404.
  */
 @Injectable()
 export class RecordsService {
   private readonly logger = new Logger(RecordsService.name)
 
   constructor(
-    @Inject(DATABASE) private readonly db: Kysely<Database>,
+    private readonly tenant: TenantDatabase,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(CLOCK) private readonly clock: Clock
   ) {}
 
   async outcomes(applicationId: string): Promise<OutcomesResponse> {
-    await this.liveApplication(applicationId)
-    const rows = await this.db.selectFrom("outcome").selectAll().where("application_id", "=", applicationId).orderBy("created_at").orderBy("id").execute()
+    const rows = await this.tenant.run(async (tx, candidateId) => {
+      await liveApplication(tx, candidateId, applicationId)
+      return tx.selectFrom("outcome").selectAll().where("candidate_id", "=", candidateId).where("application_id", "=", applicationId).orderBy("created_at").orderBy("id").execute()
+    })
     return { outcomes: rows.map(outcomeOf) }
   }
 
@@ -51,14 +56,14 @@ export class RecordsService {
    * and this is 409, or waits until the Outcome is in and then deletes it too.
    */
   async recordOutcome(applicationId: string, type: OutcomeTypeValue): Promise<Outcome> {
-    return this.db.transaction().execute(async (trx) => {
-      const live = await trx.selectFrom("application").select("details_deleted_at").where("id", "=", applicationId).forShare().executeTakeFirst()
+    return this.tenant.run(async (trx, candidateId) => {
+      const live = await trx.selectFrom("application").select("details_deleted_at").where("candidate_id", "=", candidateId).where("id", "=", applicationId).forShare().executeTakeFirst()
       if (!live) throw new ApiException("not_found")
       if (live.details_deleted_at !== null) throw new ApiException("application_state_conflict")
       const now = this.clock.now()
       const row = await trx
         .insertInto("outcome")
-        .values({ id: randomUUID(), application_id: applicationId, type, excerpt: null, created_at: now, updated_at: now })
+        .values({ id: randomUUID(), candidate_id: candidateId, application_id: applicationId, type, excerpt: null, created_at: now, updated_at: now })
         .returningAll()
         .executeTakeFirstOrThrow()
       return outcomeOf(row)
@@ -67,7 +72,9 @@ export class RecordsService {
 
   /** AC 8.2: only the type changes; a stored excerpt stays as it was (OQ-D15). */
   async editOutcome(outcomeId: string, type: OutcomeTypeValue): Promise<Outcome> {
-    const row = await this.db.updateTable("outcome").set({ type, updated_at: this.clock.now() }).where("id", "=", outcomeId).returningAll().executeTakeFirst()
+    const row = await this.tenant.run((tx, candidateId) =>
+      tx.updateTable("outcome").set({ type, updated_at: this.clock.now() }).where("candidate_id", "=", candidateId).where("id", "=", outcomeId).returningAll().executeTakeFirst()
+    )
     if (!row) throw new ApiException("not_found")
     return outcomeOf(row)
   }
@@ -81,8 +88,8 @@ export class RecordsService {
   async deleteDetails(applicationIds: readonly string[]): Promise<{ deletedCount: number }> {
     const ids = [...new Set(applicationIds)]
     const now = this.clock.now()
-    const files = await this.db.transaction().execute(async (trx) => {
-      const rows = await trx.selectFrom("application").select(["id", "details_deleted_at", "submission_state", "state"]).where("id", "in", ids).forUpdate().execute()
+    const files = await this.tenant.run(async (trx, candidateId) => {
+      const rows = await trx.selectFrom("application").select(["id", "details_deleted_at", "submission_state", "state"]).where("candidate_id", "=", candidateId).where("id", "in", ids).forUpdate().execute()
       if (rows.length !== ids.length) throw new ApiException("not_found")
       const busy = (row: (typeof rows)[number]) => row.state === GENERATING || (row.submission_state !== null && (IN_FLIGHT as readonly string[]).includes(row.submission_state))
       if (rows.some((row) => row.details_deleted_at === null && busy(row))) throw new ApiException("application_state_conflict")
@@ -92,16 +99,15 @@ export class RecordsService {
         .selectFrom("outcome")
         .select(["application_id", "type"])
         .distinctOn("application_id")
+        .where("candidate_id", "=", candidateId)
         .where("application_id", "in", targets)
         .orderBy("application_id")
         .orderBy("created_at", "desc")
         .execute()
-      const documents = await trx.selectFrom("tailored_document").select(["pdf_storage_name", "docx_storage_name"]).where("application_id", "in", targets).execute()
-      await trx.deleteFrom("tailored_document").where("application_id", "in", targets).execute()
-      await trx.deleteFrom("application_form_read").where("application_id", "in", targets).execute()
-      await trx.deleteFrom("outcome").where("application_id", "in", targets).execute()
-      await trx.deleteFrom("notification_outbox").where("application_id", "in", targets).execute()
-      await trx.deleteFrom("submission_event").where("application_id", "in", targets).execute()
+      const documents = await trx.selectFrom("tailored_document").select(["pdf_storage_name", "docx_storage_name"]).where("candidate_id", "=", candidateId).where("application_id", "in", targets).execute()
+      for (const table of ["tailored_document", "application_form_read", "outcome", "notification_outbox", "submission_event"] as const) {
+        await trx.deleteFrom(table).where("candidate_id", "=", candidateId).where("application_id", "in", targets).execute()
+      }
       for (const row of rows.filter((candidate) => targets.includes(candidate.id))) {
         const outcome = latest.find((item) => item.application_id === row.id)?.type
         await trx
@@ -119,6 +125,7 @@ export class RecordsService {
             failure: null,
             updated_at: now,
           })
+          .where("candidate_id", "=", candidateId)
           .where("id", "=", row.id)
           .execute()
       }
@@ -129,14 +136,17 @@ export class RecordsService {
   }
 
   async minimalRecords(): Promise<MinimalRecordsResponse> {
-    const rows = await this.db
-      .selectFrom("application")
-      .select(["id", "company", "application_url", "requisition_id", "created_at", "details_deleted_at", "final_status"])
-      .where("details_deleted_at", "is not", null)
-      .orderBy("details_deleted_at", "desc")
-      .orderBy("id")
-      .limit(500)
-      .execute()
+    const rows = await this.tenant.run((tx, candidateId) =>
+      tx
+        .selectFrom("application")
+        .select(["id", "company", "application_url", "requisition_id", "created_at", "details_deleted_at", "final_status"])
+        .where("candidate_id", "=", candidateId)
+        .where("details_deleted_at", "is not", null)
+        .orderBy("details_deleted_at", "desc")
+        .orderBy("id")
+        .limit(500)
+        .execute()
+    )
     return {
       records: rows.map((row) => ({
         applicationId: row.id,
@@ -156,20 +166,14 @@ export class RecordsService {
    * call and spend rows keep their numbers and lose the link (on delete set null).
    */
   async clearMinimalRecord(applicationId: string): Promise<void> {
-    await this.db.transaction().execute(async (trx) => {
-      const row = await trx.selectFrom("application").select(["id", "job_posting_id", "details_deleted_at"]).where("id", "=", applicationId).forUpdate().executeTakeFirst()
+    await this.tenant.run(async (trx, candidateId) => {
+      const row = await trx.selectFrom("application").select(["id", "job_posting_id", "details_deleted_at"]).where("candidate_id", "=", candidateId).where("id", "=", applicationId).forUpdate().executeTakeFirst()
       if (!row) throw new ApiException("not_found")
       if (row.details_deleted_at === null) throw new ApiException("application_state_conflict")
-      await trx.deleteFrom("application").where("id", "=", applicationId).execute()
+      await trx.deleteFrom("application").where("candidate_id", "=", candidateId).where("id", "=", applicationId).execute()
       // The posting row would otherwise find the requisition already stored and never offer it again.
       await sql`delete from job_posting where id = ${row.job_posting_id} and not exists (select 1 from application where job_posting_id = ${row.job_posting_id})`.execute(trx)
     })
-  }
-
-  private async liveApplication(applicationId: string): Promise<void> {
-    const row = await this.db.selectFrom("application").select(["id", "details_deleted_at"]).where("id", "=", applicationId).executeTakeFirst()
-    if (!row) throw new ApiException("not_found")
-    if (row.details_deleted_at !== null) throw new ApiException("application_state_conflict")
   }
 
   private async removeDocumentFiles(names: readonly string[]): Promise<void> {
@@ -181,6 +185,12 @@ export class RecordsService {
       )
     )
   }
+}
+
+async function liveApplication(tx: CandidateTx, candidateId: string, applicationId: string): Promise<void> {
+  const row = await tx.selectFrom("application").select(["id", "details_deleted_at"]).where("candidate_id", "=", candidateId).where("id", "=", applicationId).executeTakeFirst()
+  if (!row) throw new ApiException("not_found")
+  if (row.details_deleted_at !== null) throw new ApiException("application_state_conflict")
 }
 
 function outcomeOf(row: Selectable<OutcomeTable>): Outcome {

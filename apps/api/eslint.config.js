@@ -29,7 +29,6 @@ const LEGACY_RAW_DATABASE = [
   "src/documents/documents.repository.ts",
   "src/notification/notification-status.service.ts",
   "src/notification/notification.repository.ts",
-  "src/records/records.service.ts",
   "src/spend/controls.service.ts",
   "src/spend/spend-ledger.ts",
   "src/submission/sample.repository.ts",
