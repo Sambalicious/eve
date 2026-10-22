@@ -14,6 +14,7 @@ import * as postingsPagingFilter from "./0011-postings-paging-filter.js"
 import * as jobCriteria from "./0012-job-criteria.js"
 import { type MultiCandidateContext, multiCandidateMigration } from "./0014-multi-candidate.js"
 import * as rowLevelSecurity from "./0015-row-level-security.js"
+import * as ownerPreferences from "./0016-owner-preferences.js"
 
 /** Migrations that need nothing from the environment. */
 const STATIC_MIGRATIONS: Record<string, Migration> = {
@@ -35,10 +36,10 @@ const STATIC_MIGRATIONS: Record<string, Migration> = {
  * Every migration, in order. Listing them statically keeps the compiled
  * output free of filesystem lookups. Never rename or reorder an entry.
  * 0012 is EPIC-0004 (job criteria); 0013 is reserved for EPIC-0003 (access
- * request); EPIC-0002 A1 is 0014 and 0015.
+ * request); EPIC-0002 A1 is 0014, 0015 and 0016.
  */
 export function migrationsFor(context: MultiCandidateContext): Record<string, Migration> {
-  return { ...STATIC_MIGRATIONS, "0014-multi-candidate": multiCandidateMigration(context), "0015-row-level-security": rowLevelSecurity }
+  return { ...STATIC_MIGRATIONS, "0014-multi-candidate": multiCandidateMigration(context), "0015-row-level-security": rowLevelSecurity, "0016-owner-preferences": ownerPreferences }
 }
 
 /** With no bound owner `sub`: enough for an empty database (a fresh install or a test template). */

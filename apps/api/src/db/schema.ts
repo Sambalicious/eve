@@ -522,6 +522,40 @@ export interface CandidateTable {
   revoked_at: Date | null
 }
 
+/** EPIC-0002 A1 (0016): current Job Preferences per Candidate. Read by no code until slice B. */
+export interface JobPreferencesTable {
+  candidate_id: string
+  version: number
+  values: ColumnType<Record<string, unknown>, string, string>
+  updated_at: Generated<Date>
+}
+
+/** Immutable history: one row per saved version. */
+export interface JobPreferencesVersionTable {
+  candidate_id: string
+  version: number
+  values: ColumnType<Record<string, unknown>, string, never>
+  saved_at: Generated<Date>
+}
+
+/** Shared, immutable AI provider terms versions (0016, from the slice 2 approval). Read by no code until slice C. */
+export interface AiTermsRecordTable {
+  version: number
+  provider: "anthropic"
+  terms_checked_on: Date | string
+  training_line: string
+  retention_line: string
+  whats_sent_line: string
+  recorded_at: Date
+}
+
+/** A Candidate's approval of one terms version. */
+export interface AiTermsApprovalTable {
+  candidate_id: string
+  terms_version: number
+  approved_at: Date
+}
+
 export interface MigrationMarkerTable {
   name: string
   applied_at: Generated<Date>
@@ -530,6 +564,10 @@ export interface MigrationMarkerTable {
 export interface Database {
   candidate: CandidateTable
   migration_marker: MigrationMarkerTable
+  job_preferences: JobPreferencesTable
+  job_preferences_version: JobPreferencesVersionTable
+  ai_terms_record: AiTermsRecordTable
+  ai_terms_approval: AiTermsApprovalTable
   dashboard_session: DashboardSessionTable
   sign_in_attempt: SignInAttemptTable
   ai_provider_approval: AiProviderApprovalTable

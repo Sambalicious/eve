@@ -6,7 +6,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
 import { createDatabase } from "../src/db/create-database.js"
 import { CANDIDATE_TABLES } from "../src/db/migrations/0014-multi-candidate.js"
-import { MIXED_TABLES, RLS_TABLES } from "../src/db/migrations/0015-row-level-security.js"
+import { MIXED_TABLES, RLS_TABLES as RLS_TABLES_0015 } from "../src/db/migrations/0015-row-level-security.js"
+import { OWNER_PREFERENCE_TABLES } from "../src/db/migrations/0016-owner-preferences.js"
+
+/** Every table with RLS: 0015's, plus the Candidate tables 0016 creates with their policy. */
+const RLS_TABLES: readonly string[] = [...RLS_TABLES_0015, ...OWNER_PREFERENCE_TABLES]
 import type { Database } from "../src/db/schema.js"
 import { TenantDatabase } from "../src/db/tenant-database.js"
 import { Browser } from "./support/browser.js"
@@ -26,7 +30,7 @@ import { TestClock } from "./support/test-clock.js"
 /** Every table, classified (architecture r2 table classification). A new table fails the catalog test until it is listed. */
 const SHARED_TABLES = [
   "job_posting", "employer_board", "remote_board", "employer_list_state", "evaluation_setting", "control_state",
-  "notification_sender_state", "ai_provider_approval", "spend_month", "spend_entry",
+  "notification_sender_state", "ai_provider_approval", "spend_month", "spend_entry", "ai_terms_record",
 ]
 const IDENTITY_TABLES = ["candidate", "dashboard_session", "sign_in_attempt", "migration_marker"]
 const BOOKKEEPING_TABLES = ["kysely_migration", "kysely_migration_lock"]
@@ -195,7 +199,7 @@ describe("RLS catalog (architecture r2, catalog test)", () => {
 
   it("every application table is classified, so a new table cannot skip the decision", async () => {
     const { rows } = await sql<{ name: string }>`select tablename as name from pg_tables where schemaname = 'public' order by tablename`.execute(database.db)
-    const classified = [...CANDIDATE_TABLES, ...MIXED_TABLES, ...SHARED_TABLES, ...IDENTITY_TABLES, ...BOOKKEEPING_TABLES].sort()
+    const classified = [...CANDIDATE_TABLES, ...OWNER_PREFERENCE_TABLES, ...MIXED_TABLES, ...SHARED_TABLES, ...IDENTITY_TABLES, ...BOOKKEEPING_TABLES].sort()
     expect(rows.map((row) => row.name)).toEqual(classified)
   })
 

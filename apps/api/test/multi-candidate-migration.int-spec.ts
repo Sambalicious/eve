@@ -75,6 +75,8 @@ async function seed(db: Db, gatePassed: boolean): Promise<void> {
            (${randomUUID()}, 'custom', null, null, 'Why us?', 'custom:why us?', 'Because', ${t0}, ${t0})`)
   await q(sql`insert into gross_salary_answer (kind, amount, currency, period, updated_at) values ('gross_salary_policy', '48000.00', 'USD', 'year', ${t0}), ('current_salary', '30000.50', 'USD', 'year', ${t0})`)
   await q(sql`insert into preferred_net_pay (amount, currency, updated_at) values ('3000.00', 'USD', ${t0})`)
+  await q(sql`insert into ai_provider_approval (provider, approved_at, terms_checked_on, training_line, retention_line, whats_sent_line)
+    values ('anthropic', ${t0}, '2026-10-01', 'No training on API data.', 'Deleted after 30 days.', 'Resume text and posting text.')`)
   await q(sql`update candidate_contact set full_name = 'Ada Okafor', lines = '["Lagos, Nigeria","ada@example.com"]'`)
   await q(sql`update candidate_setting set work_authorization = 'None outside Nigeria.'`)
   await q(sql`update evaluation_setting set hours_cutoff = '22:30'`)
@@ -167,9 +169,9 @@ describe("migration 0014 on the owner's live data (AC 1)", () => {
 
   it("runs after 0012-job-criteria (EPIC-0004), leaving 0013 to EPIC-0003", async () => {
     expect(await appliedNames(db)).toContain("0014-multi-candidate")
-    expect((await appliedNames(db)).at(-1)).toBe("0015-row-level-security")
+    expect((await appliedNames(db)).at(-1)).toBe("0016-owner-preferences")
     expect(Object.keys(ALL).filter((name) => name.startsWith("0013"))).toEqual([])
-    expect(Object.keys(ALL).slice(-3)).toEqual(["0012-job-criteria", "0014-multi-candidate", "0015-row-level-security"])
+    expect(Object.keys(ALL).slice(-4)).toEqual(["0012-job-criteria", "0014-multi-candidate", "0015-row-level-security", "0016-owner-preferences"])
   })
 
   it("creates one Candidate for the owner, the Operator, with the bound sub and no email yet", async () => {
@@ -352,7 +354,7 @@ describe("migration 0015 rollback, alone and together with 0014", () => {
     await sql`drop policy application_candidate on application`.execute(db)
     const retry = await migrate(db)
     expect(retry.error).toBeUndefined()
-    expect((await appliedNames(db)).at(-1)).toBe("0015-row-level-security")
+    expect((await appliedNames(db)).at(-1)).toBe("0016-owner-preferences")
     expect(await defaults(db)).toEqual([])
   })
 
@@ -374,5 +376,102 @@ describe("migration 0015 rollback, alone and together with 0014", () => {
     expect(renamed.rows[0]?.n).toBeGreaterThanOrEqual(4)
     expect(await rlsTables(db)).toEqual([])
     for (const table of COMPARED) expect(await snapshot(db, table, false)).toEqual(before.get(table))
+  })
+})
+
+/**
+ * EPIC-0002 A1 unit 4 item 5 (architecture r2 "Migration of the owner" step 6;
+ * PRD r4 AC 1 "The owner's Job Preferences are created from current values").
+ * Migration 0016 writes the owner's Job Preferences version 1 and turns the
+ * slice 2 provider approval into AI terms record 1 plus the owner's approval.
+ */
+describe("migration 0016: owner Job Preferences v1 and AI terms record", () => {
+  /** Reads Candidate rows as the bootstrap superuser (RLS is forced for every role but superusers). */
+  async function preferences(db: Db) {
+    const { rows } = await sql<{ version: number; values: Record<string, unknown>; owner: boolean }>`
+      select p.version, p.values, p.candidate_id = c.id as owner from job_preferences p join candidate c on c.role = 'operator'`.execute(db)
+    return rows
+  }
+
+  it("writes version 1 for the owner from PRD AC 1, reading time zone, latest work hour and preferred pay from current settings", async () => {
+    const db = await databaseAtPrevious()
+    await seed(db, true)
+    await sql`update evaluation_setting set hours_time_zone = 'Africa/Lagos', hours_cutoff = '22:30'`.execute(db)
+    const { error } = await migrate(db)
+    expect(error).toBeUndefined()
+    const rows = await preferences(db)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.owner).toBe(true)
+    expect(rows[0]?.version).toBe(1)
+    expect(rows[0]?.values).toEqual({
+      homeCountry: "NG",
+      timeZone: "Africa/Lagos",
+      latestWorkHour: "22:30",
+      workAuthorizedCountries: ["NG"],
+      remoteAccepted: true,
+      relocationAccepted: true,
+      sponsorshipNeededForRelocation: true,
+      excludedRelocationCountries: ["OM", "TR", "JO", "LB", "TH"],
+      excludedIndustries: ["adult_content", "video_games_and_gaming_platforms", "gambling", "betting"],
+      payFloor: { amount: "2000.00", currency: "USD", period: "month", basis: "gross" },
+      preferredPay: { amount: "3000.00", currency: "USD", period: "month", basis: "net" },
+      roleFamilyTiers: { frontend: 1, technical_lead: 1, fullstack: 2, product_engineering: 2, backend: 3, mobile: 3, devops_platform: 3, people_management: 3, other: 3 },
+      excludedRoleFamilies: [],
+      titleKeyword: null,
+      seniorityLevels: "all",
+      employmentTypes: ["direct", "employer_of_record", "contract"],
+      dailyCap: 5,
+      emphasisThemes: ["building projects from scratch to production", "accelerating team delivery", "mentoring developers"],
+    })
+    const history = await sql<{ version: number; same: boolean }>`
+      select v.version, v.values = p.values as same from job_preferences_version v join job_preferences p using (candidate_id)`.execute(db)
+    expect(history.rows).toEqual([{ version: 1, same: true }])
+  })
+
+  it("uses the PRD preferred pay (USD 5,000 net per month) when the owner saved none", async () => {
+    const db = await databaseAtPrevious()
+    await seed(db, true)
+    await sql`delete from preferred_net_pay`.execute(db)
+    expect((await migrate(db)).error).toBeUndefined()
+    expect((await preferences(db))[0]?.values.preferredPay).toEqual({ amount: "5000.00", currency: "USD", period: "month", basis: "net" })
+  })
+
+  it("turns the provider approval into AI terms record 1 (shared) and the owner's approval of it", async () => {
+    const db = await databaseAtPrevious()
+    await seed(db, true)
+    expect((await migrate(db)).error).toBeUndefined()
+    const terms = await sql`select version, provider, terms_checked_on::text as checked, training_line, retention_line, whats_sent_line, recorded_at::text as recorded from ai_terms_record`.execute(db)
+    expect(terms.rows).toEqual([{ version: 1, provider: "anthropic", checked: "2026-10-01", training_line: "No training on API data.", retention_line: "Deleted after 30 days.", whats_sent_line: "Resume text and posting text.", recorded: "2026-10-20 08:00:00+00" }])
+    const approvals = await sql`select a.terms_version, a.approved_at::text as approved, a.candidate_id = c.id as owner from ai_terms_approval a join candidate c on c.role = 'operator'`.execute(db)
+    expect(approvals.rows).toEqual([{ terms_version: 1, approved: "2026-10-20 08:00:00+00", owner: true }])
+    // The slice 2 row stays until the code reads ai_terms_record (slice C).
+    const old = await sql<{ n: number }>`select count(*)::int as n from ai_provider_approval`.execute(db)
+    expect(old.rows[0]?.n).toBe(1)
+  })
+
+  it("writes no terms record and no approval when the owner never approved a provider", async () => {
+    const db = await databaseAtPrevious()
+    await seed(db, true)
+    await sql`delete from ai_provider_approval`.execute(db)
+    expect((await migrate(db)).error).toBeUndefined()
+    const n = await sql<{ records: number; approvals: number }>`select (select count(*)::int from ai_terms_record) as records, (select count(*)::int from ai_terms_approval) as approvals`.execute(db)
+    expect(n.rows[0]).toEqual({ records: 0, approvals: 0 })
+  })
+
+  it("forces RLS on the new Candidate tables and leaves no candidate_id default", async () => {
+    const db = await databaseAtPrevious()
+    await seed(db, true)
+    expect((await migrate(db)).error).toBeUndefined()
+    const { rows } = await sql<{ name: string; forced: boolean; policies: string[] }>`
+      select c.relname as name, c.relforcerowsecurity as forced, array_agg(p.polname::text order by p.polname)::text[] as policies
+      from pg_class c join pg_policy p on p.polrelid = c.oid
+      where c.relname in ('job_preferences', 'job_preferences_version', 'ai_terms_approval') group by 1, 2 order by 1`.execute(db)
+    expect(rows).toEqual([
+      { name: "ai_terms_approval", forced: true, policies: ["ai_terms_approval_candidate"] },
+      { name: "job_preferences", forced: true, policies: ["job_preferences_candidate"] },
+      { name: "job_preferences_version", forced: true, policies: ["job_preferences_version_candidate"] },
+    ])
+    const terms = await sql<{ rls: boolean }>`select relrowsecurity as rls from pg_class where relname = 'ai_terms_record'`.execute(db)
+    expect(terms.rows[0]?.rls).toBe(false)
   })
 })
