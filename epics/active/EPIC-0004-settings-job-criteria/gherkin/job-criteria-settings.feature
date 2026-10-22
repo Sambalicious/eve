@@ -1,3 +1,4 @@
+# Revised r9: decision O3 (prd.r3.md AC 3.1, 3.2; api-contract.r2.md): an entry with no letter or digit left after normalisation is refused; +5 rows in the disallowed-characters outline, +1 API outline
 # Revised r4: save-failure routing per design-spec.r1.md J2 step 4 (server message verbatim only for 4xx; 500 and network failures show C-JC-SAVE-ERR-NET)
 # Revised r3: list-entry error steps quote copy-deck.md (C-JC-ERR-CHARS, -EMPTY, -LONG, -FULL)
 # Revised r2: real UI labels (Designer), architecture.md decisions (Architect)
@@ -13,6 +14,10 @@
 #   API scenarios assert the error code and field, not that string.
 # Auth and CSRF copy is the existing EPIC-0001 api-contract.md text (unauthenticated, session_expired,
 #   csrf_invalid).
+# Decision O3 (.runs/epic-0004/DECISIONS.md, confirmed; api-contract.r2.md): an entry must keep at least one letter or
+#   digit after AC 3.5 normalisation. "." "-" "_" " - " "./-" use only allowed characters but normalise to nothing, so
+#   the UI refuses them with C-JC-ERR-CHARS and the API with the field-level problem "entry_disallowed_characters".
+#   Entry cells in those outlines carry their own quotes, because Gherkin trims spaces in a bare cell (" - ").
 # Normalisation for duplicates is AC 3.5; the matching consequences live in criteria-decision.feature.
 # Re-decision of postings after a save lives in re-decision-on-save.feature.
 
@@ -206,18 +211,40 @@ Feature: Job criteria section in Settings
 
   @validation @ac-3.1 @ac-3.2
   Scenario Outline: List entries with disallowed characters are refused
-    When the Candidate adds "<entry>" to "<list>"
+    # Revised r9: cells quoted; rows "." to "./-" added (decision O3)
+    When the Candidate adds <entry> to "<list>"
     Then the "<list>" field shows "Use only letters, digits, spaces and these symbols: . + # - / _"
-    And "<entry>" is not added to "<list>"
+    And <entry> is not added to "<list>"
 
     Examples:
-      | entry          | list         |
-      | Rust!          | Frameworks   |
-      | Vue@3          | Frameworks   |
-      | React<script>  | Frameworks   |
-      | Go;            | Technologies |
-      | Python (3)     | Technologies |
-      | Elixir*        | Technologies |
+      | entry            | list         |
+      | "Rust!"          | Frameworks   |
+      | "Vue@3"          | Frameworks   |
+      | "React<script>"  | Frameworks   |
+      | "Go;"            | Technologies |
+      | "Python (3)"     | Technologies |
+      | "Elixir*"        | Technologies |
+      | "."              | Technologies |
+      | "-"              | Technologies |
+      | " - "            | Technologies |
+      | "_"              | Technologies |
+      | "./-"            | Technologies |
+
+  @validation @ac-3.1 @ac-3.2
+  Scenario Outline: The API refuses an entry with no letter or digit left after normalisation
+    # Revised r9: decision O3, api-contract.r2.md fieldErrors table
+    Given the stored Job criteria are minimum core Match 70, no frameworks and no technologies
+    When a signed-in request with a valid CSRF token saves Job criteria with the <list> entry <entry>
+    Then the request is refused as "bad_request" with the field-level problem "entry_disallowed_characters" on <list> position 1
+    And the stored Job criteria are unchanged
+
+    Examples:
+      | entry  | list         |
+      | "."    | technologies |
+      | "-"    | frameworks   |
+      | " - "  | frameworks   |
+      | "_"    | technologies |
+      | "./-"  | technologies |
 
   @validation @ac-3.2
   Scenario Outline: An empty list entry is refused
@@ -565,8 +592,9 @@ Feature: Job criteria section in Settings
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   48  (46 automated, 2 @manual) — 16 are Scenario Outlines
+# Total scenarios:   49  (47 automated, 2 @manual) — 17 are Scenario Outlines
 # Path coverage:     happy, sad, validation, boundary, permission,
 #                    duplicate, empty-state, concurrent
 # Gaps:              None.
+# Revised r9:        +5 O3 rows in the disallowed-characters outline; +1 API outline for O3.
 # ─────────────────────────────────────────────────────────────────────

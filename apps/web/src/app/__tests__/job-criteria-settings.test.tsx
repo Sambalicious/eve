@@ -405,6 +405,12 @@ describe("Job criteria: list entries (AC 3.1 to 3.3)", () => {
     ["Go;", "Technologies"],
     ["Python (3)", "Technologies"],
     ["Elixir*", "Technologies"],
+    // O3 (G2 Gherkin r9): allowed symbols only, but nothing left after normalisation
+    [".", "Technologies"],
+    ["-", "Technologies"],
+    [" - ", "Technologies"],
+    ["_", "Technologies"],
+    ["./-", "Technologies"],
   ] as const)("refuses %j in %s with the characters error, keeping the text", async (entry, list) => {
     const view = await setup("/settings")
     await view.addEntry(list, entry)
