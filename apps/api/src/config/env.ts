@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { API_STATEMENT_TIMEOUT_MS } from "../db/create-database.js"
+import { API_STATEMENT_TIMEOUT_MS } from "../db/statement-timeouts.js"
 import { type SpendConfig, SpendEnvError, parseSpendEnv } from "../spend/spend-math.js"
 
 const DEFAULT_PORT = 3000

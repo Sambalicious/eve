@@ -21,8 +21,7 @@ const logger = new Logger("DatabasePool")
  *   backfill is never cut off. They call `createDatabase` without options.
  * pg-boss's own pools keep pg-boss's defaults.
  */
-export const API_STATEMENT_TIMEOUT_MS = 5_000
-export const WORKER_STATEMENT_TIMEOUT_MS = 60_000
+export { API_STATEMENT_TIMEOUT_MS, WORKER_STATEMENT_TIMEOUT_MS } from "./statement-timeouts.js"
 
 export type DatabaseOptions = Readonly<{
   /** Milliseconds; omitted means Postgres's default (0, no timeout). */
