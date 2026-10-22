@@ -50,7 +50,7 @@ describe("apiRequest", () => {
     expect(error).toMatchObject({ status: 422, code: "resume_unreadable", reason: "pages" })
   })
 
-  it("keeps v1.12.0 fieldErrors from a bad_request envelope", async () => {
+  it("keeps v1.13.0 fieldErrors from a bad_request envelope", async () => {
     const fieldErrors = [{ field: "technologies", position: 1, problem: "duplicate_entry" }]
     server.use(
       http.put("/v1/thing", () =>

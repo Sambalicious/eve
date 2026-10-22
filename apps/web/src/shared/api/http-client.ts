@@ -18,7 +18,7 @@ export class ApiError extends Error {
   readonly code: ApiErrorCode | null
   readonly reason: ResumeRefusalReason | null
   readonly fields: readonly AccessRequestFieldCode[]
-  /** v1.12.0: field-level problems, sent only on `bad_request` from the Job criteria PUT; empty otherwise. */
+  /** v1.13.0: field-level problems, sent only on `bad_request` from the Job criteria PUT; empty otherwise. */
   readonly fieldErrors: readonly FieldError[]
 
   constructor(

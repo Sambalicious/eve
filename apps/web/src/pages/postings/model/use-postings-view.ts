@@ -12,9 +12,9 @@ import {
   loadedPostings,
   postingsCopy,
   type JobPostingPage,
+  type PostingsTab,
 } from "@/entities/job-posting"
 import { NO_FILTER, usePostingsUrl } from "@/features/filter-postings"
-import type { PostingsTab } from "@/entities/job-posting"
 import { ApiError } from "@/shared/api"
 import { useAnnouncer } from "./use-announcer"
 

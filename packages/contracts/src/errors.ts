@@ -69,7 +69,7 @@ export type ResumeRefusalReason = z.infer<typeof resumeRefusalReasonSchema>
 /**
  * The single error envelope used across the API. It never carries domain data.
  * `reason` is present only on `resume_unreadable` (v1.3.0) and names a limit,
- * never file content. `fieldErrors` (v1.12.0) is present only on `bad_request`
+ * never file content. `fieldErrors` (v1.13.0) is present only on `bad_request`
  * from `PUT /v1/candidate-settings/job-criteria` and never echoes a value.
  * `fields` (v1.14.0) is present only on `access_request_invalid` and lists field
  * codes, never submitted values.
