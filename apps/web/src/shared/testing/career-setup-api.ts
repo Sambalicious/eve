@@ -20,6 +20,13 @@ import {
   CSRF_HEADER,
   CURRENT_SALARY_PATH,
   DEFAULT_WORK_AUTHORIZATION,
+  JOB_CRITERIA_PATH,
+  jobCriteriaFieldSchema,
+  jobCriteriaRequestSchema,
+  jobCriteriaResponseSchema,
+  type ApiErrorResponse,
+  type FieldError,
+  type JobCriteriaResponse,
   GROSS_SALARY_POLICY_PATH,
   PREFERRED_NET_PAY_PATH,
   RESUME_FILE_FIELD,
@@ -67,6 +74,8 @@ export interface CareerSetupState {
   answers: ApprovedAnswer[]
   salary: SalaryResponse
   workAuthorization: string
+  /** v1.12.0 (EPIC-0004). A migrated installation that never saved: 70, empty lists, version 1. */
+  jobCriteria: JobCriteriaResponse
 }
 
 export interface RecordedRequest {
@@ -135,6 +144,7 @@ export function createCareerSetupApi(initial: Partial<CareerSetupState> = {}) {
     answers: [],
     salary: { grossSalaryPolicy: null, currentSalary: null, preferredNetPay: null },
     workAuthorization: DEFAULT_WORK_AUTHORIZATION,
+    jobCriteria: { minCoreMatchPercent: 70, frameworks: [], technologies: [], version: 1 },
     ...initial,
   }
   const requests: RecordedRequest[] = []
@@ -146,6 +156,10 @@ export function createCareerSetupApi(initial: Partial<CareerSetupState> = {}) {
   let nextUploadUnreadable: { reason: ResumeRefusalReason | undefined } | null = null
   /** v1.2.0: the next upload can't be stored; the backend records storage_error and answers 503. */
   let nextUploadStorageFails = false
+  /** The next valid Job criteria save fails with 500 internal_error and stores nothing (AC 1.3). */
+  let nextJobCriteriaSaveFails = false
+  /** Runs after a stored save, where a test applies the server's re-decision to its postings fake. */
+  let onJobCriteriaSaved: ((criteria: JobCriteriaResponse) => void) | undefined
   let idCounter = 0
   const newId = () => `00000000-0000-4000-8000-${String(++idCounter).padStart(12, "0")}`
 
@@ -376,6 +390,22 @@ export function createCareerSetupApi(initial: Partial<CareerSetupState> = {}) {
       state.workAuthorization = parsed.data.workAuthorization
       return respond(candidateSettingsResponseSchema, { workAuthorization: state.workAuthorization })
     }),
+
+    http.get(JOB_CRITERIA_PATH, () => respond(jobCriteriaResponseSchema, state.jobCriteria)),
+    http.put(JOB_CRITERIA_PATH, async ({ request }) => {
+      if (csrfRefused(request)) return apiErrorResponse("csrf_invalid")
+      const body = await readJson(request)
+      await record(request, body)
+      const parsed = jobCriteriaRequestSchema.safeParse(body)
+      if (!parsed.success) return badRequestWithFieldErrors(jobCriteriaFieldErrors(body, parsed.error.issues))
+      if (nextJobCriteriaSaveFails) {
+        nextJobCriteriaSaveFails = false
+        return apiErrorResponse("internal_error")
+      }
+      state.jobCriteria = { ...parsed.data, version: state.jobCriteria.version + 1 }
+      onJobCriteriaSaved?.(state.jobCriteria)
+      return respond(jobCriteriaResponseSchema, state.jobCriteria)
+    }),
   ]
 
   function grossSalaryHandlers(path: string, card: "grossSalaryPolicy" | "currentSalary") {
@@ -426,11 +456,67 @@ export function createCareerSetupApi(initial: Partial<CareerSetupState> = {}) {
     failNextUploadStorage: () => {
       nextUploadStorageFails = true
     },
+    failNextJobCriteriaSave: () => {
+      nextJobCriteriaSaveFails = true
+    },
+    onJobCriteriaSaved: (callback: (criteria: JobCriteriaResponse) => void) => {
+      onJobCriteriaSaved = callback
+    },
     requestsTo: (method: string, path: string) => requests.filter((r) => r.method === method && r.path === path),
   }
 }
 
 export type CareerSetupApi = ReturnType<typeof createCareerSetupApi>
+
+/**
+ * Mirrors the API's `jobCriteriaFieldErrors` (apps/api/src/job-criteria/field-errors.ts):
+ * a non-object body or an unknown key gets a plain `bad_request`; otherwise one
+ * error per (field, position), first problem wins, values never echoed.
+ */
+function jobCriteriaFieldErrors(body: unknown, issues: readonly { code: string; path: readonly PropertyKey[]; message: string }[]): FieldError[] {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return []
+  if (issues.some((issue) => issue.code === "unrecognized_keys" || issue.path.length === 0)) return []
+  const errors: FieldError[] = []
+  const seen = new Set<string>()
+  for (const issue of issues) {
+    const [head, index] = issue.path
+    const field = jobCriteriaFieldSchema.safeParse(head)
+    if (!field.success) return []
+    let error: FieldError
+    if (field.data === "minCoreMatchPercent") error = { field: field.data, position: null, problem: "invalid" }
+    else if (index === undefined) error = { field: field.data, position: null, problem: issue.code === "too_big" ? "too_many_entries" : "invalid" }
+    else if (typeof index !== "number") return []
+    else error = { field: field.data, position: index + 1, problem: entryProblem(issue) }
+    const key = `${error.field}:${error.position ?? ""}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    errors.push(error)
+  }
+  return errors
+}
+
+function entryProblem(issue: { code: string; message: string }): FieldError["problem"] {
+  switch (issue.code) {
+    case "too_small":
+      return "entry_empty"
+    case "too_big":
+      return "entry_too_long"
+    case "invalid_format":
+      return "entry_disallowed_characters"
+    case "custom":
+      return issue.message === "duplicate_entry" ? "duplicate_entry" : "invalid"
+    default:
+      return "invalid"
+  }
+}
+
+/** `400 bad_request` with `fieldErrors` when there are any (contract v1.12.0). */
+function badRequestWithFieldErrors(fieldErrors: FieldError[]) {
+  const body: ApiErrorResponse = {
+    error: { code: "bad_request", message: "The request is not valid.", ...(fieldErrors.length > 0 && { fieldErrors }) },
+  }
+  return HttpResponse.json(body, { status: 400 })
+}
 
 /** The backend decides by content; this fake decides by the extensions the tests use. */
 function looksLikeResume(filename: string): boolean {
@@ -537,4 +623,7 @@ export const freshInstallationHandlers = [
     HttpResponse.json({ grossSalaryPolicy: null, currentSalary: null, preferredNetPay: null })
   ),
   http.get(CANDIDATE_SETTINGS_PATH, () => HttpResponse.json({ workAuthorization: DEFAULT_WORK_AUTHORIZATION })),
+  http.get(JOB_CRITERIA_PATH, () =>
+    HttpResponse.json({ minCoreMatchPercent: 70, frameworks: [], technologies: [], version: 1 })
+  ),
 ]

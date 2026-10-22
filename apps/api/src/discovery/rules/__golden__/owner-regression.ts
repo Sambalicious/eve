@@ -1,15 +1,23 @@
 import { FX_RATES } from "../../fx-rates.js"
 import { decidePosting } from "../../posting-verdict.js"
-import { DEFAULT_MATCH_THRESHOLD } from "../match.js"
+import { decisionCriteria } from "../job-criteria.js"
 import { rankPostings } from "../ranking.js"
 import { OWNER_FACT_IDS, OWNER_POSTINGS } from "./owner-postings.js"
 
-/** The owner's values as they are on main before EPIC-0002 (evaluation_setting defaults). */
+/**
+ * The owner's values as they are on main before EPIC-0002 (evaluation_setting
+ * defaults). EPIC-0004 moved the Match line to `job_criteria`, seeded from
+ * the old 0.7 setting as 70 percent with empty lists (migration 0012), so
+ * the threshold stays 0.7 here and `OWNER_CRITERIA` carries it as criteria.
+ */
 export const OWNER_EVALUATION = Object.freeze({
-  matchThreshold: DEFAULT_MATCH_THRESHOLD,
+  matchThreshold: 0.7,
   hours: Object.freeze({ hoursCutoff: "23:00", hoursTimeZone: "Africa/Lagos" }),
   evaluatedOn: "2026-10-20T09:00:00.000Z",
 })
+
+/** The owner's migrated Job criteria (EPIC-0004 0012): 70 percent, no frameworks or technologies, so step 5 is off. */
+export const OWNER_CRITERIA = decisionCriteria({ minCoreMatchPercent: Math.round(OWNER_EVALUATION.matchThreshold * 100), frameworks: [], technologies: [] })
 
 export const OWNER_SNAPSHOT_FILE = "owner-regression.snap.json"
 
@@ -29,11 +37,10 @@ export function buildOwnerSnapshot(): string {
       structured: posting.structured,
       extraction: posting.extraction,
       approvedFactIds: facts,
-      matchThreshold: OWNER_EVALUATION.matchThreshold,
       hours: OWNER_EVALUATION.hours,
       rates: FX_RATES,
       evaluatedOn,
-    })
+    }, OWNER_CRITERIA)
     return { posting, verdict }
   })
   const ranking = rankPostings(
@@ -65,8 +72,8 @@ export function buildOwnerSnapshot(): string {
       employmentType: verdict.eligibility.employmentType,
       rules: verdict.eligibility.rules,
       match: {
-        verdict: verdict.match.verdict,
-        weakReason: verdict.match.weakReason,
+        verdict: verdict.matchVerdict.verdict,
+        weakReason: verdict.matchVerdict.weakReason,
         coveredCount: verdict.match.coveredCount,
         totalCount: verdict.match.totalCount,
         unmetMandatory: verdict.match.unmetMandatory,

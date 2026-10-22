@@ -102,7 +102,8 @@ beforeEach(async () => {
   await database.db.updateTable("employer_list_state").set({ approved_at: null }).execute()
   await database.db.updateTable("employer_board").set({ last_read_at: null }).execute()
   await database.db.updateTable("control_state").set({ global_paused: false, cost_paused: false }).execute()
-  await database.db.updateTable("evaluation_setting").set({ match_threshold: "0.700", hours_cutoff: "23:00", hours_time_zone: "Africa/Lagos" }).execute()
+  await database.db.updateTable("evaluation_setting").set({ hours_cutoff: "23:00", hours_time_zone: "Africa/Lagos" }).execute()
+  await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [], version: 1 }).execute()
   await database.db.updateTable("remote_board").set({ enabled: false }).execute()
 })
 
@@ -360,13 +361,14 @@ describe("untrusted posting text (AC 10.7, 10.8)", () => {
     const detail = jobPostingDetailSchema.parse((await candidate.get(`/v1/job-postings/${pasted.posting.id}`).expect(200)).body)
     expect(detail).toMatchObject({ status: "excluded", skipReason: "violated_rule", skipDetail: "location" })
     expect(detail.match?.thresholdPercent).toBe(70)
-    const settings = await database.db.selectFrom("evaluation_setting").selectAll().executeTakeFirstOrThrow()
-    expect(settings.match_threshold).toBe("0.700")
+    const criteria = await database.db.selectFrom("job_criteria").selectAll().executeTakeFirstOrThrow()
+    expect(criteria).toMatchObject({ min_core_match_percent: 70, frameworks: [], technologies: [] })
   })
 
-  it("the threshold is a backend setting: 60% in the table makes 6 of 10 strong", async () => {
+  // EPIC-0004 supersedes "the threshold is a backend setting": the Candidate saves it through the endpoint.
+  it("the minimum core Match is the Candidate's: saving 60 makes 6 of 10 strong", async () => {
     await approveAnthropicAndProfile()
-    await database.db.updateTable("evaluation_setting").set({ match_threshold: "0.600" }).execute()
+    await candidate.put("/v1/candidate-settings/job-criteria").send({ minCoreMatchPercent: 60, frameworks: [], technologies: [] }).expect(200)
     const duties = Array.from({ length: 10 }, (_, index) => `Duty ${index + 1}`)
     google.server.use(leverPosting(`${POSTING_TEXT} ${duties.join(". ")}.`))
     anthropic.replyWithObject({
@@ -470,7 +472,7 @@ describe("scheduled discovery (AC 3.1, 3.2)", () => {
 })
 
 describe("listing (F4)", () => {
-  it("tabs filter by status and ranked rows carry ranks; the threshold has no endpoint", async () => {
+  it("tabs filter by status and ranked rows carry ranks; eligibility settings refuse a matchThreshold field", async () => {
     expect(jobPostingsResponseSchema.parse((await candidate.get("/v1/job-postings?tab=ranked").expect(200)).body).postings).toEqual([])
     await candidate.get("/v1/job-postings?tab=bogus").expect(400)
     await candidate.get("/v1/job-postings/not-a-uuid").expect(404)

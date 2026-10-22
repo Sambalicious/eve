@@ -9,40 +9,64 @@ import {
   evaluateEligibility,
 } from "./rules/eligibility.js"
 import type { HoursSettings } from "./rules/hours.js"
+import { type CriteriaDecision, type DecisionCriteria, type MatchVerdict, decideJobCriteria, matchVerdict } from "./rules/job-criteria.js"
 import { type MatchOutcome, evaluateMatch } from "./rules/match.js"
 import { type RoleFamily, classifyRoleFamily } from "./rules/ranking.js"
+import { type VerifiedTechnology, verifyTechnologies } from "./technology-extraction.js"
 
-export type VerdictInput = Readonly<{
+export type AssessmentInput = Readonly<{
   title: string | null
   postingText: string
   structured: StructuredFields
   extraction: PostingExtraction
   approvedFactIds: ReadonlySet<string>
-  /** From evaluation_setting. Posting text and model output never reach this value. */
-  matchThreshold: number
   hours: HoursSettings
   rates: FxTable
   evaluatedOn: Date
 }>
 
-export type PostingVerdict = Readonly<{
+/** AC 5.1 steps 1 to 3 outcome. `criteria` means steps 4 and 5 decide, with the criteria read under lock. */
+export type BaseDecision =
+  | Readonly<{ kind: "excluded"; skipReason: "violated_rule"; skipDetail: string | null }>
+  | Readonly<{ kind: "skipped"; skipReason: "uncovered_mandatory_prerequisite"; skipDetail: string | null }>
+  | Readonly<{ kind: "skipped"; skipReason: "no_core_responsibilities"; skipDetail: null }>
+  | Readonly<{ kind: "criteria" }>
+
+/** Everything decided from the posting alone. Reads no Job criteria (AC 4.3, 5.6). */
+export type PostingAssessment = Readonly<{
   eligibility: EligibilityOutcome
   decision: EligibilityDecision
   match: MatchOutcome
   roleFamily: RoleFamily
+  technologies: VerifiedTechnology[] | null
+  droppedQuoteCount: number
+  droppedTechnologyCount: number
+  base: BaseDecision
+}>
+
+export type SkipReasonValue =
+  | "violated_rule"
+  | "uncovered_mandatory_prerequisite"
+  | "weak_core_match"
+  | "no_core_responsibilities"
+  | "technology_mismatch"
+
+export type PostingVerdict = Readonly<{
   status: "ranked" | "excluded" | "skipped"
-  skipReason: "violated_rule" | "uncovered_mandatory_prerequisite" | "weak_core_match" | "no_core_responsibilities" | null
+  skipReason: SkipReasonValue | null
   skipDetail: string | null
+  matchVerdict: MatchVerdict
 }>
 
 /**
- * Decides a posting from verified facts, in code (AC 4.1 to 4.12, 10.7, 10.8).
- * A violated rule excludes first; then an uncovered mandatory prerequisite,
- * missing core responsibilities, or low coverage skips. Only the threshold
- * argument, read from the settings table, moves the Match line.
+ * Verifies the model output and decides steps 1 to 3 of AC 5.1 in code (a
+ * violated rule excludes; an uncovered mandatory prerequisite or no core
+ * responsibilities skips). Steps 4 and 5 need the Candidate's criteria, read
+ * inside the verdict transaction (`finishVerdict`).
  */
-export function decidePosting(input: VerdictInput): PostingVerdict {
+export function assessPosting(input: AssessmentInput): PostingAssessment {
   const verified = verifyExtraction(input.extraction, input.postingText)
+  const technologies = verifyTechnologies(input.extraction.technologies, input.postingText)
   const eligibility = evaluateEligibility({
     postingText: input.postingText,
     facts: verified.facts,
@@ -52,20 +76,50 @@ export function decidePosting(input: VerdictInput): PostingVerdict {
     evaluatedOn: input.evaluatedOn,
   })
   const decision = decideEligibility(eligibility)
-  const match = evaluateMatch(verified.match, input.approvedFactIds, input.matchThreshold)
+  const match = evaluateMatch(verified.match, input.approvedFactIds)
   const roleFamily = classifyRoleFamily(input.title ?? "", match.core.map((item) => item.text))
-  const base = { eligibility, decision, match, roleFamily }
-  if (!decision.eligible) {
-    return { ...base, status: "excluded", skipReason: "violated_rule", skipDetail: decision.violatedRules[0] ?? null }
+  return {
+    eligibility,
+    decision,
+    match,
+    roleFamily,
+    technologies: technologies.technologies,
+    droppedQuoteCount: verified.droppedQuoteCount,
+    droppedTechnologyCount: technologies.droppedCount,
+    base: baseDecision(decision, match),
   }
-  if (match.weakReason === "unmet_mandatory") {
-    return { ...base, status: "skipped", skipReason: "uncovered_mandatory_prerequisite", skipDetail: match.unmetMandatory[0] ?? null }
+}
+
+function baseDecision(decision: EligibilityDecision, match: MatchOutcome): BaseDecision {
+  if (!decision.eligible) return { kind: "excluded", skipReason: "violated_rule", skipDetail: decision.violatedRules[0] ?? null }
+  if (match.unmetMandatory.length > 0) return { kind: "skipped", skipReason: "uncovered_mandatory_prerequisite", skipDetail: match.unmetMandatory[0] ?? null }
+  if (match.totalCount === 0) return { kind: "skipped", skipReason: "no_core_responsibilities", skipDetail: null }
+  return { kind: "criteria" }
+}
+
+/** Steps 4 and 5 (when steps 1 to 3 passed), plus the stored Match verdict under the criteria in force. */
+export function finishVerdict(assessment: PostingAssessment, criteria: DecisionCriteria): PostingVerdict {
+  const { base, match } = assessment
+  if (base.kind !== "criteria") {
+    const verdict = matchVerdict(
+      { coveredCount: match.coveredCount, totalCount: match.totalCount, unmetMandatoryCount: match.unmetMandatory.length },
+      criteria.minCoreMatchPercent
+    )
+    return { status: base.kind, skipReason: base.skipReason, skipDetail: base.skipDetail, matchVerdict: verdict }
   }
-  if (match.weakReason === "no_core_responsibilities") {
-    return { ...base, status: "skipped", skipReason: "no_core_responsibilities", skipDetail: null }
-  }
-  if (match.weakReason === "coverage_below_threshold") {
-    return { ...base, status: "skipped", skipReason: "weak_core_match", skipDetail: null }
-  }
-  return { ...base, status: "ranked", skipReason: null, skipDetail: null }
+  const decided: CriteriaDecision = decideJobCriteria(
+    {
+      coveredCount: match.coveredCount,
+      totalCount: match.totalCount,
+      technologyNames: assessment.technologies?.map((technology) => technology.name) ?? null,
+    },
+    criteria
+  )
+  return { status: decided.status, skipReason: decided.skipReason, skipDetail: null, matchVerdict: decided.match }
+}
+
+/** The whole AC 5.1 order in one call, for unit tests. */
+export function decidePosting(input: AssessmentInput, criteria: DecisionCriteria): PostingAssessment & PostingVerdict {
+  const assessment = assessPosting(input)
+  return { ...assessment, ...finishVerdict(assessment, criteria) }
 }

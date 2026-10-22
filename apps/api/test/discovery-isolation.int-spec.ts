@@ -50,7 +50,7 @@ beforeEach(async () => {
     .execute()
   await database.db
     .insertInto("match_evidence")
-    .values({ candidate_id: otherId, job_posting_id: POSTING_ID, career_profile_version: 1, verdict: "strong", weak_reason: null, covered_count: 7, total_count: 8, threshold: "0.600", items: JSON.stringify([{ group: "core", text: "OTHER-ITEM", factId: FACT_ID }]), evaluated_at: at })
+    .values({ candidate_id: otherId, job_posting_id: POSTING_ID, career_profile_version: 1, verdict: "strong", weak_reason: null, covered_count: 7, total_count: 8, threshold: "0.600", items: JSON.stringify([{ group: "core", text: "OTHER-ITEM", factId: FACT_ID }]), evaluated_at: at, criteria_version: 1 })
     .execute()
   await database.db
     .insertInto("career_profile_version")

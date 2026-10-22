@@ -455,6 +455,21 @@ describe("E3: the daily summary (AC 7.3)", () => {
     expect(summaryRows).toEqual([{ status: "sent", day: "2026-10-20" }])
   })
 
+  // EPIC-0004 criteria-decision.feature @ac-5.9 (both daily-summary scenarios).
+  it("lists technology_mismatch skips with the dashboard line and keeps 'weak core Match' for weak_core_match", async () => {
+    clock.set("2026-10-20T19:00:00.000Z")
+    await posting({ company: "Umbrella", role: "Backend Engineer", status: "skipped", skipReason: "technology_mismatch" })
+    await posting({ company: "Hooli", role: "Mobile Engineer", status: "skipped", skipReason: "uncovered_mandatory_prerequisite", skipDetail: "Kotlin" })
+    await posting({ company: "Initech", role: "Frontend Engineer", status: "skipped", skipReason: "weak_core_match" })
+    await database.db.insertInto("notification_outbox").values({ id: randomUUID(), candidate_id: database.operatorId, application_id: null, kind: "daily_summary", local_day: "2026-10-20", created_at: clock.now(), sent_at: null }).execute()
+    await send()
+    const text = texts()[0]!
+    expect(text).toContain("Backend Engineer at Umbrella: Skipped: doesn't mention your frameworks or technologies.")
+    expect(text).toContain("Mobile Engineer at Hooli: uncovered mandatory prerequisite")
+    expect(text).toContain("Frontend Engineer at Initech: weak core Match")
+    expect(text).not.toContain("is below your")
+  })
+
   it("an empty day still gets one summary with the none lines", async () => {
     await database.db.insertInto("notification_outbox").values({ candidate_id: database.operatorId, id: randomUUID(), application_id: null, kind: "daily_summary", local_day: "2026-10-20", created_at: clock.now(), sent_at: null }).execute()
     await send()

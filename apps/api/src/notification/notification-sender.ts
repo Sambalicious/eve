@@ -27,6 +27,8 @@ const SKIP_LABEL: Readonly<Record<string, (detail: string | null) => string>> = 
   uncovered_mandatory_prerequisite: () => "uncovered mandatory prerequisite",
   weak_core_match: () => "weak core Match",
   no_core_responsibilities: () => "no core responsibilities found",
+  // EPIC-0004 AC 5.9 and copy deck C-JC-SKIP-TECH: the dashboard line, verbatim.
+  technology_mismatch: () => "Skipped: doesn't mention your frameworks or technologies.",
 }
 
 const FAILURE_LABEL = { documents_blocked: "document validation blocked", documents_failed: "documents not generated" } as const

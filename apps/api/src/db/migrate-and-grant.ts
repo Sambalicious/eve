@@ -1,7 +1,7 @@
 import { grantRuntimeAccess } from "./database-roles.js"
 import { createDatabase } from "./create-database.js"
 import { JOB_QUEUE_SCHEMA, installJobQueueSchema } from "./job-queue-schema.js"
-import type { MultiCandidateContext } from "./migrations/0013-multi-candidate.js"
+import type { MultiCandidateContext } from "./migrations/0014-multi-candidate.js"
 import { migrateToLatest } from "./migrator.js"
 
 /**

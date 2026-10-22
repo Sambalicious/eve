@@ -2,8 +2,8 @@ import { type Kysely, sql } from "kysely"
 import type { Migration } from "kysely/migration"
 
 /**
- * EPIC-0002 A1 (architecture r2, "Migration of the owner"; numbered 0013
- * because 0012 is reserved for EPIC-0003). One Kysely migration, one
+ * EPIC-0002 A1 (architecture r2, "Migration of the owner"; numbered 0014:
+ * 0012 is EPIC-0004 job criteria and 0013 is reserved for EPIC-0003). One Kysely migration, one
  * transaction: any refusal or failure leaves the database where it was.
  *
  * 1. `candidate` (identity), one Operator at most.
@@ -23,7 +23,13 @@ import type { Migration } from "kysely/migration"
  */
 export type MultiCandidateContext = Readonly<{ operatorGoogleSub: string | undefined }>
 
-/** Candidate-data tables (architecture r2 table classification, plus `outcome`: OPEN[architect]). */
+/**
+ * Candidate-data tables (architecture r2 table classification, plus `outcome`: OPEN[architect]).
+ * `job_criteria` (EPIC-0004, 0012) is the Candidate's minimum core Match and
+ * lists: Candidate data (EPIC-0004 architecture "the Candidate's criteria are
+ * Candidate data"; EPIC-0002 r2 "job_preferences" is Candidate data), until
+ * slice B folds it into Job Preferences.
+ */
 export const CANDIDATE_TABLES: readonly string[] = [
   "resume_upload",
   "career_profile_version",
@@ -43,10 +49,11 @@ export const CANDIDATE_TABLES: readonly string[] = [
   "submission_event",
   "notification_outbox",
   "outcome",
+  "job_criteria",
 ]
 
 /** Tables whose one row is created by an earlier migration as a default, not by the Candidate. */
-const SEEDED_SINGLETONS: ReadonlySet<string> = new Set(["candidate_setting", "candidate_contact", "activation_state"])
+const SEEDED_SINGLETONS: ReadonlySet<string> = new Set(["candidate_setting", "candidate_contact", "activation_state", "job_criteria"])
 
 /** The texts `onlyNigeria` (answer-assignment.ts, slice 5) accepts, after its normalisation. Pinned here on purpose. */
 const NIGERIA_ONLY_TEXTS: ReadonlySet<string> = new Set(["", "none outside nigeria", "nigeria", "nigeria only", "only nigeria"])
@@ -152,7 +159,7 @@ async function rekey(db: Kysely<unknown>): Promise<void> {
   const run = (statement: ReturnType<typeof sql>) => statement.execute(db)
 
   // Singletons become one row per Candidate.
-  for (const table of ["activation_state", "preferred_net_pay", "candidate_contact", "candidate_setting"]) {
+  for (const table of ["activation_state", "preferred_net_pay", "candidate_contact", "candidate_setting", "job_criteria"]) {
     await run(sql`alter table ${sql.table(table)} drop constraint ${sql.id(`${table}_pkey`)}`)
     await run(sql`alter table ${sql.table(table)} drop column singleton`)
     await run(sql`alter table ${sql.table(table)} add primary key (candidate_id)`)

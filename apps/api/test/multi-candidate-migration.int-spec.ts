@@ -5,22 +5,22 @@ import { Migrator } from "kysely/migration"
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest"
 
 import { createDatabase } from "../src/db/create-database.js"
-import { CANDIDATE_TABLES } from "../src/db/migrations/0013-multi-candidate.js"
+import { CANDIDATE_TABLES } from "../src/db/migrations/0014-multi-candidate.js"
 import { migrationsFor } from "../src/db/migrations/index.js"
 
 /**
  * EPIC-0002 A1, AC 1 (architecture r2 "Migration test"; gherkin
  * migration-and-operator-bootstrap.feature). A database at the last migration
- * before 0013, seeded with rows in every Candidate table, including the
+ * before 0014, seeded with rows in every Candidate table, including the
  * slice 5 to 8 tables: every submission state, both gate seeds, every outbox
  * status and kind, a daily summary, cap days, existing applications, form
- * reads and events. After 0013 every row belongs to the owner and every
+ * reads and events. After 0014 every row belongs to the owner and every
  * column is byte-equal through the column map (three renames).
  */
 const OWNER_SUB = "google-sub-ada-0001"
 const admin = () => createDatabase(inject("postgresAdminUrl")) as unknown as Kysely<unknown>
 const ALL = migrationsFor({ operatorGoogleSub: OWNER_SUB })
-const BEFORE = Object.fromEntries(Object.entries(ALL).filter(([name]) => name < "0013"))
+const BEFORE = Object.fromEntries(Object.entries(ALL).filter(([name]) => name < "0014"))
 const SUBMISSION_STATES = ["queued", "submit_claimed", "submitting", "confirmed", "uncertain", "blocked", "manual", "not_submitted", "declined", null] as const
 
 type Db = Kysely<unknown>
@@ -153,7 +153,7 @@ async function snapshot(db: Db, table: string, after: boolean): Promise<Record<s
 
 const COMPARED = [...CANDIDATE_TABLES, "ai_call", "job_posting", "control_state", "evaluation_setting", "notification_sender_state", "spend_month", "spend_entry"]
 
-describe("migration 0013 on the owner's live data (AC 1)", () => {
+describe("migration 0014 on the owner's live data (AC 1)", () => {
   let db: Db
   const before = new Map<string, Record<string, string | null>[]>()
 
@@ -165,10 +165,11 @@ describe("migration 0013 on the owner's live data (AC 1)", () => {
     if (error) throw error
   })
 
-  it("takes the next free number after 0011, leaving 0012 to EPIC-0003", async () => {
-    expect(await appliedNames(db)).toContain("0013-multi-candidate")
-    expect((await appliedNames(db)).at(-1)).toBe("0014-row-level-security")
-    expect(Object.keys(ALL)).not.toContain("0012")
+  it("runs after 0012-job-criteria (EPIC-0004), leaving 0013 to EPIC-0003", async () => {
+    expect(await appliedNames(db)).toContain("0014-multi-candidate")
+    expect((await appliedNames(db)).at(-1)).toBe("0015-row-level-security")
+    expect(Object.keys(ALL).filter((name) => name.startsWith("0013"))).toEqual([])
+    expect(Object.keys(ALL).slice(-3)).toEqual(["0012-job-criteria", "0014-multi-candidate", "0015-row-level-security"])
   })
 
   it("creates one Candidate for the owner, the Operator, with the bound sub and no email yet", async () => {
@@ -239,7 +240,7 @@ describe("migration 0013 on the owner's live data (AC 1)", () => {
   })
 })
 
-describe("migration 0013 with the gate not yet passed (AC 1, second gate seed)", () => {
+describe("migration 0014 with the gate not yet passed (AC 1, second gate seed)", () => {
   it("keeps the unpassed gate exactly", async () => {
     const db = await databaseAtPrevious()
     await seed(db, false)
@@ -251,7 +252,7 @@ describe("migration 0013 with the gate not yet passed (AC 1, second gate seed)",
   })
 })
 
-describe("migration 0013 preflight and rollback (AC 1, R2-6)", () => {
+describe("migration 0014 preflight and rollback (AC 1, R2-6)", () => {
   it.each([
     ["hours cutoff 00:00", sql`update evaluation_setting set hours_cutoff = '00:00'`, /hours_cutoff/],
     ["work authorization Nigeria and Ghana", sql`update candidate_setting set work_authorization = 'Nigeria and Ghana'`, /work_authorization/],
@@ -263,7 +264,7 @@ describe("migration 0013 preflight and rollback (AC 1, R2-6)", () => {
     for (const table of COMPARED) before.set(table, await snapshot(db, table, false))
     const { error } = await migrate(db)
     expect(String((error as Error | undefined)?.message ?? "")).toMatch(message)
-    expect((await appliedNames(db)).at(-1)).toBe("0011-postings-paging-filter")
+    expect((await appliedNames(db)).at(-1)).toBe("0012-job-criteria")
     for (const table of COMPARED) expect(await snapshot(db, table, false)).toEqual(before.get(table))
     const candidate = await sql<{ t: string | null }>`select to_regclass('public.candidate')::text as t`.execute(db)
     expect(candidate.rows[0]?.t).toBeNull()
@@ -281,7 +282,7 @@ describe("migration 0013 preflight and rollback (AC 1, R2-6)", () => {
     await seed(db, true)
     const { error } = await migrate(db, null)
     expect(String((error as Error | undefined)?.message ?? "")).toMatch(/CANDIDATE_GOOGLE_SUB/)
-    expect((await appliedNames(db)).at(-1)).toBe("0011-postings-paging-filter")
+    expect((await appliedNames(db)).at(-1)).toBe("0012-job-criteria")
   })
 
   it("rolls everything back when the last step fails", async () => {
@@ -293,7 +294,7 @@ describe("migration 0013 preflight and rollback (AC 1, R2-6)", () => {
     await sql`create table migration_marker (name text primary key)`.execute(db)
     const { error } = await migrate(db)
     expect(error).toBeDefined()
-    expect((await appliedNames(db)).at(-1)).toBe("0011-postings-paging-filter")
+    expect((await appliedNames(db)).at(-1)).toBe("0012-job-criteria")
     for (const table of COMPARED) expect(await snapshot(db, table, false)).toEqual(before.get(table))
     const columns = await sql<{ n: number }>`select count(*)::int as n from information_schema.columns where table_schema = 'public' and column_name = 'candidate_id'`.execute(db)
     expect(columns.rows[0]?.n).toBe(0)

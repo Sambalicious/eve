@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { fieldErrorSchema } from "./job-criteria.js"
+
 /** Machine-readable error codes returned by every /v1 endpoint. */
 export const apiErrorCodeSchema = z.enum([
   "unauthenticated",
@@ -61,7 +63,8 @@ export type ResumeRefusalReason = z.infer<typeof resumeRefusalReasonSchema>
 /**
  * The single error envelope used across the API. It never carries domain data.
  * `reason` is present only on `resume_unreadable` (v1.3.0) and names a limit,
- * never file content.
+ * never file content. `fieldErrors` (v1.12.0) is present only on `bad_request`
+ * from `PUT /v1/candidate-settings/job-criteria` and never echoes a value.
  */
 export const apiErrorResponseSchema = z
   .object({
@@ -70,6 +73,7 @@ export const apiErrorResponseSchema = z
         code: apiErrorCodeSchema,
         message: z.string(),
         reason: resumeRefusalReasonSchema.optional(),
+        fieldErrors: z.array(fieldErrorSchema).min(1).optional(),
       })
       .strict(),
   })

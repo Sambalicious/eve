@@ -7,7 +7,7 @@ An unattended run is any stretch where the Candidate is away: overnight goals, "
 ## Before the Candidate leaves
 
 1. **Scheduled watchdog.** Create a recurring check-in (`cron_create`, every 30 minutes) whose prompt runs the check-in steps below. A run is watched only when `cron_list` shows it. Tell the Candidate the watchdog's id and next fire time.
-2. **Run deadline.** Give each slice's controller run a positive `budget.elapsed_ms` (default 3 hours) and each subagent a stated time box in its brief (default 90 minutes of work, then report what is done).
+2. **Run deadline.** Give each slice's controller run a positive `budget.elapsed_ms` (default 12 hours) and each subagent a stated time box in its brief (default 90 minutes of work, then report what is done). The watchdog catches stalls; the run deadline only stops a run that is still working. On 2026-10-21 a 6-hour deadline stopped slice 8b eight minutes before its last gate passed, after provider drops and a mid-run switch of instructions.
 3. **Progress log.** Create `.runs/morning-summary.md` now, with sections *Merged*, *In progress*, *Parked*, *Needs the Candidate*. It is the single place the Candidate reads in the morning.
 4. **Spend cap.** Remind the Candidate that only a provider-side budget (for example a daily LiteLLM key budget) bounds token spend; the controller cannot see tokens.
 

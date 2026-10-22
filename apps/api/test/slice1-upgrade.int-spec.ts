@@ -72,13 +72,13 @@ describe("upgrading a slice 1 database volume (CR2-09)", () => {
 
     // The slice 1 session belongs to the bound Google account "s" (CANDIDATE_GOOGLE_SUB at migration).
     const applied = await migrateAndGrant(urlFor(clusterUrl, ROLES.owner, DATABASE), ROLES.runtime.name, { operatorGoogleSub: "s" })
-    expect(applied).toEqual(["0002-career-profile", "0003-salary-amount-max", "0004-discovery", "0005-applications-documents", "0006-submission", "0007-submission-review", "0008-submission-repair", "0009-notification-sender", "0010-cost-ceiling", "0011-postings-paging-filter", "0013-multi-candidate", "0014-row-level-security"])
+    expect(applied).toEqual(["0002-career-profile", "0003-salary-amount-max", "0004-discovery", "0005-applications-documents", "0006-submission", "0007-submission-review", "0008-submission-repair", "0009-notification-sender", "0010-cost-ceiling", "0011-postings-paging-filter", "0012-job-criteria", "0014-multi-candidate", "0015-row-level-security"])
 
     const runtime = createDatabase(urlFor(clusterUrl, ROLES.runtime, DATABASE))
     try {
       const { rows } = await sql<{ id_hash: string }>`select id_hash from dashboard_session`.execute(runtime)
       expect(rows.map((row) => row.id_hash)).toEqual(["slice1-session"])
-      // Under RLS (0014) a Candidate write needs that Candidate's scope, as TenantDatabase.forCandidate sets it.
+      // Under RLS (0015) a Candidate write needs that Candidate's scope, as TenantDatabase.forCandidate sets it.
       await runtime.transaction().execute(async (trx) => {
         await sql`select set_config('eve.candidate_id', (select id::text from candidate where role = 'operator'), true)`.execute(trx)
         await sql`insert into career_profile_version (candidate_id, version, status, source, sections, created_at)

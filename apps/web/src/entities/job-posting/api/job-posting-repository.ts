@@ -29,6 +29,7 @@ export async function fetchJobPostingsPage({ tab, filter, cursor, limit }: JobPo
     waitingToBeCheckedCount: body.waitingToBeCheckedCount,
     nextCursor: body.nextCursor,
     totalCount: body.totalCount,
+    criteriaEmptyState: body.criteriaEmptyState,
   }
 }
 
@@ -65,7 +66,12 @@ function toJobPosting(body: JobPostingSummary): JobPosting {
     roleFamily: body.roleFamily,
     rank: body.rank,
     unverifiedLabels: [...body.unverifiedLabels],
-    coverage: body.match && { covered: body.match.coveredCount, total: body.match.totalCount },
+    coverage: body.match && {
+      covered: body.match.coveredCount,
+      total: body.match.totalCount,
+      thresholdPercent: body.match.thresholdPercent,
+    },
+    technologiesNotChecked: body.technologiesNotChecked,
     discoveredAt: body.discoveredAt,
   }
 }
@@ -75,6 +81,7 @@ function toJobPostingDetail(body: JobPostingDetailBody): JobPostingDetail {
   return {
     ...toJobPosting(body),
     postingText: body.postingText,
+    technologies: body.technologies && body.technologies.map((t) => ({ name: t.name, quote: t.quote, inCriteria: t.inCriteria })),
     employmentType: body.employmentType,
     eligibility: eligibility && {
       arrangement: eligibility.arrangement,

@@ -50,6 +50,25 @@ describe("apiRequest", () => {
     expect(error).toMatchObject({ status: 422, code: "resume_unreadable", reason: "pages" })
   })
 
+  it("keeps v1.12.0 fieldErrors from a bad_request envelope", async () => {
+    const fieldErrors = [{ field: "technologies", position: 1, problem: "duplicate_entry" }]
+    server.use(
+      http.put("/v1/thing", () =>
+        HttpResponse.json({ error: { code: "bad_request", message: "The request is not valid.", fieldErrors } }, { status: 400 })
+      )
+    )
+
+    const error = await apiRequest("/v1/thing", { method: "PUT", csrfToken: "t" }).catch((e: unknown) => e)
+
+    expect(error).toMatchObject({ status: 400, code: "bad_request", fieldErrors })
+  })
+
+  it("has no fieldErrors when the envelope carries none", async () => {
+    server.use(http.get("/v1/thing", () => HttpResponse.json({ error: { code: "not_found", message: "Not found." } }, { status: 404 })))
+
+    await expect(apiRequest("/v1/thing")).rejects.toMatchObject({ fieldErrors: [] })
+  })
+
   it("has a null reason when the envelope carries none", async () => {
     server.use(
       http.get("/v1/thing", () =>

@@ -11,8 +11,9 @@ import * as submissionRepair from "./0008-submission-repair.js"
 import * as notificationSender from "./0009-notification-sender.js"
 import * as costCeiling from "./0010-cost-ceiling.js"
 import * as postingsPagingFilter from "./0011-postings-paging-filter.js"
-import { type MultiCandidateContext, multiCandidateMigration } from "./0013-multi-candidate.js"
-import * as rowLevelSecurity from "./0014-row-level-security.js"
+import * as jobCriteria from "./0012-job-criteria.js"
+import { type MultiCandidateContext, multiCandidateMigration } from "./0014-multi-candidate.js"
+import * as rowLevelSecurity from "./0015-row-level-security.js"
 
 /** Migrations that need nothing from the environment. */
 const STATIC_MIGRATIONS: Record<string, Migration> = {
@@ -27,15 +28,17 @@ const STATIC_MIGRATIONS: Record<string, Migration> = {
   "0009-notification-sender": notificationSender,
   "0010-cost-ceiling": costCeiling,
   "0011-postings-paging-filter": postingsPagingFilter,
+  "0012-job-criteria": jobCriteria,
 }
 
 /**
  * Every migration, in order. Listing them statically keeps the compiled
  * output free of filesystem lookups. Never rename or reorder an entry.
- * 0012 is reserved for EPIC-0003 (access request); EPIC-0002 A1 is 0013.
+ * 0012 is EPIC-0004 (job criteria); 0013 is reserved for EPIC-0003 (access
+ * request); EPIC-0002 A1 is 0014 and 0015.
  */
 export function migrationsFor(context: MultiCandidateContext): Record<string, Migration> {
-  return { ...STATIC_MIGRATIONS, "0013-multi-candidate": multiCandidateMigration(context), "0014-row-level-security": rowLevelSecurity }
+  return { ...STATIC_MIGRATIONS, "0014-multi-candidate": multiCandidateMigration(context), "0015-row-level-security": rowLevelSecurity }
 }
 
 /** With no bound owner `sub`: enough for an empty database (a fresh install or a test template). */

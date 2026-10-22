@@ -5,8 +5,8 @@ import { sql } from "kysely"
 
 import type { PostingsTabValue } from "@eve/contracts"
 
-import type { JobPostingStatus, RemoteBoardKey, StoredMatchItem, StoredRule } from "../db/schema.js"
-import { TenantDatabase } from "../db/tenant-database.js"
+import type { JobPostingStatus, RemoteBoardKey, StoredMatchItem, StoredRule, StoredTechnology } from "../db/schema.js"
+import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { type PageFilter, countMatching, ranksOf, readPage } from "./job-postings-query.js"
 import type { StructuredFields } from "./rules/eligibility.js"
 import { foldForKeywords } from "./rules/rule-result.js"
@@ -33,10 +33,8 @@ export type NewPosting = Readonly<{
 
 export type StoredPosting = Readonly<{ id: string; created: boolean }>
 
+/** What the evaluation found from the posting alone; the verdict is decided under the criteria lock. */
 export type EvaluationRecord = Readonly<{
-  status: "ranked" | "excluded" | "skipped"
-  skipReason: string | null
-  skipDetail: string | null
   roleFamily: string
   eligibility: Readonly<{
     arrangement: "remote" | "relocation" | "onsite"
@@ -49,20 +47,66 @@ export type EvaluationRecord = Readonly<{
   }>
   match: Readonly<{
     careerProfileVersion: number
-    verdict: "strong" | "weak"
-    weakReason: string | null
     coveredCount: number
     totalCount: number
-    threshold: number
     items: StoredMatchItem[]
   }>
+  /** null = no technology data (AC 4.8). */
+  technologies: readonly StoredTechnology[] | null
   evaluatedAt: Date
 }>
+
+/** The stored Job criteria (EPIC-0004). */
+export type StoredJobCriteria = Readonly<{
+  minCoreMatchPercent: number
+  frameworks: string[]
+  technologies: string[]
+  version: number
+}>
+
+/** Steps 4 and 5 of AC 5.1 and the stored Match verdict, decided with the criteria read under lock. */
+export type CriteriaVerdict = Readonly<{
+  status: "ranked" | "excluded" | "skipped"
+  skipReason: string | null
+  skipDetail: string | null
+  verdict: "strong" | "weak"
+  weakReason: string | null
+  /** Canonical entries of both lists (match_evidence.criteria_technologies). */
+  criteriaTechnologies: string[]
+}>
+
+const POSTING_LIST_COLUMNS = [
+  "id",
+  "application_url",
+  "requisition_id",
+  "apply_url",
+  "application_system",
+  "apply_mode",
+  "origin",
+  "employer_board_id",
+  "remote_board_key",
+  "attribution_name",
+  "attribution_url",
+  "title",
+  "company",
+  "posting_text",
+  "structured",
+  "status",
+  "skip_reason",
+  "skip_detail",
+  "evaluation_failure",
+  "role_family",
+  "discovered_at",
+  "evaluated_at",
+] as const
+
+/** Bounds the evaluator's wait for a Job criteria save (architecture "Risks: lock waits in the worker"). */
+const VERDICT_LOCK_TIMEOUT = "5s"
 
 /**
  * EPIC-0002 A1: every statement runs in the scope's `CandidateTx`. The
  * Candidate tables (`eligibility_result`, `match_evidence`,
- * `career_profile_version`) name `candidate_id`. `job_posting` (with its
+ * `career_profile_version`, `job_criteria`) name `candidate_id`. `job_posting` (with its
  * status), the board catalog, `evaluation_setting`, `employer_list_state` and
  * `control_state` are shared tables until the `candidate_posting` split and
  * slices B and C; only the Operator reaches them until then.
@@ -140,7 +184,14 @@ export class DiscoveryRepository {
   }
 
   findPosting(id: string) {
-    return this.tenant.run((tx) => tx.selectFrom("job_posting").selectAll().where("id", "=", id).executeTakeFirst())
+    return this.tenant.run((tx) =>
+      tx
+        .selectFrom("job_posting")
+        .select(POSTING_LIST_COLUMNS)
+        .select(sql<boolean>`technologies is null`.as("technologies_missing"))
+        .where("id", "=", id)
+        .executeTakeFirst()
+    )
   }
 
   /** Slice 8: one keyset page of the list, with its global ranks (job-postings-query.ts). */
@@ -193,7 +244,12 @@ export class DiscoveryRepository {
   findMatchCounts(ids: readonly string[]) {
     if (ids.length === 0) return Promise.resolve([])
     return this.tenant.run((tx, candidateId) =>
-      tx.selectFrom("match_evidence").select(["job_posting_id", "covered_count", "total_count"]).where("candidate_id", "=", candidateId).where("job_posting_id", "in", ids).execute()
+      tx
+        .selectFrom("match_evidence")
+        .select(["job_posting_id", "covered_count", "total_count", "threshold"])
+        .where("candidate_id", "=", candidateId)
+        .where("job_posting_id", "in", ids)
+        .execute()
     )
   }
 
@@ -231,9 +287,37 @@ export class DiscoveryRepository {
     await this.tenant.run((tx) => tx.updateTable("job_posting").set({ status: "waiting_to_be_checked" }).where("id", "=", id).execute())
   }
 
-  /** Writes the evaluation in one transaction: eligibility_result, match_evidence and the posting's status. */
-  async recordEvaluation(id: string, record: EvaluationRecord): Promise<void> {
-    await this.tenant.run(async (trx, candidateId) => {
+  /**
+   * Writes the evaluation in one transaction: eligibility_result, match_evidence
+   * and the posting's status (EPIC-0004 AC 5.6, 5.10). The Job criteria row is
+   * read FOR SHARE inside that transaction, after the model call, and `decide`
+   * applies them. A save holds FOR UPDATE while it re-decides, so whichever
+   * commits second sees the other: no verdict outlives superseded criteria. A
+   * lock timeout is retried once; the model result is already in memory.
+   */
+  async recordEvaluation(
+    id: string,
+    record: EvaluationRecord,
+    decide: (criteria: StoredJobCriteria) => CriteriaVerdict
+  ): Promise<StoredJobCriteria> {
+    try {
+      return await this.recordEvaluationOnce(id, record, decide)
+    } catch (error) {
+      if (!isLockTimeout(error)) throw error
+      return this.recordEvaluationOnce(id, record, decide)
+    }
+  }
+
+  private async recordEvaluationOnce(
+    id: string,
+    record: EvaluationRecord,
+    decide: (criteria: StoredJobCriteria) => CriteriaVerdict
+  ): Promise<StoredJobCriteria> {
+    return this.tenant.run(async (trx, candidateId) => {
+      await sql`set local lock_timeout = ${sql.lit(VERDICT_LOCK_TIMEOUT)}`.execute(trx)
+      const row = await criteriaRow(trx, candidateId).forShare().executeTakeFirstOrThrow()
+      const criteria = criteriaOf(row)
+      const verdict = decide(criteria)
       const eligibility = {
         arrangement: record.eligibility.arrangement,
         relocation_country: record.eligibility.relocationCountry,
@@ -251,13 +335,15 @@ export class DiscoveryRepository {
         .execute()
       const match = {
         career_profile_version: record.match.careerProfileVersion,
-        verdict: record.match.verdict,
-        weak_reason: record.match.weakReason,
+        verdict: verdict.verdict,
+        weak_reason: verdict.weakReason,
         covered_count: record.match.coveredCount,
         total_count: record.match.totalCount,
-        threshold: record.match.threshold.toFixed(3),
+        threshold: (criteria.minCoreMatchPercent / 100).toFixed(3),
         items: JSON.stringify(record.match.items),
         evaluated_at: record.evaluatedAt,
+        criteria_version: criteria.version,
+        criteria_technologies: verdict.criteriaTechnologies,
       }
       await trx
         .insertInto("match_evidence")
@@ -267,16 +353,53 @@ export class DiscoveryRepository {
       await trx
         .updateTable("job_posting")
         .set({
-          status: record.status,
-          skip_reason: record.skipReason,
-          skip_detail: record.skipDetail,
+          status: verdict.status,
+          skip_reason: verdict.skipReason,
+          skip_detail: verdict.skipDetail,
           role_family: record.roleFamily,
           evaluation_failure: null,
           evaluated_at: record.evaluatedAt,
+          technologies: record.technologies === null ? null : JSON.stringify(record.technologies),
         })
         .where("id", "=", id)
         .execute()
+      return criteria
     })
+  }
+
+  /** The current Job criteria, without a lock (read path). */
+  async readCriteria(): Promise<StoredJobCriteria> {
+    return criteriaOf(await this.tenant.run((tx, candidateId) => criteriaRow(tx, candidateId).executeTakeFirstOrThrow()))
+  }
+
+  /** The verified technologies of one posting; null = no technology data. */
+  async findTechnologies(id: string): Promise<StoredTechnology[] | null> {
+    const row = await this.tenant.run((tx) => tx.selectFrom("job_posting").select("technologies").where("id", "=", id).executeTakeFirst())
+    return row?.technologies ?? null
+  }
+
+  /** Postings among `ids` with no technology data (`technologies is null`), without reading the jsonb. */
+  async idsWithoutTechnologies(ids: readonly string[]): Promise<Set<string>> {
+    if (ids.length === 0) return new Set()
+    const rows = await this.tenant.run((tx) => tx.selectFrom("job_posting").select("id").where("id", "in", ids).where("technologies", "is", null).execute())
+    return new Set(rows.map((row) => row.id))
+  }
+
+  /** AC 6.3 inputs over every posting, not the 500-row list: ranked count and criteria-skip count. */
+  async criteriaEmptyStateCounts(): Promise<{ ranked: number; criteriaSkipped: number }> {
+    const row = await this.tenant.run((tx) =>
+      tx
+        .selectFrom("job_posting")
+        .select((eb) => [
+          eb.fn.countAll<string>().filterWhere("status", "=", "ranked").as("ranked"),
+          eb.fn
+            .countAll<string>()
+            .filterWhere((w) => w.and([w("status", "=", "skipped"), w("skip_reason", "in", ["weak_core_match", "technology_mismatch"])]))
+            .as("criteria_skipped"),
+        ])
+        .executeTakeFirstOrThrow()
+    )
+    return { ranked: Number(row.ranked), criteriaSkipped: Number(row.criteria_skipped) }
   }
 
   // Settings, pauses and Job Sources.
@@ -285,9 +408,10 @@ export class DiscoveryRepository {
     return this.tenant.run((tx) => tx.selectFrom("control_state").selectAll().executeTakeFirstOrThrow())
   }
 
-  async readSettings(): Promise<{ matchThreshold: number; hoursCutoff: string; hoursTimeZone: string }> {
-    const row = await this.tenant.run((tx) => tx.selectFrom("evaluation_setting").selectAll().executeTakeFirstOrThrow())
-    return { matchThreshold: Number(row.match_threshold), hoursCutoff: row.hours_cutoff, hoursTimeZone: row.hours_time_zone }
+  /** The hours rule settings. The minimum core Match lives in `job_criteria` (EPIC-0004 AC 2.4, 7.2). */
+  async readSettings(): Promise<{ hoursCutoff: string; hoursTimeZone: string }> {
+    const row = await this.tenant.run((tx) => tx.selectFrom("evaluation_setting").select(["hours_cutoff", "hours_time_zone"]).executeTakeFirstOrThrow())
+    return { hoursCutoff: row.hours_cutoff, hoursTimeZone: row.hours_time_zone }
   }
 
   async updateHours(hoursCutoff: string, hoursTimeZone: string, at: Date): Promise<void> {
@@ -368,4 +492,18 @@ export class DiscoveryRepository {
       tx.selectFrom("career_profile_version").select(["version", "sections"]).where("candidate_id", "=", candidateId).where("status", "=", "approved").executeTakeFirst()
     )
   }
+}
+
+/** The Candidate's one `job_criteria` row (EPIC-0002 A1: keyed by `candidate_id`, RLS-backed). */
+export function criteriaRow(tx: CandidateTx, candidateId: string) {
+  return tx.selectFrom("job_criteria").selectAll().where("candidate_id", "=", candidateId)
+}
+
+export function criteriaOf(row: Readonly<{ min_core_match_percent: number; frameworks: string[]; technologies: string[]; version: number }>): StoredJobCriteria {
+  return { minCoreMatchPercent: row.min_core_match_percent, frameworks: row.frameworks, technologies: row.technologies, version: row.version }
+}
+
+/** Postgres `lock_not_available` (55P03): a `lock_timeout` expired. */
+export function isLockTimeout(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && (error as { code: unknown }).code === "55P03"
 }

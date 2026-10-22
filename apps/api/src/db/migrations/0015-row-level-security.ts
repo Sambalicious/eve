@@ -1,12 +1,15 @@
 import { type Kysely, sql } from "kysely"
 import type { Migration } from "kysely/migration"
 
-import { CANDIDATE_TABLES } from "./0013-multi-candidate.js"
+import { CANDIDATE_TABLES } from "./0014-multi-candidate.js"
 
 /**
  * EPIC-0002 A1 unit 3 (architecture r2, Tenancy and isolation enforcement 1-2).
+ * Numbered 0015 (after 0014-multi-candidate; 0013 is reserved for EPIC-0003).
+ * `job_criteria` (EPIC-0004) is in CANDIDATE_TABLES, so it gets
+ * `job_criteria_candidate` like every other Candidate table.
  *
- * 1. The 0013 owner default on `candidate_id` goes: every write names its
+ * 1. The 0014 owner default on `candidate_id` goes: every write names its
  *    Candidate, and a write that forgets is refused (not null, and the policy
  *    check) instead of landing on the owner.
  * 2. Every Candidate-data table gets RLS, enabled and forced, and the policy

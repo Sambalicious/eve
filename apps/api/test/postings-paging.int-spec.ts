@@ -85,7 +85,7 @@ async function seed(input: Seed = {}): Promise<string> {
     const total = input.total ?? 10
     await database.db
       .insertInto("match_evidence")
-      .values({ candidate_id: database.operatorId, job_posting_id: id, career_profile_version: 1, verdict: "strong", weak_reason: null, covered_count: input.covered ?? total, total_count: total, threshold: "0.700", items: "[]", evaluated_at: new Date(BASE) })
+      .values({ candidate_id: database.operatorId, job_posting_id: id, career_profile_version: 1, verdict: "strong", weak_reason: null, covered_count: input.covered ?? total, total_count: total, threshold: "0.700", items: "[]", evaluated_at: new Date(BASE), criteria_version: 1 })
       .execute()
   }
   return id
@@ -642,7 +642,7 @@ describe("waitingToBeCheckedCount and summary shape (8P.11, 8P.13)", () => {
   })
 
   it.each(["ranked", "skipped", "all"])("PF-64: tab %s with no postings is an empty last page", async (tab) => {
-    expect(await list(`tab=${tab}`)).toEqual({ postings: [], nextCursor: null, totalCount: 0, waitingToBeCheckedCount: 0 })
+    expect(await list(`tab=${tab}`)).toEqual({ postings: [], nextCursor: null, totalCount: 0, waitingToBeCheckedCount: 0, criteriaEmptyState: false })
   })
 })
 
