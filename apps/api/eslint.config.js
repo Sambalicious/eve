@@ -21,8 +21,6 @@ const RAW_DATABASE_ALLOWED = [
 ]
 
 const LEGACY_RAW_DATABASE = [
-  "src/submission/sample.repository.ts",
-  "src/submission/submission.repository.ts",
 ]
 
 const RAW_DATABASE_PATTERNS = ["**/db/database.module.js", "**/db/database-token.js", "**/db/create-database.js"]

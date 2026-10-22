@@ -37,26 +37,25 @@ export class SubmissionStateService {
     @Inject(CLOCK) private readonly clock: Clock
   ) {}
 
-  private get db() {
-    return this.repository.database
-  }
-
   async status(): Promise<SubmissionStatus> {
     const now = this.clock.now()
     const today = watDay(now)
-    const [activation, control, profile, counting, todayCount, queued] = await Promise.all([
+    const [activation, control, counting, todayCount] = await Promise.all([
       this.repository.readActivation(),
       this.repository.readControl(),
-      this.db.selectFrom("career_profile_version").select("version").where("status", "=", "approved").executeTakeFirst(),
       this.repository.countingSamples(),
       this.repository.countForDay(today),
-      this.db
+    ])
+    const { profile, queued } = await this.repository.run(async (tx, candidateId) => ({
+      profile: await tx.selectFrom("career_profile_version").select("version").where("candidate_id", "=", candidateId).where("status", "=", "approved").executeTakeFirst(),
+      queued: await tx
         .selectFrom("application")
         .select((eb) => eb.fn.countAll<string>().as("count"))
+        .where("candidate_id", "=", candidateId)
         .where("submission_state", "=", "queued")
         .where(sql<boolean>`queued_for_local_day = ${nextWatDay(today)}::date`)
         .executeTakeFirstOrThrow(),
-    ])
+    }))
     return {
       automaticEnabled: activation.automatic_enabled,
       gatePassedAt: activation.gate_passed_at?.toISOString() ?? null,
@@ -78,30 +77,33 @@ export class SubmissionStateService {
       const activation = await this.repository.readActivation()
       if (activation.gate_passed_at === null) throw new ApiException("gate_requirements_unmet")
     }
-    await this.db.updateTable("activation_state").set({ automatic_enabled: enabled }).execute()
+    await this.repository.run((tx, candidateId) => tx.updateTable("activation_state").set({ automatic_enabled: enabled }).where("candidate_id", "=", candidateId).execute())
     return this.status()
   }
 
   /** One query for the Blocked, Uncertain and same-company review lists (newest block or submit time first, at most 500). */
   async list(view: SubmissionListView): Promise<SubmissionListResponse> {
-    const rows = await this.db
-      .selectFrom("application")
-      .selectAll()
-      // Date columns as YYYY-MM-DD text, as findApplication reads them (pg would give a local-midnight Date).
-      .select((eb) => [eb.cast<string | null>("submitted_local_day", "text").as("submitted_local_day"), eb.cast<string | null>("queued_for_local_day", "text").as("queued_for_local_day")])
-      .where((eb) => {
-        const blocked = eb.and([eb("submission_state", "=", "blocked"), eb("blocked_reason", "!=", "same_company_review")])
-        const held = eb.and([eb("submission_state", "=", "blocked"), eb("blocked_reason", "=", "same_company_review")])
-        const uncertain = eb("submission_state", "=", "uncertain")
-        if (view === "blocked") return blocked
-        if (view === "held") return held
-        if (view === "uncertain") return uncertain
-        return eb.or([blocked, held, uncertain])
-      })
-      .orderBy(sql`coalesce(blocked_at, submit_clicked_at, updated_at)`, "desc")
-      .orderBy("id")
-      .limit(500)
-      .execute()
+    const rows = await this.repository.run((tx, candidateId) =>
+      tx
+        .selectFrom("application")
+        .selectAll()
+        .where("candidate_id", "=", candidateId)
+        // Date columns as YYYY-MM-DD text, as findApplication reads them (pg would give a local-midnight Date).
+        .select((eb) => [eb.cast<string | null>("submitted_local_day", "text").as("submitted_local_day"), eb.cast<string | null>("queued_for_local_day", "text").as("queued_for_local_day")])
+        .where((eb) => {
+          const blocked = eb.and([eb("submission_state", "=", "blocked"), eb("blocked_reason", "!=", "same_company_review")])
+          const held = eb.and([eb("submission_state", "=", "blocked"), eb("blocked_reason", "=", "same_company_review")])
+          const uncertain = eb("submission_state", "=", "uncertain")
+          if (view === "blocked") return blocked
+          if (view === "held") return held
+          if (view === "uncertain") return uncertain
+          return eb.or([blocked, held, uncertain])
+        })
+        .orderBy(sql`coalesce(blocked_at, submit_clicked_at, updated_at)`, "desc")
+        .orderBy("id")
+        .limit(500)
+        .execute()
+    )
     return { rows: rows.map((row) => ({ application: summaryOf(row), submission: submissionOf(row) })) }
   }
 
@@ -113,15 +115,15 @@ export class SubmissionStateService {
 
   /** Makes a documents-ready Application an Activation Gate sample awaiting review. After the gate: `409 gate_passed`. */
   async makeSample(id: string): Promise<Submission> {
-    await this.db.transaction().execute(async (trx) => {
-      const row = await trx.selectFrom("application").selectAll().where("id", "=", id).forUpdate().executeTakeFirst()
+    await this.repository.run(async (trx, candidateId) => {
+      const row = await trx.selectFrom("application").selectAll().where("candidate_id", "=", candidateId).where("id", "=", id).forUpdate().executeTakeFirst()
       if (!row) throw new ApiException("not_found")
       if (row.sample_state !== null) return
       // SEC-507 / F-QA5B-01: samples exist only before the gate; the gate row is locked against a concurrent pass.
-      const activation = await trx.selectFrom("activation_state").select("gate_passed_at").forShare().executeTakeFirstOrThrow()
+      const activation = await trx.selectFrom("activation_state").select("gate_passed_at").where("candidate_id", "=", candidateId).forShare().executeTakeFirstOrThrow()
       if (activation.gate_passed_at !== null) throw new ApiException("gate_passed")
       if (row.state !== "documents_ready" || row.submission_state !== null) throw new ApiException("application_state_conflict")
-      await trx.updateTable("application").set({ sample_state: "awaiting_review", updated_at: this.clock.now() }).where("id", "=", id).execute()
+      await trx.updateTable("application").set({ sample_state: "awaiting_review", updated_at: this.clock.now() }).where("candidate_id", "=", candidateId).where("id", "=", id).execute()
     })
     return this.submission(id)
   }
@@ -135,17 +137,17 @@ export class SubmissionStateService {
    * approval returns the first result with `alreadyDone`.
    */
   async approveSample(id: string): Promise<SampleResult> {
-    const decision = await this.db.transaction().execute(async (trx) => {
-      const row = await trx.selectFrom("application").selectAll().where("id", "=", id).forUpdate().executeTakeFirst()
+    const decision = await this.repository.run(async (trx, candidateId) => {
+      const row = await trx.selectFrom("application").selectAll().where("candidate_id", "=", candidateId).where("id", "=", id).forUpdate().executeTakeFirst()
       if (!row) throw new ApiException("not_found")
       if (row.sample_state === "approved") return "already" as const
       if (row.sample_state !== "awaiting_review") throw new ApiException("not_a_sample")
       const control = await trx.selectFrom("control_state").select(["global_paused", "cost_paused"]).executeTakeFirstOrThrow()
       if (control.global_paused || control.cost_paused) return "paused" as const
       const posting = await trx.selectFrom("job_posting").select("status").where("id", "=", row.job_posting_id).executeTakeFirstOrThrow()
-      await trx.updateTable("application").set({ sample_state: "approved", updated_at: this.clock.now() }).where("id", "=", id).execute()
+      await trx.updateTable("application").set({ sample_state: "approved", updated_at: this.clock.now() }).where("candidate_id", "=", candidateId).where("id", "=", id).execute()
       if (posting.status === "excluded") {
-        await trx.updateTable("application").set({ submission_state: "not_submitted", submission_kind: "sample" }).where("id", "=", id).execute()
+        await trx.updateTable("application").set({ submission_state: "not_submitted", submission_kind: "sample" }).where("candidate_id", "=", candidateId).where("id", "=", id).execute()
         return "excluded" as const
       }
       await this.sampleQueue.enqueue(trx, id)
@@ -159,20 +161,20 @@ export class SubmissionStateService {
 
   async rejectSample(id: string, reason: string): Promise<Submission> {
     const text = reasonText(reason)
-    await this.db.transaction().execute(async (trx) => {
-      const row = await trx.selectFrom("application").select(["sample_state"]).where("id", "=", id).forUpdate().executeTakeFirst()
+    await this.repository.run(async (trx, candidateId) => {
+      const row = await trx.selectFrom("application").select(["sample_state"]).where("candidate_id", "=", candidateId).where("id", "=", id).forUpdate().executeTakeFirst()
       if (!row) throw new ApiException("not_found")
       if (row.sample_state === "rejected") return
       if (row.sample_state !== "awaiting_review") throw new ApiException("not_a_sample")
-      await trx.updateTable("application").set({ sample_state: "rejected", sample_reject_reason: text, updated_at: this.clock.now() }).where("id", "=", id).execute()
+      await trx.updateTable("application").set({ sample_state: "rejected", sample_reject_reason: text, updated_at: this.clock.now() }).where("candidate_id", "=", candidateId).where("id", "=", id).execute()
     })
     return this.submission(id)
   }
 
   /** Puts a documents-ready Application in the automatic queue (after the gate). */
   async queue(id: string): Promise<Submission> {
-    await this.db.transaction().execute(async (trx) => {
-      const row = await trx.selectFrom("application").selectAll().where("id", "=", id).forUpdate().executeTakeFirst()
+    await this.repository.run(async (trx, candidateId) => {
+      const row = await trx.selectFrom("application").selectAll().where("candidate_id", "=", candidateId).where("id", "=", id).forUpdate().executeTakeFirst()
       if (!row) throw new ApiException("not_found")
       if (row.submission_state === "queued") return
       if (row.submission_state === "blocked" && row.blocked_reason === "automation_incomplete") throw new ApiException("automation_incomplete_not_requeueable")
@@ -183,6 +185,7 @@ export class SubmissionStateService {
       await trx
         .updateTable("application")
         .set({ submission_state: "queued", submission_kind: "automatic", blocked_reason: null, blocked_sub_reason: null, blocked_detail: null, blocked_question: null, blocked_at: null, updated_at: this.clock.now() })
+        .where("candidate_id", "=", candidateId)
         .where("id", "=", id)
         .execute()
     })
@@ -191,8 +194,8 @@ export class SubmissionStateService {
 
   /** AC 9.4: the Candidate's "confirmed" mark is the evidence; it counts on its submission day. */
   async markConfirmed(id: string): Promise<Submission> {
-    await this.db.transaction().execute(async (trx) => {
-      const row = await trx.selectFrom("application").select(["submission_state"]).where("id", "=", id).forUpdate().executeTakeFirst()
+    await this.repository.run(async (trx, candidateId) => {
+      const row = await trx.selectFrom("application").select(["submission_state"]).where("candidate_id", "=", candidateId).where("id", "=", id).forUpdate().executeTakeFirst()
       if (!row) throw new ApiException("not_found")
       if (row.submission_state === "confirmed") return
       if (row.submission_state !== "uncertain") throw new ApiException("application_state_conflict")
@@ -200,6 +203,7 @@ export class SubmissionStateService {
       await trx
         .updateTable("application")
         .set({ submission_state: "confirmed", evidence_kind: "marked_confirmed", evidence_text: null, confirmed_at: now, updated_at: now })
+        .where("candidate_id", "=", candidateId)
         .where("id", "=", id)
         .execute()
       // E1 "Confirmed by: Marked confirmed by you": the success email, written with the state change.
@@ -215,8 +219,8 @@ export class SubmissionStateService {
    * came first wins.
    */
   async markNotSubmitted(id: string): Promise<Submission> {
-    await this.db.transaction().execute(async (trx) => {
-      const row = await trx.selectFrom("application").selectAll().where("id", "=", id).forUpdate().executeTakeFirst()
+    await this.repository.run(async (trx, candidateId) => {
+      const row = await trx.selectFrom("application").selectAll().where("candidate_id", "=", candidateId).where("id", "=", id).forUpdate().executeTakeFirst()
       if (!row) throw new ApiException("not_found")
       if (row.submission_state === "confirmed" || row.submission_state === "queued" || row.submission_state === "not_submitted") return
       if (row.submission_state !== "uncertain") throw new ApiException("application_state_conflict")
@@ -233,6 +237,7 @@ export class SubmissionStateService {
           marked_not_submitted_at: now,
           updated_at: now,
         })
+        .where("candidate_id", "=", candidateId)
         .where("id", "=", id)
         .execute()
     })
@@ -241,8 +246,8 @@ export class SubmissionStateService {
 
   /** AC 9.3: a Blocked Application completed by the Candidate becomes a Manual Application. Never counts. */
   async manualComplete(id: string): Promise<Submission> {
-    await this.db.transaction().execute(async (trx) => {
-      const row = await trx.selectFrom("application").select(["submission_state"]).where("id", "=", id).forUpdate().executeTakeFirst()
+    await this.repository.run(async (trx, candidateId) => {
+      const row = await trx.selectFrom("application").select(["submission_state"]).where("candidate_id", "=", candidateId).where("id", "=", id).forUpdate().executeTakeFirst()
       if (!row) throw new ApiException("not_found")
       if (row.submission_state === "manual") return
       if (row.submission_state !== "blocked") throw new ApiException("application_state_conflict")
@@ -250,6 +255,7 @@ export class SubmissionStateService {
       await trx
         .updateTable("application")
         .set({ submission_state: "manual", manual_completed_at: now, submitted_local_day: null, updated_at: now })
+        .where("candidate_id", "=", candidateId)
         .where("id", "=", id)
         .execute()
     })
@@ -258,8 +264,8 @@ export class SubmissionStateService {
 
   /** AC 6.6: approving a same-company hold queues it under the normal rules. */
   async approveSameCompany(id: string): Promise<Submission> {
-    await this.db.transaction().execute(async (trx) => {
-      const row = await trx.selectFrom("application").select(["submission_state", "blocked_reason"]).where("id", "=", id).forUpdate().executeTakeFirst()
+    await this.repository.run(async (trx, candidateId) => {
+      const row = await trx.selectFrom("application").select(["submission_state", "blocked_reason"]).where("candidate_id", "=", candidateId).where("id", "=", id).forUpdate().executeTakeFirst()
       if (!row) throw new ApiException("not_found")
       if (row.submission_state === "declined") throw new ApiException("posting_declined")
       if (row.submission_state !== "blocked" || row.blocked_reason !== "same_company_review") throw new ApiException("application_state_conflict")
@@ -276,6 +282,7 @@ export class SubmissionStateService {
           same_company_approved_at: this.clock.now(),
           updated_at: this.clock.now(),
         })
+        .where("candidate_id", "=", candidateId)
         .where("id", "=", id)
         .execute()
     })
@@ -285,14 +292,15 @@ export class SubmissionStateService {
   /** AC 6.6: declining drops the posting with the reason; the first reason is kept. */
   async declineSameCompany(id: string, reason: string): Promise<Submission> {
     const text = reasonText(reason)
-    await this.db.transaction().execute(async (trx) => {
-      const row = await trx.selectFrom("application").select(["submission_state", "blocked_reason"]).where("id", "=", id).forUpdate().executeTakeFirst()
+    await this.repository.run(async (trx, candidateId) => {
+      const row = await trx.selectFrom("application").select(["submission_state", "blocked_reason"]).where("candidate_id", "=", candidateId).where("id", "=", id).forUpdate().executeTakeFirst()
       if (!row) throw new ApiException("not_found")
       if (row.submission_state === "declined") return
       if (row.submission_state !== "blocked" || row.blocked_reason !== "same_company_review") throw new ApiException("application_state_conflict")
       await trx
         .updateTable("application")
         .set({ submission_state: "declined", declined_reason: text, declined_at: this.clock.now(), blocked_reason: null, blocked_detail: null, blocked_question: null, updated_at: this.clock.now() })
+        .where("candidate_id", "=", candidateId)
         .where("id", "=", id)
         .execute()
     })
@@ -301,13 +309,16 @@ export class SubmissionStateService {
 
   async existingApplications(): Promise<ExistingApplicationsResponse> {
     const [rows, activation] = await Promise.all([
-      this.db
-        .selectFrom("existing_application")
-        .selectAll()
-        .select((eb) => eb.cast<string>("applied_on", "text").as("applied_on"))
-        .orderBy("created_at")
-        .limit(1000)
-        .execute(),
+      this.repository.run((tx, candidateId) =>
+        tx
+          .selectFrom("existing_application")
+          .selectAll()
+          .select((eb) => eb.cast<string>("applied_on", "text").as("applied_on"))
+          .where("candidate_id", "=", candidateId)
+          .orderBy("created_at")
+          .limit(1000)
+          .execute()
+      ),
       this.repository.readActivation(),
     ])
     return { applications: rows.map(existingOf), completedAt: activation.existing_applications_completed_at?.toISOString() ?? null }
@@ -326,26 +337,30 @@ export class SubmissionStateService {
     // CR5-05: the same normalisation postings use, so a copied link with a trailing slash or tracking parameter still matches.
     const applicationUrl = normaliseApplicationUrl(typedUrl)
     const requisitionId = request.requisitionId?.trim() || null
-    const inserted = await this.db
-      .insertInto("existing_application")
-      .values({ id: randomUUID(), company, role_title: roleTitle, application_url: applicationUrl, requisition_id: requisitionId, applied_on: appliedOn, created_at: this.clock.now() })
-      .onConflict((oc) => oc.doNothing())
-      .returning("id")
-      .executeTakeFirst()
-    const row = await this.db
-      .selectFrom("existing_application")
-      .selectAll()
-      .select((eb) => eb.cast<string>("applied_on", "text").as("applied_on"))
-      .where("application_url", "=", applicationUrl)
-      .where(sql<boolean>`coalesce(requisition_id, '') = ${requisitionId ?? ""}`)
-      .executeTakeFirstOrThrow()
+    const { inserted, row } = await this.repository.run(async (tx, candidateId) => {
+      const inserted = await tx
+        .insertInto("existing_application")
+        .values({ id: randomUUID(), candidate_id: candidateId, company, role_title: roleTitle, application_url: applicationUrl, requisition_id: requisitionId, applied_on: appliedOn, created_at: this.clock.now() })
+        .onConflict((oc) => oc.doNothing())
+        .returning("id")
+        .executeTakeFirst()
+      const row = await tx
+        .selectFrom("existing_application")
+        .selectAll()
+        .select((eb) => eb.cast<string>("applied_on", "text").as("applied_on"))
+        .where("candidate_id", "=", candidateId)
+        .where("application_url", "=", applicationUrl)
+        .where(sql<boolean>`coalesce(requisition_id, '') = ${requisitionId ?? ""}`)
+        .executeTakeFirstOrThrow()
+      return { inserted, row }
+    })
     return { created: inserted !== undefined, application: existingOf(row) }
   }
 
   async completeExistingApplications(): Promise<ExistingApplicationsResponse> {
     const now = this.clock.now()
-    await this.db.transaction().execute(async (trx) => {
-      await trx.updateTable("activation_state").set({ existing_applications_completed_at: now }).where("existing_applications_completed_at", "is", null).execute()
+    await this.repository.run(async (trx, candidateId) => {
+      await trx.updateTable("activation_state").set({ existing_applications_completed_at: now }).where("candidate_id", "=", candidateId).where("existing_applications_completed_at", "is", null).execute()
       await this.repository.passGateIfReady(trx, now)
     })
     return this.existingApplications()
@@ -353,7 +368,9 @@ export class SubmissionStateService {
 
   /** The worker refused the sample's claim as a duplicate requisition (C-SAMPLE-4). */
   private async refusedAsDuplicate(id: string): Promise<boolean> {
-    const event = await this.db.selectFrom("submission_event").select("id").where("application_id", "=", id).where("kind", "=", "claim_refused_duplicate").executeTakeFirst()
+    const event = await this.repository.run((tx, candidateId) =>
+      tx.selectFrom("submission_event").select("id").where("candidate_id", "=", candidateId).where("application_id", "=", id).where("kind", "=", "claim_refused_duplicate").executeTakeFirst()
+    )
     return event !== undefined
   }
 

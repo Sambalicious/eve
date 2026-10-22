@@ -22,6 +22,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { SubmissionRepository } from "../src/submission/submission.repository.js"
 import { Browser } from "./support/browser.js"
 import { FakeGoogle } from "./support/fake-google.js"
+import { asOperator } from "./support/operator-scope.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
@@ -204,7 +205,7 @@ describe("deleting detailed records (data-retention-and-privacy.feature AC 10.3,
     const second = await candidate.post("/v1/applications").send({ jobPostingId: posting.job_posting_id }).expect(200)
     expect(second.body).toMatchObject({ created: false, application: { id } })
     await database.db.updateTable("application").set({ submission_state: "queued", submission_kind: "automatic" }).where("id", "=", id).execute()
-    expect(await app.get(SubmissionRepository).claim(id, "automatic", "2026-10-16", clock.now())).toEqual({ refused: "not_claimable" })
+    expect(await asOperator(app, app.get(SubmissionRepository)).claim(id, "automatic", "2026-10-16", clock.now())).toEqual({ refused: "not_claimable" })
     await candidate.post(applicationOutcomesPath(id)).send({ type: "rejection" }).expect(409)
     await candidate.post(`/v1/applications/${id}/documents/generate`).expect(409)
   })

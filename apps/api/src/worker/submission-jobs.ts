@@ -67,9 +67,10 @@ export class SubmissionJobs implements OnApplicationBootstrap {
     }
   }
 
-  /** Worker start: an approved sample whose job is gone (stopped before the claim) goes back to review. */
+  /** Worker start: an approved sample whose job is gone (stopped before the claim) goes back to review, per Candidate. */
   async recoverLostSamples(): Promise<number> {
-    const returned = await this.repository.returnLostSamplesToReview(SAMPLE_SUBMISSION_QUEUE, this.clock.now())
+    const counts = await this.tenant.eachCandidate(() => this.repository.returnLostSamplesToReview(SAMPLE_SUBMISSION_QUEUE, this.clock.now()))
+    const returned = counts.reduce((sum, count) => sum + count, 0)
     if (returned > 0) this.logger.warn(`Returned ${returned} approved sample(s) with no job to review`)
     return returned
   }

@@ -159,6 +159,8 @@ async function queued(company?: string) {
 
 const service = () => asOperator(app, app.get(SubmissionService))
 const agentService = () => asOperator(agentApp, agentApp.get(SubmissionService))
+/** The repository in the owner's (Operator's) scope, for direct calls. */
+const repo = () => asOperator(app, app.get(SubmissionRepository))
 /**
  * F-QA5-01: approval answers `pending` and queues the sample for the worker.
  * Here the worker step runs in-process with the same fake form, then the
@@ -167,7 +169,7 @@ const agentService = () => asOperator(agentApp, agentApp.get(SubmissionService))
 async function approveAndSubmit(id: string) {
   const approval = sampleResultSchema.parse((await candidate.post(`/v1/applications/${id}/sample/approve`).expect(200)).body)
   if (approval.result !== "pending") return approval
-  await new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock).run(id)
+  await asOperator(app, new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock)).run(id)
   const after = sampleResultSchema.parse((await candidate.post(`/v1/applications/${id}/sample/approve`).expect(200)).body)
   return after.result === "pending" ? after : { ...after, alreadyDone: false }
 }
@@ -266,7 +268,7 @@ describe("no evidence, CAPTCHA after submit, click errors (AC 6.14)", () => {
     const b = await readyApplication("Globex")
     await database.db.updateTable("application").set({ submission_state: "submit_claimed", attempt_id: randomUUID(), submission_kind: "automatic" }).where("id", "=", a.id).execute()
     await database.db.updateTable("application").set({ submission_state: "submitting", attempt_id: randomUUID(), submission_kind: "automatic", submit_clicked_at: new Date() }).where("id", "=", b.id).execute()
-    expect(await app.get(SubmissionRepository).recoverInterrupted(new Date())).toBe(2)
+    expect(await asOperator(app, app.get(SubmissionRepository)).recoverInterrupted(new Date())).toBe(2)
     expect((await row(a.id)).submission_state).toBe("uncertain")
     expect((await row(b.id)).submission_state).toBe("uncertain")
   })
@@ -281,7 +283,7 @@ describe("no evidence, CAPTCHA after submit, click errors (AC 6.14)", () => {
     const fifth = await readyApplication("Fifth Co")
     await database.db.updateTable("application").set({ sample_state: "approved", submission_kind: "sample", submission_state: "submitting", attempt_id: randomUUID(), submit_clicked_at: new Date() }).where("id", "=", fifth.id).execute()
     const at = new Date("2026-10-21T08:00:00.000Z")
-    expect(await app.get(SubmissionRepository).recoverInterrupted(at)).toBe(1)
+    expect(await asOperator(app, app.get(SubmissionRepository)).recoverInterrupted(at)).toBe(1)
     expect(await row(fifth.id)).toMatchObject({ submission_state: "uncertain", sample_counts: true })
     const activation = await database.db.selectFrom("activation_state").selectAll().executeTakeFirstOrThrow()
     expect(activation.gate_passed_at?.toISOString()).toBe(at.toISOString())
@@ -428,7 +430,7 @@ describe("Activation Gate (activation-gate.feature AC 2)", () => {
     expect([first.body.alreadyDone, second.body.alreadyDone].sort()).toEqual([false, true])
     const jobs = await sql<{ n: string }>`select count(*) as n from pgboss.job where name = 'submission.sample' and singleton_key = ${id}`.execute(database.db)
     expect(Number(jobs.rows[0]?.n)).toBe(1)
-    const runner = new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock)
+    const runner = asOperator(app, new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock))
     expect(await runner.run(id)).toEqual({ result: "confirmed" })
     expect(await runner.run(id)).toEqual({ result: "skipped" })
     expect(forms.clicks).toHaveLength(1)
@@ -442,7 +444,7 @@ describe("Activation Gate (activation-gate.feature AC 2)", () => {
     try {
       expect((await candidate.post(`/v1/applications/${id}/sample/approve`).expect(200)).body).toMatchObject({ result: "pending", alreadyDone: false })
       expect(forms.opened).toBe(0)
-      expect(await new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock).run(id)).toEqual({ result: "returned_to_review", refusal: "browser_unavailable" })
+      expect(await asOperator(app, new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock)).run(id)).toEqual({ result: "returned_to_review", refusal: "browser_unavailable" })
     } finally {
       forms.create = original
     }
@@ -465,7 +467,7 @@ describe("Activation Gate (activation-gate.feature AC 2)", () => {
     await candidate.post(`/v1/applications/${id}/sample`).expect(200)
     expect((await candidate.post(`/v1/applications/${id}/sample/approve`).expect(200)).body).toMatchObject({ result: "pending" })
     await database.db.updateTable("control_state").set({ global_paused: true }).execute()
-    expect(await new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock).run(id)).toEqual({ result: "returned_to_review", refusal: "paused" })
+    expect(await asOperator(app, new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock)).run(id)).toEqual({ result: "returned_to_review", refusal: "paused" })
     expect((await row(id)).sample_state).toBe("awaiting_review")
     expect(forms.opened).toBe(0)
   })
@@ -527,7 +529,7 @@ describe("daily cap, duplicates and same company (daily-cap-and-duplicates.featu
     for (let index = 0; index < 4; index += 1) expect(await service().submit((await queued(`Pre ${index}`)).id, "automatic")).toEqual({ result: "confirmed" })
     const a = await queued("Alpha")
     const b = await queued("Beta")
-    const repository = app.get(SubmissionRepository)
+    const repository = repo()
     const results = await Promise.all([repository.claim(a.id, "automatic", "2026-10-20", new Date()), repository.claim(b.id, "automatic", "2026-10-20", new Date())])
     expect(results.filter((result) => "attemptId" in result)).toHaveLength(1)
     expect(results.filter((result) => "refused" in result && result.refused === "cap_reached")).toHaveLength(1)
@@ -666,9 +668,9 @@ describe("daily cap, duplicates and same company (daily-cap-and-duplicates.featu
       const id = await queuedAt(postingUrl, "REQ-9")
       const created = (await candidate.post("/v1/existing-applications").send({ company: "Typed Co", roleTitle: "Frontend Lead", applicationUrl: typed, requisitionId: "REQ-9", appliedOn: "2026-09-30" }).expect(201)).body
       expect(created.application.applicationUrl).toBe(postingUrl)
-      expect(await app.get(SubmissionRepository).isExistingApplication(database.db, postingUrl, "REQ-9")).toBe(true)
+      expect(await repo().run((tx) => app.get(SubmissionRepository).isExistingApplication(tx, postingUrl, "REQ-9"))).toBe(true)
       // The claim is where the duplicate rule runs; the in-process fake form serves only the Greenhouse host, so Lever and Ashby are checked there.
-      expect(await app.get(SubmissionRepository).claim(id, "automatic", "2026-10-20", new Date())).toEqual({ refused: "duplicate" })
+      expect(await repo().claim(id, "automatic", "2026-10-20", new Date())).toEqual({ refused: "duplicate" })
       if (new URL(postingUrl).hostname === APPLY_HOST) expect(await service().submit(id, "automatic")).toEqual({ result: "refused", refusal: "duplicate" })
       expect(forms.clicks).toEqual([])
     })
@@ -695,7 +697,7 @@ describe("daily cap, duplicates and same company (daily-cap-and-duplicates.featu
         { company: "Lever", application_url: LEVER, requisition_id: null },
         { company: "Not a URL", application_url: "not a url", requisition_id: null },
       ])
-      expect(await app.get(SubmissionRepository).isExistingApplication(database.db, `${GREENHOUSE}/`, "REQ-1")).toBe(true)
+      expect(await repo().run((tx) => app.get(SubmissionRepository).isExistingApplication(tx, `${GREENHOUSE}/`, "REQ-1"))).toBe(true)
     })
   })
 
@@ -718,7 +720,7 @@ describe("daily cap, duplicates and same company (daily-cap-and-duplicates.featu
       { company: "Already final", application_url: "https://h.com/z", requisition_id: null },
       { company: "Swaps onto z", application_url: "https://h.com/z", requisition_id: "Q" },
     ])
-    expect(await app.get(SubmissionRepository).isExistingApplication(database.db, "https://h.com/x/apply", "ANY")).toBe(true)
+    expect(await repo().run((tx) => app.get(SubmissionRepository).isExistingApplication(tx, "https://h.com/x/apply", "ANY"))).toBe(true)
   })
 
   it("existing applications: missing fields are refused with the exact messages, duplicates keep one record", async () => {
@@ -768,7 +770,7 @@ describe("one browser session at a time, company claims under a lock (SEC-503)",
       let settled = false
       await other.connection().execute(async (connection) => {
         await sql`select pg_advisory_lock(${COMPANY_LOCK_NAMESPACE}, ${companyLockKey("Locked Co")})`.execute(connection)
-        const claim = app.get(SubmissionRepository).claim(id, "automatic", "2026-10-20", new Date()).then((result) => {
+        const claim = repo().claim(id, "automatic", "2026-10-20", new Date()).then((result) => {
           settled = true
           return result
         })
@@ -1605,7 +1607,7 @@ describe("repair wave 1 (slice 7): late writers on a deleted record, and browser
     const { id } = await readyApplication()
     await deleteAsOwner(id)
     const repository = app.get(SubmissionRepository)
-    await repository.outbox(repository.database, id, "blocked", new Date())
+    await repo().run((tx) => repository.outbox(tx, id, "blocked", new Date()))
     expect(await outbox(id)).toEqual([])
   })
 

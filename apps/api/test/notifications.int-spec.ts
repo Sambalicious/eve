@@ -27,6 +27,7 @@ import { Browser } from "./support/browser.js"
 import { FakeAtsForms, STANDARD_FORM } from "./support/fake-ats-form.js"
 import { FakeGoogle } from "./support/fake-google.js"
 import { FakeSmtp, header, plainText } from "./support/fake-smtp.js"
+import { asOperator } from "./support/operator-scope.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { PUBLIC_ORIGIN, TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
@@ -187,7 +188,7 @@ async function queuedApplication(seed: PostingSeed = {}) {
   return { id, requisition: row.requisition_id }
 }
 
-const submissions = () => app.get(SubmissionService)
+const submissions = () => asOperator(app, app.get(SubmissionService))
 /** The worker sends in the Operator's scope (Operator rows only until slice F). */
 const send = () => sender.get(TenantDatabase).asOperator(() => sender.get(NotificationSender).sendDue())
 const applicationRow = (id: string) => database.db.selectFrom("application").selectAll().where("id", "=", id).executeTakeFirstOrThrow()
