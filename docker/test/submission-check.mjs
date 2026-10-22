@@ -86,7 +86,12 @@ async function queuedApplication(system, host, company, variant) {
   const url = `http://${host}/${company}/jobs/${variant}`
   await db
     .insertInto("job_posting")
-    .values({ id: postingId, application_url: url, requisition_id: `R-${variant}`, apply_url: url, application_system: system, apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Frontend Engineer", company, posting_text: "Remote, open to Nigeria.", status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: new Date(), evaluated_at: new Date() })
+    .values({ id: postingId, application_url: url, requisition_id: `R-${variant}`, apply_url: url, application_system: system, apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Frontend Engineer", company, posting_text: "Remote, open to Nigeria.", role_family: "senior_frontend", discovered_at: new Date() })
+    .execute()
+  // EPIC-0002 A1 item 6: the owner's own state for the shared posting.
+  await db
+    .insertInto("candidate_posting")
+    .values((eb) => ({ candidate_id: eb.selectFrom("candidate").select("id").where("role", "=", "operator"), job_posting_id: postingId, origin: "employer_board", status: "ranked", discovered_at: new Date(), evaluated_at: new Date() }))
     .execute()
   await db
     .insertInto("application")

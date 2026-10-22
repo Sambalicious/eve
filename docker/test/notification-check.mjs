@@ -26,9 +26,15 @@ async function application(company, extra) {
   const id = randomUUID()
   const url = `https://boards.greenhouse.fixture.test/${company.toLowerCase().replace(/\W+/g, "")}/jobs/${id.slice(0, 8)}`
   await db.query(
-    `insert into job_posting (id, application_url, requisition_id, apply_url, application_system, apply_mode, origin, title, company, posting_text, status, role_family, discovered_at, evaluated_at)
-     values ($1, $2, $3, $2, 'greenhouse', 'automatic', 'employer_board', 'Senior Frontend Engineer', $4, 'Remote, open to Nigeria.', 'ranked', 'senior_frontend', now(), now())`,
+    `insert into job_posting (id, application_url, requisition_id, apply_url, application_system, apply_mode, origin, title, company, posting_text, role_family, discovered_at)
+     values ($1, $2, $3, $2, 'greenhouse', 'automatic', 'employer_board', 'Senior Frontend Engineer', $4, 'Remote, open to Nigeria.', 'senior_frontend', now())`,
     [postingId, url, `R-${id.slice(0, 6)}`, company]
+  )
+  // EPIC-0002 A1 item 6: the owner's own state for the shared posting.
+  await db.query(
+    `insert into candidate_posting (candidate_id, job_posting_id, origin, status, discovered_at, evaluated_at)
+     values ((select id from candidate where role = 'operator'), $1, 'employer_board', 'ranked', now(), now())`,
+    [postingId]
   )
   const columns = Object.keys(extra)
   await db.query(
