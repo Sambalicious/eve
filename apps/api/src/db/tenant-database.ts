@@ -44,9 +44,14 @@ export class TenantDatabase {
     })
   }
 
-  /** A transaction for the ambient scope's Candidate; throws before any query outside a scope. */
-  async run<T>(work: (tx: CandidateTx) => Promise<T>): Promise<T> {
-    return this.forCandidate(CandidateScope.require(), work)
+  /**
+   * A transaction for the ambient scope's Candidate; throws before any query
+   * outside a scope. `work` also gets the ID, so queries name `candidate_id`
+   * explicitly (app scoping, which RLS backs up).
+   */
+  async run<T>(work: (tx: CandidateTx, candidateId: string) => Promise<T>): Promise<T> {
+    const candidateId = CandidateScope.require()
+    return this.forCandidate(candidateId, (tx) => work(tx, candidateId))
   }
 
   /** The Operator's ID, from the identity table (Operator-only worker jobs, A1). */

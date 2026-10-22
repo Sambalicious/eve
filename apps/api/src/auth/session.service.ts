@@ -5,7 +5,8 @@ import { CLOCK, type Clock } from "../shared/clock.js"
 import { generateSecureToken, hashToken } from "./secure-token.js"
 import { SessionRepository } from "./session.repository.js"
 
-export type ActiveSession = Readonly<{ csrfToken: string }>
+/** `candidateId` scopes every Candidate query of the request (architecture r2, Tenancy mechanism 4). */
+export type ActiveSession = Readonly<{ csrfToken: string; candidateId: string }>
 
 export type SessionLookup =
   | { kind: "active"; session: ActiveSession }
@@ -46,7 +47,7 @@ export class SessionService {
       await this.sessions.delete(idHash)
       return { kind: "expired" }
     }
-    return { kind: "active", session: { csrfToken: stored.csrfToken } }
+    return { kind: "active", session: { csrfToken: stored.csrfToken, candidateId: stored.candidateId } }
   }
 
   async end(sessionId: string | undefined): Promise<void> {
