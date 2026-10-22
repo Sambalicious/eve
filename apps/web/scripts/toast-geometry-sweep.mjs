@@ -5,25 +5,29 @@
  *
  *   pnpm --filter @eve/web sweep:toast
  *
- * Starts the EPIC-0004 contract stub and a Vite dev server on free ports,
- * runs the cases, prints one table row per case, stops both, and exits 1 if
- * any case fails. Nothing is left running, also on failure or Ctrl-C.
+ * Starts the committed stub (scripts/toast-sweep-stub.mjs) and a Vite dev
+ * server on free 127.0.0.1 ports, runs the cases, prints one table row per
+ * case, stops both, and exits 1 if any case fails. Nothing is left running,
+ * also on failure or Ctrl-C.
  *
- * Environment:
- *   TOAST_SWEEP_STUB       stub server path (default: <main checkout>/.runs/epic-0004/stub/server.mjs)
- *   PLAYWRIGHT_CORE_PATH   a playwright-core package directory (default: resolve from here,
- *                          then the newest copy in the npx cache). Its Chromium must be installed.
+ * One-time setup: playwright-core is a pinned devDependency (1.64.1). Its
+ * Chromium build is not installed by `pnpm install`; if it is missing, run
+ *   pnpm --filter @eve/web exec playwright-core install chromium
+ *
+ * Environment (all optional overrides):
+ *   TOAST_SWEEP_STUB       stub server path (default: scripts/toast-sweep-stub.mjs)
+ *   PLAYWRIGHT_CORE_PATH   a playwright-core package directory (default: the pinned
+ *                          devDependency, by normal module resolution)
  *   TOAST_SWEEP_HEADED=1   show the browser
  *
  * Test double: the stub implements only PUT /v1/candidate-settings/job-criteria.
  * Work authorization and Contact details saves get a 404, so they show the
  * error toast (taller than "Saved."). Placement is the same for both.
  */
-import { spawn, execFileSync } from "node:child_process"
+import { spawn } from "node:child_process"
 import { createRequire } from "node:module"
-import { existsSync, readdirSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import net from "node:net"
-import os from "node:os"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
@@ -85,36 +89,24 @@ function start(command, args, env, readyText, label) {
 }
 
 function stubPath() {
-  if (process.env.TOAST_SWEEP_STUB) return process.env.TOAST_SWEEP_STUB
-  const common = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: WEB_DIR }).toString().trim()
-  return path.join(path.dirname(common), ".runs/epic-0004/stub/server.mjs")
+  return process.env.TOAST_SWEEP_STUB || path.join(WEB_DIR, "scripts/toast-sweep-stub.mjs")
 }
 
+/** The pinned devDependency, or PLAYWRIGHT_CORE_PATH. No fallback: a failure is reported, not skipped. */
 async function loadPlaywright() {
-  const candidates = []
-  if (process.env.PLAYWRIGHT_CORE_PATH) candidates.push(process.env.PLAYWRIGHT_CORE_PATH)
+  const override = process.env.PLAYWRIGHT_CORE_PATH
+  let dir
   try {
-    candidates.push(path.dirname(createRequire(import.meta.url).resolve("playwright-core/package.json")))
+    dir = override ? path.resolve(override) : path.dirname(createRequire(import.meta.url).resolve("playwright-core/package.json"))
   } catch {
-    /* not a dependency of this repo */
+    throw new Error("playwright-core not installed. Run `pnpm install`, or set PLAYWRIGHT_CORE_PATH.")
   }
-  const npx = path.join(os.homedir(), ".npm/_npx")
-  if (existsSync(npx)) {
-    const found = readdirSync(npx)
-      .map((d) => path.join(npx, d, "node_modules/playwright-core"))
-      .filter((d) => existsSync(path.join(d, "package.json")))
-      .map((d) => ({ d, v: JSON.parse(readFileSync(path.join(d, "package.json"), "utf8")).version }))
-      .sort((a, b) => b.v.localeCompare(a.v, undefined, { numeric: true }))
-    candidates.push(...found.map((f) => f.d))
+  try {
+    const { version } = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8"))
+    return { ...(await import(pathToFileURL(path.join(dir, "index.mjs")).href)), dir, version, override: Boolean(override) }
+  } catch (error) {
+    throw new Error(`cannot load playwright-core from ${dir}: ${error.message}`)
   }
-  for (const dir of candidates) {
-    try {
-      return { ...(await import(pathToFileURL(path.join(dir, "index.mjs")).href)), dir }
-    } catch {
-      /* try the next */
-    }
-  }
-  throw new Error("playwright-core not found. Set PLAYWRIGHT_CORE_PATH to a playwright-core directory.")
 }
 
 // ---------------------------------------------------------------- page helpers
@@ -462,8 +454,15 @@ async function main() {
   await start(path.join(WEB_DIR, "node_modules/.bin/vite"), ["--port", String(webPort), "--strictPort", "--host", "127.0.0.1"], { API_PROXY_TARGET: stub }, "Local:", "vite")
 
   const pw = await loadPlaywright()
-  const browser = await pw.chromium.launch({ headless: process.env.TOAST_SWEEP_HEADED !== "1" })
-  console.log(`toast geometry sweep · stub :${stubPort} · vite :${webPort} · playwright-core ${JSON.parse(readFileSync(path.join(pw.dir, "package.json"), "utf8")).version}`)
+  console.log(`playwright-core ${pw.version} from ${pw.dir}${pw.override ? " (PLAYWRIGHT_CORE_PATH)" : ""}`)
+  console.log(`stub ${stubFile}${process.env.TOAST_SWEEP_STUB ? " (TOAST_SWEEP_STUB)" : ""}`)
+  let browser
+  try {
+    browser = await pw.chromium.launch({ headless: process.env.TOAST_SWEEP_HEADED !== "1" })
+  } catch (error) {
+    throw new Error(`${error.message.split("\n")[0]}\nIf Chromium is missing: pnpm --filter @eve/web exec playwright-core install chromium`)
+  }
+  console.log(`toast geometry sweep · stub :${stubPort} · vite :${webPort} · chromium ${browser.version()}`)
   try {
     let n = 0
     const id = (p) => `${p}${String(++n).padStart(2, "0")}`
