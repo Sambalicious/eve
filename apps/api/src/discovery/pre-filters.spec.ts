@@ -171,3 +171,47 @@ describe("slice 8d amendment N5: business development with a space for the apost
     expect(preFilter({ title })).toEqual(passes)
   })
 })
+
+/**
+ * PRD addendum r1, 8d.2 (CR8D-02, SEC-8D-02): the business-development check
+ * runs on its own copy of the folded title with punctuation as spaces and the
+ * dotless ı as i, and accepts inclusive suffixes and singular "negocio".
+ * Rows copied from pre-filter-titles.feature r2, PRE-12, PRE-13 and PRE-14.
+ */
+describe("slice 8d r1: business-development punctuation, inclusive forms, singular negocio", () => {
+  it.each([
+    "Développeur(se) Frontend", "Développeur-euse Backend", "Desarrollador/a Full Stack", "Développeur e-commerce",
+  ])("PRE-12 r1: %s passes", (title) => {
+    expect(preFilter({ title })).toEqual(passes)
+  })
+
+  it.each([
+    "Développeur d affaires", "Développeuse d affaires", "Développeur daffaires", "Développeur d\u2019affaires", "Développeur d\u02bcaffaires",
+    "Développeur d\u2018affaires", "Développeur d\u2032affaires", "Développeur d`affaires", "Développeur-commercial", "Développeur·euse d'affaires",
+    "Développeur(se) commercial(e)", "Développeur(e) d'affaires", "Desarrollador de negocio", "Desenvolvedor de negócio", "Desarrollador comerc\u0131al",
+    "Desarrollador(a) de negocios",
+  ])("PRE-12 r1: %s is skipped", (title) => {
+    expect(preFilter({ title })).toEqual(skipped)
+  })
+
+  it.each([
+    "Développeur(se) Full Stack", "Développeur·euse React", "Desarrollador/a Backend", "Desenvolvedor(a) Mobile", "Développeur affaires",
+    "Développeur commerce", "Desarrollador de negociación", "Desenvolvedor de negociação",
+  ])("PRE-13 r1 (near misses): %s passes", (title) => {
+    expect(preFilter({ title })).toEqual(passes)
+  })
+
+  it.each([
+    "Développeuse-commerciale", "Développeur – commercial", "Développeur (e) commercial", "Développeuse(e) d'affaires", "Développeur·se commerciale",
+    "Développeur d'affaires publiques", "Desarrolladora de negocio", "Desarrollador(a) comercial", "Desenvolvedora de negócio",
+    "Desenvolvedora(a) de negócios", "Desenvolvedor/a de vendas",
+  ])("PRE-14 r1: %s is skipped", (title) => {
+    expect(preFilter({ title })).toEqual(skipped)
+  })
+
+  it("the normalised copy is local: the shared fold and the classifier input are unchanged", async () => {
+    const { foldForKeywords } = await import("./rules/rule-result.js")
+    expect(foldForKeywords("Développeur-commercial")).toBe("developpeur-commercial")
+    expect(foldForKeywords("Desarrollador comerc\u0131al")).toBe("desarrollador comerc\u0131al")
+  })
+})

@@ -34,19 +34,29 @@ const SOFTWARE_TITLE_8D = new RegExp(
   ].join("|")})\\b`
 )
 /**
- * Slice 8d (8d.2, D8d-2): business-development titles that use a developer
- * word. Checked before the software words; "d'affaires" with `'`, `’`, a space (amendment N5) or no
- * apostrophe.
+ * Slice 8d (8d.2 r1, D8d-2, CR8D-02, SEC-8D-02): business-development titles
+ * that use a developer word. Checked before the software words, on
+ * `businessDevelopmentForm(folded)` only. An optional inclusive suffix may
+ * follow the developer word ("euse", "se", "e" in French; "a" in Spanish and
+ * Portuguese), and "negocio" may be singular. "d affaires" / "daffaires" cover
+ * every apostrophe form once punctuation is a space.
  */
-const BUSINESS_DEVELOPMENT_TITLE = new RegExp(
-  `\\b(${[
-    "developpeur commercial", "developpeuse commerciale", "developpeur d['\u2019 ]?affaires", "developpeuse d['\u2019 ]?affaires", "developpement commercial",
-    "desarrollador de negocios", "desarrolladora de negocios", "desarrollador comercial", "desarrolladora comercial",
-    "desarrollador de ventas", "desarrolladora de ventas",
-    "desenvolvedor de negocios", "desenvolvedora de negocios", "desenvolvedor comercial", "desenvolvedora comercial",
-    "desenvolvedor de vendas", "desenvolvedora de vendas",
-  ].join("|")})\\b`
-)
+const BUSINESS_DEVELOPMENT_TITLE =
+  /\b(developpeu(?:r|se)(?: (?:euse|se|e))? (?:commerciale?|d ?affaires)|developpement commercial|desarrollador(?:a)?(?: a)? (?:de negocios?|comercial|de ventas)|desenvolvedor(?:a)?(?: a)? (?:de negocios?|comercial|de vendas))\b/
+/**
+ * The business-development check's own copy of the folded title (8d.2 r1):
+ * every punctuation character (`\p{P}`), the backtick and `ʼ` (U+02BC, not
+ * `\p{P}`) become a space, the dotless `ı` becomes `i`, and runs of spaces
+ * collapse. Used for this check only: the shared fold, the other lists, the
+ * classifier and the stored `title_folded` are unchanged, so no backfill.
+ */
+export function businessDevelopmentForm(folded: string): string {
+  return folded
+    .replace(/[\p{P}\u0060\u02bc]/gu, " ")
+    .replace(/\u0131/g, "i")
+    .replace(/\s+/g, " ")
+    .trim()
+}
 const NON_SOFTWARE_TITLE =
   /\b(sales|account executive|recruiter|marketing|customer success|support specialist|designer|accountant|lawyer|counsel|nurse|driver|copywriter)\b/
 /**
@@ -67,7 +77,7 @@ export type PreFilterResult =
 export function isSoftwareTitle(title: string): boolean {
   const folded = foldForKeywords(title)
   if (NON_SOFTWARE_ENGINEER_TITLE.test(folded)) return false
-  if (BUSINESS_DEVELOPMENT_TITLE.test(folded)) return false
+  if (BUSINESS_DEVELOPMENT_TITLE.test(businessDevelopmentForm(folded))) return false
   if (HR_TITLE.test(folded) && !ENGINEER_OR_DEVELOPER.test(folded)) return false
   const software = SOFTWARE_TITLE.test(folded) || SOFTWARE_TITLE_8D.test(folded)
   return software && !(NON_SOFTWARE_TITLE.test(folded) && !/\bengineer/.test(folded))

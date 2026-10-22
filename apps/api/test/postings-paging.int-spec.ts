@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 
-import type { INestApplication } from "@nestjs/common"
+import { type INestApplication, Logger } from "@nestjs/common"
 import { type JobPostingsResponse, jobPostingSummarySchema, jobPostingsResponseSchema, keywordFoldsToEmpty } from "@eve/contracts"
 import { sql } from "kysely"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
@@ -995,6 +995,41 @@ describe("slice 8d: out-of-range cursor timestamps (8d.7, 8d.8)", () => {
       expect(readPage).not.toHaveBeenCalled()
     } finally {
       readPage.mockRestore()
+    }
+  })
+
+  it.each([
+    ["ranked", "abc"],
+    ["ranked", "1.5"],
+    ["ranked", "1e5"],
+    ["ranked", "-"],
+    ["ranked", "--1"],
+    ["ranked", "12 34"],
+    ["all", "abc"],
+    ["all", "1.5"],
+    ["skipped", "1e5"],
+    ["all", "-"],
+    ["skipped", "--1"],
+    ["all", "12 34"],
+  ] as const)("PF-66 r2 (CR8D-01): tab %s with non-numeric micros %j is 400, runs no page query, and logs nothing about it", async (tab, micros) => {
+    await seedForty()
+    const repository = app.get(DiscoveryRepository)
+    const readPage = vi.spyOn(repository, "readPage")
+    const logged: string[] = []
+    const capture = (...args: unknown[]) => {
+      logged.push(args.map(String).join(" "))
+    }
+    const spies = (["log", "error", "warn", "debug", "verbose"] as const).map((level) => vi.spyOn(Logger.prototype, level).mockImplementation(capture))
+    try {
+      const response = await candidate.get(`/v1/job-postings?tab=${tab}&cursor=${encodeURIComponent(cursorFor(tab, micros))}`)
+      expect(response.status).toBe(400)
+      expect(response.body).toEqual({ error: { code: "bad_request", message: "The request is not valid." } })
+      expect(readPage).not.toHaveBeenCalled()
+      // The only line a 400 logs is the debug "Client error 400: bad_request"; nothing quotes the value or a BigInt failure.
+      expect(logged.filter((line) => line !== "Client error 400: bad_request")).toEqual([])
+    } finally {
+      readPage.mockRestore()
+      for (const spy of spies) spy.mockRestore()
     }
   })
 

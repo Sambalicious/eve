@@ -46,13 +46,17 @@ const CURSOR_VERSION = 1
  */
 export const MIN_CURSOR_MICROS = -62135596800000000n
 export const MAX_CURSOR_MICROS = 253402300799999999n
-const micros = z
-  .string()
-  .regex(/^-?\d{1,19}$/)
-  .refine((value) => {
-    const us = BigInt(value)
-    return us >= MIN_CURSOR_MICROS && us <= MAX_CURSOR_MICROS
-  })
+const MICROS_PATTERN = /^-?\d{1,19}$/
+/**
+ * CR8D-01: one refine that tests the digit pattern first. zod 4 runs every
+ * check even after `.regex` fails, so a separate range refine would call
+ * `BigInt` on "abc" and throw a SyntaxError (a 500 that echoes the value).
+ */
+const micros = z.string().refine((value) => {
+  if (!MICROS_PATTERN.test(value)) return false
+  const us = BigInt(value)
+  return us >= MIN_CURSOR_MICROS && us <= MAX_CURSOR_MICROS
+})
 const count = z.int().min(0).max(1_000_000)
 
 const keySchema = z.union([

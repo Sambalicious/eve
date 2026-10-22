@@ -183,6 +183,35 @@ describe("the worker's browser lease wait is not cut off by its statement timeou
   })
 })
 
+describe("CR8D-06: a failed timeout reset never returns a lock-holding, no-timeout connection to the pool", () => {
+  it("ends the session, so the lease is free and every pooled connection has the startup timeout", async () => {
+    const db = createDatabase(database.url, { statementTimeoutMs: 1_000 })
+    const other = createDatabase(database.url)
+    // The plugin makes exactly the RESET statement fail before it is sent; every other statement runs normally.
+    const failingReset = db.withPlugin({
+      transformQuery: (args) => {
+        const raw = args.node.kind === "RawNode" ? args.node.sqlFragments.join("") : ""
+        if (raw.includes("reset statement_timeout")) throw new Error("simulated RESET failure")
+        return args.node
+      },
+      transformResult: async (args) => args.result,
+    })
+    try {
+      const work = vi.fn(async () => "never")
+      await expect(new BrowserMutex(failingReset).withLock(work)).rejects.toThrow("simulated RESET failure")
+      expect(work).not.toHaveBeenCalled()
+      const free = await sql<{ locked: boolean }>`select pg_try_advisory_lock(${BROWSER_MUTEX_KEY}) as locked`.execute(other)
+      expect(free.rows[0]?.locked).toBe(true)
+      await sql`select pg_advisory_unlock(${BROWSER_MUTEX_KEY})`.execute(other)
+      const timeouts = await Promise.all(Array.from({ length: 10 }, () => db.connection().execute((connection) => showTimeout(connection))))
+      expect(new Set(timeouts)).toEqual(new Set(["1s"]))
+    } finally {
+      await db.destroy()
+      await other.destroy()
+    }
+  })
+})
+
 describe("a list request cancelled by the timeout (PF-79, 8d.12)", () => {
   it("returns the generic error envelope, logs code 57014 without the SQL or parameters, and the api keeps serving", async () => {
     await database.db.deleteFrom("job_posting").execute()

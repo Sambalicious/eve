@@ -19,6 +19,8 @@ const rankedKey = (discoveredUs: string): PostingKey => ({ kind: "ranked", tier:
 const newestKey = (discoveredUs: string): PostingKey => ({ kind: "newest", discoveredUs, id: randomUUID() })
 
 const OUTSIDE = ["9223372036854775807", "9999999999999999999", "-9223372036854775808", "253402300800000000", "-62135596800000001"]
+/** PF-66 r2 (CR8D-01, SEC-8D-01): not a decimal integer string. Must be a 400 (InvalidCursorError), never a SyntaxError. */
+const NOT_A_NUMBER = ["abc", "1.5", "1e5", "-", "--1", "12 34", "", "+1", " 1", "0x10", "1n"]
 const INSIDE = ["253402300799999999", "253402300799999998", "-62135596800000000", "-62135596799999999", "0", "1792483200000000"]
 
 describe("cursor timestamp bounds (8d.7, 8d.8)", () => {
@@ -35,6 +37,11 @@ describe("cursor timestamp bounds (8d.7, 8d.8)", () => {
     ["skipped", skippedTab, newestKey],
   ] as const)("tab %s", (_tab, binding, key) => {
     it.each(OUTSIDE)("PF-66: micros %s is refused", (micros) => {
+      const cursor = codec.encode(binding, key(micros))
+      expect(() => codec.decode(cursor, binding)).toThrow(InvalidCursorError)
+    })
+
+    it.each(NOT_A_NUMBER)("PF-66 r2: micros %j is refused with InvalidCursorError", (micros) => {
       const cursor = codec.encode(binding, key(micros))
       expect(() => codec.decode(cursor, binding)).toThrow(InvalidCursorError)
     })
