@@ -13,7 +13,7 @@ import { type AnswerSources, type FieldAnswer, type FormField, type SchemaQuesti
 import { BrowserMutex } from "./browser-mutex.js"
 import { FormAgentRunner } from "./form-agent/form-agent-runner.js"
 import { FORM_SESSION_FACTORY, type EvidenceStage, type FormRead, type FormSession, type FormSessionFactory, OffOriginError, type PageAfterSubmit } from "./form-session.js"
-import { type RoleFamily, rankPostings } from "../discovery/rules/ranking.js"
+import { rankApplications } from "./rank-applications.js"
 import { captchaVisible, detectPageBlock, judgeResult } from "./page-rules.js"
 import { QUESTION_SCHEMAS, type QuestionSchemaSource, attachSchema } from "./question-schema.js"
 import { type ClaimRefusal, DAILY_CAP, SubmissionRepository } from "./submission.repository.js"
@@ -106,15 +106,8 @@ export class SubmissionService {
     if (activation.gate_passed_at === null) return { submitted: 0, carriedOver: 0, stoppedBy: "gate_not_passed" }
     if (!activation.automatic_enabled) return { submitted: 0, carriedOver: 0, stoppedBy: "automatic_disabled" }
     const rows = await this.repository.queuedForRanking()
-    const order = rankPostings(
-      rows.map((row) => ({
-        id: row.id,
-        family: (row.role_family ?? "other") as RoleFamily,
-        coverage: row.total_count ? (row.covered_count ?? 0) / row.total_count : 0,
-        discoveredAt: row.discovered_at,
-        fromEmployerBoard: row.origin === "employer_board",
-      }))
-    )
+    // Slice 8d (RF-27): the Ranked tab order, tie broken on the posting id.
+    const order = rankApplications(rows)
     let submitted = 0
     for (const [index, id] of order.entries()) {
       const outcome = await this.submit(id, "automatic")

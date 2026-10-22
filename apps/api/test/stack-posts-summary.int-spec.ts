@@ -57,7 +57,7 @@ beforeAll(async () => {
   const { ClockModule } = await import("../src/shared/clock.js")
   sender = await Test.createTestingModule({
     imports: [
-      ConfigModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5") }),
+      ConfigModule.forRoot({ databaseUrl: database.url, statementTimeoutMs: 60_000, anthropic: anthropicConfig(undefined, "claude-haiku-5-5") }),
       ClockModule,
       DatabaseModule,
       NotificationWorkerModule.forRoot(config, { mailer: new GmailSmtpMailer(config, { connectionTimeout: 2_000, greetingTimeout: 2_000, socketTimeout: 1_500 }) }),

@@ -39,6 +39,16 @@ describe("readPostingsView (8W.3, 8W.6)", () => {
     ["tab=ranked&families=mobile,backend", "tab=ranked&families=backend,mobile"],
     ["tab=ranked&keyword=%20react%20", "tab=ranked&keyword=react"],
     ["tab=bogus&keyword=react", "keyword=react"],
+    // 8d.15 (WEB-16): a keyword that folds to empty (keywordFoldsToEmpty) is no keyword.
+    ["tab=ranked&keyword=%E2%80%8B", "tab=ranked"],
+    ["tab=ranked&keyword=%C2%AD", "tab=ranked"],
+    ["tab=ranked&keyword=%CC%81", "tab=ranked"],
+    ["tab=ranked&families=mobile&keyword=%E2%81%A0%E2%80%8B", "tab=ranked&families=mobile"],
+    ["tab=ranked&keyword=%20%EF%BB%BF%20", "tab=ranked"],
+    // Mixed visible and invisible characters is a real keyword; the server folds it.
+    ["tab=ranked&keyword=re%E2%80%8Bact", "tab=ranked&keyword=re%E2%80%8Bact"],
+    // A control character is still refused, invisible characters or not.
+    ["tab=ranked&keyword=%E2%80%8B%00", "tab=ranked"],
     ["", ""],
   ])("canonicalises %s to %s", (input, output) => {
     expect(canonical(input)).toBe(output)
@@ -52,6 +62,11 @@ describe("readPostingsView (8W.3, 8W.6)", () => {
     const search = postingsSearch({ tab: "all", filter: { families: [], keyword: "100% C++ & Go" } })
     expect(search).toBe("tab=all&keyword=100%25%20C%2B%2B%20%26%20Go")
     expect(read(search).filter.keyword).toBe("100% C++ & Go")
+  })
+
+  it("8d.15 never writes a keyword that folds to empty", () => {
+    expect(postingsSearch({ tab: "ranked", filter: { families: [], keyword: "\u200B" } })).toBe("tab=ranked")
+    expect(postingsSearch({ tab: null, filter: { families: ["mobile"], keyword: " \u00AD\u2060 " } })).toBe("families=mobile")
   })
 
   it("dedupes repeated family keys", () => {

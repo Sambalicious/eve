@@ -262,6 +262,8 @@ describe("GET and PUT /v1/candidate-settings/job-criteria (job-criteria-settings
       ["the technology entry \"   \"", { technologies: ["   "] }, { field: "technologies", position: 1, problem: "entry_empty" }],
       ["a 41-character technology", { technologies: ["Amazon Web Services Elastic Beanstalk v23"] }, { field: "technologies", position: 1, problem: "entry_too_long" }],
       ["the framework entry \"Rust!\"", { frameworks: ["Rust!"] }, { field: "frameworks", position: 1, problem: "entry_disallowed_characters" }],
+      ["the technology entry \".\" (CR-01, O3)", { technologies: ["."] }, { field: "technologies", position: 1, problem: "entry_disallowed_characters" }],
+      ["the framework entry \" - \" (CR-01, O3)", { frameworks: [" - "] }, { field: "frameworks", position: 1, problem: "entry_disallowed_characters" }],
     ])("refuses %s with a field error on that list", async (_label, body, fieldError) => {
       const response = await save(body).expect(400)
       expect(response.body.error.code).toBe("bad_request")
@@ -747,6 +749,14 @@ describe("Postings read path (postings-page.feature, AC 4.4, 4.5, 6.3)", () => {
       { name: "React", quote: "Build UIs in React", inCriteria: true },
       { name: "AWS", quote: "hosted on AWS", inCriteria: false },
     ])
+  })
+
+  it("the detail skips malformed stored technology entries instead of failing (CR-02, SEC-011, AC 5.11)", async () => {
+    await save({ frameworks: ["React"] }).expect(200)
+    const id = await seed({ covered: 8 })
+    const entries = [{ name: 42, quote: "q" }, { quote: "no name" }, null, "React", { name: "Vue", quote: 7 }, { name: "React", quote: "We use React." }]
+    await sql`update job_posting set technologies = ${JSON.stringify(entries)}::jsonb where id = ${id}`.execute(database.db)
+    expect((await detail(id)).technologies).toEqual([{ name: "React", quote: "We use React.", inCriteria: true }])
   })
 
   it("the detail Match carries the threshold the stored decision used", async () => {

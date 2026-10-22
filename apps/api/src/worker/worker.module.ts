@@ -2,6 +2,7 @@ import { type DynamicModule, Module } from "@nestjs/common"
 
 import { ConfigModule } from "../config/config.module.js"
 import type { SharedRuntimeConfig } from "../config/env.js"
+import { WORKER_STATEMENT_TIMEOUT_MS } from "../db/create-database.js"
 import { DatabaseModule } from "../db/database.module.js"
 import { DiscoveryWorkerModule } from "../discovery/discovery.module.js"
 import { NotificationWorkerModule } from "../notification/notification.module.js"
@@ -22,8 +23,8 @@ import type { WorkerConfig } from "./worker.config.js"
  * Anthropic settings (ModelGateway). Dashboard OAuth secrets are never loaded here.
  * Discovery's providers inject nothing else from APP_CONFIG.
  */
-function workerAppConfig(config: WorkerConfig): SharedRuntimeConfig & { documentStorageDir: string } {
-  return { databaseUrl: config.databaseUrl, anthropic: config.anthropic, documentStorageDir: config.documentStorageDir, formAgentEnabled: config.formAgentEnabled === true, ...(config.spend ? { spend: config.spend } : {}) }
+export function workerAppConfig(config: WorkerConfig): SharedRuntimeConfig & { documentStorageDir: string } {
+  return { databaseUrl: config.databaseUrl, statementTimeoutMs: WORKER_STATEMENT_TIMEOUT_MS, anthropic: config.anthropic, documentStorageDir: config.documentStorageDir, formAgentEnabled: config.formAgentEnabled === true, ...(config.spend ? { spend: config.spend } : {}) }
 }
 
 /** The `worker` process: scheduled and queued jobs (slice 3: discovery and posting evaluation; slice 5: submission; slice 6: notifications; EPIC-0005: Stack posts reads). */
