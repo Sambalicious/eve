@@ -6,7 +6,11 @@
 # Matching uses normaliseTechnologyName from @eve/contracts, whole tokens, alias-aware, as EPIC-0004.
 # Ingestion is the same for the registration fetch and scheduled reads; scenarios use "Eve reads FEED_A"
 #   for either. FEED_A is registered as "React posts" unless a scenario says otherwise.
-# "No listed technology in the snippet" is quoted from AC 5.6 pending the Copywriter's words.
+# "No listed technology in the snippet" is quoted from AC 5.6 (C-SP-NO-TECH, fixed).
+# r3: An empty title is stored as "" and displayed as C-SP-UNTITLED-POST "Untitled LinkedIn post" or
+#   C-SP-UNTITLED-ARTICLE "Untitled LinkedIn article" (final, D-E5-10). The stored value stays "".
+# r3: CR-E5-02 (architecture.r1.md item 1). Matching tokenises each entry once; the result is identical to the
+#   per-criterion rule. Timing budget: 1,000 ms (COST_BUDGET_MS), measured once after one warm-up call.
 
 Feature: Which Stack posts are kept and what is stored
   As the Candidate
@@ -254,6 +258,8 @@ Feature: Which Stack posts are kept and what is stored
     When Eve reads FEED_A
     Then a Stack post with an empty title and empty snippet is stored
     And it has no matched technologies
+    # r3: final display text C-SP-UNTITLED-POST (D-E5-10)
+    And on the Stack posts page its title link reads "Untitled LinkedIn post"
 
   # ── Matched technologies ────────────────────────────────────
 
@@ -318,6 +324,33 @@ Feature: Which Stack posts are kept and what is stored
     When Eve reads FEED_A
     Then no AI provider is called
     And no spend is recorded
+
+  # r3: CR-E5-02, non-functional; budget from architecture.r1.md item 1 (binding)
+  @boundary @non-functional @ac-5.6
+  Scenario: Matching 100 entries against 40 criteria completes within the budget
+    Given the stored frameworks are 20 entries and the stored technologies are 20 entries, each up to 40 characters, including multi-word names
+    And a parsed feed has 100 LinkedIn post entries, each with a 300-character title and a 1,000-character snippet of mixed words and technology names
+    And the conversion of entries to Stack posts has run once as a warm-up
+    When the 100 entries are converted to Stack posts with technology matching once more
+    Then that conversion finishes within 1,000 ms
+    And every entry's matched technologies are the same as matching each criterion separately with the existing whole-token rule
+
+  # r3: CR-E5-02, equivalence of the indexed matcher with the existing rule
+  @happy @ac-5.6
+  Scenario Outline: The faster matcher finds exactly what the per-criterion rule finds
+    Given the stored frameworks are <frameworks> and the stored technologies are <technologies>
+    And FEED_A has one LinkedIn post entry with title "<title>" and snippet "<snippet>"
+    When Eve reads FEED_A
+    Then the stored matched technologies are <matched>
+
+    Examples:
+      | frameworks                | technologies          | title                         | snippet                       | matched                         |
+      | "React", "React Native"   | "TypeScript"          | Building with React Native    | nothing else                  | "React Native"                  |
+      | "React", "React Native"   | "TypeScript"          | React and React Native        | in TypeScript                 | "React", "React Native", "TypeScript" |
+      | "React"                   | "Redux"               | Our React/Redux stack         | nothing else                  | "React", "Redux"                |
+      | "Preact"                  | "Java"                | Preact on a JavaScript site   | nothing else                  | "Preact"                        |
+      | "React"                   | "TypeScript"          | REACT react React             | typescript TS                 | "React", "TypeScript"           |
+      | "Next.js"                 | "Node.js"             | NextJS with nodejs            | nothing else                  | "Next.js", "Node.js"            |
 
   # ── Published date ──────────────────────────────────────────
 
@@ -417,7 +450,8 @@ Feature: Which Stack posts are kept and what is stored
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   41  (40 automated, 1 @manual) — 11 are Scenario Outlines
+# Total scenarios:   43  (42 automated, 1 @manual) — 12 are Scenario Outlines
 # Path coverage:     happy, sad, boundary, duplicate, empty-state, concurrent
 # Gaps:              None. Alias "next" -> Next.js on common English "next" is an Architect risk (README).
+#                    r3 adds the matching time budget (CR-E5-02, @non-functional) and final untitled copy (D-E5-10).
 # ─────────────────────────────────────────────────────────────────────
