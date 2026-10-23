@@ -238,6 +238,15 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
     ["Reviewed\u007f terms", "invalid_characters"],
     ["Reviewed\u000b terms", "invalid_characters"],
     ["Reviewed\u000c terms", "invalid_characters"],
+    // alert-feed-verification.feature r4 (SEC-E5F-02, v1.15.2)
+    ["Reviewed\u0085 terms", "invalid_characters"],
+    ["Reviewed\u009f terms", "invalid_characters"],
+    ["Reviewed\u061c terms", "invalid_characters"],
+    ["Reviewed\u202e terms", "invalid_characters"],
+    ["Reviewed\u2068 terms", "invalid_characters"],
+    ["Reviewed\u200b terms", "invalid_characters"],
+    ["Reviewed\u2060 terms", "invalid_characters"],
+    ["Reviewed\ufeff terms", "invalid_characters"],
     ["   ", "missing"],
     [`${"a".repeat(500)}\u0000`, "invalid_characters"],
     [`${"a".repeat(501)}\u0000`, "invalid_characters"],
@@ -363,8 +372,29 @@ describe("registration (alert-feeds.feature)", () => {
   })
 
   // alert-feeds.feature r3 (SEC-E5-06): "The API refuses a label that contains a control character"
-  it.each(["lab\u0000el", "React\tposts", "React\nposts", "React\rposts", "React\u001b[2Jposts", "React\u007fposts"])(
-    "refuses the raw JSON label %j with invalid_characters, stores nothing and requests nothing (SEC-E5-06)",
+  // r4 (SEC-E5F-02, v1.15.2): C1 controls, bidi controls, U+200B, U+2060 and U+FEFF
+  it.each([
+    "lab\u0000el",
+    "React\tposts",
+    "React\nposts",
+    "React\rposts",
+    "React\u001b[2Jposts",
+    "React\u007fposts",
+    "React\u0085posts",
+    "React\u0080posts",
+    "React\u009fposts",
+    "React\u061cposts",
+    "React\u200eposts",
+    "React\u200fposts",
+    "React\u202aposts",
+    "React\u202eposts",
+    "React\u2066posts",
+    "React\u2069posts",
+    "React\u200bposts",
+    "React\u2060posts",
+    "React\ufeffposts",
+  ])(
+    "refuses the raw JSON label %j with invalid_characters, stores nothing and requests nothing (SEC-E5-06, SEC-E5F-02)",
     async (label) => {
       await verify().expect(200)
       feeds.on(FEED_A, { kind: "body", body: atomFeed([]) })
@@ -375,7 +405,8 @@ describe("registration (alert-feeds.feature)", () => {
     }
   )
 
-  it.each(["React\u0085posts", "React\u00a0posts", "Réact 🚀 posts", "React posts 😀"])("accepts and stores the label %j (outside C0 and DEL)", async (label) => {
+  // r4 (SEC-E5F-02): printable characters, joiners and the no-break space stay allowed
+  it.each(["React\u00a0posts", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 posts", "👨\u200d👩\u200d👧 posts", "Réact 🚀 posts", "React posts 😀"])("accepts and stores the label %j", async (label) => {
     await verify().expect(200)
     feeds.on(FEED_A, { kind: "body", body: atomFeed([]) })
     await register(FEED_A, label).expect(201)
