@@ -9,8 +9,8 @@ const workerEnvSchema = z.object({
   /** Slice 3: posting evaluation goes through ModelGateway in the worker. Optional, as in the api. */
   ANTHROPIC_API_KEY: optionalApiKeySchema,
   ANTHROPIC_MODEL: z.string().trim().min(1).default("claude-haiku-5-5"),
-  /** Slice 5: the submission service reads Tailored Document files to upload them. */
-  DOCUMENT_STORAGE_DIR: z.string().trim().min(1).default("/data/documents"),
+  /** Slice 5: the submission service reads Tailored Document files to upload them. A2: the per-Candidate root, mounted read-only. */
+  CANDIDATE_STORAGE_DIR: z.string().trim().min(1).default("/data/candidates"),
   /** ADR 0008: the Playwright MCP browser is off unless this is exactly "1". */
   SUBMISSION_BROWSER_ENABLED: z.string().optional(),
   SUBMISSION_BROWSER_MCP_URL: z.url({ protocol: /^https?$/ }).default("http://browser:8931/mcp"),
@@ -40,7 +40,8 @@ export type BrowserConfig = Readonly<{
 export type WorkerConfig = Readonly<{
   databaseUrl: string
   anthropic: AnthropicConfig
-  documentStorageDir: string
+  /** EPIC-0002 A2: CandidateFiles root (read-only in the worker). */
+  candidateStorageDir: string
   /** Off unless SUBMISSION_FORM_AGENT_ENABLED=1. */
   formAgentEnabled?: boolean
   /** Null: no browser, so the worker cannot submit (the default). */
@@ -73,7 +74,7 @@ export function parseWorkerConfig(env: Readonly<Record<string, string | undefine
     dailySummaryEnabled: result.data.NOTIFY_DAILY_SUMMARY_ENABLED === "1",
     retentionJobDisabled: result.data.RETENTION_JOB_DISABLED === "1",
     anthropic: anthropicConfig(result.data.ANTHROPIC_API_KEY, result.data.ANTHROPIC_MODEL),
-    documentStorageDir: result.data.DOCUMENT_STORAGE_DIR,
+    candidateStorageDir: result.data.CANDIDATE_STORAGE_DIR,
     formAgentEnabled: result.data.SUBMISSION_FORM_AGENT_ENABLED === "1",
     browser:
       result.data.SUBMISSION_BROWSER_ENABLED === "1"

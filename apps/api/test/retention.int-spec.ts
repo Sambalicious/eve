@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { mkdtemp, readdir, rm, symlink, utimes, writeFile } from "node:fs/promises"
+import { chmod, mkdtemp, readdir, rm, symlink, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -29,7 +29,7 @@ import { Browser } from "./support/browser.js"
 import { FakeGoogle } from "./support/fake-google.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
-import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
+import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp, markStorageMigratedSync, candidateDir } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 import { insertPostingFor } from "./support/candidate-posting.js"
 
@@ -42,6 +42,8 @@ let database: TestDatabase
 let google: FakeGoogle
 let app: INestApplication
 let anonymous: Browser
+/** EPIC-0002 A2: the per-Candidate root; `storage` is the Operator's documents directory under it. */
+let storageRoot: string
 let storage: string
 let workerDb: Kysely<Database>
 let runner: RetentionRunner
@@ -144,11 +146,12 @@ async function setPause(paused: boolean): Promise<void> {
 }
 
 beforeAll(async () => {
-  storage = await mkdtemp(join(tmpdir(), "ja-retention-int-"))
+  storageRoot = markStorageMigratedSync(await mkdtemp(join(tmpdir(), "ja-retention-int-")))
   database = await startMigratedDatabase()
+  storage = candidateDir(storageRoot, database.operatorId, "documents")
   google = await FakeGoogle.create(TEST_CLIENT_ID, TEST_CLIENT_SECRET)
   google.listen()
-  app = await createTestApp({ databaseUrl: database.url, clock, config: { documentStorageDir: storage } })
+  app = await createTestApp({ databaseUrl: database.url, clock, config: { candidateStorageDir: storageRoot } })
   sweep = app.get(DocumentSweep)
   // The test drives the sweep itself; stop the 60 s and hourly timers.
   sweep.onApplicationShutdown()
@@ -173,7 +176,7 @@ afterAll(async () => {
   await app?.close()
   google?.close()
   await database?.stop()
-  await rm(storage, { recursive: true, force: true })
+  await rm(storageRoot, { recursive: true, force: true })
 })
 
 describe("E1 expiry date on a run (WAT boundary, 29 February)", () => {
@@ -535,12 +538,12 @@ describe("E4.4 the api document sweep (D-E4)", () => {
     const { id } = await application({ documents: false })
     const original = sweep["referenced"].bind(sweep)
     let calls = 0
-    vi.spyOn(sweep as unknown as { referenced: (names: readonly string[]) => Promise<Set<string>> }, "referenced").mockImplementation(async (names) => {
+    vi.spyOn(sweep as unknown as { referenced: (candidateId: string, names: readonly string[]) => Promise<Set<string>> }, "referenced").mockImplementation(async (candidateId, names) => {
       calls++
       if (calls === 2) {
         await database.db.insertInto("tailored_document").values({ id: randomUUID(), candidate_id: database.operatorId, application_id: id, kind: "resume", career_profile_version: 1, content: "{}", pdf_storage_name: name, docx_storage_name: "0d1c2e4a-0b7f-4c1e-9a3d-5f6e7a8b9c0d.docx", pdf_sha256: "x", docx_sha256: "x", created_at: clock.now() }).execute()
       }
-      return original(names)
+      return original(candidateId, names)
     })
     await sweep.sweep()
     expect(await readdir(storage)).toContain(name)
@@ -552,7 +555,7 @@ describe("E4.4 the api document sweep (D-E4)", () => {
     const before = await row(id)
     const logs: string[] = []
     vi.spyOn(Logger.prototype, "log").mockImplementation((message: unknown) => void logs.push(String(message)))
-    vi.spyOn(sweep as unknown as { removeFile: (name: string) => Promise<void> }, "removeFile").mockImplementation(async (name) => {
+    vi.spyOn(sweep as unknown as { removeFile: (candidateId: string, name: string) => Promise<void> }, "removeFile").mockImplementation(async (_candidateId, name) => {
       if (name === files[0]) throw Object.assign(new Error("EACCES"), { code: "EACCES" })
       await rm(join(storage, name))
     })
@@ -568,11 +571,16 @@ describe("E4.4 the api document sweep (D-E4)", () => {
     await application({ requisition: "L-77" })
     expect(await sweep.sweep()).toMatchObject({ removed: 0, failed: 0 })
     expect(logs.filter((line) => line.startsWith("Document sweep"))).toEqual([])
-    const unreadable = new DocumentSweep(new TenantDatabase(database.db), { documentStorageDir: join(storage, "missing") } as never)
+    await chmod(storage, 0o000)
+    const unreadable = sweep
     const warnings: string[] = []
     vi.spyOn(Logger.prototype, "warn").mockImplementation((message: unknown) => void warnings.push(String(message)))
-    expect(await unreadable.sweep()).toMatchObject({ skipped: "unreadable" })
-    expect(warnings.join("\n")).not.toContain(storage)
+    try {
+      expect(await unreadable.sweep()).toMatchObject({ skipped: "unreadable" })
+    } finally {
+      await chmod(storage, 0o700)
+    }
+    expect(warnings.join("\n")).not.toContain(storageRoot)
   })
 
   it("two concurrent sweeps make one removal pass (advisory lock)", async () => {

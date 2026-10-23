@@ -1,6 +1,4 @@
 import { createHash, randomUUID } from "node:crypto"
-import { readdir } from "node:fs/promises"
-import { resolve } from "node:path"
 
 import { Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common"
 import type {
@@ -19,8 +17,6 @@ import { documentDownloadPath } from "@eve/contracts"
 import type { Selectable } from "kysely"
 
 import { ModelGateway } from "../ai/model-gateway.js"
-import { APP_CONFIG } from "../config/config.module.js"
-import type { AppConfig } from "../config/env.js"
 import type { ApplicationTable, StoredSection, TailoredDocumentTable } from "../db/schema.js"
 import { TenantDatabase } from "../db/tenant-database.js"
 import { type LocalDate, watDate } from "../records/expiry-date.js"
@@ -41,7 +37,9 @@ import {
   withoutContactFacts,
 } from "./document-generation.js"
 import { type ContactHeader, type DocumentContent, type DocumentKind, plainTextOf } from "./document-model.js"
-import { STORAGE_NAME, readDocumentFile, removeDocumentFile, storeDocumentFile } from "./document-storage.js"
+import { STORAGE_NAME } from "./document-storage.js"
+import { CandidateFiles } from "../files/candidate-files.js"
+import { CandidateScope } from "../db/candidate-scope.js"
 import { DocumentsRepository, type StoredDocument } from "./documents.repository.js"
 import { renderDocx, renderPdf, verifyPdfText, wordIntegrity } from "./render.js"
 
@@ -55,7 +53,7 @@ export class DocumentsService implements OnApplicationBootstrap {
   constructor(
     private readonly repository: DocumentsRepository,
     private readonly gateway: ModelGateway,
-    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly files: CandidateFiles,
     @Inject(CLOCK) private readonly clock: Clock,
     private readonly tenant: TenantDatabase
   ) {}
@@ -232,12 +230,13 @@ export class DocumentsService implements OnApplicationBootstrap {
       }
       const docx = await renderDocx(content, contact)
       const fileId = randomUUID()
+      const candidateId = CandidateScope.require()
       try {
         stored.push({
           kind,
           content,
-          pdfStorageName: await storeDocumentFile(this.config.documentStorageDir, fileId, "pdf", pdf),
-          docxStorageName: await storeDocumentFile(this.config.documentStorageDir, fileId, "docx", docx),
+          pdfStorageName: await this.storeFile(candidateId, `${fileId}.pdf`, pdf),
+          docxStorageName: await this.storeFile(candidateId, `${fileId}.docx`, docx),
           pdfSha256: sha256(pdf),
           docxSha256: sha256(docx),
         })
@@ -268,23 +267,26 @@ export class DocumentsService implements OnApplicationBootstrap {
    * files written by a generation a restart cut off. Other files are left alone.
    */
   private async sweepOrphans(): Promise<number> {
-    const root = resolve(this.config.documentStorageDir)
-    let names: string[]
-    try {
-      names = await readdir(root)
-    } catch {
-      return 0
-    }
-    // One directory holds every Candidate's files: a file is an orphan only when no Candidate references it.
-    const perCandidate = await this.tenant.eachCandidate(() => this.repository.referencedStorageNames())
-    const referenced = new Set(perCandidate.flatMap((names) => [...names]))
-    const orphans = names.filter((name) => STORAGE_NAME.test(name) && !referenced.has(name))
-    await this.removeFiles(orphans)
-    return orphans.length
+    // EPIC-0002 A2: one directory per Candidate, compared with that Candidate's own rows.
+    const counts = await this.tenant.eachCandidate(async (candidateId) => {
+      const names = await this.files.list(candidateId, "documents").catch(() => [] as string[])
+      const referenced = await this.repository.referencedStorageNames()
+      const orphans = names.filter((name) => STORAGE_NAME.test(name) && !referenced.has(name))
+      await this.removeFiles(orphans)
+      return orphans.length
+    })
+    return counts.reduce((sum, count) => sum + count, 0)
   }
 
+  private async storeFile(candidateId: string, name: string, bytes: Buffer): Promise<string> {
+    await this.files.write(candidateId, "documents", name, bytes)
+    return name
+  }
+
+  /** Removes the scope Candidate's document files by the names the server chose. */
   private async removeFiles(names: readonly string[]): Promise<void> {
-    await Promise.all(names.map((name) => removeDocumentFile(this.config.documentStorageDir, name).catch(() => undefined)))
+    const candidateId = CandidateScope.require()
+    await Promise.all(names.map((name) => this.files.remove(candidateId, "documents", name).catch(() => undefined)))
   }
 
   async download(id: string, kind: DocumentKindValue, format: DocumentFormatValue): Promise<{ bytes: Buffer; filename: string }> {
@@ -292,7 +294,7 @@ export class DocumentsService implements OnApplicationBootstrap {
     if (!application || application.state !== "documents_ready") throw new ApiException("document_not_available")
     const document = await this.repository.findDocument(id, kind)
     if (!document) throw new ApiException("document_not_available")
-    const bytes = await readDocumentFile(this.config.documentStorageDir, format === "pdf" ? document.pdf_storage_name : document.docx_storage_name)
+    const bytes = await this.files.read(CandidateScope.require(), "documents", format === "pdf" ? document.pdf_storage_name : document.docx_storage_name)
     return { bytes, filename: downloadName(application, kind, format) }
   }
 

@@ -25,7 +25,7 @@ import { FakeGoogle } from "./support/fake-google.js"
 import { asOperator } from "./support/operator-scope.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
-import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
+import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp, markStorageMigratedSync, candidateDir } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 import { insertPostingFor } from "./support/candidate-posting.js"
 
@@ -66,8 +66,8 @@ async function application(seed: Seed = {}): Promise<{ id: string; files: string
     const fileId = randomUUID()
     const pdf = `${fileId}.pdf`
     const docx = `${fileId}.docx`
-    await writeFile(join(storage, pdf), "pdf")
-    await writeFile(join(storage, docx), "docx")
+    await writeFile(join(candidateDir(storage, database.operatorId, "documents"), pdf), "pdf")
+    await writeFile(join(candidateDir(storage, database.operatorId, "documents"), docx), "docx")
     files.push(pdf, docx)
     await database.db
       .insertInto("tailored_document")
@@ -84,10 +84,11 @@ const deleteDetails = (applicationIds: string[]) => candidate.post(DELETE_DETAIL
 
 beforeAll(async () => {
   storage = await mkdtemp(join(tmpdir(), "ja-records-int-"))
+  markStorageMigratedSync(storage)
   database = await startMigratedDatabase()
   google = await FakeGoogle.create(TEST_CLIENT_ID, TEST_CLIENT_SECRET)
   google.listen()
-  app = await createTestApp({ databaseUrl: database.url, clock, config: { documentStorageDir: storage } })
+  app = await createTestApp({ databaseUrl: database.url, clock, config: { candidateStorageDir: storage } })
   anonymous = new Browser(app, google)
   candidate = await signInCandidate(new Browser(app, google))
 })
@@ -156,7 +157,7 @@ describe("deleting detailed records (data-retention-and-privacy.feature AC 10.3,
     const { id, files } = await application({ requisition: "R-1042", submissionState: "confirmed" })
     await record(id, "rejection").expect(201)
     expect(deleteDetailsResponseSchema.parse((await deleteDetails([id]).expect(200)).body)).toEqual({ deletedCount: 1 })
-    const remaining = await readdir(storage)
+    const remaining = await readdir(candidateDir(storage, database.operatorId, "documents"))
     for (const file of files) expect(remaining).not.toContain(file)
     expect(await database.db.selectFrom("tailored_document").select("id").where("application_id", "=", id).execute()).toEqual([])
     expect(await database.db.selectFrom("application_form_read").select("application_id").where("application_id", "=", id).execute()).toEqual([])

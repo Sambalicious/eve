@@ -14,7 +14,7 @@ import { FakeGoogle } from "./support/fake-google.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { insertSecondCandidate } from "./support/second-candidate.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
-import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
+import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp, markStorageMigratedSync } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 import { insertPostingFor } from "./support/candidate-posting.js"
 
@@ -49,7 +49,7 @@ beforeAll(async () => {
   database = await startMigratedDatabase()
   google = await FakeGoogle.create(TEST_CLIENT_ID, TEST_CLIENT_SECRET)
   google.listen()
-  app = await createTestApp({ databaseUrl: database.url, clock, config: { documentStorageDir: storage } })
+  app = await createTestApp({ databaseUrl: database.url, clock, config: { candidateStorageDir: markStorageMigratedSync(storage) } })
   owner = await signInCandidate(new Browser(app, google))
   otherId = await insertSecondCandidate(database.db)
 })

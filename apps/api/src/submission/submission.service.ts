@@ -1,10 +1,8 @@
-import { join } from "node:path"
 
 import { Inject, Injectable, Logger } from "@nestjs/common"
 
-import { APP_CONFIG } from "../config/config.module.js"
-import type { AppConfig } from "../config/env.js"
 import type { BlockedReason, BlockedSubReason } from "../db/schema.js"
+import { CandidateScope } from "../db/candidate-scope.js"
 import { TenantDatabase } from "../db/tenant-database.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { isLockTimeout } from "../discovery/discovery.repository.js"
@@ -20,6 +18,7 @@ import { captchaVisible, detectPageBlock, judgeResult } from "./page-rules.js"
 import { QUESTION_SCHEMAS, type QuestionSchemaSource, attachSchema } from "./question-schema.js"
 import { type ClaimRefusal, DAILY_CAP, SubmissionRepository } from "./submission.repository.js"
 import { nextWatDay, watDay } from "./wat-day.js"
+import { CandidateFiles } from "../files/candidate-files.js"
 
 export type DailyRunSummary = Readonly<{
   submitted: number
@@ -83,7 +82,7 @@ export class SubmissionService {
     private readonly repository: SubmissionRepository,
     @Inject(FORM_SESSION_FACTORY) private readonly sessions: FormSessionFactory,
     private readonly formAgent: FormAgentRunner,
-    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly files: CandidateFiles,
     @Inject(CLOCK) private readonly clock: Clock,
     private readonly mutex: BrowserMutex,
     @Inject(QUESTION_SCHEMAS) private readonly schemas: QuestionSchemaSource,
@@ -495,7 +494,7 @@ export class SubmissionService {
     const rows = await this.repository.findDocuments(applicationId)
     const path = (kind: "resume" | "cover_letter") => {
       const name = rows.find((row) => row.kind === kind)?.pdf_storage_name
-      return name ? join(this.config.documentStorageDir, name) : null
+      return name ? this.files.path(CandidateScope.require(), "documents", name) : null
     }
     return { resume: path("resume"), cover_letter: path("cover_letter") }
   }

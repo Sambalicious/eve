@@ -12,7 +12,7 @@ import { insertPostingFor } from "./support/candidate-posting.js"
 import { FakeGoogle } from "./support/fake-google.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { SignedInCandidate, signInCandidate } from "./support/signed-in.js"
-import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
+import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp, markStorageMigratedSync, candidateDir } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 import { CROSS_CANDIDATE_CASES, type ForeignResource, type RegistryCase } from "./cross-candidate.cases.js"
 
@@ -83,8 +83,8 @@ async function seedOperatorRows(): Promise<void> {
   await database.db.insertInto("outcome").values({ id: A.outcome, candidate_id: op, application_id: A.application, type: "confirmation", excerpt: SENTINEL, created_at: at, updated_at: at }).execute()
   for (const kind of ["resume", "cover_letter"] as const) {
     const fileId = randomUUID()
-    await writeFile(join(storage, `${fileId}.pdf`), SENTINEL)
-    await writeFile(join(storage, `${fileId}.docx`), SENTINEL)
+    await writeFile(join(candidateDir(storage, op, "documents"), `${fileId}.pdf`), SENTINEL)
+    await writeFile(join(candidateDir(storage, op, "documents"), `${fileId}.docx`), SENTINEL)
     await database.db.insertInto("tailored_document").values({ id: randomUUID(), candidate_id: op, application_id: A.application, kind, career_profile_version: 1, content: JSON.stringify({ text: SENTINEL }), pdf_storage_name: `${fileId}.pdf`, docx_storage_name: `${fileId}.docx`, pdf_sha256: "x", docx_sha256: "x", created_at: at }).execute()
   }
   await database.db.insertInto("approved_answer").values({ candidate_id: op, id: A["approved-answer"], answer_group: "standard", topic: "notice_period", skill: null, question: null, answer_key: "standard:notice_period", value: SENTINEL, created_at: at, updated_at: at }).execute()
@@ -134,7 +134,7 @@ beforeAll(async () => {
   database = await startMigratedDatabase()
   google = await FakeGoogle.create(TEST_CLIENT_ID, TEST_CLIENT_SECRET)
   google.listen()
-  app = await createTestApp({ databaseUrl: database.url, clock, config: { documentStorageDir: storage } })
+  app = await createTestApp({ databaseUrl: database.url, clock, config: { candidateStorageDir: markStorageMigratedSync(storage) } })
   ada = await signInCandidate(new Browser(app, google))
   kofiId = (await database.db.insertInto("candidate").values({ email: KOFI_EMAIL, google_sub: KOFI_SUB, role: "candidate" } as never).returning("id").executeTakeFirstOrThrow()).id
   // Slice C's onboarding writes an invitee's per-Candidate singletons; seeded here as A2 has no invite flow.

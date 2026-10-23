@@ -4,6 +4,7 @@ import { ConfigModule } from "../config/config.module.js"
 import type { SharedRuntimeConfig } from "../config/env.js"
 import { WORKER_STATEMENT_TIMEOUT_MS } from "../db/create-database.js"
 import { DatabaseModule } from "../db/database.module.js"
+import { type FilesConfig, FilesModule } from "../files/files.module.js"
 import { DiscoveryWorkerModule } from "../discovery/discovery.module.js"
 import { NotificationWorkerModule } from "../notification/notification.module.js"
 import { ClockModule } from "../shared/clock.js"
@@ -27,8 +28,8 @@ import type { WorkerConfig } from "./worker.config.js"
  * Anthropic settings (ModelGateway). Dashboard OAuth secrets are never loaded here.
  * Discovery's providers inject nothing else from APP_CONFIG.
  */
-export function workerAppConfig(config: WorkerConfig): SharedRuntimeConfig & { documentStorageDir: string } {
-  return { databaseUrl: config.databaseUrl, statementTimeoutMs: WORKER_STATEMENT_TIMEOUT_MS, anthropic: config.anthropic, documentStorageDir: config.documentStorageDir, formAgentEnabled: config.formAgentEnabled === true, ...(config.spend ? { spend: config.spend } : {}) }
+export function workerAppConfig(config: WorkerConfig): SharedRuntimeConfig & FilesConfig {
+  return { databaseUrl: config.databaseUrl, statementTimeoutMs: WORKER_STATEMENT_TIMEOUT_MS, anthropic: config.anthropic, candidateStorageDir: config.candidateStorageDir, formAgentEnabled: config.formAgentEnabled === true, ...(config.spend ? { spend: config.spend } : {}) }
 }
 
 /** The `worker` process: scheduled and queued jobs (slice 3: discovery and posting evaluation; slice 5: submission; slice 6: notifications; EPIC-0005: Stack posts reads; automatic 12-month expiry). */
@@ -37,7 +38,7 @@ export class WorkerModule {
   static forRoot(config: WorkerConfig): DynamicModule {
     return {
       module: WorkerModule,
-      imports: [ConfigModule.forRoot(workerAppConfig(config)), ClockModule, DatabaseModule, SpendModule, DiscoveryWorkerModule, SubmissionWorkerModule.forRoot(config.browser ?? null), NotificationWorkerModule.forRoot(config.mailer ?? null), StackPostsWorkerModule],
+      imports: [ConfigModule.forRoot(workerAppConfig(config)), ClockModule, DatabaseModule, FilesModule, SpendModule, DiscoveryWorkerModule, SubmissionWorkerModule.forRoot(config.browser ?? null), NotificationWorkerModule.forRoot(config.mailer ?? null), StackPostsWorkerModule],
       // JobQueue first: Nest runs bootstrap hooks in order, so the heartbeat starts after pg-boss.
       providers: [{ provide: WORKER_CONFIG, useValue: config }, JobQueue, CandidateJobRunner, DiscoveryJobs, SubmissionJobs, NotificationJobs, AccessRequestJobs, StackPostsJobs, RetentionRunner, RetentionJobs, WorkerHeartbeat],
       exports: [JobQueue],

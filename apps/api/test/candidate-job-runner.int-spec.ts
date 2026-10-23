@@ -49,9 +49,9 @@ const readAnyApplication = (id: string) => tenant.run((tx) => tx.selectFrom("app
 
 describe("CandidateJobRunner with the runtime role", () => {
   it("a job with no Candidate ID on a strict queue is refused and runs nothing (:391)", async () => {
+    // evaluate.posting accepts pre-A2 payloads as the Operator's; a strict queue does not.
+    expect(await runner.run(EVALUATE_POSTING, {}, async () => undefined)).toEqual({ result: "ran", candidateId: database.operatorId })
     let ran = false
-    expect(await runner.run(EVALUATE_POSTING, {}, async () => void (ran = true))).toEqual({ result: "ran", candidateId: database.operatorId })
-    ran = false
     expect(await runner.run({ ...EVALUATE_POSTING, options: {} }, { postingId: "p" }, async () => void (ran = true))).toEqual({ result: "refused", reason: "missing_candidate_id" })
     expect(ran).toBe(false)
   })

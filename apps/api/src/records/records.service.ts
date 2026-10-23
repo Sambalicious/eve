@@ -4,11 +4,10 @@ import { Inject, Injectable, Logger } from "@nestjs/common"
 import type { MinimalRecordsResponse, Outcome, OutcomeTypeValue, OutcomesResponse } from "@eve/contracts"
 import { type Selectable, sql } from "kysely"
 
-import { APP_CONFIG } from "../config/config.module.js"
-import type { AppConfig } from "../config/env.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import type { OutcomeTable } from "../db/schema.js"
-import { removeDocumentFile } from "../documents/document-storage.js"
+import { CandidateScope } from "../db/candidate-scope.js"
+import { CandidateFiles } from "../files/candidate-files.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { deleteDetailsLocked, isBusy } from "./details-deletion.js"
@@ -35,7 +34,7 @@ export class RecordsService {
 
   constructor(
     private readonly tenant: TenantDatabase,
-    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly files: CandidateFiles,
     @Inject(CLOCK) private readonly clock: Clock
   ) {}
 
@@ -142,9 +141,10 @@ export class RecordsService {
   }
 
   private async removeDocumentFiles(names: readonly string[]): Promise<void> {
+    const candidateId = CandidateScope.require()
     await Promise.all(
       names.map((name) =>
-        removeDocumentFile(this.config.documentStorageDir, name).catch((error: unknown) => {
+        this.files.remove(candidateId, "documents", name).catch((error: unknown) => {
           this.logger.warn(`Could not remove a document file: ${error instanceof Error ? error.name : "unknown"}`)
         })
       )

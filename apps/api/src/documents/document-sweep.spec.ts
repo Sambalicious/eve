@@ -8,7 +8,7 @@ describe("DocumentSweep schedule", () => {
 
   it("sweeps 60 s after start, then once an hour, and stops on shutdown", () => {
     vi.useFakeTimers()
-    const sweep = new DocumentSweep({} as never, { documentStorageDir: "/x" } as never)
+    const sweep = new DocumentSweep({} as never, {} as never)
     const run = vi.spyOn(sweep, "sweep").mockResolvedValue({ scanned: 0, removed: 0, failed: 0, ignored: 0 })
     sweep.onApplicationBootstrap()
     vi.advanceTimersByTime(SWEEP_FIRST_DELAY_MS - 1)

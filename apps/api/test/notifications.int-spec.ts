@@ -30,7 +30,7 @@ import { FakeSmtp, header, plainText } from "./support/fake-smtp.js"
 import { asOperator } from "./support/operator-scope.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
-import { PUBLIC_ORIGIN, TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
+import { PUBLIC_ORIGIN, TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp, markStorageMigratedSync } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 import { insertPostingFor } from "./support/candidate-posting.js"
 
@@ -93,13 +93,14 @@ async function bootSender(): Promise<INestApplicationContext> {
 beforeAll(async () => {
   Logger.overrideLogger(capture)
   storage = await mkdtemp(join(tmpdir(), "ja-notify-int-"))
+  markStorageMigratedSync(storage)
   database = await startMigratedDatabase()
   google = await FakeGoogle.create(TEST_CLIENT_ID, TEST_CLIENT_SECRET)
   google.listen()
   smtp = new FakeSmtp(SENDER, APP_PASSWORD)
   await smtp.start()
   config = mailerConfig({ user: SENDER, to: SENDER, dashboardOrigin: PUBLIC_ORIGIN, transport: { host: "127.0.0.1", port: smtp.port, secure: false, ignoreTLS: true }, appPassword: APP_PASSWORD })
-  app = await createTestApp({ databaseUrl: database.url, clock, config: { documentStorageDir: storage }, formSessions: forms, questionSchemas: forms.questionSchemas })
+  app = await createTestApp({ databaseUrl: database.url, clock, config: { candidateStorageDir: storage }, formSessions: forms, questionSchemas: forms.questionSchemas })
   candidate = await signInCandidate(new Browser(app, google))
   unauthenticated = new Browser(app, google)
   sender = await bootSender()
@@ -518,7 +519,7 @@ async function bootWorker(options: { mailer?: MailerConfig | null; dailySummaryE
       WorkerModule.forRoot({
         databaseUrl: database.url,
         anthropic: anthropicConfig(undefined, "claude-haiku-5-5"),
-        documentStorageDir: storage,
+        candidateStorageDir: storage,
         mailer: options.mailer === undefined ? config : options.mailer,
         dailySummaryEnabled: options.dailySummaryEnabled ?? false,
       }),
