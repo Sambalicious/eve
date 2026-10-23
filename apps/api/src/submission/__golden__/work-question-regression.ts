@@ -4,6 +4,9 @@ import type { WorkLabel } from "./work-labels.extract.js"
 export const WORK_LABELS_FILE = "work-labels.json"
 export const WORK_SNAPSHOT_FILE = "work-question-regression.snap.json"
 
+/** The commit the snapshot was captured on (golden-capture.feature :150; architecture r4 "A0 records the base commit in each snapshot header"). */
+export const WORK_SNAPSHOT_BASE = "main b17e786 (pre-A1), proved on epic-0002/slice-a0-a1"
+
 /** The five `candidate_setting.work_authorization` texts the slice 5 classifier reads as "Nigeria only" (`onlyNigeria`). */
 export const OWNER_WORK_SETTINGS: readonly string[] = ["", "none outside Nigeria", "Nigeria", "Nigeria only", "only Nigeria"]
 
@@ -45,7 +48,7 @@ export function buildWorkSnapshot(labelsJson: string): string {
       TAMPER_FIXTURES.map(([name, check]) => [name, labelTampered({ ref: "f1", label, required: true, ...SELECT, labelCheck: check(label) }, OWNER_SOURCES.workAuthorization)])
     ),
   }))
-  return `${JSON.stringify({ note: "EPIC-0002 A0 work-question golden. Regenerate only in its own commit with a reason.", settings: OWNER_WORK_SETTINGS, rows }, null, 2)}\n`
+  return `${JSON.stringify({ note: "EPIC-0002 A0 work-question golden. Regenerate only in its own commit with a reason.", capturedOn: WORK_SNAPSHOT_BASE, settings: OWNER_WORK_SETTINGS, rows }, null, 2)}\n`
 }
 
 /** The label as `answerFor` passes it to the classifier (its private `normalise`, pinned here on purpose). */

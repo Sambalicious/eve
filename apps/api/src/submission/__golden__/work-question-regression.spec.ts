@@ -27,6 +27,11 @@ describe("work-question golden (EPIC-0002 A0)", () => {
     for (const outcome of ["authorized", "not_authorized", "sponsorship", "unclear", "null"]) expect(counts.get(outcome) ?? 0).toBeGreaterThanOrEqual(5)
   })
 
+  it("the snapshot header names the base commit it was captured on", () => {
+    const { capturedOn } = JSON.parse(readFileSync(SNAPSHOT, "utf8")) as { capturedOn?: string }
+    expect(capturedOn).toMatch(/^main [0-9a-f]{7}\b/)
+  })
+
   it("is byte-equal to the committed snapshot", () => {
     const current = buildWorkSnapshot(readFileSync(LABELS, "utf8"))
     if (update) writeFileSync(SNAPSHOT, current)
