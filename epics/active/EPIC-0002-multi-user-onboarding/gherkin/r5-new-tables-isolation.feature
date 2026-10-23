@@ -1,3 +1,7 @@
+# Revision r6 (2026-10-23): prd.r6.md D20 answers Open question 11 and architecture.r6.md folds Job criteria
+#   into Job Preferences in slice B2. Scenarios that name the separate Job criteria record, its version or its
+#   endpoints are tagged @until-slice-B2 and retire when B2 merges; their B2 replacements are in
+#   job-criteria-in-preferences.feature. The invitee verification row and null basis (slice C) are there too.
 # Revision r5 (2026-10-23)
 # Source: EPIC-0002 r5-addendum.md (D18, D19, R5-1 to R5-4, K6 to K10) on prd.r4.md AC 1, 6 and 12;
 #   EPIC-0004 prd.r4.md AC 5.1 (Job criteria); EPIC-0005 prd.r1.md AC 3 to 8 (Stack posts).
@@ -11,8 +15,8 @@
 #   feed read, @slice-F per-Candidate summary, @slice-G export and deletion. Untagged scenarios hold from A1
 #   and need a second Candidate, so they run end to end from slice C and as repository tests before it.
 # Copy is quoted from EPIC-0004 copy-deck.md (C-JC-SKIP-TECH) and EPIC-0005 copy-deck.md (C-SP-*).
-# Open question 11 (Job criteria versus saved role preferences) is unresolved: no scenario here asserts
-#   how the keyword rule and the technology rule combine.
+# (r6) Open question 11 is answered by D20; the keyword and technology rules are specified in
+#   job-criteria-in-preferences.feature (R6-2).
 
 Feature: Job criteria and Stack posts belong to one Candidate
   As a Candidate
@@ -66,7 +70,7 @@ Feature: Job criteria and Stack posts belong to one Candidate
     Then "PSK-2291" is skipped for Kofi with the reason "Skipped: doesn't mention your frameworks or technologies."
     And "PSK-2291" is ranked for Wanjiru
 
-  @happy @r5 @ac-6.1
+  @happy @r5 @ac-6.1 @until-slice-B2
   Scenario: Saving Job criteria re-decides only the saving Candidate's postings
     Given posting "PSK-2291" is ranked for both Kofi and Wanjiru with a core Match of 75%
     When Kofi saves a minimum core Match of 80%
@@ -174,7 +178,7 @@ Feature: Job criteria and Stack posts belong to one Candidate
     Then Wanjiru has 1,501 Stack posts
     And Kofi still has 2,000 Stack posts
 
-  @boundary @r5 @ac-6.1 @slice-C
+  @boundary @r5 @ac-6.1 @slice-C @until-slice-B2
   Scenario: A new Candidate's Job criteria start at 70% with empty lists
     Given Ada has invited "ngozi.eze@gmail.com"
     When Ngozi accepts the invite and signs in
@@ -183,7 +187,7 @@ Feature: Job criteria and Stack posts belong to one Candidate
 
   # ── Permission ──────────────────────────────────────────────
 
-  @permission @r5 @ac-6.2
+  @permission @r5 @ac-6.2 @until-slice-B2
   Scenario Outline: A Candidate's own-record views show only their own Job criteria and Stack posts data
     Given Kofi and Wanjiru each have "<record kind>" data holding the text "<marker>"
     When Wanjiru opens "<view>"
@@ -217,7 +221,7 @@ Feature: Job criteria and Stack posts belong to one Candidate
     Then Kofi sees the verification as "Not verified"
     And the record verification action is unavailable to Kofi
 
-  @permission @r5 @ac-6.2
+  @permission @r5 @ac-6.2 @until-slice-B2
   Scenario: The build fails when a Job criteria or Stack posts route has no cross-Candidate case
     Given the route table includes the seven Job criteria and Stack posts routes
     When the cross-Candidate registry test runs with the Alert feed removal case deleted
@@ -252,7 +256,7 @@ Feature: Job criteria and Stack posts belong to one Candidate
 
   # ── Concurrent / race ───────────────────────────────────────
 
-  @concurrent @r5 @ac-6.1
+  @concurrent @r5 @ac-6.1 @until-slice-B2
   Scenario: Two Candidates saving Job criteria at the same moment each keep their own values
     Given Kofi's and Wanjiru's Job criteria are both at version 2
     When Kofi saves a minimum core Match of 60% and Wanjiru saves 90% at the same moment
