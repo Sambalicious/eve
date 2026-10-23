@@ -25,6 +25,15 @@
 #   hidden character. Type it again." before any request to the feed. Per field: invalid_characters before too_long.
 # r3: architecture.r1.md item 2 (CR-E5-03). An internal error in a scheduled read (anything other than one of
 #   the six fetch reasons) leaves the feed's stored state unchanged and is counted in the run's feeds_failed.
+# r4: architecture.r1.md "Revision r4" (contract v1.15.2).
+#   Item 4 (SEC-E5F-02): the label also refuses C1 controls (U+0080 to U+009F), bidi controls (U+061C, U+200E,
+#   U+200F, U+202A to U+202E, U+2066 to U+2069) and U+200B, U+2060, U+FEFF as `invalid_characters`, same copy.
+#   U+200C (ZWNJ), U+200D (ZWJ) and U+00A0 stay allowed.
+#   Item 4 (SEC-E5F-03): the file:line in an internal-error log line comes from the error's stack frames after
+#   V8's header line, never from a line of the error message; when the frames cannot be told apart it is "unknown".
+#   Item 3 (SEC-E5F-04): a registration whose database lock wait passes its 3-second bound is refused with
+#   503 "service_unavailable" and header Retry-After: 5, stores nothing and is not retried by the server. The
+#   form shows C-SP-FEED-ERR-BUSY "Eve was busy for a moment. Nothing was saved. Try again in a few seconds."
 
 Feature: Registering and reading Alert feeds
   As the Candidate
@@ -254,6 +263,61 @@ Feature: Registering and reading Alert feeds
       | answers with HTTP 404                    | unexpected_response | Unexpected response       |
       | answers with HTTP 302 to another URL     | redirected          | Redirected (not followed) |
 
+  # r4: SEC-E5F-04, architecture r4 item 3. A lock wait past its bound is a retryable 503; nothing is stored.
+  @sad @ac-4.4 @ac-1.2
+  Scenario Outline: A registration whose database lock wait times out is refused as busy and stores nothing
+    Given FEED_A answers with HTTP 200 and a valid Atom feed whose 1 entry links to a LinkedIn post
+    And <holder> for longer than 3 seconds
+    When a request to register FEED_A with the label "React posts" is sent with the session's CSRF token
+    Then the request is refused with 503 "service_unavailable" within 3 to 5 seconds
+    And the response has the header "Retry-After" with value "5"
+    And the response body has no retry-after field
+    And no Alert feed is stored
+    And no Stack post is stored
+    And the server makes no second request to FEED_A
+
+    Examples:
+      | holder                                                                  |
+      | another database session holds the daily summary's window lock          |
+      | another database session holds the Alert feed verification row for update |
+
+  # r4: SEC-E5F-04; form alert C-SP-FEED-ERR-BUSY (copy-deck r2), same placement and focus as C-SP-FEED-ERR-NET
+  @sad @ac-4.4 @ac-1.2
+  Scenario: A busy registration shows the try-again alert and keeps the typed URL and label
+    Given FEED_A answers with HTTP 200 and a valid Atom feed
+    And the server will answer the next registration with 503 "service_unavailable" and Retry-After 5
+    When the Candidate registers FEED_A with the label "React posts"
+    Then the form alert shows "Eve was busy for a moment. Nothing was saved. Try again in a few seconds."
+    And keyboard focus moves to that alert
+    And the URL field still holds FEED_A
+    And the label field still holds "React posts"
+    And "React posts" is not listed under "Alert feeds"
+    And the page sends no second registration by itself
+
+  # r4: SEC-E5F-04; only the 503 service_unavailable answer uses C-SP-FEED-ERR-BUSY
+  @sad @ac-4.4 @ac-1.2
+  Scenario Outline: Other Eve server errors on registration keep the generic retry alert
+    Given the server will answer the next registration with <answer>
+    When the Candidate registers FEED_A with the label "React posts"
+    Then the form alert shows "Couldn't add the Alert feed. Nothing was saved. Try again."
+    And the URL field still holds FEED_A
+
+    Examples:
+      | answer                         |
+      | 500 "internal_error"           |
+      | 502 with no JSON body          |
+      | a network failure              |
+
+  # r4: SEC-E5F-04; after the lock is free the same request succeeds
+  @sad @ac-4.4
+  Scenario: Retrying a busy registration after the lock is free registers the feed once
+    Given FEED_A answers with HTTP 200 and a valid Atom feed
+    And the Candidate's registration of FEED_A with the label "React posts" was refused with 503 "service_unavailable"
+    And the daily summary's window lock is free
+    When the Candidate registers FEED_A with the label "React posts" again
+    Then the toast "Alert feed added." is shown
+    And exactly one Alert feed with URL FEED_A is registered
+
   # ── Sad path: scheduled reads ───────────────────────────────
 
   @sad @ac-4.5
@@ -349,6 +413,24 @@ Feature: Registering and reading Alert feeds
       | failing with reason code "timed_out" at "2026-10-21T01:00:00Z"                  | the entry-to-post step throws an unexpected error        | the badge "Failing" and "Timed out · 21 Oct 2026, 02:00 WAT"           |
       | last successful read "2026-10-21T07:00:00Z" and not failing                     | the stored URL fails the outbound allowlist check        | no "Failing" badge and "Last read 21 Oct 2026, 08:00 WAT"              |
 
+  # r4: SEC-E5F-03, the logged file:line is taken from the stack frames only
+  @sad @ac-4.6 @ac-7.4
+  Scenario Outline: A multi-line error message cannot choose the file:line in the internal-error log line
+    Given FEED_A labelled "React posts" is registered
+    And FEED_A answers with HTTP 200 and a valid Atom feed whose 1 entry links to a LinkedIn post
+    And an error <error> is thrown inside Eve's code at "stack-post-ingest.ts" while FEED_A's read is processed
+    When the scheduled 6-hour feed read runs
+    Then one error log line names FEED_A's id and "…654321" and says "internal error"
+    And that line's source file:line is <frame>
+    And no log line contains "www.google.com.ts"
+
+    Examples:
+      | error                                                                                              | frame                               |
+      | whose message is "boom\n    at x (/src/www.google.com.ts:1:1)"                                     | in "stack-post-ingest.ts"           |
+      | whose name is "Error\n    at x (/src/www.google.com.ts:1:1)" and whose message is "boom"           | in "stack-post-ingest.ts"           |
+      | whose message is changed to "boom\n    at x (/src/www.google.com.ts:1:1)" after its stack was read | "unknown"                           |
+      | whose name getter throws                                                                           | "unknown"                           |
+
   # r3: CR-E5-03, a Google-side failure is still recorded as before
   @sad @ac-4.6
   Scenario: An internal error does not hide a real fetch failure in the same run
@@ -443,6 +525,7 @@ Feature: Registering and reading Alert feeds
     Then the request is refused with 400 "bad_request" and a field-level error on the label
 
   # r3: SEC-E5-06, control characters give a 400 field error, never a 500, and no fetch
+  # r4: SEC-E5F-02, rows added for C1 controls, bidi controls, U+200B, U+2060 and U+FEFF
   @validation @ac-4.1
   Scenario Outline: The API refuses a label that contains a control character
     When a request to register FEED_A with the raw JSON label <label> is sent with the session's CSRF token
@@ -460,6 +543,20 @@ Feature: Registering and reading Alert feeds
       | "React\rposts"              |
       | "React\u001b[2Jposts"       |
       | "React\u007fposts"          |
+      | "React\u0085posts"          |
+      | "React\u0080posts"          |
+      | "React\u009fposts"          |
+      | "React\u061cposts"          |
+      | "React\u200eposts"          |
+      | "React\u200fposts"          |
+      | "React\u202aposts"          |
+      | "\u202eReact posts"         |
+      | "React\u2066posts"          |
+      | "React\u2069posts"          |
+      | "React\u200bposts"          |
+      | "React\u2060posts"          |
+      | "React\ufeffposts"          |
+      | "\ufeffReact posts"         |
 
   # r3: SEC-E5-06; field error C-SP-FEED-LABEL-ERR-CHARS
   @validation @ac-4.1 @ac-1.3
@@ -472,8 +569,10 @@ Feature: Registering and reading Alert feeds
     And no request is made to FEED_A
 
   # r3: SEC-E5-06, only U+0000-U+001F and U+007F are refused
+  # r4: SEC-E5F-02. Retitled (was "Characters outside the C0 range and DEL are allowed in a label"); the U+0085
+  #   row moved to the refused Outline; ZWNJ and a ZWJ emoji family added.
   @boundary @ac-4.1
-  Scenario Outline: Characters outside the C0 range and DEL are allowed in a label
+  Scenario Outline: Printable characters, joiners and the no-break space are allowed in a label
     Given FEED_A answers with HTTP 200 and a valid Atom feed
     When a request to register FEED_A with the raw JSON label <label> is sent with the session's CSRF token
     Then the registration is accepted
@@ -481,8 +580,9 @@ Feature: Registering and reading Alert feeds
 
     Examples:
       | label                    |
-      | "React\u0085posts"       |
       | "React\u00a0posts"       |
+      | "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 posts" |
+      | "Family \ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67 posts" |
       | "Réact 🚀 posts"          |
       | "React posts 😀"          |
 
@@ -776,7 +876,10 @@ Feature: Registering and reading Alert feeds
 
   # ── Concurrent / race ───────────────────────────────────────
 
-  @concurrent @ac-4.3 @manual
+  # r4: @manual removed. Automated in apps/api/test/stack-posts-races.int-spec.ts,
+  #   describe "alert-feeds.feature @concurrent @ac-4.3 (two registrations of the same URL)":
+  #   - "both pass the pre-checks and are parked at their one fetch; released together, one feed is stored and the other is refused as duplicate"
+  @concurrent @ac-4.3
   Scenario: Two registrations of the same URL at the same moment store one feed
     Given FEED_A answers with HTTP 200 and a valid Atom feed
     When two registrations of FEED_A reach the server at the same moment
@@ -784,7 +887,12 @@ Feature: Registering and reading Alert feeds
     And the other registration is refused with "This feed is already registered."
 
   # r2: limit message C-SP-FEED-ERR-LIMIT
-  @concurrent @ac-4.3 @manual
+  # r4: @manual removed. Automated in apps/api/test/stack-posts-races.int-spec.ts,
+  #   describe "alert-feeds.feature @concurrent @ac-4.3 (two registrations for the 10th slot)":
+  #   - it.each "both parked at the fetch with 9 feeds stored, %s: 10 feeds, the other refused as limit_reached"
+  #     ("FEED_A released first", "FEED_B released first")
+  #   - "both released together: exactly 10 feeds and one limit_reached"
+  @concurrent @ac-4.3
   Scenario: Two registrations competing for the 10th slot leave at most 10 feeds
     Given 9 Alert feeds are registered
     And FEED_A and FEED_B both answer with HTTP 200 and a valid Atom feed
@@ -792,7 +900,11 @@ Feature: Registering and reading Alert feeds
     Then 10 Alert feeds are registered
     And the other registration is refused with "The limit is 10 Alert feeds. Remove one to add another."
 
-  @concurrent @ac-4.8 @manual
+  # r4: @manual removed. Automated in apps/api/test/stack-posts-races.int-spec.ts,
+  #   describe "alert-feeds.feature @concurrent @ac-4.8 (removal while a scheduled run is between retries)":
+  #   - "the feed is removed during the retry wait: no further request, not listed, no failure recorded"
+  #   - "the feed is removed after the run picked it and before its fetch returns: the read is discarded, nothing stored"
+  @concurrent @ac-4.8
   Scenario: Removing a feed while a scheduled run is reading it makes no further request to it
     Given FEED_A labelled "React posts" is registered
     And a scheduled run is between retries for FEED_A
@@ -800,7 +912,11 @@ Feature: Registering and reading Alert feeds
     Then the run makes no further request to FEED_A
     And "React posts" is not listed under "Alert feeds"
 
-  @concurrent @ac-4.5 @manual
+  # r4: @manual removed. Automated in apps/api/test/stack-posts-races.int-spec.ts,
+  #   describe "alert-feeds.feature @concurrent @ac-4.5 (a scheduled run and a registration of another feed)":
+  #   - "the run is parked on FEED_A's fetch: FEED_B registers meanwhile; then the run reads FEED_A"
+  #   - "the run is parked inside its storing transaction for FEED_A: FEED_B registers meanwhile; then the run commits"
+  @concurrent @ac-4.5
   Scenario: A scheduled run and a registration fetch for different feeds do not block each other
     Given FEED_A labelled "React posts" is registered
     And FEED_B answers with HTTP 200 and a valid Atom feed
@@ -810,10 +926,11 @@ Feature: Registering and reading Alert feeds
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   74  (70 automated, 4 @manual) — 15 are Scenario Outlines
+# Total scenarios:   79  (79 automated, 0 @manual) — 18 are Scenario Outlines (r4: +5; races automated)
 # Path coverage:     happy, sad, validation, boundary, permission, duplicate, empty-state, concurrent
 # Gaps:              None from the PRD. r1 applied D-E5-1 (reasons), D-E5-2 (mask), D-E5-5 (full URL),
 #                    D-E5-8 (fixed run times). r2 quotes copy-deck.md keys and splits reason codes from phrases.
 #                    r3 adds label code points (CR-E5-04), control characters (SEC-E5-06), registration field
 #                    errors together (CR-E5-01) and internal read errors (CR-E5-03).
+#                    r4 adds the busy 503 (SEC-E5F-04), wider label refusals (SEC-E5F-02) and the log frame (SEC-E5F-03).
 # ─────────────────────────────────────────────────────────────────────
