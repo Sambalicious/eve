@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { reclassifyOtherPostings } from "../src/db/migrations/0011-postings-paging-filter.js"
 import { TenantDatabase } from "../src/db/tenant-database.js"
 import { DiscoveryRepository } from "../src/discovery/discovery.repository.js"
-import { PostingCursorCodec } from "../src/discovery/posting-cursor.js"
+import { PostingCursorCodec, TIER_HASH } from "../src/discovery/posting-cursor.js"
 import { type RoleFamily, rankPostings } from "../src/discovery/rules/ranking.js"
 import { foldForKeywords } from "../src/discovery/rules/rule-result.js"
 import { EMPTY_STRUCTURED } from "../src/discovery/sources/discovered-posting.js"
@@ -486,7 +486,7 @@ describe("cursor binding and tampering (8P.9, 8P.10)", () => {
     for (let index = 0; index < 40; index++) await seed({ status: "skipped" })
     const issued = (await list("tab=ranked&limit=25")).nextCursor!
     const [payload] = issued.split(".") as [string, string]
-    const forged = (k: unknown[]) => `${Buffer.from(JSON.stringify({ v: 1, b: JSON.parse(Buffer.from(payload, "base64url").toString()).b, k })).toString("base64url")}.${"A".repeat(43)}`
+    const forged = (k: unknown[]) => `${Buffer.from(JSON.stringify({ v: 2, b: JSON.parse(Buffer.from(payload, "base64url").toString()).b, k })).toString("base64url")}.${"A".repeat(43)}`
     const flip = (text: string, index: number) => text.slice(0, index) + (text[index] === "A" ? "B" : "A") + text.slice(index + 1)
     const bad = [
       "not-a-cursor",
@@ -970,7 +970,7 @@ describe("slice 8d: out-of-range cursor timestamps (8d.7, 8d.8)", () => {
   const codec = new PostingCursorCodec(TEST_CLIENT_SECRET)
   const cursorFor = (tab: "ranked" | "all" | "skipped", micros: string) =>
     codec.encode(
-      { tab, families: [], foldedKeyword: null },
+      { tab, families: [], foldedKeyword: null, candidateId: database.operatorId, tierHash: TIER_HASH },
       tab === "ranked"
         ? { kind: "ranked", tier: 0, covered: 0, total: 0, fromEmployerBoard: false, discoveredUs: micros, id: "00000000-0000-4000-8000-000000000000" }
         : { kind: "newest", discoveredUs: micros, id: "00000000-0000-4000-8000-000000000000" }

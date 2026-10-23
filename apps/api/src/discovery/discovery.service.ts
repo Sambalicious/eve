@@ -13,6 +13,7 @@ import {
 } from "@eve/contracts"
 
 import { APP_CONFIG } from "../config/config.module.js"
+import { CandidateScope } from "../db/candidate-scope.js"
 import type { AppConfig, SharedRuntimeConfig } from "../config/env.js"
 import type { StoredSection } from "../db/schema.js"
 import { ApiException } from "../http/api-exception.js"
@@ -23,7 +24,7 @@ import { DiscoveryRepository } from "./discovery.repository.js"
 import { type CandidatePostingView, type PageFilter, type PageRow, keyOf } from "./job-postings-query.js"
 import { PostingEvaluator, careerFacts } from "./posting-evaluator.js"
 import type { StoredJobCriteria } from "./discovery.repository.js"
-import { type CursorBinding, InvalidCursorError, PostingCursorCodec } from "./posting-cursor.js"
+import { type CursorBinding, InvalidCursorError, PostingCursorCodec, TIER_HASH } from "./posting-cursor.js"
 import { canonicalEntries } from "./rules/job-criteria.js"
 import { foldForKeywords } from "./rules/rule-result.js"
 import { boardUrl } from "./sources/ats-readers.js"
@@ -127,7 +128,8 @@ export class DiscoveryService {
    */
   async listPostings(query: JobPostingsQuery): Promise<JobPostingsResponse> {
     const filter: PageFilter = { families: query.families, foldedKeyword: query.keyword === null ? null : foldForKeywords(query.keyword) }
-    const binding: CursorBinding = { tab: query.tab, families: filter.families, foldedKeyword: filter.foldedKeyword }
+    // A1 (C30): bound to the session's Candidate and the tier map (the built TIER until slice B).
+    const binding: CursorBinding = { tab: query.tab, families: filter.families, foldedKeyword: filter.foldedKeyword, candidateId: CandidateScope.require(), tierHash: TIER_HASH }
     let after = null
     if (query.cursor !== null) {
       try {

@@ -3,6 +3,8 @@ import { createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from "
 import type { PostingsTabValue, RoleFamilyValue } from "@eve/contracts"
 import { z } from "zod"
 
+import { type RoleFamily, TIER } from "./rules/ranking.js"
+
 /**
  * Slice 8 (8P.9, 8P.10, D8-3, D8-7): the opaque `cursor` of
  * `GET /v1/job-postings`.
@@ -19,6 +21,12 @@ import { z } from "zod"
  * ("mobile,backend", "  react  ", "REACT", "Réact") and refused with any other.
  * Hashing keeps the cursor short whatever the keyword (a 100-character keyword
  * can fold to far more characters).
+ *
+ * EPIC-0002 A1 (architecture r4 "A1: cursor", C30, C40): version 2. The binding
+ * also covers the Candidate and a hash of the tier map the page was ranked
+ * with, so another Candidate's cursor, or one from before a tier change, is a
+ * 400 like any bad cursor (the client reloads page 1). Version 1 cursors are
+ * refused (one reload after deploy). The key is HKDF under the v2 label.
  */
 
 /** Sort key of the Skipped and All tabs: newest first, then id. `discoveredUs` is microseconds since the epoch, as decimal text. */
@@ -35,9 +43,30 @@ export type RankedKey = Readonly<{
 }>
 export type PostingKey = NewestKey | RankedKey
 
-export type CursorBinding = Readonly<{ tab: PostingsTabValue; families: readonly RoleFamilyValue[]; foldedKeyword: string | null }>
+export type CursorBinding = Readonly<{
+  tab: PostingsTabValue
+  families: readonly RoleFamilyValue[]
+  foldedKeyword: string | null
+  /** The session's Candidate. */
+  candidateId: string
+  /** `tierMapHash` of the tier map the page used. In A1 every Candidate ranks by the built TIER (`TIER_HASH`); slice B passes the preferences version's map. */
+  tierHash: string
+}>
 
-const CURSOR_VERSION = 1
+/** A stable hash of a tier map (families in schema order), so a cursor is bound to the ranking it was issued under. */
+export function tierMapHash(tiers: Readonly<Record<RoleFamily, number>>): string {
+  const families = Object.keys(TIER) as RoleFamily[]
+  return createHash("sha256")
+    .update(JSON.stringify(families.map((family) => [family, tiers[family]])), "utf8")
+    .digest("base64url")
+    .slice(0, 22)
+}
+
+/** The built TIER's hash: the tier binding of every A1 cursor. */
+export const TIER_HASH = tierMapHash(TIER)
+
+const CURSOR_VERSION = 2
+const KEY_LABEL = "eve/job-postings-cursor/v2"
 /**
  * Slice 8d (8d.7, D8d-6, SEC-801): the timestamp bounds, 0001-01-01T00:00:00Z
  * to 9999-12-31T23:59:59.999999Z in microseconds, both inclusive. Inside both
@@ -84,7 +113,7 @@ export class PostingCursorCodec {
     this.key =
       secret === undefined
         ? randomBytes(32)
-        : Buffer.from(hkdfSync("sha256", Buffer.from(secret, "utf8"), Buffer.alloc(0), "eve/job-postings-cursor/v1", 32))
+        : Buffer.from(hkdfSync("sha256", Buffer.from(secret, "utf8"), Buffer.alloc(0), KEY_LABEL, 32))
   }
 
   encode(binding: CursorBinding, key: PostingKey): string {
@@ -127,7 +156,7 @@ export class PostingCursorCodec {
 
 function bindingHash(binding: CursorBinding): string {
   return createHash("sha256")
-    .update(JSON.stringify([binding.tab, [...binding.families], binding.foldedKeyword]), "utf8")
+    .update(JSON.stringify([binding.tab, [...binding.families], binding.foldedKeyword, binding.candidateId, binding.tierHash]), "utf8")
     .digest("base64url")
     .slice(0, 22)
 }

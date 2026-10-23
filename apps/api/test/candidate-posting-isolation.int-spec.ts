@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { CandidateScope } from "../src/db/candidate-scope.js"
 import { DiscoveryRepository } from "../src/discovery/discovery.repository.js"
 import { DiscoveryService } from "../src/discovery/discovery.service.js"
+import { PostingCursorCodec, TIER_HASH } from "../src/discovery/posting-cursor.js"
 import { JobCriteriaService } from "../src/job-criteria/job-criteria.service.js"
 import { Browser } from "./support/browser.js"
 import { insertCandidatePosting } from "./support/candidate-posting.js"
@@ -153,5 +154,33 @@ describe("last writer no longer wins", () => {
     expect(await stateOf(database.operatorId, SHARED)).toEqual({ status: "ranked", skip_reason: null })
     await asOther(() => repository.markFailed(SHARED, "provider_error", AT))
     expect(await stateOf(database.operatorId, SHARED)).toEqual({ status: "ranked", skip_reason: null })
+  })
+})
+
+/**
+ * EPIC-0002 A1 exit proof (architecture r4 "A1: cursor", C30): a Job Postings
+ * cursor is bound to the Candidate it was issued to. Another Candidate's
+ * cursor is a 400 like any bad cursor, over HTTP and in the service.
+ */
+describe("cursor version 2 is bound to the Candidate (C30)", () => {
+  const codec = new PostingCursorCodec(TEST_CLIENT_SECRET)
+  const key = { kind: "newest", discoveredUs: String(AT.getTime() * 1000), id: SHARED } as const
+  const bindingFor = (candidateId: string) => ({ tab: "all", families: [], foldedKeyword: null, candidateId, tierHash: TIER_HASH }) as const
+
+  it("the owner's own cursor is accepted", async () => {
+    await owner.get(`/v1/job-postings?tab=all&limit=1&cursor=${encodeURIComponent(codec.encode(bindingFor(database.operatorId), key))}`).expect(200)
+  })
+
+  it("another Candidate's cursor presented in the owner's session is 400 bad_request", async () => {
+    const response = await owner.get(`/v1/job-postings?tab=all&limit=1&cursor=${encodeURIComponent(codec.encode(bindingFor(otherId), key))}`).expect(400)
+    expect(response.body).toEqual({ error: { code: "bad_request", message: "The request is not valid." } })
+  })
+
+  it("the owner's issued cursor is refused in the other Candidate's scope", async () => {
+    await insertCandidatePosting(database.db, database.operatorId, OTHERS_ONLY, { status: "ranked", evaluatedAt: AT })
+    const issued = (await owner.get("/v1/job-postings?tab=all&limit=1").expect(200)).body as { nextCursor: string | null }
+    expect(issued.nextCursor).toEqual(expect.any(String))
+    const service = app.get(DiscoveryService)
+    await expect(asOther(() => service.listPostings({ tab: "all", limit: 1, families: [], keyword: null, cursor: issued.nextCursor }))).rejects.toMatchObject({ code: "bad_request" })
   })
 })

@@ -1,8 +1,9 @@
-import { randomUUID } from "node:crypto"
+import { createHmac, hkdfSync, randomUUID } from "node:crypto"
 
 import { describe, expect, it } from "vitest"
 
-import { type CursorBinding, InvalidCursorError, MAX_CURSOR_MICROS, MIN_CURSOR_MICROS, type PostingKey, PostingCursorCodec } from "./posting-cursor.js"
+import { type CursorBinding, InvalidCursorError, MAX_CURSOR_MICROS, MIN_CURSOR_MICROS, type PostingKey, PostingCursorCodec, TIER_HASH, tierMapHash } from "./posting-cursor.js"
+import { TIER } from "./rules/ranking.js"
 
 /**
  * Slice 8d (8d.7, 8d.8, SEC-801, CR8-04; PF-66, PF-67): a cursor with a valid
@@ -11,9 +12,10 @@ import { type CursorBinding, InvalidCursorError, MAX_CURSOR_MICROS, MIN_CURSOR_M
  * MAC-valid cursors with the test key.
  */
 const codec = new PostingCursorCodec("test-secret")
-const ranked: CursorBinding = { tab: "ranked", families: [], foldedKeyword: null }
-const all: CursorBinding = { tab: "all", families: [], foldedKeyword: null }
-const skippedTab: CursorBinding = { tab: "skipped", families: [], foldedKeyword: null }
+const SCOPE = { candidateId: "11111111-1111-4111-8111-111111111111", tierHash: TIER_HASH }
+const ranked: CursorBinding = { tab: "ranked", families: [], foldedKeyword: null, ...SCOPE }
+const all: CursorBinding = { tab: "all", families: [], foldedKeyword: null, ...SCOPE }
+const skippedTab: CursorBinding = { tab: "skipped", families: [], foldedKeyword: null, ...SCOPE }
 
 const rankedKey = (discoveredUs: string): PostingKey => ({ kind: "ranked", tier: 0, covered: 1, total: 2, fromEmployerBoard: true, discoveredUs, id: randomUUID() })
 const newestKey = (discoveredUs: string): PostingKey => ({ kind: "newest", discoveredUs, id: randomUUID() })
@@ -50,5 +52,52 @@ describe("cursor timestamp bounds (8d.7, 8d.8)", () => {
       const issued = key(micros)
       expect(codec.decode(codec.encode(binding, issued), binding)).toEqual(issued)
     })
+  })
+})
+
+/**
+ * EPIC-0002 A1 (architecture r4 "A1: cursor", C30, C40): version 2 binds the
+ * cursor to the Candidate and to the tier map the page was ranked with. A
+ * cursor from another Candidate, from another tier map, or of version 1 is
+ * refused (400 over HTTP; the client reloads page 1).
+ */
+describe("cursor version 2 (EPIC-0002 A1)", () => {
+  const owner = "11111111-1111-4111-8111-111111111111"
+  const invitee = "22222222-2222-4222-8222-222222222222"
+  const bindingFor = (candidateId: string, tierHash = TIER_HASH): CursorBinding => ({ tab: "all", families: ["backend"], foldedKeyword: "react", candidateId, tierHash })
+  const key = newestKey("1792483200000000")
+
+  it("round-trips for the Candidate it was issued to", () => {
+    expect(codec.decode(codec.encode(bindingFor(owner), key), bindingFor(owner))).toEqual(key)
+  })
+
+  it("refuses another Candidate's cursor", () => {
+    expect(() => codec.decode(codec.encode(bindingFor(owner), key), bindingFor(invitee))).toThrow(InvalidCursorError)
+  })
+
+  it("refuses a cursor issued under another tier map", () => {
+    expect(() => codec.decode(codec.encode(bindingFor(owner, "a-different-tier-hash"), key), bindingFor(owner))).toThrow(InvalidCursorError)
+  })
+
+  it("writes version 2 and refuses a version 1 payload even with a valid MAC", () => {
+    const cursor = codec.encode(bindingFor(owner), key)
+    const [payload] = cursor.split(".") as [string]
+    const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { v: number }
+    expect(decoded.v).toBe(2)
+    const v1 = Buffer.from(JSON.stringify({ ...decoded, v: 1 }), "utf8").toString("base64url")
+    const mac = createHmac("sha256", Buffer.from(hkdfSync("sha256", Buffer.from("test-secret", "utf8"), Buffer.alloc(0), "eve/job-postings-cursor/v2", 32))).update(v1, "utf8").digest("base64url")
+    expect(() => codec.decode(`${v1}.${mac}`, bindingFor(owner))).toThrow(InvalidCursorError)
+  })
+
+  it("keys the MAC under the v2 label: a v1-label MAC is refused", () => {
+    const cursor = codec.encode(bindingFor(owner), key)
+    const [payload] = cursor.split(".") as [string]
+    const v1Mac = createHmac("sha256", Buffer.from(hkdfSync("sha256", Buffer.from("test-secret", "utf8"), Buffer.alloc(0), "eve/job-postings-cursor/v1", 32))).update(payload, "utf8").digest("base64url")
+    expect(() => codec.decode(`${payload}.${v1Mac}`, bindingFor(owner))).toThrow(InvalidCursorError)
+  })
+
+  it("TIER_HASH is the hash of the built TIER map and changes with it", () => {
+    expect(TIER_HASH).toBe(tierMapHash(TIER))
+    expect(tierMapHash({ ...TIER, backend: 0 })).not.toBe(TIER_HASH)
   })
 })
