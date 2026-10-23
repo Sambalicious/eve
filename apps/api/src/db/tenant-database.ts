@@ -7,12 +7,16 @@ import type { Database } from "./schema.js"
 
 declare const candidateTx: unique symbol
 declare const sharedTx: unique symbol
+declare const installationTx: unique symbol
 
 /** A transaction whose `eve.candidate_id` is set to one Candidate (RLS key). Only `TenantDatabase` makes one. */
 export type CandidateTx = Transaction<Database> & { readonly [candidateTx]: true }
 
 /** A transaction with `eve.scope = 'shared'` and no Candidate: shared rows only. */
 export type SharedTx = Transaction<Database> & { readonly [sharedTx]: true }
+
+/** A transaction with `eve.scope = 'installation'` and no Candidate: installation-only rows (C36) only. */
+export type InstallationTx = Transaction<Database> & { readonly [installationTx]: true }
 
 /**
  * The only door from Candidate code to Postgres (architecture r2, Tenancy
@@ -41,6 +45,20 @@ export class TenantDatabase {
     return this.db.transaction().execute(async (trx) => {
       await sql`select set_config('eve.scope', 'shared', true)`.execute(trx)
       return work(trx as SharedTx)
+    })
+  }
+
+  /**
+   * Installation-only work (C36, architecture r4 Tenancy 2a): EPIC-0003's access
+   * requests, silent drops and their outbox rows. Sets `eve.scope =
+   * 'installation'` and never `eve.candidate_id`, so no Candidate or shared row
+   * is visible. A lint rule limits callers to the access-request module, the
+   * sender's installation outbox and the access-request retention jobs.
+   */
+  forInstallation<T>(work: (tx: InstallationTx) => Promise<T>): Promise<T> {
+    return this.db.transaction().execute(async (trx) => {
+      await sql`select set_config('eve.scope', 'installation', true)`.execute(trx)
+      return work(trx as InstallationTx)
     })
   }
 

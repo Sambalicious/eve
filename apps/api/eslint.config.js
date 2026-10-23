@@ -24,6 +24,19 @@ const LEGACY_RAW_DATABASE = [
 ]
 
 const RAW_DATABASE_PATTERNS = ["**/db/database.module.js", "**/db/database-token.js", "**/db/create-database.js"]
+
+/**
+ * C36 (architecture r4 Tenancy 2a): only the access-request module, the sender's
+ * installation outbox (access-request rendering and status counts) and the
+ * access-request retention jobs open the installation scope.
+ */
+const INSTALLATION_SCOPE_ALLOWED = ["src/db/**", "src/access-request/**", "src/notification/access-request-outbox.repository.ts", "src/worker/access-request-jobs.ts"]
+const INSTALLATION_SCOPE_SYNTAX = [
+  {
+    selector: "MemberExpression[property.name='forInstallation']",
+    message: "Only the access-request module, its sender outbox and its retention jobs may open the installation scope (C36, architecture r4 Tenancy 2a).",
+  },
+]
 /**
  * ADR 0012 (SEC-E5-02, SEC-E5-07, SEC-E5F-01, CR-E5F-04): only `alert-feed-http.ts` may make network
  * requests in the Stack posts module. The ADR lists this target rule set and states that it is
@@ -84,8 +97,14 @@ export default defineConfig([
     },
   },
   {
+    files: ["src/**/*.ts"],
+    ignores: [...INSTALLATION_SCOPE_ALLOWED, "src/**/*.spec.ts"],
+    rules: { "no-restricted-syntax": ["error", ...INSTALLATION_SCOPE_SYNTAX] },
+  },
+  {
     // ESLint flat config replaces a rule per file, so this block repeats the
-    // raw-database patterns next to the ADR 0012 paths.
+    // raw-database patterns next to the ADR 0012 paths, and the installation-scope
+    // syntax next to the ADR 0012 syntax.
     files: ["src/stack-posts/**/*.ts"],
     ignores: ["src/stack-posts/alert-feed-http.ts", "src/stack-posts/**/*.spec.ts"],
     rules: {
@@ -105,7 +124,7 @@ export default defineConfig([
           ],
         },
       ],
-      "no-restricted-syntax": ["error", ...RESTRICTED_SYNTAX],
+      "no-restricted-syntax": ["error", ...RESTRICTED_SYNTAX, ...INSTALLATION_SCOPE_SYNTAX],
       "no-eval": "error",
       "no-implied-eval": "error",
       "no-new-func": "error",

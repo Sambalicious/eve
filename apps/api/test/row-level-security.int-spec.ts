@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
 import { createDatabase } from "../src/db/create-database.js"
 import { CANDIDATE_TABLES } from "../src/db/migrations/0015-multi-candidate.js"
-import { MIXED_TABLES, RLS_TABLES as RLS_TABLES_0016 } from "../src/db/migrations/0016-row-level-security.js"
+import { INSTALLATION_TABLES, MIXED_TABLES, RLS_TABLES as RLS_TABLES_0016 } from "../src/db/migrations/0016-row-level-security.js"
 import { OWNER_PREFERENCE_TABLES } from "../src/db/migrations/0017-owner-preferences.js"
 import { CANDIDATE_POSTING_TABLES } from "../src/db/migrations/0018-candidate-posting.js"
 
@@ -37,8 +37,6 @@ const SHARED_TABLES = [
   "alert_feed_verification",
 ]
 const IDENTITY_TABLES = ["candidate", "dashboard_session", "sign_in_attempt", "migration_marker"]
-/** EPIC-0003 (0014): a visitor's access requests and silent drops. Merge interim: no RLS yet; C36 makes them installation-only. */
-const INSTALLATION_TABLES = ["access_request", "access_request_drop"]
 const BOOKKEEPING_TABLES = ["kysely_migration", "kysely_migration_lock"]
 
 /** The only `security definer` functions allowed in the application schema (architecture r2: console, spend, dispatcher, email claim, deletion; none exist in A1). */
@@ -184,7 +182,9 @@ describe("RLS catalog (architecture r2, catalog test)", () => {
       group by c.relname, c.relrowsecurity, c.relforcerowsecurity order by c.relname`.execute(database.db)
     expect(rows.map((row) => row.table)).toEqual([...RLS_TABLES].sort())
     for (const row of rows) {
-      const expected = MIXED_TABLES.includes(row.table) ? [`${row.table}_candidate`, `${row.table}_shared`] : [`${row.table}_candidate`]
+      // C36: the outbox also holds installation rows (null candidate_id) under its installation policy.
+      const second = MIXED_TABLES.includes(row.table) ? [`${row.table}_shared`] : row.table === "notification_outbox" ? [`${row.table}_installation`] : []
+      const expected = [`${row.table}_candidate`, ...second]
       expect({ table: row.table, enabled: row.enabled, forced: row.forced, policies: row.policies }).toEqual({ table: row.table, enabled: true, forced: true, policies: expected })
     }
   })
@@ -210,7 +210,7 @@ describe("RLS catalog (architecture r2, catalog test)", () => {
     const { rows } = await sql<{ name: string }>`
       select relname as name from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity`.execute(database.db)
-    for (const row of rows) expect(RLS_TABLES, row.name).toContain(row.name)
+    for (const row of rows) expect([...RLS_TABLES, ...INSTALLATION_TABLES], row.name).toContain(row.name)
   })
 })
 

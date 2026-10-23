@@ -10,7 +10,7 @@ import { anthropicConfig } from "../src/config/env.js"
 import { GmailSmtpMailer } from "../src/notification/mailer.js"
 import { type MailerConfig, mailerConfig } from "../src/notification/mailer-config.js"
 import { NotificationSender } from "../src/notification/notification-sender.js"
-import { NotificationRepository } from "../src/notification/notification.repository.js"
+import { AccessRequestOutboxRepository } from "../src/notification/access-request-outbox.repository.js"
 import { NotificationWorkerModule } from "../src/notification/notification.module.js"
 import { CLOCK } from "../src/shared/clock.js"
 import { FakeSmtp, type ReceivedEmail, header } from "./support/fake-smtp.js"
@@ -167,7 +167,7 @@ describe("Operator email delivery", () => {
   it("a stored email that fails the allow-list is refused at send time and nothing reaches SMTP", async () => {
     const id = crypto.randomUUID()
     await sql`insert into access_request (id, email, email_key, note, created_at, ip_hash, window_id) values (${id}, ${"a@b.co>x"}, ${"a@b.co>x"}, '', now(), null, ${id})`.execute(database.db)
-    await sql`insert into notification_outbox (candidate_id, id, application_id, kind, created_at, access_request_window_id) values (${database.operatorId}, ${crypto.randomUUID()}, null, 'access_request', now(), ${id})`.execute(database.db)
+    await sql`insert into notification_outbox (candidate_id, id, application_id, kind, created_at, access_request_window_id) values (null, ${crypto.randomUUID()}, null, 'access_request', now(), ${id})`.execute(database.db)
     await sender.sendDue()
     expect(smtp.received).toHaveLength(0)
     const outbox = await database.db.selectFrom("notification_outbox").select(["status", "last_error"]).executeTakeFirstOrThrow()
@@ -242,7 +242,7 @@ describe("pauses (AC 11.25)", () => {
   it("during a cost pause the access-request email waits, and the cap alert still sends", async () => {
     await database.db.updateTable("control_state").set({ cost_paused: true }).execute()
     await request("ada@example.com")
-    await sql`insert into notification_outbox (candidate_id, id, application_id, kind, created_at, local_day) values (${database.operatorId}, ${crypto.randomUUID()}, null, 'access_request_cap', now(), '2026-10-21')`.execute(database.db)
+    await sql`insert into notification_outbox (candidate_id, id, application_id, kind, created_at, local_day) values (null, ${crypto.randomUUID()}, null, 'access_request_cap', now(), '2026-10-21')`.execute(database.db)
     await sender.sendDue()
     expect(smtp.received.map((m) => header(m.raw, "Subject"))).toEqual(["Eve reached its daily limit of access requests on 21 Oct 2026"])
     expect((await database.db.selectFrom("notification_outbox").select("status").where("kind", "=", "access_request").executeTakeFirstOrThrow()).status).toBe("pending")
@@ -313,7 +313,7 @@ describe("retries and unconfigured mailer (AC 11.15, 11.16)", () => {
   it("an interrupted access-request send marks its requests failed", async () => {
     await request("ada@example.com")
     await database.db.updateTable("notification_outbox").set({ status: "sending" }).execute()
-    expect(await asOperator(worker, worker.get(NotificationRepository)).failInterrupted(clock.now())).toBe(1)
+    expect(await worker.get(AccessRequestOutboxRepository).failInterrupted(clock.now())).toBe(1)
     expect((await database.db.selectFrom("access_request").select("status").executeTakeFirstOrThrow()).status).toBe("failed")
   })
 

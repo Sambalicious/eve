@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto"
 import { Injectable } from "@nestjs/common"
 import { sql } from "kysely"
 
-import type { AccessRequestStatus, CostPausePayload, NotificationError, NotificationKind } from "../db/schema.js"
+import type { CostPausePayload, NotificationError, NotificationKind } from "../db/schema.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { nextWatDay } from "../submission/wat-day.js"
 
@@ -21,10 +21,12 @@ export type ClaimedNotification = Readonly<{
   claimedAt: Date
 }>
 
-/** Every kind the sender emails. `uncertain` rows feed the daily summary and are never sent alone. */
-const SENDABLE_KINDS = ["confirmed", "blocked", "daily_summary", "cost_pause", "access_request", "access_request_cap"] as const satisfies readonly NotificationKind[]
-/** Paid-work emails that wait while a cost or global pause is on (EPIC-0003 AC 11.25). `access_request_cap` is band-1-like and always sends. */
-const PAUSE_HELD_KINDS = ["access_request"] as const satisfies readonly NotificationKind[]
+/**
+ * Every Candidate kind the sender emails. `uncertain` rows feed the daily summary and are never sent
+ * alone. EPIC-0003's `access_request` and `access_request_cap` are installation rows (C36), claimed by
+ * `AccessRequestOutboxRepository`.
+ */
+const CANDIDATE_SENDABLE_KINDS = ["confirmed", "blocked", "daily_summary", "cost_pause"] as const satisfies readonly NotificationKind[]
 
 const LIST_LIMIT = 200
 
@@ -51,15 +53,12 @@ export class NotificationRepository {
   /** Claims due rows (skip-locked, so two senders never take the same row) and counts the attempt. */
   async claimDue(now: Date, limit: number): Promise<ClaimedNotification[]> {
     return this.tenant.run(async (trx, candidateId) => {
-      const control = await trx.selectFrom("control_state").select(["global_paused", "cost_paused"]).executeTakeFirst()
-      const paused = control !== undefined && (control.global_paused || control.cost_paused)
-      const kinds = paused ? SENDABLE_KINDS.filter((kind) => !(PAUSE_HELD_KINDS as readonly string[]).includes(kind)) : SENDABLE_KINDS
       const due = await trx
         .selectFrom("notification_outbox")
         .select("id")
         .where("candidate_id", "=", candidateId)
         .where("status", "=", "pending")
-        .where("kind", "in", kinds)
+        .where("kind", "in", CANDIDATE_SENDABLE_KINDS)
         .where((eb) => eb.or([eb("next_attempt_at", "is", null), eb("next_attempt_at", "<=", now)]))
         .orderBy("created_at")
         .limit(limit)
@@ -96,71 +95,35 @@ export class NotificationRepository {
   }
 
   async markSent(id: string, at: Date): Promise<void> {
-    await this.tenant.run(async (tx, candidateId) => {
-      const row = await tx
-        .updateTable("notification_outbox")
-        .set({ status: "sent", sent_at: at, next_attempt_at: null })
-        .where("candidate_id", "=", candidateId)
-        .where("id", "=", id)
-        .where("status", "=", "sending")
-        .returning("access_request_window_id")
-        .executeTakeFirst()
-      await mirrorWindowStatus(tx, row?.access_request_window_id ?? null, "sent")
-    })
+    await this.tenant.run((tx, candidateId) =>
+      tx.updateTable("notification_outbox").set({ status: "sent", sent_at: at, next_attempt_at: null }).where("candidate_id", "=", candidateId).where("id", "=", id).where("status", "=", "sending").execute()
+    )
   }
 
   /** `retryAt: null` is the last attempt: the row is `failed` and feeds `C-NOTIFY-1`. */
   async markAttemptFailed(id: string, code: NotificationError, at: Date, retryAt: Date | null): Promise<void> {
-    await this.tenant.run(async (tx, candidateId) => {
-      const row = await tx
+    await this.tenant.run((tx, candidateId) =>
+      tx
         .updateTable("notification_outbox")
         .set(retryAt ? { status: "pending", last_error: code, next_attempt_at: retryAt } : { status: "failed", last_error: code, last_failed_at: at, next_attempt_at: null })
         .where("candidate_id", "=", candidateId)
         .where("id", "=", id)
         .where("status", "=", "sending")
-        .returning("access_request_window_id")
-        .executeTakeFirst()
-      if (!retryAt) await mirrorWindowStatus(tx, row?.access_request_window_id ?? null, "failed")
-    })
+        .execute()
+    )
   }
 
   /** Worker start: the scope's Candidate's rows left `sending` may or may not have gone out, so they are failed, never resent. */
   async failInterrupted(at: Date): Promise<number> {
-    return this.tenant.run(async (tx, candidateId) => {
-      const rows = await tx
+    const result = await this.tenant.run((tx, candidateId) =>
+      tx
         .updateTable("notification_outbox")
         .set({ status: "failed", last_error: "interrupted", last_failed_at: at, next_attempt_at: null })
         .where("candidate_id", "=", candidateId)
         .where("status", "=", "sending")
-        .returning("access_request_window_id")
-        .execute()
-      for (const row of rows) await mirrorWindowStatus(tx, row.access_request_window_id, "failed")
-      return rows.length
-    })
-  }
-
-  /**
-   * EPIC-0003: the visitor email and every request in an access-request window,
-   * oldest first. Null when retention already deleted them (the row then closes
-   * as sent with nothing mailed).
-   */
-  async accessRequestWindow(windowId: string): Promise<{ email: string; requests: { note: string; createdAt: Date }[] } | null> {
-    const rows = await this.tenant.run((tx) =>
-      tx.selectFrom("access_request").select(["email", "note", "created_at"]).where("window_id", "=", windowId).orderBy("created_at").orderBy("id").execute()
+        .executeTakeFirst()
     )
-    const [first] = rows
-    if (!first) return null
-    return { email: first.email, requests: rows.map((row) => ({ note: row.note, createdAt: row.created_at })) }
-  }
-
-  /** EPIC-0003: accepted access requests on a UTC day, for the cap alert. */
-  async acceptedAccessRequestsOn(day: string): Promise<number> {
-    const start = new Date(`${day}T00:00:00.000Z`)
-    const end = new Date(start.getTime() + 24 * 3_600_000)
-    const row = await this.tenant.run((tx) =>
-      tx.selectFrom("access_request").select((eb) => eb.fn.countAll<string>().as("count")).where("created_at", ">=", start).where("created_at", "<", end).executeTakeFirstOrThrow()
-    )
-    return Number(row.count)
+    return Number(result.numUpdatedRows)
   }
 
   /** AC 7.3: one summary row per Candidate and WAT day; a second run for the same day changes nothing. */
@@ -203,32 +166,18 @@ export class NotificationRepository {
     })
   }
 
-  /** Rows still waiting or going out (C-NOTIFY-1 pending count), leaving out `excluding` kinds. */
-  async pendingCount(excluding: readonly NotificationKind[] = []): Promise<number> {
-    const row = await this.tenant.run((tx, candidateId) => {
-      const query = tx.selectFrom("notification_outbox").select((eb) => eb.fn.countAll<string>().as("count")).where("candidate_id", "=", candidateId).where("status", "in", ["pending", "sending"])
-      return (excluding.length > 0 ? query.where("kind", "not in", excluding) : query).executeTakeFirstOrThrow()
-    })
+  /** Rows still waiting or going out (C-NOTIFY-1 pending count). The scope's Candidate's rows only. */
+  async pendingCount(): Promise<number> {
+    const row = await this.tenant.run((tx, candidateId) =>
+      tx.selectFrom("notification_outbox").select((eb) => eb.fn.countAll<string>().as("count")).where("candidate_id", "=", candidateId).where("status", "in", ["pending", "sending"]).executeTakeFirstOrThrow()
+    )
     return Number(row.count)
   }
 
-  /**
-   * EPIC-0003 (7.11): access-request email counts for the Home alert. Counts only,
-   * never content. The scope's Candidate's outbox only.
-   */
-  async accessRequestCounts(): Promise<{ waiting: number; failed: number }> {
-    const row = await this.tenant.run((tx, candidateId) =>
-      tx
-        .selectFrom("notification_outbox")
-        .select((eb) => [
-          eb.fn.countAll<string>().filterWhere((w) => w.and([w("kind", "=", "access_request"), w("status", "in", ["pending", "sending"])])).as("waiting"),
-          eb.fn.countAll<string>().filterWhere("status", "=", "failed").as("failed"),
-        ])
-        .where("candidate_id", "=", candidateId)
-        .where("kind", "in", ["access_request", "access_request_cap"])
-        .executeTakeFirstOrThrow()
-    )
-    return { waiting: Number(row.waiting), failed: Number(row.failed) }
+  /** Whether the scope's Candidate is the Operator (identity table, never the request). The access-request alert is Operator-only (C36). */
+  async isOperator(): Promise<boolean> {
+    const row = await this.tenant.run((tx, candidateId) => tx.selectFrom("candidate").select("role").where("id", "=", candidateId).executeTakeFirst())
+    return row?.role === "operator"
   }
 
   /** The shared sender singleton: is Gmail configured on the worker? */
@@ -379,10 +328,4 @@ async function dailySummaryFacts(tx: CandidateTx, candidateId: string, day: stri
   const clearedAt = control.cost_pause_cleared_at
   const costResumedToday = !control.cost_paused && clearedAt !== null && clearedAt >= start && clearedAt < end
   return { submitted, uncertain, failures, skipped, dropped, counts: { blocked: Number(counts.blocked), uncertain: Number(counts.uncertain) }, control, costResumedToday, automaticToday }
-}
-
-/** Every request in a window takes its email's final status (AC 11.20 "delivery status"). */
-async function mirrorWindowStatus(tx: CandidateTx, windowId: string | null, status: AccessRequestStatus): Promise<void> {
-  if (windowId === null) return
-  await tx.updateTable("access_request").set({ status }).where("window_id", "=", windowId).execute()
 }

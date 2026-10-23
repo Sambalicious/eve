@@ -145,6 +145,16 @@ async function seed(db: Db, gatePassed: boolean): Promise<void> {
   await q(sql`insert into stack_post (id, canonical_url, kind, title, snippet, published_at, matched_technologies, source_feed_id, first_seen_at)
     values (${randomUUID()}, 'https://www.linkedin.com/posts/ada_react-1', 'post', 'Hooks', 'Snippet', ${t0}, '{React}', ${feed}, ${t0})`)
   await q(sql`insert into stack_post_run (id, started_at, finished_at, outcome, feeds_read, posts_stored) values (${randomUUID()}, ${t0}, ${t0}, 'completed', 1, 1)`)
+  // EPIC-0003 (0014): installation data (r4 seed): two requests (one hash nulled), a drop, and outbox rows of both kinds.
+  const windowA = randomUUID()
+  const windowB = randomUUID()
+  await q(sql`insert into access_request (id, email, email_key, note, created_at, ip_hash, window_id, status) values
+    (${windowA}, 'visitor@example.com', 'visitor@example.com', 'hi', ${t0}, ${"d".repeat(64)}, ${windowA}, 'waiting'),
+    (${windowB}, 'other@example.com', 'other@example.com', '', ${t0}, null, ${windowB}, 'sent')`)
+  await q(sql`insert into access_request_drop (id, ip_hash, reason, created_at) values (${randomUUID()}, ${"e".repeat(64)}, 'fill_time', ${t0})`)
+  await q(sql`insert into notification_outbox (id, application_id, kind, created_at, status, access_request_window_id) values
+    (${randomUUID()}, null, 'access_request', ${t0}, 'pending', ${windowA}), (${randomUUID()}, null, 'access_request', ${t0}, 'sent', ${windowB})`)
+  await q(sql`insert into notification_outbox (id, application_id, kind, created_at, wat_day, status) values (${randomUUID()}, null, 'access_request_cap', ${t0}, '2026-10-19', 'sent')`)
   await q(sql`insert into dashboard_session (id_hash, csrf_token, google_sub, last_active_at) values ('h-owner', 'c', ${OWNER_SUB}, ${t0}), ('h-stranger', 'c', 'someone-else', ${t0})`)
 }
 
@@ -168,7 +178,7 @@ async function snapshot(db: Db, table: string, after: boolean): Promise<Record<s
   return rows.map((row) => Object.fromEntries(Object.entries(row).sort(([a], [b]) => a.localeCompare(b)))).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
 }
 
-const COMPARED = [...CANDIDATE_TABLES, "ai_call", "job_posting", "control_state", "evaluation_setting", "notification_sender_state", "spend_month", "spend_entry", "alert_feed_verification"]
+const COMPARED = [...CANDIDATE_TABLES, "ai_call", "access_request", "access_request_drop", "job_posting", "control_state", "evaluation_setting", "notification_sender_state", "spend_month", "spend_entry", "alert_feed_verification"]
 
 describe("migration 0015 on the owner's live data (AC 1)", () => {
   let db: Db
@@ -201,13 +211,41 @@ describe("migration 0015 on the owner's live data (AC 1)", () => {
 
   it.each([...CANDIDATE_TABLES, "ai_call"])("%s: every row belongs to the owner, with a not-null FK and a leading index", async (table) => {
     const owner = await sql<{ id: string }>`select id from candidate`.execute(db)
+    // C36: the outbox's access-request rows are installation data, owned by no Candidate (checked below).
+    const installation = table === "notification_outbox" ? sql`where kind not in ('access_request', 'access_request_cap')` : sql``
     const { rows } = await sql<{ n: number; owners: number }>`
-      select count(*)::int as n, count(*) filter (where candidate_id = ${owner.rows[0]?.id})::int as owners from ${sql.table(table)}`.execute(db)
+      select count(*)::int as n, count(*) filter (where candidate_id = ${owner.rows[0]?.id})::int as owners from ${sql.table(table)} ${installation}`.execute(db)
     expect(rows[0]?.owners).toBe(rows[0]?.n)
     const fk = await sql<{ n: number }>`select count(*)::int as n from pg_constraint where conrelid = ${table}::regclass and contype = 'f' and conname = ${`${table}_candidate_fk`}`.execute(db)
     expect(fk.rows[0]?.n).toBe(1)
     const nullable = await sql<{ is_nullable: string }>`select is_nullable from information_schema.columns where table_name = ${table} and column_name = 'candidate_id'`.execute(db)
-    expect(nullable.rows[0]?.is_nullable).toBe(table === "ai_call" ? "YES" : "NO")
+    // C36 (0016): the outbox's installation kinds carry no Candidate, so its column is nullable, tied to the kind.
+    expect(nullable.rows[0]?.is_nullable).toBe(table === "ai_call" || table === "notification_outbox" ? "YES" : "NO")
+  })
+
+  it("C36: EPIC-0003's rows stay installation data: null Candidate on the outbox, none visible to the owner, all visible to the installation scope", async () => {
+    const outbox = await sql<{ kind: string; candidate: string | null }>`select kind, candidate_id::text as candidate from notification_outbox where kind like 'access_request%' order by kind`.execute(db)
+    expect(outbox.rows).toEqual([{ kind: "access_request", candidate: null }, { kind: "access_request", candidate: null }, { kind: "access_request_cap", candidate: null }])
+    const owner = (await sql<{ id: string }>`select id from candidate`.execute(db)).rows[0]!.id
+    // This database's connection is the bootstrap superuser, which RLS never binds: read as a plain role.
+    const reader = `ja_mc_reader_${randomUUID().replaceAll("-", "").slice(0, 8)}`
+    await sql`create role ${sql.id(reader)} nologin`.execute(db)
+    await sql`grant select on access_request, access_request_drop, notification_outbox to ${sql.id(reader)}`.execute(db)
+    const counts = async (scope: ReturnType<typeof sql>) =>
+      db.transaction().execute(async (tx) => {
+        await sql`set local role ${sql.id(reader)}`.execute(tx)
+        await scope.execute(tx)
+        const read = async (q: ReturnType<typeof sql<{ n: number }>>) => (await q.execute(tx)).rows[0]!.n
+        return {
+          requests: await read(sql<{ n: number }>`select count(*)::int as n from access_request`),
+          drops: await read(sql<{ n: number }>`select count(*)::int as n from access_request_drop`),
+          outbox: await read(sql<{ n: number }>`select count(*)::int as n from notification_outbox where kind like 'access_request%'`),
+        }
+      })
+    expect(await counts(sql`select set_config('eve.candidate_id', ${owner}, true)`)).toEqual({ requests: 0, drops: 0, outbox: 0 })
+    expect(await counts(sql`select set_config('eve.scope', 'installation', true)`)).toEqual({ requests: 2, drops: 1, outbox: 3 })
+    await sql`drop owned by ${sql.id(reader)}`.execute(db)
+    await sql`drop role ${sql.id(reader)}`.execute(db)
   })
 
   it("has a row for every slice 5 to 8 Candidate table, so the comparison covered real data", async () => {

@@ -39,7 +39,7 @@ async function request(createdAt: Date, options: { windowId?: string; outbox?: "
     values (${id}, 'ada@example.com', 'ada@example.com', 'hi', ${createdAt}, ${"a".repeat(64)}, ${windowId})`.execute(database.db)
   if (options.outbox !== null && windowId === id) {
     await sql`insert into notification_outbox (candidate_id, id, application_id, kind, created_at, status, access_request_window_id)
-      values (${database.operatorId}, ${randomUUID()}, null, 'access_request', ${createdAt}, ${options.outbox ?? "pending"}, ${id})`.execute(database.db)
+      values (null, ${randomUUID()}, null, 'access_request', ${createdAt}, ${options.outbox ?? "pending"}, ${id})`.execute(database.db)
   }
   return id
 }
@@ -106,8 +106,8 @@ describe("90-day retention", () => {
 
   it("deletes cap alerts older than 90 days and keeps other kinds", async () => {
     await sql`insert into notification_outbox (candidate_id, id, application_id, kind, created_at, local_day, status) values
-      (${database.operatorId}, ${randomUUID()}, null, 'access_request_cap', ${ago(91 * DAY)}, '2026-07-21', 'sent'),
-      (${database.operatorId}, ${randomUUID()}, null, 'access_request_cap', ${ago(10 * DAY)}, '2026-10-11', 'sent'),
+      (null, ${randomUUID()}, null, 'access_request_cap', ${ago(91 * DAY)}, '2026-07-21', 'sent'),
+      (null, ${randomUUID()}, null, 'access_request_cap', ${ago(10 * DAY)}, '2026-10-11', 'sent'),
       (${database.operatorId}, ${randomUUID()}, null, 'daily_summary', ${ago(200 * DAY)}, '2026-04-01', 'sent')`.execute(database.db)
     await retention.deleteExpired(NOW)
     const kinds = await database.db.selectFrom("notification_outbox").select(["kind", sql<string>`local_day::text`.as("day")]).orderBy("created_at").execute()

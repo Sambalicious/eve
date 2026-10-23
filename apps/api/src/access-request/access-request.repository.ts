@@ -5,12 +5,12 @@ import { sql } from "kysely"
 
 import type { AccessRequestDropReason, AccessRequestStatus } from "../db/schema.js"
 import { API_STATEMENT_TIMEOUT_MS } from "../db/statement-timeouts.js"
-import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
+import { type InstallationTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import { decideGlobal, decidePerIp, utcDayStart } from "./rate-limit.js"
 
 const DAY_MS = 24 * 3_600_000
-type Tx = CandidateTx
+type Tx = InstallationTx
 /** One installation-wide lock: every count, insert and outbox write happens after it. */
 const LOCK_NAME = "eve.access_request"
 /** 2 s advisory-lock wait (architecture.r1), strictly under the api's statement timeout (QA-G5-2). */
@@ -45,11 +45,11 @@ export class AccessRequestRepository {
   constructor(private readonly tenant: TenantDatabase) {}
 
   /**
-   * Merge interim (EPIC-0002 A1 merge of EPIC-0003): the outbox is Candidate data under RLS, so the
-   * access-request rows are written in the Operator's scope, as migration 0015 assigns existing ones.
+   * C36 (architecture r4 Tenancy 2a): requests, drops and their outbox rows are installation data,
+   * read and written only in `forInstallation`; the outbox rows carry no Candidate ID.
    */
   async submit(input: SubmissionInput): Promise<SubmissionOutcome> {
-    return this.tenant.asOperator(() => this.tenant.run(async (trx, operatorId) => {
+    return this.tenant.forInstallation(async (trx) => {
       await applyTransactionTimeouts(trx, SUBMIT_TIMEOUTS)
       await sql`select pg_advisory_xact_lock(hashtext(${LOCK_NAME}))`.execute(trx)
 
@@ -60,7 +60,7 @@ export class AccessRequestRepository {
 
       const global = decideGlobal(await this.acceptedToday(trx, input.now), input.now, input.limits.globalDay)
       if (!global.allowed) {
-        await this.enqueueCapAlert(trx, operatorId, input.now)
+        await this.enqueueCapAlert(trx, input.now)
         return { kind: "rate_limited_global", retryAfterSeconds: global.retryAfterSeconds }
       }
 
@@ -68,11 +68,11 @@ export class AccessRequestRepository {
         await trx.insertInto("access_request_drop").values({ id: randomUUID(), ip_hash: input.ipHash, reason: input.drop, created_at: input.now }).execute()
         return { kind: "dropped" }
       }
-      return this.accept(trx, operatorId, input)
-    }))
+      return this.accept(trx, input)
+    })
   }
 
-  private async accept(trx: Tx, operatorId: string, input: SubmissionInput): Promise<SubmissionOutcome> {
+  private async accept(trx: Tx, input: SubmissionInput): Promise<SubmissionOutcome> {
     const id = randomUUID()
     const window = await trx
       .selectFrom("access_request")
@@ -92,7 +92,7 @@ export class AccessRequestRepository {
     if (!window) {
       await trx
         .insertInto("notification_outbox")
-        .values({ id: randomUUID(), candidate_id: operatorId, application_id: null, kind: "access_request", created_at: input.now, sent_at: null, access_request_window_id: id })
+        .values({ id: randomUUID(), candidate_id: null, application_id: null, kind: "access_request", created_at: input.now, sent_at: null, access_request_window_id: id })
         .execute()
     }
     return { kind: "accepted", windowId, newWindow: !window }
@@ -126,10 +126,10 @@ export class AccessRequestRepository {
   }
 
   /** The first refusal of a UTC day enqueues one cap alert; later ones do nothing. */
-  private async enqueueCapAlert(trx: Tx, operatorId: string, now: Date): Promise<void> {
+  private async enqueueCapAlert(trx: Tx, now: Date): Promise<void> {
     await trx
       .insertInto("notification_outbox")
-      .values({ id: randomUUID(), candidate_id: operatorId, application_id: null, kind: "access_request_cap", created_at: now, sent_at: null, local_day: utcDayStart(now).toISOString().slice(0, 10) })
+      .values({ id: randomUUID(), candidate_id: null, application_id: null, kind: "access_request_cap", created_at: now, sent_at: null, local_day: utcDayStart(now).toISOString().slice(0, 10) })
       .onConflict((oc) => oc.column("local_day").where("kind", "=", "access_request_cap").doNothing())
       .execute()
   }

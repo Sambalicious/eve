@@ -149,7 +149,9 @@ async function insertOwner(db: Kysely<unknown>, context: MultiCandidateContext):
 async function hasCandidateData(db: Kysely<unknown>): Promise<boolean> {
   for (const table of CANDIDATE_TABLES) {
     if (SEEDED_SINGLETONS.has(table)) continue
-    const { rows } = await sql<{ any: boolean }>`select exists (select 1 from ${sql.table(table)}) as any`.execute(db)
+    // EPIC-0003's access-request outbox rows are installation data, not the owner's (0016, C36).
+    const rowsOf = table === "notification_outbox" ? sql`select 1 from notification_outbox where kind not in ('access_request', 'access_request_cap')` : sql`select 1 from ${sql.table(table)}`
+    const { rows } = await sql<{ any: boolean }>`select exists (${rowsOf}) as any`.execute(db)
     if (rows[0]?.any) return true
   }
   return false

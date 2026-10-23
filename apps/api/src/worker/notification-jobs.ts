@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs
 
 import { TenantDatabase } from "../db/tenant-database.js"
 import { NotificationSender } from "../notification/notification-sender.js"
+import { AccessRequestOutboxRepository } from "../notification/access-request-outbox.repository.js"
 import { NotificationRepository } from "../notification/notification.repository.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { watDay } from "../submission/wat-day.js"
@@ -38,6 +39,7 @@ export class NotificationJobs implements OnApplicationBootstrap {
     private readonly queue: JobQueue,
     private readonly sender: NotificationSender,
     private readonly repository: NotificationRepository,
+    private readonly installation: AccessRequestOutboxRepository,
     private readonly tenant: TenantDatabase,
     @Inject(WORKER_CONFIG) private readonly config: WorkerConfig,
     @Inject(CLOCK) private readonly clock: Clock
@@ -46,7 +48,9 @@ export class NotificationJobs implements OnApplicationBootstrap {
   async onApplicationBootstrap(): Promise<void> {
     const now = this.clock.now()
     await this.repository.recordSenderState(this.sender.configured, now)
-    const interrupted = (await this.tenant.eachCandidate(() => this.repository.failInterrupted(now))).reduce((sum, count) => sum + count, 0)
+    const perCandidate = (await this.tenant.eachCandidate(() => this.repository.failInterrupted(now))).reduce((sum, count) => sum + count, 0)
+    // C36: access-request rows are installation data, recovered in their own scope.
+    const interrupted = perCandidate + (await this.installation.failInterrupted(now))
     if (interrupted > 0) this.logger.warn(`Marked ${interrupted} interrupted notification(s) failed; they are not resent`)
     if (!this.sender.configured) this.logger.warn(`Notifications off: Gmail SMTP not configured${(this.config.mailerMissing ?? []).length > 0 ? ` (check ${(this.config.mailerMissing ?? []).join(", ")})` : ""}`)
 

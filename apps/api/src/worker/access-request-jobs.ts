@@ -16,7 +16,8 @@ const RETENTION_MS = 90 * DAY_MS
 
 /**
  * EPIC-0003 retention (AC 11.20, architecture.r1 7.12). `<=` comparisons, so a
- * job run at the exact boundary clears it.
+ * job run at the exact boundary clears it. C36: installation data, so both jobs
+ * run in `forInstallation` and never see a Candidate row.
  */
 export class AccessRequestRetention {
   constructor(private readonly tenant: TenantDatabase) {}
@@ -24,13 +25,11 @@ export class AccessRequestRetention {
   /** IP hashes and drop rows are kept 24 hours: as long as the per-IP window needs them. */
   async clearIpHashes(now: Date): Promise<{ cleared: number; drops: number }> {
     const cutoff = new Date(now.getTime() - DAY_MS)
-    return this.tenant.asOperator(() =>
-      this.tenant.run(async (trx) => {
-        const cleared = await trx.updateTable("access_request").set({ ip_hash: null }).where("ip_hash", "is not", null).where("created_at", "<=", cutoff).executeTakeFirst()
-        const drops = await trx.deleteFrom("access_request_drop").where("created_at", "<=", cutoff).executeTakeFirst()
-        return { cleared: Number(cleared.numUpdatedRows), drops: Number(drops.numDeletedRows) }
-      })
-    )
+    return this.tenant.forInstallation(async (trx) => {
+      const cleared = await trx.updateTable("access_request").set({ ip_hash: null }).where("ip_hash", "is not", null).where("created_at", "<=", cutoff).executeTakeFirst()
+      const drops = await trx.deleteFrom("access_request_drop").where("created_at", "<=", cutoff).executeTakeFirst()
+      return { cleared: Number(cleared.numUpdatedRows), drops: Number(drops.numDeletedRows) }
+    })
   }
 
   /**
@@ -40,7 +39,7 @@ export class AccessRequestRetention {
    */
   async deleteExpired(now: Date): Promise<{ requests: number; outbox: number }> {
     const cutoff = new Date(now.getTime() - RETENTION_MS)
-    return this.tenant.asOperator(() => this.tenant.run(async (trx) => {
+    return this.tenant.forInstallation(async (trx) => {
       const requests = await trx.deleteFrom("access_request").where("created_at", "<=", cutoff).executeTakeFirst()
       const windows = await trx
         .deleteFrom("notification_outbox as o")
@@ -50,7 +49,7 @@ export class AccessRequestRetention {
         .executeTakeFirst()
       const caps = await trx.deleteFrom("notification_outbox").where("kind", "=", "access_request_cap").where("created_at", "<=", cutoff).executeTakeFirst()
       return { requests: Number(requests.numDeletedRows), outbox: Number(windows.numDeletedRows) + Number(caps.numDeletedRows) }
-    }))
+    })
   }
 }
 

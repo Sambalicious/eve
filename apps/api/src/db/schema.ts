@@ -495,8 +495,11 @@ export type NotificationStatus = "pending" | "sending" | "sent" | "failed" | "sk
 export type NotificationError = "auth_failed" | "send_refused" | "timeout" | "connection_failed" | "interrupted" | "unknown"
 
 export interface NotificationOutboxTable {
-  /** EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016). */
-  candidate_id: string
+  /**
+   * EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016).
+   * Null exactly for the installation kinds `access_request` and `access_request_cap` (C36).
+   */
+  candidate_id: string | null
   id: string
   application_id: string | null
   kind: NotificationKind

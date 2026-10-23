@@ -66,7 +66,7 @@ describe("access_request_drop table", () => {
 describe("outbox kinds", () => {
   const outbox = (kind: string, windowId: string | null, watDay: string | null) =>
     sql`insert into notification_outbox (candidate_id, id, application_id, kind, created_at, local_day, access_request_window_id)
-      values (${database.operatorId}, ${randomUUID()}, null, ${kind}, now(), ${watDay}, ${windowId})`.execute(database.db)
+      values (${kind.startsWith("access_request") ? null : database.operatorId}, ${randomUUID()}, null, ${kind}, now(), ${watDay}, ${windowId})`.execute(database.db)
 
   it("an access_request row needs a window id, once per window", async () => {
     const windowId = randomUUID()
@@ -89,13 +89,16 @@ describe("outbox kinds", () => {
     await rejects(outbox("access_request", randomUUID(), "2026-10-21"))
   })
 
-  it("the runtime role can read and write the new tables", async () => {
+  it("the runtime role can read and write the new tables in the installation scope (C36)", async () => {
     const { createDatabase } = await import("../src/db/create-database.js")
+    const { TenantDatabase } = await import("../src/db/tenant-database.js")
     const runtime = createDatabase(database.url)
     try {
-      await sql`insert into access_request_drop (id, ip_hash, reason, created_at) values (${randomUUID()}, ${HASH}, 'fill_time', now())`.execute(runtime)
-      await sql`select count(*) from access_request`.execute(runtime)
-      await sql`delete from access_request_drop`.execute(runtime)
+      await new TenantDatabase(runtime).forInstallation(async (tx) => {
+        await sql`insert into access_request_drop (id, ip_hash, reason, created_at) values (${randomUUID()}, ${HASH}, 'fill_time', now())`.execute(tx)
+        await sql`select count(*) from access_request`.execute(tx)
+        await sql`delete from access_request_drop`.execute(tx)
+      })
     } finally {
       await runtime.destroy()
     }
