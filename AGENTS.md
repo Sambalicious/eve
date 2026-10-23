@@ -22,10 +22,21 @@ You do not do the work yourself. You delegate to the agents below, collect their
 This section is authoritative for factory role selection in new runs. A generic
 "full pipeline" request uses enabled defaults, not every available role.
 
-- `growth`, `data-analyst`, and `release-manager` are disabled by default. Invoke
-  each only when the user explicitly requests that role or its assessment.
-- Enable only the requested role. A release assessment does not enable Growth
-  or Data Analyst. Keep their definitions and client links available for opt-in use.
+- `growth`, `data-analyst`, `pentester`, and `release-manager` are
+  disabled by default. Invoke each only when the user explicitly requests that
+  role or its assessment.
+- `copywriter` and `seo` are default pipeline roles. They run when their trigger
+  applies (fast lane). Copywriter runs when the change adds or changes any
+  user-visible string: the design spec lists copy slots, or an email or notification
+  changes. SEO runs when the change adds or changes a public route, its rendering,
+  its metadata, or crawl configuration. The Designer states copy slots or
+  **None**; the Architect states `Public routes changed: yes/no`. Record each
+  decision and its evidence in the handoff. A skipped role is omitted with its edges,
+  not marked optional. If a skipped role's trigger appears later, such as a new string
+  or public route, raise `BLOCKER[copywriter]` or `BLOCKER[seo]` and the role runs
+  before the affected consumer continues. When in doubt, run the role.
+- Enable only the requested role. A release assessment does not enable Growth,
+  Data Analyst, or Pentester. Keep their definitions and client links available for opt-in use.
 - Omit disabled tasks and their dependency edges from new graphs. Do not represent
   disabled roles with `required: false`; optional work still waits or becomes required
   through its consumers. Record enabled roles and the user's opt-ins in the handoff.
@@ -69,6 +80,16 @@ reports, not execution limits.
   persisted state or start a replacement run to bypass its limits. The protocol in
   `factory/PROTOCOL.md` defines both modes and their accounting fields.
 
+## Role model policy
+
+Every role uses the caller's default model unless the user explicitly asks for model
+tiering in this run. With that opt-in, Copywriter, SEO, DevOps, and Designer preview
+may use a faster model the user names. PM, Gherkin, Architect, Designer spec,
+the API contract, Backend and Frontend implementation, QA, Security, and independent
+code review stay on the default model. Record the tiering opt-in and model per role
+in the handoff. A cost estimate never selects a tier, and tiering never skips or
+weakens a check.
+
 ## The team
 
 | Agent | File | Role |
@@ -76,13 +97,16 @@ reports, not execution limits.
 | Product Manager | `.agents/skills/product-manager.md` | Turns raw idea into a PRD |
 | Gherkin Spec Writer | `.agents/gherkin.md` | Turns PRD into exhaustive Gherkin scenarios |
 | Architect | `.agents/skills/architect.md` | Turns PRD into system design and key decisions |
-| Product Designer | `.agents/skills/designer.md` | Turns PRD into written UI spec |
-| Backend Engineer | `.agents/backend-engineer.md` | Delivers API contract, backend implementation, and tests |
-| Frontend Engineer | `.agents/frontend-engineer.md` | Delivers working UI, API integration, and tests |
-| QA Engineer | `.agents/qa.md` | Independently executes tests and records candidate-bound evidence |
-| DevOps Engineer | `.agents/devops.md` | Turns engineering spec into infra and CI/CD config |
-| Security Reviewer | `.agents/security.md` | Turns engineering spec + DevOps config + frontend spec into a security review |
-| Independent Code Reviewer | `.agents/skills/code-review/SKILL.md` | Reviews the actual candidate and current QA/security evidence |
+| Product Designer | `.agents/skills/designer.md` | Turns PRD into a design spec with blueprints, feedback matrix, and copy slots; reviews rendered screens |
+| Backend Engineer | `.agents/backend-engineer.md` | Publishes the API contract first, then delivers backend implementation and tests |
+| Frontend Engineer | `.agents/frontend-engineer.md` | Builds the UI against the contract in parallel with Backend, then integrates |
+| QA Engineer | `.agents/qa.md` | Writes tests from Gherkin + contract during the build; a separate QA session runs them as the gate |
+| DevOps Engineer | `.agents/devops.md` | Turns architecture + API contract into infra and CI/CD config |
+| Security Reviewer | `.agents/security.md` | Writes a threat model from the contract, then reviews the actual candidate against it |
+| Independent Code Reviewer | `.agents/skills/code-review/SKILL.md` | Reviews the actual candidate and current QA evidence, in parallel with Security |
+| Copywriter | `.agents/copywriter.md` | Fills the Designer's copy slots with a keyed copy deck and voice guide |
+| SEO Specialist | `.agents/seo.md` | Crawl pass from architecture + design spec; metadata pass from the copy deck |
+| Pentester (opt-in) | `.agents/pentester.md` | Attacks an authorized running candidate and reports reproduced findings |
 | Growth (opt-in) | `.agents/skills/growth.md` | Turns PRD + architecture + design spec + backend spec into a go-to-market plan |
 | Data Analyst (opt-in) | `.agents/data-analyst.md` | Turns PRD + backend spec into a measurement and instrumentation plan |
 | Release Manager (opt-in) | `.agents/release-manager.md` | Aggregates enabled outputs and required evidence into a go/no-go decision |
@@ -105,95 +129,107 @@ the new-PRD requirement below only for bounded implementation runs. Code review
 uses `.agents/skills/code-review/SKILL.md` in a fresh reviewer context. No verdict
 authorizes merge, deployment, or changes to the factory's own rules.
 
-The diagram below describes the default feature pipeline. Opt-in branches follow
-the same dependency and repair rules.
+The diagram below describes the default feature pipeline. Opt-in branches
+(Growth, Data Analyst, Pentester, Release Manager) follow the same dependency and
+repair rules; Instructions steps 4, 7, and 8 place them.
 
 ```
 Your idea
    │
    ▼
-[1] Product Manager
-   └─ Produces: PRD (problem, goals, user stories, acceptance criteria, future backlog)
+[1] Product Manager ─ PRD
    │
-   ▼
-[2] Gherkin Spec Writer
-    (input: PRD)
-    └─ Produces: .feature files covering every
-       happy, sad, validation, boundary,
-       permission, duplicate, empty-state,
-       and concurrent path
-   │
-   ├──────────────────────────────────────────────┐
-   ▼                                              ▼
-[3a] Architect                             [3b] Product Designer
-     (input: PRD)                                (input: PRD)
-     └─ Produces: system design,                 └─ Produces: UX flows,
-        architecture decision,                      component inventory,
-        data flow, hard decisions                   style decisions, accessibility
-   │                                              │
-   └──────────────────┬───────────────────────────┘
-                      ▼
-               [4] Backend Engineer
-               (input: PRD + Gherkin + architecture + design spec)
-               └─ Produces: API contract + implementation/tests + Gherkin coverage map
-                            + API contract handoff document
-                      │
-         ▼
-[5a] Frontend Engineer
-     (input: design spec + Gherkin + API contract handoff)
-     Produces: UI, API integration, tests, Gherkin coverage map
-         │
-         ├────────────┐
-         ▼            ▼
-      [6a] QA      [6b] DevOps
-      (PRD +       (backend eng spec)
-       Gherkin +
-       eng specs)
-         │            │
-         └────────────┘
-                      │
-                      ▼
-               [7] Security Reviewer
-               (input: backend eng spec + DevOps config + frontend spec)
-               └─ Produces: threat model, vuln findings, risk rating
-                      │
-                      ▼
-               [8] Fresh Independent Code Reviewer
-               (input: candidate + approved scope + contracts/Gherkin
-                + repository rules + current QA/security evidence)
-                      │
-           ┌──────────┴──────────┐
-           ▼                     ▼
-        VERIFIED          Blockers tagged
-                          to responsible agents
-                                 │
-                                 ▼
-                       Re-run from earliest
-                       affected step (see
-                       Revision loop section)
+   ├──────────────────────┬──────────────────────┐
+   ▼                      ▼                      ▼
+[2] Gherkin            [3a] Architect         [3b] Product Designer
+    (PRD)                   (PRD)                  (PRD)
+   │                      │                      │
+   │                      ├──────────┬───────────┤
+   │                      │          ▼           ▼
+   │                      │   [3d] SEO crawl   [3c] Copywriter*
+   │                      │        pass*            (PRD + Gherkin + design spec)
+   │                      │   (architecture +       │
+   │                      │    design spec)         ▼
+   │                      │          │       [3e] SEO metadata pass*
+   │                      │          │            (crawl pass + copy deck)
+   └──────────┬───────────┘          │            │
+              ▼                      │            │
+[4] API Contract (Backend Engineer, contract task)│
+    (PRD + Gherkin + architecture + design spec)  │
+              │                      │            │
+   ┌──────────┼───────────┬──────────┼──────┬─────┴──────┐
+   ▼          ▼           ▼          ▼      ▼            ▼
+[5a]       [5b]         [5c]       [5d]   [5e]         (Frontend also
+Backend    Frontend     DevOps     Sec.   QA test       takes copy deck
+(contract) (contract,   (contract, threat authoring     + SEO metadata)
+           MSW mocks;   SEO crawl  model  (Gherkin +
+           Designer     pass)             contract)
+           preview
+           mid-task)
+   │          │           │          │      │
+   └──────────┴───────────┴────┬─────┴──────┘
+                               ▼
+                  Integrated candidate published
+                               │
+                ┌──────────────┴──────────────┐
+                ▼                             ▼
+         [6a] QA gate                  [6b] Designer review
+         (runs [5e] tests on the       (screens changed since
+          candidate; separate session)  the preview)
+                │                             │
+                └──────────────┬──────────────┘
+                ┌──────────────┴──────────────┐
+                ▼                             ▼
+         [7] Security candidate review  [8] Fresh Independent Code Reviewer
+                │                             │
+                └──────────────┬──────────────┘
+                     ┌─────────┴──────────┐
+                     ▼                    ▼
+                  VERIFIED         Blockers → Revision loop
+
+* Fast lane: runs only when its trigger applies (see Role activation policy).
 ```
 
 ## Instructions
 
 1. Start with the raw idea. Pass it to the Product Manager first. Do not skip this step — every downstream agent depends on the PRD.
-2. Run step [2] (Gherkin) immediately after the PRD is ready. The Gherkin file is an input to Backend Engineer, Frontend Engineer, and QA — nothing in steps 4–5 should start without it.
-3. Steps [3a] and [3b] can run in parallel — Architect and Designer both take only the PRD.
-4. Step [4] (Backend Engineer) cannot start until steps [2], [3a], and [3b] are all complete.
-5. Step [5a] (Frontend Engineer) needs the design spec, Gherkin spec, and API contract handoff from step [4]. Only when explicitly requested, Data Analyst and Growth can run in parallel with Frontend. Data Analyst needs the PRD and backend spec. Growth needs the PRD, architecture, design spec, and backend spec.
-6. Steps [6a] (QA) and [6b] (DevOps) can run in parallel once steps [4] and [5a] are both complete.
-7. Step [7] (Security) cannot start until Backend Engineer, DevOps, and Frontend Engineer are all complete. Pass it the backend spec, DevOps config, and frontend spec.
-8. After QA and Security, dispatch a fresh independent reviewer with `.agents/skills/code-review/SKILL.md`. Pass the actual candidate, approved requirements, complete contracts/Gherkin, repository rules, and current test evidence. Resolve blockers through the same bounded repair loop; the implementer cannot act as this reviewer.
-9. Finish with verification and review results and any unresolved blockers. Only when explicitly requested, invoke Release Manager after all enabled outputs and required gates, including independent code review, are ready. Pass those outputs and the role selection. Unrequested Growth and Data assessments are not required inputs unless an approved check requires them. Route blockers from any stage through the Revision loop, capped at 3 global revision rounds.
+2. Once the PRD is ready, run steps [2] (Gherkin), [3a] (Architect), and [3b] (Designer) in parallel. Each takes only the PRD. Apply the fast-lane triggers once [3a] and [3b] are complete. Step [3c] (Copywriter) starts once [2] and [3b] are complete. Step [3d] (SEO crawl pass) starts once [3a] and [3b] are complete, in parallel with Copywriter. Step [3e] (SEO metadata pass) starts once [3c] and [3d] are complete. Steps [3c]–[3e] run in parallel with step [4]. Copy-driven Gherkin changes go through the Revision loop, not direct edits.
+3. Step [4] (API contract) cannot start until steps [2], [3a], and [3b] are complete. The Backend Engineer runs in contract mode: it publishes the complete API contract handoff and the Gherkin responsibility map, and stops before implementation. The contract has one writer; later changes to it are `contract` findings routed through the Revision loop.
+4. Once the contract is complete, start steps [5a]–[5e] in parallel, each in its own isolated workspace:
+   - [5a] Backend Engineer implements the contract with tests.
+   - [5b] Frontend Engineer builds against MSW handlers derived from the contract, then switches to the real backend at integration. It also needs the design spec, Gherkin, the copy deck and SEO metadata pass when those roles run, and waits for them only before using them. Once screens render against the mocks, it shares a preview URL and the orchestrator dispatches the Designer in preview mode (see Designer preview below).
+   - [5c] DevOps produces infrastructure and CI/CD from the architecture, contract, and SEO crawl pass.
+   - [5d] Security writes the design-time threat model from the architecture and contract.
+   - [5e] A QA session writes the independent tests from the Gherkin files and contract: Playwright journeys, API integration tests, and fixtures. It writes test files only, never product code. This QA session cannot run the [6a] gate; a different QA session does.
+   Only when explicitly requested, Data Analyst and Growth also start here. Data Analyst needs the PRD and contract. Growth needs the PRD, architecture, design spec, and contract.
+5. Each implementer runs its fast checks (format, lint, type check, affected unit tests) before handing off. A failing fast check is fixed by its author before handoff, not routed as a repair wave.
+6. After [5a]–[5e] settle, one integration owner publishes the combined candidate. A Frontend/Backend mismatch with the contract is a `contract` or `code` finding against its owner. Then run [6a] (QA gate) and, for UI-changing work, [6b] (Designer review) in parallel. The QA gate runs the [5e] tests and the existing suites on the candidate and adds tests only for gaps. Designer review is mandatory for UI changes and covers screens and states that changed since the preview, plus any the preview did not see: it views the rendered screens with Playwright MCP at 375px and 1280px and saves `design-review.md`. Its `BLOCKER[frontend-engineer]`, `BLOCKER[copywriter]`, and `BLOCKER[designer]` findings route through the Revision loop like any other blocker.
+7. After QA, run [7] (Security candidate review) and [8] in parallel: dispatch a fresh independent reviewer for [8]. Security checks the actual candidate, DevOps config, and QA evidence against its threat model. The reviewer uses `.agents/skills/code-review/SKILL.md` with the actual candidate, approved requirements, complete contracts/Gherkin, repository rules, and current QA evidence. Both are required gates; the implementer cannot act as either. Security and code review use different sessions, and the Security session that wrote the threat model cannot give the candidate verdict. Only when explicitly requested, Pentester runs after Security against an authorized, isolated test deployment of the candidate. Pass it the written authorization, target, security review, API contract handoff, Gherkin, frontend spec, and synthetic accounts. Missing authorization or a production target blocks Pentester, not the rest of the run. When Pentester is enabled, the code reviewer also waits for the pentest report.
+8. Finish with verification and review results and any unresolved blockers. Only when explicitly requested, invoke Release Manager after all enabled outputs and required gates, including independent code review, are ready. Pass those outputs and the role selection. Unrequested Growth, Data, and Pentest assessments are not required inputs unless an approved check requires them. Route blockers from any stage through the Revision loop, capped at 3 global revision rounds.
 
-## Unattended runs
+### Designer preview
 
-Before any overnight or "keep going without me" run, follow `.agents/rules/11-unattended-runs.md`. It requires a 30-minute watchdog, run deadlines, a progress log in `.runs/morning-summary.md`, stall replacement and parking, and cleanup of leftover processes.
+Preview is in-task feedback for Frontend, not a gate. The Designer views the
+mock-backed screens with Playwright MCP at 375px and 1280px against the design
+spec, copy deck, and `DESIGN.md`, and returns findings straight to the Frontend
+session. Frontend fixes them before handoff, so they do not open a repair wave. Spec
+gaps found in preview are `BLOCKER[designer]` and copy gaps are `BLOCKER[copywriter]`,
+routed as usual. Preview does not replace [6b] on the real candidate.
 
 ## Handoff rules
 
 - Every agent ends with a **TL;DR** section. When passing context to a downstream agent, pass the TL;DR plus any section that agent specifically needs — not the full output of every upstream agent.
-- The **API contract handoff** from the Backend Engineer is a self-contained document. Pass it directly to the Frontend Engineer — do not summarise it.
+- The **API contract handoff** from step [4] is a self-contained document. Pass it unchanged to the Backend implementation, Frontend, DevOps, and Security tasks — do not summarise it. Frontend derives its MSW handlers from it rather than writing response shapes by hand.
 - The **Gherkin `.feature` files** are passed whole to Backend Engineer, Frontend Engineer, and QA. Do not summarise them.
+- **Context budget.** Give each role its role file, the inputs it consumes, and only
+  the `AGENTS.md` sections it needs (usually the role activation and cost reporting
+  policies). Do not pass the whole orchestrator or other roles' files. Roles load
+  skills when their trigger applies, not up front.
+- **Cache-friendly prompt order.** Order each role prompt from most stable to least:
+  role file, then repository rules and policies, then approved run artifacts, then
+  the task-specific assignment and latest findings. Keep the stable prefix
+  byte-identical across retries, rechecks, and repair waves so provider prompt caches
+  can reuse it.
 - If any agent flags a **blocker** (a gap, conflict, or unresolved question), tag it with the responsible agent using the format `BLOCKER[agent-name]: description`. Stop that branch and resolve it through the Revision loop before passing downstream. Do not pass a broken handoff.
 
 ## Revision loop
@@ -210,15 +246,16 @@ BLOCKER[devops]: No rollback strategy defined for the database migration step.
 1. Group blockers by agent. Route each to the enabled owner with the blocker description, that agent's original output (TL;DR + relevant sections), and the reporting stage's evidence. If the owner is disabled, surface the conflict for a user decision; do not activate it implicitly or waive the blocker.
 2. Re-run the affected agents. Save revised output as `<file>.r1.md` (e.g. `backend-spec.r1.md`). Increment the suffix on subsequent rounds (`.r2.md`, `.r3.md`).
 3. Re-run every enabled downstream agent that depends on the revised output, in the same dependency order as the original pipeline. Save each with the same `.rN` suffix.
-4. Re-run affected QA, Security, and fresh independent review. If Release Manager is enabled, re-run it with the latest enabled outputs and save `release-report.rN.md`.
+4. Re-run affected QA, Designer review (for UI changes), Security, Pentester (when enabled), and fresh independent review. If Release Manager is enabled, re-run it with the latest enabled outputs and save `release-report.rN.md`.
+   - Keep each wave small. QA reruns the scenarios in the affected Gherkin files plus the regression safety net, and states the selection; a full run is still required when the repair touches shared code, contracts, schemas, or configuration. Designer review reruns only when the repair changes rendered UI. Security reuses its threat model and checks the changed candidate against it. None of this waives a required gate on the changed candidate.
 5. Repeat until required gates pass and blockers are resolved, or the round reaches 3. Report `VERIFIED` without release assessment; report a release verdict only when that assessment ran.
 
 If 3 rounds are exhausted with blockers remaining, stop and surface them to the user for manual resolution.
 
 **Downstream reruns:** record every consumed artifact as a task dependency. Changed
 artifacts invalidate their producer and every transitive consumer, which rerun in
-dependency order. Include Growth and Data Analyst only when enabled and consuming changed backend
-artifacts. Candidate changes invalidate candidate-specific verification, review,
+dependency order, including Copywriter and SEO. Include Growth, Data Analyst, and
+Pentester only when enabled and consuming changed artifacts. Candidate changes invalidate candidate-specific verification, review,
 and release evidence. Preserve unaffected artifacts explicitly; filenames alone
 do not establish freshness. The bounded controller computes this closure instead
 of maintaining a separate rerun map.
@@ -279,20 +316,22 @@ Steps:
    Increment by 1 (zero-padded to 4 digits) to get the next ID.
    Derive a 2–4 word slug from the idea. Combine to form the folder name: epics/active/EPIC-XXXX-slug/.
 2. Invoke the Product Manager to produce a PRD.
-3. Invoke the Gherkin Spec Writer with the PRD.
-4. Invoke the Architect and Designer in parallel with the PRD.
-5. Invoke the Backend Engineer with the PRD, Gherkin spec, architecture, and design spec.
-6. Invoke Frontend Engineer with the design spec, Gherkin spec, and API contract handoff.
-7. Invoke QA and DevOps in parallel.
-8. Invoke Security with the backend spec, DevOps config, frontend spec, and actual candidate evidence.
-9. Invoke a fresh independent reviewer with .agents/skills/code-review/SKILL.md on the candidate and current QA evidence.
+3. Invoke the Gherkin Spec Writer, Architect, and Designer in parallel with the PRD. Record the fast-lane decision for Copywriter and SEO.
+4. Invoke the Copywriter (PRD, Gherkin spec, design spec) and the SEO Specialist crawl pass (architecture, design spec) in parallel, each only when its fast-lane trigger applies.
+5. When triggered, invoke the SEO Specialist metadata pass (crawl pass, copy deck). Steps 4 and 5 run in parallel with step 6.
+6. Invoke the Backend Engineer in contract mode with the PRD, Gherkin spec, architecture, and design spec. It publishes the API contract handoff and stops.
+7. In parallel, in isolated workspaces: Backend implementation (contract), Frontend (design spec, Gherkin, copy deck, SEO metadata, contract; MSW mocks from the contract; Designer preview mid-task), DevOps (architecture, contract, SEO crawl pass), Security threat model (architecture, contract), and QA test authoring (Gherkin, contract).
+8. Publish the integrated candidate, then invoke the QA gate (a different QA session from step 7) and Designer review mode in parallel.
+9. Invoke Security candidate review (threat model, DevOps config, candidate, QA evidence) and a fresh independent reviewer with .agents/skills/code-review/SKILL.md (candidate, QA evidence) in parallel.
 10. Route blockers through bounded repairs and report verification results and remaining blockers, not release approval.
 
 Use AGENTS.md role defaults. Save enabled agents' outputs under epics/active/EPIC-XXXX-slug/ and give me the verification summary.
 ```
 
 To enable one role, add an explicit request such as: "Also run Growth to produce
-a go-to-market plan. Keep Data Analyst and Release Manager disabled."
+a go-to-market plan. Keep Data Analyst and Release Manager disabled." For a
+pentest, include the authorization and target: "Also run Pentester against
+https://staging.example.com, authorized techniques: [...], window: [...]."
 
 ## Output files
 
@@ -312,14 +351,20 @@ epics/
 │       ├── architecture.md
 │       ├── design-spec.md
 │       ├── backend-spec.md
-│       ├── api-contract.md
+│       ├── api-contract.md            # step [4], written before implementation
 │       ├── frontend-spec.md
-│       ├── test-plan.md
+│       ├── test-plan.md               # QA gate; tests authored in step [5e]
 │       ├── devops-config.md
-│       ├── security-review.md
+│       ├── threat-model.md            # step [5d]
+│       ├── security-review.md         # step [7]
+│       ├── design-preview.md          # step [5b] mid-task
+│       ├── design-review.md
 │       ├── code-review.md
+│       ├── copy-deck.md
+│       ├── seo-plan.md                # crawl pass, then metadata pass
 │       ├── growth-plan.md             # only with Growth opt-in
 │       ├── data-plan.md               # only with Data Analyst opt-in
+│       ├── pentest-report.md          # only with Pentester opt-in
 │       ├── release-report.md          # only with Release Manager opt-in
 │       ├── backend-spec.r1.md         ← revised after blocker
 │       ├── frontend-spec.r1.md

@@ -15,6 +15,7 @@ from this checkout or an existing installed project root.
 ```bash
 node factory/cli.mjs --help
 node factory/example.mjs input
+node factory/example.mjs input-feature
 node factory/example.mjs start
 node factory/cli.mjs init /path/to/run.json /path/to/input.json
 node factory/cli.mjs show /path/to/run.json
@@ -49,9 +50,19 @@ Unknown fields are rejected rather than silently ignored.
 Apply the [AGENTS.md role activation policy](../AGENTS.md#role-activation-policy)
 before initializing a new run. Record enabled roles and explicit user opt-ins in
 the scope handoff, not new schema fields. The default example omits Growth, Data
-Analyst, and Release Manager actors, tasks, and dependency edges. Marking disabled
+Analyst, Pentester, and Release Manager actors, tasks, and dependency edges. Marking disabled
 tasks `required: false` would still schedule them and can make them required through
 consumers. Keep QA, Security, and fresh independent review required.
+
+For feature runs, `node factory/example.mjs input-feature` declares the parallel
+graph: a `contract` task, then Backend, Frontend, DevOps, the Security threat
+model, and QA test authoring (`qa-tests`, a `work` task with `artifact_kind: test`),
+each depending only on the contract; QA after all of them; then Security
+candidate review and code review, each depending only on QA. The threat model and
+candidate review use different Security actors, because a gate actor cannot have
+authored a dependency. For the same reason the QA session that authored `qa-tests`
+cannot run the QA gate. Copywriter, SEO, and Designer preview stay outside the
+controller graph as approved inputs or in-task feedback.
 
 For explicit release assessment, `node factory/example.mjs input-with-release`
 adds a required release task after QA, Security, and review. It does not enable
@@ -165,7 +176,7 @@ entry per declared check. A candidate copied from a report includes its logical
 `revision`; initial input and `publish` use only `ref` and `hash`.
 
 Known routing categories include `code`, `security`, `contract`, `product`, `spec`,
-`gherkin`, `architecture`, `design`, `test`, `infra`, `growth`, `data`, `review`,
+`gherkin`, `architecture`, `design`, `copy`, `seo`, `pentest`, `test`, `infra`, `growth`, `data`, `review`,
 and `release`. Categories `schema` and `format` delegate to the declared artifact
 kind's producer. A code source must name its backend/frontend component. Identify
 the broken artifact, not merely the check that exposed it.
@@ -272,17 +283,20 @@ reclassification, role-registration, or approval-edit event. Prepare the role gr
 and independent verifier identities at intake. Preserve blocked state and its usage
 if a human authorizes a corrected plan outside this controller.
 
-Both modes default to four concurrent tasks, 32 invocations, and three global repair
-waves. There is no elapsed deadline by default; a run may set a positive
-`budget.elapsed_ms` to opt in. All attempts count, including failed and invalidated
-work. Strict mode additionally caps 200,000 tokens and US$20. Strict reservations
-precede execution; the caller must enforce per-attempt bounds and submit truthful
+Both modes default to six concurrent tasks, 32 invocations, and three global repair
+waves. There is no default elapsed-time limit. An operator may set `budget.elapsed_ms`
+to a positive integer for a wall-clock deadline; it has no pilot cap, and `null` means
+no deadline. All attempts count, including failed and invalidated work. Strict mode
+additionally caps 200,000 tokens and US$20. Strict reservations precede execution; the caller must enforce per-attempt bounds and submit truthful
 usage. A local ledger cannot cap external spending by itself. Budget limits cannot
 be increased through events. Reporting-only changes none of the operational,
 authorization, candidate, dependency, evidence, or independent-verifier checks.
 
 The report includes version, status, stop reason, candidate, ready tasks, attempts,
-findings, budget, and observed/reserved usage. Successful runs without a required
+findings, budget, observed/reserved usage, and `timing`. Timing comes from recorded
+event times: `recorded_ms` (run creation to last event), `last_finished_ms`, `agent_ms`
+(sum of settled attempt durations), and per-task `total_ms` and `last_ms`. Comparing
+`last_finished_ms` with `agent_ms` shows how much work ran in parallel. Successful runs without a required
 release task yield `VERIFIED`; with explicit release opt-in they yield
 `PRODUCTION_READY`. Without release assessment, report verification results and
 unresolved blockers, not release GO or approval. Both statuses are conditional local

@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRun, reduce, report, routeFinding, DEFAULT_BUDGET } from './controller.mjs';
 import { initialize, load, apply } from './store.mjs';
-import { exampleInput, exampleInputWithRelease, exampleEvents } from './example.mjs';
+import { exampleInput, exampleInputWithRelease, exampleFeatureInput, exampleEvents } from './example.mjs';
 
 const NOW = 100000;
 const artifact = (n = 1) => ({ ref: `artifact:${n}`, hash: n.toString(16).padStart(64, '0') });
@@ -287,6 +287,25 @@ test('usage exceeding a reservation stops and records billable usage; in-flight 
   assert.deepEqual(report(h.state, { now: NOW }).reserved, { tokens: 0, cost_usd: 0 });
 });
 
+test('runs have no elapsed deadline unless the input sets one', () => {
+  const h = harness(input()); h.start('code');
+  assert.equal(h.state.budget.elapsed_ms, null);
+  const muchLater = NOW + 30 * 24 * 60 * 60 * 1000;
+  assert.equal(report(h.state, { now: muchLater }).status, 'RUNNING');
+  h.complete('code', {}, muchLater);
+  assert.equal(h.state.stopped, null);
+  assert.equal(h.state.tasks[0].status, 'done');
+});
+
+test('an explicit elapsed deadline has no pilot cap but must be a positive integer', () => {
+  const week = 7 * 24 * 60 * 60 * 1000;
+  assert.equal(createRun(input({ budget: { elapsed_ms: week } }), { now: NOW }).budget.elapsed_ms, week);
+  assert.equal(createRun(input({ budget: { elapsed_ms: null } }), { now: NOW }).budget.elapsed_ms, null);
+  for (const bad of [0, -1, 1.5, '90']) {
+    assert.throws(() => createRun(input({ budget: { elapsed_ms: bad } })), /elapsed_ms must be a positive integer/);
+  }
+});
+
 test('deadline uses API clock and records late completion usage without accepting output', () => {
   const h = harness(input({ budget: { elapsed_ms: 10 } })); h.start('code');
   assert.equal(report(h.state, { now: NOW + 10 }).status, 'STOPPED');
@@ -360,7 +379,7 @@ test('repair preserves unaffected work but reruns candidate-specific gates', () 
 
 test('default example requires QA, security and fresh review, then completes VERIFIED', () => {
   const h = harness(exampleInput);
-  const disabled = ['growth', 'data-analyst', 'release-manager'];
+  const disabled = ['growth', 'data-analyst', 'pentester', 'release-manager'];
   assert.ok(exampleInput.actors.every(a => a.roles.every(role => !disabled.includes(role))));
   assert.deepEqual(exampleInput.tasks.map(t => t.role), ['backend-engineer', 'qa', 'security', 'code-review']);
   assert.ok(exampleInput.tasks.every(t => t.required));
@@ -378,6 +397,62 @@ test('default example requires QA, security and fresh review, then completes VER
   assert.equal(result.usage.invocations, 4);
   assert.deepEqual(result.ready, []);
   assert.equal(new Set(h.state.tasks.map(t => t.attempts[0].actor_id)).size, 4);
+});
+
+test('feature example runs implementation after the contract and gates after QA in parallel', () => {
+  const h = harness(exampleFeatureInput);
+  const ready = () => report(h.state, { now: NOW }).ready.map(t => t.task_id).sort();
+  assert.ok(exampleFeatureInput.tasks.every(t => t.required));
+  assert.deepEqual(ready(), ['contract']);
+  h.run('contract');
+  const parallel = ['backend', 'devops', 'frontend', 'qa-tests', 'threat-model'];
+  assert.deepEqual(ready(), parallel);
+  for (const id of parallel) h.start(id);
+  assert.equal(h.state.tasks.filter(t => t.status === 'running').length, 5);
+  for (const id of parallel) h.complete(id);
+  h.send('publish', { candidate: artifact(1001) });
+  assert.deepEqual(ready(), ['qa']);
+  assert.deepEqual(report(h.state, { now: NOW }).ready[0].eligible_actors, ['qa-session', 'qa-recheck-session']);
+  assert.throws(() => h.start('qa', { actor_id: 'qa-author-session' }), /Independent gate actor/);
+  h.run('qa');
+  assert.deepEqual(ready(), ['review', 'security']);
+  const security = report(h.state, { now: NOW }).ready.find(t => t.task_id === 'security');
+  assert.deepEqual(security.eligible_actors, ['security-session']);
+  assert.throws(() => h.start('security', { actor_id: 'threat-model-session' }), /Independent gate actor/);
+  h.start('security'); h.start('review');
+  h.complete('security'); h.complete('review');
+  assert.equal(report(h.state, { now: NOW }).status, 'VERIFIED');
+});
+
+test('contract findings route to the backend contract task and invalidate parallel consumers', () => {
+  const h = harness(exampleFeatureInput);
+  for (const id of ['contract', 'backend', 'frontend', 'devops', 'threat-model', 'qa-tests']) h.run(id);
+  h.send('publish', { candidate: artifact(1001) });
+  h.run('qa');
+  const source = h.state.tasks.find(t => t.id === 'contract');
+  h.send('finding', { finding_id: 'contract-1', category: 'contract', subtype: 'missing-field',
+    source_task_id: 'contract', source_attempt_id: source.attempts.at(-1).id, source_revision: source.revision,
+    candidate: h.state.candidate, evidence: artifact(500) }, 'qa-session');
+  assert.equal(h.state.findings[0].owner, 'backend-engineer');
+  h.repair();
+  for (const id of ['contract', 'backend', 'frontend', 'devops', 'threat-model', 'qa-tests', 'qa', 'security', 'review']) {
+    assert.equal(h.state.tasks.find(t => t.id === id).status, 'pending', id);
+  }
+});
+
+test('report timing records per-task durations from controller event times', () => {
+  const h = harness(exampleFeatureInput);
+  assert.deepEqual(report(h.state, { now: NOW }).timing.last_finished_ms, null);
+  h.start('contract');
+  h.complete('contract', {}, NOW + 5000);
+  h.send('tick', {}, undefined, NOW + 7000);
+  const timing = report(h.state, { now: NOW + 9000 }).timing;
+  assert.deepEqual(report(h.state, { now: NOW + 20000 }).timing, timing);
+  assert.equal(timing.recorded_ms, 7000);
+  assert.equal(timing.last_finished_ms, 5000);
+  assert.equal(timing.agent_ms, 5000);
+  assert.deepEqual(timing.tasks.find(t => t.task_id === 'contract'), { task_id: 'contract', attempts: 1, total_ms: 5000, last_ms: 5000 });
+  assert.deepEqual(timing.tasks.find(t => t.task_id === 'backend'), { task_id: 'backend', attempts: 0, total_ms: 0, last_ms: null });
 });
 
 test('release opt-in adds only a required release gate and waits for current evidence', () => {
@@ -415,7 +490,7 @@ test('example gates reject missing evidence with and without release opt-in', ()
   }
 });
 
-for (const [role, kind] of [['growth', 'growth'], ['data-analyst', 'data']]) {
+for (const [role, kind] of [['growth', 'growth'], ['data-analyst', 'data'], ['copywriter', 'copy'], ['seo', 'seo'], ['pentester', 'pentest']]) {
   test(`${role} can be explicitly added without enabling other assessments`, () => {
     const config = structuredClone(exampleInput);
     config.actors.push({ id: `${role}-session`, roles: [role] });
@@ -432,7 +507,7 @@ test('published templates match live schema without claiming verification', () =
   const state = createRun(exampleInput, { now: NOW });
   const next = reduce(state, exampleEvents.start, { now: NOW });
   assert.equal(next.tasks[0].status, 'running');
-  for (const [name, template] of [['input', exampleInput], ['input-with-release', exampleInputWithRelease]]) {
+  for (const [name, template] of [['input', exampleInput], ['input-with-release', exampleInputWithRelease], ['input-feature', exampleFeatureInput]]) {
     const result = spawnSync(process.execPath, [resolve('factory/example.mjs'), name], { encoding: 'utf8' });
     assert.equal(result.status, 0);
     assert.match(result.stderr, /TEMPLATE ONLY/);
@@ -559,7 +634,7 @@ test('actual code-review and security are distinct required gates; QA must consu
 });
 
 test('Growth, Data, review, security and release report kinds map without guessing', () => {
-  for (const [category, role] of [['growth', 'growth'], ['data', 'data-analyst'], ['review', 'code-review'],
+  for (const [category, role] of [['growth', 'growth'], ['data', 'data-analyst'], ['copy', 'copywriter'], ['seo', 'seo'], ['pentest', 'pentester'], ['review', 'code-review'],
     ['security', 'security'], ['release', 'release-manager']]) {
     assert.equal(routeFinding({ artifact_kind: category, role, kind: 'verification' }, category).owner, role);
     assert.equal(routeFinding({ artifact_kind: category, role, kind: 'verification' }, 'schema').owner, role);
@@ -738,7 +813,7 @@ test('reporting passes token/money caps and reservation overruns; strict still s
   assert.equal(h.state.tasks[0].status, 'done');
   assert.equal(costs(h).known_subtotal_usd, 100);
   assert.doesNotThrow(() => createRun(reportingInput({ budget: { tokens: 900000, cost_usd: 1000 } })));
-  for (const budget of [{ tokens: -1 }, { cost_usd: Infinity }, { concurrent: 5 }, { invocations: 33 }, { repair_waves: 4 }]) {
+  for (const budget of [{ tokens: -1 }, { cost_usd: Infinity }, { concurrent: 7 }, { invocations: 33 }, { repair_waves: 4 }]) {
     assert.throws(() => createRun(reportingInput({ budget })), /budget/);
   }
   const strict = harness(input()); strict.start('code');
@@ -984,13 +1059,4 @@ test('unfinished optional gates prevent final actual even when required gates ar
   assert.equal(costs(h).unknown_attempts.length, 1);
   h.complete('optional-review', { usage: observed(1) });
   assert.equal(costs(h).actual_cost_usd, 5);
-});
-
-test('no elapsed deadline by default; an explicit elapsed_ms still stops the run', () => {
-  const open = createRun(exampleInput, { now: 0 });
-  assert.equal(open.budget.elapsed_ms, null);
-  assert.notEqual(report(open, { now: 365 * 24 * 60 * 60 * 1000 }).status, 'STOPPED');
-  const limited = createRun({ ...exampleInput, budget: { elapsed_ms: 1000 } }, { now: 0 });
-  assert.equal(report(limited, { now: 1000 }).status, 'STOPPED');
-  assert.throws(() => createRun({ ...exampleInput, budget: { elapsed_ms: 0 } }, { now: 0 }), /elapsed_ms/);
 });
