@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react"
 import { focusManager } from "@tanstack/react-query"
 import { delay, http } from "msw"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { JOB_POSTINGS_PATH, type JobPostingDetail } from "@eve/contracts"
 
 import { apiErrorResponse, awaitingSample, formAnswer, rankedPosting, server, submission, submissionStatus } from "@/shared/testing"
@@ -68,6 +68,8 @@ const postingLoaded = async () => screen.findByText("Application System")
 const queryNote = () => screen.queryByRole("note", { name: TITLE })
 const findNote = () => screen.findByRole("note", { name: TITLE })
 const approveButton = () => screen.findByRole("button", { name: "Approve and submit" })
+/** Advances fake timers; with `fakeTimers: true` the worker finishes only on `api.finishSample(id)`, then the 2 s settle poll reads it. */
+const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 async function approve(user: ReturnType<typeof openSubmission>["user"]) {
   await user.click(await approveButton())
   await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Approve and submit" }))
@@ -148,16 +150,24 @@ describe("Sample review: criteria note hidden (checks 5, 6, 11)", () => {
   })
 
   it("check 6: posting failed to load: no note, the action bar renders and approval works", async () => {
-    const { user, api } = open(skippedWeak())
+    const { user, api, id, app, posting } = open(skippedWeak(), { fakeTimers: true })
     server.use(http.get(`${JOB_POSTINGS_PATH}/:id`, () => apiErrorResponse("not_found")))
-    await approve(user)
-    expect(await screen.findByText(CONFIRMED)).toBeVisible()
+    // CR-02 (.runs/g9/reports/review.md): check the note while the sample is still under review and the posting
+    // request has failed. After an outcome the note is hidden whatever the posting is, so that is no evidence.
+    await waitFor(() => expect(app.queryClient.getQueryState(["job-postings", "detail", posting.id])?.status).toBe("error"))
+    expect(await approveButton()).toBeEnabled()
     expect(queryNote()).not.toBeInTheDocument()
+    expect(screen.queryByText(TITLE)).not.toBeInTheDocument()
+    await approve(user)
+    await screen.findByText(SUBMITTING)
+    api.finishSample(id)
+    await tick(2_000)
+    expect(await screen.findByText(CONFIRMED)).toBeVisible()
     expect(api.requests.filter((r) => r.path.endsWith("/sample/approve"))).toHaveLength(1)
   })
 
   it("check 6: posting still loading: no note, the action bar renders and approval works", async () => {
-    const { user, api } = open(skippedWeak())
+    const { user, api, id } = open(skippedWeak(), { fakeTimers: true })
     server.use(
       http.get(`${JOB_POSTINGS_PATH}/:id`, async () => {
         await delay("infinite")
@@ -167,6 +177,9 @@ describe("Sample review: criteria note hidden (checks 5, 6, 11)", () => {
     expect(await approveButton()).toBeEnabled()
     expect(queryNote()).not.toBeInTheDocument()
     await approve(user)
+    await screen.findByText(SUBMITTING)
+    api.finishSample(id)
+    await tick(2_000)
     expect(await screen.findByText(CONFIRMED)).toBeVisible()
     expect(api.requests.filter((r) => r.path.endsWith("/sample/approve"))).toHaveLength(1)
   })
@@ -186,13 +199,16 @@ describe("Sample review: criteria note hidden (checks 5, 6, 11)", () => {
 
 describe("Sample review: approving and rejecting with the note (checks 7 to 9)", () => {
   it("check 7: Approve and submit is enabled, C-CONFIRM-3 is unchanged and the approval is sent", async () => {
-    const { user, api, id } = open(skippedWeak())
+    const { user, api, id } = open(skippedWeak(), { fakeTimers: true })
     await findNote()
     expect(await approveButton()).toBeEnabled()
     await user.click(await approveButton())
     const dialog = await screen.findByRole("alertdialog", { name: "Approve and submit this Application?" })
     expect(dialog).toHaveTextContent("This sends the Application to Acme Payments now, with the documents and answers shown. It doesn't count toward the daily cap.")
     await user.click(within(dialog).getByRole("button", { name: "Approve and submit" }))
+    await screen.findByText(SUBMITTING)
+    api.finishSample(id)
+    await tick(2_000)
     expect(await screen.findByText(CONFIRMED)).toBeVisible()
     expect(api.requests.filter((r) => r.path === `/v1/applications/${id}/sample/approve`)).toHaveLength(1)
   })
@@ -236,8 +252,6 @@ describe("Sample review: approving and rejecting with the note (checks 7 to 9)",
 })
 
 describe("Sample review: the note through an approval (check 10)", () => {
-  const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
-
   it("stays while Submitting… shows, and is gone after the outcome", async () => {
     const { user, api, id } = open(skippedWeak(), { fakeTimers: true })
     await findNote()
@@ -283,17 +297,33 @@ describe("Sample review: the note through an approval (check 10)", () => {
     ["uncertain", { state: "uncertain" }, "The form was submitted but no confirmation was seen. It's now an Uncertain Submission and won't be retried."],
     ["blocked", { state: "blocked", blockedReason: "login", blockedAt: "2026-10-20T09:15:00.000Z" }, "Not submitted. It's now a Blocked Application: Login."],
     ["duplicate", { state: "not_submitted" }, "Not submitted. You already have an Application or existing application for requisition R-1042."],
-    ["excluded", { state: "not_submitted" }, "Not submitted. This Job Posting breaks one of your Eligibility rules. Open its Eligibility panel to see which."],
-  ] as const)("is gone after a %s outcome", async (result, after, line) => {
-    const { user, api } = open(skippedWeak())
+  ] as const)("is gone after a %s outcome from the worker", async (result, after, line) => {
+    const { user, api, id } = open(skippedWeak(), { fakeTimers: true })
     api.state.nextSampleResult = () => ({ result, submission: after })
     await approve(user)
+    await screen.findByText(SUBMITTING)
+    api.finishSample(id)
+    await tick(2_000)
     expect(await screen.findByText(line)).toBeVisible()
+    expect(queryNote()).not.toBeInTheDocument()
+  })
+
+  // The approval itself answers "excluded", so no settle poll runs and real timers cost nothing.
+  it("is gone after an excluded outcome", async () => {
+    const { user, api } = open(skippedWeak())
+    api.state.nextSampleResult = () => ({ result: "excluded", submission: { state: "not_submitted" } })
+    await approve(user)
+    expect(await screen.findByText("Not submitted. This Job Posting breaks one of your Eligibility rules. Open its Eligibility panel to see which.")).toBeVisible()
     expect(queryNote()).not.toBeInTheDocument()
   })
 })
 
 describe("Sample review: the note follows the posting (checks 12, 13)", () => {
+  // CR-04: check 12 forces the module-level focusManager; release it even when an assertion fails mid-test.
+  afterEach(() => {
+    act(() => focusManager.setFocused(undefined))
+  })
+
   it("check 12: a refetch on focus from ranked to skipped shows the note in place; focus does not move", async () => {
     const { discovery, posting } = open(rankedPosting())
     await postingLoaded()
@@ -318,7 +348,6 @@ describe("Sample review: the note follows the posting (checks 12, 13)", () => {
     })
     await waitFor(() => expect(queryNote()).not.toBeInTheDocument())
     expect(button).not.toHaveAttribute("aria-describedby")
-    act(() => focusManager.setFocused(undefined))
   })
 
   it("check 13: a Job criteria save that skips the posting shows the note on return, without a reload", async () => {

@@ -8,7 +8,6 @@ import { CREATE_TIMEOUTS } from "../documents/documents.repository.js"
 import { SAVE_TIMEOUTS } from "../job-criteria/job-criteria.repository.js"
 import { PREPARE_TIMEOUTS } from "../submission/sample.repository.js"
 import { CLAIM_TIMEOUTS } from "../submission/submission.repository.js"
-import { API_STATEMENT_TIMEOUT_MS, WORKER_STATEMENT_TIMEOUT_MS } from "./create-database.js"
 import { transactionTimeouts } from "./transaction-timeouts.js"
 
 /**
@@ -29,6 +28,10 @@ describe("transaction timeout hierarchy (QA-G5-2)", () => {
     expect(timeouts.lockTimeoutMs).toBeLessThan(timeouts.statementTimeoutMs)
   })
 
+  // Why each transaction sets its own statement_timeout: the evaluator runs in both processes, and the api pool's
+  // 5 s statement_timeout alone would not leave room for the verdict's 5 s lock wait. The local `set local` pair
+  // makes the pool values irrelevant inside the transaction, so no test couples these values to the pools
+  // (G7 CR-01, QA-G7-1); the strict lock < statement test above is the rule.
   it("keeps architecture.r1.md's values: verdict lock 5 s, save lock 3 s, both statements 10 s", () => {
     expect(VERDICT_TIMEOUTS).toEqual({ lockTimeoutMs: 5_000, statementTimeoutMs: 10_000 })
     expect(SAVE_TIMEOUTS).toEqual({ lockTimeoutMs: 3_000, statementTimeoutMs: 10_000 })
@@ -41,12 +44,6 @@ describe("transaction timeout hierarchy (QA-G5-2)", () => {
 
   it("SEC-014: the automatic claim uses the verdict pair, 5 s lock and 10 s statement", () => {
     expect(CLAIM_TIMEOUTS).toEqual(VERDICT_TIMEOUTS)
-  })
-
-  it("the api pool's 5 s statement_timeout alone would not leave room for the verdict's 5 s lock wait", () => {
-    // Why the transaction sets its own statement_timeout: the evaluator runs in both processes.
-    expect(VERDICT_TIMEOUTS.lockTimeoutMs).toBeGreaterThanOrEqual(API_STATEMENT_TIMEOUT_MS)
-    expect(VERDICT_TIMEOUTS.lockTimeoutMs).toBeLessThan(WORKER_STATEMENT_TIMEOUT_MS)
   })
 
   it.each([
