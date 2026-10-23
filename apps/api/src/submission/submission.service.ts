@@ -183,6 +183,9 @@ export class SubmissionService {
     target: Readonly<{ applyUrl: string; applicationSystem: string; company: string | null; previousAttemptId: string | null }>
   ): Promise<SubmitOutcome> {
     const { applyUrl, company, previousAttemptId } = target
+    // SEC-014 (AC 5.8): the lease wait can take minutes. A save that skipped the posting meanwhile drops it here,
+    // under the Job criteria lock, before any cost is reserved or page opened. Samples are not re-checked (O6).
+    if (kind === "automatic" && (await this.repository.dropQueuedUnlessRanked(applicationId, this.clock.now()))) return { result: "refused", refusal: "posting_closed" }
     // Slice 7 (SEC-702): the browser's cost is reserved before the session opens the page. A refusal (global pause,
     // cost pause, or the ceiling) opens no page; nothing is claimed yet.
     const browserReservation = await this.reserveBrowser(applicationId, "browser_attempt")
@@ -216,6 +219,8 @@ export class SubmissionService {
       const assignment = { answers: [...plan.answers], coverLetterField: plan.coverLetterField }
 
       const claim = await this.repository.claim(applicationId, kind, watDay(this.clock.now()), this.clock.now())
+      // SEC-014: the claim already dropped the queued Application and logged it, as the pre-submission check does.
+      if ("refused" in claim && claim.refused === "posting_closed") return { result: "refused", refusal: "posting_closed" }
       if ("refused" in claim) return await this.refuse(applicationId, kind, claim.refused, company)
       attemptId = claim.attemptId
 

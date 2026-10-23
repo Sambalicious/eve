@@ -7,6 +7,7 @@ import { VERDICT_TIMEOUTS } from "../discovery/discovery.repository.js"
 import { CREATE_TIMEOUTS } from "../documents/documents.repository.js"
 import { SAVE_TIMEOUTS } from "../job-criteria/job-criteria.repository.js"
 import { PREPARE_TIMEOUTS } from "../submission/sample.repository.js"
+import { CLAIM_TIMEOUTS } from "../submission/submission.repository.js"
 import { API_STATEMENT_TIMEOUT_MS, WORKER_STATEMENT_TIMEOUT_MS } from "./create-database.js"
 import { transactionTimeouts } from "./transaction-timeouts.js"
 
@@ -22,6 +23,7 @@ describe("transaction timeout hierarchy (QA-G5-2)", () => {
     ["save (JobCriteriaRepository.saveAndRedecide)", SAVE_TIMEOUTS],
     ["create (DocumentsRepository.createIfRanked)", CREATE_TIMEOUTS],
     ["sample preparation (SampleRepository.transaction)", PREPARE_TIMEOUTS],
+    ["automatic claim and pre-open re-check (SubmissionRepository, SEC-014)", CLAIM_TIMEOUTS],
   ])("%s: lock_timeout is strictly shorter than its local statement_timeout", (_name, timeouts) => {
     expect(timeouts.lockTimeoutMs).toBeGreaterThan(0)
     expect(timeouts.lockTimeoutMs).toBeLessThan(timeouts.statementTimeoutMs)
@@ -35,6 +37,10 @@ describe("transaction timeout hierarchy (QA-G5-2)", () => {
   it("g6 r1: create and sample preparation use the verdict pair, 5 s lock and 10 s statement", () => {
     expect(CREATE_TIMEOUTS).toEqual(VERDICT_TIMEOUTS)
     expect(PREPARE_TIMEOUTS).toEqual(VERDICT_TIMEOUTS)
+  })
+
+  it("SEC-014: the automatic claim uses the verdict pair, 5 s lock and 10 s statement", () => {
+    expect(CLAIM_TIMEOUTS).toEqual(VERDICT_TIMEOUTS)
   })
 
   it("the api pool's 5 s statement_timeout alone would not leave room for the verdict's 5 s lock wait", () => {

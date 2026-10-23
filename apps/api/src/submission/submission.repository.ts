@@ -6,6 +6,7 @@ import { sql } from "kysely"
 import { CandidateScope } from "../db/candidate-scope.js"
 import type { BlockedReason, BlockedSubReason, EvidenceKind } from "../db/schema.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
+import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import { normaliseApplicationUrl } from "../discovery/application-url.js"
 import type { AnswerSources } from "./answer-assignment.js"
 import type { FormControl } from "./form-session.js"
@@ -15,7 +16,15 @@ export const DAILY_CAP = 5
 /** States in which an Application is "active" for the same-company rule (AC 6.6). */
 export const ACTIVE_STATES = ["queued", "submit_claimed", "submitting", "confirmed", "uncertain", "blocked"] as const
 
-export type ClaimRefusal = "paused" | "gate_not_passed" | "automatic_disabled" | "cap_reached" | "duplicate" | "same_company" | "not_claimable"
+export type ClaimRefusal = "paused" | "gate_not_passed" | "automatic_disabled" | "cap_reached" | "duplicate" | "same_company" | "not_claimable" | "posting_closed"
+
+/**
+ * SEC-014: bounds an automatic claim's lock waits (the Job criteria share lock
+ * behind a save, the Application row, the company and day locks): 5 s lock,
+ * 10 s statement, the create's pair. The lock bound is shorter than the
+ * statement bound, so a wait behind a save ends with 55P03, not 57014 (QA-G5-2).
+ */
+export const CLAIM_TIMEOUTS = transactionTimeouts(5_000, 10_000)
 
 type Db = CandidateTx
 
@@ -153,11 +162,14 @@ export class SubmissionRepository {
    */
   async claim(applicationId: string, kind: "automatic" | "sample", day: string, at: Date): Promise<{ attemptId: string } | { refused: ClaimRefusal }> {
     return this.tenant.run(async (trx, candidateId) => {
+      // SEC-014: automatic only. Samples keep their behaviour (O6): no criteria lock, no status re-check.
+      if (kind === "automatic") await this.shareCriteria(trx)
       const app = await trx.selectFrom("application").selectAll().where("candidate_id", "=", candidateId).where("id", "=", applicationId).forUpdate().executeTakeFirst()
       if (!app) return { refused: "not_claimable" as const }
       const claimable = kind === "sample" ? app.sample_state === "approved" && app.submission_state === null : app.submission_state === "queued"
       // AC 10.3: an Application whose detailed records were deleted is a minimal record; it is never submitted.
       if (!claimable || app.state !== "documents_ready" || app.details_deleted_at !== null) return { refused: "not_claimable" as const }
+      if (kind === "automatic" && (await this.dropUnlessRanked(trx, applicationId, at))) return { refused: "posting_closed" as const }
       const control = await trx.selectFrom("control_state").select(["global_paused", "cost_paused"]).forShare().executeTakeFirstOrThrow()
       if (control.global_paused || control.cost_paused) return { refused: "paused" as const }
       if (kind === "automatic") {
@@ -268,17 +280,67 @@ export class SubmissionRepository {
     )
   }
 
-  async dropQueued(applicationId: string, at: Date): Promise<void> {
-    await this.tenant.run((tx, candidateId) =>
-      tx
+  async dropQueued(applicationId: string, at: Date, db?: Db): Promise<void> {
+    const drop = async (tx: Db, candidateId: string) => {
+      await tx
         .updateTable("application")
         .set({ submission_state: "not_submitted", queued_for_local_day: null, updated_at: at })
         .where("candidate_id", "=", candidateId)
         .where("id", "=", applicationId)
         .where("submission_state", "=", "queued")
         .execute()
-    )
-    await this.logEvent(applicationId, "queued_posting_dropped", null, at)
+      await this.logEvent(applicationId, "queued_posting_dropped", null, at, tx)
+    }
+    await (db ? drop(db, cid()) : this.tenant.run(drop))
+  }
+
+  /**
+   * SEC-014 (AC 5.8): the pre-submission status check, made atomic. Under the
+   * Job criteria share lock, a queued automatic Application whose posting is
+   * no longer ranked for the scope's Candidate is dropped exactly as the
+   * unlocked check drops it. True when it was dropped. Runs after the browser
+   * lease is held and before any page opens; `claim` repeats it for the time
+   * the page is open.
+   */
+  async dropQueuedUnlessRanked(applicationId: string, at: Date): Promise<boolean> {
+    return this.tenant.run(async (trx, candidateId) => {
+      await this.shareCriteria(trx)
+      const app = await trx.selectFrom("application").select("submission_state").where("candidate_id", "=", candidateId).where("id", "=", applicationId).forUpdate().executeTakeFirst()
+      if (app?.submission_state !== "queued") return false
+      return this.dropUnlessRanked(trx, applicationId, at)
+    })
+  }
+
+  /**
+   * Sets CLAIM_TIMEOUTS, then takes the scope's Candidate's Job criteria row
+   * FOR SHARE: the lock order of architecture.r1 (criteria first, before any
+   * posting or Application row), as the save, the evaluator and the create
+   * (SEC-003) take it. A save that is re-deciding postings finishes first, so
+   * the posting read after this shows the committed decision; a save that
+   * starts later waits for this commit.
+   */
+  private async shareCriteria(trx: Db): Promise<void> {
+    await applyTransactionTimeouts(trx, CLAIM_TIMEOUTS)
+    await trx.selectFrom("job_criteria").select("version").where("candidate_id", "=", cid()).forShare().executeTakeFirstOrThrow()
+  }
+
+  /**
+   * Drops the queued Application, in `trx`, when its posting is not ranked for
+   * the scope's Candidate (their `candidate_posting` row, item 6). Call under
+   * the criteria share lock.
+   */
+  private async dropUnlessRanked(trx: Db, applicationId: string, at: Date): Promise<boolean> {
+    const candidateId = cid()
+    const posting = await trx
+      .selectFrom("application")
+      .innerJoin("candidate_posting", (join) => join.onRef("candidate_posting.job_posting_id", "=", "application.job_posting_id").on("candidate_posting.candidate_id", "=", candidateId))
+      .select("candidate_posting.status")
+      .where("application.candidate_id", "=", candidateId)
+      .where("application.id", "=", applicationId)
+      .executeTakeFirst()
+    if (posting?.status === "ranked") return false
+    await this.dropQueued(applicationId, at, trx)
+    return true
   }
 
   /** Nothing was sent for an approved sample: it waits for the Candidate's review again (C-SAMPLE-13). */
