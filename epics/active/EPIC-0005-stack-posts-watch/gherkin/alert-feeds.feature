@@ -18,6 +18,13 @@
 # Retry backoff is the board readers' bounded backoff (AC 4.7). Scenarios use "the board readers' retry limit".
 # r1: Scheduled runs are at fixed times 02:00, 08:00, 14:00 and 20:00 WAT (AC 4.5; D-E5-8).
 # All feed responses come from fixtures and stubs (AC 6.7).
+# r3: architecture.r1.md item 4 (CR-E5-04, SEC-E5-06). Label length is counted in Unicode code points after
+#   trimming, the same in the form, the API and the database: "😀" (U+1F600) counts 1, the flag "🇳🇬" counts 2.
+#   A label may hold no character in U+0000 to U+001F or U+007F, tab and line breaks included; such a label is
+#   refused with field problem `invalid_characters` and C-SP-FEED-LABEL-ERR-CHARS "The label has a tab or
+#   hidden character. Type it again." before any request to the feed. Per field: invalid_characters before too_long.
+# r3: architecture.r1.md item 2 (CR-E5-03). An internal error in a scheduled read (anything other than one of
+#   the six fetch reasons) leaves the feed's stored state unchanged and is counted in the run's feeds_failed.
 
 Feature: Registering and reading Alert feeds
   As the Candidate
@@ -318,6 +325,41 @@ Feature: Registering and reading Alert feeds
     Then "React posts" is not marked failing
     And its last successful read is the time of this run
 
+  # r3: CR-E5-03 (architecture.r1.md item 2). No reason code and no copy for internal errors.
+  @sad @ac-4.5 @ac-4.6 @ac-7.4
+  Scenario Outline: An internal error during a scheduled read leaves the feed's stored state unchanged and is counted on the run
+    Given FEED_A labelled "React posts" and FEED_B labelled "TS posts" are registered
+    And FEED_A's stored state is <before>
+    And FEED_A answers with HTTP 200 and a valid Atom feed whose 1 entry links to a LinkedIn post
+    And FEED_B answers with HTTP 200 and a valid Atom feed whose 1 entry links to a LinkedIn post
+    And <fault> while FEED_A's read is processed
+    When the scheduled 6-hour feed read runs
+    Then FEED_A's last successful read, failure reason code and failure time are exactly as before the run
+    And FEED_A is not marked failing with reason code "unexpected_response"
+    And the feed row "React posts" shows <row>
+    And FEED_B is read and 1 Stack post with source "TS posts" is stored
+    And the run is recorded as "completed" with feeds failed 1 and feeds read 1
+    And one error log line names FEED_A's id and "…654321" and says "internal error" with the error name and a source file:line
+    And no log line contains "01234567890123456789/9876543210987654321" or the thrown error's message
+
+    Examples:
+      | before                                                                          | fault                                                    | row                                                                    |
+      | last successful read "2026-10-21T07:00:00Z" and not failing                     | the database refuses the write that records the read     | no "Failing" badge and "Last read 21 Oct 2026, 08:00 WAT"              |
+      | last successful read "2026-10-21T07:00:00Z" and not failing                     | the entry-to-post step throws an unexpected error        | no "Failing" badge and "Last read 21 Oct 2026, 08:00 WAT"              |
+      | failing with reason code "timed_out" at "2026-10-21T01:00:00Z"                  | the entry-to-post step throws an unexpected error        | the badge "Failing" and "Timed out · 21 Oct 2026, 02:00 WAT"           |
+      | last successful read "2026-10-21T07:00:00Z" and not failing                     | the stored URL fails the outbound allowlist check        | no "Failing" badge and "Last read 21 Oct 2026, 08:00 WAT"              |
+
+  # r3: CR-E5-03, a Google-side failure is still recorded as before
+  @sad @ac-4.6
+  Scenario: An internal error does not hide a real fetch failure in the same run
+    Given FEED_A labelled "React posts" and FEED_B labelled "TS posts" are registered
+    And FEED_A answers with HTTP 404 on every attempt
+    And FEED_B answers with HTTP 200 and a valid Atom feed whose processing throws an unexpected error
+    When the scheduled 6-hour feed read runs at "2026-10-21T13:00:00Z"
+    Then "React posts" is marked failing with reason code "unexpected_response" at "2026-10-21T13:00:00Z"
+    And FEED_B's stored state is exactly as before the run
+    And the run is recorded with feeds failed 2
+
   @sad @ac-4.7
   Scenario: A failed run does not re-run early
     Given FEED_A labelled "React posts" is registered
@@ -400,7 +442,79 @@ Feature: Registering and reading Alert feeds
     When a request to register FEED_A with a label of 61 characters is sent with the session's CSRF token
     Then the request is refused with 400 "bad_request" and a field-level error on the label
 
+  # r3: SEC-E5-06, control characters give a 400 field error, never a 500, and no fetch
+  @validation @ac-4.1
+  Scenario Outline: The API refuses a label that contains a control character
+    When a request to register FEED_A with the raw JSON label <label> is sent with the session's CSRF token
+    Then the request is refused with 400 "bad_request"
+    And "fieldErrors" contains field "label" with problem "invalid_characters"
+    And the response is not a 500 "internal_error"
+    And no Alert feed is stored
+    And no request is made to FEED_A
+
+    Examples:
+      | label                       |
+      | "lab\u0000el"               |
+      | "React\tposts"              |
+      | "React\nposts"              |
+      | "React\rposts"              |
+      | "React\u001b[2Jposts"       |
+      | "React\u007fposts"          |
+
+  # r3: SEC-E5-06; field error C-SP-FEED-LABEL-ERR-CHARS
+  @validation @ac-4.1 @ac-1.3
+  Scenario: Pasting a label with a tab shows the tab-or-hidden-character error
+    When the Candidate pastes the label "React" + TAB + "posts" and registers FEED_A
+    Then the label field shows "The label has a tab or hidden character. Type it again."
+    And the label field is described by that error
+    And the label field still holds the pasted text
+    And no Alert feed is stored
+    And no request is made to FEED_A
+
+  # r3: SEC-E5-06, only U+0000-U+001F and U+007F are refused
+  @boundary @ac-4.1
+  Scenario Outline: Characters outside the C0 range and DEL are allowed in a label
+    Given FEED_A answers with HTTP 200 and a valid Atom feed
+    When a request to register FEED_A with the raw JSON label <label> is sent with the session's CSRF token
+    Then the registration is accepted
+    And the stored label is <label>
+
+    Examples:
+      | label                    |
+      | "React\u0085posts"       |
+      | "React\u00a0posts"       |
+      | "Réact 🚀 posts"          |
+      | "React posts 😀"          |
+
+  # r3: CR-E5-01 applies to registration too: one 400 lists every bad field before any fetch
+  @validation @ac-4.1 @ac-4.2
+  Scenario: The API returns the URL and label errors of a registration together
+    When a request to register "https://www.google.com/search?q=react" with the raw JSON label "lab\u0000el" is sent with the session's CSRF token
+    Then the request is refused with 400 "bad_request"
+    And "fieldErrors" holds exactly these items, in any order:
+      | field | problem            |
+      | url   | invalid_format     |
+      | label | invalid_characters |
+    And no outbound request is made
+
   # ── Boundary ────────────────────────────────────────────────
+
+  # r3: CR-E5-04, code points with astral characters at the boundary; refusal text C-SP-FEED-LABEL-ERR-LONG
+  @boundary @ac-4.1
+  Scenario Outline: Label length is counted in code points, the same in the form, the API and the database
+    Given FEED_A answers with HTTP 200 and a valid Atom feed
+    When FEED_A is registered with the label <label> <via>
+    Then the registration is <outcome>
+
+    Examples:
+      | label                                                | via                  | outcome                                                     |
+      | of 60 "😀" (60 code points, 120 UTF-16 units)         | through the form     | accepted, and the stored label has 60 code points           |
+      | of 60 "😀" (60 code points, 120 UTF-16 units)         | as a raw API request | accepted, and the stored label has 60 code points           |
+      | of 61 "😀"                                            | through the form     | refused with "Use 60 characters or fewer." on the label     |
+      | of 61 "😀"                                            | as a raw API request | refused with problem "too_long" on "label"; nothing fetched |
+      | of 59 letters then "😀"                               | as a raw API request | accepted                                                    |
+      | of 59 letters then "🇳🇬" (2 code points)              | as a raw API request | refused with problem "too_long" on "label"; nothing fetched |
+      | of 60 "😀" surrounded by 4 spaces on each side        | as a raw API request | accepted                                                    |
 
   @boundary @ac-4.1
   Scenario Outline: Label length is measured after trimming
@@ -696,8 +810,10 @@ Feature: Registering and reading Alert feeds
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   67  (63 automated, 4 @manual) — 11 are Scenario Outlines
+# Total scenarios:   74  (70 automated, 4 @manual) — 15 are Scenario Outlines
 # Path coverage:     happy, sad, validation, boundary, permission, duplicate, empty-state, concurrent
 # Gaps:              None from the PRD. r1 applied D-E5-1 (reasons), D-E5-2 (mask), D-E5-5 (full URL),
 #                    D-E5-8 (fixed run times). r2 quotes copy-deck.md keys and splits reason codes from phrases.
+#                    r3 adds label code points (CR-E5-04), control characters (SEC-E5-06), registration field
+#                    errors together (CR-E5-01) and internal read errors (CR-E5-03).
 # ─────────────────────────────────────────────────────────────────────

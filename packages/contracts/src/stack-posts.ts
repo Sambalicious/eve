@@ -1,7 +1,8 @@
 import { z } from "zod"
 
 /**
- * v1.14.0 (EPIC-0005): Stack posts. Alert feed verification, registration,
+ * v1.14.0 (EPIC-0005): Stack posts. v1.15.1: label and basis lengths in code
+ * points, control characters refused with `invalid_characters`. Alert feed verification, registration,
  * removal and listing, and the stored Stack posts list. Every route needs the
  * Candidate's session; writes need the CSRF header.
  */
@@ -19,6 +20,30 @@ export const STACK_POSTS_PAGE_SIZE = 50
 /** AC 5.5: caps on the stored plain text, in code points after cleaning. */
 export const STACK_POST_TITLE_MAX = 300
 export const STACK_POST_SNIPPET_MAX = 1000
+
+/**
+ * v1.15.1 (CR-E5-04): the one length rule for a label or basis, used by the
+ * web form, the API and the zod schemas. Unicode code points, the unit
+ * Postgres `char_length` counts in a UTF-8 database: "😀" is 1, the flag
+ * "🇳🇬" is 2, CRLF is 2. Callers trim first.
+ */
+export function codePointLength(text: string): number {
+  return Array.from(text).length
+}
+
+// eslint-disable-next-line no-control-regex -- the point is to find control characters
+const ANY_CONTROL = /[\u0000-\u001F\u007F]/u
+// eslint-disable-next-line no-control-regex -- the point is to find control characters
+const CONTROL_EXCEPT_LINE_BREAKS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u
+
+/**
+ * v1.15.1 (SEC-E5-06): true when `text` holds a character in U+0000 to
+ * U+001F or U+007F. With `allowLineBreaks` (the basis textarea), TAB, LF and
+ * CR are allowed. A label is one line, so it allows none.
+ */
+export function hasDisallowedControlCharacters(text: string, options: Readonly<{ allowLineBreaks: boolean }>): boolean {
+  return (options.allowLineBreaks ? CONTROL_EXCEPT_LINE_BREAKS : ANY_CONTROL).test(text)
+}
 
 /** True when `url` (already trimmed) is an Alert feed URL Eve may register and read. */
 export function isAlertFeedUrl(url: string): boolean {
@@ -66,6 +91,8 @@ export const stackPostsFieldProblemSchema = z.enum([
   "invalid_format",
   "duplicate",
   "limit_reached",
+  /** v1.15.1: `label` or `verificationBasis` holds a disallowed control character (SEC-E5-06). */
+  "invalid_characters",
   ...alertFeedFailureReasonSchema.options,
 ])
 
@@ -88,12 +115,19 @@ export function isCalendarDate(value: string): boolean {
 /**
  * `PUT /v1/stack-posts/alert-feeds/verification`. Both fields are required, so
  * a body cannot clear a recorded verification (AC 3.1, 3.4). The server also
- * refuses a date after today in WAT (`future_date`).
+ * refuses a date after today in WAT (`future_date`). The basis is counted in
+ * code points after trimming and may hold TAB, LF and CR but no other control
+ * character (v1.15.1).
  */
 export const alertFeedVerificationRequestSchema = z
   .object({
     verifiedOn: z.string().refine(isCalendarDate),
-    verificationBasis: z.string().trim().min(1).max(VERIFICATION_BASIS_MAX),
+    verificationBasis: z
+      .string()
+      .trim()
+      .min(1)
+      .refine((basis) => !hasDisallowedControlCharacters(basis, { allowLineBreaks: true }))
+      .refine((basis) => codePointLength(basis) <= VERIFICATION_BASIS_MAX),
   })
   .strict()
 export type AlertFeedVerificationRequest = z.infer<typeof alertFeedVerificationRequestSchema>
@@ -103,14 +137,19 @@ export const alertFeedVerificationSchema = z
   .strict()
 export type AlertFeedVerification = z.infer<typeof alertFeedVerificationSchema>
 
-/** `POST /v1/stack-posts/alert-feeds`. `url` is trimmed; `label` is trimmed and blank means none. */
+/**
+ * `POST /v1/stack-posts/alert-feeds`. `url` is trimmed; `label` is trimmed and
+ * blank means none. The label is counted in code points and may hold no
+ * control character, tab and line breaks included (v1.15.1).
+ */
 export const registerAlertFeedRequestSchema = z
   .object({
     url: z.string().trim().refine(isAlertFeedUrl),
     label: z
       .string()
       .trim()
-      .max(ALERT_FEED_LABEL_MAX)
+      .refine((label) => !hasDisallowedControlCharacters(label, { allowLineBreaks: false }))
+      .refine((label) => codePointLength(label) <= ALERT_FEED_LABEL_MAX)
       .nullish()
       .transform((value) => (value ? value : null)),
   })
