@@ -762,6 +762,14 @@ Form answers (CR5E-01)
 - `tierOf` removed (unused). `TIER` unchanged.
 - No new `ApiErrorCode`, no new endpoint, no response field change.
 
+### Slice 8e: pre-filter follow-ups (no contract change, version stays v1.15.0)
+
+- Behaviour note only; no endpoint, field, schema, `ApiErrorCode` or migration change. New postings only: a posting stored before slice 8e keeps its status and skip reason, and discovery does not re-check it (PRD 8e.8).
+- The business-development check's copy of the folded title (slice 8d bullet above) now turns every character that is not a letter, digit or whitespace into a space, and also the apostrophe-like letters U+02B9 to U+02BF, U+02C8 to U+02CB, U+A78B and U+A78C. This replaces "every punctuation character, the backtick and `ʼ`". So symbol separators ("Développeur+commercial", "Desenvolvedor|de vendas") and forms such as "Développeur dʹaffaires" are skipped as `not_software_role` (PRD 8e.4). No word is added to any list.
+- Inclusive French "Ingénieur(e)", "Ingénieur·e" and "Ingénieur-e" followed by "logiciel" or "développement" pass the software-word check. The check runs on that same separator-free copy, after every skip check (PRD 8e.1, 8e.2).
+- `foldForKeywords`, the stored `title_folded`, the classifier and the other word lists are unchanged.
+- Worker, no API effect: when the browser-lease wait fails and the timeout RESET after it fails too, the attempt reports the lock error. The session is still ended (SEC-8D-07, PRD 8e.10).
+
 ### Public request access (v1.16.0, EPIC-0003)
 
 The only unauthenticated write in the API. Helpers and schemas: `packages/contracts/src/access-request.ts`. The dialog validates with the same `normalizeAccessRequest` the server uses, so trimming, code-point counting and field codes match on both sides.
