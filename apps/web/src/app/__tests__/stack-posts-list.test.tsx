@@ -81,20 +81,34 @@ describe("Posts list (posts-list.feature)", () => {
     expect(within(fromUnlabelled).getByText("from Alert feed …654321")).toBeVisible()
   })
 
-  it("@ac-5.5 untitled posts get the untitled link text; empty snippet omits the line; text renders as text, not HTML", async () => {
+  it("@ac-5.5 @ac-7.2 untitled posts get the untitled link text; empty snippet omits the line; text renders as text, not HTML", async () => {
     openStackPosts({
       stack: {
         verification: verifiedOn20Oct,
         posts: [
-          storedPost({ title: "", snippet: "", kind: "post", date: "2026-10-21T07:00:00.000Z" }),
-          storedPost({ title: "", snippet: "", kind: "article", date: "2026-10-20T07:00:00.000Z" }),
+          storedPost({ title: "", snippet: "", kind: "post", date: "2026-10-21T07:00:00.000Z", canonicalUrl: "https://www.linkedin.com/posts/ada-obi_x-1" }),
+          storedPost({
+            title: "",
+            snippet: "",
+            kind: "article",
+            date: "2026-10-20T07:00:00.000Z",
+            canonicalUrl: "https://www.linkedin.com/pulse/why-we-moved-ada-obi",
+          }),
           storedPost({ title: "<img src=x onerror=alert(1)>", snippet: "<b>bold</b> & more", date: "2026-10-19T07:00:00.000Z" }),
         ],
       },
     })
     const posts = await loadedPosts()
-    expect(within(posts).getByRole("link", { name: "Untitled LinkedIn post (opens in a new tab)" })).toBeVisible()
-    expect(within(posts).getByRole("link", { name: "Untitled LinkedIn article (opens in a new tab)" })).toBeVisible()
+    // r3 (D-E5-10): final copy, muted, pointing to the canonical URL.
+    for (const [name, url] of [
+      ["Untitled LinkedIn post (opens in a new tab)", "https://www.linkedin.com/posts/ada-obi_x-1"],
+      ["Untitled LinkedIn article (opens in a new tab)", "https://www.linkedin.com/pulse/why-we-moved-ada-obi"],
+    ]) {
+      const link = within(posts).getByRole("link", { name })
+      expect(link).toBeVisible()
+      expect(link).toHaveAttribute("href", url)
+      expect(link).toHaveClass("text-muted-foreground")
+    }
     const untitled = within(posts).getByRole("listitem", { name: "Untitled LinkedIn post" })
     expect(untitled.querySelectorAll("p")).toHaveLength(1)
     expect(within(posts).getByText("<img src=x onerror=alert(1)>")).toBeVisible()

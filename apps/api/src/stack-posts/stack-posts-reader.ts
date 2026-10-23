@@ -5,7 +5,7 @@ import { CLOCK, type Clock } from "../shared/clock.js"
 import { ALERT_FEED_HTTP } from "./alert-feed-http.provider.js"
 import { AlertFeedError, type AlertFeedHttp } from "./alert-feed-http.js"
 import { NotAFeedError, parseAlertFeed } from "./alert-feed-parser.js"
-import { toStackPosts } from "./stack-post-builder.js"
+import { type CandidateStackPost, type MatchCriteria, toStackPosts } from "./stack-post-builder.js"
 import { StackPostsRepository } from "./stack-posts.repository.js"
 
 export type ReadRunResult = Readonly<{
@@ -52,26 +52,19 @@ export class StackPostsReader {
       try {
         const body = await this.http.get(feed.url, { retries: true, stillWanted: () => this.repository.feedExists(feed.id) })
         if (body === null) continue
-        let posts
-        try {
-          posts = toStackPosts(parseAlertFeed(body), criteria, this.clock.now())
-        } catch (error) {
-          if (error instanceof NotAFeedError) throw new AlertFeedError("not_a_feed")
-          throw error
-        }
-        const stored = await this.repository.recordRead(feed.id, posts, this.clock.now())
+        const stored = await this.repository.recordRead(feed.id, this.buildPosts(feed.id, body, criteria), this.clock.now())
         if (stored === null) continue
         feedsRead += 1
         postsStored += stored
       } catch (error) {
+        feedsFailed += 1
         if (error instanceof AlertFeedError && error.reason !== "url_not_allowed") {
-          feedsFailed += 1
-          await this.repository.recordFailure(feed.id, error.reason, this.clock.now())
           this.logger.warn(`${name} read failed: ${error.reason}`)
+          await this.repository.recordFailure(feed.id, error.reason, this.clock.now()).catch((recordError: unknown) => this.logInternal(name, recordError))
         } else {
-          feedsFailed += 1
-          await this.repository.recordFailure(feed.id, "unexpected_response", this.clock.now()).catch(() => undefined)
-          this.logger.error(`${name} read failed: ${error instanceof Error ? error.name : "unknown"}`)
+          // CR-E5-03 (architecture.r1.md item 2): an internal error is a fact about Eve, not the feed. The feed's
+          // stored state is left alone; the run counts it and the log names the error, never its message.
+          this.logInternal(name, error)
         }
       }
     }
@@ -81,4 +74,42 @@ export class StackPostsReader {
     this.logger.log(`Stack posts read: ${feedsRead} feeds read, ${feedsFailed} failed, ${postsStored} new, ${postsDeleted} deleted`)
     return { outcome: "completed", ...counts }
   }
+
+  /** Feed body to rows. A body that is not a feed is the `not_a_feed` fetch failure; anything else thrown is internal. */
+  protected buildPosts(_feedId: string, body: string, criteria: MatchCriteria): CandidateStackPost[] {
+    try {
+      return toStackPosts(parseAlertFeed(body), criteria, this.clock.now())
+    } catch (error) {
+      if (error instanceof NotAFeedError) throw new AlertFeedError("not_a_feed")
+      throw error
+    }
+  }
+
+  private logInternal(name: string, error: unknown): void {
+    this.logger.error(`${name} read failed: internal error ${safeErrorSummary(error)}`)
+  }
+}
+
+/**
+ * `{name} at {file}:{line}` for an internal error: the error's name and the
+ * first stack frame in Eve's own code (`src/` under vitest, `dist/` in the
+ * image), reduced to the file name. Never the message or the cause: a
+ * database or fetch error can carry the feed URL (ADR 0012, CR-E5-03).
+ */
+export function safeErrorSummary(error: unknown): string {
+  // The class name, not `error.name`: pg's DatabaseError sets `name` to the protocol message type ("error").
+  const className = error instanceof Error ? error.constructor.name : ""
+  const errorName = /^[\w$]{1,60}$/.test(className) ? className : "UnknownError"
+  return `${errorName} at ${ownFrame(error instanceof Error ? error.stack : undefined) ?? "unknown"}`
+}
+
+const OWN_FRAME = /[\\/](?:src|dist)[\\/](?:[\w.-]+[\\/])*([\w.-]+\.[cm]?[jt]s):(\d+)(?::\d+)?\)?$/
+
+function ownFrame(stack: string | undefined): string | null {
+  for (const frame of (stack ?? "").split("\n").slice(1)) {
+    if (frame.includes("node_modules")) continue
+    const match = OWN_FRAME.exec(frame.trim())
+    if (match) return `${match[1]}:${match[2]}`
+  }
+  return null
 }

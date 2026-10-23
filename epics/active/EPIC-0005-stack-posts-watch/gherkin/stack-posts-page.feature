@@ -180,6 +180,39 @@ Feature: Stack posts page
     Then every link, copy button, form field, submit action, remove action and page control receives focus in reading order
     And each can be activated from the keyboard
 
+  # r3: N-1, design-spec.r1.md "Motion": new feed row fades in 150ms, removed row fades out 120ms,
+  #   siblings reflow without animation; all off under reduced motion
+  @happy @ac-1.3
+  Scenario Outline: Alert feed rows fade in and out only when reduced motion is not requested
+    Given the Candidate is signed in to the dashboard with their Google account
+    And the Alert feed verification is recorded
+    And the Alert feed labelled "React posts" is registered
+    And FEED_B answers with HTTP 200 and a valid Atom feed
+    And the browser reports prefers-reduced-motion "<preference>"
+    When the Candidate <action>
+    Then the <row> <motion>
+    And the other feed rows move to their new places without animation
+    And the feed list ends in the same state with either preference
+
+    Examples:
+      | preference    | action                                                  | row                      | motion                                                        |
+      | no-preference | registers FEED_B with the label "TS posts"              | new row "TS posts"       | fades in from opacity 0 to 1 over 150ms                       |
+      | no-preference | removes the Alert feed "React posts"                    | removed row "React posts"| fades out from opacity 1 to 0 over 120ms, then leaves the list |
+      | reduce        | registers FEED_B with the label "TS posts"              | new row "TS posts"       | appears at full opacity at once, with no transition            |
+      | reduce        | removes the Alert feed "React posts"                    | removed row "React posts"| leaves the list at once, with no transition                    |
+
+  # r3: N-1, focus and announcements do not wait for the fade
+  @happy @ac-1.3
+  Scenario: Removing a feed during its fade-out leaves focus and the list consistent
+    Given the Candidate is signed in to the dashboard with their Google account
+    And the Alert feed verification is recorded
+    And the Alert feeds labelled "React posts" and "TS posts" are registered
+    And the browser reports prefers-reduced-motion "no-preference"
+    When the Candidate removes the Alert feed "React posts" using only the keyboard
+    Then the toast "Alert feed removed." is shown
+    And keyboard focus is on a control that stays in the page, not on the fading row
+    And after 120ms the list shows only "TS posts"
+
   @happy @ac-1.3
   Scenario: Every control on the page has an accessible name
     Given the Candidate is signed in to the dashboard with their Google account
@@ -191,6 +224,7 @@ Feature: Stack posts page
     And each remove action's accessible name identifies the Alert feed it removes
 
   # r2: error text per field (C-SP-VERIFY-BASIS-ERR, C-SP-VERIFY-DATE-FUTURE, C-SP-FEED-URL-ERR-FORMAT, C-SP-FEED-LABEL-ERR-LONG)
+  # r3: rows added for C-SP-VERIFY-BASIS-ERR-CHARS and C-SP-FEED-LABEL-ERR-CHARS (SEC-E5-06)
   @validation @ac-1.3
   Scenario Outline: A field validation error is linked to its field and announced
     Given the Candidate is signed in to the dashboard with their Google account
@@ -206,6 +240,8 @@ Feature: Stack posts page
       | no Alert feed verification is recorded     | the verification           | the date "2099-01-01"                       | date  | Enter today or an earlier date.                                                           |
       | the Alert feed verification is recorded    | the Alert feed registration| the URL "https://www.google.com/search?q=x" | URL   | This isn't a Google Alerts feed URL. Those start with https://www.google.com/alerts/feeds/ |
       | the Alert feed verification is recorded    | the Alert feed registration| a label of 61 characters                    | label | Use 60 characters or fewer.                                                               |
+      | no Alert feed verification is recorded     | the verification           | a basis containing U+0000                   | basis | The basis has hidden characters Eve can't save. Type it again or paste it as plain text.  |
+      | the Alert feed verification is recorded    | the Alert feed registration| a label containing a tab                    | label | The label has a tab or hidden character. Type it again.                                   |
 
   # r2: copy feedback C-SP-COPIED and C-SP-LIVE-COPIED
   @happy @ac-1.3
@@ -271,7 +307,8 @@ Feature: Stack posts page
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   21  (21 automated, 0 @manual) — 7 are Scenario Outlines (r2: removal failure became an Outline)
+# Total scenarios:   23  (23 automated, 0 @manual) — 8 are Scenario Outlines (r2: removal failure became an Outline)
 # Path coverage:     happy, sad, validation, permission, concurrent (duplicate/boundary/empty in sibling files)
 # Gaps:              None. r2 quotes copy-deck.md keys for toasts, field errors and copy feedback.
+#                    r3 adds row fade-in/out with reduced motion (N-1) and the two hidden-character field errors.
 # ─────────────────────────────────────────────────────────────────────

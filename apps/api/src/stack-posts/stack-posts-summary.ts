@@ -4,6 +4,7 @@ import { type Kysely, sql } from "kysely"
 
 import { DATABASE } from "../db/database.module.js"
 import type { Database } from "../db/schema.js"
+import { SUMMARY_WINDOW_LOCK_KEY } from "./stack-posts.repository.js"
 
 /** The most new posts the email lists; the rest are a count (AC 8.2). */
 export const SUMMARY_POST_LIMIT = 10
@@ -24,6 +25,11 @@ export type StackPostsSummary = Readonly<{
  * of the last `daily_summary` actually sent, up to this row's claim time;
  * with none ever sent, the 24 hours before this claim. No snippet is read
  * (D-E5-4); failing feeds carry the mask, never the URL (AC 7.4).
+ *
+ * The posts are read holding the window lock exclusively (F-QA-E5F-01,
+ * architecture.r1.md "Revision r2"): no write can commit posts while this
+ * read runs, and a write that stamped its posts before the read is waited
+ * for, so a post is in exactly one window.
  */
 @Injectable()
 export class StackPostsSummaryReader {
@@ -48,15 +54,19 @@ export class StackPostsSummaryReader {
       .executeTakeFirst()
     const lower = previous?.claimed_at ?? new Date(claimedAt.getTime() - DAY_MS)
 
-    const window = this.db.selectFrom("stack_post").where("first_seen_at", ">", lower).where("first_seen_at", "<=", claimedAt)
-    const { count } = await window.select((eb) => eb.fn.countAll<string>().as("count")).executeTakeFirstOrThrow()
-    const rows = await window
-      .select(["title", "kind", "canonical_url", "published_at", "first_seen_at", "matched_technologies"])
-      .orderBy(sql`coalesce(published_at, first_seen_at)`, "desc")
-      .orderBy("first_seen_at", "desc")
-      .orderBy("id", "desc")
-      .limit(SUMMARY_POST_LIMIT)
-      .execute()
+    const { count, rows } = await this.db.transaction().execute(async (trx) => {
+      await sql`select pg_advisory_xact_lock(${SUMMARY_WINDOW_LOCK_KEY})`.execute(trx)
+      const window = trx.selectFrom("stack_post").where("first_seen_at", ">", lower).where("first_seen_at", "<=", claimedAt)
+      const { count } = await window.select((eb) => eb.fn.countAll<string>().as("count")).executeTakeFirstOrThrow()
+      const rows = await window
+        .select(["title", "kind", "canonical_url", "published_at", "first_seen_at", "matched_technologies"])
+        .orderBy(sql`coalesce(published_at, first_seen_at)`, "desc")
+        .orderBy("first_seen_at", "desc")
+        .orderBy("id", "desc")
+        .limit(SUMMARY_POST_LIMIT)
+        .execute()
+      return { count, rows }
+    })
     const failing = await this.db
       .selectFrom("alert_feed")
       .select(["label", "url", "last_failure_reason"])

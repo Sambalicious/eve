@@ -6,6 +6,7 @@ import { APP_CONFIG } from "../config/config.module.js"
 import type { AppConfig } from "../config/env.js"
 import type { BlockedReason, BlockedSubReason } from "../db/schema.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
+import { isLockTimeout } from "../discovery/discovery.repository.js"
 import { SPEND_CONFIG } from "../spend/spend-config.js"
 import { SpendLedger } from "../spend/spend-ledger.js"
 import type { SpendConfig } from "../spend/spend-math.js"
@@ -30,6 +31,12 @@ export type SubmitOutcome =
   | Readonly<{ result: "refused"; refusal: ClaimRefusal | "browser_unavailable" | "not_ready" | "posting_closed" }>
 
 class PausedError extends Error {}
+/** SEC-017: the claim was released after a 55P03 before the click; the original error goes up unchanged. */
+class LockTimeoutBeforeClick extends Error {
+  constructor(readonly original: unknown) {
+    super("lock timeout before the click")
+  }
+}
 class IncompleteError extends Error {
   constructor(
     readonly subReason: BlockedSubReason | null,
@@ -173,6 +180,9 @@ export class SubmissionService {
     target: Readonly<{ applyUrl: string; applicationSystem: string; company: string | null; previousAttemptId: string | null }>
   ): Promise<SubmitOutcome> {
     const { applyUrl, company, previousAttemptId } = target
+    // SEC-014 (AC 5.8): the lease wait can take minutes. A save that skipped the posting meanwhile drops it here,
+    // under the Job criteria lock, before any cost is reserved or page opened. Samples are not re-checked (O6).
+    if (kind === "automatic" && (await this.repository.dropQueuedUnlessRanked(applicationId, this.clock.now()))) return { result: "refused", refusal: "posting_closed" }
     // Slice 7 (SEC-702): the browser's cost is reserved before the session opens the page. A refusal (global pause,
     // cost pause, or the ceiling) opens no page; nothing is claimed yet.
     const browserReservation = await this.reserveBrowser(applicationId, "browser_attempt")
@@ -206,6 +216,8 @@ export class SubmissionService {
       const assignment = { answers: [...plan.answers], coverLetterField: plan.coverLetterField }
 
       const claim = await this.repository.claim(applicationId, kind, watDay(this.clock.now()), this.clock.now())
+      // SEC-014: the claim already dropped the queued Application and logged it, as the pre-submission check does.
+      if ("refused" in claim && claim.refused === "posting_closed") return { result: "refused", refusal: "posting_closed" }
       if ("refused" in claim) return await this.refuse(applicationId, kind, claim.refused, company)
       attemptId = claim.attemptId
 
@@ -244,7 +256,10 @@ export class SubmissionService {
       await this.checkpointPause()
 
       // Point of no return: committed before the click. A crash from here on gives Uncertain.
-      if (!(await this.repository.markSubmitting(applicationId, attemptId, this.clock.now()))) return { result: "refused", refusal: "not_claimable" }
+      const decision = await this.markSubmitting(applicationId, attemptId, kind)
+      // SEC-017: a save skipped the posting after the claim. Dropped and logged, the slot freed; nothing is clicked.
+      if (decision === "posting_closed") return { result: "refused", refusal: "posting_closed" }
+      if (decision !== "submitting") return { result: "refused", refusal: "not_claimable" }
       try {
         await session.clickSubmit()
       } catch (error) {
@@ -265,6 +280,8 @@ export class SubmissionService {
       )
       return { result: evidence ? "confirmed" : "uncertain" }
     } catch (caught) {
+      // SEC-017: already released; rethrow the database error with nothing left to block.
+      if (caught instanceof LockTimeoutBeforeClick) throw caught.original
       const error = caught instanceof OffOriginError ? new IncompleteError("redirect", INCOMPLETE_DETAIL.redirect(caught.host || null)) : caught
       if (error instanceof PausedError && attemptId !== null) {
         await this.repository.releaseClaim(applicationId, attemptId, kind, this.clock.now())
@@ -284,6 +301,23 @@ export class SubmissionService {
       await session.close().catch(() => undefined)
       // The browser ran, so its reservation stands as the actual cost.
       await this.ledger.settle(browserReservation, this.spend.browserAttemptMicros).catch(() => undefined)
+    }
+  }
+
+  /**
+   * SEC-017: the locked re-check and the point of no return. A lock wait past
+   * the 5 s lock_timeout (55P03) clicks nothing and writes nothing, so the
+   * claim is released as a pause releases it: queued again, the slot freed,
+   * picked up by the next run. The error is rethrown as a claim's 55P03 is
+   * (SEC-018), with no claim left for the attempt's error handler to block.
+   */
+  private async markSubmitting(applicationId: string, attemptId: string, kind: "automatic" | "sample"): Promise<"submitting" | "posting_closed" | "not_claimable"> {
+    try {
+      return await this.repository.markSubmitting(applicationId, attemptId, kind, this.clock.now())
+    } catch (error) {
+      if (!isLockTimeout(error)) throw error
+      await this.repository.releaseClaim(applicationId, attemptId, kind, this.clock.now())
+      throw new LockTimeoutBeforeClick(error)
     }
   }
 
