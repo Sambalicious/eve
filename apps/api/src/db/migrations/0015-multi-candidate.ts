@@ -70,10 +70,16 @@ const SEEDED_SINGLETONS: ReadonlySet<string> = new Set(["candidate_setting", "ca
 /** The texts `onlyNigeria` (answer-assignment.ts, slice 5) accepts, after its normalisation. Pinned here on purpose. */
 const NIGERIA_ONLY_TEXTS: ReadonlySet<string> = new Set(["", "none outside nigeria", "nigeria", "nigeria only", "only nigeria"])
 
+/** One unsupported setting the preflight found. */
+export type PreflightProblem = Readonly<{ setting: string; detail: string }>
+
+/** Names every unsupported setting in one refusal (migration-and-operator-bootstrap.feature:960). */
 export class MigrationPreflightError extends Error {
-  constructor(readonly setting: string, detail: string) {
-    super(`Multi-candidate migration refused: ${setting} ${detail}`)
+  readonly settings: readonly string[]
+  constructor(readonly problems: readonly PreflightProblem[]) {
+    super(`Multi-candidate migration refused: ${problems.map(({ setting, detail }) => `${setting} ${detail}`).join("; ")}`)
     this.name = "MigrationPreflightError"
+    this.settings = problems.map(({ setting }) => setting)
   }
 }
 
@@ -102,18 +108,21 @@ async function up(db: Kysely<unknown>, context: MultiCandidateContext): Promise<
   await sql`insert into migration_marker (name) values ('multi_candidate')`.execute(db)
 }
 
-/** R2-6, AC 1: reads only; refuses before the first write. */
+/** R2-6, AC 1: reads only; checks every setting, then refuses once, naming each unsupported one, before the first write. */
 async function preflight(db: Kysely<unknown>): Promise<void> {
+  const problems: PreflightProblem[] = []
   const hours = await sql<{ hours_cutoff: string }>`select hours_cutoff from evaluation_setting`.execute(db)
   if (hours.rows.some((row) => row.hours_cutoff === "00:00")) {
-    throw new MigrationPreflightError("evaluation_setting.hours_cutoff", `is "00:00", which has no latest work hour; set it to 01:00 to 23:00 first`)
+    problems.push({ setting: "evaluation_setting.hours_cutoff", detail: `is "00:00", which has no latest work hour; set it to 01:00 to 23:00 first` })
   }
   const work = await sql<{ work_authorization: string }>`select work_authorization from candidate_setting`.execute(db)
-  for (const row of work.rows) {
-    if (!NIGERIA_ONLY_TEXTS.has(normaliseWorkAuthorization(row.work_authorization))) {
-      throw new MigrationPreflightError("candidate_setting.work_authorization", "is not read as Nigeria only by the work-question classifier; set it to \"none outside Nigeria\" first")
-    }
+  if (work.rows.some((row) => !NIGERIA_ONLY_TEXTS.has(normaliseWorkAuthorization(row.work_authorization)))) {
+    problems.push({
+      setting: "candidate_setting.work_authorization",
+      detail: "is not read as Nigeria only by the work-question classifier; set it to \"none outside Nigeria\" first",
+    })
   }
+  if (problems.length > 0) throw new MigrationPreflightError(problems)
 }
 
 async function createCandidateTable(db: Kysely<unknown>): Promise<void> {
@@ -139,7 +148,7 @@ async function createCandidateTable(db: Kysely<unknown>): Promise<void> {
 async function insertOwner(db: Kysely<unknown>, context: MultiCandidateContext): Promise<string> {
   const sub = context.operatorGoogleSub?.trim() || null
   if (sub === null && (await hasCandidateData(db))) {
-    throw new MigrationPreflightError("CANDIDATE_GOOGLE_SUB", "is required once to bind the existing data to its owner")
+    throw new MigrationPreflightError([{ setting: "CANDIDATE_GOOGLE_SUB", detail: "is required once to bind the existing data to its owner" }])
   }
   const { rows } = await sql<{ id: string }>`
     insert into candidate (email, google_sub, role, onboarded_at) values (null, ${sub}, 'operator', now()) returning id`.execute(db)
