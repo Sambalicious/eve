@@ -126,6 +126,11 @@ export class TenantDatabase {
     })
   }
 
+  /** One Candidate's role and state from the identity table (EPIC-0002 A2: CandidateJobRunner's checks). */
+  async candidateIdentity(candidateId: string): Promise<{ role: "operator" | "candidate"; state: "active" | "revoked" | "deleting" } | undefined> {
+    return this.db.selectFrom("candidate").select(["role", "state"]).where("id", "=", assertCandidateId(candidateId)).executeTakeFirst()
+  }
+
   /** The Operator's ID, from the identity table (Operator-only worker jobs, A1). */
   async operatorId(): Promise<string> {
     const row = await this.db.selectFrom("candidate").select("id").where("role", "=", "operator").executeTakeFirst()

@@ -4,6 +4,7 @@ import { PgBoss, fromKysely } from "pg-boss"
 
 import { APP_CONFIG } from "../config/config.module.js"
 import type { SharedRuntimeConfig } from "../config/env.js"
+import { CandidateScope } from "../db/candidate-scope.js"
 import type { Database } from "../db/schema.js"
 
 /**
@@ -15,7 +16,8 @@ import type { Database } from "../db/schema.js"
 export const SAMPLE_SUBMISSION_QUEUE = "submission.sample"
 export const SAMPLE_SUBMISSION_QUEUE_OPTIONS = { policy: "singleton", retryLimit: 0 } as const
 
-export type SampleSubmissionJob = Readonly<{ applicationId: string }>
+/** EPIC-0002 A2: `candidateId` names the Candidate the sample belongs to; the worker's CandidateJobRunner reads it. */
+export type SampleSubmissionJob = Readonly<{ applicationId: string; candidateId: string }>
 
 /**
  * The api's send-only pg-boss client: no supervision, no schedules, no
@@ -43,7 +45,7 @@ export class SampleSubmissionQueue implements OnApplicationShutdown {
 
   async enqueue(trx: Transaction<Database>, applicationId: string): Promise<void> {
     await this.start()
-    const job: SampleSubmissionJob = { applicationId }
+    const job: SampleSubmissionJob = { applicationId, candidateId: CandidateScope.require() }
     await this.boss.send(SAMPLE_SUBMISSION_QUEUE, job, { singletonKey: applicationId, db: fromKysely(trx) })
   }
 

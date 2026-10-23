@@ -125,7 +125,7 @@ describe("losing database connections", () => {
     const queue = new JobQueue({ databaseUrl: database.url })
     await queue.onApplicationBootstrap()
     try {
-      await queue.boss.createQueue("connection-loss-probe")
+      await queue.rawBoss.createQueue("connection-loss-probe")
       const errors = vi.spyOn(Logger.prototype, "error")
       try {
         let ended = 0
@@ -139,8 +139,8 @@ describe("losing database connections", () => {
       } finally {
         errors.mockRestore()
       }
-      const id = await queue.boss.send("connection-loss-probe", {})
-      const [job] = await queue.boss.fetch("connection-loss-probe")
+      const id = await queue.rawBoss.send("connection-loss-probe", {})
+      const [job] = await queue.rawBoss.fetch("connection-loss-probe")
       expect(job?.id).toBe(id)
     } finally {
       await queue.onApplicationShutdown()

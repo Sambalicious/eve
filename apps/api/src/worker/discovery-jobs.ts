@@ -1,15 +1,22 @@
 import { Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common"
 
+import { CandidateScope } from "../db/candidate-scope.js"
 import { TenantDatabase } from "../db/tenant-database.js"
 import { DiscoveryPipeline, DISCOVERY_TIME_ZONE } from "../discovery/discovery-pipeline.js"
 import { DiscoveryRepository } from "../discovery/discovery.repository.js"
 import { PostingEvaluator } from "../discovery/posting-evaluator.js"
 import { SpendLedger } from "../spend/spend-ledger.js"
-import { JobQueue } from "./job-queue.js"
+import { CandidateJobRunner } from "./candidate-job-runner.js"
+import { JobQueue, candidateQueue, sharedQueue } from "./job-queue.js"
 
 export const DISCOVERY_DAILY_QUEUE = "discovery.daily"
 export const EVALUATE_POSTING_QUEUE = "evaluate.posting"
 export const SPEND_TICK_QUEUE = "spend.tick"
+/** Shared schedules: each handler reads the Operator from the identity table (Operator-only until B/C/D). */
+const DISCOVERY_DAILY = sharedQueue(DISCOVERY_DAILY_QUEUE)
+const SPEND_TICK = sharedQueue(SPEND_TICK_QUEUE)
+/** EPIC-0002 A2: a Candidate queue. Jobs queued before A2 carry only `postingId`, and all are the Operator's. */
+export const EVALUATE_POSTING = candidateQueue<{ postingId: string }>(EVALUATE_POSTING_QUEUE, { legacyMissingIsOperator: true })
 /** Every minute: the 00:00 WAT cost-pause rollover and releasing postings saved during a cost pause. */
 export const SPEND_TICK_CRON = "* * * * *"
 /** Postings released per tick; each still reserves its own cost, so the ceiling holds. */
@@ -25,8 +32,9 @@ export const DISCOVERY_CRON = "0 8 * * *"
  * (AC 3.2) and resumes on its own once they do.
  *
  * EPIC-0002 A1 (architecture r2, Worker job scoping): Operator only until
- * slice B/C. Every handler runs in the Operator's scope; `evaluate.posting`
- * keeps its `{ postingId }` payload until B adds `candidateId`.
+ * slice B/C. Every handler runs in the Operator's scope. A2: `evaluate.posting`
+ * is a Candidate queue (payload `{ postingId, candidateId }`, the Operator's ID
+ * until B) run by CandidateJobRunner.
  */
 @Injectable()
 export class DiscoveryJobs implements OnApplicationBootstrap {
@@ -34,6 +42,7 @@ export class DiscoveryJobs implements OnApplicationBootstrap {
 
   constructor(
     private readonly queue: JobQueue,
+    private readonly runner: CandidateJobRunner,
     private readonly pipeline: DiscoveryPipeline,
     private readonly evaluator: PostingEvaluator,
     private readonly ledger: SpendLedger,
@@ -42,19 +51,19 @@ export class DiscoveryJobs implements OnApplicationBootstrap {
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
-    const { boss } = this.queue
-    await boss.createQueue(DISCOVERY_DAILY_QUEUE, { policy: "singleton", retryLimit: 0 })
-    await boss.createQueue(EVALUATE_POSTING_QUEUE, { policy: "standard", retryLimit: 2, retryDelay: 60, retryBackoff: true })
-    await boss.schedule(DISCOVERY_DAILY_QUEUE, DISCOVERY_CRON, null, { tz: DISCOVERY_TIME_ZONE })
-    await boss.work(DISCOVERY_DAILY_QUEUE, async () => {
+    const { queue } = this
+    await queue.createQueue(DISCOVERY_DAILY, { policy: "singleton", retryLimit: 0 })
+    await queue.createQueue(EVALUATE_POSTING, { policy: "standard", retryLimit: 2, retryDelay: 60, retryBackoff: true })
+    await queue.schedule(DISCOVERY_DAILY, DISCOVERY_CRON, { tz: DISCOVERY_TIME_ZONE })
+    await queue.workShared(DISCOVERY_DAILY, {}, async () => {
       await this.runDiscovery()
     })
-    await boss.work<{ postingId: string }>(EVALUATE_POSTING_QUEUE, async (jobs) => {
-      for (const job of jobs) await this.tenant.asOperator(() => this.evaluator.evaluate(job.data.postingId))
+    await this.runner.work(EVALUATE_POSTING, {}, async (_candidateId, data) => {
+      await this.evaluator.evaluate(data.postingId)
     })
-    await boss.createQueue(SPEND_TICK_QUEUE, { policy: "singleton", retryLimit: 0 })
-    await boss.schedule(SPEND_TICK_QUEUE, SPEND_TICK_CRON, null, { tz: DISCOVERY_TIME_ZONE })
-    await boss.work(SPEND_TICK_QUEUE, { batchSize: 1 }, async () => {
+    await queue.createQueue(SPEND_TICK, { policy: "singleton", retryLimit: 0 })
+    await queue.schedule(SPEND_TICK, SPEND_TICK_CRON, { tz: DISCOVERY_TIME_ZONE })
+    await queue.workShared(SPEND_TICK, { batchSize: 1 }, async () => {
       await this.spendTick()
     })
   }
@@ -74,7 +83,8 @@ export class DiscoveryJobs implements OnApplicationBootstrap {
     const control = await this.repository.readControl()
     if (control.cost_paused) return 0
     const ids = await this.repository.waitingIds(WAITING_BATCH)
-    for (const postingId of ids) await this.queue.boss.send(EVALUATE_POSTING_QUEUE, { postingId }, { singletonKey: postingId })
+    const candidateId = CandidateScope.require()
+    for (const postingId of ids) await this.queue.sendForCandidate(EVALUATE_POSTING, candidateId, { postingId }, { singletonKey: postingId })
     return ids.length
   }
 
@@ -88,8 +98,9 @@ export class DiscoveryJobs implements OnApplicationBootstrap {
       this.logger.log(`Discovery not started: ${summary.reason}`)
       return
     }
+    const candidateId = CandidateScope.require()
     for (const postingId of summary.postingIdsToEvaluate) {
-      await this.queue.boss.send(EVALUATE_POSTING_QUEUE, { postingId }, { singletonKey: postingId })
+      await this.queue.sendForCandidate(EVALUATE_POSTING, candidateId, { postingId }, { singletonKey: postingId })
     }
     this.logger.log(
       `Discovery: ${summary.sourcesRead} sources read, ${summary.sourcesFailed} failed, ${summary.stored} new, ${summary.alreadyStored} already stored`

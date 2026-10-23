@@ -3,7 +3,7 @@ import { sql } from "kysely"
 
 import { TenantDatabase } from "../db/tenant-database.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
-import { JobQueue } from "./job-queue.js"
+import { JobQueue, sharedQueue } from "./job-queue.js"
 
 export const ACCESS_REQUEST_IP_HASH_QUEUE = "access-request-ip-hash"
 export const ACCESS_REQUEST_RETENTION_QUEUE = "access-request-retention"
@@ -68,16 +68,17 @@ export class AccessRequestJobs implements OnApplicationBootstrap {
   }
 
   async onApplicationBootstrap(): Promise<void> {
-    const { boss } = this.queue
-    await boss.createQueue(ACCESS_REQUEST_IP_HASH_QUEUE, { policy: "singleton", retryLimit: 0 })
-    await boss.schedule(ACCESS_REQUEST_IP_HASH_QUEUE, ACCESS_REQUEST_IP_HASH_CRON, null, { tz: "UTC" })
-    await boss.work(ACCESS_REQUEST_IP_HASH_QUEUE, { batchSize: 1 }, async () => {
+    const ipHash = sharedQueue(ACCESS_REQUEST_IP_HASH_QUEUE)
+    const retention = sharedQueue(ACCESS_REQUEST_RETENTION_QUEUE)
+    await this.queue.createQueue(ipHash, { policy: "singleton", retryLimit: 0 })
+    await this.queue.schedule(ipHash, ACCESS_REQUEST_IP_HASH_CRON, { tz: "UTC" })
+    await this.queue.workShared(ipHash, { batchSize: 1 }, async () => {
       const result = await this.retention.clearIpHashes(this.clock.now())
       if (result.cleared + result.drops > 0) this.logger.log(`Access requests: ${result.cleared} IP hashes cleared, ${result.drops} drop rows deleted`)
     })
-    await boss.createQueue(ACCESS_REQUEST_RETENTION_QUEUE, { policy: "singleton", retryLimit: 0 })
-    await boss.schedule(ACCESS_REQUEST_RETENTION_QUEUE, ACCESS_REQUEST_RETENTION_CRON, null, { tz: "UTC" })
-    await boss.work(ACCESS_REQUEST_RETENTION_QUEUE, { batchSize: 1 }, async () => {
+    await this.queue.createQueue(retention, { policy: "singleton", retryLimit: 0 })
+    await this.queue.schedule(retention, ACCESS_REQUEST_RETENTION_CRON, { tz: "UTC" })
+    await this.queue.workShared(retention, { batchSize: 1 }, async () => {
       const result = await this.retention.deleteExpired(this.clock.now())
       if (result.requests + result.outbox > 0) this.logger.log(`Access requests: ${result.requests} deleted after 90 days, ${result.outbox} outbox rows removed`)
     })

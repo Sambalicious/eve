@@ -2,7 +2,7 @@ import { Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common"
 
 import { TenantDatabase } from "../db/tenant-database.js"
 import { type ReadRunResult, StackPostsReader } from "../stack-posts/stack-posts-reader.js"
-import { JobQueue } from "./job-queue.js"
+import { JobQueue, sharedQueue } from "./job-queue.js"
 
 export const STACK_POSTS_READ_QUEUE = "stack-posts.read"
 /** D-E5-8: 02:00, 08:00, 14:00 and 20:00 WAT. The 20:00 run precedes the 21:00 summary. */
@@ -30,10 +30,10 @@ export class StackPostsJobs implements OnApplicationBootstrap {
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
-    const { boss } = this.queue
-    await boss.createQueue(STACK_POSTS_READ_QUEUE, { policy: "singleton", retryLimit: 0 })
-    await boss.schedule(STACK_POSTS_READ_QUEUE, STACK_POSTS_READ_CRON, null, { tz: STACK_POSTS_TIME_ZONE })
-    await boss.work(STACK_POSTS_READ_QUEUE, { batchSize: 1 }, async () => {
+    const queue = sharedQueue(STACK_POSTS_READ_QUEUE)
+    await this.queue.createQueue(queue, { policy: "singleton", retryLimit: 0 })
+    await this.queue.schedule(queue, STACK_POSTS_READ_CRON, { tz: STACK_POSTS_TIME_ZONE })
+    await this.queue.workShared(queue, { batchSize: 1 }, async () => {
       await this.runRead()
     })
   }

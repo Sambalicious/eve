@@ -24,6 +24,31 @@ const LEGACY_RAW_DATABASE = [
 ]
 
 const RAW_DATABASE_PATTERNS = ["**/db/database.module.js", "**/db/database-token.js", "**/db/create-database.js"]
+const RAW_DATABASE_RULE = {
+  group: RAW_DATABASE_PATTERNS,
+  message: "Candidate code must not use the raw database. Inject TenantDatabase and use a CandidateTx (architecture r2, Tenancy mechanism 3).",
+}
+
+/**
+ * EPIC-0002 A2 (architecture r1/r4 Worker job scoping): pg-boss is the shared
+ * queue. Only JobQueue and CandidateJobRunner hold it, the api's send-only
+ * sample client writes into it inside the approval transaction, and db/ installs
+ * its schema. Everything else sends through JobQueue.sendShared /
+ * sendForCandidate, and only CandidateJobRunner registers a Candidate handler
+ * (JobQueue.rawBoss is restricted below).
+ */
+const PG_BOSS_ALLOWED = ["src/db/**", "src/worker/job-queue.ts", "src/worker/candidate-job-runner.ts", "src/submission/sample-submission-queue.ts"]
+const PG_BOSS_PATH = {
+  name: "pg-boss",
+  message: "Candidate code must not use the shared queue directly. Send through JobQueue.sendShared or sendForCandidate; register Candidate handlers with CandidateJobRunner.work (EPIC-0002 A2).",
+}
+const RAW_BOSS_ALLOWED = ["src/worker/job-queue.ts", "src/worker/candidate-job-runner.ts"]
+const RAW_BOSS_SYNTAX = [
+  {
+    selector: "MemberExpression[property.name='rawBoss']",
+    message: "Only JobQueue and CandidateJobRunner use pg-boss directly; register Candidate handlers with CandidateJobRunner.work (EPIC-0002 A2).",
+  },
+]
 
 /**
  * C36 (architecture r4 Tenancy 2a): only the access-request module, the sender's
@@ -80,25 +105,36 @@ export default defineConfig([
     languageOptions: { ecmaVersion: 2022, globals: globals.node },
   },
   {
+    // Raw database and shared queue imports. Files allowed one but not the other get their own block below.
     files: ["src/**/*.ts"],
-    ignores: [...RAW_DATABASE_ALLOWED, ...LEGACY_RAW_DATABASE, "src/**/*.spec.ts", "src/main.*.ts", "src/app.module.ts", "src/worker/worker.module.ts"],
-    rules: {
-      "no-restricted-imports": [
-        "error",
-        {
-          patterns: [
-            {
-              group: RAW_DATABASE_PATTERNS,
-              message: "Candidate code must not use the raw database. Inject TenantDatabase and use a CandidateTx (architecture r2, Tenancy mechanism 3).",
-            },
-          ],
-        },
-      ],
-    },
+    ignores: [...RAW_DATABASE_ALLOWED, ...LEGACY_RAW_DATABASE, ...PG_BOSS_ALLOWED, "src/**/*.spec.ts", "src/main.*.ts", "src/app.module.ts", "src/worker/worker.module.ts"],
+    rules: { "no-restricted-imports": ["error", { paths: [PG_BOSS_PATH], patterns: [RAW_DATABASE_RULE] }] },
+  },
+  {
+    // PG_BOSS_ALLOWED files outside RAW_DATABASE_ALLOWED: the raw database rule only.
+    files: PG_BOSS_ALLOWED.filter((file) => !file.startsWith("src/db/")),
+    rules: { "no-restricted-imports": ["error", { patterns: [RAW_DATABASE_RULE] }] },
+  },
+  {
+    // RAW_DATABASE_ALLOWED files outside PG_BOSS_ALLOWED: the shared queue rule only.
+    files: RAW_DATABASE_ALLOWED.filter((file) => !file.startsWith("src/db/")),
+    ignores: ["src/**/*.spec.ts"],
+    rules: { "no-restricted-imports": ["error", { paths: [PG_BOSS_PATH] }] },
   },
   {
     files: ["src/**/*.ts"],
-    ignores: [...INSTALLATION_SCOPE_ALLOWED, "src/**/*.spec.ts"],
+    ignores: [...INSTALLATION_SCOPE_ALLOWED, ...RAW_BOSS_ALLOWED, "src/**/*.spec.ts"],
+    rules: { "no-restricted-syntax": ["error", ...INSTALLATION_SCOPE_SYNTAX, ...RAW_BOSS_SYNTAX] },
+  },
+  {
+    // ESLint flat config replaces a rule per file: the installation-scope allow list keeps the rawBoss rule.
+    files: INSTALLATION_SCOPE_ALLOWED.filter((file) => !file.startsWith("src/db/")),
+    ignores: [...RAW_BOSS_ALLOWED, "src/**/*.spec.ts"],
+    rules: { "no-restricted-syntax": ["error", ...RAW_BOSS_SYNTAX] },
+  },
+  {
+    files: RAW_BOSS_ALLOWED,
+    ignores: [...INSTALLATION_SCOPE_ALLOWED],
     rules: { "no-restricted-syntax": ["error", ...INSTALLATION_SCOPE_SYNTAX] },
   },
   {
@@ -113,18 +149,15 @@ export default defineConfig([
       "no-restricted-imports": [
         "error",
         {
-          paths: HTTP_MODULES.map((name) => ({ name, message: ADR_0012 })),
+          paths: [...HTTP_MODULES.map((name) => ({ name, message: ADR_0012 })), PG_BOSS_PATH],
           patterns: [
             { group: HTTP_MODULE_PATTERNS, message: ADR_0012 },
-            {
-              group: RAW_DATABASE_PATTERNS,
-              message: "Candidate code must not use the raw database. Inject TenantDatabase and use a CandidateTx (architecture r2, Tenancy mechanism 3).",
-            },
+            RAW_DATABASE_RULE,
             { regex: NODE_MODULES_PATH, message: ADR_0012 },
           ],
         },
       ],
-      "no-restricted-syntax": ["error", ...RESTRICTED_SYNTAX, ...INSTALLATION_SCOPE_SYNTAX],
+      "no-restricted-syntax": ["error", ...RESTRICTED_SYNTAX, ...INSTALLATION_SCOPE_SYNTAX, ...RAW_BOSS_SYNTAX],
       "no-eval": "error",
       "no-implied-eval": "error",
       "no-new-func": "error",
