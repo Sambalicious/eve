@@ -342,6 +342,22 @@ describe("migration 0015 preflight and rollback (AC 1, R2-6)", () => {
     expect((await appliedNames(db)).at(-1)).toBe("0014-access-request")
   })
 
+  it("refuses without the owner's Google sub when the only data is stored Job Postings (F-CR-06, PRD AC 1)", async () => {
+    // 0018 gives every stored posting to the Operator as their candidate_posting; with no sub, nobody could sign in to them.
+    const db = await databaseAtPrevious()
+    await sql`insert into job_posting (id, application_url, requisition_id, apply_url, application_system, apply_mode, origin, title, company, structured, status, role_family, discovered_at)
+      values (${randomUUID()}, 'https://jobs.lever.co/only/1', '1', 'https://jobs.lever.co/only/1', 'lever', 'automatic', 'pasted_link', 'Frontend Engineer', 'Only', '{}', 'skipped', null, now())`.execute(db)
+    const { error } = await migrate(db, null)
+    expect(String((error as Error | undefined)?.message ?? "")).toMatch(/CANDIDATE_GOOGLE_SUB/)
+    expect((await appliedNames(db)).at(-1)).toBe("0014-access-request")
+  })
+
+  it("accepts a missing sub on an empty database (a fresh install)", async () => {
+    const db = await databaseAtPrevious()
+    const { error } = await migrate(db, null)
+    expect(error).toBeUndefined()
+  })
+
   it("rolls everything back when the last step fails", async () => {
     const db = await databaseAtPrevious()
     await seed(db, true)
