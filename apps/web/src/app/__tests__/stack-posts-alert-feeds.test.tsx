@@ -264,6 +264,95 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
     expect(basis).toHaveValue("Reviewed Google Alerts terms.")
   })
 
+  /**
+   * N-7 (design-spec r2, Revision r2 item 1; @ac-3.1 @ac-1.3 "On a 375px phone the verification dialog keeps
+   * its title and actions on screen"). jsdom has no layout, so this pins the structure and the Tailwind
+   * classes that produce the cap; Designer review measures the rendered result with Playwright at 375px.
+   */
+  describe("N-7 the verification dialog fits a small viewport", () => {
+    it("the panel is capped at the viewport height minus 32px and clips; title, body and actions are separate rows", async () => {
+      const { user } = openStackPosts()
+      const { dialog, date, basis } = await openDialog(user, "Record verification")
+      expect(dialog).toHaveClass("max-h-[calc(100dvh-2rem)]", "overflow-hidden", "flex", "flex-col", "sm:max-w-lg")
+
+      const formEl = dialog.querySelector("form")!
+      expect(formEl).toHaveClass("flex", "flex-1", "min-h-0", "flex-col")
+      const rows = Array.from(formEl.children)
+      expect(rows.map((el) => el.getAttribute("data-slot"))).toEqual(["dialog-header", "verify-dialog-body", "dialog-footer"])
+      const [header, body, footer] = rows as HTMLElement[]
+
+      expect(header).toHaveClass("flex-none")
+      expect(within(header).getByRole("heading", { name: "Verify Google Alerts feeds" })).toBeInTheDocument()
+      expect(body).toHaveClass("min-h-0", "flex-1", "overflow-y-auto", "overscroll-contain", "-mx-6", "px-6", "py-1")
+      expect(body).not.toHaveAttribute("tabindex")
+      expect(body).toContainElement(date)
+      expect(body).toContainElement(basis)
+      expect(footer).toHaveClass("flex-none")
+    })
+
+    it("Cancel and Save stay in the pinned footer, outside the scrolling body, and Save still submits the form", async () => {
+      const { user } = openStackPosts()
+      const { dialog, basis } = await openDialog(user, "Record verification")
+      const footer = dialog.querySelector('[data-slot="dialog-footer"]') as HTMLElement
+      const body = dialog.querySelector('[data-slot="verify-dialog-body"]') as HTMLElement
+      const cancel = within(dialog).getByRole("button", { name: "Cancel" })
+      const save = within(dialog).getByRole("button", { name: "Save verification" })
+      expect(footer).toContainElement(cancel)
+      expect(footer).toContainElement(save)
+      expect(body).not.toContainElement(save)
+      expect(save).toHaveAttribute("type", "submit")
+      expect(save.closest("form")).toBe(dialog.querySelector("form"))
+
+      await user.click(basis)
+      await user.paste("x".repeat(501))
+      await user.click(save)
+      const error = within(dialog).getByText("Use 500 characters or fewer.")
+      expect(body).toContainElement(error)
+      expect(footer).toContainElement(within(dialog).getByRole("button", { name: "Save verification" }))
+    })
+
+    it("the basis textarea grows from 64px to 192px, then scrolls inside, and keeps wrapping unbroken text", async () => {
+      const { user } = openStackPosts()
+      const { basis } = await openDialog(user, "Record verification")
+      expect(basis).toHaveClass("min-h-16", "max-h-48", "overflow-y-auto", "field-sizing-content", "[overflow-wrap:anywhere]")
+      expect(basis).not.toHaveAttribute("maxlength")
+    })
+
+    it("focus on the first invalid field and on the dialog alert scrolls it into view inside the body (nearest, instant)", async () => {
+      const calls: { el: Element; options: unknown }[] = []
+      const original = Element.prototype.scrollIntoView
+      Element.prototype.scrollIntoView = function (this: Element, options?: unknown) {
+        calls.push({ el: this, options })
+      }
+      try {
+        const { user } = openStackPosts()
+        server.use(http.put(ALERT_FEED_VERIFICATION_PATH, () => apiErrorResponse("internal_error")))
+        const { dialog, basis, submit } = await openDialog(user, "Record verification")
+        await submit()
+        expect(basis).toHaveFocus()
+        expect(calls).toContainEqual({ el: basis, options: { block: "nearest" } })
+
+        await user.type(basis, "Reviewed Google Alerts terms.")
+        await submit()
+        const alert = await within(dialog).findByRole("alert")
+        await waitFor(() => expect(alert).toHaveFocus())
+        expect(dialog.querySelector('[data-slot="verify-dialog-body"]')).toContainElement(alert)
+        expect(calls).toContainEqual({ el: alert, options: { block: "nearest" } })
+      } finally {
+        Element.prototype.scrollIntoView = original
+      }
+    })
+
+    it("the cap applies to the verification dialog only: the remove dialog keeps the shared defaults", async () => {
+      const { user } = openStackPosts({ stack: { verification: verifiedOn20Oct, feeds: [storedFeed()] } })
+      const feeds = await loadedFeeds()
+      await user.click(within(feeds).getByRole("button", { name: /^Remove React posts/ }))
+      const dialog = await screen.findByRole("alertdialog", { name: "Remove this Alert feed?" })
+      expect(dialog).not.toHaveClass("max-h-[calc(100dvh-2rem)]")
+      expect(dialog.querySelector('[data-slot="verify-dialog-body"]')).toBeNull()
+    })
+  })
+
   it.each([
     ["a 4xx with a message", () => apiErrorResponse("csrf_invalid"), "The request is missing a valid CSRF token."],
     ["a 500", () => apiErrorResponse("internal_error"), "Couldn't save the verification. Nothing changed. Try again."],
