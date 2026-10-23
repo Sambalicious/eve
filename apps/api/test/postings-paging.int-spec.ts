@@ -986,11 +986,15 @@ describe("slice 8d: out-of-range cursor timestamps (8d.7, 8d.8)", () => {
     ["ranked", "-9223372036854775808"],
     ["ranked", "253402300800000000"],
     ["ranked", "-62135596800000001"],
+    ["ranked", "-1"],
+    ["ranked", "7258118400000001"],
     ["all", "9223372036854775807"],
     ["all", "9999999999999999999"],
     ["skipped", "-9223372036854775808"],
     ["all", "253402300800000000"],
     ["skipped", "-62135596800000001"],
+    ["all", "-1"],
+    ["skipped", "7258118400000001"],
   ] as const)("PF-66: tab %s with micros %s is 400, never 500, and runs no page query", async (tab, micros) => {
     await seedForty()
     const repository = app.get(DiscoveryRepository)
@@ -1041,14 +1045,14 @@ describe("slice 8d: out-of-range cursor timestamps (8d.7, 8d.8)", () => {
   })
 
   it.each([
-    ["ranked", "253402300799999999", 40],
-    ["ranked", "253402300799999998", 40],
-    ["ranked", "-62135596800000000", 40],
-    ["ranked", "-62135596799999999", 40],
-    ["all", "253402300799999999", 60],
-    ["all", "253402300799999998", 60],
-    ["skipped", "-62135596800000000", 20],
-    ["skipped", "-62135596799999999", 20],
+    ["ranked", "7258118400000000", 40],
+    ["ranked", "7258118399999999", 40],
+    ["ranked", "0", 40],
+    ["ranked", "1", 40],
+    ["all", "7258118400000000", 60],
+    ["all", "7258118399999999", 60],
+    ["skipped", "0", 20],
+    ["skipped", "1", 20],
   ] as const)("PF-67: tab %s with micros %s succeeds with totalCount %i", async (tab, micros, total) => {
     await seedForty()
     const page = await list(`tab=${tab}&cursor=${encodeURIComponent(cursorFor(tab, micros))}`)

@@ -68,13 +68,13 @@ export const TIER_HASH = tierMapHash(TIER)
 const CURSOR_VERSION = 2
 const KEY_LABEL = "eve/job-postings-cursor/v2"
 /**
- * Slice 8d (8d.7, D8d-6, SEC-801): the timestamp bounds, 0001-01-01T00:00:00Z
- * to 9999-12-31T23:59:59.999999Z in microseconds, both inclusive. Inside both
- * Postgres `timestamptz` and JavaScript `Date`, so a MAC-valid cursor outside
- * them is a 400 before any SQL, never a 500 from a bigint or timestamp overflow.
+ * The timestamp bounds (architecture r4 "A1: cursor", C40; SEC-801):
+ * 1970-01-01T00:00:00Z to 2200-01-01T00:00:00Z in microseconds, both
+ * inclusive. Well inside Postgres `timestamptz`, bigint and JavaScript `Date`,
+ * so a MAC-valid cursor outside them is a 400 before any SQL, never a 500.
  */
-export const MIN_CURSOR_MICROS = -62135596800000000n
-export const MAX_CURSOR_MICROS = 253402300799999999n
+export const MIN_CURSOR_MICROS = 0n
+export const MAX_CURSOR_MICROS = 7258118400000000n
 const MICROS_PATTERN = /^-?\d{1,19}$/
 /**
  * CR8D-01: one refine that tests the digit pattern first. zod 4 runs every
