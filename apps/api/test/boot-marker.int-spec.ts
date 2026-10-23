@@ -48,6 +48,20 @@ async function databaseBefore0014(): Promise<string> {
   return url.toString()
 }
 
+/** A database migrated up to (not including) `stopBefore`: a run that stopped partway through 0015 to 0018. */
+async function databaseStoppedBefore(stopBefore: string): Promise<string> {
+  const name = `ja_boot_${randomUUID().replaceAll("-", "").slice(0, 16)}`
+  await sql`create database ${sql.id(name)}`.execute(cluster)
+  const url = new URL(inject("postgresAdminUrl"))
+  url.pathname = `/${name}`
+  const db = createDatabase(url.toString()) as unknown as Kysely<unknown>
+  opened.push({ name, db })
+  const before = Object.fromEntries(Object.entries(migrationsFor({ operatorGoogleSub: undefined })).filter(([n]) => n < stopBefore))
+  const { error } = await new Migrator({ db, provider: { getMigrations: async () => before } }).migrateToLatest()
+  if (error) throw error
+  return url.toString()
+}
+
 async function boot(databaseUrl: string) {
   const moduleRef = await Test.createTestingModule({
     imports: [ConfigModule.forRoot({ databaseUrl, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), statementTimeoutMs: API_STATEMENT_TIMEOUT_MS }), DatabaseModule],
@@ -74,11 +88,27 @@ describe("boot refusal without the multi-candidate marker", () => {
   })
 
   it("refuses when the marker row is gone", async () => {
-    await migrated.db.deleteFrom("migration_marker").execute()
+    await migrated.db.deleteFrom("migration_marker").where("name", "=", "multi_candidate").execute()
     try {
       await expect(boot(migrated.url)).rejects.toThrow(/multi_candidate migration marker is missing/)
     } finally {
       await migrated.db.insertInto("migration_marker").values({ name: "multi_candidate" }).execute()
+    }
+  })
+})
+
+describe("boot refusal on a database stopped partway through 0015 to 0018 (architecture r4 step 8, F-CR-05)", () => {
+  it.each(["0016-row-level-security", "0017-owner-preferences", "0018-candidate-posting"])("refuses a database that has the marker but not %s, and names it", async (missing) => {
+    const url = await databaseStoppedBefore(missing)
+    await expect(boot(url)).rejects.toThrow(new RegExp(`schema is not at the version this build needs: missing ${missing}.*run the migrate step`))
+  })
+
+  it("refuses when the last migration's schema marker is gone", async () => {
+    await migrated.db.deleteFrom("migration_marker").where("name", "=", "0018-candidate-posting").execute()
+    try {
+      await expect(boot(migrated.url)).rejects.toThrow(/missing 0018-candidate-posting/)
+    } finally {
+      await migrated.db.insertInto("migration_marker").values({ name: "0018-candidate-posting" }).execute()
     }
   })
 })

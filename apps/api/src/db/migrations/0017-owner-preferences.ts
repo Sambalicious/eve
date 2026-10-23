@@ -1,6 +1,8 @@
 import { type Kysely, sql } from "kysely"
 import type { Migration } from "kysely/migration"
 
+import { recordSchemaMarker } from "./schema-markers.js"
+
 /**
  * EPIC-0002 A1 unit 4 (architecture r2 "Migration of the owner" step 6; PRD r4
  * AC 1 "The owner's Job Preferences are created from current values"). Runs
@@ -114,4 +116,5 @@ export const up: Migration["up"] = async (db: Kysely<unknown>) => {
   }
 
   await sql`select set_config('eve.candidate_id', '', true)`.execute(db)
+  await recordSchemaMarker(db, "0017-owner-preferences")
 }

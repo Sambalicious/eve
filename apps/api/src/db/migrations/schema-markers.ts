@@ -1,0 +1,19 @@
+import { type Kysely, sql } from "kysely"
+
+/**
+ * Architecture r4 "Migration of the owner" step 8: the api and the worker
+ * start only when the marker exists AND the schema version matches. The
+ * runtime role cannot read `kysely_migration` (SEC-001 revokes it), so each
+ * EPIC-0002 migration after 0015 records its own name in `migration_marker`
+ * as its last statement, inside its own transaction. A run that stopped after
+ * 0015 or 0016 therefore lacks the later names, and boot refuses (F-CR-05).
+ *
+ * Append the name of every later migration whose schema the code needs.
+ */
+export const MULTI_CANDIDATE_MARKER = "multi_candidate"
+export const SCHEMA_MARKERS: readonly string[] = [MULTI_CANDIDATE_MARKER, "0016-row-level-security", "0017-owner-preferences", "0018-candidate-posting"]
+
+export async function recordSchemaMarker(db: Kysely<unknown>, name: string): Promise<void> {
+  if (!SCHEMA_MARKERS.includes(name)) throw new Error(`Unknown schema marker ${name}`)
+  await sql`insert into migration_marker (name) values (${name})`.execute(db)
+}

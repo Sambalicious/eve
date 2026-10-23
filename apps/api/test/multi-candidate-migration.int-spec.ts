@@ -277,9 +277,9 @@ describe("migration 0015 on the owner's live data (AC 1)", () => {
     expect(rows).toEqual([{ id_hash: "h-owner" }])
   })
 
-  it("writes the multi_candidate marker", async () => {
-    const { rows } = await sql<{ name: string }>`select name from migration_marker`.execute(db)
-    expect(rows).toEqual([{ name: "multi_candidate" }])
+  it("writes the multi_candidate marker, then each later EPIC-0002 migration's schema marker (F-CR-05)", async () => {
+    const { rows } = await sql<{ name: string }>`select name from migration_marker order by name`.execute(db)
+    expect(rows.map((row) => row.name)).toEqual(["0016-row-level-security", "0017-owner-preferences", "0018-candidate-posting", "multi_candidate"])
   })
 
   it("re-keys every per-Candidate unique as the column map says", async () => {

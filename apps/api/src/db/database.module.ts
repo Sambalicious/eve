@@ -18,7 +18,9 @@ import { TenantDatabase } from "./tenant-database.js"
 
 export { DATABASE }
 
-export const MULTI_CANDIDATE_MARKER = "multi_candidate"
+import { MULTI_CANDIDATE_MARKER, SCHEMA_MARKERS } from "./migrations/schema-markers.js"
+
+export { MULTI_CANDIDATE_MARKER }
 
 export class MissingMigrationMarkerError extends Error {
   constructor() {
@@ -27,18 +29,30 @@ export class MissingMigrationMarkerError extends Error {
   }
 }
 
+export class SchemaVersionMismatchError extends Error {
+  constructor(readonly missing: readonly string[]) {
+    super(`The database schema is not at the version this build needs: missing ${missing.join(", ")}; run the migrate step before starting the api or worker`)
+    this.name = "SchemaVersionMismatchError"
+  }
+}
+
 /**
- * Architecture r2 "Migration of the owner" step 8: the api and the worker
+ * Architecture r2/r4 "Migration of the owner" step 8: the api and the worker
  * (both import this module) refuse to start on a database without the
- * multi-candidate marker, so no Candidate code runs on a single-tenant schema.
+ * multi-candidate marker, so no Candidate code runs on a single-tenant schema,
+ * and (r4, F-CR-05) unless every later EPIC-0002 schema marker is present, so a
+ * database stopped after 0015 or 0016 never runs without RLS or `candidate_posting`.
  * Runs in onModuleInit, before any bootstrap hook reads Candidate rows.
  */
 export async function assertMigrationMarker(db: Kysely<Database>): Promise<void> {
   // Two statements: Postgres resolves every table name before it evaluates `and`.
   const table = await sql<{ present: boolean }>`select to_regclass('public.migration_marker') is not null as present`.execute(db)
   if (table.rows[0]?.present !== true) throw new MissingMigrationMarkerError()
-  const marker = await sql<{ present: boolean }>`select exists (select 1 from migration_marker where name = ${MULTI_CANDIDATE_MARKER}) as present`.execute(db)
-  if (marker.rows[0]?.present !== true) throw new MissingMigrationMarkerError()
+  const { rows } = await sql<{ name: string }>`select name from migration_marker`.execute(db)
+  const present = new Set(rows.map((row) => row.name))
+  if (!present.has(MULTI_CANDIDATE_MARKER)) throw new MissingMigrationMarkerError()
+  const missing = SCHEMA_MARKERS.filter((name) => !present.has(name))
+  if (missing.length > 0) throw new SchemaVersionMismatchError(missing)
 }
 
 /** A connection that never reached Postgres (node socket/DNS errors), not an answer from the server (SQLSTATE). */

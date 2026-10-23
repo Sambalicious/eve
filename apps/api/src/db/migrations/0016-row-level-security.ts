@@ -1,6 +1,8 @@
 import { type Kysely, sql } from "kysely"
 import type { Migration } from "kysely/migration"
 
+import { recordSchemaMarker } from "./schema-markers.js"
+
 import { CANDIDATE_TABLES } from "./0015-multi-candidate.js"
 
 /**
@@ -77,4 +79,5 @@ export const up: Migration["up"] = async (db: Kysely<unknown>) => {
     await sql`alter table ${t} force row level security`.execute(db)
     await sql`create policy ${sql.id(`${table}_installation`)} on ${t} for all using (${INSTALLATION_SCOPE}) with check (${INSTALLATION_SCOPE})`.execute(db)
   }
+  await recordSchemaMarker(db, "0016-row-level-security")
 }

@@ -1,6 +1,8 @@
 import { type Kysely, sql } from "kysely"
 import type { Migration } from "kysely/migration"
 
+import { recordSchemaMarker } from "./schema-markers.js"
+
 /**
  * EPIC-0002 A1 item 6 (architecture r2 "Shared posting split"; r4 step 5).
  * Numbered 0018: 0017 is the owner's Job Preferences.
@@ -80,4 +82,5 @@ export const up: Migration["up"] = async (db: Kysely<unknown>) => {
   await run(sql`alter table candidate_posting force row level security`)
   await run(sql`create policy candidate_posting_candidate on candidate_posting for all
     using (candidate_id = ${CURRENT_CANDIDATE}) with check (candidate_id = ${CURRENT_CANDIDATE})`)
+  await recordSchemaMarker(db, "0018-candidate-posting")
 }
