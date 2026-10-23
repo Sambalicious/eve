@@ -10,6 +10,7 @@ import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, isLockTimeout, transactionTimeouts } from "../db/transaction-timeouts.js"
 import { type PageFilter, countMatching, ranksOf, readPage } from "./job-postings-query.js"
 import type { StructuredFields } from "./rules/eligibility.js"
+import { type PreFilterResult, type SharedPostingFacts, type StartingState, startingState } from "./pre-filters.js"
 import { foldForKeywords } from "./rules/rule-result.js"
 
 export type NewPosting = Readonly<{
@@ -26,13 +27,13 @@ export type NewPosting = Readonly<{
   company: string | null
   postingText: string
   structured: StructuredFields
-  status: JobPostingStatus
-  skipReason: string | null
-  skipDetail: string | null
   discoveredAt: Date
 }>
 
 export type StoredPosting = Readonly<{ id: string; created: boolean }>
+
+/** `storeOnce`'s result: `evaluate` is true when this Candidate's new row waits for evaluation ("checking"). */
+export type StoredForCandidate = StoredPosting & Readonly<{ state: StartingState; evaluate: boolean }>
 
 /** What the evaluation found from the posting alone; the verdict is decided under the criteria lock. */
 export type EvaluationRecord = Readonly<{
@@ -125,26 +126,31 @@ export class DiscoveryRepository {
   constructor(private readonly tenant: TenantDatabase) {}
 
   /**
-   * Stores a posting once per (application URL, requisition ID) (AC 3.2). A
-   * concurrent insert of the same key loses on the unique index and uses the
-   * winner, so discovery and a pasted link at the same moment store one row.
-   * Then the scope's Candidate gets their `candidate_posting` row, also once:
+   * Stores a posting once per (application URL, requisition ID) (AC 3.2), then
+   * gives the scope's Candidate their `candidate_posting` row, also once:
    * `created` is true only when this call created that Candidate's row, so a
    * posting another Candidate already holds is new to this one (item 6).
-   * The pre-filter skip is also kept on the posting (`prefilter_skip`, r4).
+   *
+   * The pre-filter is a shared fact (architecture r4 "Shared pre-filter",
+   * AC 5.17): `runPreFilter` is called only when this call inserts the shared
+   * row, and its skip is kept on `job_posting.prefilter_skip`. A Candidate who
+   * first sees a stored posting gets that stored skip copied, with no pre-filter
+   * and no AI call. A concurrent insert of the same key loses on the unique
+   * index and uses the winner's stored facts, so both Candidates agree.
    */
-  async storeOnce(posting: NewPosting): Promise<StoredPosting> {
+  async storeOnce(posting: NewPosting, runPreFilter: () => PreFilterResult): Promise<StoredForCandidate> {
     return this.tenant.run(async (tx, candidateId) => {
-      const jobPostingId = await insertPostingOnce(tx, posting)
+      const shared = await insertPostingOnce(tx, posting, runPreFilter)
+      const state = startingState(shared.facts)
       const held = await tx
         .insertInto("candidate_posting")
         .values({
           candidate_id: candidateId,
-          job_posting_id: jobPostingId,
+          job_posting_id: shared.id,
           origin: posting.origin,
-          status: posting.status,
-          skip_reason: posting.skipReason,
-          skip_detail: posting.skipDetail,
+          status: state.status,
+          skip_reason: state.skipReason,
+          skip_detail: state.skipDetail,
           evaluation_failure: null,
           discovered_at: posting.discoveredAt,
           evaluated_at: null,
@@ -152,7 +158,7 @@ export class DiscoveryRepository {
         .onConflict((oc) => oc.columns(["candidate_id", "job_posting_id"]).doNothing())
         .returning("job_posting_id")
         .executeTakeFirst()
-      return { id: jobPostingId, created: held !== undefined }
+      return { id: shared.id, created: held !== undefined, state, evaluate: state.status === "checking" }
     })
   }
 
@@ -498,8 +504,19 @@ export class DiscoveryRepository {
   }
 }
 
-/** Inserts the shared posting once per requisition key; returns the stored id, this insert's or the winner's. */
-async function insertPostingOnce(tx: CandidateTx, posting: NewPosting): Promise<string> {
+type SharedPosting = Readonly<{ id: string; facts: SharedPostingFacts }>
+
+/**
+ * The shared posting for this requisition key: the stored row's facts when it
+ * exists (no pre-filter), else a new row whose `prefilter_skip` comes from one
+ * `runPreFilter` call. A lost race reads the winner's facts; the loser's
+ * pre-filter result is discarded, so the stored fact stays the only one.
+ */
+async function insertPostingOnce(tx: CandidateTx, posting: NewPosting, runPreFilter: () => PreFilterResult): Promise<SharedPosting> {
+  const stored = await findSharedFacts(tx, posting.applicationUrl, posting.requisitionId)
+  if (stored) return stored
+  const filter = runPreFilter()
+  const prefilterSkip = filter.pass ? null : filter.reason
   const inserted = await tx
     .insertInto("job_posting")
     .values({
@@ -521,15 +538,25 @@ async function insertPostingOnce(tx: CandidateTx, posting: NewPosting): Promise<
       structured: JSON.stringify(posting.structured),
       role_family: null,
       discovered_at: posting.discoveredAt,
-      prefilter_skip: posting.skipReason === "not_software_role" ? "not_software_role" : null,
+      prefilter_skip: prefilterSkip,
     })
     .onConflict((oc) => oc.columns(["application_url", "requisition_id"]).doNothing())
     .returning("id")
     .executeTakeFirst()
-  if (inserted) return inserted.id
-  const existing = await findPostingIdByKey(tx, posting.applicationUrl, posting.requisitionId)
-  if (!existing) throw new Error("Job Posting vanished after a conflicting insert")
-  return existing.id
+  if (inserted) return { id: inserted.id, facts: { prefilterSkip, applyMode: posting.applyMode, applicationSystem: posting.applicationSystem } }
+  const winner = await findSharedFacts(tx, posting.applicationUrl, posting.requisitionId)
+  if (!winner) throw new Error("Job Posting vanished after a conflicting insert")
+  return winner
+}
+
+async function findSharedFacts(tx: CandidateTx, applicationUrl: string, requisitionId: string): Promise<SharedPosting | undefined> {
+  const row = await tx
+    .selectFrom("job_posting")
+    .select(["id", "prefilter_skip", "apply_mode", "application_system"])
+    .where("application_url", "=", applicationUrl)
+    .where("requisition_id", "=", requisitionId)
+    .executeTakeFirst()
+  return row && { id: row.id, facts: { prefilterSkip: row.prefilter_skip, applyMode: row.apply_mode, applicationSystem: row.application_system } }
 }
 
 function findPostingIdByKey(tx: CandidateTx, applicationUrl: string, requisitionId: string) {

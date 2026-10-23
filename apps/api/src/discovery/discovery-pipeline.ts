@@ -167,33 +167,37 @@ export class DiscoveryPipeline {
     }
   }
 
+  /**
+   * Stores the posting for the scope's Candidate. The pre-filter is handed to
+   * the repository unrun: it runs only if this call stores the shared posting
+   * first; otherwise the stored skip is copied (AC 5.17, architecture r4).
+   * Manual Applications (other systems, and boards whose terms require it) are
+   * skipped before any AI cost.
+   */
   private async store(posting: DiscoveredPosting, origin: Origin): Promise<{ result: StoredPosting; evaluate: boolean }> {
     const applyMode = applyModeFor(posting.applicationUrl, posting.manualOnly)
     // SEC-410: title and company are stored as one clean, bounded line.
     const title = cleanPostingName(posting.title)
-    const filter = preFilter({ title })
-    // Manual Applications (other systems, and boards whose terms require it) are skipped before any AI cost.
-    const unsupported = applyMode === "manual"
-    const result = await this.repository.storeOnce({
-      applicationUrl: posting.applicationUrl,
-      requisitionId: posting.requisitionId,
-      applyUrl: posting.applyUrl,
-      applicationSystem: applicationSystemName(posting.applicationUrl),
-      applyMode,
-      origin: origin.origin,
-      employerBoardId: origin.employerBoardId,
-      remoteBoardKey: origin.remoteBoardKey,
-      attribution: posting.attribution,
-      title,
-      company: cleanPostingName(posting.company),
-      postingText: posting.text,
-      structured: posting.structured,
-      status: filter.pass ? (unsupported ? "skipped" : "checking") : "skipped",
-      skipReason: filter.pass ? (unsupported ? "unsupported_application_system" : null) : filter.reason,
-      skipDetail: filter.pass && unsupported ? applicationSystemName(posting.applicationUrl) : null,
-      discoveredAt: this.clock.now(),
-    })
-    return { result, evaluate: filter.pass && !unsupported }
+    const stored = await this.repository.storeOnce(
+      {
+        applicationUrl: posting.applicationUrl,
+        requisitionId: posting.requisitionId,
+        applyUrl: posting.applyUrl,
+        applicationSystem: applicationSystemName(posting.applicationUrl),
+        applyMode,
+        origin: origin.origin,
+        employerBoardId: origin.employerBoardId,
+        remoteBoardKey: origin.remoteBoardKey,
+        attribution: posting.attribution,
+        title,
+        company: cleanPostingName(posting.company),
+        postingText: posting.text,
+        structured: posting.structured,
+        discoveredAt: this.clock.now(),
+      },
+      () => preFilter({ title })
+    )
+    return { result: { id: stored.id, created: stored.created }, evaluate: stored.evaluate }
   }
 }
 

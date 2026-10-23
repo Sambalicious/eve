@@ -950,11 +950,8 @@ describe("reclassification of stored postings (8M) and new postings (8R)", () =>
       company: "Globex",
       postingText: "",
       structured: EMPTY_STRUCTURED,
-      status: "checking",
-      skipReason: null,
-      skipDetail: null,
       discoveredAt: new Date(),
-    }))
+    }, () => ({ pass: true })))
     const row = await database.db.selectFrom("job_posting").select("title_folded").where("id", "=", stored.id).executeTakeFirstOrThrow()
     expect(row.title_folded).toBe("developpeur frontend")
   })
