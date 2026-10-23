@@ -6,6 +6,7 @@ import { AuthGuard } from "./auth.guard.js"
 import { CandidateIdentityRepository } from "./candidate-identity.repository.js"
 import { CandidateScopeInterceptor } from "./candidate-scope.interceptor.js"
 import { ConvertedFeatureGuard } from "./converted-feature.guard.js"
+import { OperatorOnlyGuard } from "./operator-only.guard.js"
 import { GoogleOidcClient } from "./google-oidc.client.js"
 import { SessionController } from "./session.controller.js"
 import { SessionRepository } from "./session.repository.js"
@@ -25,6 +26,7 @@ import { MeController } from "../me/me.controller.js"
     SignInService,
     // Registration order is run order: the session first, then the conversion check.
     { provide: APP_GUARD, useClass: AuthGuard },
+    { provide: APP_GUARD, useClass: OperatorOnlyGuard },
     { provide: APP_GUARD, useClass: ConvertedFeatureGuard },
     { provide: APP_INTERCEPTOR, useClass: CandidateScopeInterceptor },
   ],

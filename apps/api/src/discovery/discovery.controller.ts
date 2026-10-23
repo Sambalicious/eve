@@ -18,6 +18,7 @@ import { z } from "zod"
 import { ApiException } from "../http/api-exception.js"
 import { parseRequest } from "../http/parse-body.js"
 import { DiscoveryService } from "./discovery.service.js"
+import { OperatorOnly } from "../auth/operator-only.guard.js"
 
 /** Every route is guarded by the global session and CSRF guard (Candidate only). */
 @Controller("v1/job-sources")
@@ -30,6 +31,7 @@ export class JobSourcesController {
     return this.service.jobSources()
   }
 
+  @OperatorOnly()
   @Post("employer-list/approve")
   @HttpCode(200)
   @Header("cache-control", "no-store")
@@ -37,12 +39,14 @@ export class JobSourcesController {
     return this.service.approveEmployerList()
   }
 
+  @OperatorOnly()
   @Put("remote-boards/:key/verification")
   @Header("cache-control", "no-store")
   verify(@Param("key") key: string, @Body() body: unknown): Promise<JobSourcesResponse> {
     return this.service.verifyRemoteBoard(boardKey(key), parseRequest(verifyJobSourceRequestSchema, body))
   }
 
+  @OperatorOnly()
   @Put("remote-boards/:key/enabled")
   @Header("cache-control", "no-store")
   setEnabled(@Param("key") key: string, @Body() body: unknown): Promise<JobSourcesResponse> {
@@ -87,6 +91,8 @@ export class EligibilitySettingsController {
     return this.service.eligibilitySettings()
   }
 
+  /** EPIC-0002 A2: a shared singleton until slice B moves it into Job Preferences; the Operator's only. */
+  @OperatorOnly()
   @Put()
   @Header("cache-control", "no-store")
   update(@Body() body: unknown): Promise<EligibilitySettings> {
