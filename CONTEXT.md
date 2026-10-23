@@ -205,7 +205,8 @@ _Avoid_: Orphan email
 ### Data and cost
 
 - An AI provider receives career data only after the Candidate approves that provider and its retention and training terms.
-- Detailed Application records, documents, answers, and Outcomes are kept until the Candidate deletes them, per Application or in bulk. Minimal requisition records are kept for duplicate prevention until the Candidate clears them. Automatic deletion after 12 months is post-MVP.
+- Detailed Application records, documents, answers, and Outcomes are kept until the Candidate deletes them, per Application or in bulk. Minimal requisition records are kept for duplicate prevention until the Candidate clears them.
+- Automatic expiry deletes the same detailed records 12 months after creation, on the WAT anniversary of the Application's creation date (29 February expires on 28 February). The daily worker job `retention.daily` runs at 03:00 WAT and catches up on missed days. It skips Applications waiting for a Candidate decision (uncertain, blocked, queued, or a sample awaiting review), deletes nothing while globally paused, and deletes nothing for 30 days after its first run. The minimal requisition record stays, marked as deleted by expiry. There is no Candidate setting to turn it off; the operator switch `RETENTION_JOB_DISABLED=1` stops it, and it ships set to 1 until backups are in place.
 - Sensitive questions (demographic, disability, veteran status) use only Approved Answers, never inferred values.
 - Operating cost ceiling: USD 50 per month for hosting, AI, browser, discovery, and email. Paid automation pauses before the ceiling is crossed.
 - Runs while the Candidate's computer is off, on a Hetzner VPS under Docker Compose. Prices are confirmed before sign-up.

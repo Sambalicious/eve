@@ -11,7 +11,7 @@ import type { RequisitionRecord } from "../model/requisition-record"
 
 export async function fetchRequisitionRecords(): Promise<RequisitionRecord[]> {
   const response = await apiRequest(MINIMAL_RECORDS_PATH)
-  return minimalRecordsResponseSchema.parse(await response.json()).records.map((r) => ({ ...r }))
+  return minimalRecordsResponseSchema.parse(await response.json()).records.map((r) => ({ ...r, deletedBy: r.deletedBy }))
 }
 
 /** The server's `applicationIds` limit (`deleteDetailsRequestSchema` `.max(100)`). */

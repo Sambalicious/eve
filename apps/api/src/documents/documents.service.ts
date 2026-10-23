@@ -4,6 +4,7 @@ import { resolve } from "node:path"
 
 import { Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common"
 import type {
+  ApplicationsRetentionFilter,
   ApplicationDetail,
   ApplicationSummary,
   ApplicationsResponse,
@@ -15,12 +16,15 @@ import type {
   TailoredDocument,
 } from "@eve/contracts"
 import { documentDownloadPath } from "@eve/contracts"
-import type { Selectable } from "kysely"
+import type { Kysely, Selectable } from "kysely"
 
 import { ModelGateway } from "../ai/model-gateway.js"
 import { APP_CONFIG } from "../config/config.module.js"
 import type { AppConfig } from "../config/env.js"
-import type { ApplicationTable, StoredSection, TailoredDocumentTable } from "../db/schema.js"
+import { DATABASE } from "../db/database.module.js"
+import type { ApplicationTable, Database, StoredSection, TailoredDocumentTable } from "../db/schema.js"
+import { type LocalDate, watDate } from "../records/expiry-date.js"
+import { expiresOn, matchesRetentionFilter, readGraceEnd } from "../records/retention-view.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { validateDocument } from "./document-claims.js"
@@ -51,6 +55,7 @@ export class DocumentsService implements OnApplicationBootstrap {
   constructor(
     private readonly repository: DocumentsRepository,
     private readonly gateway: ModelGateway,
+    @Inject(DATABASE) private readonly db: Kysely<Database>,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(CLOCK) private readonly clock: Clock
   ) {}
@@ -80,11 +85,23 @@ export class DocumentsService implements OnApplicationBootstrap {
     if (result.outcome === "not_eligible") throw new ApiException("application_not_eligible")
     const row = await this.repository.findApplication(result.id)
     if (!row) throw new ApiException("internal_error")
-    return { created: result.created, application: summaryOf(row) }
+    return { created: result.created, application: summaryOf(row, await this.graceEnd()) }
   }
 
-  async list(): Promise<ApplicationsResponse> {
-    return { applications: (await this.repository.listApplications()).map(summaryOf) }
+  /**
+   * E5.7: `retention` narrows the list to exactly the Applications counted in
+   * `GET /v1/retention` (`due`: dueNext30Days, `waiting`: waitingForDecision),
+   * earliest expiry first. Without it the list is unchanged (newest first, 500).
+   */
+  async list(retention: ApplicationsRetentionFilter | null = null): Promise<ApplicationsResponse> {
+    const graceEnd = await this.graceEnd()
+    if (retention === null) return { applications: (await this.repository.listApplications()).map((row) => summaryOf(row, graceEnd)) }
+    const today = watDate(this.clock.now())
+    const rows = (await this.repository.listLiveApplications())
+      .filter((row) => matchesRetentionFilter(row, retention, today, graceEnd))
+      .map((row) => ({ row, expiry: expiresOn(row, graceEnd)! }))
+      .sort((a, b) => (a.expiry < b.expiry ? -1 : a.expiry > b.expiry ? 1 : a.row.created_at.getTime() - b.row.created_at.getTime() || (a.row.id < b.row.id ? -1 : 1)))
+    return { applications: rows.slice(0, 500).map(({ row }) => summaryOf(row, graceEnd)) }
   }
 
   async detail(id: string): Promise<ApplicationDetail> {
@@ -92,7 +109,7 @@ export class DocumentsService implements OnApplicationBootstrap {
     if (!row) throw new ApiException("not_found")
     const documents = await this.repository.listDocuments([id])
     const contact = await this.contactHeader()
-    return { ...summaryOf(row), documents: sortKinds(documents).map((document) => documentView(document, contact)) }
+    return { ...summaryOf(row, await this.graceEnd()), documents: sortKinds(documents).map((document) => documentView(document, contact)) }
   }
 
   async documentsList(): Promise<DocumentsListResponse> {
@@ -134,7 +151,7 @@ export class DocumentsService implements OnApplicationBootstrap {
     const contact = await this.repository.readContact()
     if (contact.full_name.trim() === "") throw new ApiException("contact_details_missing")
     if (!(await this.repository.startGenerating(id, this.clock.now()))) {
-      return summaryOf(row)
+      return summaryOf(row, await this.graceEnd())
     }
     const task = this.generate(id)
       .catch((error: unknown) => {
@@ -144,7 +161,7 @@ export class DocumentsService implements OnApplicationBootstrap {
       .finally(() => this.inFlight.delete(task))
     this.inFlight.add(task)
     const started = await this.repository.findApplication(id)
-    return summaryOf(started ?? row)
+    return summaryOf(started ?? row, await this.graceEnd())
   }
 
   /** Waits for generations started by this process. Used by tests. */
@@ -284,6 +301,10 @@ export class DocumentsService implements OnApplicationBootstrap {
     return this.contact()
   }
 
+  private graceEnd(): Promise<LocalDate> {
+    return readGraceEnd(this.db, this.clock.now())
+  }
+
   private async contactHeader(): Promise<ContactHeader> {
     const row = await this.repository.readContact()
     return { name: row.full_name, lines: row.lines }
@@ -296,7 +317,8 @@ function factsOf(section: StoredSection): Array<[string, string]> {
   return section.facts.map((fact) => [fact.id, heading === "" ? fact.text : `${fact.text}. ${heading}`])
 }
 
-export function summaryOf(row: Selectable<ApplicationTable>): ApplicationSummary {
+/** `graceEnd`: the launch grace end from `readGraceEnd` (E4.6), so `expiresOn` matches the job's date. */
+export function summaryOf(row: Selectable<ApplicationTable>, graceEnd: LocalDate): ApplicationSummary {
   return {
     id: row.id,
     jobPostingId: row.job_posting_id,
@@ -313,6 +335,7 @@ export function summaryOf(row: Selectable<ApplicationTable>): ApplicationSummary
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
     detailsDeletedAt: row.details_deleted_at?.toISOString() ?? null,
+    expiresOn: expiresOn(row, graceEnd),
   }
 }
 

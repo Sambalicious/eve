@@ -224,7 +224,27 @@ export type DailySummaryInput = Readonly<{
   spend: Readonly<{ spentMicros: number; ceilingMicros: number }> | null
   /** EPIC-0005: the "Stack posts" section, after "Skipped" and before "Spend". Absent leaves it out. */
   stackPosts?: StackPostsSection
+  /** Automatic expiry (E5.4, D-E7): Applications that day's run deleted. 0 or absent leaves the section out. */
+  retentionDeleted?: number
 }>
+
+/** Copy deck C-RET-20, C-RET-20h, C-RET-21. Names no company, role or requisition. */
+const RETENTION_COPY = {
+  heading: "Retention",
+  line: (n: number) =>
+    n === 1
+      ? "Detailed records of 1 Application were deleted automatically today, after 12 months. Its minimal record stays."
+      : `Detailed records of ${n.toLocaleString("en-US")} Applications were deleted automatically today, after 12 months. Their minimal records stay.`,
+  link: "See minimal records",
+} as const
+
+function retentionBlocks(deleted: number, base: string): Block[] {
+  return [
+    { kind: "heading", text: RETENTION_COPY.heading },
+    { kind: "p", text: RETENTION_COPY.line(deleted) },
+    { kind: "link", label: RETENTION_COPY.link, href: `${base}/privacy#records`, style: "colon" },
+  ]
+}
 
 /** EPIC-0005 AC 8: no snippets (D-E5-4); failing feeds by name and mask, never the URL (AC 7.4). */
 export type StackPostsSection = Readonly<{
@@ -336,6 +356,7 @@ export function renderDailySummary(input: DailySummaryInput, base: string): Rend
     ),
     ...(input.stackPosts ? stackPostsBlocks(input.stackPosts, base) : []),
     ...(input.spend ? section("Spend", [`USD ${formatUsd(input.spend.spentMicros)} of USD ${formatUsd(input.spend.ceilingMicros)} this month.`], "") : []),
+    ...((input.retentionDeleted ?? 0) > 0 ? retentionBlocks(input.retentionDeleted!, base) : []),
     ...(status ? [{ kind: "p", text: status } as const] : []),
     dashboardLink,
   ]

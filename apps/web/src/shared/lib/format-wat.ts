@@ -34,3 +34,10 @@ export function formatWatDateTime(value: string): string {
 function toDate(value: string): Date {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T12:00:00+01:00`) : new Date(value)
 }
+
+const watDayFormat = new Intl.DateTimeFormat("en-CA", { timeZone: WAT_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" })
+
+/** Today's WAT calendar date as `YYYY-MM-DD`, to compare with the API's WAT dates (`expiresOn`). */
+export function watToday(now: Date = new Date()): string {
+  return watDayFormat.format(now)
+}

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, type ReactNode } from "react"
-import { FileQuestion, TriangleAlert } from "lucide-react"
+import { FileQuestion, Hand, LoaderCircle, TriangleAlert } from "lucide-react"
 import { Link, useLocation, useParams } from "react-router-dom"
 
 import { AppShell } from "@/components/app-shell"
@@ -23,6 +23,7 @@ import {
   SubmissionStatusBadge,
   type ApplicationDetail,
   type DocumentKind,
+  type Submission,
 } from "@/entities/application"
 import {
   employmentTypeLabel,
@@ -32,13 +33,14 @@ import {
   UnverifiedLabels,
 } from "@/entities/job-posting"
 import { finalStatusLabel, recordCopy, requisitionRecordsQueryOptions } from "@/entities/requisition-record"
+import { expiryNote, fillCopy, retentionCopy } from "@/entities/retention"
 import { ClearRecordButton } from "@/features/clear-requisition-record"
 import { DeleteRecordsMenu } from "@/features/delete-detailed-records"
 import { GenerateDocumentsButton } from "@/features/generate-documents"
 import { OutcomesList } from "@/features/record-outcome"
 import { FormAnswersPanel } from "@/features/review-sample"
 import { hasErrorCode } from "@/shared/api"
-import { formatWatDate, formatWatDateTime } from "@/shared/lib/format-wat"
+import { formatWatDate, formatWatDateTime, watToday } from "@/shared/lib/format-wat"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { Alert, AlertDescription, AlertTitle } from "@/shared/ui/alert"
 import {
@@ -189,6 +191,7 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
               <dd>{employmentTypeLabel[posting.data.employmentType]}</dd>
             </div>
           )}
+          {app.expiresOn && <ExpiryItem expiresOn={app.expiresOn} app={app} submission={submission} />}
         </dl>
         {posting.data && posting.data.unverifiedLabels.length > 0 && (
           <UnverifiedLabels labels={posting.data.unverifiedLabels} />
@@ -258,6 +261,42 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
   )
 }
 
+/**
+ * "Detailed records expire" (C-RET-13, C-RET-14), the header `dl`'s last item
+ * while the details exist (B2). Past the date it adds "Kept until you decide."
+ * (C-RET-15, warning + Hand) while a decision holds it, or "Deleted once the
+ * current step finishes." (C-RET-15b, LoaderCircle) while it generates or
+ * submits; with a suffix the value spans 2 columns.
+ */
+function ExpiryItem({ expiresOn, app, submission }: { expiresOn: string; app: ApplicationDetail; submission: Submission | undefined }) {
+  const state = submission?.state
+  const note = expiryNote({
+    expiresOn,
+    today: watToday(),
+    waiting: state === "uncertain" || state === "blocked" || state === "queued" || submission?.sample?.state === "awaiting_review",
+    inFlight: app.state === "generating" || state === "submit_claimed" || state === "submitting",
+  })
+  const date = <time dateTime={expiresOn}>{fillCopy(retentionCopy["application.expiry.value"], { date: formatWatDate(expiresOn) })}</time>
+  return (
+    <div className={note ? "col-span-2 flex min-w-0 flex-col gap-0.5" : "flex min-w-0 flex-col gap-0.5"}>
+      <dt className="text-xs text-muted-foreground">{retentionCopy["application.expiry.label"]}</dt>
+      {note === "waiting" ? (
+        <dd className="flex items-start gap-1.5 text-warning-text">
+          <Hand aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span className="text-pretty">{date}. {retentionCopy["application.expiry.waiting"]}</span>
+        </dd>
+      ) : note === "inFlight" ? (
+        <dd className="flex items-start gap-1.5">
+          <LoaderCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground motion-safe:animate-spin" />
+          <span className="text-pretty">{date}. {retentionCopy["application.expiry.inFlight"]}</span>
+        </dd>
+      ) : (
+        <dd className="tabular-nums">{date}</dd>
+      )}
+    </div>
+  )
+}
+
 /** C-DOC-20 to C-DOC-29 (C-DOC-27 for an unknown reason), with the action each one names. */
 function FailureAlert({ app }: { app: ApplicationDetail }) {
   const copy = failureCopy(app.failure)
@@ -313,6 +352,8 @@ const ANSWERS_TITLE = "Answers used"
 /**
  * Minimal record view (F10 retention, AC 10.4): company, employer application
  * URL, requisition ID, date and final status, C-DATA-3 and "Clear record".
+ * Deleted by automatic expiry (the minimal record's `deletedBy`), the header
+ * line is C-RET-19 instead of C-DATA-3 (B5). No expiry date is shown.
  * Opened from an email link (any section hash), it also says C-DATA-6.
  */
 function MinimalRecordView({ app, deletedAt }: { app: ApplicationDetail; deletedAt: string }) {
@@ -330,7 +371,9 @@ function MinimalRecordView({ app, deletedAt }: { app: ApplicationDetail; deleted
           {company}
         </h1>
         {hash && <p className="text-sm text-pretty">{recordCopy.emailLinkDeleted(date)}</p>}
-        <p className="text-sm text-pretty text-muted-foreground">{recordCopy.deletedOn(date)}</p>
+        <p className="text-sm text-pretty text-muted-foreground">
+          {record?.deletedBy === "expiry" ? fillCopy(retentionCopy["application.minimal.deletedAutomatically"], { date }) : recordCopy.deletedOn(date)}
+        </p>
       </header>
       <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
         <MinimalField label={recordCopy.columns.company}>{company}</MinimalField>

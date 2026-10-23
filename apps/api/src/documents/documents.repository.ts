@@ -94,6 +94,11 @@ export class DocumentsRepository {
     return this.db.selectFrom("application").selectAll().orderBy("created_at", "desc").orderBy("id").limit(500).execute()
   }
 
+  /** E5.7: every Application whose details exist (application_live_created_idx); the retention filter narrows it in code with the job's date rule. */
+  listLiveApplications() {
+    return this.db.selectFrom("application").selectAll().where("details_deleted_at", "is", null).orderBy("created_at").orderBy("id").execute()
+  }
+
   listDocuments(applicationIds: readonly string[]) {
     if (applicationIds.length === 0) return Promise.resolve([])
     return this.db.selectFrom("tailored_document").selectAll().where("application_id", "in", applicationIds).execute()

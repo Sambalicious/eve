@@ -19,6 +19,7 @@ import { type Selectable, sql } from "kysely"
 import type { ApplicationTable, ExistingApplicationTable } from "../db/schema.js"
 import { normaliseApplicationUrl } from "../discovery/application-url.js"
 import { summaryOf } from "../documents/documents.service.js"
+import { readGraceEnd } from "../records/retention-view.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { SubmissionRepository } from "./submission.repository.js"
@@ -102,7 +103,8 @@ export class SubmissionStateService {
       .orderBy("id")
       .limit(500)
       .execute()
-    return { rows: rows.map((row) => ({ application: summaryOf(row), submission: submissionOf(row) })) }
+    const graceEnd = await readGraceEnd(this.db, this.clock.now())
+    return { rows: rows.map((row) => ({ application: summaryOf(row, graceEnd), submission: submissionOf(row) })) }
   }
 
   async submission(id: string): Promise<Submission> {

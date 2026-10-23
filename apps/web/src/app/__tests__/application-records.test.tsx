@@ -259,7 +259,7 @@ describe("Pagination and the 100-ID limit on /applications (CR7-01, F9 step 1: 2
 })
 
 describe("Data and privacy: retention and minimal records (F10 retention step 3)", () => {
-  it("shows C-DATA-1, C-DATA-2 and the minimal records table with Clear", async () => {
+  it("shows C-RET-1 (C-DATA-1 is retired by slice 9), C-DATA-2 and the minimal records table with Clear", async () => {
     const record: MinimalRecord = {
       applicationId: APP,
       company: "Acme Payments",
@@ -270,7 +270,7 @@ describe("Data and privacy: retention and minimal records (F10 retention step 3)
       finalStatus: "rejection",
     }
     const { user, controlsApi } = open("/privacy#records", [], { records: [record] })
-    expect(await screen.findByText("Application records, documents, answers and Outcomes stay until you delete them. Nothing is deleted automatically.")).toBeVisible()
+    expect(await screen.findByText(/^Detailed records are deleted automatically 12 months after creation/)).toBeVisible()
     const section = await screen.findByRole("region", { name: "Minimal requisition records" })
     expect(section).toHaveTextContent("After detailed records are deleted, a minimal record (company, URL, requisition ID, date, final status) stays")
     const row = (await within(section).findAllByText("R-1042"))[0].closest("tr, li") as HTMLElement

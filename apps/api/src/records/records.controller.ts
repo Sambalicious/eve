@@ -4,6 +4,7 @@ import {
   type MinimalRecordsResponse,
   type Outcome,
   type OutcomesResponse,
+  type RetentionResponse,
   deleteDetailsRequestSchema,
   outcomeRequestSchema,
 } from "@eve/contracts"
@@ -12,11 +13,22 @@ import { z } from "zod"
 import { ApiException } from "../http/api-exception.js"
 import { parseRequest } from "../http/parse-body.js"
 import { RecordsService } from "./records.service.js"
+import { RetentionService } from "./retention.service.js"
 
 /** Every route is guarded by the global session and CSRF guard: only the signed-in Candidate. */
 @Controller("v1")
 export class RecordsController {
-  constructor(private readonly service: RecordsService) {}
+  constructor(
+    private readonly service: RecordsService,
+    private readonly retention: RetentionService
+  ) {}
+
+  /** E5.6: counts and dates for the Retention section on /privacy. Read-only; nothing here starts or stops the job (D-E8). */
+  @Get("retention")
+  @Header("cache-control", "no-store")
+  retentionFacts(): Promise<RetentionResponse> {
+    return this.retention.read()
+  }
 
   @Get("applications/:id/outcomes")
   @Header("cache-control", "no-store")
