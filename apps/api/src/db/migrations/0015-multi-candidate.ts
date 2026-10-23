@@ -25,7 +25,7 @@ import type { Migration } from "kysely/migration"
 export type MultiCandidateContext = Readonly<{ operatorGoogleSub: string | undefined }>
 
 /**
- * Candidate-data tables (architecture r2 table classification, plus `outcome`: OPEN[architect]).
+ * Candidate-data tables (architecture r2 table classification, plus `outcome`, C25 resolved in r3).
  * `job_criteria` (EPIC-0004, 0012) is the Candidate's minimum core Match and
  * lists: Candidate data (EPIC-0004 architecture "the Candidate's criteria are
  * Candidate data"; EPIC-0002 r2 "job_preferences" is Candidate data), until
@@ -242,6 +242,10 @@ async function rekey(db: Kysely<unknown>): Promise<void> {
   await run(sql`create index stack_post_source_feed_idx on stack_post (candidate_id, source_feed_id)`)
   await run(sql`drop index stack_post_run_started_idx`)
   await run(sql`create index stack_post_run_started_idx on stack_post_run (candidate_id, started_at)`)
+
+  // r3 `outcome` (C25): an Application's Outcomes are listed per Candidate.
+  await run(sql`drop index outcome_application_idx`)
+  await run(sql`create index outcome_application_idx on outcome (candidate_id, application_id, created_at)`)
 
   await run(sql`drop index notification_outbox_due`)
   await run(sql`drop index notification_outbox_last_failed`)

@@ -292,6 +292,8 @@ describe("migration 0015 on the owner's live data (AC 1)", () => {
     expect(def("career_profile_one_approved_idx")).toMatch(/\(candidate_id\) WHERE/)
     expect(def("resume_upload_one_drafting_idx")).toMatch(/\(candidate_id\) WHERE/)
     expect(def("notification_outbox_due")).toMatch(/\(candidate_id, created_at\)/)
+    // architecture r4 column map, `outcome` row (F-CR-03): the list index leads with the Candidate.
+    expect(def("outcome_application_idx")).toMatch(/\(candidate_id, application_id, created_at\)/)
   })
 })
 
