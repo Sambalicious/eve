@@ -108,6 +108,24 @@ export class TenantDatabase {
     return results
   }
 
+  /**
+   * Runs `work` while this process holds the session advisory lock `key`, or
+   * returns "locked" at once when another holder has it. The lock is on its own
+   * pooled connection and carries no scope, so `work` opens its own scoped
+   * transactions. Used by system sweeps that must run one at a time (E4.4).
+   */
+  async tryWithSessionLock<T>(key: number, work: () => Promise<T>): Promise<T | "locked"> {
+    return this.db.connection().execute(async (connection) => {
+      const lock = await sql<{ locked: boolean }>`select pg_try_advisory_lock(${key}) as locked`.execute(connection)
+      if (!lock.rows[0]?.locked) return "locked" as const
+      try {
+        return await work()
+      } finally {
+        await sql`select pg_advisory_unlock(${key})`.execute(connection)
+      }
+    })
+  }
+
   /** The Operator's ID, from the identity table (Operator-only worker jobs, A1). */
   async operatorId(): Promise<string> {
     const row = await this.db.selectFrom("candidate").select("id").where("role", "=", "operator").executeTakeFirst()

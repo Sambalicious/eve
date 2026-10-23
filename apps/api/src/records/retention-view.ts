@@ -1,7 +1,7 @@
 import type { ApplicationsRetentionFilter } from "@eve/contracts"
-import { type Kysely, sql } from "kysely"
+import { sql } from "kysely"
 
-import type { Database } from "../db/schema.js"
+import type { CandidateTx } from "../db/tenant-database.js"
 import { PENDING_DECISION, PENDING_SAMPLE, isBusy } from "./details-deletion.js"
 import { addDays, effectiveExpiry, graceEndFrom, watDate, type LocalDate } from "./expiry-date.js"
 
@@ -22,9 +22,10 @@ export function isWaiting(row: Pick<RetentionRow, "state" | "submission_state" |
  * The grace end the job will use (E4.6): 30 days after the earliest run's WAT
  * date. Before the first run it is 30 days after today, the earliest the first
  * run could make it, so the page never shows a date earlier than the job's.
+ * EPIC-0002 A1 (merge 11): per Candidate, from that Candidate's own runs.
  */
-export async function readGraceEnd(db: Kysely<Database>, now: Date): Promise<LocalDate> {
-  const row = await db.selectFrom("retention_run").select(sql<string | null>`min(wat_date)::text`.as("first")).executeTakeFirst()
+export async function readGraceEnd(tx: CandidateTx, candidateId: string, now: Date): Promise<LocalDate> {
+  const row = await tx.selectFrom("retention_run").select(sql<string | null>`min(wat_date)::text`.as("first")).where("candidate_id", "=", candidateId).executeTakeFirst()
   return graceEndFrom(row?.first ?? watDate(now))
 }
 

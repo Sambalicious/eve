@@ -21,10 +21,6 @@ const RAW_DATABASE_ALLOWED = [
 ]
 
 const LEGACY_RAW_DATABASE = [
-  // Slice 9 (12-month expiry, PR #37) arrived on the raw handle in merge 11; the next commit moves them onto TenantDatabase.
-  "src/documents/document-sweep.ts",
-  "src/records/retention-runner.ts",
-  "src/records/retention.service.ts",
 ]
 
 const RAW_DATABASE_PATTERNS = ["**/db/database.module.js", "**/db/database-token.js", "**/db/create-database.js"]

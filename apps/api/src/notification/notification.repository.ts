@@ -329,6 +329,7 @@ async function dailySummaryFacts(tx: CandidateTx, candidateId: string, day: stri
   const retention = await tx
     .selectFrom("retention_run")
     .select(sql<string>`coalesce(sum(deleted_count), 0)::text`.as("deleted"))
+    .where("candidate_id", "=", candidateId)
     .where(sql<boolean>`wat_date = ${day}::date`)
     .executeTakeFirstOrThrow()
   const clearedAt = control.cost_pause_cleared_at

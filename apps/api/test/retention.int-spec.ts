@@ -20,6 +20,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { WORKER_STATEMENT_TIMEOUT_MS, createDatabase } from "../src/db/create-database.js"
 import type { Database } from "../src/db/schema.js"
+import { TenantDatabase } from "../src/db/tenant-database.js"
 import { DocumentSweep } from "../src/documents/document-sweep.js"
 import { NotificationRepository } from "../src/notification/notification.repository.js"
 import { RetentionRunner } from "../src/records/retention-runner.js"
@@ -119,7 +120,7 @@ async function application(seed: Seed = {}): Promise<{ id: string; files: string
 }
 
 async function firstRanOn(day: string): Promise<void> {
-  await database.db.insertInto("retention_run").values({ id: randomUUID(), wat_date: day, started_at: new Date(`${day}T02:00:00Z`), finished_at: new Date(`${day}T02:00:01Z`), outcome: "completed" }).execute()
+  await database.db.insertInto("retention_run").values({ candidate_id: database.operatorId, id: randomUUID(), wat_date: day, started_at: new Date(`${day}T02:00:00Z`), finished_at: new Date(`${day}T02:00:01Z`), outcome: "completed" }).execute()
 }
 
 async function runAt(time: string) {
@@ -153,7 +154,7 @@ beforeAll(async () => {
   sweep.onApplicationShutdown()
   anonymous = new Browser(app, google)
   workerDb = createDatabase(database.url, { statementTimeoutMs: WORKER_STATEMENT_TIMEOUT_MS })
-  runner = new RetentionRunner(workerDb, clock)
+  runner = new RetentionRunner(new TenantDatabase(workerDb), clock)
 })
 
 beforeEach(async () => {
@@ -254,7 +255,7 @@ describe("E2 what is deleted and what stays", () => {
     await runAt(RUN)
     await (await fresh()).post(`/v1/applications/${id}/documents/generate`).expect(409)
     await database.db.updateTable("application").set({ submission_state: "queued", submission_kind: "automatic" }).where("id", "=", id).execute()
-    expect(await app.get(SubmissionRepository).claim(id, "automatic", "2026-10-20", clock.now())).toEqual({ refused: "not_claimable" })
+    expect(await app.get(TenantDatabase).asOperator(() => app.get(SubmissionRepository).claim(id, "automatic", "2026-10-20", clock.now()))).toEqual({ refused: "not_claimable" })
     expect((await (await fresh()).post(applicationOutcomesPath(id)).send({ type: "interview_invitation" }).expect(409)).body).toMatchObject({ error: { code: "application_state_conflict" } })
   })
 
@@ -534,12 +535,12 @@ describe("E4.4 the api document sweep (D-E4)", () => {
     const { id } = await application({ documents: false })
     const original = sweep["referenced"].bind(sweep)
     let calls = 0
-    vi.spyOn(sweep as unknown as { referenced: (db: unknown, names: readonly string[]) => Promise<Set<string>> }, "referenced").mockImplementation(async (db, names) => {
+    vi.spyOn(sweep as unknown as { referenced: (names: readonly string[]) => Promise<Set<string>> }, "referenced").mockImplementation(async (names) => {
       calls++
       if (calls === 2) {
         await database.db.insertInto("tailored_document").values({ id: randomUUID(), candidate_id: database.operatorId, application_id: id, kind: "resume", career_profile_version: 1, content: "{}", pdf_storage_name: name, docx_storage_name: "0d1c2e4a-0b7f-4c1e-9a3d-5f6e7a8b9c0d.docx", pdf_sha256: "x", docx_sha256: "x", created_at: clock.now() }).execute()
       }
-      return original(db as never, names)
+      return original(names)
     })
     await sweep.sweep()
     expect(await readdir(storage)).toContain(name)
@@ -567,7 +568,7 @@ describe("E4.4 the api document sweep (D-E4)", () => {
     await application({ requisition: "L-77" })
     expect(await sweep.sweep()).toMatchObject({ removed: 0, failed: 0 })
     expect(logs.filter((line) => line.startsWith("Document sweep"))).toEqual([])
-    const unreadable = new DocumentSweep(database.db, { documentStorageDir: join(storage, "missing") } as never)
+    const unreadable = new DocumentSweep(new TenantDatabase(database.db), { documentStorageDir: join(storage, "missing") } as never)
     const warnings: string[] = []
     vi.spyOn(Logger.prototype, "warn").mockImplementation((message: unknown) => void warnings.push(String(message)))
     expect(await unreadable.sweep()).toMatchObject({ skipped: "unreadable" })
@@ -616,14 +617,14 @@ describe("E5 what the Candidate sees", () => {
     ["2026-10-20T03:59:59+01:00", null],
     ["2026-10-20T04:00:01+01:00", "2026-10-20"],
   ])("@ac-E4.5 @ac-E6.4 a run left running since 03:00, read at %s, reports failure %s", async (now, failure) => {
-    await database.db.insertInto("retention_run").values({ id: randomUUID(), wat_date: "2026-10-20", started_at: new Date(RUN), finished_at: null, outcome: "running" }).execute()
+    await database.db.insertInto("retention_run").values({ candidate_id: database.operatorId, id: randomUUID(), wat_date: "2026-10-20", started_at: new Date(RUN), finished_at: null, outcome: "running" }).execute()
     clock.set(now)
     expect(retentionResponseSchema.parse((await (await fresh()).get(RETENTION_PATH).expect(200)).body).lastFailure).toEqual(failure === null ? null : { watDate: failure })
   })
 
   it("@ac-E6.4 a failure shows until a later run completes; a paused run does not clear it", async () => {
     const add = (day: string, outcome: "failed" | "completed" | "skipped_global_paused") =>
-      database.db.insertInto("retention_run").values({ id: randomUUID(), wat_date: day, started_at: new Date(`${day}T02:00:00Z`), finished_at: new Date(`${day}T02:01:00Z`), outcome }).execute()
+      database.db.insertInto("retention_run").values({ candidate_id: database.operatorId, id: randomUUID(), wat_date: day, started_at: new Date(`${day}T02:00:00Z`), finished_at: new Date(`${day}T02:01:00Z`), outcome }).execute()
     await add("2026-10-20", "failed")
     clock.set("2026-10-20T12:00:00+01:00")
     expect(retentionResponseSchema.parse((await (await fresh()).get(RETENTION_PATH).expect(200)).body).lastFailure).toEqual({ watDate: "2026-10-20" })
@@ -696,8 +697,9 @@ describe("E5 what the Candidate sees", () => {
     for (let i = 0; i < 3; i++) await application({ documents: false })
     await runAt(RUN)
     const repository = app.get(NotificationRepository)
-    expect((await repository.dailySummaryFacts("2026-10-20")).retentionDeleted).toBe(3)
-    expect((await repository.dailySummaryFacts("2026-10-21")).retentionDeleted).toBe(0)
+    const tenant = app.get(TenantDatabase)
+    expect((await tenant.asOperator(() => repository.dailySummaryFacts("2026-10-20"))).retentionDeleted).toBe(3)
+    expect((await tenant.asOperator(() => repository.dailySummaryFacts("2026-10-21"))).retentionDeleted).toBe(0)
   })
 
   it("@permission an unauthenticated request gets no retention counts; no route starts or stops the job", async () => {

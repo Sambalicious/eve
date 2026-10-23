@@ -2,12 +2,9 @@ import { lstat, readdir } from "node:fs/promises"
 import { join, resolve } from "node:path"
 
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from "@nestjs/common"
-import { type Kysely, sql } from "kysely"
-
 import { APP_CONFIG } from "../config/config.module.js"
 import type { AppConfig } from "../config/env.js"
-import { DATABASE } from "../db/database.module.js"
-import type { Database } from "../db/schema.js"
+import { TenantDatabase } from "../db/tenant-database.js"
 import { STORAGE_NAME, removeDocumentFile } from "./document-storage.js"
 
 /** E4.4 (D-E4): first sweep 60 s after api start, then every hour. */
@@ -31,6 +28,11 @@ export type SweepResult = Readonly<{ scanned: number; removed: number; failed: n
  * - and no `tailored_document` row references, re-checked just before the unlink.
  * It never writes the database. It logs one counts line when it removed or
  * failed to remove a file, and never a file name (E6.3).
+ *
+ * EPIC-0002 A1 (merge 11): `tailored_document` is Candidate data, so "no row
+ * references it" means no row of ANY Candidate: the sweep reads the Candidate
+ * IDs from the identity table and checks each Candidate's rows in that
+ * Candidate's `CandidateTx`. Files are not yet per Candidate (A2 `CandidateFiles`).
  */
 @Injectable()
 export class DocumentSweep implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -39,7 +41,7 @@ export class DocumentSweep implements OnApplicationBootstrap, OnApplicationShutd
   private interval: NodeJS.Timeout | null = null
 
   constructor(
-    @Inject(DATABASE) private readonly db: Kysely<Database>,
+    private readonly tenant: TenantDatabase,
     @Inject(APP_CONFIG) private readonly config: AppConfig
   ) {}
 
@@ -58,18 +60,11 @@ export class DocumentSweep implements OnApplicationBootstrap, OnApplicationShutd
   }
 
   async sweep(): Promise<SweepResult> {
-    return this.db.connection().execute(async (connection) => {
-      const lock = await sql<{ locked: boolean }>`select pg_try_advisory_lock(${SWEEP_LOCK_KEY}) as locked`.execute(connection)
-      if (!lock.rows[0]?.locked) return { scanned: 0, removed: 0, failed: 0, ignored: 0, skipped: "locked" as const }
-      try {
-        return await this.sweepUnlocked(connection)
-      } finally {
-        await sql`select pg_advisory_unlock(${SWEEP_LOCK_KEY})`.execute(connection)
-      }
-    })
+    const result = await this.tenant.tryWithSessionLock(SWEEP_LOCK_KEY, () => this.sweepUnlocked())
+    return result === "locked" ? { scanned: 0, removed: 0, failed: 0, ignored: 0, skipped: "locked" } : result
   }
 
-  private async sweepUnlocked(db: Kysely<Database>): Promise<SweepResult> {
+  private async sweepUnlocked(): Promise<SweepResult> {
     const root = resolve(this.config.documentStorageDir)
     let names: string[]
     try {
@@ -95,12 +90,12 @@ export class DocumentSweep implements OnApplicationBootstrap, OnApplicationShutd
         ignored++
       }
     }
-    const referenced = await this.referenced(db, old)
+    const referenced = await this.referenced(old)
     let removed = 0
     let failed = 0
     for (const name of old.filter((candidate) => !referenced.has(candidate))) {
       // Closes the race with a generation that committed rows for this name after the first read.
-      if ((await this.referenced(db, [name])).size > 0) continue
+      if ((await this.referenced([name])).size > 0) continue
       try {
         await this.removeFile(name)
         removed++
@@ -118,14 +113,22 @@ export class DocumentSweep implements OnApplicationBootstrap, OnApplicationShutd
     return removeDocumentFile(this.config.documentStorageDir, name)
   }
 
-  private async referenced(db: Kysely<Database>, names: readonly string[]): Promise<Set<string>> {
+  /** The names among `names` that some Candidate's Tailored Document references, each Candidate read in their own scope. */
+  private async referenced(names: readonly string[]): Promise<Set<string>> {
     if (names.length === 0) return new Set()
-    const rows = await db
-      .selectFrom("tailored_document")
-      .select(["pdf_storage_name", "docx_storage_name"])
-      .where((eb) => eb.or([eb("pdf_storage_name", "in", names), eb("docx_storage_name", "in", names)]))
-      .execute()
-    return new Set(rows.flatMap((row) => [row.pdf_storage_name, row.docx_storage_name]))
+    const found = new Set<string>()
+    for (const candidateId of await this.tenant.candidateIds()) {
+      const rows = await this.tenant.forCandidate(candidateId, (tx) =>
+        tx
+          .selectFrom("tailored_document")
+          .select(["pdf_storage_name", "docx_storage_name"])
+          .where("candidate_id", "=", candidateId)
+          .where((eb) => eb.or([eb("pdf_storage_name", "in", names), eb("docx_storage_name", "in", names)]))
+          .execute()
+      )
+      for (const row of rows) for (const name of [row.pdf_storage_name, row.docx_storage_name]) found.add(name)
+    }
+    return found
   }
 
   private async runLogged(): Promise<void> {

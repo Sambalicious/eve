@@ -105,7 +105,7 @@ export class SubmissionStateService {
         .orderBy("id")
         .limit(500)
         .execute()
-      return { rows, graceEnd: await readGraceEnd(tx, now) }
+      return { rows, graceEnd: await readGraceEnd(tx, candidateId, now) }
     })
     return { rows: rows.map((row) => ({ application: summaryOf(row, graceEnd), submission: submissionOf(row) })) }
   }
