@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { type AnthropicConfig, anthropicConfig, optionalApiKeySchema } from "../config/env.js"
+import { type AnthropicConfig, anthropicConfig, invalidKeysMessage, optionalApiKeySchema, retiredSubSchema } from "../config/env.js"
 import { type MailerConfig, parseMailerEnv } from "../notification/mailer-config.js"
 import { type SpendConfig, parseSpendEnv } from "../spend/spend-math.js"
 
@@ -23,6 +23,8 @@ const workerEnvSchema = z.object({
   SUBMISSION_REVIEWED_HOSTS_FILE: z.string().trim().min(1).optional(),
   /** Slice 6: the daily summary job is off unless this is exactly "1". */
   NOTIFY_DAILY_SUMMARY_ENABLED: z.string().optional(),
+  /** Retired (EPIC-0002 A1): the worker refuses a leftover value exactly as the api does. */
+  CANDIDATE_GOOGLE_SUB: retiredSubSchema,
 })
 
 export type BrowserConfig = Readonly<{
@@ -55,8 +57,7 @@ export type WorkerConfig = Readonly<{
 export function parseWorkerConfig(env: Readonly<Record<string, string | undefined>>): WorkerConfig {
   const result = workerEnvSchema.safeParse(env)
   if (!result.success) {
-    const keys = [...new Set(result.error.issues.map((issue) => issue.path.join(".")))]
-    throw new Error(`Invalid or missing environment variables: ${keys.join(", ")}`)
+    throw new Error(invalidKeysMessage(result.error.issues).message)
   }
   const mailer = parseMailerEnv(env)
   const spend = parseSpendEnv(env)

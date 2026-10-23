@@ -20,6 +20,24 @@ const wholeNumber = (min: number, fallback: number) =>
     .transform(Number)
     .pipe(z.number().int().min(min))
 
+/**
+ * Retired (EPIC-0002 A1): the api and the worker refuse a set value with fixed
+ * text that never echoes it (migration-and-operator-bootstrap.feature:891).
+ * Blank (compose `${X:-}`) counts as unset.
+ */
+export const retiredSubSchema = z
+  .string()
+  .optional()
+  .refine((value) => value === undefined || value.trim() === "", { message: RETIRED_SUB_MESSAGE })
+
+/** The fixed start-up error for invalid keys: names only, plus the retirement text when that key failed. */
+export function invalidKeysMessage(issues: readonly Readonly<{ path: readonly PropertyKey[]; message: string }>[]): { keys: string[]; message: string } {
+  const keys = [...new Set(issues.map((issue) => issue.path.map(String).join(".")))]
+  const retired = issues.some((issue) => issue.message === RETIRED_SUB_MESSAGE)
+  const base = `Invalid or missing environment variables: ${keys.join(", ")}`
+  return { keys, message: retired ? `${RETIRED_SUB_MESSAGE}; invalid keys: ${keys.join(", ")}` : base }
+}
+
 export const optionalApiKeySchema = z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? undefined : value), z.string().trim().min(1).optional())
 
 const envSchema = z.object({
@@ -38,10 +56,7 @@ const envSchema = z.object({
    * The api boots only after the multi-candidate marker exists, so a set value is
    * a leftover; blank (compose `${X:-}`) counts as unset.
    */
-  CANDIDATE_GOOGLE_SUB: z
-    .string()
-    .optional()
-    .refine((value) => value === undefined || value.trim() === "", { message: RETIRED_SUB_MESSAGE }),
+  CANDIDATE_GOOGLE_SUB: retiredSubSchema,
   /** Anthropic API key from the environment only (Candidate decision). Optional so the
    * dashboard still runs; drafting then fails with `ai_provider_not_configured`. */
   ANTHROPIC_API_KEY: optionalApiKeySchema,
@@ -125,10 +140,9 @@ export class InvalidConfigError extends Error {
 export function parseConfig(env: Readonly<Record<string, string | undefined>>): AppConfig {
   const result = envSchema.safeParse(env)
   if (!result.success) {
-    const keys = [...new Set(result.error.issues.map((issue) => issue.path.join(".")))]
     // The retirement message is fixed text (never the value), so it is safe to show.
-    const retired = result.error.issues.some((issue) => issue.message === RETIRED_SUB_MESSAGE)
-    throw new InvalidConfigError(keys, retired ? `${RETIRED_SUB_MESSAGE}; invalid keys: ${keys.join(", ")}` : undefined)
+    const { keys, message } = invalidKeysMessage(result.error.issues)
+    throw new InvalidConfigError(keys, message)
   }
   const parsed = result.data
   let spend: SpendConfig
