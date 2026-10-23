@@ -3,7 +3,7 @@ import { ACCESS_REQUEST_HONEYPOT_FIELD, trimAccessRequestEmail } from "@eve/cont
 import { CircleAlert, CircleCheck, WifiOff } from "lucide-react"
 
 import { Button } from "@/shared/ui/button"
-import { toast } from "@/shared/ui/toast"
+import { isInToaster, toast } from "@/shared/ui/toast"
 import { DialogClose, DialogDescription } from "@/shared/ui/dialog"
 import { requestCopy as c } from "../model/copy"
 import {
@@ -68,10 +68,13 @@ export function RequestAccessForm({ openedAt, onAnnounce, toasterId }: RequestAc
   }, [])
 
   // Focus moves to the email field only if the visitor hasn't moved it while the chunk loaded.
+  // Focus in the dialog's toaster doesn't count: there it is the load-error toast's Try again,
+  // and that toast is dismissed as the form arrives (DR-E3F-01).
   useLayoutEffect(() => {
     const panelElement = emailRef.current?.closest<HTMLElement>('[role="dialog"]')
     const active = document.activeElement
-    if (!panelElement || active === panelElement || !panelElement.contains(active)) emailRef.current?.focus()
+    const visitorMovedFocus = !!panelElement && active !== panelElement && panelElement.contains(active) && !isInToaster(active)
+    if (!visitorMovedFocus) emailRef.current?.focus()
   }, [])
 
   useLayoutEffect(() => {

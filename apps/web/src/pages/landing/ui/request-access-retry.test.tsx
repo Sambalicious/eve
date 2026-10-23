@@ -44,7 +44,7 @@ describe("RequestAccess chunk retry (real loader)", () => {
     // r3: Try again is the load-error toast's action, inside the dialog's own toaster.
     await user.click(within(within(dialog).getByRole("region", { name: "Problems sending" })).getByRole("button", { name: "Try again" }))
 
-    expect(await within(dialog).findByRole("textbox", { name: "Email" })).toBeInTheDocument()
+    expect(await within(dialog).findByRole("textbox", { name: "Email" })).toHaveFocus()
     expect(chunk.staticCalls).toBe(1)
     expect(chunk.urls).toEqual([`${window.location.origin}/assets/request-access-abc123.js?retry=1`])
   })

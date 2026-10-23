@@ -109,6 +109,51 @@ describe("RequestAccess shell (request-access.feature, lazy chunk)", () => {
     await waitFor(() => expect(within(region).queryByText("The request form couldn't load.")).not.toBeInTheDocument())
   })
 
+  // DR-E3F-01, request-access.feature:279: focus on the toast's own Try again is not the visitor moving focus.
+  it("Try again in the load-error toast puts focus on the email field, by click or by Enter", async () => {
+    for (const press of ["click", "enter"] as const) {
+      loader.fail = 2
+      const user = userEvent.setup({ delay: null })
+      const { unmount } = render(
+        <QueryClientProvider client={new QueryClient()}>
+          <RequestAccess />
+        </QueryClientProvider>
+      )
+      await user.click(screen.getByRole("button", { name: "Request access" }))
+      const region = within(dialog()).getByRole("region", { name: "Problems sending" })
+      await within(region).findByText("The request form couldn't load.")
+      const retry = within(region).getByRole("button", { name: "Try again" })
+      if (press === "click") await user.click(retry)
+      else {
+        act(() => retry.focus())
+        await user.keyboard("{Enter}")
+      }
+
+      const email = await within(dialog()).findByRole("textbox", { name: "Email" })
+      expect(email).toHaveFocus()
+      await waitFor(() => expect(within(region).queryByText("The request form couldn't load.")).not.toBeInTheDocument())
+      expect(email).toHaveFocus()
+      unmount()
+    }
+  })
+
+  it("after Try again, focus the visitor moves to Close while the chunk loads is kept", async () => {
+    loader.fail = 2
+    const user = userEvent.setup({ delay: null })
+    renderButton()
+    await user.click(screen.getByRole("button", { name: "Request access" }))
+    const region = within(dialog()).getByRole("region", { name: "Problems sending" })
+    await within(region).findByText("The request form couldn't load.")
+    let release!: () => void
+    loader.gate = new Promise((resolve) => (release = resolve))
+    await user.click(within(region).getByRole("button", { name: "Try again" }))
+    within(dialog()).getByRole("button", { name: "Close" }).focus()
+
+    await act(async () => release())
+    await within(dialog()).findByRole("textbox", { name: "Email" })
+    expect(within(dialog()).getByRole("button", { name: "Close" })).toHaveFocus()
+  })
+
   it("closing the dialog after a chunk failure removes the load-error toast", async () => {
     loader.fail = 99
     const user = userEvent.setup({ delay: null })

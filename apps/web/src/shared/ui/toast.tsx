@@ -199,6 +199,11 @@ function hold(id: string | number, held: boolean) {
   emit(id, entry, held ? Infinity : entry.duration)
 }
 
+/** Whether a node is inside a toast list (app or dialog toaster). */
+export function isInToaster(node: Element | null): boolean {
+  return node?.closest("[data-sonner-toaster]") != null
+}
+
 export const toast = {
   error: (title: string, options?: ToastOptions) => show("error", title, options),
   success: (title: string, options?: ToastOptions) => show("success", title, options),
