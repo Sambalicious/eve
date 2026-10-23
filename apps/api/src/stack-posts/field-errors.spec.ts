@@ -29,6 +29,13 @@ describe("verificationFieldErrors", () => {
     ["Reviewed\u001b[31m terms", "invalid_characters"],
     ["Reviewed\u007f terms", "invalid_characters"],
     ["Reviewed\u000b terms", "invalid_characters"],
+    // v1.15.2 (SEC-E5F-02): C1, bidi and invisible characters
+    ["Reviewed\u0085 terms", "invalid_characters"],
+    ["Reviewed\u202e terms", "invalid_characters"],
+    ["Reviewed\u2066 terms", "invalid_characters"],
+    ["Reviewed\u200b terms", "invalid_characters"],
+    ["Reviewed\ufeff terms", "invalid_characters"],
+    [`${"a".repeat(501)}\u2060`, "invalid_characters"],
     ["   ", "missing"],
     [`${"a".repeat(500)}\u0000`, "invalid_characters"],
     [`${"a".repeat(501)}\u0000`, "invalid_characters"],
@@ -39,7 +46,7 @@ describe("verificationFieldErrors", () => {
     expect(verificationFieldErrors({ verifiedOn: "2026-10-20", verificationBasis }, TODAY)).toEqual([err("verificationBasis", problem)])
   })
 
-  it.each(["😀".repeat(500), `     ${"😀".repeat(500)}     `, `${"a".repeat(499)}😀`, "Reviewed\r\nGoogle\tAlerts terms.\n"])("basis %#: no error", (verificationBasis) => {
+  it.each(["😀".repeat(500), `     ${"😀".repeat(500)}     `, `${"a".repeat(499)}😀`, "Reviewed\r\nGoogle\tAlerts terms.\n", "Reviewed\u00a0terms \u200c\u200d"])("basis %#: no error", (verificationBasis) => {
     expect(verificationFieldErrors({ verifiedOn: "2026-10-20", verificationBasis }, TODAY)).toEqual([])
   })
 })
@@ -52,14 +59,26 @@ describe("registrationFieldErrors", () => {
     ["React\rposts", "invalid_characters"],
     ["React\u001b[2Jposts", "invalid_characters"],
     ["React\u007fposts", "invalid_characters"],
+    // v1.15.2 (SEC-E5F-02): C1, bidi and invisible characters
+    ["React\u0085posts", "invalid_characters"],
+    ["React\u0080posts", "invalid_characters"],
+    ["React\u009fposts", "invalid_characters"],
+    ["React\u061cposts", "invalid_characters"],
+    ["React\u200eposts", "invalid_characters"],
+    ["React\u202eposts", "invalid_characters"],
+    ["React\u2069posts", "invalid_characters"],
+    ["React\u200bposts", "invalid_characters"],
+    ["React\u2060posts", "invalid_characters"],
+    ["React\ufeffposts", "invalid_characters"],
     [`${"l".repeat(61)}\u0000`, "invalid_characters"],
+    [`${"l".repeat(61)}\u202e`, "invalid_characters"],
     ["😀".repeat(61), "too_long"],
     [`${"a".repeat(59)}🇳🇬`, "too_long"],
   ])("label %j: %s", (label, problem) => {
     expect(registrationFieldErrors({ url: FEED_A, label })).toEqual([err("label", problem)])
   })
 
-  it.each(["😀".repeat(60), `    ${"😀".repeat(60)}    `, `${"a".repeat(59)}😀`, "React\u0085posts", "React\u00a0posts", "Réact 🚀 posts"])("label %j: no error", (label) => {
+  it.each(["😀".repeat(60), `    ${"😀".repeat(60)}    `, `${"a".repeat(59)}😀`, "React\u00a0posts", "Réact 🚀 posts", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 posts", "👨\u200d👩\u200d👧 posts"])("label %j: no error", (label) => {
     expect(registrationFieldErrors({ url: FEED_A, label })).toEqual([])
   })
 

@@ -26,6 +26,20 @@ describe("ApiExceptionFilter and too_many_requests (SEC-006, contract v1.15.0)",
     })
   })
 
+  it("sends Retry-After on service_unavailable when set (EPIC-0005 r4, contract v1.15.2), never in the body", () => {
+    const reply = fakeReply()
+    new ApiExceptionFilter().catch(ApiException.serviceUnavailable(5), hostFor(reply))
+    expect(reply.status).toHaveBeenCalledWith(503)
+    expect(reply.header).toHaveBeenCalledWith("retry-after", "5")
+    expect(reply.send).toHaveBeenCalledWith({ error: { code: "service_unavailable", message: "The service is unavailable. Try again shortly." } })
+  })
+
+  it("sends no Retry-After on service_unavailable without a value", () => {
+    const reply = fakeReply()
+    new ApiExceptionFilter().catch(new ApiException("service_unavailable"), hostFor(reply))
+    expect(reply.header).not.toHaveBeenCalled()
+  })
+
   it("sends no Retry-After on any other error", () => {
     const reply = fakeReply()
     new ApiExceptionFilter().catch(new ApiException("bad_request"), hostFor(reply))

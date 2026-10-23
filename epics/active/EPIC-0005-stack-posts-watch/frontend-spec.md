@@ -337,6 +337,43 @@ Final run at `0ca7a3a` (clean tree before and after):
 
 One earlier partial run of `stack-posts-list.test.tsx` timed out on an unrelated test at host load 38.9. It passed on rerun at 466ms. This is the F-QA-E5-06 load class, not a change in behaviour.
 
+## Follow-ups r2
+
+Run `epic-0005-g`, branch `feat/epic-0005-follow-ups-2`, base `12ebd3b` (backend v1.15.2). Author: Frontend Engineer (actor `frontend-session`). Inputs (sha256, first 12): `api-contract.md` v1.15.2 `ccfbb58efef6`, `design-spec.r2.md` `aa71af983727`, `copy-deck.md` r2 `092f8d53d9d2`, Gherkin r4 (`alert-feed-verification` `c3cdc21343ae`, `alert-feeds` `e25c25bba627`, `README` `60a520eab3b2`). Each new test was red before its change and green after it, except where the table says the shared helper already made it pass. Logs: `RUN_ROOT/logs/fe-*.log`.
+
+| Item | Commit | Change |
+|---|---|---|
+| N-7 | `490fab0` | `VerifyAlertSourceDialog` only: `DialogContent` gets `flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden`. The `<form>` is `flex min-h-0 flex-1 flex-col`. It holds three rows: `DialogHeader` (`flex-none`), a body `div[data-slot=verify-dialog-body]` (`-mx-6 px-6 py-1 min-h-0 flex-1 overflow-y-auto overscroll-contain`, not a focus stop) and `DialogFooter` (`flex-none`). Cancel and Save stay inside the form, so Enter and Save still submit. The basis textarea adds `max-h-48 overflow-y-auto` to the shared `min-h-16 field-sizing-content`, so it grows from 64px to 192px and then scrolls. Focus on the first invalid field or on the dialog alert also calls `scrollIntoView({ block: "nearest" })`, which is instant. `shared/ui/dialog.tsx` and `textarea.tsx` are unchanged. |
+| SEC-E5F-04 | `215a34a` | `toWriteFailure` returns a new `busy` kind for `503` with `code === "service_unavailable"`. `RegisterFeedForm` shows `feedErrBusy` (C-SP-FEED-ERR-BUSY) in the existing destructive alert, with the same focus, and keeps both typed values. The page sends no automatic retry. Every other 5xx, a 503 with another code or no envelope, a 502 with no JSON body, and a network failure still give `feedErrNet`. The verification save and feed removal treat `busy` as `retry` and keep their `*-ERR-NET` lines (design r2: no busy slot there). |
+| SEC-E5F-02 | `9b72200` | No production change is needed: `checkFeedForm` and `checkVerification` already call `@eve/contracts` `hasDisallowedControlCharacters`, which v1.15.2 widened. The doc comment now names v1.15.2. New tests pin C1, bidi, U+200B, U+2060 and U+FEFF on both fields. They also pin U+FEFF trimmed at either end, and ZWNJ, ZWJ and U+00A0 allowed. The old v1.15.1 row "React\u0085posts is allowed" now fails against the widened helper, so it is replaced by the r4 allowed set. |
+| Fake v1.15.2 | `01813ef` | `shared/testing/stack-posts-api.ts` adds `registrationBusy: number`. When the count is above zero, a registration that passes every check answers `503 service_unavailable` with header `Retry-After: 5` (never in the body), stores nothing and decrements the count. Field errors still come first. The character rules come from the shared helper. The page busy tests use this state. |
+
+Not verified here: the rendered N-7 geometry. jsdom has no layout, so the tests pin the structure and classes. Designer review checks the Gherkin Outline with Playwright at 375×667, 375×812 and 1280×800.
+
+### Gherkin r4 coverage (UI)
+
+P = `app/__tests__/stack-posts-alert-feeds.test.tsx`, V = `features/manage-alert-feeds/model/validation.test.ts`, W = `.../write-failure.test.ts`, F = `shared/testing/stack-posts-api.test.ts`.
+
+| Scenario (r4) | Component | Tests |
+|---|---|---|
+| AFV: On a 375px phone the verification dialog keeps its title and actions on screen with a long basis | `VerifyAlertSourceDialog` | P "N-7 …panel is capped…", "Cancel and Save stay in the pinned footer…", "basis textarea grows from 64px to 192px…", "focus … scrolls it into view inside the body", "the cap applies to the verification dialog only". Geometry is checked in Designer review. |
+| AFV: The API refuses a basis with a control character (r4 rows) | backend; client mirror `checkVerification` | V "basis with U+%s inside is refused" (13 rows) and "U+FEFF at either end is trimmed first"; P "SEC-E5F-02 a pasted basis with U+0085 / U+202E / U+200B…"; F rows |
+| AFV: A basis with ZWJ, ZWNJ or a no-break space is saved as typed | same | V allowed rows; P "SEC-E5F-02 a basis with ZWNJ, ZWJ and a no-break space is saved as typed"; F stored rows |
+| AF: A registration whose lock wait times out is refused as busy and stores nothing | backend | F "registrationBusy answers 503…" (status, header, envelope, nothing stored) |
+| AF: A busy registration shows the try-again alert and keeps the typed URL and label | `RegisterFeedForm`, `toWriteFailure` | P "SEC-E5F-04 a busy 503 shows C-SP-FEED-ERR-BUSY…" (text, 5xx message not shown, focus, both values kept, not listed, one POST after 300ms); W "503 service_unavailable is busy" |
+| AF: Other Eve server errors on registration keep the generic retry alert (500, 502 no JSON, network) | same | P "a 500 / a 502 with no JSON body / a network failure on registration shows C-SP-FEED-ERR-NET"; W "a 503 with another code / without the envelope / a 502… is retry" |
+| AF: Retrying a busy registration after the lock is free registers the feed once | same | P "SEC-E5F-04 retrying a busy registration…" (toast, one feed, alert cleared) |
+| AF: The API refuses a label that contains a control character (r4 rows) | backend; client mirror `checkFeedForm` | V "label with U+%s inside is refused" (13 rows) and "label starting with U+202E…"; P "SEC-E5F-02 a pasted label with U+0080 / U+202E / U+2060 / U+FEFF…"; F rows |
+| AF: Printable characters, joiners and the no-break space are allowed in a label | same | V allowed rows; P "SEC-E5F-02 a label with ZWNJ and a ZWJ family emoji is registered as typed"; F accepted rows |
+| AF: log frame; ingestion cut lookahead; daily-summary lock guard, summary lock timeout, dashboard link by identity; 10 races | backend only | No UI. |
+
+Final run at `01813ef` (clean tree before and after):
+- web: 77 files, 1533/1533 tests (`--maxWorkers=4`)
+- `tsc -b`: exit 0
+- `eslint .`: exit 0
+
+One intermediate run of P (alone, default 5s timeout, host load about 45) failed 16 tests on the 5s timeout. These included row and removal tests that this run does not touch. The same file passed 90/90 alone with `--testTimeout=30000` in 46s, and the full suite passed. This is the F-QA-E5-06 load class.
+
 ## Development setup
 
 `pnpm install` at repo root, then in `apps/web`: `pnpm dev` (Vite proxies `/v1` to `API_PROXY_TARGET`, default `http://localhost:3000`), `pnpm test`, `pnpm lint`, `pnpm typecheck`. Point at another backend with `API_PROXY_TARGET=http://host:port pnpm dev`. No new environment variables.

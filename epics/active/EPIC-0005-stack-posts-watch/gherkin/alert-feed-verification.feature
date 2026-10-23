@@ -17,6 +17,12 @@
 #   C-SP-VERIFY-BASIS-ERR-CHARS "The basis has hidden characters Eve can't save. Type it again or paste it as
 #   plain text." Per field the first that applies is reported: missing, then invalid_characters, then too_long.
 # r3: CR-E5-01. A save with several bad fields returns one field error per bad field in the same 400 response.
+# r4: architecture.r1.md "Revision r4" item 4 (SEC-E5F-02, contract v1.15.2). The basis also refuses C1 controls
+#   (U+0080 to U+009F), bidi controls (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069) and U+200B,
+#   U+2060, U+FEFF with the same `invalid_characters` and the same copy. U+200C (ZWNJ), U+200D (ZWJ) and U+00A0
+#   stay allowed. Values stored earlier are not rewritten.
+# r4: design-spec.r2.md "Revision r2" item 1 (N-7). The verification dialog never grows past the viewport height
+#   minus 32px; its title and its Cancel and Save actions stay on screen and the basis scrolls inside.
 
 Feature: Permitted-use verification for Alert feeds
   As the Candidate
@@ -183,6 +189,7 @@ Feature: Permitted-use verification for Alert feeds
     And no verification is stored
 
   # r3: SEC-E5-06, control characters give a 400 field error, never a 500
+  # r4: SEC-E5F-02, rows added for C1 controls, bidi controls, U+200B, U+2060 and U+FEFF
   @validation @ac-3.1
   Scenario Outline: The API refuses a basis that contains a control character other than tab or a line break
     Given no Alert feed verification is recorded
@@ -202,6 +209,20 @@ Feature: Permitted-use verification for Alert feeds
       | "Reviewed\u007f terms"                 | invalid_characters |
       | "Reviewed\u000b terms"                 | invalid_characters |
       | "Reviewed\u000c terms"                 | invalid_characters |
+      | "Reviewed\u0085 terms"                 | invalid_characters |
+      | "Reviewed\u0080 terms"                 | invalid_characters |
+      | "Reviewed\u009f terms"                 | invalid_characters |
+      | "Reviewed\u061c terms"                 | invalid_characters |
+      | "Reviewed\u200e terms"                 | invalid_characters |
+      | "Reviewed\u200f terms"                 | invalid_characters |
+      | "Reviewed\u202a terms"                 | invalid_characters |
+      | "Reviewed\u202e terms"                 | invalid_characters |
+      | "Reviewed\u2066 terms"                 | invalid_characters |
+      | "Reviewed\u2069 terms"                 | invalid_characters |
+      | "Reviewed\u200b terms"                 | invalid_characters |
+      | "Reviewed\u2060 terms"                 | invalid_characters |
+      | "Reviewed\ufeff terms"                 | invalid_characters |
+      | "\ufeffReviewed terms"                 | invalid_characters |
       | "   "                                  | missing            |
       | 500 letters followed by "\u0000"       | invalid_characters |
       | 501 letters followed by "\u0000"       | invalid_characters |
@@ -220,6 +241,20 @@ Feature: Permitted-use verification for Alert feeds
       | "Reviewed\r\nGoogle Alerts terms."             | "Reviewed\r\nGoogle Alerts terms."             |
       | "Reviewed\tGoogle Alerts terms."               | "Reviewed\tGoogle Alerts terms."               |
       | "\n\tReviewed terms.\r\n"                      | "Reviewed terms."                              |
+
+  # r4: SEC-E5F-02, joiners and the no-break space stay allowed
+  @boundary @ac-3.1
+  Scenario Outline: A basis with a zero-width joiner, non-joiner or no-break space is saved as typed
+    Given no Alert feed verification is recorded
+    When a request to save the verification with date "2026-10-20" and the raw JSON basis <basis> is sent with the session's CSRF token
+    Then the verification is stored
+    And the stored basis is <basis>
+
+    Examples:
+      | basis                                                  |
+      | "Reviewed\u00a0Google Alerts terms."                    |
+      | "Reviewed terms with \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645" |
+      | "Reviewed by the team \ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67" |
 
   # r3: SEC-E5-06; field error C-SP-VERIFY-BASIS-ERR-CHARS
   @validation @ac-3.1 @ac-1.3
@@ -294,6 +329,28 @@ Feature: Permitted-use verification for Alert feeds
     And the date field still holds "2026-02-30"
 
   # ── Boundary ────────────────────────────────────────────────
+
+  # r4: N-7, design-spec.r2.md Revision r2 item 1. "On screen" means the whole element lies inside the viewport.
+  @boundary @ac-3.1 @ac-1.3
+  Scenario Outline: On a 375px phone the verification dialog keeps its title and actions on screen with a long basis
+    Given no Alert feed verification is recorded
+    And the browser viewport is <viewport>
+    And the Candidate opened the verification dialog on the Stack posts page
+    When the Candidate <content>
+    Then the dialog is no taller than the viewport height minus 32px
+    And the dialog title is on screen
+    And the "Cancel" and "Save" actions are on screen and can be activated by pointer
+    And the end of the basis text and every error shown can be reached by scrolling inside the dialog
+    And scrolling inside the dialog leaves the title and the "Cancel" and "Save" actions where they were
+
+    Examples:
+      | viewport | content                                                                                                                   |
+      | 375x667  | enters the date "2026-10-20" and a basis of 500 characters of prose                                                       |
+      | 375x812  | enters the date "2026-10-20" and a basis of 500 characters of prose                                                       |
+      | 375x667  | enters the date "2026-10-20" and a basis of 501 "😀" with no spaces                                                        |
+      | 375x812  | enters the date "2026-10-20" and a basis of 501 "😀" with no spaces                                                        |
+      | 375x667  | has a basis of 501 characters of prose, with the date error, the basis error and the dialog alert "Couldn't save the verification. Nothing changed. Try again." shown together |
+      | 375x812  | has a basis of 501 characters of prose, with the date error, the basis error and the dialog alert "Couldn't save the verification. Nothing changed. Try again." shown together |
 
   # r2: refusal text C-SP-VERIFY-BASIS-LONG
   @boundary @ac-3.1
@@ -408,7 +465,12 @@ Feature: Permitted-use verification for Alert feeds
     Then both saves show the toast "Verification saved."
     And the stored basis is "Basis C"
 
-  @concurrent @ac-3.3 @manual
+  # r4: @manual removed. Automated in apps/api/test/stack-posts-races.int-spec.ts,
+  #   describe "alert-feed-verification.feature @concurrent @ac-3.3 (first verification vs a registration)":
+  #   - "verification still uncommitted when the registration checks: refused 409, no feed stored, no fetch"
+  #   - "verification committed before the registration's check: the fetch is made only after it is stored"
+  #   - "20 simultaneous pairs: each is refused with nothing stored, or accepted with the verification stored before the fetch; never half-stored"
+  @concurrent @ac-3.3
   Scenario: A registration sent in the same moment as the first verification is either refused or accepted, never half-stored
     Given no Alert feed verification is recorded
     When the first verification save and a feed registration reach the server at the same moment
@@ -417,8 +479,9 @@ Feature: Permitted-use verification for Alert feeds
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   35  (34 automated, 1 @manual) — 11 are Scenario Outlines
+# Total scenarios:   37  (37 automated, 0 @manual) — 13 are Scenario Outlines (r4: +2; race automated)
 # Path coverage:     happy, sad, validation, boundary, duplicate, empty-state, concurrent
 # Gaps:              None. r3 adds all-field-errors (CR-E5-01), code-point lengths (CR-E5-04) and control characters
 #                    (SEC-E5-06), and uses the contract field names verifiedOn / verificationBasis.
+#                    r4 adds C1/bidi/invisible refusals and allowed joiners (SEC-E5F-02) and the 375px dialog (N-7).
 # ─────────────────────────────────────────────────────────────────────

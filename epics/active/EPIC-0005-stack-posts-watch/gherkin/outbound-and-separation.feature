@@ -161,7 +161,10 @@ Feature: No LinkedIn or Google results access, no spend, and separation from Job
 
   # ── Concurrent / race ───────────────────────────────────────
 
-  @concurrent @ac-9.1 @manual
+  # r4: @manual removed. Automated in apps/api/test/stack-posts-races.int-spec.ts,
+  #   describe "outbound-and-separation.feature @concurrent @ac-9.1 (a feed read during a discovery run)":
+  #   - "discovery runs while the feed read is parked inside its storing transaction: both results equal their solo runs"
+  @concurrent @ac-9.1
   Scenario: A feed read running at the same time as discovery changes no discovery result
     Given the Alert feed labelled "React posts" is registered
     When a scheduled 6-hour feed read and a discovery run execute at the same time
@@ -170,7 +173,7 @@ Feature: No LinkedIn or Google results access, no spend, and separation from Job
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   17  (16 automated, 1 @manual) — 1 is a Scenario Outline
+# Total scenarios:   17  (17 automated, 0 @manual) — 1 is a Scenario Outline
 # Path coverage:     happy, sad, permission, empty-state, concurrent
 # Gaps:              None.
 # ─────────────────────────────────────────────────────────────────────

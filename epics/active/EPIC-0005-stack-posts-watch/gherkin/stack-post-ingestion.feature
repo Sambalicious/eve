@@ -11,6 +11,10 @@
 #   C-SP-UNTITLED-ARTICLE "Untitled LinkedIn article" (final, D-E5-10). The stored value stays "".
 # r3: CR-E5-02 (architecture.r1.md item 1). Matching tokenises each entry once; the result is identical to the
 #   per-criterion rule. Timing budget: 1,000 ms (COST_BUDGET_MS), measured once after one warm-up call.
+# r4: architecture.r1.md "Revision r4" item 4 (SEC-E5F-05, CR-E5F2-01). On text that expands under NFKC (such as
+#   U+FDFA, which becomes 4 words), each field is cut after a bounded number of tokens. A cut only removes matches:
+#   names after it, and names that cross it, are not found, and a known multi-word name that crosses the cut still
+#   masks the shorter names inside it. A cut never joins the end of the title to the start of the snippet.
 
 Feature: Which Stack posts are kept and what is stored
   As the Candidate
@@ -352,6 +356,37 @@ Feature: Which Stack posts are kept and what is stored
       | "React"                   | "TypeScript"          | REACT react React             | typescript TS                 | "React", "TypeScript"           |
       | "Next.js"                 | "Node.js"             | NextJS with nodejs            | nothing else                  | "Next.js", "Node.js"            |
 
+  # r4: SEC-E5F-05 and CR-E5F2-01, a cut inside a multi-word name never exposes the shorter name inside it
+  @boundary @ac-5.6
+  Scenario Outline: A multi-word name that crosses the cut gives no match for the shorter name inside it
+    Given the stored frameworks are <frameworks> and the stored technologies are empty
+    And FEED_A has one LinkedIn post entry with title "<title>" and snippet "x"
+    When Eve reads FEED_A
+    Then the stored matched technologies are empty
+    And the posts list row shows "No listed technology in the snippet"
+
+    Examples:
+      | frameworks                | title                                     |
+      | "React"                   | \uFDFA\uFDFA\uFDFA React Native zzzz       |
+      | "React", "React Native"   | \uFDFA\uFDFA React Native                  |
+      | "React"                   | \uFDFA\uFDFA React Native                  |
+      | "React Native"            | \uFDFA\uFDFA React Native                  |
+
+  # r4: CR-E5F2-01 sweep. Where the cut falls moves with the number of leading U+FDFA characters.
+  @boundary @ac-5.6
+  Scenario: No count of leading U+FDFA characters before "React Native" makes "React" match
+    Given the stored frameworks are "React" and the stored technologies are empty
+    When for every count from 1 to 40, an entry titled that many "\uFDFA" characters followed by " React Native zzzz", with snippet "x", is converted to a Stack post
+    Then none of the 40 Stack posts has the matched technologies "React"
+
+  # r4: SEC-E5F-05, ordinary text is unaffected by the lookahead
+  @happy @ac-5.6
+  Scenario: Without a cut, a multi-word name and a shorter name both match as before
+    Given the stored frameworks are "React" and "React Native" and the stored technologies are empty
+    And FEED_A has one LinkedIn post entry with title "React and React Native" and snippet "x"
+    When Eve reads FEED_A
+    Then the stored matched technologies are "React" and "React Native"
+
   # ── Published date ──────────────────────────────────────────
 
   @happy @ac-5.7
@@ -440,7 +475,12 @@ Feature: Which Stack posts are kept and what is stored
 
   # ── Concurrent / race ───────────────────────────────────────
 
-  @concurrent @ac-5.3 @manual
+  # r4: @manual removed. Automated in apps/api/test/stack-posts-races.int-spec.ts,
+  #   describe "stack-post-ingestion.feature @concurrent @ac-5.3 (registration fetch and scheduled read store the same post)":
+  #   - "the read is parked before its insert; the registration's write completes first: one row, source FEED_B"
+  #   - "the registration is parked before its insert; the read's write completes first: one row, source FEED_A"
+  #   - "the registration has inserted the row but not committed; the read waits on it, then stores nothing: one row, source FEED_B"
+  @concurrent @ac-5.3
   Scenario: The registration fetch and a scheduled read storing the same post at the same moment store one row
     Given the Alert feed FEED_B labelled "TS posts" answers with an entry for "https://www.linkedin.com/posts/ada-obi_x-1"
     And FEED_A answers with an entry for the same post
@@ -450,8 +490,9 @@ Feature: Which Stack posts are kept and what is stored
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   43  (42 automated, 1 @manual) — 12 are Scenario Outlines
+# Total scenarios:   46  (46 automated, 0 @manual) — 13 are Scenario Outlines (r4: +3; race automated)
 # Path coverage:     happy, sad, boundary, duplicate, empty-state, concurrent
 # Gaps:              None. Alias "next" -> Next.js on common English "next" is an Architect risk (README).
 #                    r3 adds the matching time budget (CR-E5-02, @non-functional) and final untitled copy (D-E5-10).
+#                    r4 adds the cut lookahead cases (SEC-E5F-05, CR-E5F2-01).
 # ─────────────────────────────────────────────────────────────────────

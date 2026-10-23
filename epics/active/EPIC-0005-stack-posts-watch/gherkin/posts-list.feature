@@ -290,7 +290,11 @@ Feature: Posts list on the Stack posts page
     When a scheduled read stores 3 new Stack posts
     Then page 2 is unchanged until the Candidate reloads or changes page
 
-  @concurrent @ac-7.1 @manual
+  # r4: @manual removed. Automated in apps/api/test/stack-posts-races.int-spec.ts,
+  #   describe "posts-list.feature @concurrent @ac-7.1 (paging while retention deletes)":
+  #   - "retention's delete of the 10 oldest is uncommitted while page 40 is served, then committed: no duplicate either time"
+  #   - "the real retention (2,010 to 2,000) runs concurrently with 20 page-40 requests: every page is duplicate-free and matches its own total"
+  @concurrent @ac-7.1
   Scenario: Paging while retention deletes rows never shows the same post twice on one page
     Given the Alert feed verification is recorded
     And 2,010 Stack posts are stored
@@ -299,7 +303,7 @@ Feature: Posts list on the Stack posts page
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   27  (26 automated, 1 @manual) — 4 are Scenario Outlines
+# Total scenarios:   27  (27 automated, 0 @manual) — 4 are Scenario Outlines
 # Path coverage:     happy, sad, validation, boundary, empty-state, concurrent
 # Gaps:              None from the PRD. r1 applied D-E5-5 (feed list has no full URL) and D-E5-7
 #                    (2-line snippet at 375px).

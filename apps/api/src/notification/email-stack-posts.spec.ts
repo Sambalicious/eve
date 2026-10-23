@@ -1,7 +1,7 @@
 import { buildStackSearchGroups } from "@eve/contracts"
 import { describe, expect, it } from "vitest"
 
-import { type DailySummaryInput, type StackPostsSection, renderDailySummary } from "./email-content.js"
+import { type Block, type DailySummaryInput, type StackPostsSection, renderDailySummary, renderEmail } from "./email-content.js"
 
 /** EPIC-0005 daily-summary.feature: the "Stack posts" section (AC 8.1-8.5, 1.4, 7.4). */
 const BASE = "https://dashboard.test"
@@ -206,5 +206,40 @@ describe("plain-text summary line at the end (D-E5-14, AC 8.5)", () => {
   it("without the Stack posts section the line still ends the text part", () => {
     const email = renderDailySummary(base(), BASE)
     expect(email.text.replace(/\n+$/, "").split("\n").at(-1)).toBe("0 skipped, 0 failed, 0 uncertain.")
+  })
+})
+
+// daily-summary.feature r4 (CR-E5F-05, architecture r4 item 4): the dashboard link block is found by identity.
+describe("plain-text tail: the dashboard link found by identity, not position (CR-E5F-05)", () => {
+  const SUMMARY = "3 skipped, 0 failed, 1 uncertain, 2 new Stack posts."
+  const FOOTER = "Links open your Eve dashboard and ask you to sign in."
+  const dashboard: Block = { kind: "link", label: "Open your dashboard", href: `${BASE}/dashboard`, style: "colon" }
+  const stack: Block = { kind: "heading", text: "Stack posts" }
+  const spend: Block = { kind: "heading", text: "Spend" }
+  const other: Block = { kind: "link", label: "See this month's spend", href: `${BASE}/settings#cost`, style: "colon" }
+
+  it.each([
+    ["last, as Eve builds it today", [stack, spend, dashboard], ["Stack posts", "Spend"]],
+    ["first", [dashboard, stack, spend], ["Stack posts", "Spend"]],
+    ["between the Stack posts section and Spend", [stack, dashboard, spend], ["Stack posts", "Spend"]],
+    ["before another link block that comes last", [stack, spend, dashboard, other], ["Stack posts", "Spend", `See this month's spend: ${BASE}/settings#cost`]],
+  ] as const)("dashboard link block %s: the footer, the link, a blank line, then the summary line", (_position, blocks, before) => {
+    const email = renderEmail("Subject", SUMMARY, blocks, { textTail: { link: dashboard, summaryLine: SUMMARY } })
+    expect(email.text).toBe([...before, FOOTER, `Open your dashboard: ${BASE}/dashboard`, SUMMARY].join("\n\n") + "\n")
+    expect(email.text.split("Open your dashboard: ")).toHaveLength(2)
+  })
+
+  it("an equal but different link object is not the dashboard link: render throws", () => {
+    expect(() => renderEmail("Subject", SUMMARY, [stack, { ...dashboard }], { textTail: { link: dashboard, summaryLine: SUMMARY } })).toThrow(/dashboard link block/)
+  })
+
+  it("a text tail whose link block is missing from the blocks throws (a programming error; the sender records an unknown failure)", () => {
+    expect(() => renderEmail("Subject", SUMMARY, [stack, spend], { textTail: { link: dashboard, summaryLine: SUMMARY } })).toThrow(/dashboard link block/)
+  })
+
+  it("the daily summary output is unchanged: footer, dashboard link, blank line, summary line", () => {
+    const email = renderDailySummary(base(), BASE)
+    expect(email.text.endsWith(`${FOOTER}\n\nOpen your dashboard: ${BASE}/dashboard\n\n0 skipped, 0 failed, 0 uncertain.\n`)).toBe(true)
+    expect(email.html).toContain(FOOTER)
   })
 })

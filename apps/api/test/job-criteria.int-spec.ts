@@ -20,6 +20,7 @@ import { JobCriteriaSaveLimiter } from "../src/job-criteria/job-criteria-save-li
 import { Browser } from "./support/browser.js"
 import { FakeAnthropic, OutboundRecorder } from "./support/fake-anthropic.js"
 import { FakeGoogle } from "./support/fake-google.js"
+import { backendPid, untilLockWait } from "./support/lock-wait.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { CANDIDATE_EMAIL, CANDIDATE_SUB, TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
@@ -698,8 +699,10 @@ describe("SEC-003: a criteria save and creating an Application (AC 5.8)", () => 
   async function holdSaveThatSkips(postingId: string) {
     let commit!: () => void
     let done!: Promise<void>
+    let pid!: number
     await new Promise<void>((resolve) => {
       done = database.db.transaction().execute(async (trx) => {
+        pid = await backendPid(trx)
         await trx.selectFrom("job_criteria").select("version").forUpdate().execute()
         await trx.updateTable("job_criteria").set({ min_core_match_percent: 80, version: sql<number>`version + 1` }).execute()
         await trx.updateTable("job_posting").set({ status: "skipped", skip_reason: "weak_core_match" }).where("id", "=", postingId).execute()
@@ -707,17 +710,23 @@ describe("SEC-003: a criteria save and creating an Application (AC 5.8)", () => 
         await new Promise<void>((release) => (commit = release))
       })
     })
-    return { commit: async () => (commit(), await done) }
+    return { pid, commit: async () => (commit(), await done) }
   }
 
   it("a create that starts while a save is skipping the posting waits for it and is refused", async () => {
     const postingId = await seed({ covered: 7 })
     const held = await holdSaveThatSkips(postingId)
     let settled = false
-    const request = create(postingId).then((response) => ((settled = true), response))
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    const settledWhileHeld = settled
-    await held.commit()
+    let settledWhileHeld: boolean
+    let request: Promise<Awaited<ReturnType<typeof create>>>
+    try {
+      request = create(postingId).then((response) => ((settled = true), response))
+      await untilLockWait(database.db, "the create", "row", held.pid)
+      settledWhileHeld = settled
+    } finally {
+      // Released even when the wait throws, so a failure here does not leave the row locked for the next test.
+      await held.commit()
+    }
     const response = await request
     expect(settledWhileHeld).toBe(false)
     expect(response.status).toBe(409)
@@ -731,9 +740,11 @@ describe("SEC-003: a criteria save and creating an Application (AC 5.8)", () => 
     const original = repository.insertOnce.bind(repository)
     let entered!: () => void
     let release!: () => void
+    let createPid!: number
     const inside = new Promise<void>((resolve) => (entered = resolve))
     const gate = new Promise<void>((resolve) => (release = resolve))
     const spy = vi.spyOn(repository, "insertOnce").mockImplementation(async (...args) => {
+      createPid = await backendPid(args[0])
       entered()
       await gate
       return original(...args)
@@ -744,10 +755,16 @@ describe("SEC-003: a criteria save and creating an Application (AC 5.8)", () => 
       await inside
       let saved = false
       const saving = save({ minCoreMatchPercent: 80 }).then((response) => ((saved = true), response))
-      await new Promise((resolve) => setTimeout(resolve, 500))
-      const savedWhileCreating = saved
-      const statusWhileCreating = (await posting(postingId)).status
-      release()
+      let savedWhileCreating: boolean
+      let statusWhileCreating: string
+      try {
+        await untilLockWait(database.db, "the save", "row", createPid)
+        savedWhileCreating = saved
+        statusWhileCreating = (await posting(postingId)).status
+      } finally {
+        // Released even when the wait throws, so the create's transaction does not keep the row locked.
+        release()
+      }
       expect(savedWhileCreating).toBe(false)
       expect(statusWhileCreating).toBe("ranked")
       expect((await creating).status).toBe(201)
