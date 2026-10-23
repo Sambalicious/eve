@@ -1,6 +1,6 @@
 /**
  * Automatic 12-month expiry copy: every `C-RET-*` slot of
- * `copy-deck-12-month-expiry.md` (r1), keyed by the deck key. Exact strings.
+ * `copy-deck-12-month-expiry.md` (r2), keyed by the deck key. Exact strings.
  * `copy.test.ts` checks each web slot against the deck itself.
  *
  * Count slots have `one` and `other` forms (pick with `plural`); `{n}` is
@@ -37,6 +37,8 @@ export const retentionCopy = {
   /** C-RET-8 */ "privacy.retention.minimalHelp": { text: "Minimal records stay until you clear them.", link: "See minimal records" },
   /** C-RET-9 */ "privacy.retention.runFailed": "Automatic deletion failed on {date}. It will try again tomorrow.",
   /** C-RET-10 */ "privacy.retention.paused": "Automatic deletion is paused with automation. It catches up after you resume.",
+  /** C-RET-22 (r2): while `graceEndsOn` is set, whatever the due count. */
+  "privacy.retention.graceStarts": "Automatic deletion starts on {date}.",
   /** C-RET-11 */ "privacy.retention.waiting.label": "Waiting for your decision",
   /** C-RET-12 */ "applications.retentionFilter.due": "Due in the next 30 days, earliest first.",
   /** C-RET-12w */
@@ -66,10 +68,7 @@ export const retentionCopy = {
     one: "Review the record waiting for your decision",
     other: "Review the {n} records waiting for your decision",
   },
-  /**
-   * Proposed C-RET-A3 (deck "Accessibility text", from spec §5): an Expires
-   * cell with no date. Not in the deck's slot table yet; the designer adds it.
-   */
+  /** C-RET-A3 (r2): an Expires cell with no date. */
   "applications.row.expires.none": { visible: "—", srOnly: "No expiry date" },
 } as const
 

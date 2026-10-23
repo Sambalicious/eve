@@ -176,6 +176,13 @@ describe("E5.3 who deleted each minimal record", () => {
     expect(within(rowFor(section, "R-1042", "tr")).getAllByRole("cell")[5]).toHaveTextContent(/^Automatic, 12 months$/)
     expect(rowFor(section, "L-77", "li")).toHaveTextContent("20 Oct 2025 · Confirmed Submission · You")
     expect(rowFor(section, "R-1042", "li")).toHaveTextContent("20 Oct 2025 · Confirmed Submission · Automatic, 12 months")
+    // DR9 NOTE: the line wraps only after a " · ", never inside a fragment ("12 / months").
+    const fragments = [...rowFor(section, "R-1042", "li").querySelectorAll("[data-meta-fragment]")].map((f) => f.textContent)
+    expect(fragments).toEqual(["20 Oct 2025", "Confirmed Submission", "Automatic, 12 months"])
+    for (const f of rowFor(section, "R-1042", "li").querySelectorAll("[data-meta-fragment]")) expect(f).toHaveClass("inline-block")
+    // DR9-02: in the table, "Automatic, 12 months" may wrap only at the comma.
+    const parts = [...within(rowFor(section, "R-1042", "tr")).getAllByRole("cell")[5].querySelectorAll(".whitespace-nowrap")].map((p) => p.textContent)
+    expect(parts).toEqual(["Automatic,", "12 months"])
   })
 
   // B-5 has no stored value; the api sends `candidate` for it (contract v1.16.0,
@@ -269,11 +276,45 @@ describe("E6.4 failed runs and the global pause on /privacy", () => {
   })
 })
 
-describe("E4.6 launch grace on /privacy", () => {
-  it("@ac-E4.6 @ac-E5.6 during the grace the due row's date is the grace end, 1 Dec 2026 (C-RET-3, D-E5)", async () => {
+describe("E4.6 launch grace on /privacy (C-RET-22, DR9-02)", () => {
+  const graceLine = (region: HTMLElement) => within(region).queryByText((_, el) => el?.tagName === "P" && /^Automatic deletion starts on /.test(el.textContent ?? ""))
+
+  it("@ac-E4.6 @ac-E5.6 with nothing due, the Retention section shows that automatic deletion starts on 1 Dec 2026", async () => {
+    open("/privacy", [], facts({ graceEndsOn: "2026-12-01" }))
+    const region = await retentionFacts()
+    const line = graceLine(region)
+    expect(line).toHaveTextContent("Automatic deletion starts on 1 Dec 2026.")
+    expect(within(line as HTMLElement).getByText("1 Dec 2026")).toHaveAttribute("datetime", "2026-12-01")
+    expect(within(region).getByText("No Applications are due in the next 30 days.")).toBeVisible()
+    expect(within(line as HTMLElement).queryByRole("link")).not.toBeInTheDocument()
+    expect(within(line as HTMLElement).queryByRole("button")).not.toBeInTheDocument()
+  })
+
+  it("@ac-E4.6 @ac-E5.6 with 12 due, the grace line shows and the due row keeps the grace date (C-RET-3, D-E5)", async () => {
     open("/privacy", [], facts({ graceEndsOn: "2026-12-01", dueNext30Days: { count: 12, earliestOn: "2026-12-01" } }))
     const region = await retentionFacts()
+    expect(graceLine(region)).toHaveTextContent("Automatic deletion starts on 1 Dec 2026.")
     expect(within(region).getByText("12 Applications, the first on 1 Dec 2026")).toBeVisible()
+  })
+
+  it("after the grace (graceEndsOn null) there is no grace line", async () => {
+    open("/privacy", [], facts({ dueNext30Days: { count: 2, earliestOn: "2026-10-24" } }))
+    const region = await retentionFacts()
+    expect(graceLine(region)).toBeNull()
+  })
+
+  it("order: failed alert, paused note, grace line, then the due row", async () => {
+    open("/privacy", [], {
+      ...facts({ graceEndsOn: "2026-12-01", lastRun: { watDate: "2026-10-20", outcome: "failed", deletedCount: 0 }, lastFailure: { watDate: "2026-10-20" } }),
+      controls: controls({ globalPaused: true, globalPausedAt: "2026-10-20T08:00:00.000Z" }),
+    })
+    const region = await retentionFacts()
+    const text = region.textContent ?? ""
+    const at = (s: string) => text.indexOf(s)
+    expect(at("Automatic deletion failed")).toBeGreaterThan(-1)
+    expect(at("Automatic deletion failed")).toBeLessThan(at("paused with automation"))
+    expect(at("paused with automation")).toBeLessThan(at("Automatic deletion starts on"))
+    expect(at("Automatic deletion starts on")).toBeLessThan(at("Due in the next 30 days"))
   })
 })
 

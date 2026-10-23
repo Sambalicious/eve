@@ -1,3 +1,4 @@
+import { Fragment } from "react"
 import { finalStatusLabel, recordCopy, type RequisitionRecord } from "@/entities/requisition-record"
 import { fillCopy, retentionCopy } from "@/entities/retention"
 import { ClearRecordButton } from "@/features/clear-requisition-record"
@@ -30,12 +31,12 @@ export function MinimalRecordsSection({ records, isError, onRetry }: { records: 
             <Table scroll={false}>
               <TableHeader>
                 <TableRow>
-                  <TableHead>{c.columns.company}</TableHead>
-                  <TableHead>{c.columns.url}</TableHead>
-                  <TableHead>{c.columns.requisitionId}</TableHead>
-                  <TableHead>{c.columns.date}</TableHead>
-                  <TableHead>{c.columns.finalStatus}</TableHead>
-                  <TableHead>{retentionCopy["privacy.records.columns.deletedBy"]}</TableHead>
+                  <TableHead className="whitespace-normal">{c.columns.company}</TableHead>
+                  <TableHead className="whitespace-normal">{c.columns.url}</TableHead>
+                  <TableHead className="whitespace-normal">{c.columns.requisitionId}</TableHead>
+                  <TableHead className="whitespace-normal">{c.columns.date}</TableHead>
+                  <TableHead className="whitespace-normal">{c.columns.finalStatus}</TableHead>
+                  <TableHead className="whitespace-normal">{retentionCopy["privacy.records.columns.deletedBy"]}</TableHead>
                   <TableHead><span className="sr-only">{c.clear}</span></TableHead>
                 </TableRow>
               </TableHeader>
@@ -43,11 +44,17 @@ export function MinimalRecordsSection({ records, isError, onRetry }: { records: 
                 {records.map((record) => (
                   <TableRow key={record.applicationId} className="[&>td]:align-top">
                     <TableCell className="max-w-48 whitespace-normal [overflow-wrap:anywhere]">{companyOf(record)}</TableCell>
-                    <TableCell className="max-w-64 font-mono text-[13px] whitespace-normal [overflow-wrap:anywhere]"><span className="block min-w-36">{record.applicationUrl}</span></TableCell>
+                    <TableCell className="max-w-64 font-mono text-[13px] whitespace-normal [overflow-wrap:anywhere]"><span className="block min-w-16">{record.applicationUrl}</span></TableCell>
                     <TableCell className="font-mono text-[13px] whitespace-normal [overflow-wrap:anywhere]">{record.requisitionId}</TableCell>
-                    <TableCell><time dateTime={record.createdAt}>{formatWatDate(record.createdAt)}</time></TableCell>
+                    <TableCell className="whitespace-normal">
+                      {/* May break before the year only ("10 May / 2025"), so the table fits 624px with long dates. */}
+                      <time dateTime={record.createdAt}>{formatWatDate(record.createdAt).replace(" ", "\u00a0")}</time>
+                    </TableCell>
                     <TableCell className="whitespace-normal">{finalStatusLabel(record.finalStatus)}</TableCell>
-                    <TableCell>{deletedByLabel(record)}</TableCell>
+                    <TableCell className="whitespace-normal">
+                      {/* Wraps only at the comma: "Automatic, / 12 months", never "12 / months". */}
+                      <CommaWrapped text={deletedByLabel(record)} />
+                    </TableCell>
                     <TableCell className="text-right"><ClearButton record={record} /></TableCell>
                   </TableRow>
                 ))}
@@ -60,7 +67,14 @@ export function MinimalRecordsSection({ records, isError, onRetry }: { records: 
                 <span className="font-medium [overflow-wrap:anywhere]">{companyOf(record)}</span>
                 <span className="font-mono text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{record.applicationUrl}</span>
                 <span className="font-mono text-[13px] [overflow-wrap:anywhere]">{record.requisitionId}</span>
-                <span className="text-muted-foreground">{rowMeta(record)}</span>
+                <span className="text-muted-foreground">
+                  {rowMeta(record).map((fragment, i) => (
+                    <span key={i}>
+                      {i > 0 && " · "}
+                      <span data-meta-fragment className="inline-block max-w-full">{fragment}</span>
+                    </span>
+                  ))}
+                </span>
                 <div><ClearButton record={record} /></div>
               </li>
             ))}
@@ -82,11 +96,30 @@ function deletedByLabel(record: RequisitionRecord): string {
   return ""
 }
 
-/** C-RET-18 below 768px: "{date} · {finalStatus} · {deletedBy}", or "{date} · {finalStatus}" with no `deletedBy`. */
-function rowMeta(record: RequisitionRecord): string {
+/**
+ * C-RET-18 below 768px: "{date} · {finalStatus} · {deletedBy}", or "{date} ·
+ * {finalStatus}" with no `deletedBy`. Returned as the filled fragments
+ * between the " · " separators, so each renders unbreakable and the line
+ * wraps only after a separator (spec §5).
+ */
+function rowMeta(record: RequisitionRecord): string[] {
   const values = { date: formatWatDate(record.createdAt), finalStatus: finalStatusLabel(record.finalStatus), deletedBy: deletedByLabel(record) }
   const template = values.deletedBy ? retentionCopy["privacy.records.row.meta"] : retentionCopy["privacy.records.row.meta"].replace(" · {deletedBy}", "")
-  return fillCopy(template, values)
+  return template.split(" · ").map((part) => fillCopy(part, values))
+}
+
+/** Each comma part unbreakable, so "Automatic, 12 months" can wrap only after the comma. */
+function CommaWrapped({ text }: { text: string }) {
+  return (
+    <span className="block">
+      {text.split(", ").map((part, i, parts) => (
+        <Fragment key={i}>
+          {i > 0 && " "}
+          <span className="whitespace-nowrap">{i < parts.length - 1 ? `${part},` : part}</span>
+        </Fragment>
+      ))}
+    </span>
+  )
 }
 
 function companyOf(record: RequisitionRecord): string {

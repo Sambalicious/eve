@@ -27,6 +27,9 @@ function expected(key: string, cell: string): unknown {
     return { one: parts[0].replace(/^one: /, ""), other: parts[1].replace(/^other: /, ""), oneNoDate: noDate?.[1], otherNoDate: noDate?.[2] }
   }
   if (key === "privacy.retention.minimalHelp") return { text: parts[0], link: parts[1].replace(/^Link: /, "") }
+  if (key === "applications.row.expires.none") {
+    return { visible: parts[0].replace(/^Visible: (\S+) .*$/, "$1"), srOnly: parts[1].replace(/^sr-only: /, "") }
+  }
   if (parts.length === 2) {
     const forms = Object.fromEntries(parts.map((p) => /^(one|other): (.+)$/.exec(p)!.slice(1, 3)))
     return { one: forms.one, other: forms.other }
@@ -34,24 +37,23 @@ function expected(key: string, cell: string): unknown {
   return cell
 }
 
-describe("retentionCopy follows the copy deck (copy-deck-12-month-expiry.md r1)", () => {
+describe("retentionCopy follows the copy deck (copy-deck-12-month-expiry.md r2)", () => {
   const slots = deckSlots()
   const web = [...slots].filter(([key]) => !EMAIL_KEYS.includes(key))
 
-  it("reads all 32 C-RET slots of the deck; 29 are web strings", () => {
-    expect(slots.size).toBe(32)
-    expect(web).toHaveLength(29)
+  it("reads all 34 C-RET slots of the deck; 31 are web strings, including C-RET-22 and C-RET-A3", () => {
+    expect(slots.size).toBe(34)
+    expect(web).toHaveLength(31)
+    expect(slots.get("privacy.retention.graceStarts")).toBe("Automatic deletion starts on {date}.")
+    expect(slots.has("applications.row.expires.none")).toBe(true)
   })
 
   it.each(web)("%s is the deck's copy", (key, cell) => {
     expect(retentionCopy[key as keyof typeof retentionCopy]).toEqual(expected(key, cell))
   })
 
-  it("the build has no C-RET key the deck lacks, except the proposed C-RET-A3", () => {
-    const extra = Object.keys(retentionCopy).filter((key) => !slots.has(key))
-    expect(extra).toEqual(["applications.row.expires.none"])
-    expect(deck).toContain("Proposed key `C-RET-A3` `applications.row.expires.none`")
-    expect(deck).toContain('visible "—", sr-only "No expiry date"')
+  it("the build has no C-RET key the deck lacks", () => {
+    expect(Object.keys(retentionCopy).filter((key) => !slots.has(key))).toEqual([])
   })
 })
 
