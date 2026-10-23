@@ -152,6 +152,11 @@ function budgetEntries(): RawEntry[] {
  * (CR-E5F-01). CPU time rather than wall time, and the least of several
  * calls, so other processes on a loaded host cannot push a fast matcher over
  * the budget, while a slow matcher is over it on every call.
+ * CR-E5F2-02: `process.cpuUsage()` counts the whole process (GC and helper
+ * threads included). This relies on Vitest's default `forks` pool, which runs
+ * each test file in its own child process, so other test files never add to
+ * the figure. Under the `threads` pool they would; the error is only ever
+ * upward (a false failure, never a false pass).
  */
 const RUNS = 5
 function leastCpuMs<T>(run: () => T): { ms: number; wallMs: number; result: T } {
