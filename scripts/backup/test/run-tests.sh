@@ -48,6 +48,7 @@ MARK_RESNAME="MarkerResumeOriginal-Ada.pdf"
 MARK_URL="postgres://ja_owner:${MARK_PW}@postgres:5432/job_assistant"
 
 PASS=0 FAIL=0 N=0
+MNTS=()
 ok() { N=$((N + 1)); PASS=$((PASS + 1)); echo "ok $N - $1"; }
 not_ok() { N=$((N + 1)); FAIL=$((FAIL + 1)); echo "not ok $N - $1${2:+ # $2}"; }
 check() { local name="$1"; shift; if "$@"; then ok "$name"; else not_ok "$name"; fi; }
@@ -55,6 +56,7 @@ check() { local name="$1"; shift; if "$@"; then ok "$name"; else not_ok "$name";
 COMPOSE=(docker compose -p "$PROJECT" -f "$TEST_DIR/compose.test.yml")
 DRILL_COMPOSE=(docker compose -p "$DRILL_PROJECT" -f "$SCRIPTS/drill.compose.yml")
 cleanup() {
+  for m in ${MNTS[@]+"${MNTS[@]}"}; do hdiutil detach "$m" -force >/dev/null 2>&1; done
   if ((UNIT_ONLY == 0)); then
     "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
     "${DRILL_COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
@@ -278,7 +280,7 @@ lockcase() { # lockcase NAME SETUP EXPECTED_RC
   [[ $? == "$3" ]]
 }
 sleep 300 & SLEEPER=$!
-check "a lock held by a live backup.sh process refuses the run (exit 3)" lockcase live 'bash -c "exec -a backup.sh sleep 30" & echo $! >"$d/.backup.lock"; sleep 0.2' 3
+check "r1 lock file format: a lock held by a live backup.sh process refuses the run (exit 3)" lockcase live 'bash -c "exec -a backup.sh sleep 30" & echo $! >"$d/.backup.lock"; sleep 0.2' 3
 check "a lock whose pid is a live process that is not backup.sh is taken over (pid reuse)" lockcase reuse 'echo $SLEEPER >"$d/.backup.lock"' 1
 check "a lock whose pid is dead is taken over" lockcase dead 'echo 999999 >"$d/.backup.lock"' 1
 check "an empty lock file younger than 10 minutes counts as busy (exit 3)" lockcase emptyfresh ': >"$d/.backup.lock"' 3
@@ -287,6 +289,76 @@ check "a legacy lock directory with a dead pid is taken over" lockcase legacy 'm
 check "a takeover leaves no lock behind after the run ends" bash -c '! ls -A "$1"/lock-dead "$1"/lock-reuse | grep -q "backup.lock"' _ "$T"
 kill "$SLEEPER" 2>/dev/null; wait "$SLEEPER" 2>/dev/null
 pkill -f "exec -a backup.sh sleep 30" 2>/dev/null || true
+
+# ------------------------------------------------ repair wave 2 (unit, red first)
+echo "# unit: repair wave 2"
+# F-QA-B2-01: the lock must work without hard links. Throwaway ExFAT and FAT32
+# disk images (macOS hdiutil; skipped elsewhere), fake docker, throwaway key.
+FD="$T/fakedock"; mkdir -p "$FD"; cp "$TEST_DIR/fakedocker.sh" "$FD/docker"; chmod 755 "$FD/docker"
+MNTS=()
+detach_all() { local m; for m in ${MNTS[@]+"${MNTS[@]}"}; do hdiutil detach "$m" -force >/dev/null 2>&1; done; MNTS=(); }
+fsrun() { # fsrun MOUNT TAG: runs backup.sh with BACKUP_DIR on MOUNT, prints rc
+  printf '%s\n' "BACKUP_AGE_RECIPIENT=$RECIPIENT" "BACKUP_DIR=$1/eve-backups" POSTGRES_DB=x DB_OWNER_ROLE=y \
+    BACKUP_COMPOSE_PROJECT=ja-ops-backup-test-fake BACKUP_DOCUMENT_VOLUME=ja-ops-backup-test-fake_docs BACKUP_RESUME_VOLUME=ja-ops-backup-test-fake_res >"$T/fs.env"
+  env -i PATH="$FD:$PATH" HOME="$T" FAKE_DB="${FAKE_DB:-ok}" bash "$SCRIPTS/backup.sh" --env-file "$T/fs.env" >"$T/fs-$2.out" 2>&1
+  echo $?
+}
+if command -v hdiutil >/dev/null 2>&1; then
+  for fs in ExFAT MS-DOS; do
+    img="$T/$fs.dmg" m="$T/mnt-$fs"
+    if ! hdiutil create -quiet -size 32m -fs "$fs" -volname JAOPS "$img" || ! mkdir -p "$m" || ! hdiutil attach -quiet -nobrowse -mountpoint "$m" "$img"; then
+      not_ok "$fs image could be created and mounted"; continue
+    fi
+    MNTS+=("$m")
+    touch "$m/a"; ln "$m/a" "$m/b" 2>/dev/null && hl=yes || hl=no; rm -f "$m/a" "$m/b"
+    check "$fs image has no hard links (the case under test)" test "$hl" = no
+    rc1="$(fsrun "$m" "$fs-1")"; rc2="$(fsrun "$m" "$fs-2")"
+    check "F-QA-B2-01: on $fs two runs in a row both exit 0 and write a set each" \
+      bash -c '[[ $1 == 0 && $2 == 0 ]] && [[ $(ls "$3" | grep -c "\.age$") == 6 ]]' _ "$rc1" "$rc2" "$m/eve-backups"
+    check "F-QA-B2-01: on $fs no lock or takeover dir is left behind" bash -c '! ls -A "$1" | grep -q "^\.backup\.lock"' _ "$m/eve-backups"
+    mkdir "$m/eve-backups/.backup.lock" && echo 999999 >"$m/eve-backups/.backup.lock/pid"
+    check "F-QA-B2-01: on $fs a stale lock (dead pid) is taken over (exit 0)" test "$(fsrun "$m" "$fs-stale")" = 0
+    bash -c 'exec -a backup.sh sleep 30' & H=$!
+    sleep 0.2
+    mkdir "$m/eve-backups/.backup.lock" && echo "$H" >"$m/eve-backups/.backup.lock/pid"
+    check "F-QA-B2-01: on $fs a lock held by a live backup.sh refuses (exit 3, reason=busy)" \
+      bash -c '[[ $1 == 3 ]] && grep -q "step=lock reason=busy" "$2"' _ "$(fsrun "$m" "$fs-live")" "$T/fs-$fs-live.out"
+    kill "$H" 2>/dev/null; wait "$H" 2>/dev/null
+    rm -rf "$m/eve-backups/.backup.lock"
+  done
+  detach_all
+else
+  echo "# hdiutil not available: ExFAT/FAT32 lock tests skipped"
+fi
+
+# F-QA-B2-03: the documented parse rules, including the two cases where compose differs.
+rules="$(bash -c '. "$1"; for v in "   # note" "x	# tab comment" "pa#ss" "\"a # b\" # c" "'"'"'q'"'"' tail" " v  "; do printf "[%s]" "$(eve_env_value "$v")"; done' _ "$SCRIPTS/lib.sh")"
+check "F-QA-B2-03: comment-only value is empty, tab+# ends the value, inner # kept, quotes kept exactly, spaces trimmed" test "$rules" = "[][x][pa#ss][a # b][q][v]"
+check "F-QA-B2-03: the docs state those rules and no longer claim to parse exactly like compose" \
+  bash -c 'grep -q "A value that is only a comment" "$1" && grep -q "reads the same file a little differently" "$1" && ! grep -q "as \`docker compose\` does" "$1"' _ "$SCRIPTS/../../docs/ops/backups.md"
+check "F-QA-B2-02: the docs say a killed run's partials are removed by the next successful run only" \
+  bash -c 'grep -q "stay until the next \*\*successful\*\* run" "$1" && ! grep -q "its leftover \`\*.partial\` files, and its helper" "$1"' _ "$SCRIPTS/../../docs/ops/backups.md"
+
+# SEC-B-05 with the directory lock (r2 format), on the local filesystem.
+check "a lock directory held by a live backup.sh refuses (exit 3)" lockcase dlive 'bash -c "exec -a backup.sh sleep 30" & mkdir "$d/.backup.lock"; echo $! >"$d/.backup.lock/pid"; sleep 0.2' 3
+check "a lock directory without a pid, younger than 10 minutes, is busy (a run is starting)" lockcase dempty 'mkdir "$d/.backup.lock"' 3
+check "a lock directory without a pid, older than 10 minutes, is taken over" lockcase dold 'mkdir "$d/.backup.lock"; touch -t 202001010000 "$d/.backup.lock"' 1
+check "a run that finds another run's takeover in progress refuses (exit 3) and leaves both dirs" \
+  lockcase takeover 'mkdir "$d/.backup.lock" "$d/.backup.lock.takeover"; echo 999999 >"$d/.backup.lock/pid"' 3
+check "... and the in-progress takeover dir and the stale lock are untouched" test -d "$T/lock-takeover/.backup.lock.takeover" -a -d "$T/lock-takeover/.backup.lock"
+check "a takeover dir left over 10 minutes ago is cleared, and that run still refuses" \
+  lockcase takeoverold 'mkdir "$d/.backup.lock" "$d/.backup.lock.takeover"; echo 999999 >"$d/.backup.lock/pid"; touch -t 202001010000 "$d/.backup.lock.takeover"' 3
+check "... so the next run takes over the stale lock" bash -c '[[ ! -e "$1/.backup.lock.takeover" ]]' _ "$T/lock-takeoverold"
+# Race: 8 runs start at once against one stale lock; exactly one may win (the others exit 3).
+RD="$T/race"; mkdir -p "$RD"; chmod 700 "$RD"; mkdir "$RD/.backup.lock"; echo 999999 >"$RD/.backup.lock/pid"
+env_file "$T/race.env" "$RECIPIENT" "$RD"
+for i in 1 2 3 4 5 6 7 8; do
+  ( env -i PATH="$FD:$PATH" HOME="$HOME" FAKE_DB=slow bash "$SCRIPTS/backup.sh" --env-file "$T/race.env" >"$T/race-$i.out" 2>&1; echo $? >"$T/race-$i.rc" ) &
+done
+wait
+wins="$(cat "$T"/race-*.rc | grep -c '^0$')"; busy="$(cat "$T"/race-*.rc | grep -c '^3$')"
+check "SEC-B-05: 8 simultaneous runs over a stale lock: exactly 1 succeeds, 7 refuse busy" test "$wins $busy" = "1 7"
+check "SEC-B-05: the race leaves no lock or takeover dir" bash -c '! ls -A "$1" | grep -q "^\.backup\.lock"' _ "$RD"
 
 if ((UNIT_ONLY)); then
   echo "1..$N"
@@ -405,19 +477,19 @@ check "unset BACKUP_DIR defaults to ~/eve-backups" test "$rc" = 0 -a -f "$HOMET/
 # Lock (B.8). The lock is a file holding the pid of a running backup.sh (SEC-B-05).
 bash -c 'exec -a backup.sh sleep 60' & HOLDER=$!
 sleep 0.2
-echo "$HOLDER" >"$B/.backup.lock"
+mkdir "$B/.backup.lock" && echo "$HOLDER" >"$B/.backup.lock/pid"
 before="$(ls "$B" | grep -c '\.age$')"
 run_backup "$T/lock.out"; rc=$?
 check "a held lock refuses the run: exit 3, step=lock reason=busy, nothing written" bash -c '[[ $1 == 3 ]] && grep -q "status=failed step=lock reason=busy" "$2" && [[ $(ls "$3" | grep -c "\.age$") == $4 ]]' _ "$rc" "$T/lock.out" "$B" "$before"
-check "the refused run leaves the other run's lock in place" bash -c '[[ $(cat "$1/.backup.lock") == $2 ]]' _ "$B" "$HOLDER"
+check "the refused run leaves the other run's lock in place" bash -c '[[ $(cat "$1/.backup.lock/pid") == $2 ]]' _ "$B" "$HOLDER"
 kill "$HOLDER" 2>/dev/null; wait "$HOLDER" 2>/dev/null
-echo 999999 >"$B/.backup.lock"
+echo 999999 >"$B/.backup.lock/pid"
 run_backup "$T/stale-lock.out"; rc=$?
 check "a stale lock (dead pid) is taken over: exit 0" test "$rc" = 0
-rm -f "$B/.backup.lock"
+rm -rf "$B/.backup.lock"
 # Two runs at once: start one, wait until it holds the lock, start the second.
 ( run_backup "$T/conc1.out"; echo $? >"$T/conc1.rc" ) &
-for _ in $(seq 100); do [[ -s "$B/.backup.lock" ]] && break; sleep 0.05; done
+for _ in $(seq 100); do [[ -s "$B/.backup.lock/pid" ]] && break; sleep 0.05; done
 run_backup "$T/conc2.out"; echo $? >"$T/conc2.rc"
 wait
 check "concurrent runs: the first succeeds, the second refuses with exit 3" test "$(cat "$T/conc1.rc") $(cat "$T/conc2.rc")" = "0 3"
@@ -548,7 +620,7 @@ docker create --name "${PROJECT}-deadhelper" --label eve.backup.helper=1 --label
   -v "$DOC_VOL:/src:ro" --entrypoint true postgres:17-alpine >/dev/null
 docker create --name "${PROJECT}-otherhelper" --label eve.backup.helper=1 --label "eve.backup.dir=someotherdir" \
   --entrypoint true postgres:17-alpine >/dev/null
-echo 999999 >"$B/.backup.lock"
+mkdir "$B/.backup.lock" && echo 999999 >"$B/.backup.lock/pid"
 run_backup "$T/takeover.out"; rc=$?
 check "F-QA-B-02: the run after a dead one exits 0" test "$rc" = 0
 check "F-QA-B-02: the dead run's .work dir is removed" test ! -e "$B/.work.deadrun"

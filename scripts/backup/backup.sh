@@ -75,7 +75,9 @@ cleanup() {
   for p in ${RUN_PARTIALS[@]+"${RUN_PARTIALS[@]}"}; do rm -f -- "$p"; done
   [[ -n "$DIR_KEY" ]] && remove_helpers
   [[ -n "$WORK" ]] && rm -rf -- "$WORK"
-  [[ -n "$LOCK_HELD" ]] && rm -f -- "$LOCK_HELD"
+  [[ -n "${TAKEOVER_HELD:-}" ]] && rm -rf -- "$TAKEOVER_HELD"
+  # Remove the lock only while it is still ours.
+  if [[ -n "$LOCK_HELD" && "$(cat "$LOCK_HELD/pid" 2>/dev/null || true)" == "$$" ]]; then rm -rf -- "$LOCK_HELD"; fi
   exit "$rc"
 }
 trap cleanup EXIT
@@ -120,19 +122,27 @@ LOG_FILE="$BACKUP_DIR/backup.log"
 chmod 600 "$LOG_FILE"
 
 STEP="lock"
-# SEC-B-05: atomic lock. The pid is written to a private temp file first and
-# hard-linked to .backup.lock: ln fails if the lock exists, so a lock is never
-# seen without its pid. A holder is live only if its pid runs backup.sh; an
-# empty lock is busy for 10 minutes. A stale lock is renamed away (atomic),
-# so two runs cannot both take it over.
+# SEC-B-05 / F-QA-B2-01: atomic lock without hard links, so it works on every
+# filesystem, including ExFAT and FAT32 USB disks.
+#  - The only way to take the lock is `mkdir .backup.lock`, which is atomic
+#    everywhere. The holder then writes its pid to .backup.lock/pid.
+#  - A holder is live while its pid runs backup.sh. A lock with no pid yet is
+#    busy (a run is starting) unless it is more than 10 minutes old.
+#  - Removing a stale lock happens only inside a second mkdir lock,
+#    .backup.lock.takeover, so two runs never both remove and retake it. A
+#    stale lock never becomes live again (its pid is written once), so the
+#    check inside the takeover lock stays true until it is removed.
+#  - The old file format (r1: a file holding the pid) is understood too.
 LOCK_PATH="$BACKUP_DIR/.backup.lock"
-LOCK_TMP="$BACKUP_DIR/.backup.lock.$$.tmp"
-lock_is_live() { # lock_is_live PATH: 0 when its holder still runs
+TAKEOVER_PATH="$BACKUP_DIR/.backup.lock.takeover"
+TAKEOVER_HELD=""
+older_than_10min() { [[ -n "$(find "$1" -maxdepth 0 -mmin +10 2>/dev/null)" ]]; }
+lock_is_live() { # lock_is_live PATH: 0 when its holder still runs (or may be starting)
   local f="$1" pid cmd
+  [[ -e "$f" ]] || return 1
   if [[ -d "$f" ]]; then pid="$(cat "$f/pid" 2>/dev/null || true)"; else pid="$(cat "$f" 2>/dev/null || true)"; fi
   if [[ -z "$pid" ]]; then
-    # Written by a run that is starting (or an older version): busy unless 10+ minutes old.
-    [[ -n "$(find "$f" -maxdepth 0 -mmin +10 2>/dev/null)" ]] && return 1
+    older_than_10min "$f" && return 1
     return 0
   fi
   [[ "$pid" =~ ^[0-9]+$ ]] || return 1
@@ -141,29 +151,35 @@ lock_is_live() { # lock_is_live PATH: 0 when its holder still runs
   [[ "$cmd" == *backup.sh* ]]
 }
 take_lock() {
-  echo "$$" >"$LOCK_TMP"
-  if ln "$LOCK_TMP" "$LOCK_PATH" 2>/dev/null; then rm -f -- "$LOCK_TMP"; LOCK_HELD="$LOCK_PATH"; return 0; fi
-  rm -f -- "$LOCK_TMP"
-  return 1
+  mkdir "$LOCK_PATH" 2>/dev/null || return 1
+  LOCK_HELD="$LOCK_PATH"
+  echo "$$" >"$LOCK_PATH/pid"
 }
 if ! take_lock; then
-  [[ -L "$LOCK_PATH" ]] && fail 2 lock-is-symlink
+  [[ -L "$LOCK_PATH" || -L "$TAKEOVER_PATH" ]] && fail 2 lock-is-symlink
   lock_is_live "$LOCK_PATH" && fail 3 busy
-  stale="$BACKUP_DIR/.backup.lock.stale.$$"
-  mv -- "$LOCK_PATH" "$stale" 2>/dev/null || fail 3 busy
-  # Another run may have replaced the stale lock between the check and the rename.
-  if lock_is_live "$stale"; then
-    ln "$stale" "$LOCK_PATH" 2>/dev/null || true
-    rm -rf -- "$stale"
+  if ! mkdir "$TAKEOVER_PATH" 2>/dev/null; then
+    # Another run is taking over right now. A takeover lock left by a run that
+    # was killed in that short window is cleared after 10 minutes; this run
+    # still stops, so two takers can never overlap.
+    older_than_10min "$TAKEOVER_PATH" && rm -rf -- "$TAKEOVER_PATH"
     fail 3 busy
   fi
-  rm -rf -- "$stale"
-  take_lock || fail 3 busy
+  TAKEOVER_HELD="$TAKEOVER_PATH"
+  if lock_is_live "$LOCK_PATH"; then
+    rm -rf -- "$TAKEOVER_PATH"; TAKEOVER_HELD=""
+    fail 3 busy
+  fi
+  rm -rf -- "$LOCK_PATH"
+  take_lock || { rm -rf -- "$TAKEOVER_PATH"; TAKEOVER_HELD=""; fail 3 busy; }
+  rm -rf -- "$TAKEOVER_PATH"; TAKEOVER_HELD=""
 fi
 DIR_KEY="$(eve_dir_key "$BACKUP_DIR")"
 # F-QA-B-02: under the lock, anything left by a dead run of this folder is garbage.
 remove_helpers
+# .backup.lock.takeover belongs to a run that may be taking over right now: leave it.
 for d in "$BACKUP_DIR"/.work.* "$BACKUP_DIR"/.backup.lock.*; do
+  [[ "$d" == "$TAKEOVER_PATH" ]] && continue
   [[ -e "$d" && ! -L "$d" ]] && rm -rf -- "$d"
 done
 

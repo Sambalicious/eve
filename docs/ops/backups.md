@@ -21,8 +21,8 @@ How it works:
 - Each file is written as `*.partial` and renamed only after its pipeline succeeds. An interrupted run never leaves a file that looks complete.
 - The run sets `umask 077`. `BACKUP_DIR` is `0700`, and every file and `backup.log` is `0600`, owned by the user who runs it.
 - The row counts are taken inside the same snapshot as the dump. The restore check then compares like with like.
-- A lock file (`BACKUP_DIR/.backup.lock`, holding the run's pid) stops two runs from overlapping. It is created atomically with its pid already in it. The second run exits 3 with `step=lock reason=busy`. A lock whose pid is gone, or is no longer a `backup.sh` process, is taken over. An empty lock counts as busy for 10 minutes.
-- After a run is killed (even with `kill -9`), the next run cleans up under the lock: the dead run's `.work.*` folder, its leftover `*.partial` files, and its helper containers (labelled `eve.backup.helper=1` and with a key for this `BACKUP_DIR`).
+- A lock folder (`BACKUP_DIR/.backup.lock`, with the run's pid in `.backup.lock/pid`) stops two runs from overlapping. It is taken with `mkdir`, which is atomic on every filesystem (including ExFAT and FAT32 USB disks), and needs no hard links. The second run exits 3 with `step=lock reason=busy`. A lock whose pid is gone, or is no longer a `backup.sh` process, is taken over; only one run at a time may do that (it holds `.backup.lock.takeover` meanwhile). A lock folder without a pid counts as busy for 10 minutes, since a run may be starting.
+- After a run is killed (even with `kill -9`), the next run cleans up under the lock: the dead run's `.work.*` folder and its helper containers (labelled `eve.backup.helper=1` and with a key for this `BACKUP_DIR`). The dead run's `*.partial` files stay until the next **successful** run, whose retention step removes them. A run that fails deletes nothing. The partials hold only ciphertext.
 - The helper containers run with `--log-driver none`. Their output is the plaintext tar, and any Docker log driver would copy it to the Docker host disk or ship it elsewhere.
 - The run refuses to follow a symlinked `backup.log`, and it creates each `.partial` without overwriting an existing path.
 - Retention runs only after a complete set is written. It deletes any backup file whose **file-name** timestamp is more than 30 days old, plus any `*.partial` left by a killed run. It goes by the name, not the mtime, because sync tools change mtimes. It never deletes the newest complete set, and it never deletes a file that does not match the backup name pattern. A failed run deletes nothing.
@@ -48,7 +48,16 @@ How it works:
    BACKUP_DIR=
    ```
 
-   Keep comments on their own lines. The scripts drop an unquoted ` # comment` at the end of a line and trim spaces around values, as `docker compose` does. A `#` with no space before it stays part of the value.
+   Keep comments on their own lines. The scripts read each `KEY=value` line by these rules:
+
+   - Spaces and tabs around the value are removed.
+   - An unquoted value ends at the first space or tab that is followed by `#`. That `#` and the rest of the line are dropped.
+   - A `#` with no space or tab before it is part of the value (`pa#ss` stays `pa#ss`).
+   - A value that is only a comment (`KEY=   # note`) is empty.
+   - A value in `"double"` or `'single'` quotes is kept exactly, `#` and spaces included. Anything after the closing quote is dropped. There are no escapes and no `$VAR` expansion.
+   - Only the `BACKUP_*`, `POSTGRES_DB`, `DB_OWNER_ROLE` and `DB_OWNER_PASSWORD` keys are read. The file is parsed, never run as shell code.
+
+   `docker compose` reads the same file a little differently: it keeps a comment-only value, and a tab before `#`, as part of the value. No compose service uses the `BACKUP_*` keys, so this changes nothing for the stack.
 
    `.env.example` lists the optional keys (`BACKUP_RETENTION_DAYS`, `BACKUP_COMPOSE_PROJECT`, `BACKUP_DOCUMENT_VOLUME`, `BACKUP_RESUME_VOLUME`, `BACKUP_HELPER_IMAGE`). The defaults match `docker-compose.yml`.
 4. Run one backup by hand from the repository folder, with the stack up:
@@ -232,7 +241,7 @@ BACKUP_DIR=/home/eve/Sync/eve-backups
 - Retention deletes sync too. After 30 days, the copies disappear from the other side as well. If you want a longer history somewhere, use a sync mode that keeps deleted files, and know that this keeps data past ADR 0004's 30 days.
 - **Never put the age private key in the same synced folder**, or anywhere on the server. The public key in `.env` is enough to make backups.
 - `backup.log` syncs as well. It holds no secrets or career data.
-- The lock is a file (`.backup.lock`) inside `BACKUP_DIR`. Exclude `.backup.lock*` and `.work.*` from syncing if the client allows it. Two machines must never share one `BACKUP_DIR`.
+- The lock is a folder (`.backup.lock`) inside `BACKUP_DIR`, so it works on any filesystem a sync client or USB disk uses. Exclude `.backup.lock*` and `.work.*` from syncing if the client allows it. Two machines must never share one `BACKUP_DIR`.
 
 ## Tests
 
