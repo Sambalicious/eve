@@ -430,7 +430,7 @@ describe("migration 0017: owner Job Preferences v1 and AI terms record", () => {
       excludedIndustries: ["adult_content", "video_games_and_gaming_platforms", "gambling", "betting"],
       payFloor: { amount: "2000.00", currency: "USD", period: "month", basis: "gross" },
       preferredPay: { amount: "3000.00", currency: "USD", period: "month", basis: "net" },
-      roleFamilyTiers: { frontend: 1, technical_lead: 1, fullstack: 2, product_engineering: 2, backend: 3, mobile: 3, devops_platform: 3, people_management: 3, other: 3 },
+      roleFamilyTiers: { senior_frontend: 1, technical_lead: 1, fullstack: 2, product_engineering: 2, backend: 3, mobile: 3, devops_platform: 3, people_management: 3, other: 3 },
       excludedRoleFamilies: [],
       titleKeyword: null,
       seniorityLevels: "all",

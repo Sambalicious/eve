@@ -26,8 +26,8 @@ export const OWNER_PREFERENCE_TABLES: readonly string[] = ["job_preferences", "j
 
 const CURRENT_CANDIDATE = sql.raw("nullif(current_setting('eve.candidate_id', true), '')::uuid")
 
-/** PRD r4 AC 1, in the order the PRD lists them. Time zone, latest work hour and preferred pay are filled from current settings. */
-function ownerValues(timeZone: string, latestWorkHour: string, preferredPay: { amount: string; currency: string }) {
+/** PRD r4 AC 1, in the order the PRD lists them. Time zone, latest work hour and preferred pay are filled from current settings. Exported for its unit test. */
+export function ownerValues(timeZone: string, latestWorkHour: string, preferredPay: { amount: string; currency: string }) {
   return {
     homeCountry: "NG",
     timeZone,
@@ -42,8 +42,8 @@ function ownerValues(timeZone: string, latestWorkHour: string, preferredPay: { a
     // pay.ts PAY_FLOOR_MONTHLY_USD_CENTS = 200_000.
     payFloor: { amount: "2000.00", currency: "USD", period: "month", basis: "gross" },
     preferredPay: { ...preferredPay, period: "month", basis: "net" },
-    // ranking.ts TIER (0, 1, 2 there; 1, 2, 3 here). `senior_frontend` is the catalog key `frontend` (architecture r2).
-    roleFamilyTiers: { frontend: 1, technical_lead: 1, fullstack: 2, product_engineering: 2, backend: 3, mobile: 3, devops_platform: 3, people_management: 3, other: 3 },
+    // ranking.ts TIER (0, 1, 2 there; 1, 2, 3 here). Keys are the contracts `roleFamily` enum: the stored key stays `senior_frontend` (architecture r4, D16).
+    roleFamilyTiers: { senior_frontend: 1, technical_lead: 1, fullstack: 2, product_engineering: 2, backend: 3, mobile: 3, devops_platform: 3, people_management: 3, other: 3 },
     excludedRoleFamilies: [],
     titleKeyword: null,
     seniorityLevels: "all",
