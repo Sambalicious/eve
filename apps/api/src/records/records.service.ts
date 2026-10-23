@@ -90,7 +90,7 @@ export class RecordsService {
       if (rows.length !== ids.length) throw new ApiException("not_found")
       const live = rows.filter((row) => row.details_deleted_at === null)
       if (live.some(isBusy)) throw new ApiException("application_state_conflict")
-      return deleteDetailsLocked(trx, live, now, "candidate")
+      return deleteDetailsLocked(trx, candidateId, live, now, "candidate")
     })
     await this.removeDocumentFiles(result.fileNames)
     return { deletedCount: result.deletedIds.length }

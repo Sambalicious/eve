@@ -145,6 +145,8 @@ async function seed(db: Db, gatePassed: boolean): Promise<void> {
   await q(sql`insert into stack_post (id, canonical_url, kind, title, snippet, published_at, matched_technologies, source_feed_id, first_seen_at)
     values (${randomUUID()}, 'https://www.linkedin.com/posts/ada_react-1', 'post', 'Hooks', 'Snippet', ${t0}, '{React}', ${feed}, ${t0})`)
   await q(sql`insert into stack_post_run (id, started_at, finished_at, outcome, feeds_read, posts_stored) values (${randomUUID()}, ${t0}, ${t0}, 'completed', 1, 1)`)
+  // EPIC-0001 slice 9 (0015-retention): the owner's expiry runs become theirs (merge 11).
+  await q(sql`insert into retention_run (id, wat_date, started_at, finished_at, outcome, due_count, deleted_count) values (${randomUUID()}, '2026-10-19', ${t0}, ${t0}, 'completed', 2, 1)`)
   // EPIC-0003 (0014): installation data (r4 seed): two requests (one hash nulled), a drop, and outbox rows of both kinds.
   const windowA = randomUUID()
   const windowB = randomUUID()

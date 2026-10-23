@@ -418,6 +418,8 @@ export type RetentionRunOutcome = "running" | "completed" | "skipped_global_paus
 
 /** One row per `retention.daily` run (E6.2): counts only, no career data. */
 export interface RetentionRunTable {
+  /** EPIC-0002 A1 (merge 11): the Candidate whose records this run expired (0016); RLS keys on it (0017). */
+  candidate_id: string
   id: string
   /** `date` column. */
   wat_date: ColumnType<Date | string, string, string>

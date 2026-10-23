@@ -309,7 +309,7 @@ export class DocumentsService implements OnApplicationBootstrap {
   /** The scope's Candidate's launch grace end (E4.6), read in their transaction. */
   private graceEnd(): Promise<LocalDate> {
     const now = this.clock.now()
-    return this.tenant.run((tx) => readGraceEnd(tx, now))
+    return this.tenant.run((tx, candidateId) => readGraceEnd(tx, candidateId, now))
   }
 
   private async contactHeader(): Promise<ContactHeader> {

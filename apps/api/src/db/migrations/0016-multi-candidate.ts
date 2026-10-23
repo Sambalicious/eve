@@ -38,6 +38,12 @@ export type MultiCandidateContext = Readonly<{ operatorGoogleSub: string | undef
  * shared singleton, written only by the Operator (the Operator's server reads
  * every feed, so the Operator carries the permitted-use judgement), and every
  * Candidate path reads it.
+ *
+ * EPIC-0001 slice 9 (0015-retention, merged first) adds `retention_run`: one
+ * row per run of automatic expiry, counts only. Expiry deletes a Candidate's
+ * Application details, so it runs per Candidate, and each run row (and the
+ * launch grace its earliest row starts) belongs to that Candidate. The new
+ * `application.details_deleted_by` column rides with `application`.
  */
 export const CANDIDATE_TABLES: readonly string[] = [
   "resume_upload",
@@ -62,10 +68,19 @@ export const CANDIDATE_TABLES: readonly string[] = [
   "alert_feed",
   "stack_post",
   "stack_post_run",
+  "retention_run",
 ]
 
 /** Tables whose one row is created by an earlier migration as a default, not by the Candidate. */
 const SEEDED_SINGLETONS: ReadonlySet<string> = new Set(["candidate_setting", "candidate_contact", "activation_state", "job_criteria"])
+
+/**
+ * Candidate tables the worker fills on its own on an empty installation:
+ * `retention.daily` records a `skipped_launch_grace` run every day from the
+ * first start. Their rows hold no career data, so they do not make a database
+ * "have data" that needs CANDIDATE_GOOGLE_SUB to bind it.
+ */
+const SYSTEM_ROWS_ONLY: ReadonlySet<string> = new Set(["retention_run"])
 
 /** The texts `onlyNigeria` (answer-assignment.ts, slice 5) accepts, after its normalisation. Pinned here on purpose. */
 const NIGERIA_ONLY_TEXTS: ReadonlySet<string> = new Set(["", "none outside nigeria", "nigeria", "nigeria only", "only nigeria"])
@@ -164,7 +179,7 @@ const OWNER_DATA_TABLES: readonly string[] = [...CANDIDATE_TABLES, "job_posting"
 
 async function hasCandidateData(db: Kysely<unknown>): Promise<boolean> {
   for (const table of OWNER_DATA_TABLES) {
-    if (SEEDED_SINGLETONS.has(table)) continue
+    if (SEEDED_SINGLETONS.has(table) || SYSTEM_ROWS_ONLY.has(table)) continue
     // EPIC-0003's access-request outbox rows are installation data, not the owner's (0017, C36).
     const rowsOf = table === "notification_outbox" ? sql`select 1 from notification_outbox where kind not in ('access_request', 'access_request_cap')` : sql`select 1 from ${sql.table(table)}`
     const { rows } = await sql<{ any: boolean }>`select exists (${rowsOf}) as any`.execute(db)
@@ -258,6 +273,12 @@ async function rekey(db: Kysely<unknown>): Promise<void> {
   await run(sql`drop index notification_outbox_last_failed`)
   await run(sql`create index notification_outbox_due on notification_outbox (candidate_id, created_at) where status in ('pending', 'sending')`)
   await run(sql`create index notification_outbox_last_failed on notification_outbox (candidate_id, last_failed_at desc) where status = 'failed'`)
+
+  // EPIC-0001 slice 9 (0015-retention): the job's selection, the retention counts and the run history are read per Candidate.
+  await run(sql`drop index application_live_created_idx`)
+  await run(sql`create index application_live_created_idx on application (candidate_id, created_at) where details_deleted_at is null`)
+  await run(sql`drop index retention_run_wat_date_idx`)
+  await run(sql`create index retention_run_wat_date_idx on retention_run (candidate_id, wat_date desc, started_at desc)`)
 }
 
 /** `wat_day` names become local-day names; values are unchanged (for the owner, a local day is the WAT day). */
