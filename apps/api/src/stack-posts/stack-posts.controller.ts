@@ -40,7 +40,9 @@ export class StackPostsController {
 
   @Put("alert-feeds/verification")
   @Header("cache-control", "no-store")
-  saveVerification(@Body() body: unknown): Promise<AlertFeedsResponse> {
+  async saveVerification(@Body() body: unknown): Promise<AlertFeedsResponse> {
+    // r5 K6: Operator only. Any other Candidate gets 404 before validation, so a body reveals nothing.
+    if (!(await this.service.isOperator())) throw new ApiException("not_found")
     // CR-E5-01: the future-date rule sits with the other field rules, so one 400 lists every bad field.
     const fieldErrors = verificationFieldErrors(body, this.service.today())
     const parsed = alertFeedVerificationRequestSchema.safeParse(body)

@@ -2,7 +2,10 @@ import type { INestApplication } from "@nestjs/common"
 import { ALERT_FEEDS_PATH, STACK_POSTS_PATH, alertFeedsResponseSchema, stackPostsResponseSchema } from "@eve/contracts"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
+import { CandidateScope } from "../src/db/candidate-scope.js"
 import { TenantDatabase } from "../src/db/tenant-database.js"
+import { StackPostsController } from "../src/stack-posts/stack-posts.controller.js"
+import { StackPostsService } from "../src/stack-posts/stack-posts.service.js"
 import { StackPostsSummaryReader } from "../src/stack-posts/stack-posts-summary.js"
 import { Browser } from "./support/browser.js"
 import { FakeGoogle } from "./support/fake-google.js"
@@ -43,7 +46,6 @@ beforeAll(async () => {
 beforeEach(async () => {
   for (const table of ["stack_post", "stack_post_run", "alert_feed", "alert_feed_verification"] as const) await database.db.deleteFrom(table).execute()
   const at = new Date("2026-10-21T07:00:00.000Z")
-  await database.db.insertInto("alert_feed_verification").values({ candidate_id: otherId, verified_on: "2026-10-20", verification_basis: "OTHER-SECRET-BASIS", updated_at: at }).execute()
   await database.db
     .insertInto("alert_feed")
     .values({ candidate_id: otherId, id: OTHER_FEED, url: OTHER_URL, label: "OTHER-SECRET-LABEL", created_at: at, last_read_at: at, last_failure_reason: "redirected", last_failed_at: at })
@@ -61,12 +63,11 @@ afterAll(async () => {
 })
 
 describe("Stack posts belong to one Candidate (EPIC-0002 A1, EPIC-0005 tables)", () => {
-  it("the owner's posts list and feeds page show none of the other Candidate's rows and no verification", async () => {
+  it("the owner's posts list and feeds page show none of the other Candidate's rows", async () => {
     const posts = stackPostsResponseSchema.parse((await owner.get(STACK_POSTS_PATH).expect(200)).body)
     expect(posts).toMatchObject({ totalCount: 0, items: [] })
     const feeds = alertFeedsResponseSchema.parse((await owner.get(ALERT_FEEDS_PATH).expect(200)).body)
     expect(feeds.feeds).toEqual([])
-    expect(feeds.verification).toBeNull()
     const body = JSON.stringify([posts, feeds])
     expect(body).not.toContain("OTHER-SECRET")
   })
@@ -76,13 +77,20 @@ describe("Stack posts belong to one Candidate (EPIC-0002 A1, EPIC-0005 tables)",
     expect(await database.db.selectFrom("alert_feed").select("id").where("candidate_id", "=", otherId).execute()).toEqual([{ id: OTHER_FEED }])
   })
 
-  it("the owner's verification is their own row; the other Candidate's stays as it was", async () => {
-    await owner.put(`${ALERT_FEEDS_PATH}/verification`).send({ verifiedOn: "2026-10-20", verificationBasis: "Owner basis." }).expect(200)
-    const rows = await database.db.selectFrom("alert_feed_verification").select(["candidate_id", "verification_basis"]).orderBy("verification_basis").execute()
-    expect(rows).toEqual([
-      { candidate_id: otherId, verification_basis: "OTHER-SECRET-BASIS" },
-      { candidate_id: database.operatorId, verification_basis: "Owner basis." },
-    ])
+  it("r5 K6: the Operator's verification is the one installation record, and every Candidate reads it", async () => {
+    await owner.put(`${ALERT_FEEDS_PATH}/verification`).send({ verifiedOn: "2026-10-20", verificationBasis: "Operator basis." }).expect(200)
+    expect(await database.db.selectFrom("alert_feed_verification").select(["singleton", "verification_basis"]).execute()).toEqual([{ singleton: true, verification_basis: "Operator basis." }])
+    const seenByOther = await CandidateScope.run(otherId, () => app.get(StackPostsService).feeds())
+    expect(seenByOther.verification).toMatchObject({ verifiedOn: "2026-10-20", verificationBasis: "Operator basis." })
+    expect(seenByOther.feeds.map((feed) => feed.id)).toEqual([OTHER_FEED])
+  })
+
+  it("r5 K6: another Candidate's verification write is refused as not found and writes nothing, even with an invalid body", async () => {
+    const service = app.get(StackPostsService)
+    await expect(CandidateScope.run(otherId, () => service.saveVerification({ verifiedOn: "2026-10-20", verificationBasis: "Invitee basis." }))).rejects.toMatchObject({ code: "not_found" })
+    const controller = app.get(StackPostsController)
+    await expect(CandidateScope.run(otherId, () => controller.saveVerification({ verifiedOn: "not-a-date" }))).rejects.toMatchObject({ code: "not_found" })
+    expect(await database.db.selectFrom("alert_feed_verification").selectAll().execute()).toEqual([])
   })
 
   it("the same post URL can be stored for two Candidates", async () => {
@@ -96,7 +104,7 @@ describe("Stack posts belong to one Candidate (EPIC-0002 A1, EPIC-0005 tables)",
 
   it("the owner's daily summary section reads only the owner's rows", async () => {
     const tenant = app.get(TenantDatabase)
-    await database.db.insertInto("alert_feed_verification").values({ candidate_id: database.operatorId, verified_on: "2026-10-20", verification_basis: "Owner.", updated_at: clock.now() }).execute()
+    await database.db.insertInto("alert_feed_verification").values({ verified_on: "2026-10-20", verification_basis: "Owner.", updated_at: clock.now() }).execute()
     const summary = await tenant.asOperator(() => new StackPostsSummaryReader(tenant).summary(crypto.randomUUID(), new Date("2026-10-21T20:00:00.000Z")))
     expect(summary).toMatchObject({ verified: true, newCount: 0, newPosts: [], failingFeeds: [] })
   })

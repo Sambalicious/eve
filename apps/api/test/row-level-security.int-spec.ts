@@ -33,6 +33,8 @@ import { insertPostingFor } from "./support/candidate-posting.js"
 const SHARED_TABLES = [
   "job_posting", "employer_board", "remote_board", "employer_list_state", "evaluation_setting", "control_state",
   "notification_sender_state", "ai_provider_approval", "spend_month", "spend_entry", "ai_terms_record",
+  // r5 K6: one installation record, written only by the Operator.
+  "alert_feed_verification",
 ]
 const IDENTITY_TABLES = ["candidate", "dashboard_session", "sign_in_attempt", "migration_marker"]
 const BOOKKEEPING_TABLES = ["kysely_migration", "kysely_migration_lock"]

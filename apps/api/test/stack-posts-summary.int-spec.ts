@@ -77,7 +77,7 @@ beforeEach(async () => {
   for (const table of ["notification_outbox", "stack_post", "alert_feed", "alert_feed_verification", "ai_call", "spend_entry"] as const) {
     await database.db.deleteFrom(table).execute()
   }
-  await database.db.insertInto("alert_feed_verification").values({ candidate_id: database.operatorId, verified_on: "2026-10-20", verification_basis: "Reviewed terms.", updated_at: clock.now() }).execute()
+  await database.db.insertInto("alert_feed_verification").values({ verified_on: "2026-10-20", verification_basis: "Reviewed terms.", updated_at: clock.now() }).execute()
   await database.db.updateTable("job_criteria").set({ frameworks: ["React"], technologies: ["TypeScript"] }).execute()
 })
 

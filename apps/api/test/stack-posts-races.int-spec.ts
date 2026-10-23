@@ -107,7 +107,7 @@ class GatedFeedHttp implements AlertFeedHttp {
   }
 
   async get(url: string, options: AlertFeedGetOptions): Promise<string | null> {
-    const verified = (await database.db.selectFrom("alert_feed_verification").select("candidate_id").where("candidate_id", "=", database.operatorId).executeTakeFirst()) !== undefined
+    const verified = (await database.db.selectFrom("alert_feed_verification").select("singleton").executeTakeFirst()) !== undefined
     this.seen.push({ url, verified })
     const gate = this.gates.get(url)
     if (gate) {
@@ -239,9 +239,8 @@ describe("alert-feed-verification.feature @concurrent @ac-3.3 (first verificatio
     await tx.connect()
     try {
       await tx.query("begin")
-      // EPIC-0002 A1: the owner role is bound by forced RLS, so the raw transaction names its Candidate.
-      await tx.query("select set_config('eve.candidate_id', $1, true)", [database.operatorId])
-      await tx.query("insert into alert_feed_verification (candidate_id, verified_on, verification_basis, updated_at) values ($1, '2026-10-20', 'In flight', now())", [database.operatorId])
+      // r5 K6: the verification is the shared singleton (no RLS).
+      await tx.query("insert into alert_feed_verification (verified_on, verification_basis, updated_at) values ('2026-10-20', 'In flight', now())")
       const response = await register(FEED_A)
       expect(response.status).toBe(409)
       expect(apiErrorResponseSchema.parse(response.body).error.code).toBe("alert_feeds_not_verified")

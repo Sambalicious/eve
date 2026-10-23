@@ -45,7 +45,8 @@ export class StackPostsSummaryReader {
   private async read(db: CandidateTx, candidateId: string, outboxId: string, claimedAt: Date): Promise<StackPostsSummary> {
     const criteria = await db.selectFrom("job_criteria").select(["frameworks", "technologies"]).where("candidate_id", "=", candidateId).executeTakeFirst()
     const groups = buildStackSearchGroups(criteria?.frameworks ?? [], criteria?.technologies ?? [])
-    const verified = (await db.selectFrom("alert_feed_verification").select("candidate_id").where("candidate_id", "=", candidateId).executeTakeFirst()) !== undefined
+    // r5 K6: the shared installation record.
+    const verified = (await db.selectFrom("alert_feed_verification").select("singleton").executeTakeFirst()) !== undefined
     if (!verified) return { groups, verified, newPosts: [], newCount: 0, failingFeeds: [] }
 
     const previous = await db

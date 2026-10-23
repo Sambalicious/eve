@@ -53,27 +53,40 @@ export const SUMMARY_WINDOW_LOCK_KEY = 72_005_100
 /**
  * Data access for the Stack posts module. The only writer of its four tables.
  *
- * EPIC-0002 A1: the four tables are Candidate data (migration 0015). Every
- * statement runs in the scope's `CandidateTx` and names its `candidate_id`;
- * RLS backs that up. `control_state` (the global pause) is shared.
+ * EPIC-0002 A1: `alert_feed`, `stack_post` and `stack_post_run` are Candidate
+ * data (migration 0015). Every statement runs in the scope's `CandidateTx` and
+ * names its `candidate_id`; RLS backs that up. `control_state` (the global
+ * pause) and (r5 K6) `alert_feed_verification` are shared.
  */
 @Injectable()
 export class StackPostsRepository {
   constructor(private readonly tenant: TenantDatabase) {}
 
-  async verification(): Promise<VerificationRow | null> {
-    return this.tenant.run((trx, candidateId) => verificationIn(trx, candidateId))
+  /** r5 K6: whether the scope's Candidate is the Operator (identity table, never the request). */
+  async isOperator(): Promise<boolean> {
+    const caller = await this.tenant.run((trx, candidateId) => trx.selectFrom("candidate").select("role").where("id", "=", candidateId).executeTakeFirst())
+    return caller?.role === "operator"
   }
 
-  /** Upsert of the Candidate's one row: the last successful save wins (AC 3.4). */
-  async saveVerification(verifiedOn: string, basis: string, at: Date): Promise<VerificationRow> {
+  async verification(): Promise<VerificationRow | null> {
+    return this.tenant.run((trx) => verificationIn(trx))
+  }
+
+  /**
+   * r5 K6: upsert of the installation's one verification row: the last
+   * successful save wins (AC 3.4). Only the Operator writes it; for any other
+   * Candidate this returns null and writes nothing (the route answers 404).
+   */
+  async saveVerification(verifiedOn: string, basis: string, at: Date): Promise<VerificationRow | null> {
     return this.tenant.run(async (trx, candidateId) => {
+      const caller = await trx.selectFrom("candidate").select("role").where("id", "=", candidateId).executeTakeFirst()
+      if (caller?.role !== "operator") return null
       await trx
         .insertInto("alert_feed_verification")
-        .values({ candidate_id: candidateId, verified_on: verifiedOn, verification_basis: basis, updated_at: at })
-        .onConflict((oc) => oc.column("candidate_id").doUpdateSet({ verified_on: verifiedOn, verification_basis: basis, updated_at: at }))
+        .values({ verified_on: verifiedOn, verification_basis: basis, updated_at: at })
+        .onConflict((oc) => oc.column("singleton").doUpdateSet({ verified_on: verifiedOn, verification_basis: basis, updated_at: at }))
         .execute()
-      return (await verificationIn(trx, candidateId))!
+      return verificationIn(trx)
     })
   }
 
@@ -125,7 +138,7 @@ export class StackPostsRepository {
    */
   async insertFeedWithPosts(url: string, label: string | null, posts: readonly CandidateStackPost[], at: Date): Promise<InsertFeedResult> {
     return this.tenant.run(async (trx, candidateId) => {
-      const verified = await trx.selectFrom("alert_feed_verification").select("candidate_id").where("candidate_id", "=", candidateId).forUpdate().executeTakeFirst()
+      const verified = await trx.selectFrom("alert_feed_verification").select("singleton").forUpdate().executeTakeFirst()
       if (!verified) return { kind: "refused", reason: "not_verified" } as const
       const { count } = await trx.selectFrom("alert_feed").select((eb) => eb.fn.countAll<string>().as("count")).where("candidate_id", "=", candidateId).executeTakeFirstOrThrow()
       if (Number(count) >= ALERT_FEED_LIMIT) return { kind: "refused", reason: "limit_reached" } as const
@@ -261,11 +274,11 @@ export class StackPostsRepository {
   }
 }
 
-async function verificationIn(trx: CandidateTx, candidateId: string): Promise<VerificationRow | null> {
+/** The shared verification (r5 K6): the same row for every Candidate. */
+async function verificationIn(trx: CandidateTx): Promise<VerificationRow | null> {
   const row = await trx
     .selectFrom("alert_feed_verification")
     .select([sql<string>`verified_on::text`.as("verified_on"), "verification_basis", "updated_at"])
-    .where("candidate_id", "=", candidateId)
     .executeTakeFirst()
   return row ? { verifiedOn: row.verified_on, verificationBasis: row.verification_basis, updatedAt: row.updated_at } : null
 }

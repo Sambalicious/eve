@@ -171,9 +171,9 @@ export interface JobCriteriaTable {
 }
 
 /** Migration 0013 (EPIC-0005): the Alert feed permitted-use verification, one row or none per Candidate (0015). */
+/** r5 K6: the installation's one permitted-use record (shared, no RLS). Written only by the Operator. */
 export interface AlertFeedVerificationTable {
-  /** EPIC-0002 A1: the owning Candidate (0015), named on every write; RLS keys on it (0016). */
-  candidate_id: string
+  singleton: Generated<boolean>
   /** `date`, read as text. */
   verified_on: ColumnType<string, string, string>
   verification_basis: string

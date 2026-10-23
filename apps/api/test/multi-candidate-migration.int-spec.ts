@@ -137,7 +137,7 @@ async function seed(db: Db, gatePassed: boolean): Promise<void> {
   await q(sql`insert into existing_application (id, company, role_title, application_url, requisition_id, applied_on, created_at) values
     (${randomUUID()}, 'Acme', 'FE', 'https://boards.greenhouse.io/acme/jobs/99', null, '2026-09-01', ${t0}),
     (${randomUUID()}, 'Acme', 'FE', 'https://boards.greenhouse.io/acme/jobs/99', 'R-99', '2026-09-02', ${t0})`)
-  // EPIC-0005 (0013): the owner's verification, a feed, a post from it and a read run.
+  // EPIC-0005 (0013): the installation's verification (shared, r5 K6), a feed, a post from it and a read run.
   const feed = randomUUID()
   await q(sql`insert into alert_feed_verification (verified_on, verification_basis, updated_at) values ('2026-10-19', 'Reviewed terms.', ${t0})`)
   await q(sql`insert into alert_feed (id, url, label, created_at, last_read_at, last_failure_reason, last_failed_at)
@@ -168,7 +168,7 @@ async function snapshot(db: Db, table: string, after: boolean): Promise<Record<s
   return rows.map((row) => Object.fromEntries(Object.entries(row).sort(([a], [b]) => a.localeCompare(b)))).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
 }
 
-const COMPARED = [...CANDIDATE_TABLES, "ai_call", "job_posting", "control_state", "evaluation_setting", "notification_sender_state", "spend_month", "spend_entry"]
+const COMPARED = [...CANDIDATE_TABLES, "ai_call", "job_posting", "control_state", "evaluation_setting", "notification_sender_state", "spend_month", "spend_entry", "alert_feed_verification"]
 
 describe("migration 0015 on the owner's live data (AC 1)", () => {
   let db: Db

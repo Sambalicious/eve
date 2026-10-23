@@ -64,10 +64,16 @@ export class StackPostsService {
     return watDay(this.clock.now())
   }
 
+  isOperator(): Promise<boolean> {
+    return this.repository.isOperator()
+  }
+
   /** AC 3.1-3.4: upsert; a date after today in WAT is refused (also checked with the other field rules, CR-E5-01). */
   async saveVerification(request: AlertFeedVerificationRequest): Promise<AlertFeedsResponse> {
+    // r5 K6: the verification is the Operator's installation record; any other Candidate gets 404 (and no validation detail).
+    if (!(await this.repository.isOperator())) throw new ApiException("not_found")
     if (request.verifiedOn > this.today()) throw fieldError("verifiedOn", "future_date")
-    await this.repository.saveVerification(request.verifiedOn, request.verificationBasis, this.clock.now())
+    if ((await this.repository.saveVerification(request.verifiedOn, request.verificationBasis, this.clock.now())) === null) throw new ApiException("not_found")
     return this.feeds()
   }
 

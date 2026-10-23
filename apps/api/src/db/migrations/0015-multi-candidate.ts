@@ -31,14 +31,13 @@ export type MultiCandidateContext = Readonly<{ operatorGoogleSub: string | undef
  * Candidate data"; EPIC-0002 r2 "job_preferences" is Candidate data), until
  * slice B folds it into Job Preferences.
  *
- * The four EPIC-0005 Stack posts tables (0013) are Candidate data too: a
+ * Three EPIC-0005 Stack posts tables (0013) are Candidate data too: a
  * Candidate's registered Alert feeds (their private Google Alerts URLs), the
- * posts read from them and matched against their Job criteria, their
- * permitted-use verification and their read runs (EPIC-0005 architecture
- * "Scaling": `candidate_id` on all four, a per-Candidate verification and
- * per-Candidate retention). OPEN[architect]: architecture r2 predates EPIC-0005;
- * whether the verification should instead be one shared Operator record (like
- * `remote_board.verified_on`) and the run log shared is for the Architect.
+ * posts read from them and matched against their Job criteria, and their read
+ * runs. r5 K6: `alert_feed_verification` is NOT Candidate data. It stays the
+ * shared singleton, written only by the Operator (the Operator's server reads
+ * every feed, so the Operator carries the permitted-use judgement), and every
+ * Candidate path reads it.
  */
 export const CANDIDATE_TABLES: readonly string[] = [
   "resume_upload",
@@ -60,7 +59,6 @@ export const CANDIDATE_TABLES: readonly string[] = [
   "notification_outbox",
   "outcome",
   "job_criteria",
-  "alert_feed_verification",
   "alert_feed",
   "stack_post",
   "stack_post_run",
@@ -173,7 +171,7 @@ async function rekey(db: Kysely<unknown>): Promise<void> {
   const run = (statement: ReturnType<typeof sql>) => statement.execute(db)
 
   // Singletons become one row per Candidate.
-  for (const table of ["activation_state", "preferred_net_pay", "candidate_contact", "candidate_setting", "job_criteria", "alert_feed_verification"]) {
+  for (const table of ["activation_state", "preferred_net_pay", "candidate_contact", "candidate_setting", "job_criteria"]) {
     await run(sql`alter table ${sql.table(table)} drop constraint ${sql.id(`${table}_pkey`)}`)
     await run(sql`alter table ${sql.table(table)} drop column singleton`)
     await run(sql`alter table ${sql.table(table)} add primary key (candidate_id)`)

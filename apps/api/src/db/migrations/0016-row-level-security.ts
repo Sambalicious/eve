@@ -7,9 +7,9 @@ import { CANDIDATE_TABLES } from "./0015-multi-candidate.js"
  * EPIC-0002 A1 unit 3 (architecture r2, Tenancy and isolation enforcement 1-2).
  * Numbered 0016 (after 0015-multi-candidate; 0014 is reserved for EPIC-0003).
  * `job_criteria` (EPIC-0004) is in CANDIDATE_TABLES, so it gets
- * `job_criteria_candidate` like every other Candidate table, and so are the
- * four EPIC-0005 Stack posts tables (`alert_feed_verification`, `alert_feed`,
- * `stack_post`, `stack_post_run`).
+ * `job_criteria_candidate` like every other Candidate table, and so are three
+ * EPIC-0005 Stack posts tables (`alert_feed`, `stack_post`, `stack_post_run`).
+ * `alert_feed_verification` is shared (r5 K6): no RLS.
  *
  * 1. The 0015 owner default on `candidate_id` goes: every write names its
  *    Candidate, and a write that forgets is refused (not null, and the policy
