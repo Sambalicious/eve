@@ -1,0 +1,234 @@
+# shellcheck shell=bash
+# Shared functions for backup.sh, restore.sh, restore-drill.sh and backup-status.sh.
+# Bash 3.2 compatible (macOS /bin/bash): no associative arrays, no mapfile.
+# Sourced, never executed. Nothing here prints a secret, a row value or a file
+# name from inside a volume.
+
+EVE_BACKUP_NAME_RE='^eve-(db|documents|resumes)-([0-9]{8}T[0-9]{6}Z)\.(dump|tar)\.age(\.partial)?$'
+EVE_TS_RE='^([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})([0-9]{2})Z$'
+# X25519 age recipient: "age1" plus 58 bech32 characters. Plugin recipients are not supported.
+EVE_RECIPIENT_RE='^age1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}$'
+# Keys the scripts read from the env file. Anything else in .env is ignored.
+EVE_ENV_KEYS="BACKUP_AGE_RECIPIENT BACKUP_DIR BACKUP_RETENTION_DAYS BACKUP_COMPOSE_PROJECT BACKUP_DOCUMENT_VOLUME BACKUP_RESUME_VOLUME BACKUP_HELPER_IMAGE POSTGRES_DB DB_OWNER_ROLE DB_OWNER_PASSWORD"
+# Names that belong to the live stack (docker-compose.yml). Restores never target them by default.
+EVE_LIVE_PROJECTS="eve job-assistant"
+EVE_LIVE_VOLUMES="job-assistant_document-data job-assistant_resume-data job-assistant_postgres-data"
+
+eve_now_iso() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+eve_now_ts() { date -u +%Y%m%dT%H%M%SZ; }
+
+# Seconds since the epoch for a YYYYmmddTHHMMSSZ timestamp, without GNU or BSD date flags.
+eve_epoch_of_ts() {
+  local re="$EVE_TS_RE"
+  [[ "$1" =~ $re ]] || return 1
+  local y=$((10#${BASH_REMATCH[1]})) m=$((10#${BASH_REMATCH[2]})) d=$((10#${BASH_REMATCH[3]}))
+  local hh=$((10#${BASH_REMATCH[4]})) mi=$((10#${BASH_REMATCH[5]})) ss=$((10#${BASH_REMATCH[6]}))
+  ((m >= 1 && m <= 12 && d >= 1 && d <= 31 && hh <= 23 && mi <= 59 && ss <= 60)) || return 1
+  ((m <= 2)) && y=$((y - 1))
+  local era=$((y / 400))
+  local yoe=$((y - era * 400))
+  local mp=$(((m + 9) % 12))
+  local doy=$(((153 * mp + 2) / 5 + d - 1))
+  local doe=$((yoe * 365 + yoe / 4 - yoe / 100 + doy))
+  echo $(((era * 146097 + doe - 719468) * 86400 + hh * 3600 + mi * 60 + ss))
+}
+
+# Reads only the whitelisted keys from an env file into shell variables (not
+# exported, so child processes such as age never inherit them). Values already
+# set in the environment win. No shell expansion: the file is parsed, never sourced.
+eve_load_env() {
+  local file="$1" line key val isset
+  [[ -f "$file" ]] || return 0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" =~ ^[[:space:]]*# ]] && continue
+    [[ "$line" == *=* ]] || continue
+    key="${line%%=*}"
+    key="${key#export }"
+    key="${key// /}"
+    case " $EVE_ENV_KEYS " in *" $key "*) ;; *) continue ;; esac
+    eval "isset=\${$key+x}"
+    [[ -n "$isset" ]] && continue
+    val="${line#*=}"
+    val="${val%$'\r'}"
+    val="$(eve_env_value "$val")"
+    printf -v "$key" '%s' "$val"
+  done <"$file"
+}
+
+# One .env value: surrounding spaces and tabs trimmed. A quoted value keeps
+# everything inside its quotes; anything after the closing quote is dropped.
+# An unquoted value ends at the first " #" (space or tab, then #), like
+# docker compose; a "#" with no space before it is part of the value.
+eve_env_value() {
+  local v="$1" ws=$' \t' q
+  v="${v#"${v%%[!$ws]*}"}"
+  q="${v:0:1}"
+  if [[ "$q" == '"' || "$q" == "'" ]]; then
+    local rest="${v:1}"
+    if [[ "$rest" == *"$q"* ]]; then
+      printf '%s' "${rest%%"$q"*}"
+      return
+    fi
+  fi
+  v="${v%%[$ws]#*}"
+  [[ "$v" == "#"* && "$1" != "$v" && "$1" != "#"* ]] && v=""
+  v="${v%"${v##*[!$ws]}"}"
+  printf '%s' "$v"
+}
+
+eve_expand_home() {
+  case "$1" in
+    "~") printf '%s\n' "$HOME" ;;
+    "~/"*) printf '%s/%s\n' "$HOME" "${1#\~/}" ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+
+# 0 valid, 1 unset/empty, 2 malformed.
+eve_check_recipient() {
+  local r="$1" re="$EVE_RECIPIENT_RE"
+  [[ -z "$r" ]] && return 1
+  [[ "$r" =~ $re ]] || return 2
+  # age verifies the bech32 checksum; encrypt nothing to /dev/null.
+  age -r "$r" -o /dev/null </dev/null >/dev/null 2>&1 || return 2
+  return 0
+}
+
+# Any eve* or job-assistant* / job_assistant* name, in any letter case, is
+# treated as the live stack. Restore and drill also add the configured names.
+eve_is_live_name() {
+  local n
+  n="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  case "$n" in eve* | job-assistant* | job_assistant*) return 0 ;; esac
+  return 1
+}
+
+# A short stable key for BACKUP_DIR, used to label this folder's helper containers.
+eve_dir_key() { printf '%s' "$1" | shasum -a 256 2>/dev/null | cut -c1-16 || printf '%s' "$1" | sha256sum | cut -c1-16; }
+
+eve_is_live_project() {
+  case " $EVE_LIVE_PROJECTS " in *" $1 "*) return 0 ;; esac
+  return 1
+}
+
+eve_is_live_volume() {
+  case " $EVE_LIVE_VOLUMES " in *" $1 "*) return 0 ;; esac
+  case "$1" in job-assistant_* | eve_*) return 0 ;; esac
+  return 1
+}
+
+# Prints the single running postgres container of a compose project, or fails.
+eve_pg_container() {
+  local ids n
+  ids="$(docker ps -q --filter "label=com.docker.compose.project=$1" --filter "label=com.docker.compose.service=${2:-postgres}" 2>/dev/null)" || return 1
+  n="$(printf '%s\n' "$ids" | grep -c . || true)"
+  [[ "$n" == 1 ]] || return 1
+  printf '%s\n' "$ids"
+}
+
+# Waits until the postgres of a compose project answers a query 3 times in a row.
+# The image's healthcheck can pass during first-boot init, before the real server starts.
+eve_wait_pg() { # eve_wait_pg PROJECT DB USER [PASSWORD]
+  local i good=0 c
+  for i in $(seq 120); do
+    if c="$(eve_pg_container "$1")" && docker exec -e PGPASSWORD="${4:-}" "$c" psql -X -q -At -U "$3" -d "$2" -c 'select 1' >/dev/null 2>&1; then
+      good=$((good + 1))
+      ((good >= 3)) && return 0
+    else
+      good=0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+# Retention (B.7): delete backup files whose filename timestamp is older than
+# $3 days before $2 (epoch), never the newest complete set, never a file whose
+# name does not match the backup pattern. Prints the number deleted.
+eve_retention() {
+  local dir="$1" now="$2" days="$3" re="$EVE_BACKUP_NAME_RE"
+  local f base kind ts ext partial cutoff newest="" deleted=0 e
+  cutoff=$((now - days * 86400))
+  local complete
+  complete="$(
+    for f in "$dir"/eve-*; do
+      base="${f##*/}"
+      [[ "$base" =~ $re ]] || continue
+      [[ -n "${BASH_REMATCH[4]}" ]] && continue
+      [[ -f "$f" ]] || continue
+      printf '%s %s\n' "${BASH_REMATCH[2]}" "${BASH_REMATCH[1]}"
+    done | sort -u | awk '{n[$1]++} END{for (t in n) if (n[t]==3) print t}' | sort | tail -n 1
+  )"
+  newest="$complete"
+  for f in "$dir"/eve-*; do
+    base="${f##*/}"
+    [[ "$base" =~ $re ]] || continue
+    kind="${BASH_REMATCH[1]}" ts="${BASH_REMATCH[2]}" ext="${BASH_REMATCH[3]}" partial="${BASH_REMATCH[4]}"
+    if [[ "$kind" == db && "$ext" != dump ]] || [[ "$kind" != db && "$ext" != tar ]]; then continue; fi
+    [[ -f "$f" && ! -L "$f" ]] || continue
+    # The caller holds the lock, so any *.partial is left over from a killed run.
+    if [[ -n "$partial" ]]; then rm -f -- "$f" && deleted=$((deleted + 1)); continue; fi
+    [[ "$ts" == "$newest" ]] && continue
+    e="$(eve_epoch_of_ts "$ts")" || continue
+    if ((e < cutoff)); then
+      rm -f -- "$f" && deleted=$((deleted + 1))
+    fi
+  done
+  echo "$deleted"
+}
+
+# Lines "schema.table=rowcount" in C order, then a one-line summary on stderr.
+# Shared by the backup (inside a snapshot) and the restore checks, so the
+# digest of the same data is identical.
+EVE_COUNT_SQL="SELECT n.nspname || '.' || c.relname || '=' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', n.nspname, c.relname), false, true, '')))[1]::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\\_toast%' AND n.nspname NOT LIKE 'pg\\_temp%' ORDER BY n.nspname COLLATE \"C\", c.relname COLLATE \"C\";"
+
+# POSIX sh run inside the postgres container. Env: EVE_DB_NAME, EVE_DB_USER,
+# EVE_COUNT_SQL, optional PGPASSWORD and EVE_SNAPSHOT. Prints only the summary.
+EVE_COUNT_SH='set -eu
+summarise() {
+  tables=$(printf "%s\n" "$1" | grep -c . || true)
+  rows=$(printf "%s\n" "$1" | awk -F= "NF{s+=\$NF} END{printf \"%d\", s}")
+  digest=$(printf "%s\n" "$1" | sha256sum | cut -c1-16)
+  echo "EVECOUNTS tables=$tables rows=$rows counts=$digest"
+}
+if [ -n "${EVE_SNAPSHOT:-}" ]; then
+  counts=$(printf "%s\n" "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;" "SET TRANSACTION SNAPSHOT '"'"'$EVE_SNAPSHOT'"'"';" "$EVE_COUNT_SQL" "COMMIT;" | psql -X -q -At -v ON_ERROR_STOP=1 -U "$EVE_DB_USER" -d "$EVE_DB_NAME")
+else
+  counts=$(psql -X -q -At -v ON_ERROR_STOP=1 -U "$EVE_DB_USER" -d "$EVE_DB_NAME" -c "$EVE_COUNT_SQL")
+fi
+summarise "$counts"'
+
+# POSIX sh run inside the postgres container for the backup: export a snapshot,
+# count rows in it (summary to stderr), pg_dump -Fc the same snapshot to stdout.
+EVE_DUMP_SH='set -eu
+d=$(mktemp -d)
+trap "rm -rf \"$d\"" EXIT
+mkfifo "$d/ctl"
+psql -X -q -At -v ON_ERROR_STOP=1 -U "$EVE_DB_USER" -d "$EVE_DB_NAME" <"$d/ctl" >"$d/snap" 2>/dev/null &
+holder=$!
+exec 3>"$d/ctl"
+printf "%s\n" "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;" "SELECT pg_export_snapshot();" >&3
+i=0
+while [ ! -s "$d/snap" ]; do
+  i=$((i + 1))
+  if [ "$i" -gt 300 ] || ! kill -0 "$holder" 2>/dev/null; then echo "EVEFAIL connect" >&2; exit 3; fi
+  sleep 0.1
+done
+EVE_SNAPSHOT=$(head -n 1 "$d/snap")
+export EVE_SNAPSHOT
+sh -c "$EVE_COUNT_SH" >&2 || { echo "EVEFAIL count" >&2; exit 4; }
+pg_dump -Fc --snapshot="$EVE_SNAPSHOT" -U "$EVE_DB_USER" -d "$EVE_DB_NAME" || { echo "EVEFAIL pg_dump" >&2; exit 5; }
+printf "COMMIT;\n" >&3
+exec 3>&-
+wait "$holder" || true'
+
+# POSIX sh run in a throwaway helper container with the volume at /src (read-only).
+# Streams a tar of the volume to stdout and counts the regular files actually archived.
+EVE_ARCHIVE_SH='set -eu
+set -o pipefail
+cd /src
+mkfifo /tmp/list
+( tar -tvf - </tmp/list | awk "substr(\$0,1,1)==\"-\"{n++} END{printf \"EVEFILES files=%d\n\", n}" >&2 ) &
+lister=$!
+tar -cf - . | tee /tmp/list
+wait "$lister"'
