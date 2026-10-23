@@ -8,6 +8,8 @@ export interface RequisitionRecord {
   readonly detailsDeletedAt: string
   /** Raw final status from the backend: an Outcome type, a submission state or a documents state. */
   readonly finalStatus: string
+  /** v1.16.0 (E5.3): who deleted the detailed records; undefined from an older api is unknown (show nothing). */
+  readonly deletedBy: "candidate" | "expiry" | undefined
 }
 
 /**

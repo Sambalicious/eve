@@ -48,6 +48,12 @@ export interface Application {
   readonly updatedAt: string
   /** Set once the Candidate deleted the detailed records (AC 10.3): the row is then the minimal record. */
   readonly detailsDeletedAt: string | null
+  /**
+   * v1.16.0 (E5.2): the WAT date (`YYYY-MM-DD`) automatic expiry deletes the
+   * detailed records on. Null once they are deleted; undefined when an older
+   * api did not send it ("unknown", not "deleted").
+   */
+  readonly expiresOn: string | null | undefined
 }
 
 export interface ApplicationDetail extends Application {

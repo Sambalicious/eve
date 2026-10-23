@@ -33,6 +33,32 @@ export interface DocumentsState {
   rankedPostingIds: string[]
   /** What a generation turns the Application into once it runs. */
   nextGeneration: (app: ApplicationDetail) => ApplicationDetail
+  /**
+   * `GET /v1/applications?retention=due|waiting` (v1.16.0, E5.7). `today` is the
+   * WAT date; `waiting` lists Applications waiting on a decision. `due`: live,
+   * not waiting, `expiresOn` from today to today + 30. `waiting`: live, waiting,
+   * 30 or more days past `expiresOn`. Earliest `expiresOn` first.
+   */
+  retention: { today: string; waiting: string[] }
+}
+
+/** `YYYY-MM-DD` plus `days`, as calendar dates. */
+function addDays(date: string, days: number): string {
+  const [y, m, d] = date.split("-").map(Number)
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10)
+}
+
+function retentionMatches(state: DocumentsState, filter: string | null): ApplicationDetail[] | null {
+  if (filter !== "due" && filter !== "waiting") return null
+  const { today, waiting } = state.retention
+  return state.applications
+    .filter((a) => !a.detailsDeletedAt && typeof a.expiresOn === "string")
+    .filter((a) =>
+      filter === "due"
+        ? !waiting.includes(a.id) && a.expiresOn! >= today && a.expiresOn! <= addDays(today, 30)
+        : waiting.includes(a.id) && a.expiresOn! <= addDays(today, -30)
+    )
+    .sort((a, b) => a.expiresOn!.localeCompare(b.expiresOn!) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
 }
 
 const NOW = "2026-10-19T10:00:00.000Z"
@@ -91,6 +117,7 @@ export function createDocumentsApi(initial: Partial<DocumentsState> = {}) {
     applications: [],
     rankedPostingIds: [],
     nextGeneration: (app) => readyApplication({ ...app, state: "documents_ready", careerProfileVersion: 1, documents: [tailoredDocument(app.id, "resume"), tailoredDocument(app.id, "cover_letter")] }),
+    retention: { today: "2026-10-20", waiting: [] },
     ...initial,
   }
   const requests: { method: string; path: string; body: unknown }[] = []
@@ -121,7 +148,11 @@ export function createDocumentsApi(initial: Partial<DocumentsState> = {}) {
       state.contact = parsed.data
       return respond(candidateContactSchema, parsed.data)
     }),
-    http.get(APPLICATIONS_PATH, () => respond(applicationsResponseSchema, { applications: state.applications.map(summaryOf) })),
+    http.get(APPLICATIONS_PATH, ({ request }) => {
+      const values = new URL(request.url).searchParams.getAll("retention")
+      const filtered = values.length === 1 ? retentionMatches(state, values[0]) : null
+      return respond(applicationsResponseSchema, { applications: (filtered ?? state.applications).map(summaryOf) })
+    }),
     http.post(APPLICATIONS_PATH, async ({ request }) => {
       if (csrfRefused(request)) return apiErrorResponse("csrf_invalid")
       const body = await readJson(request)

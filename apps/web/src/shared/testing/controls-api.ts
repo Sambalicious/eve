@@ -15,12 +15,15 @@ import {
   outcomesResponseSchema,
   raiseCeilingRequestSchema,
   raiseCeilingResponseSchema,
+  RETENTION_PATH,
+  retentionResponseSchema,
   setGlobalPauseRequestSchema,
   type ApplicationDetail,
   type Controls,
   type MinimalRecord,
   type Outcome,
   type RaiseCeilingResponse,
+  type RetentionResponse,
 } from "@eve/contracts"
 import { http, HttpResponse, type JsonBodyType } from "msw"
 
@@ -61,6 +64,20 @@ export const costPause = (o: Partial<NonNullable<Controls["costPause"]>> = {}): 
   ...o,
 })
 
+/** `GET /v1/retention` (v1.16.0): the handoff's "before the first run" fixture, then overrides. */
+export function retention(overrides: Partial<RetentionResponse> = {}): RetentionResponse {
+  return {
+    rule: { months: 12 },
+    dueNext30Days: { count: 0, earliestOn: null },
+    overdueDue: { count: 0 },
+    waitingForDecision: { count: 0 },
+    graceEndsOn: null,
+    lastRun: null,
+    lastFailure: null,
+    ...overrides,
+  }
+}
+
 export interface ControlsApiState {
   controls: Controls
   /** What `PUT /v1/controls/ceiling` answers; defaults to raising to the typed value and clearing the cost pause. */
@@ -69,6 +86,8 @@ export interface ControlsApiState {
   records: MinimalRecord[]
   /** Applications that `delete-details` turns into minimal records (the documents fake's array, shared). */
   applications: ApplicationDetail[]
+  /** `GET /v1/retention`. */
+  retention: RetentionResponse
 }
 
 let counter = 0
@@ -91,6 +110,7 @@ export function createControlsApi(initial: Partial<ControlsApiState> = {}) {
     outcomes: [],
     records: [],
     applications: [],
+    retention: retention(),
     ...initial,
   }
   const requests: { method: string; path: string; body: unknown }[] = []
@@ -164,12 +184,14 @@ export function createControlsApi(initial: Partial<ControlsApiState> = {}) {
           createdAt: app.createdAt,
           detailsDeletedAt: NOW,
           finalStatus: latest?.type ?? app.state,
+          deletedBy: "candidate",
         })
-        Object.assign(app, applicationDetailSchema.parse({ ...app, roleTitle: null, documents: [], detailsDeletedAt: NOW }))
+        Object.assign(app, applicationDetailSchema.parse({ ...app, roleTitle: null, documents: [], detailsDeletedAt: NOW, expiresOn: null }))
       }
       return respond(deleteDetailsResponseSchema, { deletedCount })
     }),
     http.get(MINIMAL_RECORDS_PATH, () => respond(minimalRecordsResponseSchema, { records: state.records })),
+    http.get(RETENTION_PATH, () => respond(retentionResponseSchema, state.retention)),
     http.delete("/v1/minimal-records/:id", ({ request, params }) => {
       if (csrfRefused(request)) return apiErrorResponse("csrf_invalid")
       requests.push({ method: "DELETE", path: new URL(request.url).pathname, body: null })
@@ -186,5 +208,5 @@ export function createControlsApi(initial: Partial<ControlsApiState> = {}) {
 
 export type ControlsApi = ReturnType<typeof createControlsApi>
 
-/** Read-only defaults: no pause, nothing spent beyond hosting's share, no Outcomes or minimal records. */
-export const freshControlsHandlers = createControlsApi().handlers.filter((_, i) => i === 0 || i === 3 || i === 7)
+/** Read-only defaults: no pause, nothing spent beyond hosting's share, no Outcomes or minimal records, nothing due for retention. */
+export const freshControlsHandlers = createControlsApi().handlers.filter((_, i) => i === 0 || i === 3 || i === 7 || i === 8)

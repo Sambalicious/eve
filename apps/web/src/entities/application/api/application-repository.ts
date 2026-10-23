@@ -10,6 +10,7 @@ import {
   documentsListResponseSchema,
   type ApplicationDetail as ApplicationDetailBody,
   type ApplicationSummary,
+  type ApplicationsRetentionFilter,
   type DocumentsListResponse,
   type TailoredDocument as TailoredDocumentBody,
 } from "@eve/contracts"
@@ -17,8 +18,9 @@ import {
 import { apiRequest } from "@/shared/api"
 import type { Application, ApplicationDetail, DocumentFiles, DocumentsListRow } from "../model/application"
 
-export async function fetchApplications(): Promise<Application[]> {
-  const response = await apiRequest(APPLICATIONS_PATH)
+/** All Applications (newest first), or with `retention` exactly those due or waiting, earliest expiry first (E5.7). */
+export async function fetchApplications(retention: ApplicationsRetentionFilter | null = null): Promise<Application[]> {
+  const response = await apiRequest(retention ? `${APPLICATIONS_PATH}?retention=${retention}` : APPLICATIONS_PATH)
   return applicationsResponseSchema.parse(await response.json()).applications.map(toApplication)
 }
 
@@ -72,6 +74,7 @@ export function toApplication(body: ApplicationSummary): Application {
     createdAt: body.createdAt,
     updatedAt: body.updatedAt,
     detailsDeletedAt: body.detailsDeletedAt ?? null,
+    expiresOn: body.expiresOn,
   }
 }
 
