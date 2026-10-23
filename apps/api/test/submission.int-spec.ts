@@ -37,6 +37,7 @@ import { JobCriteriaSaveLimiter } from "../src/job-criteria/job-criteria-save-li
 import { FakeAtsForms, STANDARD_FORM, STANDARD_SCHEMA } from "./support/fake-ats-form.js"
 import { FakeGoogle } from "./support/fake-google.js"
 import { asOperator } from "./support/operator-scope.js"
+import { backendPid, untilLockWait } from "./support/lock-wait.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
@@ -773,12 +774,13 @@ describe("one browser session at a time, company claims under a lock (SEC-503)",
     try {
       let settled = false
       await other.connection().execute(async (connection) => {
+        const holderPid = await backendPid(connection)
         await sql`select pg_advisory_lock(${COMPANY_LOCK_NAMESPACE}, ${companyLockKey("Locked Co")})`.execute(connection)
         const claim = repo().claim(id, "automatic", "2026-10-20", new Date()).then((result) => {
           settled = true
           return result
         })
-        await new Promise((resolve) => setTimeout(resolve, 300))
+        await untilLockWait(database.db, "the claim", "advisory", holderPid)
         expect(settled).toBe(false)
         await sql`select pg_advisory_unlock(${COMPANY_LOCK_NAMESPACE}, ${companyLockKey("Locked Co")})`.execute(connection)
         expect(await claim).toHaveProperty("attemptId")
@@ -1371,8 +1373,10 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
   async function heldSave(change: (trx: Transaction<Database>) => Promise<void> = async () => undefined) {
     let commit!: () => void
     let done!: Promise<void>
+    let pid!: number
     await new Promise<void>((resolve) => {
       done = database.db.transaction().execute(async (trx) => {
+        pid = await backendPid(trx)
         await trx.selectFrom("job_criteria").select("version").where("candidate_id", "=", database.operatorId).forUpdate().execute()
         await change(trx)
         resolve()
@@ -1380,6 +1384,7 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
       })
     })
     return {
+      pid,
       commit: async () => {
         commit()
         await done
@@ -1418,7 +1423,7 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
       })
       await mutex.release()
       // The re-check waits for the save's commit instead of reading the old status.
-      await new Promise((resolve) => setTimeout(resolve, 300))
+      await untilLockWait(database.db, "the pre-open re-check", "row", save.pid)
       expect(forms.opened).toBe(0)
       await save.commit()
       save = undefined
@@ -1487,7 +1492,7 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
           settled = true
           return result
         })
-      await new Promise((resolve) => setTimeout(resolve, 300))
+      await untilLockWait(database.db, "the claim", "row", save.pid)
       expect(settled).toBe(false)
     } finally {
       await save.commit()
@@ -1558,8 +1563,10 @@ describe("SEC-017 (AC 5.8): the click re-checks Ranked under the Job criteria lo
   async function heldSave(change: (trx: Transaction<Database>) => Promise<void> = async () => undefined) {
     let commit!: () => void
     let done!: Promise<void>
+    let pid!: number
     await new Promise<void>((resolve) => {
       done = database.db.transaction().execute(async (trx) => {
+        pid = await backendPid(trx)
         await trx.selectFrom("job_criteria").select("version").where("candidate_id", "=", database.operatorId).forUpdate().execute()
         await change(trx)
         resolve()
@@ -1567,6 +1574,7 @@ describe("SEC-017 (AC 5.8): the click re-checks Ranked under the Job criteria lo
       })
     })
     return {
+      pid,
       commit: async () => {
         commit()
         await done
@@ -1574,15 +1582,6 @@ describe("SEC-017 (AC 5.8): the click re-checks Ranked under the Job criteria lo
     }
   }
 
-  /**
-   * True once a session waits for a row lock (the click's share lock on the job_criteria row queues behind the held
-   * save's FOR UPDATE as an ungranted tuple or transactionid lock). pg_locks, unlike pg_stat_activity, isn't masked for
-   * the app's role.
-   */
-  const waitingOnCriteria = async () => {
-    const { rows } = await sql<{ n: number }>`select count(*)::int as n from pg_locks where not granted and locktype in ('tuple', 'transactionid')`.execute(database.db)
-    return (rows[0]?.n ?? 0) > 0
-  }
   const waitUntil = async (check: () => Promise<boolean>) => {
     for (let tries = 0; tries < 200; tries += 1) {
       if (await check()) return
@@ -1639,7 +1638,9 @@ describe("SEC-017 (AC 5.8): the click re-checks Ranked under the Job criteria lo
     forms.use({ host: APPLY_HOST, controls: STANDARD_FORM, onFill: onFirstFill(async () => void (save = await heldSave(skip(postingId)))) })
     try {
       const submitting = service().submit(application.id, "automatic")
-      await waitUntil(async () => save !== undefined && (await waitingOnCriteria()))
+      // The click's share lock on the job_criteria row queues behind the held save's FOR UPDATE.
+      await waitUntil(async () => save !== undefined)
+      await untilLockWait(database.db, "the click", "row", save!.pid)
       expect(forms.clicks).toEqual([])
       expect((await row(application.id)).submission_state).toBe("submit_claimed")
       await save!.commit()
@@ -1803,8 +1804,10 @@ describe("Activation Gate samples: preparation, lists, summary (FE5-B1, activati
     // A save mid-transaction: criteria row FOR UPDATE, the posting already moved to Skipped, not yet committed.
     let commit!: () => void
     let done!: Promise<void>
+    let holderPid!: number
     await new Promise<void>((resolve) => {
       done = database.db.transaction().execute(async (trx) => {
+        holderPid = await backendPid(trx)
         await trx.selectFrom("job_criteria").select("version").where("candidate_id", "=", database.operatorId).forUpdate().execute()
         await trx
           .updateTable("candidate_posting")
@@ -1816,10 +1819,15 @@ describe("Activation Gate samples: preparation, lists, summary (FE5-B1, activati
         await new Promise<void>((release) => (commit = release))
       })
     })
-    const preparing = candidate.post("/v1/samples/prepare").then((response) => response)
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    commit()
-    await done
+    let preparing: Promise<Awaited<ReturnType<typeof candidate.post>>>
+    try {
+      preparing = candidate.post("/v1/samples/prepare").then((response) => response)
+      await untilLockWait(database.db, "the preparation", "row", holderPid)
+    } finally {
+      // Released even when the wait throws, so a failure here does not leave the row locked for the next test.
+      commit()
+      await done
+    }
     const prepared = await preparing
     expect(prepared.status).toBe(200)
     expect(prepareSamplesResultSchema.parse(prepared.body)).toEqual({ created: 1, stoppedBy: "no_candidates" })
