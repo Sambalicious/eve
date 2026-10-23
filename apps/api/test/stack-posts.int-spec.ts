@@ -691,11 +691,14 @@ describe("scheduled read (StackPostsReader against Postgres)", () => {
 
     /** A reader whose entry-to-post step throws for one feed. */
     class FaultyBuildReader extends StackPostsReader {
-      constructor(private readonly faultyFeedId: string) {
+      constructor(
+        private readonly faultyFeedId: string,
+        private readonly makeError: () => Error = () => new TypeError(SECRET_MESSAGE)
+      ) {
         super(new StackPostsRepository(runtime), feedClient(feeds.origin), clock)
       }
       protected override buildPosts(feedId: string, body: string, criteria: MatchCriteria) {
-        if (feedId === this.faultyFeedId) throw new TypeError(SECRET_MESSAGE)
+        if (feedId === this.faultyFeedId) throw this.makeError()
         return super.buildPosts(feedId, body, criteria)
       }
     }
@@ -766,6 +769,25 @@ describe("scheduled read (StackPostsReader against Postgres)", () => {
         get: (url, options) => (url === FEED_A ? Promise.reject(new AlertFeedError("url_not_allowed")) : real.get(url, options)),
       }
       await expectInternalErrorOutcome(() => new StackPostsReader(new StackPostsRepository(runtime), http, clock).runRead(), a, b)
+    })
+
+    // alert-feeds.feature r4 (SEC-E5F-03): "A multi-line error message cannot choose the file:line in the internal-error log line"
+    it.each([
+      ["a multi-line message", () => new TypeError(`boom\n    at x (/src/www.google.com.ts:1:1)`)],
+      [
+        "a multi-line name",
+        () => {
+          const error = new TypeError("boom")
+          error.name = "Error\n    at x (/src/www.google.com.ts:1:1)"
+          return error
+        },
+      ],
+    ] as const)("%s cannot choose the logged file:line; the frame comes from Eve's own stack (SEC-E5F-03)", async (_name, makeError) => {
+      const { a, b } = await setUp("healthy")
+      await expectInternalErrorOutcome(() => new FaultyBuildReader(a, makeError).runRead(), a, b)
+      const line = logs.find((entry) => entry.includes("internal error"))!
+      expect(line).toMatch(/internal error TypeError at stack-posts-reader\.ts:\d+\b/)
+      expect(logs.join("\n")).not.toContain("www.google.com.ts")
     })
 
     it("does not hide a real fetch failure in the same run", async () => {
