@@ -1,0 +1,150 @@
+# EPIC-0002 copy deck r6 addendum: Job criteria inside Job Preferences
+
+Copywriter, revision round 6. Addendum to `copy-deck.r4.md`. Where they disagree, this file wins. Everything else in r4 stands.
+
+Inputs: `prd.r6.md` (D20, R6-1 to R6-5), `design-spec.r6.md` ("Copy slots", the work list), `gherkin/job-criteria-in-preferences.feature`, `copy-deck.r4.md`, `design-spec.r4.md` "Exact copy", built strings on `main` (`b17e786`): `features/edit-job-criteria/model/copy.ts`, `entities/job-posting/model/copy.ts`, `entities/stack-post/model/copy.ts`. Owner decisions D24 (invitees never see the verification basis) and D25 (every string within its slot's limit; the after-save line within 25 words, split allowed).
+
+Counting: words split on spaces; `{date}` and `{date time}` count at their longest rendering ("23 Oct 2026, 14:05 WAT" is 5 words). Chars are the longest real rendering, with a 40-character entry where a slot takes `{entry}`.
+
+### Voice and tone
+
+Unchanged from `copy-deck.r4.md`: plain, exact, calm. Same rules: sentence case, straight quotes and apostrophes, no exclamation marks, no em dashes, no "please", digits for numbers. An invitee never sees the Operator's name, email or verification basis (C33, D24); the role is "the person who runs your Eve".
+
+r6 adds one rule for this group. Two rules decide what a posting must contain, and the copy always says what each one reads:
+- The saved keyword reads **the job title** only ("the title doesn't contain", "checks only the job title").
+- Frameworks and Technologies read **the posting** ("postings that mention", "anywhere in the posting").
+Never say a list entry must be "in the title", and never say the keyword is "mentioned".
+
+### Glossary (r6 additions)
+
+| Term | Use | Avoid | Notes |
+|---|---|---|---|
+| Job criteria | "Job criteria" as the group title; "job criteria" mid-sentence | criteria section, filters, requirements | `CONTEXT.md`. From slice B2 a group inside Job Preferences, not a Settings section |
+| Minimum core Match | Field label, exact | threshold, match score, cutoff | `CONTEXT.md` Match |
+| Saved keyword | "your saved keyword" in sentences; "The keyword above" in the Job criteria help, because the field sits right above | title filter, keyword filter | r4 glossary; reads the job title only |
+| Mention | What a posting does with a framework or technology | contain (that verb belongs to the keyword), match | Keeps the two rules apart |
+| Re-check | What a save does to jobs Eve already found | re-run, re-evaluate, re-process | Same verb as built `C-JC-SEC-DESC` |
+| Save preferences / Save and continue | The form's one primary | Save changes | "Save changes" retired with the old section |
+
+### Copy deck
+
+#### Job criteria group (B-PREF-2)
+
+Carried strings are byte-equal to the built `C-JC-*` text unless the Notes say "changed". Frontend may keep the built constants under the new keys.
+
+| Key (slot ID) | Screen/Component | State | Copy | Words / chars (limit) | Gherkin line quoting it | Notes |
+|---|---|---|---|---|---|---|
+| `prefs.criteria.title` | Section heading (h2, `#job-criteria`) | Always | Job criteria | 2 / 12 (2 words) | job-criteria-in-preferences.feature:272 "no Settings section is titled "Job criteria""; :278 by key | = C-JC-SEC-TITLE. Fixed by R6-5 |
+| `prefs.criteria.help` | Section help | Always | Eve ranks an eligible posting only if it meets these. They're checked against the whole posting. The keyword above checks only the job title. | 24 / 141 (25 words) | none | Changed. Replaces C-JC-SEC-DESC sentence 1. Says what the group reads and what the keyword reads (R6-1). Save behaviour moved to `prefs.save.help` |
+| `prefs.criteria.match.label` | Field label | Always | Minimum core Match | 3 / 18 (4 words) | :278 "Minimum core Match" | = C-JC-MATCH-LABEL. Also the error summary link text |
+| `prefs.criteria.match.suffix` | Input addon | Always | % | 1 char (1 char) | none | = C-JC-MATCH-SUFFIX |
+| `prefs.criteria.match.help` | Field help | Always | Percent of a role's core responsibilities your Career Profile must cover. The default is 70. | 15 / 92 (20 words) | none | = C-JC-MATCH-HELP |
+| `prefs.criteria.match.error` | Field error | Not a whole number 1 to 100 | Enter a whole number from 1 to 100. | 8 / 35 (10 words) | none | = C-JC-MATCH-ERR |
+| `prefs.criteria.frameworks.label` | List label | Always | Frameworks | 1 / 10 (1 word) | :278 "Frameworks" | = C-JC-FW-LABEL. Also `{list}` in SR and live strings |
+| `prefs.criteria.frameworks.help` | List help | Always | Eve ranks postings that mention any one entry from either list anywhere in the posting, not just the title. Spellings like React.js count as React. | 25 / 147 (25 words) | none | Changed from C-JC-FW-HELP: adds where it reads (R6-1). Synonym rule kept |
+| `prefs.criteria.frameworks.placeholder` | Input placeholder | Empty input | e.g. React | 2 / 10 (3 words) | none | = C-JC-FW-PLACEHOLDER |
+| `prefs.criteria.technologies.label` | List label | Always | Technologies | 1 / 12 (1 word) | :278 "Technologies" | = C-JC-TECH-LABEL |
+| `prefs.criteria.technologies.help` | List help | Always | Languages, platforms and tools. Same rule as Frameworks. | 8 / 56 (12 words) | none | = C-JC-TECH-HELP. "Same rule" carries the posting-text point from the Frameworks help |
+| `prefs.criteria.technologies.placeholder` | Input placeholder | Empty input | e.g. TypeScript | 2 / 15 (3 words) | none | = C-JC-TECH-PLACEHOLDER |
+| `prefs.criteria.list.count` | Counter beside label | Always | {n} of 20 | 8 / 8 chars at "20 of 20" (8 chars) | none | Settled. = C-JC-LIST-COUNT, built. design-spec.r6.md budgets 8 chars ("{n}/20" would read "20 slash 20" to screen readers and break the live strings), so the built text fits D25 |
+| `prefs.criteria.list.add` | Outline button | Always | Add | 1 (1 word) | none | = C-JC-LIST-ADD |
+| `prefs.criteria.list.addSr` | Add button accessible name | Always | Add to {list} | 3 (4 words) | none | = C-JC-LIST-ADD-SR. `{list}` is the list label |
+| `prefs.criteria.list.empty` | Muted line in place of chips | List empty | None added. | 2 / 11 (3 words) | :718 by key | = C-JC-LIST-EMPTY |
+| `prefs.criteria.list.techOff` | Muted line under Technologies | Both lists empty | With both lists empty, Eve doesn't skip postings for technology. | 10 / 64 (15 words) | :719 by key | = C-JC-TECH-OFF |
+| `prefs.criteria.list.chipRemoveSr` | Chip remove accessible name | Always | Remove {entry} from {list} | 4 + entry / 64 (6 words + entry) | none | = C-JC-CHIP-REMOVE-SR |
+| `prefs.criteria.list.liveAdded` | Polite live region | After add | Added {entry} to {list}. {n} of 20. | 6 + entry / 72 (10 words + entry) | none | = C-JC-LIVE-ADDED |
+| `prefs.criteria.list.liveRemoved` | Polite live region | After remove | Removed {entry} from {list}. {n} of 20. | 6 + entry / 76 (10 words + entry) | none | = C-JC-LIVE-REMOVED |
+| `prefs.criteria.error.empty` | Entry error | Add with blank input | Enter a name to add. | 5 / 20 (6 words) | none | = C-JC-ERR-EMPTY |
+| `prefs.criteria.error.full` | Entry error | 21st entry | This list is full at 20 entries. Remove one to add another. | 12 / 59 (15 words) | none | = C-JC-ERR-FULL |
+| `prefs.criteria.error.long` | Entry error | Over 40 characters | Use 40 characters or fewer for each entry. | 8 / 42 (10 words) | none | = C-JC-ERR-LONG |
+| `prefs.criteria.error.chars` | Entry error | Disallowed character | Use only letters, digits, spaces and these symbols: . + # - / _ | 14 / 63 (15 words) | none | = C-JC-ERR-CHARS. No final full stop, on purpose: the list ends in "_" |
+| `prefs.criteria.error.dup` | Entry error | Duplicate on add | Already in your list. | 4 / 21 (5 words) | none | = C-JC-ERR-DUP |
+| `prefs.criteria.error.dupServer` | Chip error | Server duplicate | "{entry}" repeats another entry. Remove one to save. | 7 + entry / 84 (12 words + entry) | none | = C-JC-ERR-DUP-SERVER. Straight quotes around the entry |
+
+#### Form-level save (B-PREF-3)
+
+| Key (slot ID) | Screen/Component | State | Copy | Words / chars (limit) | Gherkin line quoting it | Notes |
+|---|---|---|---|---|---|---|
+| `prefs.save.help` | Line above the primary | Always, Settings and wizard | One save covers every section. It re-checks the jobs Eve already found against your saved keyword, role families and job criteria. It sends no applications. | 25 / 156 (25 words) | none | New. Replaces C-JC-SEC-DESC sentence 2. States the R6-3 effect before the press. Also shown to invitees, who have no found jobs yet; it describes the rule, not a count |
+| `prefs.save.saving` | Primary label while busy | Saving | Saving… | 1 / 7 (2 words) | none | = C-JC-SAVING (built ellipsis character) |
+| `prefs.save.applies` | Persistent line under the primary, line 1 | After a save (Settings) | Saved {date time}. Eve re-checked the jobs it already found. Jobs your changes let back in wait for their next check. | 24 / 128 (25 words, D25) | none | New. Line 1 of 2. `{date time}` as r4 `C-PREF-APPLIES` renders it ("23 Oct 2026, 14:05 WAT"). "Let back in" covers R6-3's return-to-waiting case (keyword cleared or family un-excluded); everything else stored data can settle is already settled |
+| `prefs.save.appliesLater` | Persistent line under the primary, line 2 | After a save (Settings), always with line 1 | Eligibility changes, like pay or hours, apply from each job's next check. Queued jobs are checked again before they're sent; sent applications keep their results. | 25 / 162 (25 words, D25) | none | New key from the D25 split. Carries r4 AC 4.23 and r4 `C-PREF-APPLIES` promises. Render as a second paragraph under line 1. The designer named one slot; D25 authorizes the split, so no placement change beyond a second line |
+| `prefs.save.error.network` | Alert above the primary | 5xx or network, Settings | Couldn't save your preferences. Nothing changed, and your edits are still here. Try again. Button: Try again | 14 / 90 + button (15 words) | :587 by key | New, C-JC-SAVE-ERR-NET form. Button label = r4 `C-WIZ-ERR-1` button. Wizard keeps `C-WIZ-ERR-1` and `C-WIZ-ERR-2` |
+| `prefs.save.error.rateLimited` | Alert above the primary | 429 | Too many saves this minute. Nothing changed. Wait up to a minute, then save again. | 15 / 82 (15 words) | :262 by key | New. No button: the fix is to wait and the primary stays enabled. "Up to a minute" fits the 1 to 60 second wait in :241 |
+| `prefs.save.error.api` | Alert above the primary | Other 4xx with a message | {error.message} | n/a | none | = C-JC-SAVE-ERR-API rule: verbatim for 4xx only, never a 5xx message |
+
+#### Reviewed and revised slots
+
+| Key (slot ID) | Screen/Component | State | Copy | Words / chars (limit) | Gherkin line quoting it | Notes |
+|---|---|---|---|---|---|---|
+| `C-PREF-CONFLICT` | Alert at top of the form + outline button | 409 `preferences_stale` | Your preferences changed in another tab. Reload to see the latest. Button: Reload preferences | 11 + button / 66 (20 words + button) | job-preferences.feature:667, onboarding-wizard.feature:773 (both quote the text verbatim); job-criteria-in-preferences.feature:301 by key | Settled for r6: r4 text kept byte-equal because two Gherkin scenarios quote it. It implies no merge and now covers Job criteria without change. The extra sentence "Your edits here aren't saved." is a PROPOSAL for the owner, not part of this deck. See Proposals for the owner |
+| `C-PREF-SUM` | Error summary at form top | 1+ field errors | Fix {n} field(s) before saving: | 5 / 31 (r4) | job-preferences.feature:21 (header comment) | Unchanged r4 text. Link text is each field's label: "Minimum core Match", "Frameworks", "Technologies" for this group. For a chip error the link reads the list label and goes to the chip's remove button |
+| `C-JC-EMPTY-BODY` | Ranked empty state | AC 6.3 holds | Skipped ones are on the Skipped by rules tab, each with its reason. Nothing was deleted. | 16 / 88 (18 words) | none (job-criteria-in-preferences.feature:332 asserts the title by key) | Changed: tab name per D17 (`postings.tabs.skipped`). Title `C-JC-EMPTY-TITLE` and action `C-JC-EMPTY-ACTION` "Change job criteria" unchanged; the action still goes to `/settings#job-criteria` (R6-AC16) |
+
+#### Invitee variants, Stack posts (B-SP-1, slice C)
+
+| Key (slot ID) | Screen/Component | State | Copy | Words / chars (limit) | Gherkin line quoting it | Notes |
+|---|---|---|---|---|---|---|
+| `C-SP-VERIFY-WHY-INVITEE` | Verification row text | Invitee, not verified | Eve reads no Alert feed until the person who runs your Eve records permitted use. Nothing is needed from you. Search links work now. | 24 / 132 (25 words) | :819 by key; :823 "names nobody" | New. Names nobody, no action (C33). Tells the reader nothing is needed, which the row's missing button would otherwise leave unclear |
+| `C-SP-VERIFY-RECORD-INVITEE` | Verification row text | Invitee, verified | Verified {date} | 1 + date / 20 (4 words + date) | :820 by key "with the date only" | New. `{date}` via the built `formatWatDate`. No basis, no colon (D24). The API sends a null basis (:799) |
+| `C-SP-POSTS-EMPTY-UNVERIFIED-BODY-INVITEE` | Posts empty state body | Invitee, not verified | Posts start once Eve can read Alert feeds. Nothing is needed from you. Search links work now. | 17 / 93 (18 words) | none | New. Title stays `C-SP-POSTS-EMPTY-UNVERIFIED-TITLE` "Posts start after verification". No action link |
+
+#### Counts
+
+Design-spec r6 copy slots: 39 (including `prefs.save.appliesLater`, which the design now lists). Filled: 39. Keys in this addendum: 39. PENDING: 0. Proposals for the owner: 1 (`C-PREF-CONFLICT` extra sentence).
+
+Carried byte-equal: 24 group and save keys (`C-JC-*` under `prefs.criteria.*` and `prefs.save.*`), plus `C-PREF-SUM`. Changed: `prefs.criteria.help`, `prefs.criteria.frameworks.help`, `C-JC-EMPTY-BODY`. New: `prefs.save.help`, `prefs.save.applies`, `prefs.save.appliesLater`, `prefs.save.error.network`, `prefs.save.error.rateLimited`, three invitee keys.
+
+#### Keys removed with the standalone Job criteria section
+
+| Key | Built text | Replaced by |
+|---|---|---|
+| `C-JC-SEC-DESC` | Eve ranks an eligible posting only if it meets these criteria. Saving re-checks the postings Eve already found. | `prefs.criteria.help` and `prefs.save.help` |
+| `C-JC-SAVE` | Save changes | The form primary, "Save preferences" or "Save and continue" (r4) |
+| `C-JC-SAVING` | Saving… | `prefs.save.saving` (same text) |
+| `C-JC-SAVED` | Saved. | `C-PREF-SAVED` toast (r4) |
+| `C-JC-SAVE-ERR-NET` | Couldn't save your job criteria. Nothing changed. Try again. | `prefs.save.error.network` |
+| `C-JC-SAVE-ERR-API` | {error.message} | `prefs.save.error.api` (same rule) |
+| `C-JC-CONFLICT` | Job criteria changed elsewhere. Reload to see the saved values. Your edits here aren't saved. | `C-PREF-CONFLICT` |
+| `C-JC-CONFLICT-ACTION` | Reload job criteria | `C-PREF-CONFLICT` button "Reload preferences" |
+| `C-PREF-APPLIES` | Saved {date time}. Changes apply to the next check. Queued jobs are checked again before they're sent; sent applications keep their results. | `prefs.save.applies` and `prefs.save.appliesLater` |
+
+Every other `C-JC-*` key the group uses lives on under its `prefs.criteria.*` key with the same text. `C-JC-ROW-NOTCHECKED`, `C-JC-TECH-*`, `C-JC-EMPTY-TITLE` and `C-JC-EMPTY-ACTION` stay as built. `C-SP-VERIFY-WHY`, `C-SP-VERIFY-RECORD` and `C-SP-POSTS-EMPTY-UNVERIFIED-BODY` stay for the Operator.
+
+### Launch copy
+
+**Not in scope.**
+
+### Accessibility text
+
+| Element | Accessible text | Source key | Notes |
+|---|---|---|---|
+| Job criteria region and h2 | Job criteria | `prefs.criteria.title` | Focus target for `#job-criteria` |
+| Match input | Minimum core Match | `prefs.criteria.match.label` | `aria-describedby` help, plus error when invalid. The "%" addon is decorative to SR; the help says "Percent" |
+| Add buttons | Add to Frameworks / Add to Technologies | `prefs.criteria.list.addSr` | |
+| Chip remove buttons | Remove {entry} from {list} | `prefs.criteria.list.chipRemoveSr` | |
+| Chip live region | Added / Removed strings | `prefs.criteria.list.liveAdded`, `.liveRemoved` | Polite |
+| Save alert | Its text | `prefs.save.error.*` | Receives focus |
+| Invitee verification badge | Not verified / Verified | `C-SP-VERIFY-NONE`, `C-SP-VERIFY-DONE` | Icon decorative |
+
+### Conflicts
+
+- RESOLVED: BLOCKER[designer] `prefs.criteria.list.count` budget. design-spec.r6.md allows 8 chars; "20 of 20" is 8.
+- RESOLVED: BLOCKER[designer] (informational, D25) split of the after-save line. design-spec.r6.md now lists `prefs.save.applies` and `prefs.save.appliesLater` as two paragraphs.
+- RESOLVED: BLOCKER[gherkin] `C-PREF-CONFLICT` wording. Decided for r6 (review F-R6-05): keep the r4 text, which job-preferences.feature:667 and onboarding-wizard.feature:773 quote verbatim. No Gherkin change. The added sentence moves to Proposals for the owner.
+
+### Proposals for the owner
+
+- PROPOSAL: `C-PREF-CONFLICT` adds a third sentence: "Your preferences changed in another tab. Reload to see the latest. Your edits here aren't saved." (16 words, 96 chars, within the 20-word slot). Reason: the alert sits above edited fields that stay on screen, so the reader can believe they were saved; the retired `C-JC-CONFLICT` said this, and the design slot names that intent. Not adopted tonight. If the owner accepts it, the Copywriter updates the key and the Gherkin writer updates job-preferences.feature:667 and onboarding-wizard.feature:773 in the same round.
+
+### Blockers
+
+- None open. The three Conflicts above are resolved.
+- D24 is already met: the API returns a null basis to non-Operators (job-criteria-in-preferences.feature:796), and no invitee string names a person or shows the basis.
+- Note for Frontend and QA, not a blocker: built tests assert retired or changed text and must change in slice B2: `job-criteria-postings.test.tsx:150` (old `C-JC-EMPTY-BODY`), `job-criteria-settings.test.tsx` and `use-save-job-criteria.test.ts` (old save error and "Reload job criteria"). Slice C: `stack-posts-alert-feeds.test.tsx:64` keeps the Operator body; add the invitee variant.
+
+### TL;DR for downstream agents
+
+Frontend: the deck is `copy-deck.r6.md`, an addendum to `copy-deck.r4.md`; keys are authoritative. The Job criteria group reuses the built `C-JC-*` strings byte-equal under `prefs.criteria.*`, except two help lines that now say what each rule reads: the group help ends "The keyword above checks only the job title.", and the Frameworks help says entries count "anywhere in the posting, not just the title." The save footer gets `prefs.save.help` above the primary and, after a Settings save, two lines under it (`prefs.save.applies` with the timestamp, then `prefs.save.appliesLater`). New alerts: `prefs.save.error.network` (with "Try again") and `prefs.save.error.rateLimited` (no button). `C-JC-EMPTY-BODY` now names "Skipped by rules". Invitees on Stack posts get a no-button line, a date-only verified line, and a link-free empty body. Nine keys retire with the old section, including `C-PREF-APPLIES`. Nothing pending. The counter keeps "{n} of 20" (8-char budget). `C-PREF-CONFLICT` keeps its r4 text; adding "Your edits here aren't saved." is an owner proposal only.
+
+Gherkin: no r6 scenario quotes a changed string; job-criteria-in-preferences.feature references copy by key, and its three quoted labels are unchanged. No change needed to job-preferences.feature:667 or onboarding-wizard.feature:773: `C-PREF-CONFLICT` keeps the text they quote. Only an accepted owner proposal would touch them.

@@ -1,6 +1,6 @@
 # EPIC-0002 Gherkin summary
 
-Revision r4 (2026-10-21). Source: `prd.r4.md` (with D15) and `architecture.r4.md`. Copy is referenced by slot ID only:
+Revision r6 (2026-10-23; see "r6 changes"). Base revision r4 (2026-10-21). Source: `prd.r4.md` (with D15) and `architecture.r4.md`. Copy is referenced by slot ID only:
 `design-spec.r1.md` to `design-spec.r3.md` IDs as before, and the `copy-deck.r4.md` keys C-WIZ-S2-NONE,
 postings.list.skipExcludedFamily, postings.list.skipKeyword, postingDetail.skipExcludedFamily, postingDetail.skipKeyword
 and prefs.keyword.* (from the Designer's r4 board note).
@@ -49,6 +49,52 @@ tables by hand.
 
 Scenario counts are `Scenario` plus `Scenario Outline` blocks; Outline rows are not counted separately. Slice tag counts
 are scenario-level; tags on Examples blocks are not counted. The r2 pass ended at 868 scenarios and r3 at 975.
+
+## r6 changes (2026-10-23)
+
+Source: `prd.r6.md` (D20, R6-1 to R6-5, R6-AC1 to R6-AC18) over `prd.r4.md` and `r5-addendum.md`; slice split
+B1/B2, the fold preflight and the null `verificationBasis` from `architecture.r6.md`; three UI behaviours from
+`design-spec.r6.md` BLOCKER[gherkin-spec-writer] (traced to R6-AC6, R6-AC16, r5 K6). New tags: `@ac-R6-N` (prd.r6
+R6-ACN), `@slice-B1`, `@slice-B2`, `@slice-C`, `@slice-G`, `@until-slice-B2`. The r4 `@slice-B` scenarios (86 in `job-postings-per-candidate.feature`, 1 each in `export-deletion-and-revocation.feature`,
+`golden-capture.feature`, `invitee-end-to-end.feature`, `job-preferences.feature`, `notification-emails-per-candidate.feature`) keep
+their tag and run in B1: per `architecture.r6.md` slice rows, B1 is "r4 row B minus `job_criteria`" and B2 is only the Job criteria
+fold, and none of these scenarios exercise Job criteria fields, the fold migration or the removed routes. Read `@slice-B` as `@slice-B1`. Each @r6 scenario's slice tag follows the
+slice list of the R6-AC it proves in `prd.r6.md` (R6-AC4 and R6-AC13 are [B1, B2]: B1 = keyword, family and Eligibility
+re-decisions and drops, the share lock and the drop event; B2 = Job criteria changes, single version, stamp mapping). The file table and AC map above are r4 and were not
+regenerated (`summary.py` reads `prd.r4.md` only); counts below are by hand.
+
+Totals: 1164 (r4) + r5 28 = 1192 → 1291 scenarios (+99 added, 0 removed, 16 changed or retagged).
+
+| File | Added | Changed | Notes |
+|---|---:|---:|---|
+| `job-criteria-in-preferences.feature` (new) | 96 | 0 | All @r6: 26 @slice-B1, 64 @slice-B2, 16 @slice-C (11 overlap B2+C), 9 @slice-E (overlap), 1 @slice-G |
+| `job-postings-per-candidate.feature` | 2 | 7 | Keyword and family skip at save (R6-3); queued drops @ac-R6-13; in-flight keyword now applied before record (R6-AC4) |
+| `eligibility-under-job-preferences.feature` | 0 | 2 | "The 70% threshold is one shared backend setting" and "A Candidate has no setting to change the Match threshold" rewritten as per-Candidate Match line scenarios; Background no longer names a shared 70% setting |
+| `job-preferences.feature` | 1 | 1 | Record holds the three criteria fields; save re-decides keyword/families, not Eligibility fields (Owner Q1); the still-ranked posting's title contains "React" so it passes the keyword (R6-3) |
+| `r5-new-tables-isolation.feature` | 0 | 5 | Separate Job criteria record, version and endpoint scenarios tagged @until-slice-B2 |
+
+R6-AC coverage (`job-criteria-in-preferences.feature` unless noted):
+
+| AC | Scenarios |
+|---|---|
+| R6-AC1 | one record, no `job_criteria` table, nothing before step 3; eligibility Match line |
+| R6-AC2 | owner v1 → v2 byte-equal; v1 untouched, migrated criteria version on v2; list bytes/order outline; second Candidate at own N+1; preflight pass (defaults) and refusal `fold_preflight_unfinished_wizard` |
+| R6-AC3 | statuses, evidence, queued Application unchanged; no paid call; rollback on late failure |
+| R6-AC4 | stamp map 3→2, other→0 (B2); in-flight evaluation re-decided under current version: Match (B2), keyword (B1, here and `job-postings-per-candidate.feature`) |
+| R6-AC5 | old endpoints 404; registry clean; read returns the fields; 11-row validation outline; edge acceptance; whole-save refusal; no silent de-dup |
+| R6-AC6 | 11th save 429 changes nothing; 10th accepted; per-Candidate; 429 alert keeps edits (Designer) |
+| R6-AC7 | no Settings section; group in Settings and step 3; one version per save; stale 409 keeps edits, re-decides nothing; two tabs |
+| R6-AC8 | first-skip outline (6 rows); not-checked ranked; empty lists; keyword+technologies both apply; body-only stack; no Match call |
+| R6-AC9 | tab outline; per-tab totalCount |
+| R6-AC10 | keyword set/changed/cleared; family excluded/un-excluded; Eligibility exclusion overridden by family; percent raise; technology add; combined save; weak beats technology; pay floor untouched; undecidable statuses kept; no evidence kept; stamps; unchanged save; empty |
+| R6-AC11 | failure rolls back record, version, postings; failed save keeps edits |
+| R6-AC12 | B's save leaves A byte-equal (keyword and Match); concurrent saves by two Candidates |
+| R6-AC13 | drops for keyword, family, Eligibility (B1) and Match, technologies (B2); closed posting keeps old event; summary lists both; save drops nothing itself; past-queue states untouched; claim waits on save and save waits on claim (B1, share lock) |
+| R6-AC14 | step 3 at 70/empty; unchanged save stores defaults; no record at accept; Stack posts empty state; client reads server starting values; no-record contract (architecture.r6 API contract): read gives 200 version null + 70/[]/[] and writes nothing, first save with baseVersion null creates v1, non-null baseVersion with no record 409, null baseVersion with a record 409, omitted baseVersion 400, two racing first saves give one v1 and one 409 with nothing else written (all @slice-B2 @slice-C) |
+| R6-AC15 | A0 items 2 to 4; r5 fixtures outline; item 9; page seed; owner version 2 |
+| R6-AC16 | `#job-criteria` from three origins focuses the group heading (Designer); Ranked empty state link; waits for load |
+| R6-AC17 | export holds the fields per version (@slice-G) |
+| R6-AC18 (slice C) | null `verificationBasis` for non-Operators, text for the Operator; invitee row without record action in both states; names nobody; Operator still records |
 
 ## r4 changes
 
