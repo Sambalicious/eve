@@ -9,7 +9,12 @@ export type WriteFailure =
   | { readonly kind: "fields"; readonly fieldErrors: readonly StackPostsFieldError[] }
   /** Other 4xx with a message: shown verbatim (C-SP-ERR-API). */
   | { readonly kind: "message"; readonly message: string }
-  /** Any Eve 5xx, a network failure, an unparseable body or a 4xx without a message: the write's `*-ERR-NET` line. */
+  /**
+   * v1.15.2: 503 `service_unavailable`, a database lock wait timed out. Registration shows
+   * C-SP-FEED-ERR-BUSY; the other writes set no lock timeout and treat it as `retry`.
+   */
+  | { readonly kind: "busy" }
+  /** Any other Eve 5xx, a network failure, an unparseable body or a 4xx without a message: the write's `*-ERR-NET` line. */
   | { readonly kind: "retry" }
   /** 401: the app-wide handler sends the Candidate to sign-in; the page shows nothing. */
   | { readonly kind: "signed_out" }
@@ -22,6 +27,7 @@ export type WriteFailure =
 export function toWriteFailure(error: unknown): WriteFailure {
   if (isUnauthorizedError(error)) return { kind: "signed_out" }
   if (!(error instanceof ApiError) || error.code === null) return { kind: "retry" }
+  if (error.status === 503 && error.code === "service_unavailable") return { kind: "busy" }
   if (error.status >= 500 || error.status < 400) return { kind: "retry" }
   const fieldErrors = error.fieldErrors.filter(
     (item): item is StackPostsFieldError => stackPostsFieldErrorSchema.safeParse(item).success

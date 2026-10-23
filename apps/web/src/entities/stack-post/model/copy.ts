@@ -140,6 +140,8 @@ export const stackPostsCopy = {
   feedErrTimeout: "Timed out. Google didn't answer in time. Nothing was saved. Try again.",
   /** C-SP-FEED-ERR-NET. */
   feedErrNet: "Couldn't add the Alert feed. Nothing was saved. Try again.",
+  /** C-SP-FEED-ERR-BUSY (copy-deck r2): registration 503 `service_unavailable`. */
+  feedErrBusy: "Eve was busy for a moment. Nothing was saved. Try again in a few seconds.",
   /** C-SP-FEED-ADDED. */
   feedAdded: "Alert feed added.",
   /** C-SP-FEED-FALLBACK-NAME. */

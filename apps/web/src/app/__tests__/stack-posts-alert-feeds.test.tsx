@@ -46,6 +46,23 @@ async function register(user: ReturnType<typeof openStackPosts>["user"], feeds: 
   return f
 }
 
+/** The next `count` registrations answer 503 service_unavailable with Retry-After: 5 (v1.15.2); later ones reach the fake. */
+function busyRegistrations(stack: ReturnType<typeof openStackPosts>["stack"], count = 1) {
+  let left = count
+  const real = stack.handlers.find((h) => h.info.method === "POST")!
+  server.use(
+    http.post(ALERT_FEEDS_PATH, async (info) => {
+      if (left > 0) {
+        left -= 1
+        await info.request.json()
+        const body: ApiErrorResponse = { error: { code: "service_unavailable", message: "The service is unavailable. Try again shortly." } }
+        return HttpResponse.json(body, { status: 503, headers: { "retry-after": "5" } })
+      }
+      return (await real.run({ request: info.request, requestId: info.requestId }))?.response
+    })
+  )
+}
+
 describe("Alert feed verification (alert-feed-verification.feature)", () => {
   it("@ac-3.1 @ac-3.3 unverified: badge, why text, the record action, no registration form; Posts points to verification", async () => {
     const { user } = openStackPosts()
@@ -356,6 +373,7 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
   it.each([
     ["a 4xx with a message", () => apiErrorResponse("csrf_invalid"), "The request is missing a valid CSRF token."],
     ["a 500", () => apiErrorResponse("internal_error"), "Couldn't save the verification. Nothing changed. Try again."],
+    ["a 503 service_unavailable (no busy slot on the verification save)", () => apiErrorResponse("service_unavailable"), "Couldn't save the verification. Nothing changed. Try again."],
     ["a network failure", () => HttpResponse.error(), "Couldn't save the verification. Nothing changed. Try again."],
   ])("@ac-1.2 %s shows an alert in the dialog and keeps the input", async (_, reply, shown) => {
     const { user } = openStackPosts()
@@ -566,14 +584,50 @@ describe("Alert feeds (alert-feeds.feature)", () => {
 
   it.each([
     ["a 500", () => apiErrorResponse("internal_error")],
+    ["a 502 with no JSON body", () => new HttpResponse("Bad gateway", { status: 502, headers: { "content-type": "text/html" } })],
     ["a network failure", () => HttpResponse.error()],
-  ])("@ac-1.2 %s on registration shows C-SP-FEED-ERR-NET and keeps the input", async (_, reply) => {
+  ])("@ac-4.4 @ac-1.2 %s on registration shows C-SP-FEED-ERR-NET and keeps the input", async (_, reply) => {
     const { user } = openStackPosts({ stack: { verification: verifiedOn20Oct } })
     server.use(http.post(ALERT_FEEDS_PATH, reply))
     const feeds = await loadedFeeds()
     const f = await register(user, feeds, FEED_A, "React posts")
     expect(await within(feeds).findByRole("alert")).toHaveTextContent("Couldn't add the Alert feed. Nothing was saved. Try again.")
     expect(f.url).toHaveValue(FEED_A)
+  })
+
+  it("@ac-4.4 @ac-1.2 SEC-E5F-04 a busy 503 shows C-SP-FEED-ERR-BUSY, focuses it, keeps the input and sends no second registration", async () => {
+    const { user, stack } = openStackPosts({ stack: { verification: verifiedOn20Oct } })
+    busyRegistrations(stack)
+    const feeds = await loadedFeeds()
+    const f = await register(user, feeds, FEED_A, "React posts")
+    const alert = await within(feeds).findByRole("alert")
+    expect(alert).toHaveTextContent("Eve was busy for a moment. Nothing was saved. Try again in a few seconds.")
+    expect(alert).not.toHaveTextContent("The service is unavailable")
+    await waitFor(() => expect(alert).toHaveFocus())
+    expect(f.url).toHaveValue(FEED_A)
+    expect(f.label).toHaveValue("React posts")
+    expect(within(feeds).queryByRole("listitem", { name: /^React posts/ })).not.toBeInTheDocument()
+    expect(stack.state.feeds).toEqual([])
+    let posts = 0
+    server.events.on("request:start", ({ request }) => {
+      if (request.method === "POST" && new URL(request.url).pathname === ALERT_FEEDS_PATH) posts += 1
+    })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(posts).toBe(0)
+    server.events.removeAllListeners("request:start")
+  })
+
+  it("@ac-4.4 SEC-E5F-04 retrying a busy registration once the lock is free registers the feed once", async () => {
+    const { user, stack } = openStackPosts({ stack: { verification: verifiedOn20Oct } })
+    busyRegistrations(stack)
+    const feeds = await loadedFeeds()
+    const f = await register(user, feeds, FEED_A, "React posts")
+    await within(feeds).findByText("Eve was busy for a moment. Nothing was saved. Try again in a few seconds.")
+    await user.click(f.add())
+    expect(await findToast("Alert feed added.")).toBeInTheDocument()
+    expect(stack.state.feeds.filter((feed) => feed.url === FEED_A)).toHaveLength(1)
+    expect(stack.requestsTo("POST", ALERT_FEEDS_PATH)).toHaveLength(1)
+    expect(within(feeds).queryByText("Eve was busy for a moment. Nothing was saved. Try again in a few seconds.")).not.toBeInTheDocument()
   })
 
   it("@ac-4.4 double-submitting sends one registration (button busy while checking)", async () => {
@@ -744,6 +798,7 @@ describe("Alert feeds (alert-feeds.feature)", () => {
   it.each([
     ["a 4xx with a message", () => HttpResponse.json({ error: { code: "bad_request", message: "Stub removal refusal." } }, { status: 400 }), "Stub removal refusal."],
     ["a 500", () => HttpResponse.json({ error: { code: "internal_error", message: "Internal error" } }, { status: 500 }), "Couldn't remove the Alert feed. Eve still reads it. Try again."],
+    ["a 503 service_unavailable (no busy slot on removal)", () => apiErrorResponse("service_unavailable"), "Couldn't remove the Alert feed. Eve still reads it. Try again."],
     ["a network failure", () => HttpResponse.error(), "Couldn't remove the Alert feed. Eve still reads it. Try again."],
   ])("@ac-1.2 a failed removal (%s) shows the alert in the dialog and keeps the feed listed", async (_, reply, shown) => {
     const { user } = openStackPosts({ stack: { verification: verifiedOn20Oct, feeds: [storedFeed()] } })
