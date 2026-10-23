@@ -4,6 +4,7 @@ import {
   ALERT_FEED_VERIFICATION_PATH,
   ALERT_FEEDS_PATH,
   alertFeedsResponseSchema,
+  apiErrorResponseSchema,
   codePointLength,
   CSRF_HEADER,
   hasDisallowedControlCharacters,
@@ -55,6 +56,11 @@ export interface StackPostsApiState {
   posts: StoredPost[]
   /** What the one registration fetch finds: a reason refuses it, a number stores that many posts. */
   registrationFetch: AlertFeedFailureReason | { storedPosts: number }
+  /**
+   * v1.15.2 (SEC-E5F-04): how many of the next registrations that pass every check find the
+   * storing transaction's lock wait timed out: 503 `service_unavailable`, `Retry-After: 5`, nothing stored.
+   */
+  registrationBusy: number
 }
 
 let counter = 0
@@ -96,6 +102,14 @@ function badRequest(fieldErrors?: StackPostsFieldError[]) {
   return HttpResponse.json(body, { status: 400 })
 }
 
+/** v1.15.2: a lock wait in the storing transaction timed out. `Retry-After` is a header only, never in the body. */
+function busy() {
+  const body = apiErrorResponseSchema.parse({ error: { code: "service_unavailable", message: SERVICE_UNAVAILABLE_MESSAGE } })
+  return HttpResponse.json(body, { status: 503, headers: { "retry-after": "5", "cache-control": "no-store" } })
+}
+
+const SERVICE_UNAVAILABLE_MESSAGE = "The service is unavailable. Try again shortly."
+
 const fe = (field: StackPostsFieldError["field"], problem: StackPostsFieldError["problem"]): StackPostsFieldError => ({
   field,
   position: null,
@@ -105,9 +119,12 @@ const fe = (field: StackPostsFieldError["field"], problem: StackPostsFieldError[
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 
 /**
- * An in-memory Stack posts API (contract v1.15.1): every JSON body is parsed
+ * An in-memory Stack posts API (contract v1.15.2): every JSON body is parsed
  * with the contract schema before it is sent, writes check the CSRF header,
- * and the registration check order is the contract's. Ordering of posts is
+ * and the registration check order is the contract's. Text rules come from the
+ * shared `hasDisallowedControlCharacters` (v1.15.2: C1, bidi, U+200B, U+2060
+ * and U+FEFF refused; ZWNJ, ZWJ and U+00A0 allowed). `registrationBusy` makes
+ * the next registrations answer the v1.15.2 lock-timeout 503. Ordering of posts is
  * the contract's (date, first seen, id; all descending).
  */
 export function createStackPostsApi(initial: Partial<StackPostsApiState> = {}) {
@@ -116,6 +133,7 @@ export function createStackPostsApi(initial: Partial<StackPostsApiState> = {}) {
     feeds: [],
     posts: [],
     registrationFetch: { storedPosts: 0 },
+    registrationBusy: 0,
     ...initial,
   }
   const requests: { method: string; path: string; body: unknown }[] = []
@@ -181,6 +199,10 @@ export function createStackPostsApi(initial: Partial<StackPostsApiState> = {}) {
       if (state.feeds.length >= ALERT_FEED_LIMIT) return badRequest([fe("url", "limit_reached")])
       if (state.feeds.some((f) => f.url === url)) return badRequest([fe("url", "duplicate")])
       if (typeof state.registrationFetch === "string") return badRequest([fe("url", state.registrationFetch)])
+      if (state.registrationBusy > 0) {
+        state.registrationBusy -= 1
+        return busy()
+      }
       const label = typeof rawLabel === "string" && rawLabel.trim() !== "" ? rawLabel.trim() : null
       const feed = storedFeed({ url: url as string, label, createdAt: NOW, lastReadAt: NOW })
       state.feeds.push(feed)

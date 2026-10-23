@@ -46,23 +46,6 @@ async function register(user: ReturnType<typeof openStackPosts>["user"], feeds: 
   return f
 }
 
-/** The next `count` registrations answer 503 service_unavailable with Retry-After: 5 (v1.15.2); later ones reach the fake. */
-function busyRegistrations(stack: ReturnType<typeof openStackPosts>["stack"], count = 1) {
-  let left = count
-  const real = stack.handlers.find((h) => h.info.method === "POST")!
-  server.use(
-    http.post(ALERT_FEEDS_PATH, async (info) => {
-      if (left > 0) {
-        left -= 1
-        await info.request.json()
-        const body: ApiErrorResponse = { error: { code: "service_unavailable", message: "The service is unavailable. Try again shortly." } }
-        return HttpResponse.json(body, { status: 503, headers: { "retry-after": "5" } })
-      }
-      return (await real.run({ request: info.request, requestId: info.requestId }))?.response
-    })
-  )
-}
-
 describe("Alert feed verification (alert-feed-verification.feature)", () => {
   it("@ac-3.1 @ac-3.3 unverified: badge, why text, the record action, no registration form; Posts points to verification", async () => {
     const { user } = openStackPosts()
@@ -655,8 +638,7 @@ describe("Alert feeds (alert-feeds.feature)", () => {
   })
 
   it("@ac-4.4 @ac-1.2 SEC-E5F-04 a busy 503 shows C-SP-FEED-ERR-BUSY, focuses it, keeps the input and sends no second registration", async () => {
-    const { user, stack } = openStackPosts({ stack: { verification: verifiedOn20Oct } })
-    busyRegistrations(stack)
+    const { user, stack } = openStackPosts({ stack: { verification: verifiedOn20Oct, registrationBusy: 1 } })
     const feeds = await loadedFeeds()
     const f = await register(user, feeds, FEED_A, "React posts")
     const alert = await within(feeds).findByRole("alert")
@@ -667,25 +649,19 @@ describe("Alert feeds (alert-feeds.feature)", () => {
     expect(f.label).toHaveValue("React posts")
     expect(within(feeds).queryByRole("listitem", { name: /^React posts/ })).not.toBeInTheDocument()
     expect(stack.state.feeds).toEqual([])
-    let posts = 0
-    server.events.on("request:start", ({ request }) => {
-      if (request.method === "POST" && new URL(request.url).pathname === ALERT_FEEDS_PATH) posts += 1
-    })
     await new Promise((resolve) => setTimeout(resolve, 300))
-    expect(posts).toBe(0)
-    server.events.removeAllListeners("request:start")
+    expect(stack.requestsTo("POST", ALERT_FEEDS_PATH)).toHaveLength(1)
   })
 
   it("@ac-4.4 SEC-E5F-04 retrying a busy registration once the lock is free registers the feed once", async () => {
-    const { user, stack } = openStackPosts({ stack: { verification: verifiedOn20Oct } })
-    busyRegistrations(stack)
+    const { user, stack } = openStackPosts({ stack: { verification: verifiedOn20Oct, registrationBusy: 1 } })
     const feeds = await loadedFeeds()
     const f = await register(user, feeds, FEED_A, "React posts")
     await within(feeds).findByText("Eve was busy for a moment. Nothing was saved. Try again in a few seconds.")
     await user.click(f.add())
     expect(await findToast("Alert feed added.")).toBeInTheDocument()
     expect(stack.state.feeds.filter((feed) => feed.url === FEED_A)).toHaveLength(1)
-    expect(stack.requestsTo("POST", ALERT_FEEDS_PATH)).toHaveLength(1)
+    expect(stack.requestsTo("POST", ALERT_FEEDS_PATH)).toHaveLength(2)
     expect(within(feeds).queryByText("Eve was busy for a moment. Nothing was saved. Try again in a few seconds.")).not.toBeInTheDocument()
   })
 
