@@ -45,7 +45,16 @@ unclear, and unsafe requests stop with a reason and owner.
 ## 2. Declare dependencies
 
 Record actual artifact consumption, not a second handwritten rerun list. Backend
-owns the API contract; Frontend starts only after that contract is complete. Pass
+owns the API contract and publishes it as its own `contract` task. Backend
+implementation, Frontend, DevOps, and the Security threat model depend on the
+contract, not on each other, so they run in parallel. Security candidate review and
+code review both depend on QA, not on each other. QA test authoring is a work task
+on the contract; its author session is ineligible for the QA gate.
+
+Keep each dispatch small and cache-friendly. Pass the role file, its consumed
+inputs, and only the needed `AGENTS.md` sections, in the stable-to-variable order
+the handoff rules define. Apply the recorded fast-lane decision for Copywriter
+and SEO, and the role model policy, without changing required gates. Pass
 full Gherkin files and API handoffs unchanged. Other handoffs carry a TL;DR plus
 relevant sections and retrievable source references.
 
@@ -118,6 +127,24 @@ report the scope conflict for a user decision. Submit a new candidate and
 rerun affected checks. A changed candidate requires current verification and review,
 including checks that passed earlier. Authors cannot verify their own candidate
 or independently close their findings.
+
+A **merge-only update** is the exception. The candidate's own diff against the
+base branch is unchanged; only the base moved. The merge's conflicts touch only
+documentation, version numbering, or mechanical renumbering such as migration
+numbers and migration-list pins. A merge-only update needs a merge check, not new
+QA, Security, and review gates. The merge check passes when:
+
+- each conflict keeps both sides, and the renumbered references are complete;
+- every non-documentation file diff against the new base is byte-identical to the
+  diff that passed the gates;
+- typecheck, lint, format, unit, integration, and QA suites run once and pass. A
+  timeout in a file outside the diff counts as a pass if that file passes alone;
+- the candidate merges cleanly with the latest base and no migration number repeats.
+
+A QA actor who did not author the merge runs the check. Any change to the candidate's
+own code, tests, or behaviour is a full candidate change. A fresh independent review
+still covers the final head once before it is offered for merge. Without this
+exception, a fast-moving base restarts every gate after each merge.
 
 Publish the actual candidate after work finishes; never invent a future code hash
 to schedule a repair. Controller-generated recheck tasks use the same cost mode
