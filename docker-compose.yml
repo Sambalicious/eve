@@ -54,7 +54,7 @@ services:
     environment:
       DATABASE_URL: ${MIGRATION_DATABASE_URL:?set in .env}
       RUNTIME_DATABASE_ROLE: ${DB_RUNTIME_ROLE:?set in .env}
-      # EPIC-0002 migration 0014 binds the existing data to this owner, once; empty is fine on a fresh install.
+      # EPIC-0002 multi-candidate migration (0015-multi-candidate) binds the existing data to this owner, once; empty is fine on a fresh install.
       # Remove it from .env after that run; rebind later with `operator:rebind-sub` on the host.
       CANDIDATE_GOOGLE_SUB: ${CANDIDATE_GOOGLE_SUB:-}
     depends_on:
