@@ -29,4 +29,13 @@ export class CandidateIdentityRepository {
       where id = ${candidateId} and email is null
         and not exists (select 1 from candidate other where lower(other.email) = lower(${verifiedEmail}))`.execute(this.db)
   }
+
+  /** Identity facts of a signed-in Candidate (`/v1/me`, ConvertedFeatureGuard). Identity rows carry no RLS. */
+  async identity(candidateId: string): Promise<{ id: string; email: string | null; role: "operator" | "candidate" } | undefined> {
+    return this.db.selectFrom("candidate").select(["id", "email", "role"]).where("id", "=", candidateId).executeTakeFirst()
+  }
+
+  async isOperator(candidateId: string): Promise<boolean> {
+    return (await this.identity(candidateId))?.role === "operator"
+  }
 }

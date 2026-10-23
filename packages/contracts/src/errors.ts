@@ -2,6 +2,7 @@ import { z } from "zod"
 
 import { accessRequestFieldCodeSchema } from "./access-request.js"
 import { fieldErrorSchema } from "./job-criteria.js"
+import { convertedFeatureSchema } from "./me.js"
 import { stackPostsFieldErrorSchema } from "./stack-posts.js"
 
 /** Machine-readable error codes returned by every /v1 endpoint. */
@@ -60,6 +61,8 @@ export const apiErrorCodeSchema = z.enum([
   "access_request_invalid",
   "rate_limited_ip",
   "rate_limited_global",
+  // v1.18.0: EPIC-0002 A2, a route behind ConvertedFeatureGuard before its converting slice
+  "feature_not_yet_available",
 ])
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>
 
@@ -80,6 +83,8 @@ export type ResumeRefusalReason = z.infer<typeof resumeRefusalReasonSchema>
  * routes, with the `stackPostsFieldErrorSchema` shape.
  * `fields` (v1.16.0) is present only on `access_request_invalid` and lists field
  * codes, never submitted values.
+ * `feature` (v1.18.0) is present only on `feature_not_yet_available` and names
+ * the unconverted feature the route belongs to.
  */
 export const apiErrorResponseSchema = z
   .object({
@@ -90,6 +95,7 @@ export const apiErrorResponseSchema = z
         reason: resumeRefusalReasonSchema.optional(),
         fields: z.array(accessRequestFieldCodeSchema).optional(),
         fieldErrors: z.array(z.union([fieldErrorSchema, stackPostsFieldErrorSchema])).min(1).optional(),
+        feature: convertedFeatureSchema.optional(),
       })
       .strict(),
   })

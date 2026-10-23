@@ -49,6 +49,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
     const reason = exception instanceof ApiException && code === "resume_unreadable" ? exception.reason : undefined
     const fields = code === "access_request_invalid" ? accessRequestFields(exception) : undefined
     const fieldErrors = exception instanceof ApiException && code === "bad_request" && exception.fieldErrors?.length ? [...exception.fieldErrors] : undefined
+    const feature = exception instanceof ApiException && code === "feature_not_yet_available" ? exception.feature : undefined
     const body: ApiErrorResponse = {
       error: {
         code,
@@ -56,6 +57,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
         ...(reason ? { reason } : {}),
         ...(fields ? { fields } : {}),
         ...(fieldErrors ? { fieldErrors } : {}),
+        ...(feature ? { feature } : {}),
       },
     }
     reply.status(status).send(body)
