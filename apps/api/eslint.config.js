@@ -4,6 +4,40 @@ import tseslint from "typescript-eslint"
 import { defineConfig, globalIgnores } from "eslint/config"
 
 /**
+ * Architecture r2, Tenancy mechanism 3: Candidate code reaches Postgres only
+ * through `TenantDatabase` / `CandidateTx`. The raw `DATABASE` handle is for
+ * `db/`, auth, the Operator and system modules, shared-data code and
+ * `BrowserMutex` (advisory lock only).
+ *
+ * LEGACY_RAW_DATABASE lists the classes still on the raw handle. Each A1 unit 2
+ * commit removes its module group from this list; the list must be empty
+ * before RLS is enabled (migration 0017).
+ */
+const RAW_DATABASE_ALLOWED = [
+  "src/db/**",
+  "src/auth/**",
+  "src/health/**",
+  "src/submission/browser-mutex.ts",
+]
+
+const LEGACY_RAW_DATABASE = [
+]
+
+const RAW_DATABASE_PATTERNS = ["**/db/database.module.js", "**/db/database-token.js", "**/db/create-database.js"]
+
+/**
+ * C36 (architecture r4 Tenancy 2a): only the access-request module, the sender's
+ * installation outbox (access-request rendering and status counts) and the
+ * access-request retention jobs open the installation scope.
+ */
+const INSTALLATION_SCOPE_ALLOWED = ["src/db/**", "src/access-request/**", "src/notification/access-request-outbox.repository.ts", "src/worker/access-request-jobs.ts"]
+const INSTALLATION_SCOPE_SYNTAX = [
+  {
+    selector: "MemberExpression[property.name='forInstallation']",
+    message: "Only the access-request module, its sender outbox and its retention jobs may open the installation scope (C36, architecture r4 Tenancy 2a).",
+  },
+]
+/**
  * ADR 0012 (SEC-E5-02, SEC-E5-07, SEC-E5F-01, CR-E5F-04): only `alert-feed-http.ts` may make network
  * requests in the Stack posts module. The ADR lists this target rule set and states that it is
  * defence in depth, not a sandbox: aliasing it cannot see stays a code review item.
@@ -46,6 +80,31 @@ export default defineConfig([
     languageOptions: { ecmaVersion: 2022, globals: globals.node },
   },
   {
+    files: ["src/**/*.ts"],
+    ignores: [...RAW_DATABASE_ALLOWED, ...LEGACY_RAW_DATABASE, "src/**/*.spec.ts", "src/main.*.ts", "src/app.module.ts", "src/worker/worker.module.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: RAW_DATABASE_PATTERNS,
+              message: "Candidate code must not use the raw database. Inject TenantDatabase and use a CandidateTx (architecture r2, Tenancy mechanism 3).",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/**/*.ts"],
+    ignores: [...INSTALLATION_SCOPE_ALLOWED, "src/**/*.spec.ts"],
+    rules: { "no-restricted-syntax": ["error", ...INSTALLATION_SCOPE_SYNTAX] },
+  },
+  {
+    // ESLint flat config replaces a rule per file, so this block repeats the
+    // raw-database patterns next to the ADR 0012 paths, and the installation-scope
+    // syntax next to the ADR 0012 syntax.
     files: ["src/stack-posts/**/*.ts"],
     ignores: ["src/stack-posts/alert-feed-http.ts", "src/stack-posts/**/*.spec.ts"],
     rules: {
@@ -57,11 +116,15 @@ export default defineConfig([
           paths: HTTP_MODULES.map((name) => ({ name, message: ADR_0012 })),
           patterns: [
             { group: HTTP_MODULE_PATTERNS, message: ADR_0012 },
+            {
+              group: RAW_DATABASE_PATTERNS,
+              message: "Candidate code must not use the raw database. Inject TenantDatabase and use a CandidateTx (architecture r2, Tenancy mechanism 3).",
+            },
             { regex: NODE_MODULES_PATH, message: ADR_0012 },
           ],
         },
       ],
-      "no-restricted-syntax": ["error", ...RESTRICTED_SYNTAX],
+      "no-restricted-syntax": ["error", ...RESTRICTED_SYNTAX, ...INSTALLATION_SCOPE_SYNTAX],
       "no-eval": "error",
       "no-implied-eval": "error",
       "no-new-func": "error",

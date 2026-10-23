@@ -133,7 +133,7 @@ async function resetToApprovedVersion1(): Promise<void> {
   await database.db.deleteFrom("career_profile_version").execute()
   await database.db
     .insertInto("career_profile_version")
-    .values({ version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: JSON.stringify([SECTION]), created_at: new Date(), approved_at: new Date() })
+    .values({ candidate_id: database.operatorId, version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: JSON.stringify([SECTION]), created_at: new Date(), approved_at: new Date() })
     .execute()
 }
 

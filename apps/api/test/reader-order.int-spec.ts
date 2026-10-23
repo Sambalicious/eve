@@ -4,6 +4,7 @@ import type { INestApplication } from "@nestjs/common"
 import { type JobPostingsResponse, jobPostingsResponseSchema } from "@eve/contracts"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { TenantDatabase } from "../src/db/tenant-database.js"
 import { reclassifyOtherPostings } from "../src/db/migrations/0011-postings-paging-filter.js"
 import type { RoleFamily } from "../src/discovery/rules/ranking.js"
 import { foldForKeywords } from "../src/discovery/rules/rule-result.js"
@@ -13,10 +14,12 @@ import { SubmissionRepository } from "../src/submission/submission.repository.js
 import { SubmissionService, type SubmitOutcome } from "../src/submission/submission.service.js"
 import { Browser } from "./support/browser.js"
 import { FakeGoogle } from "./support/fake-google.js"
+import { asOperator } from "./support/operator-scope.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { insertPostingFor } from "./support/candidate-posting.js"
 
 /**
  * Slice 8d (8d.16, 8d.17, CR8-02; RF-27 to RF-31): the three readers of the
@@ -63,14 +66,14 @@ beforeEach(async () => {
   vi.restoreAllMocks()
   applicationOf.clear()
   postingOf.clear()
-  for (const table of ["notification_outbox", "submission_event", "application_form_read", "tailored_document", "application", "job_posting", "career_profile_version"] as const) {
+  for (const table of ["notification_outbox", "submission_event", "application_form_read", "tailored_document", "application", "candidate_posting", "job_posting", "career_profile_version"] as const) {
     await database.db.deleteFrom(table).execute()
   }
   await database.db.updateTable("activation_state").set({ gate_passed_at: null, automatic_enabled: false }).execute()
   await database.db.updateTable("control_state").set({ global_paused: false, cost_paused: false }).execute()
   await database.db
     .insertInto("career_profile_version")
-    .values({ version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: "[]", created_at: new Date(), approved_at: new Date() })
+    .values({ candidate_id: database.operatorId, version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: "[]", created_at: new Date(), approved_at: new Date() })
     .execute()
 })
 
@@ -84,9 +87,7 @@ afterAll(async () => {
 async function seed(input: Seed): Promise<string> {
   const id = input.postingId ?? randomUUID()
   const url = `https://boards.greenhouse.io/${input.company.toLowerCase().replace(/\W+/g, "")}/jobs/${id}`
-  await database.db
-    .insertInto("job_posting")
-    .values({
+  await insertPostingFor(database.db, database.operatorId, {
       id,
       application_url: url,
       requisition_id: id,
@@ -110,19 +111,18 @@ async function seed(input: Seed): Promise<string> {
       discovered_at: input.discoveredAt,
       evaluated_at: input.discoveredAt,
     })
-    .execute()
   await database.db
     .insertInto("eligibility_result")
-    .values({ job_posting_id: id, arrangement: "remote", relocation_country: null, employment_type: "direct", rules: "[]", eligible: true, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: input.discoveredAt })
+    .values({ candidate_id: database.operatorId, job_posting_id: id, arrangement: "remote", relocation_country: null, employment_type: "direct", rules: "[]", eligible: true, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: input.discoveredAt })
     .execute()
   await database.db
     .insertInto("match_evidence")
-    .values({ job_posting_id: id, career_profile_version: 1, verdict: "strong", weak_reason: null, covered_count: input.covered, total_count: 10, threshold: "0.700", items: "[]", evaluated_at: input.discoveredAt, criteria_version: 1 })
+    .values({ candidate_id: database.operatorId, job_posting_id: id, career_profile_version: 1, verdict: "strong", weak_reason: null, covered_count: input.covered, total_count: 10, threshold: "0.700", items: "[]", evaluated_at: input.discoveredAt, criteria_version: 1 })
     .execute()
   const applicationId = input.applicationId ?? randomUUID()
   await database.db
     .insertInto("application")
-    .values({ id: applicationId, job_posting_id: id, application_url: url, requisition_id: id, company: input.company, role_title: input.title, state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date(), updated_at: new Date() })
+    .values({ candidate_id: database.operatorId, id: applicationId, job_posting_id: id, application_url: url, requisition_id: id, company: input.company, role_title: input.title, state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date(), updated_at: new Date() })
     .execute()
   applicationOf.set(id, applicationId)
   postingOf.set(applicationId, id)
@@ -192,7 +192,7 @@ async function sampleQueue(before: () => Promise<void> = async () => undefined):
     return original(trx, ids, when)
   })
   try {
-    await app.get(SampleService).prepare()
+    await app.get(TenantDatabase).asOperator(() => app.get(SampleService).prepare())
   } finally {
     spy.mockRestore()
   }
@@ -207,7 +207,7 @@ async function sampleQueue(before: () => Promise<void> = async () => undefined):
 async function submissionQueue(between: () => Promise<void> = async () => undefined): Promise<string[]> {
   await database.db.updateTable("application").set({ sample_state: null, submission_state: "queued", submission_kind: "automatic" }).execute()
   await database.db.updateTable("activation_state").set({ gate_passed_at: new Date("2026-10-19T12:00:00Z"), automatic_enabled: true }).execute()
-  const service = app.get(SubmissionService)
+  const service = asOperator(app, app.get(SubmissionService))
   const attempted: string[] = []
   const spy = vi.spyOn(service, "submit").mockImplementation(async (applicationId, kind): Promise<SubmitOutcome> => {
     expect(kind).toBe("automatic")

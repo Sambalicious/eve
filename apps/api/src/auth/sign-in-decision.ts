@@ -5,18 +5,26 @@ export type VerifiedIdentity = Readonly<{
   emailVerified: boolean
 }>
 
+/** The `candidate` row whose `google_sub` equals the token's `sub`, if any. */
+export type BoundCandidate = Readonly<{
+  id: string
+  state: "active" | "revoked" | "deleting"
+}>
+
 export type SignInDecision =
-  | { kind: "accepted"; googleSub: string }
+  | { kind: "accepted"; candidateId: string; googleSub: string }
   | { kind: "refused"; displayEmail: string | undefined }
 
 /**
- * Only the Google account bound to the Candidate may sign in (ADR 0007). The
- * email is shown back on refusal only when Google says it is verified.
+ * Only a Google account bound to an active Candidate row may sign in
+ * (EPIC-0002 A1: the `candidate` table replaces ADR 0007's single bound sub).
+ * The match is on `sub`, never on email. The email is shown back on refusal
+ * only when Google says it is verified.
  */
-export function decideSignIn(identity: VerifiedIdentity, boundSub: string): SignInDecision {
+export function decideSignIn(identity: VerifiedIdentity, bound: BoundCandidate | undefined): SignInDecision {
   const displayEmail = identity.emailVerified ? identity.email : undefined
-  if (identity.sub !== boundSub || !identity.emailVerified) {
+  if (bound === undefined || bound.state !== "active" || !identity.emailVerified) {
     return { kind: "refused", displayEmail }
   }
-  return { kind: "accepted", googleSub: identity.sub }
+  return { kind: "accepted", candidateId: bound.id, googleSub: identity.sub }
 }

@@ -14,6 +14,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 import { SESSION_COOKIE } from "../src/auth/cookies.js"
 import { foldForKeywords } from "../src/discovery/rules/rule-result.js"
+import { TenantDatabase } from "../src/db/tenant-database.js"
 import { DocumentsRepository } from "../src/documents/documents.repository.js"
 import { JobCriteriaRepository } from "../src/job-criteria/job-criteria.repository.js"
 import { JobCriteriaSaveLimiter } from "../src/job-criteria/job-criteria-save-limit.guard.js"
@@ -25,6 +26,7 @@ import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { CANDIDATE_EMAIL, CANDIDATE_SUB, TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { holdAllPostings, insertPostingFor, postingsOf, setCandidatePosting } from "./support/candidate-posting.js"
 
 /**
  * EPIC-0004 against the real api and Postgres: the Job criteria endpoint
@@ -62,6 +64,7 @@ beforeEach(async () => {
   anthropic.reset()
   outbound.reset()
   await database.db.deleteFrom("application").execute()
+  await database.db.deleteFrom("candidate_posting").execute()
   await database.db.deleteFrom("job_posting").execute()
   await database.db.deleteFrom("ai_call").execute()
   await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [], version: 1 }).execute()
@@ -94,9 +97,7 @@ async function seed(options: Seed = {}): Promise<string> {
   const id = randomUUID()
   const url = `https://boards.greenhouse.io/acme/jobs/${id}`
   const status = options.status ?? "ranked"
-  await database.db
-    .insertInto("job_posting")
-    .values({
+  await insertPostingFor(database.db, database.operatorId, {
       id,
       application_url: url,
       requisition_id: id.slice(0, 8),
@@ -121,7 +122,6 @@ async function seed(options: Seed = {}): Promise<string> {
       evaluated_at: clock.now(),
       technologies: options.technologies === undefined || options.technologies === null ? null : JSON.stringify(options.technologies),
     })
-    .execute()
   if (options.evidence !== false) {
     const covered = options.covered ?? 7
     const total = options.total ?? 10
@@ -130,6 +130,7 @@ async function seed(options: Seed = {}): Promise<string> {
     await database.db
       .insertInto("match_evidence")
       .values({
+        candidate_id: database.operatorId,
         job_posting_id: id,
         career_profile_version: options.careerProfileVersion ?? 1,
         verdict: strong ? "strong" : "weak",
@@ -153,7 +154,7 @@ function save(body: Record<string, unknown>) {
 }
 
 async function posting(id: string) {
-  return database.db.selectFrom("job_posting").select(["status", "skip_reason", "skip_detail", "evaluated_at"]).where("id", "=", id).executeTakeFirstOrThrow()
+  return postingsOf(database.db, database.operatorId).select(["status", "skip_reason", "skip_detail", "evaluated_at"]).where("id", "=", id).executeTakeFirstOrThrow()
 }
 
 async function evidence(id: string) {
@@ -494,7 +495,7 @@ describe("re-decision on save (re-decision-on-save.feature)", () => {
     const id = await seed({ covered: 7, total: 10, careerProfileVersion: 3 })
     await database.db
       .insertInto("career_profile_version")
-      .values({ version: 4, status: "approved", source: "edit", resume_upload_id: null, sections: "[]", created_at: new Date(), approved_at: new Date() })
+      .values({ candidate_id: database.operatorId, version: 4, status: "approved", source: "edit", resume_upload_id: null, sections: "[]", created_at: new Date(), approved_at: new Date() })
       .onConflict((oc) => oc.doNothing())
       .execute()
     await save({ minCoreMatchPercent: 80 }).expect(200)
@@ -647,8 +648,8 @@ describe("re-decision on save (re-decision-on-save.feature)", () => {
     /** Each state seeded the way the submission flow leaves it (columns from migrations 0006 and 0007). */
     const STATE_COLUMNS: Record<ApplicationState, Record<string, unknown>> = {
       queued: { submission_state: "queued", submission_kind: "automatic" },
-      confirmed: { submission_state: "confirmed", submission_kind: "automatic", submit_clicked_at: new Date("2026-10-21T08:00:00Z"), submitted_wat_day: "2026-10-21", confirmed_at: new Date("2026-10-21T08:00:05Z"), evidence_kind: "confirmation_page", evidence_text: "Thanks for applying" },
-      uncertain: { submission_state: "uncertain", submission_kind: "automatic", submit_clicked_at: new Date("2026-10-21T08:00:00Z"), submitted_wat_day: "2026-10-21", captcha_after_submit: true },
+      confirmed: { submission_state: "confirmed", submission_kind: "automatic", submit_clicked_at: new Date("2026-10-21T08:00:00Z"), submitted_local_day: "2026-10-21", confirmed_at: new Date("2026-10-21T08:00:05Z"), evidence_kind: "confirmation_page", evidence_text: "Thanks for applying" },
+      uncertain: { submission_state: "uncertain", submission_kind: "automatic", submit_clicked_at: new Date("2026-10-21T08:00:00Z"), submitted_local_day: "2026-10-21", captcha_after_submit: true },
       blocked: { submission_state: "blocked", submission_kind: "automatic", blocked_reason: "missing_approved_answer", blocked_detail: "Notice period", blocked_at: new Date("2026-10-21T08:00:00Z") },
       manual: { submission_state: "manual", submission_kind: null },
       sample_awaiting_review: { submission_state: null, submission_kind: "sample", sample_state: "awaiting_review" },
@@ -660,12 +661,12 @@ describe("re-decision on save (re-decision-on-save.feature)", () => {
       const row = await database.db.selectFrom("job_posting").select(["application_url", "requisition_id"]).where("id", "=", postingId).executeTakeFirstOrThrow()
       await database.db
         .insertInto("application")
-        .values({ id, job_posting_id: postingId, application_url: row.application_url, requisition_id: row.requisition_id, company: "Initech", role_title: "Frontend Engineer", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: clock.now(), updated_at: clock.now(), ...STATE_COLUMNS[state] })
+        .values({ id, candidate_id: database.operatorId, job_posting_id: postingId, application_url: row.application_url, requisition_id: row.requisition_id, company: "Initech", role_title: "Frontend Engineer", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: clock.now(), updated_at: clock.now(), ...STATE_COLUMNS[state] })
         .execute()
       for (const kind of ["resume", "cover_letter"] as const) {
         await database.db
           .insertInto("tailored_document")
-          .values({ id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: "{}", pdf_storage_name: `${randomUUID()}.pdf`, docx_storage_name: `${randomUUID()}.docx`, pdf_sha256: "x", docx_sha256: "x", created_at: clock.now() })
+          .values({ id: randomUUID(), candidate_id: database.operatorId, application_id: id, kind, career_profile_version: 1, content: "{}", pdf_storage_name: `${randomUUID()}.pdf`, docx_storage_name: `${randomUUID()}.docx`, pdf_sha256: "x", docx_sha256: "x", created_at: clock.now() })
           .execute()
       }
       return id
@@ -703,9 +704,14 @@ describe("SEC-003: a criteria save and creating an Application (AC 5.8)", () => 
     await new Promise<void>((resolve) => {
       done = database.db.transaction().execute(async (trx) => {
         pid = await backendPid(trx)
-        await trx.selectFrom("job_criteria").select("version").forUpdate().execute()
-        await trx.updateTable("job_criteria").set({ min_core_match_percent: 80, version: sql<number>`version + 1` }).execute()
-        await trx.updateTable("job_posting").set({ status: "skipped", skip_reason: "weak_core_match" }).where("id", "=", postingId).execute()
+        await trx.selectFrom("job_criteria").select("version").where("candidate_id", "=", database.operatorId).forUpdate().execute()
+        await trx.updateTable("job_criteria").set({ min_core_match_percent: 80, version: sql<number>`version + 1` }).where("candidate_id", "=", database.operatorId).execute()
+        await trx
+          .updateTable("candidate_posting")
+          .set({ status: "skipped", skip_reason: "weak_core_match" })
+          .where("candidate_id", "=", database.operatorId)
+          .where("job_posting_id", "=", postingId)
+          .execute()
         resolve()
         await new Promise<void>((release) => (commit = release))
       })
@@ -802,7 +808,7 @@ describe("SEC-003: a criteria save and creating an Application (AC 5.8)", () => 
 
   describe("insertOnce copies only a ranked posting (QA-G6-2)", () => {
     const insertOnce = (postingId: string) =>
-      database.db.transaction().execute((trx) => app.get(DocumentsRepository).insertOnce(trx, postingId, clock.now()))
+      app.get(TenantDatabase).asOperator(() => app.get(TenantDatabase).run((trx) => app.get(DocumentsRepository).insertOnce(trx, postingId, clock.now())))
 
     it("a skipped posting with no Application gives undefined and inserts no row", async () => {
       const postingId = await seed({ status: "skipped", skipReason: "weak_core_match", covered: 3 })
@@ -814,7 +820,7 @@ describe("SEC-003: a criteria save and creating an Application (AC 5.8)", () => 
       const postingId = await seed({ covered: 7 })
       const first = await insertOnce(postingId)
       expect(first).toMatchObject({ created: true })
-      await database.db.updateTable("job_posting").set({ status: "skipped", skip_reason: "weak_core_match" }).where("id", "=", postingId).execute()
+      await setCandidatePosting(database.db, database.operatorId, postingId, { status: "skipped", skip_reason: "weak_core_match" })
       expect(await insertOnce(postingId)).toEqual({ id: first!.id, created: false })
       expect(await applications(postingId)).toEqual([{ id: first!.id }])
     })
@@ -823,7 +829,7 @@ describe("SEC-003: a criteria save and creating an Application (AC 5.8)", () => 
   it("interleaved real saves and creates never deadlock and never create on a posting the save already skipped", async () => {
     for (let round = 0; round < 10; round += 1) {
       await database.db.deleteFrom("application").execute()
-      await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [] }).execute()
+      await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [] }).where("candidate_id", "=", database.operatorId).execute()
       const postingId = await seed({ covered: 7 })
       const [saved, created] = await Promise.all([save({ minCoreMatchPercent: 80 }), create(postingId)])
       expect(saved.status).toBe(200)
@@ -1012,9 +1018,10 @@ describe("5,000 stored postings (AC 5.5)", () => {
       select gen_random_uuid(), 'https://x.test/' || g, 'R-' || g, 'https://x.test/' || g, 'Greenhouse', 'automatic', 'employer_board', 'Role ' || g, 'Co', 'Remote.', '{}', 'ranked', null, now(), now(),
              case g % 4 when 0 then null when 1 then '[]'::jsonb when 2 then '[{"name":"PHP","quote":"PHP"}]'::jsonb else '[{"name":"ReactJS","quote":"ReactJS"},{"name":"AWS","quote":"AWS"}]'::jsonb end
       from generate_series(1, ${count}) g`.execute(database.db)
+    await holdAllPostings(database.db, database.operatorId)
     await sql`
-      insert into match_evidence (job_posting_id, career_profile_version, verdict, weak_reason, covered_count, total_count, threshold, items, evaluated_at, criteria_version)
-      select p.id, 1, 'strong', null, 7 + (substring(p.requisition_id from 3)::int % 4), 10, 0.700, '[]', now(), 1 from job_posting p`.execute(database.db)
+      insert into match_evidence (candidate_id, job_posting_id, career_profile_version, verdict, weak_reason, covered_count, total_count, threshold, items, evaluated_at, criteria_version)
+      select ${database.operatorId}::uuid, p.id, 1, 'strong', null, 7 + (substring(p.requisition_id from 3)::int % 4), 10, 0.700, '[]', now(), 1 from job_posting p`.execute(database.db)
   }
 
   it("a save re-decides 5,000 postings inside the request in under 5 seconds, and statuses match the criteria", async () => {
@@ -1024,8 +1031,8 @@ describe("5,000 stored postings (AC 5.5)", () => {
     const elapsed = performance.now() - started
     expect(elapsed).toBeLessThan(5_000)
     const { rows } = await sql<{ g: number; status: string; skip_reason: string | null; version: number }>`
-      select substring(p.requisition_id from 3)::int as g, p.status, p.skip_reason, m.criteria_version as version
-      from job_posting p join match_evidence m on m.job_posting_id = p.id`.execute(database.db)
+      select substring(p.requisition_id from 3)::int as g, cp.status, cp.skip_reason, m.criteria_version as version
+      from job_posting p join candidate_posting cp on cp.job_posting_id = p.id join match_evidence m on m.job_posting_id = p.id`.execute(database.db)
     expect(rows).toHaveLength(5_000)
     for (const row of rows) {
       const covered = 7 + (row.g % 4)

@@ -70,14 +70,20 @@ describe("upgrading a slice 1 database volume (CR2-09)", () => {
       await bootstrapAdmin.destroy()
     }
 
-    const applied = await migrateAndGrant(urlFor(clusterUrl, ROLES.owner, DATABASE), ROLES.runtime.name)
-    expect(applied).toEqual(["0002-career-profile", "0003-salary-amount-max", "0004-discovery", "0005-applications-documents", "0006-submission", "0007-submission-review", "0008-submission-repair", "0009-notification-sender", "0010-cost-ceiling", "0011-postings-paging-filter", "0012-job-criteria", "0013-stack-posts", "0014-access-request", "0015-retention"])
+    // The slice 1 session belongs to the bound Google account "s" (CANDIDATE_GOOGLE_SUB at migration).
+    const applied = await migrateAndGrant(urlFor(clusterUrl, ROLES.owner, DATABASE), ROLES.runtime.name, { operatorGoogleSub: "s" })
+    expect(applied).toEqual(["0002-career-profile", "0003-salary-amount-max", "0004-discovery", "0005-applications-documents", "0006-submission", "0007-submission-review", "0008-submission-repair", "0009-notification-sender", "0010-cost-ceiling", "0011-postings-paging-filter", "0012-job-criteria", "0013-stack-posts", "0014-access-request", "0015-retention", "0016-multi-candidate", "0017-row-level-security", "0018-owner-preferences", "0019-candidate-posting"])
 
     const runtime = createDatabase(urlFor(clusterUrl, ROLES.runtime, DATABASE))
     try {
       const { rows } = await sql<{ id_hash: string }>`select id_hash from dashboard_session`.execute(runtime)
       expect(rows.map((row) => row.id_hash)).toEqual(["slice1-session"])
-      await sql`insert into career_profile_version (version, status, source, sections, created_at) values (1, 'draft', 'edit', '[]', now())`.execute(runtime)
+      // Under RLS (0016) a Candidate write needs that Candidate's scope, as TenantDatabase.forCandidate sets it.
+      await runtime.transaction().execute(async (trx) => {
+        await sql`select set_config('eve.candidate_id', (select id::text from candidate where role = 'operator'), true)`.execute(trx)
+        await sql`insert into career_profile_version (candidate_id, version, status, source, sections, created_at)
+          values ((select id from candidate where role = 'operator'), 1, 'draft', 'edit', '[]', now())`.execute(trx)
+      })
       await expect(sql`select * from kysely_migration`.execute(runtime)).rejects.toThrow(/permission denied/)
     } finally {
       await runtime.destroy()

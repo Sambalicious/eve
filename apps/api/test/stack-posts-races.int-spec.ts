@@ -8,6 +8,7 @@ import pg from "pg"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { createDatabase } from "../src/db/create-database.js"
+import { TenantDatabase } from "../src/db/tenant-database.js"
 import type { Database } from "../src/db/schema.js"
 import { DiscoveryPipeline } from "../src/discovery/discovery-pipeline.js"
 import { type AlertFeedGetOptions, type AlertFeedHttp, createAlertFeedHttp } from "../src/stack-posts/alert-feed-http.js"
@@ -19,6 +20,8 @@ import { Browser } from "./support/browser.js"
 import { OutboundRecorder } from "./support/fake-anthropic.js"
 import { FakeFeedServer } from "./support/fake-feed-server.js"
 import { FakeGoogle } from "./support/fake-google.js"
+import { postingsOf } from "./support/candidate-posting.js"
+import { asOperatorWith } from "./support/operator-scope.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
@@ -47,6 +50,7 @@ const capture: LoggerService = { log: line, warn: line, error: line, debug: line
 
 let database: TestDatabase
 let runtime: Kysely<Database>
+let tenant: TenantDatabase
 let google: FakeGoogle
 let outbound: OutboundRecorder
 let feeds: FakeFeedServer
@@ -173,7 +177,8 @@ beforeAll(async () => {
   app = await createTestApp({ databaseUrl: database.url, clock, alertFeedHttp: gated })
   Logger.overrideLogger(capture)
   candidate = await signInCandidate(new Browser(app, google))
-  reader = new StackPostsReader(new StackPostsRepository(runtime), gated, clock)
+  tenant = new TenantDatabase(runtime)
+  reader = asOperatorWith(tenant, new StackPostsReader(new StackPostsRepository(tenant), gated, clock))
 })
 
 beforeEach(async () => {
@@ -185,7 +190,7 @@ beforeEach(async () => {
   logs.length = 0
   Logger.overrideLogger(capture)
   await dropPark()
-  for (const table of ["stack_post", "stack_post_run", "alert_feed", "alert_feed_verification", "notification_outbox", "job_posting"] as const) {
+  for (const table of ["stack_post", "stack_post_run", "alert_feed", "alert_feed_verification", "notification_outbox", "candidate_posting", "job_posting"] as const) {
     await database.db.deleteFrom(table).execute()
   }
   await database.db.updateTable("control_state").set({ global_paused: false, cost_paused: false }).execute()
@@ -234,6 +239,7 @@ describe("alert-feed-verification.feature @concurrent @ac-3.3 (first verificatio
     await tx.connect()
     try {
       await tx.query("begin")
+      // r5 K6: the verification is the shared singleton (no RLS).
       await tx.query("insert into alert_feed_verification (verified_on, verification_basis, updated_at) values ('2026-10-20', 'In flight', now())")
       const response = await register(FEED_A)
       expect(response.status).toBe(409)
@@ -479,14 +485,14 @@ describe("stack-post-ingestion.feature @concurrent @ac-5.3 (registration fetch a
 })
 
 describe("daily-summary.feature @concurrent @ac-8.2 (a post stored while the summary renders)", () => {
-  const summaries = () => new StackPostsSummaryReader(runtime)
+  const summaries = () => asOperatorWith(tenant, new StackPostsSummaryReader(tenant))
 
   async function outboxRow(at: Date, status: "sent" | "sending"): Promise<string> {
     const id = randomUUID()
     const day = new Date(at.getTime() + 3_600_000).toISOString().slice(0, 10)
     await database.db
       .insertInto("notification_outbox")
-      .values({ id, application_id: null, kind: "daily_summary", wat_day: day, created_at: at, sent_at: status === "sent" ? at : null })
+      .values({ candidate_id: database.operatorId, id, application_id: null, kind: "daily_summary", local_day: day, created_at: at, sent_at: status === "sent" ? at : null })
       .execute()
     await sql`update notification_outbox set status = ${status}, claimed_at = ${at} where id = ${id}`.execute(database.db)
     return id
@@ -602,10 +608,11 @@ describe("outbound-and-separation.feature @concurrent @ac-9.1 (a feed read durin
     http.get("https://api.lever.co/v0/postings/:token", () => HttpResponse.json([])),
   ]
   const postings = async () =>
-    (await database.db.selectFrom("job_posting").select(["application_url", "requisition_id", "title", "company", "status", "skip_reason", "role_family"]).orderBy("application_url").execute())
+    (await postingsOf(database.db, database.operatorId).select(["application_url", "requisition_id", "title", "company", "status", "skip_reason", "role_family"]).orderBy("application_url").execute())
   const posts = async () => (await database.db.selectFrom("stack_post").select(["canonical_url", "title", "snippet", "matched_technologies", "kind"]).orderBy("canonical_url").execute())
 
   async function resetBoth(): Promise<void> {
+    await database.db.deleteFrom("candidate_posting").execute()
     await database.db.deleteFrom("job_posting").execute()
     await database.db.deleteFrom("stack_post").execute()
     await database.db.updateTable("employer_board").set({ last_read_at: null }).execute()
@@ -621,7 +628,8 @@ describe("outbound-and-separation.feature @concurrent @ac-9.1 (a feed read durin
     ])
     feeds.on(FEED_A, { kind: "body", body: feedBody })
     google.server.use(board(), ...others)
-    const pipeline = app.get(DiscoveryPipeline)
+    // EPIC-0002 A1: the worker runs discovery in the Operator's scope.
+    const pipeline = asOperatorWith(tenant, app.get(DiscoveryPipeline))
 
     await resetBoth()
     const soloDiscovery = await pipeline.runDaily()
@@ -652,6 +660,7 @@ describe("outbound-and-separation.feature @concurrent @ac-9.1 (a feed read durin
 describe("posts-list.feature @concurrent @ac-7.1 (paging while retention deletes)", () => {
   async function seed(count: number): Promise<void> {
     const rows = Array.from({ length: count }, (_, i) => ({
+      candidate_id: database.operatorId,
       id: randomUUID(),
       canonical_url: `https://www.linkedin.com/posts/page-${i}-${randomUUID().slice(0, 8)}`,
       kind: "post" as const,
@@ -673,7 +682,8 @@ describe("posts-list.feature @concurrent @ac-7.1 (paging while retention deletes
     await tx.connect()
     try {
       await tx.query("begin")
-      const { rowCount } = await tx.query("delete from stack_post where id in (select id from stack_post order by first_seen_at asc, id asc limit 10)")
+      await tx.query("select set_config('eve.candidate_id', $1, true)", [database.operatorId])
+      const { rowCount } = await tx.query("delete from stack_post where candidate_id = $1 and id in (select id from stack_post where candidate_id = $1 order by first_seen_at asc, id asc limit 10)", [database.operatorId])
       expect(rowCount).toBe(10)
       const during = await page40()
       expect(during.totalCount).toBe(2010)
@@ -694,7 +704,7 @@ describe("posts-list.feature @concurrent @ac-7.1 (paging while retention deletes
     await seed(2010)
     clock.set("2026-10-21T09:00:00.000Z")
     const pages = Array.from({ length: 20 }, () => page40())
-    const retention = new StackPostsRepository(runtime).applyRetention(clock.now())
+    const retention = asOperatorWith(tenant, new StackPostsRepository(tenant)).applyRetention(clock.now())
     const [deleted, ...served] = await Promise.all([retention, ...pages])
     expect(deleted).toBe(10)
     for (const page of served) {

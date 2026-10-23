@@ -20,6 +20,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { WORKER_STATEMENT_TIMEOUT_MS, createDatabase } from "../src/db/create-database.js"
 import type { Database } from "../src/db/schema.js"
+import { TenantDatabase } from "../src/db/tenant-database.js"
 import { DocumentSweep } from "../src/documents/document-sweep.js"
 import { NotificationRepository } from "../src/notification/notification.repository.js"
 import { RetentionRunner } from "../src/records/retention-runner.js"
@@ -30,6 +31,7 @@ import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { insertPostingFor } from "./support/candidate-posting.js"
 
 /**
  * automatic-expiry.feature (PRD prd-12-month-expiry.md r1) through the real api,
@@ -59,6 +61,8 @@ type Seed = {
   documents?: boolean
   outcome?: string | null
   details?: boolean
+  /** The owning Candidate; the Operator when omitted. */
+  candidateId?: string
 }
 
 async function application(seed: Seed = {}): Promise<{ id: string; files: string[]; postingId: string }> {
@@ -67,14 +71,12 @@ async function application(seed: Seed = {}): Promise<{ id: string; files: string
   const url = seed.url ?? `https://boards.greenhouse.io/acme/jobs/${requisition}`
   const company = seed.company ?? "Acme Payments"
   const created = new Date(seed.created ?? "2025-10-20T09:15:00+01:00")
-  await database.db
-    .insertInto("job_posting")
-    .values({ id: postingId, application_url: url, requisition_id: requisition, apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Backend Engineer", company, status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: created, evaluated_at: created })
-    .execute()
+  const candidateId = seed.candidateId ?? database.operatorId
+  await insertPostingFor(database.db, candidateId, { id: postingId, application_url: url, requisition_id: requisition, apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Backend Engineer", company, status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: created, evaluated_at: created })
   const id = randomUUID()
   await database.db
     .insertInto("application")
-    .values({ id, job_posting_id: postingId, application_url: url, requisition_id: requisition, company, role_title: "Senior Backend Engineer", state: seed.state ?? "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: created, updated_at: created })
+    .values({ id, candidate_id: candidateId, job_posting_id: postingId, application_url: url, requisition_id: requisition, company, role_title: "Senior Backend Engineer", state: seed.state ?? "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: created, updated_at: created })
     .execute()
   const submission = seed.submissionState ?? null
   if (submission !== null || seed.sampleState) {
@@ -107,18 +109,18 @@ async function application(seed: Seed = {}): Promise<{ id: string; files: string
     }
     await database.db
       .insertInto("tailored_document")
-      .values({ id: randomUUID(), application_id: id, kind: "resume", career_profile_version: 1, content: "{}", pdf_storage_name: files[0]!, docx_storage_name: files[1]!, pdf_sha256: "x", docx_sha256: "x", created_at: created })
+      .values({ id: randomUUID(), candidate_id: candidateId, application_id: id, kind: "resume", career_profile_version: 1, content: "{}", pdf_storage_name: files[0]!, docx_storage_name: files[1]!, pdf_sha256: "x", docx_sha256: "x", created_at: created })
       .execute()
-    await database.db.insertInto("application_form_read").values({ application_id: id, host: "boards.greenhouse.io", controls: JSON.stringify([{ ref: "e1", label: "Email", kind: "text", required: true }]), read_at: created }).execute()
-    if (seed.outcome !== null) await database.db.insertInto("outcome").values({ id: randomUUID(), application_id: id, type: (seed.outcome ?? "interview_invitation") as never, excerpt: "We'd like to invite you to interview", created_at: created, updated_at: created }).execute()
-    for (const kind of ["confirmed", "blocked"] as const) await database.db.insertInto("notification_outbox").values({ id: randomUUID(), application_id: id, kind, created_at: created, sent_at: null }).execute()
-    for (let i = 0; i < 4; i++) await database.db.insertInto("submission_event").values({ id: randomUUID(), application_id: id, kind: "evidence_pre_submit", detail: `a${i}.yml`, created_at: created }).execute()
+    await database.db.insertInto("application_form_read").values({ candidate_id: candidateId, application_id: id, host: "boards.greenhouse.io", controls: JSON.stringify([{ ref: "e1", label: "Email", kind: "text", required: true }]), read_at: created }).execute()
+    if (seed.outcome !== null) await database.db.insertInto("outcome").values({ id: randomUUID(), candidate_id: candidateId, application_id: id, type: (seed.outcome ?? "interview_invitation") as never, excerpt: "We'd like to invite you to interview", created_at: created, updated_at: created }).execute()
+    for (const kind of ["confirmed", "blocked"] as const) await database.db.insertInto("notification_outbox").values({ id: randomUUID(), candidate_id: candidateId, application_id: id, kind, created_at: created, sent_at: null }).execute()
+    for (let i = 0; i < 4; i++) await database.db.insertInto("submission_event").values({ id: randomUUID(), candidate_id: candidateId, application_id: id, kind: "evidence_pre_submit", detail: `a${i}.yml`, created_at: created }).execute()
   }
   return { id, files, postingId }
 }
 
 async function firstRanOn(day: string): Promise<void> {
-  await database.db.insertInto("retention_run").values({ id: randomUUID(), wat_date: day, started_at: new Date(`${day}T02:00:00Z`), finished_at: new Date(`${day}T02:00:01Z`), outcome: "completed" }).execute()
+  await database.db.insertInto("retention_run").values({ candidate_id: database.operatorId, id: randomUUID(), wat_date: day, started_at: new Date(`${day}T02:00:00Z`), finished_at: new Date(`${day}T02:00:01Z`), outcome: "completed" }).execute()
 }
 
 async function runAt(time: string) {
@@ -152,12 +154,12 @@ beforeAll(async () => {
   sweep.onApplicationShutdown()
   anonymous = new Browser(app, google)
   workerDb = createDatabase(database.url, { statementTimeoutMs: WORKER_STATEMENT_TIMEOUT_MS })
-  runner = new RetentionRunner(workerDb, clock)
+  runner = new RetentionRunner(new TenantDatabase(workerDb), clock)
 })
 
 beforeEach(async () => {
   clock.set("2026-10-20T02:00:00.000Z")
-  for (const table of ["outcome", "notification_outbox", "submission_event", "application_form_read", "tailored_document", "spend_entry", "spend_month", "ai_call", "eligibility_result", "existing_application", "application", "job_posting", "retention_run"] as const) await database.db.deleteFrom(table).execute()
+  for (const table of ["outcome", "notification_outbox", "submission_event", "application_form_read", "tailored_document", "spend_entry", "spend_month", "ai_call", "eligibility_result", "existing_application", "application", "match_evidence", "candidate_posting", "job_posting", "retention_run"] as const) await database.db.deleteFrom(table).execute()
   await setPause(false)
   await database.db.updateTable("control_state").set({ cost_paused: false }).execute()
   for (const name of await readdir(storage)) await rm(join(storage, name), { force: true, recursive: true })
@@ -253,7 +255,7 @@ describe("E2 what is deleted and what stays", () => {
     await runAt(RUN)
     await (await fresh()).post(`/v1/applications/${id}/documents/generate`).expect(409)
     await database.db.updateTable("application").set({ submission_state: "queued", submission_kind: "automatic" }).where("id", "=", id).execute()
-    expect(await app.get(SubmissionRepository).claim(id, "automatic", "2026-10-20", clock.now())).toEqual({ refused: "not_claimable" })
+    expect(await app.get(TenantDatabase).asOperator(() => app.get(SubmissionRepository).claim(id, "automatic", "2026-10-20", clock.now()))).toEqual({ refused: "not_claimable" })
     expect((await (await fresh()).post(applicationOutcomesPath(id)).send({ type: "interview_invitation" }).expect(409)).body).toMatchObject({ error: { code: "application_state_conflict" } })
   })
 
@@ -273,7 +275,12 @@ describe("E2 what is deleted and what stays", () => {
     for (const table of ["tailored_document", "application_form_read", "outcome", "notification_outbox", "submission_event"] as const) {
       expect([await childCount(table, manual.id), await childCount(table, automatic.id)]).toEqual([0, 0])
     }
-    const postings = await database.db.selectFrom("job_posting").select(["title", "company", "status", "role_family"]).where("id", "in", [manual.postingId, automatic.postingId]).execute()
+    const postings = await database.db
+      .selectFrom("job_posting")
+      .innerJoin("candidate_posting", "candidate_posting.job_posting_id", "job_posting.id")
+      .select(["job_posting.title", "job_posting.company", "candidate_posting.status", "job_posting.role_family"])
+      .where("job_posting.id", "in", [manual.postingId, automatic.postingId])
+      .execute()
     expect(postings[0]).toEqual(postings[1])
     // Manual unlinked at once; the job's files wait for the api sweep.
     const before = await readdir(storage)
@@ -286,10 +293,10 @@ describe("E2 what is deleted and what stays", () => {
 
   it("@ac-E2.1 D-E10 keeps posting text, Eligibility, Match evidence, AI calls, spend and Candidate settings", async () => {
     const { id, postingId } = await application({ requisition: "R-1042" })
-    await database.db.insertInto("eligibility_result").values({ job_posting_id: postingId, arrangement: "remote", relocation_country: null, employment_type: "direct", rules: "[]", eligible: true, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: clock.now() }).execute()
+    await database.db.insertInto("eligibility_result").values({ candidate_id: database.operatorId, job_posting_id: postingId, arrangement: "remote", relocation_country: null, employment_type: "direct", rules: "[]", eligible: true, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: clock.now() }).execute()
     await database.db.insertInto("spend_month").values({ month: "2026-10-01", ceiling_micros: 50_000_000, raised_at: null, created_at: clock.now() }).onConflict((oc) => oc.column("month").doNothing()).execute()
     await database.db.insertInto("spend_entry").values({ id: randomUUID(), month: "2026-10-01", category: "ai", sub_budget: null, purpose: "seed", status: "settled", reserved_micros: 1, actual_micros: 1, application_id: id, attempt_id: null, created_at: clock.now(), settled_at: clock.now() }).execute()
-    await database.db.insertInto("existing_application").values({ id: randomUUID(), company: "Globex", role_title: "Engineer", application_url: "https://globex.test/1", requisition_id: null, applied_on: "2026-01-01", created_at: clock.now() }).execute()
+    await database.db.insertInto("existing_application").values({ id: randomUUID(), candidate_id: database.operatorId, company: "Globex", role_title: "Engineer", application_url: "https://globex.test/1", requisition_id: null, applied_on: "2026-01-01", created_at: clock.now() }).execute()
     await runAt(RUN)
     expect(await database.db.selectFrom("job_posting").select("title").where("id", "=", postingId).executeTakeFirst()).toEqual({ title: "Senior Backend Engineer" })
     expect(await database.db.selectFrom("eligibility_result").select("eligible").where("job_posting_id", "=", postingId).execute()).toHaveLength(1)
@@ -528,12 +535,12 @@ describe("E4.4 the api document sweep (D-E4)", () => {
     const { id } = await application({ documents: false })
     const original = sweep["referenced"].bind(sweep)
     let calls = 0
-    vi.spyOn(sweep as unknown as { referenced: (db: unknown, names: readonly string[]) => Promise<Set<string>> }, "referenced").mockImplementation(async (db, names) => {
+    vi.spyOn(sweep as unknown as { referenced: (names: readonly string[]) => Promise<Set<string>> }, "referenced").mockImplementation(async (names) => {
       calls++
       if (calls === 2) {
-        await database.db.insertInto("tailored_document").values({ id: randomUUID(), application_id: id, kind: "resume", career_profile_version: 1, content: "{}", pdf_storage_name: name, docx_storage_name: "0d1c2e4a-0b7f-4c1e-9a3d-5f6e7a8b9c0d.docx", pdf_sha256: "x", docx_sha256: "x", created_at: clock.now() }).execute()
+        await database.db.insertInto("tailored_document").values({ id: randomUUID(), candidate_id: database.operatorId, application_id: id, kind: "resume", career_profile_version: 1, content: "{}", pdf_storage_name: name, docx_storage_name: "0d1c2e4a-0b7f-4c1e-9a3d-5f6e7a8b9c0d.docx", pdf_sha256: "x", docx_sha256: "x", created_at: clock.now() }).execute()
       }
-      return original(db as never, names)
+      return original(names)
     })
     await sweep.sweep()
     expect(await readdir(storage)).toContain(name)
@@ -561,7 +568,7 @@ describe("E4.4 the api document sweep (D-E4)", () => {
     await application({ requisition: "L-77" })
     expect(await sweep.sweep()).toMatchObject({ removed: 0, failed: 0 })
     expect(logs.filter((line) => line.startsWith("Document sweep"))).toEqual([])
-    const unreadable = new DocumentSweep(database.db, { documentStorageDir: join(storage, "missing") } as never)
+    const unreadable = new DocumentSweep(new TenantDatabase(database.db), { documentStorageDir: join(storage, "missing") } as never)
     const warnings: string[] = []
     vi.spyOn(Logger.prototype, "warn").mockImplementation((message: unknown) => void warnings.push(String(message)))
     expect(await unreadable.sweep()).toMatchObject({ skipped: "unreadable" })
@@ -610,14 +617,14 @@ describe("E5 what the Candidate sees", () => {
     ["2026-10-20T03:59:59+01:00", null],
     ["2026-10-20T04:00:01+01:00", "2026-10-20"],
   ])("@ac-E4.5 @ac-E6.4 a run left running since 03:00, read at %s, reports failure %s", async (now, failure) => {
-    await database.db.insertInto("retention_run").values({ id: randomUUID(), wat_date: "2026-10-20", started_at: new Date(RUN), finished_at: null, outcome: "running" }).execute()
+    await database.db.insertInto("retention_run").values({ candidate_id: database.operatorId, id: randomUUID(), wat_date: "2026-10-20", started_at: new Date(RUN), finished_at: null, outcome: "running" }).execute()
     clock.set(now)
     expect(retentionResponseSchema.parse((await (await fresh()).get(RETENTION_PATH).expect(200)).body).lastFailure).toEqual(failure === null ? null : { watDate: failure })
   })
 
   it("@ac-E6.4 a failure shows until a later run completes; a paused run does not clear it", async () => {
     const add = (day: string, outcome: "failed" | "completed" | "skipped_global_paused") =>
-      database.db.insertInto("retention_run").values({ id: randomUUID(), wat_date: day, started_at: new Date(`${day}T02:00:00Z`), finished_at: new Date(`${day}T02:01:00Z`), outcome }).execute()
+      database.db.insertInto("retention_run").values({ candidate_id: database.operatorId, id: randomUUID(), wat_date: day, started_at: new Date(`${day}T02:00:00Z`), finished_at: new Date(`${day}T02:01:00Z`), outcome }).execute()
     await add("2026-10-20", "failed")
     clock.set("2026-10-20T12:00:00+01:00")
     expect(retentionResponseSchema.parse((await (await fresh()).get(RETENTION_PATH).expect(200)).body).lastFailure).toEqual({ watDate: "2026-10-20" })
@@ -690,8 +697,9 @@ describe("E5 what the Candidate sees", () => {
     for (let i = 0; i < 3; i++) await application({ documents: false })
     await runAt(RUN)
     const repository = app.get(NotificationRepository)
-    expect((await repository.dailySummaryFacts("2026-10-20")).retentionDeleted).toBe(3)
-    expect((await repository.dailySummaryFacts("2026-10-21")).retentionDeleted).toBe(0)
+    const tenant = app.get(TenantDatabase)
+    expect((await tenant.asOperator(() => repository.dailySummaryFacts("2026-10-20"))).retentionDeleted).toBe(3)
+    expect((await tenant.asOperator(() => repository.dailySummaryFacts("2026-10-21"))).retentionDeleted).toBe(0)
   })
 
   it("@permission an unauthenticated request gets no retention counts; no route starts or stops the job", async () => {

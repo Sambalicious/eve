@@ -11,6 +11,7 @@ import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { insertPostingFor, postingsOf } from "./support/candidate-posting.js"
 
 /**
  * SEC-006 (EPIC-0004 security review): `PUT /v1/candidate-settings/job-criteria`
@@ -43,7 +44,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   clock.set(T0)
   app.get(JobCriteriaSaveLimiter).reset()
-  await database.db.deleteFrom("job_posting").execute()
+  for (const table of ["match_evidence", "eligibility_result", "candidate_posting", "job_posting"] as const) await database.db.deleteFrom(table).execute()
   await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [], version: 1 }).execute()
 })
 
@@ -69,9 +70,7 @@ async function storedCriteria() {
 async function rankedPosting(): Promise<string> {
   const id = randomUUID()
   const url = `https://boards.greenhouse.io/globex/jobs/${id}`
-  await database.db
-    .insertInto("job_posting")
-    .values({
+  await insertPostingFor(database.db, database.operatorId, {
       id,
       application_url: url,
       requisition_id: id.slice(0, 8),
@@ -95,10 +94,10 @@ async function rankedPosting(): Promise<string> {
       evaluated_at: clock.now(),
       technologies: null,
     })
-    .execute()
   await database.db
     .insertInto("match_evidence")
     .values({
+      candidate_id: database.operatorId,
       job_posting_id: id,
       career_profile_version: 1,
       verdict: "strong",
@@ -128,7 +127,7 @@ describe("PUT /v1/candidate-settings/job-criteria rate limit (SEC-006)", () => {
     expect(refused.headers["content-type"]).toMatch(/^application\/json/)
 
     expect(await storedCriteria()).toEqual({ min_core_match_percent: 75, version: 1 + LIMIT })
-    const after = await database.db.selectFrom("job_posting").select("status").where("id", "=", posting).executeTakeFirstOrThrow()
+    const after = await postingsOf(database.db, database.operatorId).select("status").where("id", "=", posting).executeTakeFirstOrThrow()
     expect(after.status).toBe("ranked")
   })
 

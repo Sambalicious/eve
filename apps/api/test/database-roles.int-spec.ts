@@ -67,7 +67,7 @@ describe("least-privilege runtime role (SEC-001)", () => {
   })
 
   it("can read and write application rows", async () => {
-    await sql`insert into dashboard_session (id_hash, csrf_token, google_sub, last_active_at) values ('h', 'c', 's', now())`.execute(runtime)
+    await sql`insert into dashboard_session (id_hash, csrf_token, google_sub, last_active_at, candidate_id) values ('h', 'c', 's', now(), (select id from candidate where role = 'operator'))`.execute(runtime)
     const rows = await sql<{ n: string }>`select count(*)::text as n from dashboard_session where id_hash = 'h'`.execute(runtime)
     expect(rows.rows[0]?.n).toBe("1")
     await sql`delete from dashboard_session where id_hash = 'h'`.execute(runtime)

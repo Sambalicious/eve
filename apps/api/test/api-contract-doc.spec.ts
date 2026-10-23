@@ -42,7 +42,7 @@ describe("api-contract.md slice 8d content", () => {
   const fold = readFileSync(fileURLToPath(new URL("../../../packages/contracts/src/keyword-fold.ts", import.meta.url)), "utf8")
 
   it("states the cursor bound, the invisible keyword rule, both statement timeouts and the fold backfill rule", () => {
-    expect(contract).toMatch(/outside 0001-01-01T00:00:00Z to 9999-12-31T23:59:59\.999999Z is `400`/)
+    expect(contract).toMatch(/outside 1970-01-01T00:00:00Z to 2200-01-01T00:00:00Z \(both inclusive\) is `400`/)
     expect(contract).toMatch(/empty after `foldForKeywords`[^|]*is no keyword/)
     expect(contract).toMatch(/`keywordFoldsToEmpty`/)
     expect(contract).toMatch(/api's database pool sets `statement_timeout` to 5 s, the worker's to 60 s/)

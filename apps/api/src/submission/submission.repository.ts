@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto"
 
-import { Inject, Injectable } from "@nestjs/common"
-import { type Kysely, type Transaction, sql } from "kysely"
+import { Injectable } from "@nestjs/common"
+import { sql } from "kysely"
 
-import { DATABASE } from "../db/database.module.js"
-import type { BlockedReason, BlockedSubReason, Database, EvidenceKind } from "../db/schema.js"
+import { CandidateScope } from "../db/candidate-scope.js"
+import type { BlockedReason, BlockedSubReason, EvidenceKind } from "../db/schema.js"
+import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import { normaliseApplicationUrl } from "../discovery/application-url.js"
 import type { AnswerSources } from "./answer-assignment.js"
@@ -25,50 +26,76 @@ export type ClaimRefusal = "paused" | "gate_not_passed" | "automatic_disabled" |
  */
 export const CLAIM_TIMEOUTS = transactionTimeouts(5_000, 10_000)
 
-type Db = Kysely<Database> | Transaction<Database>
+type Db = CandidateTx
 
+/** The Candidate whose `CandidateTx` a method runs in (`forCandidate` sets the scope with the setting). */
+const cid = (): string => CandidateScope.require()
+
+/**
+ * EPIC-0002 A1: the scope's Candidate's Applications, submission days, events,
+ * existing applications, activation state and outbox rows. Every statement runs
+ * in a `CandidateTx` and names its `candidate_id`; methods that take a `db`
+ * run inside the caller's `run` transaction. `job_posting` and `control_state`
+ * are shared tables; a posting's status, origin and discovery time are the
+ * Candidate's `candidate_posting` row (item 6). Submission is Operator only until slice E.
+ */
 @Injectable()
 export class SubmissionRepository {
-  constructor(@Inject(DATABASE) private readonly db: Kysely<Database>) {}
+  constructor(private readonly tenant: TenantDatabase) {}
+
+  /** One transaction for the scope's Candidate (replaces the raw `database` handle). */
+  run<T>(work: (tx: CandidateTx, candidateId: string) => Promise<T>): Promise<T> {
+    return this.tenant.run(work)
+  }
 
   findApplication(id: string) {
-    return this.db
-      .selectFrom("application")
-      .selectAll()
-      .select((eb) => [eb.cast<string | null>("submitted_wat_day", "text").as("submitted_wat_day"), eb.cast<string | null>("queued_for_wat_day", "text").as("queued_for_wat_day")])
-      .where("id", "=", id)
-      .executeTakeFirst()
+    return this.tenant.run((tx, candidateId) =>
+      tx
+        .selectFrom("application")
+        .selectAll()
+        .select((eb) => [eb.cast<string | null>("submitted_local_day", "text").as("submitted_local_day"), eb.cast<string | null>("queued_for_local_day", "text").as("queued_for_local_day")])
+        .where("candidate_id", "=", candidateId)
+        .where("id", "=", id)
+        .executeTakeFirst()
+    )
   }
 
   findPostingForApplication(applicationId: string) {
-    return this.db
-      .selectFrom("application")
-      .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
-      .select(["job_posting.id", "job_posting.apply_url", "job_posting.application_url", "job_posting.status", "job_posting.apply_mode", "job_posting.application_system"])
-      .where("application.id", "=", applicationId)
-      .executeTakeFirst()
+    return this.tenant.run((tx, candidateId) =>
+      tx
+        .selectFrom("application")
+        .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
+        .innerJoin("candidate_posting", (join) => join.onRef("candidate_posting.job_posting_id", "=", "job_posting.id").on("candidate_posting.candidate_id", "=", candidateId))
+        .select(["job_posting.id", "job_posting.apply_url", "job_posting.application_url", "candidate_posting.status", "job_posting.apply_mode", "job_posting.application_system"])
+        .where("application.candidate_id", "=", candidateId)
+        .where("application.id", "=", applicationId)
+        .executeTakeFirst()
+    )
   }
 
   findDocuments(applicationId: string) {
-    return this.db.selectFrom("tailored_document").select(["kind", "pdf_storage_name"]).where("application_id", "=", applicationId).execute()
+    return this.tenant.run((tx, candidateId) =>
+      tx.selectFrom("tailored_document").select(["kind", "pdf_storage_name"]).where("candidate_id", "=", candidateId).where("application_id", "=", applicationId).execute()
+    )
   }
 
   readControl() {
-    return this.db.selectFrom("control_state").select(["global_paused", "cost_paused"]).executeTakeFirstOrThrow()
+    return this.tenant.run((tx) => tx.selectFrom("control_state").select(["global_paused", "cost_paused"]).executeTakeFirstOrThrow())
   }
 
   readActivation() {
-    return this.db.selectFrom("activation_state").selectAll().executeTakeFirstOrThrow()
+    return this.tenant.run((tx, candidateId) => tx.selectFrom("activation_state").selectAll().where("candidate_id", "=", candidateId).executeTakeFirstOrThrow())
   }
 
-  async answerSources() {
-    const [contact, setting, answers, salaries] = await Promise.all([
-      this.db.selectFrom("candidate_contact").select(["full_name", "lines"]).executeTakeFirstOrThrow(),
-      this.db.selectFrom("candidate_setting").select("work_authorization").executeTakeFirst(),
-      this.db.selectFrom("approved_answer").select(["answer_group", "topic", "skill", "question", "value"]).execute(),
-      this.db.selectFrom("gross_salary_answer").select(["kind", "amount", "currency", "period"]).execute(),
-    ])
-    return { contact, setting, answers, salaries }
+  /** One transaction, statements in turn: a pooled Promise.all would need four connections. */
+  answerSources() {
+    return this.tenant.run(async (tx, candidateId) => {
+      const contact = (await tx.selectFrom("candidate_contact").select(["full_name", "lines"]).where("candidate_id", "=", candidateId).executeTakeFirst()) ?? { full_name: "", lines: [] as string[] }
+      const setting = await tx.selectFrom("candidate_setting").select("work_authorization").where("candidate_id", "=", candidateId).executeTakeFirst()
+      const answers = await tx.selectFrom("approved_answer").select(["answer_group", "topic", "skill", "question", "value"]).where("candidate_id", "=", candidateId).execute()
+      const salaries = await tx.selectFrom("gross_salary_answer").select(["kind", "amount", "currency", "period"]).where("candidate_id", "=", candidateId).execute()
+      return { contact, setting, answers, salaries }
+    })
   }
 
   /** The Candidate's answers, salary and settings in the shape answer assignment reads. */
@@ -105,11 +132,11 @@ export class SubmissionRepository {
         ...(schemaQuestion ? { schemaQuestion: { text: schemaQuestion.text, fieldName: schemaQuestion.fieldName, ...(schemaQuestion.options ? { options: [...schemaQuestion.options] } : {}) } } : {}),
       }))
     )
-    return this.db.transaction().execute(async (trx) => {
+    return this.tenant.run(async (trx, candidateId) => {
       if (!(await this.isLive(trx, applicationId))) return false
       await trx
         .insertInto("application_form_read")
-        .values({ application_id: applicationId, host, controls: stored, read_at: at })
+        .values({ candidate_id: candidateId, application_id: applicationId, host, controls: stored, read_at: at })
         .onConflict((oc) => oc.column("application_id").doUpdateSet({ host, controls: stored, read_at: at }))
         .execute()
       return true
@@ -118,12 +145,13 @@ export class SubmissionRepository {
 
   /** Locks the Application row against deletion (which takes it FOR UPDATE) and says whether its details are still there. */
   private async isLive(db: Db, applicationId: string): Promise<boolean> {
-    const row = await db.selectFrom("application").select("details_deleted_at").where("id", "=", applicationId).forShare().executeTakeFirst()
+    const row = await db.selectFrom("application").select("details_deleted_at").where("candidate_id", "=", cid()).where("id", "=", applicationId).forShare().executeTakeFirst()
     return row !== undefined && row.details_deleted_at === null
   }
 
-  async logEvent(applicationId: string | null, kind: string, detail: string | null, at: Date, db: Db = this.db): Promise<void> {
-    await db.insertInto("submission_event").values({ id: randomUUID(), application_id: applicationId, kind, detail, created_at: at }).execute()
+  async logEvent(applicationId: string | null, kind: string, detail: string | null, at: Date, db?: Db): Promise<void> {
+    const write = (tx: Db, candidateId: string) => tx.insertInto("submission_event").values({ id: randomUUID(), candidate_id: candidateId, application_id: applicationId, kind, detail, created_at: at }).execute()
+    await (db ? write(db, cid()) : this.tenant.run(write))
   }
 
   /**
@@ -133,10 +161,10 @@ export class SubmissionRepository {
    * attempt ID. Automatic claims count against the cap; samples do not.
    */
   async claim(applicationId: string, kind: "automatic" | "sample", day: string, at: Date): Promise<{ attemptId: string } | { refused: ClaimRefusal }> {
-    return this.db.transaction().execute(async (trx) => {
+    return this.tenant.run(async (trx, candidateId) => {
       // SEC-014: automatic only. Samples keep their behaviour (O6): no criteria lock, no status re-check.
       if (kind === "automatic") await this.shareCriteria(trx)
-      const app = await trx.selectFrom("application").selectAll().where("id", "=", applicationId).forUpdate().executeTakeFirst()
+      const app = await trx.selectFrom("application").selectAll().where("candidate_id", "=", candidateId).where("id", "=", applicationId).forUpdate().executeTakeFirst()
       if (!app) return { refused: "not_claimable" as const }
       const claimable = kind === "sample" ? app.sample_state === "approved" && app.submission_state === null : app.submission_state === "queued"
       // AC 10.3: an Application whose detailed records were deleted is a minimal record; it is never submitted.
@@ -145,7 +173,7 @@ export class SubmissionRepository {
       const control = await trx.selectFrom("control_state").select(["global_paused", "cost_paused"]).forShare().executeTakeFirstOrThrow()
       if (control.global_paused || control.cost_paused) return { refused: "paused" as const }
       if (kind === "automatic") {
-        const activation = await trx.selectFrom("activation_state").selectAll().forShare().executeTakeFirstOrThrow()
+        const activation = await trx.selectFrom("activation_state").selectAll().where("candidate_id", "=", candidateId).forShare().executeTakeFirstOrThrow()
         if (activation.gate_passed_at === null) return { refused: "gate_not_passed" as const }
         if (!activation.automatic_enabled) return { refused: "automatic_disabled" as const }
       }
@@ -155,8 +183,8 @@ export class SubmissionRepository {
       // CR5-04: the Candidate approved this Application's same-company hold; every other rule still applies.
       if (app.same_company_approved_at === null && (await this.hasOtherActiveAtCompany(trx, app.id, app.company))) return { refused: "same_company" as const }
       if (kind === "automatic") {
-        await trx.insertInto("submission_day").values({ wat_day: day }).onConflict((oc) => oc.column("wat_day").doNothing()).execute()
-        await sql`select wat_day from submission_day where wat_day = ${day}::date for update`.execute(trx)
+        await trx.insertInto("submission_day").values({ candidate_id: candidateId, day }).onConflict((oc) => oc.columns(["candidate_id", "day"]).doNothing()).execute()
+        await sql`select day from submission_day where candidate_id = ${candidateId}::uuid and day = ${day}::date for update`.execute(trx)
         if ((await this.automaticCount(trx, day)) >= DAILY_CAP) return { refused: "cap_reached" as const }
       }
       const attemptId = randomUUID()
@@ -167,10 +195,11 @@ export class SubmissionRepository {
           submission_kind: kind,
           attempt_id: attemptId,
           attempt_number: app.attempt_number + 1,
-          submitted_wat_day: day,
-          queued_for_wat_day: null,
+          submitted_local_day: day,
+          queued_for_local_day: null,
           updated_at: at,
         })
+        .where("candidate_id", "=", candidateId)
         .where("id", "=", applicationId)
         .execute()
       return { attemptId }
@@ -186,15 +215,16 @@ export class SubmissionRepository {
     const row = await db
       .selectFrom("application")
       .select((eb) => eb.fn.countAll<string>().as("count"))
+      .where("candidate_id", "=", cid())
       .where("submission_kind", "=", "automatic")
-      .where(sql<boolean>`submitted_wat_day = ${day}::date`)
+      .where(sql<boolean>`submitted_local_day = ${day}::date`)
       .where("submission_state", "in", ["submit_claimed", "submitting", "confirmed"])
       .executeTakeFirstOrThrow()
     return Number(row.count)
   }
 
   countForDay(day: string): Promise<number> {
-    return this.automaticCount(this.db, day)
+    return this.tenant.run((tx) => this.automaticCount(tx, day))
   }
 
   /** CR5-05: stored URLs are normalised on write (and by migration 0008), so the lookup normalises its side the same way. */
@@ -202,6 +232,7 @@ export class SubmissionRepository {
     const row = await db
       .selectFrom("existing_application")
       .select("id")
+      .where("candidate_id", "=", cid())
       .where("application_url", "=", normaliseApplicationUrl(applicationUrl))
       .where((eb) => eb.or([eb("requisition_id", "=", requisitionId), eb("requisition_id", "is", null)]))
       .executeTakeFirst()
@@ -213,6 +244,7 @@ export class SubmissionRepository {
     const row = await db
       .selectFrom("application")
       .select("id")
+      .where("candidate_id", "=", cid())
       .where("id", "!=", applicationId)
       .where(sql<boolean>`lower(company) = lower(${company})`)
       .where((eb) => eb.or([eb("submission_state", "in", [...ACTIVE_STATES]), eb("sample_state", "=", "approved").and("submission_state", "is", null)]))
@@ -225,76 +257,96 @@ export class SubmissionRepository {
    * Applications are re-ranked with the day's new ones).
    */
   queuedForRanking() {
-    return this.db
-      .selectFrom("application")
-      .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
-      .leftJoin("match_evidence", "match_evidence.job_posting_id", "job_posting.id")
-      .select([
+    return this.tenant.run((tx, candidateId) =>
+      tx
+        .selectFrom("application")
+        .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
+        .innerJoin("candidate_posting", (join) => join.onRef("candidate_posting.job_posting_id", "=", "job_posting.id").on("candidate_posting.candidate_id", "=", candidateId))
+        .leftJoin("match_evidence", (join) => join.onRef("match_evidence.job_posting_id", "=", "job_posting.id").on("match_evidence.candidate_id", "=", candidateId))
+        .select([
         "application.id",
         "job_posting.id as job_posting_id",
         "job_posting.role_family",
-        "job_posting.discovered_at",
-        "job_posting.origin",
+        "candidate_posting.discovered_at",
+        "candidate_posting.origin",
         "match_evidence.covered_count",
         "match_evidence.total_count",
       ])
       // Not filtered on posting status: a queued posting that is no longer ranked is dropped by `submit`.
+      .where("application.candidate_id", "=", candidateId)
       .where("application.submission_state", "=", "queued")
       .limit(500)
       .execute()
+    )
   }
 
-  async dropQueued(applicationId: string, at: Date, db: Db = this.db): Promise<void> {
-    await db
-      .updateTable("application")
-      .set({ submission_state: "not_submitted", queued_for_wat_day: null, updated_at: at })
-      .where("id", "=", applicationId)
-      .where("submission_state", "=", "queued")
-      .execute()
-    await this.logEvent(applicationId, "queued_posting_dropped", null, at, db)
+  async dropQueued(applicationId: string, at: Date, db?: Db): Promise<void> {
+    const drop = async (tx: Db, candidateId: string) => {
+      await tx
+        .updateTable("application")
+        .set({ submission_state: "not_submitted", queued_for_local_day: null, updated_at: at })
+        .where("candidate_id", "=", candidateId)
+        .where("id", "=", applicationId)
+        .where("submission_state", "=", "queued")
+        .execute()
+      await this.logEvent(applicationId, "queued_posting_dropped", null, at, tx)
+    }
+    await (db ? drop(db, cid()) : this.tenant.run(drop))
   }
 
   /**
    * SEC-014 (AC 5.8): the pre-submission status check, made atomic. Under the
    * Job criteria share lock, a queued automatic Application whose posting is
-   * no longer ranked is dropped exactly as the unlocked check drops it. True
-   * when it was dropped. Runs after the browser lease is held and before any
-   * page opens; `claim` repeats it for the time the page is open.
+   * no longer ranked for the scope's Candidate is dropped exactly as the
+   * unlocked check drops it. True when it was dropped. Runs after the browser
+   * lease is held and before any page opens; `claim` repeats it for the time
+   * the page is open.
    */
   async dropQueuedUnlessRanked(applicationId: string, at: Date): Promise<boolean> {
-    return this.db.transaction().execute(async (trx) => {
+    return this.tenant.run(async (trx, candidateId) => {
       await this.shareCriteria(trx)
-      const app = await trx.selectFrom("application").select("submission_state").where("id", "=", applicationId).forUpdate().executeTakeFirst()
+      const app = await trx.selectFrom("application").select("submission_state").where("candidate_id", "=", candidateId).where("id", "=", applicationId).forUpdate().executeTakeFirst()
       if (app?.submission_state !== "queued") return false
       return this.dropUnlessRanked(trx, applicationId, at)
     })
   }
 
   /**
-   * Sets CLAIM_TIMEOUTS, then takes the Job criteria row FOR SHARE: the lock
-   * order of architecture.r1 (criteria first, before any posting or Application
-   * row), as the save, the evaluator and the create (SEC-003) take it. A save
-   * that is re-deciding postings finishes first, so the posting read after this
-   * shows the committed decision; a save that starts later waits for this commit.
+   * Sets CLAIM_TIMEOUTS, then takes the scope's Candidate's Job criteria row
+   * FOR SHARE: the lock order of architecture.r1 (criteria first, before any
+   * posting or Application row), as the save, the evaluator and the create
+   * (SEC-003) take it. A save that is re-deciding postings finishes first, so
+   * the posting read after this shows the committed decision; a save that
+   * starts later waits for this commit.
    */
-  private async shareCriteria(trx: Transaction<Database>): Promise<void> {
+  private async shareCriteria(trx: Db): Promise<void> {
     await applyTransactionTimeouts(trx, CLAIM_TIMEOUTS)
-    await trx.selectFrom("job_criteria").select("version").forShare().executeTakeFirstOrThrow()
+    await trx.selectFrom("job_criteria").select("version").where("candidate_id", "=", cid()).forShare().executeTakeFirstOrThrow()
   }
 
-  /** Drops the queued Application, in `trx`, when its posting is not ranked. Call under the criteria share lock. */
-  private async dropUnlessRanked(trx: Transaction<Database>, applicationId: string, at: Date): Promise<boolean> {
+  /**
+   * Drops the queued Application, in `trx`, when its posting is not ranked for
+   * the scope's Candidate (their `candidate_posting` row, item 6). Call under
+   * the criteria share lock.
+   */
+  private async dropUnlessRanked(trx: Db, applicationId: string, at: Date): Promise<boolean> {
     if (await this.isRanked(trx, applicationId)) return false
     await this.dropQueued(applicationId, at, trx)
     return true
   }
 
-  /** The Application's posting is ranked. A missing posting reads as not ranked (fail-closed). Call under the criteria share lock. */
-  private async isRanked(trx: Transaction<Database>, applicationId: string): Promise<boolean> {
+  /**
+   * The Application's posting is ranked for the scope's Candidate. A missing
+   * `candidate_posting` row reads as not ranked (fail-closed). Call under the
+   * criteria share lock.
+   */
+  private async isRanked(trx: Db, applicationId: string): Promise<boolean> {
+    const candidateId = cid()
     const posting = await trx
       .selectFrom("application")
-      .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
-      .select("job_posting.status")
+      .innerJoin("candidate_posting", (join) => join.onRef("candidate_posting.job_posting_id", "=", "application.job_posting_id").on("candidate_posting.candidate_id", "=", candidateId))
+      .select("candidate_posting.status")
+      .where("application.candidate_id", "=", candidateId)
       .where("application.id", "=", applicationId)
       .executeTakeFirst()
     return posting?.status === "ranked"
@@ -302,28 +354,34 @@ export class SubmissionRepository {
 
   /** Nothing was sent for an approved sample: it waits for the Candidate's review again (C-SAMPLE-13). */
   async returnSampleToReview(applicationId: string, at: Date): Promise<void> {
-    await this.db
-      .updateTable("application")
-      .set({ sample_state: "awaiting_review", updated_at: at })
-      .where("id", "=", applicationId)
-      .where("sample_state", "=", "approved")
-      .where("submission_state", "is", null)
-      .execute()
+    await this.tenant.run((tx, candidateId) =>
+      tx
+        .updateTable("application")
+        .set({ sample_state: "awaiting_review", updated_at: at })
+        .where("candidate_id", "=", candidateId)
+        .where("id", "=", applicationId)
+        .where("sample_state", "=", "approved")
+        .where("submission_state", "is", null)
+        .execute()
+    )
   }
 
   /**
    * Approved samples with no submission and no job waiting in `queue` (the
    * worker stopped before claiming). Run at worker start, before jobs are
-   * taken, so no job of this worker is running.
+   * taken, so no job of this worker is running. The scope's Candidate's rows only.
    */
   async returnLostSamplesToReview(queue: string, at: Date): Promise<number> {
-    const result = await this.db
-      .updateTable("application")
-      .set({ sample_state: "awaiting_review", updated_at: at })
-      .where("sample_state", "=", "approved")
-      .where("submission_state", "is", null)
-      .where(sql<boolean>`not exists (select 1 from pgboss.job j where j.name = ${queue} and j.singleton_key = application.id::text and j.state in ('created', 'retry'))`)
-      .executeTakeFirst()
+    const result = await this.tenant.run((tx, candidateId) =>
+      tx
+        .updateTable("application")
+        .set({ sample_state: "awaiting_review", updated_at: at })
+        .where("candidate_id", "=", candidateId)
+        .where("sample_state", "=", "approved")
+        .where("submission_state", "is", null)
+        .where(sql<boolean>`not exists (select 1 from pgboss.job j where j.name = ${queue} and j.singleton_key = application.id::text and j.state in ('created', 'retry'))`)
+        .executeTakeFirst()
+    )
     return Number(result.numUpdatedRows)
   }
 
@@ -331,33 +389,40 @@ export class SubmissionRepository {
    * The point of no return (journey 2 step 9): committed before the backend's
    * single submit click. "submitting" means click; anything else means don't.
    *
-   * SEC-017 (AC 5.8, automatic only): in one transaction under CLAIM_TIMEOUTS,
+   * SEC-017 (AC 5.8, automatic only): in one `CandidateTx` under CLAIM_TIMEOUTS,
    * the Job criteria share lock first (architecture.r1 order, as `claim`), then
-   * the Application row, then the posting status. A save that skipped the
-   * posting after the claim (during fill, the form agent, verify or evidence
-   * capture) drops the attempt here, before the click: see `dropClaimed`. A
-   * save that starts later waits for this commit, and by then `submitting` is
-   * committed: past the point of no return. A lock wait past 5 s throws 55P03
-   * with nothing written; the caller releases the claim.
+   * the Application row, then the Candidate's posting status. A save that
+   * skipped the posting after the claim (during fill, the form agent, verify or
+   * evidence capture) drops the attempt here, before the click: see
+   * `dropClaimed`. A save that starts later waits for this commit, and by then
+   * `submitting` is committed: past the point of no return. A lock wait past
+   * 5 s throws 55P03 with nothing written; the caller releases the claim.
    *
    * Samples keep their behaviour (O6): no criteria lock, no status re-check.
    */
   async markSubmitting(applicationId: string, attemptId: string, kind: "automatic" | "sample", at: Date): Promise<"submitting" | "posting_closed" | "not_claimable"> {
-    if (kind === "sample") return (await this.setSubmitting(this.db, applicationId, attemptId, at)) ? "submitting" : "not_claimable"
-    return this.db.transaction().execute(async (trx) => {
+    return this.tenant.run(async (trx, candidateId) => {
+      if (kind === "sample") return (await this.setSubmitting(trx, candidateId, applicationId, attemptId, at)) ? ("submitting" as const) : ("not_claimable" as const)
       await this.shareCriteria(trx)
-      const app = await trx.selectFrom("application").select(["attempt_id", "submission_state"]).where("id", "=", applicationId).forUpdate().executeTakeFirst()
+      const app = await trx
+        .selectFrom("application")
+        .select(["attempt_id", "submission_state"])
+        .where("candidate_id", "=", candidateId)
+        .where("id", "=", applicationId)
+        .forUpdate()
+        .executeTakeFirst()
       if (app?.attempt_id !== attemptId || app.submission_state !== "submit_claimed") return "not_claimable" as const
-      if (await this.isRanked(trx, applicationId)) return (await this.setSubmitting(trx, applicationId, attemptId, at)) ? ("submitting" as const) : ("not_claimable" as const)
-      await this.dropClaimed(trx, applicationId, attemptId, at)
+      if (await this.isRanked(trx, applicationId)) return (await this.setSubmitting(trx, candidateId, applicationId, attemptId, at)) ? ("submitting" as const) : ("not_claimable" as const)
+      await this.dropClaimed(trx, candidateId, applicationId, attemptId, at)
       return "posting_closed" as const
     })
   }
 
-  private async setSubmitting(db: Db, applicationId: string, attemptId: string, at: Date): Promise<boolean> {
+  private async setSubmitting(db: Db, candidateId: string, applicationId: string, attemptId: string, at: Date): Promise<boolean> {
     const result = await db
       .updateTable("application")
       .set({ submission_state: "submitting", submit_clicked_at: at, updated_at: at })
+      .where("candidate_id", "=", candidateId)
       .where("id", "=", applicationId)
       .where("attempt_id", "=", attemptId)
       .where("submission_state", "=", "submit_claimed")
@@ -371,13 +436,14 @@ export class SubmissionRepository {
    * Submitted, logged as `queued_posting_dropped` (the daily summary's Dropped
    * list). The claim is undone as `releaseClaim` undoes it (attempt ID, day
    * and attempt number), so the cap slot is free: `automaticCount` counts
-   * claimed rows by `submitted_wat_day`, and `submission_day` holds no count,
+   * claimed rows by `submitted_local_day`, and `submission_day` holds no count,
    * only the lock row. Pre-click evidence events stay as the audit record.
    */
-  private async dropClaimed(trx: Transaction<Database>, applicationId: string, attemptId: string, at: Date): Promise<void> {
+  private async dropClaimed(trx: Db, candidateId: string, applicationId: string, attemptId: string, at: Date): Promise<void> {
     await trx
       .updateTable("application")
-      .set({ submission_state: "not_submitted", attempt_id: null, submitted_wat_day: null, queued_for_wat_day: null, attempt_number: sql`attempt_number - 1`, updated_at: at })
+      .set({ submission_state: "not_submitted", attempt_id: null, submitted_local_day: null, queued_for_local_day: null, attempt_number: sql`attempt_number - 1`, updated_at: at })
+      .where("candidate_id", "=", candidateId)
       .where("id", "=", applicationId)
       .where("attempt_id", "=", attemptId)
       .where("submission_state", "=", "submit_claimed")
@@ -387,13 +453,16 @@ export class SubmissionRepository {
 
   /** Releases a claim before the click (pause): nothing was submitted, so the Application returns to where it was. */
   async releaseClaim(applicationId: string, attemptId: string, kind: "automatic" | "sample", at: Date): Promise<void> {
-    await this.db
-      .updateTable("application")
-      .set({ submission_state: kind === "automatic" ? "queued" : null, attempt_id: null, submitted_wat_day: null, attempt_number: sql`attempt_number - 1`, updated_at: at })
-      .where("id", "=", applicationId)
-      .where("attempt_id", "=", attemptId)
-      .where("submission_state", "=", "submit_claimed")
-      .execute()
+    await this.tenant.run((tx, candidateId) =>
+      tx
+        .updateTable("application")
+        .set({ submission_state: kind === "automatic" ? "queued" : null, attempt_id: null, submitted_local_day: null, attempt_number: sql`attempt_number - 1`, updated_at: at })
+        .where("candidate_id", "=", candidateId)
+        .where("id", "=", applicationId)
+        .where("attempt_id", "=", attemptId)
+        .where("submission_state", "=", "submit_claimed")
+        .execute()
+    )
   }
 
   async block(
@@ -402,7 +471,7 @@ export class SubmissionRepository {
     block: Readonly<{ reason: BlockedReason; subReason?: BlockedSubReason | null; detail: string | null; question?: string | null }>,
     at: Date
   ): Promise<void> {
-    await this.db.transaction().execute(async (trx) => {
+    await this.tenant.run(async (trx, candidateId) => {
       let query = trx
         .updateTable("application")
         .set({
@@ -413,9 +482,10 @@ export class SubmissionRepository {
           // FE5-B5: the Missing Approved Answer question as the form asked it.
           blocked_question: block.reason === "missing_approved_answer" ? (block.question ?? null) : null,
           blocked_at: at,
-          submitted_wat_day: null,
+          submitted_local_day: null,
           updated_at: at,
         })
+        .where("candidate_id", "=", candidateId)
         .where("id", "=", applicationId)
         // SEC-701: a pre-claim block that lands after the details were deleted writes no employer text back.
         .where("details_deleted_at", "is", null)
@@ -433,8 +503,8 @@ export class SubmissionRepository {
     result: Readonly<{ evidence: { kind: EvidenceKind; text: string } | null; captchaAfterSubmit: boolean; coverLetterUploaded: boolean | null }>,
     at: Date
   ): Promise<void> {
-    await this.db.transaction().execute(async (trx) => {
-      const app = await trx.selectFrom("application").select(["submission_kind"]).where("id", "=", applicationId).forUpdate().executeTakeFirstOrThrow()
+    await this.tenant.run(async (trx, candidateId) => {
+      const app = await trx.selectFrom("application").select(["submission_kind"]).where("candidate_id", "=", candidateId).where("id", "=", applicationId).forUpdate().executeTakeFirstOrThrow()
       const updated = await trx
         .updateTable("application")
         .set({
@@ -447,6 +517,7 @@ export class SubmissionRepository {
           sample_counts: app.submission_kind === "sample" ? true : undefined,
           updated_at: at,
         })
+        .where("candidate_id", "=", candidateId)
         .where("id", "=", applicationId)
         .where("attempt_id", "=", attemptId)
         .where("submission_state", "=", "submitting")
@@ -459,29 +530,30 @@ export class SubmissionRepository {
 
   /** AC 2.4: the gate passes once, when the Career Profile is approved, existing applications are complete and five samples count. */
   async passGateIfReady(db: Db, at: Date): Promise<void> {
-    const activation = await db.selectFrom("activation_state").selectAll().forUpdate().executeTakeFirstOrThrow()
+    const candidateId = cid()
+    const activation = await db.selectFrom("activation_state").selectAll().where("candidate_id", "=", candidateId).forUpdate().executeTakeFirstOrThrow()
     if (activation.gate_passed_at !== null || activation.existing_applications_completed_at === null) return
-    const profile = await db.selectFrom("career_profile_version").select("version").where("status", "=", "approved").executeTakeFirst()
+    const profile = await db.selectFrom("career_profile_version").select("version").where("candidate_id", "=", candidateId).where("status", "=", "approved").executeTakeFirst()
     if (!profile) return
     if ((await this.countingSamples(db)) < 5) return
-    await db.updateTable("activation_state").set({ gate_passed_at: at }).execute()
+    await db.updateTable("activation_state").set({ gate_passed_at: at }).where("candidate_id", "=", candidateId).execute()
   }
 
-  async countingSamples(db: Db = this.db): Promise<number> {
-    const row = await db
-      .selectFrom("application")
-      .select((eb) => eb.fn.countAll<string>().as("count"))
-      .where("sample_counts", "=", true)
-      .executeTakeFirstOrThrow()
-    return Number(row.count)
+  async countingSamples(db?: Db): Promise<number> {
+    const read = async (tx: Db, candidateId: string) => {
+      const row = await tx.selectFrom("application").select((eb) => eb.fn.countAll<string>().as("count")).where("candidate_id", "=", candidateId).where("sample_counts", "=", true).executeTakeFirstOrThrow()
+      return Number(row.count)
+    }
+    return db ? read(db, cid()) : this.tenant.run(read)
   }
 
-  /** ADR 0005: after a crash, a claim or a click in flight becomes Uncertain and is never re-queued. */
+  /** ADR 0005: after a crash, the scope's Candidate's claims or clicks in flight become Uncertain and are never re-queued. */
   async recoverInterrupted(at: Date): Promise<number> {
-    return this.db.transaction().execute(async (trx) => {
+    return this.tenant.run(async (trx, candidateId) => {
       const rows = await trx
         .updateTable("application")
         .set({ submission_state: "uncertain", updated_at: at })
+        .where("candidate_id", "=", candidateId)
         .where("submission_state", "in", ["submit_claimed", "submitting"])
         .returning(["id", "submission_kind"])
         .execute()
@@ -489,7 +561,7 @@ export class SubmissionRepository {
       for (const row of rows) {
         await this.outbox(trx, row.id, "uncertain", at)
         if (row.submission_kind !== "sample") continue
-        await trx.updateTable("application").set({ sample_counts: true }).where("id", "=", row.id).execute()
+        await trx.updateTable("application").set({ sample_counts: true }).where("candidate_id", "=", candidateId).where("id", "=", row.id).execute()
         sampleRecovered = true
       }
       // CR5-06: a recovered sample counts, so the gate is re-evaluated as `finish` does.
@@ -504,13 +576,9 @@ export class SubmissionRepository {
     // Slice 6: one success email per Application (unique index), so a second confirmation adds no row.
     await db
       .insertInto("notification_outbox")
-      .values({ id: randomUUID(), application_id: applicationId, kind, created_at: at, sent_at: null, status: kind === "uncertain" ? "skipped" : "pending" })
+      .values({ id: randomUUID(), candidate_id: cid(), application_id: applicationId, kind, created_at: at, sent_at: null, status: kind === "uncertain" ? "skipped" : "pending" })
       .onConflict((oc) => oc.column("application_id").where("kind", "=", "confirmed").doNothing())
       .execute()
-  }
-
-  get database(): Kysely<Database> {
-    return this.db
   }
 }
 

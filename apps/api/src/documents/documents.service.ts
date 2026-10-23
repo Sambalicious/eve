@@ -16,13 +16,13 @@ import type {
   TailoredDocument,
 } from "@eve/contracts"
 import { documentDownloadPath } from "@eve/contracts"
-import type { Kysely, Selectable } from "kysely"
+import type { Selectable } from "kysely"
 
 import { ModelGateway } from "../ai/model-gateway.js"
 import { APP_CONFIG } from "../config/config.module.js"
 import type { AppConfig } from "../config/env.js"
-import { DATABASE } from "../db/database.module.js"
-import type { ApplicationTable, Database, StoredSection, TailoredDocumentTable } from "../db/schema.js"
+import type { ApplicationTable, StoredSection, TailoredDocumentTable } from "../db/schema.js"
+import { TenantDatabase } from "../db/tenant-database.js"
 import { type LocalDate, watDate } from "../records/expiry-date.js"
 import { expiresOn, matchesRetentionFilter, readGraceEnd } from "../records/retention-view.js"
 import { ApiException } from "../http/api-exception.js"
@@ -55,21 +55,24 @@ export class DocumentsService implements OnApplicationBootstrap {
   constructor(
     private readonly repository: DocumentsRepository,
     private readonly gateway: ModelGateway,
-    @Inject(DATABASE) private readonly db: Kysely<Database>,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
-    @Inject(CLOCK) private readonly clock: Clock
+    @Inject(CLOCK) private readonly clock: Clock,
+    private readonly tenant: TenantDatabase
   ) {}
 
   /**
    * F-QA4-02: one api process runs every generation, so at startup nothing can
    * be generating. Rows left in "generating" by a restart become retryable.
    * If the api ever runs as several replicas, move generation to a pg-boss job.
+   * EPIC-0002 A1: system work, so it reads Candidate IDs from the identity
+   * table and resets each Candidate's rows in that Candidate's scope.
    */
   async onApplicationBootstrap(): Promise<void> {
     // The api must still boot (and /v1/health answer 503) when the database is down, so a failed reset is
     // only logged. Retry is then refused for those rows until the next restart with a reachable database.
     try {
-      const reset = await this.repository.resetInterrupted(this.clock.now())
+      const resets = await this.tenant.eachCandidate(() => this.repository.resetInterrupted(this.clock.now()))
+      const reset = resets.reduce((sum, count) => sum + count, 0)
       if (reset > 0) this.logger.warn(`Reset ${reset} Application(s) interrupted while generating documents`)
       const swept = await this.sweepOrphans()
       if (swept > 0) this.logger.warn(`Removed ${swept} Tailored Document file(s) with no record`)
@@ -272,7 +275,9 @@ export class DocumentsService implements OnApplicationBootstrap {
     } catch {
       return 0
     }
-    const referenced = await this.repository.referencedStorageNames()
+    // One directory holds every Candidate's files: a file is an orphan only when no Candidate references it.
+    const perCandidate = await this.tenant.eachCandidate(() => this.repository.referencedStorageNames())
+    const referenced = new Set(perCandidate.flatMap((names) => [...names]))
     const orphans = names.filter((name) => STORAGE_NAME.test(name) && !referenced.has(name))
     await this.removeFiles(orphans)
     return orphans.length
@@ -301,8 +306,10 @@ export class DocumentsService implements OnApplicationBootstrap {
     return this.contact()
   }
 
+  /** The scope's Candidate's launch grace end (E4.6), read in their transaction. */
   private graceEnd(): Promise<LocalDate> {
-    return readGraceEnd(this.db, this.clock.now())
+    const now = this.clock.now()
+    return this.tenant.run((tx, candidateId) => readGraceEnd(tx, candidateId, now))
   }
 
   private async contactHeader(): Promise<ContactHeader> {

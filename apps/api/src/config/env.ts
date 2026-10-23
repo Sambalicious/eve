@@ -1,10 +1,12 @@
 import { z } from "zod"
 
 import { type AccessRequestKeys, accessRequestKeys } from "../access-request/access-request-keys.js"
-import { API_STATEMENT_TIMEOUT_MS } from "../db/create-database.js"
+import { API_STATEMENT_TIMEOUT_MS } from "../db/statement-timeouts.js"
 import { type SpendConfig, SpendEnvError, parseSpendEnv } from "../spend/spend-math.js"
 
 const DEFAULT_PORT = 3000
+
+export const RETIRED_SUB_MESSAGE = "CANDIDATE_GOOGLE_SUB must be removed after the multi-candidate migration"
 
 /**
  * The Anthropic key is optional. Compose passes `${ANTHROPIC_API_KEY:-}`, so an
@@ -17,6 +19,24 @@ const wholeNumber = (min: number, fallback: number) =>
     .default(String(fallback))
     .transform(Number)
     .pipe(z.number().int().min(min))
+
+/**
+ * Retired (EPIC-0002 A1): the api and the worker refuse a set value with fixed
+ * text that never echoes it (migration-and-operator-bootstrap.feature:891).
+ * Blank (compose `${X:-}`) counts as unset.
+ */
+export const retiredSubSchema = z
+  .string()
+  .optional()
+  .refine((value) => value === undefined || value.trim() === "", { message: RETIRED_SUB_MESSAGE })
+
+/** The fixed start-up error for invalid keys: names only, plus the retirement text when that key failed. */
+export function invalidKeysMessage(issues: readonly Readonly<{ path: readonly PropertyKey[]; message: string }>[]): { keys: string[]; message: string } {
+  const keys = [...new Set(issues.map((issue) => issue.path.map(String).join(".")))]
+  const retired = issues.some((issue) => issue.message === RETIRED_SUB_MESSAGE)
+  const base = `Invalid or missing environment variables: ${keys.join(", ")}`
+  return { keys, message: retired ? `${RETIRED_SUB_MESSAGE}; invalid keys: ${keys.join(", ")}` : base }
+}
 
 export const optionalApiKeySchema = z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? undefined : value), z.string().trim().min(1).optional())
 
@@ -31,8 +51,12 @@ const envSchema = z.object({
     .transform((value) => new URL(value).origin),
   GOOGLE_CLIENT_ID: z.string().min(1),
   GOOGLE_CLIENT_SECRET: z.string().min(1),
-  /** ID token `sub` of the Google account bound to the Candidate at installation (ADR 0007). */
-  CANDIDATE_GOOGLE_SUB: z.string().min(1),
+  /**
+   * Retired (EPIC-0002 A1, architecture r2): only `migrate.cli.ts` reads it, once.
+   * The api boots only after the multi-candidate marker exists, so a set value is
+   * a leftover; blank (compose `${X:-}`) counts as unset.
+   */
+  CANDIDATE_GOOGLE_SUB: retiredSubSchema,
   /** Anthropic API key from the environment only (Candidate decision). Optional so the
    * dashboard still runs; drafting then fails with `ai_provider_not_configured`. */
   ANTHROPIC_API_KEY: optionalApiKeySchema,
@@ -61,7 +85,6 @@ export type AppConfig = Readonly<{
   publicOrigin: string
   googleClientId: string
   googleClientSecret: string
-  candidateGoogleSub: string
   anthropic: AnthropicConfig
   resumeStorageDir: string
   documentStorageDir: string
@@ -107,8 +130,8 @@ export function anthropicConfig(apiKey: string | undefined, model: string): Anth
 }
 
 export class InvalidConfigError extends Error {
-  constructor(readonly invalidKeys: readonly string[]) {
-    super(`Invalid or missing environment variables: ${invalidKeys.join(", ")}`)
+  constructor(readonly invalidKeys: readonly string[], detail?: string) {
+    super(detail ?? `Invalid or missing environment variables: ${invalidKeys.join(", ")}`)
     this.name = "InvalidConfigError"
   }
 }
@@ -117,8 +140,9 @@ export class InvalidConfigError extends Error {
 export function parseConfig(env: Readonly<Record<string, string | undefined>>): AppConfig {
   const result = envSchema.safeParse(env)
   if (!result.success) {
-    const keys = [...new Set(result.error.issues.map((issue) => issue.path.join(".")))]
-    throw new InvalidConfigError(keys)
+    // The retirement message is fixed text (never the value), so it is safe to show.
+    const { keys, message } = invalidKeysMessage(result.error.issues)
+    throw new InvalidConfigError(keys, message)
   }
   const parsed = result.data
   let spend: SpendConfig
@@ -136,7 +160,6 @@ export function parseConfig(env: Readonly<Record<string, string | undefined>>): 
     publicOrigin: parsed.PUBLIC_ORIGIN,
     googleClientId: parsed.GOOGLE_CLIENT_ID,
     googleClientSecret: parsed.GOOGLE_CLIENT_SECRET,
-    candidateGoogleSub: parsed.CANDIDATE_GOOGLE_SUB,
     anthropic: anthropicConfig(parsed.ANTHROPIC_API_KEY, parsed.ANTHROPIC_MODEL),
     resumeStorageDir: parsed.RESUME_STORAGE_DIR,
     documentStorageDir: parsed.DOCUMENT_STORAGE_DIR,

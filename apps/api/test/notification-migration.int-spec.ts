@@ -5,7 +5,9 @@ import { Migrator } from "kysely/migration"
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest"
 
 import { createDatabase } from "../src/db/create-database.js"
-import { migrations } from "../src/db/migrations/index.js"
+import { migrationsFor } from "../src/db/migrations/index.js"
+
+const migrations = migrationsFor({ operatorGoogleSub: "google-sub-owner" })
 
 /**
  * Migration 0009 on a database that already has slice 5 outbox rows: pending
@@ -66,7 +68,7 @@ describe("migration 0009 on existing outbox rows", () => {
     expect(byId.has(rows[1]!.id)).toBe(false)
     expect(byId.get(rows[2]!.id)?.status).toBe("sent")
     expect(byId.get(rows[3]!.id)?.status).toBe("skipped")
-    await expect(sql`insert into notification_outbox (id, application_id, kind, created_at) values (${randomUUID()}, ${a}, 'confirmed', now())`.execute(db)).rejects.toThrow(/notification_outbox_confirmed_once/)
-    await expect(sql`insert into notification_outbox (id, application_id, kind, created_at) values (${randomUUID()}, null, 'daily_summary', now())`.execute(db)).rejects.toThrow(/notification_outbox_summary_day/)
+    await expect(sql`insert into notification_outbox (candidate_id, id, application_id, kind, created_at) values ((select id from candidate where role = 'operator'), ${randomUUID()}, ${a}, 'confirmed', now())`.execute(db)).rejects.toThrow(/notification_outbox_confirmed_once/)
+    await expect(sql`insert into notification_outbox (candidate_id, id, application_id, kind, created_at) values ((select id from candidate where role = 'operator'), ${randomUUID()}, null, 'daily_summary', now())`.execute(db)).rejects.toThrow(/notification_outbox_summary_day/)
   })
 })

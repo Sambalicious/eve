@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs
 
 import type { PrepareSamplesResult } from "@eve/contracts"
 
+import { TenantDatabase } from "../db/tenant-database.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { SAMPLE_SUBMISSION_QUEUE, SAMPLE_SUBMISSION_QUEUE_OPTIONS, type SampleSubmissionJob } from "../submission/sample-submission-queue.js"
 import { type SampleRunOutcome, SampleSubmissionRunner } from "../submission/sample-submission-runner.js"
@@ -31,7 +32,8 @@ export class SubmissionJobs implements OnApplicationBootstrap {
     private readonly samples: SampleService,
     private readonly sampleRunner: SampleSubmissionRunner,
     private readonly repository: SubmissionRepository,
-    @Inject(CLOCK) private readonly clock: Clock
+    @Inject(CLOCK) private readonly clock: Clock,
+    private readonly tenant: TenantDatabase
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -65,15 +67,17 @@ export class SubmissionJobs implements OnApplicationBootstrap {
     }
   }
 
-  /** Worker start: an approved sample whose job is gone (stopped before the claim) goes back to review. */
+  /** Worker start: an approved sample whose job is gone (stopped before the claim) goes back to review, per Candidate. */
   async recoverLostSamples(): Promise<number> {
-    const returned = await this.repository.returnLostSamplesToReview(SAMPLE_SUBMISSION_QUEUE, this.clock.now())
+    const counts = await this.tenant.eachCandidate(() => this.repository.returnLostSamplesToReview(SAMPLE_SUBMISSION_QUEUE, this.clock.now()))
+    const returned = counts.reduce((sum, count) => sum + count, 0)
     if (returned > 0) this.logger.warn(`Returned ${returned} approved sample(s) with no job to review`)
     return returned
   }
 
+  /** EPIC-0002 A1: Operator only until slice E; the sample runs in the Operator's scope. */
   async submitSample(applicationId: string): Promise<SampleRunOutcome> {
-    const outcome = await this.sampleRunner.run(applicationId)
+    const outcome = await this.tenant.asOperator(() => this.sampleRunner.run(applicationId))
     this.logger.log(`Sample ${applicationId}: ${outcome.result}${"refusal" in outcome ? ` (${outcome.refusal})` : ""}`)
     return outcome
   }
@@ -85,6 +89,10 @@ export class SubmissionJobs implements OnApplicationBootstrap {
    * approved Career Profile; without a browser the forms stay unread.
    */
   async runSamples(): Promise<{ prepared: PrepareSamplesResult; formsRead: number }> {
+    return this.tenant.asOperator(() => this.prepareSamples())
+  }
+
+  private async prepareSamples(): Promise<{ prepared: PrepareSamplesResult; formsRead: number }> {
     const prepared = await this.samples.prepare()
     let formsRead = 0
     for (const id of await this.samples.awaitingWithoutFormRead()) {
@@ -96,8 +104,9 @@ export class SubmissionJobs implements OnApplicationBootstrap {
     return { prepared, formsRead }
   }
 
+  /** EPIC-0002 A1: Operator only until slice E (architecture r2, Worker job scoping). */
   async runSubmissions(): Promise<DailyRunSummary> {
-    const summary = await this.submissions.runDaily()
+    const summary = await this.tenant.asOperator(() => this.submissions.runDaily())
     this.logger.log(`Submission run: ${summary.submitted} submitted, ${summary.carriedOver} carried over, stopped by ${summary.stoppedBy ?? "nothing"}`)
     return summary
   }

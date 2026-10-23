@@ -1,31 +1,37 @@
-import { Inject, Injectable } from "@nestjs/common"
-import type { Kysely, Selectable } from "kysely"
+import { Injectable } from "@nestjs/common"
+import type { Selectable } from "kysely"
 
-import { DATABASE } from "../db/database.module.js"
-import type { ApprovedAnswerTable, Database } from "../db/schema.js"
+import type { ApprovedAnswerTable } from "../db/schema.js"
+import { TenantDatabase } from "../db/tenant-database.js"
 
 export type ApprovedAnswerRow = Selectable<ApprovedAnswerTable>
 
 const UNIQUE_VIOLATION = "23505"
 
+/** The scope's Candidate's Approved Answers only: every statement runs in its `CandidateTx` and names its `candidate_id`. */
 @Injectable()
 export class ApprovedAnswersRepository {
-  constructor(@Inject(DATABASE) private readonly db: Kysely<Database>) {}
+  constructor(private readonly tenant: TenantDatabase) {}
 
   list(): Promise<ApprovedAnswerRow[]> {
-    return this.db
-      .selectFrom("approved_answer")
-      .selectAll()
-      .orderBy("answer_group")
-      .orderBy("created_at")
-      .orderBy("id")
-      .execute()
+    return this.tenant.run((tx, candidateId) =>
+      tx
+        .selectFrom("approved_answer")
+        .selectAll()
+        .where("candidate_id", "=", candidateId)
+        .orderBy("answer_group")
+        .orderBy("created_at")
+        .orderBy("id")
+        .execute()
+    )
   }
 
-  /** Returns undefined when an answer for the same question already exists. */
-  async insert(row: ApprovedAnswerRow): Promise<ApprovedAnswerRow | undefined> {
+  /** Returns undefined when this Candidate already has an answer for the same question. */
+  async insert(row: Omit<ApprovedAnswerRow, "candidate_id">): Promise<ApprovedAnswerRow | undefined> {
     try {
-      return await this.db.insertInto("approved_answer").values(row).returningAll().executeTakeFirstOrThrow()
+      return await this.tenant.run((tx, candidateId) =>
+        tx.insertInto("approved_answer").values({ ...row, candidate_id: candidateId }).returningAll().executeTakeFirstOrThrow()
+      )
     } catch (error) {
       if ((error as { code?: string }).code === UNIQUE_VIOLATION) return undefined
       throw error
@@ -33,16 +39,21 @@ export class ApprovedAnswersRepository {
   }
 
   updateValue(id: string, value: string, updatedAt: Date): Promise<ApprovedAnswerRow | undefined> {
-    return this.db
-      .updateTable("approved_answer")
-      .set({ value, updated_at: updatedAt })
-      .where("id", "=", id)
-      .returningAll()
-      .executeTakeFirst()
+    return this.tenant.run((tx, candidateId) =>
+      tx
+        .updateTable("approved_answer")
+        .set({ value, updated_at: updatedAt })
+        .where("candidate_id", "=", candidateId)
+        .where("id", "=", id)
+        .returningAll()
+        .executeTakeFirst()
+    )
   }
 
   async delete(id: string): Promise<boolean> {
-    const result = await this.db.deleteFrom("approved_answer").where("id", "=", id).executeTakeFirst()
+    const result = await this.tenant.run((tx, candidateId) =>
+      tx.deleteFrom("approved_answer").where("candidate_id", "=", candidateId).where("id", "=", id).executeTakeFirst()
+    )
     return result.numDeletedRows > 0n
   }
 }

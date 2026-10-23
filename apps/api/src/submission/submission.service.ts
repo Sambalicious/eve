@@ -5,6 +5,7 @@ import { Inject, Injectable, Logger } from "@nestjs/common"
 import { APP_CONFIG } from "../config/config.module.js"
 import type { AppConfig } from "../config/env.js"
 import type { BlockedReason, BlockedSubReason } from "../db/schema.js"
+import { TenantDatabase } from "../db/tenant-database.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { isLockTimeout } from "../discovery/discovery.repository.js"
 import { SPEND_CONFIG } from "../spend/spend-config.js"
@@ -87,7 +88,8 @@ export class SubmissionService {
     private readonly mutex: BrowserMutex,
     @Inject(QUESTION_SCHEMAS) private readonly schemas: QuestionSchemaSource,
     private readonly ledger: SpendLedger,
-    @Inject(SPEND_CONFIG) private readonly spend: SpendConfig
+    @Inject(SPEND_CONFIG) private readonly spend: SpendConfig,
+    private readonly tenant: TenantDatabase
   ) {}
 
   /**
@@ -96,9 +98,14 @@ export class SubmissionService {
    * runs only while no browser session holds the browser lease, so a live
    * attempt in this or another worker process is never touched. The api
    * process never calls it.
+   * EPIC-0002 A1: system work; each Candidate's rows are recovered in that
+   * Candidate's scope, all under the one browser lease.
    */
   async recoverInterrupted(): Promise<number | "lease_held"> {
-    return this.mutex.ifFree(() => this.repository.recoverInterrupted(this.clock.now()))
+    return this.mutex.ifFree(async () => {
+      const counts = await this.tenant.eachCandidate(() => this.repository.recoverInterrupted(this.clock.now()))
+      return counts.reduce((sum, count) => sum + count, 0)
+    })
   }
 
   /**
@@ -131,12 +138,15 @@ export class SubmissionService {
   private async carryOver(ids: readonly string[]): Promise<void> {
     if (ids.length === 0) return
     const now = this.clock.now()
-    await this.repository.database
-      .updateTable("application")
-      .set({ queued_for_wat_day: nextWatDay(watDay(now)), updated_at: now })
-      .where("id", "in", ids)
-      .where("submission_state", "=", "queued")
-      .execute()
+    await this.repository.run((tx, candidateId) =>
+      tx
+        .updateTable("application")
+        .set({ queued_for_local_day: nextWatDay(watDay(now)), updated_at: now })
+        .where("candidate_id", "=", candidateId)
+        .where("id", "in", ids)
+        .where("submission_state", "=", "queued")
+        .execute()
+    )
   }
 
   /**
@@ -393,14 +403,19 @@ export class SubmissionService {
       return { result: "blocked" }
     }
     if (refusal === "cap_reached" && kind === "automatic") {
-      await this.repository.database
-        .updateTable("application")
-        .set({ queued_for_wat_day: nextWatDay(watDay(now)), updated_at: now })
-        .where("id", "=", applicationId)
-        .execute()
+      await this.repository.run((tx, candidateId) =>
+        tx
+          .updateTable("application")
+          .set({ queued_for_local_day: nextWatDay(watDay(now)), updated_at: now })
+          .where("candidate_id", "=", candidateId)
+          .where("id", "=", applicationId)
+          .execute()
+      )
     }
     if (refusal === "duplicate" && kind === "sample") {
-      await this.repository.database.updateTable("application").set({ submission_state: "not_submitted", updated_at: now }).where("id", "=", applicationId).execute()
+      await this.repository.run((tx, candidateId) =>
+        tx.updateTable("application").set({ submission_state: "not_submitted", updated_at: now }).where("candidate_id", "=", candidateId).where("id", "=", applicationId).execute()
+      )
     }
     await this.repository.logEvent(applicationId, `claim_refused_${refusal}`, null, now)
     return { result: "refused", refusal }

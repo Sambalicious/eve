@@ -415,7 +415,7 @@ describe("global daily cap (AC 11.9)", () => {
   it("the first refusal of the day enqueues one cap alert; later refusals add none", async () => {
     await seedAccepted(50)
     for (let i = 0; i < 3; i++) expect((await send(valid({ email: `x${i}@example.com` }), { ip: `198.51.100.${120 + i}` })).statusCode).toBe(429)
-    const caps = await database.db.selectFrom("notification_outbox").select([sql<string>`wat_day::text`.as("day"), "status"]).where("kind", "=", "access_request_cap").execute()
+    const caps = await database.db.selectFrom("notification_outbox").select([sql<string>`local_day::text`.as("day"), "status"]).where("kind", "=", "access_request_cap").execute()
     expect(caps).toEqual([{ day: "2026-10-21", status: "pending" }])
   })
 

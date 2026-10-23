@@ -14,13 +14,14 @@ import { ALERT_FEED_HTTP } from "../../src/stack-posts/alert-feed-http.provider.
 import type { AlertFeedHttp } from "../../src/stack-posts/alert-feed-http.js"
 import { FORM_SESSION_FACTORY, type FormSessionFactory, unavailableFormSessions } from "../../src/submission/form-session.js"
 import { QUESTION_SCHEMAS, type QuestionSchemaSource, noQuestionSchemas } from "../../src/submission/question-schema.js"
+import { TEMPLATE_OPERATOR_SUB } from "./postgres-cluster.js"
 import type { TestClock } from "./test-clock.js"
 
 export const TEST_CLIENT_ID = "test-client.apps.googleusercontent.com"
 export const TEST_CLIENT_SECRET = "test-client-secret"
 export const PUBLIC_ORIGIN = "https://dashboard.test"
-/** Google `sub` of "ada.okafor@gmail.com", bound to the Candidate at installation. */
-export const CANDIDATE_SUB = "100000000000000000001"
+/** Google `sub` of "ada.okafor@gmail.com", bound to the Operator row by migration 0016 (test template). */
+export const CANDIDATE_SUB = TEMPLATE_OPERATOR_SUB
 export const CANDIDATE_EMAIL = "ada.okafor@gmail.com"
 export const OTHER_SUB = "100000000000000000999"
 export const OTHER_EMAIL = "someone.else@gmail.com"
@@ -41,7 +42,7 @@ export function testAccessRequestConfig(overrides: Partial<Omit<AccessRequestCon
   }
 }
 
-type ConfigOverrides = Partial<Pick<AppConfig, "anthropic" | "resumeStorageDir" | "documentStorageDir" | "formAgentEnabled" | "accessRequest">>
+type ConfigOverrides = Partial<Pick<AppConfig, "anthropic" | "resumeStorageDir" | "documentStorageDir" | "formAgentEnabled" | "statementTimeoutMs" | "accessRequest">>
 
 export function testConfig(
   databaseUrl: string,
@@ -62,9 +63,9 @@ export function testConfig(
     publicOrigin: PUBLIC_ORIGIN,
     googleClientId: TEST_CLIENT_ID,
     googleClientSecret: TEST_CLIENT_SECRET,
-    candidateGoogleSub: CANDIDATE_SUB,
     // Slice 8d (8d.9): the api's real value, so every api integration test runs under the 5 s timeout.
-    statementTimeoutMs: API_STATEMENT_TIMEOUT_MS,
+    // A test of worker-side code may pass the worker's value.
+    statementTimeoutMs: overrides.statementTimeoutMs ?? API_STATEMENT_TIMEOUT_MS,
   }
 }
 

@@ -70,7 +70,8 @@ export class SampleService {
 
   async list(state: SampleStateValue): Promise<SamplesResponse> {
     const rows = await this.samples.listByState(state)
-    const graceEnd = await readGraceEnd(this.submissions.database, this.clock.now())
+    const now = this.clock.now()
+    const graceEnd = await this.submissions.run((tx, candidateId) => readGraceEnd(tx, candidateId, now))
     return {
       rows: rows.map((row) => ({
         application: summaryOf(row, graceEnd),

@@ -27,6 +27,8 @@ import { RETENTION_MAX_POSTS, StackPostsRepository } from "../src/stack-posts/st
 import { STACK_POSTS_READ_CRON, STACK_POSTS_READ_QUEUE, StackPostsJobs } from "../src/worker/stack-posts-jobs.js"
 import { WorkerHeartbeat } from "../src/worker/worker-heartbeat.js"
 import { WorkerModule } from "../src/worker/worker.module.js"
+import { TenantDatabase } from "../src/db/tenant-database.js"
+import { asOperatorWith } from "./support/operator-scope.js"
 import { FEED_A, FEED_A_DIGITS, FEED_B, atomFeed, atomFeedOfBytes, fixture, googleRedirect } from "./support/alert-feed-fixtures.js"
 import { Browser } from "./support/browser.js"
 import { OutboundRecorder } from "./support/fake-anthropic.js"
@@ -48,6 +50,7 @@ const TIMEOUT_MS = 300
 
 let database: TestDatabase
 let runtime: Kysely<Database>
+let tenant: TenantDatabase
 let google: FakeGoogle
 let outbound: OutboundRecorder
 let feeds: FakeFeedServer
@@ -87,7 +90,8 @@ beforeAll(async () => {
   Logger.overrideLogger(capture)
   browser = new Browser(app, google)
   candidate = await signInCandidate(browser)
-  reader = new StackPostsReader(new StackPostsRepository(runtime), http, clock)
+  tenant = new TenantDatabase(runtime)
+  reader = asOperatorWith(tenant, new StackPostsReader(new StackPostsRepository(tenant), http, clock))
 })
 
 beforeEach(async () => {
@@ -140,6 +144,7 @@ async function seedPosts(count: number, options: { firstSeen?: (i: number) => Da
     snippet: `Snippet ${i}`,
     published_at: options.published ? options.published(i) : null,
     matched_technologies: ["React"],
+    candidate_id: database.operatorId,
     source_feed_id: options.feedId ?? null,
     first_seen_at: options.firstSeen ? options.firstSeen(i) : new Date(Date.UTC(2026, 9, 1) + i * 60_000),
   }))
@@ -583,7 +588,7 @@ describe("scheduled read (StackPostsReader against Postgres)", () => {
   })
 
   it("skips without a verification and requests nothing", async () => {
-    await database.db.insertInto("alert_feed").values({ id: randomUUID(), url: FEED_A, label: null, created_at: clock.now(), last_read_at: null, last_failure_reason: null, last_failed_at: null }).execute()
+    await database.db.insertInto("alert_feed").values({ candidate_id: database.operatorId, id: randomUUID(), url: FEED_A, label: null, created_at: clock.now(), last_read_at: null, last_failure_reason: null, last_failed_at: null }).execute()
     feeds.on(FEED_A, { kind: "body", body: validFeed() })
     expect((await reader.runRead()).outcome).toBe("skipped_unverified")
     expect(feeds.requests).toEqual([])
@@ -695,7 +700,7 @@ describe("scheduled read (StackPostsReader against Postgres)", () => {
         private readonly faultyFeedId: string,
         private readonly makeError: () => Error = () => new TypeError(SECRET_MESSAGE)
       ) {
-        super(new StackPostsRepository(runtime), feedClient(feeds.origin), clock)
+        super(new StackPostsRepository(tenant), feedClient(feeds.origin), clock)
       }
       protected override buildPosts(feedId: string, body: string, criteria: MatchCriteria) {
         if (feedId === this.faultyFeedId) throw this.makeError()
@@ -750,14 +755,14 @@ describe("scheduled read (StackPostsReader against Postgres)", () => {
 
     it("the entry-to-post step throws: a healthy feed stays healthy", async () => {
       const { a, b } = await setUp("healthy")
-      await expectInternalErrorOutcome(() => new FaultyBuildReader(a).runRead(), a, b)
+      await expectInternalErrorOutcome(() => asOperatorWith(tenant, new FaultyBuildReader(a)).runRead(), a, b)
       const list = alertFeedsResponseSchema.parse((await candidate.get(ALERT_FEEDS_PATH).expect(200)).body).feeds
       expect(list.find((feed) => feed.id === a)).toMatchObject({ lastReadAt: "2026-10-21T07:00:00.000Z", failure: null })
     })
 
     it("the entry-to-post step throws: a feed failing with timed_out keeps that reason and time", async () => {
       const { a, b } = await setUp("failing")
-      await expectInternalErrorOutcome(() => new FaultyBuildReader(a).runRead(), a, b)
+      await expectInternalErrorOutcome(() => asOperatorWith(tenant, new FaultyBuildReader(a)).runRead(), a, b)
       const list = alertFeedsResponseSchema.parse((await candidate.get(ALERT_FEEDS_PATH).expect(200)).body).feeds
       expect(list.find((feed) => feed.id === a)).toMatchObject({ failure: { reason: "timed_out", at: "2026-10-21T01:00:00.000Z" } })
     })
@@ -768,7 +773,7 @@ describe("scheduled read (StackPostsReader against Postgres)", () => {
       const http: AlertFeedHttp = {
         get: (url, options) => (url === FEED_A ? Promise.reject(new AlertFeedError("url_not_allowed")) : real.get(url, options)),
       }
-      await expectInternalErrorOutcome(() => new StackPostsReader(new StackPostsRepository(runtime), http, clock).runRead(), a, b)
+      await expectInternalErrorOutcome(() => asOperatorWith(tenant, new StackPostsReader(new StackPostsRepository(tenant), http, clock)).runRead(), a, b)
     })
 
     // alert-feeds.feature r4 (SEC-E5F-03): "A multi-line error message cannot choose the file:line in the internal-error log line"
@@ -784,7 +789,7 @@ describe("scheduled read (StackPostsReader against Postgres)", () => {
       ],
     ] as const)("%s cannot choose the logged file:line; the frame comes from Eve's own stack (SEC-E5F-03)", async (_name, makeError) => {
       const { a, b } = await setUp("healthy")
-      await expectInternalErrorOutcome(() => new FaultyBuildReader(a, makeError).runRead(), a, b)
+      await expectInternalErrorOutcome(() => asOperatorWith(tenant, new FaultyBuildReader(a, makeError)).runRead(), a, b)
       const line = logs.find((entry) => entry.includes("internal error"))!
       expect(line).toMatch(/internal error TypeError at stack-posts-reader\.ts:\d+\b/)
       expect(logs.join("\n")).not.toContain("www.google.com.ts")
@@ -794,7 +799,7 @@ describe("scheduled read (StackPostsReader against Postgres)", () => {
       const { a, b } = await setUp("healthy")
       feeds.on(FEED_A, { kind: "status", status: 404 })
       const before = await stateOf(b)
-      expect(await new FaultyBuildReader(b).runRead()).toMatchObject({ feedsRead: 0, feedsFailed: 2 })
+      expect(await asOperatorWith(tenant, new FaultyBuildReader(b)).runRead()).toMatchObject({ feedsRead: 0, feedsFailed: 2 })
       expect(await stateOf(a)).toMatchObject({ last_failure_reason: "unexpected_response", last_failed_at: new Date("2026-10-21T13:00:00Z") })
       expect(await stateOf(b)).toEqual(before)
       expect(await database.db.selectFrom("stack_post_run").select("feeds_failed").execute()).toEqual([{ feeds_failed: 2 }])
@@ -827,7 +832,7 @@ describe("scheduled read (StackPostsReader against Postgres)", () => {
     const target = "https://www.linkedin.com/posts/ada-obi_x-1"
     await database.db
       .insertInto("stack_post")
-      .values({ id: randomUUID(), canonical_url: target, kind: "post", title: "Old", snippet: "Old", published_at: null, matched_technologies: [], source_feed_id: feedId, first_seen_at: new Date("2026-06-01T00:00:00Z") })
+      .values({ candidate_id: database.operatorId, id: randomUUID(), canonical_url: target, kind: "post", title: "Old", snippet: "Old", published_at: null, matched_technologies: [], source_feed_id: feedId, first_seen_at: new Date("2026-06-01T00:00:00Z") })
       .execute()
     feeds.on(FEED_A, { kind: "body", body: atomFeed([]) })
     clock.set("2026-10-21T08:00:00.000Z")

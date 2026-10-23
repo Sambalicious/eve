@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto"
 
 import { Inject, Injectable } from "@nestjs/common"
-import { type Kysely, type Transaction, sql } from "kysely"
+import { sql } from "kysely"
 
-import { DATABASE } from "../db/database.module.js"
-import type { CostPausePayload, Database, SpendCategory } from "../db/schema.js"
+import type { CostPausePayload, SpendCategory } from "../db/schema.js"
+import { type SharedTx, TenantDatabase } from "../db/tenant-database.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { SPEND_CONFIG } from "./spend-config.js"
 import { type SpendConfig, watMonth, wouldCross } from "./spend-math.js"
@@ -28,7 +28,7 @@ export type ReserveRequest = Readonly<{
 export type ReserveRefusal = "paused" | "cost_paused" | "budget_exhausted"
 export type Reservation = Readonly<{ ok: true; id: string }> | Readonly<{ ok: false; refusal: ReserveRefusal }>
 
-type Trx = Transaction<Database>
+type Trx = SharedTx
 
 /**
  * The spend ledger (prd.r4.md AC 10.2, architecture r1 "Cost metering").
@@ -41,18 +41,24 @@ type Trx = Transaction<Database>
  *
  * The ceiling, the form-agent caps and the prices come only from code and the
  * server environment; no model output reaches them (AC 10.5).
+ *
+ * EPIC-0002 A1: one installation-wide ledger until slice D adds a Candidate
+ * kind (architecture r2). `spend_month`, `spend_entry` and `control_state` are
+ * shared, so every transaction is a `forShared` one with no Candidate setting.
+ * The cost-pause email (E4) is the Operator's (Operator only until slice F), so
+ * its outbox row names the Operator from the identity table, never the scope.
  */
 @Injectable()
 export class SpendLedger {
   constructor(
-    @Inject(DATABASE) private readonly db: Kysely<Database>,
+    private readonly tenant: TenantDatabase,
     @Inject(SPEND_CONFIG) private readonly config: SpendConfig,
     @Inject(CLOCK) private readonly clock: Clock
   ) {}
 
   async reserve(request: ReserveRequest): Promise<Reservation> {
     const estimate = Math.max(0, Math.ceil(request.estimateMicros))
-    return this.db.transaction().execute(async (trx) => {
+    return this.tenant.forShared(async (trx) => {
       const now = this.clock.now()
       const month = await this.lockMonth(trx, now)
       const control = await this.lockControl(trx, now, month.month)
@@ -93,7 +99,7 @@ export class SpendLedger {
    */
   async settle(id: string, actualMicros: number): Promise<void> {
     const actual = Math.max(0, Math.ceil(actualMicros))
-    await this.db.transaction().execute(async (trx) => {
+    await this.tenant.forShared(async (trx) => {
       const now = this.clock.now()
       const entry = await trx.selectFrom("spend_entry").select([sql<string>`month::text`.as("month"), "status"]).where("id", "=", id).executeTakeFirst()
       if (!entry || entry.status !== "reserved") return
@@ -119,7 +125,7 @@ export class SpendLedger {
    */
   async record(category: SpendCategory, purpose: string, micros: number): Promise<void> {
     if (micros <= 0) return
-    await this.db.transaction().execute(async (trx) => {
+    await this.tenant.forShared(async (trx) => {
       const now = this.clock.now()
       const month = await this.lockMonth(trx, now)
       await trx
@@ -131,7 +137,9 @@ export class SpendLedger {
 
   /** Nothing ran: the reservation no longer counts. */
   async release(id: string): Promise<void> {
-    await this.db.updateTable("spend_entry").set({ status: "released", settled_at: this.clock.now() }).where("id", "=", id).where("status", "=", "reserved").execute()
+    await this.tenant.forShared((tx) =>
+      tx.updateTable("spend_entry").set({ status: "released", settled_at: this.clock.now() }).where("id", "=", id).where("status", "=", "reserved").execute()
+    )
   }
 
   /**
@@ -142,19 +150,21 @@ export class SpendLedger {
   async rollover(): Promise<boolean> {
     const now = this.clock.now()
     const current = watMonth(now)
-    const result = await this.db
-      .updateTable("control_state")
-      .set({ cost_paused: false, cost_pause_cleared_at: now })
-      .where("cost_paused", "=", true)
-      .where(sql<boolean>`(cost_paused_month is null or cost_paused_month < ${current}::date)`)
-      .executeTakeFirst()
+    const result = await this.tenant.forShared((tx) =>
+      tx
+        .updateTable("control_state")
+        .set({ cost_paused: false, cost_pause_cleared_at: now })
+        .where("cost_paused", "=", true)
+        .where(sql<boolean>`(cost_paused_month is null or cost_paused_month < ${current}::date)`)
+        .executeTakeFirst()
+    )
     return Number(result.numUpdatedRows) > 0
   }
 
   /** This month's ceiling and spend, creating the month (and its hosting accrual) on first use. */
   async month(): Promise<{ month: string; ceiling: number; raisedAt: Date | null; spent: number; byCategory: Record<SpendCategory, number> }> {
     await this.rollover()
-    return this.db.transaction().execute(async (trx) => {
+    return this.tenant.forShared(async (trx) => {
       const month = await this.lockMonth(trx, this.clock.now())
       const rows = await trx
         .selectFrom("spend_entry")
@@ -175,7 +185,7 @@ export class SpendLedger {
    * it clears. Returns whether the pause cleared.
    */
   async raiseCeiling(month: string, ceilingMicros: number): Promise<boolean> {
-    return this.db.transaction().execute(async (trx) => {
+    return this.tenant.forShared(async (trx) => {
       const now = this.clock.now()
       await this.lockMonthRow(trx, month)
       await trx.updateTable("spend_month").set({ ceiling_micros: ceilingMicros, raised_at: now }).where("month", "=", month).execute()
@@ -265,10 +275,13 @@ export class SpendLedger {
       estimateMicros: facts.estimate,
       pausedAt: facts.at.toISOString(),
     }
-    await trx
-      .insertInto("notification_outbox")
-      .values({ id: randomUUID(), application_id: null, kind: "cost_pause", wat_day: null, payload: JSON.stringify(payload), created_at: facts.at, sent_at: null })
-      .execute()
+    // The email is the Operator's row (RLS): written in the Operator's scope, in this same transaction.
+    await this.tenant.operatorStepWithin(trx, (tx, operatorId) =>
+      tx
+        .insertInto("notification_outbox")
+        .values({ id: randomUUID(), candidate_id: operatorId, application_id: null, kind: "cost_pause", local_day: null, payload: JSON.stringify(payload), created_at: facts.at, sent_at: null })
+        .execute()
+    )
   }
 }
 

@@ -1,5 +1,6 @@
 import { Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common"
 
+import { TenantDatabase } from "../db/tenant-database.js"
 import { type ReadRunResult, StackPostsReader } from "../stack-posts/stack-posts-reader.js"
 import { JobQueue } from "./job-queue.js"
 
@@ -13,6 +14,10 @@ export const STACK_POSTS_TIME_ZONE = "Africa/Lagos"
  * run never re-runs early (AC 4.7); a fixed cron, so registering a feed or a
  * worker restart never shifts the times (AC 4.5). The handler checks the
  * global pause and the verification itself and records a skipped run.
+ *
+ * EPIC-0002 A1: runs in the Operator's scope, like the other worker jobs
+ * until invitees can register feeds (slice C); then it reads each Candidate's
+ * feeds in their own scope.
  */
 @Injectable()
 export class StackPostsJobs implements OnApplicationBootstrap {
@@ -20,7 +25,8 @@ export class StackPostsJobs implements OnApplicationBootstrap {
 
   constructor(
     private readonly queue: JobQueue,
-    private readonly reader: StackPostsReader
+    private readonly reader: StackPostsReader,
+    private readonly tenant: TenantDatabase
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -34,7 +40,7 @@ export class StackPostsJobs implements OnApplicationBootstrap {
 
   async runRead(): Promise<ReadRunResult> {
     try {
-      return await this.reader.runRead()
+      return await this.tenant.asOperator(() => this.reader.runRead())
     } catch (error) {
       this.logger.error(`Stack posts read failed: ${error instanceof Error ? error.name : "unknown"}`)
       throw error

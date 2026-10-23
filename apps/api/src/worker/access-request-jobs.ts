@@ -1,8 +1,7 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common"
-import { type Kysely, sql } from "kysely"
+import { sql } from "kysely"
 
-import { DATABASE } from "../db/database.module.js"
-import type { Database } from "../db/schema.js"
+import { TenantDatabase } from "../db/tenant-database.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { JobQueue } from "./job-queue.js"
 
@@ -17,17 +16,20 @@ const RETENTION_MS = 90 * DAY_MS
 
 /**
  * EPIC-0003 retention (AC 11.20, architecture.r1 7.12). `<=` comparisons, so a
- * job run at the exact boundary clears it.
+ * job run at the exact boundary clears it. C36: installation data, so both jobs
+ * run in `forInstallation` and never see a Candidate row.
  */
 export class AccessRequestRetention {
-  constructor(private readonly db: Kysely<Database>) {}
+  constructor(private readonly tenant: TenantDatabase) {}
 
   /** IP hashes and drop rows are kept 24 hours: as long as the per-IP window needs them. */
   async clearIpHashes(now: Date): Promise<{ cleared: number; drops: number }> {
     const cutoff = new Date(now.getTime() - DAY_MS)
-    const cleared = await this.db.updateTable("access_request").set({ ip_hash: null }).where("ip_hash", "is not", null).where("created_at", "<=", cutoff).executeTakeFirst()
-    const drops = await this.db.deleteFrom("access_request_drop").where("created_at", "<=", cutoff).executeTakeFirst()
-    return { cleared: Number(cleared.numUpdatedRows), drops: Number(drops.numDeletedRows) }
+    return this.tenant.forInstallation(async (trx) => {
+      const cleared = await trx.updateTable("access_request").set({ ip_hash: null }).where("ip_hash", "is not", null).where("created_at", "<=", cutoff).executeTakeFirst()
+      const drops = await trx.deleteFrom("access_request_drop").where("created_at", "<=", cutoff).executeTakeFirst()
+      return { cleared: Number(cleared.numUpdatedRows), drops: Number(drops.numDeletedRows) }
+    })
   }
 
   /**
@@ -37,7 +39,7 @@ export class AccessRequestRetention {
    */
   async deleteExpired(now: Date): Promise<{ requests: number; outbox: number }> {
     const cutoff = new Date(now.getTime() - RETENTION_MS)
-    return this.db.transaction().execute(async (trx) => {
+    return this.tenant.forInstallation(async (trx) => {
       const requests = await trx.deleteFrom("access_request").where("created_at", "<=", cutoff).executeTakeFirst()
       const windows = await trx
         .deleteFrom("notification_outbox as o")
@@ -59,10 +61,10 @@ export class AccessRequestJobs implements OnApplicationBootstrap {
 
   constructor(
     private readonly queue: JobQueue,
-    @Inject(DATABASE) db: Kysely<Database>,
+    tenant: TenantDatabase,
     @Inject(CLOCK) private readonly clock: Clock
   ) {
-    this.retention = new AccessRequestRetention(db)
+    this.retention = new AccessRequestRetention(tenant)
   }
 
   async onApplicationBootstrap(): Promise<void> {

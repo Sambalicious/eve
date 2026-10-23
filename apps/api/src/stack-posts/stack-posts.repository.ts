@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto"
 
-import { Inject, Injectable } from "@nestjs/common"
+import { Injectable } from "@nestjs/common"
 import { ALERT_FEED_LIMIT, STACK_POSTS_PAGE_SIZE } from "@eve/contracts"
-import { type Kysely, type Transaction, sql } from "kysely"
+import { sql } from "kysely"
 
-import { DATABASE } from "../db/database.module.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import type { AlertFeedFailureCode, Database } from "../db/schema.js"
+import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import type { CandidateStackPost, MatchCriteria } from "./stack-post-builder.js"
 
 export type VerificationRow = Readonly<{ verifiedOn: string; verificationBasis: string; updatedAt: Date }>
@@ -41,13 +41,13 @@ export type InsertFeedResult = Readonly<{ kind: "stored"; feed: FeedRow; storedP
 export const RETENTION_DAYS = 90
 export const RETENTION_MAX_POSTS = 2000
 
-type Db = Kysely<Database> | Transaction<Database>
-
 /**
  * F-QA-E5F-01 (architecture.r1.md "Revision r2"): the advisory lock that orders
  * a write's final `first_seen_at` against the daily summary's read of posts.
  * Writers hold it shared from their last statement to commit; the summary holds
  * it exclusively while it reads. Transaction-scoped, so it can never leak.
+ * One installation-wide key: it serialises summaries of different Candidates
+ * too, which is safe and cheap at this scale.
  */
 export const SUMMARY_WINDOW_LOCK_KEY = 72_005_100
 
@@ -59,54 +59,83 @@ export const SUMMARY_WINDOW_LOCK_KEY = 72_005_100
  */
 export const REGISTER_FEED_TIMEOUTS = transactionTimeouts(3_000, 10_000)
 
-/** Data access for the Stack posts module. The only writer of its four tables. */
+/**
+ * Data access for the Stack posts module. The only writer of its four tables.
+ *
+ * EPIC-0002 A1: `alert_feed`, `stack_post` and `stack_post_run` are Candidate
+ * data (migration 0016). Every statement runs in the scope's `CandidateTx` and
+ * names its `candidate_id`; RLS backs that up. `control_state` (the global
+ * pause) and (r5 K6) `alert_feed_verification` are shared.
+ */
 @Injectable()
 export class StackPostsRepository {
-  constructor(@Inject(DATABASE) private readonly db: Kysely<Database>) {}
+  constructor(private readonly tenant: TenantDatabase) {}
 
-  async verification(db: Db = this.db): Promise<VerificationRow | null> {
-    const row = await db
-      .selectFrom("alert_feed_verification")
-      .select([sql<string>`verified_on::text`.as("verified_on"), "verification_basis", "updated_at"])
-      .executeTakeFirst()
-    return row ? { verifiedOn: row.verified_on, verificationBasis: row.verification_basis, updatedAt: row.updated_at } : null
+  /** r5 K6: whether the scope's Candidate is the Operator (identity table, never the request). */
+  async isOperator(): Promise<boolean> {
+    const caller = await this.tenant.run((trx, candidateId) => trx.selectFrom("candidate").select("role").where("id", "=", candidateId).executeTakeFirst())
+    return caller?.role === "operator"
   }
 
-  /** Upsert of the singleton: the last successful save wins (AC 3.4). */
-  async saveVerification(verifiedOn: string, basis: string, at: Date): Promise<VerificationRow> {
-    await this.db
-      .insertInto("alert_feed_verification")
-      .values({ verified_on: verifiedOn, verification_basis: basis, updated_at: at })
-      .onConflict((oc) => oc.column("singleton").doUpdateSet({ verified_on: verifiedOn, verification_basis: basis, updated_at: at }))
-      .execute()
-    return (await this.verification())!
+  async verification(): Promise<VerificationRow | null> {
+    return this.tenant.run((trx) => verificationIn(trx))
   }
 
-  async feeds(db: Db = this.db): Promise<FeedRow[]> {
-    const rows = await db.selectFrom("alert_feed").selectAll().orderBy("created_at").orderBy("id").execute()
+  /**
+   * r5 K6: upsert of the installation's one verification row: the last
+   * successful save wins (AC 3.4). Only the Operator writes it; for any other
+   * Candidate this returns null and writes nothing (the route answers 404).
+   */
+  async saveVerification(verifiedOn: string, basis: string, at: Date): Promise<VerificationRow | null> {
+    return this.tenant.run(async (trx, candidateId) => {
+      const caller = await trx.selectFrom("candidate").select("role").where("id", "=", candidateId).executeTakeFirst()
+      if (caller?.role !== "operator") return null
+      await trx
+        .insertInto("alert_feed_verification")
+        .values({ verified_on: verifiedOn, verification_basis: basis, updated_at: at })
+        .onConflict((oc) => oc.column("singleton").doUpdateSet({ verified_on: verifiedOn, verification_basis: basis, updated_at: at }))
+        .execute()
+      return verificationIn(trx)
+    })
+  }
+
+  async feeds(): Promise<FeedRow[]> {
+    const rows = await this.tenant.run((trx, candidateId) =>
+      trx.selectFrom("alert_feed").selectAll().where("candidate_id", "=", candidateId).orderBy("created_at").orderBy("id").execute()
+    )
     return rows.map(toFeedRow)
   }
 
   async feedCount(): Promise<number> {
-    const { count } = await this.db.selectFrom("alert_feed").select((eb) => eb.fn.countAll<string>().as("count")).executeTakeFirstOrThrow()
+    const { count } = await this.tenant.run((trx, candidateId) =>
+      trx.selectFrom("alert_feed").select((eb) => eb.fn.countAll<string>().as("count")).where("candidate_id", "=", candidateId).executeTakeFirstOrThrow()
+    )
     return Number(count)
   }
 
   async feedUrlExists(url: string): Promise<boolean> {
-    return (await this.db.selectFrom("alert_feed").select("id").where("url", "=", url).executeTakeFirst()) !== undefined
+    const row = await this.tenant.run((trx, candidateId) =>
+      trx.selectFrom("alert_feed").select("id").where("candidate_id", "=", candidateId).where("url", "=", url).executeTakeFirst()
+    )
+    return row !== undefined
   }
 
   async feedExists(id: string): Promise<boolean> {
-    return (await this.db.selectFrom("alert_feed").select("id").where("id", "=", id).executeTakeFirst()) !== undefined
+    const row = await this.tenant.run((trx, candidateId) =>
+      trx.selectFrom("alert_feed").select("id").where("candidate_id", "=", candidateId).where("id", "=", id).executeTakeFirst()
+    )
+    return row !== undefined
   }
 
   async criteria(): Promise<MatchCriteria> {
-    const row = await this.db.selectFrom("job_criteria").select(["frameworks", "technologies"]).executeTakeFirst()
+    const row = await this.tenant.run((trx, candidateId) =>
+      trx.selectFrom("job_criteria").select(["frameworks", "technologies"]).where("candidate_id", "=", candidateId).executeTakeFirst()
+    )
     return { frameworks: row?.frameworks ?? [], technologies: row?.technologies ?? [] }
   }
 
   async globalPaused(): Promise<boolean> {
-    const row = await this.db.selectFrom("control_state").select("global_paused").executeTakeFirst()
+    const row = await this.tenant.run((trx) => trx.selectFrom("control_state").select("global_paused").executeTakeFirst())
     return row?.global_paused ?? false
   }
 
@@ -117,61 +146,72 @@ export class StackPostsRepository {
    * are written in one transaction.
    */
   async insertFeedWithPosts(url: string, label: string | null, posts: readonly CandidateStackPost[], at: Date): Promise<InsertFeedResult> {
-    return this.db.transaction().execute(async (trx) => {
+    return this.tenant.run(async (trx, candidateId) => {
       await applyTransactionTimeouts(trx, REGISTER_FEED_TIMEOUTS)
       const verified = await trx.selectFrom("alert_feed_verification").select("singleton").forUpdate().executeTakeFirst()
       if (!verified) return { kind: "refused", reason: "not_verified" } as const
-      const { count } = await trx.selectFrom("alert_feed").select((eb) => eb.fn.countAll<string>().as("count")).executeTakeFirstOrThrow()
+      const { count } = await trx.selectFrom("alert_feed").select((eb) => eb.fn.countAll<string>().as("count")).where("candidate_id", "=", candidateId).executeTakeFirstOrThrow()
       if (Number(count) >= ALERT_FEED_LIMIT) return { kind: "refused", reason: "limit_reached" } as const
-      if (await trx.selectFrom("alert_feed").select("id").where("url", "=", url).executeTakeFirst()) return { kind: "refused", reason: "duplicate" } as const
+      if (await trx.selectFrom("alert_feed").select("id").where("candidate_id", "=", candidateId).where("url", "=", url).executeTakeFirst()) return { kind: "refused", reason: "duplicate" } as const
       const row = await trx
         .insertInto("alert_feed")
-        .values({ id: randomUUID(), url, label, created_at: at, last_read_at: at, last_failure_reason: null, last_failed_at: null })
+        .values({ candidate_id: candidateId, id: randomUUID(), url, label, created_at: at, last_read_at: at, last_failure_reason: null, last_failed_at: null })
         .returningAll()
         .executeTakeFirstOrThrow()
-      const inserted = await insertPosts(trx, posts, row.id, at)
-      await settleFirstSeen(trx, inserted)
+      const inserted = await insertPosts(trx, candidateId, posts, row.id, at)
+      await settleFirstSeen(trx, candidateId, inserted)
       return { kind: "stored", feed: toFeedRow(row), storedPosts: inserted.length } as const
     })
   }
 
   /** Hard delete (architecture "Removed feeds"); posts keep `source_feed_id = null`. Idempotent. */
   async deleteFeed(id: string): Promise<void> {
-    await this.db.deleteFrom("alert_feed").where("id", "=", id).execute()
+    await this.tenant.run((trx, candidateId) => trx.deleteFrom("alert_feed").where("candidate_id", "=", candidateId).where("id", "=", id).execute())
   }
 
   /** A successful scheduled read. Discards everything when the feed was removed meanwhile (AC 4.8). */
   async recordRead(feedId: string, posts: readonly CandidateStackPost[], at: Date): Promise<number | null> {
-    return this.db.transaction().execute(async (trx) => {
-      const feed = await trx.selectFrom("alert_feed").select("id").where("id", "=", feedId).forShare().executeTakeFirst()
+    return this.tenant.run(async (trx, candidateId) => {
+      const feed = await trx.selectFrom("alert_feed").select("id").where("candidate_id", "=", candidateId).where("id", "=", feedId).forShare().executeTakeFirst()
       if (!feed) return null
-      const inserted = await insertPosts(trx, posts, feedId, at)
-      await trx.updateTable("alert_feed").set({ last_read_at: at, last_failure_reason: null, last_failed_at: null }).where("id", "=", feedId).execute()
-      await settleFirstSeen(trx, inserted)
+      const inserted = await insertPosts(trx, candidateId, posts, feedId, at)
+      await trx
+        .updateTable("alert_feed")
+        .set({ last_read_at: at, last_failure_reason: null, last_failed_at: null })
+        .where("candidate_id", "=", candidateId)
+        .where("id", "=", feedId)
+        .execute()
+      await settleFirstSeen(trx, candidateId, inserted)
       return inserted.length
     })
   }
 
   /** A failed scheduled read; `last_read_at` is kept. A no-op when the feed was removed. */
   async recordFailure(feedId: string, reason: AlertFeedFailureCode, at: Date): Promise<void> {
-    await this.db.updateTable("alert_feed").set({ last_failure_reason: reason, last_failed_at: at }).where("id", "=", feedId).execute()
+    await this.tenant.run((trx, candidateId) =>
+      trx.updateTable("alert_feed").set({ last_failure_reason: reason, last_failed_at: at }).where("candidate_id", "=", candidateId).where("id", "=", feedId).execute()
+    )
   }
 
-  /** AC 5.8: age first, then the count cap, by first-seen time. Also prunes run rows older than 90 days. */
+  /** AC 5.8, per Candidate: age first, then the count cap, by first-seen time. Also prunes run rows older than 90 days. */
   async applyRetention(now: Date): Promise<number> {
     const cutoff = new Date(now.getTime() - RETENTION_DAYS * 24 * 60 * 60 * 1000)
-    const aged = await this.db.deleteFrom("stack_post").where("first_seen_at", "<", cutoff).executeTakeFirst()
-    const capped = await sql`
-      delete from stack_post where id in (
-        select id from stack_post order by first_seen_at desc, id desc offset ${RETENTION_MAX_POSTS}
-      )`.execute(this.db)
-    await this.db.deleteFrom("stack_post_run").where("started_at", "<", cutoff).execute()
-    return Number(aged.numDeletedRows) + Number(capped.numAffectedRows ?? 0n)
+    return this.tenant.run(async (trx, candidateId) => {
+      const aged = await trx.deleteFrom("stack_post").where("candidate_id", "=", candidateId).where("first_seen_at", "<", cutoff).executeTakeFirst()
+      const capped = await sql`
+        delete from stack_post where candidate_id = ${candidateId} and id in (
+          select id from stack_post where candidate_id = ${candidateId} order by first_seen_at desc, id desc offset ${RETENTION_MAX_POSTS}
+        )`.execute(trx)
+      await trx.deleteFrom("stack_post_run").where("candidate_id", "=", candidateId).where("started_at", "<", cutoff).execute()
+      return Number(aged.numDeletedRows) + Number(capped.numAffectedRows ?? 0n)
+    })
   }
 
   async startRun(at: Date): Promise<string> {
     const id = randomUUID()
-    await this.db.insertInto("stack_post_run").values({ id, started_at: at, finished_at: null, outcome: "running" }).execute()
+    await this.tenant.run((trx, candidateId) =>
+      trx.insertInto("stack_post_run").values({ candidate_id: candidateId, id, started_at: at, finished_at: null, outcome: "running" }).execute()
+    )
     return id
   }
 
@@ -181,11 +221,14 @@ export class StackPostsRepository {
     outcome: "completed" | "skipped_global_pause" | "skipped_unverified",
     counts: Readonly<{ feedsRead: number; feedsFailed: number; postsStored: number; postsDeleted: number }> = { feedsRead: 0, feedsFailed: 0, postsStored: 0, postsDeleted: 0 }
   ): Promise<void> {
-    await this.db
-      .updateTable("stack_post_run")
-      .set({ finished_at: at, outcome, feeds_read: counts.feedsRead, feeds_failed: counts.feedsFailed, posts_stored: counts.postsStored, posts_deleted: counts.postsDeleted })
-      .where("id", "=", id)
-      .execute()
+    await this.tenant.run((trx, candidateId) =>
+      trx
+        .updateTable("stack_post_run")
+        .set({ finished_at: at, outcome, feeds_read: counts.feedsRead, feeds_failed: counts.feedsFailed, posts_stored: counts.postsStored, posts_deleted: counts.postsDeleted })
+        .where("candidate_id", "=", candidateId)
+        .where("id", "=", id)
+        .execute()
+    )
   }
 
   /**
@@ -193,7 +236,7 @@ export class StackPostsRepository {
    * desc, first seen desc, id desc; totals from the same snapshot.
    */
   async page(page: number): Promise<{ rows: StackPostRow[]; totalCount: number }> {
-    const { rows } = await sql<{
+    const { rows } = await this.tenant.run((trx, candidateId) => sql<{
       id: string
       canonical_url: string
       kind: "post" | "article"
@@ -207,17 +250,18 @@ export class StackPostsRepository {
       url: string | null
       total: string
     }>`
-      with counted as (select count(*) as total from stack_post)
+      with counted as (select count(*) as total from stack_post where candidate_id = ${candidateId})
       select p.id, p.canonical_url, p.kind, p.title, p.snippet, p.published_at, p.matched_technologies,
              p.first_seen_at, p.source_feed_id, f.label, f.url, counted.total
       from counted
       left join lateral (
         select * from stack_post
+        where candidate_id = ${candidateId}
         order by coalesce(published_at, first_seen_at) desc, first_seen_at desc, id desc
         offset ${(page - 1) * STACK_POSTS_PAGE_SIZE} limit ${STACK_POSTS_PAGE_SIZE}
       ) p on true
-      left join alert_feed f on f.id = p.source_feed_id
-      order by coalesce(p.published_at, p.first_seen_at) desc, p.first_seen_at desc, p.id desc`.execute(this.db)
+      left join alert_feed f on f.candidate_id = ${candidateId} and f.id = p.source_feed_id
+      order by coalesce(p.published_at, p.first_seen_at) desc, p.first_seen_at desc, p.id desc`.execute(trx))
     const totalCount = Number(rows[0]?.total ?? 0)
     return {
       totalCount,
@@ -240,6 +284,15 @@ export class StackPostsRepository {
   }
 }
 
+/** The shared verification (r5 K6): the same row for every Candidate. */
+async function verificationIn(trx: CandidateTx): Promise<VerificationRow | null> {
+  const row = await trx
+    .selectFrom("alert_feed_verification")
+    .select([sql<string>`verified_on::text`.as("verified_on"), "verification_basis", "updated_at"])
+    .executeTakeFirst()
+  return row ? { verifiedOn: row.verified_on, verificationBasis: row.verification_basis, updatedAt: row.updated_at } : null
+}
+
 function toFeedRow(row: Database["alert_feed"]): FeedRow {
   return {
     id: row.id,
@@ -253,15 +306,16 @@ function toFeedRow(row: Database["alert_feed"]): FeedRow {
 }
 
 /**
- * `on conflict (canonical_url) do nothing` keeps the first source and the original matches (AC 5.3, 5.6).
+ * `on conflict (candidate_id, canonical_url) do nothing` keeps the first source and the original matches (AC 5.3, 5.6).
  * Returns the ids of the rows this call inserted.
  */
-async function insertPosts(trx: Transaction<Database>, posts: readonly CandidateStackPost[], feedId: string, at: Date): Promise<string[]> {
+async function insertPosts(trx: CandidateTx, candidateId: string, posts: readonly CandidateStackPost[], feedId: string, at: Date): Promise<string[]> {
   if (posts.length === 0) return []
   const rows = await trx
     .insertInto("stack_post")
     .values(
       posts.map((post) => ({
+        candidate_id: candidateId,
         id: randomUUID(),
         canonical_url: post.canonicalUrl,
         kind: post.kind,
@@ -273,7 +327,7 @@ async function insertPosts(trx: Transaction<Database>, posts: readonly Candidate
         first_seen_at: at,
       }))
     )
-    .onConflict((oc) => oc.column("canonical_url").doNothing())
+    .onConflict((oc) => oc.columns(["candidate_id", "canonical_url"]).doNothing())
     .returning("id")
     .execute()
   return rows.map((row) => row.id)
@@ -289,21 +343,22 @@ async function insertPosts(trx: Transaction<Database>, posts: readonly Candidate
  *    posts now, and makes any summary that starts reading later wait for this
  *    commit. It is its own statement so that step 2's snapshot is taken after
  *    the lock is held.
- * 2. Raise `first_seen_at` to just past the latest `daily_summary` claim. A
- *    summary that claimed before this point either already read (it could not
- *    see the row, and the post moves to the next window) or reads after this
- *    commit (it sees the row, outside its window, and the next one lists it).
- *    A summary that claims after this point waits for the commit and lists it.
+ * 2. Raise `first_seen_at` to just past the Candidate's latest `daily_summary`
+ *    claim. A summary that claimed before this point either already read (it
+ *    could not see the row, and the post moves to the next window) or reads
+ *    after this commit (it sees the row, outside its window, and the next one
+ *    lists it). A summary that claims after this point waits for the commit
+ *    and lists it.
  *
  * 1 ms, not 1 µs: claim times are read back into a millisecond `Date`.
  */
-async function settleFirstSeen(trx: Transaction<Database>, ids: readonly string[]): Promise<void> {
+async function settleFirstSeen(trx: CandidateTx, candidateId: string, ids: readonly string[]): Promise<void> {
   if (ids.length === 0) return
   await sql`select pg_advisory_xact_lock_shared(${SUMMARY_WINDOW_LOCK_KEY})`.execute(trx)
   await sql`update stack_post
     set first_seen_at = greatest(
       first_seen_at,
-      (select max(claimed_at) from notification_outbox where kind = 'daily_summary') + interval '1 millisecond'
+      (select max(claimed_at) from notification_outbox where candidate_id = ${candidateId} and kind = 'daily_summary') + interval '1 millisecond'
     )
-    where id = any(${[...ids]}::uuid[])`.execute(trx)
+    where candidate_id = ${candidateId} and id = any(${[...ids]}::uuid[])`.execute(trx)
 }

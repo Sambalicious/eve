@@ -14,6 +14,7 @@ import { DatabaseModule } from "../src/db/database.module.js"
 import { CLOCK, ClockModule } from "../src/shared/clock.js"
 import { SpendLedger } from "../src/spend/spend-ledger.js"
 import { DEFAULT_SPEND_CONFIG, type SpendConfig } from "../src/spend/spend-math.js"
+import { asOperator } from "./support/operator-scope.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { TestClock } from "./support/test-clock.js"
 
@@ -78,7 +79,7 @@ beforeAll(async () => {
     .compile()
   context = await moduleRef.init()
   ledger = context.get(SpendLedger)
-  gateway = context.get(ModelGateway)
+  gateway = asOperator(context, context.get(ModelGateway))
 })
 
 afterAll(async () => {

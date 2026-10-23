@@ -70,6 +70,24 @@ describe("parseWorkerConfig notifications (slice 6, AC 7.5, 7.6)", () => {
   })
 })
 
+describe("parseWorkerConfig retired CANDIDATE_GOOGLE_SUB (migration-and-operator-bootstrap.feature:891, worker row)", () => {
+  it("refuses to start while CANDIDATE_GOOGLE_SUB is still set, naming the key and never the value", () => {
+    let message = ""
+    try {
+      parseWorkerConfig({ ...BASE, CANDIDATE_GOOGLE_SUB: "google-sub-ada-0001" })
+    } catch (error) {
+      message = (error as Error).message
+    }
+    expect(message).toContain("CANDIDATE_GOOGLE_SUB must be removed after the multi-candidate migration")
+    expect(message).toContain("CANDIDATE_GOOGLE_SUB")
+    expect(message).not.toContain("google-sub-ada-0001")
+  })
+
+  it.each(["", "  "])("treats CANDIDATE_GOOGLE_SUB=%j (compose `${X:-}`) as unset", (value) => {
+    expect(() => parseWorkerConfig({ ...BASE, CANDIDATE_GOOGLE_SUB: value })).not.toThrow()
+  })
+})
+
 describe("parseWorkerConfig RETENTION_JOB_DISABLED (automatic-expiry.feature E3.8, D-E8)", () => {
   it("RETENTION_JOB_DISABLED=1 is the only value that turns automatic expiry off", () => {
     expect(parseWorkerConfig({ ...BASE, RETENTION_JOB_DISABLED: "1" }).retentionJobDisabled).toBe(true)

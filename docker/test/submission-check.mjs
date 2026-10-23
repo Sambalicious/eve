@@ -15,7 +15,8 @@ import { NestFactory } from "@nestjs/core"
 
 import { anthropicConfig } from "/app/dist/config/env.js"
 import { ConfigModule } from "/app/dist/config/config.module.js"
-import { DatabaseModule, DATABASE } from "/app/dist/db/database.module.js"
+import { DatabaseModule } from "/app/dist/db/database.module.js"
+import { TenantDatabase } from "/app/dist/db/tenant-database.js"
 import { ClockModule } from "/app/dist/shared/clock.js"
 import { SubmissionWorkerModule } from "/app/dist/submission/submission.module.js"
 import { SubmissionService } from "/app/dist/submission/submission.service.js"
@@ -63,7 +64,13 @@ const app = await NestFactory.createApplicationContext(
   },
   { logger: ["error", "warn"] }
 )
-const db = app.get(DATABASE)
+// EPIC-0002 A1: every Candidate table forces RLS (migration 0017). Fixtures and
+// reads run in an Operator-scoped transaction (TenantDatabase.forCandidate) and
+// name candidate_id; the service runs in the Operator's scope, as the worker's
+// Operator-only submission job does.
+const tenant = app.get(TenantDatabase)
+const OPERATOR_ID = await tenant.operatorId()
+const asOperator = (work) => tenant.forCandidate(OPERATOR_ID, work)
 const service = app.get(SubmissionService)
 const results = []
 const check = (name, ok, detail = {}) => {
@@ -71,12 +78,14 @@ const check = (name, ok, detail = {}) => {
   process.stdout.write(JSON.stringify({ check: name, ok, ...detail }) + "\n")
 }
 
-await db.updateTable("candidate_contact").set({ full_name: "Ada Okafor", lines: JSON.stringify(["Lagos, Nigeria", "ada.fixture@example.test", "+234 800 000 0000"]) }).execute()
-await db.updateTable("activation_state").set({ gate_passed_at: new Date(), automatic_enabled: true, existing_applications_completed_at: new Date() }).execute()
+await asOperator(async (db) => {
+  await db.updateTable("candidate_contact").set({ full_name: "Ada Okafor", lines: JSON.stringify(["Lagos, Nigeria", "ada.fixture@example.test", "+234 800 000 0000"]) }).where("candidate_id", "=", OPERATOR_ID).execute()
+  await db.updateTable("activation_state").set({ gate_passed_at: new Date(), automatic_enabled: true, existing_applications_completed_at: new Date() }).where("candidate_id", "=", OPERATOR_ID).execute()
+})
 // Lever and Ashby publish no schema. Late 705dede review: these saved work answers never fill their page-read questions;
 // Lever/Ashby pages carry a sponsorship question only in the sponsor-answered and work-auth variants.
 const approve = (question, value) =>
-  db.insertInto("approved_answer").values({ id: randomUUID(), answer_group: "custom", topic: null, skill: null, question, answer_key: `custom:${question.toLowerCase()}`, value, created_at: new Date(), updated_at: new Date() }).onConflict((oc) => oc.column("answer_key").doNothing()).execute()
+  asOperator((db) => db.insertInto("approved_answer").values({ candidate_id: OPERATOR_ID, id: randomUUID(), answer_group: "custom", topic: null, skill: null, question, answer_key: `custom:${question.toLowerCase()}`, value, created_at: new Date(), updated_at: new Date() }).onConflict((oc) => oc.columns(["candidate_id", "answer_key"]).doNothing()).execute())
 await approve(SPONSOR_Q, "Yes")
 await approve("Will you now or in the future require visa sponsorship?", "Yes")
 
@@ -84,24 +93,31 @@ async function queuedApplication(system, host, company, variant) {
   const postingId = randomUUID()
   const id = randomUUID()
   const url = `http://${host}/${company}/jobs/${variant}`
-  await db
-    .insertInto("job_posting")
-    .values({ id: postingId, application_url: url, requisition_id: `R-${variant}`, apply_url: url, application_system: system, apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Frontend Engineer", company, posting_text: "Remote, open to Nigeria.", status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: new Date(), evaluated_at: new Date() })
-    .execute()
-  await db
-    .insertInto("application")
-    .values({ id, job_posting_id: postingId, application_url: url, requisition_id: `R-${variant}`, company, role_title: "Senior Frontend Engineer", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date(), updated_at: new Date(), submission_state: "queued", submission_kind: "automatic" })
-    .execute()
-  for (const kind of ["resume", "cover_letter"]) {
-    const name = `${kind}-${id}.pdf`
-    await writeFile(`${DOCUMENTS}/${name}`, "%PDF-1.4 fixture", { mode: 0o644 })
-    await db.insertInto("tailored_document").values({ id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: "{}", pdf_storage_name: name, docx_storage_name: `${kind}-${id}.docx`, pdf_sha256: "x", docx_sha256: "x", created_at: new Date() }).execute()
-  }
+  await asOperator(async (db) => {
+    await db
+      .insertInto("job_posting")
+      .values({ id: postingId, application_url: url, requisition_id: `R-${variant}`, apply_url: url, application_system: system, apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Frontend Engineer", company, posting_text: "Remote, open to Nigeria.", role_family: "senior_frontend", discovered_at: new Date() })
+      .execute()
+    // EPIC-0002 A1 item 6: the owner's own state for the shared posting.
+    await db
+      .insertInto("candidate_posting")
+      .values({ candidate_id: OPERATOR_ID, job_posting_id: postingId, origin: "employer_board", status: "ranked", discovered_at: new Date(), evaluated_at: new Date() })
+      .execute()
+    await db
+      .insertInto("application")
+      .values({ candidate_id: OPERATOR_ID, id, job_posting_id: postingId, application_url: url, requisition_id: `R-${variant}`, company, role_title: "Senior Frontend Engineer", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date(), updated_at: new Date(), submission_state: "queued", submission_kind: "automatic" })
+      .execute()
+    for (const kind of ["resume", "cover_letter"]) {
+      const name = `${kind}-${id}.pdf`
+      await writeFile(`${DOCUMENTS}/${name}`, "%PDF-1.4 fixture", { mode: 0o644 })
+      await db.insertInto("tailored_document").values({ candidate_id: OPERATOR_ID, id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: "{}", pdf_storage_name: name, docx_storage_name: `${kind}-${id}.docx`, pdf_sha256: "x", docx_sha256: "x", created_at: new Date() }).execute()
+    }
+  })
   return id
 }
 
-const row = (id) => db.selectFrom("application").selectAll().where("id", "=", id).executeTakeFirstOrThrow()
-const events = (id) => db.selectFrom("submission_event").select(["kind", "detail"]).where("application_id", "=", id).execute()
+const row = (id) => asOperator((db) => db.selectFrom("application").selectAll().where("candidate_id", "=", OPERATOR_ID).where("id", "=", id).executeTakeFirstOrThrow())
+const events = (id) => asOperator((db) => db.selectFrom("submission_event").select(["kind", "detail"]).where("candidate_id", "=", OPERATOR_ID).where("application_id", "=", id).execute())
 
 const scenarios = [
   { name: "greenhouse_confirmed", system: "greenhouse", host: "boards.greenhouse.fixture.test", company: "acme", variant: "confirmed", expect: { result: "confirmed", state: "confirmed", evidence_kind: "confirmation_page", cover_letter_status: "no_field" } },
@@ -146,12 +162,12 @@ const scenarios = [
 
 for (const scenario of scenarios) {
   // Test database only: earlier Confirmed attempts move to a past WAT day so the daily cap of 5 never refuses a scenario.
-  await db.updateTable("application").set({ submitted_wat_day: "2000-01-01" }).where("submission_kind", "=", "automatic").where("submission_state", "=", "confirmed").execute()
+  await asOperator((db) => db.updateTable("application").set({ submitted_local_day: "2000-01-01" }).where("candidate_id", "=", OPERATOR_ID).where("submission_kind", "=", "automatic").where("submission_state", "=", "confirmed").execute())
   await scenario.before?.()
   const id = await queuedApplication(scenario.system, scenario.host, scenario.company, scenario.variant)
   let outcome
   try {
-    outcome = await service.submit(id, "automatic")
+    outcome = await tenant.asOperator(() => service.submit(id, "automatic"))
   } catch (error) {
     outcome = { result: "error", error: error instanceof Error ? `${error.name}: ${error.message}` : String(error) }
   }

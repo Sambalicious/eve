@@ -7,6 +7,7 @@ import type { Database } from "../db/schema.js"
 export type StoredSession = Readonly<{
   csrfToken: string
   googleSub: string
+  candidateId: string
 }>
 
 @Injectable()
@@ -16,6 +17,7 @@ export class SessionRepository {
   async insert(session: {
     idHash: string
     csrfToken: string
+    candidateId: string
     googleSub: string
     lastActiveAt: Date
   }): Promise<void> {
@@ -24,6 +26,7 @@ export class SessionRepository {
       .values({
         id_hash: session.idHash,
         csrf_token: session.csrfToken,
+        candidate_id: session.candidateId,
         google_sub: session.googleSub,
         last_active_at: session.lastActiveAt,
       })
@@ -40,9 +43,9 @@ export class SessionRepository {
       .set({ last_active_at: now })
       .where("id_hash", "=", idHash)
       .where("last_active_at", ">", cutoff)
-      .returning(["csrf_token", "google_sub"])
+      .returning(["csrf_token", "google_sub", "candidate_id"])
       .executeTakeFirst()
-    return row && { csrfToken: row.csrf_token, googleSub: row.google_sub }
+    return row && { csrfToken: row.csrf_token, googleSub: row.google_sub, candidateId: row.candidate_id }
   }
 
   /** Returns true when a row was deleted. */

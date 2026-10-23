@@ -17,6 +17,8 @@ import { NotificationSender } from "../src/notification/notification-sender.js"
 import { NotificationWorkerModule } from "../src/notification/notification.module.js"
 import { CLOCK } from "../src/shared/clock.js"
 import { StackPostsSummaryReader } from "../src/stack-posts/stack-posts-summary.js"
+import { TenantDatabase } from "../src/db/tenant-database.js"
+import { asOperatorWith } from "./support/operator-scope.js"
 import { SUMMARY_WINDOW_LOCK_KEY } from "../src/stack-posts/stack-posts.repository.js"
 import { FakeSmtp, plainText as plainTextLatin1 } from "./support/fake-smtp.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
@@ -50,7 +52,7 @@ const decodedRaw = (raw: string) =>
 beforeAll(async () => {
   database = await startMigratedDatabase()
   runtime = createDatabase(database.url)
-  reader = new StackPostsSummaryReader(runtime)
+  reader = asOperatorWith(new TenantDatabase(runtime), new StackPostsSummaryReader(new TenantDatabase(runtime)))
   smtp = new FakeSmtp(SENDER, APP_PASSWORD)
   await smtp.start()
   config = mailerConfig({ user: SENDER, to: SENDER, dashboardOrigin: PUBLIC_ORIGIN, transport: { host: "127.0.0.1", port: smtp.port, secure: false, ignoreTLS: true }, appPassword: APP_PASSWORD })
@@ -92,6 +94,7 @@ async function post(title: string, firstSeen: string, options: { published?: str
   await database.db
     .insertInto("stack_post")
     .values({
+      candidate_id: database.operatorId,
       id: randomUUID(),
       canonical_url: `https://www.linkedin.com/posts/${title.toLowerCase().replace(/\W+/g, "-")}-${randomUUID().slice(0, 6)}`,
       kind: "post",
@@ -111,7 +114,7 @@ async function summaryRow(at: string, status: "sent" | "failed" | "skipped" | "s
   const day = new Date(new Date(at).getTime() + 3_600_000).toISOString().slice(0, 10)
   await database.db
     .insertInto("notification_outbox")
-    .values({ id, application_id: null, kind: "daily_summary", wat_day: day, created_at: new Date(at), sent_at: status === "sent" ? new Date(at) : null })
+    .values({ candidate_id: database.operatorId, id, application_id: null, kind: "daily_summary", local_day: day, created_at: new Date(at), sent_at: status === "sent" ? new Date(at) : null })
     .execute()
   await sql`update notification_outbox set status = ${status}, claimed_at = ${new Date(at)} where id = ${id}`.execute(database.db)
   return id
@@ -199,13 +202,13 @@ describe("the rendered email (daily-summary.feature)", () => {
     const feedId = randomUUID()
     await database.db
       .insertInto("alert_feed")
-      .values({ id: feedId, url: FEED_URL, label: "React posts", created_at: clock.now(), last_read_at: null, last_failure_reason: "redirected", last_failed_at: clock.now() })
+      .values({ candidate_id: database.operatorId, id: feedId, url: FEED_URL, label: "React posts", created_at: clock.now(), last_read_at: null, last_failure_reason: "redirected", last_failed_at: clock.now() })
       .execute()
     await post("Hooks in practice", "2026-10-21T10:00:00Z", { published: "2026-10-21T09:00:00Z", feedId })
     await post("From a removed feed", "2026-10-21T11:00:00Z")
-    await database.db.insertInto("notification_outbox").values({ id: randomUUID(), application_id: null, kind: "daily_summary", wat_day: "2026-10-21", created_at: clock.now(), sent_at: null }).execute()
+    await database.db.insertInto("notification_outbox").values({ candidate_id: database.operatorId, id: randomUUID(), application_id: null, kind: "daily_summary", local_day: "2026-10-21", created_at: clock.now(), sent_at: null }).execute()
 
-    expect(await sender.get(NotificationSender).sendDue()).toMatchObject({ sent: 1 })
+    expect(await sender.get(TenantDatabase).asOperator(() => sender.get(NotificationSender).sendDue())).toMatchObject({ sent: 1 })
     expect(smtp.received).toHaveLength(1)
     const raw = smtp.received[0]!.raw
     const text = plainText(raw)
@@ -232,8 +235,8 @@ describe("the rendered email (daily-summary.feature)", () => {
     // The next summary counts from this one's claim time: the same posts are not new again.
     clock.set("2026-10-22T20:00:00.000Z")
     smtp.reset()
-    await database.db.insertInto("notification_outbox").values({ id: randomUUID(), application_id: null, kind: "daily_summary", wat_day: "2026-10-22", created_at: clock.now(), sent_at: null }).execute()
-    await sender.get(NotificationSender).sendDue()
+    await database.db.insertInto("notification_outbox").values({ candidate_id: database.operatorId, id: randomUUID(), application_id: null, kind: "daily_summary", local_day: "2026-10-22", created_at: clock.now(), sent_at: null }).execute()
+    await sender.get(TenantDatabase).asOperator(() => sender.get(NotificationSender).sendDue())
     expect(plainText(smtp.received[0]!.raw)).toContain("No new Stack posts.")
   })
 })
@@ -250,14 +253,16 @@ describe("daily-summary.feature @sad @ac-8.2 (a summary read that times out on t
     }
   }
 
+  const sendAsOperator = () => sender.get(TenantDatabase).asOperator(() => sender.get(NotificationSender).sendDue())
+
   it("is recorded as attempt 1 with last error unknown, retried 1 minute later, no email, boundary unchanged; the retry lists the post once", async () => {
     await summaryRow("2026-10-20T20:00:00Z", "sent")
     await post("Waiting post", "2026-10-21T19:00:00Z")
     const id = randomUUID()
-    await database.db.insertInto("notification_outbox").values({ id, application_id: null, kind: "daily_summary", wat_day: "2026-10-21", created_at: clock.now(), sent_at: null }).execute()
+    await database.db.insertInto("notification_outbox").values({ candidate_id: database.operatorId, id, application_id: null, kind: "daily_summary", local_day: "2026-10-21", created_at: clock.now(), sent_at: null }).execute()
 
     const started = Date.now()
-    const result = await withWindowLockHeld(() => sender.get(NotificationSender).sendDue())
+    const result = await withWindowLockHeld(() => sendAsOperator())
     const ms = Date.now() - started
     expect(result).toMatchObject({ sent: 0, retrying: 1, failed: 0 })
     // The 5 s lock bound fires, not the worker pool's 60 s statement bound (which took about 62 s before r4).
@@ -270,13 +275,13 @@ describe("daily-summary.feature @sad @ac-8.2 (a summary read that times out on t
 
     // The failed claim moved no boundary: the retry still lists the post first seen before it.
     clock.set("2026-10-21T20:01:00.000Z")
-    expect(await sender.get(NotificationSender).sendDue()).toMatchObject({ sent: 1 })
+    expect(await sendAsOperator()).toMatchObject({ sent: 1 })
     expect(plainText(smtp.received[0]!.raw)).toContain("Waiting post")
 
     clock.set("2026-10-22T20:00:00.000Z")
     smtp.reset()
-    await database.db.insertInto("notification_outbox").values({ id: randomUUID(), application_id: null, kind: "daily_summary", wat_day: "2026-10-22", created_at: clock.now(), sent_at: null }).execute()
-    expect(await sender.get(NotificationSender).sendDue()).toMatchObject({ sent: 1 })
+    await database.db.insertInto("notification_outbox").values({ candidate_id: database.operatorId, id: randomUUID(), application_id: null, kind: "daily_summary", local_day: "2026-10-22", created_at: clock.now(), sent_at: null }).execute()
+    expect(await sendAsOperator()).toMatchObject({ sent: 1 })
     expect(plainText(smtp.received[0]!.raw)).not.toContain("Waiting post")
   })
 })
@@ -314,8 +319,11 @@ describe("migration chain (D-E5-9)", () => {
   })
 
   it("the runtime role can read and write the four tables but not alter them", async () => {
-    await runtime.insertInto("stack_post_run").values({ id: randomUUID(), started_at: new Date(), finished_at: null, outcome: "running" }).execute()
+    // EPIC-0002 A1: the tables are Candidate data under forced RLS, so the write runs in the Operator's scope.
+    await new TenantDatabase(runtime).forCandidate(database.operatorId, async (tx) => {
+      await tx.insertInto("stack_post_run").values({ candidate_id: database.operatorId, id: randomUUID(), started_at: new Date(), finished_at: null, outcome: "running" }).execute()
+      await tx.deleteFrom("stack_post_run").where("candidate_id", "=", database.operatorId).execute()
+    })
     await expect(sql`alter table stack_post add column x int`.execute(runtime)).rejects.toThrow()
-    await runtime.deleteFrom("stack_post_run").execute()
   })
 })

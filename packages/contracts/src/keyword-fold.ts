@@ -13,6 +13,9 @@
  * list compares the stored fold with a keyword folded at request time, so a
  * changed fold without that migration makes old titles stop matching. Migration
  * 0011 carries its own frozen copy and is not affected by changes here.
+ * The same change must also re-fold every saved title keyword (CR8-03; EPIC-0002
+ * D15 compares a saved keyword folded with this function), and it changes the
+ * EPIC-0002 A0 owner snapshot, which records `foldForKeywords(title)`.
  */
 export function foldForKeywords(text: string): string {
   return text

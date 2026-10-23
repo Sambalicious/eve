@@ -14,6 +14,7 @@ import { WorkerHeartbeat } from "../src/worker/worker-heartbeat.js"
 import { WorkerModule } from "../src/worker/worker.module.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { TestClock } from "./support/test-clock.js"
+import { insertPostingFor } from "./support/candidate-posting.js"
 
 let database: TestDatabase
 let worker: INestApplicationContext
@@ -82,10 +83,7 @@ describe("worker submission job (slice 5, ADR 0005)", () => {
 describe("slice 7: the spend tick (cost-ceiling.feature @r2, @r4)", () => {
   const waitingPosting = async () => {
     const id = randomUUID()
-    await database.db
-      .insertInto("job_posting")
-      .values({ id, application_url: `https://jobs.lever.co/globex/${id}`, requisition_id: id, apply_url: `https://jobs.lever.co/globex/${id}`, application_system: "lever", apply_mode: "automatic", origin: "pasted_link", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Engineer", company: "Globex", status: "waiting_to_be_checked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: null, discovered_at: new Date(), evaluated_at: null })
-      .execute()
+    await insertPostingFor(database.db, database.operatorId, { id, application_url: `https://jobs.lever.co/globex/${id}`, requisition_id: id, apply_url: `https://jobs.lever.co/globex/${id}`, application_system: "lever", apply_mode: "automatic", origin: "pasted_link", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Engineer", company: "Globex", status: "waiting_to_be_checked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: null, discovered_at: new Date(), evaluated_at: null })
     return id
   }
   const queuedEvaluations = async (id: string) => {

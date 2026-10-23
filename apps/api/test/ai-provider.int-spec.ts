@@ -8,6 +8,7 @@ import { anthropicConfig } from "../src/config/env.js"
 import { Browser } from "./support/browser.js"
 import { FakeAnthropic, OutboundRecorder } from "./support/fake-anthropic.js"
 import { FakeGoogle } from "./support/fake-google.js"
+import { asOperator } from "./support/operator-scope.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { CANDIDATE_EMAIL, TEST_ANTHROPIC_KEY, TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
@@ -132,7 +133,7 @@ describe("POST /v1/ai-provider/approval", () => {
 describe("ModelGateway (ADR 0006)", () => {
   it("makes zero outbound requests and no metering row when Anthropic is not approved", async () => {
     anthropic.replyWithObject({ facts: ["x"] })
-    const result = await draftThroughGateway(app.get(ModelGateway))
+    const result = await draftThroughGateway(asOperator(app, app.get(ModelGateway)))
     expect(result).toEqual({ ok: false, failure: "not_approved" })
     expect(anthropic.requests).toHaveLength(0)
     expect(outbound.urls).toEqual([])
@@ -142,7 +143,7 @@ describe("ModelGateway (ADR 0006)", () => {
   it("after approval sends exactly one request to Anthropic with the env key and records its usage", async () => {
     await candidate.post("/v1/ai-provider/approval").send({ termsCheckedOn: "2026-10-16" }).expect(200)
     anthropic.replyWithObject({ facts: ["Led a team of 4 frontend engineers."] }, { input: 1234, output: 56 })
-    const result = await draftThroughGateway(app.get(ModelGateway))
+    const result = await draftThroughGateway(asOperator(app, app.get(ModelGateway)))
     expect(result).toEqual({ ok: true, object: { facts: ["Led a team of 4 frontend engineers."] } })
     expect(outbound.urls).toEqual(["POST https://api.anthropic.com/v1/messages"])
     expect(anthropic.requests[0]?.apiKey).toBe(TEST_ANTHROPIC_KEY)
@@ -161,7 +162,7 @@ describe("ModelGateway (ADR 0006)", () => {
   it("rejects output that fails the schema, still meters it, and does not retry", async () => {
     await candidate.post("/v1/ai-provider/approval").send({ termsCheckedOn: "2026-10-16" }).expect(200)
     anthropic.replyWithObject({ facts: "not an array" }, { input: 900, output: 20 })
-    const result = await draftThroughGateway(app.get(ModelGateway))
+    const result = await draftThroughGateway(asOperator(app, app.get(ModelGateway)))
     expect(result).toEqual({ ok: false, failure: "invalid_output" })
     expect(anthropic.requests).toHaveLength(1)
     const [call] = await database.db.selectFrom("ai_call").selectAll().execute()
@@ -172,7 +173,7 @@ describe("ModelGateway (ADR 0006)", () => {
     await candidate.post("/v1/ai-provider/approval").send({ termsCheckedOn: "2026-10-16" }).expect(200)
     anthropic.replyWithStatus(529)
     anthropic.replyWithStatus(529)
-    const result = await draftThroughGateway(app.get(ModelGateway))
+    const result = await draftThroughGateway(asOperator(app, app.get(ModelGateway)))
     expect(result).toEqual({ ok: false, failure: "provider_error" })
     expect(anthropic.requests).toHaveLength(1)
     const [call] = await database.db.selectFrom("ai_call").selectAll().execute()
@@ -182,7 +183,7 @@ describe("ModelGateway (ADR 0006)", () => {
   it("records a timeout when Anthropic does not answer in time", async () => {
     await candidate.post("/v1/ai-provider/approval").send({ termsCheckedOn: "2026-10-16" }).expect(200)
     anthropic.replyByHanging()
-    const result = await app.get(ModelGateway).generateObject({
+    const result = await asOperator(app, app.get(ModelGateway)).generateObject({
       purpose: "probe",
       system: "s",
       prompt: "p",
@@ -205,7 +206,7 @@ describe("ModelGateway (ADR 0006)", () => {
     })
     try {
       await candidate.post("/v1/ai-provider/approval").send({ termsCheckedOn: "2026-10-16" }).expect(200)
-      const result = await draftThroughGateway(keyless.get(ModelGateway))
+      const result = await draftThroughGateway(asOperator(keyless, keyless.get(ModelGateway)))
       expect(result).toEqual({ ok: false, failure: "not_configured" })
       expect(outbound.urls).toEqual([])
     } finally {

@@ -8,12 +8,13 @@ import type { MailerConfig } from "./mailer-config.js"
 import { MAILER_CONFIG, NotificationSender } from "./notification-sender.js"
 import { NotificationStatusService } from "./notification-status.service.js"
 import { NotificationController } from "./notification.controller.js"
+import { AccessRequestOutboxRepository } from "./access-request-outbox.repository.js"
 import { NotificationRepository } from "./notification.repository.js"
 
 /** The api's view: the read-only status for `C-NOTIFY-1`. The api never holds Gmail settings. */
 @Module({
   controllers: [NotificationController],
-  providers: [NotificationRepository, NotificationStatusService],
+  providers: [NotificationRepository, AccessRequestOutboxRepository, NotificationStatusService],
 })
 export class NotificationModule {}
 
@@ -28,8 +29,8 @@ export class NotificationWorkerModule {
     return {
       module: NotificationWorkerModule,
       imports: [SpendModule, StackPostsWorkerModule],
-      providers: [NotificationRepository, NotificationSender, { provide: MAILER_CONFIG, useValue: config }, { provide: MAILER, useValue: mailer }],
-      exports: [NotificationSender, NotificationRepository],
+      providers: [NotificationRepository, AccessRequestOutboxRepository, NotificationSender, { provide: MAILER_CONFIG, useValue: config }, { provide: MAILER, useValue: mailer }],
+      exports: [NotificationSender, NotificationRepository, AccessRequestOutboxRepository],
     }
   }
 }

@@ -22,10 +22,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { SubmissionRepository } from "../src/submission/submission.repository.js"
 import { Browser } from "./support/browser.js"
 import { FakeGoogle } from "./support/fake-google.js"
+import { asOperator } from "./support/operator-scope.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { insertPostingFor } from "./support/candidate-posting.js"
 
 /**
  * Manual Outcomes (outcome-tracking.feature @r5, dashboard.feature) and deleting
@@ -46,14 +48,11 @@ async function application(seed: Seed = {}): Promise<{ id: string; files: string
   const postingId = randomUUID()
   const requisition = seed.requisition ?? `R-${postingId.slice(0, 6)}`
   const url = seed.url ?? `https://boards.greenhouse.io/acme/jobs/${requisition}`
-  await database.db
-    .insertInto("job_posting")
-    .values({ id: postingId, application_url: url, requisition_id: requisition, apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Frontend Engineer", company: seed.company ?? "Acme Payments", status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: new Date("2026-10-01"), evaluated_at: new Date("2026-10-01") })
-    .execute()
+  await insertPostingFor(database.db, database.operatorId, { id: postingId, application_url: url, requisition_id: requisition, apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Frontend Engineer", company: seed.company ?? "Acme Payments", status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: new Date("2026-10-01"), evaluated_at: new Date("2026-10-01") })
   const id = randomUUID()
   await database.db
     .insertInto("application")
-    .values({ id, job_posting_id: postingId, application_url: url, requisition_id: requisition, company: seed.company ?? "Acme Payments", role_title: "Senior Frontend Engineer", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date("2026-10-01T10:00:00Z"), updated_at: new Date("2026-10-01T10:00:00Z") })
+    .values({ candidate_id: database.operatorId, id, job_posting_id: postingId, application_url: url, requisition_id: requisition, company: seed.company ?? "Acme Payments", role_title: "Senior Frontend Engineer", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date("2026-10-01T10:00:00Z"), updated_at: new Date("2026-10-01T10:00:00Z") })
     .execute()
   if (seed.submissionState !== undefined && seed.submissionState !== null) {
     await database.db
@@ -72,11 +71,11 @@ async function application(seed: Seed = {}): Promise<{ id: string; files: string
     files.push(pdf, docx)
     await database.db
       .insertInto("tailored_document")
-      .values({ id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: "{}", pdf_storage_name: pdf, docx_storage_name: docx, pdf_sha256: "x", docx_sha256: "x", created_at: new Date() })
+      .values({ candidate_id: database.operatorId, id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: "{}", pdf_storage_name: pdf, docx_storage_name: docx, pdf_sha256: "x", docx_sha256: "x", created_at: new Date() })
       .execute()
   }
-  await database.db.insertInto("application_form_read").values({ application_id: id, host: "boards.greenhouse.io", controls: JSON.stringify([{ ref: "e1", label: "Email", kind: "text", required: true }]), read_at: new Date() }).execute()
-  await database.db.insertInto("submission_event").values({ id: randomUUID(), application_id: id, kind: "evidence_pre_submit", detail: "a1-pre_submit.yml,a1-pre_submit.png", created_at: new Date() }).execute()
+  await database.db.insertInto("application_form_read").values({ candidate_id: database.operatorId, application_id: id, host: "boards.greenhouse.io", controls: JSON.stringify([{ ref: "e1", label: "Email", kind: "text", required: true }]), read_at: new Date() }).execute()
+  await database.db.insertInto("submission_event").values({ candidate_id: database.operatorId, id: randomUUID(), application_id: id, kind: "evidence_pre_submit", detail: "a1-pre_submit.yml,a1-pre_submit.png", created_at: new Date() }).execute()
   return { id, files }
 }
 
@@ -95,7 +94,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   clock.set("2026-10-16T09:00:00.000Z")
-  for (const table of ["outcome", "notification_outbox", "submission_event", "application_form_read", "tailored_document", "application", "job_posting"] as const) await database.db.deleteFrom(table).execute()
+  for (const table of ["outcome", "notification_outbox", "submission_event", "application_form_read", "tailored_document", "application", "candidate_posting", "job_posting"] as const) await database.db.deleteFrom(table).execute()
 })
 
 afterAll(async () => {
@@ -129,7 +128,7 @@ describe("manual Outcomes (outcome-tracking.feature @r5, AC 8.1 to 8.3)", () => 
     const { id } = await application()
     const excerpt = "Thanks for applying to Acme Payments. We received your application for Senior Frontend Engineer."
     const outcomeId = randomUUID()
-    await database.db.insertInto("outcome").values({ id: outcomeId, application_id: id, type: "confirmation", excerpt, created_at: new Date(), updated_at: new Date() }).execute()
+    await database.db.insertInto("outcome").values({ candidate_id: database.operatorId, id: outcomeId, application_id: id, type: "confirmation", excerpt, created_at: new Date(), updated_at: new Date() }).execute()
     const edited = outcomeSchema.parse((await candidate.patch(outcomePath(outcomeId)).send({ type: "rejection" }).expect(200)).body)
     expect(edited).toMatchObject({ type: "rejection", excerpt })
   })
@@ -204,7 +203,7 @@ describe("deleting detailed records (data-retention-and-privacy.feature AC 10.3,
     const second = await candidate.post("/v1/applications").send({ jobPostingId: posting.job_posting_id }).expect(200)
     expect(second.body).toMatchObject({ created: false, application: { id } })
     await database.db.updateTable("application").set({ submission_state: "queued", submission_kind: "automatic" }).where("id", "=", id).execute()
-    expect(await app.get(SubmissionRepository).claim(id, "automatic", "2026-10-16", clock.now())).toEqual({ refused: "not_claimable" })
+    expect(await asOperator(app, app.get(SubmissionRepository)).claim(id, "automatic", "2026-10-16", clock.now())).toEqual({ refused: "not_claimable" })
     await candidate.post(applicationOutcomesPath(id)).send({ type: "rejection" }).expect(409)
     await candidate.post(`/v1/applications/${id}/documents/generate`).expect(409)
   })

@@ -22,6 +22,7 @@ import { createDatabase } from "../src/db/create-database.js"
 import type { Database } from "../src/db/schema.js"
 import { BROWSER_MUTEX_KEY } from "../src/submission/browser-mutex.js"
 import { normaliseExistingApplicationUrls } from "../src/db/migrations/0008-submission-repair.js"
+import { TenantDatabase } from "../src/db/tenant-database.js"
 import { RecordsService } from "../src/records/records.service.js"
 import { SampleSubmissionRunner } from "../src/submission/sample-submission-runner.js"
 import { SampleRepository } from "../src/submission/sample.repository.js"
@@ -35,11 +36,13 @@ import type { FormControl } from "../src/submission/form-session.js"
 import { JobCriteriaSaveLimiter } from "../src/job-criteria/job-criteria-save-limit.guard.js"
 import { FakeAtsForms, STANDARD_FORM, STANDARD_SCHEMA } from "./support/fake-ats-form.js"
 import { FakeGoogle } from "./support/fake-google.js"
+import { asOperator } from "./support/operator-scope.js"
 import { backendPid, untilLockWait } from "./support/lock-wait.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { insertPostingFor, postingsOf, setStateWhere } from "./support/candidate-posting.js"
 
 /**
  * Slice 5 submission against real Postgres and the real api app. The browser
@@ -77,7 +80,7 @@ beforeEach(async () => {
   anthropic.install()
   anthropic.reset()
   await database.db.deleteFrom("ai_provider_approval").execute()
-  for (const table of ["notification_outbox", "submission_event", "tailored_document", "application", "job_posting", "existing_application", "submission_day", "approved_answer", "career_profile_version"] as const) {
+  for (const table of ["notification_outbox", "submission_event", "tailored_document", "application", "candidate_posting", "job_posting", "existing_application", "submission_day", "approved_answer", "career_profile_version"] as const) {
     await database.db.deleteFrom(table).execute()
   }
   await database.db.updateTable("activation_state").set({ gate_passed_at: null, automatic_enabled: false, existing_applications_completed_at: null }).execute()
@@ -98,9 +101,7 @@ afterAll(async () => {
 async function readyApplication(company = "Acme Payments", requisition = `R-${randomUUID().slice(0, 6)}`, options: { postingStatus?: "ranked" | "excluded" } = {}) {
   const postingId = randomUUID()
   const url = `https://${APPLY_HOST}/${company.toLowerCase().replace(/\W+/g, "")}/jobs/${requisition}`
-  await database.db
-    .insertInto("job_posting")
-    .values({
+  await insertPostingFor(database.db, database.operatorId, {
       id: postingId,
       application_url: url,
       requisition_id: requisition,
@@ -123,11 +124,10 @@ async function readyApplication(company = "Acme Payments", requisition = `R-${ra
       discovered_at: new Date(),
       evaluated_at: new Date(),
     })
-    .execute()
   const id = randomUUID()
   await database.db
     .insertInto("application")
-    .values({
+    .values({ candidate_id: database.operatorId,
       id,
       job_posting_id: postingId,
       application_url: url,
@@ -146,7 +146,7 @@ async function readyApplication(company = "Acme Payments", requisition = `R-${ra
   for (const kind of ["resume", "cover_letter"] as const) {
     await database.db
       .insertInto("tailored_document")
-      .values({ id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: "{}", pdf_storage_name: `${randomUUID()}.pdf`, docx_storage_name: `${randomUUID()}.docx`, pdf_sha256: "x", docx_sha256: "x", created_at: new Date() })
+      .values({ candidate_id: database.operatorId, id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: "{}", pdf_storage_name: `${randomUUID()}.pdf`, docx_storage_name: `${randomUUID()}.docx`, pdf_sha256: "x", docx_sha256: "x", created_at: new Date() })
       .execute()
   }
   return { id, url, requisition }
@@ -162,8 +162,10 @@ async function queued(company?: string) {
   return application
 }
 
-const service = () => app.get(SubmissionService)
-const agentService = () => agentApp.get(SubmissionService)
+const service = () => asOperator(app, app.get(SubmissionService))
+const agentService = () => asOperator(agentApp, agentApp.get(SubmissionService))
+/** The repository in the owner's (Operator's) scope, for direct calls. */
+const repo = () => asOperator(app, app.get(SubmissionRepository))
 /**
  * F-QA5-01: approval answers `pending` and queues the sample for the worker.
  * Here the worker step runs in-process with the same fake form, then the
@@ -172,7 +174,7 @@ const agentService = () => agentApp.get(SubmissionService)
 async function approveAndSubmit(id: string) {
   const approval = sampleResultSchema.parse((await candidate.post(`/v1/applications/${id}/sample/approve`).expect(200)).body)
   if (approval.result !== "pending") return approval
-  await new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock).run(id)
+  await asOperator(app, new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock)).run(id)
   const after = sampleResultSchema.parse((await candidate.post(`/v1/applications/${id}/sample/approve`).expect(200)).body)
   return after.result === "pending" ? after : { ...after, alreadyDone: false }
 }
@@ -271,13 +273,13 @@ describe("no evidence, CAPTCHA after submit, click errors (AC 6.14)", () => {
     const b = await readyApplication("Globex")
     await database.db.updateTable("application").set({ submission_state: "submit_claimed", attempt_id: randomUUID(), submission_kind: "automatic" }).where("id", "=", a.id).execute()
     await database.db.updateTable("application").set({ submission_state: "submitting", attempt_id: randomUUID(), submission_kind: "automatic", submit_clicked_at: new Date() }).where("id", "=", b.id).execute()
-    expect(await app.get(SubmissionRepository).recoverInterrupted(new Date())).toBe(2)
+    expect(await asOperator(app, app.get(SubmissionRepository)).recoverInterrupted(new Date())).toBe(2)
     expect((await row(a.id)).submission_state).toBe("uncertain")
     expect((await row(b.id)).submission_state).toBe("uncertain")
   })
 
   it("CR5-06: crash recovery of the fifth counting sample passes the gate in the same transaction", async () => {
-    await database.db.insertInto("career_profile_version").values({ version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: "[]", created_at: new Date(), approved_at: new Date() }).execute()
+    await database.db.insertInto("career_profile_version").values({ candidate_id: database.operatorId, version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: "[]", created_at: new Date(), approved_at: new Date() }).execute()
     await database.db.updateTable("activation_state").set({ existing_applications_completed_at: new Date() }).execute()
     for (let index = 0; index < 4; index += 1) {
       const { id } = await readyApplication(`Counted ${index}`)
@@ -286,7 +288,7 @@ describe("no evidence, CAPTCHA after submit, click errors (AC 6.14)", () => {
     const fifth = await readyApplication("Fifth Co")
     await database.db.updateTable("application").set({ sample_state: "approved", submission_kind: "sample", submission_state: "submitting", attempt_id: randomUUID(), submit_clicked_at: new Date() }).where("id", "=", fifth.id).execute()
     const at = new Date("2026-10-21T08:00:00.000Z")
-    expect(await app.get(SubmissionRepository).recoverInterrupted(at)).toBe(1)
+    expect(await asOperator(app, app.get(SubmissionRepository)).recoverInterrupted(at)).toBe(1)
     expect(await row(fifth.id)).toMatchObject({ submission_state: "uncertain", sample_counts: true })
     const activation = await database.db.selectFrom("activation_state").selectAll().executeTakeFirstOrThrow()
     expect(activation.gate_passed_at?.toISOString()).toBe(at.toISOString())
@@ -342,7 +344,7 @@ describe("Blocked Applications before the click (AC 6.7 to 6.12, 7.2)", () => {
     await passGate()
     await database.db
       .insertInto("approved_answer")
-      .values({ id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: "Why do you want to work at Northwind Health?", answer_key: "custom:why", value: "I want to build patient-facing tools that ship weekly.", created_at: new Date(), updated_at: new Date() })
+      .values({ candidate_id: database.operatorId, id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: "Why do you want to work at Northwind Health?", answer_key: "custom:why", value: "I want to build patient-facing tools that ship weekly.", created_at: new Date(), updated_at: new Date() })
       .execute()
     forms.use({ host: APPLY_HOST, controls: [...STANDARD_FORM, { ref: "q", label: "Why do you want to work at Northwind Health?", kind: "textarea", required: true }] })
     const { id } = await queued()
@@ -360,7 +362,7 @@ describe("Blocked Applications before the click (AC 6.7 to 6.12, 7.2)", () => {
     const { id } = await queued()
     expect(await service().submit(id, "automatic")).toEqual({ result: "blocked" })
     expect(forms.clicks).toEqual([])
-    expect(await row(id)).toMatchObject({ blocked_reason: "automation_incomplete", blocked_sub_reason: subReason, blocked_detail: detail, submitted_wat_day: null })
+    expect(await row(id)).toMatchObject({ blocked_reason: "automation_incomplete", blocked_sub_reason: subReason, blocked_detail: detail, submitted_local_day: null })
   })
 
   it("a seventh-reason Blocked Application cannot return to automatic submission", async () => {
@@ -401,7 +403,7 @@ describe("Activation Gate (activation-gate.feature AC 2)", () => {
   it("approving a sample submits it immediately, outside the cap, and five counting samples pass the gate once", async () => {
     await database.db
       .insertInto("career_profile_version")
-      .values({ version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: "[]", created_at: new Date(), approved_at: new Date() })
+      .values({ candidate_id: database.operatorId, version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: "[]", created_at: new Date(), approved_at: new Date() })
       .execute()
     await candidate.post("/v1/existing-applications/complete").expect(200)
     for (let index = 0; index < 5; index += 1) {
@@ -433,7 +435,7 @@ describe("Activation Gate (activation-gate.feature AC 2)", () => {
     expect([first.body.alreadyDone, second.body.alreadyDone].sort()).toEqual([false, true])
     const jobs = await sql<{ n: string }>`select count(*) as n from pgboss.job where name = 'submission.sample' and singleton_key = ${id}`.execute(database.db)
     expect(Number(jobs.rows[0]?.n)).toBe(1)
-    const runner = new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock)
+    const runner = asOperator(app, new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock))
     expect(await runner.run(id)).toEqual({ result: "confirmed" })
     expect(await runner.run(id)).toEqual({ result: "skipped" })
     expect(forms.clicks).toHaveLength(1)
@@ -447,7 +449,7 @@ describe("Activation Gate (activation-gate.feature AC 2)", () => {
     try {
       expect((await candidate.post(`/v1/applications/${id}/sample/approve`).expect(200)).body).toMatchObject({ result: "pending", alreadyDone: false })
       expect(forms.opened).toBe(0)
-      expect(await new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock).run(id)).toEqual({ result: "returned_to_review", refusal: "browser_unavailable" })
+      expect(await asOperator(app, new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock)).run(id)).toEqual({ result: "returned_to_review", refusal: "browser_unavailable" })
     } finally {
       forms.create = original
     }
@@ -470,7 +472,7 @@ describe("Activation Gate (activation-gate.feature AC 2)", () => {
     await candidate.post(`/v1/applications/${id}/sample`).expect(200)
     expect((await candidate.post(`/v1/applications/${id}/sample/approve`).expect(200)).body).toMatchObject({ result: "pending" })
     await database.db.updateTable("control_state").set({ global_paused: true }).execute()
-    expect(await new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock).run(id)).toEqual({ result: "returned_to_review", refusal: "paused" })
+    expect(await asOperator(app, new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock)).run(id)).toEqual({ result: "returned_to_review", refusal: "paused" })
     expect((await row(id)).sample_state).toBe("awaiting_review")
     expect(forms.opened).toBe(0)
   })
@@ -491,7 +493,7 @@ describe("Activation Gate (activation-gate.feature AC 2)", () => {
   ] as const)("an approved sample with a %s is not submitted and does not count", async (condition, result) => {
     const { id, url, requisition } = await readyApplication("Initech", "R-2001", { postingStatus: condition === "excluded posting" ? "excluded" : "ranked" })
     if (condition === "existing application") {
-      await database.db.insertInto("existing_application").values({ id: randomUUID(), company: "Initech", role_title: "x", application_url: url, requisition_id: requisition, applied_on: "2026-09-30", created_at: new Date() }).execute()
+      await database.db.insertInto("existing_application").values({ candidate_id: database.operatorId, id: randomUUID(), company: "Initech", role_title: "x", application_url: url, requisition_id: requisition, applied_on: "2026-09-30", created_at: new Date() }).execute()
     }
     if (condition === "missing Approved Answer") forms.use({ host: APPLY_HOST, controls: [...STANDARD_FORM, { ref: "q", label: "Notice period", kind: "text", required: true }] })
     await candidate.post(`/v1/applications/${id}/sample`).expect(200)
@@ -521,7 +523,7 @@ describe("daily cap, duplicates and same company (daily-cap-and-duplicates.featu
     // The 6th attempt does not start: no browser page is opened.
     expect(forms.opened).toBe(openedBefore)
     expect(await row(ids[5]!)).toMatchObject({ submission_state: "queued" })
-    const day = await database.db.selectFrom("application").select(sql<string>`queued_for_wat_day::text`.as("d")).where("id", "=", ids[5]!).executeTakeFirstOrThrow()
+    const day = await database.db.selectFrom("application").select(sql<string>`queued_for_local_day::text`.as("d")).where("id", "=", ids[5]!).executeTakeFirstOrThrow()
     expect(day.d).toBe("2026-10-21")
     const status = submissionStatusSchema.parse((await candidate.get("/v1/submission/status").expect(200)).body)
     expect(status).toMatchObject({ todayCount: 5, queuedForTomorrow: 1 })
@@ -532,7 +534,7 @@ describe("daily cap, duplicates and same company (daily-cap-and-duplicates.featu
     for (let index = 0; index < 4; index += 1) expect(await service().submit((await queued(`Pre ${index}`)).id, "automatic")).toEqual({ result: "confirmed" })
     const a = await queued("Alpha")
     const b = await queued("Beta")
-    const repository = app.get(SubmissionRepository)
+    const repository = repo()
     const results = await Promise.all([repository.claim(a.id, "automatic", "2026-10-20", new Date()), repository.claim(b.id, "automatic", "2026-10-20", new Date())])
     expect(results.filter((result) => "attemptId" in result)).toHaveLength(1)
     expect(results.filter((result) => "refused" in result && result.refused === "cap_reached")).toHaveLength(1)
@@ -561,7 +563,7 @@ describe("daily cap, duplicates and same company (daily-cap-and-duplicates.featu
   it("a queued posting that has since been excluded (closed or re-evaluated) is dropped, with no page opened", async () => {
     await passGate()
     const { id } = await queued("Closed Co")
-    await database.db.updateTable("job_posting").set({ status: "excluded" }).where("company", "=", "Closed Co").execute()
+    await setStateWhere(database.db, database.operatorId, { column: "company", value: "Closed Co" }, { status: "excluded" })
     expect(await service().submit(id, "automatic")).toEqual({ result: "refused", refusal: "posting_closed" })
     expect(forms.opened).toBe(0)
     expect((await row(id)).submission_state).toBe("not_submitted")
@@ -581,7 +583,7 @@ describe("daily cap, duplicates and same company (daily-cap-and-duplicates.featu
     await expect(
       database.db
         .insertInto("application")
-        .values({ id: randomUUID(), job_posting_id: posting.id, application_url: url, requisition_id: requisition, company: "x", role_title: "x", state: "prepared", career_profile_version: null, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date(), updated_at: new Date() })
+        .values({ candidate_id: database.operatorId, id: randomUUID(), job_posting_id: posting.id, application_url: url, requisition_id: requisition, company: "x", role_title: "x", state: "prepared", career_profile_version: null, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date(), updated_at: new Date() })
         .execute()
     ).rejects.toThrow()
   })
@@ -671,9 +673,9 @@ describe("daily cap, duplicates and same company (daily-cap-and-duplicates.featu
       const id = await queuedAt(postingUrl, "REQ-9")
       const created = (await candidate.post("/v1/existing-applications").send({ company: "Typed Co", roleTitle: "Frontend Lead", applicationUrl: typed, requisitionId: "REQ-9", appliedOn: "2026-09-30" }).expect(201)).body
       expect(created.application.applicationUrl).toBe(postingUrl)
-      expect(await app.get(SubmissionRepository).isExistingApplication(database.db, postingUrl, "REQ-9")).toBe(true)
+      expect(await repo().run((tx) => app.get(SubmissionRepository).isExistingApplication(tx, postingUrl, "REQ-9"))).toBe(true)
       // The claim is where the duplicate rule runs; the in-process fake form serves only the Greenhouse host, so Lever and Ashby are checked there.
-      expect(await app.get(SubmissionRepository).claim(id, "automatic", "2026-10-20", new Date())).toEqual({ refused: "duplicate" })
+      expect(await repo().claim(id, "automatic", "2026-10-20", new Date())).toEqual({ refused: "duplicate" })
       if (new URL(postingUrl).hostname === APPLY_HOST) expect(await service().submit(id, "automatic")).toEqual({ result: "refused", refusal: "duplicate" })
       expect(forms.clicks).toEqual([])
     })
@@ -688,10 +690,10 @@ describe("daily cap, duplicates and same company (daily-cap-and-duplicates.featu
     it("migration 0008 normalises rows written before it and keeps the earliest of two spellings", async () => {
       const at = (iso: string) => new Date(iso)
       await database.db.insertInto("existing_application").values([
-        { id: randomUUID(), company: "Old", role_title: "x", application_url: `${GREENHOUSE}/?gh_src=old`, requisition_id: "REQ-1", applied_on: "2026-09-01", created_at: at("2026-10-01T00:00:00Z") },
-        { id: randomUUID(), company: "Old again", role_title: "x", application_url: `https://WWW.boards.greenhouse.io/acmepayments/jobs/4471002#x`, requisition_id: "REQ-1", applied_on: "2026-09-02", created_at: at("2026-10-02T00:00:00Z") },
-        { id: randomUUID(), company: "Lever", role_title: "x", application_url: `${LEVER}/apply?lever-source=x`, requisition_id: null, applied_on: "2026-09-03", created_at: at("2026-10-03T00:00:00Z") },
-        { id: randomUUID(), company: "Not a URL", role_title: "x", application_url: "not a url", requisition_id: null, applied_on: "2026-09-04", created_at: at("2026-10-04T00:00:00Z") },
+        { candidate_id: database.operatorId, id: randomUUID(), company: "Old", role_title: "x", application_url: `${GREENHOUSE}/?gh_src=old`, requisition_id: "REQ-1", applied_on: "2026-09-01", created_at: at("2026-10-01T00:00:00Z") },
+        { candidate_id: database.operatorId, id: randomUUID(), company: "Old again", role_title: "x", application_url: `https://WWW.boards.greenhouse.io/acmepayments/jobs/4471002#x`, requisition_id: "REQ-1", applied_on: "2026-09-02", created_at: at("2026-10-02T00:00:00Z") },
+        { candidate_id: database.operatorId, id: randomUUID(), company: "Lever", role_title: "x", application_url: `${LEVER}/apply?lever-source=x`, requisition_id: null, applied_on: "2026-09-03", created_at: at("2026-10-03T00:00:00Z") },
+        { candidate_id: database.operatorId, id: randomUUID(), company: "Not a URL", role_title: "x", application_url: "not a url", requisition_id: null, applied_on: "2026-09-04", created_at: at("2026-10-04T00:00:00Z") },
       ]).execute()
       await normaliseExistingApplicationUrls(database.db as never)
       const rows = await database.db.selectFrom("existing_application").select(["company", "application_url", "requisition_id"]).orderBy("created_at").execute()
@@ -700,7 +702,7 @@ describe("daily cap, duplicates and same company (daily-cap-and-duplicates.featu
         { company: "Lever", application_url: LEVER, requisition_id: null },
         { company: "Not a URL", application_url: "not a url", requisition_id: null },
       ])
-      expect(await app.get(SubmissionRepository).isExistingApplication(database.db, `${GREENHOUSE}/`, "REQ-1")).toBe(true)
+      expect(await repo().run((tx) => app.get(SubmissionRepository).isExistingApplication(tx, `${GREENHOUSE}/`, "REQ-1"))).toBe(true)
     })
   })
 
@@ -708,12 +710,12 @@ describe("daily cap, duplicates and same company (daily-cap-and-duplicates.featu
     const at = (iso: string) => new Date(iso)
     await database.db.insertInto("existing_application").values([
       // The reviewer's rows: the first normalised once onto the second's raw value.
-      { id: randomUUID(), company: "Double slash", role_title: "x", application_url: "https://h.com/x//apply", requisition_id: null, applied_on: "2026-09-01", created_at: at("2026-10-01T00:00:00Z") },
-      { id: randomUUID(), company: "Trailing slash", role_title: "x", application_url: "https://h.com/x/", requisition_id: null, applied_on: "2026-09-02", created_at: at("2026-10-02T00:00:00Z") },
-      { id: randomUUID(), company: "Doubled apply", role_title: "x", application_url: "https://h.com/y/apply/apply", requisition_id: "R", applied_on: "2026-09-03", created_at: at("2026-10-04T00:00:00Z") },
-      { id: randomUUID(), company: "Earlier y", role_title: "x", application_url: "https://h.com/y/apply", requisition_id: "R", applied_on: "2026-09-04", created_at: at("2026-10-03T00:00:00Z") },
-      { id: randomUUID(), company: "Already final", role_title: "x", application_url: "https://h.com/z", requisition_id: null, applied_on: "2026-09-05", created_at: at("2026-10-05T00:00:00Z") },
-      { id: randomUUID(), company: "Swaps onto z", role_title: "x", application_url: "https://h.com/z/apply", requisition_id: "Q", applied_on: "2026-09-06", created_at: at("2026-10-06T00:00:00Z") },
+      { candidate_id: database.operatorId, id: randomUUID(), company: "Double slash", role_title: "x", application_url: "https://h.com/x//apply", requisition_id: null, applied_on: "2026-09-01", created_at: at("2026-10-01T00:00:00Z") },
+      { candidate_id: database.operatorId, id: randomUUID(), company: "Trailing slash", role_title: "x", application_url: "https://h.com/x/", requisition_id: null, applied_on: "2026-09-02", created_at: at("2026-10-02T00:00:00Z") },
+      { candidate_id: database.operatorId, id: randomUUID(), company: "Doubled apply", role_title: "x", application_url: "https://h.com/y/apply/apply", requisition_id: "R", applied_on: "2026-09-03", created_at: at("2026-10-04T00:00:00Z") },
+      { candidate_id: database.operatorId, id: randomUUID(), company: "Earlier y", role_title: "x", application_url: "https://h.com/y/apply", requisition_id: "R", applied_on: "2026-09-04", created_at: at("2026-10-03T00:00:00Z") },
+      { candidate_id: database.operatorId, id: randomUUID(), company: "Already final", role_title: "x", application_url: "https://h.com/z", requisition_id: null, applied_on: "2026-09-05", created_at: at("2026-10-05T00:00:00Z") },
+      { candidate_id: database.operatorId, id: randomUUID(), company: "Swaps onto z", role_title: "x", application_url: "https://h.com/z/apply", requisition_id: "Q", applied_on: "2026-09-06", created_at: at("2026-10-06T00:00:00Z") },
     ]).execute()
     await normaliseExistingApplicationUrls(database.db as never)
     const rows = await database.db.selectFrom("existing_application").select(["company", "application_url", "requisition_id"]).orderBy("created_at").execute()
@@ -723,7 +725,7 @@ describe("daily cap, duplicates and same company (daily-cap-and-duplicates.featu
       { company: "Already final", application_url: "https://h.com/z", requisition_id: null },
       { company: "Swaps onto z", application_url: "https://h.com/z", requisition_id: "Q" },
     ])
-    expect(await app.get(SubmissionRepository).isExistingApplication(database.db, "https://h.com/x/apply", "ANY")).toBe(true)
+    expect(await repo().run((tx) => app.get(SubmissionRepository).isExistingApplication(tx, "https://h.com/x/apply", "ANY"))).toBe(true)
   })
 
   it("existing applications: missing fields are refused with the exact messages, duplicates keep one record", async () => {
@@ -774,7 +776,7 @@ describe("one browser session at a time, company claims under a lock (SEC-503)",
       await other.connection().execute(async (connection) => {
         const holderPid = await backendPid(connection)
         await sql`select pg_advisory_lock(${COMPANY_LOCK_NAMESPACE}, ${companyLockKey("Locked Co")})`.execute(connection)
-        const claim = app.get(SubmissionRepository).claim(id, "automatic", "2026-10-20", new Date()).then((result) => {
+        const claim = repo().claim(id, "automatic", "2026-10-20", new Date()).then((result) => {
           settled = true
           return result
         })
@@ -834,7 +836,7 @@ describe("slice 7: cost ceiling and form-agent caps on the submission path (AC 1
   const customAnswer = () =>
     database.db
       .insertInto("approved_answer")
-      .values({ id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: "Why are you interested in this role?", answer_key: "custom:why", value: "I like shipping weekly.", created_at: new Date(), updated_at: new Date() })
+      .values({ candidate_id: database.operatorId, id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: "Why are you interested in this role?", answer_key: "custom:why", value: "I like shipping weekly.", created_at: new Date(), updated_at: new Date() })
       .execute()
   const formAgentSpend = (applicationId: string) =>
     database.db.selectFrom("spend_entry").select(["reserved_micros", "actual_micros", "status", "attempt_id"]).where("application_id", "=", applicationId).where("sub_budget", "=", "form_agent").execute()
@@ -1028,7 +1030,7 @@ describe("form agent on leftover fields (submission.feature @ac-10.7, untrusted-
   const customAnswer = () =>
     database.db
       .insertInto("approved_answer")
-      .values({ id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: "Why are you interested in this role?", answer_key: "custom:why", value: "I like shipping weekly.", created_at: new Date(), updated_at: new Date() })
+      .values({ candidate_id: database.operatorId, id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: "Why are you interested in this role?", answer_key: "custom:why", value: "I like shipping weekly.", created_at: new Date(), updated_at: new Date() })
       .execute()
 
   describe("repair wave 3: SUBMISSION_FORM_AGENT_ENABLED off (the default)", () => {
@@ -1055,8 +1057,8 @@ describe("form agent on leftover fields (submission.feature @ac-10.7, untrusted-
       database.db
         .insertInto("approved_answer")
         .values([
-          { id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: "Are you eligible for employment in Nigeria?", answer_key: "custom:eligible", value: "Yes", created_at: new Date("2026-10-01"), updated_at: new Date() },
-          { id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: "Why are you interested in this role?", answer_key: "custom:why", value: "I like shipping weekly.", created_at: new Date("2026-10-02"), updated_at: new Date() },
+          { candidate_id: database.operatorId, id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: "Are you eligible for employment in Nigeria?", answer_key: "custom:eligible", value: "Yes", created_at: new Date("2026-10-01"), updated_at: new Date() },
+          { candidate_id: database.operatorId, id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: "Why are you interested in this role?", answer_key: "custom:why", value: "I like shipping weekly.", created_at: new Date("2026-10-02"), updated_at: new Date() },
         ])
         .execute()
 
@@ -1147,7 +1149,7 @@ describe("form agent on leftover fields (submission.feature @ac-10.7, untrusted-
     const { id } = await queued()
     expect(await agentService().submit(id, "automatic")).toEqual({ result: "blocked" })
     expect(forms.clicks).toEqual([])
-    expect(await row(id)).toMatchObject({ blocked_reason: "missing_approved_answer", submitted_wat_day: null })
+    expect(await row(id)).toMatchObject({ blocked_reason: "missing_approved_answer", submitted_local_day: null })
   })
 
   it("an injected label cannot make the agent submit or type: an unknown key is rejected and nothing is clicked", async () => {
@@ -1166,7 +1168,7 @@ describe("form agent on leftover fields (submission.feature @ac-10.7, untrusted-
     const workAnswer = () =>
       database.db
         .insertInto("approved_answer")
-        .values({ id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: "Are you authorized to work in Nigeria?", answer_key: "custom:work-ng", value: "Yes", created_at: new Date(), updated_at: new Date() })
+        .values({ candidate_id: database.operatorId, id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: "Are you authorized to work in Nigeria?", answer_key: "custom:work-ng", value: "Yes", created_at: new Date(), updated_at: new Date() })
         .execute()
     const US = "Are you authorized to work in the United States?"
 
@@ -1186,7 +1188,7 @@ describe("form agent on leftover fields (submission.feature @ac-10.7, untrusted-
       expect(forms.clicks).toEqual([])
       const sent = anthropic.requests.map((request) => FakeAnthropic.promptOf(request)).join("\n")
       expect(sent).not.toContain("authorized to work in Nigeria")
-      expect(await row(id)).toMatchObject({ blocked_reason: "missing_approved_answer", submitted_wat_day: null })
+      expect(await row(id)).toMatchObject({ blocked_reason: "missing_approved_answer", submitted_local_day: null })
     })
 
     it.each([
@@ -1230,7 +1232,7 @@ describe("GET /v1/submissions list by submission state (no N+1 for the web)", ()
   it("lists Blocked (not held), Uncertain and held Applications, each with its Submission, newest first", async () => {
     const blocked = await inState("Initech", { submission_state: "blocked", submission_kind: "automatic", blocked_reason: "login", blocked_detail: "Sign in", blocked_at: new Date("2026-10-20T08:00:00Z") })
     const held = await inState("Globex", { submission_state: "blocked", submission_kind: "automatic", blocked_reason: "same_company_review", blocked_at: new Date("2026-10-20T08:30:00Z") })
-    const uncertain = await inState("Hooli", { submission_state: "uncertain", submission_kind: "automatic", attempt_id: randomUUID(), attempt_number: 1, submit_clicked_at: new Date("2026-10-20T07:00:00Z"), submitted_wat_day: "2026-10-20" })
+    const uncertain = await inState("Hooli", { submission_state: "uncertain", submission_kind: "automatic", attempt_id: randomUUID(), attempt_number: 1, submit_clicked_at: new Date("2026-10-20T07:00:00Z"), submitted_local_day: "2026-10-20" })
     await inState("Umbrella", { submission_state: "confirmed", submission_kind: "automatic" })
 
     const parse = (body: unknown) => submissionListResponseSchema.parse(body)
@@ -1263,12 +1265,12 @@ describe("EPIC-0004 r5 (prd.r2 AC 4.6, 5.6, 5.8): a criteria save and the pre-su
       .execute()
     await database.db
       .insertInto("match_evidence")
-      .values({ job_posting_id: posting.id, career_profile_version: 1, verdict: "strong", weak_reason: null, covered_count: covered, total_count: 10, threshold: "0.700", items: "[]", evaluated_at: new Date(), criteria_version: 1 })
+      .values({ candidate_id: database.operatorId, job_posting_id: posting.id, career_profile_version: 1, verdict: "strong", weak_reason: null, covered_count: covered, total_count: 10, threshold: "0.700", items: "[]", evaluated_at: new Date(), criteria_version: 1 })
       .execute()
     return posting.id
   }
   const stored = async (postingId: string) => ({
-    posting: await database.db.selectFrom("job_posting").select(["status", "skip_reason", "technologies", "evaluated_at"]).where("id", "=", postingId).executeTakeFirstOrThrow(),
+    posting: await postingsOf(database.db, database.operatorId).select(["status", "skip_reason", "technologies", "evaluated_at"]).where("id", "=", postingId).executeTakeFirstOrThrow(),
     evidence: await database.db.selectFrom("match_evidence").selectAll().where("job_posting_id", "=", postingId).executeTakeFirstOrThrow(),
   })
   const saveCriteria = (body: Record<string, unknown>) => candidate.put(JOB_CRITERIA_PATH).send({ minCoreMatchPercent: 70, frameworks: [], technologies: [], ...body }).expect(200)
@@ -1328,7 +1330,7 @@ describe("EPIC-0004 r5 (prd.r2 AC 4.6, 5.6, 5.8): a criteria save and the pre-su
     for (let index = 0; index < 5; index += 1) expect(await service().submit((await queued(`Cap ${index}`)).id, "automatic")).toEqual({ result: "confirmed" })
     const application = await queued("Initech")
     const postingId = await evaluated(application.url, 6, null)
-    await database.db.updateTable("job_posting").set({ status: "skipped", skip_reason: "weak_core_match" }).where("id", "=", postingId).execute()
+    await setStateWhere(database.db, database.operatorId, { column: "id", value: postingId }, { status: "skipped", skip_reason: "weak_core_match" })
     await database.db.updateTable("match_evidence").set({ verdict: "weak", weak_reason: "coverage_below_threshold" }).where("job_posting_id", "=", postingId).execute()
     await saveCriteria({ minCoreMatchPercent: 60 })
     expect((await stored(postingId)).posting.status).toBe("ranked")
@@ -1375,7 +1377,7 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
     await new Promise<void>((resolve) => {
       done = database.db.transaction().execute(async (trx) => {
         pid = await backendPid(trx)
-        await trx.selectFrom("job_criteria").select("version").forUpdate().execute()
+        await trx.selectFrom("job_criteria").select("version").where("candidate_id", "=", database.operatorId).forUpdate().execute()
         await change(trx)
         resolve()
         await new Promise<void>((release) => (commit = release))
@@ -1417,7 +1419,7 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
       const submitting = service().submit(application.id, "automatic")
       await waitUntil(waitingOnMutex)
       save = await heldSave(async (trx) => {
-        await trx.updateTable("job_posting").set({ status: "skipped", skip_reason: "weak_core_match" }).where("id", "=", postingId).execute()
+        await trx.updateTable("candidate_posting").set({ status: "skipped", skip_reason: "weak_core_match" }).where("candidate_id", "=", database.operatorId).where("job_posting_id", "=", postingId).execute()
       })
       await mutex.release()
       // The re-check waits for the save's commit instead of reading the old status.
@@ -1431,7 +1433,7 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
     }
     expect(forms.opened).toBe(0)
     expect(forms.clicks).toEqual([])
-    expect(await row(application.id)).toMatchObject({ submission_state: "not_submitted", queued_for_wat_day: null, attempt_id: null, submit_clicked_at: null })
+    expect(await row(application.id)).toMatchObject({ submission_state: "not_submitted", queued_for_local_day: null, attempt_id: null, submit_clicked_at: null })
     expect(await events(application.id)).toEqual(["queued_posting_dropped"])
   })
 
@@ -1461,7 +1463,7 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
       controls: STANDARD_FORM,
       onOpen: async () => {
         const save = await heldSave(async (trx) => {
-          await trx.updateTable("job_posting").set({ status: "skipped", skip_reason: "technology_mismatch" }).where("id", "=", postingId).execute()
+          await trx.updateTable("candidate_posting").set({ status: "skipped", skip_reason: "technology_mismatch" }).where("candidate_id", "=", database.operatorId).where("job_posting_id", "=", postingId).execute()
         })
         await save.commit()
       },
@@ -1470,7 +1472,7 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
     expect(forms.opened).toBe(1)
     expect(forms.filled).toEqual([])
     expect(forms.clicks).toEqual([])
-    expect(await row(application.id)).toMatchObject({ submission_state: "not_submitted", queued_for_wat_day: null, attempt_id: null, submit_clicked_at: null })
+    expect(await row(application.id)).toMatchObject({ submission_state: "not_submitted", queued_for_local_day: null, attempt_id: null, submit_clicked_at: null })
     expect(await events(application.id)).toEqual(["queued_posting_dropped"])
   })
 
@@ -1479,13 +1481,12 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
     const application = await queued("Initech")
     const postingId = await postingOf(application.id)
     const save = await heldSave(async (trx) => {
-      await trx.updateTable("job_posting").set({ status: "skipped", skip_reason: "weak_core_match" }).where("id", "=", postingId).execute()
+      await trx.updateTable("candidate_posting").set({ status: "skipped", skip_reason: "weak_core_match" }).where("candidate_id", "=", database.operatorId).where("job_posting_id", "=", postingId).execute()
     })
     let settled = false
     let claim: Promise<unknown>
     try {
-      claim = app
-        .get(SubmissionRepository)
+      claim = repo()
         .claim(application.id, "automatic", "2026-10-20", clock.now())
         .then((result) => {
           settled = true
@@ -1506,7 +1507,7 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
     const application = await queued("Initech")
     const save = await heldSave()
     try {
-      await expect(app.get(SubmissionRepository).claim(application.id, "automatic", "2026-10-20", clock.now())).rejects.toMatchObject({ code: "55P03" })
+      await expect(repo().claim(application.id, "automatic", "2026-10-20", clock.now())).rejects.toMatchObject({ code: "55P03" })
     } finally {
       await save.commit()
     }
@@ -1533,10 +1534,10 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
     const mutex = await holdBrowserMutex()
     let save: Awaited<ReturnType<typeof heldSave>> | undefined
     try {
-      const running = new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock).run(sample.id)
+      const running = asOperator(app, new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock)).run(sample.id)
       await waitUntil(waitingOnMutex)
       save = await heldSave(async (trx) => {
-        await trx.updateTable("job_posting").set({ status: "skipped", skip_reason: "technology_mismatch" }).where("id", "=", postingId).execute()
+        await trx.updateTable("candidate_posting").set({ status: "skipped", skip_reason: "technology_mismatch" }).where("candidate_id", "=", database.operatorId).where("job_posting_id", "=", postingId).execute()
       })
       await mutex.release()
       // The save is still uncommitted and holds the criteria row FOR UPDATE: the sample neither waits nor checks.
@@ -1555,7 +1556,7 @@ describe("SEC-017 (AC 5.8): the click re-checks Ranked under the Job criteria lo
   const postingOf = async (id: string) => (await row(id)).job_posting_id
   const browserSpend = (id: string) => database.db.selectFrom("spend_entry").select("status").where("application_id", "=", id).where("category", "=", "browser").execute()
   const skip = (postingId: string) => async (trx: Transaction<Database>) => {
-    await trx.updateTable("job_posting").set({ status: "skipped", skip_reason: "weak_core_match" }).where("id", "=", postingId).execute()
+    await trx.updateTable("candidate_posting").set({ status: "skipped", skip_reason: "weak_core_match" }).where("candidate_id", "=", database.operatorId).where("job_posting_id", "=", postingId).execute()
   }
 
   /** A save mid-transaction: criteria row FOR UPDATE, `change` applied, not committed until `commit()`. */
@@ -1566,7 +1567,7 @@ describe("SEC-017 (AC 5.8): the click re-checks Ranked under the Job criteria lo
     await new Promise<void>((resolve) => {
       done = database.db.transaction().execute(async (trx) => {
         pid = await backendPid(trx)
-        await trx.selectFrom("job_criteria").select("version").forUpdate().execute()
+        await trx.selectFrom("job_criteria").select("version").where("candidate_id", "=", database.operatorId).forUpdate().execute()
         await change(trx)
         resolve()
         await new Promise<void>((release) => (commit = release))
@@ -1621,8 +1622,8 @@ describe("SEC-017 (AC 5.8): the click re-checks Ranked under the Job criteria lo
     expect(claimedDuringFill).toBe("submit_claimed")
     expect(forms.filled.length).toBeGreaterThan(0)
     expect(forms.clicks).toEqual([])
-    expect(await row(application.id)).toMatchObject({ submission_state: "not_submitted", attempt_id: null, submitted_wat_day: null, submit_clicked_at: null, attempt_number: 0, queued_for_wat_day: null })
-    expect(await app.get(SubmissionRepository).countForDay("2026-10-20")).toBe(0)
+    expect(await row(application.id)).toMatchObject({ submission_state: "not_submitted", attempt_id: null, submitted_local_day: null, submit_clicked_at: null, attempt_number: 0, queued_for_local_day: null })
+    expect(await repo().countForDay("2026-10-20")).toBe(0)
     // The pre-click evidence stays as the audit record of the attempt; the drop is logged as every other drop.
     expect(await events(application.id)).toEqual(["evidence_pre_submit", "queued_posting_dropped"])
     expect(await browserSpend(application.id)).toEqual([{ status: "settled" }])
@@ -1649,7 +1650,7 @@ describe("SEC-017 (AC 5.8): the click re-checks Ranked under the Job criteria lo
       await save?.commit()
     }
     expect(forms.clicks).toEqual([])
-    expect(await row(application.id)).toMatchObject({ submission_state: "not_submitted", attempt_id: null, submitted_wat_day: null })
+    expect(await row(application.id)).toMatchObject({ submission_state: "not_submitted", attempt_id: null, submitted_local_day: null })
   })
 
   it("a save that keeps the posting Ranked while the form is filled lets the click proceed", async () => {
@@ -1663,7 +1664,7 @@ describe("SEC-017 (AC 5.8): the click re-checks Ranked under the Job criteria lo
     expect(await service().submit(application.id, "automatic")).toEqual({ result: "confirmed" })
     expect(forms.clicks).toHaveLength(1)
     expect((await row(application.id)).submission_state).toBe("confirmed")
-    expect(await app.get(SubmissionRepository).countForDay("2026-10-20")).toBe(1)
+    expect(await repo().countForDay("2026-10-20")).toBe(1)
     expect(await events(application.id)).not.toContain("queued_posting_dropped")
   })
 
@@ -1671,19 +1672,19 @@ describe("SEC-017 (AC 5.8): the click re-checks Ranked under the Job criteria lo
     await passGate()
     for (let index = 0; index < 4; index += 1) {
       const done = await readyApplication(`Done ${index}`)
-      await database.db.updateTable("application").set({ submission_state: "confirmed", submission_kind: "automatic", submitted_wat_day: "2026-10-20" }).where("id", "=", done.id).execute()
+      await database.db.updateTable("application").set({ submission_state: "confirmed", submission_kind: "automatic", submitted_local_day: "2026-10-20" }).where("id", "=", done.id).execute()
     }
     const dropped = await queued("Initech")
     const postingId = await postingOf(dropped.id)
     forms.use({ host: APPLY_HOST, controls: STANDARD_FORM, onFill: onFirstFill(async () => await (await heldSave(skip(postingId))).commit()) })
     expect(await service().submit(dropped.id, "automatic")).toEqual({ result: "refused", refusal: "posting_closed" })
-    expect(await app.get(SubmissionRepository).countForDay("2026-10-20")).toBe(4)
+    expect(await repo().countForDay("2026-10-20")).toBe(4)
 
     const next = await queued("Globex")
     forms.use({ host: APPLY_HOST, controls: STANDARD_FORM })
     expect(await service().submit(next.id, "automatic")).toEqual({ result: "confirmed" })
     expect(forms.clicks).toHaveLength(1)
-    expect(await app.get(SubmissionRepository).countForDay("2026-10-20")).toBe(5)
+    expect(await repo().countForDay("2026-10-20")).toBe(5)
   })
 
   it("a click held behind a save past the 5 s lock_timeout throws 55P03 with no click: the claim is released, queued again, the slot freed", async () => {
@@ -1697,8 +1698,8 @@ describe("SEC-017 (AC 5.8): the click re-checks Ranked under the Job criteria lo
       await save?.commit()
     }
     expect(forms.clicks).toEqual([])
-    expect(await row(application.id)).toMatchObject({ submission_state: "queued", attempt_id: null, submitted_wat_day: null, submit_clicked_at: null, attempt_number: 0 })
-    expect(await app.get(SubmissionRepository).countForDay("2026-10-20")).toBe(0)
+    expect(await row(application.id)).toMatchObject({ submission_state: "queued", attempt_id: null, submitted_local_day: null, submit_clicked_at: null, attempt_number: 0 })
+    expect(await repo().countForDay("2026-10-20")).toBe(0)
     expect(await events(application.id)).toEqual(["evidence_pre_submit"])
     expect(await browserSpend(application.id)).toEqual([{ status: "settled" }])
   }, 40_000)
@@ -1711,7 +1712,7 @@ describe("SEC-017 (AC 5.8): the click re-checks Ranked under the Job criteria lo
     forms.use({ host: APPLY_HOST, controls: STANDARD_FORM, onFill: onFirstFill(async () => void (save = await heldSave(skip(postingId)))) })
     try {
       // The skipping save is still uncommitted and holds the criteria row FOR UPDATE through the click.
-      expect(await new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock).run(sample.id)).toEqual({ result: "confirmed" })
+      expect(await asOperator(app, new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock)).run(sample.id)).toEqual({ result: "confirmed" })
     } finally {
       await save?.commit()
     }
@@ -1727,13 +1728,13 @@ describe("Activation Gate samples: preparation, lists, summary (FE5-B1, activati
     const application = await readyApplication(company)
     const { job_posting_id } = await row(application.id)
     const rules = [{ rule: "location", result: options.unverified ? "unverified" : "met", quote: null }]
-    await database.db.insertInto("eligibility_result").values({ job_posting_id, arrangement: "remote", relocation_country: null, employment_type: "direct", rules: JSON.stringify(rules), eligible: options.eligible ?? true, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: new Date() }).execute()
+    await database.db.insertInto("eligibility_result").values({ candidate_id: database.operatorId, job_posting_id, arrangement: "remote", relocation_country: null, employment_type: "direct", rules: JSON.stringify(rules), eligible: options.eligible ?? true, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: new Date() }).execute()
     const strong = (options.verdict ?? "strong") === "strong"
-    await database.db.insertInto("match_evidence").values({ job_posting_id, career_profile_version: 1, verdict: strong ? "strong" : "weak", weak_reason: strong ? null : "coverage_below_threshold", covered_count: options.coverage ?? 8, total_count: 10, threshold: "0.700", items: "[]", evaluated_at: new Date(), criteria_version: 1 }).execute()
+    await database.db.insertInto("match_evidence").values({ candidate_id: database.operatorId, job_posting_id, career_profile_version: 1, verdict: strong ? "strong" : "weak", weak_reason: strong ? null : "coverage_below_threshold", covered_count: options.coverage ?? 8, total_count: 10, threshold: "0.700", items: "[]", evaluated_at: new Date(), criteria_version: 1 }).execute()
     return application
   }
   const approveProfile = () =>
-    database.db.insertInto("career_profile_version").values({ version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: "[]", created_at: new Date(), approved_at: new Date() }).execute()
+    database.db.insertInto("career_profile_version").values({ candidate_id: database.operatorId, version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: "[]", created_at: new Date(), approved_at: new Date() }).execute()
   const prepare = async () => prepareSamplesResultSchema.parse((await candidate.post("/v1/samples/prepare").expect(200)).body)
   const samples = async (state: string) => samplesResponseSchema.parse((await candidate.get(`/v1/samples?state=${state}`).expect(200)).body).rows
 
@@ -1773,7 +1774,7 @@ describe("Activation Gate samples: preparation, lists, summary (FE5-B1, activati
   it("skips duplicates and a second Application at the same company; unverified labels are listed", async () => {
     await approveProfile()
     const duplicate = await candidateApplication("Dup Co")
-    await database.db.insertInto("existing_application").values({ id: randomUUID(), company: "Dup Co", role_title: "x", application_url: duplicate.url, requisition_id: duplicate.requisition, applied_on: "2026-09-30", created_at: new Date() }).execute()
+    await database.db.insertInto("existing_application").values({ candidate_id: database.operatorId, id: randomUUID(), company: "Dup Co", role_title: "x", application_url: duplicate.url, requisition_id: duplicate.requisition, applied_on: "2026-09-30", created_at: new Date() }).execute()
     await candidateApplication("Twin Co", { coverage: 9 })
     await candidateApplication("twin co", { coverage: 8 })
     await candidateApplication("Unverified Co", { unverified: true, coverage: 7 })
@@ -1807,8 +1808,13 @@ describe("Activation Gate samples: preparation, lists, summary (FE5-B1, activati
     await new Promise<void>((resolve) => {
       done = database.db.transaction().execute(async (trx) => {
         holderPid = await backendPid(trx)
-        await trx.selectFrom("job_criteria").select("version").forUpdate().execute()
-        await trx.updateTable("job_posting").set({ status: "skipped", skip_reason: "technology_mismatch" }).where("id", "=", job_posting_id).execute()
+        await trx.selectFrom("job_criteria").select("version").where("candidate_id", "=", database.operatorId).forUpdate().execute()
+        await trx
+          .updateTable("candidate_posting")
+          .set({ status: "skipped", skip_reason: "technology_mismatch" })
+          .where("candidate_id", "=", database.operatorId)
+          .where("job_posting_id", "=", job_posting_id)
+          .execute()
         resolve()
         await new Promise<void>((release) => (commit = release))
       })
@@ -1845,7 +1851,7 @@ describe("Activation Gate samples: preparation, lists, summary (FE5-B1, activati
     let done!: Promise<void>
     await new Promise<void>((resolve) => {
       done = database.db.transaction().execute(async (trx) => {
-        await trx.selectFrom("job_criteria").select("version").forUpdate().execute()
+        await trx.selectFrom("job_criteria").select("version").where("candidate_id", "=", database.operatorId).forUpdate().execute()
         resolve()
         await new Promise<void>((release) => (commit = release))
       })
@@ -1868,7 +1874,7 @@ describe("Activation Gate samples: preparation, lists, summary (FE5-B1, activati
     const shown = await candidateApplication("Shown Co")
     expect(await prepare()).toEqual({ created: 1, stoppedBy: "no_candidates" })
     const { job_posting_id } = await row(shown.id)
-    await database.db.updateTable("job_posting").set({ status: "skipped", skip_reason: "technology_mismatch" }).where("id", "=", job_posting_id).execute()
+    await setStateWhere(database.db, database.operatorId, { column: "id", value: job_posting_id }, { status: "skipped", skip_reason: "technology_mismatch" })
     const approval = sampleResultSchema.parse((await candidate.post(`/v1/applications/${shown.id}/sample/approve`).expect(200)).body)
     expect(approval.result).toBe("pending")
     expect((await row(shown.id)).sample_state).toBe("approved")
@@ -1910,7 +1916,7 @@ describe("Activation Gate samples: preparation, lists, summary (FE5-B1, activati
 
 describe("sample form answers (FE5-B2, AC 2.1, C-SAMPLE-14 to 17)", () => {
   it("before the form is read there are no answers; reading it records controls only and lists every planned answer", async () => {
-    await database.db.insertInto("approved_answer").values({ id: randomUUID(), answer_group: "sensitive", topic: "veteran_status", skill: null, question: null, answer_key: "sensitive:veteran_status", value: "I am not a veteran", created_at: new Date(), updated_at: new Date() }).execute()
+    await database.db.insertInto("approved_answer").values({ candidate_id: database.operatorId, id: randomUUID(), answer_group: "sensitive", topic: "veteran_status", skill: null, question: null, answer_key: "sensitive:veteran_status", value: "I am not a veteran", created_at: new Date(), updated_at: new Date() }).execute()
     forms.use({ host: APPLY_HOST, controls: [...STANDARD_FORM, { ref: "vet", label: "Are you a protected veteran?", kind: "select", required: false }, { ref: "q", label: "Describe a project you are proud of.", kind: "textarea", required: true }] })
     const { id } = await readyApplication()
     expect(formAnswersResponseSchema.parse((await candidate.get(`/v1/applications/${id}/form-answers`).expect(200)).body)).toEqual({ available: false, readAt: null, answers: [] })
@@ -2029,7 +2035,7 @@ describe("work authorization from the ATS schema or an Approved Answer only (sco
 
   it("SEC-514: a work question that was blocked-free (Approved Answer) loses its match after the read: aborted", async () => {
     await passGate()
-    await database.db.insertInto("approved_answer").values({ id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: NIGERIA, answer_key: `custom:${NIGERIA.toLowerCase()}`, value: "Yes", created_at: new Date(), updated_at: new Date() }).execute()
+    await database.db.insertInto("approved_answer").values({ candidate_id: database.operatorId, id: randomUUID(), answer_group: "custom", topic: null, skill: null, question: NIGERIA, answer_key: `custom:${NIGERIA.toLowerCase()}`, value: "Yes", created_at: new Date(), updated_at: new Date() }).execute()
     const before = workAuth(NIGERIA, { fieldName: "x", fieldId: "x" })
     forms.use({ host: "jobs.lever.co", controls: [...STANDARD_FORM, before], controlsAfterFill: [...STANDARD_FORM, { ...before, label: TOGO }], schema: null })
     const { id } = await queued()
@@ -2057,7 +2063,7 @@ describe("work authorization from the ATS schema or an Approved Answer only (sco
   })
 
   const saveAnswer = (question: string, value: string) =>
-    database.db.insertInto("approved_answer").values({ id: randomUUID(), answer_group: "custom", topic: null, skill: null, question, answer_key: `custom:${question.toLowerCase()}`, value, created_at: new Date(), updated_at: new Date() }).execute()
+    database.db.insertInto("approved_answer").values({ candidate_id: database.operatorId, id: randomUUID(), answer_group: "custom", topic: null, skill: null, question, answer_key: `custom:${question.toLowerCase()}`, value, created_at: new Date(), updated_at: new Date() }).execute()
 
   it.each([
     ["lever", "jobs.lever.co"],
@@ -2133,8 +2139,10 @@ describe("work authorization from the ATS schema or an Approved Answer only (sco
 })
 
 describe("repair wave 1 (slice 7): late writers on a deleted record, and browser reservations (SEC-701, SEC-702)", () => {
+  // The Candidate's delete runs in the owner's (Operator's) scope, as the session gives it.
+  const deleteAsOwner = (id: string) => app.get(TenantDatabase).asOperator(() => app.get(RecordsService).deleteDetails([id]))
   const deleteDuringOpen = (id: string) => async () => {
-    expect(await app.get(RecordsService).deleteDetails([id])).toEqual({ deletedCount: 1 })
+    expect(await deleteAsOwner(id)).toEqual({ deletedCount: 1 })
   }
   const browserSpend = (id: string) => database.db.selectFrom("spend_entry").select(["status", "category"]).where("application_id", "=", id).where("category", "=", "browser").execute()
 
@@ -2155,9 +2163,9 @@ describe("repair wave 1 (slice 7): late writers on a deleted record, and browser
 
   it("the outbox insert is a no-op for a deleted Application", async () => {
     const { id } = await readyApplication()
-    await app.get(RecordsService).deleteDetails([id])
+    await deleteAsOwner(id)
     const repository = app.get(SubmissionRepository)
-    await repository.outbox(repository.database, id, "blocked", new Date())
+    await repo().run((tx) => repository.outbox(tx, id, "blocked", new Date()))
     expect(await outbox(id)).toEqual([])
   })
 

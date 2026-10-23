@@ -10,6 +10,7 @@ import { sql } from "kysely"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { anthropicConfig } from "../src/config/env.js"
+import { TenantDatabase } from "../src/db/tenant-database.js"
 import { GmailSmtpMailer } from "../src/notification/mailer.js"
 import { type MailerConfig, mailerConfig } from "../src/notification/mailer-config.js"
 import { MAX_ATTEMPTS, NotificationSender, RETRY_DELAYS_MS } from "../src/notification/notification-sender.js"
@@ -26,10 +27,12 @@ import { Browser } from "./support/browser.js"
 import { FakeAtsForms, STANDARD_FORM } from "./support/fake-ats-form.js"
 import { FakeGoogle } from "./support/fake-google.js"
 import { FakeSmtp, header, plainText } from "./support/fake-smtp.js"
+import { asOperator } from "./support/operator-scope.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { PUBLIC_ORIGIN, TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { insertPostingFor } from "./support/candidate-posting.js"
 
 /**
  * Slice 6 notifications against real Postgres, the real api app, and an
@@ -105,7 +108,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   clock.set("2026-10-20T09:00:00.000Z")
   smtp.reset()
-  for (const table of ["notification_outbox", "notification_sender_state", "submission_event", "tailored_document", "application", "eligibility_result", "job_posting"] as const) {
+  for (const table of ["notification_outbox", "notification_sender_state", "submission_event", "tailored_document", "application", "eligibility_result", "candidate_posting", "job_posting"] as const) {
     await database.db.deleteFrom(table).execute()
   }
   await database.db.updateTable("activation_state").set({ gate_passed_at: new Date("2026-10-19T12:00:00Z"), automatic_enabled: true, existing_applications_completed_at: new Date() }).execute()
@@ -135,9 +138,7 @@ async function posting(seed: PostingSeed = {}): Promise<string> {
   const id = randomUUID()
   const requisition = seed.requisition ?? `R-${id.slice(0, 6)}`
   const url = `https://${APPLY_HOST}/${(seed.company ?? "acme").toLowerCase().replace(/\W+/g, "")}/jobs/${requisition}`
-  await database.db
-    .insertInto("job_posting")
-    .values({
+  await insertPostingFor(database.db, database.operatorId, {
       id,
       application_url: url,
       requisition_id: requisition,
@@ -160,7 +161,6 @@ async function posting(seed: PostingSeed = {}): Promise<string> {
       discovered_at: seed.evaluatedAt ?? clock.now(),
       evaluated_at: seed.evaluatedAt ?? clock.now(),
     })
-    .execute()
   return id
 }
 
@@ -170,24 +170,25 @@ async function queuedApplication(seed: PostingSeed = {}) {
   const row = await database.db.selectFrom("job_posting").select(["application_url", "requisition_id", "company", "title"]).where("id", "=", postingId).executeTakeFirstOrThrow()
   await database.db
     .insertInto("eligibility_result")
-    .values({ job_posting_id: postingId, arrangement: "remote", relocation_country: null, employment_type: "direct", rules: JSON.stringify([{ rule: "location", result: "met", quote: "Remote" }, { rule: "pay", result: "unverified", quote: null }]), eligible: true, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: clock.now() })
+    .values({ candidate_id: database.operatorId, job_posting_id: postingId, arrangement: "remote", relocation_country: null, employment_type: "direct", rules: JSON.stringify([{ rule: "location", result: "met", quote: "Remote" }, { rule: "pay", result: "unverified", quote: null }]), eligible: true, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: clock.now() })
     .execute()
   const id = randomUUID()
   await database.db
     .insertInto("application")
-    .values({ id, job_posting_id: postingId, application_url: row.application_url, requisition_id: row.requisition_id, company: row.company, role_title: row.title, state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: clock.now(), updated_at: clock.now(), submission_state: "queued", submission_kind: "automatic" })
+    .values({ candidate_id: database.operatorId, id, job_posting_id: postingId, application_url: row.application_url, requisition_id: row.requisition_id, company: row.company, role_title: row.title, state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: clock.now(), updated_at: clock.now(), submission_state: "queued", submission_kind: "automatic" })
     .execute()
   for (const kind of ["resume", "cover_letter"] as const) {
     await database.db
       .insertInto("tailored_document")
-      .values({ id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: "{}", pdf_storage_name: `${randomUUID()}.pdf`, docx_storage_name: `${randomUUID()}.docx`, pdf_sha256: "x", docx_sha256: "x", created_at: clock.now() })
+      .values({ candidate_id: database.operatorId, id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: "{}", pdf_storage_name: `${randomUUID()}.pdf`, docx_storage_name: `${randomUUID()}.docx`, pdf_sha256: "x", docx_sha256: "x", created_at: clock.now() })
       .execute()
   }
   return { id, requisition: row.requisition_id }
 }
 
-const submissions = () => app.get(SubmissionService)
-const send = () => sender.get(NotificationSender).sendDue()
+const submissions = () => asOperator(app, app.get(SubmissionService))
+/** The worker sends in the Operator's scope (Operator rows only until slice F). */
+const send = () => sender.get(TenantDatabase).asOperator(() => sender.get(NotificationSender).sendDue())
 const applicationRow = (id: string) => database.db.selectFrom("application").selectAll().where("id", "=", id).executeTakeFirstOrThrow()
 const outboxRows = () => database.db.selectFrom("notification_outbox").selectAll().orderBy("created_at").execute()
 const texts = () => smtp.received.map((email) => plainText(email.raw))
@@ -227,10 +228,10 @@ describe("E1: one email per Confirmed Submission (AC 7.1, 7.4, 7.5)", () => {
   it("F-QA6-01: 'Automatic submissions today' counts only Confirmed Submissions, like the daily summary and the dashboard", async () => {
     const { id } = await queuedApplication({ company: "Acme Payments" })
     expect(await submissions().submit(id, "automatic")).toEqual({ result: "confirmed" })
-    const day = (await applicationRow(id)).submitted_wat_day
+    const day = (await applicationRow(id)).submitted_local_day
     for (const state of ["submitting", "submit_claimed", "uncertain"] as const) {
       const other = await queuedApplication({ company: `In flight ${state}` })
-      await database.db.updateTable("application").set({ submission_state: state, submitted_wat_day: day, submit_clicked_at: clock.now() }).where("id", "=", other.id).execute()
+      await database.db.updateTable("application").set({ submission_state: state, submitted_local_day: day, submit_clicked_at: clock.now() }).where("id", "=", other.id).execute()
     }
     await send()
     const confirmed = smtp.received.filter((email) => header(email.raw, "Subject")?.startsWith("Applied:"))
@@ -390,7 +391,7 @@ describe("C-NOTIFY-1: GET /v1/notifications/status", () => {
     const failedAt = new Date("2026-10-20T10:00:00Z")
     await database.db
       .insertInto("notification_outbox")
-      .values({ id: randomUUID(), application_id: null, kind: "cost_pause", wat_day: null, payload: JSON.stringify({ month: "2026-10-01", spentMicros: 1, ceilingMicros: 2, action: null, estimateMicros: null, pausedAt: failedAt.toISOString() }), created_at: failedAt, sent_at: null, status: "failed", attempts: 4, last_failed_at: failedAt })
+      .values({ candidate_id: database.operatorId, id: randomUUID(), application_id: null, kind: "cost_pause", local_day: null, payload: JSON.stringify({ month: "2026-10-01", spentMicros: 1, ceilingMicros: 2, action: null, estimateMicros: null, pausedAt: failedAt.toISOString() }), created_at: failedAt, sent_at: null, status: "failed", attempts: 4, last_failed_at: failedAt })
       .execute()
     expect(notificationStatusSchema.parse((await candidate.get(NOTIFICATION_STATUS_PATH).expect(200)).body)).toEqual({
       senderConfigured: true,
@@ -425,7 +426,7 @@ describe("E3: the daily summary (AC 7.3)", () => {
     const uncertain = await queuedApplication({ company: "Umbrella", role: "Fullstack Engineer" })
     await database.db
       .updateTable("application")
-      .set({ submission_state: "uncertain", submitted_wat_day: "2026-10-20", submit_clicked_at: new Date("2026-10-20T09:15:00Z"), captcha_after_submit: true })
+      .set({ submission_state: "uncertain", submitted_local_day: "2026-10-20", submit_clicked_at: new Date("2026-10-20T09:15:00Z"), captcha_after_submit: true })
       .where("id", "=", uncertain.id)
       .execute()
     const closed = await queuedApplication({ company: "Initech", role: "Fullstack Engineer", status: "excluded" })
@@ -450,7 +451,7 @@ describe("E3: the daily summary (AC 7.3)", () => {
     expect(text).toContain("Fullstack Engineer at Umbrella, submitted 10:15 WAT. A CAPTCHA appeared after the submit click, so receipt can't be confirmed; it won't be retried.")
     expect(text).toContain("Fullstack Engineer at Initech: posting closed")
     expect(text).not.toContain("Yesterday Co")
-    const summaryRows = await database.db.selectFrom("notification_outbox").select(["status", sql<string>`wat_day::text`.as("day")]).where("kind", "=", "daily_summary").execute()
+    const summaryRows = await database.db.selectFrom("notification_outbox").select(["status", sql<string>`local_day::text`.as("day")]).where("kind", "=", "daily_summary").execute()
     expect(summaryRows).toEqual([{ status: "sent", day: "2026-10-20" }])
   })
 
@@ -460,7 +461,7 @@ describe("E3: the daily summary (AC 7.3)", () => {
     await posting({ company: "Umbrella", role: "Backend Engineer", status: "skipped", skipReason: "technology_mismatch" })
     await posting({ company: "Hooli", role: "Mobile Engineer", status: "skipped", skipReason: "uncovered_mandatory_prerequisite", skipDetail: "Kotlin" })
     await posting({ company: "Initech", role: "Frontend Engineer", status: "skipped", skipReason: "weak_core_match" })
-    await database.db.insertInto("notification_outbox").values({ id: randomUUID(), application_id: null, kind: "daily_summary", wat_day: "2026-10-20", created_at: clock.now(), sent_at: null }).execute()
+    await database.db.insertInto("notification_outbox").values({ id: randomUUID(), candidate_id: database.operatorId, application_id: null, kind: "daily_summary", local_day: "2026-10-20", created_at: clock.now(), sent_at: null }).execute()
     await send()
     const text = texts()[0]!
     expect(text).toContain("Backend Engineer at Umbrella: Skipped: doesn't mention your frameworks or technologies.")
@@ -470,7 +471,7 @@ describe("E3: the daily summary (AC 7.3)", () => {
   })
 
   it("an empty day still gets one summary with the none lines", async () => {
-    await database.db.insertInto("notification_outbox").values({ id: randomUUID(), application_id: null, kind: "daily_summary", wat_day: "2026-10-20", created_at: clock.now(), sent_at: null }).execute()
+    await database.db.insertInto("notification_outbox").values({ candidate_id: database.operatorId, id: randomUUID(), application_id: null, kind: "daily_summary", local_day: "2026-10-20", created_at: clock.now(), sent_at: null }).execute()
     await send()
     const text = texts()[0]!
     for (const line of ["Nothing was skipped.", "Nothing failed.", "No Uncertain Submissions."]) expect(text).toContain(line)

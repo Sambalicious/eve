@@ -7,6 +7,7 @@ import { careerProfileResponseSchema } from "@eve/contracts"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { CareerProfileService } from "../src/career-profile/career-profile.service.js"
+import { TenantDatabase } from "../src/db/tenant-database.js"
 import { Browser } from "./support/browser.js"
 import { FakeAnthropic, OutboundRecorder } from "./support/fake-anthropic.js"
 import { FakeGoogle } from "./support/fake-google.js"
@@ -104,6 +105,9 @@ async function draftFromResume(extraction: unknown = faithfulExtraction, bytes =
   await app.get(CareerProfileService).settled()
   return accepted
 }
+
+/** The version in use, read in the owner's (Operator's) scope as a session would. */
+const versionInUse = () => app.get(TenantDatabase).asOperator(() => app.get(CareerProfileService).versionInUse())
 
 function approve(version: number) {
   return candidate.post("/v1/career-profile/draft/approve").send({ version })
@@ -306,7 +310,7 @@ describe("drafting finishes after a draft appeared (CR2-06)", () => {
     clock.set(new Date(uploadStartedAt.getTime() + 60_000))
     await database.db
       .insertInto("career_profile_version")
-      .values({ version: 1, status: "draft", source: "edit", resume_upload_id: null, sections: JSON.stringify([]), created_at: clock.now(), approved_at: null })
+      .values({ candidate_id: database.operatorId, version: 1, status: "draft", source: "edit", resume_upload_id: null, sections: JSON.stringify([]), created_at: clock.now(), approved_at: null })
       .execute()
     anthropic.releaseHeld()
     await app.get(CareerProfileService).settled()
@@ -333,13 +337,13 @@ describe("versions (AC 1.1, r2)", () => {
     const response = await approve(1).expect(200)
     expect(response.body.inUse).toMatchObject({ version: 1, status: "approved", approvedAt: "2026-10-16T12:00:00.000Z" })
     expect(response.body.draft).toBeNull()
-    expect((await app.get(CareerProfileService).versionInUse())?.version).toBe(1)
+    expect((await versionInUse())?.version).toBe(1)
   })
 
   it("a draft has no effect: with no approved version nothing is in use", async () => {
     await approveAnthropic()
     await draftFromResume()
-    expect(await app.get(CareerProfileService).versionInUse()).toBeUndefined()
+    expect(await versionInUse()).toBeUndefined()
   })
 
   it("editing an approved profile creates draft version 2 and version 1 stays in use", async () => {
@@ -348,7 +352,7 @@ describe("versions (AC 1.1, r2)", () => {
     expect(saved.body).toMatchObject({ version: 2, status: "draft", source: "edit" })
     const edited = saved.body.sections[0].facts[0]
     expect(edited).toMatchObject({ text: "Led a team of 5 frontend engineers at Brightwave Ltd, 2021-2024", sourceQuote: null })
-    const inUse = await app.get(CareerProfileService).versionInUse()
+    const inUse = await versionInUse()
     expect(inUse?.version).toBe(1)
     expect(JSON.stringify(inUse)).not.toContain("team of 5")
   })
@@ -494,7 +498,7 @@ describe("restart recovery", () => {
   it("marks a drafting upload left by a previous process as failed on boot", async () => {
     await database.db
       .insertInto("resume_upload")
-      .values({
+      .values({ candidate_id: database.operatorId,
         id: "11111111-1111-4111-8111-111111111111",
         original_filename: "ada.pdf",
         media_type: PDF_TYPE,

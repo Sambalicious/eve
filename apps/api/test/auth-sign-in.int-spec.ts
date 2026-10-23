@@ -403,4 +403,58 @@ describe("Private dashboard: Google sign-in", () => {
       await isolatedApp.close()
     }
   })
+
+  describe("EPIC-0002 A1 unit 4: the session binds to the candidate row; owner email capture", () => {
+    afterEach(async () => {
+      await database.db.updateTable("candidate").set({ google_sub: CANDIDATE_SUB, email: null, state: "active" }).where("id", "=", database.operatorId).execute()
+      await database.db.deleteFrom("candidate").where("role", "=", "candidate").execute()
+    })
+
+    it("binds the session to the Operator's candidate row", async () => {
+      await browser.signIn(candidate)
+      const rows = await database.db.selectFrom("dashboard_session").select(["candidate_id", "google_sub"]).execute()
+      expect(rows).toEqual([{ candidate_id: database.operatorId, google_sub: CANDIDATE_SUB }])
+    })
+
+    it("reads the bound sub from the candidate table, not from the environment", async () => {
+      await database.db.updateTable("candidate").set({ google_sub: OTHER_SUB }).where("id", "=", database.operatorId).execute()
+      await browser.signIn({ sub: OTHER_SUB, email: OTHER_EMAIL, email_verified: true })
+      const refused = await browser.startSignIn()
+      const response = await browser.callback(google.approve(refused.authorizationUrl, candidate), refused.attemptCookie).expect(302)
+      expect(new URL(response.headers.location as string).searchParams.get("error")).toBe("account_refused")
+      const rows = await database.db.selectFrom("dashboard_session").select("candidate_id").execute()
+      expect(rows).toEqual([{ candidate_id: database.operatorId }])
+    })
+
+    it("binds a second active Candidate's session to that Candidate, never to the Operator", async () => {
+      const other = await database.db.insertInto("candidate").values({ email: null, google_sub: OTHER_SUB, role: "candidate", onboarded_at: null, revoked_at: null }).returning("id").executeTakeFirstOrThrow()
+      await browser.signIn({ sub: OTHER_SUB, email: OTHER_EMAIL, email_verified: true })
+      const rows = await database.db.selectFrom("dashboard_session").select("candidate_id").execute()
+      expect(rows).toEqual([{ candidate_id: other.id }])
+    })
+
+    it("refuses a revoked Candidate and creates no session", async () => {
+      await database.db.updateTable("candidate").set({ state: "revoked", revoked_at: new Date() }).where("id", "=", database.operatorId).execute()
+      const started = await browser.startSignIn()
+      const response = await browser.callback(google.approve(started.authorizationUrl, candidate), started.attemptCookie).expect(302)
+      expect(new URL(response.headers.location as string).searchParams.get("error")).toBe("account_refused")
+      expect(await countSessions()).toBe(0)
+    })
+
+    it("captures the Operator's email from the verified ID token at first sign-in, and never overwrites it", async () => {
+      await browser.signIn(candidate)
+      const first = await database.db.selectFrom("candidate").select("email").where("id", "=", database.operatorId).executeTakeFirstOrThrow()
+      expect(first.email).toBe(CANDIDATE_EMAIL)
+      await browser.signIn({ ...candidate, email: "renamed.ada@gmail.com" })
+      const second = await database.db.selectFrom("candidate").select("email").where("id", "=", database.operatorId).executeTakeFirstOrThrow()
+      expect(second.email).toBe(CANDIDATE_EMAIL)
+    })
+
+    it("captures no email when Google does not mark it verified", async () => {
+      const started = await browser.startSignIn()
+      await browser.callback(google.approve(started.authorizationUrl, { ...candidate, email_verified: false }), started.attemptCookie).expect(302)
+      const row = await database.db.selectFrom("candidate").select("email").where("id", "=", database.operatorId).executeTakeFirstOrThrow()
+      expect(row.email).toBeNull()
+    })
+  })
 })

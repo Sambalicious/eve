@@ -1,14 +1,13 @@
-import type { Kysely } from "kysely"
 import { describe, expect, it, vi } from "vitest"
 
-import type { Database } from "../db/schema.js"
+import type { TenantDatabase } from "../db/tenant-database.js"
 import { DiscoveryRepository, isLockTimeout } from "./discovery.repository.js"
 
 type Once = (...args: unknown[]) => Promise<unknown>
 
 /** A repository whose single verdict transaction is replaced by `attempt` (CR-04). */
 function withAttempts(...outcomes: Array<Error | "ok">) {
-  const repository = new DiscoveryRepository({} as Kysely<Database>)
+  const repository = new DiscoveryRepository({} as TenantDatabase)
   const attempt = vi.fn<Once>()
   for (const outcome of outcomes) {
     if (outcome === "ok") attempt.mockResolvedValueOnce({ version: 2 })

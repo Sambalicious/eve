@@ -1,0 +1,28 @@
+/**
+ * EPIC-0002 cross-Candidate 404 registry (architecture r4, "Endpoint 404
+ * registry"; r5-addendum "Routes added to the 404 registry"). One entry per
+ * authenticated route of the covered prefixes: the case that proves
+ * Candidate B cannot read or change Candidate A's data through it.
+ *
+ * `cross-candidate.int-spec.ts` enumerates Nest's route table at boot and fails
+ * when a route under COVERED_PREFIXES has no entry here, or an entry names a
+ * route that does not exist. Slice A2 widens COVERED_PREFIXES to every
+ * authenticated route.
+ */
+export const COVERED_PREFIXES: readonly string[] = ["/v1/candidate-settings/job-criteria", "/v1/stack-posts", "/v1/job-postings"]
+
+export type RegistryCase = Readonly<{ method: "GET" | "PUT" | "POST" | "DELETE" | "PATCH"; path: string; kind: string; proof: string }>
+
+export const CROSS_CANDIDATE_CASES: readonly RegistryCase[] = [
+  { method: "GET", path: "/v1/candidate-settings/job-criteria", kind: "own record", proof: "B's body holds B's values, none of A's" },
+  { method: "PUT", path: "/v1/candidate-settings/job-criteria", kind: "own record", proof: "B's save changes B's row only; A's row and version are byte-equal" },
+  { method: "GET", path: "/v1/stack-posts", kind: "own list", proof: "B's page and totalCount count B's posts only" },
+  { method: "GET", path: "/v1/stack-posts/alert-feeds", kind: "own list + shared verification", proof: "B sees B's feeds only; the verification is the installation's" },
+  { method: "PUT", path: "/v1/stack-posts/alert-feeds/verification", kind: "Operator only (r5 K6)", proof: "a non-Operator gets 404 and nothing is written" },
+  { method: "POST", path: "/v1/stack-posts/alert-feeds", kind: "create for session Candidate", proof: "a URL A registered is accepted for B; B's limit counts B's feeds" },
+  { method: "DELETE", path: "/v1/stack-posts/alert-feeds/:id", kind: "own record by ID", proof: "A's feed ID sent by B gets 204 and A's feed stays" },
+  { method: "GET", path: "/v1/job-postings", kind: "own list + cursor", proof: "B's list holds B's postings only; A's nextCursor presented by B is 400" },
+  { method: "GET", path: "/v1/job-postings/:id", kind: "own record by ID", proof: "A's posting ID that B does not hold is 404 for B" },
+  { method: "POST", path: "/v1/job-postings/links", kind: "create for session Candidate", proof: "a link A holds, pasted by B, gives B their own row; A's row is unchanged" },
+  
+]

@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto"
 
 import { Inject, Injectable, Logger } from "@nestjs/common"
-import { type Kysely, sql } from "kysely"
+import { sql } from "kysely"
 
-import { DATABASE } from "../db/database.module.js"
-import type { Database, RetentionRunOutcome } from "../db/schema.js"
+import type { RetentionRunOutcome } from "../db/schema.js"
+import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { GENERATING, IN_FLIGHT, PENDING_DECISION, PENDING_SAMPLE, deleteDetailsLocked, isBusy } from "./details-deletion.js"
@@ -19,6 +19,8 @@ export const RETENTION_MAX_BATCHES = 200
 export const RETENTION_BATCH_TIMEOUTS = transactionTimeouts(5_000, 30_000)
 
 export type RetentionRunSummary = Readonly<{
+  /** The Candidate whose records this run covered; absent on the aggregate of a whole run. */
+  candidateId?: string
   watDate: string
   outcome: Exclude<RetentionRunOutcome, "running">
   due: number
@@ -48,41 +50,58 @@ type Counts = { due: number; deleted: number; skippedInFlight: number; skippedPe
  *
  * Logs and the `retention_run` row carry counts only. Application ids appear
  * only in the warning for a failed batch (E6.3).
+ *
+ * EPIC-0002 A1 (merge 11): Applications and run rows are Candidate data. A run
+ * reads the Candidate IDs from the identity table and expires each Candidate's
+ * records in that Candidate's `CandidateTx`, one Candidate after another, with
+ * their own launch grace and their own `retention_run` row. The global pause is
+ * read in the shared scope. Nothing bypasses RLS. `run()` returns the counts
+ * summed over every Candidate (the log line stays one per Candidate).
  */
 @Injectable()
 export class RetentionRunner {
   private readonly logger = new Logger(RetentionRunner.name)
 
   constructor(
-    @Inject(DATABASE) private readonly db: Kysely<Database>,
+    private readonly tenant: TenantDatabase,
     @Inject(CLOCK) private readonly clock: Clock
   ) {}
 
   async run(): Promise<RetentionRunSummary> {
     const startedAt = this.clock.now()
     const runDate = watDate(startedAt)
+    const summaries: RetentionRunSummary[] = []
+    for (const candidateId of await this.tenant.candidateIds()) summaries.push(await this.runFor(candidateId, startedAt))
+    return aggregate(runDate, summaries)
+  }
+
+  /** One Candidate's run, in that Candidate's scope (E2 to E4, E6). */
+  private async runFor(candidateId: string, startedAt: Date): Promise<RetentionRunSummary> {
+    const runDate = watDate(startedAt)
     const bound = dueCreatedBefore(runDate)
+    const inScope = <T>(work: (tx: CandidateTx) => Promise<T>) => this.tenant.forCandidate(candidateId, work)
 
-    if (await this.globalPaused()) return this.recordSkip(runDate, startedAt, "skipped_global_paused", 0)
+    if (await this.globalPaused()) return this.recordSkip(candidateId, runDate, startedAt, "skipped_global_paused", 0)
 
-    const first = await this.db.selectFrom("retention_run").select(sql<string | null>`min(wat_date)::text`.as("first")).executeTakeFirst()
+    const first = await inScope((tx) => tx.selectFrom("retention_run").select(sql<string | null>`min(wat_date)::text`.as("first")).where("candidate_id", "=", candidateId).executeTakeFirst())
     const graceEnd = graceEndFrom(first?.first ?? runDate)
-    if (runDate < graceEnd) return this.recordSkip(runDate, startedAt, "skipped_launch_grace", await this.dueCount(bound))
+    if (runDate < graceEnd) return this.recordSkip(candidateId, runDate, startedAt, "skipped_launch_grace", await this.dueCount(candidateId, bound))
 
     const runId = randomUUID()
-    await this.db.insertInto("retention_run").values({ id: runId, wat_date: runDate, started_at: startedAt, finished_at: null, outcome: "running" }).execute()
+    await inScope((tx) => tx.insertInto("retention_run").values({ candidate_id: candidateId, id: runId, wat_date: runDate, started_at: startedAt, finished_at: null, outcome: "running" }).execute())
     const counts: Counts = { due: 0, deleted: 0, skippedInFlight: 0, skippedPendingDecision: 0, skippedLocked: 0, failed: 0, filesReleased: 0, batches: 0 }
     let outcome: Exclude<RetentionRunOutcome, "running"> = "completed"
     try {
-      counts.due = await this.dueCount(bound)
-      const result = await this.deleteInBatches(bound, startedAt, counts)
+      counts.due = await this.dueCount(candidateId, bound)
+      const result = await this.deleteInBatches(candidateId, bound, startedAt, counts)
       if (result.failedIds.length > 0 || result.capReached || result.unknownFailure) outcome = "failed"
-      if (!result.pausedMidRun) await this.countSkipped(bound, result.failedIds, counts)
+      if (!result.pausedMidRun) await this.countSkipped(candidateId, bound, result.failedIds, counts)
     } catch (error) {
       outcome = "failed"
       this.logger.warn(`Retention ${runDate}: run stopped by an error: ${errorCode(error)}`)
     }
-    await this.db
+    await inScope((tx) =>
+      tx
       .updateTable("retention_run")
       .set({
         finished_at: this.clock.now(),
@@ -95,27 +114,30 @@ export class RetentionRunner {
         failed_count: counts.failed,
         files_released: counts.filesReleased,
       })
+      .where("candidate_id", "=", candidateId)
       .where("id", "=", runId)
       .execute()
-    const summary: RetentionRunSummary = { watDate: runDate, outcome, ...counts }
+    )
+    const summary: RetentionRunSummary = { candidateId, watDate: runDate, outcome, ...counts }
     this.logger.log(countsLine(summary))
     return summary
   }
 
   /** E4.1 to E4.3: one transaction per batch; a failed batch rolls back alone and the loop goes on. */
-  private async deleteInBatches(bound: Date, now: Date, counts: Counts): Promise<{ failedIds: string[]; capReached: boolean; unknownFailure: boolean; pausedMidRun: boolean }> {
+  private async deleteInBatches(candidateId: string, bound: Date, now: Date, counts: Counts): Promise<{ failedIds: string[]; capReached: boolean; unknownFailure: boolean; pausedMidRun: boolean }> {
     const failedIds: string[] = []
     for (let batch = 0; batch < RETENTION_MAX_BATCHES; batch++) {
       // E3.3: a global pause turned on during the run stops the later batches.
       if (batch > 0 && (await this.globalPaused())) return { failedIds, capReached: false, unknownFailure: false, pausedMidRun: true }
       let selected: string[] = []
       try {
-        const result = await this.db.transaction().execute(async (trx) => {
+        const result = await this.tenant.forCandidate(candidateId, async (trx) => {
           await applyTransactionTimeouts(trx, RETENTION_BATCH_TIMEOUTS)
           // Postgres re-checks this WHERE on the locked row version, so a row that became busy or waiting is not returned (E4.1).
           let query = trx
             .selectFrom("application")
             .select(["id", "state", "submission_state", "details_deleted_at"])
+            .where("candidate_id", "=", candidateId)
             .where("details_deleted_at", "is", null)
             .where("created_at", "<", bound)
             .where("state", "<>", GENERATING)
@@ -124,7 +146,7 @@ export class RetentionRunner {
           if (failedIds.length > 0) query = query.where("id", "not in", failedIds)
           const rows = await query.orderBy("created_at").orderBy("id").limit(RETENTION_BATCH_SIZE).forUpdate().skipLocked().execute()
           selected = rows.map((row) => row.id)
-          const deleted = await deleteDetailsLocked(trx, rows, now, "expiry")
+          const deleted = await deleteDetailsLocked(trx, candidateId, rows, now, "expiry")
           return { size: rows.length, deleted: deleted.deletedIds.length, files: deleted.fileNames.length }
         })
         if (result.size > 0) counts.batches++
@@ -146,14 +168,17 @@ export class RetentionRunner {
   }
 
   /** E3.5, E3.6, E4.2: what is still live and due after the loop, by reason. A row deleted by the Candidate meanwhile is not live, so not counted. */
-  private async countSkipped(bound: Date, failedIds: readonly string[], counts: Counts): Promise<void> {
+  private async countSkipped(candidateId: string, bound: Date, failedIds: readonly string[], counts: Counts): Promise<void> {
     const failed = new Set(failedIds)
-    const rows = await this.db
-      .selectFrom("application")
-      .select(["id", "state", "submission_state", "sample_state"])
-      .where("details_deleted_at", "is", null)
-      .where("created_at", "<", bound)
-      .execute()
+    const rows = await this.tenant.forCandidate(candidateId, (tx) =>
+      tx
+        .selectFrom("application")
+        .select(["id", "state", "submission_state", "sample_state"])
+        .where("candidate_id", "=", candidateId)
+        .where("details_deleted_at", "is", null)
+        .where("created_at", "<", bound)
+        .execute()
+    )
     for (const row of rows) {
       if (failed.has(row.id)) continue
       if (isBusy(row)) counts.skippedInFlight++
@@ -162,26 +187,59 @@ export class RetentionRunner {
     }
   }
 
-  private async dueCount(bound: Date): Promise<number> {
-    const row = await this.db
-      .selectFrom("application")
-      .select((eb) => eb.fn.countAll<string>().as("n"))
-      .where("details_deleted_at", "is", null)
-      .where("created_at", "<", bound)
-      .executeTakeFirstOrThrow()
+  private async dueCount(candidateId: string, bound: Date): Promise<number> {
+    const row = await this.tenant.forCandidate(candidateId, (tx) =>
+      tx
+        .selectFrom("application")
+        .select((eb) => eb.fn.countAll<string>().as("n"))
+        .where("candidate_id", "=", candidateId)
+        .where("details_deleted_at", "is", null)
+        .where("created_at", "<", bound)
+        .executeTakeFirstOrThrow()
+    )
     return Number(row.n)
   }
 
+  /** `control_state` is shared (architecture r4 Table classification): read in the shared scope. */
   private async globalPaused(): Promise<boolean> {
-    const control = await this.db.selectFrom("control_state").select("global_paused").executeTakeFirst()
+    const control = await this.tenant.forShared((tx) => tx.selectFrom("control_state").select("global_paused").executeTakeFirst())
     return control?.global_paused === true
   }
 
-  private async recordSkip(runDate: string, at: Date, outcome: "skipped_global_paused" | "skipped_launch_grace", due: number): Promise<RetentionRunSummary> {
-    await this.db.insertInto("retention_run").values({ id: randomUUID(), wat_date: runDate, started_at: at, finished_at: at, outcome, due_count: due }).execute()
-    const summary: RetentionRunSummary = { watDate: runDate, outcome, due, deleted: 0, skippedInFlight: 0, skippedPendingDecision: 0, skippedLocked: 0, failed: 0, filesReleased: 0, batches: 0 }
+  private async recordSkip(candidateId: string, runDate: string, at: Date, outcome: "skipped_global_paused" | "skipped_launch_grace", due: number): Promise<RetentionRunSummary> {
+    await this.tenant.forCandidate(candidateId, (tx) => tx.insertInto("retention_run").values({ candidate_id: candidateId, id: randomUUID(), wat_date: runDate, started_at: at, finished_at: at, outcome, due_count: due }).execute())
+    const summary: RetentionRunSummary = { candidateId, watDate: runDate, outcome, due, deleted: 0, skippedInFlight: 0, skippedPendingDecision: 0, skippedLocked: 0, failed: 0, filesReleased: 0, batches: 0 }
     this.logger.log(countsLine(summary))
     return summary
+  }
+}
+
+/**
+ * The counts of one run summed over every Candidate. The outcome is the worst
+ * one: failed, else completed if any Candidate's run completed, else the skip
+ * every Candidate shared (paused before launch grace). No Candidates: completed, zero.
+ */
+export function aggregate(watDate: string, summaries: readonly RetentionRunSummary[]): RetentionRunSummary {
+  const sum = (key: keyof Counts) => summaries.reduce((total, summary) => total + summary[key], 0)
+  const outcomes = new Set(summaries.map((summary) => summary.outcome))
+  const outcome: RetentionRunSummary["outcome"] = outcomes.has("failed")
+    ? "failed"
+    : outcomes.has("completed") || outcomes.size === 0
+      ? "completed"
+      : outcomes.has("skipped_global_paused")
+        ? "skipped_global_paused"
+        : "skipped_launch_grace"
+  return {
+    watDate,
+    outcome,
+    due: sum("due"),
+    deleted: sum("deleted"),
+    skippedInFlight: sum("skippedInFlight"),
+    skippedPendingDecision: sum("skippedPendingDecision"),
+    skippedLocked: sum("skippedLocked"),
+    failed: sum("failed"),
+    filesReleased: sum("filesReleased"),
+    batches: sum("batches"),
   }
 }
 

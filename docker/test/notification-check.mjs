@@ -13,6 +13,13 @@ const MAILPIT = "http://mailpit:8025/api/v1"
 const PASSWORD = process.env.NOTIFY_TEST_APP_PASSWORD ?? ""
 const db = new pg.Client({ connectionString: process.env.DATABASE_URL })
 await db.connect()
+// EPIC-0002 A1: every Candidate table forces RLS (migration 0017) and names its
+// Candidate on every write. This dedicated, unpooled client scopes itself to the
+// Operator for its whole session, as TenantDatabase.forCandidate does per
+// transaction in the app; the shared tables (job_posting, control_state) are unaffected.
+const OPERATOR_ID = (await db.query("select id from candidate where role = 'operator'")).rows[0]?.id
+if (!OPERATOR_ID) throw new Error("No Operator: run the migrate step first")
+await db.query("select set_config('eve.candidate_id', $1, false)", [OPERATOR_ID])
 let failed = 0
 const check = (name, ok, detail = {}) => {
   if (!ok) failed += 1
@@ -26,26 +33,32 @@ async function application(company, extra) {
   const id = randomUUID()
   const url = `https://boards.greenhouse.fixture.test/${company.toLowerCase().replace(/\W+/g, "")}/jobs/${id.slice(0, 8)}`
   await db.query(
-    `insert into job_posting (id, application_url, requisition_id, apply_url, application_system, apply_mode, origin, title, company, posting_text, status, role_family, discovered_at, evaluated_at)
-     values ($1, $2, $3, $2, 'greenhouse', 'automatic', 'employer_board', 'Senior Frontend Engineer', $4, 'Remote, open to Nigeria.', 'ranked', 'senior_frontend', now(), now())`,
+    `insert into job_posting (id, application_url, requisition_id, apply_url, application_system, apply_mode, origin, title, company, posting_text, role_family, discovered_at)
+     values ($1, $2, $3, $2, 'greenhouse', 'automatic', 'employer_board', 'Senior Frontend Engineer', $4, 'Remote, open to Nigeria.', 'senior_frontend', now())`,
     [postingId, url, `R-${id.slice(0, 6)}`, company]
+  )
+  // EPIC-0002 A1 item 6: the owner's own state for the shared posting.
+  await db.query(
+    `insert into candidate_posting (candidate_id, job_posting_id, origin, status, discovered_at, evaluated_at)
+     values ($2, $1, 'employer_board', 'ranked', now(), now())`,
+    [postingId, OPERATOR_ID]
   )
   const columns = Object.keys(extra)
   await db.query(
-    `insert into application (id, job_posting_id, application_url, requisition_id, company, role_title, state, career_profile_version, created_at, updated_at, ${columns.join(", ")})
-     values ($1, $2, $3, $4, $5, 'Senior Frontend Engineer', 'documents_ready', 1, now(), now(), ${columns.map((_, i) => `$${i + 6}`).join(", ")})`,
-    [id, postingId, url, `R-${id.slice(0, 6)}`, company, ...Object.values(extra)]
+    `insert into application (candidate_id, id, job_posting_id, application_url, requisition_id, company, role_title, state, career_profile_version, created_at, updated_at, ${columns.join(", ")})
+     values ($6, $1, $2, $3, $4, $5, 'Senior Frontend Engineer', 'documents_ready', 1, now(), now(), ${columns.map((_, i) => `$${i + 7}`).join(", ")})`,
+    [id, postingId, url, `R-${id.slice(0, 6)}`, company, OPERATOR_ID, ...Object.values(extra)]
   )
   return id
 }
-const submitted = { submission_kind: "automatic", submitted_wat_day: day, submit_clicked_at: new Date() }
+const submitted = { submission_kind: "automatic", submitted_local_day: day, submit_clicked_at: new Date() }
 
 const confirmedId = await application("Confirmed Co", { ...submitted, submission_state: "confirmed", confirmed_at: new Date(), evidence_kind: "confirmation_page" })
 await application("In Flight Co", { ...submitted, submission_state: "submitting" })
 await application("Unsure Co", { ...submitted, submission_state: "uncertain" })
 const blockedId = await application("Blocked Co", { submission_kind: "automatic", submission_state: "blocked", blocked_reason: "login", blocked_at: new Date() })
 for (const [applicationId, kind] of [[confirmedId, "confirmed"], [blockedId, "blocked"]]) {
-  await db.query("insert into notification_outbox (id, application_id, kind, created_at, sent_at) values ($1, $2, $3, now(), null)", [randomUUID(), applicationId, kind])
+  await db.query("insert into notification_outbox (candidate_id, id, application_id, kind, created_at, sent_at) values ($4, $1, $2, $3, now(), null)", [randomUUID(), applicationId, kind, OPERATOR_ID])
 }
 
 // The sender runs every minute (pg-boss cron); allow two and a half cycles.

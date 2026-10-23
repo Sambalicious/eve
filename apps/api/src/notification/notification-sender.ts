@@ -7,6 +7,7 @@ import { StackPostsSummaryReader } from "../stack-posts/stack-posts-summary.js"
 import { type DailySummaryInput, type RenderedEmail, renderAccessRequest, renderAccessRequestCap, renderBlocked, renderConfirmed, renderCostPause, renderDailySummary } from "./email-content.js"
 import { MAILER, type Mailer, MailerError } from "./mailer.js"
 import type { MailerConfig } from "./mailer-config.js"
+import { AccessRequestOutboxRepository } from "./access-request-outbox.repository.js"
 import { type ClaimedNotification, NotificationRepository } from "./notification.repository.js"
 
 export const MAILER_CONFIG = Symbol("MAILER_CONFIG")
@@ -52,7 +53,8 @@ export class NotificationSender {
     @Inject(MAILER_CONFIG) private readonly config: MailerConfig | null,
     @Inject(CLOCK) private readonly clock: Clock,
     private readonly ledger: SpendLedger,
-    private readonly stackPosts: StackPostsSummaryReader
+    private readonly stackPosts: StackPostsSummaryReader,
+    private readonly installation: AccessRequestOutboxRepository
   ) {}
 
   get configured(): boolean {
@@ -62,11 +64,14 @@ export class NotificationSender {
   async sendDue(): Promise<SendRunResult> {
     if (!this.config) return { sent: 0, retrying: 0, failed: 0, skipped: "not_configured" }
     const totals = { sent: 0, retrying: 0, failed: 0 }
-    for (;;) {
-      const batch = await this.repository.claimDue(this.clock.now(), BATCH)
-      if (batch.length === 0) break
-      for (const row of batch) totals[await this.sendOne(row, this.config.dashboardOrigin)] += 1
-      if (batch.length < BATCH) break
+    // The scope's Candidate's rows, then (C36) the installation's access-request rows, each claimed in its own scope.
+    for (const claim of [(now: Date) => this.repository.claimDue(now, BATCH), (now: Date) => this.installation.claimDue(now, BATCH)]) {
+      for (;;) {
+        const batch = await claim(this.clock.now())
+        if (batch.length === 0) break
+        for (const row of batch) totals[await this.sendOne(row, this.config.dashboardOrigin)] += 1
+        if (batch.length < BATCH) break
+      }
     }
     return { ...totals, skipped: null }
   }
@@ -75,7 +80,7 @@ export class NotificationSender {
     try {
       const email = await this.render(row, base)
       if (email) await this.mailer.send(email)
-      await this.repository.markSent(row.id, this.clock.now())
+      await this.outboxFor(row).markSent(row.id, this.clock.now())
       // AC 10.2 "email" category: tracked, never refused, so the cost-pause email itself goes out.
       if (email) await this.ledger.recordEmail().catch(() => undefined)
       return "sent"
@@ -84,21 +89,26 @@ export class NotificationSender {
       const now = this.clock.now()
       const last = row.attempts >= MAX_ATTEMPTS
       const delay = RETRY_DELAYS_MS[Math.min(row.attempts, RETRY_DELAYS_MS.length) - 1]!
-      await this.repository.markAttemptFailed(row.id, code, now, last ? null : new Date(now.getTime() + delay))
+      await this.outboxFor(row).markAttemptFailed(row.id, code, now, last ? null : new Date(now.getTime() + delay))
       // Kind, row id and code only: never the server's reply, the address or the password.
       this.logger.warn(`Notification ${row.kind} ${row.id} not sent (${code}), attempt ${row.attempts} of ${MAX_ATTEMPTS}${last ? ", giving up" : ""}`)
       return last ? "failed" : "retrying"
     }
   }
 
+  /** C36: access-request rows are installation data, written only in the installation scope. */
+  private outboxFor(row: ClaimedNotification): Pick<NotificationRepository, "markSent" | "markAttemptFailed"> {
+    return row.kind === "access_request" || row.kind === "access_request_cap" ? this.installation : this.repository
+  }
+
   /** Null: nothing to send any more (the Application was deleted), so the row is closed as sent. */
   private async render(row: ClaimedNotification, base: string): Promise<RenderedEmail | null> {
     if (row.kind === "daily_summary") return renderDailySummary({ ...(await this.summaryInput(row.watDay!)), stackPosts: await this.stackPosts.summary(row.id, row.claimedAt) }, base)
     if (row.kind === "access_request") {
-      const window = row.accessRequestWindowId === null ? null : await this.repository.accessRequestWindow(row.accessRequestWindowId)
+      const window = row.accessRequestWindowId === null ? null : await this.installation.accessRequestWindow(row.accessRequestWindowId)
       return window ? renderAccessRequest(window) : null
     }
-    if (row.kind === "access_request_cap") return renderAccessRequestCap({ day: row.watDay!, accepted: await this.repository.acceptedAccessRequestsOn(row.watDay!) })
+    if (row.kind === "access_request_cap") return renderAccessRequestCap({ day: row.watDay!, accepted: await this.installation.acceptedOn(row.watDay!) })
     if (row.kind === "cost_pause") {
       if (!row.payload) return null
       return renderCostPause({ ...row.payload, pausedAt: new Date(row.payload.pausedAt), globalPaused: await this.repository.globalPaused() }, base)
@@ -122,7 +132,7 @@ export class NotificationSender {
         employmentType: facts.employment_type,
         unverified: unverifiedRules(facts.rules),
         coverLetterStatus: facts.cover_letter_status,
-        automaticToday: facts.submitted_wat_day ? await this.repository.automaticCount(facts.submitted_wat_day) : 0,
+        automaticToday: facts.submitted_local_day ? await this.repository.automaticCount(facts.submitted_local_day) : 0,
       },
       base
     )
