@@ -339,7 +339,7 @@ Accessible names (not visible, still deck strings):
 
 - Retention is a labelled `region` (`aria-labelledby="retention-heading"`), reachable at `/privacy#retention` with focus moved to the heading by the existing `useScrollToHash`.
 - Facts are a `dl`; each `dt`/`dd` pair is read together. Icons are `aria-hidden`; the text carries the meaning (warning colour is never the only signal).
-- The two links have visible text plus accessible names `C-RET-A1` / `C-RET-A2` with the count, so "Show these Applications" makes sense out of context.
+- (r3, CR9-02) The two links keep their visible text (`C-RET-5` / `C-RET-7`) and add the rest of the name as sr-only text after it, with no `aria-label`. Their accessible names are `C-RET-A1` / `C-RET-A2`, which start with the visible text word for word (WCAG 2.2 AA 2.5.3 Label in Name), for example "Show these Applications, 3 due in the next 30 days" and "Review them, 2 records waiting for your decision". A speech-input user can say the words on screen, and the count makes the link clear out of context.
 - Failed-run alert uses `role="status"` semantics of the existing `Alert` (not `role="alert"`): it is present on load, not a live event. Facts do not announce on background refetch.
 - `/applications?retention=…` notice line is the first thing after the page title in reading order; "Show all Applications" is a link, keyboard reachable before the table. Focus on arrival goes to the page title as today.
 - Minimal records: new `<TableHead>` "Deleted by" with `scope="col"`; row list puts "deleted by" in the same text line, no icon-only content.

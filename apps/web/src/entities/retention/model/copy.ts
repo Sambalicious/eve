@@ -58,15 +58,18 @@ export const retentionCopy = {
   /** C-RET-19 */
   "application.minimal.deletedAutomatically":
     "Detailed records were deleted automatically on {date}, after 12 months. This minimal record still blocks duplicate Applications.",
-  /** C-RET-A1 */
+  /**
+   * C-RET-A1 (r3): the accessible name of C-RET-5. It starts with the visible
+   * text word for word (WCAG 2.5.3); render it with `linkNameSuffix`.
+   */
   "privacy.retention.due.linkLabel": {
-    one: "Show the Application due in the next 30 days",
-    other: "Show the {n} Applications due in the next 30 days",
+    one: "Show this Application, due in the next 30 days",
+    other: "Show these Applications, {n} due in the next 30 days",
   },
-  /** C-RET-A2 */
+  /** C-RET-A2 (r3): the accessible name of C-RET-7, likewise. */
   "privacy.retention.waiting.linkLabel": {
-    one: "Review the record waiting for your decision",
-    other: "Review the {n} records waiting for your decision",
+    one: "Review it, 1 record waiting for your decision",
+    other: "Review them, {n} records waiting for your decision",
   },
   /** C-RET-A3 (r2): an Expires cell with no date. */
   "applications.row.expires.none": { visible: "—", srOnly: "No expiry date" },
@@ -77,6 +80,17 @@ export type RetentionCopyKey = keyof typeof retentionCopy
 /** The `one` form for 1, else `other`. */
 export function plural<T extends PluralCopy>(n: number, forms: T): string {
   return n === 1 ? forms.one : forms.other
+}
+
+/**
+ * The sr-only part of a link name that starts with its visible text (deck r3
+ * rendering rule for C-RET-A1/A2): `name` minus the `visible` prefix. Throws
+ * if the name doesn't start with the visible text, so a copy change that
+ * breaks WCAG 2.5.3 fails loudly instead of rendering a mismatched name.
+ */
+export function linkNameSuffix(visible: string, name: string): string {
+  if (!name.startsWith(visible)) throw new Error(`Link name "${name}" must start with its visible text "${visible}"`)
+  return name.slice(visible.length)
 }
 
 /** Fills `{name}` placeholders; numbers are grouped the en-US way ("1,250"). An unknown placeholder stays as written. */

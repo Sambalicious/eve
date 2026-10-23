@@ -2,7 +2,7 @@ import { CalendarClock, Hand, Pause, TriangleAlert } from "lucide-react"
 import type { ReactNode } from "react"
 import { Link } from "react-router-dom"
 
-import { fillCopy, plural, retentionCopy as c, type RetentionFacts } from "@/entities/retention"
+import { fillCopy, linkNameSuffix, plural, retentionCopy as c, type RetentionFacts } from "@/entities/retention"
 import { formatWatDate } from "@/shared/lib/format-wat"
 import { Alert, AlertTitle } from "@/shared/ui/alert"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
@@ -77,13 +77,11 @@ export function RetentionSection({
                     {fillCopy(plural(facts.waitingForDecisionCount, c["privacy.retention.waiting.value"]), { n: facts.waitingForDecisionCount })}
                   </span>
                 </span>
-                <Link
+                <LabelInNameLink
                   to="/applications?retention=waiting"
-                  className={linkClass}
-                  aria-label={fillCopy(plural(facts.waitingForDecisionCount, c["privacy.retention.waiting.linkLabel"]), { n: facts.waitingForDecisionCount })}
-                >
-                  {plural(facts.waitingForDecisionCount, c["privacy.retention.waiting.link"])}
-                </Link>
+                  visible={plural(facts.waitingForDecisionCount, c["privacy.retention.waiting.link"])}
+                  name={fillCopy(plural(facts.waitingForDecisionCount, c["privacy.retention.waiting.linkLabel"]), { n: facts.waitingForDecisionCount })}
+                />
               </Fact>
             )}
           </dl>
@@ -99,6 +97,31 @@ export function RetentionSection({
         </div>
       )}
     </Section>
+  )
+}
+
+/**
+ * Visually hidden, kept inline in one span with the visible text, so the
+ * computed name equals C-RET-A1/A2 exactly. Tailwind's `sr-only` (absolute)
+ * and any inline-block make Chromium join the parts with a space ("Show these
+ * Applications , 3 due…"); zero font size plus a clip does not. Checked in
+ * Chromium's accessibility tree (RUN_ROOT/harness/axtree.cjs).
+ */
+const inlineSrOnly = "text-[0px] [clip-path:inset(50%)]"
+
+/**
+ * C-RET-5 / C-RET-7 with names C-RET-A1 / C-RET-A2 (deck r3, CR9-02): the
+ * visible text, then the rest of the name sr-only. No `aria-label`, so the
+ * accessible name starts with the words on screen (WCAG 2.5.3 Label in Name).
+ */
+function LabelInNameLink({ to, visible, name }: { to: string; visible: string; name: string }) {
+  return (
+    <Link to={to} className={linkClass}>
+      <span>
+        {visible}
+        <span data-name-suffix className={inlineSrOnly}>{linkNameSuffix(visible, name)}</span>
+      </span>
+    </Link>
   )
 }
 
@@ -136,13 +159,11 @@ function DueValue({ due }: { due: RetentionFacts["dueNext30Days"] }) {
   return (
     <span className="flex flex-col items-start gap-1">
       <span className="text-pretty">{value}</span>
-      <Link
+      <LabelInNameLink
         to="/applications?retention=due"
-        className={linkClass}
-        aria-label={fillCopy(plural(due.count, c["privacy.retention.due.linkLabel"]), { n: due.count })}
-      >
-        {plural(due.count, c["privacy.retention.due.link"])}
-      </Link>
+        visible={plural(due.count, c["privacy.retention.due.link"])}
+        name={fillCopy(plural(due.count, c["privacy.retention.due.linkLabel"]), { n: due.count })}
+      />
     </span>
   )
 }

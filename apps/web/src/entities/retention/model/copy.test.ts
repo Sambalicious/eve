@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { fillCopy, plural, retentionCopy } from "./copy"
+import { fillCopy, linkNameSuffix, plural, retentionCopy } from "./copy"
 // The approved copy deck itself, so a drift between deck and build fails here.
 import deck from "../../../../../../epics/active/EPIC-0001-job-application-assistant/copy-deck-12-month-expiry.md?raw"
 
@@ -68,5 +68,21 @@ describe("plural and fillCopy", () => {
 
   it("leaves an unknown placeholder as written", () => {
     expect(fillCopy("{n} and {x}", { n: 3 })).toBe("3 and {x}")
+  })
+})
+
+describe("C-RET-A1/A2 start with the visible link text (WCAG 2.5.3, deck r3)", () => {
+  it.each([
+    ["C-RET-5 / C-RET-A1", "privacy.retention.due.link", "privacy.retention.due.linkLabel"],
+    ["C-RET-7 / C-RET-A2", "privacy.retention.waiting.link", "privacy.retention.waiting.linkLabel"],
+  ] as const)("%s, one and other forms", (_, link, label) => {
+    for (const form of ["one", "other"] as const) {
+      expect(retentionCopy[label][form].startsWith(retentionCopy[link][form])).toBe(true)
+    }
+  })
+
+  it("linkNameSuffix returns the sr-only rest and refuses a name that drops the visible text", () => {
+    expect(linkNameSuffix("Review them", "Review them, 2 records waiting for your decision")).toBe(", 2 records waiting for your decision")
+    expect(() => linkNameSuffix("Review them", "Review the 2 records waiting for your decision")).toThrow()
   })
 })

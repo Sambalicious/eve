@@ -49,6 +49,14 @@ async function retentionFacts() {
   return region
 }
 const facts = (o: Partial<RetentionResponse>) => ({ retention: retention(o) })
+/** CR9-02 (WCAG 2.5.3): no aria-label; the visible text first, the rest of the name sr-only after it. */
+function expectLabelInName(link: HTMLElement, visible: string, srOnly: string) {
+  expect(link).not.toHaveAttribute("aria-label")
+  const hidden = link.querySelector("[data-name-suffix]")
+  expect(hidden).toHaveTextContent(srOnly)
+  expect(link.textContent).toBe(visible + srOnly)
+  expect(link.textContent?.startsWith(visible)).toBe(true)
+}
 /** Data rows of the md+ table (the body rows, header excluded). */
 const tableRows = () => within(screen.getByRole("region", { name: "Applications, scrolls horizontally" })).getAllByRole("row").slice(1)
 const listedRequisitions = () => tableRows().map((row) => within(row).getAllByRole("cell")[2].textContent)
@@ -76,8 +84,8 @@ describe("E5.2 due in the next 30 days", () => {
     open("/privacy", [], facts({ dueNext30Days: { count: 3, earliestOn: "2026-10-24" } }))
     const region = await retentionFacts()
     expect(within(region).getByText("3 Applications, the first on 24 Oct 2026")).toBeVisible()
-    const link = within(region).getByRole("link", { name: "Show the 3 Applications due in the next 30 days" })
-    expect(link).toHaveTextContent("Show these Applications")
+    const link = within(region).getByRole("link", { name: "Show these Applications, 3 due in the next 30 days" })
+    expectLabelInName(link, "Show these Applications", ", 3 due in the next 30 days")
     expect(link).toHaveAttribute("href", "/applications?retention=due")
   })
 
@@ -85,7 +93,7 @@ describe("E5.2 due in the next 30 days", () => {
     open("/privacy", [], facts({ dueNext30Days: { count: 1, earliestOn: "2026-10-24" } }))
     const region = await retentionFacts()
     expect(within(region).getByText("1 Application, on 24 Oct 2026")).toBeVisible()
-    expect(within(region).getByRole("link", { name: "Show the Application due in the next 30 days" })).toHaveTextContent("Show this Application")
+    expectLabelInName(within(region).getByRole("link", { name: "Show this Application, due in the next 30 days" }), "Show this Application", ", due in the next 30 days")
   })
 
   it("a count with no date (contract bug) shows the count alone, never 'on null'; 1,250 is grouped", async () => {
@@ -230,7 +238,7 @@ describe("E5.5 waiting for your decision", () => {
     } else {
       expect(within(region).getByText("Waiting for your decision")).toBeVisible()
       expect(within(region).getByText(line)).toBeVisible()
-      expect(within(region).getByRole("link", { name: "Review the record waiting for your decision" })).toHaveTextContent("Review it")
+      expectLabelInName(within(region).getByRole("link", { name: "Review it, 1 record waiting for your decision" }), "Review it", ", 1 record waiting for your decision")
     }
   })
 
@@ -243,8 +251,8 @@ describe("E5.5 waiting for your decision", () => {
     })
     const region = await retentionFacts()
     const line = within(region).getByText("2 records are past 12 months and wait for your decision")
-    const link = within(line.closest("dd") as HTMLElement).getByRole("link", { name: "Review the 2 records waiting for your decision" })
-    expect(link).toHaveTextContent("Review them")
+    const link = within(line.closest("dd") as HTMLElement).getByRole("link", { name: "Review them, 2 records waiting for your decision" })
+    expectLabelInName(link, "Review them", ", 2 records waiting for your decision")
     await user.click(link)
     await waitFor(() => expect(currentPath()).toBe("/applications?retention=waiting"))
     await waitFor(() => expect(listedRequisitions()).toEqual(["R-1042", "L-77"]))
@@ -374,7 +382,7 @@ describe("E5.7 the retention filters", () => {
     const { user, currentPath, api } = open("/privacy", dueFixture(), facts({ dueNext30Days: { count: 3, earliestOn: "2026-10-24" } }))
     void api
     const region = await retentionFacts()
-    await user.click(within(region).getByRole("link", { name: "Show the 3 Applications due in the next 30 days" }))
+    await user.click(within(region).getByRole("link", { name: "Show these Applications, 3 due in the next 30 days" }))
     await waitFor(() => expect(currentPath()).toBe("/applications?retention=due"))
     await waitFor(() => expect(listedRequisitions()).toEqual(["L-77", "R-1042", "A-9"]))
   })
