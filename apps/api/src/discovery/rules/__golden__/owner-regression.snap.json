@@ -1,5 +1,6 @@
 {
   "note": "EPIC-0002 A0 owner Eligibility golden. Regenerate only in its own commit with a reason.",
+  "capturedOn": "main b17e786 (pre-A1), proved on epic-0002/slice-a0-a1",
   "owner": {
     "matchThreshold": 0.7,
     "hours": {
@@ -13,6 +14,8 @@
     {
       "id": "golden-01",
       "title": "Senior Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior frontend engineer",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -59,6 +62,8 @@
     {
       "id": "golden-02",
       "title": "Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "frontend engineer",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -108,6 +113,8 @@
     {
       "id": "golden-03",
       "title": "Tech Lead, Web",
+      "preFilter": "pass",
+      "titleFolded": "tech lead, web",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -157,6 +164,8 @@
     {
       "id": "golden-04",
       "title": "Full Stack Engineer",
+      "preFilter": "pass",
+      "titleFolded": "full stack engineer",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -206,6 +215,8 @@
     {
       "id": "golden-05",
       "title": "Product Engineer",
+      "preFilter": "pass",
+      "titleFolded": "product engineer",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -255,6 +266,8 @@
     {
       "id": "golden-06",
       "title": "Senior Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior frontend engineer",
       "status": "excluded",
       "skipReason": "violated_rule",
       "skipDetail": "location",
@@ -306,6 +319,8 @@
     {
       "id": "golden-07",
       "title": "Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "frontend engineer",
       "status": "excluded",
       "skipReason": "violated_rule",
       "skipDetail": "location",
@@ -357,6 +372,8 @@
     {
       "id": "golden-08",
       "title": "React Engineer",
+      "preFilter": "pass",
+      "titleFolded": "react engineer",
       "status": "excluded",
       "skipReason": "violated_rule",
       "skipDetail": "location",
@@ -408,6 +425,8 @@
     {
       "id": "golden-09",
       "title": "UI Engineer",
+      "preFilter": "pass",
+      "titleFolded": "ui engineer",
       "status": "excluded",
       "skipReason": "violated_rule",
       "skipDetail": "location",
@@ -459,6 +478,8 @@
     {
       "id": "golden-10",
       "title": "Web Engineer",
+      "preFilter": "pass",
+      "titleFolded": "web engineer",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -508,6 +529,8 @@
     {
       "id": "golden-11",
       "title": "Senior Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior frontend engineer",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -558,6 +581,8 @@
     {
       "id": "golden-12",
       "title": "Frontend Developer",
+      "preFilter": "pass",
+      "titleFolded": "frontend developer",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -608,6 +633,8 @@
     {
       "id": "golden-13",
       "title": "Senior Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior frontend engineer",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -657,6 +684,8 @@
     {
       "id": "golden-14",
       "title": "Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "frontend engineer",
       "status": "excluded",
       "skipReason": "violated_rule",
       "skipDetail": "location",
@@ -708,6 +737,8 @@
     {
       "id": "golden-15",
       "title": "Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "frontend engineer",
       "status": "excluded",
       "skipReason": "violated_rule",
       "skipDetail": "sponsorship",
@@ -760,6 +791,8 @@
     {
       "id": "golden-16",
       "title": "Senior Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior frontend engineer",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -810,6 +843,8 @@
     {
       "id": "golden-17",
       "title": "Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "frontend engineer",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -860,6 +895,8 @@
     {
       "id": "golden-18",
       "title": "Senior Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior frontend engineer",
       "status": "excluded",
       "skipReason": "violated_rule",
       "skipDetail": "pay",
@@ -910,6 +947,8 @@
     {
       "id": "golden-19",
       "title": "Senior Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior frontend engineer",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -958,6 +997,8 @@
     {
       "id": "golden-20",
       "title": "Senior Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior frontend engineer",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -1006,6 +1047,8 @@
     {
       "id": "golden-21",
       "title": "Senior Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior frontend engineer",
       "status": "excluded",
       "skipReason": "violated_rule",
       "skipDetail": "pay",
@@ -1056,6 +1099,8 @@
     {
       "id": "golden-22",
       "title": "Senior Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior frontend engineer",
       "status": "excluded",
       "skipReason": "violated_rule",
       "skipDetail": "hours",
@@ -1106,6 +1151,8 @@
     {
       "id": "golden-23",
       "title": "Senior Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior frontend engineer",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -1154,6 +1201,8 @@
     {
       "id": "golden-24",
       "title": "Senior Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior frontend engineer",
       "status": "excluded",
       "skipReason": "violated_rule",
       "skipDetail": "hours",
@@ -1204,6 +1253,8 @@
     {
       "id": "golden-25",
       "title": "Senior Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior frontend engineer",
       "status": "excluded",
       "skipReason": "violated_rule",
       "skipDetail": "industry",
@@ -1255,6 +1306,8 @@
     {
       "id": "golden-26",
       "title": "Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "frontend engineer",
       "status": "excluded",
       "skipReason": "violated_rule",
       "skipDetail": "industry",
@@ -1306,6 +1359,8 @@
     {
       "id": "golden-27",
       "title": "Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "frontend engineer",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -1355,6 +1410,8 @@
     {
       "id": "golden-28",
       "title": "Senior Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior frontend engineer",
       "status": "skipped",
       "skipReason": "weak_core_match",
       "skipDetail": null,
@@ -1404,6 +1461,8 @@
     {
       "id": "golden-29",
       "title": "Senior Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior frontend engineer",
       "status": "skipped",
       "skipReason": "uncovered_mandatory_prerequisite",
       "skipDetail": "Professional Kotlin Android experience",
@@ -1455,6 +1514,8 @@
     {
       "id": "golden-30",
       "title": "Senior Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior frontend engineer",
       "status": "skipped",
       "skipReason": "no_core_responsibilities",
       "skipDetail": null,
@@ -1504,6 +1565,8 @@
     {
       "id": "golden-31",
       "title": "Senior Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior frontend engineer",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -1553,6 +1616,8 @@
     {
       "id": "golden-32",
       "title": "Engineering Manager",
+      "preFilter": "pass",
+      "titleFolded": "engineering manager",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -1602,6 +1667,8 @@
     {
       "id": "golden-33",
       "title": "Backend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "backend engineer",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -1651,6 +1718,8 @@
     {
       "id": "golden-34",
       "title": "iOS Engineer",
+      "preFilter": "pass",
+      "titleFolded": "ios engineer",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -1700,6 +1769,8 @@
     {
       "id": "golden-35",
       "title": "Site Reliability Engineer",
+      "preFilter": "pass",
+      "titleFolded": "site reliability engineer",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -1749,6 +1820,8 @@
     {
       "id": "golden-36",
       "title": "Data Analyst",
+      "preFilter": "not_software_role",
+      "titleFolded": "data analyst",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -1798,6 +1871,8 @@
     {
       "id": "golden-37",
       "title": "Lead Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "lead frontend engineer",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -1847,6 +1922,8 @@
     {
       "id": "golden-38",
       "title": "Senior Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior frontend engineer",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -1896,6 +1973,8 @@
     {
       "id": "golden-39",
       "title": "Senior Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior frontend engineer",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -1945,6 +2024,8 @@
     {
       "id": "golden-40",
       "title": "Senior Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior frontend engineer",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -1994,6 +2075,8 @@
     {
       "id": "golden-41",
       "title": "Senior Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior frontend engineer",
       "status": "excluded",
       "skipReason": "violated_rule",
       "skipDetail": "location",
@@ -2045,6 +2128,8 @@
     {
       "id": "golden-42",
       "title": "Senior Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior frontend engineer",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -2096,6 +2181,8 @@
     {
       "id": "golden-43",
       "title": "Senior Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior frontend engineer",
       "status": "ranked",
       "skipReason": null,
       "skipDetail": null,
@@ -2142,6 +2229,924 @@
         "unmetMandatory": []
       },
       "roleFamily": "senior_frontend"
+    },
+    {
+      "id": "golden-44",
+      "title": "Fullstack Developer",
+      "preFilter": "pass",
+      "titleFolded": "fullstack developer",
+      "status": "ranked",
+      "skipReason": null,
+      "skipDetail": null,
+      "eligible": true,
+      "violatedRules": [],
+      "unverifiedLabels": [
+        "pay",
+        "hours"
+      ],
+      "arrangement": "remote",
+      "relocationCountry": null,
+      "employmentType": null,
+      "rules": {
+        "location": {
+          "result": "met",
+          "quote": "Remote, open to Nigeria"
+        },
+        "sponsorship": {
+          "result": "not_applicable",
+          "quote": null
+        },
+        "pay": {
+          "result": "unverified",
+          "quote": null,
+          "normalizedMonthlyMaxUsd": null,
+          "source": "none",
+          "fxRateDate": null
+        },
+        "hours": {
+          "result": "unverified",
+          "quote": null
+        },
+        "industry": {
+          "result": "met",
+          "quote": null
+        }
+      },
+      "match": {
+        "verdict": "strong",
+        "weakReason": null,
+        "coveredCount": 4,
+        "totalCount": 4,
+        "unmetMandatory": []
+      },
+      "roleFamily": "fullstack"
+    },
+    {
+      "id": "golden-45",
+      "title": "Senior Product Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior product engineer",
+      "status": "ranked",
+      "skipReason": null,
+      "skipDetail": null,
+      "eligible": true,
+      "violatedRules": [],
+      "unverifiedLabels": [
+        "pay",
+        "hours"
+      ],
+      "arrangement": "remote",
+      "relocationCountry": null,
+      "employmentType": null,
+      "rules": {
+        "location": {
+          "result": "met",
+          "quote": "Remote, open to Nigeria"
+        },
+        "sponsorship": {
+          "result": "not_applicable",
+          "quote": null
+        },
+        "pay": {
+          "result": "unverified",
+          "quote": null,
+          "normalizedMonthlyMaxUsd": null,
+          "source": "none",
+          "fxRateDate": null
+        },
+        "hours": {
+          "result": "unverified",
+          "quote": null
+        },
+        "industry": {
+          "result": "met",
+          "quote": null
+        }
+      },
+      "match": {
+        "verdict": "strong",
+        "weakReason": null,
+        "coveredCount": 4,
+        "totalCount": 4,
+        "unmetMandatory": []
+      },
+      "roleFamily": "product_engineering"
+    },
+    {
+      "id": "golden-46",
+      "title": "Senior Backend Developer",
+      "preFilter": "pass",
+      "titleFolded": "senior backend developer",
+      "status": "ranked",
+      "skipReason": null,
+      "skipDetail": null,
+      "eligible": true,
+      "violatedRules": [],
+      "unverifiedLabels": [
+        "pay",
+        "hours"
+      ],
+      "arrangement": "remote",
+      "relocationCountry": null,
+      "employmentType": null,
+      "rules": {
+        "location": {
+          "result": "met",
+          "quote": "Remote, open to Nigeria"
+        },
+        "sponsorship": {
+          "result": "not_applicable",
+          "quote": null
+        },
+        "pay": {
+          "result": "unverified",
+          "quote": null,
+          "normalizedMonthlyMaxUsd": null,
+          "source": "none",
+          "fxRateDate": null
+        },
+        "hours": {
+          "result": "unverified",
+          "quote": null
+        },
+        "industry": {
+          "result": "met",
+          "quote": null
+        }
+      },
+      "match": {
+        "verdict": "strong",
+        "weakReason": null,
+        "coveredCount": 4,
+        "totalCount": 4,
+        "unmetMandatory": []
+      },
+      "roleFamily": "backend"
+    },
+    {
+      "id": "golden-47",
+      "title": "Android Engineer",
+      "preFilter": "pass",
+      "titleFolded": "android engineer",
+      "status": "ranked",
+      "skipReason": null,
+      "skipDetail": null,
+      "eligible": true,
+      "violatedRules": [],
+      "unverifiedLabels": [
+        "pay",
+        "hours"
+      ],
+      "arrangement": "remote",
+      "relocationCountry": null,
+      "employmentType": null,
+      "rules": {
+        "location": {
+          "result": "met",
+          "quote": "Remote, open to Nigeria"
+        },
+        "sponsorship": {
+          "result": "not_applicable",
+          "quote": null
+        },
+        "pay": {
+          "result": "unverified",
+          "quote": null,
+          "normalizedMonthlyMaxUsd": null,
+          "source": "none",
+          "fxRateDate": null
+        },
+        "hours": {
+          "result": "unverified",
+          "quote": null
+        },
+        "industry": {
+          "result": "met",
+          "quote": null
+        }
+      },
+      "match": {
+        "verdict": "strong",
+        "weakReason": null,
+        "coveredCount": 4,
+        "totalCount": 4,
+        "unmetMandatory": []
+      },
+      "roleFamily": "mobile"
+    },
+    {
+      "id": "golden-48",
+      "title": "Platform Engineer",
+      "preFilter": "pass",
+      "titleFolded": "platform engineer",
+      "status": "ranked",
+      "skipReason": null,
+      "skipDetail": null,
+      "eligible": true,
+      "violatedRules": [],
+      "unverifiedLabels": [
+        "pay",
+        "hours"
+      ],
+      "arrangement": "remote",
+      "relocationCountry": null,
+      "employmentType": null,
+      "rules": {
+        "location": {
+          "result": "met",
+          "quote": "Remote, open to Nigeria"
+        },
+        "sponsorship": {
+          "result": "not_applicable",
+          "quote": null
+        },
+        "pay": {
+          "result": "unverified",
+          "quote": null,
+          "normalizedMonthlyMaxUsd": null,
+          "source": "none",
+          "fxRateDate": null
+        },
+        "hours": {
+          "result": "unverified",
+          "quote": null
+        },
+        "industry": {
+          "result": "met",
+          "quote": null
+        }
+      },
+      "match": {
+        "verdict": "strong",
+        "weakReason": null,
+        "coveredCount": 4,
+        "totalCount": 4,
+        "unmetMandatory": []
+      },
+      "roleFamily": "devops_platform"
+    },
+    {
+      "id": "golden-49",
+      "title": "Engineering Lead",
+      "preFilter": "pass",
+      "titleFolded": "engineering lead",
+      "status": "ranked",
+      "skipReason": null,
+      "skipDetail": null,
+      "eligible": true,
+      "violatedRules": [],
+      "unverifiedLabels": [
+        "pay",
+        "hours"
+      ],
+      "arrangement": "remote",
+      "relocationCountry": null,
+      "employmentType": null,
+      "rules": {
+        "location": {
+          "result": "met",
+          "quote": "Remote, open to Nigeria"
+        },
+        "sponsorship": {
+          "result": "not_applicable",
+          "quote": null
+        },
+        "pay": {
+          "result": "unverified",
+          "quote": null,
+          "normalizedMonthlyMaxUsd": null,
+          "source": "none",
+          "fxRateDate": null
+        },
+        "hours": {
+          "result": "unverified",
+          "quote": null
+        },
+        "industry": {
+          "result": "met",
+          "quote": null
+        }
+      },
+      "match": {
+        "verdict": "strong",
+        "weakReason": null,
+        "coveredCount": 1,
+        "totalCount": 1,
+        "unmetMandatory": []
+      },
+      "roleFamily": "people_management"
+    },
+    {
+      "id": "golden-50",
+      "title": "Machine Learning Engineer",
+      "preFilter": "pass",
+      "titleFolded": "machine learning engineer",
+      "status": "ranked",
+      "skipReason": null,
+      "skipDetail": null,
+      "eligible": true,
+      "violatedRules": [],
+      "unverifiedLabels": [
+        "pay",
+        "hours"
+      ],
+      "arrangement": "remote",
+      "relocationCountry": null,
+      "employmentType": null,
+      "rules": {
+        "location": {
+          "result": "met",
+          "quote": "Remote, open to Nigeria"
+        },
+        "sponsorship": {
+          "result": "not_applicable",
+          "quote": null
+        },
+        "pay": {
+          "result": "unverified",
+          "quote": null,
+          "normalizedMonthlyMaxUsd": null,
+          "source": "none",
+          "fxRateDate": null
+        },
+        "hours": {
+          "result": "unverified",
+          "quote": null
+        },
+        "industry": {
+          "result": "met",
+          "quote": null
+        }
+      },
+      "match": {
+        "verdict": "strong",
+        "weakReason": null,
+        "coveredCount": 4,
+        "totalCount": 4,
+        "unmetMandatory": []
+      },
+      "roleFamily": "other"
+    },
+    {
+      "id": "golden-51",
+      "title": "React Native Engineer",
+      "preFilter": "pass",
+      "titleFolded": "react native engineer",
+      "status": "ranked",
+      "skipReason": null,
+      "skipDetail": null,
+      "eligible": true,
+      "violatedRules": [],
+      "unverifiedLabels": [
+        "pay",
+        "hours"
+      ],
+      "arrangement": "remote",
+      "relocationCountry": null,
+      "employmentType": null,
+      "rules": {
+        "location": {
+          "result": "met",
+          "quote": "Remote, open to Nigeria"
+        },
+        "sponsorship": {
+          "result": "not_applicable",
+          "quote": null
+        },
+        "pay": {
+          "result": "unverified",
+          "quote": null,
+          "normalizedMonthlyMaxUsd": null,
+          "source": "none",
+          "fxRateDate": null
+        },
+        "hours": {
+          "result": "unverified",
+          "quote": null
+        },
+        "industry": {
+          "result": "met",
+          "quote": null
+        }
+      },
+      "match": {
+        "verdict": "strong",
+        "weakReason": null,
+        "coveredCount": 4,
+        "totalCount": 4,
+        "unmetMandatory": []
+      },
+      "roleFamily": "senior_frontend"
+    },
+    {
+      "id": "golden-52",
+      "title": "Sales Engineer",
+      "preFilter": "not_software_role",
+      "titleFolded": "sales engineer",
+      "status": "ranked",
+      "skipReason": null,
+      "skipDetail": null,
+      "eligible": true,
+      "violatedRules": [],
+      "unverifiedLabels": [
+        "pay",
+        "hours"
+      ],
+      "arrangement": "remote",
+      "relocationCountry": null,
+      "employmentType": null,
+      "rules": {
+        "location": {
+          "result": "met",
+          "quote": "Remote, open to Nigeria"
+        },
+        "sponsorship": {
+          "result": "not_applicable",
+          "quote": null
+        },
+        "pay": {
+          "result": "unverified",
+          "quote": null,
+          "normalizedMonthlyMaxUsd": null,
+          "source": "none",
+          "fxRateDate": null
+        },
+        "hours": {
+          "result": "unverified",
+          "quote": null
+        },
+        "industry": {
+          "result": "met",
+          "quote": null
+        }
+      },
+      "match": {
+        "verdict": "strong",
+        "weakReason": null,
+        "coveredCount": 4,
+        "totalCount": 4,
+        "unmetMandatory": []
+      },
+      "roleFamily": "other"
+    },
+    {
+      "id": "golden-53",
+      "title": "Support Engineer",
+      "preFilter": "not_software_role",
+      "titleFolded": "support engineer",
+      "status": "ranked",
+      "skipReason": null,
+      "skipDetail": null,
+      "eligible": true,
+      "violatedRules": [],
+      "unverifiedLabels": [
+        "pay",
+        "hours"
+      ],
+      "arrangement": "remote",
+      "relocationCountry": null,
+      "employmentType": null,
+      "rules": {
+        "location": {
+          "result": "met",
+          "quote": "Remote, open to Nigeria"
+        },
+        "sponsorship": {
+          "result": "not_applicable",
+          "quote": null
+        },
+        "pay": {
+          "result": "unverified",
+          "quote": null,
+          "normalizedMonthlyMaxUsd": null,
+          "source": "none",
+          "fxRateDate": null
+        },
+        "hours": {
+          "result": "unverified",
+          "quote": null
+        },
+        "industry": {
+          "result": "met",
+          "quote": null
+        }
+      },
+      "match": {
+        "verdict": "strong",
+        "weakReason": null,
+        "coveredCount": 4,
+        "totalCount": 4,
+        "unmetMandatory": []
+      },
+      "roleFamily": "other"
+    },
+    {
+      "id": "golden-54",
+      "title": "Customer Engineer",
+      "preFilter": "not_software_role",
+      "titleFolded": "customer engineer",
+      "status": "ranked",
+      "skipReason": null,
+      "skipDetail": null,
+      "eligible": true,
+      "violatedRules": [],
+      "unverifiedLabels": [
+        "pay",
+        "hours"
+      ],
+      "arrangement": "remote",
+      "relocationCountry": null,
+      "employmentType": null,
+      "rules": {
+        "location": {
+          "result": "met",
+          "quote": "Remote, open to Nigeria"
+        },
+        "sponsorship": {
+          "result": "not_applicable",
+          "quote": null
+        },
+        "pay": {
+          "result": "unverified",
+          "quote": null,
+          "normalizedMonthlyMaxUsd": null,
+          "source": "none",
+          "fxRateDate": null
+        },
+        "hours": {
+          "result": "unverified",
+          "quote": null
+        },
+        "industry": {
+          "result": "met",
+          "quote": null
+        }
+      },
+      "match": {
+        "verdict": "strong",
+        "weakReason": null,
+        "coveredCount": 4,
+        "totalCount": 4,
+        "unmetMandatory": []
+      },
+      "roleFamily": "other"
+    },
+    {
+      "id": "golden-55",
+      "title": "Solutions Engineer",
+      "preFilter": "not_software_role",
+      "titleFolded": "solutions engineer",
+      "status": "ranked",
+      "skipReason": null,
+      "skipDetail": null,
+      "eligible": true,
+      "violatedRules": [],
+      "unverifiedLabels": [
+        "pay",
+        "hours"
+      ],
+      "arrangement": "remote",
+      "relocationCountry": null,
+      "employmentType": null,
+      "rules": {
+        "location": {
+          "result": "met",
+          "quote": "Remote, open to Nigeria"
+        },
+        "sponsorship": {
+          "result": "not_applicable",
+          "quote": null
+        },
+        "pay": {
+          "result": "unverified",
+          "quote": null,
+          "normalizedMonthlyMaxUsd": null,
+          "source": "none",
+          "fxRateDate": null
+        },
+        "hours": {
+          "result": "unverified",
+          "quote": null
+        },
+        "industry": {
+          "result": "met",
+          "quote": null
+        }
+      },
+      "match": {
+        "verdict": "strong",
+        "weakReason": null,
+        "coveredCount": 4,
+        "totalCount": 4,
+        "unmetMandatory": []
+      },
+      "roleFamily": "other"
+    },
+    {
+      "id": "golden-56",
+      "title": "Field Engineer",
+      "preFilter": "not_software_role",
+      "titleFolded": "field engineer",
+      "status": "ranked",
+      "skipReason": null,
+      "skipDetail": null,
+      "eligible": true,
+      "violatedRules": [],
+      "unverifiedLabels": [
+        "pay",
+        "hours"
+      ],
+      "arrangement": "remote",
+      "relocationCountry": null,
+      "employmentType": null,
+      "rules": {
+        "location": {
+          "result": "met",
+          "quote": "Remote, open to Nigeria"
+        },
+        "sponsorship": {
+          "result": "not_applicable",
+          "quote": null
+        },
+        "pay": {
+          "result": "unverified",
+          "quote": null,
+          "normalizedMonthlyMaxUsd": null,
+          "source": "none",
+          "fxRateDate": null
+        },
+        "hours": {
+          "result": "unverified",
+          "quote": null
+        },
+        "industry": {
+          "result": "met",
+          "quote": null
+        }
+      },
+      "match": {
+        "verdict": "strong",
+        "weakReason": null,
+        "coveredCount": 4,
+        "totalCount": 4,
+        "unmetMandatory": []
+      },
+      "roleFamily": "other"
+    },
+    {
+      "id": "golden-57",
+      "title": "HR Business Partner",
+      "preFilter": "not_software_role",
+      "titleFolded": "hr business partner",
+      "status": "ranked",
+      "skipReason": null,
+      "skipDetail": null,
+      "eligible": true,
+      "violatedRules": [],
+      "unverifiedLabels": [
+        "pay",
+        "hours"
+      ],
+      "arrangement": "remote",
+      "relocationCountry": null,
+      "employmentType": null,
+      "rules": {
+        "location": {
+          "result": "met",
+          "quote": "Remote, open to Nigeria"
+        },
+        "sponsorship": {
+          "result": "not_applicable",
+          "quote": null
+        },
+        "pay": {
+          "result": "unverified",
+          "quote": null,
+          "normalizedMonthlyMaxUsd": null,
+          "source": "none",
+          "fxRateDate": null
+        },
+        "hours": {
+          "result": "unverified",
+          "quote": null
+        },
+        "industry": {
+          "result": "met",
+          "quote": null
+        }
+      },
+      "match": {
+        "verdict": "strong",
+        "weakReason": null,
+        "coveredCount": 4,
+        "totalCount": 4,
+        "unmetMandatory": []
+      },
+      "roleFamily": "other"
+    },
+    {
+      "id": "golden-58",
+      "title": "HR Systems Engineer",
+      "preFilter": "pass",
+      "titleFolded": "hr systems engineer",
+      "status": "ranked",
+      "skipReason": null,
+      "skipDetail": null,
+      "eligible": true,
+      "violatedRules": [],
+      "unverifiedLabels": [
+        "pay",
+        "hours"
+      ],
+      "arrangement": "remote",
+      "relocationCountry": null,
+      "employmentType": null,
+      "rules": {
+        "location": {
+          "result": "met",
+          "quote": "Remote, open to Nigeria"
+        },
+        "sponsorship": {
+          "result": "not_applicable",
+          "quote": null
+        },
+        "pay": {
+          "result": "unverified",
+          "quote": null,
+          "normalizedMonthlyMaxUsd": null,
+          "source": "none",
+          "fxRateDate": null
+        },
+        "hours": {
+          "result": "unverified",
+          "quote": null
+        },
+        "industry": {
+          "result": "met",
+          "quote": null
+        }
+      },
+      "match": {
+        "verdict": "strong",
+        "weakReason": null,
+        "coveredCount": 4,
+        "totalCount": 4,
+        "unmetMandatory": []
+      },
+      "roleFamily": "other"
+    },
+    {
+      "id": "golden-59",
+      "title": "Account Executive",
+      "preFilter": "not_software_role",
+      "titleFolded": "account executive",
+      "status": "ranked",
+      "skipReason": null,
+      "skipDetail": null,
+      "eligible": true,
+      "violatedRules": [],
+      "unverifiedLabels": [
+        "pay",
+        "hours"
+      ],
+      "arrangement": "remote",
+      "relocationCountry": null,
+      "employmentType": null,
+      "rules": {
+        "location": {
+          "result": "met",
+          "quote": "Remote, open to Nigeria"
+        },
+        "sponsorship": {
+          "result": "not_applicable",
+          "quote": null
+        },
+        "pay": {
+          "result": "unverified",
+          "quote": null,
+          "normalizedMonthlyMaxUsd": null,
+          "source": "none",
+          "fxRateDate": null
+        },
+        "hours": {
+          "result": "unverified",
+          "quote": null
+        },
+        "industry": {
+          "result": "met",
+          "quote": null
+        }
+      },
+      "match": {
+        "verdict": "strong",
+        "weakReason": null,
+        "coveredCount": 4,
+        "totalCount": 4,
+        "unmetMandatory": []
+      },
+      "roleFamily": "other"
+    },
+    {
+      "id": "golden-60",
+      "title": "Senior Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior frontend engineer",
+      "status": "ranked",
+      "skipReason": null,
+      "skipDetail": null,
+      "eligible": true,
+      "violatedRules": [],
+      "unverifiedLabels": [
+        "pay",
+        "hours"
+      ],
+      "arrangement": "remote",
+      "relocationCountry": null,
+      "employmentType": "contract",
+      "rules": {
+        "location": {
+          "result": "met",
+          "quote": "Remote, open to Nigeria"
+        },
+        "sponsorship": {
+          "result": "not_applicable",
+          "quote": null
+        },
+        "pay": {
+          "result": "unverified",
+          "quote": null,
+          "normalizedMonthlyMaxUsd": null,
+          "source": "none",
+          "fxRateDate": null
+        },
+        "hours": {
+          "result": "unverified",
+          "quote": null
+        },
+        "industry": {
+          "result": "met",
+          "quote": null
+        }
+      },
+      "match": {
+        "verdict": "strong",
+        "weakReason": null,
+        "coveredCount": 4,
+        "totalCount": 4,
+        "unmetMandatory": []
+      },
+      "roleFamily": "senior_frontend"
+    },
+    {
+      "id": "golden-61",
+      "title": "Senior Frontend Engineer",
+      "preFilter": "pass",
+      "titleFolded": "senior frontend engineer",
+      "status": "ranked",
+      "skipReason": null,
+      "skipDetail": null,
+      "eligible": true,
+      "violatedRules": [],
+      "unverifiedLabels": [
+        "pay",
+        "hours"
+      ],
+      "arrangement": "remote",
+      "relocationCountry": null,
+      "employmentType": null,
+      "rules": {
+        "location": {
+          "result": "met",
+          "quote": "Remote, open to Nigeria"
+        },
+        "sponsorship": {
+          "result": "not_applicable",
+          "quote": null
+        },
+        "pay": {
+          "result": "unverified",
+          "quote": "Salary NGN 900,000–1,200,000 per month",
+          "normalizedMonthlyMaxUsd": null,
+          "source": "posting",
+          "fxRateDate": null
+        },
+        "hours": {
+          "result": "unverified",
+          "quote": null
+        },
+        "industry": {
+          "result": "met",
+          "quote": null
+        }
+      },
+      "match": {
+        "verdict": "strong",
+        "weakReason": null,
+        "coveredCount": 4,
+        "totalCount": 4,
+        "unmetMandatory": []
+      },
+      "roleFamily": "senior_frontend"
     }
   ],
   "ranking": [
@@ -2153,6 +3158,7 @@
     "golden-16",
     "golden-20",
     "golden-42",
+    "golden-60",
     "golden-01",
     "golden-03",
     "golden-40",
@@ -2164,13 +3170,30 @@
     "golden-27",
     "golden-31",
     "golden-43",
+    "golden-51",
+    "golden-61",
     "golden-37",
+    "golden-44",
+    "golden-45",
     "golden-05",
     "golden-04",
     "golden-32",
     "golden-34",
     "golden-36",
+    "golden-46",
+    "golden-48",
+    "golden-50",
+    "golden-52",
+    "golden-54",
+    "golden-56",
+    "golden-58",
     "golden-33",
-    "golden-35"
+    "golden-35",
+    "golden-47",
+    "golden-49",
+    "golden-53",
+    "golden-55",
+    "golden-57",
+    "golden-59"
   ]
 }
