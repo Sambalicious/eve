@@ -13,7 +13,7 @@ const retention = {
   lastFailure: null,
 }
 
-describe("v1.16.0 automatic expiry contract (E5.3, E5.6, E5.7)", () => {
+describe("v1.17.0 automatic expiry contract (E5.3, E5.6, E5.7)", () => {
   it("retentionResponseSchema accepts the documented shape, including the empty state", () => {
     expect(retentionResponseSchema.parse(retention)).toEqual(retention)
     const empty = { ...retention, dueNext30Days: { count: 0, earliestOn: null }, waitingForDecision: { count: 0 }, graceEndsOn: "2026-12-01", lastRun: null, lastFailure: { watDate: "2026-10-20" } }

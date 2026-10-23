@@ -8,7 +8,7 @@ import { createDatabase } from "../src/db/create-database.js"
 import { migrations } from "../src/db/migrations/index.js"
 
 /**
- * Migration 0014-retention on a database with slice 7 deletions (PRD E6.1):
+ * Migration 0015-retention on a database with slice 7 deletions (PRD E6.1):
  * manually deleted rows are backfilled as 'candidate', live rows stay null;
  * down then up again works; the job's indexes exist (architecture "Statement timeout").
  */
@@ -16,7 +16,7 @@ const DATABASE = `ja_retention_mig_${Date.now().toString(36)}`
 let admin: Kysely<unknown>
 let db: Kysely<unknown>
 
-const before0014 = Object.fromEntries(Object.entries(migrations).filter(([name]) => name < "0014"))
+const before0015 = Object.fromEntries(Object.entries(migrations).filter(([name]) => name < "0015"))
 const migrator = (set: typeof migrations) => new Migrator({ db, provider: { getMigrations: async () => set } })
 
 beforeAll(async () => {
@@ -25,7 +25,7 @@ beforeAll(async () => {
   const url = new URL(inject("postgresAdminUrl"))
   url.pathname = `/${DATABASE}`
   db = createDatabase(url.toString()) as unknown as Kysely<unknown>
-  const { error } = await migrator(before0014).migrateToLatest()
+  const { error } = await migrator(before0015).migrateToLatest()
   if (error) throw error
 })
 
@@ -45,7 +45,7 @@ async function application(deleted: boolean): Promise<string> {
   return id
 }
 
-describe("migration 0014-retention", () => {
+describe("migration 0015-retention", () => {
   it("backfills manual deletions as candidate, adds retention_run and the indexes, and goes down and up again", async () => {
     const gone = await application(true)
     const live = await application(false)

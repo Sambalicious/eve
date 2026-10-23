@@ -185,7 +185,7 @@ describe("E5.3 who deleted each minimal record", () => {
     expect(parts).toEqual(["Automatic,", "12 months"])
   })
 
-  // B-5 has no stored value; the api sends `candidate` for it (contract v1.16.0,
+  // B-5 has no stored value; the api sends `candidate` for it (contract v1.17.0,
   // apps/api retention.int-spec), so the page receives what A-9 receives.
   it.each([
     ["@ac-E5.3 A-9, backfilled as 'candidate', shows 'You'", "A-9"],

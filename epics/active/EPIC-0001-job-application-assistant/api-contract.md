@@ -1,6 +1,6 @@
 # EPIC-0001 API contract handoff, slices 1 to 4
 
-Owner: Backend Engineer. Version `v1.16.0` (slice 9 automatic 12-month expiry on v1.15.2 EPIC-0005 follow-ups batch 2 patch, v1.15.1 EPIC-0005 follow-ups patch, v1.15.0 EPIC-0004 SEC-006 save limit on v1.14.0 EPIC-0005 Stack posts and v1.13.1: slice 8d, the v1.13.0 Job criteria and slice 8 content; includes the `v1.5.1` package rename to `@eve/*`). Source of truth for types and schemas: `packages/contracts` (`@eve/contracts`). Import constants and schemas from that package; do not retype them.
+Owner: Backend Engineer. Version `v1.17.0` (slice 9 automatic 12-month expiry on v1.16.0 EPIC-0003 public request-access endpoint, on v1.15.2: the EPIC-0005 follow-ups batch 2 patch, v1.15.1 EPIC-0005 follow-ups patch, v1.15.0 EPIC-0004 SEC-006 save limit, v1.14.0 EPIC-0005 Stack posts and v1.13.1: slice 8d, the v1.13.0 Job criteria and slice 8 content; includes the `v1.5.1` package rename to `@eve/*`). Source of truth for types and schemas: `packages/contracts` (`@eve/contracts`). Import constants and schemas from that package; do not retype them.
 
 Scope: slice 1 (health, Google sign-in, session, logout, global auth rule), slice 2 (AI provider approval, Career Profile, Approved Answers, salary answers, work authorization), slice 3 (Job Sources, the employer list, discovery, pasted links, Eligibility, Match and ranking) and slice 4 (Applications in the prepared state, Tailored Documents, contact details). Every /v1 endpoint follows the rules in "Authentication" and "Error format".
 
@@ -52,6 +52,12 @@ v1.3.0: `resume_unreadable` also carries `reason` (schema `resumeRefusalReasonSc
 
 ```json
 { "error": { "code": "resume_unreadable", "message": "Couldn't draft a Career Profile from this file.", "reason": "pages" } }
+```
+
+v1.16.0: `access_request_invalid` also carries `fields` (schema `accessRequestFieldCodeSchema`), a list of field codes in field order, email first. It never echoes a submitted value:
+
+```json
+{ "error": { "code": "access_request_invalid", "message": "Check the highlighted fields.", "fields": ["email.format", "note.too_long"] } }
 ```
 
 | `reason` | Meaning | Dashboard copy |
@@ -106,6 +112,10 @@ No other error code carries `reason`.
 | `gate_passed` | 409 | `The Activation Gate has already passed, so no more samples are needed.` | v1.9.0 (SEC-507, F-QA5B-01): `POST /v1/applications/{id}/sample` after the Activation Gate passed. An Application that is already a sample answers `200` as before. |
 | `alert_feeds_not_verified` | 409 | `Record the permitted-use verification for Google Alerts feeds before registering a feed.` | v1.14.0, EPIC-0005: registering an Alert feed before the Alert feed verification is recorded. No feed is fetched or stored. |
 | `too_many_requests` | 429 | `Too many requests. Wait a minute, then try again.` | v1.15.0 (SEC-006, EPIC-0004): more than 10 `PUT /v1/candidate-settings/job-criteria` attempts in 60 s from one session. Sent with `Retry-After: <seconds>` (1 to 60). Nothing is stored or re-decided. No other route is limited. |
+| `origin_forbidden` | 403 | `This request must come from the Eve page.` | v1.16.0: `POST /v1/public/access-requests` whose `Origin` is missing, `null` or not exactly `PUBLIC_ORIGIN`. Nothing is stored or counted. |
+| `access_request_invalid` | 400 | `Check the highlighted fields.` | v1.16.0: `POST /v1/public/access-requests` body that fails validation, has an unknown key, is not valid JSON, or is over 4096 bytes. Carries `fields`. Nothing is stored or counted. |
+| `rate_limited_ip` | 429 | `Too many requests from this network. Try again later.` | v1.16.0: per-IP limit (3 per rolling hour, 10 per rolling 24 hours, deploy settings). Sends `Retry-After` in seconds. |
+| `rate_limited_global` | 429 | `Eve can't take more requests today. Try again tomorrow.` | v1.16.0: 50 accepted requests this UTC day (deploy setting). `Retry-After` is the seconds to 00:00 UTC. |
 
 Client errors (4xx) are logged at debug level only, never as errors (CR-05, SEC-006).
 
@@ -760,7 +770,40 @@ Form answers (CR5E-01)
 - `foldForKeywords`, the stored `title_folded`, the classifier and the other word lists are unchanged.
 - Worker, no API effect: when the browser-lease wait fails and the timeout RESET after it fails too, the attempt reports the lock error. The session is still ended (SEC-8D-07, PRD 8e.10).
 
-### Slice 9: automatic 12-month expiry (v1.16.0)
+### Public request access (v1.16.0, EPIC-0003)
+
+The only unauthenticated write in the API. Helpers and schemas: `packages/contracts/src/access-request.ts`. The dialog validates with the same `normalizeAccessRequest` the server uses, so trimming, code-point counting and field codes match on both sides.
+
+#### `GET /v1/public/access-requests/proof`
+- **Auth:** none (`@Public()` GET). Reads no cookie, writes nothing, not rate limited. `cache-control: no-store`. Helper: `ACCESS_REQUEST_PROOF_PATH`.
+- **Success:** `200`, `accessRequestProofSchema`: `{ "proof": "<issuedAtMs>.<sig>" }`. Opaque to the client. Fetch it each time the dialog opens, never on page load.
+- **Rule:** a proof is valid from 3000 ms to 24 hours after issue, by the server clock. Hold Send until at least 3250 ms after the proof arrived when the dialog has been open 3 s or more (architecture.r1 7.6).
+
+#### `POST /v1/public/access-requests`
+- **Auth:** none, no CSRF token, no cookie read (`@PublicWrite()`; the only such route). Send with `credentials: "omit"`. Helper: `ACCESS_REQUEST_PATH`.
+- **Transport rules, checked before the body is read:** `Origin` exactly equal to the server's `PUBLIC_ORIGIN` (else `403 origin_forbidden`); `Content-Type: application/json` with optional charset (else `415 unsupported_media_type`); `Content-Length` present and at most 4096 bytes (else `400 access_request_invalid` with `body.too_large`). No CORS: no `OPTIONS` route and no `access-control-*` header, so a cross-site browser request fails its preflight.
+- **Request body:** `accessRequestBodySchema`, strict: `{ email, note?, proof?, kiwi? }`. The dialog always sends `kiwi: ""`.
+- **Success:** `202`, `accessRequestAcceptedSchema`: exactly `{"status":"received"}`, `cache-control: no-store`, no `set-cookie`, no `Retry-After`. Every accepted, coalesced or silently dropped request (filled honeypot, missing, invalid or too-young proof) returns this same response. The mailer state never changes it.
+- **Field codes on `400 access_request_invalid`:**
+
+  | Code | When |
+  |---|---|
+  | `email.required` | Missing, empty, or blank after trimming whitespace, NBSP, zero-width characters and the BOM. |
+  | `email.format` | Not a string, or not `local@dotted.domain` in printable ASCII without whitespace, quotes, `<>`, `,;:()[]\` or controls. Every header-injection attempt lands here. |
+  | `email.too_long` | Over 254 code points after trimming. |
+  | `note.too_long` | Over 500 code points after line-break normalization (CRLF, CR, U+2028, U+2029 to LF), stripping other controls and bidi controls, and trimming. |
+  | `note.format` | Not a string. |
+  | `body.unknown_field` | Any key other than the four above. |
+  | `body.invalid_json` | Not valid JSON, or not a JSON object. |
+  | `body.too_large` | Over 4096 bytes. |
+- **Other errors:** `429 rate_limited_ip` and `429 rate_limited_global` with `Retry-After`; `503 service_unavailable` when the endpoint is busy (at most 2 requests in flight per process, or a 2 s lock wait); `500 internal_error` when storing fails (nothing is stored). The dialog maps 202 to success, `fields` to inline errors, each 429 code to its panel, any other 4xx to the rejected panel, and 5xx, timeout or network failure to the network panel with Try again.
+- **Order:** transport checks, validation, per-IP limit, global cap, then the silent checks. Validation and transport refusals are not counted. Silent drops count toward the per-IP limit.
+- **Effects:** an accepted request is stored with an outbox row in one transaction. Requests from the same email (case-insensitive) within 24 hours of the first coalesce into one Operator email. The Operator email goes from the worker to `NOTIFY_TO` with `Reply-To` set to the visitor. No response, header or log ever carries the Operator address.
+
+#### `GET /v1/notifications/status` (addition)
+- `accessRequests` (optional): `{ waiting, failed }`. `waiting` counts access-request emails (one per visitor email per 24 hours) not sent because the sender is unconfigured, and is 0 when it is configured. `failed` counts access-request and daily-cap emails that failed every attempt. Counts only. Neither kind is counted in `pendingCount` or `latestFailure`.
+
+### Slice 9: automatic 12-month expiry (v1.17.0)
 
 All changes are additive. No new `ApiErrorCode`. Every date below is a WAT (Africa/Lagos) calendar date `YYYY-MM-DD`; render it as a calendar date, never through the browser time zone.
 
@@ -775,12 +818,12 @@ All changes are additive. No new `ApiErrorCode`. Every date below is a WAT (Afri
 - Expiry date (E1): the WAT creation date one year later; 29 February goes to 28 February. During the launch grace an earlier date reads as the grace end. Due from 00:00 WAT on that date.
 - `ApplicationSummary` and `ApplicationDetail` add `expiresOn: string | null` (`YYYY-MM-DD`): the expiry date while the details exist, `null` once deleted (by the Candidate or by expiry). Always sent; the schema marks it optional so an older api still parses.
 - `GET /v1/applications?retention=due|waiting` (`applicationsRetentionFilterSchema`): `due` lists exactly the Applications counted in `dueNext30Days`, `waiting` exactly those in `waitingForDecision`, earliest expiry first (ties: creation time, then id), at most 500. An empty result is `200 { applications: [] }`. Any other value, an empty value or a repeated parameter is ignored and returns the normal list (newest first); never `400` (E5.7, D-E11).
-- `GET /v1/minimal-records` records add `deletedBy: "candidate" | "expiry"`: who deleted the details. Records deleted before v1.16.0 read as `candidate`. Always sent; optional in the schema for older apis (E5.3, E6.1).
+- `GET /v1/minimal-records` records add `deletedBy: "candidate" | "expiry"`: who deleted the details. Records deleted before v1.17.0 read as `candidate`. Always sent; optional in the schema for older apis (E5.3, E6.1).
 - Automatic deletion (worker job `retention.daily`, 03:00 WAT) removes exactly what `POST /v1/applications/delete-details` removes and sets the same `finalStatus` and `detailsDeletedAt`; an expired Application then refuses document generation, submission and Outcomes with the existing `409 application_state_conflict` (E2.5). The job skips Applications in flight (as manual deletion's `409` set) and those waiting on a decision; manual deletion still does not wait for a decision (E3.6).
 - Files: the worker cannot unlink document files (read-only volume). The api runs a sweep 60 s after start and then hourly that removes document files older than 24 hours that no Tailored Document references. Manual deletion still removes its files at once.
 - Daily summary email: on a WAT day when the job deleted at least one Application, the summary adds one line with the count (E5.4). No separate email.
 - Operator switch, not API: the worker env `RETENTION_JOB_DISABLED=1` unschedules the job; `docker-compose.yml` and `.env.example` ship it as `1` until database backups are confirmed. The API responses above are the same either way (`lastRun` stays null until a run happens).
-- Migration `0014-retention`: adds `application.details_deleted_by` and the `retention_run` table. No change to existing rows' API output except `deletedBy` defaulting to `candidate`.
+- Migration `0015-retention`: adds `application.details_deleted_by` and the `retention_run` table. No change to existing rows' API output except `deletedBy` defaulting to `candidate`.
 
 ## Sign-in page query contract
 
@@ -836,4 +879,5 @@ This closes the two contract gaps in `design-spec.r1.md` F0: the start URL and h
 | v1.15.0 | 2026-10-22 | EPIC-0004 SEC-006 (developed as v1.14.0 in parallel with EPIC-0005; renumbered at the merge). `PUT /v1/candidate-settings/job-criteria` is limited to 10 attempts per 60 s per session, sliding window, in the api process. The next attempt is `429 too_many_requests` with a `Retry-After` header in whole seconds; nothing is stored or re-decided. Missing-session and CSRF refusals come first and are not counted; a `400` attempt is counted. New error code `too_many_requests` (429); exhaustive maps over `ApiErrorCode` must add it. No endpoint or field change. Full handoff: `epics/active/EPIC-0004-settings-job-criteria/api-contract.r3.md`. |
 | v1.15.1 | 2026-10-22 | EPIC-0005 follow-ups (patch; developed as v1.14.1 in parallel with SEC-006; renumbered at the merge). Stack posts field problem `invalid_characters` (fields `label`, `verificationBasis`); label and basis counted in code points after trimming, control characters refused (a raw NUL is a 400, not a 500); `PUT /v1/stack-posts/alert-feeds/verification` reports `future_date` with the other field errors. New helpers `codePointLength`, `hasDisallowedControlCharacters`. No route, status, error code or response shape changes. Full handoff: `epics/active/EPIC-0005-stack-posts-watch/api-contract.md`. |
 | v1.15.2 | 2026-10-23 | EPIC-0005 follow-ups batch 2 (patch, run epic-0005-g). Stack posts `invalid_characters` on `label` and `verificationBasis` also covers C1 controls (U+0080 to U+009F), bidi controls (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), U+200B, U+2060 and U+FEFF; ZWNJ, ZWJ and U+00A0 stay allowed, and a value v1.15.1 stored is now a 400 field error. `POST /v1/stack-posts/alert-feeds` may answer `503 service_unavailable` with `Retry-After: 5` when a database lock wait times out; nothing is stored and the same request may be retried. No new error code, field problem, route, response shape or migration. Full handoff: `epics/active/EPIC-0005-stack-posts-watch/api-contract.md`. |
-| v1.16.0 | 2026-10-22 | Slice 9, automatic 12-month expiry. Added `GET /v1/retention` (`RETENTION_PATH`, `retentionResponseSchema`), `ApplicationSummary.expiresOn` (WAT date or null), `GET /v1/applications?retention=due\|waiting` (`applicationsRetentionFilterSchema`; unknown values ignored), `MinimalRecord.deletedBy` (`candidate`\|`expiry`). Worker job `retention.daily`, api orphan-file sweep, daily summary line, migration `0014-retention`. No new `ApiErrorCode`. |
+| v1.16.0 | 2026-10-22 | EPIC-0003 slice A (numbered v1.12.0 on its branch, then v1.13.0 after slice 8, v1.14.0 after EPIC-0004, and v1.16.0 on merge after EPIC-0005, SEC-006, the EPIC-0005 follow-ups v1.15.1 and follow-ups batch 2 v1.15.2). Migration `0014-access-request` (was `0012-access-request`, then `0013-access-request`). Added `GET /v1/public/access-requests/proof` and `POST /v1/public/access-requests` (`access-request.ts`: paths, limits, `accessRequestProofSchema`, `accessRequestBodySchema`, `accessRequestAcceptedSchema`, `accessRequestFieldCodeSchema`, `normalizeAccessRequest`, `countCodePoints`, `trimAccessRequestEmail`). New error codes `origin_forbidden` (403), `access_request_invalid` (400), `rate_limited_ip` and `rate_limited_global` (429); the error envelope gains optional `fields`, present only with `access_request_invalid`. `NotificationStatus` gains optional `accessRequests`. `@Public()` now applies to safe methods only. Additive, but exhaustive maps over `ApiErrorCode` must add the four codes. |
+| v1.17.0 | 2026-10-23 | Slice 9, automatic 12-month expiry (developed as v1.16.0 in parallel with EPIC-0003; renumbered at the merge). Added `GET /v1/retention` (`RETENTION_PATH`, `retentionResponseSchema`), `ApplicationSummary.expiresOn` (WAT date or null), `GET /v1/applications?retention=due\|waiting` (`applicationsRetentionFilterSchema`; unknown values ignored), `MinimalRecord.deletedBy` (`candidate`\|`expiry`). Worker job `retention.daily`, api orphan-file sweep, daily summary line, migration `0015-retention` (developed as `0014-retention`). No new `ApiErrorCode`. |

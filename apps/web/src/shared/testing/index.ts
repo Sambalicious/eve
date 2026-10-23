@@ -47,6 +47,7 @@ export {
 } from "./submission-api"
 export { freshNotificationHandlers, notificationFailure, notificationStatusHandler } from "./notifications-api"
 export { controls, costPause, createControlsApi, retention, type ControlsApi, type ControlsApiState } from "./controls-api"
+export { createAccessRequestApi, TEST_PROOF, type AccessRequestApi } from "./access-request-api"
 export {
   createStackPostsApi,
   FEED_A,

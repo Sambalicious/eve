@@ -3,6 +3,7 @@ import { File as NodeFile } from "node:buffer"
 import { cleanup, configure } from "@testing-library/react"
 import { afterAll, afterEach, beforeAll, vi } from "vitest"
 
+import { toast } from "@/shared/ui/toast"
 import { server } from "./server"
 
 // Pages are lazy routes. The first render in a file transforms the page module,
@@ -12,11 +13,14 @@ configure({ asyncUtilTimeout: 5000 })
 
 beforeAll(async () => {
   installMatchMedia()
+  installPointerCapture()
   server.listen({ onUnhandledFrame: "error" })
   // After listen: MSW wraps fetch, and the bridge must run before MSW reads the body.
   await installMultipartFetchBridge()
 })
 afterEach(() => {
+  // Toasts live in a module-level store (Sonner); none may leak into the next test.
+  toast.dismiss()
   cleanup()
   // A test that faked timers to skip a delay gets real ones back, even if it failed.
   vi.useRealTimers()
@@ -24,6 +28,13 @@ afterEach(() => {
   localStorage.clear()
 })
 afterAll(() => server.close())
+
+/** jsdom has no pointer capture; Sonner calls it when a toast is pressed (swipe). */
+function installPointerCapture() {
+  Element.prototype.setPointerCapture ??= () => undefined
+  Element.prototype.releasePointerCapture ??= () => undefined
+  Element.prototype.hasPointerCapture ??= () => false
+}
 
 /** jsdom has no matchMedia. The shell reads it for the theme and mobile layout. */
 function installMatchMedia() {

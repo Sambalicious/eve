@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto"
 
 import { Inject, Injectable } from "@nestjs/common"
-import { type Kysely, sql } from "kysely"
+import { type Kysely, type Transaction, sql } from "kysely"
 
 import { DATABASE } from "../db/database.module.js"
-import type { CostPausePayload, Database, NotificationError, NotificationKind } from "../db/schema.js"
+import type { AccessRequestStatus, CostPausePayload, Database, NotificationError, NotificationKind } from "../db/schema.js"
 import { nextWatDay } from "../submission/wat-day.js"
 
 export type ClaimedNotification = Readonly<{
@@ -15,9 +15,16 @@ export type ClaimedNotification = Readonly<{
   attempts: number
   /** Set for `cost_pause` (E4 facts captured when the pause started). */
   payload: CostPausePayload | null
+  /** Set for `access_request`: the window's first request id (EPIC-0003). */
+  accessRequestWindowId: string | null
   /** EPIC-0005 D-E5-3: this attempt's claim time bounds the daily summary's "new" Stack posts. */
   claimedAt: Date
 }>
+
+/** Every kind the sender emails. `uncertain` rows feed the daily summary and are never sent alone. */
+const SENDABLE_KINDS = ["confirmed", "blocked", "daily_summary", "cost_pause", "access_request", "access_request_cap"] as const satisfies readonly NotificationKind[]
+/** Paid-work emails that wait while a cost or global pause is on (EPIC-0003 AC 11.25). `access_request_cap` is band-1-like and always sends. */
+const PAUSE_HELD_KINDS = ["access_request"] as const satisfies readonly NotificationKind[]
 
 const LIST_LIMIT = 200
 
@@ -38,11 +45,14 @@ export class NotificationRepository {
   /** Claims due rows (skip-locked, so two senders never take the same row) and counts the attempt. */
   async claimDue(now: Date, limit: number): Promise<ClaimedNotification[]> {
     return this.db.transaction().execute(async (trx) => {
+      const control = await trx.selectFrom("control_state").select(["global_paused", "cost_paused"]).executeTakeFirst()
+      const paused = control !== undefined && (control.global_paused || control.cost_paused)
+      const kinds = paused ? SENDABLE_KINDS.filter((kind) => !(PAUSE_HELD_KINDS as readonly string[]).includes(kind)) : SENDABLE_KINDS
       const due = await trx
         .selectFrom("notification_outbox")
         .select("id")
         .where("status", "=", "pending")
-        .where("kind", "in", ["confirmed", "blocked", "daily_summary", "cost_pause"])
+        .where("kind", "in", kinds)
         .where((eb) => eb.or([eb("next_attempt_at", "is", null), eb("next_attempt_at", "<=", now)]))
         .orderBy("created_at")
         .limit(limit)
@@ -54,10 +64,19 @@ export class NotificationRepository {
         .updateTable("notification_outbox")
         .set((eb) => ({ status: "sending", claimed_at: now, attempts: eb("attempts", "+", 1) }))
         .where("id", "in", due.map((row) => row.id))
-        .returning(["id", "kind", "application_id", sql<string | null>`wat_day::text`.as("wat_day"), "attempts", "payload", "claimed_at"])
+        .returning(["id", "kind", "application_id", sql<string | null>`wat_day::text`.as("wat_day"), "attempts", "payload", "access_request_window_id", "claimed_at"])
         .execute()
       return rows
-        .map((row) => ({ id: row.id, kind: row.kind as ClaimedNotification["kind"], applicationId: row.application_id, watDay: row.wat_day, attempts: row.attempts, payload: row.payload, claimedAt: row.claimed_at ?? now }))
+        .map((row) => ({
+          id: row.id,
+          kind: row.kind as ClaimedNotification["kind"],
+          applicationId: row.application_id,
+          watDay: row.wat_day,
+          attempts: row.attempts,
+          payload: row.payload,
+          accessRequestWindowId: row.access_request_window_id,
+          claimedAt: row.claimed_at ?? now,
+        }))
         .sort((a, b) => due.findIndex((d) => d.id === a.id) - due.findIndex((d) => d.id === b.id))
     })
   }
@@ -69,27 +88,75 @@ export class NotificationRepository {
   }
 
   async markSent(id: string, at: Date): Promise<void> {
-    await this.db.updateTable("notification_outbox").set({ status: "sent", sent_at: at, next_attempt_at: null }).where("id", "=", id).where("status", "=", "sending").execute()
+    await this.db.transaction().execute(async (trx) => {
+      const row = await trx
+        .updateTable("notification_outbox")
+        .set({ status: "sent", sent_at: at, next_attempt_at: null })
+        .where("id", "=", id)
+        .where("status", "=", "sending")
+        .returning("access_request_window_id")
+        .executeTakeFirst()
+      await mirrorWindowStatus(trx, row?.access_request_window_id ?? null, "sent")
+    })
   }
 
   /** `retryAt: null` is the last attempt: the row is `failed` and feeds `C-NOTIFY-1`. */
   async markAttemptFailed(id: string, code: NotificationError, at: Date, retryAt: Date | null): Promise<void> {
-    await this.db
-      .updateTable("notification_outbox")
-      .set(retryAt ? { status: "pending", last_error: code, next_attempt_at: retryAt } : { status: "failed", last_error: code, last_failed_at: at, next_attempt_at: null })
-      .where("id", "=", id)
-      .where("status", "=", "sending")
-      .execute()
+    await this.db.transaction().execute(async (trx) => {
+      const row = await trx
+        .updateTable("notification_outbox")
+        .set(retryAt ? { status: "pending", last_error: code, next_attempt_at: retryAt } : { status: "failed", last_error: code, last_failed_at: at, next_attempt_at: null })
+        .where("id", "=", id)
+        .where("status", "=", "sending")
+        .returning("access_request_window_id")
+        .executeTakeFirst()
+      if (!retryAt) await mirrorWindowStatus(trx, row?.access_request_window_id ?? null, "failed")
+    })
   }
 
   /** Worker start: a row left `sending` may or may not have gone out, so it is failed, never resent. */
   async failInterrupted(at: Date): Promise<number> {
-    const result = await this.db
-      .updateTable("notification_outbox")
-      .set({ status: "failed", last_error: "interrupted", last_failed_at: at, next_attempt_at: null })
-      .where("status", "=", "sending")
-      .executeTakeFirst()
-    return Number(result.numUpdatedRows)
+    return this.db.transaction().execute(async (trx) => {
+      const rows = await trx
+        .updateTable("notification_outbox")
+        .set({ status: "failed", last_error: "interrupted", last_failed_at: at, next_attempt_at: null })
+        .where("status", "=", "sending")
+        .returning("access_request_window_id")
+        .execute()
+      for (const row of rows) await mirrorWindowStatus(trx, row.access_request_window_id, "failed")
+      return rows.length
+    })
+  }
+
+  /**
+   * EPIC-0003: the visitor email and every request in an access-request window,
+   * oldest first. Null when retention already deleted them (the row then closes
+   * as sent with nothing mailed).
+   */
+  async accessRequestWindow(windowId: string): Promise<{ email: string; requests: { note: string; createdAt: Date }[] } | null> {
+    const rows = await this.db
+      .selectFrom("access_request")
+      .select(["email", "note", "created_at"])
+      .where("window_id", "=", windowId)
+      .orderBy("created_at")
+      .orderBy("id")
+      .execute()
+    const [first] = rows
+    if (!first) return null
+    return { email: first.email, requests: rows.map((row) => ({ note: row.note, createdAt: row.created_at })) }
+  }
+
+  /** EPIC-0003: accepted access requests on a UTC day, for the cap alert. */
+  async acceptedAccessRequestsOn(day: string): Promise<number> {
+    const start = new Date(`${day}T00:00:00.000Z`)
+    const end = new Date(start.getTime() + 24 * 3_600_000)
+    const row = await this.db
+      .selectFrom("access_request")
+      .select((eb) => eb.fn.countAll<string>().as("count"))
+      .where("created_at", ">=", start)
+      .where("created_at", "<", end)
+      .executeTakeFirstOrThrow()
+    return Number(row.count)
   }
 
   /** AC 7.3: one summary row per WAT day; a second run for the same day changes nothing. */
@@ -237,4 +304,10 @@ export class NotificationRepository {
     const costResumedToday = !control.cost_paused && clearedAt !== null && clearedAt >= start && clearedAt < end
     return { submitted, uncertain, failures, skipped, dropped, counts: { blocked: Number(counts.blocked), uncertain: Number(counts.uncertain) }, control, costResumedToday, automaticToday, retentionDeleted: Number(retention.deleted) }
   }
+}
+
+/** Every request in a window takes its email's final status (AC 11.20 "delivery status"). */
+async function mirrorWindowStatus(trx: Transaction<Database>, windowId: string | null, status: AccessRequestStatus): Promise<void> {
+  if (windowId === null) return
+  await trx.updateTable("access_request").set({ status }).where("window_id", "=", windowId).execute()
 }

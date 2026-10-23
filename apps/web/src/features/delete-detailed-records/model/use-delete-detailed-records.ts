@@ -11,7 +11,7 @@ import { toastActionFailed, toastError, toastSuccess } from "@/shared/lib/action
 /**
  * Deletes detailed records for one or many Applications (F10 retention, AC
  * 10.3), then refetches every list that showed them. Toast C-DATA-4 with the
- * backend's count. The Retention counts on `/privacy` refetch too (v1.16.0). A refusal (an attempt in flight, an unknown ID) deleted
+ * backend's count. The Retention counts on `/privacy` refetch too (v1.17.0). A refusal (an attempt in flight, an unknown ID) deleted
  * nothing, so its contract message is shown; other failures are C-ERR-2.
  * More than 100 IDs go in batches of 100 (CR7-01). If a later batch fails, the
  * earlier batches' deletions are real: refetch, toast C-DATA-4 with that count,

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest"
 import { server } from "@/shared/testing"
 import { fetchRetention, parseRetentionFilter } from "./retention-repository"
 
-describe("fetchRetention (GET /v1/retention, v1.16.0)", () => {
+describe("fetchRetention (GET /v1/retention, v1.17.0)", () => {
   it("parses the contract body and maps it to the facts the section shows", async () => {
     server.use(
       http.get(RETENTION_PATH, () =>

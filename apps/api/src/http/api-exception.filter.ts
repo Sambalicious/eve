@@ -6,8 +6,8 @@ import {
   HttpStatus,
   Logger,
 } from "@nestjs/common"
-import type { ApiErrorCode, ApiErrorResponse } from "@eve/contracts"
-import type { FastifyReply } from "fastify"
+import { ACCESS_REQUEST_PATH, type AccessRequestFieldCode, type ApiErrorCode, type ApiErrorResponse } from "@eve/contracts"
+import type { FastifyReply, FastifyRequest } from "fastify"
 import pg from "pg"
 
 import { API_ERROR_MESSAGES, ApiException } from "./api-exception.js"
@@ -21,6 +21,14 @@ const CLIENT_ERROR_CODES: ReadonlyMap<number, ApiErrorCode> = new Map([
 ])
 import { SESSION_COOKIE, clearCookieOptions } from "../auth/cookies.js"
 
+/** Codes that carry a Retry-After header: the 429s (contract v1.15.0, v1.16.0) and the 503 lock timeout (v1.15.2). */
+const RETRY_AFTER_CODES: ReadonlySet<ApiErrorCode> = new Set([
+  "too_many_requests",
+  "rate_limited_ip",
+  "rate_limited_global",
+  "service_unavailable",
+])
+
 /** Renders every error as the contract envelope. Never echoes internal details. */
 @Catch()
 export class ApiExceptionFilter implements ExceptionFilter {
@@ -28,17 +36,27 @@ export class ApiExceptionFilter implements ExceptionFilter {
 
   catch(exception: unknown, host: ArgumentsHost): void {
     const reply = host.switchToHttp().getResponse<FastifyReply>()
-    const { status, code } = this.classify(exception)
+    const request = host.switchToHttp().getRequest<FastifyRequest>()
+    const { status, code } = isInvalidJsonOnAccessRequest(exception, request)
+      ? { status: HttpStatus.BAD_REQUEST, code: "access_request_invalid" as const }
+      : this.classify(exception)
     if (code === "unauthenticated" || code === "session_expired") {
       reply.clearCookie(SESSION_COOKIE, clearCookieOptions)
     }
-    if (exception instanceof ApiException && (code === "too_many_requests" || code === "service_unavailable") && exception.retryAfterSeconds !== undefined) {
-      reply.header("retry-after", String(exception.retryAfterSeconds))
+    if (exception instanceof ApiException && RETRY_AFTER_CODES.has(code) && exception.retryAfterSeconds !== undefined) {
+      void reply.header("retry-after", String(exception.retryAfterSeconds))
     }
     const reason = exception instanceof ApiException && code === "resume_unreadable" ? exception.reason : undefined
+    const fields = code === "access_request_invalid" ? accessRequestFields(exception) : undefined
     const fieldErrors = exception instanceof ApiException && code === "bad_request" && exception.fieldErrors?.length ? [...exception.fieldErrors] : undefined
     const body: ApiErrorResponse = {
-      error: { code, message: API_ERROR_MESSAGES[code], ...(reason ? { reason } : {}), ...(fieldErrors ? { fieldErrors } : {}) },
+      error: {
+        code,
+        message: API_ERROR_MESSAGES[code],
+        ...(reason ? { reason } : {}),
+        ...(fields ? { fields } : {}),
+        ...(fieldErrors ? { fieldErrors } : {}),
+      },
     }
     reply.status(status).send(body)
   }
@@ -70,6 +88,25 @@ function clientErrorStatus(exception: unknown): number | undefined {
         ? exception.statusCode
         : undefined
   return status !== undefined && status >= 400 && status < 500 ? status : undefined
+}
+
+/**
+ * Malformed JSON on the public route is a field error the dialog can map
+ * (architecture.r1 7.3); elsewhere it stays `bad_request`. Nest's Fastify adapter
+ * rewraps FST_ERR_CTP_INVALID_JSON_BODY as a plain 400 HttpException without the
+ * code, so this matches any non-contract 400 on that route. The only other 400
+ * source there (size) is answered by the transport gate before parsing.
+ */
+function isInvalidJsonOnAccessRequest(exception: unknown, request: FastifyRequest | undefined): boolean {
+  return (
+    request?.routeOptions?.url === ACCESS_REQUEST_PATH &&
+    !(exception instanceof ApiException) &&
+    clientErrorStatus(exception) === HttpStatus.BAD_REQUEST
+  )
+}
+
+function accessRequestFields(exception: unknown): AccessRequestFieldCode[] {
+  return exception instanceof ApiException && exception.fields ? [...exception.fields] : ["body.invalid_json"]
 }
 
 /**

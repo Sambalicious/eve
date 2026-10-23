@@ -56,3 +56,39 @@ describe("Home: notification send failure (C-NOTIFY-1, design F7.6)", () => {
     expect(screen.queryByText(TITLE)).not.toBeInTheDocument()
   })
 })
+
+describe("Home: unsent access requests (EPIC-0003 request-access.feature, AC 11.16, OQ7)", () => {
+  const WAITING = "Access requests are waiting"
+  const FAILED = "An access request email didn't send"
+
+  it("with the mailer unconfigured and 2 waiting, shows the waiting alert with the count under the status card", async () => {
+    server.use(notificationStatusHandler({ senderConfigured: false, accessRequests: { waiting: 2, failed: 0 } }))
+    openSubmission("/dashboard", [], { status: submissionStatus() })
+    const alert = (await screen.findByText(WAITING)).closest('[role="status"]') as HTMLElement
+    expect(alert).toHaveTextContent("2 access requests are waiting because email isn't set up.")
+    const card = await statusCard()
+    expect(card.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it("a request email that failed every attempt raises the failed alert with the count 1", async () => {
+    server.use(notificationStatusHandler({ senderConfigured: true, accessRequests: { waiting: 0, failed: 1 } }))
+    openSubmission("/dashboard")
+    const alert = (await screen.findByText(FAILED)).closest('[role="status"]') as HTMLElement
+    expect(alert).toHaveTextContent("1 access request couldn't be emailed to you from your Gmail account.")
+  })
+
+  it("clears once nothing is waiting or failed, and stays hidden when the API omits the field", async () => {
+    server.use(notificationStatusHandler({ senderConfigured: true, accessRequests: { waiting: 0, failed: 0 } }))
+    openSubmission("/dashboard")
+    await statusCard()
+    expect(screen.queryByText(WAITING)).not.toBeInTheDocument()
+    expect(screen.queryByText(FAILED)).not.toBeInTheDocument()
+  })
+
+  it("an API without accessRequests shows no access-request alert", async () => {
+    server.use(notificationStatusHandler({ senderConfigured: false }))
+    openSubmission("/dashboard")
+    await statusCard()
+    expect(screen.queryByText(WAITING)).not.toBeInTheDocument()
+  })
+})

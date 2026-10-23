@@ -34,7 +34,7 @@ export interface DocumentsState {
   /** What a generation turns the Application into once it runs. */
   nextGeneration: (app: ApplicationDetail) => ApplicationDetail
   /**
-   * `GET /v1/applications?retention=due|waiting` (v1.16.0, E5.7). `today` is the
+   * `GET /v1/applications?retention=due|waiting` (v1.17.0, E5.7). `today` is the
    * WAT date; `waiting` lists Applications waiting on a decision. `due`: live,
    * not waiting, `expiresOn` from today to today + 30. `waiting`: live, waiting,
    * 30 or more days past `expiresOn`. Earliest `expiresOn` first.

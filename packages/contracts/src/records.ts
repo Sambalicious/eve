@@ -61,9 +61,9 @@ export const minimalRecordSchema = z
     /** The final status, kept for the record: the latest Outcome type if one existed, else the submission or documents state. */
     finalStatus: z.string(),
     /**
-     * v1.16.0 (automatic expiry, E5.3, E6.1): who deleted the detailed records.
+     * v1.17.0 (automatic expiry, E5.3, E6.1): who deleted the detailed records.
      * `candidate` shows "You", `expiry` shows "Automatic, 12 months". Always sent
-     * from v1.16.0; optional only so an older api's response still parses.
+     * from v1.17.0; optional only so an older api's response still parses.
      */
     deletedBy: z.enum(["candidate", "expiry"]).optional(),
   })
@@ -74,7 +74,7 @@ export const minimalRecordsResponseSchema = z.object({ records: z.array(minimalR
 export type MinimalRecordsResponse = z.infer<typeof minimalRecordsResponseSchema>
 
 /**
- * v1.16.0 (automatic expiry, PRD E5.2, E5.5, E5.6, E6.4, D-E13). Every date is a
+ * v1.17.0 (automatic expiry, PRD E5.2, E5.5, E5.6, E6.4, D-E13). Every date is a
  * WAT calendar date `YYYY-MM-DD`; format it as a calendar date, never through
  * the browser time zone.
  */
@@ -103,6 +103,6 @@ export const retentionResponseSchema = z
   .strict()
 export type RetentionResponse = z.infer<typeof retentionResponseSchema>
 
-/** v1.16.0 (E5.7): `GET /v1/applications?retention=due|waiting`. Any other value is ignored (full list). */
+/** v1.17.0 (E5.7): `GET /v1/applications?retention=due|waiting`. Any other value is ignored (full list). */
 export const applicationsRetentionFilterSchema = z.enum(["due", "waiting"])
 export type ApplicationsRetentionFilter = z.infer<typeof applicationsRetentionFilterSchema>

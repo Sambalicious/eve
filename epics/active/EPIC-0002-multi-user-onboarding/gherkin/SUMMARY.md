@@ -24,7 +24,7 @@ tables by hand.
   that slice lands. Retire them from the regression run once the slice merges.
 - `@r1` to `@r4` mark scenarios added or rewritten in that revision.
 - Migration numbers follow the prd.r4 AC 1.1 rule: the tenancy migration takes the next free number when A1 starts.
-  Scenarios use the expected values (`0012-access-request` before tenancy, `0013` tenancy, `0014` cutover).
+  Scenarios use the expected values (`0014-access-request` before tenancy, `0013` tenancy, `0014` cutover).
 
 ## Files
 
@@ -71,7 +71,7 @@ are scenario-level; tags on Examples blocks are not counted. The r2 pass ended a
 - Step 2 not-ready message (slot C-WIZ-S2-NONE) shows no Operator address and no response to an invitee carries it (C33).
 - Public `/privacy`: no redirect, EPIC-0003 paragraph kept, indexable Privacy, noindex consent and sign-in (C37).
 - Migration numbers: the `0011` tenancy migration became the AC 1.1 rule (expected `0013`), the schema before
-  tenancy is `0012-access-request`, and the D11 cutover `0012-spend-per-candidate` became `0014-spend-per-candidate`.
+  tenancy is `0014-access-request`, and the D11 cutover `0012-spend-per-candidate` became `0014-spend-per-candidate`.
 - Slice 8 migration seeds and owner page equality (AC 1.13); owner preferences gain DevOps and platform in tier 3,
   no excluded family and no saved keyword; the role family catalog is nine families (R4-1); the EPIC-0001 slice 8
   features join the invitee end-to-end checklist (AC 13.1).

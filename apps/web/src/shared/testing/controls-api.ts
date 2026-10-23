@@ -64,7 +64,7 @@ export const costPause = (o: Partial<NonNullable<Controls["costPause"]>> = {}): 
   ...o,
 })
 
-/** `GET /v1/retention` (v1.16.0): the handoff's "before the first run" fixture, then overrides. */
+/** `GET /v1/retention` (v1.17.0): the handoff's "before the first run" fixture, then overrides. */
 export function retention(overrides: Partial<RetentionResponse> = {}): RetentionResponse {
   return {
     rule: { months: 12 },

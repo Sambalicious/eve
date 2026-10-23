@@ -5,7 +5,8 @@ import { Test } from "@nestjs/testing"
 import { AppModule } from "../../src/app.module.js"
 import { EXTRACTION_CHILD } from "../../src/career-profile/resume-text.js"
 import { TEST_EXTRACTION_CHILD } from "./extraction-child.js"
-import { type AppConfig, anthropicConfig } from "../../src/config/env.js"
+import { accessRequestKeys } from "../../src/access-request/access-request-keys.js"
+import { type AccessRequestConfig, type AppConfig, anthropicConfig } from "../../src/config/env.js"
 import { API_STATEMENT_TIMEOUT_MS } from "../../src/db/create-database.js"
 import { configureHttpApp, createFastifyAdapter } from "../../src/http/create-http-app.js"
 import { CLOCK } from "../../src/shared/clock.js"
@@ -27,10 +28,24 @@ export const OTHER_EMAIL = "someone.else@gmail.com"
 /** Synthetic key; MSW checks it arrives as x-api-key. Never a real key. */
 export const TEST_ANTHROPIC_KEY = "sk-ant-test-0000-SYNTHETIC-KEY-SENTINEL"
 export const TEST_ANTHROPIC_MODEL = "claude-haiku-5-5"
+/** Synthetic access-request secret (EPIC-0003). */
+export const TEST_ACCESS_REQUEST_SECRET = "test-access-request-secret-0000-SYNTHETIC"
+
+/** Defaults as in production behind Caddy: one trusted hop, 3/h, 10/day, 50/day. */
+export function testAccessRequestConfig(overrides: Partial<Omit<AccessRequestConfig, "keys">> = {}): AccessRequestConfig {
+  return {
+    trustProxy: 1,
+    limits: { perIpHour: 3, perIpDay: 10, globalDay: 50 },
+    ...overrides,
+    keys: accessRequestKeys(TEST_ACCESS_REQUEST_SECRET),
+  }
+}
+
+type ConfigOverrides = Partial<Pick<AppConfig, "anthropic" | "resumeStorageDir" | "documentStorageDir" | "formAgentEnabled" | "accessRequest">>
 
 export function testConfig(
   databaseUrl: string,
-  overrides: Partial<Pick<AppConfig, "anthropic" | "resumeStorageDir" | "documentStorageDir" | "formAgentEnabled">> = {}
+  overrides: ConfigOverrides = {}
 ): AppConfig {
   return {
     anthropic: anthropicConfig(TEST_ANTHROPIC_KEY, TEST_ANTHROPIC_MODEL),
@@ -38,6 +53,7 @@ export function testConfig(
     documentStorageDir: overrides.documentStorageDir ?? "/nonexistent-document-dir",
     // Off by default, as in compose; agent tests turn it on explicitly.
     formAgentEnabled: false,
+    accessRequest: testAccessRequestConfig(),
     ...overrides,
     nodeEnv: "test",
     host: "127.0.0.1",
@@ -60,7 +76,7 @@ export async function createTestApp(options: {
   databaseUrl: string
   clock: TestClock
   extraControllers?: Type[]
-  config?: Partial<Pick<AppConfig, "anthropic" | "resumeStorageDir" | "documentStorageDir" | "formAgentEnabled">>
+  config?: ConfigOverrides
   /** Slice 5: the browser seam. Defaults to no browser, as in the api process. */
   formSessions?: FormSessionFactory
   /** Scope 05d: the ATS question schema reader. Defaults to none; tests never reach a real ATS API. */
@@ -82,8 +98,9 @@ export async function createTestApp(options: {
     .useValue(options.questionSchemas ?? noQuestionSchemas)
   if (options.alertFeedHttp) builder.overrideProvider(ALERT_FEED_HTTP).useValue(options.alertFeedHttp)
   const moduleRef = await builder.compile()
-  const app = moduleRef.createNestApplication<NestFastifyApplication>(createFastifyAdapter())
-  await configureHttpApp(app)
+  const config = testConfig(options.databaseUrl, options.config)
+  const app = moduleRef.createNestApplication<NestFastifyApplication>(createFastifyAdapter(config))
+  await configureHttpApp(app, config)
   await app.init()
   await app.getHttpAdapter().getInstance().ready()
   return app

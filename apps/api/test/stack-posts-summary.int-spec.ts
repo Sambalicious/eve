@@ -283,8 +283,9 @@ describe("daily-summary.feature @sad @ac-8.2 (a summary read that times out on t
 
 describe("migration chain (D-E5-9)", () => {
   it("0013-stack-posts applies after 0011-postings-paging-filter and 0012-job-criteria on an empty database, and rolls back cleanly", async () => {
-    const names = Object.keys(migrations)
-    expect(names.slice(names.indexOf("0011-postings-paging-filter"), names.indexOf("0013-stack-posts") + 1)).toEqual(["0011-postings-paging-filter", "0012-job-criteria", "0013-stack-posts"])
+    // Scoped to the image that shipped 0013 as its latest migration; later migrations (0014-access-request, 0015-retention) are out of scope.
+    const through0013 = Object.fromEntries(Object.entries(migrations).filter(([migrationName]) => migrationName < "0014"))
+    expect(Object.keys(through0013).slice(-3)).toEqual(["0011-postings-paging-filter", "0012-job-criteria", "0013-stack-posts"])
     const admin = createDatabase(inject("postgresAdminUrl")) as unknown as Kysely<unknown>
     const name = `ja_sp_mig_${randomUUID().replaceAll("-", "").slice(0, 12)}`
     await sql`create database ${sql.id(name)}`.execute(admin)
@@ -292,9 +293,8 @@ describe("migration chain (D-E5-9)", () => {
     url.pathname = `/${name}`
     const db = createDatabase(url.toString()) as unknown as Kysely<unknown>
     try {
-      const migrator = new Migrator({ db, provider: { getMigrations: async () => migrations } })
-      // Later migrations (0014-retention) exist; migrate to 0013 so the rollback below undoes 0013 itself.
-      const up = await migrator.migrateTo("0013-stack-posts")
+      const migrator = new Migrator({ db, provider: { getMigrations: async () => through0013 } })
+      const up = await migrator.migrateToLatest()
       expect(up.error).toBeUndefined()
       expect(up.results?.map((result) => [result.migrationName, result.status])).toContainEqual(["0013-stack-posts", "Success"])
       const tables = await sql<{ tablename: string }>`

@@ -1,6 +1,6 @@
 /**
  * What the Retention section on `/privacy` shows (PRD E5.2, E5.5, E4.6, E6.4),
- * mapped from `GET /v1/retention` (api-contract v1.16.0). Every date is a WAT
+ * mapped from `GET /v1/retention` (api-contract v1.17.0). Every date is a WAT
  * calendar date `YYYY-MM-DD`; format it with `formatWatDate`, never through
  * the browser time zone.
  */

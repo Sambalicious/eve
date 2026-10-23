@@ -10,7 +10,7 @@ import { configureHttpApp, createFastifyAdapter } from "./http/create-http-app.j
 const config = parseConfig(process.env)
 const app = await NestFactory.create<NestFastifyApplication>(
   AppModule.forRoot(config),
-  createFastifyAdapter()
+  createFastifyAdapter(config)
 )
-await configureHttpApp(app)
+await configureHttpApp(app, config)
 await app.listen({ host: config.host, port: config.port })

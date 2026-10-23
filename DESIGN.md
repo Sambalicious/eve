@@ -25,7 +25,7 @@ Geist and Bricolage Grotesque are self-hosted (`@fontsource-variable`). Dialog a
 
 ## Colour
 
-Tokens live in `apps/web/src/app/styles/index.css` (OKLCH). Neutrals carry a faint cool cast (hue about 255). Cobalt is `oklch(0.53 0.19 262)` in light and `oklch(0.68 0.16 262)` in dark; white text on cobalt is 5.3:1. Status colours were retuned toward the warm neutrals; each AA text shade (`--*-text`) still measures 5.3:1 or more on its surface. Dark mode is a cool blue-black, not pure black.
+Tokens live in `apps/web/src/app/styles/index.css` (OKLCH). Neutrals carry a faint cool cast (hue about 255). Cobalt is `oklch(0.53 0.19 262)` in light and `oklch(0.68 0.16 262)` in dark; white text on cobalt is 5.3:1. Success and destructive use GitHub Primer's success and danger colours. Every `--*-text` shade measures at least 4.5:1 (AA) on every surface it is used on; filled `--success` and `--destructive` carry white text at 4.5:1 or more. Text on a filled success surface is at least 14px and 500 weight. Warning and info are unchanged. Dark mode is a cool blue-black, not pure black.
 
 ## Space and rhythm
 
@@ -44,6 +44,13 @@ Tokens live in `apps/web/src/app/styles/index.css` (OKLCH). Neutrals carry a fai
 5. Status is an icon plus text (design-spec Status vocabulary), shown as a quiet badge.
 6. Elevation: none on content. The inset panel has one hairline ring. Popovers and sheets get a soft offset shadow.
 7. Radius: 10px controls, 12px panels and fills, full for avatars and pills.
+8. Toasts use Sonner through `shared/ui/toast.tsx`. A toast is a popover surface with a tone edge and tone icon, never a filled status colour. Errors that need an action persist until closed. Field errors are never toasts. A dialog that needs feedback renders its own toaster inside the dialog and dismisses its toasts when it closes.
+
+## Persuade surfaces (public marketing pages only)
+
+The landing page and future public marketing pages may use a Persuade layer on top of the Operate system. The app shell, every signed-in page, dialogs and the Privacy page stay Operate. Persuade adds only what is listed here: display type, tinted section grounds, a second accent from the cobalt family, and cobalt-duotone spot illustrations. It never changes components, controls, focus or status colours, and it keeps one filled button per view.
+
+Tokens are defined on `.landing-root`, not `:root`, so nothing leaks into the app: `--persuade-accent` (azure, graphics only, never text or a control), `--persuade-ink` (line 2 of the h1 only), `--persuade-tint` and `--persuade-tint-strong` (section grounds and the Stops icon discs), and the illustration paints `--illo-fill`, `--illo-fill-2`, `--illo-stroke`, `--illo-accent`, `--illo-paper`. On Persuade surfaces cobalt may also appear in illustration strokes, the Stops icon discs and the h1's second line. Display type: h1 Bricolage Grotesque `clamp(40px, 5.2vw + 12px, 76px)`, 650, -0.035em; section h2 `clamp(28px, 2.2vw + 14px, 44px)`, 600, -0.025em. Values: EPIC-0003 design-spec.r3, Style decisions P6.
 
 ## Motion
 
@@ -64,4 +71,7 @@ These were approved by the Candidate on 19 to 20 Oct 2026 and override the lines
 - **Shell footer removed.** The template footer only repeated the product name. The shell is sidebar, header and inset panel. Supersedes r4 lines 37, 743 and 1436 where they say "footer".
 - **Theme transition** is a 220ms crossfade, instant under reduced motion. Supersedes r4 line 852 ("The existing circular theme transition stays as it is").
 - **Typography and palette**: Geist and Bricolage Grotesque on cool mono with a cobalt accent, as above (replaced an earlier warm graphite and serif look that read as too close to Claude). Supersedes the "Inter, the neutral shadcn palette" wording in r4 lines 37 and 1436.
+- **Status colours** (21 Oct 2026): success and destructive are GitHub Primer's (light #1a7f37 / #1f883d, #d1242f / #cf222e; dark #3fb950 / #238636, #f85149 / #da3633), with `--*-muted` badge grounds. Replaces "5.3:1 or more" with "at least 4.5:1".
+- **Toasts** (21 Oct 2026): Sonner app-wide, replacing the Base UI toast (rule 8).
+- **Persuade surfaces** (21 Oct 2026): landing-only extension above.
 - **Error pages** (404, 500) are restyled and "Go Back Home" is a link; their copy is unchanged. Supersedes "unchanged" for those pages in r4 line 742.
