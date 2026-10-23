@@ -17,7 +17,7 @@ import { TestClock } from "./support/test-clock.js"
 
 /**
  * EPIC-0002 A1 merge of EPIC-0005: the four Stack posts tables are Candidate
- * data (migration 0015, RLS in 0016). The signed-in owner never sees, counts or
+ * data (migration 0016, RLS in 0017). The signed-in owner never sees, counts or
  * removes another Candidate's Alert feed, verification or Stack posts, and the
  * owner's daily summary section reads only the owner's rows. No feed is
  * fetched: every row is a fixture.

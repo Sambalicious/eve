@@ -64,7 +64,7 @@ const app = await NestFactory.createApplicationContext(
   },
   { logger: ["error", "warn"] }
 )
-// EPIC-0002 A1: every Candidate table forces RLS (migration 0016). Fixtures and
+// EPIC-0002 A1: every Candidate table forces RLS (migration 0017). Fixtures and
 // reads run in an Operator-scoped transaction (TenantDatabase.forCandidate) and
 // name candidate_id; the service runs in the Operator's scope, as the worker's
 // Operator-only submission job does.

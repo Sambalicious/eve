@@ -8,8 +8,12 @@ export const documentsListQueryKey = ["documents-list"] as const
 /** Poll while documents generate (design-spec, Real-time updates: 5 s). */
 export const GENERATING_POLL_MS = 5_000
 
-export function applicationsQueryOptions() {
-  return queryOptions({ queryKey: [...applicationsQueryKey, "list"], queryFn: fetchApplications })
+/** `retention` narrows the list to the due or waiting Applications (E5.7); null is the full list. */
+export function applicationsQueryOptions(retention: "due" | "waiting" | null = null) {
+  return queryOptions({
+    queryKey: retention ? [...applicationsQueryKey, "list", { retention }] : [...applicationsQueryKey, "list"],
+    queryFn: () => fetchApplications(retention),
+  })
 }
 
 export function applicationQueryOptions(id: string) {

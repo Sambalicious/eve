@@ -157,7 +157,7 @@ async function insertOwner(db: Kysely<unknown>, context: MultiCandidateContext):
 
 /**
  * `job_posting` counts too (F-CR-06): it is shared, not a Candidate table, but
- * 0018 gives every stored posting to the Operator as their `candidate_posting`,
+ * 0019 gives every stored posting to the Operator as their `candidate_posting`,
  * and PRD AC 1 lists the owner's postings as their data.
  */
 const OWNER_DATA_TABLES: readonly string[] = [...CANDIDATE_TABLES, "job_posting"]
@@ -165,7 +165,7 @@ const OWNER_DATA_TABLES: readonly string[] = [...CANDIDATE_TABLES, "job_posting"
 async function hasCandidateData(db: Kysely<unknown>): Promise<boolean> {
   for (const table of OWNER_DATA_TABLES) {
     if (SEEDED_SINGLETONS.has(table)) continue
-    // EPIC-0003's access-request outbox rows are installation data, not the owner's (0016, C36).
+    // EPIC-0003's access-request outbox rows are installation data, not the owner's (0017, C36).
     const rowsOf = table === "notification_outbox" ? sql`select 1 from notification_outbox where kind not in ('access_request', 'access_request_cap')` : sql`select 1 from ${sql.table(table)}`
     const { rows } = await sql<{ any: boolean }>`select exists (${rowsOf}) as any`.execute(db)
     if (rows[0]?.any) return true

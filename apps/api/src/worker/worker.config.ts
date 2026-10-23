@@ -25,6 +25,8 @@ const workerEnvSchema = z.object({
   NOTIFY_DAILY_SUMMARY_ENABLED: z.string().optional(),
   /** Retired (EPIC-0002 A1): the worker refuses a leftover value exactly as the api does. */
   CANDIDATE_GOOGLE_SUB: retiredSubSchema,
+  /** Automatic expiry (E3.8): exactly "1" unschedules retention.daily. Any other value, or none, schedules it. */
+  RETENTION_JOB_DISABLED: z.string().optional(),
 })
 
 export type BrowserConfig = Readonly<{
@@ -51,6 +53,8 @@ export type WorkerConfig = Readonly<{
   dailySummaryEnabled?: boolean
   /** Slice 7: ceiling, prices and caps (`SPEND_*`). Defaults when absent. */
   spend?: SpendConfig
+  /** Automatic expiry: true only when RETENTION_JOB_DISABLED=1 (E3.8). */
+  retentionJobDisabled?: boolean
 }>
 
 /** The worker needs the database and the Anthropic settings; it must not require dashboard OAuth secrets. */
@@ -67,6 +71,7 @@ export function parseWorkerConfig(env: Readonly<Record<string, string | undefine
     mailer: mailer.config,
     mailerMissing: mailer.missing,
     dailySummaryEnabled: result.data.NOTIFY_DAILY_SUMMARY_ENABLED === "1",
+    retentionJobDisabled: result.data.RETENTION_JOB_DISABLED === "1",
     anthropic: anthropicConfig(result.data.ANTHROPIC_API_KEY, result.data.ANTHROPIC_MODEL),
     documentStorageDir: result.data.DOCUMENT_STORAGE_DIR,
     formAgentEnabled: result.data.SUBMISSION_FORM_AGENT_ENABLED === "1",

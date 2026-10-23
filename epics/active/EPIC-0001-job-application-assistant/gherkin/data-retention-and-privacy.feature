@@ -14,6 +14,7 @@
 #     now "Outcomes". The @r5 outline "Detailed records are kept until the Candidate deletes them"
 #     contradicts the addendum on 2026-10-20 and 2027-10-21. It stays as today's MVP behaviour,
 #     tagged @pending-build @retire-on-build: delete it in the same change that builds the expiry job.
+# r7: slice 9 builds the expiry job, so the @retire-on-build outline is deleted.
 
 Feature: AI provider approval, data retention, and deletion
   As the Candidate
@@ -143,21 +144,6 @@ Feature: AI provider approval, data retention, and deletion
     And Career Profile version 2 is approved
     When the Candidate opens the Application record for requisition "R-1042"
     Then the record links to Career Profile version 1, read-only
-
-  # Retire on build: contradicted by prd-12-month-expiry.md E1.5 for 2026-10-20 and 2027-10-21.
-  @happy @boundary @ac-10.3 @r5 @pending-build @retire-on-build
-  Scenario Outline: Detailed records are kept until the Candidate deletes them
-    Given the Application for requisition "R-1042" at "Acme Payments" was created on "2025-10-20"
-    And it has detailed records: Application record, documents, answers, and Outcomes
-    And the Candidate has not deleted them
-    When the date reaches "<date>"
-    Then the detailed records are kept
-
-    Examples:
-      | date       |
-      | 2026-10-19 |
-      | 2026-10-20 |
-      | 2027-10-21 |
 
   # ── Permission ──────────────────────────────────────────────
 

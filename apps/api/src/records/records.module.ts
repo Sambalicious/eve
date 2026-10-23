@@ -2,10 +2,11 @@ import { Module } from "@nestjs/common"
 
 import { RecordsController } from "./records.controller.js"
 import { RecordsService } from "./records.service.js"
+import { RetentionService } from "./retention.service.js"
 
-/** Manual Outcomes and deletion of detailed records (api only). */
+/** Manual Outcomes, deletion of detailed records and the retention facts (api only). */
 @Module({
   controllers: [RecordsController],
-  providers: [RecordsService],
+  providers: [RecordsService, RetentionService],
 })
 export class RecordsModule {}

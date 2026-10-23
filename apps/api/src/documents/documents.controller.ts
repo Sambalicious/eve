@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Post, Put, Res } from "@nestjs/common"
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Put, Query, Res } from "@nestjs/common"
 import {
   type ApplicationDetail,
   type ApplicationSummary,
@@ -6,6 +6,7 @@ import {
   type CandidateContact,
   type CreateApplicationResponse,
   type DocumentsListResponse,
+  applicationsRetentionFilterSchema,
   candidateContactSchema,
   createApplicationRequestSchema,
 } from "@eve/contracts"
@@ -26,10 +27,12 @@ const MEDIA_TYPE = {
 export class ApplicationsController {
   constructor(private readonly service: DocumentsService) {}
 
+  /** E5.7 (D-E11): `?retention=due|waiting` filters; any other value, a repeated or an empty one is ignored (full list, no error). */
   @Get()
   @Header("cache-control", "no-store")
-  list(): Promise<ApplicationsResponse> {
-    return this.service.list()
+  list(@Query("retention") retention: unknown): Promise<ApplicationsResponse> {
+    const filter = applicationsRetentionFilterSchema.safeParse(retention)
+    return this.service.list(filter.success ? filter.data : null)
   }
 
   /** 201 with `created: true`; 200 with `created: false` when the requisition already has an Application. */

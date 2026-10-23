@@ -87,3 +87,13 @@ describe("parseWorkerConfig retired CANDIDATE_GOOGLE_SUB (migration-and-operator
     expect(() => parseWorkerConfig({ ...BASE, CANDIDATE_GOOGLE_SUB: value })).not.toThrow()
   })
 })
+
+describe("parseWorkerConfig RETENTION_JOB_DISABLED (automatic-expiry.feature E3.8, D-E8)", () => {
+  it("RETENTION_JOB_DISABLED=1 is the only value that turns automatic expiry off", () => {
+    expect(parseWorkerConfig({ ...BASE, RETENTION_JOB_DISABLED: "1" }).retentionJobDisabled).toBe(true)
+  })
+
+  it.each([[undefined], ["0"], ["true"], [""], ["yes"]])("RETENTION_JOB_DISABLED=%j keeps it scheduled", (value) => {
+    expect(parseWorkerConfig({ ...BASE, ...(value === undefined ? {} : { RETENTION_JOB_DISABLED: value }) }).retentionJobDisabled).toBe(false)
+  })
+})

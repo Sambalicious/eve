@@ -3,7 +3,7 @@ import type { Migration } from "kysely/migration"
 
 import { recordSchemaMarker } from "./schema-markers.js"
 
-import { CANDIDATE_TABLES } from "./0015-multi-candidate.js"
+import { CANDIDATE_TABLES } from "./0016-multi-candidate.js"
 
 /**
  * EPIC-0002 A1 unit 3 (architecture r2, Tenancy and isolation enforcement 1-2).
@@ -13,7 +13,7 @@ import { CANDIDATE_TABLES } from "./0015-multi-candidate.js"
  * EPIC-0005 Stack posts tables (`alert_feed`, `stack_post`, `stack_post_run`).
  * `alert_feed_verification` is shared (r5 K6): no RLS.
  *
- * 1. The 0015 owner default on `candidate_id` goes: every write names its
+ * 1. The 0016 owner default on `candidate_id` goes: every write names its
  *    Candidate, and a write that forgets is refused (not null, and the policy
  *    check) instead of landing on the owner.
  * 2. Every Candidate-data table gets RLS, enabled and forced, and the policy
@@ -28,7 +28,7 @@ import { CANDIDATE_TABLES } from "./0015-multi-candidate.js"
  *    `<table>_installation`, admitting rows only while `eve.scope =
  *    'installation'` (set only by `TenantDatabase.forInstallation`). The
  *    outbox's `access_request` and `access_request_cap` rows lose the owner
- *    0015 gave them (null `candidate_id`, tied to the kind by a check) and are
+ *    0016 gave them (null `candidate_id`, tied to the kind by a check) and are
  *    admitted by `notification_outbox_installation`. No Candidate scope, the
  *    shared scope or an unscoped transaction reads any of them. This runs
  *    before RLS is forced on the outbox: the owner role obeys the policies too.
@@ -79,5 +79,5 @@ export const up: Migration["up"] = async (db: Kysely<unknown>) => {
     await sql`alter table ${t} force row level security`.execute(db)
     await sql`create policy ${sql.id(`${table}_installation`)} on ${t} for all using (${INSTALLATION_SCOPE}) with check (${INSTALLATION_SCOPE})`.execute(db)
   }
-  await recordSchemaMarker(db, "0016-row-level-security")
+  await recordSchemaMarker(db, "0017-row-level-security")
 }

@@ -5,13 +5,13 @@ import { type Kysely, sql } from "kysely"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
 import { createDatabase } from "../src/db/create-database.js"
-import { CANDIDATE_TABLES } from "../src/db/migrations/0015-multi-candidate.js"
-import { INSTALLATION_TABLES, MIXED_TABLES, RLS_TABLES as RLS_TABLES_0016 } from "../src/db/migrations/0016-row-level-security.js"
-import { OWNER_PREFERENCE_TABLES } from "../src/db/migrations/0017-owner-preferences.js"
-import { CANDIDATE_POSTING_TABLES } from "../src/db/migrations/0018-candidate-posting.js"
+import { CANDIDATE_TABLES } from "../src/db/migrations/0016-multi-candidate.js"
+import { INSTALLATION_TABLES, MIXED_TABLES, RLS_TABLES as RLS_TABLES_0017 } from "../src/db/migrations/0017-row-level-security.js"
+import { OWNER_PREFERENCE_TABLES } from "../src/db/migrations/0018-owner-preferences.js"
+import { CANDIDATE_POSTING_TABLES } from "../src/db/migrations/0019-candidate-posting.js"
 
-/** Every table with RLS: 0016's, plus the Candidate tables 0017 and 0018 create with their policy. */
-const RLS_TABLES: readonly string[] = [...RLS_TABLES_0016, ...OWNER_PREFERENCE_TABLES, ...CANDIDATE_POSTING_TABLES]
+/** Every table with RLS: 0017's, plus the Candidate tables 0018 and 0019 create with their policy. */
+const RLS_TABLES: readonly string[] = [...RLS_TABLES_0017, ...OWNER_PREFERENCE_TABLES, ...CANDIDATE_POSTING_TABLES]
 import type { Database } from "../src/db/schema.js"
 import { TenantDatabase } from "../src/db/tenant-database.js"
 import { Browser } from "./support/browser.js"

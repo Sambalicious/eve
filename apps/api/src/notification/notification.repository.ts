@@ -325,7 +325,13 @@ async function dailySummaryFacts(tx: CandidateTx, candidateId: string, day: stri
     .executeTakeFirstOrThrow()
   const control = await tx.selectFrom("control_state").select(["global_paused", "cost_paused", "cost_pause_cleared_at"]).executeTakeFirstOrThrow()
   const automaticToday = await automaticCount(tx, candidateId, day)
+  // Automatic expiry (E5.4, D-E7): what that WAT day's runs deleted. Counts only.
+  const retention = await tx
+    .selectFrom("retention_run")
+    .select(sql<string>`coalesce(sum(deleted_count), 0)::text`.as("deleted"))
+    .where(sql<boolean>`wat_date = ${day}::date`)
+    .executeTakeFirstOrThrow()
   const clearedAt = control.cost_pause_cleared_at
   const costResumedToday = !control.cost_paused && clearedAt !== null && clearedAt >= start && clearedAt < end
-  return { submitted, uncertain, failures, skipped, dropped, counts: { blocked: Number(counts.blocked), uncertain: Number(counts.uncertain) }, control, costResumedToday, automaticToday }
+  return { submitted, uncertain, failures, skipped, dropped, counts: { blocked: Number(counts.blocked), uncertain: Number(counts.uncertain) }, control, costResumedToday, automaticToday, retentionDeleted: Number(retention.deleted) }
 }

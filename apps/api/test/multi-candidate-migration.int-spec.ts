@@ -5,22 +5,22 @@ import { Migrator } from "kysely/migration"
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest"
 
 import { createDatabase } from "../src/db/create-database.js"
-import { CANDIDATE_TABLES } from "../src/db/migrations/0015-multi-candidate.js"
+import { CANDIDATE_TABLES } from "../src/db/migrations/0016-multi-candidate.js"
 import { migrationsFor } from "../src/db/migrations/index.js"
 
 /**
  * EPIC-0002 A1, AC 1 (architecture r2 "Migration test"; gherkin
  * migration-and-operator-bootstrap.feature). A database at the last migration
- * before 0015, seeded with rows in every Candidate table, including the
+ * before 0016, seeded with rows in every Candidate table, including the
  * slice 5 to 8 tables: every submission state, both gate seeds, every outbox
  * status and kind, a daily summary, cap days, existing applications, form
- * reads and events. After 0015 every row belongs to the owner and every
+ * reads and events. After 0016 every row belongs to the owner and every
  * column is byte-equal through the column map (three renames).
  */
 const OWNER_SUB = "google-sub-ada-0001"
 const admin = () => createDatabase(inject("postgresAdminUrl")) as unknown as Kysely<unknown>
 const ALL = migrationsFor({ operatorGoogleSub: OWNER_SUB })
-const BEFORE = Object.fromEntries(Object.entries(ALL).filter(([name]) => name < "0015"))
+const BEFORE = Object.fromEntries(Object.entries(ALL).filter(([name]) => name < "0016"))
 const SUBMISSION_STATES = ["queued", "submit_claimed", "submitting", "confirmed", "uncertain", "blocked", "manual", "not_submitted", "declined", null] as const
 
 type Db = Kysely<unknown>
@@ -180,7 +180,7 @@ async function snapshot(db: Db, table: string, after: boolean): Promise<Record<s
 
 const COMPARED = [...CANDIDATE_TABLES, "ai_call", "access_request", "access_request_drop", "job_posting", "control_state", "evaluation_setting", "notification_sender_state", "spend_month", "spend_entry", "alert_feed_verification"]
 
-describe("migration 0015 on the owner's live data (AC 1)", () => {
+describe("migration 0016 on the owner's live data (AC 1)", () => {
   let db: Db
   const before = new Map<string, Record<string, string | null>[]>()
 
@@ -192,11 +192,11 @@ describe("migration 0015 on the owner's live data (AC 1)", () => {
     if (error) throw error
   })
 
-  it("runs after 0013-stack-posts (EPIC-0005) and 0014-access-request (EPIC-0003), with no gap (D19, K7)", async () => {
-    expect(await appliedNames(db)).toContain("0015-multi-candidate")
-    expect((await appliedNames(db)).at(-1)).toBe("0018-candidate-posting")
+  it("runs after 0013-stack-posts (EPIC-0005), 0014-access-request (EPIC-0003) and 0015-retention (EPIC-0001 slice 9), with no gap (D19, K7)", async () => {
+    expect(await appliedNames(db)).toContain("0016-multi-candidate")
+    expect((await appliedNames(db)).at(-1)).toBe("0019-candidate-posting")
     expect(Object.keys(ALL).filter((name) => name.startsWith("0014"))).toEqual(["0014-access-request"])
-    expect(Object.keys(ALL).slice(-7)).toEqual(["0012-job-criteria", "0013-stack-posts", "0014-access-request", "0015-multi-candidate", "0016-row-level-security", "0017-owner-preferences", "0018-candidate-posting"])
+    expect(Object.keys(ALL).slice(-8)).toEqual(["0012-job-criteria", "0013-stack-posts", "0014-access-request", "0015-retention", "0016-multi-candidate", "0017-row-level-security", "0018-owner-preferences", "0019-candidate-posting"])
   })
 
   it("creates one Candidate for the owner, the Operator, with the bound sub and no email yet", async () => {
@@ -219,7 +219,7 @@ describe("migration 0015 on the owner's live data (AC 1)", () => {
     const fk = await sql<{ n: number }>`select count(*)::int as n from pg_constraint where conrelid = ${table}::regclass and contype = 'f' and conname = ${`${table}_candidate_fk`}`.execute(db)
     expect(fk.rows[0]?.n).toBe(1)
     const nullable = await sql<{ is_nullable: string }>`select is_nullable from information_schema.columns where table_name = ${table} and column_name = 'candidate_id'`.execute(db)
-    // C36 (0016): the outbox's installation kinds carry no Candidate, so its column is nullable, tied to the kind.
+    // C36 (0017): the outbox's installation kinds carry no Candidate, so its column is nullable, tied to the kind.
     expect(nullable.rows[0]?.is_nullable).toBe(table === "ai_call" || table === "notification_outbox" ? "YES" : "NO")
   })
 
@@ -279,7 +279,7 @@ describe("migration 0015 on the owner's live data (AC 1)", () => {
 
   it("writes the multi_candidate marker, then each later EPIC-0002 migration's schema marker (F-CR-05)", async () => {
     const { rows } = await sql<{ name: string }>`select name from migration_marker order by name`.execute(db)
-    expect(rows.map((row) => row.name)).toEqual(["0016-row-level-security", "0017-owner-preferences", "0018-candidate-posting", "multi_candidate"])
+    expect(rows.map((row) => row.name)).toEqual(["0017-row-level-security", "0018-owner-preferences", "0019-candidate-posting", "multi_candidate"])
   })
 
   it("re-keys every per-Candidate unique as the column map says", async () => {
@@ -297,7 +297,7 @@ describe("migration 0015 on the owner's live data (AC 1)", () => {
   })
 })
 
-describe("migration 0015 with the gate not yet passed (AC 1, second gate seed)", () => {
+describe("migration 0016 with the gate not yet passed (AC 1, second gate seed)", () => {
   it("keeps the unpassed gate exactly", async () => {
     const db = await databaseAtPrevious()
     await seed(db, false)
@@ -309,7 +309,7 @@ describe("migration 0015 with the gate not yet passed (AC 1, second gate seed)",
   })
 })
 
-describe("migration 0015 preflight and rollback (AC 1, R2-6)", () => {
+describe("migration 0016 preflight and rollback (AC 1, R2-6)", () => {
   it.each([
     ["hours cutoff 00:00", sql`update evaluation_setting set hours_cutoff = '00:00'`, /hours_cutoff/],
     ["work authorization Nigeria and Ghana", sql`update candidate_setting set work_authorization = 'Nigeria and Ghana'`, /work_authorization/],
@@ -321,7 +321,7 @@ describe("migration 0015 preflight and rollback (AC 1, R2-6)", () => {
     for (const table of COMPARED) before.set(table, await snapshot(db, table, false))
     const { error } = await migrate(db)
     expect(String((error as Error | undefined)?.message ?? "")).toMatch(message)
-    expect((await appliedNames(db)).at(-1)).toBe("0014-access-request")
+    expect((await appliedNames(db)).at(-1)).toBe("0015-retention")
     for (const table of COMPARED) expect(await snapshot(db, table, false)).toEqual(before.get(table))
     const candidate = await sql<{ t: string | null }>`select to_regclass('public.candidate')::text as t`.execute(db)
     expect(candidate.rows[0]?.t).toBeNull()
@@ -339,17 +339,17 @@ describe("migration 0015 preflight and rollback (AC 1, R2-6)", () => {
     await seed(db, true)
     const { error } = await migrate(db, null)
     expect(String((error as Error | undefined)?.message ?? "")).toMatch(/CANDIDATE_GOOGLE_SUB/)
-    expect((await appliedNames(db)).at(-1)).toBe("0014-access-request")
+    expect((await appliedNames(db)).at(-1)).toBe("0015-retention")
   })
 
   it("refuses without the owner's Google sub when the only data is stored Job Postings (F-CR-06, PRD AC 1)", async () => {
-    // 0018 gives every stored posting to the Operator as their candidate_posting; with no sub, nobody could sign in to them.
+    // 0019 gives every stored posting to the Operator as their candidate_posting; with no sub, nobody could sign in to them.
     const db = await databaseAtPrevious()
     await sql`insert into job_posting (id, application_url, requisition_id, apply_url, application_system, apply_mode, origin, title, company, structured, status, role_family, discovered_at)
       values (${randomUUID()}, 'https://jobs.lever.co/only/1', '1', 'https://jobs.lever.co/only/1', 'lever', 'automatic', 'pasted_link', 'Frontend Engineer', 'Only', '{}', 'skipped', null, now())`.execute(db)
     const { error } = await migrate(db, null)
     expect(String((error as Error | undefined)?.message ?? "")).toMatch(/CANDIDATE_GOOGLE_SUB/)
-    expect((await appliedNames(db)).at(-1)).toBe("0014-access-request")
+    expect((await appliedNames(db)).at(-1)).toBe("0015-retention")
   })
 
   it("accepts a missing sub on an empty database (a fresh install)", async () => {
@@ -367,7 +367,7 @@ describe("migration 0015 preflight and rollback (AC 1, R2-6)", () => {
     await sql`create table migration_marker (name text primary key)`.execute(db)
     const { error } = await migrate(db)
     expect(error).toBeDefined()
-    expect((await appliedNames(db)).at(-1)).toBe("0014-access-request")
+    expect((await appliedNames(db)).at(-1)).toBe("0015-retention")
     for (const table of COMPARED) expect(await snapshot(db, table, false)).toEqual(before.get(table))
     const columns = await sql<{ n: number }>`select count(*)::int as n from information_schema.columns where table_schema = 'public' and column_name = 'candidate_id'`.execute(db)
     expect(columns.rows[0]?.n).toBe(0)
@@ -375,12 +375,12 @@ describe("migration 0015 preflight and rollback (AC 1, R2-6)", () => {
 })
 
 /**
- * EPIC-0002 A1 unit 4: rollback of 0016 (RLS) on its own and of 0015 + 0016 in
- * one migrate run. A policy named like the one 0016 creates makes 0016 fail
+ * EPIC-0002 A1 unit 4: rollback of 0017 (RLS) on its own and of 0016 + 0017 in
+ * one migrate run. A policy named like the one 0017 creates makes 0017 fail
  * partway through its loop, after earlier tables already have RLS forced.
  */
-describe("migration 0016 rollback, alone and together with 0015", () => {
-  const THROUGH_0015 = Object.fromEntries(Object.entries(ALL).filter(([name]) => name < "0016"))
+describe("migration 0017 rollback, alone and together with 0016", () => {
+  const THROUGH_0016 = Object.fromEntries(Object.entries(ALL).filter(([name]) => name < "0017"))
   const BLOCKER = sql`create policy application_candidate on application for select using (true)`
 
   async function rlsTables(db: Db): Promise<string[]> {
@@ -402,10 +402,10 @@ describe("migration 0016 rollback, alone and together with 0015", () => {
     return rows.map((row) => row.name)
   }
 
-  it("a failure inside 0016 leaves the database at 0015: no RLS, no policy, owner defaults kept, rows unchanged", async () => {
+  it("a failure inside 0017 leaves the database at 0016: no RLS, no policy, owner defaults kept, rows unchanged", async () => {
     const db = await databaseAtPrevious()
     await seed(db, true)
-    const step = await new Migrator({ db, provider: { getMigrations: async () => THROUGH_0015 } }).migrateToLatest()
+    const step = await new Migrator({ db, provider: { getMigrations: async () => THROUGH_0016 } }).migrateToLatest()
     if (step.error) throw step.error
     const defaultsBefore = await defaults(db)
     expect(defaultsBefore.length).toBeGreaterThan(0)
@@ -415,7 +415,7 @@ describe("migration 0016 rollback, alone and together with 0015", () => {
 
     const { error } = await migrate(db)
     expect(String((error as Error | undefined)?.message ?? "")).toMatch(/application_candidate.*already exists/)
-    expect((await appliedNames(db)).at(-1)).toBe("0015-multi-candidate")
+    expect((await appliedNames(db)).at(-1)).toBe("0016-multi-candidate")
     expect(await rlsTables(db)).toEqual([])
     expect(await policies(db)).toEqual(["application_candidate"])
     expect(await defaults(db)).toEqual(defaultsBefore)
@@ -425,11 +425,11 @@ describe("migration 0016 rollback, alone and together with 0015", () => {
     await sql`drop policy application_candidate on application`.execute(db)
     const retry = await migrate(db)
     expect(retry.error).toBeUndefined()
-    expect((await appliedNames(db)).at(-1)).toBe("0018-candidate-posting")
+    expect((await appliedNames(db)).at(-1)).toBe("0019-candidate-posting")
     expect(await defaults(db)).toEqual([])
   })
 
-  it("a failure in 0016 during one migrate run also rolls back 0015: no candidate table, no candidate_id, rows unchanged", async () => {
+  it("a failure in 0017 during one migrate run also rolls back 0016: no candidate table, no candidate_id, rows unchanged", async () => {
     const db = await databaseAtPrevious()
     await seed(db, true)
     const before = new Map<string, unknown>()
@@ -438,7 +438,7 @@ describe("migration 0016 rollback, alone and together with 0015", () => {
 
     const { error } = await migrate(db)
     expect(error).toBeDefined()
-    expect((await appliedNames(db)).at(-1)).toBe("0014-access-request")
+    expect((await appliedNames(db)).at(-1)).toBe("0015-retention")
     const candidate = await sql<{ present: boolean }>`select to_regclass('public.candidate') is not null as present`.execute(db)
     expect(candidate.rows[0]?.present).toBe(false)
     const columns = await sql<{ n: number }>`select count(*)::int as n from information_schema.columns where table_schema = 'public' and column_name = 'candidate_id'`.execute(db)
@@ -453,10 +453,10 @@ describe("migration 0016 rollback, alone and together with 0015", () => {
 /**
  * EPIC-0002 A1 unit 4 item 5 (architecture r2 "Migration of the owner" step 6;
  * PRD r4 AC 1 "The owner's Job Preferences are created from current values").
- * Migration 0017 writes the owner's Job Preferences version 1 and turns the
+ * Migration 0018 writes the owner's Job Preferences version 1 and turns the
  * slice 2 provider approval into AI terms record 1 plus the owner's approval.
  */
-describe("migration 0017: owner Job Preferences v1 and AI terms record", () => {
+describe("migration 0018: owner Job Preferences v1 and AI terms record", () => {
   /** Reads Candidate rows as the bootstrap superuser (RLS is forced for every role but superusers). */
   async function preferences(db: Db) {
     const { rows } = await sql<{ version: number; values: Record<string, unknown>; owner: boolean }>`
@@ -549,13 +549,13 @@ describe("migration 0017: owner Job Preferences v1 and AI terms record", () => {
 
 /**
  * EPIC-0002 A1 item 6 (architecture r2 "Shared posting split", r4 step 5).
- * Migration 0018 copies each posting's per-Candidate state to the owner's
+ * Migration 0019 copies each posting's per-Candidate state to the owner's
  * `candidate_posting` row, byte-equal, records the pre-filter skip as a shared
  * fact, and rolls back whole when any step fails.
  */
-describe("migration 0018: job_posting / candidate_posting split", () => {
+describe("migration 0019: job_posting / candidate_posting split", () => {
   const PER_CANDIDATE = ["origin", "status", "skip_reason", "skip_detail", "evaluation_failure", "discovered_at", "evaluated_at"]
-  const THROUGH_0017 = Object.fromEntries(Object.entries(ALL).filter(([name]) => name < "0018"))
+  const THROUGH_0018 = Object.fromEntries(Object.entries(ALL).filter(([name]) => name < "0019"))
 
   async function postingState(db: Db, table: "job_posting" | "candidate_posting"): Promise<Record<string, string | null>[]> {
     const id = table === "job_posting" ? sql.ref("id") : sql.ref("job_posting_id")
@@ -564,10 +564,10 @@ describe("migration 0018: job_posting / candidate_posting split", () => {
     return rows
   }
 
-  async function databaseAt0016(): Promise<Db> {
+  async function databaseAt0017(): Promise<Db> {
     const db = await databaseAtPrevious()
     await seed(db, true)
-    const { error } = await new Migrator({ db, provider: { getMigrations: async () => THROUGH_0017 } }).migrateToLatest()
+    const { error } = await new Migrator({ db, provider: { getMigrations: async () => THROUGH_0018 } }).migrateToLatest()
     if (error) throw error
     return db
   }
@@ -632,15 +632,15 @@ describe("migration 0018: job_posting / candidate_posting split", () => {
     ])
   })
 
-  it("a failure inside 0018 leaves the database at 0017: no candidate_posting, no prefilter_skip, status still required, rows unchanged", async () => {
-    const db = await databaseAt0016()
+  it("a failure inside 0019 leaves the database at 0018: no candidate_posting, no prefilter_skip, status still required, rows unchanged", async () => {
+    const db = await databaseAt0017()
     const before = await snapshot(db, "job_posting", false)
-    // A name clash on the last index makes 0018 fail after its backfill.
+    // A name clash on the last index makes 0019 fail after its backfill.
     await sql`create index candidate_posting_status_newest_idx on job_posting (title)`.execute(db)
 
     const { error } = await migrate(db)
     expect(String((error as Error | undefined)?.message ?? "")).toMatch(/candidate_posting_status_newest_idx.*already exists/)
-    expect((await appliedNames(db)).at(-1)).toBe("0017-owner-preferences")
+    expect((await appliedNames(db)).at(-1)).toBe("0018-owner-preferences")
     const state = await sql<{ table: boolean; column: number; nullable: string; fks: number }>`
       select to_regclass('public.candidate_posting') is not null as table,
         (select count(*)::int from information_schema.columns where table_name = 'job_posting' and column_name = 'prefilter_skip') as column,
@@ -651,6 +651,6 @@ describe("migration 0018: job_posting / candidate_posting split", () => {
 
     await sql`drop index candidate_posting_status_newest_idx`.execute(db)
     expect((await migrate(db)).error).toBeUndefined()
-    expect((await appliedNames(db)).at(-1)).toBe("0018-candidate-posting")
+    expect((await appliedNames(db)).at(-1)).toBe("0019-candidate-posting")
   })
 })

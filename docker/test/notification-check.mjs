@@ -13,7 +13,7 @@ const MAILPIT = "http://mailpit:8025/api/v1"
 const PASSWORD = process.env.NOTIFY_TEST_APP_PASSWORD ?? ""
 const db = new pg.Client({ connectionString: process.env.DATABASE_URL })
 await db.connect()
-// EPIC-0002 A1: every Candidate table forces RLS (migration 0016) and names its
+// EPIC-0002 A1: every Candidate table forces RLS (migration 0017) and names its
 // Candidate on every write. This dedicated, unpooled client scopes itself to the
 // Operator for its whole session, as TenantDatabase.forCandidate does per
 // transaction in the app; the shared tables (job_posting, control_state) are unaffected.

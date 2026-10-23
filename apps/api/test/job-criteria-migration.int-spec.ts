@@ -22,7 +22,7 @@ const before0012 = Object.fromEntries(Object.entries(migrations).filter(([name])
 /**
  * The image that shipped 0012 as its latest migration. Later migrations
  * (EPIC-0005's 0013-stack-posts, EPIC-0003's 0014-access-request, the EPIC-0002
- * tenancy migrations 0015 to 0018) are tested in their own files.
+ * tenancy migrations 0016 to 0019) are tested in their own files.
  */
 const through0012 = Object.fromEntries(Object.entries(migrations).filter(([name]) => name < "0013"))
 const opened: { name: string; db: Kysely<unknown> }[] = []

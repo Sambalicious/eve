@@ -2,14 +2,14 @@ import { roleFamilySchema } from "@eve/contracts"
 import { describe, expect, it } from "vitest"
 
 import { TIER } from "../../discovery/rules/ranking.js"
-import { ownerValues } from "./0017-owner-preferences.js"
+import { ownerValues } from "./0018-owner-preferences.js"
 
 /**
  * EPIC-0002 A1 (D16, architecture r4): the owner's stored role family keys are
  * the contracts `roleFamily` enum, `senior_frontend` included. No catalog
  * rename: the key slice B reads is the key ranking.ts and the API use.
  */
-describe("migration 0017: owner role family tiers", () => {
+describe("migration 0018: owner role family tiers", () => {
   const tiers = ownerValues("Africa/Lagos", "23:00", { amount: "5000.00", currency: "USD" }).roleFamilyTiers
 
   it("keys every tier by a member of the contracts roleFamily enum", () => {

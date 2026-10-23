@@ -116,6 +116,13 @@ export class DocumentsRepository {
     )
   }
 
+  /** E5.7: every Application whose details exist (application_live_created_idx); the retention filter narrows it in code with the job's date rule. */
+  listLiveApplications() {
+    return this.tenant.run((tx, candidateId) =>
+      tx.selectFrom("application").selectAll().where("candidate_id", "=", candidateId).where("details_deleted_at", "is", null).orderBy("created_at").orderBy("id").execute()
+    )
+  }
+
   listDocuments(applicationIds: readonly string[]) {
     if (applicationIds.length === 0) return Promise.resolve([])
     return this.tenant.run((tx, candidateId) =>

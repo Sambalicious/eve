@@ -16,7 +16,7 @@ const ROLE_PASSWORDS = {
 } as const
 
 /**
- * Google `sub` of the test owner, bound to the Operator row by migration 0015 in
+ * Google `sub` of the test owner, bound to the Operator row by migration 0016 in
  * the template (as `CANDIDATE_GOOGLE_SUB` binds it once in production).
  */
 export const TEMPLATE_OPERATOR_SUB = "100000000000000000001"

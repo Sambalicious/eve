@@ -63,7 +63,7 @@ export const REGISTER_FEED_TIMEOUTS = transactionTimeouts(3_000, 10_000)
  * Data access for the Stack posts module. The only writer of its four tables.
  *
  * EPIC-0002 A1: `alert_feed`, `stack_post` and `stack_post_run` are Candidate
- * data (migration 0015). Every statement runs in the scope's `CandidateTx` and
+ * data (migration 0016). Every statement runs in the scope's `CandidateTx` and
  * names its `candidate_id`; RLS backs that up. `control_state` (the global
  * pause) and (r5 K6) `alert_feed_verification` are shared.
  */

@@ -2,7 +2,7 @@ import { migrateAndGrant } from "./migrate-and-grant.js"
 
 /**
  * DATABASE_URL is the migration owner role; RUNTIME_DATABASE_ROLE receives DML grants (SEC-001).
- * CANDIDATE_GOOGLE_SUB is read here only, once: migration 0015 binds the existing data to that owner.
+ * CANDIDATE_GOOGLE_SUB is read here only, once: migration 0016 binds the existing data to that owner.
  */
 const databaseUrl = process.env.DATABASE_URL
 const runtimeRole = process.env.RUNTIME_DATABASE_ROLE

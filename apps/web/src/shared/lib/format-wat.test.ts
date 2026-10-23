@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { formatWatDate, formatWatDateTime } from "./format-wat"
+import { formatWatDate, formatWatDateTime, watToday } from "./format-wat"
 
 describe("WAT date formatting", () => {
   it("formats a timestamp in WAT, not browser time", () => {
@@ -11,5 +11,13 @@ describe("WAT date formatting", () => {
 
   it("keeps a calendar date on its day", () => {
     expect(formatWatDate("2026-10-16")).toBe("16 Oct 2026")
+  })
+})
+
+describe("watToday", () => {
+  it("is the WAT calendar date, not the UTC one", () => {
+    // 23:30 UTC on 19 Oct is 00:30 on 20 Oct in WAT
+    expect(watToday(new Date("2026-10-19T23:30:00Z"))).toBe("2026-10-20")
+    expect(watToday(new Date("2026-10-19T22:59:59Z"))).toBe("2026-10-19")
   })
 })

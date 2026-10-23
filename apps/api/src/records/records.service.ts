@@ -11,11 +11,8 @@ import type { OutcomeTable } from "../db/schema.js"
 import { removeDocumentFile } from "../documents/document-storage.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
+import { deleteDetailsLocked, isBusy } from "./details-deletion.js"
 
-/** Submission states during which a browser attempt may be running; details can't be deleted under it. */
-const IN_FLIGHT = ["submit_claimed", "submitting"] as const
-/** SEC-701: a document generation is running; its files and rows would land after the delete. */
-const GENERATING = "generating"
 
 /**
  * Manual Outcomes (AC 8) and deleting detailed records (AC 10.3, 10.4).
@@ -88,58 +85,22 @@ export class RecordsService {
   async deleteDetails(applicationIds: readonly string[]): Promise<{ deletedCount: number }> {
     const ids = [...new Set(applicationIds)]
     const now = this.clock.now()
-    const files = await this.tenant.run(async (trx, candidateId) => {
+    const result = await this.tenant.run(async (trx, candidateId) => {
       const rows = await trx.selectFrom("application").select(["id", "details_deleted_at", "submission_state", "state"]).where("candidate_id", "=", candidateId).where("id", "in", ids).forUpdate().execute()
       if (rows.length !== ids.length) throw new ApiException("not_found")
-      const busy = (row: (typeof rows)[number]) => row.state === GENERATING || (row.submission_state !== null && (IN_FLIGHT as readonly string[]).includes(row.submission_state))
-      if (rows.some((row) => row.details_deleted_at === null && busy(row))) throw new ApiException("application_state_conflict")
-      const targets = rows.filter((row) => row.details_deleted_at === null).map((row) => row.id)
-      if (targets.length === 0) return { deleted: 0, names: [] as string[] }
-      const latest = await trx
-        .selectFrom("outcome")
-        .select(["application_id", "type"])
-        .distinctOn("application_id")
-        .where("candidate_id", "=", candidateId)
-        .where("application_id", "in", targets)
-        .orderBy("application_id")
-        .orderBy("created_at", "desc")
-        .execute()
-      const documents = await trx.selectFrom("tailored_document").select(["pdf_storage_name", "docx_storage_name"]).where("candidate_id", "=", candidateId).where("application_id", "in", targets).execute()
-      for (const table of ["tailored_document", "application_form_read", "outcome", "notification_outbox", "submission_event"] as const) {
-        await trx.deleteFrom(table).where("candidate_id", "=", candidateId).where("application_id", "in", targets).execute()
-      }
-      for (const row of rows.filter((candidate) => targets.includes(candidate.id))) {
-        const outcome = latest.find((item) => item.application_id === row.id)?.type
-        await trx
-          .updateTable("application")
-          .set({
-            final_status: outcome ?? row.submission_state ?? row.state,
-            details_deleted_at: now,
-            role_title: null,
-            blocked_claim: null,
-            blocked_detail: null,
-            blocked_question: null,
-            evidence_text: null,
-            sample_reject_reason: null,
-            declined_reason: null,
-            failure: null,
-            updated_at: now,
-          })
-          .where("candidate_id", "=", candidateId)
-          .where("id", "=", row.id)
-          .execute()
-      }
-      return { deleted: targets.length, names: documents.flatMap((document) => [document.pdf_storage_name, document.docx_storage_name]) }
+      const live = rows.filter((row) => row.details_deleted_at === null)
+      if (live.some(isBusy)) throw new ApiException("application_state_conflict")
+      return deleteDetailsLocked(trx, live, now, "candidate")
     })
-    await this.removeDocumentFiles(files.names)
-    return { deletedCount: files.deleted }
+    await this.removeDocumentFiles(result.fileNames)
+    return { deletedCount: result.deletedIds.length }
   }
 
   async minimalRecords(): Promise<MinimalRecordsResponse> {
     const rows = await this.tenant.run((tx, candidateId) =>
       tx
         .selectFrom("application")
-        .select(["id", "company", "application_url", "requisition_id", "created_at", "details_deleted_at", "final_status"])
+        .select(["id", "company", "application_url", "requisition_id", "created_at", "details_deleted_at", "final_status", "details_deleted_by"])
         .where("candidate_id", "=", candidateId)
         .where("details_deleted_at", "is not", null)
         .orderBy("details_deleted_at", "desc")
@@ -156,6 +117,8 @@ export class RecordsService {
         createdAt: row.created_at.toISOString(),
         detailsDeletedAt: row.details_deleted_at!.toISOString(),
         finalStatus: row.final_status ?? "unknown",
+        // E6.1: rows an older api deleted have no value; only the Candidate deleted before the job existed.
+        deletedBy: row.details_deleted_by ?? "candidate",
       })),
     }
   }

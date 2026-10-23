@@ -175,9 +175,9 @@ describe("deleting detailed records (data-retention-and-privacy.feature AC 10.3,
     await record(id, "rejection").expect(201)
     await deleteDetails([id]).expect(200)
     const records = minimalRecordsResponseSchema.parse((await candidate.get(MINIMAL_RECORDS_PATH).expect(200)).body).records
-    expect(records).toEqual([{ applicationId: id, company: "Acme Payments", applicationUrl: url, requisitionId: "R-1042", createdAt: "2026-10-01T10:00:00.000Z", detailsDeletedAt: "2026-10-16T09:00:00.000Z", finalStatus: "rejection" }])
+    expect(records).toEqual([{ applicationId: id, company: "Acme Payments", applicationUrl: url, requisitionId: "R-1042", createdAt: "2026-10-01T10:00:00.000Z", detailsDeletedAt: "2026-10-16T09:00:00.000Z", finalStatus: "rejection", deletedBy: "candidate" }])
     const row = await database.db.selectFrom("application").selectAll().where("id", "=", id).executeTakeFirstOrThrow()
-    expect(row).toMatchObject({ role_title: null, evidence_text: null, blocked_detail: null, blocked_question: null })
+    expect(row).toMatchObject({ role_title: null, evidence_text: null, blocked_detail: null, blocked_question: null, details_deleted_by: "candidate" })
   })
 
   it("deletes in bulk and reports the count for C-DATA-4", async () => {
@@ -245,9 +245,9 @@ describe("deleting detailed records (data-retention-and-privacy.feature AC 10.3,
     expect(await database.db.selectFrom("tailored_document").select("id").where("application_id", "=", id).execute()).toHaveLength(2)
   })
 
-  it("records are kept until the Candidate deletes them, however old (@r5)", async () => {
+  it("the api itself deletes nothing on its own, however old the record (retired @r5; automatic expiry is the worker's retention.daily)", async () => {
     const { id } = await application({ requisition: "R-1042" })
-    // No expiry job exists in the MVP: a year later nothing has touched the row or its documents.
+    // Automatic expiry runs only in the worker (retention.int-spec.ts); no api request or timer deletes records.
     clock.set("2027-10-21T09:00:00.000Z")
     const row = await database.db.selectFrom("application").select(["details_deleted_at", "role_title"]).where("id", "=", id).executeTakeFirstOrThrow()
     expect(row).toEqual({ details_deleted_at: null, role_title: "Senior Frontend Engineer" })

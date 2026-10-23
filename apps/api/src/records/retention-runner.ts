@@ -1,0 +1,201 @@
+import { randomUUID } from "node:crypto"
+
+import { Inject, Injectable, Logger } from "@nestjs/common"
+import { type Kysely, sql } from "kysely"
+
+import { DATABASE } from "../db/database.module.js"
+import type { Database, RetentionRunOutcome } from "../db/schema.js"
+import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
+import { CLOCK, type Clock } from "../shared/clock.js"
+import { GENERATING, IN_FLIGHT, PENDING_DECISION, PENDING_SAMPLE, deleteDetailsLocked, isBusy } from "./details-deletion.js"
+import { dueCreatedBefore, graceEndFrom, watDate } from "./expiry-date.js"
+import { isWaiting } from "./retention-view.js"
+
+/** E4.3: at most 100 Applications per transaction, the manual limit. */
+export const RETENTION_BATCH_SIZE = 100
+/** A runaway guard: 200 batches is 20,000 Applications in one run. The run is then marked failed. */
+export const RETENTION_MAX_BATCHES = 200
+/** QA-G5-2: the lock bound stays under the statement bound; both under the worker pool's 60 s. */
+export const RETENTION_BATCH_TIMEOUTS = transactionTimeouts(5_000, 30_000)
+
+export type RetentionRunSummary = Readonly<{
+  watDate: string
+  outcome: Exclude<RetentionRunOutcome, "running">
+  due: number
+  deleted: number
+  skippedInFlight: number
+  skippedPendingDecision: number
+  skippedLocked: number
+  failed: number
+  filesReleased: number
+  batches: number
+}>
+
+type Counts = { due: number; deleted: number; skippedInFlight: number; skippedPendingDecision: number; skippedLocked: number; failed: number; filesReleased: number; batches: number }
+
+/**
+ * One run of automatic 12-month expiry (PRD E2 to E4, E6; architecture
+ * "Job design"). It deletes through `deleteDetailsLocked`, the same code as the
+ * manual endpoint, and differs only in how it picks rows: due by the date rule,
+ * not busy (E3.5), not waiting on a Candidate decision (E3.6), not locked by
+ * other work (FOR UPDATE SKIP LOCKED, E4.2). It makes no AI, browser,
+ * discovery or email call and reserves no spend, so the cost pause does not
+ * stop it (E3.4); the global pause does (E3.3).
+ *
+ * Files are not unlinked: the worker mounts the document volume read-only. The
+ * names whose rows were deleted are counted as `files_released`, and the api's
+ * hourly DocumentSweep removes them (E4.4, D-E4).
+ *
+ * Logs and the `retention_run` row carry counts only. Application ids appear
+ * only in the warning for a failed batch (E6.3).
+ */
+@Injectable()
+export class RetentionRunner {
+  private readonly logger = new Logger(RetentionRunner.name)
+
+  constructor(
+    @Inject(DATABASE) private readonly db: Kysely<Database>,
+    @Inject(CLOCK) private readonly clock: Clock
+  ) {}
+
+  async run(): Promise<RetentionRunSummary> {
+    const startedAt = this.clock.now()
+    const runDate = watDate(startedAt)
+    const bound = dueCreatedBefore(runDate)
+
+    if (await this.globalPaused()) return this.recordSkip(runDate, startedAt, "skipped_global_paused", 0)
+
+    const first = await this.db.selectFrom("retention_run").select(sql<string | null>`min(wat_date)::text`.as("first")).executeTakeFirst()
+    const graceEnd = graceEndFrom(first?.first ?? runDate)
+    if (runDate < graceEnd) return this.recordSkip(runDate, startedAt, "skipped_launch_grace", await this.dueCount(bound))
+
+    const runId = randomUUID()
+    await this.db.insertInto("retention_run").values({ id: runId, wat_date: runDate, started_at: startedAt, finished_at: null, outcome: "running" }).execute()
+    const counts: Counts = { due: 0, deleted: 0, skippedInFlight: 0, skippedPendingDecision: 0, skippedLocked: 0, failed: 0, filesReleased: 0, batches: 0 }
+    let outcome: Exclude<RetentionRunOutcome, "running"> = "completed"
+    try {
+      counts.due = await this.dueCount(bound)
+      const result = await this.deleteInBatches(bound, startedAt, counts)
+      if (result.failedIds.length > 0 || result.capReached || result.unknownFailure) outcome = "failed"
+      if (!result.pausedMidRun) await this.countSkipped(bound, result.failedIds, counts)
+    } catch (error) {
+      outcome = "failed"
+      this.logger.warn(`Retention ${runDate}: run stopped by an error: ${errorCode(error)}`)
+    }
+    await this.db
+      .updateTable("retention_run")
+      .set({
+        finished_at: this.clock.now(),
+        outcome,
+        due_count: counts.due,
+        deleted_count: counts.deleted,
+        skipped_in_flight: counts.skippedInFlight,
+        skipped_pending_decision: counts.skippedPendingDecision,
+        skipped_locked: counts.skippedLocked,
+        failed_count: counts.failed,
+        files_released: counts.filesReleased,
+      })
+      .where("id", "=", runId)
+      .execute()
+    const summary: RetentionRunSummary = { watDate: runDate, outcome, ...counts }
+    this.logger.log(countsLine(summary))
+    return summary
+  }
+
+  /** E4.1 to E4.3: one transaction per batch; a failed batch rolls back alone and the loop goes on. */
+  private async deleteInBatches(bound: Date, now: Date, counts: Counts): Promise<{ failedIds: string[]; capReached: boolean; unknownFailure: boolean; pausedMidRun: boolean }> {
+    const failedIds: string[] = []
+    for (let batch = 0; batch < RETENTION_MAX_BATCHES; batch++) {
+      // E3.3: a global pause turned on during the run stops the later batches.
+      if (batch > 0 && (await this.globalPaused())) return { failedIds, capReached: false, unknownFailure: false, pausedMidRun: true }
+      let selected: string[] = []
+      try {
+        const result = await this.db.transaction().execute(async (trx) => {
+          await applyTransactionTimeouts(trx, RETENTION_BATCH_TIMEOUTS)
+          // Postgres re-checks this WHERE on the locked row version, so a row that became busy or waiting is not returned (E4.1).
+          let query = trx
+            .selectFrom("application")
+            .select(["id", "state", "submission_state", "details_deleted_at"])
+            .where("details_deleted_at", "is", null)
+            .where("created_at", "<", bound)
+            .where("state", "<>", GENERATING)
+            .where((eb) => eb.or([eb("submission_state", "is", null), eb("submission_state", "not in", [...IN_FLIGHT, ...PENDING_DECISION])]))
+            .where((eb) => eb.or([eb("sample_state", "is", null), eb("sample_state", "<>", PENDING_SAMPLE)]))
+          if (failedIds.length > 0) query = query.where("id", "not in", failedIds)
+          const rows = await query.orderBy("created_at").orderBy("id").limit(RETENTION_BATCH_SIZE).forUpdate().skipLocked().execute()
+          selected = rows.map((row) => row.id)
+          const deleted = await deleteDetailsLocked(trx, rows, now, "expiry")
+          return { size: rows.length, deleted: deleted.deletedIds.length, files: deleted.fileNames.length }
+        })
+        if (result.size > 0) counts.batches++
+        counts.deleted += result.deleted
+        counts.filesReleased += result.files
+        if (result.size < RETENTION_BATCH_SIZE) return { failedIds, capReached: false, unknownFailure: false, pausedMidRun: false }
+      } catch (error) {
+        if (selected.length === 0) {
+          this.logger.warn(`Retention: a batch failed before selecting rows: ${errorCode(error)}`)
+          return { failedIds, capReached: false, unknownFailure: true, pausedMidRun: false }
+        }
+        failedIds.push(...selected)
+        counts.failed += selected.length
+        // E6.3: the only place Application ids are logged. The error's code or name, never its message.
+        this.logger.warn(`Retention: a batch of ${selected.length} failed (${errorCode(error)}): ${selected.join(", ")}`)
+      }
+    }
+    return { failedIds, capReached: true, unknownFailure: false, pausedMidRun: false }
+  }
+
+  /** E3.5, E3.6, E4.2: what is still live and due after the loop, by reason. A row deleted by the Candidate meanwhile is not live, so not counted. */
+  private async countSkipped(bound: Date, failedIds: readonly string[], counts: Counts): Promise<void> {
+    const failed = new Set(failedIds)
+    const rows = await this.db
+      .selectFrom("application")
+      .select(["id", "state", "submission_state", "sample_state"])
+      .where("details_deleted_at", "is", null)
+      .where("created_at", "<", bound)
+      .execute()
+    for (const row of rows) {
+      if (failed.has(row.id)) continue
+      if (isBusy(row)) counts.skippedInFlight++
+      else if (isWaiting(row)) counts.skippedPendingDecision++
+      else counts.skippedLocked++
+    }
+  }
+
+  private async dueCount(bound: Date): Promise<number> {
+    const row = await this.db
+      .selectFrom("application")
+      .select((eb) => eb.fn.countAll<string>().as("n"))
+      .where("details_deleted_at", "is", null)
+      .where("created_at", "<", bound)
+      .executeTakeFirstOrThrow()
+    return Number(row.n)
+  }
+
+  private async globalPaused(): Promise<boolean> {
+    const control = await this.db.selectFrom("control_state").select("global_paused").executeTakeFirst()
+    return control?.global_paused === true
+  }
+
+  private async recordSkip(runDate: string, at: Date, outcome: "skipped_global_paused" | "skipped_launch_grace", due: number): Promise<RetentionRunSummary> {
+    await this.db.insertInto("retention_run").values({ id: randomUUID(), wat_date: runDate, started_at: at, finished_at: at, outcome, due_count: due }).execute()
+    const summary: RetentionRunSummary = { watDate: runDate, outcome, due, deleted: 0, skippedInFlight: 0, skippedPendingDecision: 0, skippedLocked: 0, failed: 0, filesReleased: 0, batches: 0 }
+    this.logger.log(countsLine(summary))
+    return summary
+  }
+}
+
+/** E6.3: counts only. */
+export function countsLine(summary: RetentionRunSummary): string {
+  if (summary.outcome === "skipped_global_paused") return `Retention ${summary.watDate}: skipped, automation is paused`
+  if (summary.outcome === "skipped_launch_grace") return `Retention ${summary.watDate}: skipped, launch grace (would be due ${summary.due})`
+  return (
+    `Retention ${summary.watDate}: ${summary.outcome}, due ${summary.due}, deleted ${summary.deleted}, in flight ${summary.skippedInFlight}, ` +
+    `pending decision ${summary.skippedPendingDecision}, locked ${summary.skippedLocked}, failed ${summary.failed}, files released ${summary.filesReleased}`
+  )
+}
+
+function errorCode(error: unknown): string {
+  if (error && typeof error === "object" && "code" in error && typeof error.code === "string") return error.code
+  return error instanceof Error ? error.name : "unknown"
+}

@@ -41,7 +41,7 @@ export class SchemaVersionMismatchError extends Error {
  * (both import this module) refuse to start on a database without the
  * multi-candidate marker, so no Candidate code runs on a single-tenant schema,
  * and (r4, F-CR-05) unless every later EPIC-0002 schema marker is present, so a
- * database stopped after 0015 or 0016 never runs without RLS or `candidate_posting`.
+ * database stopped after 0016 or 0017 never runs without RLS or `candidate_posting`.
  * Runs in onModuleInit, before any bootstrap hook reads Candidate rows.
  */
 export async function assertMigrationMarker(db: Kysely<Database>): Promise<void> {

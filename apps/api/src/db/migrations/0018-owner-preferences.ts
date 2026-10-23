@@ -11,7 +11,7 @@ import { recordSchemaMarker } from "./schema-markers.js"
  * 1. `job_preferences` (current values, one row per Candidate) and the immutable
  *    `job_preferences_version` history (architecture r1 "Preferences versioning").
  *    Version 1 for the owner (the Operator). Time zone and latest work hour come
- *    from `evaluation_setting` (0015's preflight proved the cutoff is not 00:00
+ *    from `evaluation_setting` (0016's preflight proved the cutoff is not 00:00
  *    and the work-authorization text means Nigeria only); preferred pay from the
  *    owner's saved `preferred_net_pay`, else the PRD's USD 5,000 net per month.
  *    Nothing reads these rows yet: slice B moves the rules onto them, and folds
@@ -20,7 +20,7 @@ import { recordSchemaMarker } from "./schema-markers.js"
  *    (Candidate). Record 1 and the owner's approval come from the slice 2
  *    `ai_provider_approval` row, if there is one. That row stays: the built code
  *    reads it until slice C.
- * 3. RLS, forced, with `<table>_candidate`, as 0016 does for every Candidate
+ * 3. RLS, forced, with `<table>_candidate`, as 0017 does for every Candidate
  *    table. FORCE binds this owner role too, so the owner's rows are written
  *    with `eve.candidate_id` set to the Operator for this transaction only.
  */
@@ -87,7 +87,7 @@ export const up: Migration["up"] = async (db: Kysely<unknown>) => {
 
   const operator = await sql<{ id: string }>`select id from candidate where role = 'operator'`.execute(db)
   const ownerId = operator.rows[0]?.id
-  if (ownerId === undefined) throw new Error("No Operator: migration 0015 must run first")
+  if (ownerId === undefined) throw new Error("No Operator: migration 0016 must run first")
 
   for (const table of OWNER_PREFERENCE_TABLES) {
     const t = sql.table(table)
@@ -116,5 +116,5 @@ export const up: Migration["up"] = async (db: Kysely<unknown>) => {
   }
 
   await sql`select set_config('eve.candidate_id', '', true)`.execute(db)
-  await recordSchemaMarker(db, "0017-owner-preferences")
+  await recordSchemaMarker(db, "0018-owner-preferences")
 }

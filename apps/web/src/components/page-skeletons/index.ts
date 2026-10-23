@@ -12,6 +12,7 @@ export {
   PrivacySkeleton,
   ProfileSkeleton,
   RecordsTableSkeleton,
+  RetentionFactsSkeleton,
   SettingsSkeleton,
   SignInCardSkeleton,
 } from "./ui/setup-skeletons"

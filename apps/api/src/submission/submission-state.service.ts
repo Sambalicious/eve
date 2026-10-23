@@ -19,6 +19,7 @@ import { type Selectable, sql } from "kysely"
 import type { ApplicationTable, ExistingApplicationTable } from "../db/schema.js"
 import { normaliseApplicationUrl } from "../discovery/application-url.js"
 import { summaryOf } from "../documents/documents.service.js"
+import { readGraceEnd } from "../records/retention-view.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { SubmissionRepository } from "./submission.repository.js"
@@ -83,8 +84,9 @@ export class SubmissionStateService {
 
   /** One query for the Blocked, Uncertain and same-company review lists (newest block or submit time first, at most 500). */
   async list(view: SubmissionListView): Promise<SubmissionListResponse> {
-    const rows = await this.repository.run((tx, candidateId) =>
-      tx
+    const now = this.clock.now()
+    const { rows, graceEnd } = await this.repository.run(async (tx, candidateId) => {
+      const rows = await tx
         .selectFrom("application")
         .selectAll()
         .where("candidate_id", "=", candidateId)
@@ -103,8 +105,9 @@ export class SubmissionStateService {
         .orderBy("id")
         .limit(500)
         .execute()
-    )
-    return { rows: rows.map((row) => ({ application: summaryOf(row), submission: submissionOf(row) })) }
+      return { rows, graceEnd: await readGraceEnd(tx, now) }
+    })
+    return { rows: rows.map((row) => ({ application: summaryOf(row, graceEnd), submission: submissionOf(row) })) }
   }
 
   async submission(id: string): Promise<Submission> {

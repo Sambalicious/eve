@@ -160,6 +160,7 @@ export class NotificationSender {
       costPaused: facts.control.cost_paused,
       costResumedToday: facts.costResumedToday,
       spend: await this.monthSpend(),
+      retentionDeleted: facts.retentionDeleted,
     }
   }
 

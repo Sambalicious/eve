@@ -10,8 +10,8 @@ import { migrationsFor } from "../src/db/migrations/index.js"
 /**
  * QA-owned gap test (EPIC-0002 A1, run epic-0002-a0-a1c, qa-1). Independent of
  * multi-candidate-migration.int-spec.ts: it seeds the slice 7 and slice 8 state
- * that spec leaves out, and the r5 rows, at 0014 (the last migration on main),
- * applies 0015 to 0018 and checks values, counts, ownership and RLS.
+ * that spec leaves out, and the r5 rows, at 0015 (the last migration on main),
+ * applies 0016 to 0019 and checks values, counts, ownership and RLS.
  *
  * Gherkin: migration-and-operator-bootstrap.feature "The spend months and slice 7
  * pause state stay installation-wide until slice D", "Every spend month keeps
@@ -25,7 +25,7 @@ import { migrationsFor } from "../src/db/migrations/index.js"
  */
 const OWNER_SUB = "google-sub-qa-0001"
 const ALL = migrationsFor({ operatorGoogleSub: OWNER_SUB })
-const BEFORE = Object.fromEntries(Object.entries(ALL).filter(([name]) => name < "0015"))
+const BEFORE = Object.fromEntries(Object.entries(ALL).filter(([name]) => name < "0016"))
 const FAMILIES = ["senior_frontend", "technical_lead", "fullstack", "product_engineering", "backend", "mobile", "devops_platform", "people_management", "other"] as const
 const STATUSES = ["checking", "waiting_to_be_checked", "ranked", "excluded", "skipped", "evaluation_failed"] as const
 const T0 = "2026-10-20T08:00:00Z"
@@ -128,10 +128,10 @@ afterAll(async () => {
   await cluster.destroy()
 })
 
-describe("QA: slice 7 shared state through 0015-0018", () => {
-  it("lands at 0018-candidate-posting", async () => {
+describe("QA: slice 7 shared state through 0016-0019", () => {
+  it("lands at 0019-candidate-posting", async () => {
     const { rows: applied } = await sql<{ name: string }>`select name from kysely_migration order by name desc limit 1`.execute(db)
-    expect(applied[0]?.name).toBe("0018-candidate-posting")
+    expect(applied[0]?.name).toBe("0019-candidate-posting")
   })
 
   it.each(["spend_month", "spend_entry", "control_state", "notification_sender_state", "alert_feed_verification"])("%s: rows byte-equal, no candidate_id column, no RLS (shared until slice D / r5 K6)", async (table) => {
@@ -166,7 +166,7 @@ describe("QA: slice 7 shared state through 0015-0018", () => {
   })
 })
 
-describe("QA: slice 8 postings through 0015-0018", () => {
+describe("QA: slice 8 postings through 0016-0019", () => {
   it("every posting's shared facts (title, title_folded, role_family, technologies) are byte-equal", async () => {
     const after = await rows("job_posting", "id")
     const pick = (r: Record<string, string | null>) => ({ id: r.id, title: r.title, title_folded: r.title_folded, role_family: r.role_family, technologies: r.technologies, application_url: r.application_url })
@@ -190,7 +190,7 @@ describe("QA: slice 8 postings through 0015-0018", () => {
   })
 })
 
-describe("QA: r5 rows through 0015-0018 (r5-new-tables-isolation.feature @slice-A1)", () => {
+describe("QA: r5 rows through 0016-0019 (r5-new-tables-isolation.feature @slice-A1)", () => {
   it("the owner's Job criteria become the Operator's own row with every value kept", async () => {
     const { rows: out } = await sql<Record<string, unknown>>`
       select min_core_match_percent, frameworks::text, technologies::text, version, candidate_id = (select id from candidate where role = 'operator') as owner from job_criteria`.execute(db)
@@ -225,7 +225,7 @@ describe("QA: preflight names both unsupported settings in one refusal (migratio
       const { error } = await new Migrator({ db: pre, provider: { getMigrations: async () => ALL } }).migrateToLatest()
       const message = String((error as Error | undefined)?.message ?? "")
       const { rows: last } = await sql<{ name: string }>`select name from kysely_migration order by name desc limit 1`.execute(pre)
-      expect(last[0]?.name).toBe("0014-access-request")
+      expect(last[0]?.name).toBe("0015-retention")
       expect(message).toMatch(/hours_cutoff/)
       expect(message).toMatch(/work_authorization/)
     } finally {
