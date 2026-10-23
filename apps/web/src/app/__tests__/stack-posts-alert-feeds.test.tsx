@@ -230,6 +230,33 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
     expect(stack.requestsTo("PUT", ALERT_FEED_VERIFICATION_PATH)).toEqual([])
   })
 
+  it.each([
+    ["U+0085 (C1)", "\u0085"],
+    ["U+202E (bidi)", "\u202e"],
+    ["U+200B (zero-width space)", "\u200b"],
+  ])("@ac-3.1 @ac-1.3 SEC-E5F-02 a pasted basis with %s shows the hidden-characters error; nothing is sent", async (_, ch) => {
+    const { user, stack } = openStackPosts()
+    const { basis, submit, dialog } = await openDialog(user, "Record verification")
+    await user.click(basis)
+    await user.paste(`Reviewed${ch} Google Alerts terms.`)
+    await submit()
+    expect(within(dialog).getByText(BASIS_CHARS)).toBeVisible()
+    expect(basis).toHaveAccessibleDescription(expect.stringContaining(BASIS_CHARS))
+    expect(basis).toHaveValue(`Reviewed${ch} Google Alerts terms.`)
+    expect(stack.requestsTo("PUT", ALERT_FEED_VERIFICATION_PATH)).toEqual([])
+  })
+
+  it("@ac-3.1 SEC-E5F-02 a basis with ZWNJ, ZWJ and a no-break space is saved as typed", async () => {
+    const { user, stack } = openStackPosts()
+    const { basis, submit } = await openDialog(user, "Record verification")
+    const typed = "Reviewed\u00a0terms \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 by \u{1f468}\u200d\u{1f469}\u200d\u{1f467}"
+    await user.click(basis)
+    await user.paste(typed)
+    await submit()
+    expect(await findToast("Verification saved.")).toBeInTheDocument()
+    expect(stack.state.verification?.verificationBasis).toBe(typed)
+  })
+
   it("@ac-3.1 SEC-E5-06 a basis with tabs and line breaks is saved as typed (trimmed)", async () => {
     const { user, stack } = openStackPosts()
     const { basis, submit } = await openDialog(user, "Record verification")
@@ -494,6 +521,38 @@ describe("Alert feeds (alert-feeds.feature)", () => {
     expect(f.label).toHaveValue("React\tposts")
     expect(f.label).toHaveFocus()
     expect(stack.requestsTo("POST", ALERT_FEEDS_PATH)).toEqual([])
+  })
+
+  it.each([
+    ["U+0080 (C1)", "React\u0080posts"],
+    ["U+202E at the start (bidi)", "\u202eReact posts"],
+    ["U+2060 (word joiner)", "React\u2060posts"],
+    ["U+FEFF inside", "React\ufeffposts"],
+  ])("@ac-4.1 @ac-1.3 SEC-E5F-02 a pasted label with %s shows C-SP-FEED-LABEL-ERR-CHARS; nothing is sent", async (_, pasted) => {
+    const { user, stack } = openStackPosts({ stack: { verification: verifiedOn20Oct } })
+    const feeds = await loadedFeeds()
+    const f = form(feeds)
+    await user.type(f.url, FEED_A)
+    await user.click(f.label)
+    await user.paste(pasted)
+    await user.click(f.add())
+    expect(within(feeds).getByText(LABEL_CHARS)).toBeVisible()
+    expect(f.label).toHaveValue(pasted)
+    expect(f.label).toHaveFocus()
+    expect(stack.requestsTo("POST", ALERT_FEEDS_PATH)).toEqual([])
+  })
+
+  it("@ac-4.1 SEC-E5F-02 a label with ZWNJ and a ZWJ family emoji is registered as typed", async () => {
+    const { user, stack } = openStackPosts({ stack: { verification: verifiedOn20Oct } })
+    const feeds = await loadedFeeds()
+    const f = form(feeds)
+    const label = "\u0645\u06cc\u200c\u062e \u{1f468}\u200d\u{1f469}\u200d\u{1f467}"
+    await user.type(f.url, FEED_A)
+    await user.click(f.label)
+    await user.paste(label)
+    await user.click(f.add())
+    expect(await findToast("Alert feed added.")).toBeInTheDocument()
+    expect(stack.state.feeds[0]?.label).toBe(label)
   })
 
   it("@ac-4.1 SEC-E5-06 a server invalid_characters on the label reads C-SP-FEED-LABEL-ERR-CHARS", async () => {
