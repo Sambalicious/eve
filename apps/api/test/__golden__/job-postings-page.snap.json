@@ -1,0 +1,1140 @@
+{
+  "note": "EPIC-0002 A0 item 4: Job Postings page golden. Regenerate only in its own commit with a reason. No cursor values are recorded.",
+  "capturedOn": "main db690a2 (PR #32), proved on epic-0002/slice-a0-a1",
+  "limit": 5,
+  "entries": [
+    {
+      "tab": "ranked",
+      "families": "",
+      "keyword": "",
+      "totalCount": 26,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-02",
+              "rank": 1
+            },
+            {
+              "id": "golden-38",
+              "rank": 2
+            },
+            {
+              "id": "golden-39",
+              "rank": 3
+            },
+            {
+              "id": "golden-10",
+              "rank": 4
+            },
+            {
+              "id": "golden-12",
+              "rank": 5
+            }
+          ],
+          "nextCursorIsNull": false
+        },
+        {
+          "postings": [
+            {
+              "id": "golden-16",
+              "rank": 6
+            },
+            {
+              "id": "golden-20",
+              "rank": 7
+            },
+            {
+              "id": "golden-42",
+              "rank": 8
+            },
+            {
+              "id": "golden-01",
+              "rank": 9
+            },
+            {
+              "id": "golden-03",
+              "rank": 10
+            }
+          ],
+          "nextCursorIsNull": false
+        }
+      ]
+    },
+    {
+      "tab": "skipped",
+      "families": "",
+      "keyword": "",
+      "totalCount": 19,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-41",
+              "rank": null
+            },
+            {
+              "id": "golden-36",
+              "rank": null
+            },
+            {
+              "id": "golden-30",
+              "rank": null
+            },
+            {
+              "id": "golden-29",
+              "rank": null
+            },
+            {
+              "id": "golden-28",
+              "rank": null
+            }
+          ],
+          "nextCursorIsNull": false
+        },
+        {
+          "postings": [
+            {
+              "id": "golden-26",
+              "rank": null
+            },
+            {
+              "id": "golden-25",
+              "rank": null
+            },
+            {
+              "id": "golden-24",
+              "rank": null
+            },
+            {
+              "id": "golden-95",
+              "rank": null
+            },
+            {
+              "id": "golden-94",
+              "rank": null
+            }
+          ],
+          "nextCursorIsNull": false
+        }
+      ]
+    },
+    {
+      "tab": "all",
+      "families": "",
+      "keyword": "",
+      "totalCount": 48,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-43",
+              "rank": 19
+            },
+            {
+              "id": "golden-42",
+              "rank": 8
+            },
+            {
+              "id": "golden-41",
+              "rank": null
+            },
+            {
+              "id": "golden-37",
+              "rank": 20
+            },
+            {
+              "id": "golden-36",
+              "rank": null
+            }
+          ],
+          "nextCursorIsNull": false
+        },
+        {
+          "postings": [
+            {
+              "id": "golden-35",
+              "rank": 26
+            },
+            {
+              "id": "golden-34",
+              "rank": 24
+            },
+            {
+              "id": "golden-33",
+              "rank": 25
+            },
+            {
+              "id": "golden-32",
+              "rank": 23
+            },
+            {
+              "id": "golden-31",
+              "rank": 18
+            }
+          ],
+          "nextCursorIsNull": false
+        }
+      ]
+    },
+    {
+      "tab": "ranked",
+      "families": "senior_frontend",
+      "keyword": "",
+      "totalCount": 18,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-02",
+              "rank": 1
+            },
+            {
+              "id": "golden-38",
+              "rank": 2
+            },
+            {
+              "id": "golden-39",
+              "rank": 3
+            },
+            {
+              "id": "golden-10",
+              "rank": 4
+            },
+            {
+              "id": "golden-12",
+              "rank": 5
+            }
+          ],
+          "nextCursorIsNull": false
+        },
+        {
+          "postings": [
+            {
+              "id": "golden-16",
+              "rank": 6
+            },
+            {
+              "id": "golden-20",
+              "rank": 7
+            },
+            {
+              "id": "golden-42",
+              "rank": 8
+            },
+            {
+              "id": "golden-01",
+              "rank": 9
+            },
+            {
+              "id": "golden-40",
+              "rank": 11
+            }
+          ],
+          "nextCursorIsNull": false
+        }
+      ]
+    },
+    {
+      "tab": "skipped",
+      "families": "senior_frontend",
+      "keyword": "",
+      "totalCount": 16,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-41",
+              "rank": null
+            },
+            {
+              "id": "golden-30",
+              "rank": null
+            },
+            {
+              "id": "golden-29",
+              "rank": null
+            },
+            {
+              "id": "golden-28",
+              "rank": null
+            },
+            {
+              "id": "golden-26",
+              "rank": null
+            }
+          ],
+          "nextCursorIsNull": false
+        },
+        {
+          "postings": [
+            {
+              "id": "golden-25",
+              "rank": null
+            },
+            {
+              "id": "golden-24",
+              "rank": null
+            },
+            {
+              "id": "golden-22",
+              "rank": null
+            },
+            {
+              "id": "golden-21",
+              "rank": null
+            },
+            {
+              "id": "golden-18",
+              "rank": null
+            }
+          ],
+          "nextCursorIsNull": false
+        }
+      ]
+    },
+    {
+      "tab": "all",
+      "families": "senior_frontend",
+      "keyword": "",
+      "totalCount": 34,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-43",
+              "rank": 19
+            },
+            {
+              "id": "golden-42",
+              "rank": 8
+            },
+            {
+              "id": "golden-41",
+              "rank": null
+            },
+            {
+              "id": "golden-31",
+              "rank": 18
+            },
+            {
+              "id": "golden-30",
+              "rank": null
+            }
+          ],
+          "nextCursorIsNull": false
+        },
+        {
+          "postings": [
+            {
+              "id": "golden-29",
+              "rank": null
+            },
+            {
+              "id": "golden-28",
+              "rank": null
+            },
+            {
+              "id": "golden-27",
+              "rank": 17
+            },
+            {
+              "id": "golden-26",
+              "rank": null
+            },
+            {
+              "id": "golden-25",
+              "rank": null
+            }
+          ],
+          "nextCursorIsNull": false
+        }
+      ]
+    },
+    {
+      "tab": "ranked",
+      "families": "technical_lead",
+      "keyword": "",
+      "totalCount": 2,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-03",
+              "rank": 10
+            },
+            {
+              "id": "golden-37",
+              "rank": 20
+            }
+          ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "skipped",
+      "families": "technical_lead",
+      "keyword": "",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "all",
+      "families": "technical_lead",
+      "keyword": "",
+      "totalCount": 2,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-37",
+              "rank": 20
+            },
+            {
+              "id": "golden-03",
+              "rank": 10
+            }
+          ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "ranked",
+      "families": "fullstack",
+      "keyword": "",
+      "totalCount": 1,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-04",
+              "rank": 22
+            }
+          ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "skipped",
+      "families": "fullstack",
+      "keyword": "",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "all",
+      "families": "fullstack",
+      "keyword": "",
+      "totalCount": 1,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-04",
+              "rank": 22
+            }
+          ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "ranked",
+      "families": "product_engineering",
+      "keyword": "",
+      "totalCount": 1,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-05",
+              "rank": 21
+            }
+          ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "skipped",
+      "families": "product_engineering",
+      "keyword": "",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "all",
+      "families": "product_engineering",
+      "keyword": "",
+      "totalCount": 1,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-05",
+              "rank": 21
+            }
+          ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "ranked",
+      "families": "backend",
+      "keyword": "",
+      "totalCount": 1,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-33",
+              "rank": 25
+            }
+          ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "skipped",
+      "families": "backend",
+      "keyword": "",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "all",
+      "families": "backend",
+      "keyword": "",
+      "totalCount": 1,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-33",
+              "rank": 25
+            }
+          ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "ranked",
+      "families": "mobile",
+      "keyword": "",
+      "totalCount": 1,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-34",
+              "rank": 24
+            }
+          ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "skipped",
+      "families": "mobile",
+      "keyword": "",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "all",
+      "families": "mobile",
+      "keyword": "",
+      "totalCount": 1,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-34",
+              "rank": 24
+            }
+          ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "ranked",
+      "families": "devops_platform",
+      "keyword": "",
+      "totalCount": 1,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-35",
+              "rank": 26
+            }
+          ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "skipped",
+      "families": "devops_platform",
+      "keyword": "",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "all",
+      "families": "devops_platform",
+      "keyword": "",
+      "totalCount": 1,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-35",
+              "rank": 26
+            }
+          ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "ranked",
+      "families": "people_management",
+      "keyword": "",
+      "totalCount": 1,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-32",
+              "rank": 23
+            }
+          ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "skipped",
+      "families": "people_management",
+      "keyword": "",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "all",
+      "families": "people_management",
+      "keyword": "",
+      "totalCount": 1,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-32",
+              "rank": 23
+            }
+          ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "ranked",
+      "families": "other",
+      "keyword": "",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "skipped",
+      "families": "other",
+      "keyword": "",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "all",
+      "families": "other",
+      "keyword": "",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "ranked",
+      "families": "backend,mobile",
+      "keyword": "",
+      "totalCount": 2,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-34",
+              "rank": 24
+            },
+            {
+              "id": "golden-33",
+              "rank": 25
+            }
+          ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "skipped",
+      "families": "backend,mobile",
+      "keyword": "",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "all",
+      "families": "backend,mobile",
+      "keyword": "",
+      "totalCount": 2,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-34",
+              "rank": 24
+            },
+            {
+              "id": "golden-33",
+              "rank": 25
+            }
+          ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "ranked",
+      "families": "",
+      "keyword": "react",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "skipped",
+      "families": "",
+      "keyword": "react",
+      "totalCount": 1,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-08",
+              "rank": null
+            }
+          ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "all",
+      "families": "",
+      "keyword": "react",
+      "totalCount": 2,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-91",
+              "rank": null
+            },
+            {
+              "id": "golden-08",
+              "rank": null
+            }
+          ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "ranked",
+      "families": "",
+      "keyword": "Réact",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "skipped",
+      "families": "",
+      "keyword": "Réact",
+      "totalCount": 1,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-08",
+              "rank": null
+            }
+          ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "all",
+      "families": "",
+      "keyword": "Réact",
+      "totalCount": 2,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-91",
+              "rank": null
+            },
+            {
+              "id": "golden-08",
+              "rank": null
+            }
+          ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "ranked",
+      "families": "",
+      "keyword": "engineer",
+      "totalCount": 24,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-02",
+              "rank": 1
+            },
+            {
+              "id": "golden-38",
+              "rank": 2
+            },
+            {
+              "id": "golden-39",
+              "rank": 3
+            },
+            {
+              "id": "golden-10",
+              "rank": 4
+            },
+            {
+              "id": "golden-16",
+              "rank": 6
+            }
+          ],
+          "nextCursorIsNull": false
+        },
+        {
+          "postings": [
+            {
+              "id": "golden-20",
+              "rank": 7
+            },
+            {
+              "id": "golden-42",
+              "rank": 8
+            },
+            {
+              "id": "golden-01",
+              "rank": 9
+            },
+            {
+              "id": "golden-40",
+              "rank": 11
+            },
+            {
+              "id": "golden-11",
+              "rank": 12
+            }
+          ],
+          "nextCursorIsNull": false
+        }
+      ]
+    },
+    {
+      "tab": "skipped",
+      "families": "",
+      "keyword": "engineer",
+      "totalCount": 18,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-41",
+              "rank": null
+            },
+            {
+              "id": "golden-30",
+              "rank": null
+            },
+            {
+              "id": "golden-29",
+              "rank": null
+            },
+            {
+              "id": "golden-28",
+              "rank": null
+            },
+            {
+              "id": "golden-26",
+              "rank": null
+            }
+          ],
+          "nextCursorIsNull": false
+        },
+        {
+          "postings": [
+            {
+              "id": "golden-25",
+              "rank": null
+            },
+            {
+              "id": "golden-24",
+              "rank": null
+            },
+            {
+              "id": "golden-95",
+              "rank": null
+            },
+            {
+              "id": "golden-94",
+              "rank": null
+            },
+            {
+              "id": "golden-22",
+              "rank": null
+            }
+          ],
+          "nextCursorIsNull": false
+        }
+      ]
+    },
+    {
+      "tab": "all",
+      "families": "",
+      "keyword": "engineer",
+      "totalCount": 45,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-43",
+              "rank": 19
+            },
+            {
+              "id": "golden-42",
+              "rank": 8
+            },
+            {
+              "id": "golden-41",
+              "rank": null
+            },
+            {
+              "id": "golden-37",
+              "rank": 20
+            },
+            {
+              "id": "golden-35",
+              "rank": 26
+            }
+          ],
+          "nextCursorIsNull": false
+        },
+        {
+          "postings": [
+            {
+              "id": "golden-34",
+              "rank": 24
+            },
+            {
+              "id": "golden-33",
+              "rank": 25
+            },
+            {
+              "id": "golden-32",
+              "rank": 23
+            },
+            {
+              "id": "golden-31",
+              "rank": 18
+            },
+            {
+              "id": "golden-30",
+              "rank": null
+            }
+          ],
+          "nextCursorIsNull": false
+        }
+      ]
+    },
+    {
+      "tab": "ranked",
+      "families": "backend",
+      "keyword": "engineer",
+      "totalCount": 1,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-33",
+              "rank": 25
+            }
+          ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "skipped",
+      "families": "backend",
+      "keyword": "engineer",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "all",
+      "families": "backend",
+      "keyword": "engineer",
+      "totalCount": 1,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-33",
+              "rank": 25
+            }
+          ],
+          "nextCursorIsNull": true
+        }
+      ]
+    }
+  ]
+}

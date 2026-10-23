@@ -35,9 +35,15 @@ export const OWNER_SNAPSHOT_FILE = "owner-regression.snap.json"
  * Returned as the exact file text, so the spec compares bytes.
  */
 export function buildOwnerSnapshot(): string {
+  const verdicts = ownerVerdicts()
+  return snapshotText(verdicts)
+}
+
+/** Every fixture with its verdict under the owner's values. The Job Postings page seed (test/__golden__) stores these. */
+export function ownerVerdicts(): { posting: (typeof OWNER_POSTINGS)[number]; verdict: PostingAssessment & PostingVerdict }[] {
   const facts = new Set(OWNER_FACT_IDS)
   const evaluatedOn = new Date(OWNER_EVALUATION.evaluatedOn)
-  const verdicts = OWNER_POSTINGS.map((posting) => {
+  return OWNER_POSTINGS.map((posting) => {
     const verdict = decidePosting({
       title: posting.title,
       postingText: posting.postingText,
@@ -50,6 +56,9 @@ export function buildOwnerSnapshot(): string {
     }, OWNER_CRITERIA)
     return { posting, verdict }
   })
+}
+
+function snapshotText(verdicts: ReturnType<typeof ownerVerdicts>): string {
   const ranking = rankPostings(
     verdicts
       .filter(({ verdict }) => verdict.status === "ranked")
