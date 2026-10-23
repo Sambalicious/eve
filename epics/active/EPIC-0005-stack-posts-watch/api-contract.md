@@ -1,6 +1,6 @@
 # EPIC-0005 API contract handoff: Stack posts
 
-Owner: Backend Engineer. Contract version `v1.15.1`, a patch over `v1.14.0` (EPIC-0005 follow-ups, run `epic-0005-f`; developed as `v1.14.1` and renumbered at the merge with EPIC-0004 SEC-006 `v1.15.0`, which changes no Stack posts route). `v1.14.0` was additive over EPIC-0004 `v1.13.0` (EPIC-0004 was developed as `v1.12.0` and this contract as `v1.13.0`; both were renumbered at the merge, see the EPIC-0001 `api-contract.md` changelog). Derived from the code at branch `feat/epic-0005-follow-ups` (controller `apps/api/src/stack-posts/stack-posts.controller.ts`, service `stack-posts.service.ts`, field errors `field-errors.ts`, schemas `packages/contracts/src/stack-posts.ts`, links `packages/contracts/src/stack-search-links.ts`). Integration tests that exercise every rule below: `apps/api/test/stack-posts.int-spec.ts`.
+Owner: Backend Engineer. Contract version `v1.15.2`, a patch over `v1.15.1` (EPIC-0005 follow-ups batch 2, run `epic-0005-g`, architecture.r1.md "Revision r4"). `v1.15.1` was a patch over `v1.14.0` (EPIC-0005 follow-ups, run `epic-0005-f`; developed as `v1.14.1` and renumbered at the merge with EPIC-0004 SEC-006 `v1.15.0`, which changes no Stack posts route). `v1.14.0` was additive over EPIC-0004 `v1.13.0` (EPIC-0004 was developed as `v1.12.0` and this contract as `v1.13.0`; both were renumbered at the merge, see the EPIC-0001 `api-contract.md` changelog). Derived from the code at branch `feat/epic-0005-follow-ups` (controller `apps/api/src/stack-posts/stack-posts.controller.ts`, service `stack-posts.service.ts`, field errors `field-errors.ts`, schemas `packages/contracts/src/stack-posts.ts`, links `packages/contracts/src/stack-search-links.ts`). Integration tests that exercise every rule below: `apps/api/test/stack-posts.int-spec.ts`.
 
 Source of truth for types: `@eve/contracts`. Import the constants, schemas and helpers. Do not retype them.
 
@@ -9,7 +9,7 @@ New exports:
 - Paths: `STACK_POSTS_PATH` (`/v1/stack-posts`), `ALERT_FEEDS_PATH` (`/v1/stack-posts/alert-feeds`), `ALERT_FEED_VERIFICATION_PATH` (`/v1/stack-posts/alert-feeds/verification`).
 - Limits: `ALERT_FEED_LIMIT` (10), `ALERT_FEED_LABEL_MAX` (60), `VERIFICATION_BASIS_MAX` (500), `ALERT_FEED_URL_MAX_LENGTH` (512), `STACK_POSTS_PAGE_SIZE` (50), `STACK_POST_TITLE_MAX` (300), `STACK_POST_SNIPPET_MAX` (1000).
 - Validation helpers: `ALERT_FEED_URL_PATTERN`, `isAlertFeedUrl(trimmed)`, `isCalendarDate(value)`, `STACK_POSTS_PAGE_PATTERN`.
-- v1.15.1 text helpers: `codePointLength(text)` and `hasDisallowedControlCharacters(text, { allowLineBreaks })`. The web form, the API and the zod schemas all use these two, so the client and the server agree on every label and basis.
+- v1.15.1 text helpers: `codePointLength(text)` and `hasDisallowedControlCharacters(text, { allowLineBreaks })`. The web form, the API and the zod schemas all use these two, so the client and the server agree on every label and basis. v1.15.2 widens `hasDisallowedControlCharacters` (see "Text rules"); the signature is unchanged.
 - Display helpers: `maskAlertFeedUrl(url)`, `alertFeedFailureReasonSchema`, `AlertFeedFailureReason`, `ALERT_FEED_FAILURE_PHRASES`, `alertFeedFailurePhrase(code)`.
 - Schemas and types: `alertFeedVerificationRequestSchema`, `alertFeedVerificationSchema`, `registerAlertFeedRequestSchema`, `alertFeedSchema`, `alertFeedsResponseSchema`, `registerAlertFeedResponseSchema`, `stackPostKindSchema`, `stackPostSchema`, `stackPostsResponseSchema`, `stackPostsFieldSchema`, `stackPostsFieldProblemSchema`, `stackPostsFieldErrorSchema`, plus the inferred types (`AlertFeed`, `AlertFeedsResponse`, `RegisterAlertFeedResponse`, `StackPost`, `StackPostsResponse`, `StackPostsFieldError`, …).
 - Search links: `buildStackSearchGroups(frameworks, technologies)`, `StackSearchGroup`, `STACK_SEARCH_GROUP_SIZE` (8), `LINKEDIN_CONTENT_SEARCH_BASE`, `GOOGLE_SEARCH_BASE`, `GOOGLE_ALERTS_URL`.
@@ -39,7 +39,7 @@ None. Success bodies are the resource itself. Every Stack posts response carries
 
 The envelope is unchanged: `{ "error": { "code", "message", "fieldErrors"? } }` (`apiErrorResponseSchema`, strict).
 
-**`fieldErrors` (v1.14.0, `invalid_characters` added in v1.15.1).** On `400 bad_request` from a Stack posts route, `error` may carry `fieldErrors` with the `stackPostsFieldErrorSchema` shape. They never echo a submitted value.
+**`fieldErrors` (v1.14.0, `invalid_characters` added in v1.15.1, widened in v1.15.2).** On `400 bad_request` from a Stack posts route, `error` may carry `fieldErrors` with the `stackPostsFieldErrorSchema` shape. They never echo a submitted value.
 
 ```ts
 fieldErrors?: Array<{
@@ -88,11 +88,20 @@ A `400 bad_request` **without** `fieldErrors` means the body cannot be named by 
 
 Use `alertFeedFailurePhrase(code)` for the reason phrase on a failing feed row. An unknown code reads as "Unexpected response". An unknown `problem` falls back to the field's general error line.
 
-**Text rules for `label` and `verificationBasis` (v1.15.1; architecture.r1.md item 4).** The same rules apply in the form, the API and the database:
+**Text rules for `label` and `verificationBasis` (v1.15.1, widened in v1.15.2; architecture.r1.md item 4 and "Revision r4" item 4).** The same rules apply in the form, the API and the database:
 
 1. Trim with `String.prototype.trim()`.
 2. Count Unicode code points (`codePointLength`). "😀" counts 1, the flag "🇳🇬" counts 2, a ZWJ family emoji counts each of its code points, CRLF counts 2. Postgres `char_length` gives the same count, so a value the API accepts always fits the column.
-3. Control characters (`hasDisallowedControlCharacters`): a `label` may contain no character in U+0000 to U+001F or U+007F. Tab and line breaks are refused too. A `verificationBasis` follows the same rule, except that TAB (U+0009), LF (U+000A) and CR (U+000D) are allowed. Characters outside that range (U+0085, U+00A0, emoji, accents) are allowed.
+3. Disallowed characters (`hasDisallowedControlCharacters`), checked after trimming:
+
+   | Set | Code points | `label` | `verificationBasis` |
+   |---|---|---|---|
+   | C0 and DEL (v1.15.1) | U+0000 to U+001F, U+007F | refused | refused, except TAB (U+0009), LF (U+000A), CR (U+000D) |
+   | C1 controls (v1.15.2) | U+0080 to U+009F, NEL U+0085 included | refused | refused |
+   | Bidi controls (v1.15.2) | U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069 | refused | refused |
+   | Invisible format characters (v1.15.2) | U+200B, U+2060, U+FEFF | refused | refused |
+
+   Allowed: ZWNJ (U+200C), ZWJ (U+200D), U+00A0, emoji, accents and every other printable character. A U+FEFF at either end is removed by `trim()` first. Values stored before v1.15.2 are not rewritten; saving one again gives the field error.
 4. Per field the server reports the first that applies: `missing` (basis blank after trimming), then `invalid_characters`, then `too_long`. A value with a raw U+0000 is now a `400` field error. In v1.14.0 it gave `500 internal_error`.
 
 ## Endpoints
@@ -155,7 +164,7 @@ Example:
 | `verifiedOn` after today in WAT | 400 | `verifiedOn` / `future_date` |
 | `verificationBasis` missing, `null`, or blank after trimming | 400 | `verificationBasis` / `missing` |
 | `verificationBasis` not a string | 400 | `verificationBasis` / `invalid` |
-| `verificationBasis` holds a control character other than TAB, LF or CR (v1.15.1) | 400 | `verificationBasis` / `invalid_characters` |
+| `verificationBasis` holds a control character other than TAB, LF or CR (v1.15.1), or a C1, bidi or invisible character (v1.15.2) | 400 | `verificationBasis` / `invalid_characters` |
 | `verificationBasis` over 500 code points after trimming | 400 | `verificationBasis` / `too_long` |
 | Unknown key, or body not an object | 400 | none |
 
@@ -194,7 +203,7 @@ All field errors in one body are reported together, `verifiedOn` first. v1.15.1 
 |---|---|---|---|---|
 | URL fails the pattern after trimming (http, other host, port, user info, query, fragment, trailing slash, non-digits, over 512) | 400 | `bad_request` | `url` / `invalid_format` | No |
 | `url` missing or not a string | 400 | `bad_request` | `url` / `invalid_format` | No |
-| Label holds a control character, tab or line break included (v1.15.1) | 400 | `bad_request` | `label` / `invalid_characters` | No |
+| Label holds a control character, tab or line break included (v1.15.1), or a C1, bidi or invisible character (v1.15.2) | 400 | `bad_request` | `label` / `invalid_characters` | No |
 | Label over 60 code points after trimming | 400 | `bad_request` | `label` / `too_long` | No |
 | Label not a string or null | 400 | `bad_request` | `label` / `invalid` | No |
 | Unknown key, or body not an object | 400 | `bad_request` | none | No |
@@ -207,8 +216,9 @@ All field errors in one body are reported together, `verifiedOn` first. v1.15.1 
 | 200 with HTML, malformed XML, a DOCTYPE, XML that is not RSS or Atom, or an empty body | 400 | `bad_request` | `url` / `not_a_feed` | Yes, once |
 | Body over 1 MiB (declared or streamed) | 400 | `bad_request` | `url` / `too_large` | Yes, once |
 | No complete answer within 10 s | 400 | `bad_request` | `url` / `timed_out` | Yes, once |
+| The storing transaction waited more than 3 s for a database lock (v1.15.2) | 503 | `service_unavailable`, header `Retry-After: 5` | none | Yes, once; not retried by the server |
 
-A refusal stores nothing. Keep the typed URL and label in the form.
+A refusal stores nothing. Keep the typed URL and label in the form. v1.15.2: on `503` with code `service_unavailable`, show C-SP-FEED-ERR-BUSY (not the 5xx message) and do not retry by yourself; the same request may be sent again. `Retry-After` is a header only, never in the body.
 - **Notes:** allowed during the global pause. Concurrent registrations serialise on the verification row: two identical requests store one feed (the other gets `duplicate`), two requests for the tenth slot leave 10 feeds (the other gets `limit_reached`). Logs carry the feed id and mask only. No AI call, no spend entry.
 
 Example request and response:
@@ -295,5 +305,6 @@ StackPost = {
 
 | Version | Date | Changes |
 |---|---|---|
+| v1.15.2 | 2026-10-23 | EPIC-0005 follow-ups batch 2 (patch, run `epic-0005-g`, architecture.r1.md "Revision r4"). `invalid_characters` on `label` and `verificationBasis` also covers C1 controls, bidi controls, U+200B, U+2060 and U+FEFF (SEC-E5F-02); ZWNJ, ZWJ and U+00A0 stay allowed. A value v1.15.1 stored is now a 400 field error. `POST /v1/stack-posts/alert-feeds` may answer `503 service_unavailable` with `Retry-After: 5` when a database lock wait times out (SEC-E5F-04); nothing is stored; retry the same request. No new error code, field problem, route, response shape or migration. Index entry: EPIC-0001 `api-contract.md` changelog. |
 | v1.15.1 | 2026-10-22 | EPIC-0005 follow-ups (patch; developed as v1.14.1, renumbered after EPIC-0004 SEC-006 v1.15.0). `stackPostsFieldProblemSchema` gains `invalid_characters` (fields `label` and `verificationBasis`). Label and basis lengths count code points after trimming, and control characters are refused (TAB, LF and CR allowed in the basis only); a raw U+0000 now gives a 400 field error, not a 500. `PUT …/verification` reports `future_date` together with the other field errors. New helpers `codePointLength` and `hasDisallowedControlCharacters`. No route, status, `ApiErrorCode`, response shape or migration changes. Clients with a non-exhaustive `problem` map keep working; the web adds C-SP-FEED-LABEL-ERR-CHARS and C-SP-VERIFY-BASIS-ERR-CHARS. Index entry: EPIC-0001 `api-contract.md` changelog. |
 | v1.14.0 | 2026-10-21 | EPIC-0005 (developed as v1.13.0; renumbered at the rebase onto EPIC-0004). Added `GET /v1/stack-posts`, `GET` and `POST /v1/stack-posts/alert-feeds`, `PUT /v1/stack-posts/alert-feeds/verification`, `DELETE /v1/stack-posts/alert-feeds/{id}`. New `ApiErrorCode` `alert_feeds_not_verified` (409). `fieldErrors` widens to a union with `stackPostsFieldErrorSchema`. Shared `buildStackSearchGroups`, `maskAlertFeedUrl`, `ALERT_FEED_URL_PATTERN`, `alertFeedFailurePhrase`. Exhaustive maps over `ApiErrorCode` must add the new code. Index entry: EPIC-0001 `api-contract.md` changelog. |

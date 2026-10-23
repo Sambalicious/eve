@@ -35,6 +35,7 @@ import type { FormControl } from "../src/submission/form-session.js"
 import { JobCriteriaSaveLimiter } from "../src/job-criteria/job-criteria-save-limit.guard.js"
 import { FakeAtsForms, STANDARD_FORM, STANDARD_SCHEMA } from "./support/fake-ats-form.js"
 import { FakeGoogle } from "./support/fake-google.js"
+import { backendPid, untilLockWait } from "./support/lock-wait.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
@@ -771,12 +772,13 @@ describe("one browser session at a time, company claims under a lock (SEC-503)",
     try {
       let settled = false
       await other.connection().execute(async (connection) => {
+        const holderPid = await backendPid(connection)
         await sql`select pg_advisory_lock(${COMPANY_LOCK_NAMESPACE}, ${companyLockKey("Locked Co")})`.execute(connection)
         const claim = app.get(SubmissionRepository).claim(id, "automatic", "2026-10-20", new Date()).then((result) => {
           settled = true
           return result
         })
-        await new Promise((resolve) => setTimeout(resolve, 300))
+        await untilLockWait(database.db, "the claim", "advisory", holderPid)
         expect(settled).toBe(false)
         await sql`select pg_advisory_unlock(${COMPANY_LOCK_NAMESPACE}, ${companyLockKey("Locked Co")})`.execute(connection)
         expect(await claim).toHaveProperty("attemptId")
@@ -1369,8 +1371,10 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
   async function heldSave(change: (trx: Transaction<Database>) => Promise<void> = async () => undefined) {
     let commit!: () => void
     let done!: Promise<void>
+    let pid!: number
     await new Promise<void>((resolve) => {
       done = database.db.transaction().execute(async (trx) => {
+        pid = await backendPid(trx)
         await trx.selectFrom("job_criteria").select("version").forUpdate().execute()
         await change(trx)
         resolve()
@@ -1378,6 +1382,7 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
       })
     })
     return {
+      pid,
       commit: async () => {
         commit()
         await done
@@ -1416,7 +1421,7 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
       })
       await mutex.release()
       // The re-check waits for the save's commit instead of reading the old status.
-      await new Promise((resolve) => setTimeout(resolve, 300))
+      await untilLockWait(database.db, "the pre-open re-check", "row", save.pid)
       expect(forms.opened).toBe(0)
       await save.commit()
       save = undefined
@@ -1486,7 +1491,7 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
           settled = true
           return result
         })
-      await new Promise((resolve) => setTimeout(resolve, 300))
+      await untilLockWait(database.db, "the claim", "row", save.pid)
       expect(settled).toBe(false)
     } finally {
       await save.commit()
@@ -1536,6 +1541,177 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
       await mutex.release()
       // The save is still uncommitted and holds the criteria row FOR UPDATE: the sample neither waits nor checks.
       expect(await running).toEqual({ result: "confirmed" })
+    } finally {
+      await save?.commit()
+    }
+    expect(forms.clicks).toHaveLength(1)
+    expect(await row(sample.id)).toMatchObject({ submission_state: "confirmed", submission_kind: "sample" })
+    expect(await events(sample.id)).not.toContain("queued_posting_dropped")
+  })
+})
+
+describe("SEC-017 (AC 5.8): the click re-checks Ranked under the Job criteria lock, after the claim", () => {
+  const events = async (id: string) => (await database.db.selectFrom("submission_event").select("kind").where("application_id", "=", id).orderBy("created_at").execute()).map((event) => event.kind)
+  const postingOf = async (id: string) => (await row(id)).job_posting_id
+  const browserSpend = (id: string) => database.db.selectFrom("spend_entry").select("status").where("application_id", "=", id).where("category", "=", "browser").execute()
+  const skip = (postingId: string) => async (trx: Transaction<Database>) => {
+    await trx.updateTable("job_posting").set({ status: "skipped", skip_reason: "weak_core_match" }).where("id", "=", postingId).execute()
+  }
+
+  /** A save mid-transaction: criteria row FOR UPDATE, `change` applied, not committed until `commit()`. */
+  async function heldSave(change: (trx: Transaction<Database>) => Promise<void> = async () => undefined) {
+    let commit!: () => void
+    let done!: Promise<void>
+    let pid!: number
+    await new Promise<void>((resolve) => {
+      done = database.db.transaction().execute(async (trx) => {
+        pid = await backendPid(trx)
+        await trx.selectFrom("job_criteria").select("version").forUpdate().execute()
+        await change(trx)
+        resolve()
+        await new Promise<void>((release) => (commit = release))
+      })
+    })
+    return {
+      pid,
+      commit: async () => {
+        commit()
+        await done
+      },
+    }
+  }
+
+  const waitUntil = async (check: () => Promise<boolean>) => {
+    for (let tries = 0; tries < 200; tries += 1) {
+      if (await check()) return
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+    throw new Error("condition not reached")
+  }
+
+  /** Runs `action` once, on the first fill after the claim. */
+  const onFirstFill = (action: () => Promise<void>) => {
+    let done = false
+    return async () => {
+      if (done) return
+      done = true
+      await action()
+    }
+  }
+
+  beforeEach(async () => {
+    app.get(JobCriteriaSaveLimiter).reset()
+    await database.db.deleteFrom("spend_entry").execute()
+  })
+
+  it("a skip committed while the form is filled: no click, not_submitted, the cap slot freed, evidence kept, the browser settled", async () => {
+    await passGate()
+    const application = await queued("Initech")
+    const postingId = await postingOf(application.id)
+    let claimedDuringFill: unknown
+    forms.use({
+      host: APPLY_HOST,
+      controls: STANDARD_FORM,
+      onFill: onFirstFill(async () => {
+        claimedDuringFill = (await row(application.id)).submission_state
+        await (await heldSave(skip(postingId))).commit()
+      }),
+    })
+    expect(await service().submit(application.id, "automatic")).toEqual({ result: "refused", refusal: "posting_closed" })
+    expect(claimedDuringFill).toBe("submit_claimed")
+    expect(forms.filled.length).toBeGreaterThan(0)
+    expect(forms.clicks).toEqual([])
+    expect(await row(application.id)).toMatchObject({ submission_state: "not_submitted", attempt_id: null, submitted_wat_day: null, submit_clicked_at: null, attempt_number: 0, queued_for_wat_day: null })
+    expect(await app.get(SubmissionRepository).countForDay("2026-10-20")).toBe(0)
+    // The pre-click evidence stays as the audit record of the attempt; the drop is logged as every other drop.
+    expect(await events(application.id)).toEqual(["evidence_pre_submit", "queued_posting_dropped"])
+    expect(await browserSpend(application.id)).toEqual([{ status: "settled" }])
+    expect(await outbox(application.id)).toEqual([])
+  })
+
+  it("the click waits for a held skipping save and reads its committed decision", async () => {
+    await passGate()
+    const application = await queued("Initech")
+    const postingId = await postingOf(application.id)
+    let save: Awaited<ReturnType<typeof heldSave>> | undefined
+    forms.use({ host: APPLY_HOST, controls: STANDARD_FORM, onFill: onFirstFill(async () => void (save = await heldSave(skip(postingId)))) })
+    try {
+      const submitting = service().submit(application.id, "automatic")
+      // The click's share lock on the job_criteria row queues behind the held save's FOR UPDATE.
+      await waitUntil(async () => save !== undefined)
+      await untilLockWait(database.db, "the click", "row", save!.pid)
+      expect(forms.clicks).toEqual([])
+      expect((await row(application.id)).submission_state).toBe("submit_claimed")
+      await save!.commit()
+      save = undefined
+      expect(await submitting).toEqual({ result: "refused", refusal: "posting_closed" })
+    } finally {
+      await save?.commit()
+    }
+    expect(forms.clicks).toEqual([])
+    expect(await row(application.id)).toMatchObject({ submission_state: "not_submitted", attempt_id: null, submitted_wat_day: null })
+  })
+
+  it("a save that keeps the posting Ranked while the form is filled lets the click proceed", async () => {
+    await passGate()
+    const application = await queued("Initech")
+    forms.use({
+      host: APPLY_HOST,
+      controls: STANDARD_FORM,
+      onFill: onFirstFill(async () => void (await candidate.put(JOB_CRITERIA_PATH).send({ minCoreMatchPercent: 60, frameworks: [], technologies: [] }).expect(200))),
+    })
+    expect(await service().submit(application.id, "automatic")).toEqual({ result: "confirmed" })
+    expect(forms.clicks).toHaveLength(1)
+    expect((await row(application.id)).submission_state).toBe("confirmed")
+    expect(await app.get(SubmissionRepository).countForDay("2026-10-20")).toBe(1)
+    expect(await events(application.id)).not.toContain("queued_posting_dropped")
+  })
+
+  it("the freed slot is usable: four confirmed today, one dropped before its click, and the next automatic submission is the fifth", async () => {
+    await passGate()
+    for (let index = 0; index < 4; index += 1) {
+      const done = await readyApplication(`Done ${index}`)
+      await database.db.updateTable("application").set({ submission_state: "confirmed", submission_kind: "automatic", submitted_wat_day: "2026-10-20" }).where("id", "=", done.id).execute()
+    }
+    const dropped = await queued("Initech")
+    const postingId = await postingOf(dropped.id)
+    forms.use({ host: APPLY_HOST, controls: STANDARD_FORM, onFill: onFirstFill(async () => await (await heldSave(skip(postingId))).commit()) })
+    expect(await service().submit(dropped.id, "automatic")).toEqual({ result: "refused", refusal: "posting_closed" })
+    expect(await app.get(SubmissionRepository).countForDay("2026-10-20")).toBe(4)
+
+    const next = await queued("Globex")
+    forms.use({ host: APPLY_HOST, controls: STANDARD_FORM })
+    expect(await service().submit(next.id, "automatic")).toEqual({ result: "confirmed" })
+    expect(forms.clicks).toHaveLength(1)
+    expect(await app.get(SubmissionRepository).countForDay("2026-10-20")).toBe(5)
+  })
+
+  it("a click held behind a save past the 5 s lock_timeout throws 55P03 with no click: the claim is released, queued again, the slot freed", async () => {
+    await passGate()
+    const application = await queued("Initech")
+    let save: Awaited<ReturnType<typeof heldSave>> | undefined
+    forms.use({ host: APPLY_HOST, controls: STANDARD_FORM, onFill: onFirstFill(async () => void (save = await heldSave())) })
+    try {
+      await expect(service().submit(application.id, "automatic")).rejects.toMatchObject({ code: "55P03" })
+    } finally {
+      await save?.commit()
+    }
+    expect(forms.clicks).toEqual([])
+    expect(await row(application.id)).toMatchObject({ submission_state: "queued", attempt_id: null, submitted_wat_day: null, submit_clicked_at: null, attempt_number: 0 })
+    expect(await app.get(SubmissionRepository).countForDay("2026-10-20")).toBe(0)
+    expect(await events(application.id)).toEqual(["evidence_pre_submit"])
+    expect(await browserSpend(application.id)).toEqual([{ status: "settled" }])
+  }, 40_000)
+
+  it("O6: a sample is clicked even though a save skipped its posting while the form was filled, and its click never waits on the criteria lock", async () => {
+    const sample = await readyApplication("Sample Co")
+    await database.db.updateTable("application").set({ sample_state: "approved" }).where("id", "=", sample.id).execute()
+    const postingId = await postingOf(sample.id)
+    let save: Awaited<ReturnType<typeof heldSave>> | undefined
+    forms.use({ host: APPLY_HOST, controls: STANDARD_FORM, onFill: onFirstFill(async () => void (save = await heldSave(skip(postingId)))) })
+    try {
+      // The skipping save is still uncommitted and holds the criteria row FOR UPDATE through the click.
+      expect(await new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock).run(sample.id)).toEqual({ result: "confirmed" })
     } finally {
       await save?.commit()
     }
@@ -1627,18 +1803,25 @@ describe("Activation Gate samples: preparation, lists, summary (FE5-B1, activati
     // A save mid-transaction: criteria row FOR UPDATE, the posting already moved to Skipped, not yet committed.
     let commit!: () => void
     let done!: Promise<void>
+    let holderPid!: number
     await new Promise<void>((resolve) => {
       done = database.db.transaction().execute(async (trx) => {
+        holderPid = await backendPid(trx)
         await trx.selectFrom("job_criteria").select("version").forUpdate().execute()
         await trx.updateTable("job_posting").set({ status: "skipped", skip_reason: "technology_mismatch" }).where("id", "=", job_posting_id).execute()
         resolve()
         await new Promise<void>((release) => (commit = release))
       })
     })
-    const preparing = candidate.post("/v1/samples/prepare").then((response) => response)
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    commit()
-    await done
+    let preparing: Promise<Awaited<ReturnType<typeof candidate.post>>>
+    try {
+      preparing = candidate.post("/v1/samples/prepare").then((response) => response)
+      await untilLockWait(database.db, "the preparation", "row", holderPid)
+    } finally {
+      // Released even when the wait throws, so a failure here does not leave the row locked for the next test.
+      commit()
+      await done
+    }
     const prepared = await preparing
     expect(prepared.status).toBe(200)
     expect(prepareSamplesResultSchema.parse(prepared.body)).toEqual({ created: 1, stoppedBy: "no_candidates" })

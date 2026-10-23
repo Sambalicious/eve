@@ -21,7 +21,7 @@ export type RenderedEmail = Readonly<{
   replyTo?: string
 }>
 
-type Block =
+export type Block =
   | Readonly<{ kind: "p"; text: string }>
   | Readonly<{ kind: "lines"; lines: readonly string[] }>
   | Readonly<{ kind: "heading"; text: string }>
@@ -321,6 +321,7 @@ export function renderDailySummary(input: DailySummaryInput, base: string): Rend
         : null
   const line = (item: Readonly<{ role: string; company: string }>) => `${untrusted(item.role)} at ${untrusted(item.company)}`
   const submittedLines = input.submitted.map((item) => `${line(item)} (${untrusted(item.requisitionId)})`)
+  const dashboardLink: Block = { kind: "link", label: "Open your dashboard", href: `${base}/dashboard`, style: "colon" }
   const blocks: Block[] = [
     { kind: "heading", text: "Submitted" },
     { kind: "lines", lines: submittedLines.length > 0 ? [`Automatic submissions: ${input.automaticToday} of ${DAILY_CAP}.`, ...submittedLines] : ["No Applications were submitted today."] },
@@ -336,11 +337,11 @@ export function renderDailySummary(input: DailySummaryInput, base: string): Rend
     ...(input.stackPosts ? stackPostsBlocks(input.stackPosts, base) : []),
     ...(input.spend ? section("Spend", [`USD ${formatUsd(input.spend.spentMicros)} of USD ${formatUsd(input.spend.ceilingMicros)} this month.`], "") : []),
     ...(status ? [{ kind: "p", text: status } as const] : []),
-    { kind: "link", label: "Open your dashboard", href: `${base}/dashboard`, style: "colon" },
+    dashboardLink,
   ]
   // C-SP-EMAIL-TEXT-SUMMARY (D-E5-14, AC 8.5): byte for byte the preheader, and the last line of the text part.
   const summaryLine = `${input.skipped.length} skipped, ${input.failures.length} failed, ${input.uncertain.length} uncertain${input.stackPosts?.verified ? `, ${STACK_COPY.summaryCount(input.stackPosts.newCount)}` : ""}.`
-  return render(`Eve, ${formatWatDate(input.watDay)}: ${input.submitted.length} submitted, ${needYou} need you`, summaryLine, blocks, { textSummaryLine: summaryLine })
+  return render(`Eve, ${formatWatDate(input.watDay)}: ${input.submitted.length} submitted, ${needYou} need you`, summaryLine, blocks, { textTail: { link: dashboardLink, summaryLine } })
 }
 
 // ── E4 ───────────────────────────────────────────────────────
@@ -451,19 +452,27 @@ function textOnly(subject: string, paragraphs: readonly string[], replyTo?: stri
 // ── Rendering ────────────────────────────────────────────────
 
 /**
- * `textSummaryLine` (daily summary only, D-E5-14) ends the text part after
- * "Open your dashboard: {url}" and a blank line. The footer then moves to just
- * before that link in the text part, so the summary line is the last line; the
- * HTML part is unchanged and keeps the line only in its hidden preheader.
+ * `textTail` (daily summary only, D-E5-14) ends the text part with the given
+ * link block, a blank line and `summaryLine`; the footer moves to just before
+ * that link, so the summary line is the last line. The HTML part is unchanged
+ * and keeps the line only in its hidden preheader. CR-E5F-05 (architecture r4
+ * item 4): the link is found among `blocks` by identity (`===`), never by
+ * position or kind, and a link that is not there throws: a programming error,
+ * which the sender records as an `unknown` failed send.
  */
-function render(subject: string, preheader: string, blocks: readonly Block[], options: Readonly<{ textSummaryLine?: string }> = {}): RenderedEmail {
+type RenderOptions = Readonly<{ textTail?: Readonly<{ link: Block; summaryLine: string }> }>
+
+function render(subject: string, preheader: string, blocks: readonly Block[], options: RenderOptions = {}): RenderedEmail {
   const footer: Block = { kind: "p", text: FOOTER }
   const all: readonly Block[] = [...blocks, footer]
-  const textBlocks: readonly Block[] = options.textSummaryLine
-    ? [...blocks.slice(0, -1), footer, ...blocks.slice(-1), { kind: "p", text: options.textSummaryLine }]
-    : all
+  const tail = options.textTail
+  if (tail && !blocks.includes(tail.link)) throw new Error("render: the text tail's dashboard link block is not among the blocks")
+  const textBlocks: readonly Block[] = tail ? [...blocks.filter((block) => block !== tail.link), footer, tail.link, { kind: "p", text: tail.summaryLine }] : all
   return { subject, preheader, text: textBlocks.map(textOf).join("\n\n") + "\n", html: htmlDocument(subject, preheader, all.map(htmlOf).join("\n")) }
 }
+
+/** Test seam for the block renderer (CR-E5F-05); production callers use the `render*` functions above. */
+export const renderEmail = render
 
 function textOf(block: Block): string {
   switch (block.kind) {

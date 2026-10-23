@@ -152,6 +152,11 @@ function budgetEntries(): RawEntry[] {
  * (CR-E5F-01). CPU time rather than wall time, and the least of several
  * calls, so other processes on a loaded host cannot push a fast matcher over
  * the budget, while a slow matcher is over it on every call.
+ * CR-E5F2-02: `process.cpuUsage()` counts the whole process (GC and helper
+ * threads included). This relies on Vitest's default `forks` pool, which runs
+ * each test file in its own child process, so other test files never add to
+ * the figure. Under the `threads` pool they would; the error is only ever
+ * upward (a false failure, never a false pass).
  */
 const RUNS = 5
 function leastCpuMs<T>(run: () => T): { ms: number; wallMs: number; result: T } {
@@ -187,7 +192,7 @@ describe("text with more tokens than half its length after NFKC (CR-E5F-07)", ()
   // Intentional divergence from nameAppearsInQuote, on pathological text only: each field keeps at most
   // ceil(length / 2) tokens (and 4 times its length in characters), so names after the cut are not found.
   // Ordinary text never reaches either bound (see the mixed-criteria rows above).
-  it("finds names before the cut and none after it; a cut never creates a match", () => {
+  it("finds names before the cut and none after it", () => {
     const criteria = { frameworks: ["React"], technologies: ["TypeScript"] }
     const title = `React ${"\uFDFA".repeat(298)}`
     const snippet = `${"\uFDFA".repeat(900)} TypeScript`
@@ -199,6 +204,61 @@ describe("text with more tokens than half its length after NFKC (CR-E5F-07)", ()
     const criteria = { frameworks: ["React Native"], technologies: [] }
     expect(matchTechnologies(criteria, `${"\uFDFA".repeat(10)} React`, "Native")).toEqual([])
     expect(matchTechnologies(criteria, "React", "Native")).toEqual(perCriterionMatch(criteria, "React", "Native"))
+  })
+
+  /**
+   * SEC-E5F-05, CR-E5F2-01 (architecture r4 item 4): a cut only removes matches. A known
+   * multi-word name that crosses the cut still masks the shorter names inside it, through up to
+   * 3 lookahead tokens; the crossing name itself is not found.
+   */
+  describe("a cut never creates a match (SEC-E5F-05, CR-E5F2-01)", () => {
+    it.each([
+      ["React and React Native", { frameworks: ["React", "React Native"], technologies: [] }],
+      ["React alone", { frameworks: ["React"], technologies: [] }],
+      ["React Native alone", { frameworks: ["React Native"], technologies: [] }],
+    ])("security probe: two U+FDFA then React Native, criteria %s: nothing", (_name, criteria) => {
+      expect(matchTechnologies(criteria, "\uFDFA\uFDFA React Native", "")).toEqual([])
+    })
+
+    it("code review probe: three U+FDFA then React Native zzzz, snippet x, Frameworks React: nothing", () => {
+      expect(matchTechnologies({ frameworks: ["React"], technologies: [] }, "\uFDFA\uFDFA\uFDFA React Native zzzz", "x")).toEqual([])
+    })
+
+    it.each([
+      ["React and React Native", { frameworks: ["React", "React Native"], technologies: [] }, "React Native"],
+      ["Go and Google Cloud Platform", { frameworks: [], technologies: ["Go", "Google Cloud Platform"] }, "Google Cloud Platform"],
+      ["Vue and Vue.js", { frameworks: ["Vue", "Vue.js"], technologies: [] }, "Vue js"],
+    ])("sweep with %s: the cut text never finds more than the uncut rule, in either field", (_name, criteria, name) => {
+      for (let n = 1; n <= 40; n += 1) {
+        const pad = "\uFDFA".repeat(n)
+        for (const [title, snippet] of [[`${pad} ${name} zzzz`, "x"], ["x", `${pad} ${name} zzzz`]] as const) {
+          const uncut = perCriterionMatch(criteria, title, snippet)
+          for (const found of matchTechnologies(criteria, title, snippet)) expect(uncut, `n = ${n}`).toContain(found)
+        }
+      }
+    })
+
+    it.each([
+      ["in the title", (pad: string): [string, string] => [`${pad} React Native`, "x"]],
+      ["in the snippet", (pad: string): [string, string] => ["x", `${pad} React Native`]],
+    ] as const)("sweep: 1 to 40 leading U+FDFA before React Native %s never returns React alone", (_name, place) => {
+      const criteria = { frameworks: ["React"], technologies: [] }
+      for (let n = 1; n <= 40; n += 1) {
+        const [title, snippet] = place("\uFDFA".repeat(n))
+        expect(matchTechnologies(criteria, title, snippet), `n = ${n}`).toEqual([])
+        // Never more than the uncut rule finds.
+        expect(perCriterionMatch(criteria, title, snippet)).toEqual([])
+      }
+    })
+
+    it("sweep: with both criteria, only React Native, and only when it is before the cut", () => {
+      const criteria = { frameworks: ["React", "React Native"], technologies: [] }
+      for (let n = 1; n <= 40; n += 1) {
+        const found = matchTechnologies(criteria, `${"\uFDFA".repeat(n)} React Native`, "x")
+        expect(found, `n = ${n}`).not.toContain("React")
+        expect(perCriterionMatch(criteria, `${"\uFDFA".repeat(n)} React Native`, "x")).toEqual(["React Native"])
+      }
+    })
   })
 })
 

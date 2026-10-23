@@ -106,8 +106,9 @@ export class ApiException extends HttpException {
     /** Only on `access_request_invalid` (contract v1.16.0). Codes, never values. */
     readonly fields?: readonly AccessRequestFieldCode[],
     /**
-     * Only on the 429 codes: `too_many_requests` (contract v1.15.0) and
-     * `rate_limited_ip` / `rate_limited_global` (v1.16.0). Sent as the
+     * Only on the 429 codes `too_many_requests` (contract v1.15.0) and
+     * `rate_limited_ip` / `rate_limited_global` (v1.16.0), and on
+     * `service_unavailable` (v1.15.2, a registration lock timeout). Sent as the
      * Retry-After header, never in the body.
      */
     readonly retryAfterSeconds?: number,
@@ -127,6 +128,11 @@ export class ApiException extends HttpException {
 
   static tooManyRequests(retryAfterSeconds: number): ApiException {
     return new ApiException("too_many_requests", undefined, undefined, retryAfterSeconds)
+  }
+
+  /** Contract v1.15.2: a database lock wait timed out; nothing was stored and the same request may be retried. */
+  static serviceUnavailable(retryAfterSeconds: number): ApiException {
+    return new ApiException("service_unavailable", undefined, undefined, retryAfterSeconds)
   }
 
   static resumeUnreadable(reason: ResumeRefusalReason): ApiException {

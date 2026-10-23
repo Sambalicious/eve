@@ -21,8 +21,13 @@ const CLIENT_ERROR_CODES: ReadonlyMap<number, ApiErrorCode> = new Map([
 ])
 import { SESSION_COOKIE, clearCookieOptions } from "../auth/cookies.js"
 
-/** The 429 codes that carry a Retry-After header (contract v1.15.0 and v1.16.0). */
-const RETRY_AFTER_CODES: ReadonlySet<ApiErrorCode> = new Set(["too_many_requests", "rate_limited_ip", "rate_limited_global"])
+/** Codes that carry a Retry-After header: the 429s (contract v1.15.0, v1.16.0) and the 503 lock timeout (v1.15.2). */
+const RETRY_AFTER_CODES: ReadonlySet<ApiErrorCode> = new Set([
+  "too_many_requests",
+  "rate_limited_ip",
+  "rate_limited_global",
+  "service_unavailable",
+])
 
 /** Renders every error as the contract envelope. Never echoes internal details. */
 @Catch()

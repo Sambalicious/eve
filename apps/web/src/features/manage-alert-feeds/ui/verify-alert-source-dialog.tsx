@@ -19,6 +19,10 @@ import { verificationFieldMessages, type VerificationFieldMessages } from "../mo
  * WAT by default, `max` today) and basis, both required. Update pre-fills the
  * stored record. The textarea has no `maxLength`, so a long paste reaches the
  * 500 check and its message.
+ *
+ * N-7 (design-spec r2, Revision r2 item 1): this dialog only is capped at the
+ * viewport height minus 32px. The title and the actions are pinned; the fields
+ * scroll between them, and the basis grows to 192px before it scrolls inside.
  */
 export function VerifyAlertSourceDialog({
   open,
@@ -31,7 +35,9 @@ export function VerifyAlertSourceDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="sm:max-w-lg">{open && <VerifyForm current={current} onClose={onClose} />}</DialogContent>
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-lg">
+        {open && <VerifyForm current={current} onClose={onClose} />}
+      </DialogContent>
     </Dialog>
   )
 }
@@ -49,8 +55,8 @@ function VerifyForm({ current, onClose }: { current: AlertFeedVerification | nul
   const count = codePointLength(basis.trim())
 
   const focusFirst = (next: VerificationFieldMessages) => {
-    if (next.date) dateRef.current?.focus()
-    else if (next.basis) basisRef.current?.focus()
+    if (next.date) focusInBody(dateRef.current)
+    else if (next.basis) focusInBody(basisRef.current)
   }
 
   const submit = (event: FormEvent) => {
@@ -71,7 +77,7 @@ function VerifyForm({ current, onClose }: { current: AlertFeedVerification | nul
             return requestAnimationFrame(() => focusFirst(mapped))
           }
           setAlert(failure.kind === "message" ? failure.message : c.verifyErrNet)
-          requestAnimationFrame(() => alertRef.current?.focus())
+          requestAnimationFrame(() => focusInBody(alertRef.current))
         },
       }
     )
@@ -80,61 +86,66 @@ function VerifyForm({ current, onClose }: { current: AlertFeedVerification | nul
   const describedBy = (...ids: (string | false)[]) => ids.filter(Boolean).join(" ") || undefined
 
   return (
-    <form noValidate onSubmit={submit} aria-busy={isSaving || undefined} className="flex flex-col gap-4">
-      <DialogHeader className="-mx-6 border-b px-6 pb-4">
+    <form noValidate onSubmit={submit} aria-busy={isSaving || undefined} className="flex min-h-0 flex-1 flex-col gap-4">
+      <DialogHeader className="-mx-6 flex-none border-b px-6 pb-4">
         <DialogTitle>{c.verifyDialogTitle}</DialogTitle>
       </DialogHeader>
-      <div className="flex flex-col gap-1.5">
-        <FieldLabel htmlFor={`${id}-date`}>
-          {c.verifyDateLabel} <span className="text-muted-foreground">{c.required}</span>
-        </FieldLabel>
-        <Input
-          ref={dateRef}
-          id={`${id}-date`}
-          type="date"
-          value={date}
-          max={todayWat()}
-          readOnly={isSaving}
-          aria-required="true"
-          aria-invalid={errors.date ? true : undefined}
-          aria-describedby={describedBy(!!errors.date && `${id}-date-error`)}
-          onChange={(event) => setDate(event.target.value)}
-        />
-        {errors.date && <FieldError id={`${id}-date-error`}>{errors.date}</FieldError>}
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <FieldLabel htmlFor={`${id}-basis`}>
-          {c.verifyBasisLabel} <span className="text-muted-foreground">{c.required}</span>
-        </FieldLabel>
-        <Textarea
-          ref={basisRef}
-          id={`${id}-basis`}
-          value={basis}
-          readOnly={isSaving}
-          aria-required="true"
-          aria-invalid={errors.basis ? true : undefined}
-          aria-describedby={describedBy(`${id}-basis-help`, `${id}-basis-count`, !!errors.basis && `${id}-basis-error`)}
-          className="[overflow-wrap:anywhere]"
-          onChange={(event) => setBasis(event.target.value)}
-        />
-        <div className="flex items-start justify-between gap-4">
-          <FieldDescription id={`${id}-basis-help`}>{c.verifyBasisHelp}</FieldDescription>
-          <span
-            id={`${id}-basis-count`}
-            className={`shrink-0 text-xs tabular-nums ${count > VERIFICATION_BASIS_MAX ? "text-destructive-text" : "text-muted-foreground"}`}
-          >
-            {c.verifyBasisCount(count)}
-          </span>
+      <div
+        data-slot="verify-dialog-body"
+        className="-mx-6 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-6 py-1"
+      >
+        <div className="flex flex-col gap-1.5">
+          <FieldLabel htmlFor={`${id}-date`}>
+            {c.verifyDateLabel} <span className="text-muted-foreground">{c.required}</span>
+          </FieldLabel>
+          <Input
+            ref={dateRef}
+            id={`${id}-date`}
+            type="date"
+            value={date}
+            max={todayWat()}
+            readOnly={isSaving}
+            aria-required="true"
+            aria-invalid={errors.date ? true : undefined}
+            aria-describedby={describedBy(!!errors.date && `${id}-date-error`)}
+            onChange={(event) => setDate(event.target.value)}
+          />
+          {errors.date && <FieldError id={`${id}-date-error`}>{errors.date}</FieldError>}
         </div>
-        {errors.basis && <FieldError id={`${id}-basis-error`}>{errors.basis}</FieldError>}
+        <div className="flex flex-col gap-1.5">
+          <FieldLabel htmlFor={`${id}-basis`}>
+            {c.verifyBasisLabel} <span className="text-muted-foreground">{c.required}</span>
+          </FieldLabel>
+          <Textarea
+            ref={basisRef}
+            id={`${id}-basis`}
+            value={basis}
+            readOnly={isSaving}
+            aria-required="true"
+            aria-invalid={errors.basis ? true : undefined}
+            aria-describedby={describedBy(`${id}-basis-help`, `${id}-basis-count`, !!errors.basis && `${id}-basis-error`)}
+            className="max-h-48 overflow-y-auto [overflow-wrap:anywhere]"
+            onChange={(event) => setBasis(event.target.value)}
+          />
+          <div className="flex items-start justify-between gap-4">
+            <FieldDescription id={`${id}-basis-help`}>{c.verifyBasisHelp}</FieldDescription>
+            <span
+              id={`${id}-basis-count`}
+              className={`shrink-0 text-xs tabular-nums ${count > VERIFICATION_BASIS_MAX ? "text-destructive-text" : "text-muted-foreground"}`}
+            >
+              {c.verifyBasisCount(count)}
+            </span>
+          </div>
+          {errors.basis && <FieldError id={`${id}-basis-error`}>{errors.basis}</FieldError>}
+        </div>
+        {alert && (
+          <Alert variant="destructive" ref={alertRef} tabIndex={-1} role="alert">
+            <CircleAlert aria-hidden="true" />
+            <AlertTitle>{alert}</AlertTitle>
+          </Alert>
+        )}
       </div>
-      {alert && (
-        <Alert variant="destructive" ref={alertRef} tabIndex={-1} role="alert">
-          <CircleAlert aria-hidden="true" />
-          <AlertTitle>{alert}</AlertTitle>
-        </Alert>
-      )}
-      <DialogFooter>
+      <DialogFooter className="flex-none">
         <Button type="button" variant="outline" onClick={onClose} disabled={isSaving}>
           {c.cancel}
         </Button>
@@ -145,4 +156,11 @@ function VerifyForm({ current, onClose }: { current: AlertFeedVerification | nul
       </DialogFooter>
     </form>
   )
+}
+
+/** Focus an element in the scrolling body and bring it into view there; the title and actions do not move. */
+function focusInBody(element: HTMLElement | null) {
+  if (!element) return
+  element.focus()
+  element.scrollIntoView?.({ block: "nearest" })
 }

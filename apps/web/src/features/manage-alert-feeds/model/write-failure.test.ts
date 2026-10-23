@@ -27,6 +27,20 @@ describe("toWriteFailure (design-spec r1 error routing)", () => {
     })
   })
 
+  it("503 service_unavailable is busy (C-SP-FEED-ERR-BUSY on registration, api-contract v1.15.2)", () => {
+    expect(toWriteFailure(new ApiError(503, "service_unavailable", "The service is unavailable. Try again shortly."))).toEqual({
+      kind: "busy",
+    })
+  })
+
+  it.each([
+    ["a 503 with another code", new ApiError(503, "internal_error", "x")],
+    ["a 503 without the envelope", new ApiError(503, null, "HTTP 503")],
+    ["a 502 without the envelope", new ApiError(502, null, "HTTP 502")],
+  ])("%s is retry, not busy", (_, error) => {
+    expect(toWriteFailure(error)).toEqual({ kind: "retry" })
+  })
+
   it.each([
     ["a 5xx with a server message", new ApiError(500, "internal_error", "Internal error")],
     ["a 4xx with a blank message", new ApiError(403, "csrf_invalid", "  ")],

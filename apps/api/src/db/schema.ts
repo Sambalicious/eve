@@ -448,13 +448,13 @@ export interface NotificationOutboxTable {
   last_failed_at: Generated<Date | null>
   // Migration 0010 (slice 7): facts for the cost-pause email (E4).
   payload: ColumnType<CostPausePayload | null, string | null | undefined, string | null>
-  // Migration 0012 (EPIC-0003): set only for `access_request`, the window's first request id.
+  // Migration 0014 (EPIC-0003): set only for `access_request`, the window's first request id.
   access_request_window_id: ColumnType<string | null, string | null | undefined, string | null>
 }
 
 export type AccessRequestStatus = "waiting" | "sent" | "failed"
 
-/** EPIC-0003 (migration 0012). Installation-scoped; no Candidate code path reads it (AC 11.23). */
+/** EPIC-0003 (migration 0014). Installation-scoped; no Candidate code path reads it (AC 11.23). */
 export interface AccessRequestTable {
   id: string
   email: string

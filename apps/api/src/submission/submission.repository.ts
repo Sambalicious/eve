@@ -284,15 +284,20 @@ export class SubmissionRepository {
 
   /** Drops the queued Application, in `trx`, when its posting is not ranked. Call under the criteria share lock. */
   private async dropUnlessRanked(trx: Transaction<Database>, applicationId: string, at: Date): Promise<boolean> {
+    if (await this.isRanked(trx, applicationId)) return false
+    await this.dropQueued(applicationId, at, trx)
+    return true
+  }
+
+  /** The Application's posting is ranked. A missing posting reads as not ranked (fail-closed). Call under the criteria share lock. */
+  private async isRanked(trx: Transaction<Database>, applicationId: string): Promise<boolean> {
     const posting = await trx
       .selectFrom("application")
       .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
       .select("job_posting.status")
       .where("application.id", "=", applicationId)
       .executeTakeFirst()
-    if (posting?.status === "ranked") return false
-    await this.dropQueued(applicationId, at, trx)
-    return true
+    return posting?.status === "ranked"
   }
 
   /** Nothing was sent for an approved sample: it waits for the Candidate's review again (C-SAMPLE-13). */
@@ -322,9 +327,35 @@ export class SubmissionRepository {
     return Number(result.numUpdatedRows)
   }
 
-  /** The point of no return (journey 2 step 9): committed before the backend's single submit click. */
-  async markSubmitting(applicationId: string, attemptId: string, at: Date): Promise<boolean> {
-    const result = await this.db
+  /**
+   * The point of no return (journey 2 step 9): committed before the backend's
+   * single submit click. "submitting" means click; anything else means don't.
+   *
+   * SEC-017 (AC 5.8, automatic only): in one transaction under CLAIM_TIMEOUTS,
+   * the Job criteria share lock first (architecture.r1 order, as `claim`), then
+   * the Application row, then the posting status. A save that skipped the
+   * posting after the claim (during fill, the form agent, verify or evidence
+   * capture) drops the attempt here, before the click: see `dropClaimed`. A
+   * save that starts later waits for this commit, and by then `submitting` is
+   * committed: past the point of no return. A lock wait past 5 s throws 55P03
+   * with nothing written; the caller releases the claim.
+   *
+   * Samples keep their behaviour (O6): no criteria lock, no status re-check.
+   */
+  async markSubmitting(applicationId: string, attemptId: string, kind: "automatic" | "sample", at: Date): Promise<"submitting" | "posting_closed" | "not_claimable"> {
+    if (kind === "sample") return (await this.setSubmitting(this.db, applicationId, attemptId, at)) ? "submitting" : "not_claimable"
+    return this.db.transaction().execute(async (trx) => {
+      await this.shareCriteria(trx)
+      const app = await trx.selectFrom("application").select(["attempt_id", "submission_state"]).where("id", "=", applicationId).forUpdate().executeTakeFirst()
+      if (app?.attempt_id !== attemptId || app.submission_state !== "submit_claimed") return "not_claimable" as const
+      if (await this.isRanked(trx, applicationId)) return (await this.setSubmitting(trx, applicationId, attemptId, at)) ? ("submitting" as const) : ("not_claimable" as const)
+      await this.dropClaimed(trx, applicationId, attemptId, at)
+      return "posting_closed" as const
+    })
+  }
+
+  private async setSubmitting(db: Db, applicationId: string, attemptId: string, at: Date): Promise<boolean> {
+    const result = await db
       .updateTable("application")
       .set({ submission_state: "submitting", submit_clicked_at: at, updated_at: at })
       .where("id", "=", applicationId)
@@ -332,6 +363,26 @@ export class SubmissionRepository {
       .where("submission_state", "=", "submit_claimed")
       .executeTakeFirst()
     return Number(result.numUpdatedRows) === 1
+  }
+
+  /**
+   * SEC-017: drops a claimed automatic attempt whose posting is no longer
+   * ranked, before the click, as `dropQueued` drops a queued one: Not
+   * Submitted, logged as `queued_posting_dropped` (the daily summary's Dropped
+   * list). The claim is undone as `releaseClaim` undoes it (attempt ID, day
+   * and attempt number), so the cap slot is free: `automaticCount` counts
+   * claimed rows by `submitted_wat_day`, and `submission_day` holds no count,
+   * only the lock row. Pre-click evidence events stay as the audit record.
+   */
+  private async dropClaimed(trx: Transaction<Database>, applicationId: string, attemptId: string, at: Date): Promise<void> {
+    await trx
+      .updateTable("application")
+      .set({ submission_state: "not_submitted", attempt_id: null, submitted_wat_day: null, queued_for_wat_day: null, attempt_number: sql`attempt_number - 1`, updated_at: at })
+      .where("id", "=", applicationId)
+      .where("attempt_id", "=", attemptId)
+      .where("submission_state", "=", "submit_claimed")
+      .execute()
+    await this.logEvent(applicationId, "queued_posting_dropped", null, at, trx)
   }
 
   /** Releases a claim before the click (pause): nothing was submitted, so the Application returns to where it was. */

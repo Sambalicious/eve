@@ -13,6 +13,7 @@ import { JobCriteriaSaveLimiter } from "../src/job-criteria/job-criteria-save-li
 import { Browser } from "./support/browser.js"
 import { FakeAnthropic, OutboundRecorder } from "./support/fake-anthropic.js"
 import { FakeGoogle } from "./support/fake-google.js"
+import { backendPid, untilLockWait } from "./support/lock-wait.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
@@ -311,8 +312,11 @@ describe("criteria saved while an evaluation is in flight (AC 5.10)", () => {
     anthropic.replyWithObject(extraction(7, 10))
     // Hold FOR UPDATE on the criteria row (as a save does) while the evaluator reaches its verdict.
     let commit!: () => void
+    let holderPid!: number
+    let held!: Promise<void>
     const locked = new Promise<void>((resolve) => {
-      void database.db.transaction().execute(async (trx) => {
+      held = database.db.transaction().execute(async (trx) => {
+        holderPid = await backendPid(trx)
         await trx.selectFrom("job_criteria").selectAll().forUpdate().execute()
         await trx.updateTable("job_criteria").set({ min_core_match_percent: 80, version: sql<number>`version + 1` }).execute()
         resolve()
@@ -320,9 +324,15 @@ describe("criteria saved while an evaluation is in flight (AC 5.10)", () => {
       })
     })
     await locked
-    const run = evaluator().evaluate(id)
-    await new Promise((resolve) => setTimeout(resolve, 300))
-    commit()
+    let run: Promise<unknown>
+    try {
+      run = evaluator().evaluate(id)
+      await untilLockWait(database.db, "the verdict transaction", "row", holderPid)
+    } finally {
+      // Released even when the wait throws, so a failure here does not leave the row locked for the next test.
+      commit()
+      await held
+    }
     expect(await run).toBe("evaluated")
     expect(await result(id)).toMatchObject({ status: "skipped", skip_reason: "weak_core_match", match: { criteria_version: 5, threshold: "0.800" } })
     expect(anthropic.requests).toHaveLength(1)

@@ -433,6 +433,24 @@ describe("per-call comparison budget (SEC-009 part 2, AC 4.9, AC 4.12 proposal)"
     expect(result.budgetDroppedCount).toBeLessThanOrEqual(6)
   })
 
+  // QA-G8-4 (.runs/g8/reports/qa-r2.md, mutation M2): the cases above drain the budget to exactly 0 with 1-unit
+  // charges. Here a junk quote of N spaced "a" tokens fails on its large known-span charge while budget is still
+  // left (for these sizes the remainder is between 16 and 3N+12 units, enough for the cheap React check). AC 4.12:
+  // the item being checked and every later item are dropped, so React must not verify after the junk was dropped.
+  it.each([
+    [1, 60],
+    [1, 64],
+    [2, 35],
+  ])("%i junk item(s) of %i spaced tokens fail a large charge with budget left; a later cheap item is still dropped", (junk, size) => {
+    const posting = `We use React. ${"a ".repeat(14_000)}`
+    const spaced = "a ".repeat(size).trim()
+    const react = { name: "React", quote: "We use React" }
+    expect(names(verifyTechnologies(parsed([react]), posting))).toEqual(["React"])
+    const items = [...Array.from({ length: junk }, () => ({ name: "Nonexistent", quote: spaced })), react]
+    const result = verifyTechnologies(parsed(items), posting)
+    expect(result).toEqual({ technologies: [], droppedCount: junk + 1, budgetDroppedCount: 2 })
+  })
+
   it("an unspent budget adds no budget field (existing result shape)", () => {
     const result = verifyTechnologies(parsed([{ name: "React", quote: "React" }]), "We use React.")
     expect(result).toEqual({ technologies: [{ name: "React", quote: "React" }], droppedCount: 0 })
