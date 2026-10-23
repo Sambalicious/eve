@@ -66,7 +66,9 @@ export class GmailSmtpMailer implements Mailer {
         to: this.config.to,
         subject: email.subject,
         text: email.text,
-        html: email.html,
+        ...(email.html === undefined ? {} : { html: email.html }),
+        // EPIC-0003: the visitor's allow-listed address; `to` is always NOTIFY_TO.
+        ...(email.replyTo === undefined ? {} : { replyTo: email.replyTo }),
         disableFileAccess: true,
         disableUrlAccess: true,
       })

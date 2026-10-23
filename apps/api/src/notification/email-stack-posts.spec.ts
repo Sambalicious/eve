@@ -80,7 +80,8 @@ describe("search links (AC 8.2, 2.8)", () => {
   })
 
   it("opens every LinkedIn and Google link in a new tab without opener or referrer (AC 1.4)", () => {
-    const { html } = render(section({ newPosts: [post("Hooks")], newCount: 1 }))
+    // EPIC-0003 made RenderedEmail.html optional (text-only Operator emails); the daily summary always has it.
+    const html = render(section({ newPosts: [post("Hooks")], newCount: 1 })).html ?? ""
     const anchors = html.match(/<a [^>]*href="https:\/\/www\.(linkedin|google)\.com[^"]*"[^>]*>/g) ?? []
     expect(anchors.length).toBe(4)
     for (const anchor of anchors) expect(anchor).toContain('target="_blank" rel="noopener noreferrer"')
@@ -199,7 +200,7 @@ describe("plain-text summary line at the end (D-E5-14, AC 8.5)", () => {
     expect(lines.at(-3)).toMatch(/^Open your dashboard: /)
     expect(email.preheader).toBe(line)
     expect(email.html).toContain(line)
-    expect(email.html.split(line)).toHaveLength(2)
+    expect((email.html ?? "").split(line)).toHaveLength(2)
     expect(email.text).toContain("Links open your Eve dashboard and ask you to sign in.")
   })
 

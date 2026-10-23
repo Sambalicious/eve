@@ -12,7 +12,8 @@ function fakeReply() {
 }
 
 function hostFor(reply: ReturnType<typeof fakeReply>): ArgumentsHost {
-  return { switchToHttp: () => ({ getResponse: () => reply }) } as unknown as ArgumentsHost
+  // EPIC-0003: the filter reads the request route (access-request invalid JSON); any other route is fine here.
+  return { switchToHttp: () => ({ getResponse: () => reply, getRequest: () => ({}) }) } as unknown as ArgumentsHost
 }
 
 describe("ApiExceptionFilter and too_many_requests (SEC-006, contract v1.15.0)", () => {

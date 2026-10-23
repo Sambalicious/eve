@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { accessRequestFieldCodeSchema } from "./access-request.js"
 import { fieldErrorSchema } from "./job-criteria.js"
 import { stackPostsFieldErrorSchema } from "./stack-posts.js"
 
@@ -54,6 +55,11 @@ export const apiErrorCodeSchema = z.enum([
   "alert_feeds_not_verified",
   // v1.15.0: SEC-006 (EPIC-0004), sent with a Retry-After header
   "too_many_requests",
+  // v1.16.0: EPIC-0003 public request access
+  "origin_forbidden",
+  "access_request_invalid",
+  "rate_limited_ip",
+  "rate_limited_global",
 ])
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>
 
@@ -72,6 +78,8 @@ export type ResumeRefusalReason = z.infer<typeof resumeRefusalReasonSchema>
  * from `PUT /v1/candidate-settings/job-criteria` and never echoes a value.
  * v1.14.0: `fieldErrors` is also present on `bad_request` from the Stack posts
  * routes, with the `stackPostsFieldErrorSchema` shape.
+ * `fields` (v1.16.0) is present only on `access_request_invalid` and lists field
+ * codes, never submitted values.
  */
 export const apiErrorResponseSchema = z
   .object({
@@ -80,6 +88,7 @@ export const apiErrorResponseSchema = z
         code: apiErrorCodeSchema,
         message: z.string(),
         reason: resumeRefusalReasonSchema.optional(),
+        fields: z.array(accessRequestFieldCodeSchema).optional(),
         fieldErrors: z.array(z.union([fieldErrorSchema, stackPostsFieldErrorSchema])).min(1).optional(),
       })
       .strict(),

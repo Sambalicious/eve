@@ -116,7 +116,7 @@ describe("sign out", () => {
     const [message] = await screen.findAllByText(
       "Couldn't sign out. Nothing changed. Try again."
     )
-    expect(message.closest('[data-slot="toast"]')).toBeVisible()
+    expect(message.closest("[data-sonner-toast]")).toBeVisible()
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument())
     await waitFor(() => expect(trigger).toHaveFocus())
     expect(currentPath()).toBe("/dashboard")

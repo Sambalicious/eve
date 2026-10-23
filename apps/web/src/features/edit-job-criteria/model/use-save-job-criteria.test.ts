@@ -38,6 +38,6 @@ describe("toSaveFailure (design-spec.r1 J2 step 4)", () => {
 
   it("400 with field errors goes to the fields", () => {
     const fieldErrors = [{ field: "frameworks", position: 1, problem: "duplicate_entry" }] as const
-    expect(toSaveFailure(new ApiError(400, "bad_request", "The request is not valid.", null, fieldErrors))).toMatchObject({ kind: "fields", fieldErrors })
+    expect(toSaveFailure(new ApiError(400, "bad_request", "The request is not valid.", null, [], fieldErrors))).toMatchObject({ kind: "fields", fieldErrors })
   })
 })

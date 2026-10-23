@@ -9,7 +9,12 @@ export async function fetchNotificationStatus(): Promise<NotificationStatus> {
 }
 
 function toNotificationStatus(body: NotificationStatusResponse): NotificationStatus {
-  return { senderConfigured: body.senderConfigured, pendingCount: body.pendingCount, latestFailure: latestOf(body) }
+  return {
+    senderConfigured: body.senderConfigured,
+    pendingCount: body.pendingCount,
+    latestFailure: latestOf(body),
+    accessRequests: body.accessRequests ? { waiting: body.accessRequests.waiting, failed: body.accessRequests.failed } : null,
+  }
 }
 
 /**

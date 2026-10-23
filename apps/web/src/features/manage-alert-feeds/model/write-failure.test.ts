@@ -12,7 +12,7 @@ describe("toWriteFailure (design-spec r1 error routing)", () => {
   })
 
   it("400 with Stack posts field errors goes to the fields", () => {
-    const error = new ApiError(400, "bad_request", "The request is not valid.", null, [field("url", "duplicate")])
+    const error = new ApiError(400, "bad_request", "The request is not valid.", null, [], [field("url", "duplicate")])
     expect(toWriteFailure(error)).toEqual({ kind: "fields", fieldErrors: [field("url", "duplicate")] })
   })
 
