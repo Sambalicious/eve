@@ -7,8 +7,10 @@ import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog"
 import { Section, SectionNote } from "@/shared/ui/section"
+import { useReducedMotion } from "@/shared/lib/use-reduced-motion"
 import { useRemoveFeed } from "../model/use-alert-feed-writes"
 import { feedName } from "../model/feed-name"
+import { useFeedRowPresence } from "../model/use-feed-row-presence"
 import { FeedRow } from "./feed-row"
 import { RegisterFeedForm, type RegisterFeedFormHandle } from "./register-feed-form"
 import { VerifyAlertSourceDialog } from "./verify-alert-source-dialog"
@@ -104,21 +106,27 @@ function FeedsList({ feeds }: { feeds: readonly AlertFeed[] }) {
   const [removeAlert, setRemoveAlert] = useState<string | null>(null)
   const removeRefs = useRef(new Map<string, HTMLButtonElement>())
   const formRef = useRef<RegisterFeedFormHandle>(null)
+  /** Where the confirm dialog returns focus: the opening Remove button, or after a removal the next control (never the fading row). */
+  const returnFocusRef = useRef<HTMLElement | null>(null)
   const { remove, isRemoving } = useRemoveFeed()
+  const rows = useFeedRowPresence(feeds, useReducedMotion())
 
   const close = () => {
     setRemoving(null)
     setRemoveAlert(null)
   }
 
-  /** Focus after removal: the next row's Remove, else the previous row's, else the URL input (design-spec F5 step 4). */
+  /**
+   * Focus after removal: the next row's Remove, else the previous row's, else
+   * the URL input (design-spec F5 step 4). Set before the dialog closes, so the
+   * dialog's own focus return goes there and never to the removed row, which
+   * stays in the DOM for its 120ms fade (N-1).
+   */
   const focusAfterRemoval = (index: number) => {
     const next = feeds[index + 1] ?? feeds[index - 1]
-    requestAnimationFrame(() => {
-      const target = next && removeRefs.current.get(next.id)
-      if (target) target.focus()
-      else formRef.current?.focusUrl()
-    })
+    const target = (next && removeRefs.current.get(next.id)) ?? formRef.current?.urlInput() ?? null
+    returnFocusRef.current = target
+    requestAnimationFrame(() => target?.focus())
   }
 
   const confirmRemove = () => {
@@ -127,8 +135,8 @@ function FeedsList({ feeds }: { feeds: readonly AlertFeed[] }) {
     setRemoveAlert(null)
     remove(removing.id, {
       onDone: () => {
-        close()
         focusAfterRemoval(index)
+        close()
       },
       onFailed: (failure) => {
         if (failure.kind === "signed_out") return
@@ -143,23 +151,25 @@ function FeedsList({ feeds }: { feeds: readonly AlertFeed[] }) {
         <h3 className="text-sm font-semibold">{c.feedsTitle}</h3>
         <span className="text-[0.8125rem] text-muted-foreground tabular-nums">{c.feedsCount(feeds.length)}</span>
       </div>
-      {feeds.length > 0 ? (
+      {rows.length > 0 ? (
         <>
           <p className="mt-1 flex items-start gap-1.5 text-[0.8125rem] text-muted-foreground">
             <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
             {c.feedsChangeHelp}
           </p>
           <ul aria-label={c.feedsTitle} className="mt-2 flex flex-col divide-y border-y">
-            {feeds.map((feed) => (
+            {rows.map(({ item: feed, phase }) => (
               <FeedRow
                 key={feed.id}
                 feed={feed}
+                phase={phase}
                 removeRef={(node) => {
                   if (node) removeRefs.current.set(feed.id, node)
                   else removeRefs.current.delete(feed.id)
                 }}
                 onRemove={() => {
                   setRemoveAlert(null)
+                  returnFocusRef.current = removeRefs.current.get(feed.id) ?? null
                   setRemoving(feed)
                 }}
               />
@@ -178,6 +188,7 @@ function FeedsList({ feeds }: { feeds: readonly AlertFeed[] }) {
         confirmLabel={c.removeConfirm}
         pendingLabel={c.removeConfirm}
         isPending={isRemoving}
+        finalFocus={returnFocusRef}
         destructive
         onConfirm={confirmRemove}
         alert={

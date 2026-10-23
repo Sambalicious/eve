@@ -13,6 +13,8 @@ import { feedFieldMessages, type FeedFieldMessages } from "../model/write-failur
 
 export interface RegisterFeedFormHandle {
   focusUrl: () => void
+  /** The URL input, for a caller that must name a focus target before it acts (dialog focus return). */
+  urlInput: () => HTMLInputElement | null
 }
 
 /**
@@ -35,7 +37,7 @@ export const RegisterFeedForm = forwardRef<RegisterFeedFormHandle, { feedCount: 
   const [checking, setChecking] = useState(false)
   const [alert, setAlert] = useState<string | null>(null)
   const { register, isRegistering } = useRegisterFeed()
-  useImperativeHandle(ref, () => ({ focusUrl: () => urlRef.current?.focus() }))
+  useImperativeHandle(ref, () => ({ focusUrl: () => urlRef.current?.focus(), urlInput: () => urlRef.current }))
 
   const focusFirst = (next: FeedFieldMessages) => {
     if (next.url) urlRef.current?.focus()

@@ -164,7 +164,7 @@ describe("new posts (AC 8.2-8.5, D-E5-4)", () => {
     expect(html).not.toContain("a".repeat(120))
   })
 
-  it("names an untitled post (PENDING copy C-SP-UNTITLED-POST)", () => {
+  it("names an untitled post (copy C-SP-UNTITLED-POST)", () => {
     expect(render(section({ newPosts: [post("")], newCount: 1 })).text).toContain("Untitled LinkedIn post: https://www.linkedin.com/posts/")
   })
 })
@@ -178,5 +178,34 @@ describe("failing feeds (AC 8.2, 7.4)", () => {
 
   it("shows nothing about failures when no feed is failing", () => {
     expect(render(section()).text).not.toContain("Failing Alert feeds")
+  })
+})
+
+// daily-summary.feature r3 (D-E5-14, AC 8.5): C-SP-EMAIL-TEXT-SUMMARY ends the text/plain part.
+describe("plain-text summary line at the end (D-E5-14, AC 8.5)", () => {
+  const counts = { skipped: [1, 2, 3].map((n) => ({ role: `R${n}`, company: "C", reason: "x", manualPossible: false })), uncertain: [{ role: "U", company: "C", submittedAt: new Date("2026-10-21T08:00:00Z"), captchaAfterSubmit: false }] }
+
+  it.each([
+    [true, 14, "3 skipped, 0 failed, 1 uncertain, 14 new Stack posts."],
+    [true, 1, "3 skipped, 0 failed, 1 uncertain, 1 new Stack post."],
+    [true, 0, "3 skipped, 0 failed, 1 uncertain, 0 new Stack posts."],
+    [true, 57, "3 skipped, 0 failed, 1 uncertain, 57 new Stack posts."],
+    [false, 4, "3 skipped, 0 failed, 1 uncertain."],
+  ])("verified %s, %d new: the text part ends with %j", (verified, newCount, line) => {
+    const newPosts = Array.from({ length: Math.min(newCount, 10) }, (_, i) => post(`P${i}`))
+    const email = renderDailySummary(base({ ...counts, uncertainCount: 1, stackPosts: section({ verified, newPosts, newCount }) }), BASE)
+    const lines = email.text.replace(/\n+$/, "").split("\n")
+    expect(lines.at(-1)).toBe(line)
+    expect(lines.at(-2)).toBe("")
+    expect(lines.at(-3)).toMatch(/^Open your dashboard: /)
+    expect(email.preheader).toBe(line)
+    expect(email.html).toContain(line)
+    expect((email.html ?? "").split(line)).toHaveLength(2)
+    expect(email.text).toContain("Links open your Eve dashboard and ask you to sign in.")
+  })
+
+  it("without the Stack posts section the line still ends the text part", () => {
+    const email = renderDailySummary(base(), BASE)
+    expect(email.text.replace(/\n+$/, "").split("\n").at(-1)).toBe("0 skipped, 0 failed, 0 uncertain.")
   })
 })

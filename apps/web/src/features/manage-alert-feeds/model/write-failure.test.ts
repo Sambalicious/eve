@@ -59,6 +59,13 @@ describe("feedFieldMessages", () => {
     })
     expect(feedFieldMessages([field("label", "too_long")])).toEqual({ label: "Use 60 characters or fewer." })
   })
+
+  it("label invalid_characters reads C-SP-FEED-LABEL-ERR-CHARS, alongside a url error", () => {
+    expect(feedFieldMessages([field("url", "invalid_format"), field("label", "invalid_characters")])).toEqual({
+      url: "This isn't a Google Alerts feed URL. Those start with https://www.google.com/alerts/feeds/",
+      label: "The label has a tab or hidden character. Type it again.",
+    })
+  })
 })
 
 describe("verificationFieldMessages", () => {
@@ -69,7 +76,18 @@ describe("verificationFieldMessages", () => {
     [field("verificationBasis", "missing"), { basis: "Enter the basis for permitted use." }],
     [field("verificationBasis", "invalid"), { basis: "Enter the basis for permitted use." }],
     [field("verificationBasis", "too_long"), { basis: "Use 500 characters or fewer." }],
+    [
+      field("verificationBasis", "invalid_characters"),
+      { basis: "The basis has hidden characters Eve can't save. Type it again or paste it as plain text." },
+    ],
   ])("%o", (error, expected) => {
     expect(verificationFieldMessages([error])).toEqual(expected)
+  })
+
+  it("every field error of one 400 is mapped together (CR-E5-01)", () => {
+    expect(verificationFieldMessages([field("verifiedOn", "future_date"), field("verificationBasis", "missing")])).toEqual({
+      date: "Enter today or an earlier date.",
+      basis: "Enter the basis for permitted use.",
+    })
   })
 })
