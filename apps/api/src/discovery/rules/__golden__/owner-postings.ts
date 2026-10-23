@@ -159,3 +159,36 @@ const SPECS: readonly Spec[] = [
 ]
 
 export const OWNER_POSTINGS: readonly GoldenPosting[] = SPECS.map((spec, index) => posting(index + 1, spec))
+
+/**
+ * EPIC-0002 r5 "Should A0 cover job criteria and Stack posts?": postings that
+ * carry `technologies` (EPIC-0004 AC 4), so AC 5.1 step 5 runs under a
+ * non-empty criteria set. Kept apart from `OWNER_POSTINGS` so the 70
+ * percent, empty-list snapshots (owner-regression, Job Postings page) stay
+ * byte-equal. IDs continue the `golden-NN` sequence.
+ *
+ * An omitted `technologies` field verifies to null ("not checked"); `[]` is
+ * "checked, none found"; a list is verified against the posting text, and an
+ * item whose quote is not in the posting is dropped (AC 4.2).
+ */
+const TECHNOLOGY_SPECS: readonly Spec[] = [
+  // Not checked (technologies null): never skipped for technology (AC 4.5).
+  { title: "Senior Frontend Engineer", text: "Remote, open to Nigeria." },
+  { title: "Frontend Engineer", text: "Remote, open to Nigeria.", covered: 3 },
+  // Checked, none found ([]).
+  { title: "Senior Frontend Engineer", text: "Remote, open to Nigeria.", extraction: { technologies: [] } },
+  { title: "Frontend Engineer", text: "Remote, open to Nigeria.", covered: 3, extraction: { technologies: [] } },
+  // Verified lists.
+  { title: "Senior Frontend Engineer", text: "Remote, open to Nigeria.", extraction: { technologies: [{ name: "React", quote: "Build React interfaces" }] } },
+  { title: "Product Engineer", text: "Remote, open to Nigeria. We write TS daily.", duties: 5, covered: 4, extraction: { technologies: [{ name: "TS", quote: "We write TS daily" }] } },
+  { title: "Frontend Engineer", text: "Remote, open to Nigeria. Our stack is Vue 3.", extraction: { technologies: [{ name: "Vue", quote: "Our stack is Vue 3" }] } },
+  {
+    title: "Backend Engineer",
+    text: "Remote, open to Nigeria. Our services run on Python.",
+    extraction: { technologies: [{ name: "React", quote: "Angular dashboards" }, { name: "Python", quote: "run on Python" }] },
+  },
+  { title: "Senior Frontend Engineer", text: "Remote, US only.", extraction: { technologies: [{ name: "React", quote: "Build React interfaces" }] } },
+  { title: "Full Stack Engineer", text: "Remote, open to Nigeria.", duties: 5, covered: 3, extraction: { technologies: [{ name: "TypeScript", quote: "Own the TypeScript design system" }] } },
+]
+
+export const OWNER_TECHNOLOGY_POSTINGS: readonly GoldenPosting[] = TECHNOLOGY_SPECS.map((spec, index) => posting(SPECS.length + index + 1, spec))
