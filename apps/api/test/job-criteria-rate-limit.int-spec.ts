@@ -143,14 +143,22 @@ describe("PUT /v1/candidate-settings/job-criteria rate limit (SEC-006)", () => {
     expect(response.body).toMatchObject({ minCoreMatchPercent: 80, version: 2 + LIMIT })
   })
 
+  // G5 CR-01 (.runs/g5/reports/review.md): the refusals sit at T0+59 s, inside the next window. If they were
+  // counted, the window opening at T0+60 s would hold them, fewer than 10 saves would fit, and Retry-After would
+  // run from 59 s. Only counted saves at T0+60 s may fill it.
   it("a refused save does not count: retrying while refused does not extend the wait", async () => {
     await saveTimes(candidate, LIMIT)
-    for (let second = 1; second <= 5; second += 1) {
-      clock.set(`2026-10-22T09:00:0${second}.000Z`)
-      await saveAs(candidate).expect(429)
+    clock.set("2026-10-22T09:00:59.000Z")
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const refused = await saveAs(candidate).expect(429)
+      expect(refused.headers["retry-after"]).toBe("1")
     }
+
     clock.set("2026-10-22T09:01:00.000Z")
-    await saveAs(candidate).expect(200)
+    await saveTimes(candidate, LIMIT)
+    expect(await storedCriteria()).toEqual({ min_core_match_percent: 75, version: 1 + 2 * LIMIT })
+    const refused = await saveAs(candidate).expect(429)
+    expect(refused.headers["retry-after"]).toBe("60")
   })
 
   it("is per session: a second session saves while the first is limited, and has its own 10", async () => {
