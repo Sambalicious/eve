@@ -1,8 +1,10 @@
 import { FX_RATES } from "../../fx-rates.js"
+import { preFilter } from "../../pre-filters.js"
 import { type AssessmentInput, assessPosting, finishVerdict, type PostingAssessment, type PostingVerdict } from "../../posting-verdict.js"
 import type { DecisionCriteria } from "../job-criteria.js"
 import { decisionCriteria } from "../job-criteria.js"
 import { rankPostings } from "../ranking.js"
+import { foldForKeywords } from "../rule-result.js"
 import { OWNER_FACT_IDS, OWNER_POSTINGS } from "./owner-postings.js"
 
 /**
@@ -28,10 +30,14 @@ function decidePosting(input: AssessmentInput, criteria: DecisionCriteria): Post
 
 export const OWNER_SNAPSHOT_FILE = "owner-regression.snap.json"
 
+/** The base commit the snapshot was captured on (A0 item 2, golden-capture.feature :150): main before A1. */
+export const OWNER_SNAPSHOT_BASE = "main b17e786 (pre-A1), proved on epic-0002/slice-a0-a1"
+
 /**
  * EPIC-0002 A0: every fixture posting through today's rules with the owner's
- * values. Records verdicts, every rule result and quote, Unverified labels,
- * Match, role family and the `rankPostings` order of the ranked postings.
+ * values. Records the pre-filter result, the folded title, verdicts, every
+ * rule result and quote, Unverified labels, Match, role family and the
+ * `rankPostings` order of the ranked postings.
  * Returned as the exact file text, so the spec compares bytes.
  */
 export function buildOwnerSnapshot(): string {
@@ -72,11 +78,14 @@ function snapshotText(verdicts: ReturnType<typeof ownerVerdicts>): string {
   )
   const snapshot = {
     note: "EPIC-0002 A0 owner Eligibility golden. Regenerate only in its own commit with a reason.",
+    capturedOn: OWNER_SNAPSHOT_BASE,
     owner: OWNER_EVALUATION,
     fxRateDate: FX_RATES.date,
     postings: verdicts.map(({ posting, verdict }) => ({
       id: posting.id,
       title: posting.title,
+      preFilter: prefilterResult(posting.title),
+      titleFolded: foldForKeywords(posting.title),
       status: verdict.status,
       skipReason: verdict.skipReason,
       skipDetail: verdict.skipDetail,
@@ -99,4 +108,9 @@ function snapshotText(verdicts: ReturnType<typeof ownerVerdicts>): string {
     ranking,
   }
   return `${JSON.stringify(snapshot, null, 2)}\n`
+}
+
+function prefilterResult(title: string): "pass" | "not_software_role" {
+  const result = preFilter({ title })
+  return result.pass ? "pass" : result.reason
 }

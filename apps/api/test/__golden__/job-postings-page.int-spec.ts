@@ -27,7 +27,7 @@ import { goldenUuid, postingHolder, seedOwnerPostings } from "./job-postings-pag
 export const PAGE_SNAPSHOT_FILE = "job-postings-page.snap.json"
 const SNAPSHOT = fileURLToPath(new URL(PAGE_SNAPSHOT_FILE, import.meta.url))
 /** The base the snapshot was captured on (golden-capture.feature, "Each snapshot header records the base commit"). */
-const CAPTURED_ON = "main db690a2 (PR #32), proved on epic-0002/slice-a0-a1"
+const CAPTURED_ON = "main b17e786 (pre-A1), proved on epic-0002/slice-a0-a1"
 
 const TABS = ["ranked", "skipped", "all"] as const
 const FAMILIES = ["senior_frontend", "technical_lead", "fullstack", "product_engineering", "backend", "mobile", "devops_platform", "people_management", "other"] as const

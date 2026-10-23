@@ -136,6 +136,26 @@ const SPECS: readonly Spec[] = [
   { title: "Senior Frontend Engineer", text: "Hybrid: 3 days a week in our Lagos office.", extraction: { workArrangement: "remote" } },
   // Industry unverified: no business stated.
   { title: "Senior Frontend Engineer", text: "Remote, open to Nigeria.", extraction: { employerBusiness: null } },
+  // A0 item 1 (r4), added in repair wave 1 (F-QA-03): a second title for each family, the precedence
+  // cases, React Native, the pre-filter title forms, the contract employment type and a currency with no rate.
+  { title: "Fullstack Developer", text: "Remote, open to Nigeria." },
+  { title: "Senior Product Engineer", text: "Remote, open to Nigeria." },
+  { title: "Senior Backend Developer", text: "Remote, open to Nigeria." },
+  { title: "Android Engineer", text: "Remote, open to Nigeria." },
+  { title: "Platform Engineer", text: "Remote, open to Nigeria." },
+  { title: "Engineering Lead", text: "Remote, open to Nigeria. Hiring and performance reviews for direct reports.", extraction: { coreResponsibilities: [{ text: "Hiring and performance reviews for direct reports", quote: null, factId: "F1" }] } },
+  { title: "Machine Learning Engineer", text: "Remote, open to Nigeria." },
+  { title: "React Native Engineer", text: "Remote, open to Nigeria." },
+  { title: "Sales Engineer", text: "Remote, open to Nigeria." },
+  { title: "Support Engineer", text: "Remote, open to Nigeria." },
+  { title: "Customer Engineer", text: "Remote, open to Nigeria." },
+  { title: "Solutions Engineer", text: "Remote, open to Nigeria." },
+  { title: "Field Engineer", text: "Remote, open to Nigeria." },
+  { title: "HR Business Partner", text: "Remote, open to Nigeria." },
+  { title: "HR Systems Engineer", text: "Remote, open to Nigeria." },
+  { title: "Account Executive", text: "Remote, open to Nigeria." },
+  { title: "Senior Frontend Engineer", text: "Remote, open to Nigeria. Independent contractor engagement." },
+  { title: "Senior Frontend Engineer", text: "Remote, open to Nigeria. Salary NGN 900,000–1,200,000 per month." },
 ]
 
 export const OWNER_POSTINGS: readonly GoldenPosting[] = SPECS.map((spec, index) => posting(index + 1, spec))
