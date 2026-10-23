@@ -4,6 +4,8 @@
 
 (r2) Revision 2, 2026-10-23, repair wave 1 of run epic-0001-slice-09-b, edited in place. It follows `.runs/slice-09/reports/design-review.md` DR9-01. Changes: new slot `C-RET-22` (grace note) and new row `C-RET-A3` (accepted by the design review). All other UI strings are unchanged. Each changed row or paragraph is marked "(r2)".
 
+(r3) Revision 3, 2026-10-23, repair wave 2 of run epic-0001-slice-09-b, edited in place. It follows `.runs/slice-09-b/reports/code-review.md` CR9-02. Changes: `C-RET-A1` and `C-RET-A2` now start with the visible link text of `C-RET-5` and `C-RET-7` (WCAG 2.2 AA 2.5.3, `DESIGN.md:57`). All visible UI strings are unchanged. Each changed row or paragraph is marked "(r3)".
+
 Specs only. Copywriter. Fills every `C-RET-*` slot of `design-spec-12-month-expiry.md` (sha256 `b13f69f15127000ba32273e44843aba3a2657663bd7c3c1b278666b5a03af6cb`): 32 slots, 30 visible and 2 accessible names. Retires `C-DATA-1`. Inputs: `prd-12-month-expiry.md` (E5.*, E6.4), `gherkin/automatic-expiry.feature` (quoted text is verbatim), `design-spec.r4.md` copy catalogue and E3, `apps/web/src/entities/requisition-record/model/copy.ts`, `CONTEXT.md`. The voice is Eve's existing voice from r4. This deck adds nothing to it.
 
 Markers used in this deck:
@@ -90,8 +92,8 @@ Tone by context:
 | C-RET-20h `email.dailySummary.retention.heading` | E3 section heading | same as C-RET-20 | Retention | 12 | E5.4 | (r1) D-E7. Section 7, after "Spend"; the status line moves to 8 |
 | C-RET-21 `email.dailySummary.retention.link` | E3 link label | same as C-RET-20 | See minimal records | 20 | E5.4 | (r1) D-E7. Target `{base}/privacy#records`; plain text prints the URL after the label |
 | C-RET-22 `privacy.retention.graceStarts` | `/privacy` Retention, note line, `CalendarClock` | `graceEndsOn` non-null, any due count | Automatic deletion starts on {date}. | 60 (10 words; this text is 5 plus the date) | E4.6/E5.6 "the Retention section shows that automatic deletion starts on "1 Dec 2026"" | (r2) DR9-01, design-review F-FE9-01 ruling. `{date}` is `formatWatDate(graceEndsOn)`. Says no hour and offers no setting (D-E5). "Starts on" stays true when a pause delays the first run. Shown with or without `C-RET-3`, which keeps its grace date |
-| C-RET-A1 `privacy.retention.due.linkLabel` | accessible name of `C-RET-5` | count ≥ 1 | one: Show the Application due in the next 30 days<br>other: Show the {n} Applications due in the next 30 days | 60 | — | See Accessibility text |
-| C-RET-A2 `privacy.retention.waiting.linkLabel` | accessible name of `C-RET-7` | waiting ≥ 1 | one: Review the record waiting for your decision<br>other: Review the {n} records waiting for your decision | 55 | — | (r1) D-E9 |
+| C-RET-A1 `privacy.retention.due.linkLabel` | accessible name of `C-RET-5` | count ≥ 1 | one: Show this Application, due in the next 30 days<br>other: Show these Applications, {n} due in the next 30 days | 60 | — | (r3) CR9-02, WCAG 2.2 2.5.3 Label in Name. The name starts with the visible `C-RET-5` text, word for word. Render the visible text plus an sr-only suffix (one ", due in the next 30 days", other ", {n} due in the next 30 days") and no `aria-label`. See Accessibility text |
+| C-RET-A2 `privacy.retention.waiting.linkLabel` | accessible name of `C-RET-7` | waiting ≥ 1 | one: Review it, 1 record waiting for your decision<br>other: Review them, {n} records waiting for your decision | 55 | — | (r1) D-E9. (r3) CR9-02, WCAG 2.2 2.5.3. The name starts with the visible `C-RET-7` text, word for word. Render the visible text plus an sr-only suffix (one ", 1 record waiting for your decision", other ", {n} records waiting for your decision") and no `aria-label` |
 | C-RET-A3 `applications.row.expires.none` | `/applications` Expires cell | `expiresOn` null | Visible: — (glyph, `aria-hidden`)<br>sr-only: No expiry date | 4 words | — | (r2) Accepted by the design review as built: `<span aria-hidden="true">—</span><span class="sr-only">No expiry date</span>`. The glyph is a cell filler, not prose, so the no-em-dash rule does not apply. The < 768px row omits the "· Expires" fragment |
 
 Slot count: (r2) 34 `C-RET-*` slots filled (`C-RET-0` to `-22`, with `-12w`, `-12a`, `-12e`, `-13s`, `-14s`, `-15b`, `-16h`, `-20h`, `-A1`, `-A2`, `-A3`).
@@ -124,8 +126,9 @@ Outside this deck, for the owner of `CONTEXT.md`: its rule "Automatic deletion a
 | Element | Text | Notes |
 |---|---|---|
 | Retention region | named by its heading "Retention" (`aria-labelledby="retention-heading"`) | No extra string |
-| `C-RET-5` link | `C-RET-A1` ("Show the {n} Applications due in the next 30 days") | Visible text alone is vague out of context |
-| `C-RET-7` link | `C-RET-A2` ("Review the {n} records waiting for your decision") | (r1) D-E9 |
+| `C-RET-5` link | `C-RET-A1` ("Show these Applications, {n} due in the next 30 days") | Visible text alone is vague out of context. (r3) The name starts with the visible text (WCAG 2.5.3), so a speech-input user can say "click Show these Applications" |
+| `C-RET-7` link | `C-RET-A2` ("Review them, {n} records waiting for your decision") | (r1) D-E9. (r3) The name starts with the visible text (WCAG 2.5.3) |
+| (r3) Other links in this deck: `C-RET-8` "See minimal records", `C-RET-12a` "Show all Applications", `C-RET-21` email link | none; the visible text is the name | (r3) Checked for CR9-02: no `aria-label`, so they pass 2.5.3. `C-RET-A3` labels a table cell, not a control, and its glyph is `aria-hidden`, so 2.5.3 does not apply |
 | `Hand`, `TriangleAlert`, `Pause`, `CalendarClock`, `LoaderCircle` icons | none, `aria-hidden` | The text carries the meaning |
 | `/applications` Expires cell with `expiresOn` null | visible "—", sr-only "No expiry date" | (r2) Slot `C-RET-A3` `applications.row.expires.none`, accepted by the design review; see the copy deck row |
 | Dates | `<time dateTime="YYYY-MM-DD">{date}</time>` | No extra string |
@@ -137,6 +140,7 @@ Outside this deck, for the owner of `CONTEXT.md`: its rule "Automatic deletion a
 - (r1) Closed, was BLOCKER[gherkin]: `automatic-expiry.feature` line 583 said "1 records are past 12 months and wait for your decision". The Candidate chose "1 record is past 12 months and waits for your decision" (PRD r1, D-E9 and the Gherkin handoff). The deck uses it as `C-RET-6` `one`; the Gherkin row is being fixed to match.
 - (r1) Closed, was BLOCKER[designer]: the `/applications` Expires cell with `expiresOn` null uses "—" and sr-only "No expiry date" without a slot ID. It stays a proposal for the designer, not a blocker: add `C-RET-A3` `applications.row.expires.none` with those strings. The deck carries the text under Accessibility text.
 - (r2) Closed, was BLOCKER[copywriter] DR9-01: `C-RET-22` had no deck string. Filled above. `C-RET-A3` is now a deck row.
+- (r3) Closed, was BLOCKER[copywriter] CR9-02: `C-RET-A1` and `C-RET-A2` replaced the visible link text instead of containing it. Rewritten above. Frontend: drop the `aria-label`, add the sr-only suffix, and update the `getByRole("link", { name })` assertions.
 
 ### TL;DR for downstream agents
 
