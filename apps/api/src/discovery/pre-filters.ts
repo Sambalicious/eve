@@ -44,19 +44,29 @@ const SOFTWARE_TITLE_8D = new RegExp(
 const BUSINESS_DEVELOPMENT_TITLE =
   /\b(developpeu(?:r|se)(?: (?:euse|se|e))? (?:commerciale?|d ?affaires)|developpement commercial|desarrollador(?:a)?(?: a)? (?:de negocios?|comercial|de ventas)|desenvolvedor(?:a)?(?: a)? (?:de negocios?|comercial|de vendas))\b/
 /**
- * The business-development check's own copy of the folded title (8d.2 r1):
- * every punctuation character (`\p{P}`), the backtick and `ʼ` (U+02BC, not
- * `\p{P}`) become a space, the dotless `ı` becomes `i`, and runs of spaces
- * collapse. Used for this check only: the shared fold, the other lists, the
+ * The separator-free copy of the folded title (8d.2 r1, 8e.4, D8e-2): every
+ * character that is not a letter, digit or whitespace becomes a space (all
+ * punctuation, the backtick and symbols such as `+ ~ | = ∕`), and so do the
+ * apostrophe-like letters U+02B9 to U+02BF, U+02C8 to U+02CB, U+A78B and
+ * U+A78C, which are `\p{L}`. The dotless `ı` becomes `i`, and runs of spaces
+ * collapse. Used only by the business-development check and the
+ * inclusive-Ingénieur check (8e.5): the shared fold, the other lists, the
  * classifier and the stored `title_folded` are unchanged, so no backfill.
  */
 export function businessDevelopmentForm(folded: string): string {
   return folded
-    .replace(/[\p{P}\u0060\u02bc]/gu, " ")
+    .replace(/[^\p{L}\p{N}\s]|[\u02b9-\u02bf\u02c8-\u02cb\ua78b\ua78c]/gu, " ")
     .replace(/\u0131/g, "i")
     .replace(/\s+/g, " ")
     .trim()
 }
+/**
+ * Slice 8e (8e.1, D8e-1, QA3-OBS-01): inclusive French "Ingénieur(e)",
+ * "Ingénieur·e", "Ingénieur-e" before "logiciel" or "développement", tested on
+ * `businessDevelopmentForm(folded)` after every skip check, so it can only
+ * turn an Ingénieur title into a pass.
+ */
+const INCLUSIVE_INGENIEUR_TITLE = /\bingenieur(?: ?e)? (?:logiciel|developpement)\b/
 const NON_SOFTWARE_TITLE =
   /\b(sales|account executive|recruiter|marketing|customer success|support specialist|designer|accountant|lawyer|counsel|nurse|driver|copywriter)\b/
 /**
@@ -77,9 +87,13 @@ export type PreFilterResult =
 export function isSoftwareTitle(title: string): boolean {
   const folded = foldForKeywords(title)
   if (NON_SOFTWARE_ENGINEER_TITLE.test(folded)) return false
-  if (BUSINESS_DEVELOPMENT_TITLE.test(businessDevelopmentForm(folded))) return false
+  const separatorFree = businessDevelopmentForm(folded)
+  if (BUSINESS_DEVELOPMENT_TITLE.test(separatorFree)) return false
   if (HR_TITLE.test(folded) && !ENGINEER_OR_DEVELOPER.test(folded)) return false
-  const software = SOFTWARE_TITLE.test(folded) || SOFTWARE_TITLE_8D.test(folded)
+  const software =
+    SOFTWARE_TITLE.test(folded) ||
+    SOFTWARE_TITLE_8D.test(folded) ||
+    INCLUSIVE_INGENIEUR_TITLE.test(separatorFree)
   return software && !(NON_SOFTWARE_TITLE.test(folded) && !/\bengineer/.test(folded))
 }
 

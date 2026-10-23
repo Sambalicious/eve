@@ -388,5 +388,6 @@ describe("External links and names (stack-posts-page.feature @ac-1.3 @ac-1.4)", 
     expect(at(/^Remove React posts/)).toBeLessThan(at(/^Add feed/))
     expect(at(/^Add feed/)).toBeLessThan(at(/^Post 50/))
     expect(at(/Next/)).toBeGreaterThan(at(/^Post 1\b/))
-  })
+    // F-QA-E5-06: 70 tab presses over a full page; 1.6 s alone, over 5 s at host load ≥24.
+  }, 15000)
 })

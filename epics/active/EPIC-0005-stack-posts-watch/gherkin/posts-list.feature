@@ -99,6 +99,20 @@ Feature: Posts list on the Stack posts page
     When the Candidate opens the Stack posts page
     Then the row shows the kind badge "Article"
 
+  # r3: D-E5-10, C-SP-UNTITLED-POST / C-SP-UNTITLED-ARTICLE are final; C-SP-NEWTAB in the accessible name
+  @empty-state @ac-7.2 @ac-1.3
+  Scenario Outline: A row with an empty title shows the untitled link text
+    Given the Alert feed verification is recorded
+    And a Stack post of kind "<kind>" with an empty title and canonical URL "<url>" is stored
+    When the Candidate opens the Stack posts page
+    Then the row's title link reads "<text>" in muted text and points to "<url>"
+    And the title link's accessible name is "<text> (opens in a new tab)"
+
+    Examples:
+      | kind    | url                                                 | text                      |
+      | post    | https://www.linkedin.com/posts/ada-obi_x-1          | Untitled LinkedIn post    |
+      | article | https://www.linkedin.com/pulse/why-we-moved-ada-obi | Untitled LinkedIn article |
+
   @happy @ac-7.2 @ac-1.4
   Scenario: The title link opens the canonical URL in a new tab without opener or referrer
     Given the Alert feed verification is recorded
@@ -285,7 +299,7 @@ Feature: Posts list on the Stack posts page
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   26  (25 automated, 1 @manual) — 3 are Scenario Outlines
+# Total scenarios:   27  (26 automated, 1 @manual) — 4 are Scenario Outlines
 # Path coverage:     happy, sad, validation, boundary, empty-state, concurrent
 # Gaps:              None from the PRD. r1 applied D-E5-5 (feed list has no full URL) and D-E5-7
 #                    (2-line snippet at 375px).

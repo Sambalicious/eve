@@ -3,9 +3,21 @@ import globals from "globals"
 import tseslint from "typescript-eslint"
 import { defineConfig, globalIgnores } from "eslint/config"
 
-/** ADR 0012 (SEC-E5-02): only `alert-feed-http.ts` may make HTTP requests in the Stack posts module. */
+/** ADR 0012 (SEC-E5-02, SEC-E5-07): only `alert-feed-http.ts` may make HTTP requests in the Stack posts module. */
 const ADR_0012 = "ADR 0012: only src/stack-posts/alert-feed-http.ts may make HTTP requests in the Stack posts module."
 const HTTP_MODULES = ["undici", "node:http", "node:https", "http", "https", "node:http2", "http2", "node:net", "net", "node:tls", "tls", "axios", "got", "node-fetch"]
+/** Subpaths (`undici/lib/fetch`) and the module loader, which can load any of the above by name. */
+const HTTP_MODULE_PATTERNS = [...HTTP_MODULES.map((name) => `${name}/*`), "node:module", "module"]
+/**
+ * Dynamic `import()` (SEC-E5-07). Only a plain string literal starting with
+ * "./" or "../" is allowed: a template literal, a computed source or a bare
+ * package name is refused, so the import cannot name an HTTP module.
+ */
+const RESTRICTED_SYNTAX = [
+  { selector: "ImportExpression:not([source.type='Literal'][source.value=/^\\.{1,2}\\//])", message: ADR_0012 },
+  { selector: "CallExpression[callee.name='require']", message: ADR_0012 },
+]
+const FETCH_OWNERS = ["globalThis", "global", "window", "self"]
 
 export default defineConfig([
   globalIgnores(["dist"]),
@@ -19,8 +31,12 @@ export default defineConfig([
     ignores: ["src/stack-posts/alert-feed-http.ts", "src/stack-posts/**/*.spec.ts"],
     rules: {
       "no-restricted-globals": ["error", { name: "fetch", message: ADR_0012 }, { name: "XMLHttpRequest", message: ADR_0012 }, { name: "WebSocket", message: ADR_0012 }],
-      "no-restricted-properties": ["error", { object: "globalThis", property: "fetch", message: ADR_0012 }, { object: "global", property: "fetch", message: ADR_0012 }],
-      "no-restricted-imports": ["error", { paths: HTTP_MODULES.map((name) => ({ name, message: ADR_0012 })) }],
+      "no-restricted-properties": ["error", ...FETCH_OWNERS.map((object) => ({ object, property: "fetch", message: ADR_0012 }))],
+      "no-restricted-imports": [
+        "error",
+        { paths: HTTP_MODULES.map((name) => ({ name, message: ADR_0012 })), patterns: [{ group: HTTP_MODULE_PATTERNS, message: ADR_0012 }] },
+      ],
+      "no-restricted-syntax": ["error", ...RESTRICTED_SYNTAX],
     },
   },
 ])

@@ -8,6 +8,15 @@
 # r2: Displayed copy quotes copy-deck.md and cites its C-SP-* key. Field errors: C-SP-VERIFY-DATE-ERR
 #   "Enter the verification date.", C-SP-VERIFY-DATE-FUTURE "Enter today or an earlier date.",
 #   C-SP-VERIFY-BASIS-ERR "Enter the basis for permitted use.", C-SP-VERIFY-BASIS-LONG "Use 500 characters or fewer."
+# r3: API field names follow api-contract.md v1.14.x: `verifiedOn` and `verificationBasis` (camelCase in the
+#   request and in `fieldErrors[].field`). The database columns stay verified_on / verification_basis.
+# r3: architecture.r1.md item 4 (CR-E5-04, SEC-E5-06). "Characters" means Unicode code points after trimming
+#   (`[...text].length`): an astral emoji such as "😀" (U+1F600, two UTF-16 code units) counts 1, a flag such as
+#   "🇳🇬" (two code points) counts 2, and CRLF counts 2. The basis may hold TAB, LF and CR; any other character
+#   in U+0000 to U+001F, or U+007F, is refused with field problem `invalid_characters` and the field error
+#   C-SP-VERIFY-BASIS-ERR-CHARS "The basis has hidden characters Eve can't save. Type it again or paste it as
+#   plain text." Per field the first that applies is reported: missing, then invalid_characters, then too_long.
+# r3: CR-E5-01. A save with several bad fields returns one field error per bad field in the same 400 response.
 
 Feature: Permitted-use verification for Alert feeds
   As the Candidate
@@ -129,6 +138,7 @@ Feature: Permitted-use verification for Alert feeds
       | 2026-10-20 |                                | basis | Enter the basis for permitted use. |
       |            | Reviewed Google Alerts terms.  | date  | Enter the verification date.       |
 
+  # r3: field names per api-contract.md v1.14.x
   @validation @ac-3.1
   Scenario Outline: The API refuses a date without a basis or a basis without a date
     Given no Alert feed verification is recorded
@@ -137,9 +147,89 @@ Feature: Permitted-use verification for Alert feeds
     And no verification is stored
 
     Examples:
-      | body                                                   | field              |
-      | date "2026-10-20" and no basis                         | verification_basis |
-      | basis "Reviewed Google Alerts terms." and no date      | verified_on        |
+      | body                                                   | field             |
+      | date "2026-10-20" and no basis                         | verificationBasis |
+      | basis "Reviewed Google Alerts terms." and no date      | verifiedOn        |
+
+  # r3: CR-E5-01, all field errors in one response
+  @validation @ac-3.1 @ac-3.2
+  Scenario Outline: The API returns every field error of a verification save together
+    Given the current time is "2026-10-21T12:00:00Z" UTC
+    And no Alert feed verification is recorded
+    When a request to save the verification with date <date> and basis <basis> is sent with the session's CSRF token
+    Then the request is refused with 400 "bad_request"
+    And "fieldErrors" holds exactly these items, in any order:
+      | field             | problem          |
+      | verifiedOn        | <date problem>   |
+      | verificationBasis | <basis problem>  |
+    And no verification is stored
+
+    Examples:
+      | date         | basis                             | date problem | basis problem      |
+      | "2026-10-22" | "   "                             | future_date  | missing            |
+      | "2026-02-30" | of 501 characters                 | invalid      | too_long           |
+      | "2099-01-01" | "basis\u0000x"                    | future_date  | invalid_characters |
+      | missing      | missing                           | missing      | missing            |
+
+  # r3: CR-E5-01; field errors C-SP-VERIFY-DATE-FUTURE and C-SP-VERIFY-BASIS-ERR
+  @validation @ac-3.1 @ac-3.2
+  Scenario: The verification form shows the date and basis errors at the same time
+    Given the current time is "2026-10-21T12:00:00Z" UTC
+    And no Alert feed verification is recorded
+    When the Candidate submits the verification with date "2026-10-22" and basis "   "
+    Then the date field shows "Enter today or an earlier date."
+    And the basis field shows "Enter the basis for permitted use."
+    And both errors are shown after one submit, without a second submit
+    And no verification is stored
+
+  # r3: SEC-E5-06, control characters give a 400 field error, never a 500
+  @validation @ac-3.1
+  Scenario Outline: The API refuses a basis that contains a control character other than tab or a line break
+    Given no Alert feed verification is recorded
+    When a request to save the verification with date "2026-10-20" and the raw JSON basis <basis> is sent with the session's CSRF token
+    Then the request is refused with 400 "bad_request"
+    And "fieldErrors" contains field "verificationBasis" with problem "<problem>"
+    And the response is not a 500 "internal_error"
+    And no verification is stored
+
+    Examples:
+      | basis                                  | problem            |
+      | "basis\u0000x"                         | invalid_characters |
+      | "\u0000"                               | invalid_characters |
+      | "Reviewed\u0001 terms"                 | invalid_characters |
+      | "Reviewed\u001b[31m terms"             | invalid_characters |
+      | "Reviewed\u001f terms"                 | invalid_characters |
+      | "Reviewed\u007f terms"                 | invalid_characters |
+      | "Reviewed\u000b terms"                 | invalid_characters |
+      | "Reviewed\u000c terms"                 | invalid_characters |
+      | "   "                                  | missing            |
+      | 500 letters followed by "\u0000"       | invalid_characters |
+      | 501 letters followed by "\u0000"       | invalid_characters |
+
+  # r3: SEC-E5-06, TAB, LF and CR are allowed in the basis only
+  @boundary @ac-3.1
+  Scenario Outline: A basis with tabs and line breaks is saved as typed
+    Given no Alert feed verification is recorded
+    When a request to save the verification with date "2026-10-20" and the raw JSON basis <basis> is sent with the session's CSRF token
+    Then the verification is stored
+    And the stored basis is <stored>
+
+    Examples:
+      | basis                                          | stored                                         |
+      | "Reviewed Google Alerts terms.\nSee notes."    | "Reviewed Google Alerts terms.\nSee notes."    |
+      | "Reviewed\r\nGoogle Alerts terms."             | "Reviewed\r\nGoogle Alerts terms."             |
+      | "Reviewed\tGoogle Alerts terms."               | "Reviewed\tGoogle Alerts terms."               |
+      | "\n\tReviewed terms.\r\n"                      | "Reviewed terms."                              |
+
+  # r3: SEC-E5-06; field error C-SP-VERIFY-BASIS-ERR-CHARS
+  @validation @ac-3.1 @ac-1.3
+  Scenario: Pasting a basis with a hidden control character shows the hidden-characters error
+    Given no Alert feed verification is recorded
+    When the Candidate pastes a basis that contains the character U+0007 and submits the verification with date "2026-10-20"
+    Then the basis field shows "The basis has hidden characters Eve can't save. Type it again or paste it as plain text."
+    And the basis field is described by that error
+    And the basis field still holds the pasted text
+    And no verification is stored
 
   # r2: field error text C-SP-VERIFY-BASIS-ERR
   @validation @ac-3.1
@@ -176,7 +266,7 @@ Feature: Permitted-use verification for Alert feeds
   Scenario Outline: The API refuses an invalid date with a field-level error
     Given no Alert feed verification is recorded
     When a request to save the verification with date "<date>" and basis "Reviewed Google Alerts terms." is sent with the session's CSRF token
-    Then the request is refused with 400 "bad_request" and a field-level error on "verified_on"
+    Then the request is refused with 400 "bad_request" and a field-level error on "verifiedOn"
     And no verification is stored
 
     Examples:
@@ -186,11 +276,12 @@ Feature: Permitted-use verification for Alert feeds
       | not-a-date  |
       | 2099-01-01  |
 
+  # r3: field name per api-contract.md v1.14.x
   @validation @ac-3.1
   Scenario: The API refuses a basis longer than 500 characters after trimming
     Given no Alert feed verification is recorded
     When a request to save the verification with date "2026-10-20" and a basis of 501 characters is sent with the session's CSRF token
-    Then the request is refused with 400 "bad_request" and a field-level error on "verification_basis"
+    Then the request is refused with 400 "bad_request" and a field-level error on "verificationBasis"
     And no verification is stored
 
   # r2: field error text C-SP-VERIFY-DATE-ERR
@@ -218,6 +309,25 @@ Feature: Permitted-use verification for Alert feeds
       | 500    | 0       | stored                                      |
       | 500    | 5       | stored                                      |
       | 501    | 0       | refused with "Use 500 characters or fewer." on the basis |
+
+  # r3: CR-E5-04, code points with astral characters at the boundary; refusal text C-SP-VERIFY-BASIS-LONG
+  @boundary @ac-3.1
+  Scenario Outline: Basis length is counted in code points, the same in the form, the API and the database
+    Given no Alert feed verification is recorded
+    When the basis <basis> is submitted with date "2026-10-20" <via>
+    Then the verification is <outcome>
+    And the basis counter shows "<counter>" when submitted through the form
+
+    Examples:
+      | basis                                                       | via                    | outcome                                                  | counter    |
+      | of 500 "😀" (500 code points, 1,000 UTF-16 units)            | through the form       | stored                                                   | 500 of 500 |
+      | of 500 "😀" (500 code points, 1,000 UTF-16 units)            | as a raw API request   | stored                                                   | 500 of 500 |
+      | of 501 "😀"                                                  | through the form       | refused with "Use 500 characters or fewer." on the basis | 501 of 500 |
+      | of 501 "😀"                                                  | as a raw API request   | refused with problem "too_long" on "verificationBasis"   | 501 of 500 |
+      | of 499 letters then "😀"                                     | as a raw API request   | stored                                                   | 500 of 500 |
+      | of 499 letters then "🇳🇬" (2 code points)                    | as a raw API request   | refused with problem "too_long" on "verificationBasis"   | 501 of 500 |
+      | of 498 letters then "\r\n" then 1 letter (CRLF counts 2)     | as a raw API request   | refused with problem "too_long" on "verificationBasis"   | 501 of 500 |
+      | of 500 "😀" surrounded by 5 spaces on each side              | as a raw API request   | stored                                                   | 500 of 500 |
 
   # r2: refusal text C-SP-VERIFY-DATE-FUTURE
   @boundary @ac-3.2
@@ -307,7 +417,8 @@ Feature: Permitted-use verification for Alert feeds
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   29  (28 automated, 1 @manual) — 7 are Scenario Outlines
+# Total scenarios:   35  (34 automated, 1 @manual) — 11 are Scenario Outlines
 # Path coverage:     happy, sad, validation, boundary, duplicate, empty-state, concurrent
-# Gaps:              r2 quotes copy-deck.md keys. API field names verified_on / verification_basis follow migration 0004; the Architect may rename.
+# Gaps:              None. r3 adds all-field-errors (CR-E5-01), code-point lengths (CR-E5-04) and control characters
+#                    (SEC-E5-06), and uses the contract field names verifiedOn / verificationBasis.
 # ─────────────────────────────────────────────────────────────────────

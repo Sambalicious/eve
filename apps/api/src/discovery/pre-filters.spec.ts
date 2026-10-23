@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 
-import { preFilter } from "./pre-filters.js"
+import { businessDevelopmentForm, preFilter } from "./pre-filters.js"
 
 const skipped = { pass: false, reason: "not_software_role" }
 const passes = { pass: true }
@@ -213,5 +213,106 @@ describe("slice 8d r1: business-development punctuation, inclusive forms, singul
     const { foldForKeywords } = await import("./rules/rule-result.js")
     expect(foldForKeywords("Développeur-commercial")).toBe("developpeur-commercial")
     expect(foldForKeywords("Desarrollador comerc\u0131al")).toBe("desarrollador comerc\u0131al")
+  })
+})
+
+/**
+ * Slice 8e (prd-slice-08e-prefilter-follow-ups.md 8e.1 to 8e.7, QA3-OBS-01,
+ * SEC-8D-06): the 8e.6 title table T01 to T50, asserting the "8e" column.
+ * Rows are mirrored in pre-filter-titles.feature r3 (@slice-8e blocks in
+ * PRE-12, PRE-13, PRE-14, PRE-16). Non-ASCII separators are escaped.
+ */
+describe("slice 8e: inclusive Ingénieur titles and separator classes (8e.6 table)", () => {
+  const T: ReadonlyArray<readonly [string, string, typeof passes | typeof skipped]> = [
+    ["T01", "Ingénieur(e) logiciel", passes],
+    ["T02", "Ingénieur\u00b7e logiciel", passes],
+    ["T03", "Ingénieur-e logiciel", passes],
+    ["T04", "Ingénieur(e) développement", passes],
+    ["T05", "Ingénieur\u00b7e développement logiciel", passes],
+    ["T06", "Ingénieur-e développement", passes],
+    ["T07", "INGÉNIEUR(E) LOGICIEL SENIOR", passes],
+    ["T08", "Ingénieur.e logiciel", passes],
+    ["T09", "Ingénieur/e développement", passes],
+    ["T10", "Ingénieur logiciel", passes],
+    ["T11", "Ingénieure logiciel", passes],
+    ["T12", "Ingénieure développement logiciel", passes],
+    ["T13", "Ingénieur(e) civil", skipped],
+    ["T14", "Ingénieur\u00b7e commercial", skipped],
+    ["T15", "Ingénieur(e) développement commercial", skipped],
+    ["T16", "Ingénieur-e développement commercial", skipped],
+    ["T17", "Ingénieur développement commercial", skipped],
+    ["T18", "Développeur+commercial", skipped],
+    ["T19", "Développeur~commercial", skipped],
+    ["T20", "Développeur|commercial", skipped],
+    ["T21", "Développeur=commercial", skipped],
+    ["T22", "Développeur\u2215euse d'affaires", skipped],
+    ["T23", "Desarrollador+comercial", skipped],
+    ["T24", "Desenvolvedor|de vendas", skipped],
+    ["T25", "Développeur d\u02b9affaires", skipped],
+    ["T26", "Développeur d\u02c8affaires", skipped],
+    ["T27", "Développeur d\ua78caffaires", skipped],
+    ["T28", "Développeur d\u02cbaffaires", skipped],
+    ["T29", "Développeuse d\ua78baffaires", skipped],
+    ["T30", "Développeur d'affaires", skipped],
+    ["T31", "Développeur d\u02bcaffaires", skipped],
+    ["T32", "Développeur-commercial", skipped],
+    ["T33", "Développeur e-commerce", passes],
+    ["T34", "Développeur E-Commerce", passes],
+    ["T35", "Développeur e commerce", passes],
+    ["T36", "Développeur Commercetools", passes],
+    ["T37", "Développeur(se) e-commerce", passes],
+    ["T38", "Desarrollador comercio electrónico", passes],
+    ["T39", "Développeur e+commerce", passes],
+    ["T40", "Développeur commerce", passes],
+    ["T41", "Développeur Business", passes],
+    ["T42", "Business Developer", passes],
+    ["T43", "Développeur Cial", passes],
+    ["T44", "Développeur d'affaire", passes],
+    ["T45", "Desarrollador, negocios", passes],
+    ["T46", "Desarrollador de nuevos negocios", passes],
+    ["T47", "Business Development Manager", skipped],
+    ["T48", "Développeur C++", passes],
+    ["T49", "Développeur C# / .NET", passes],
+    ["T50", "Développeur+React", passes],
+  ]
+
+  it.each(T)("8e.6 %s: %j", (_id, title, result) => {
+    expect(preFilter({ title })).toEqual(result)
+  })
+
+  it("8e.4: the remaining apostrophe-like letters U+02BA to U+02BF and U+02C9 to U+02CA separate words", () => {
+    for (const cp of [0x02ba, 0x02bb, 0x02bd, 0x02be, 0x02bf, 0x02c9, 0x02ca]) {
+      expect(preFilter({ title: `Développeur d${String.fromCodePoint(cp)}affaires` })).toEqual(skipped)
+    }
+  })
+
+  it("8e.4: the dotless ı still folds to i and space runs still collapse", () => {
+    expect(businessDevelopmentForm("desarrollador+++comerc\u0131al")).toBe("desarrollador comercial")
+    expect(businessDevelopmentForm("  a \u02b9 b  ")).toBe("a b")
+  })
+
+  it("8e.5: the shared fold and the plain software lists are unchanged", async () => {
+    const { foldForKeywords } = await import("./rules/rule-result.js")
+    expect(foldForKeywords("Ingénieur(e) logiciel")).toBe("ingenieur(e) logiciel")
+    expect(foldForKeywords("Développeur+commercial")).toBe("developpeur+commercial")
+  })
+
+  it("8e.9: every 8e.6 title is decided with no network access", () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("network is off"))
+    try {
+      for (const [, title, result] of T) expect(preFilter({ title })).toEqual(result)
+      expect(fetchSpy).not.toHaveBeenCalled()
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
+
+  it("PRE-23 (8e.7): a 200,000-character title of separators is decided in under 1 second", () => {
+    const title = `Développeur ${"+".repeat(200_000)}commercial`
+    const started = performance.now()
+    const result = preFilter({ title })
+    const elapsed = performance.now() - started
+    expect(result).toEqual(skipped)
+    expect(elapsed).toBeLessThan(1000)
   })
 })

@@ -29,7 +29,9 @@ export class BrowserMutex {
       try {
         await sql`select pg_advisory_lock(${BROWSER_MUTEX_KEY})`.execute(connection)
       } catch (error) {
-        await restoreTimeoutOrEndSession(connection)
+        // SEC-8D-07 (8e.10): the lock error is the cause; a failed RESET still ends the session (CR8D-06)
+        // but must not hide it.
+        await restoreTimeoutOrEndSession(connection).catch(() => undefined)
         throw error
       }
       await restoreTimeoutOrEndSession(connection)
@@ -59,8 +61,9 @@ export class BrowserMutex {
  * CR8D-06: restores the connection's startup `statement_timeout` after the
  * lease wait. If the RESET fails, the connection must not go back to the pool
  * holding the session lock with no timeout: the session is ended, which frees
- * the advisory lock, and pg-pool drops the dead client. The original error
- * still reaches the caller, so the attempt fails instead of running unbounded.
+ * the advisory lock, and pg-pool drops the dead client. The RESET error still
+ * reaches the caller, so the attempt fails instead of running unbounded; after
+ * a failed lock wait the caller sees the lock error instead (SEC-8D-07, 8e.10).
  */
 async function restoreTimeoutOrEndSession(connection: Kysely<Database>): Promise<void> {
   try {
