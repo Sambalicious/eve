@@ -3,21 +3,40 @@ import globals from "globals"
 import tseslint from "typescript-eslint"
 import { defineConfig, globalIgnores } from "eslint/config"
 
-/** ADR 0012 (SEC-E5-02, SEC-E5-07): only `alert-feed-http.ts` may make HTTP requests in the Stack posts module. */
-const ADR_0012 = "ADR 0012: only src/stack-posts/alert-feed-http.ts may make HTTP requests in the Stack posts module."
-const HTTP_MODULES = ["undici", "node:http", "node:https", "http", "https", "node:http2", "http2", "node:net", "net", "node:tls", "tls", "axios", "got", "node-fetch"]
-/** Subpaths (`undici/lib/fetch`) and the module loader, which can load any of the above by name. */
-const HTTP_MODULE_PATTERNS = [...HTTP_MODULES.map((name) => `${name}/*`), "node:module", "module"]
 /**
- * Dynamic `import()` (SEC-E5-07). Only a plain string literal starting with
- * "./" or "../" is allowed: a template literal, a computed source or a bare
- * package name is refused, so the import cannot name an HTTP module.
+ * ADR 0012 (SEC-E5-02, SEC-E5-07, SEC-E5F-01, CR-E5F-04): only `alert-feed-http.ts` may make network
+ * requests in the Stack posts module. The ADR lists this target rule set and states that it is
+ * defence in depth, not a sandbox: aliasing it cannot see stays a code review item.
+ */
+const ADR_0012 = "ADR 0012: only src/stack-posts/alert-feed-http.ts may make HTTP requests in the Stack posts module."
+const NETWORK_MODULES = ["undici", "http", "https", "http2", "net", "tls", "dns", "dgram", "child_process", "worker_threads", "module"]
+const LIBRARY_MODULES = ["axios", "got", "node-fetch"]
+const HTTP_MODULES = [...NETWORK_MODULES.flatMap((name) => [name, `node:${name}`]), ...LIBRARY_MODULES]
+/** Subpaths (`undici/lib/fetch`, `dns/promises`) and other modules' HTTP clients. The module's own client stays importable as `./`. */
+const HTTP_MODULE_PATTERNS = [...HTTP_MODULES.map((name) => `${name}/*`), "**/sources/board-http*", "**/alert-feed-http*", "!./alert-feed-http.js", "!./alert-feed-http.provider.js"]
+/** Any path that reaches into `node_modules`, relative or not. */
+const NODE_MODULES_PATH = "node_modules"
+const GLOBAL_OBJECTS = ["globalThis", "global", "window", "self"]
+const GLOBAL_OBJECT_NAME = `/^(${GLOBAL_OBJECTS.join("|")})$/`
+/**
+ * Dynamic `import()` (SEC-E5-07): only a plain string literal starting with "./" or "../" and not
+ * containing `node_modules`. `require`, `Reflect.get`/`apply`/`construct`, and any variable,
+ * parameter default or assignment taken from a global object (`const g = globalThis`, including
+ * destructuring) are refused (SEC-E5F-01).
  */
 const RESTRICTED_SYNTAX = [
   { selector: "ImportExpression:not([source.type='Literal'][source.value=/^\\.{1,2}\\//])", message: ADR_0012 },
+  { selector: `ImportExpression[source.value=/${NODE_MODULES_PATH}/]`, message: ADR_0012 },
   { selector: "CallExpression[callee.name='require']", message: ADR_0012 },
+  { selector: "MemberExpression[object.name='Reflect'][property.name=/^(get|apply|construct)$/]", message: ADR_0012 },
+  { selector: `VariableDeclarator[init.type='Identifier'][init.name=${GLOBAL_OBJECT_NAME}]`, message: ADR_0012 },
+  { selector: `AssignmentPattern[right.type='Identifier'][right.name=${GLOBAL_OBJECT_NAME}]`, message: ADR_0012 },
+  { selector: `AssignmentExpression[right.type='Identifier'][right.name=${GLOBAL_OBJECT_NAME}]`, message: ADR_0012 },
 ]
-const FETCH_OWNERS = ["globalThis", "global", "window", "self"]
+const RESTRICTED_PROPERTIES = [
+  ...GLOBAL_OBJECTS.map((object) => ({ object, property: "fetch", message: ADR_0012 })),
+  ...["getBuiltinModule", "binding", "dlopen"].map((property) => ({ object: "process", property, message: ADR_0012 })),
+]
 
 export default defineConfig([
   globalIgnores(["dist"]),
@@ -30,13 +49,22 @@ export default defineConfig([
     files: ["src/stack-posts/**/*.ts"],
     ignores: ["src/stack-posts/alert-feed-http.ts", "src/stack-posts/**/*.spec.ts"],
     rules: {
-      "no-restricted-globals": ["error", { name: "fetch", message: ADR_0012 }, { name: "XMLHttpRequest", message: ADR_0012 }, { name: "WebSocket", message: ADR_0012 }],
-      "no-restricted-properties": ["error", ...FETCH_OWNERS.map((object) => ({ object, property: "fetch", message: ADR_0012 }))],
+      "no-restricted-globals": ["error", ...["fetch", "XMLHttpRequest", "WebSocket", "EventSource", "eval"].map((name) => ({ name, message: ADR_0012 }))],
+      "no-restricted-properties": ["error", ...RESTRICTED_PROPERTIES],
       "no-restricted-imports": [
         "error",
-        { paths: HTTP_MODULES.map((name) => ({ name, message: ADR_0012 })), patterns: [{ group: HTTP_MODULE_PATTERNS, message: ADR_0012 }] },
+        {
+          paths: HTTP_MODULES.map((name) => ({ name, message: ADR_0012 })),
+          patterns: [
+            { group: HTTP_MODULE_PATTERNS, message: ADR_0012 },
+            { regex: NODE_MODULES_PATH, message: ADR_0012 },
+          ],
+        },
       ],
       "no-restricted-syntax": ["error", ...RESTRICTED_SYNTAX],
+      "no-eval": "error",
+      "no-implied-eval": "error",
+      "no-new-func": "error",
     },
   },
 ])

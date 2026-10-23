@@ -704,3 +704,56 @@ describe("posts-list.feature @concurrent @ac-7.1 (paging while retention deletes
     }
   })
 })
+
+describe("alert-feeds.feature @sad @ac-4.4 (a registration whose lock wait times out, SEC-E5F-04, architecture r4 item 3)", () => {
+  const entryFeed = () => atomFeed([{ title: "React in production", link: googleRedirect("https://www.linkedin.com/posts/ada-obi_busy-1"), content: "React and TypeScript" }])
+
+  /** Holds `hold` on its own admin connection while one registration runs; returns the response and how long it took. */
+  async function registerWhile(hold: (client: pg.Client) => Promise<void>): Promise<{ status: number; body: unknown; retryAfter: string | undefined; ms: number }> {
+    const client = new pg.Client({ connectionString: database.adminUrl })
+    await client.connect()
+    try {
+      await hold(client)
+      const started = Date.now()
+      const response = await register(FEED_A, "React posts")
+      return { status: response.status, body: response.body, retryAfter: response.headers["retry-after"] as string | undefined, ms: Date.now() - started }
+    } finally {
+      await client.end()
+    }
+  }
+
+  const holdWindowLock = async (client: pg.Client): Promise<void> => void (await client.query("select pg_advisory_lock($1)", [SUMMARY_WINDOW_LOCK_KEY]))
+  const holdVerificationRow = async (client: pg.Client): Promise<void> => {
+    await client.query("begin")
+    await client.query("select singleton from alert_feed_verification for update")
+  }
+
+  it.each([
+    ["another session holds the daily summary's window lock", holdWindowLock],
+    ["another session holds the Alert feed verification row for update", holdVerificationRow],
+  ] as const)("%s: 503 service_unavailable with Retry-After 5 after the 3 s lock bound, nothing stored, one fetch", async (_name, hold) => {
+    await verify().expect(200)
+    feeds.on(FEED_A, { kind: "body", body: entryFeed() })
+    const result = await registerWhile(hold)
+    expect(result.status).toBe(503)
+    expect(result.retryAfter).toBe("5")
+    expect(apiErrorResponseSchema.parse(result.body)).toEqual({ error: { code: "service_unavailable", message: "The service is unavailable. Try again shortly." } })
+    expect(JSON.stringify(result.body)).not.toMatch(/retry/i)
+    // Only 55P03 (lock_timeout) maps to 503; a statement timeout (57014) would be a 500, so the status proves
+    // which bound fired. Wall time includes the fetch and the pre-checks, so the upper bound is the local
+    // 10 s statement bound rather than a load-sensitive 5 s.
+    expect(result.ms).toBeGreaterThanOrEqual(2_900)
+    expect(result.ms).toBeLessThan(10_000)
+    expect(await feedRows()).toEqual([])
+    expect(await database.db.selectFrom("stack_post").select("id").execute()).toEqual([])
+    expect(feeds.requestsTo(FEED_A)).toBe(1)
+  })
+
+  it("retrying after the lock is free registers the feed once", async () => {
+    await verify().expect(200)
+    feeds.on(FEED_A, { kind: "body", body: entryFeed() })
+    expect((await registerWhile(holdWindowLock)).status).toBe(503)
+    await register(FEED_A, "React posts").expect(201)
+    expect((await feedRows()).map((row) => row.url)).toEqual([FEED_A])
+  })
+})

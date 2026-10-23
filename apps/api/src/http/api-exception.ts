@@ -97,7 +97,10 @@ export class ApiException extends HttpException {
     readonly reason?: ResumeRefusalReason,
     /** Only on `bad_request` from the Job criteria PUT (contract v1.13.0) or a Stack posts route (v1.14.0). */
     readonly fieldErrors?: readonly ApiFieldError[],
-    /** Only on `too_many_requests` (contract v1.15.0); sent as the Retry-After header, never in the body. */
+    /**
+     * Only on `too_many_requests` (contract v1.15.0) and `service_unavailable` (v1.15.2, a registration lock
+     * timeout); sent as the Retry-After header, never in the body.
+     */
     readonly retryAfterSeconds?: number
   ) {
     super(API_ERROR_MESSAGES[code], STATUS_BY_CODE[code])
@@ -105,6 +108,11 @@ export class ApiException extends HttpException {
 
   static tooManyRequests(retryAfterSeconds: number): ApiException {
     return new ApiException("too_many_requests", undefined, undefined, retryAfterSeconds)
+  }
+
+  /** Contract v1.15.2: a database lock wait timed out; nothing was stored and the same request may be retried. */
+  static serviceUnavailable(retryAfterSeconds: number): ApiException {
+    return new ApiException("service_unavailable", undefined, undefined, retryAfterSeconds)
   }
 
   static resumeUnreadable(reason: ResumeRefusalReason): ApiException {

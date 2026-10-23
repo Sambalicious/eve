@@ -553,3 +553,94 @@ Ordinary text never reaches either bound. A token needs a character and a separa
 **Budget measurement (CR-E5F-01).** The 1,000 ms budget is unchanged. The test now takes the least of 5 calls after a warm-up, measured as process CPU time, so other processes cannot push a fast matcher over the budget while a slow one is over it on every call. The random-table test and the lint guard have explicit timeouts; the lint guard warms ESLint in `beforeAll` (CR-E5F-03).
 
 No migration, contract or route change. Contract version stays v1.15.1.
+
+### Revision r4 (follow-ups batch 2)
+
+Run `epic-0005-g`, scope `.runs/epic-0005-g/scope.md`, Candidate decisions D-E5-22 and D-E5-23. Everything above is unchanged except where this section says it replaces a sentence. Binding where it says so. Inputs: `security-review.md` and `security-review.r2.md` (run `epic-0005-f`), `security-review.md` (run `epic-0005-f2`, SEC-E5F-05), code reviews attempt 1 and 2 (CR-E5F-03 to 05), `design-review.md` (N-7, N-9), and the code at `3cd50ff`.
+
+#### Item 3 (SEC-E5F-04, CR-E5F-03): bounded lock waits on registration and on the summary read (**binding**)
+
+Both transactions call `applyTransactionTimeouts` (`apps/api/src/db/transaction-timeouts.ts`) as their first statement, with a constant built by `transactionTimeouts`, as every main-branch transaction that waits on a lock does (QA-G5-2).
+
+| Path | Process (pool `statement_timeout`) | Constant, file | `lock_timeout` | `statement_timeout` (local) | Locks it waits on |
+|---|---|---|---|---|---|
+| Registration, `insertFeedWithPosts` | api (5 s) | `REGISTER_FEED_TIMEOUTS`, `stack-posts.repository.ts` | 3,000 ms | 10,000 ms | `alert_feed_verification` row `FOR UPDATE`; `pg_advisory_xact_lock_shared(SUMMARY_WINDOW_LOCK_KEY)` in `settleFirstSeen` |
+| Summary read, `StackPostsSummaryReader.summary` window transaction | worker (60 s) | `SUMMARY_READ_TIMEOUTS`, `stack-posts-summary.ts` | 5,000 ms | 10,000 ms | `pg_advisory_xact_lock(SUMMARY_WINDOW_LOCK_KEY)` |
+
+Why these values:
+
+- Registration copies `SAVE_TIMEOUTS` (3 s / 10 s), the other api write a person waits for. The Candidate has already waited for the outbound fetch (up to 10 s), so the lock wait is the shorter of main's two lock bounds. The summary holds the exclusive lock for two indexed reads of at most 2,000 rows, normally milliseconds, so 3 s only fires when the database is in trouble.
+- The summary copies main's worker default (5 s / 10 s, `CLAIM_TIMEOUTS`). It replaces the 60 s pool bound, so a stuck summary gives up in seconds and the sender's retry takes over.
+- In both, the lock bound is strictly shorter than the local statement bound, so a timed-out wait ends with `55P03 lock_not_available`, never `57014`. `transactionTimeouts` enforces this at module load, and the guard spec `no source file sets lock_timeout except through the transaction-timeouts helper` keeps applying.
+
+`recordRead` (scheduled read, worker) is not changed. Its waits are bounded by the 60 s worker pool, and either error code already takes the r1 item 2 path (feed state untouched, logged, the next read stores the posts). It is not in this scope.
+
+**Registration on a lock timeout (binding).** `StackPostsService.register` catches an error from `insertFeedWithPosts` for which `isLockTimeout(error)` is true (reuse the exported helper in `discovery/discovery.repository.ts`, or move it to `db/transaction-timeouts.ts` and re-export; Backend chooses) and throws `503 service_unavailable` with header `Retry-After: 5`. Nothing was stored, because the transaction rolled back. The fetch is not retried by the server.
+
+- Code: reuse the existing `service_unavailable` (503, message "The service is unavailable. Try again shortly."). No new `ApiErrorCode`. A new code would be a minor contract release for a state only the web acts on, and every existing client already treats a 503 as retryable.
+- `Retry-After: 5` (seconds): 3 s of lock wait plus margin. `ApiException` gains `retryAfterSeconds` on `service_unavailable` too, and `ApiExceptionFilter` sends the header for either code. The body never carries it, as for `too_many_requests`.
+- Any other error from the transaction keeps today's behaviour (`500 internal_error`).
+- Web: `POST /alert-feeds` answering `503` with code `service_unavailable` shows the new slot `C-SP-FEED-ERR-BUSY` in the form alert instead of `C-SP-FEED-ERR-NET`. The 5xx message is still never shown (EPIC-0004 r1 rule). Input is kept and focus goes to the alert, as for `C-SP-FEED-ERR-NET`. The web does not retry by itself.
+- The verification save (`PUT`) and feed removal set no timeouts and are not changed.
+
+**Summary on a lock timeout (binding).** No special case. `summary()` throws, `NotificationSender.sendOne` catches it as a non-`MailerError` and records `last_error = 'unknown'` with the existing backoff (1, 5, 15, 60 minutes, `MAX_ATTEMPTS = 5`), then `failed`. Each retry claims at a later time, and r2 already covers a failed claim: it moves no window bound. No new `last_error` value, so no migration. The sender's existing warn line ("not sent (unknown), attempt n of 5") is the operator's signal.
+
+Tests: an int test holds `pg_advisory_xact_lock(SUMMARY_WINDOW_LOCK_KEY)` in a second connection, registers a feed, and expects `503`, `service_unavailable`, `retry-after: 5` and no `alert_feed` row, within 3 to 5 s. A second holds the verification row `FOR UPDATE` and expects the same. A third holds the exclusive key from outside the summary and expects the summary send to be recorded as attempt 1 with `last_error = 'unknown'` and a `next_attempt_at` 1 minute later. A unit test asserts both constants (3,000 / 10,000 and 5,000 / 10,000).
+
+#### Item 4: small text and log fixes (**binding**)
+
+**SEC-E5F-02: refuse C1 controls, bidi controls and three invisible characters in label and basis.** `hasDisallowedControlCharacters` (`packages/contracts/src/stack-posts.ts`) widens. After trimming, both fields refuse:
+
+| Set | Code points | Label | Basis |
+|---|---|---|---|
+| C0 and DEL (r1) | U+0000–U+001F, U+007F | refused | refused, except TAB, LF, CR |
+| C1 controls | U+0080–U+009F (includes NEL U+0085) | refused | refused |
+| Bidi controls (Unicode `Bidi_Control`) | U+061C, U+200E, U+200F, U+202A–U+202E, U+2066–U+2069 | refused | refused |
+| Invisible format characters | U+200B (zero-width space), U+2060 (word joiner), U+FEFF (BOM) | refused | refused |
+
+Allowed: U+200C (ZWNJ) and U+200D (ZWJ), which Persian and Indic text and emoji sequences need, U+00A0 (no-break space) and every other printable character.
+
+Rationale: a label is shown on the page, in the daily email (where `untrusted()` defangs URLs but keeps bidi controls) and next to the feed mask. A bidi override can reorder its own line so the mask or the reason appears to say something else. C1 controls and the three invisible characters have no use in a typed label or basis and only show up from bad pastes. Refusing is the same code path and the same copy as r1. SEC-E5F-02 rated it Info because Eve has one Candidate, and that stays true. The fix costs almost nothing, closes the question if labels ever become shared, and keeps the rule "what you see is what Eve stores".
+
+- Problem code: reuse `invalid_characters`, same fields, same order (`missing`, then `invalid_characters`, then `too_long`). The copy lines `C-SP-FEED-LABEL-ERR-CHARS` and `C-SP-VERIFY-BASIS-ERR-CHARS` already say "hidden character" and need no change.
+- The existing tests that accept `"React\u0085posts"` (`field-errors.spec.ts`, `stack-posts.int-spec.ts`) flip to refused. `"React\u00a0posts"` stays accepted. Add one row per new set on both fields, plus a ZWJ emoji family accepted on the label.
+- Values stored before this change are not rewritten. No migration: the `0013` checks stay length-only.
+
+**SEC-E5F-03: take the frame from the stack frames, not from message lines.** `ownFrame` scans only the frames, found like this:
+
+1. `header = Error.prototype.toString.call(error)` inside a `try` (a throwing `name` or `message` getter gives `unknown`).
+2. If `error.stack` starts with `header + "\n"`, the frames are the rest. V8 formats `stack` as exactly that header, then one line per frame (checked on Node 26: multi-line messages and multi-line names both match).
+3. Otherwise (the message or name changed after `stack` was first read, or the stack is not V8-shaped) return `unknown`. Never guess where the message ends.
+4. In the frames, only lines that start with four spaces and `at ` count. The existing `node_modules` skip and the `OWN_FRAME` pattern stay.
+
+Rejected: `Error.prepareStackTrace` or call-site objects. The hook is process-wide and would change every stack Nest and pg format.
+
+Tests: the security probe (a multi-line message whose second line is `    at x (/src/www.google.com.ts:1:1)`) gives the real frame, never `www.google.com.ts`; a message changed after `stack` was read gives `unknown`; the existing CR-E5-03 cases are unchanged.
+
+**SEC-E5F-05 and CR-E5F2-01: correct the r3 sentence and stop the cut from exposing a shorter name.** r3 says "A cut never creates a match". That was false: when the token cap ends a field inside a known multi-word name, the shorter name inside it is no longer masked (security probe: title `"\uFDFA\uFDFA React Native"` with criteria React and React Native gave `["React"]`; the uncut text gives `["React Native"]`).
+
+Decision: resolve it, so the sentence becomes true. `fieldTokens` also returns up to 3 lookahead tokens (`MAX_KNOWN_SPAN - 1`) after the cut, taken from at most 160 normalised characters after it (4 × the 40-character criteria entry limit, more than any known multi-word form). `knownSpans` runs on kept tokens plus lookahead. The n-gram lookup still runs only on kept tokens. So a known name that crosses the cut masks the shorter names inside it, and is itself not found, because names past the cut are never found. The added cost is at most 3 tokens and 160 characters per field.
+
+The r3 sentence "A cut never creates a match, and it never joins the end of the title to the start of the snippet." is replaced by: "A cut only removes matches: names after it, and names that cross it, are not found. A known multi-word name that crosses the cut still masks the shorter names inside it. A cut never joins the end of the title to the start of the snippet." The `fieldTokens` comment says the same.
+
+The same mechanism as `rightContext` in `verifyTechnologies`, which CR-E5F2-01 (run `epic-0005-f2` code review) names as the required change. The test named "a cut never creates a match" in `stack-post-match.spec.ts` now tests that, and the title and snippet join check moves to its own test.
+
+Tests: the security probe expects `[]` for criteria React and React Native, `[]` for React alone and `[]` for React Native alone; the CR-E5F2-01 probe (title `"\uFDFA\uFDFA\uFDFA React Native zzzz"`, snippet `"x"`, Frameworks `["React"]`) expects `[]`; a sweep over 1 to 40 leading U+FDFA characters before "React Native" never returns `["React"]`; the generated equivalence table still agrees on ordinary text.
+
+**CR-E5F-05: locate the dashboard link by identity, not by position.** `renderDailySummary` keeps its dashboard link block in a constant and passes it to `render` as `{ textTail: { link: dashboardLink, summaryLine } }`, replacing `textSummaryLine`. `render` builds the text part as: every block except that object (compared with `!==`), the footer, the link, then the summary line. If the object is not in `blocks`, `render` throws (a programming error; the sender records it as an `unknown` failure and a unit test pins it). No match by `kind` or label: another link block may come last in a future change. The rendered output is byte for byte the same; the existing `dr2-summary-text` test guards it.
+
+#### Item 2 (SEC-E5F-01, CR-E5F-04): lint guard target rule set
+
+ADR 0012 now lists the target rule set and states that ESLint is defence in depth, not a sandbox. Backend implements it in `apps/api/eslint.config.js` and adds every probe from SEC-E5F-01 and CR-E5F-04 to `stack-posts-lint-guard.spec.ts`, each expecting its rule ID, plus one check that the current `src/stack-posts` sources lint clean.
+
+#### Contract handoff: v1.15.2
+
+Patch over v1.15.1:
+
+- `invalid_characters` on `label` and `verificationBasis` also covers C1 controls, bidi controls, U+200B, U+2060 and U+FEFF. A value v1.15.1 stored is now a 400 field error.
+- `POST /v1/stack-posts/alert-feeds` may answer `503 service_unavailable` with `Retry-After: 5` when a database lock wait times out. Nothing is stored. Retry the same request.
+- No new error code, field problem, route, response shape or migration.
+
+#### TL;DR for downstream agents (r4)
+
+Registration and the summary read set `lock_timeout` 3 s / `statement_timeout` 10 s and 5 s / 10 s through `applyTransactionTimeouts`. A registration lock timeout returns `503 service_unavailable` with `Retry-After: 5`, and the web shows `C-SP-FEED-ERR-BUSY`. A summary lock timeout is an ordinary failed send, retried by the existing backoff. Label and basis also refuse C1, bidi and three invisible characters with the existing `invalid_characters`. The log frame comes from the frames after V8's header, or `unknown`. A cut never exposes a shorter name, using 3 lookahead tokens. The email reorder finds the dashboard link by identity. Contract v1.15.2.

@@ -100,14 +100,34 @@ export function safeErrorSummary(error: unknown): string {
   // The class name, not `error.name`: pg's DatabaseError sets `name` to the protocol message type ("error").
   const className = error instanceof Error ? error.constructor.name : ""
   const errorName = /^[\w$]{1,60}$/.test(className) ? className : "UnknownError"
-  return `${errorName} at ${ownFrame(error instanceof Error ? error.stack : undefined) ?? "unknown"}`
+  return `${errorName} at ${(error instanceof Error ? ownFrame(error) : null) ?? "unknown"}`
 }
 
 const OWN_FRAME = /[\\/](?:src|dist)[\\/](?:[\w.-]+[\\/])*([\w.-]+\.[cm]?[jt]s):(\d+)(?::\d+)?\)?$/
 
-function ownFrame(stack: string | undefined): string | null {
-  for (const frame of (stack ?? "").split("\n").slice(1)) {
-    if (frame.includes("node_modules")) continue
+const V8_FRAME = /^ {4}at /
+
+/**
+ * SEC-E5F-03 (architecture r4 item 4): V8 formats `stack` as exactly
+ * `Error.prototype.toString` of the error, a newline, then one line per frame,
+ * even when the message or name spans several lines. So the frames are what
+ * follows that header. When `stack` does not start with it (the message or name
+ * changed after `stack` was first read, or the stack is not V8-shaped), or a
+ * `name`/`message` getter throws, there is no frame: never guess where the
+ * message ends. Only lines that start with four spaces and `at ` count.
+ */
+function ownFrame(error: Error): string | null {
+  let header: string
+  let stack: unknown
+  try {
+    header = Error.prototype.toString.call(error)
+    stack = error.stack
+  } catch {
+    return null
+  }
+  if (typeof stack !== "string" || !stack.startsWith(`${header}\n`)) return null
+  for (const frame of stack.slice(header.length + 1).split("\n")) {
+    if (!V8_FRAME.test(frame) || frame.includes("node_modules")) continue
     const match = OWN_FRAME.exec(frame.trim())
     if (match) return `${match[1]}:${match[2]}`
   }

@@ -12,6 +12,7 @@ import {
   maskAlertFeedUrl,
 } from "@eve/contracts"
 
+import { isLockTimeout } from "../db/transaction-timeouts.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { watDay } from "../submission/wat-day.js"
@@ -20,6 +21,9 @@ import { AlertFeedError, type AlertFeedHttp } from "./alert-feed-http.js"
 import { NotAFeedError, parseAlertFeed } from "./alert-feed-parser.js"
 import { toStackPosts } from "./stack-post-builder.js"
 import { type FeedRow, StackPostsRepository, type VerificationRow } from "./stack-posts.repository.js"
+
+/** Contract v1.15.2: Retry-After on a registration lock timeout; 3 s of lock wait plus margin. */
+export const REGISTRATION_RETRY_AFTER_SECONDS = 5
 
 const fieldError = (field: StackPostsFieldError["field"], problem: StackPostsFieldError["problem"]): ApiException =>
   ApiException.badRequestWithFieldErrors([{ field, position: null, problem }])
@@ -96,7 +100,17 @@ export class StackPostsService {
       throw error
     }
 
-    const result = await this.repository.insertFeedWithPosts(request.url, request.label, posts, this.clock.now())
+    let result
+    try {
+      result = await this.repository.insertFeedWithPosts(request.url, request.label, posts, this.clock.now())
+    } catch (error) {
+      // Architecture r4 item 3: a lock wait past REGISTER_FEED_TIMEOUTS rolled back; nothing is stored. Not retried here.
+      if (isLockTimeout(error)) {
+        this.logger.warn(`Alert feed registration (${maskAlertFeedUrl(request.url)}) refused: database lock wait timed out`)
+        throw ApiException.serviceUnavailable(REGISTRATION_RETRY_AFTER_SECONDS)
+      }
+      throw error
+    }
     if (result.kind === "refused") {
       if (result.reason === "not_verified") throw new ApiException("alert_feeds_not_verified")
       throw fieldError("url", result.reason)

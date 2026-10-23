@@ -3,8 +3,16 @@ import { type AlertFeedFailureReason, type StackSearchGroup, buildStackSearchGro
 import { type Kysely, sql } from "kysely"
 
 import { DATABASE } from "../db/database.module.js"
+import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import type { Database } from "../db/schema.js"
 import { SUMMARY_WINDOW_LOCK_KEY } from "./stack-posts.repository.js"
+
+/**
+ * Architecture r4 item 3 (SEC-E5F-04): the window read waits at most 5 s for the exclusive lock, inside a
+ * 10 s local statement bound (the worker default pair, `CLAIM_TIMEOUTS`), instead of the 60 s pool bound.
+ * A timed-out wait throws; the sender records an `unknown` failed send and its backoff retries it.
+ */
+export const SUMMARY_READ_TIMEOUTS = transactionTimeouts(5_000, 10_000)
 
 /** The most new posts the email lists; the rest are a count (AC 8.2). */
 export const SUMMARY_POST_LIMIT = 10
@@ -55,6 +63,7 @@ export class StackPostsSummaryReader {
     const lower = previous?.claimed_at ?? new Date(claimedAt.getTime() - DAY_MS)
 
     const { count, rows } = await this.db.transaction().execute(async (trx) => {
+      await applyTransactionTimeouts(trx, SUMMARY_READ_TIMEOUTS)
       await sql`select pg_advisory_xact_lock(${SUMMARY_WINDOW_LOCK_KEY})`.execute(trx)
       const window = trx.selectFrom("stack_post").where("first_seen_at", ">", lower).where("first_seen_at", "<=", claimedAt)
       const { count } = await window.select((eb) => eb.fn.countAll<string>().as("count")).executeTakeFirstOrThrow()

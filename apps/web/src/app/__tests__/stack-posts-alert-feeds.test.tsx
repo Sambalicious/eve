@@ -213,6 +213,33 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
     expect(stack.requestsTo("PUT", ALERT_FEED_VERIFICATION_PATH)).toEqual([])
   })
 
+  it.each([
+    ["U+0085 (C1)", "\u0085"],
+    ["U+202E (bidi)", "\u202e"],
+    ["U+200B (zero-width space)", "\u200b"],
+  ])("@ac-3.1 @ac-1.3 SEC-E5F-02 a pasted basis with %s shows the hidden-characters error; nothing is sent", async (_, ch) => {
+    const { user, stack } = openStackPosts()
+    const { basis, submit, dialog } = await openDialog(user, "Record verification")
+    await user.click(basis)
+    await user.paste(`Reviewed${ch} Google Alerts terms.`)
+    await submit()
+    expect(within(dialog).getByText(BASIS_CHARS)).toBeVisible()
+    expect(basis).toHaveAccessibleDescription(expect.stringContaining(BASIS_CHARS))
+    expect(basis).toHaveValue(`Reviewed${ch} Google Alerts terms.`)
+    expect(stack.requestsTo("PUT", ALERT_FEED_VERIFICATION_PATH)).toEqual([])
+  })
+
+  it("@ac-3.1 SEC-E5F-02 a basis with ZWNJ, ZWJ and a no-break space is saved as typed", async () => {
+    const { user, stack } = openStackPosts()
+    const { basis, submit } = await openDialog(user, "Record verification")
+    const typed = "Reviewed\u00a0terms \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 by \u{1f468}\u200d\u{1f469}\u200d\u{1f467}"
+    await user.click(basis)
+    await user.paste(typed)
+    await submit()
+    expect(await findToast("Verification saved.")).toBeInTheDocument()
+    expect(stack.state.verification?.verificationBasis).toBe(typed)
+  })
+
   it("@ac-3.1 SEC-E5-06 a basis with tabs and line breaks is saved as typed (trimmed)", async () => {
     const { user, stack } = openStackPosts()
     const { basis, submit } = await openDialog(user, "Record verification")
@@ -264,9 +291,99 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
     expect(basis).toHaveValue("Reviewed Google Alerts terms.")
   })
 
+  /**
+   * N-7 (design-spec r2, Revision r2 item 1; @ac-3.1 @ac-1.3 "On a 375px phone the verification dialog keeps
+   * its title and actions on screen"). jsdom has no layout, so this pins the structure and the Tailwind
+   * classes that produce the cap; Designer review measures the rendered result with Playwright at 375px.
+   */
+  describe("N-7 the verification dialog fits a small viewport", () => {
+    it("the panel is capped at the viewport height minus 32px and clips; title, body and actions are separate rows", async () => {
+      const { user } = openStackPosts()
+      const { dialog, date, basis } = await openDialog(user, "Record verification")
+      expect(dialog).toHaveClass("max-h-[calc(100dvh-2rem)]", "overflow-hidden", "flex", "flex-col", "sm:max-w-lg")
+
+      const formEl = dialog.querySelector("form")!
+      expect(formEl).toHaveClass("flex", "flex-1", "min-h-0", "flex-col")
+      const rows = Array.from(formEl.children)
+      expect(rows.map((el) => el.getAttribute("data-slot"))).toEqual(["dialog-header", "verify-dialog-body", "dialog-footer"])
+      const [header, body, footer] = rows as HTMLElement[]
+
+      expect(header).toHaveClass("flex-none")
+      expect(within(header).getByRole("heading", { name: "Verify Google Alerts feeds" })).toBeInTheDocument()
+      expect(body).toHaveClass("min-h-0", "flex-1", "overflow-y-auto", "overscroll-contain", "-mx-6", "px-6", "py-1")
+      expect(body).not.toHaveAttribute("tabindex")
+      expect(body).toContainElement(date)
+      expect(body).toContainElement(basis)
+      expect(footer).toHaveClass("flex-none")
+    })
+
+    it("Cancel and Save stay in the pinned footer, outside the scrolling body, and Save still submits the form", async () => {
+      const { user } = openStackPosts()
+      const { dialog, basis } = await openDialog(user, "Record verification")
+      const footer = dialog.querySelector('[data-slot="dialog-footer"]') as HTMLElement
+      const body = dialog.querySelector('[data-slot="verify-dialog-body"]') as HTMLElement
+      const cancel = within(dialog).getByRole("button", { name: "Cancel" })
+      const save = within(dialog).getByRole("button", { name: "Save verification" })
+      expect(footer).toContainElement(cancel)
+      expect(footer).toContainElement(save)
+      expect(body).not.toContainElement(save)
+      expect(save).toHaveAttribute("type", "submit")
+      expect(save.closest("form")).toBe(dialog.querySelector("form"))
+
+      await user.click(basis)
+      await user.paste("x".repeat(501))
+      await user.click(save)
+      const error = within(dialog).getByText("Use 500 characters or fewer.")
+      expect(body).toContainElement(error)
+      expect(footer).toContainElement(within(dialog).getByRole("button", { name: "Save verification" }))
+    })
+
+    it("the basis textarea grows from 64px to 192px, then scrolls inside, and keeps wrapping unbroken text", async () => {
+      const { user } = openStackPosts()
+      const { basis } = await openDialog(user, "Record verification")
+      expect(basis).toHaveClass("min-h-16", "max-h-48", "overflow-y-auto", "field-sizing-content", "[overflow-wrap:anywhere]")
+      expect(basis).not.toHaveAttribute("maxlength")
+    })
+
+    it("focus on the first invalid field and on the dialog alert scrolls it into view inside the body (nearest, instant)", async () => {
+      const calls: { el: Element; options: unknown }[] = []
+      const original = Element.prototype.scrollIntoView
+      Element.prototype.scrollIntoView = function (this: Element, options?: unknown) {
+        calls.push({ el: this, options })
+      }
+      try {
+        const { user } = openStackPosts()
+        server.use(http.put(ALERT_FEED_VERIFICATION_PATH, () => apiErrorResponse("internal_error")))
+        const { dialog, basis, submit } = await openDialog(user, "Record verification")
+        await submit()
+        expect(basis).toHaveFocus()
+        expect(calls).toContainEqual({ el: basis, options: { block: "nearest" } })
+
+        await user.type(basis, "Reviewed Google Alerts terms.")
+        await submit()
+        const alert = await within(dialog).findByRole("alert")
+        await waitFor(() => expect(alert).toHaveFocus())
+        expect(dialog.querySelector('[data-slot="verify-dialog-body"]')).toContainElement(alert)
+        expect(calls).toContainEqual({ el: alert, options: { block: "nearest" } })
+      } finally {
+        Element.prototype.scrollIntoView = original
+      }
+    })
+
+    it("the cap applies to the verification dialog only: the remove dialog keeps the shared defaults", async () => {
+      const { user } = openStackPosts({ stack: { verification: verifiedOn20Oct, feeds: [storedFeed()] } })
+      const feeds = await loadedFeeds()
+      await user.click(within(feeds).getByRole("button", { name: /^Remove React posts/ }))
+      const dialog = await screen.findByRole("alertdialog", { name: "Remove this Alert feed?" })
+      expect(dialog).not.toHaveClass("max-h-[calc(100dvh-2rem)]")
+      expect(dialog.querySelector('[data-slot="verify-dialog-body"]')).toBeNull()
+    })
+  })
+
   it.each([
     ["a 4xx with a message", () => apiErrorResponse("csrf_invalid"), "The request is missing a valid CSRF token."],
     ["a 500", () => apiErrorResponse("internal_error"), "Couldn't save the verification. Nothing changed. Try again."],
+    ["a 503 service_unavailable (no busy slot on the verification save)", () => apiErrorResponse("service_unavailable"), "Couldn't save the verification. Nothing changed. Try again."],
     ["a network failure", () => HttpResponse.error(), "Couldn't save the verification. Nothing changed. Try again."],
   ])("@ac-1.2 %s shows an alert in the dialog and keeps the input", async (_, reply, shown) => {
     const { user } = openStackPosts()
@@ -389,6 +506,38 @@ describe("Alert feeds (alert-feeds.feature)", () => {
     expect(stack.requestsTo("POST", ALERT_FEEDS_PATH)).toEqual([])
   })
 
+  it.each([
+    ["U+0080 (C1)", "React\u0080posts"],
+    ["U+202E at the start (bidi)", "\u202eReact posts"],
+    ["U+2060 (word joiner)", "React\u2060posts"],
+    ["U+FEFF inside", "React\ufeffposts"],
+  ])("@ac-4.1 @ac-1.3 SEC-E5F-02 a pasted label with %s shows C-SP-FEED-LABEL-ERR-CHARS; nothing is sent", async (_, pasted) => {
+    const { user, stack } = openStackPosts({ stack: { verification: verifiedOn20Oct } })
+    const feeds = await loadedFeeds()
+    const f = form(feeds)
+    await user.type(f.url, FEED_A)
+    await user.click(f.label)
+    await user.paste(pasted)
+    await user.click(f.add())
+    expect(within(feeds).getByText(LABEL_CHARS)).toBeVisible()
+    expect(f.label).toHaveValue(pasted)
+    expect(f.label).toHaveFocus()
+    expect(stack.requestsTo("POST", ALERT_FEEDS_PATH)).toEqual([])
+  })
+
+  it("@ac-4.1 SEC-E5F-02 a label with ZWNJ and a ZWJ family emoji is registered as typed", async () => {
+    const { user, stack } = openStackPosts({ stack: { verification: verifiedOn20Oct } })
+    const feeds = await loadedFeeds()
+    const f = form(feeds)
+    const label = "\u0645\u06cc\u200c\u062e \u{1f468}\u200d\u{1f469}\u200d\u{1f467}"
+    await user.type(f.url, FEED_A)
+    await user.click(f.label)
+    await user.paste(label)
+    await user.click(f.add())
+    expect(await findToast("Alert feed added.")).toBeInTheDocument()
+    expect(stack.state.feeds[0]?.label).toBe(label)
+  })
+
   it("@ac-4.1 SEC-E5-06 a server invalid_characters on the label reads C-SP-FEED-LABEL-ERR-CHARS", async () => {
     const { user } = openStackPosts({ stack: { verification: verifiedOn20Oct } })
     server.use(
@@ -477,14 +626,43 @@ describe("Alert feeds (alert-feeds.feature)", () => {
 
   it.each([
     ["a 500", () => apiErrorResponse("internal_error")],
+    ["a 502 with no JSON body", () => new HttpResponse("Bad gateway", { status: 502, headers: { "content-type": "text/html" } })],
     ["a network failure", () => HttpResponse.error()],
-  ])("@ac-1.2 %s on registration shows C-SP-FEED-ERR-NET and keeps the input", async (_, reply) => {
+  ])("@ac-4.4 @ac-1.2 %s on registration shows C-SP-FEED-ERR-NET and keeps the input", async (_, reply) => {
     const { user } = openStackPosts({ stack: { verification: verifiedOn20Oct } })
     server.use(http.post(ALERT_FEEDS_PATH, reply))
     const feeds = await loadedFeeds()
     const f = await register(user, feeds, FEED_A, "React posts")
     expect(await within(feeds).findByRole("alert")).toHaveTextContent("Couldn't add the Alert feed. Nothing was saved. Try again.")
     expect(f.url).toHaveValue(FEED_A)
+  })
+
+  it("@ac-4.4 @ac-1.2 SEC-E5F-04 a busy 503 shows C-SP-FEED-ERR-BUSY, focuses it, keeps the input and sends no second registration", async () => {
+    const { user, stack } = openStackPosts({ stack: { verification: verifiedOn20Oct, registrationBusy: 1 } })
+    const feeds = await loadedFeeds()
+    const f = await register(user, feeds, FEED_A, "React posts")
+    const alert = await within(feeds).findByRole("alert")
+    expect(alert).toHaveTextContent("Eve was busy for a moment. Nothing was saved. Try again in a few seconds.")
+    expect(alert).not.toHaveTextContent("The service is unavailable")
+    await waitFor(() => expect(alert).toHaveFocus())
+    expect(f.url).toHaveValue(FEED_A)
+    expect(f.label).toHaveValue("React posts")
+    expect(within(feeds).queryByRole("listitem", { name: /^React posts/ })).not.toBeInTheDocument()
+    expect(stack.state.feeds).toEqual([])
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(stack.requestsTo("POST", ALERT_FEEDS_PATH)).toHaveLength(1)
+  })
+
+  it("@ac-4.4 SEC-E5F-04 retrying a busy registration once the lock is free registers the feed once", async () => {
+    const { user, stack } = openStackPosts({ stack: { verification: verifiedOn20Oct, registrationBusy: 1 } })
+    const feeds = await loadedFeeds()
+    const f = await register(user, feeds, FEED_A, "React posts")
+    await within(feeds).findByText("Eve was busy for a moment. Nothing was saved. Try again in a few seconds.")
+    await user.click(f.add())
+    expect(await findToast("Alert feed added.")).toBeInTheDocument()
+    expect(stack.state.feeds.filter((feed) => feed.url === FEED_A)).toHaveLength(1)
+    expect(stack.requestsTo("POST", ALERT_FEEDS_PATH)).toHaveLength(2)
+    expect(within(feeds).queryByText("Eve was busy for a moment. Nothing was saved. Try again in a few seconds.")).not.toBeInTheDocument()
   })
 
   it("@ac-4.4 double-submitting sends one registration (button busy while checking)", async () => {
@@ -655,6 +833,7 @@ describe("Alert feeds (alert-feeds.feature)", () => {
   it.each([
     ["a 4xx with a message", () => HttpResponse.json({ error: { code: "bad_request", message: "Stub removal refusal." } }, { status: 400 }), "Stub removal refusal."],
     ["a 500", () => HttpResponse.json({ error: { code: "internal_error", message: "Internal error" } }, { status: 500 }), "Couldn't remove the Alert feed. Eve still reads it. Try again."],
+    ["a 503 service_unavailable (no busy slot on removal)", () => apiErrorResponse("service_unavailable"), "Couldn't remove the Alert feed. Eve still reads it. Try again."],
     ["a network failure", () => HttpResponse.error(), "Couldn't remove the Alert feed. Eve still reads it. Try again."],
   ])("@ac-1.2 a failed removal (%s) shows the alert in the dialog and keeps the feed listed", async (_, reply, shown) => {
     const { user } = openStackPosts({ stack: { verification: verifiedOn20Oct, feeds: [storedFeed()] } })

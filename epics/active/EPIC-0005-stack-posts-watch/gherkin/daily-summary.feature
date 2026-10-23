@@ -15,6 +15,11 @@
 #   {uncertain} uncertain, {count}." where {count} is C-SP-EMAIL-SUMMARY-COUNT "{n} new Stack posts" ("1 new
 #   Stack post" for one). Without a verification ", {count}" is left out. It follows "Open your dashboard: {url}"
 #   after a blank line, so it is the last line, and is byte for byte the HTML preheader (D-E5-14, AC 8.5).
+# r4: architecture.r1.md "Revision r4". Item 4 (CR-E5F-05): the text part puts the dashboard link block after the
+#   footer by finding that block itself, wherever it sits among the blocks, never by assuming it is last.
+#   Item 3 (SEC-E5F-04): the summary read waits at most 5 seconds for the window lock; a timed-out wait is an
+#   ordinary failed send (last error "unknown"), retried on the existing schedule (1, 5, 15, 60 minutes, at most
+#   5 attempts), and moves no window boundary.
 
 Feature: Stack posts section in the daily summary email
   As the Candidate
@@ -342,17 +347,86 @@ Feature: Stack posts section in the daily summary email
 
   # ── Concurrent / race ───────────────────────────────────────
 
-  @concurrent @ac-8.2 @manual
+  # r4: @manual removed. Automated in apps/api/test/stack-posts-races.int-spec.ts,
+  #   describe "daily-summary.feature @concurrent @ac-8.2 (a post stored while the summary renders)":
+  #   - "first seen after this summary's claim, committed while it renders: in the next summary only"
+  #   - "committed before this summary's claim: in this summary only"
+  #   - "first seen before this summary's claim but committed after it rendered: listed in exactly one summary"
+  @concurrent @ac-8.2
   Scenario: A post stored while the summary is rendering appears in exactly one summary
     Given the Alert feed verification is recorded
     When a scheduled read stores a Stack post while the daily summary is rendering
     Then that post is listed as new in either this summary or the next one, never in both and never in neither
 
+  # r4: new. The lock-guard case. Automated in apps/api/test/stack-posts-races.int-spec.ts,
+  #   describe "daily-summary.feature @concurrent @ac-8.2 (a post stored while the summary renders)":
+  #   - "first seen before this summary's claim, re-stamped but not committed when it claims and reads: listed in exactly one summary"
+  @concurrent @ac-8.2
+  Scenario: A post re-stamped but not yet committed while the summary reads is listed in exactly one summary
+    Given the Alert feed verification is recorded
+    And a scheduled read has re-stamped the first-seen time of a Stack post "Racing post" to "2026-10-21T19:59:59.900Z" and has not committed
+    When the daily summary claims at "2026-10-21T20:00:00.000Z" and reads its new posts
+    Then "Racing post" keeps the first-seen time "2026-10-21T19:59:59.900Z"
+    And "Racing post" is listed as new in exactly one of this summary and the next one
+
+  # ── r4: lock timeouts and the plain-text tail ───────────────
+
+  # r4: SEC-E5F-04. A summary that cannot get the window lock in time is a failed send, retried later.
+  @sad @ac-8.2
+  Scenario: A summary read that times out on the window lock is a failed send that is retried
+    Given the Alert feed verification is recorded
+    And another database session holds the daily summary's window lock for longer than 5 seconds
+    When the daily summary is sent at "2026-10-21T20:00:00Z"
+    Then the send is recorded as attempt 1 with last error "unknown" within 5 to 10 seconds
+    And its next attempt is due at "2026-10-21T20:01:00Z"
+    And no summary email is sent for that attempt
+    And the boundary for new posts is unchanged
+
+  # r4: SEC-E5F-04. The retried send lists the post once; a later summary does not repeat it.
+  @sad @ac-8.2
+  Scenario: A post first seen before a lock-timed-out summary lands in exactly one sent summary
+    Given the Alert feed verification is recorded
+    And a Stack post "Waiting post" was first seen at "2026-10-21T19:00:00Z"
+    And the summary send at "2026-10-21T20:00:00Z" timed out on the window lock on attempt 1
+    And the window lock is free afterwards
+    When the retry at "2026-10-21T20:01:00Z" sends the summary and the next daily summary is sent at "2026-10-22T20:00:00Z"
+    Then "Waiting post" is listed as new in the retried summary
+    And "Waiting post" is not listed as new in the summary of "2026-10-22T20:00:00Z"
+
+  # r4: CR-E5F-05. The dashboard link is found by identity, not position.
+  @happy @ac-8.5
+  Scenario Outline: The plain-text email ends with the dashboard link and the summary line wherever the link block sits
+    Given the Alert feed verification is recorded
+    And today's summary counts are 3 skipped, 0 failed and 1 uncertain
+    And 2 Stack posts were first seen since the previous summary
+    And the summary's blocks are built with the dashboard link block <position>
+    When the daily summary is rendered
+    Then the text/plain part shows the footer, then "Open your dashboard: " with the dashboard URL, then an empty line, then "3 skipped, 0 failed, 1 uncertain, 2 new Stack posts." as its last line
+    And "Open your dashboard: " appears exactly once in the text/plain part
+    And every other block appears before the footer in its original order
+
+    Examples:
+      | position                                  |
+      | last, as Eve builds it today              |
+      | first                                     |
+      | between the Stack posts section and Spend |
+      | before another link block that comes last |
+
+  # r4: CR-E5F-05. A missing dashboard link block is a programming error, recorded as a failed send.
+  @sad @ac-8.5
+  Scenario: A summary whose dashboard link block is missing is not sent and is recorded as a failed send
+    Given the Alert feed verification is recorded
+    And the summary's text tail names a dashboard link block that is not among its blocks
+    When the daily summary is sent at "2026-10-21T20:00:00Z"
+    Then no summary email is sent for that attempt
+    And the send is recorded as attempt 1 with last error "unknown"
+
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   32  (31 automated, 1 @manual) — 5 are Scenario Outlines
+# Total scenarios:   37  (37 automated, 0 @manual) — 6 are Scenario Outlines (r4: +5; race automated)
 # Path coverage:     happy, sad, boundary, empty-state, concurrent
 # Gaps:              None from the PRD. r1 applied D-E5-3 (boundary, see daily-summary-new-posts.feature)
 #                    and D-E5-4 (no snippets). r3 adds the final plain-text summary line (D-E5-14) and the
-#                    final untitled-post link text (D-E5-10).
+#                    final untitled-post link text (D-E5-10). r4 adds the lock-guard race, summary lock timeouts
+#                    (SEC-E5F-04) and the dashboard link found by identity (CR-E5F-05).
 # ─────────────────────────────────────────────────────────────────────
