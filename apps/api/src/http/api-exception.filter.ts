@@ -32,7 +32,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
     if (code === "unauthenticated" || code === "session_expired") {
       reply.clearCookie(SESSION_COOKIE, clearCookieOptions)
     }
-    if (exception instanceof ApiException && code === "too_many_requests" && exception.retryAfterSeconds !== undefined) {
+    if (exception instanceof ApiException && (code === "too_many_requests" || code === "service_unavailable") && exception.retryAfterSeconds !== undefined) {
       reply.header("retry-after", String(exception.retryAfterSeconds))
     }
     const reason = exception instanceof ApiException && code === "resume_unreadable" ? exception.reason : undefined
