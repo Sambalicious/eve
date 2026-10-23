@@ -32,6 +32,8 @@ export type FakeFormSpec = Readonly<{
   onClick?: () => Promise<void> | void
   /** Called when the page opens, to hold a session open (concurrency tests). */
   onOpen?: () => Promise<void> | void
+  /** Called after each fill or attach, with the control's ref (SEC-017: a save that lands while the form is filled). */
+  onFill?: (ref: string) => Promise<void> | void
   /** The employer's question schema as the ATS API would return it (scope 05d). Default: STANDARD_SCHEMA. Null: none. */
   schema?: readonly SchemaQuestion[] | null
   /** The page rewrites its controls after the first fill (labels or name/id changed after the read, SEC-514). */
@@ -98,11 +100,13 @@ export class FakeAtsForms implements FormSessionFactory {
         fills += 1
         if (spec.redirectTo) host = spec.redirectTo
         if (spec.tamper && spec.tamper.ref === ref) values[ref] = spec.tamper.value
+        await spec.onFill?.(ref)
       },
       attach: async (ref, path) => {
         values[ref] = path.split("/").pop() ?? ""
         this.attached.push({ ref, path })
         fills += 1
+        await spec.onFill?.(ref)
       },
       readValues: async () => ({ form: read(), values: { ...values } }),
       clickSubmit: async () => {

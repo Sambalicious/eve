@@ -9,8 +9,12 @@
 # Untrusted text handling follows untrusted() in email-content.ts (AC 8.4).
 # r2: Email copy quotes copy-deck.md and cites its C-SP-EMAIL-* key. A stored failure is named by its reason
 #   code (snake_case, see alert-feeds.feature header); the email shows the sentence-case phrase (C-SP-FAIL-*).
-#   Whether a labelled failure line also carries the mask is PENDING (C-SP-EMAIL-FAIL-LINE), so steps assert
-#   the label and the reason phrase only.
+#   r3: C-SP-EMAIL-FAIL-LINE is final (D-E5-11): "{name} ({mask}): {reason}" on every line, labelled or not.
+#   Older steps that assert only the label and phrase stay valid.
+# r3: The text/plain part ends with C-SP-EMAIL-TEXT-SUMMARY "{skipped} skipped, {failed} failed,
+#   {uncertain} uncertain, {count}." where {count} is C-SP-EMAIL-SUMMARY-COUNT "{n} new Stack posts" ("1 new
+#   Stack post" for one). Without a verification ", {count}" is left out. It follows "Open your dashboard: {url}"
+#   after a blank line, so it is the last line, and is byte for byte the HTML preheader (D-E5-14, AC 8.5).
 
 Feature: Stack posts section in the daily summary email
   As the Candidate
@@ -101,6 +105,41 @@ Feature: Stack posts section in the daily summary email
     And 4 Stack posts were first seen since the previous summary
     When the daily summary is rendered
     Then the plain-text summary line at the end includes "4 new Stack posts"
+
+  # r3: D-E5-14, AC 8.5; copy C-SP-EMAIL-TEXT-SUMMARY with C-SP-EMAIL-SUMMARY-COUNT
+  @happy @ac-8.5
+  Scenario Outline: The plain-text email ends with the summary line including the new-posts count
+    Given <verification>
+    And today's summary counts are 3 skipped, 0 failed and 1 uncertain
+    And <new> Stack posts were first seen since the previous summary
+    When the daily summary is rendered
+    Then the last non-empty line of the text/plain part is "<line>"
+    And the line before it is empty
+    And the line before that starts with "Open your dashboard: "
+    And the HTML part's preheader text is "<line>"
+    And the HTML part shows no visible copy of "<line>"
+
+    Examples:
+      | verification                              | new | line                                                     |
+      | the Alert feed verification is recorded   | 14  | 3 skipped, 0 failed, 1 uncertain, 14 new Stack posts.    |
+      | the Alert feed verification is recorded   | 1   | 3 skipped, 0 failed, 1 uncertain, 1 new Stack post.      |
+      | the Alert feed verification is recorded   | 0   | 3 skipped, 0 failed, 1 uncertain, 0 new Stack posts.     |
+      | the Alert feed verification is recorded   | 57  | 3 skipped, 0 failed, 1 uncertain, 57 new Stack posts.    |
+      | no Alert feed verification is recorded    | 4   | 3 skipped, 0 failed, 1 uncertain.                        |
+
+  # r3: D-E5-10, C-SP-UNTITLED-POST and C-SP-UNTITLED-ARTICLE are final
+  @empty-state @ac-8.2 @ac-8.4
+  Scenario Outline: An untitled new post is listed in the email with the untitled link text
+    Given the Alert feed verification is recorded
+    And a Stack post of kind "<kind>" with an empty title and canonical URL "<url>" was first seen since the previous summary
+    When the daily summary is rendered
+    Then the email lists a link to "<url>" with the text "<text>"
+    And the text/plain part shows "<text>" for that post
+
+    Examples:
+      | kind    | url                                                  | text                      |
+      | post    | https://www.linkedin.com/posts/ada-obi_x-1           | Untitled LinkedIn post    |
+      | article | https://www.linkedin.com/pulse/why-we-moved-ada-obi  | Untitled LinkedIn article |
 
   @happy @ac-8.1 @ac-6.5
   Scenario: Rendering the section makes no AI call and adds no spend
@@ -311,8 +350,9 @@ Feature: Stack posts section in the daily summary email
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   30  (29 automated, 1 @manual) — 3 are Scenario Outlines
+# Total scenarios:   32  (31 automated, 1 @manual) — 5 are Scenario Outlines
 # Path coverage:     happy, sad, boundary, empty-state, concurrent
 # Gaps:              None from the PRD. r1 applied D-E5-3 (boundary, see daily-summary-new-posts.feature)
-#                    and D-E5-4 (no snippets).
+#                    and D-E5-4 (no snippets). r3 adds the final plain-text summary line (D-E5-14) and the
+#                    final untitled-post link text (D-E5-10).
 # ─────────────────────────────────────────────────────────────────────

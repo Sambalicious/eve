@@ -625,4 +625,85 @@ describe("slice 8d: newly passing titles through discovery (8d.4 to 8d.6)", () =
     expect(await postingByTitle("Développeur d'affaires")).toEqual([expect.objectContaining({ status: "skipped", skip_reason: "not_software_role", role_family: null })])
     expect(anthropic.requests).toHaveLength(0)
   })
+
+  /**
+   * Slice 8e (8e.8, 8e.9; pre-filter-titles.feature PRE-17 to PRE-21 with the
+   * 8e.6 titles): the inclusive Ingénieur and separator changes apply only to
+   * postings stored after them, and the pre-filter itself makes no AI call.
+   */
+  describe("slice 8e: new postings only, no AI call in the pre-filter (8e.8, 8e.9)", () => {
+    const newlyPassing = ["Ingénieur(e) logiciel", "Ingénieur\u00b7e logiciel", "Ingénieur-e développement"]
+    const newlySkipped = ["Développeur+commercial", "Développeur d\u02b9affaires", "Desenvolvedor|de vendas"]
+
+    it("8e.8, 8e.9: newly found inclusive Ingénieur titles go on to evaluation; separator variants are skipped with no AI call", async () => {
+      await approveAnthropicAndProfile()
+      await approveList()
+      google.server.use(canonicalBoard([...newlyPassing, ...newlySkipped]), ...otherBoardsEmpty)
+      const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())
+      expect(summary).toMatchObject({ started: true, stored: 6 })
+      expect(summary.postingIdsToEvaluate).toHaveLength(3)
+      expect(anthropic.requests).toHaveLength(0)
+      for (const title of newlyPassing) {
+        const rows = await postingByTitle(title)
+        expect(rows).toEqual([expect.objectContaining({ status: "checking", skip_reason: null })])
+        expect(summary.postingIdsToEvaluate).toContain(rows[0]!.id)
+      }
+      for (const title of newlySkipped) {
+        const rows = await postingByTitle(title)
+        expect(rows).toEqual([expect.objectContaining({ status: "skipped", skip_reason: "not_software_role", role_family: null })])
+        expect(await evaluationCallsFor(rows[0]!.id)).toBe(0)
+      }
+    })
+
+    it("8e.9: a newly passing Ingénieur(e) logiciel costs exactly one evaluation", async () => {
+      await approveAnthropicAndProfile()
+      await approveList()
+      google.server.use(canonicalBoard(["Ingénieur(e) logiciel"]), ...otherBoardsEmpty)
+      const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())
+      expect(summary.postingIdsToEvaluate).toHaveLength(1)
+      anthropic.replyWithObject(STRONG_EXTRACTION)
+      expect(await asOwner(() => app.get(PostingEvaluator).evaluate(summary.postingIdsToEvaluate[0]!))).toBe("evaluated")
+      const [row] = await postingByTitle("Ingénieur(e) logiciel")
+      expect(row).toMatchObject({ status: "ranked", skip_reason: null })
+      expect(anthropic.requests).toHaveLength(1)
+      expect(await evaluationCallsFor(row!.id)).toBe(1)
+    })
+
+    it("8e.8: a stored skipped Ingénieur(e) logiciel and a stored checking Développeur+commercial keep their status when found again", async () => {
+      await approveAnthropicAndProfile()
+      await approveList()
+      const stored = [
+        { title: "Ingénieur(e) logiciel", status: "skipped", skip_reason: "not_software_role" },
+        { title: "Développeur+commercial", status: "checking", skip_reason: null },
+      ] as const
+      for (const [index, row] of stored.entries()) {
+        const url = `https://boards.greenhouse.io/canonical/jobs/${9000 + index}`
+        await insertPostingFor(database.db, database.operatorId, { id: crypto.randomUUID(), application_url: url, requisition_id: `R-${index + 1}`, apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: row.title, title_folded: null, company: "Hooli", posting_text: POSTING_TEXT, status: row.status, skip_reason: row.skip_reason, skip_detail: null, evaluation_failure: null, role_family: null, discovered_at: new Date("2026-10-01T08:00:00Z"), evaluated_at: null })
+      }
+      google.server.use(canonicalBoard(stored.map((row) => row.title)), ...otherBoardsEmpty)
+      const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())
+      expect(summary).toMatchObject({ stored: 0, alreadyStored: 2, postingIdsToEvaluate: [] })
+      for (const row of stored) {
+        expect(await postingByTitle(row.title)).toEqual([expect.objectContaining({ status: row.status, skip_reason: row.skip_reason })])
+      }
+      expect(anthropic.requests).toHaveLength(0)
+    })
+
+    it("8e.8: a pasted Ingénieur·e logiciel link is evaluated and a pasted Développeur dʹaffaires link is skipped with no AI call", async () => {
+      await approveAnthropicAndProfile()
+      google.server.use(leverPosting(POSTING_TEXT, "Développeur d\u02b9affaires"))
+      const skippedPaste = pasteJobLinkResponseSchema.parse((await paste(LEVER_URL)).body)
+      expect(skippedPaste.posting).toMatchObject({ status: "skipped", skipReason: "not_software_role", roleFamily: null })
+      expect(anthropic.requests).toHaveLength(0)
+      await database.db.deleteFrom("candidate_posting").execute()
+      await database.db.deleteFrom("job_posting").execute()
+      google.server.use(leverPosting(POSTING_TEXT, "Ingénieur\u00b7e logiciel"))
+      anthropic.replyWithObject(STRONG_EXTRACTION)
+      const pasted = pasteJobLinkResponseSchema.parse((await paste(LEVER_URL)).body)
+      const detail = jobPostingDetailSchema.parse((await candidate.get(`/v1/job-postings/${pasted.posting.id}`).expect(200)).body)
+      expect(detail.skipReason).not.toBe("not_software_role")
+      expect(detail.status).toBe("ranked")
+      expect(anthropic.requests).toHaveLength(1)
+    })
+  })
 })

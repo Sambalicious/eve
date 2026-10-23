@@ -3,6 +3,7 @@ import { type AlertFeedFailureReason, type StackSearchGroup, buildStackSearchGro
 import { sql } from "kysely"
 
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
+import { SUMMARY_WINDOW_LOCK_KEY } from "./stack-posts.repository.js"
 
 /** The most new posts the email lists; the rest are a count (AC 8.2). */
 export const SUMMARY_POST_LIMIT = 10
@@ -26,6 +27,12 @@ export type StackPostsSummary = Readonly<{
  *
  * EPIC-0002 A1: the scope's Candidate (the sender runs in it) only, in one
  * `CandidateTx`; every statement names `candidate_id`.
+ *
+ * The posts are read holding the window lock exclusively (F-QA-E5F-01,
+ * architecture.r1.md "Revision r2"): no write can commit posts while this
+ * read runs, and a write that stamped its posts before the read is waited
+ * for, so a post is in exactly one window. The lock is transaction-scoped and
+ * the whole read is one `CandidateTx`, so it is held until that commits.
  */
 @Injectable()
 export class StackPostsSummaryReader {
@@ -55,6 +62,7 @@ export class StackPostsSummaryReader {
       .executeTakeFirst()
     const lower = previous?.claimed_at ?? new Date(claimedAt.getTime() - DAY_MS)
 
+    await sql`select pg_advisory_xact_lock(${SUMMARY_WINDOW_LOCK_KEY})`.execute(db)
     const window = db.selectFrom("stack_post").where("candidate_id", "=", candidateId).where("first_seen_at", ">", lower).where("first_seen_at", "<=", claimedAt)
     const { count } = await window.select((eb) => eb.fn.countAll<string>().as("count")).executeTakeFirstOrThrow()
     const rows = await window

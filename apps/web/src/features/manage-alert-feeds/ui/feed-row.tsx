@@ -3,8 +3,23 @@ import { CircleX, Clock, Trash2 } from "lucide-react"
 
 import { stackPostsCopy as c, type AlertFeed } from "@/entities/stack-post"
 import { Badge } from "@/shared/ui/badge"
+import { cn } from "@/shared/lib/utils"
 import { Button } from "@/shared/ui/button"
 import { feedName } from "../model/feed-name"
+import type { RowPhase } from "../model/use-feed-row-presence"
+
+/**
+ * design-spec r1 Motion (N-1): opacity only, DESIGN.md ease-out. A new row
+ * fades in over 150ms; a removed row fades out over 120ms and holds at 0
+ * until it unmounts. Siblings reflow without animation. Off under reduced
+ * motion (the presence hook never sets a phase then; the CSS guard is backup).
+ */
+const MOTION: Record<RowPhase, string> = {
+  present: "",
+  entering: "animate-in fade-in duration-150 ease-[cubic-bezier(0.25,1,0.5,1)] motion-reduce:animate-none",
+  leaving:
+    "pointer-events-none animate-out fade-out duration-[120ms] ease-[cubic-bezier(0.25,1,0.5,1)] fill-mode-forwards motion-reduce:animate-none",
+}
 
 /** The mask in mono: visible "…654321", read as "feed ending 6 5 4 3 2 1". */
 export function MaskedUrl({ maskedUrl }: { maskedUrl: string }) {
@@ -19,14 +34,33 @@ export function MaskedUrl({ maskedUrl }: { maskedUrl: string }) {
 /**
  * One Alert feed (design-spec B2, F5): name and mask, then a quiet last-read
  * line or the Failing badge with its reason. No edit, reveal or copy-URL
- * control (D-E5-5). Remove is a visible ghost button.
+ * control (D-E5-5). Remove is a visible ghost button. A leaving row is inert
+ * and hidden from assistive technology while it fades, so focus and the
+ * reading order never reach it.
  */
-export function FeedRow({ feed, onRemove, removeRef }: { feed: AlertFeed; onRemove: () => void; removeRef?: Ref<HTMLButtonElement> }) {
+export function FeedRow({
+  feed,
+  onRemove,
+  removeRef,
+  phase = "present",
+}: {
+  feed: AlertFeed
+  onRemove: () => void
+  removeRef?: Ref<HTMLButtonElement>
+  phase?: RowPhase
+}) {
   const name = feedName(feed)
+  const leaving = phase === "leaving"
   return (
     <li
       aria-label={c.feedRowName(name, feed.maskedUrl)}
-      className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1 py-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto]"
+      data-motion={phase}
+      inert={leaving || undefined}
+      aria-hidden={leaving || undefined}
+      className={cn(
+        "grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1 py-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto]",
+        MOTION[phase]
+      )}
     >
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
         <span className="text-sm font-medium [overflow-wrap:anywhere]">{name}</span>

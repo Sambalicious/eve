@@ -59,9 +59,14 @@ export class StackPostsService {
     return { verification: toVerification(verification), feeds: feeds.map(toAlertFeed), limit: ALERT_FEED_LIMIT }
   }
 
-  /** AC 3.1-3.4: upsert; a date after today in WAT is refused. */
+  /** Today in WAT, the latest date a verification may carry (AC 3.2). */
+  today(): string {
+    return watDay(this.clock.now())
+  }
+
+  /** AC 3.1-3.4: upsert; a date after today in WAT is refused (also checked with the other field rules, CR-E5-01). */
   async saveVerification(request: AlertFeedVerificationRequest): Promise<AlertFeedsResponse> {
-    if (request.verifiedOn > watDay(this.clock.now())) throw fieldError("verifiedOn", "future_date")
+    if (request.verifiedOn > this.today()) throw fieldError("verifiedOn", "future_date")
     await this.repository.saveVerification(request.verifiedOn, request.verificationBasis, this.clock.now())
     return this.feeds()
   }

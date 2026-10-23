@@ -1,7 +1,7 @@
-import { STACK_POST_SNIPPET_MAX, STACK_POST_TITLE_MAX, normaliseTechnologyName } from "@eve/contracts"
+import { STACK_POST_SNIPPET_MAX, STACK_POST_TITLE_MAX } from "@eve/contracts"
 
 import { decodeEntities } from "../discovery/sources/discovered-posting.js"
-import { nameAppearsInQuote } from "../discovery/technology-extraction.js"
+import { type TechnologyIndex, buildTechnologyIndex, namesAppearingInText } from "../discovery/technology-extraction.js"
 import type { RawEntry } from "./alert-feed-parser.js"
 import { type StackPostTarget, stackPostTarget } from "./stack-post-target.js"
 
@@ -142,26 +142,22 @@ export function feedDate(value: string | null, now: Date): Date | null {
 /**
  * AC 5.6: Job criteria entries, Frameworks then Technologies, found as whole
  * tokens through the EPIC-0004 alias table, in the entered form, each once.
+ * `toStackPosts` builds the index once for all entries (CR-E5-02).
  */
-export function matchTechnologies(criteria: MatchCriteria, title: string, snippet: string): string[] {
-  const text = `${title} \n ${snippet}`
-  const seen = new Set<string>()
-  const matched: string[] = []
-  for (const entry of [...criteria.frameworks, ...criteria.technologies]) {
-    const key = normaliseTechnologyName(entry)
-    if (key === "" || seen.has(key)) continue
-    if (nameAppearsInQuote(entry, text)) {
-      seen.add(key)
-      matched.push(entry)
-    }
-  }
-  return matched
+export function matchTechnologies(criteria: MatchCriteria | TechnologyIndex, title: string, snippet: string): string[] {
+  const index = "entries" in criteria ? criteria : criteriaIndex(criteria)
+  return namesAppearingInText(index, title, snippet)
+}
+
+function criteriaIndex(criteria: MatchCriteria): TechnologyIndex {
+  return buildTechnologyIndex([...criteria.frameworks, ...criteria.technologies])
 }
 
 /** Keeps LinkedIn posts and articles only; the first entry wins for a repeated canonical URL (AC 5.3). */
 export function toStackPosts(entries: readonly RawEntry[], criteria: MatchCriteria, now: Date): CandidateStackPost[] {
   const posts: CandidateStackPost[] = []
   const seen = new Set<string>()
+  const index = criteriaIndex(criteria)
   for (const entry of entries) {
     const target = stackPostTarget(entry.link)
     if (!target || seen.has(target.canonicalUrl)) continue
@@ -173,7 +169,7 @@ export function toStackPosts(entries: readonly RawEntry[], criteria: MatchCriter
       title,
       snippet,
       publishedAt: feedDate(entry.published, now) ?? feedDate(entry.updated, now),
-      matchedTechnologies: matchTechnologies(criteria, title, snippet),
+      matchedTechnologies: matchTechnologies(index, title, snippet),
     })
   }
   return posts

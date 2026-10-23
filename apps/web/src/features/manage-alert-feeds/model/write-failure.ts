@@ -45,22 +45,27 @@ const URL_MESSAGES: Partial<Record<StackPostsFieldError["problem"], string>> = {
 export type FeedFieldMessages = { url?: string; label?: string }
 export type VerificationFieldMessages = { date?: string; basis?: string }
 
-/** Registration field errors to copy deck lines (api-contract v1.14.0, Mapping to copy). The first per field wins. */
+/** Registration field errors to copy deck lines (api-contract v1.15.1, Mapping to copy). The first per field wins. */
 export function feedFieldMessages(fieldErrors: readonly StackPostsFieldError[]): FeedFieldMessages {
   const messages: FeedFieldMessages = {}
   for (const { field, problem } of fieldErrors) {
     if (field === "url") messages.url ??= URL_MESSAGES[problem] ?? c.feedUrlErrFormat
-    if (field === "label") messages.label ??= c.feedLabelErrLong
+    if (field === "label") messages.label ??= problem === "invalid_characters" ? c.feedLabelErrChars : c.feedLabelErrLong
   }
   return messages
 }
 
-/** Verification field errors to copy deck lines. */
+const BASIS_MESSAGES: Partial<Record<StackPostsFieldError["problem"], string>> = {
+  too_long: c.verifyBasisLong,
+  invalid_characters: c.verifyBasisErrChars,
+}
+
+/** Verification field errors to copy deck lines. A 400 lists every bad field (v1.15.1), so both fields can be set. */
 export function verificationFieldMessages(fieldErrors: readonly StackPostsFieldError[]): VerificationFieldMessages {
   const messages: VerificationFieldMessages = {}
   for (const { field, problem } of fieldErrors) {
     if (field === "verifiedOn") messages.date ??= problem === "future_date" ? c.verifyDateFuture : c.verifyDateErr
-    if (field === "verificationBasis") messages.basis ??= problem === "too_long" ? c.verifyBasisLong : c.verifyBasisErr
+    if (field === "verificationBasis") messages.basis ??= BASIS_MESSAGES[problem] ?? c.verifyBasisErr
   }
   return messages
 }
