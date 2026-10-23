@@ -38,8 +38,11 @@ const STATIC_MIGRATIONS: Record<string, Migration> = {
 /**
  * Every migration, in order. Listing them statically keeps the compiled
  * output free of filesystem lookups. Never rename or reorder an entry.
- * 0012 is EPIC-0004 (job criteria); 0013 is EPIC-0005 (stack posts); 0014 is
- * reserved for EPIC-0003 (access request); EPIC-0002 A1 is 0015 to 0018.
+ * 0012 is EPIC-0004 (job criteria); 0013 is EPIC-0005 (stack posts);
+ * EPIC-0002 A1 is 0015 to 0018. D19 (r5-addendum): no number is reserved. The
+ * branch that merges later renumbers in its merge change (if A1 merges before
+ * EPIC-0003, these become 0014 to 0017), and a migration that has run on
+ * production is never renamed.
  */
 export function migrationsFor(context: MultiCandidateContext): Record<string, Migration> {
   return { ...STATIC_MIGRATIONS, "0015-multi-candidate": multiCandidateMigration(context), "0016-row-level-security": rowLevelSecurity, "0017-owner-preferences": ownerPreferences, "0018-candidate-posting": candidatePosting }

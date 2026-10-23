@@ -5,7 +5,7 @@ import { CANDIDATE_TABLES } from "./0015-multi-candidate.js"
 
 /**
  * EPIC-0002 A1 unit 3 (architecture r2, Tenancy and isolation enforcement 1-2).
- * Numbered 0016 (after 0015-multi-candidate; 0014 is reserved for EPIC-0003).
+ * Runs after the multi-candidate migration (numbering per D19: nothing reserved).
  * `job_criteria` (EPIC-0004) is in CANDIDATE_TABLES, so it gets
  * `job_criteria_candidate` like every other Candidate table, and so are three
  * EPIC-0005 Stack posts tables (`alert_feed`, `stack_post`, `stack_post_run`).

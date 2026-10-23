@@ -2,10 +2,10 @@ import { type Kysely, sql } from "kysely"
 import type { Migration } from "kysely/migration"
 
 /**
- * EPIC-0002 A1 (architecture r2, "Migration of the owner"; numbered 0015:
- * 0012 is EPIC-0004 job criteria, 0013 is EPIC-0005 stack posts and 0014 is
- * reserved for EPIC-0003 access request). One Kysely migration, one
- * transaction: any refusal or failure leaves the database where it was.
+ * EPIC-0002 A1 (architecture r2, "Migration of the owner"). One Kysely
+ * migration, one transaction: any refusal or failure leaves the database where
+ * it was. Numbering follows D19 (r5-addendum): no number is reserved; the
+ * branch that merges later renumbers its migrations in its merge change.
  *
  * 1. `candidate` (identity), one Operator at most.
  * 2. Preflight (R2-6, AC 1), before any write: refuse a `00:00` hours cutoff

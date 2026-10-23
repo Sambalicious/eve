@@ -3,8 +3,8 @@ import type { Migration } from "kysely/migration"
 
 /**
  * EPIC-0002 A1 unit 4 (architecture r2 "Migration of the owner" step 6; PRD r4
- * AC 1 "The owner's Job Preferences are created from current values"). Numbered
- * 0017: 0014 is reserved for EPIC-0003, 0015 and 0016 are tenancy and RLS.
+ * AC 1 "The owner's Job Preferences are created from current values"). Runs
+ * after the tenancy and RLS migrations (numbering per D19: nothing reserved).
  *
  * 1. `job_preferences` (current values, one row per Candidate) and the immutable
  *    `job_preferences_version` history (architecture r1 "Preferences versioning").
