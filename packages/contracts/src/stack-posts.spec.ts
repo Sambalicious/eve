@@ -253,8 +253,31 @@ describe("hasDisallowedControlCharacters (SEC-E5-06)", () => {
     for (const char of LINE_BREAKS) expect(hasDisallowedControlCharacters(`a${char}b`, { allowLineBreaks: true })).toBe(false)
   })
 
-  it.each(["React\u0085posts", "React\u00a0posts", "Réact 🚀 posts", "React posts 😀", "\u200b", ""])("allows %j (outside C0 and DEL)", (text) => {
+  /** v1.15.2 (SEC-E5F-02, architecture r4 item 4): C1 controls, bidi controls, U+200B, U+2060 and U+FEFF. */
+  const C1 = Array.from({ length: 32 }, (_, offset) => 0x80 + offset)
+  const BIDI = [0x061c, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069]
+  const INVISIBLE = [0x200b, 0x2060, 0xfeff]
+  const WIDENED = [...C1, ...BIDI, ...INVISIBLE].map((code) => [code.toString(16).padStart(4, "0"), String.fromCodePoint(code)] as const)
+
+  it.each(WIDENED)("U+%s is refused in a label and in a basis (v1.15.2)", (_hex, char) => {
+    expect(hasDisallowedControlCharacters(`a${char}b`, { allowLineBreaks: false })).toBe(true)
+    expect(hasDisallowedControlCharacters(`a${char}b`, { allowLineBreaks: true })).toBe(true)
+  })
+
+  it.each([
+    ["no-break space", "React\u00a0posts"],
+    ["ZWNJ in Persian", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 posts"],
+    ["ZWJ family emoji", "👨\u200d👩\u200d👧 posts"],
+    ["accents and emoji", "Réact 🚀 posts"],
+    ["emoji", "React posts 😀"],
+    ["U+00A1 just past C1", "React\u00a1posts"],
+    ["U+2065, unassigned between the bidi isolates and the word joiner range", "React\u2065posts"],
+    ["U+200A hair space, just before U+200B", "React\u200aposts"],
+    ["Arabic text without bidi controls", "\u0645\u0631\u062d\u0628\u0627"],
+    ["empty", ""],
+  ])("allows %s in a label and in a basis", (_name, text) => {
     expect(hasDisallowedControlCharacters(text, { allowLineBreaks: false })).toBe(false)
+    expect(hasDisallowedControlCharacters(text, { allowLineBreaks: true })).toBe(false)
   })
 })
 
@@ -271,8 +294,12 @@ describe("label and basis rules in the request schemas (v1.15.1)", () => {
     expect(registerAlertFeedRequestSchema.safeParse({ url: FEED_A, label }).success).toBe(accepted)
   })
 
-  it.each(["lab\u0000el", "React\tposts", "React\nposts", "React\rposts", "React\u001b[2Jposts", "React\u007fposts"])("refuses the label %j", (label) => {
+  it.each(["lab\u0000el", "React\tposts", "React\nposts", "React\rposts", "React\u001b[2Jposts", "React\u007fposts", "React\u0085posts", "React\u202eposts", "React\ufeffposts", "React\u2060posts"])("refuses the label %j", (label) => {
     expect(registerAlertFeedRequestSchema.safeParse({ url: FEED_A, label }).success).toBe(false)
+  })
+
+  it("a U+FEFF at either end is removed by trimming before the character rule (String.prototype.trim)", () => {
+    expect(registerAlertFeedRequestSchema.parse({ url: FEED_A, label: "\ufeffReact posts\ufeff" }).label).toBe("React posts")
   })
 
   it.each([
@@ -286,7 +313,7 @@ describe("label and basis rules in the request schemas (v1.15.1)", () => {
     expect(alertFeedVerificationRequestSchema.safeParse({ verifiedOn: "2026-10-20", verificationBasis }).success).toBe(accepted)
   })
 
-  it.each(["basis\u0000x", "\u0000", "Reviewed\u001b[31m terms", "Reviewed\u007f terms", "Reviewed\u000b terms"])("refuses the basis %j", (verificationBasis) => {
+  it.each(["basis\u0000x", "\u0000", "Reviewed\u001b[31m terms", "Reviewed\u007f terms", "Reviewed\u000b terms", "Reviewed\u0085 terms", "Reviewed\u2067 terms", "Reviewed\u200b terms"])("refuses the basis %j", (verificationBasis) => {
     expect(alertFeedVerificationRequestSchema.safeParse({ verifiedOn: "2026-10-20", verificationBasis }).success).toBe(false)
   })
 

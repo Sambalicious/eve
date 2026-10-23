@@ -44,6 +44,19 @@ describe("checkVerification (AFV)", () => {
       expect(checkVerification({ date: "2026-10-20", basis: b }, NOW).basis).toBe(CHARS)
     }
   )
+  it.each(["\u0085", "\u0080", "\u009f", "\u061c", "\u200e", "\u200f", "\u202a", "\u202e", "\u2066", "\u2069", "\u200b", "\u2060", "\ufeff"])("basis with U+%s inside is refused: C1, bidi or invisible (SEC-E5F-02, v1.15.2)", (ch) => {
+    expect(checkVerification({ date: "2026-10-20", basis: `Reviewed${ch} terms` }, NOW).basis).toBe(CHARS)
+  })
+  it("a U+FEFF at either end is trimmed first; inside it is refused", () => {
+    expect(checkVerification({ date: "2026-10-20", basis: "\ufeffReviewed terms" }, NOW)).toEqual({})
+    expect(checkVerification({ date: "2026-10-20", basis: "Reviewed\ufeff terms" }, NOW).basis).toBe(CHARS)
+  })
+  it.each(["Reviewed\u00a0Google Alerts terms.", "Reviewed terms with \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645", "Reviewed by the team \u{1f468}\u200d\u{1f469}\u200d\u{1f467}"])(
+    "basis %j with ZWNJ, ZWJ or a no-break space is allowed (SEC-E5F-02)",
+    (b) => {
+      expect(checkVerification({ date: "2026-10-20", basis: b }, NOW)).toEqual({})
+    }
+  )
   it("invalid_characters comes before too_long; tab and line breaks are allowed", () => {
     expect(checkVerification({ date: "2026-10-20", basis: `${"a".repeat(501)}\u0000` }, NOW).basis).toBe(CHARS)
     expect(checkVerification({ date: "2026-10-20", basis: "Reviewed\tGoogle\r\nAlerts terms.\n" }, NOW)).toEqual({})
@@ -99,7 +112,20 @@ describe("checkFeedForm (AF, design-spec F4 step 3 order)", () => {
       label: LABEL_CHARS,
     })
   })
-  it.each(["React\u0085posts", "React\u00a0posts", "Réact 🚀 posts"])("label %j is allowed", (label) => {
+  it.each(["\u0085", "\u0080", "\u009f", "\u061c", "\u200e", "\u200f", "\u202a", "\u202e", "\u2066", "\u2069", "\u200b", "\u2060", "\ufeff"])("label with U+%s inside is refused: C1, bidi or invisible (SEC-E5F-02, v1.15.2)", (ch) => {
+    expect(checkFeedForm({ url: FEED_A, label: `React${ch}posts` }, empty).label).toBe(LABEL_CHARS)
+  })
+  it("a label starting with U+202E is refused; one starting with U+FEFF is trimmed first", () => {
+    expect(checkFeedForm({ url: FEED_A, label: "\u202eReact posts" }, empty).label).toBe(LABEL_CHARS)
+    expect(checkFeedForm({ url: FEED_A, label: "\ufeffReact posts" }, empty)).toEqual({})
+  })
+  it.each([
+    "React\u00a0posts",
+    "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 posts",
+    "Family \u{1f468}\u200d\u{1f469}\u200d\u{1f467} posts",
+    "Réact 🚀 posts",
+    "React posts 😀",
+  ])("label %j is allowed: printable characters, ZWNJ, ZWJ and the no-break space", (label) => {
     expect(checkFeedForm({ url: FEED_A, label }, empty)).toEqual({})
   })
   it("label length counts code points (CR-E5-04)", () => {

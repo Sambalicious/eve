@@ -80,6 +80,13 @@ services:
       DOCUMENT_STORAGE_DIR: /data/documents
       # SEC-515 repair wave 3: the form agent is off unless exactly "1".
       SUBMISSION_FORM_AGENT_ENABLED: ${SUBMISSION_FORM_AGENT_ENABLED:-0}
+      # EPIC-0003 public request access. The api never gets NOTIFY_TO or GMAIL_SMTP_*.
+      ACCESS_REQUEST_SECRET: ${ACCESS_REQUEST_SECRET:?set in .env}
+      # Reverse-proxy hops in front of the api (1 behind Caddy). 0: global cap only.
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+      ACCESS_REQUEST_LIMIT_IP_HOUR: ${ACCESS_REQUEST_LIMIT_IP_HOUR:-3}
+      ACCESS_REQUEST_LIMIT_IP_DAY: ${ACCESS_REQUEST_LIMIT_IP_DAY:-10}
+      ACCESS_REQUEST_LIMIT_GLOBAL_DAY: ${ACCESS_REQUEST_LIMIT_GLOBAL_DAY:-50}
     volumes:
       - resume-data:/data/resumes
       # Tailored Documents (F-QA4-01); the image creates the directory node:node 0700.

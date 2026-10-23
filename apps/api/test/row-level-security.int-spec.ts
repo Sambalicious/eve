@@ -37,6 +37,8 @@ const SHARED_TABLES = [
   "alert_feed_verification",
 ]
 const IDENTITY_TABLES = ["candidate", "dashboard_session", "sign_in_attempt", "migration_marker"]
+/** EPIC-0003 (0014): a visitor's access requests and silent drops. Merge interim: no RLS yet; C36 makes them installation-only. */
+const INSTALLATION_TABLES = ["access_request", "access_request_drop"]
 const BOOKKEEPING_TABLES = ["kysely_migration", "kysely_migration_lock"]
 
 /** The only `security definer` functions allowed in the application schema (architecture r2: console, spend, dispatcher, email claim, deletion; none exist in A1). */
@@ -200,7 +202,7 @@ describe("RLS catalog (architecture r2, catalog test)", () => {
 
   it("every application table is classified, so a new table cannot skip the decision", async () => {
     const { rows } = await sql<{ name: string }>`select tablename as name from pg_tables where schemaname = 'public' order by tablename`.execute(database.db)
-    const classified = [...CANDIDATE_TABLES, ...OWNER_PREFERENCE_TABLES, ...CANDIDATE_POSTING_TABLES, ...MIXED_TABLES, ...SHARED_TABLES, ...IDENTITY_TABLES, ...BOOKKEEPING_TABLES].sort()
+    const classified = [...CANDIDATE_TABLES, ...OWNER_PREFERENCE_TABLES, ...CANDIDATE_POSTING_TABLES, ...MIXED_TABLES, ...SHARED_TABLES, ...IDENTITY_TABLES, ...INSTALLATION_TABLES, ...BOOKKEEPING_TABLES].sort()
     expect(rows.map((row) => row.name)).toEqual(classified)
   })
 

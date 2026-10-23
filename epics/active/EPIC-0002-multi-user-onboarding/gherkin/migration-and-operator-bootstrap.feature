@@ -11,7 +11,7 @@
 #   - (r4, prd.r4.md AC 1.1, C27) main has 0010-cost-ceiling (slice 7) and 0011-postings-paging-filter (slice 8);
 #     EPIC-0003 renumbers its access-request migration to 0012. The tenancy migration takes the next free number
 #     when A1 starts: expected 0013-multi-candidate, with the D11 cutover at 0014-spend-per-candidate. Scenarios
-#     use those expected values and "0012-access-request" as the schema before tenancy; if EPIC-0003 has not
+#     use those expected values and "0014-access-request" as the schema before tenancy; if EPIC-0003 has not
 #     merged, read 0011-postings-paging-filter, 0012 and 0013. r3 said 0011 and 0012; r2 said 0009 and 0010.
 #   - slice 5 tables: existing_application, activation_state (singleton), submission_day (one row per
 #     WAT day, key wat_day), submission_event, application_form_read, and the application submission
@@ -48,7 +48,7 @@ Feature: Migration of the existing Candidate and Operator bootstrap
   So that inviting others does not change how Eve works for me
 
   Background:
-    Given a single-Candidate installation at schema "0012-access-request" where "CANDIDATE_GOOGLE_SUB" is "google-sub-ada-0001"
+    Given a single-Candidate installation at schema "0014-access-request" where "CANDIDATE_GOOGLE_SUB" is "google-sub-ada-0001"
     And the installation holds Ada's resume upload, Career Profile versions 1 and 2, 14 Approved Answers, salary answers, preferred pay, contact details, settings, AI provider approval, 212 Job Postings with Eligibility results and Match evidence, 9 Applications with Tailored Documents, AI call records and 1 active session
     And "evaluation_setting" holds time zone "Africa/Lagos" and latest work hour "23:00"
     And "candidate_setting" holds work authorization "none outside Nigeria"
@@ -71,14 +71,14 @@ Feature: Migration of the existing Candidate and Operator bootstrap
 
     Examples:
       | last on main                | tenancy               |
-      | 0012-access-request         | 0013-multi-candidate  |
+      | 0014-access-request         | 0013-multi-candidate  |
       | 0011-postings-paging-filter | 0012-multi-candidate  |
 
   @happy @ac-1.1 @r4
   Scenario: With EPIC-0003 merged first the expected numbers are 0012, 0013 and 0014
-    Given EPIC-0003 merged after slice 8 with its access-request migration renumbered to "0012-access-request"
+    Given EPIC-0003 merged after slice 8 with its access-request migration renumbered to "0014-access-request"
     When slices A1 and D have both been applied
-    Then the applied migrations end "0010-cost-ceiling", "0011-postings-paging-filter", "0012-access-request", "0013-multi-candidate", "0014-spend-per-candidate"
+    Then the applied migrations end "0010-cost-ceiling", "0011-postings-paging-filter", "0014-access-request", "0013-multi-candidate", "0014-spend-per-candidate"
 
   @sad @ac-1.1 @r4
   Scenario: Two migrations with the same number are refused
@@ -733,7 +733,7 @@ Feature: Migration of the existing Candidate and Operator bootstrap
 
   @happy @ac-1.21 @r2 @r3
   Scenario Outline: The seeded pre-tenancy migration test keeps every value and every count
-    Given a database at schema "0012-access-request" seeded with rows in every slice 5, slice 6 and slice 7 table
+    Given a database at schema "0014-access-request" seeded with rows in every slice 5, slice 6 and slice 7 table
     And the seed holds an Application in each submission state, outbox rows in every status, a daily summary row, a pending and a sent cost pause row, spend entries in every category and status including form-agent rows and a reserved row, Outcomes of every type and a minimal record
     And the seed's Activation Gate is "<gate>", its cost pause is "<cost pause>" and its global pause is "<global pause>"
     And the seed holds a raised current month and an unraised earlier month
@@ -750,7 +750,7 @@ Feature: Migration of the existing Candidate and Operator bootstrap
 
   @happy @ac-1.21 @r3
   Scenario: The seeded migration test leaves shared spend rows without a Candidate and keeps each month's total
-    Given a database at schema "0012-access-request" seeded with hosting, discovery and email spend entries in August, September and October 2026
+    Given a database at schema "0014-access-request" seeded with hosting, discovery and email spend entries in August, September and October 2026
     And each month's spend total is recorded to the micro-USD
     When the multi-Candidate migration runs
     Then every hosting, discovery and email spend entry carries no Candidate ID
@@ -760,7 +760,7 @@ Feature: Migration of the existing Candidate and Operator bootstrap
 
   @happy @ac-1.13 @ac-1.21 @r4
   Scenario: The seeded migration test holds postings in every role family and status
-    Given a database at schema "0012-access-request" seeded with postings in each of the nine role families and in every status, each with its folded title set
+    Given a database at schema "0014-access-request" seeded with postings in each of the nine role families and in every status, each with its folded title set
     And the seed holds one untitled posting, one posting relabelled from "other" by migration "0011-postings-paging-filter" and one pre-filter skip
     And every posting's title, folded title and role family are recorded
     When the multi-Candidate migration runs
@@ -855,7 +855,7 @@ Feature: Migration of the existing Candidate and Operator bootstrap
     And the migration is forced to fail while assigning notification outbox rows
     When the multi-Candidate migration runs
     Then every slice 5 and slice 6 row equals its recorded value
-    And the schema is still at "0012-access-request"
+    And the schema is still at "0014-access-request"
 
   @sad @ac-1.20 @r3
   Scenario: A migration failing on the spend entries leaves slice 7 rows untouched
@@ -864,7 +864,7 @@ Feature: Migration of the existing Candidate and Operator bootstrap
     When the multi-Candidate migration runs
     Then every slice 7 row equals its recorded value
     And no spend entry carries a Candidate ID
-    And the schema is still at "0012-access-request"
+    And the schema is still at "0014-access-request"
 
   @sad @ac-1.20
   Scenario Outline: After a failed migration the services refuse to start
@@ -937,7 +937,7 @@ Feature: Migration of the existing Candidate and Operator bootstrap
     Then the migration stops before any change
     And its error names the setting "hours_cutoff"
     And the database row count per table equals the recorded counts
-    And the schema is still at "0012-access-request"
+    And the schema is still at "0014-access-request"
 
   @validation @ac-1.8 @r2
   Scenario Outline: The migration refuses a work authorization text the classifier does not read as Nigeria only

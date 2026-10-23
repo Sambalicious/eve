@@ -31,3 +31,8 @@ export async function applyTransactionTimeouts(trx: Transaction<Database>, timeo
   await sql`set local statement_timeout = ${sql.lit(timeouts.statementTimeoutMs)}`.execute(trx)
   await sql`set local lock_timeout = ${sql.lit(timeouts.lockTimeoutMs)}`.execute(trx)
 }
+
+/** Postgres `lock_not_available` (55P03): a `lock_timeout` expired. */
+export function isLockTimeout(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && (error as { code: unknown }).code === "55P03"
+}

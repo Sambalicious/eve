@@ -20,7 +20,7 @@ import { Browser } from "./support/browser.js"
 import { FakeGoogle } from "./support/fake-google.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
-import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
+import { TEST_ACCESS_REQUEST_SECRET, TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 import { insertPostingFor } from "./support/candidate-posting.js"
 
@@ -80,7 +80,7 @@ describe("each process's pool has its own statement timeout (PF-75, 8d.9, 8d.11)
   it("the api config sets 5,000 ms and the worker 60,000 ms", () => {
     expect(API_STATEMENT_TIMEOUT_MS).toBe(5_000)
     expect(WORKER_STATEMENT_TIMEOUT_MS).toBe(60_000)
-    const env = { DATABASE_URL: database.url, PUBLIC_ORIGIN: "https://x.test", GOOGLE_CLIENT_ID: "c", GOOGLE_CLIENT_SECRET: "s" }
+    const env = { DATABASE_URL: database.url, PUBLIC_ORIGIN: "https://x.test", GOOGLE_CLIENT_ID: "c", GOOGLE_CLIENT_SECRET: "s", ACCESS_REQUEST_SECRET: TEST_ACCESS_REQUEST_SECRET }
     expect(parseConfig(env).statementTimeoutMs).toBe(5_000)
     expect(workerAppConfig(parseWorkerConfig({ DATABASE_URL: database.url })).statementTimeoutMs).toBe(60_000)
   })

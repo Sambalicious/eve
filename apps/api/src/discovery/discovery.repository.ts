@@ -7,7 +7,7 @@ import type { PostingsTabValue } from "@eve/contracts"
 
 import type { JobPostingStatus, RemoteBoardKey, StoredMatchItem, StoredRule, StoredTechnology } from "../db/schema.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
-import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
+import { applyTransactionTimeouts, isLockTimeout, transactionTimeouts } from "../db/transaction-timeouts.js"
 import { type PageFilter, countMatching, ranksOf, readPage } from "./job-postings-query.js"
 import type { StructuredFields } from "./rules/eligibility.js"
 import { foldForKeywords } from "./rules/rule-result.js"
@@ -556,7 +556,5 @@ export function wellFormedTechnologies(stored: unknown): StoredTechnology[] | nu
   })
 }
 
-/** Postgres `lock_not_available` (55P03): a `lock_timeout` expired. */
-export function isLockTimeout(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && (error as { code: unknown }).code === "55P03"
-}
+/** Moved to `db/transaction-timeouts.ts` (EPIC-0005 r4); re-exported for existing callers. */
+export { isLockTimeout }

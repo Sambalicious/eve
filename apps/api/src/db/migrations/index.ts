@@ -13,6 +13,7 @@ import * as costCeiling from "./0010-cost-ceiling.js"
 import * as postingsPagingFilter from "./0011-postings-paging-filter.js"
 import * as jobCriteria from "./0012-job-criteria.js"
 import * as stackPosts from "./0013-stack-posts.js"
+import * as accessRequest from "./0014-access-request.js"
 import { type MultiCandidateContext, multiCandidateMigration } from "./0015-multi-candidate.js"
 import * as rowLevelSecurity from "./0016-row-level-security.js"
 import * as ownerPreferences from "./0017-owner-preferences.js"
@@ -33,16 +34,16 @@ const STATIC_MIGRATIONS: Record<string, Migration> = {
   "0011-postings-paging-filter": postingsPagingFilter,
   "0012-job-criteria": jobCriteria,
   "0013-stack-posts": stackPosts,
+  "0014-access-request": accessRequest,
 }
 
 /**
  * Every migration, in order. Listing them statically keeps the compiled
  * output free of filesystem lookups. Never rename or reorder an entry.
- * 0012 is EPIC-0004 (job criteria); 0013 is EPIC-0005 (stack posts);
- * EPIC-0002 A1 is 0015 to 0018. D19 (r5-addendum): no number is reserved. The
- * branch that merges later renumbers in its merge change (if A1 merges before
- * EPIC-0003, these become 0014 to 0017), and a migration that has run on
- * production is never renamed.
+ * 0012 is EPIC-0004 (job criteria); 0013 is EPIC-0005 (stack posts); 0014 is
+ * EPIC-0003 (access requests, merged first); EPIC-0002 A1 is 0015 to 0018.
+ * D19 (r5-addendum): no number is reserved, merge order decides, and a
+ * migration that has run on production is never renamed.
  */
 export function migrationsFor(context: MultiCandidateContext): Record<string, Migration> {
   return { ...STATIC_MIGRATIONS, "0015-multi-candidate": multiCandidateMigration(context), "0016-row-level-security": rowLevelSecurity, "0017-owner-preferences": ownerPreferences, "0018-candidate-posting": candidatePosting }

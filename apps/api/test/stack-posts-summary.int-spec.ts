@@ -4,6 +4,7 @@ import type { INestApplicationContext } from "@nestjs/common"
 import { Test } from "@nestjs/testing"
 import { type Kysely, sql } from "kysely"
 import { Migrator } from "kysely/migration"
+import pg from "pg"
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from "vitest"
 
 import { anthropicConfig } from "../src/config/env.js"
@@ -18,6 +19,7 @@ import { CLOCK } from "../src/shared/clock.js"
 import { StackPostsSummaryReader } from "../src/stack-posts/stack-posts-summary.js"
 import { TenantDatabase } from "../src/db/tenant-database.js"
 import { asOperatorWith } from "./support/operator-scope.js"
+import { SUMMARY_WINDOW_LOCK_KEY } from "../src/stack-posts/stack-posts.repository.js"
 import { FakeSmtp, plainText as plainTextLatin1 } from "./support/fake-smtp.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { PUBLIC_ORIGIN } from "./support/test-app.js"
@@ -239,10 +241,56 @@ describe("the rendered email (daily-summary.feature)", () => {
   })
 })
 
+describe("daily-summary.feature @sad @ac-8.2 (a summary read that times out on the window lock, SEC-E5F-04)", () => {
+  async function withWindowLockHeld<T>(work: () => Promise<T>): Promise<T> {
+    const holder = new pg.Client({ connectionString: database.adminUrl })
+    await holder.connect()
+    try {
+      await holder.query("select pg_advisory_lock($1)", [SUMMARY_WINDOW_LOCK_KEY])
+      return await work()
+    } finally {
+      await holder.end()
+    }
+  }
+
+  const sendAsOperator = () => sender.get(TenantDatabase).asOperator(() => sender.get(NotificationSender).sendDue())
+
+  it("is recorded as attempt 1 with last error unknown, retried 1 minute later, no email, boundary unchanged; the retry lists the post once", async () => {
+    await summaryRow("2026-10-20T20:00:00Z", "sent")
+    await post("Waiting post", "2026-10-21T19:00:00Z")
+    const id = randomUUID()
+    await database.db.insertInto("notification_outbox").values({ candidate_id: database.operatorId, id, application_id: null, kind: "daily_summary", local_day: "2026-10-21", created_at: clock.now(), sent_at: null }).execute()
+
+    const started = Date.now()
+    const result = await withWindowLockHeld(() => sendAsOperator())
+    const ms = Date.now() - started
+    expect(result).toMatchObject({ sent: 0, retrying: 1, failed: 0 })
+    // The 5 s lock bound fires, not the worker pool's 60 s statement bound (which took about 62 s before r4).
+    // The upper bound leaves room for the claim and render queries on a loaded host.
+    expect(ms).toBeGreaterThanOrEqual(4_900)
+    expect(ms).toBeLessThan(30_000)
+    expect(smtp.received).toEqual([])
+    const row = await database.db.selectFrom("notification_outbox").select(["status", "attempts", "last_error", "next_attempt_at"]).where("id", "=", id).executeTakeFirstOrThrow()
+    expect(row).toEqual({ status: "pending", attempts: 1, last_error: "unknown", next_attempt_at: new Date("2026-10-21T20:01:00.000Z") })
+
+    // The failed claim moved no boundary: the retry still lists the post first seen before it.
+    clock.set("2026-10-21T20:01:00.000Z")
+    expect(await sendAsOperator()).toMatchObject({ sent: 1 })
+    expect(plainText(smtp.received[0]!.raw)).toContain("Waiting post")
+
+    clock.set("2026-10-22T20:00:00.000Z")
+    smtp.reset()
+    await database.db.insertInto("notification_outbox").values({ candidate_id: database.operatorId, id: randomUUID(), application_id: null, kind: "daily_summary", local_day: "2026-10-22", created_at: clock.now(), sent_at: null }).execute()
+    expect(await sendAsOperator()).toMatchObject({ sent: 1 })
+    expect(plainText(smtp.received[0]!.raw)).not.toContain("Waiting post")
+  })
+})
+
 describe("migration chain (D-E5-9)", () => {
   it("0013-stack-posts applies after 0011-postings-paging-filter and 0012-job-criteria on an empty database, and rolls back cleanly", async () => {
-    const names = Object.keys(migrations)
-    expect(names.slice(names.indexOf("0011-postings-paging-filter"), names.indexOf("0013-stack-posts") + 1)).toEqual(["0011-postings-paging-filter", "0012-job-criteria", "0013-stack-posts"])
+    // Scoped to the image that shipped 0013 as its latest migration; EPIC-0003's 0014-access-request is out of scope.
+    const through0013 = Object.fromEntries(Object.entries(migrations).filter(([migrationName]) => migrationName < "0014"))
+    expect(Object.keys(through0013).slice(-3)).toEqual(["0011-postings-paging-filter", "0012-job-criteria", "0013-stack-posts"])
     const admin = createDatabase(inject("postgresAdminUrl")) as unknown as Kysely<unknown>
     const name = `ja_sp_mig_${randomUUID().replaceAll("-", "").slice(0, 12)}`
     await sql`create database ${sql.id(name)}`.execute(admin)
@@ -250,8 +298,6 @@ describe("migration chain (D-E5-9)", () => {
     url.pathname = `/${name}`
     const db = createDatabase(url.toString()) as unknown as Kysely<unknown>
     try {
-      // Up to 0013 only: later migrations (EPIC-0002 0015 to 0018) are rolled back in multi-candidate-migration.
-      const through0013 = Object.fromEntries(Object.entries(migrations).filter(([name]) => name < "0014"))
       const migrator = new Migrator({ db, provider: { getMigrations: async () => through0013 } })
       const up = await migrator.migrateToLatest()
       expect(up.error).toBeUndefined()

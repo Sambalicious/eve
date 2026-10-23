@@ -17,7 +17,7 @@ import {
 import { aiProviderCopy, aiProviderQueryOptions } from "@/entities/ai-provider"
 import { automationCopy, automationStateQueryOptions } from "@/entities/automation-state"
 import { jobSourceCopy, jobSourcesQueryOptions } from "@/entities/job-source"
-import { notificationStatusQueryOptions, NotifyFailureAlert } from "@/entities/notification"
+import { AccessRequestAlert, notificationStatusQueryOptions, NotifyFailureAlert } from "@/entities/notification"
 import { AddJobLink } from "@/features/paste-job-link"
 import { Alert, AlertTitle } from "@/shared/ui/alert"
 import { ButtonLink } from "@/shared/ui/button-link"
@@ -53,7 +53,10 @@ export function DashboardPage() {
     ? { title: automationCopy.cost.pausedForCost, line: automationCopy.cost.resumesLine(formatWatDate(automation.costPause.resumesAt)) }
     : null
   // A failed status read only hides C-NOTIFY-1; the rest of Home doesn't depend on it.
-  const notifyFailure = useQuery(notificationStatusQueryOptions()).data?.latestFailure ?? null
+  const notificationStatus = useQuery(notificationStatusQueryOptions()).data
+  const notifyFailure = notificationStatus?.latestFailure ?? null
+  // EPIC-0003: unsent access requests, beside C-NOTIFY-1 (OQ7: every signed-in session until EPIC-0002).
+  const accessRequests = notificationStatus?.accessRequests ?? null
   const isSetupDone =
     setup.items?.every((item) => item.state === "done") ?? false
   const blocked = summary.data ? summary.data.blocked + summary.data.held : 0
@@ -104,6 +107,7 @@ export function DashboardPage() {
                 )}
               </AutomationStatusCard>
               {notifyFailure && <NotifyFailureAlert failure={notifyFailure} />}
+              {accessRequests && <AccessRequestAlert counts={accessRequests} />}
               <TodaysCapCard status={status.data} />
               {automation && <SpendCard spend={automation.spend} />}
               <NeedsYouList
@@ -120,6 +124,7 @@ export function DashboardPage() {
                 <DiscoveryLine isOn={sources.data.scheduledDiscoveryOn} />
               )}
               {notifyFailure && <NotifyFailureAlert failure={notifyFailure} />}
+              {accessRequests && <AccessRequestAlert counts={accessRequests} />}
             </>
           )}
           <AddJobLink />

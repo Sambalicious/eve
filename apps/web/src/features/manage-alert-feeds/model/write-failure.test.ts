@@ -12,7 +12,7 @@ describe("toWriteFailure (design-spec r1 error routing)", () => {
   })
 
   it("400 with Stack posts field errors goes to the fields", () => {
-    const error = new ApiError(400, "bad_request", "The request is not valid.", null, [field("url", "duplicate")])
+    const error = new ApiError(400, "bad_request", "The request is not valid.", null, [], [field("url", "duplicate")])
     expect(toWriteFailure(error)).toEqual({ kind: "fields", fieldErrors: [field("url", "duplicate")] })
   })
 
@@ -25,6 +25,20 @@ describe("toWriteFailure (design-spec r1 error routing)", () => {
       kind: "message",
       message: "The request is not valid.",
     })
+  })
+
+  it("503 service_unavailable is busy (C-SP-FEED-ERR-BUSY on registration, api-contract v1.15.2)", () => {
+    expect(toWriteFailure(new ApiError(503, "service_unavailable", "The service is unavailable. Try again shortly."))).toEqual({
+      kind: "busy",
+    })
+  })
+
+  it.each([
+    ["a 503 with another code", new ApiError(503, "internal_error", "x")],
+    ["a 503 without the envelope", new ApiError(503, null, "HTTP 503")],
+    ["a 502 without the envelope", new ApiError(502, null, "HTTP 502")],
+  ])("%s is retry, not busy", (_, error) => {
+    expect(toWriteFailure(error)).toEqual({ kind: "retry" })
   })
 
   it.each([

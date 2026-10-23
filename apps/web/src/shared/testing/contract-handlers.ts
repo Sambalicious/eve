@@ -62,6 +62,10 @@ const ERROR_MESSAGES = {
   gate_passed: "The Activation Gate has already passed, so no more samples are needed.",
   alert_feeds_not_verified: "Record the permitted-use verification for Google Alerts feeds before registering a feed.",
   too_many_requests: "Too many requests. Wait a minute, then try again.",
+  origin_forbidden: "This request must come from the Eve page.",
+  access_request_invalid: "Check the highlighted fields.",
+  rate_limited_ip: "Too many requests from this network. Try again later.",
+  rate_limited_global: "Eve can't take more requests today. Try again tomorrow.",
 } as const satisfies Record<ApiErrorCode, string>
 
 const ERROR_STATUS = {
@@ -105,6 +109,10 @@ const ERROR_STATUS = {
   gate_passed: 409,
   alert_feeds_not_verified: 409,
   too_many_requests: 429,
+  origin_forbidden: 403,
+  access_request_invalid: 400,
+  rate_limited_ip: 429,
+  rate_limited_global: 429,
 } as const satisfies Record<ApiErrorCode, number>
 
 /** The contract error envelope. `reason` is only valid with `resume_unreadable` (v1.3.0). */

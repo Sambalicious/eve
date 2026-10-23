@@ -21,6 +21,14 @@
  *                          devDependency, by normal module resolution)
  *   TOAST_SWEEP_HEADED=1   show the browser
  *
+ * Port to Sonner (EPIC-0003): selectors read Sonner's DOM ([data-sonner-toast],
+ * data-y-position, data-removed) and the region is named "Messages"
+ * (app.toast.region_label). The measured cases and their thresholds are F2's.
+ * Motion timing (F2 r2, Candidate decision 2026-10-22 21:28): the exit signal
+ * is Sonner's data-removed="true" (Base UI's data-ending-style), the content
+ * layer is the toast's first child ([data-content]), the close control is
+ * "Close message", and Sonner has no --enter-distance variable.
+ *
  * Test double: the stub implements only PUT /v1/candidate-settings/job-criteria.
  * Work authorization and Contact details saves get a 404, so they show the
  * error toast (taller than "Saved."). Placement is the same for both.
@@ -169,21 +177,21 @@ function measure(page, buttonHandle) {
   return page.evaluate((pressed) => {
     const box = (e) => e.getBoundingClientRect()
     const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
-    const toasts = [...document.querySelectorAll('[data-slot="toast"]')]
-      .filter((t) => !t.hasAttribute("data-ending-style"))
-      .map((t) => ({ el: t, r: box(t), position: t.dataset.position, text: t.textContent.trim() }))
-    const viewport = document.querySelector('[data-slot="toast-viewport"]')
+    const toasts = [...document.querySelectorAll('[data-sonner-toast]')]
+      .filter((t) => t.getAttribute("data-removed") !== "true")
+      .map((t) => ({ el: t, r: box(t), position: t.dataset.yPosition, text: t.textContent.trim() }))
+    const viewport = document.querySelector('[data-sonner-toaster]')
     const form = pressed.closest("form")
     const errors = form ? [...form.querySelectorAll('[data-slot="alert"], [data-slot="field-error"]')].map(box).filter((r) => r.width > 0) : []
     const pr = box(pressed)
     const others = [...document.querySelectorAll("button, a, [role=button], input, textarea, select")]
-      .filter((c) => c !== pressed && !c.closest('[data-slot="toast-viewport"]'))
+      .filter((c) => c !== pressed && !c.closest('[data-sonner-toaster]'))
       .map((c) => ({ name: (c.getAttribute("aria-label") || c.textContent || c.getAttribute("placeholder") || c.tagName).trim().slice(0, 24), r: box(c) }))
       .filter((c) => c.r.width > 0 && c.r.bottom > 0 && c.r.top < innerHeight)
     return {
       count: toasts.length,
       toast: toasts[0] && { top: toasts[0].r.top, bottom: toasts[0].r.bottom, left: toasts[0].r.left, right: toasts[0].r.right, width: toasts[0].r.width, position: toasts[0].position, text: toasts[0].text },
-      viewportPosition: viewport?.dataset.position,
+      viewportPosition: viewport?.dataset.yPosition,
       pressed: pr.toJSON(),
       pressedHit: toasts.some((t) => hit(t.r, pr)),
       errorRects: errors.length,
@@ -194,7 +202,7 @@ function measure(page, buttonHandle) {
 }
 
 async function waitForToast(page, text) {
-  const sel = text ? `[data-slot="toast"]:not([data-ending-style]):has-text("${text}")` : '[data-slot="toast"]:not([data-ending-style])'
+  const sel = text ? `[data-sonner-toast]:not([data-removed="true"]):has-text("${text}")` : '[data-sonner-toast]:not([data-removed="true"])'
   await page.locator(sel).first().waitFor({ state: "visible", timeout: 15_000 })
 }
 
@@ -208,7 +216,8 @@ const r0 = (n) => Math.round(n)
  * `window.__toastRec`, that a MutationObserver fills for every toast: `enter`
  * (first frame with a running transform transition, read for up to 10 frames),
  * `reflow` (the same, on older toasts when a newer one is inserted, plus their
- * content), the timing at the moment `data-ending-style`, `data-orphaned` and
+ * content), the timing at the moment `data-removed` turns "true" (key
+ * `removed`, Base UI's `data-ending-style`), `data-orphaned` and
  * `data-swipe-direction` appear, and `removedAt`. Timing is per layer from
  * `el.getAnimations()` (CSSTransition) where one runs, else from the computed
  * transition longhands; a shorter duration or easing list repeats per CSS.
@@ -258,7 +267,7 @@ function installMotionRecorder() {
   window.__toastRec = rec
   const entryFor = (el) => {
     if (!el.__motion) {
-      el.__motion = { n: rec.toasts.length, text: el.textContent.trim().slice(0, 40), position: el.dataset.position, addedAt: performance.now() }
+      el.__motion = { n: rec.toasts.length, text: el.textContent.trim().slice(0, 40), position: el.dataset.yPosition, addedAt: performance.now() }
       rec.toasts.push(el.__motion)
     }
     return el.__motion
@@ -270,7 +279,7 @@ function installMotionRecorder() {
       frame++
       const t = timing(el)
       if (hasTransform(t) || frame >= 10 || !el.isConnected) {
-        const content = el.querySelector('[data-slot="toast-content"]')
+        const content = el.firstElementChild
         entryFor(el)[key] = { frame, found: hasTransform(t), ...t, content: withContent && content ? timing(content) : null }
         return
       }
@@ -279,23 +288,32 @@ function installMotionRecorder() {
     requestAnimationFrame(tick)
   }
   const toastsIn = (node) =>
-    node.nodeType !== 1 ? [] : node.matches('[data-slot="toast"]') ? [node] : [...node.querySelectorAll('[data-slot="toast"]')]
+    node.nodeType !== 1 ? [] : node.matches("[data-sonner-toast]") ? [node] : [...node.querySelectorAll("[data-sonner-toast]")]
+  // Sonner always renders data-removed; it counts when it turns "true".
+  const appeared = (m) =>
+    m.attributeName === "data-removed"
+      ? m.oldValue !== "true" && m.target.getAttribute("data-removed") === "true"
+      : m.oldValue === null && m.target.hasAttribute(m.attributeName)
+  const animation = (el) => {
+    const cs = getComputedStyle(el)
+    return { name: cs.animationName, duration: cs.animationDuration, easing: norm(cs.animationTimingFunction) }
+  }
   new MutationObserver((mutations) => {
     for (const m of mutations) {
       if (m.type === "childList") {
         for (const node of m.addedNodes)
           for (const el of toastsIn(node)) {
-            const older = [...document.querySelectorAll('[data-slot="toast"]')].filter((t) => t !== el && !t.hasAttribute("data-ending-style"))
+            const older = [...document.querySelectorAll("[data-sonner-toast]")].filter((t) => t !== el && t.getAttribute("data-removed") !== "true")
             entryFor(el)
             watchFrames(el, "enter", false)
             for (const o of older) watchFrames(o, "reflow", true)
           }
         for (const node of m.removedNodes) for (const el of toastsIn(node)) if (el.__motion) el.__motion.removedAt = performance.now()
-      } else if (m.oldValue === null && m.target.matches?.('[data-slot="toast"]') && m.target.hasAttribute(m.attributeName)) {
+      } else if (m.target.matches?.("[data-sonner-toast]") && appeared(m)) {
         const e = entryFor(m.target)
         const key = m.attributeName.replace("data-", "")
         if (!e[key])
-          e[key] = { at: performance.now(), ...timing(m.target), transform: getComputedStyle(m.target).transform, swipeDirection: m.target.dataset.swipeDirection ?? null }
+          e[key] = { at: performance.now(), ...timing(m.target), transform: getComputedStyle(m.target).transform, swipeDirection: m.target.dataset.swipeDirection ?? null, animation: animation(m.target) }
       }
     }
   }).observe(document.body, {
@@ -303,7 +321,7 @@ function installMotionRecorder() {
     childList: true,
     attributes: true,
     attributeOldValue: true,
-    attributeFilter: ["data-ending-style", "data-orphaned", "data-swipe-direction"],
+    attributeFilter: ["data-removed", "data-orphaned", "data-swipe-direction"],
   })
 }
 
@@ -415,12 +433,20 @@ async function savedThenErrorCase(browser, id, size, position) {
     const handle = await button.elementHandle()
     await button.tap()
     await waitForToast(page, "Saved.")
-    const saved = page.locator('[data-slot="toast"]', { hasText: "Saved." }).first()
+    const saved = page.locator('[data-sonner-toast]', { hasText: "Saved." }).first()
     await page.waitForTimeout(300)
     await setStub({ put: "500", putDelay: "300" })
     await button.tap()
     // Rule 4: the old toast starts closing on the press, before the response.
-    const closedOnPress = await saved.evaluate((el) => el.hasAttribute("data-ending-style") || !el.isConnected).catch(() => true)
+    // Sonner commits a dismiss on the next animation frame, so allow 250 ms
+    // (still before the 300 ms delayed response) for data-removed to appear.
+    const closedOnPress = await saved
+      .evaluate((el) => new Promise((resolve) => {
+        const t0 = performance.now()
+        const tick = () => (el.getAttribute("data-removed") === "true" || !el.isConnected ? resolve(true) : performance.now() - t0 > 250 ? resolve(false) : requestAnimationFrame(tick))
+        tick()
+      }))
+      .catch(() => true)
     const form = page.getByRole("region", { name: "Job criteria" }).locator("form")
     await form.locator('[data-slot="alert"]').first().waitFor({ state: "visible", timeout: 10_000 })
     await page.waitForTimeout(MEASURE_MS)
@@ -473,22 +499,27 @@ async function swipeCase(browser, id, position, mid) {
     await button.tap()
     await waitForToast(page, "Saved.")
     await page.waitForTimeout(MEASURE_MS)
-    const toast = page.locator('[data-slot="toast"]').first()
-    const got = await toast.getAttribute("data-position")
+    const toast = page.locator('[data-sonner-toast]').first()
+    const got = await toast.getAttribute("data-y-position")
     await page.evaluate(installMotionRecorder)
     const b = await toast.boundingBox()
     const x = b.x + 60
-    const y = b.y + b.height / 2
+    // Start near the edge away from the swipe: a bottom toast sits 16px above the
+    // viewport edge and Chromium sends no pointer events past it, so a drag from
+    // the centre could not travel Sonner's 45px threshold (Base UI's was lower).
+    const y = dir > 0 ? b.y + 8 : b.y + b.height / 2
     await page.mouse.move(x, y)
     await page.mouse.down()
+    // Keep the drag inside the viewport (Chromium drops moves past its edge); 8 steps, at least 48px.
+    const step = dir > 0 ? Math.min(15, Math.floor((page.viewportSize().height - 1 - y) / 8)) : 15
     let drag = null
     for (let i = 1; i <= 8; i++) {
-      await page.mouse.move(x, y + dir * i * 15)
+      await page.mouse.move(x, y + dir * i * step)
       if (i === 4) drag = await toast.evaluate((el) => window.__toastTiming(el))
     }
     await page.mouse.up()
     await page.waitForTimeout(900)
-    const left = await page.locator('[data-slot="toast"]:not([data-ending-style])').count()
+    const left = await page.locator('[data-sonner-toast]:not([data-removed="true"])').count()
     const f = []
     if (got !== position) f.push(`toast was ${got}`)
     if (left !== 0) f.push(`${left} toast(s) still live`)
@@ -498,12 +529,18 @@ async function swipeCase(browser, id, position, mid) {
       const fd = drag?.css.duration === "0s" ? [] : [`transition-duration ${drag?.css.duration} during drag`]
       record(mid(), "Motion timing", `swipe drag ${swipeName}`, fd, `after 4th move: transition ${drag?.css.property} ${drag?.css.duration}`)
       const entry = (await motionRecord(page)).toasts[0]
-      const ending = entry?.["ending-style"]
+      const ending = entry?.removed
       const fs = []
-      if (!ending) fs.push("data-ending-style not seen")
+      if (!ending) fs.push('data-removed="true" not seen')
       else {
         if (!ending.swipeDirection) fs.push("data-swipe-direction not set at exit")
         expectComputed(fs, cssOnly(ending), ["transform", "opacity", "height"], 150, "exit")
+        // Sonner slides a swiped toast on with a keyframe animation (Base UI used the transition).
+        if (ending.animation.name === "none") fs.push("no swipe-out animation")
+        else {
+          if (ending.animation.duration !== "0.15s") fs.push(`swipe-out ${ending.animation.duration}`)
+          if (ending.animation.easing !== EASE) fs.push(`swipe-out easing ${ending.animation.easing}`)
+        }
         expectRemoved(fs, entry, ending.at, "exit")
       }
       record(
@@ -511,7 +548,9 @@ async function swipeCase(browser, id, position, mid) {
         "Motion timing",
         `swipe dismiss ${swipeName}`,
         fs,
-        ending ? `dir ${ending.swipeDirection}; ${ending.css.duration} ${ending.css.easing.replace(/\s+/g, "")}; removed +${r0((entry.removedAt ?? NaN) - ending.at)}ms` : ""
+        ending
+          ? `dir ${ending.swipeDirection}; ${ending.css.duration} ${ending.css.easing.replace(/\s+/g, "")}; ${ending.animation.name} ${ending.animation.duration}; removed +${r0((entry.removedAt ?? NaN) - ending.at)}ms`
+          : ""
       )
     }
   } catch (error) {
@@ -564,7 +603,7 @@ async function screenReaderCase(browser, id, width) {
     await scrollTo(jc, "bottom")
     await jc.click()
     await waitForToast(page, "Saved.")
-    const region = page.getByRole("region", { name: "Notifications" })
+    const region = page.getByRole("region", { name: "Messages" })
     if ((await region.getAttribute("aria-live")) !== "polite") f.push("region not aria-live=polite")
     if ((await region.getByText("Saved.").count()) === 0) f.push("Saved. not in the live region")
     // Rule 4 closes the first toast on this press; focus must stay on the button.
@@ -578,7 +617,7 @@ async function screenReaderCase(browser, id, width) {
     const wa = saveButton(page, "Location and work authorization")
     await scrollTo(wa, "middle")
     await wa.click()
-    const alert = page.locator('[role="alert"]', { hasText: "Couldn't save your settings" })
+    const alert = page.getByRole("region", { name: "Messages" }).getByText("Couldn't save your settings")
     await alert.first().waitFor({ state: "attached", timeout: 10_000 })
     const focusWa = await wa.evaluate((el) => document.activeElement === el)
     record(
@@ -608,15 +647,9 @@ async function reducedMotionCase(browser, id, width, position) {
     await scrollTo(button, position === "top" ? "bottom" : "top")
     await button.tap().catch(() => button.click())
     await waitForToast(page, "Saved.")
-    const s = await page.locator('[data-slot="toast"]').first().evaluate((el) => {
+    const s = await page.locator('[data-sonner-toast]').first().evaluate((el) => {
       const cs = getComputedStyle(el)
-      return {
-        property: cs.transitionProperty,
-        duration: cs.transitionDuration,
-        easing: cs.transitionTimingFunction,
-        distance: cs.getPropertyValue("--enter-distance").trim(),
-        position: el.dataset.position,
-      }
+      return { property: cs.transitionProperty, duration: cs.transitionDuration, easing: cs.transitionTimingFunction, transform: cs.transform, position: el.dataset.yPosition }
     })
     const f = []
     if (s.property !== "opacity") f.push(`transition-property ${s.property}`)
@@ -624,7 +657,8 @@ async function reducedMotionCase(browser, id, width, position) {
     if (ms !== 150) f.push(`duration ${ms}ms, expected exactly 150`)
     const easing = s.easing.replace(/\s+/g, "")
     if (easing !== EASE) f.push(`easing ${easing}`)
-    if (s.distance !== "0px") f.push(`--enter-distance ${s.distance}`)
+    // Sonner has no --enter-distance variable (Base UI's); "no translate" is read as the computed transform.
+    if (s.transform !== "none") f.push(`transform ${s.transform}`)
     if (mobile && s.position !== position) f.push(`toast was ${s.position}`)
     record(id, "Reduced motion", caseName, f, `${s.property} ${ms}ms ${easing}, translate 0`)
   } catch (error) {
@@ -650,9 +684,9 @@ async function motionEnterRestExitCase(browser, mid, width, position) {
     await activate(button, mobile ? "tap" : "click")
     await waitForToast(page, "Saved.")
     await page.waitForTimeout(MEASURE_MS)
-    const toast = page.locator('[data-slot="toast"]:not([data-ending-style])').first()
+    const toast = page.locator('[data-sonner-toast]:not([data-removed="true"])').first()
     const resting = await toast.evaluate((el) => window.__toastTiming(el))
-    await toast.locator('[data-slot="toast-close"]').click()
+    await toast.getByRole("button", { name: "Close message" }).click()
     await page.waitForTimeout(MEASURE_MS)
     const entry = (await motionRecord(page)).toasts[0]
 
@@ -672,8 +706,8 @@ async function motionEnterRestExitCase(browser, mid, width, position) {
     record(ids[1], "Motion timing", `resting ${caseName}`, fr, `${resting.css.duration}; ${resting.css.easing.replace(/\s+/g, "")}`)
 
     const fx = []
-    const ending = entry?.["ending-style"]
-    if (!ending) fx.push("data-ending-style not seen")
+    const ending = entry?.removed
+    if (!ending) fx.push('data-removed="true" not seen')
     else {
       expectComputed(fx, cssOnly(ending), ["transform", "opacity", "height"], 150, "exit")
       expectRemoved(fx, entry, ending.at, "exit")
@@ -712,7 +746,7 @@ async function motionOrphanCase(browser, id) {
     const f = []
     if (tapAfter > 1000) f.push(`second tap ${tapAfter}ms after the first toast, limit 1000`)
     if (first?.position !== "top") f.push(`first toast was ${first?.position}`)
-    if (!orphaned) f.push(`data-orphaned not seen (first toast removed +${r0((first?.removedAt ?? NaN) - (first?.["ending-style"]?.at ?? NaN))}ms after exit start)`)
+    if (!orphaned) f.push(`data-orphaned not seen (first toast removed +${r0((first?.removedAt ?? NaN) - (first?.removed?.at ?? NaN))}ms after exit start)`)
     else {
       expectComputed(f, cssOnly(orphaned), ["opacity"], 150, "orphan")
       if (orphaned.transform !== "none") f.push(`transform ${orphaned.transform}`)

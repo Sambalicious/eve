@@ -7,6 +7,7 @@ const validEnv = {
   PUBLIC_ORIGIN: "https://jobs.example.com/",
   GOOGLE_CLIENT_ID: "client-id",
   GOOGLE_CLIENT_SECRET: "client-secret-value",
+  ACCESS_REQUEST_SECRET: "a".repeat(32),
 }
 
 describe("parseConfig", () => {
@@ -47,6 +48,7 @@ describe("parseConfig", () => {
           "PUBLIC_ORIGIN",
           "GOOGLE_CLIENT_ID",
           "GOOGLE_CLIENT_SECRET",
+          "ACCESS_REQUEST_SECRET",
         ])
       )
     }
@@ -91,5 +93,54 @@ describe("parseConfig", () => {
     expect(JSON.stringify(config)).not.toContain("SECRET-SENTINEL")
     expect(inspect(config, { depth: 10 })).not.toContain("SECRET-SENTINEL")
     expect(config.anthropic.apiKeyConfigured).toBe(true)
+  })
+
+  describe("access requests (EPIC-0003, architecture.r1 7.5)", () => {
+    it("defaults TRUST_PROXY to 0 and the limits to 3, 10 and 50", () => {
+      const { accessRequest } = parseConfig(validEnv)
+      expect(accessRequest.trustProxy).toBe(0)
+      expect(accessRequest.limits).toEqual({ perIpHour: 3, perIpDay: 10, globalDay: 50 })
+    })
+
+    it("reads TRUST_PROXY and the three limits", () => {
+      const { accessRequest } = parseConfig({
+        ...validEnv,
+        TRUST_PROXY: "1",
+        ACCESS_REQUEST_LIMIT_IP_HOUR: "5",
+        ACCESS_REQUEST_LIMIT_IP_DAY: "20",
+        ACCESS_REQUEST_LIMIT_GLOBAL_DAY: "100",
+      })
+      expect(accessRequest.trustProxy).toBe(1)
+      expect(accessRequest.limits).toEqual({ perIpHour: 5, perIpDay: 20, globalDay: 100 })
+    })
+
+    it.each([
+      ["ACCESS_REQUEST_SECRET", "a".repeat(31)],
+      ["ACCESS_REQUEST_SECRET", ""],
+      ["TRUST_PROXY", "-1"],
+      ["TRUST_PROXY", "true"],
+      ["ACCESS_REQUEST_LIMIT_IP_HOUR", "0"],
+      ["ACCESS_REQUEST_LIMIT_IP_DAY", "1.5"],
+      ["ACCESS_REQUEST_LIMIT_GLOBAL_DAY", "x"],
+    ])("refuses %s=%j and names only the key", (key, value) => {
+      expect(() => parseConfig({ ...validEnv, [key]: value })).toThrow(new RegExp(key))
+    })
+
+    it("counts the secret in bytes, so 32 bytes of multibyte text is enough", () => {
+      expect(() => parseConfig({ ...validEnv, ACCESS_REQUEST_SECRET: "é".repeat(16) })).not.toThrow()
+    })
+
+    it("never exposes the secret when the config is serialised or inspected", async () => {
+      const secret = "ACCESS-SECRET-SENTINEL-0123456789abcdef"
+      const config = parseConfig({ ...validEnv, ACCESS_REQUEST_SECRET: secret })
+      const { inspect } = await import("node:util")
+      expect(JSON.stringify(config)).not.toContain("SENTINEL")
+      expect(inspect(config, { depth: 10 })).not.toContain("SENTINEL")
+    })
+
+    it("does not read NOTIFY_TO, so the api never holds the Operator address", () => {
+      const config = parseConfig({ ...validEnv, NOTIFY_TO: "operator@eve.example" })
+      expect(JSON.stringify(config)).not.toContain("operator@eve.example")
+    })
   })
 })

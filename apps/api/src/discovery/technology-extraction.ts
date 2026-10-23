@@ -291,10 +291,25 @@ export function buildTechnologyIndex(names: readonly string[]): TechnologyIndex 
  */
 export function namesAppearingInText(index: TechnologyIndex, ...parts: readonly string[]): string[] {
   if (index.entries.length === 0) return []
-  const tokens = parts.flatMap(fieldTokens)
+  // Kept tokens are searched; lookahead tokens (after a cut) only feed the known-name masking.
+  const tokens: string[] = []
+  const searchable: boolean[] = []
+  for (const part of parts) {
+    const field = fieldTokens(part)
+    for (const token of field.kept) {
+      tokens.push(token)
+      searchable.push(true)
+    }
+    if (field.lookahead === null) continue
+    // A cut field ends with its lookahead and a cut marker, so it never joins the next field.
+    for (const token of [...field.lookahead, CUT_TOKEN]) {
+      tokens.push(token)
+      searchable.push(false)
+    }
+  }
   const found = new Set<string>()
-  for (const token of tokens) {
-    if (!token.includes("/")) continue
+  for (const [position, token] of tokens.entries()) {
+    if (!searchable[position] || !token.includes("/")) continue
     for (const part of token.split("/")) {
       const canonical = normaliseTechnologyName(part)
       if (index.canonicals.has(canonical)) found.add(canonical)
@@ -303,6 +318,7 @@ export function namesAppearingInText(index: TechnologyIndex, ...parts: readonly 
   const known = knownSpans(tokens)
   for (let start = 0; start < tokens.length; start += 1) {
     for (let size = 1; size <= MAX_NGRAM && start + size <= tokens.length; size += 1) {
+      if (!searchable[start + size - 1]) break
       const canonical = normaliseTechnologyName(tokens.slice(start, start + size).join(" "))
       if (found.has(canonical) || !index.canonicals.has(canonical)) continue
       const insideLongerName = known.some((outer) => outer.start <= start && start + size <= outer.end && outer.end - outer.start > size && outer.canonical !== canonical)
@@ -327,21 +343,55 @@ export function namesAppearingInText(index: TechnologyIndex, ...parts: readonly 
  *
  * Text under both bounds (all ordinary text) is matched exactly as
  * `nameAppearsInQuote` would. Over a bound, the field is cut at a token
- * boundary and later names are not found; a cut never creates a match.
+ * boundary. A cut only removes matches: names after it, and names that cross
+ * it, are not found. A known multi-word name that crosses the cut still masks
+ * the shorter names inside it (SEC-E5F-05, CR-E5F2-01): `lookahead` holds up
+ * to `MAX_KNOWN_SPAN - 1` tokens after the cut, read from at most
+ * `LOOKAHEAD_CHARS` normalised characters, which feed `knownSpans` only. A cut
+ * never joins the end of the title to the start of the snippet.
  */
 const NORMALISED_GROWTH_LIMIT = 4
+/** 4 times the 40-character criteria entry limit: more than any known multi-word form. */
+const LOOKAHEAD_CHARS = 160
 
-function fieldTokens(text: string): string[] {
+type FieldTokens = Readonly<{ kept: readonly string[]; lookahead: readonly string[] | null }>
+
+function fieldTokens(text: string): FieldTokens {
   const normalised = normaliseForQuote(text)
   const limit = text.length * NORMALISED_GROWTH_LIMIT
   let kept = normalised
+  let rest = ""
   if (normalised.length > limit) {
     const boundary = normalised[limit] === " " ? limit : normalised.lastIndexOf(" ", limit)
     kept = boundary > 0 ? normalised.slice(0, boundary) : ""
+    rest = normalised.slice(Math.max(boundary, 0))
   }
   const tokens = tokenise(kept)
   const maxTokens = Math.ceil(text.length / 2)
-  return tokens.length > maxTokens ? tokens.slice(0, maxTokens) : tokens
+  if (tokens.length <= maxTokens && rest === "") return { kept: tokens, lookahead: null }
+  return { kept: tokens.slice(0, maxTokens), lookahead: lookaheadTokens(tokens.slice(maxTokens), rest) }
+}
+
+/**
+ * Up to `MAX_KNOWN_SPAN - 1` whole tokens after a cut: the tokens the token
+ * cap dropped, then those of the text the character cap dropped, together at
+ * most `LOOKAHEAD_CHARS` characters. A token the window splits is replaced by
+ * the cut marker, as in `rightContext`.
+ */
+function lookaheadTokens(dropped: readonly string[], rest: string): string[] {
+  const out: string[] = []
+  let chars = 0
+  for (const token of dropped) {
+    if (out.length === MAX_KNOWN_SPAN - 1) return out
+    chars += token.length + 1
+    if (chars > LOOKAHEAD_CHARS) return [...out, CUT_TOKEN]
+    out.push(token)
+  }
+  if (out.length === MAX_KNOWN_SPAN - 1 || rest === "") return out
+  const window = rest.slice(0, Math.max(0, LOOKAHEAD_CHARS - chars))
+  const more = tokenise(window)
+  if (window.length < rest.length && more.length > 0 && !SEPARATOR.test(rest[window.length] ?? " ")) more[more.length - 1] = CUT_TOKEN
+  return [...out, ...more].slice(0, MAX_KNOWN_SPAN - 1)
 }
 
 /** The name must be a whole run of `core` tokens; `left` and `right` only feed the known-name masking. */

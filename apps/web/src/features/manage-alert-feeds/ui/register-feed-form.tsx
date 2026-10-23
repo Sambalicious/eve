@@ -21,7 +21,8 @@ export interface RegisterFeedFormHandle {
  * Add an Alert feed (design-spec F4): URL and optional label, checked on
  * submit and then on every change once an error shows. Never disabled at 10,
  * so the limit line is reachable. On success the inputs clear, so the full URL
- * leaves the page (D-E5-5); on any refusal the typed values stay.
+ * leaves the page (D-E5-5); on any refusal the typed values stay. A busy 503
+ * (v1.15.2) shows C-SP-FEED-ERR-BUSY and is never retried by the page.
  */
 export const RegisterFeedForm = forwardRef<RegisterFeedFormHandle, { feedCount: number }>(function RegisterFeedForm(
   { feedCount },
@@ -75,7 +76,7 @@ export const RegisterFeedForm = forwardRef<RegisterFeedFormHandle, { feedCount: 
             setErrors(mapped)
             return requestAnimationFrame(() => focusFirst(mapped))
           }
-          setAlert(failure.kind === "message" ? failure.message : c.feedErrNet)
+          setAlert(failure.kind === "message" ? failure.message : failure.kind === "busy" ? c.feedErrBusy : c.feedErrNet)
           requestAnimationFrame(() => alertRef.current?.focus())
         },
       }

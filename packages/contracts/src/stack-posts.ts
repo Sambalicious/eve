@@ -31,18 +31,24 @@ export function codePointLength(text: string): number {
   return Array.from(text).length
 }
 
-// eslint-disable-next-line no-control-regex -- the point is to find control characters
-const ANY_CONTROL = /[\u0000-\u001F\u007F]/u
-// eslint-disable-next-line no-control-regex -- the point is to find control characters
-const CONTROL_EXCEPT_LINE_BREAKS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u
+/**
+ * v1.15.2 (SEC-E5F-02, architecture r4 item 4): refused in both fields after trimming. C1 controls
+ * U+0080 to U+009F (NEL included), the Unicode `Bidi_Control` set (U+061C, U+200E, U+200F, U+202A to
+ * U+202E, U+2066 to U+2069) and the invisible U+200B, U+2060 and U+FEFF. ZWNJ (U+200C), ZWJ (U+200D)
+ * and U+00A0 stay allowed: Persian and Indic text and emoji sequences need them.
+ */
+const WIDENED = "\\u0080-\\u009F\\u061C\\u200B\\u200E\\u200F\\u202A-\\u202E\\u2060\\u2066-\\u2069\\uFEFF"
+const ANY_DISALLOWED = new RegExp(`[\\u0000-\\u001F\\u007F${WIDENED}]`, "u")
+const DISALLOWED_EXCEPT_LINE_BREAKS = new RegExp(`[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F${WIDENED}]`, "u")
 
 /**
  * v1.15.1 (SEC-E5-06): true when `text` holds a character in U+0000 to
  * U+001F or U+007F. With `allowLineBreaks` (the basis textarea), TAB, LF and
- * CR are allowed. A label is one line, so it allows none.
+ * CR are allowed. A label is one line, so it allows none. v1.15.2 (SEC-E5F-02):
+ * also true for C1 controls, bidi controls, U+200B, U+2060 and U+FEFF, in both.
  */
 export function hasDisallowedControlCharacters(text: string, options: Readonly<{ allowLineBreaks: boolean }>): boolean {
-  return (options.allowLineBreaks ? CONTROL_EXCEPT_LINE_BREAKS : ANY_CONTROL).test(text)
+  return (options.allowLineBreaks ? DISALLOWED_EXCEPT_LINE_BREAKS : ANY_DISALLOWED).test(text)
 }
 
 /** True when `url` (already trimmed) is an Alert feed URL Eve may register and read. */
@@ -91,7 +97,7 @@ export const stackPostsFieldProblemSchema = z.enum([
   "invalid_format",
   "duplicate",
   "limit_reached",
-  /** v1.15.1: `label` or `verificationBasis` holds a disallowed control character (SEC-E5-06). */
+  /** v1.15.1: `label` or `verificationBasis` holds a disallowed control character (SEC-E5-06); v1.15.2 adds C1, bidi and invisible characters (SEC-E5F-02). */
   "invalid_characters",
   ...alertFeedFailureReasonSchema.options,
 ])
@@ -117,7 +123,7 @@ export function isCalendarDate(value: string): boolean {
  * a body cannot clear a recorded verification (AC 3.1, 3.4). The server also
  * refuses a date after today in WAT (`future_date`). The basis is counted in
  * code points after trimming and may hold TAB, LF and CR but no other control
- * character (v1.15.1).
+ * character (v1.15.1), and no C1, bidi or invisible character (v1.15.2).
  */
 export const alertFeedVerificationRequestSchema = z
   .object({
@@ -140,7 +146,8 @@ export type AlertFeedVerification = z.infer<typeof alertFeedVerificationSchema>
 /**
  * `POST /v1/stack-posts/alert-feeds`. `url` is trimmed; `label` is trimmed and
  * blank means none. The label is counted in code points and may hold no
- * control character, tab and line breaks included (v1.15.1).
+ * control character, tab and line breaks included (v1.15.1), and no C1, bidi
+ * or invisible character (v1.15.2).
  */
 export const registerAlertFeedRequestSchema = z
   .object({

@@ -368,6 +368,7 @@ describe("C-NOTIFY-1: GET /v1/notifications/status", () => {
       pendingCount: 0,
       latestFailure: { failedAt: clock.now().toISOString(), emailType: "confirmed_submission", applicationId: id, watDay: null },
       costPauseEmailFailedAt: null,
+      accessRequests: { waiting: 0, failed: 0 },
     })
     expect(failed.headers["cache-control"]).toBe("no-store")
     expect(JSON.stringify(failed.body)).not.toContain(SENDER)
@@ -382,7 +383,7 @@ describe("C-NOTIFY-1: GET /v1/notifications/status", () => {
   })
 
   it("with no sender state recorded, the sender reads as not configured", async () => {
-    expect(notificationStatusSchema.parse((await candidate.get(NOTIFICATION_STATUS_PATH).expect(200)).body)).toEqual({ senderConfigured: false, pendingCount: 0, latestFailure: null, costPauseEmailFailedAt: null })
+    expect(notificationStatusSchema.parse((await candidate.get(NOTIFICATION_STATUS_PATH).expect(200)).body)).toEqual({ senderConfigured: false, pendingCount: 0, latestFailure: null, costPauseEmailFailedAt: null, accessRequests: { waiting: 0, failed: 0 } })
   })
 
   it("v1.11.0: a cost-pause email that failed every attempt is reported in costPauseEmailFailedAt, not latestFailure", async () => {
@@ -397,6 +398,7 @@ describe("C-NOTIFY-1: GET /v1/notifications/status", () => {
       pendingCount: 0,
       latestFailure: null,
       costPauseEmailFailedAt: failedAt.toISOString(),
+      accessRequests: { waiting: 0, failed: 0 },
     })
   })
 })

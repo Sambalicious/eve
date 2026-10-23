@@ -182,11 +182,11 @@ describe("migration 0015 on the owner's live data (AC 1)", () => {
     if (error) throw error
   })
 
-  it("runs after 0013-stack-posts (EPIC-0005), leaving 0014 to EPIC-0003", async () => {
+  it("runs after 0013-stack-posts (EPIC-0005) and 0014-access-request (EPIC-0003), with no gap (D19, K7)", async () => {
     expect(await appliedNames(db)).toContain("0015-multi-candidate")
     expect((await appliedNames(db)).at(-1)).toBe("0018-candidate-posting")
-    expect(Object.keys(ALL).filter((name) => name.startsWith("0014"))).toEqual([])
-    expect(Object.keys(ALL).slice(-6)).toEqual(["0012-job-criteria", "0013-stack-posts", "0015-multi-candidate", "0016-row-level-security", "0017-owner-preferences", "0018-candidate-posting"])
+    expect(Object.keys(ALL).filter((name) => name.startsWith("0014"))).toEqual(["0014-access-request"])
+    expect(Object.keys(ALL).slice(-7)).toEqual(["0012-job-criteria", "0013-stack-posts", "0014-access-request", "0015-multi-candidate", "0016-row-level-security", "0017-owner-preferences", "0018-candidate-posting"])
   })
 
   it("creates one Candidate for the owner, the Operator, with the bound sub and no email yet", async () => {
@@ -281,7 +281,7 @@ describe("migration 0015 preflight and rollback (AC 1, R2-6)", () => {
     for (const table of COMPARED) before.set(table, await snapshot(db, table, false))
     const { error } = await migrate(db)
     expect(String((error as Error | undefined)?.message ?? "")).toMatch(message)
-    expect((await appliedNames(db)).at(-1)).toBe("0013-stack-posts")
+    expect((await appliedNames(db)).at(-1)).toBe("0014-access-request")
     for (const table of COMPARED) expect(await snapshot(db, table, false)).toEqual(before.get(table))
     const candidate = await sql<{ t: string | null }>`select to_regclass('public.candidate')::text as t`.execute(db)
     expect(candidate.rows[0]?.t).toBeNull()
@@ -299,7 +299,7 @@ describe("migration 0015 preflight and rollback (AC 1, R2-6)", () => {
     await seed(db, true)
     const { error } = await migrate(db, null)
     expect(String((error as Error | undefined)?.message ?? "")).toMatch(/CANDIDATE_GOOGLE_SUB/)
-    expect((await appliedNames(db)).at(-1)).toBe("0013-stack-posts")
+    expect((await appliedNames(db)).at(-1)).toBe("0014-access-request")
   })
 
   it("rolls everything back when the last step fails", async () => {
@@ -311,7 +311,7 @@ describe("migration 0015 preflight and rollback (AC 1, R2-6)", () => {
     await sql`create table migration_marker (name text primary key)`.execute(db)
     const { error } = await migrate(db)
     expect(error).toBeDefined()
-    expect((await appliedNames(db)).at(-1)).toBe("0013-stack-posts")
+    expect((await appliedNames(db)).at(-1)).toBe("0014-access-request")
     for (const table of COMPARED) expect(await snapshot(db, table, false)).toEqual(before.get(table))
     const columns = await sql<{ n: number }>`select count(*)::int as n from information_schema.columns where table_schema = 'public' and column_name = 'candidate_id'`.execute(db)
     expect(columns.rows[0]?.n).toBe(0)
@@ -382,7 +382,7 @@ describe("migration 0016 rollback, alone and together with 0015", () => {
 
     const { error } = await migrate(db)
     expect(error).toBeDefined()
-    expect((await appliedNames(db)).at(-1)).toBe("0013-stack-posts")
+    expect((await appliedNames(db)).at(-1)).toBe("0014-access-request")
     const candidate = await sql<{ present: boolean }>`select to_regclass('public.candidate') is not null as present`.execute(db)
     expect(candidate.rows[0]?.present).toBe(false)
     const columns = await sql<{ n: number }>`select count(*)::int as n from information_schema.columns where table_schema = 'public' and column_name = 'candidate_id'`.execute(db)

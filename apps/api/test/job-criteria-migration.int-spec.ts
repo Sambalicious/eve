@@ -19,7 +19,11 @@ import { OutboundRecorder } from "./support/fake-anthropic.js"
  * the column and dropping the check (architecture "Storage").
  */
 const before0012 = Object.fromEntries(Object.entries(migrations).filter(([name]) => name < "0012"))
-/** The image that introduced 0012. Later migrations (EPIC-0005 0013, the EPIC-0002 tenancy migrations 0015 and 0016) are tested in their own files. */
+/**
+ * The image that shipped 0012 as its latest migration. Later migrations
+ * (EPIC-0005's 0013-stack-posts, EPIC-0003's 0014-access-request, the EPIC-0002
+ * tenancy migrations 0015 to 0018) are tested in their own files.
+ */
 const through0012 = Object.fromEntries(Object.entries(migrations).filter(([name]) => name < "0013"))
 const opened: { name: string; db: Kysely<unknown> }[] = []
 /** QA-05: records every non-loopback request made while 0012 runs. */
@@ -268,7 +272,7 @@ describe("rollback to the previous image after 0012", () => {
 
   it("the previous image's migrator refuses the database; the documented SQL step makes it run, and roll-forward restores the marker", async () => {
     const db = await freshDatabase()
-    await migrate(db)
+    expect((await new Migrator({ db, provider: { getMigrations: async () => through0012 } }).migrateToLatest()).error).toBeUndefined()
     const old = new Migrator({ db, provider: { getMigrations: async () => before0012 } })
     const refused = await old.migrateToLatest()
     expect(String(refused.error)).toMatch(/previously executed migration 0012-job-criteria is missing/)

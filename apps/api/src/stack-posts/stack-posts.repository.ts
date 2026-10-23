@@ -4,6 +4,7 @@ import { Injectable } from "@nestjs/common"
 import { ALERT_FEED_LIMIT, STACK_POSTS_PAGE_SIZE } from "@eve/contracts"
 import { sql } from "kysely"
 
+import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import type { AlertFeedFailureCode, Database } from "../db/schema.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import type { CandidateStackPost, MatchCriteria } from "./stack-post-builder.js"
@@ -49,6 +50,14 @@ export const RETENTION_MAX_POSTS = 2000
  * too, which is safe and cheap at this scale.
  */
 export const SUMMARY_WINDOW_LOCK_KEY = 72_005_100
+
+/**
+ * Architecture r4 item 3 (SEC-E5F-04, CR-E5F-03): registration waits at most 3 s for the verification row
+ * and the summary-window lock, inside a 10 s local statement bound (the `SAVE_TIMEOUTS` pair). The lock bound
+ * is shorter than the api pool's 5 s statement bound, so a timed-out wait ends with 55P03, which the service
+ * maps to a retryable 503.
+ */
+export const REGISTER_FEED_TIMEOUTS = transactionTimeouts(3_000, 10_000)
 
 /**
  * Data access for the Stack posts module. The only writer of its four tables.
@@ -138,6 +147,7 @@ export class StackPostsRepository {
    */
   async insertFeedWithPosts(url: string, label: string | null, posts: readonly CandidateStackPost[], at: Date): Promise<InsertFeedResult> {
     return this.tenant.run(async (trx, candidateId) => {
+      await applyTransactionTimeouts(trx, REGISTER_FEED_TIMEOUTS)
       const verified = await trx.selectFrom("alert_feed_verification").select("singleton").forUpdate().executeTakeFirst()
       if (!verified) return { kind: "refused", reason: "not_verified" } as const
       const { count } = await trx.selectFrom("alert_feed").select((eb) => eb.fn.countAll<string>().as("count")).where("candidate_id", "=", candidateId).executeTakeFirstOrThrow()

@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { type AccessRequestKeys, accessRequestKeys } from "../access-request/access-request-keys.js"
 import { API_STATEMENT_TIMEOUT_MS } from "../db/statement-timeouts.js"
 import { type SpendConfig, SpendEnvError, parseSpendEnv } from "../spend/spend-math.js"
 
@@ -11,6 +12,14 @@ export const RETIRED_SUB_MESSAGE = "CANDIDATE_GOOGLE_SUB must be removed after t
  * The Anthropic key is optional. Compose passes `${ANTHROPIC_API_KEY:-}`, so an
  * unset key arrives as an empty string; blank means unset (F-QA5-02).
  */
+const wholeNumber = (min: number, fallback: number) =>
+  z
+    .string()
+    .regex(/^\d{1,9}$/)
+    .default(String(fallback))
+    .transform(Number)
+    .pipe(z.number().int().min(min))
+
 export const optionalApiKeySchema = z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? undefined : value), z.string().trim().min(1).optional())
 
 const envSchema = z.object({
@@ -44,6 +53,13 @@ const envSchema = z.object({
   DOCUMENT_STORAGE_DIR: z.string().trim().min(1).default("/data/documents"),
   /** Repair wave 3 (SEC-515): the form agent is off unless this is exactly "1" (default "0"). */
   SUBMISSION_FORM_AGENT_ENABLED: z.string().optional(),
+  /** EPIC-0003: HMAC root for the access-request IP hash and fill-time proof. At least 32 bytes. */
+  ACCESS_REQUEST_SECRET: z.string().refine((value) => Buffer.byteLength(value, "utf8") >= 32),
+  /** Reverse-proxy hops to trust for the client address. Production behind Caddy: 1. */
+  TRUST_PROXY: wholeNumber(0, 0),
+  ACCESS_REQUEST_LIMIT_IP_HOUR: wholeNumber(1, 3),
+  ACCESS_REQUEST_LIMIT_IP_DAY: wholeNumber(1, 10),
+  ACCESS_REQUEST_LIMIT_GLOBAL_DAY: wholeNumber(1, 50),
 })
 
 export type AppConfig = Readonly<{
@@ -61,8 +77,20 @@ export type AppConfig = Readonly<{
   formAgentEnabled: boolean
   /** Slice 7: ceiling, prices and caps from the server environment (`SPEND_*`). */
   spend?: SpendConfig
+  /** EPIC-0003: the public request-access endpoint. */
+  accessRequest: AccessRequestConfig
   /** Slice 8d (8d.9): the api pool's `statement_timeout`, `API_STATEMENT_TIMEOUT_MS`. Not configurable from the environment. */
   statementTimeoutMs: number
+}>
+
+export type AccessRequestLimits = Readonly<{ perIpHour: number; perIpDay: number; globalDay: number }>
+
+export type AccessRequestConfig = Readonly<{
+  /** Fastify `trustProxy` hops. 0 disables the per-IP rule (every visitor would share the proxy address). */
+  trustProxy: number
+  limits: AccessRequestLimits
+  /** Subkeys in a closure; the secret itself is not kept. */
+  keys: AccessRequestKeys
 }>
 
 /** The part of the config shared by the api and the worker: what ModelGateway and DatabaseModule read. */
@@ -123,6 +151,15 @@ export function parseConfig(env: Readonly<Record<string, string | undefined>>): 
     documentStorageDir: parsed.DOCUMENT_STORAGE_DIR,
     formAgentEnabled: parsed.SUBMISSION_FORM_AGENT_ENABLED === "1",
     spend,
+    accessRequest: {
+      trustProxy: parsed.TRUST_PROXY,
+      limits: {
+        perIpHour: parsed.ACCESS_REQUEST_LIMIT_IP_HOUR,
+        perIpDay: parsed.ACCESS_REQUEST_LIMIT_IP_DAY,
+        globalDay: parsed.ACCESS_REQUEST_LIMIT_GLOBAL_DAY,
+      },
+      keys: accessRequestKeys(parsed.ACCESS_REQUEST_SECRET),
+    },
     statementTimeoutMs: API_STATEMENT_TIMEOUT_MS,
   }
 }

@@ -1,5 +1,5 @@
 import { HttpException, HttpStatus } from "@nestjs/common"
-import type { ApiErrorCode, ApiFieldError, ResumeRefusalReason } from "@eve/contracts"
+import type { AccessRequestFieldCode, ApiErrorCode, ApiFieldError, ResumeRefusalReason } from "@eve/contracts"
 
 const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   unauthenticated: HttpStatus.UNAUTHORIZED,
@@ -42,6 +42,10 @@ const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   gate_passed: HttpStatus.CONFLICT,
   alert_feeds_not_verified: HttpStatus.CONFLICT,
   too_many_requests: HttpStatus.TOO_MANY_REQUESTS,
+  origin_forbidden: HttpStatus.FORBIDDEN,
+  access_request_invalid: HttpStatus.BAD_REQUEST,
+  rate_limited_ip: HttpStatus.TOO_MANY_REQUESTS,
+  rate_limited_global: HttpStatus.TOO_MANY_REQUESTS,
 }
 
 /** Message text for each error code. These strings are part of the API contract. */
@@ -87,6 +91,10 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   gate_passed: "The Activation Gate has already passed, so no more samples are needed.",
   alert_feeds_not_verified: "Record the permitted-use verification for Google Alerts feeds before registering a feed.",
   too_many_requests: "Too many requests. Wait a minute, then try again.",
+  origin_forbidden: "This request must come from the Eve page.",
+  access_request_invalid: "Check the highlighted fields.",
+  rate_limited_ip: "Too many requests from this network. Try again later.",
+  rate_limited_global: "Eve can't take more requests today. Try again tomorrow.",
 }
 
 /** An HTTP error carrying a contract error code. The filter renders it. */
@@ -95,16 +103,36 @@ export class ApiException extends HttpException {
     readonly code: ApiErrorCode,
     /** Only on `resume_unreadable` (contract v1.3.0). */
     readonly reason?: ResumeRefusalReason,
+    /** Only on `access_request_invalid` (contract v1.16.0). Codes, never values. */
+    readonly fields?: readonly AccessRequestFieldCode[],
+    /**
+     * Only on the 429 codes `too_many_requests` (contract v1.15.0) and
+     * `rate_limited_ip` / `rate_limited_global` (v1.16.0), and on
+     * `service_unavailable` (v1.15.2, a registration lock timeout). Sent as the
+     * Retry-After header, never in the body.
+     */
+    readonly retryAfterSeconds?: number,
     /** Only on `bad_request` from the Job criteria PUT (contract v1.13.0) or a Stack posts route (v1.14.0). */
-    readonly fieldErrors?: readonly ApiFieldError[],
-    /** Only on `too_many_requests` (contract v1.15.0); sent as the Retry-After header, never in the body. */
-    readonly retryAfterSeconds?: number
+    readonly fieldErrors?: readonly ApiFieldError[]
   ) {
     super(API_ERROR_MESSAGES[code], STATUS_BY_CODE[code])
   }
 
+  static accessRequestInvalid(fields: readonly AccessRequestFieldCode[]): ApiException {
+    return new ApiException("access_request_invalid", undefined, fields)
+  }
+
+  static rateLimited(code: "rate_limited_ip" | "rate_limited_global", retryAfterSeconds: number): ApiException {
+    return new ApiException(code, undefined, undefined, retryAfterSeconds)
+  }
+
   static tooManyRequests(retryAfterSeconds: number): ApiException {
     return new ApiException("too_many_requests", undefined, undefined, retryAfterSeconds)
+  }
+
+  /** Contract v1.15.2: a database lock wait timed out; nothing was stored and the same request may be retried. */
+  static serviceUnavailable(retryAfterSeconds: number): ApiException {
+    return new ApiException("service_unavailable", undefined, undefined, retryAfterSeconds)
   }
 
   static resumeUnreadable(reason: ResumeRefusalReason): ApiException {
@@ -112,6 +140,6 @@ export class ApiException extends HttpException {
   }
 
   static badRequestWithFieldErrors(fieldErrors: readonly ApiFieldError[]): ApiException {
-    return new ApiException("bad_request", undefined, fieldErrors.length > 0 ? fieldErrors : undefined)
+    return new ApiException("bad_request", undefined, undefined, undefined, fieldErrors.length > 0 ? fieldErrors : undefined)
   }
 }

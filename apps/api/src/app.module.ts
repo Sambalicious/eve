@@ -1,6 +1,7 @@
 import { type DynamicModule, Module } from "@nestjs/common"
 import { APP_FILTER } from "@nestjs/core"
 
+import { AccessRequestModule } from "./access-request/access-request.module.js"
 import { AiModule } from "./ai/ai.module.js"
 import { AnswersModule } from "./answers/answers.module.js"
 import { AuthModule } from "./auth/auth.module.js"
@@ -40,6 +41,7 @@ export class AppModule {
         DocumentsModule,
         SubmissionModule,
         NotificationModule,
+        AccessRequestModule,
         ControlsModule,
         RecordsModule,
         StackPostsModule,

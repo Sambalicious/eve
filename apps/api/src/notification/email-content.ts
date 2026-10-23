@@ -1,7 +1,8 @@
-import { type AlertFeedFailureReason, type StackSearchGroup, alertFeedFailurePhrase } from "@eve/contracts"
+import { type AlertFeedFailureReason, type StackSearchGroup, alertFeedFailurePhrase, isSafeAccessRequestEmail } from "@eve/contracts"
 
 import type { BlockedReason, BlockedSubReason, EvidenceKind } from "../db/schema.js"
 import { formatUsd } from "../spend/spend-math.js"
+import { MailerError } from "./mailer.js"
 
 /**
  * Email content (design-spec r4, "Email templates", E1 to E3). Pure functions:
@@ -10,9 +11,17 @@ import { formatUsd } from "../spend/spend-math.js"
  * (AC 7.4). Inputs carry no Approved Answer values, document text or salary
  * figures, so no email can contain them (CONTEXT.md data rules).
  */
-export type RenderedEmail = Readonly<{ subject: string; preheader: string; text: string; html: string }>
+export type RenderedEmail = Readonly<{
+  subject: string
+  preheader: string
+  text: string
+  /** Absent for text-only emails (EPIC-0003 Operator emails). */
+  html?: string
+  /** EPIC-0003: the visitor, on access-request emails only. Never a recipient. */
+  replyTo?: string
+}>
 
-type Block =
+export type Block =
   | Readonly<{ kind: "p"; text: string }>
   | Readonly<{ kind: "lines"; lines: readonly string[] }>
   | Readonly<{ kind: "heading"; text: string }>
@@ -312,6 +321,7 @@ export function renderDailySummary(input: DailySummaryInput, base: string): Rend
         : null
   const line = (item: Readonly<{ role: string; company: string }>) => `${untrusted(item.role)} at ${untrusted(item.company)}`
   const submittedLines = input.submitted.map((item) => `${line(item)} (${untrusted(item.requisitionId)})`)
+  const dashboardLink: Block = { kind: "link", label: "Open your dashboard", href: `${base}/dashboard`, style: "colon" }
   const blocks: Block[] = [
     { kind: "heading", text: "Submitted" },
     { kind: "lines", lines: submittedLines.length > 0 ? [`Automatic submissions: ${input.automaticToday} of ${DAILY_CAP}.`, ...submittedLines] : ["No Applications were submitted today."] },
@@ -327,11 +337,11 @@ export function renderDailySummary(input: DailySummaryInput, base: string): Rend
     ...(input.stackPosts ? stackPostsBlocks(input.stackPosts, base) : []),
     ...(input.spend ? section("Spend", [`USD ${formatUsd(input.spend.spentMicros)} of USD ${formatUsd(input.spend.ceilingMicros)} this month.`], "") : []),
     ...(status ? [{ kind: "p", text: status } as const] : []),
-    { kind: "link", label: "Open your dashboard", href: `${base}/dashboard`, style: "colon" },
+    dashboardLink,
   ]
   // C-SP-EMAIL-TEXT-SUMMARY (D-E5-14, AC 8.5): byte for byte the preheader, and the last line of the text part.
   const summaryLine = `${input.skipped.length} skipped, ${input.failures.length} failed, ${input.uncertain.length} uncertain${input.stackPosts?.verified ? `, ${STACK_COPY.summaryCount(input.stackPosts.newCount)}` : ""}.`
-  return render(`Eve, ${formatWatDate(input.watDay)}: ${input.submitted.length} submitted, ${needYou} need you`, summaryLine, blocks, { textSummaryLine: summaryLine })
+  return render(`Eve, ${formatWatDate(input.watDay)}: ${input.submitted.length} submitted, ${needYou} need you`, summaryLine, blocks, { textTail: { link: dashboardLink, summaryLine } })
 }
 
 // ── E4 ───────────────────────────────────────────────────────
@@ -384,22 +394,85 @@ export function renderCostPause(input: CostPauseEmailInput, base: string): Rende
   return render("Paid automation paused: monthly cost ceiling", `Nothing paid runs until ${resumes}, unless you raise this month's ceiling.`, blocks)
 }
 
+// ── EPIC-0003 Operator emails (copy-deck r2) ─────────────────
+
+export type AccessRequestEmailInput = Readonly<{ email: string; requests: readonly Readonly<{ note: string; createdAt: Date }>[] }>
+
+const OPERATOR_FOOTER = "You get this because your server's NOTIFY_TO setting points to this address."
+const COALESCED_NOTES_MAX = 5
+/** The stored note is already capped at 500 code points; this only defangs, never truncates. */
+const NOTE_MAX = Number.MAX_SAFE_INTEGER
+/** Same text as `landing.request.error_rate_global` (copy-deck r2, rendered from that key's string). */
+const ERROR_RATE_GLOBAL = "Eve can't take more requests today. Try again tomorrow."
+
+/**
+ * `email.access_request.*`: plain text only, to `NOTIFY_TO` with `Reply-To` set to
+ * the visitor. The stored email is re-checked against the endpoint's allow-list;
+ * a failure refuses the send, so nothing malformed reaches an SMTP header.
+ */
+export function renderAccessRequest(input: AccessRequestEmailInput): RenderedEmail {
+  if (!isSafeAccessRequestEmail(input.email)) throw new MailerError("send_refused")
+  const note = (text: string) => (text === "" ? "No note." : untrusted(text, NOTE_MAX))
+  const [first] = input.requests
+  const body =
+    input.requests.length === 1 && first
+      ? [`Note\n${note(first.note)}`, `Received ${formatWat(first.createdAt)}`]
+      : [
+          `${input.requests.length} requests from this address in 24 hours. Notes are below, oldest first.`,
+          ...input.requests.slice(0, COALESCED_NOTES_MAX).map((request, index) => `${index + 1}. ${formatWat(request.createdAt)}\n${note(request.note)}`),
+          ...(input.requests.length > COALESCED_NOTES_MAX ? [`Only the first ${COALESCED_NOTES_MAX} notes are included.`] : []),
+        ]
+  return textOnly(`Eve access request from ${input.email}`, [
+    `${input.email} asked for access to Eve.`,
+    ...body,
+    `Eve hasn't emailed ${input.email}. Replying to this message goes to them.`,
+    OPERATOR_FOOTER,
+  ], input.email)
+}
+
+export type AccessRequestCapEmailInput = Readonly<{ day: string; accepted: number }>
+
+/** `email.access_request_cap.*`: once per UTC day, no visitor data, no Reply-To. */
+export function renderAccessRequestCap(input: AccessRequestCapEmailInput): RenderedEmail {
+  const date = formatWatDate(input.day)
+  return textOnly(`Eve reached its daily limit of access requests on ${date}`, [
+    `Eve accepted ${input.accepted} access requests on ${date} (UTC), the most it takes in one day.`,
+    `Further requests that day were refused. Those visitors saw "${ERROR_RATE_GLOBAL}"`,
+    `The ${input.accepted} accepted requests are stored and reach you as usual. Refused requests were not stored.`,
+    "Requests open again at 01:00 WAT (00:00 UTC).",
+    "You don't need to do anything.",
+    OPERATOR_FOOTER,
+  ])
+}
+
+function textOnly(subject: string, paragraphs: readonly string[], replyTo?: string): RenderedEmail {
+  return { subject, preheader: paragraphs[0] ?? "", text: paragraphs.join("\n\n") + "\n", ...(replyTo ? { replyTo } : {}) }
+}
+
 // ── Rendering ────────────────────────────────────────────────
 
 /**
- * `textSummaryLine` (daily summary only, D-E5-14) ends the text part after
- * "Open your dashboard: {url}" and a blank line. The footer then moves to just
- * before that link in the text part, so the summary line is the last line; the
- * HTML part is unchanged and keeps the line only in its hidden preheader.
+ * `textTail` (daily summary only, D-E5-14) ends the text part with the given
+ * link block, a blank line and `summaryLine`; the footer moves to just before
+ * that link, so the summary line is the last line. The HTML part is unchanged
+ * and keeps the line only in its hidden preheader. CR-E5F-05 (architecture r4
+ * item 4): the link is found among `blocks` by identity (`===`), never by
+ * position or kind, and a link that is not there throws: a programming error,
+ * which the sender records as an `unknown` failed send.
  */
-function render(subject: string, preheader: string, blocks: readonly Block[], options: Readonly<{ textSummaryLine?: string }> = {}): RenderedEmail {
+type RenderOptions = Readonly<{ textTail?: Readonly<{ link: Block; summaryLine: string }> }>
+
+function render(subject: string, preheader: string, blocks: readonly Block[], options: RenderOptions = {}): RenderedEmail {
   const footer: Block = { kind: "p", text: FOOTER }
   const all: readonly Block[] = [...blocks, footer]
-  const textBlocks: readonly Block[] = options.textSummaryLine
-    ? [...blocks.slice(0, -1), footer, ...blocks.slice(-1), { kind: "p", text: options.textSummaryLine }]
-    : all
+  const tail = options.textTail
+  if (tail && !blocks.includes(tail.link)) throw new Error("render: the text tail's dashboard link block is not among the blocks")
+  const textBlocks: readonly Block[] = tail ? [...blocks.filter((block) => block !== tail.link), footer, tail.link, { kind: "p", text: tail.summaryLine }] : all
   return { subject, preheader, text: textBlocks.map(textOf).join("\n\n") + "\n", html: htmlDocument(subject, preheader, all.map(htmlOf).join("\n")) }
 }
+
+/** Test seam for the block renderer (CR-E5F-05); production callers use the `render*` functions above. */
+export const renderEmail = render
 
 function textOf(block: Block): string {
   switch (block.kind) {

@@ -490,7 +490,7 @@ export interface SubmissionEventTable {
   created_at: Date
 }
 
-export type NotificationKind = "confirmed" | "blocked" | "uncertain" | "daily_summary" | "cost_pause"
+export type NotificationKind = "confirmed" | "blocked" | "uncertain" | "daily_summary" | "cost_pause" | "access_request" | "access_request_cap"
 export type NotificationStatus = "pending" | "sending" | "sent" | "failed" | "skipped"
 export type NotificationError = "auth_failed" | "send_refused" | "timeout" | "connection_failed" | "interrupted" | "unknown"
 
@@ -503,7 +503,7 @@ export interface NotificationOutboxTable {
   created_at: Date
   sent_at: Date | null
   // Migration 0009 (slice 6): the sender's bookkeeping.
-  /** `date` column, read as text; set only for `daily_summary`. */
+  /** `date` column, read as text; set only for `daily_summary` (the Candidate's local day) and `access_request_cap` (UTC day). 0015 renamed `wat_day`. */
   local_day: ColumnType<string | null, string | null | undefined, string | null>
   status: Generated<NotificationStatus>
   attempts: Generated<number>
@@ -513,6 +513,34 @@ export interface NotificationOutboxTable {
   last_failed_at: Generated<Date | null>
   // Migration 0010 (slice 7): facts for the cost-pause email (E4).
   payload: ColumnType<CostPausePayload | null, string | null | undefined, string | null>
+  // Migration 0014 (EPIC-0003): set only for `access_request`, the window's first request id.
+  access_request_window_id: ColumnType<string | null, string | null | undefined, string | null>
+}
+
+export type AccessRequestStatus = "waiting" | "sent" | "failed"
+
+/** EPIC-0003 (migration 0014). Installation-scoped; no Candidate code path reads it (AC 11.23). */
+export interface AccessRequestTable {
+  id: string
+  email: string
+  /** Lower-cased email: the 24-hour coalesce key. */
+  email_key: string
+  note: string
+  created_at: Date
+  /** HMAC of the normalized client IP; null after 24 hours. */
+  ip_hash: string | null
+  /** The id of the first request in this 24-hour window. */
+  window_id: string
+  status: Generated<AccessRequestStatus>
+}
+
+export type AccessRequestDropReason = "honeypot" | "fill_time"
+
+export interface AccessRequestDropTable {
+  id: string
+  ip_hash: string
+  reason: AccessRequestDropReason
+  created_at: Date
 }
 
 /** E4 facts, captured when the pause starts. Money in micro-USD. */
@@ -681,4 +709,6 @@ export interface Database {
   alert_feed: AlertFeedTable
   stack_post: StackPostTable
   stack_post_run: StackPostRunTable
+  access_request: AccessRequestTable
+  access_request_drop: AccessRequestDropTable
 }

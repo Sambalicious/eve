@@ -4,7 +4,7 @@ import { CLOCK, type Clock } from "../shared/clock.js"
 import type { StoredRule } from "../db/schema.js"
 import { SpendLedger } from "../spend/spend-ledger.js"
 import { StackPostsSummaryReader } from "../stack-posts/stack-posts-summary.js"
-import { type DailySummaryInput, type RenderedEmail, renderBlocked, renderConfirmed, renderCostPause, renderDailySummary } from "./email-content.js"
+import { type DailySummaryInput, type RenderedEmail, renderAccessRequest, renderAccessRequestCap, renderBlocked, renderConfirmed, renderCostPause, renderDailySummary } from "./email-content.js"
 import { MAILER, type Mailer, MailerError } from "./mailer.js"
 import type { MailerConfig } from "./mailer-config.js"
 import { type ClaimedNotification, NotificationRepository } from "./notification.repository.js"
@@ -94,6 +94,11 @@ export class NotificationSender {
   /** Null: nothing to send any more (the Application was deleted), so the row is closed as sent. */
   private async render(row: ClaimedNotification, base: string): Promise<RenderedEmail | null> {
     if (row.kind === "daily_summary") return renderDailySummary({ ...(await this.summaryInput(row.watDay!)), stackPosts: await this.stackPosts.summary(row.id, row.claimedAt) }, base)
+    if (row.kind === "access_request") {
+      const window = row.accessRequestWindowId === null ? null : await this.repository.accessRequestWindow(row.accessRequestWindowId)
+      return window ? renderAccessRequest(window) : null
+    }
+    if (row.kind === "access_request_cap") return renderAccessRequestCap({ day: row.watDay!, accepted: await this.repository.acceptedAccessRequestsOn(row.watDay!) })
     if (row.kind === "cost_pause") {
       if (!row.payload) return null
       return renderCostPause({ ...row.payload, pausedAt: new Date(row.payload.pausedAt), globalPaused: await this.repository.globalPaused() }, base)

@@ -55,8 +55,8 @@ export async function confirmDialog(user: ReturnType<typeof userEvent.setup>, na
   await user.click(within(dialog).getByRole("button", { name: button }))
 }
 
-/** A toast's visible text (Base UI toasts render title text once per toast). */
+/** The toast showing `text` (design-spec r3: Sonner, one item per toast). */
 export async function findToast(text: string) {
   const [match] = await screen.findAllByText(text)
-  return match.closest('[data-slot="toast"]')
+  return match.closest("[data-sonner-toast]")
 }
