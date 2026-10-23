@@ -223,6 +223,14 @@ async function rekey(db: Kysely<unknown>): Promise<void> {
   await run(sql`create index stack_post_list_idx on stack_post (candidate_id, (coalesce(published_at, first_seen_at)) desc, first_seen_at desc, id desc)`)
   await run(sql`drop index stack_post_first_seen_idx`)
   await run(sql`create index stack_post_first_seen_idx on stack_post (candidate_id, first_seen_at)`)
+  // r5 K8: a post names a feed of its own Candidate only. A foreign key check ignores RLS, so the
+  // one-column key let one Candidate's post name another's feed. Removing a feed nulls only the source.
+  await run(sql`create unique index alert_feed_candidate_id_idx on alert_feed (candidate_id, id)`)
+  await run(sql`alter table stack_post drop constraint stack_post_source_feed_id_fkey`)
+  await run(sql`alter table stack_post add constraint stack_post_source_feed_fk foreign key (candidate_id, source_feed_id)
+    references alert_feed (candidate_id, id) on delete set null (source_feed_id)`)
+  await run(sql`drop index stack_post_source_feed_idx`)
+  await run(sql`create index stack_post_source_feed_idx on stack_post (candidate_id, source_feed_id)`)
   await run(sql`drop index stack_post_run_started_idx`)
   await run(sql`create index stack_post_run_started_idx on stack_post_run (candidate_id, started_at)`)
 

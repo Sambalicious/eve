@@ -101,3 +101,25 @@ describe("Stack posts belong to one Candidate (EPIC-0002 A1, EPIC-0005 tables)",
     expect(summary).toMatchObject({ verified: true, newCount: 0, newPosts: [], failingFeeds: [] })
   })
 })
+
+/**
+ * r5-addendum K8: `stack_post (candidate_id, source_feed_id)` references
+ * `alert_feed (candidate_id, id)`. A foreign key check ignores RLS, so with the
+ * one-column key a post of one Candidate could name another Candidate's feed.
+ */
+describe("a Stack post can name only its own Candidate's feed (r5 K8)", () => {
+  it("the database refuses an owner post whose source is the other Candidate's feed", async () => {
+    await expect(
+      database.db
+        .insertInto("stack_post")
+        .values({ candidate_id: database.operatorId, id: crypto.randomUUID(), canonical_url: "https://www.linkedin.com/posts/owner-k8", kind: "post", title: "t", snippet: "s", published_at: null, matched_technologies: [], source_feed_id: OTHER_FEED, first_seen_at: new Date() })
+        .execute()
+    ).rejects.toThrow(/foreign key/)
+  })
+
+  it("removing a feed nulls only the post's source, keeping its Candidate", async () => {
+    await database.db.deleteFrom("alert_feed").where("id", "=", OTHER_FEED).execute()
+    const post = await database.db.selectFrom("stack_post").select(["candidate_id", "source_feed_id"]).where("id", "=", OTHER_POST).executeTakeFirstOrThrow()
+    expect(post).toEqual({ candidate_id: otherId, source_feed_id: null })
+  })
+})
