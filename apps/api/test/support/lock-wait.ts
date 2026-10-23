@@ -11,23 +11,34 @@ export type LockWaitKind = "row" | "advisory"
 
 const LOCKTYPES: Record<LockWaitKind, readonly string[]> = { row: ["transactionid", "tuple"], advisory: ["advisory"] }
 
+/** The backend pid of `executor` (a transaction or a pinned connection): pass the holder's to `untilLockWait`. */
+export async function backendPid(executor: Kysely<Database>): Promise<number> {
+  const { rows } = await sql<{ pid: number }>`select pg_backend_pid() as pid`.execute(executor)
+  const pid = rows[0]?.pid
+  if (pid === undefined) throw new Error("pg_backend_pid() returned no row")
+  return pid
+}
+
 /**
- * Resolves once some backend connected to this test's database waits on a lock of
- * `kind`; throws when none does within `timeoutMs`. Replaces "sleep, then assert
+ * Resolves once a backend waits on a lock of `kind` that the backend `holderPid`
+ * blocks; throws when none does within `timeoutMs`. Replaces "sleep, then assert
  * the request is still pending": a fixed sleep passes when the request has not yet
- * reached the lock, so it cannot tell waiting apart from slow. `pg_locks` is
- * readable by every role; joining `pg_stat_activity` keeps other test files'
- * databases on the shared cluster out (row-lock waits carry no database column).
+ * reached the lock, so it cannot tell waiting apart from slow. Requiring
+ * `pg_blocking_pids(waiter) @> [holderPid]` ties the wait to the lock the test
+ * holds, so a stray waiter (an earlier test's leftover, another file's backend on
+ * the shared cluster, a second request) does not satisfy it. `pg_locks` and
+ * `pg_blocking_pids` are readable by every role.
  */
-export async function untilLockWait(db: Kysely<Database>, what: string, kind: LockWaitKind, timeoutMs = 10_000): Promise<void> {
+export async function untilLockWait(db: Kysely<Database>, what: string, kind: LockWaitKind, holderPid: number, timeoutMs = 10_000): Promise<void> {
   const deadline = Date.now() + timeoutMs
   for (;;) {
     const { rows } = await sql<{ n: number }>`
       select count(*)::int as n
-      from pg_locks l join pg_stat_activity a on a.pid = l.pid
-      where not l.granted and a.datname = current_database() and l.locktype in (${sql.join(LOCKTYPES[kind])})`.execute(db)
+      from pg_locks l
+      where not l.granted and l.locktype in (${sql.join(LOCKTYPES[kind])})
+        and pg_blocking_pids(l.pid) @> array[${holderPid}::int]`.execute(db)
     if ((rows[0]?.n ?? 0) > 0) return
-    if (Date.now() > deadline) throw new Error(`${what} never waited on a lock (${kind}) within ${timeoutMs} ms`)
+    if (Date.now() > deadline) throw new Error(`${what} never waited on a lock (${kind}) held by pid ${holderPid} within ${timeoutMs} ms`)
     await new Promise((resolve) => setTimeout(resolve, 20))
   }
 }
