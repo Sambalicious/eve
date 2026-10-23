@@ -1,0 +1,189 @@
+import type { INestApplication } from "@nestjs/common"
+import { RequestMethod } from "@nestjs/common"
+import { METHOD_METADATA, PATH_METADATA } from "@nestjs/common/constants.js"
+import { DiscoveryService, MetadataScanner, ModulesContainer } from "@nestjs/core"
+import {
+  JOB_CRITERIA_PATH,
+  STACK_POSTS_PATH,
+  alertFeedsResponseSchema,
+  jobCriteriaResponseSchema,
+  stackPostsResponseSchema,
+} from "@eve/contracts"
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+
+import { CandidateScope } from "../src/db/candidate-scope.js"
+import { DiscoveryService as PostingsService } from "../src/discovery/discovery.service.js"
+import { JobCriteriaService } from "../src/job-criteria/job-criteria.service.js"
+import { StackPostsController } from "../src/stack-posts/stack-posts.controller.js"
+import { StackPostsService } from "../src/stack-posts/stack-posts.service.js"
+import { Browser } from "./support/browser.js"
+import { insertCandidatePosting } from "./support/candidate-posting.js"
+import { FakeGoogle } from "./support/fake-google.js"
+import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
+import { insertSecondCandidate } from "./support/second-candidate.js"
+import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
+import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
+import { TestClock } from "./support/test-clock.js"
+import { COVERED_PREFIXES, CROSS_CANDIDATE_CASES } from "./cross-candidate.cases.js"
+
+/**
+ * EPIC-0002 cross-Candidate 404 registry (architecture r4; r5-addendum "Routes
+ * added to the 404 registry"). Part 1 enumerates the api's routes from Nest's
+ * controller metadata and requires a registry entry for every route under
+ * COVERED_PREFIXES. Part 2 runs each entry's case with two Candidates: the
+ * signed-in owner (A, the Operator) and a synthetic invitee (B), whose calls
+ * run in B's own scope through the same service and controller code.
+ */
+let database: TestDatabase
+let google: FakeGoogle
+let app: INestApplication
+let owner: SignedInCandidate
+let otherId: string
+const clock = new TestClock("2026-10-21T09:00:00.000Z")
+const OWNER_FEED = "00000000-0000-4000-8000-0000000000e1"
+const OWNER_FEED_URL = "https://www.google.com/alerts/feeds/11111111111111111111/2222222222222222222"
+const OWNER_POSTING = "00000000-0000-4000-8000-0000000000e2"
+const asOther = <T>(work: () => Promise<T>) => CandidateScope.run(otherId, work)
+
+const METHODS: Readonly<Partial<Record<RequestMethod, string>>> = {
+  [RequestMethod.GET]: "GET",
+  [RequestMethod.POST]: "POST",
+  [RequestMethod.PUT]: "PUT",
+  [RequestMethod.DELETE]: "DELETE",
+  [RequestMethod.PATCH]: "PATCH",
+}
+
+/** Every route Nest maps, as "METHOD /path" with `:param` segments, read from controller metadata. */
+async function routeTable(): Promise<string[]> {
+  const discovery = new DiscoveryService(app.get(ModulesContainer))
+  const scanner = new MetadataScanner()
+  const routes: string[] = []
+  for (const wrapper of discovery.getControllers()) {
+    const instance = wrapper.instance as object | undefined
+    if (!instance || !wrapper.metatype) continue
+    const base = String(Reflect.getMetadata(PATH_METADATA, wrapper.metatype) ?? "")
+    const prototype = Object.getPrototypeOf(instance) as object
+    for (const name of scanner.getAllMethodNames(prototype)) {
+      const handler = (prototype as Record<string, unknown>)[name] as object
+      const path = Reflect.getMetadata(PATH_METADATA, handler) as string | undefined
+      const method = Reflect.getMetadata(METHOD_METADATA, handler) as RequestMethod | undefined
+      if (path === undefined || method === undefined) continue
+      const full = `/${[base, path].map((part) => part.replace(/^\/+|\/+$/g, "")).filter(Boolean).join("/")}`
+      routes.push(`${METHODS[method] ?? String(method)} ${full}`)
+    }
+  }
+  return routes.sort()
+}
+
+beforeAll(async () => {
+  database = await startMigratedDatabase()
+  google = await FakeGoogle.create(TEST_CLIENT_ID, TEST_CLIENT_SECRET)
+  google.listen()
+  app = await createTestApp({ databaseUrl: database.url, clock })
+  owner = await signInCandidate(new Browser(app, google))
+  otherId = await insertSecondCandidate(database.db)
+  await database.db.insertInto("job_criteria").values({ candidate_id: otherId, min_core_match_percent: 70 }).onConflict((oc) => oc.column("candidate_id").doNothing()).execute()
+})
+
+beforeEach(async () => {
+  for (const table of ["stack_post", "stack_post_run", "alert_feed", "alert_feed_verification", "match_evidence", "eligibility_result", "candidate_posting", "job_posting"] as const) {
+    await database.db.deleteFrom(table).execute()
+  }
+  await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [] }).where("candidate_id", "=", otherId).execute()
+  await database.db.updateTable("job_criteria").set({ min_core_match_percent: 85, frameworks: ["React"], technologies: ["TypeScript"] }).where("candidate_id", "=", database.operatorId).execute()
+  const at = new Date("2026-10-20T09:00:00.000Z")
+  await database.db.insertInto("alert_feed").values({ candidate_id: database.operatorId, id: OWNER_FEED, url: OWNER_FEED_URL, label: "OWNER-LABEL", created_at: at, last_read_at: at, last_failure_reason: null, last_failed_at: null }).execute()
+  await database.db
+    .insertInto("stack_post")
+    .values({ candidate_id: database.operatorId, id: crypto.randomUUID(), canonical_url: "https://www.linkedin.com/posts/owner-registry", kind: "post", title: "OWNER-POST", snippet: "s", published_at: null, matched_technologies: ["React"], source_feed_id: OWNER_FEED, first_seen_at: at })
+    .execute()
+  const url = "https://boards.greenhouse.io/registry/jobs/1"
+  await database.db
+    .insertInto("job_posting")
+    .values({ id: OWNER_POSTING, application_url: url, requisition_id: "1", apply_url: url, application_system: "Greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "OWNER-POSTING", company: "Acme", posting_text: "Remote.", role_family: "senior_frontend", discovered_at: at })
+    .execute()
+  await insertCandidatePosting(database.db, database.operatorId, OWNER_POSTING, { status: "ranked", evaluatedAt: at })
+})
+
+afterAll(async () => {
+  await app?.close()
+  google?.close()
+  await database?.stop()
+})
+
+describe("the registry covers every route of the covered prefixes", () => {
+  it("each mapped route under COVERED_PREFIXES has exactly one case, and every case names a mapped route", async () => {
+    const covered = (await routeTable()).filter((route) => COVERED_PREFIXES.some((prefix) => route.split(" ")[1]!.startsWith(prefix)))
+    const registered = CROSS_CANDIDATE_CASES.map((entry) => `${entry.method} ${entry.path}`).sort()
+    expect(new Set(registered).size).toBe(registered.length)
+    expect(covered).toEqual(registered)
+  })
+})
+
+describe("cross-Candidate cases (B never reads or changes A's rows)", () => {
+  it("GET job criteria: B reads B's values, none of A's", async () => {
+    const theirs = await asOther(() => app.get(JobCriteriaService).read())
+    expect(jobCriteriaResponseSchema.parse(theirs)).toMatchObject({ minCoreMatchPercent: 70, frameworks: [], technologies: [] })
+    expect(jobCriteriaResponseSchema.parse((await owner.get(JOB_CRITERIA_PATH).expect(200)).body)).toMatchObject({ minCoreMatchPercent: 85, frameworks: ["React"] })
+  })
+
+  it("PUT job criteria: B's save changes B's row only; A's row and version are byte-equal", async () => {
+    const before = await database.db.selectFrom("job_criteria").selectAll().where("candidate_id", "=", database.operatorId).executeTakeFirstOrThrow()
+    await asOther(() => app.get(JobCriteriaService).save({ minCoreMatchPercent: 60, frameworks: ["Vue"], technologies: [] }))
+    expect(await database.db.selectFrom("job_criteria").selectAll().where("candidate_id", "=", database.operatorId).executeTakeFirstOrThrow()).toEqual(before)
+    expect(await database.db.selectFrom("job_criteria").select("min_core_match_percent").where("candidate_id", "=", otherId).executeTakeFirstOrThrow()).toEqual({ min_core_match_percent: 60 })
+    expect(await database.db.selectFrom("candidate_posting").select("status").where("candidate_id", "=", database.operatorId).execute()).toEqual([{ status: "ranked" }])
+  })
+
+  it("GET stack posts: B's page and totalCount count B's posts only", async () => {
+    const theirs = stackPostsResponseSchema.parse(await asOther(() => app.get(StackPostsService).posts(1)))
+    expect(theirs).toMatchObject({ totalCount: 0, items: [] })
+    expect(stackPostsResponseSchema.parse((await owner.get(STACK_POSTS_PATH).expect(200)).body).totalCount).toBe(1)
+  })
+
+  it("GET alert feeds: B sees B's feeds only; the verification is the installation's", async () => {
+    await database.db.insertInto("alert_feed_verification").values({ verified_on: "2026-10-19", verification_basis: "Operator.", updated_at: clock.now() }).execute()
+    const theirs = alertFeedsResponseSchema.parse(await asOther(() => app.get(StackPostsService).feeds()))
+    expect(theirs.feeds).toEqual([])
+    expect(theirs.verification).toMatchObject({ verifiedOn: "2026-10-19" })
+    expect(JSON.stringify(theirs)).not.toContain("OWNER-LABEL")
+  })
+
+  it("PUT alert feed verification: a non-Operator gets 404 and nothing is written", async () => {
+    await expect(asOther(() => app.get(StackPostsController).saveVerification({ verifiedOn: "2026-10-19", verificationBasis: "Invitee." }))).rejects.toMatchObject({ code: "not_found" })
+    expect(await database.db.selectFrom("alert_feed_verification").selectAll().execute()).toEqual([])
+  })
+
+  it("POST alert feed: the limit and the duplicate check count B's feeds only (A's URL is not a duplicate for B)", async () => {
+    await database.db.insertInto("alert_feed_verification").values({ verified_on: "2026-10-19", verification_basis: "Operator.", updated_at: clock.now() }).execute()
+    // The fetch fails (no feed server in this file), which proves the duplicate check passed: a duplicate is refused before any fetch.
+    const refusal = await asOther(() => app.get(StackPostsService).register({ url: OWNER_FEED_URL, label: null })).catch((error: unknown) => error)
+    expect(JSON.stringify((refusal as { fieldErrors?: unknown }).fieldErrors ?? [])).not.toContain("duplicate")
+    expect(await database.db.selectFrom("alert_feed").select(["candidate_id", "id"]).execute()).toEqual([{ candidate_id: database.operatorId, id: OWNER_FEED }])
+  })
+
+  it("DELETE alert feed: A's feed ID sent by B is the same no-op as an unknown ID, and A's feed stays", async () => {
+    await asOther(() => app.get(StackPostsService).remove(OWNER_FEED))
+    await asOther(() => app.get(StackPostsService).remove(crypto.randomUUID()))
+    expect(await database.db.selectFrom("alert_feed").select("id").execute()).toEqual([{ id: OWNER_FEED }])
+  })
+
+  it("GET job postings, GET job posting by ID: B sees none of A's postings; A's ID is 404 for B", async () => {
+    const service = app.get(PostingsService)
+    const theirs = await asOther(() => service.listPostings({ tab: "all", limit: 25, families: [], keyword: null, cursor: null }))
+    expect(theirs).toMatchObject({ totalCount: 0, postings: [] })
+    await expect(asOther(() => service.posting(OWNER_POSTING))).rejects.toMatchObject({ code: "not_found" })
+    await owner.get(`/v1/job-postings/${OWNER_POSTING}`).expect(200)
+  })
+
+  it("POST job posting link: a link A holds, pasted by B, gives B their own row; A's row is unchanged", async () => {
+    const before = await database.db.selectFrom("candidate_posting").selectAll().where("candidate_id", "=", database.operatorId).execute()
+    const service = app.get(PostingsService)
+    const pasted = await asOther(() => service.pasteLink("https://boards.greenhouse.io/registry/jobs/1"))
+    // B has no AI approval in this file, so the background evaluation stops early; wait for it before asserting.
+    await asOther(() => service.settled())
+    expect(pasted).toMatchObject({ created: true })
+    expect(await database.db.selectFrom("candidate_posting").select("job_posting_id").where("candidate_id", "=", otherId).execute()).toEqual([{ job_posting_id: pasted.posting.id }])
+    expect(await database.db.selectFrom("candidate_posting").selectAll().where("candidate_id", "=", database.operatorId).execute()).toEqual(before)
+  })
+})
