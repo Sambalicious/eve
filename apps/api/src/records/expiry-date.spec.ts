@@ -76,17 +76,35 @@ describe("property: isDue(c, d) === (c < dueCreatedBefore(d))", () => {
   const end = Date.parse("2030-01-01T00:00:00Z")
 
   it("holds for every 30-minute creation instant at the run dates around its expiry", () => {
+    // Cost control (split gate): the run dates and SQL bounds depend only on the
+    // expiry date (~2,550 distinct values), so they are computed once per date.
+    // isDue itself still runs for every instant and run date, which is what the
+    // property tests. Per-instant asserts are plain throws, not expect(), because
+    // 120k expect() calls dominated the runtime under gate load.
+    const aroundExpiry = new Map<string, { runDate: string; bound: number }[]>()
+    const around = (expiry: string) => {
+      let runs = aroundExpiry.get(expiry)
+      if (!runs) {
+        runs = [addDays(expiry, -1), expiry, addDays(expiry, 1)].map((runDate) => ({ runDate, bound: dueCreatedBefore(runDate).getTime() }))
+        aroundExpiry.set(expiry, runs)
+      }
+      return runs
+    }
     let checked = 0
+    let instants = 0
     for (let t = start; t < end; t += HALF_HOUR_MS) {
       const created = new Date(t)
-      const expiry = expiryDate(created)
-      for (const runDate of [addDays(expiry, -1), expiry, addDays(expiry, 1)]) {
-        if (isDue(created, runDate) !== created.getTime() < dueCreatedBefore(runDate).getTime()) throw new Error(`mismatch at ${created.toISOString()} on ${runDate}`)
+      const runs = around(expiryDate(created))
+      for (const { runDate, bound } of runs) {
+        if (isDue(created, runDate) !== t < bound) throw new Error(`mismatch at ${created.toISOString()} on ${runDate}`)
         checked++
       }
-      expect(isDue(created, addDays(expiry, -1))).toBe(false)
+      // Never due the day before its expiry date (the day-early delete guard).
+      if (isDue(created, runs[0]!.runDate)) throw new Error(`due a day early at ${created.toISOString()} on ${runs[0]!.runDate}`)
+      instants++
     }
-    expect(checked).toBeGreaterThan(300_000)
+    expect(instants).toBe((end - start) / HALF_HOUR_MS)
+    expect(checked).toBe(instants * 3)
   })
 
   it("the bound sits exactly between the last due instant and the first not-due one, for every run date", () => {
