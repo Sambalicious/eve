@@ -129,7 +129,12 @@ describe("Zero families is refused in the UI (AC-1.5)", () => {
     for (const label of DEFAULT_LABELS) await view.user.click(view.box(label))
     await view.user.click(view.save())
 
-    expect(await within(view.region).findByText(ERROR_NONE)).toBeVisible()
+    const error = await within(view.region).findByText(ERROR_NONE)
+    expect(error).toBeVisible()
+    // DP-7: announced once, through focus plus the description, never as a live alert.
+    expect(error.closest("[role=alert]")).toBeNull()
+    expect(error.closest("[aria-live]")).toBeNull()
+    expect(within(view.region).queryByRole("alert")).not.toBeInTheDocument()
     expect(view.families()).toHaveAttribute("aria-invalid", "true")
     expect(view.families()).toHaveAccessibleDescription(expect.stringContaining(ERROR_NONE))
     expect(view.families()).toHaveAccessibleDescription(expect.stringContaining("0 of 13"))

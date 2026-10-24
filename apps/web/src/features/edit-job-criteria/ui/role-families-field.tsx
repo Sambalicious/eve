@@ -50,7 +50,9 @@ export function RoleFamiliesField({ selected, error, isSaving, firstCheckboxRef,
       </div>
       <FieldDescription id={`${id}-help`}>{copy.help}</FieldDescription>
       {error && (
-        <FieldError id={`${id}-error`} className="flex items-start gap-1.5">
+        // No live role: the error is read once, as part of the fieldset's description when focus
+        // moves to the first checkbox (design-spec.r1 Accessibility > Families; DP-7).
+        <FieldError id={`${id}-error`} role={undefined} className="flex items-start gap-1.5">
           <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           {error}
         </FieldError>

@@ -14,6 +14,9 @@ export interface PreviewScenario {
   readonly career?: Partial<CareerSetupState>
 }
 
+/** The stored, hidden link the `paste-hidden` scenario answers as "already have". */
+export const PASTE_KNOWN_URL = "https://jobs.lever.co/hooli/junior-fe"
+
 /** Fixed ids so frontend-spec.md can link to each hidden detail page. */
 export const previewIds = {
   hiddenOff: "60000000-0000-4000-8000-000000000001",
@@ -121,6 +124,38 @@ export const scenarios = {
         ...Array.from({ length: 3 }, () => rankedPosting({ status: "evaluation_failed", rank: null, evaluationFailure: "not_configured", eligibility: null })),
       ],
       extraHiddenCounts: { offTarget: 9999, belowSeniorityFloor: 1234, undated: 2222, olderThan60Days: 5678 },
+    },
+  },
+  "paste-hidden": {
+    description:
+      "Paste result for hidden links (B7): paste any new URL -> 'Saved, but hidden: no posted date.'; paste " +
+      "https://jobs.lever.co/hooli/junior-fe -> 'You already have this Job Posting. It's hidden: entry-level role.'",
+    discovery: {
+      postings: [
+        ...board(),
+        rankedPosting({
+          id: previewIds.hiddenEntry,
+          title: "Junior Frontend Developer",
+          company: "Hooli",
+          applicationUrl: PASTE_KNOWN_URL,
+          applyUrl: PASTE_KNOWN_URL,
+          hiddenReason: "below_seniority_floor",
+          ...dated(4),
+        }),
+      ],
+      nextPasted: (url: string) =>
+        rankedPosting({
+          applicationUrl: url,
+          applyUrl: url,
+          title: "Senior Frontend Engineer",
+          company: "Globex",
+          status: "not_checked",
+          rank: null,
+          eligibility: null,
+          match: null,
+          hiddenReason: "undated",
+          ...UNDATED,
+        }),
     },
   },
   empty: {

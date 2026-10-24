@@ -28,6 +28,7 @@ export function SeniorityField({
         {copy.legend}
       </FieldLegend>
       <RadioGroup
+        className="gap-y-2"
         aria-labelledby={`${id}-legend`}
         value={value}
         readOnly={isSaving}
@@ -36,7 +37,8 @@ export function SeniorityField({
         }}
       >
         {OPTIONS.map((option) => (
-          <label key={option} className="flex min-h-8 cursor-pointer items-start gap-2.5 py-1 pointer-coarse:min-h-10">
+          // Same row rhythm as the Role families checkboxes: 8px apart, 4px padding, no fixed height on fine pointers (DP-6).
+          <label key={option} className="flex cursor-pointer items-start gap-2.5 py-1 pointer-coarse:min-h-10">
             <RadioGroupItem
               value={option}
               className="mt-0.5"

@@ -15,9 +15,12 @@ export function useCheckAgain({ onAnnounce }: { onAnnounce: (text: string) => vo
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
   const [alert, setAlert] = useState<string | null>(null)
+  /** True after a press that moved rows: the panel is about to leave, so focus goes to the active tab (DP-2). */
+  const [movedRows, setMovedRows] = useState(false)
   const mutation = useMutation({
     mutationFn: async () => checkAgain(await ensureCsrfToken(queryClient)),
     onSuccess: (result) => {
+      setMovedRows(result.queued > 0)
       setOpen(false)
       setAlert(null)
       void queryClient.invalidateQueries({ queryKey: jobPostingsQueryKey })
@@ -40,8 +43,10 @@ export function useCheckAgain({ onAnnounce }: { onAnnounce: (text: string) => vo
     open,
     alert,
     isPending: mutation.isPending,
+    movedRows,
     openDialog: () => {
       setAlert(null)
+      setMovedRows(false)
       setOpen(true)
     },
     onOpenChange: (next: boolean) => {

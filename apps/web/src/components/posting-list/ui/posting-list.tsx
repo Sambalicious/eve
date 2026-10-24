@@ -137,12 +137,17 @@ function PostingTitle({ posting }: { posting: JobPosting }) {
         // design-spec.r1 B2: "via Himalayas · Posted 45 days ago" on one meta line that wraps, never truncates.
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
           {posting.attribution && <AttributionLink attribution={posting.attribution} />}
-          {posting.attribution && showsAgeLabel(posting.postedDate) && (
-            <span aria-hidden="true" className="text-xs text-muted-foreground">
-              ·
+          {/* One flex item: the separator wraps with the age label, never dangles at a line end (DP-3). */}
+          {showsAgeLabel(posting.postedDate) && (
+            <span data-slot="posting-age-group" className="inline-flex items-center gap-x-1.5">
+              {posting.attribution && (
+                <span aria-hidden="true" className="text-xs text-muted-foreground">
+                  ·
+                </span>
+              )}
+              <PostingAge postedDate={posting.postedDate} />
             </span>
           )}
-          <PostingAge postedDate={posting.postedDate} />
         </div>
       )}
     </div>

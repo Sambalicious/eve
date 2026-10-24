@@ -53,9 +53,12 @@ describe("Posting age label (posting-age.feature AC-6.3)", () => {
     })
     const row = within(await table()).getAllByRole("row")[1]
     const age = within(row).getByText("Posted 45 days ago")
-    const line = age.closest("span")!.parentElement!
+    // DP-3: separator and label share one wrapping item, next to the attribution link.
+    const group = age.closest("[data-slot=posting-age-group]") as HTMLElement
+    expect(within(group).getByText("·")).toHaveAttribute("aria-hidden", "true")
+    const line = group.parentElement!
     expect(within(line).getByRole("link", { name: /via Himalayas/ })).toBeInTheDocument()
-    expect(within(line).getByText("·")).toHaveAttribute("aria-hidden", "true")
+    expect(group.firstElementChild).toHaveTextContent("·")
   })
 })
 

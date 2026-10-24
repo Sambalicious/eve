@@ -60,7 +60,8 @@ export function PostingsPage() {
             onOpen={checkAgain.openDialog}
             onOpenChange={checkAgain.onOpenChange}
             onConfirm={checkAgain.confirm}
-            onLeaveWithFocus={() => tabListRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus()}
+            movedRows={checkAgain.movedRows}
+            activeTab={() => tabListRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? null}
           />
         )}
         <Tabs value={tab} onValueChange={(next) => view.setTab(String(next) as PostingsTab)}>

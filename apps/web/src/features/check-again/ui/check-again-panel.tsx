@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef } from "react"
+import { useEffect, useId, useLayoutEffect, useRef } from "react"
 import { CircleX, TriangleAlert } from "lucide-react"
 
 import { plural, relevanceCopy } from "@/entities/job-posting"
@@ -15,8 +15,10 @@ interface CheckAgainPanelProps {
   onOpen: () => void
   onOpenChange: (open: boolean) => void
   onConfirm: () => void
-  /** Where focus goes when the panel leaves (count 0 after a refetch) while its button has focus: the active tab. */
-  onLeaveWithFocus: () => void
+  /** The last press moved rows, so the panel is about to leave: closing focuses the active tab instead of "Check again". */
+  movedRows: boolean
+  /** The active tab trigger (design-spec.r1 Accessibility > Dialog, `finalFocus`). */
+  activeTab: () => HTMLElement | null
 }
 
 /**
@@ -25,20 +27,27 @@ interface CheckAgainPanelProps {
  * no count; the panel text describes it. Confirming names the count and the AI
  * spend; the confirm button is the filled default, since nothing is deleted.
  */
-export function CheckAgainPanel({ count, open, alert, isPending, onOpen, onOpenChange, onConfirm, onLeaveWithFocus }: CheckAgainPanelProps) {
+export function CheckAgainPanel({ count, open, alert, isPending, onOpen, onOpenChange, onConfirm, movedRows, activeTab }: CheckAgainPanelProps) {
   const id = useId()
   const buttonRef = useRef<HTMLButtonElement>(null)
-  const leave = useRef(onLeaveWithFocus)
+  const confirmRef = useRef<HTMLButtonElement>(null)
+  const latest = useRef({ movedRows, activeTab })
   useLayoutEffect(() => {
-    leave.current = onLeaveWithFocus
+    latest.current = { movedRows, activeTab }
   })
+  const leave = () => latest.current.activeTab()?.focus()
   // Layout cleanup runs before React removes the node, so the button can still be the focused element.
   useLayoutEffect(() => {
     const button = buttonRef.current
     return () => {
-      if (button !== null && document.activeElement === button) requestAnimationFrame(() => leave.current())
+      // Fallback when the panel unmounts later with its button focused (for example after a nothing-new press).
+      if (button !== null && document.activeElement === button) requestAnimationFrame(() => latest.current.activeTab()?.focus())
     }
   }, [])
+  // After a refusal the dialog stays open: keep focus on the confirm button, which is the retry (DP-1).
+  useEffect(() => {
+    if (alert) confirmRef.current?.focus()
+  }, [alert])
   const copy = relevanceCopy.postings.checkAgain
   return (
     <>
@@ -62,7 +71,14 @@ export function CheckAgainPanel({ count, open, alert, isPending, onOpen, onOpenC
         pendingLabel={copy.dialog.pending}
         isPending={isPending}
         onConfirm={onConfirm}
-        finalFocus={buttonRef}
+        keepFocusWhilePending
+        confirmRef={confirmRef}
+        finalFocus={() => {
+          if (!latest.current.movedRows) return buttonRef.current
+          // The refetch will unmount the panel; go straight to the active tab (DP-2).
+          requestAnimationFrame(leave)
+          return false
+        }}
         alert={
           alert && (
             <Alert variant="destructive" role="alert">

@@ -13,7 +13,7 @@ Built:
 - Paste result: a line that names the hidden reason.
 - Posting filter panel: lists only target families.
 
-Fast checks pass: tsc, eslint, and vitest at 2193/2193. The integration against the real backend has not run yet. The designer preview runs at **http://127.0.0.1:5186** (background process `bgp_16c39007e001ajchVO4S7dRAwx`, pid 99277).
+Fast checks pass: tsc, eslint, and vitest at 2199/2199 after the preview fixes. The integration against the real backend has not run yet. The designer preview server is stopped; restart it with the command under "Designer preview". The preview fixes DP-1 to DP-7 are done; see "Preview fixes".
 
 ## Technology choices
 
@@ -85,7 +85,7 @@ None identified. Every field the design needs exists in api-contract.r1. The web
 
 ## Designer preview
 
-Server: `EVE_PREVIEW=1 API_PROXY_TARGET=http://127.0.0.1:9 npx vite --port 5186 --strictPort --host 127.0.0.1` from `apps/web`. It runs as background process `bgp_16c39007e001ajchVO4S7dRAwx` (pid 99277) with session lifetime.
+Server: `EVE_PREVIEW=1 API_PROXY_TARGET=http://127.0.0.1:9 npx vite --port 5186 --strictPort --host 127.0.0.1` from `apps/web`. Stopped after the preview fixes; start it again with this command to review.
 
 Open any app path with `?scenario=<name>`. The choice persists for the tab in sessionStorage. Each load re-seeds the fakes. Signed in as an approved Candidate.
 
@@ -112,7 +112,7 @@ Open any app path with `?scenario=<name>`. The choice persists for the tab in se
 | Detail visible: Posted fact + age label + Prepare documents | http://127.0.0.1:5186/postings/60000000-0000-4000-8000-000000000005?scenario=board |
 | Detail visible Not checked yet | http://127.0.0.1:5186/postings/60000000-0000-4000-8000-000000000006?scenario=board |
 | Settings Role families + Seniority; zero-families refusal (uncheck all, Save) | http://127.0.0.1:5186/settings?scenario=board#job-criteria |
-| Paste hidden line | `nextPasted` is not hidden in the preview; use the RTL tests (`role-relevance-detail-paste.test.tsx`) or paste a stored link: none stored hidden by URL. Gap, see below |
+| Paste hidden line, created (undated) and existing (entry-level) | http://127.0.0.1:5186/postings?scenario=paste-hidden: paste any new https URL, then `https://jobs.lever.co/hooli/junior-fe` |
 
 Smoke check (Playwright, 1280 and 375 px):
 
@@ -151,11 +151,34 @@ No test was deleted or weakened.
 ## Gaps and notes
 
 - **Not integrated with the real backend yet.** That happens when the controller provides the backend build.
-- **Paste hidden line is not reachable in the preview.** The preview fake always saves a new link as visible. It is covered by RTL. The Designer can review it from the test, or a later run can add a scenario for it.
-- The "Not checked yet" line shows only on visible postings. A hidden `not_checked` detail page shows the hidden notice and the badge, per the deck note.
+- Hidden postings show no failure line and no "Not checked yet" line: only the hidden notice and the status badge (DP-4, design-spec r2).
 - `waitingReason` null with a count above 0 is impossible by contract. In that case the web falls back to the cost-pause text.
 - Unknown stored family keys can't occur, because the contract enum is strict.
 - Gherkin BLOCKERs that the contract carries (the `posting_hidden` text at lines 160) are not frontend items. The web shows API messages verbatim, and the fake uses the r1 message.
+
+## Preview fixes (design-preview.md)
+
+In-task fixes, not a repair wave. Candidate commit is listed under "Commands and results (preview fixes)".
+
+| ID | Fix | Where | Evidence |
+|---|---|---|---|
+| DP-1 | `ConfirmDialog` adds an opt-in `keepFocusWhilePending`. While pending, Cancel and confirm carry `aria-disabled` and confirm also carries `aria-busy`; neither is natively disabled. Presses, Enter and Escape are ignored in code. After a refusal, focus moves to the confirm button (the retry). Only Check again opts in; the other 15 dialogs are unchanged. | `shared/ui/confirm-dialog.tsx`, `features/check-again/ui/check-again-panel.tsx` | RTL `check-again.test.tsx` DP-1 ×2. The pending test fails with the opt-in off. Browser trace: focus goes Cancel → "Check 4 postings" → "All", never `BODY`; after a 500, focus is on "Check 4 postings". |
+| DP-2 | `finalFocus` is a function. After a press that moved rows (`queued > 0`) it focuses the active tab, even while the refetch still shows the panel. With nothing new it returns to "Check again". An unmount fallback is kept. | `check-again-panel.tsx`, `use-check-again.ts` (`movedRows`), `postings-page.tsx` | RTL DP-2 ×2. The test holds the refetch so the panel is still mounted and fails without the fix. Browser: `activeElement` is tab "All". |
+| DP-3 | `·` and the age label are one inline-flex item (`data-slot="posting-age-group"`), so they wrap together. | `components/posting-list/ui/posting-list.tsx` | RTL board test updated; browser: both children share one top (675px) at 1280. |
+| DP-4 | `reasonLine` returns null for hidden `evaluation_failed` and hidden `not_checked`. Skip lines stay because they name no action. The badge stays. | `entities/job-posting/model/reason-line.ts` | RTL `role-relevance-detail-paste.test.tsx` DP-4 ×2 |
+| DP-5 | New `paste-hidden` preview scenario: new link returns undated, known link `https://jobs.lever.co/hooli/junior-fe` returns entry-level. | `app/preview/scenarios.ts` | Browser: "Saved, but hidden: no posted date. View it" and "You already have this Job Posting. It's hidden: entry-level role. View it" |
+| DP-6 | The radio group gets `gap-y-2` and the rows drop `min-h-8` on fine pointers, matching the checkbox rows. | `features/edit-job-criteria/ui/seniority-field.tsx` | Browser at 1280: radio gap 8px, checkbox row gap 8px |
+| DP-7 | The families `FieldError` has `role={undefined}`. It is read once, via focus on the first checkbox plus the fieldset description. | `features/edit-job-criteria/ui/role-families-field.tsx` | RTL `role-families-settings.test.tsx` asserts no `role=alert` or `aria-live` on or around the error |
+
+### Commands and results (preview fixes)
+
+| Command | Exit | Result |
+|---|---|---|
+| `npx tsc -b` | 0 | no errors |
+| `npx eslint .` | 0 | no problems |
+| `npx vitest run --maxWorkers=4` | 0 | 118 files, 2199 tests passed |
+
+The default-worker `npx vitest run` showed timing failures in unrelated files while the machine's load average was 23 to 32 (other worktrees' docker and vite). The failing files changed from run to run, and each one passed on its own: `postings-paging-filter` passed 86/86 twice, and approved-answers, cost-and-pause and check-again passed 99/99. The capped-worker run above is the clean count. The preview server was stopped after verification.
 
 ## Cost reporting
 

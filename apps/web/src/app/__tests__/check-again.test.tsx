@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react"
-import { CSRF_HEADER, JOB_POSTINGS_CHECK_AGAIN_PATH } from "@eve/contracts"
+import { CSRF_HEADER, JOB_POSTINGS_CHECK_AGAIN_PATH, JOB_POSTINGS_PATH } from "@eve/contracts"
+import { http, HttpResponse } from "msw"
 import { describe, expect, it } from "vitest"
 
 import { rankedPosting, server, TEST_CSRF_TOKEN } from "@/shared/testing"
@@ -170,5 +171,78 @@ describe("Check again confirmation (AC-7.3, AC-7.5)", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "Check 3 postings" }))
     expect(await findToast("3 postings queued for a check.")).toBeInTheDocument()
+  })
+
+  it("DP-1 while queuing, focus stays on the confirm button: aria-disabled and aria-busy, never disabled, and a second press sends nothing", async () => {
+    let release: () => void = () => undefined
+    let calls = 0
+    const { user } = openDiscovery("/postings", { postings: [failed(), failed()] })
+    server.use(
+      http.post(JOB_POSTINGS_CHECK_AGAIN_PATH, async () => {
+        calls += 1
+        await new Promise<void>((resolve) => (release = resolve))
+        return HttpResponse.json({ queued: 2, movedTo: "checking" })
+      })
+    )
+    await user.click(await panelButton())
+    const dialog = await findDialog("Check 2 postings again?")
+    const confirm = within(dialog).getByRole("button", { name: "Check 2 postings" })
+    confirm.focus()
+    await user.keyboard("{Enter}")
+
+    const pending = await within(dialog).findByRole("button", { name: "Queuing…" })
+    expect(pending).toBe(confirm)
+    expect(pending).toHaveFocus()
+    expect(pending).not.toHaveAttribute("disabled")
+    expect(pending).toHaveAttribute("aria-disabled", "true")
+    expect(pending).toHaveAttribute("aria-busy", "true")
+    const cancel = within(dialog).getByRole("button", { name: "Cancel" })
+    expect(cancel).not.toHaveAttribute("disabled")
+    expect(cancel).toHaveAttribute("aria-disabled", "true")
+
+    await user.keyboard("{Enter}")
+    await user.click(pending)
+    await user.click(cancel)
+    await user.keyboard("{Escape}")
+    expect(calls).toBe(1)
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument()
+    release()
+    expect(await findToast("2 postings queued for a check.")).toBeInTheDocument()
+  })
+
+  it("DP-1 after a refusal the dialog keeps focus on the confirm button (the retry)", async () => {
+    const { user } = openDiscovery("/postings", { postings: [failed()], nextCheckAgain: "internal_error" })
+    await user.click(await panelButton())
+    const dialog = await findDialog("Check 1 posting again?")
+    await user.click(within(dialog).getByRole("button", { name: "Check 1 posting" }))
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Couldn't queue the checks. Nothing changed. Try again.")
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Check 1 posting" })).toHaveFocus())
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
+  it("DP-2 after a successful queue, focus goes to the active tab even while the panel is still on screen", async () => {
+    const { user } = openDiscovery("/postings?tab=skipped", { postings: [failed(), failed()] })
+    await user.click(await panelButton())
+    const dialog = await findDialog("Check 2 postings again?")
+    // Hold the list refetch so the panel is still mounted when the dialog closes.
+    let release: () => void = () => undefined
+    const held = new Promise<void>((resolve) => (release = resolve))
+    // Wait, then fall through to the fake's own handler (an undefined return tries the next handler).
+    server.use(http.get(JOB_POSTINGS_PATH, async () => { await held }))
+    await user.click(within(dialog).getByRole("button", { name: "Check 2 postings" }))
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument())
+    expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Skipped and excluded" })).toHaveFocus())
+    release()
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Check again" })).not.toBeInTheDocument())
+    expect(screen.getByRole("tab", { name: "Skipped and excluded" })).toHaveFocus()
+  })
+
+  it("DP-2 nothing new keeps the panel, and focus returns to Check again", async () => {
+    const { user } = openDiscovery("/postings", { postings: [failed()], nextCheckAgain: "nothing_left" })
+    await user.click(await panelButton())
+    await user.click(within(await findDialog("Check 1 posting again?")).getByRole("button", { name: "Check 1 posting" }))
+    expect(await findToast("Nothing new to check. Those postings are already queued.")).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole("button", { name: "Check again" })).toHaveFocus())
   })
 })
