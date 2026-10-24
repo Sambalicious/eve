@@ -1,5 +1,5 @@
 import type { INestApplication } from "@nestjs/common"
-import { CompiledQuery, type QueryId, sql } from "kysely"
+import { CompiledQuery, sql } from "kysely"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
 import { SESSION_COOKIE } from "../src/auth/cookies.js"
@@ -104,7 +104,7 @@ describe("ranking a 24,000-posting Candidate stays inside the timeout (:289)", (
         const recording = tx.withoutPlugins()
         const executor = recording.getExecutor()
         const original = executor.executeQuery.bind(executor)
-        Object.assign(executor, { executeQuery: (query: CompiledQuery, queryId: QueryId) => (sent.push(query), original(query, queryId)) })
+        Object.assign(executor, { executeQuery: (query: CompiledQuery, ...rest: unknown[]) => (sent.push(query), (original as (q: CompiledQuery, ...r: unknown[]) => unknown)(query, ...rest)) })
         expect([...(await ranksOf(recording as never, kofiId, ids)).values()].every((rank) => rank >= 1 && rank <= PER_CANDIDATE)).toBe(true)
         const rankQuery = sent.find((query) => /row_number\(\)/.test(query.sql))!
         // With two equal-sized Candidates a sequential scan is cheaper, so the planner's choice
