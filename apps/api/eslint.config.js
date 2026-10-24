@@ -43,10 +43,28 @@ const PG_BOSS_PATH = {
   message: "Candidate code must not use the shared queue directly. Send through JobQueue.sendShared or sendForCandidate; register Candidate handlers with CandidateJobRunner.work (EPIC-0002 A2).",
 }
 const RAW_BOSS_ALLOWED = ["src/worker/job-queue.ts", "src/worker/candidate-job-runner.ts"]
+const RAW_BOSS_MESSAGE = "Only JobQueue and CandidateJobRunner use pg-boss directly; register Candidate handlers with CandidateJobRunner.work (EPIC-0002 A2)."
 const RAW_BOSS_SYNTAX = [
   {
     selector: "MemberExpression[property.name='rawBoss']",
-    message: "Only JobQueue and CandidateJobRunner use pg-boss directly; register Candidate handlers with CandidateJobRunner.work (EPIC-0002 A2).",
+    message: RAW_BOSS_MESSAGE,
+  },
+  // F-SEC-02: destructuring and computed access reach the same field.
+  { selector: "ObjectPattern > Property[key.name='rawBoss']", message: RAW_BOSS_MESSAGE },
+  { selector: "ObjectPattern > Property[key.value='rawBoss']", message: RAW_BOSS_MESSAGE },
+  { selector: "MemberExpression[computed=true][property.value='rawBoss']", message: RAW_BOSS_MESSAGE },
+  { selector: "MemberExpression[computed=true][property.quasis.0.value.cooked='rawBoss']", message: RAW_BOSS_MESSAGE },
+]
+
+/**
+ * F-SEC-02: a dynamic import() escapes no-restricted-imports (pg-boss, the raw
+ * database), and a computed source cannot be checked at all. src/ has no
+ * dynamic import, so every one is refused outside src/db and the specs.
+ */
+const DYNAMIC_IMPORT_SYNTAX = [
+  {
+    selector: "ImportExpression",
+    message: "Use a static import: a dynamic import() bypasses the raw database and shared queue rules (EPIC-0002 A2).",
   },
 ]
 
@@ -124,18 +142,18 @@ export default defineConfig([
   {
     files: ["src/**/*.ts"],
     ignores: [...INSTALLATION_SCOPE_ALLOWED, ...RAW_BOSS_ALLOWED, "src/**/*.spec.ts"],
-    rules: { "no-restricted-syntax": ["error", ...INSTALLATION_SCOPE_SYNTAX, ...RAW_BOSS_SYNTAX] },
+    rules: { "no-restricted-syntax": ["error", ...INSTALLATION_SCOPE_SYNTAX, ...RAW_BOSS_SYNTAX, ...DYNAMIC_IMPORT_SYNTAX] },
   },
   {
     // ESLint flat config replaces a rule per file: the installation-scope allow list keeps the rawBoss rule.
     files: INSTALLATION_SCOPE_ALLOWED.filter((file) => !file.startsWith("src/db/")),
     ignores: [...RAW_BOSS_ALLOWED, "src/**/*.spec.ts"],
-    rules: { "no-restricted-syntax": ["error", ...RAW_BOSS_SYNTAX] },
+    rules: { "no-restricted-syntax": ["error", ...RAW_BOSS_SYNTAX, ...DYNAMIC_IMPORT_SYNTAX] },
   },
   {
     files: RAW_BOSS_ALLOWED,
     ignores: [...INSTALLATION_SCOPE_ALLOWED],
-    rules: { "no-restricted-syntax": ["error", ...INSTALLATION_SCOPE_SYNTAX] },
+    rules: { "no-restricted-syntax": ["error", ...INSTALLATION_SCOPE_SYNTAX, ...DYNAMIC_IMPORT_SYNTAX] },
   },
   {
     // ESLint flat config replaces a rule per file, so this block repeats the
@@ -157,7 +175,7 @@ export default defineConfig([
           ],
         },
       ],
-      "no-restricted-syntax": ["error", ...RESTRICTED_SYNTAX, ...INSTALLATION_SCOPE_SYNTAX, ...RAW_BOSS_SYNTAX],
+      "no-restricted-syntax": ["error", ...RESTRICTED_SYNTAX, ...INSTALLATION_SCOPE_SYNTAX, ...RAW_BOSS_SYNTAX, ...DYNAMIC_IMPORT_SYNTAX],
       "no-eval": "error",
       "no-implied-eval": "error",
       "no-new-func": "error",

@@ -16,6 +16,17 @@ const RAW_DATABASE = `import { DATABASE } from "../db/database.module.js"\nexpor
 const PG_BOSS = `import { PgBoss } from "pg-boss"\nexport const make = () => new PgBoss("postgres://x")\n`
 const RAW_BOSS = `import type { JobQueue } from "./job-queue.js"\nexport const register = (queue: JobQueue) => queue.rawBoss.work("q", async () => undefined)\n`
 
+/** F-SEC-02: syntax variants that reached the queue or the raw database past the static rules. */
+const BYPASSES: Record<string, string> = {
+  "rawBoss destructuring": `import type { JobQueue } from "./job-queue.js"\nexport const f = (q: JobQueue) => { const { rawBoss } = q; return rawBoss }\n`,
+  "rawBoss bracket access": `import type { JobQueue } from "./job-queue.js"\nexport const f = (q: JobQueue) => q["rawBoss"]\n`,
+  "rawBoss template bracket access": "import type { JobQueue } from \"./job-queue.js\"\nexport const f = (q: JobQueue) => q[`rawBoss`]\n",
+  "dynamic import of pg-boss": `export const f = async () => import("pg-boss")\n`,
+  "dynamic import of the raw database": `export const f = async () => import("../db/database.module.js")\n`,
+  "dynamic import of create-database": `export const f = async () => import("../db/create-database.js")\n`,
+  "dynamic import with a computed source": `const name = "pg-" + "boss"\nexport const f = async () => import(name)\n`,
+}
+
 async function messages(code: string, file: string, pattern: RegExp): Promise<string[]> {
   const [result] = await eslint.lintText(code, { filePath: `${API_ROOT}${file}` })
   return result!.messages.filter((message) => pattern.test(message.message)).map((message) => message.message)
@@ -44,5 +55,14 @@ describe("job queue and raw database lint rules (A2, gap G3)", { timeout: 30_000
 
   it.each(["src/worker/job-queue.ts", "src/worker/candidate-job-runner.ts"])("rawBoss use passes in %s", async (file) => {
     expect(await messages(RAW_BOSS, file, /CandidateJobRunner/)).toEqual([])
+  })
+
+  it.each(Object.keys(BYPASSES).flatMap((probe) => ["src/worker/discovery-jobs.ts", "src/stack-posts/stack-posts.reader.ts", "src/access-request/access-request.service.ts"].map((file) => [probe, file] as const)))("%s fails in %s (F-SEC-02)", async (probe, file) => {
+    expect(await messages(BYPASSES[probe]!, file, /CandidateJobRunner|static import/)).toHaveLength(1)
+  })
+
+  it.each(["src/worker/job-queue.ts", "src/worker/candidate-job-runner.ts"])("rawBoss destructuring and bracket access pass in %s", async (file) => {
+    expect(await messages(BYPASSES["rawBoss destructuring"]!, file, /CandidateJobRunner/)).toEqual([])
+    expect(await messages(BYPASSES["rawBoss bracket access"]!, file, /CandidateJobRunner/)).toEqual([])
   })
 })
