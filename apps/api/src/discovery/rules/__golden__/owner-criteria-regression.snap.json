@@ -630,7 +630,7 @@
           "coveredCount": 4,
           "totalCount": 4
         },
-        "roleFamily": "other"
+        "roleFamily": "data_ml"
       },
       {
         "id": "golden-37",
@@ -834,7 +834,7 @@
           "coveredCount": 4,
           "totalCount": 4
         },
-        "roleFamily": "devops_platform"
+        "roleFamily": "platform_engineering"
       },
       {
         "id": "golden-49",
@@ -868,7 +868,7 @@
           "coveredCount": 4,
           "totalCount": 4
         },
-        "roleFamily": "other"
+        "roleFamily": "data_ml"
       },
       {
         "id": "golden-51",
@@ -936,7 +936,7 @@
           "coveredCount": 4,
           "totalCount": 4
         },
-        "roleFamily": "other"
+        "roleFamily": "solutions_customer"
       },
       {
         "id": "golden-55",
@@ -953,7 +953,7 @@
           "coveredCount": 4,
           "totalCount": 4
         },
-        "roleFamily": "other"
+        "roleFamily": "solutions_customer"
       },
       {
         "id": "golden-56",
