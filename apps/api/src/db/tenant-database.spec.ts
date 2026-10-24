@@ -1,8 +1,9 @@
-import { type CompiledQuery, type DatabaseConnection, type Driver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler, type QueryResult, sql } from "kysely"
+import { type CompiledQuery, type DatabaseConnection, type Driver, Kysely, PostgresAdapter, PostgresDialect, PostgresIntrospector, PostgresQueryCompiler, type QueryResult, sql } from "kysely"
 import { describe, expect, it } from "vitest"
 
 import type { Database } from "./schema.js"
-import { TenantDatabase, TenantHandleMemberError, TenantScopeTamperedError } from "./tenant-database.js"
+import { extendedProtocolForScopes } from "./scoped-checkout.js"
+import { TenantDatabase, TenantHandleMemberError, TenantScopeTamperedError, TenantStatementRefusedError } from "./tenant-database.js"
 
 /**
  * Repair wave 3 (F-SEC-10), no database: a fake driver answers the scope check
@@ -19,7 +20,8 @@ function fakeDatabase() {
     executeQuery: async <R>(query: CompiledQuery): Promise<QueryResult<R>> => {
       statements.push(query.sql)
       if (query.sql.includes("set_config('eve.candidate_id'")) candidate = String(query.parameters[0])
-      if (query.sql.includes("current_setting('eve.candidate_id', true)")) return { rows: [{ candidate, scope: "" }] as R[] }
+      if (query.sql.includes("current_setting('eve.candidate_id', true)")) return { rows: [{ candidate, scope: "", xact: "700" }] as R[] }
+      if (query.sql.includes("pg_current_xact_id()")) return { rows: [{ xact: "700" }] as R[] }
       return { rows: [] }
     },
     // eslint-disable-next-line require-yield -- never streamed
@@ -121,5 +123,104 @@ describe("TenantDatabase: after a detected change, every later statement and the
     })
     await expect(attempt).rejects.toBeInstanceOf(TenantScopeTamperedError)
     expect(events).toEqual(["begin", "rollback"])
+  })
+})
+
+/**
+ * Run a2c, no database: TenantDatabase over the real PostgresDialect and a fake
+ * pg pool wrapped as createDatabase wraps it, so the scope's checkout, its text
+ * check and its transaction-id check run exactly as in production.
+ */
+function fakePgDatabase(options: { xactIds?: string[] } = {}) {
+  const sent: Array<{ text: string; mode: unknown }> = []
+  const xactIds = [...(options.xactIds ?? [])]
+  let candidate = ""
+  const client = {
+    processID: 1,
+    query(config: unknown, values?: unknown[]): Promise<unknown> {
+      const text = typeof config === "string" ? config : String((config as { text: string }).text)
+      const parameters = typeof config === "string" ? values : (config as { values?: unknown[] }).values
+      sent.push({ text, mode: typeof config === "string" ? undefined : (config as { queryMode?: unknown }).queryMode })
+      if (text.includes("set_config('eve.candidate_id'")) candidate = String(parameters?.[0])
+      const xact = () => (xactIds.length > 1 ? xactIds.shift() : (xactIds[0] ?? "700"))
+      if (text.includes("current_setting('eve.candidate_id', true)")) return Promise.resolve({ command: "SELECT", rowCount: 1, rows: [{ candidate, scope: "", ...(text.includes("pg_current_xact_id()") ? { xact: xact() } : {}) }] })
+      if (text.includes("pg_current_xact_id()")) return Promise.resolve({ command: "SELECT", rowCount: 1, rows: [{ xact: xact() }] })
+      return Promise.resolve({ command: "SELECT", rowCount: 0, rows: [] })
+    },
+    release(): void {},
+  }
+  const pool = extendedProtocolForScopes({ connect: async () => client, end: async () => undefined })
+  const db = new Kysely<Database>({ dialect: new PostgresDialect({ pool: pool as never }) })
+  return { tenant: new TenantDatabase(db), sent, texts: () => sent.map((entry) => entry.text) }
+}
+
+describe("TenantDatabase (run a2c): a Candidate scope runs one statement at a time in one transaction", () => {
+  it("every statement inside the scope is sent through the extended protocol", async () => {
+    const { tenant, sent } = fakePgDatabase()
+    await tenant.forCandidate(OWN, async (tx) => {
+      await sql`select 1`.execute(tx)
+      await tx.selectFrom("approved_answer").select("value").execute()
+    })
+    const inside = sent.filter((entry) => !/^(begin|commit|rollback)$/.test(entry.text))
+    expect(inside.length).toBeGreaterThan(0)
+    expect(inside.every((entry) => entry.mode === "extended")).toBe(true)
+  })
+
+  it.each([["commit"], ["rollback"], ["begin"], ["start transaction"], ["end"], ["savepoint s1"], ["release savepoint s1"], ["prepare transaction 'x'"], ["set transaction read write"], ["set session authorization default"], ["reset all"]])(
+    "a scoped raw %j is refused before it is sent, and the scope fails even when the error is caught",
+    async (text) => {
+      const { tenant, texts } = fakePgDatabase()
+      const outcomes: string[] = []
+      const attempt = tenant.forCandidate(OWN, async (tx) => {
+        await sql`${sql.raw(text)}`.execute(tx).catch((error: unknown) => outcomes.push((error as Error).name))
+      })
+      await expect(attempt).rejects.toBeInstanceOf(TenantScopeTamperedError)
+      expect(outcomes).toEqual(["TenantStatementRefusedError"])
+      // Only the transaction's own begin and rollback reach the connection, never the refused text.
+      expect(texts().slice(1, -1)).not.toContain(text)
+      expect(texts()[0]).toBe("begin")
+      expect(texts().at(-1)).toBe("rollback")
+    }
+  )
+
+  it("a scoped call containing two statements is refused before it is sent", async () => {
+    const { tenant, texts } = fakePgDatabase()
+    const attempt = tenant.forCandidate(OWN, (tx) => sql`select 1; select 2`.execute(tx))
+    await expect(attempt).rejects.toBeInstanceOf(TenantStatementRefusedError)
+    expect(texts()).not.toContain("select 1; select 2")
+    expect(texts().at(-1)).toBe("rollback")
+  })
+
+  it("an executeQuery with a compiled transaction-control statement (the pg-boss route) is refused too", async () => {
+    const { tenant, texts } = fakePgDatabase()
+    const compiled = { sql: "commit", parameters: [], query: { kind: "RawNode" }, queryId: { queryId: "pgboss" } } as unknown as CompiledQuery
+    await expect(tenant.forCandidate(OWN, (tx) => tx.executeQuery(compiled))).rejects.toBeInstanceOf(TenantStatementRefusedError)
+    expect(texts().filter((text) => text === "commit")).toEqual([])
+  })
+
+  it("a savepoint through TenantDatabase.savepoint still works and rolls back on a handled error", async () => {
+    const { tenant, texts } = fakePgDatabase()
+    const kept = await tenant.forCandidate(OWN, (tx) => tenant.savepoint(tx, async () => { throw Object.assign(new Error("fk"), { code: "23503" }) }, (error) => (error as { code?: string }).code === "23503"))
+    expect(kept).toBe("rolled_back")
+    expect(texts()).toEqual(expect.arrayContaining([expect.stringMatching(/^savepoint /), expect.stringMatching(/^rollback to savepoint /)]))
+    expect(texts().at(-1)).toBe("commit")
+  })
+
+  it("records pg_current_xact_id() at open; a different id after a statement fails the scope", async () => {
+    const { tenant, texts } = fakePgDatabase({ xactIds: ["700", "701"] })
+    const attempt = tenant.forCandidate(OWN, async (tx) => {
+      await sql`select 1`.execute(tx)
+      await sql`select 2`.execute(tx)
+    })
+    await expect(attempt).rejects.toBeInstanceOf(TenantScopeTamperedError)
+    expect(texts()).not.toContain("select 2")
+    expect(texts().at(-1)).toBe("rollback")
+  })
+
+  it("an unchanged transaction id commits", async () => {
+    const { tenant, texts } = fakePgDatabase({ xactIds: ["700"] })
+    await tenant.forCandidate(OWN, (tx) => sql`select 1`.execute(tx))
+    expect(texts().filter((text) => text.includes("pg_current_xact_id()")).length).toBeGreaterThanOrEqual(3)
+    expect(texts().at(-1)).toBe("commit")
   })
 })

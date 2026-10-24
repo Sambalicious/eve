@@ -4,6 +4,7 @@ import { type Kysely, type KyselyPlugin, type PluginTransformQueryArgs, type Plu
 import { CandidateScope, assertCandidateId } from "./candidate-scope.js"
 import { DATABASE } from "./database-token.js"
 import { scopedCheckout } from "./scoped-checkout.js"
+import { type RefusedStatement, refusedStatementReason } from "./scoped-statement.js"
 import type { Database } from "./schema.js"
 
 declare const candidateTx: unique symbol
@@ -31,8 +32,40 @@ export class TenantScopeTamperedError extends Error {
   }
 }
 
-/** What TenantDatabase set on a transaction: `eve.candidate_id` and `eve.scope` ('' when unset). */
-type ScopeKey = Readonly<{ candidate: string; scope: string }>
+/**
+ * Run a2c invariant 2: a scoped statement that would end, restart, split or
+ * re-authorise the scope's transaction, or that holds more than one statement.
+ * It is never sent, and the scope fails (every later statement and the commit
+ * are refused), so a caught refusal cannot be worked around. It is a
+ * TenantScopeTamperedError: the scope's failed state, with the reason named.
+ */
+export class TenantStatementRefusedError extends TenantScopeTamperedError {
+  constructor(readonly reason: RefusedStatement) {
+    super()
+    this.message = `Refused: a scoped statement may not be transaction control or more than one statement (${reason}); the transaction is rolled back`
+    this.name = "TenantStatementRefusedError"
+  }
+}
+
+/**
+ * What TenantDatabase set on a transaction: `eve.candidate_id` and `eve.scope`
+ * ('' when unset), and for a Candidate scope the transaction's
+ * `pg_current_xact_id()` at open (run a2c invariant 3).
+ */
+type ScopeKey = Readonly<{ candidate: string; scope: string; xact?: string }>
+
+/** The checks a scope runs on its own connection. Text is fixed, so the query plan is cached. */
+const READ_KEY = sql<{ candidate: string; scope: string }>`select coalesce(current_setting('eve.candidate_id', true), '') as candidate, coalesce(current_setting('eve.scope', true), '') as scope`
+const READ_KEY_AND_XACT = sql<{ candidate: string; scope: string; xact: string }>`select coalesce(current_setting('eve.candidate_id', true), '') as candidate, coalesce(current_setting('eve.scope', true), '') as scope, pg_current_xact_id()::text as xact`
+const READ_XACT = sql<{ xact: string }>`select pg_current_xact_id()::text as xact`
+
+/** The transaction's id now: a Candidate scope's transaction already has one, assigned when bind_candidate wrote its row. */
+async function currentXact(raw: Transaction<Database>): Promise<string> {
+  const { rows } = await READ_XACT.execute(raw)
+  const xact = rows[0]?.xact
+  if (!xact) throw new TenantScopeTamperedError()
+  return xact
+}
 
 /**
  * Repair wave 2 (tenant scope integrity): one transaction's guard. After every
@@ -41,6 +74,11 @@ type ScopeKey = Readonly<{ candidate: string; scope: string }>
  * TenantDatabase set. On a mismatch it throws, so the statement's rows never
  * reach the caller and the transaction rolls back. A caught mismatch still
  * fails the commit (`tampered` stays set).
+ *
+ * Run a2c: before a statement is sent it compiles it and checks the text
+ * (invariant 2), and for a Candidate scope it also compares the transaction id
+ * with the one read at open (invariant 3): a different id means the statement
+ * ran in another transaction than the scope's.
  */
 class ScopeGuard implements KyselyPlugin {
   #tampered = false
@@ -55,9 +93,10 @@ class ScopeGuard implements KyselyPlugin {
     this.expected = key
   }
 
-  /** Once a change was seen, every later statement is refused before it is sent (repair wave 3). */
+  /** Once a change was seen, every later statement is refused before it is sent (repair wave 3); a refused text fails the scope (run a2c). */
   transformQuery(args: PluginTransformQueryArgs): RootOperationNode {
     this.refuseIfTampered()
+    this.checkText(this.raw.getExecutor().compileQuery(args.node, args.queryId).sql)
     return args.node
   }
 
@@ -70,11 +109,20 @@ class ScopeGuard implements KyselyPlugin {
     if (this.#tampered) throw new TenantScopeTamperedError()
   }
 
+  /** Run a2c invariant 2: refuses, and fails the scope on, a statement text a scope may not send. */
+  checkText(text: string): void {
+    const reason = refusedStatementReason(text)
+    if (reason === undefined) return
+    this.#tampered = true
+    throw new TenantStatementRefusedError(reason)
+  }
+
   async verify(): Promise<void> {
     if (!this.#tampered) {
-      const { rows } = await sql<{ candidate: string; scope: string }>`select coalesce(current_setting('eve.candidate_id', true), '') as candidate, coalesce(current_setting('eve.scope', true), '') as scope`.execute(this.raw)
-      const actual = rows[0]
-      if (actual?.candidate === this.expected.candidate && actual.scope === this.expected.scope) return
+      const expected = this.expected
+      const { rows } = await (expected.xact === undefined ? READ_KEY : READ_KEY_AND_XACT).execute(this.raw)
+      const actual = rows[0] as { candidate: string; scope: string; xact?: string } | undefined
+      if (actual?.candidate === expected.candidate && actual.scope === expected.scope && actual.xact === expected.xact) return
       this.#tampered = true
     }
     throw new TenantScopeTamperedError()
@@ -133,8 +181,15 @@ function guardedHandle<T extends object>(target: T, allowed: ReadonlySet<string>
   })
 }
 
-/** Whether the scope already failed; `executeQuery` asks before it sends anything. */
-type Refuser = Readonly<{ refuseIfTampered(): void }>
+/** Whether the scope already failed, and whether a compiled text may run; `executeQuery` asks before it sends anything. */
+type Refuser = Readonly<{ refuseIfTampered(): void; checkText(text: string): void }>
+
+/** A compiled query handed straight to `executeQuery` (pg-boss's route) skips transformQuery, so its text is checked here. */
+function checkCompiled(guard: Refuser, args: unknown[]): void {
+  guard.refuseIfTampered()
+  const compiled = args[0] as { sql?: unknown } | undefined
+  guard.checkText(typeof compiled?.sql === "string" ? compiled.sql : "")
+}
 
 function guardedExecutor(executor: object, guard: Refuser): object {
   return guardedHandle(executor, EXECUTOR_MEMBERS, (key, value) => (EXECUTOR_FACTORIES.has(key) ? guardedExecutor(value as object, guard) : value))
@@ -146,7 +201,7 @@ function guardedExecutorProxy(executor: object, guard: Refuser): object {
     get(object, key) {
       if (key !== "executeQuery") return (object as Record<string | symbol, unknown>)[key]
       return (...args: unknown[]) => {
-        guard.refuseIfTampered()
+        checkCompiled(guard, args)
         return object.executeQuery(...args)
       }
     },
@@ -165,7 +220,7 @@ function guardedCreator<T extends object>(creator: T, allowed: ReadonlySet<strin
       const value = (object as Record<string | symbol, unknown>)[key]
       if (key !== "executeQuery") return value
       return (...args: unknown[]) => {
-        guard.refuseIfTampered()
+        checkCompiled(guard, args)
         return (value as (...a: unknown[]) => unknown)(...args)
       }
     },
@@ -179,6 +234,8 @@ export function guardedTransaction(tx: Transaction<Database>, guard: Refuser): T
 
 /** Guards by scoped transaction: operatorStepWithin finds the raw transaction and the guard behind a SharedTx. */
 const guards = new WeakMap<object, ScopeGuard>()
+/** Savepoint names only need to be unique within one transaction. */
+let savepointCounter = 0
 const raws = new WeakMap<object, Transaction<Database>>()
 
 /**
@@ -232,8 +289,8 @@ export class TenantDatabase {
     const raw = raws.get(shared)
     const guard = guards.get(shared)
     if (!raw || !guard) throw new Error("operatorStepWithin needs a transaction from TenantDatabase.forShared")
-    const step = new ScopeGuard(raw, { candidate: id, scope: "shared" })
     await sql`select set_config('eve.candidate_id', ${id}, true), public.bind_candidate(${id}::uuid)`.execute(raw)
+    const step = new ScopeGuard(raw, { candidate: id, scope: "shared", xact: await currentXact(raw) })
     guard.expect({ candidate: id, scope: "shared" })
     // On failure the transaction rolls back and the setting with it; resetting
     // first would fail on an aborted transaction and hide the real error.
@@ -254,7 +311,8 @@ export class TenantDatabase {
     return scopedCheckout(() =>
       this.db.transaction().execute(async (raw) => {
         await setScope.execute(raw)
-        const guard = new ScopeGuard(raw, key)
+        // Run a2c invariant 3: a Candidate scope records its transaction id once bound; every check compares it.
+        const guard = new ScopeGuard(raw, key.candidate === "" ? key : { ...key, xact: await currentXact(raw) })
         const tx = guardedTransaction(raw.withPlugin(guard), guard)
         guards.set(tx, guard)
         raws.set(tx, raw)
@@ -263,6 +321,33 @@ export class TenantDatabase {
         return result
       })
     )
+  }
+
+  /**
+   * Runs `work` inside a savepoint of `tx`'s transaction (run a2c: a scoped
+   * statement may not name a savepoint itself). When `work` throws an error
+   * `handled` accepts, its changes are rolled back to the savepoint and the
+   * scope carries on ("rolled_back"); any other error rolls back to the
+   * savepoint and is rethrown. The transaction, and so its id, stays the same.
+   */
+  async savepoint<T>(tx: CandidateTx | SharedTx | InstallationTx, work: () => Promise<T>, handled: (error: unknown) => boolean): Promise<T | "rolled_back"> {
+    const raw = raws.get(tx)
+    const guard = guards.get(tx)
+    if (!raw || !guard) throw new Error("savepoint needs a transaction from TenantDatabase")
+    guard.refuseIfTampered()
+    const name = sql.id(`eve_sp_${(savepointCounter = (savepointCounter + 1) % 1_000_000)}`)
+    await sql`savepoint ${name}`.execute(raw)
+    try {
+      const result = await work()
+      await sql`release savepoint ${name}`.execute(raw)
+      return result
+    } catch (error) {
+      guard.refuseIfTampered()
+      await sql`rollback to savepoint ${name}`.execute(raw)
+      await guard.verify()
+      if (handled(error)) return "rolled_back"
+      throw error
+    }
   }
 
   /**
