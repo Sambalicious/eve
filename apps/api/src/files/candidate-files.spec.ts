@@ -4,7 +4,7 @@ import { join } from "node:path"
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
-import { CandidateFiles, StorageNotMigratedError, assertStorageMigrated, markStorageMigrated } from "./candidate-files.js"
+import { CandidateFiles, NotRegularFileError, StorageNotMigratedError, assertStorageMigrated, markStorageMigrated } from "./candidate-files.js"
 
 const ADA = "00000000-0000-4000-8000-0000000000a1"
 const KOFI = "00000000-0000-4000-8000-0000000000b2"
@@ -97,6 +97,54 @@ describe("CandidateFiles never follows a symlink planted in the root (F-SEC-03)"
     await symlink(outside, join(root, ADA, "resumes", NAME))
     await files.remove(ADA, "resumes", NAME)
     expect((await readFile(outside)).toString()).toBe("KEEP")
+  })
+})
+
+/** F-SEC-04: remove and list did not check the Candidate and area directories, so a symlinked level reached the link target. */
+describe("remove and list never act through a symlinked Candidate or area directory (F-SEC-04)", () => {
+  async function kofiDocument(): Promise<string> {
+    await files.write(KOFI, "documents", NAME, Buffer.from("KOFI"))
+    return join(root, KOFI, "documents", NAME)
+  }
+
+  it("remove through a symlinked area directory refuses and leaves the target's file", async () => {
+    const kofi = await kofiDocument()
+    await mkdir(join(root, ADA), { mode: 0o700 })
+    await symlink(join(root, KOFI, "documents"), join(root, ADA, "documents"))
+    await expect(files.remove(ADA, "documents", NAME)).rejects.toBeInstanceOf(NotRegularFileError)
+    expect((await readFile(kofi)).toString()).toBe("KOFI")
+  })
+
+  it("remove through a symlinked Candidate directory refuses and leaves the target's file", async () => {
+    const kofi = await kofiDocument()
+    await symlink(join(root, KOFI), join(root, ADA))
+    await expect(files.remove(ADA, "documents", NAME)).rejects.toBeInstanceOf(NotRegularFileError)
+    expect((await readFile(kofi)).toString()).toBe("KOFI")
+  })
+
+  it("list through a symlinked area or Candidate directory refuses instead of reading the target", async () => {
+    await kofiDocument()
+    await mkdir(join(root, ADA), { mode: 0o700 })
+    await symlink(join(root, KOFI, "documents"), join(root, ADA, "documents"))
+    await expect(files.list(ADA, "documents")).rejects.toBeInstanceOf(NotRegularFileError)
+    await rm(join(root, ADA), { recursive: true })
+    await symlink(join(root, KOFI), join(root, ADA))
+    await expect(files.list(ADA, "documents")).rejects.toBeInstanceOf(NotRegularFileError)
+  })
+
+  it("a missing Candidate or area directory stays empty for list and a no-op for remove", async () => {
+    await expect(files.list(ADA, "documents")).resolves.toEqual([])
+    await expect(files.remove(ADA, "documents", NAME)).resolves.toBeUndefined()
+    await mkdir(join(root, ADA), { mode: 0o700 })
+    await expect(files.list(ADA, "documents")).resolves.toEqual([])
+    await expect(files.remove(ADA, "documents", NAME)).resolves.toBeUndefined()
+  })
+
+  it("list and remove still work on real directories", async () => {
+    await files.write(ADA, "documents", NAME, Buffer.from("ADA"))
+    expect(await files.list(ADA, "documents")).toEqual([NAME])
+    await files.remove(ADA, "documents", NAME)
+    expect(await files.list(ADA, "documents")).toEqual([])
   })
 })
 

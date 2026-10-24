@@ -64,14 +64,18 @@ export class CandidateFiles {
     return readRegularFile(target)
   }
 
-  /** A missing file is fine. */
+  /** A missing file or directory is fine. Never acts through a symlinked Candidate or area directory (F-SEC-04). */
   async remove(candidateId: string, area: FileArea, storageName: string): Promise<void> {
-    await rm(this.path(candidateId, area, storageName), { force: true })
+    const target = this.path(candidateId, area, storageName)
+    if (!(await this.realDirectoriesOrMissing(candidateId, area))) return
+    await rm(target, { force: true })
   }
 
-  /** Every entry name in one Candidate's area; an absent area is empty. */
+  /** Every entry name in one Candidate's area; an absent area is empty. Never reads through a symlinked directory (F-SEC-04). */
   async list(candidateId: string, area: FileArea): Promise<string[]> {
-    return readdir(this.directory(candidateId, area)).catch((error: unknown) => {
+    const directory = this.directory(candidateId, area)
+    if (!(await this.realDirectoriesOrMissing(candidateId, area))) return []
+    return readdir(directory).catch((error: unknown) => {
       if ((error as { code?: string }).code === "ENOENT") return []
       throw error
     })
@@ -85,6 +89,17 @@ export class CandidateFiles {
     await mkdir(directory, { recursive: true, mode: 0o700 })
     await this.assertRealDirectories(candidateId, area)
     return directory
+  }
+
+  /** False when a level is missing (nothing to list or remove); throws when a level exists and is not a real directory. */
+  private async realDirectoriesOrMissing(candidateId: string, area: FileArea): Promise<boolean> {
+    try {
+      await this.assertRealDirectories(candidateId, area)
+      return true
+    } catch (error) {
+      if ((error as { code?: string }).code === "ENOENT") return false
+      throw error
+    }
   }
 
   /** `<root>/<id>` and `<root>/<id>/<area>` must be real directories: mkdir and open would follow a planted symlink. */
