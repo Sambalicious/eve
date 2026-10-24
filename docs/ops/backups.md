@@ -79,6 +79,18 @@ Backups have failed since the row-level-security deploy (`status=failed step=db`
 
 `provision-roles` and `migrate` are safe to run again at any time: they converge the roles and grants. To change the password, edit `DB_BACKUP_PASSWORD` and run `provision-roles` again.
 
+`provision-roles` refuses a `DB_BACKUP_ROLE` that names `DB_OWNER_ROLE`, `DB_RUNTIME_ROLE` or `POSTGRES_USER`, and any existing role that is a superuser, has `CREATEROLE`, `CREATEDB` or `REPLICATION`, owns objects, has role memberships, or was not created by `provision-roles` as a backup role (it marks its role with a comment). It exits 1 before it changes anything, so a typo can never give an app role `BYPASSRLS`. Pick a new, unused name.
+
+### Renaming the backup role
+
+Changing `DB_BACKUP_ROLE` creates a new role. The old one keeps its login, `BYPASSRLS` and its read grants until you remove it. After `provision-roles` and `migrate` have run with the new name and a backup ends with `status=ok`, drop the old role as the bootstrap superuser. Replace `ja_backup_old` with the old name:
+
+```sh
+docker compose exec postgres psql -U "$POSTGRES_USER" -d job_assistant -c 'DROP OWNED BY ja_backup_old' -c 'DROP ROLE ja_backup_old'
+```
+
+`DROP OWNED BY` removes the old role's grants and default privileges in this database (it owns nothing else). Check that no other role can bypass row-level security: `docker compose exec postgres psql -U "$POSTGRES_USER" -d job_assistant -c "select rolname from pg_roles where rolbypassrls"` should list only `POSTGRES_USER` and the new `DB_BACKUP_ROLE`.
+
 ## Install
 
 1. Install `age` on the host (version 1.1 or newer):
@@ -254,9 +266,13 @@ Do this once a month, and after any change to the backup scripts. It restores th
 
 Use this only when the live data is lost or damaged. It replaces the live database and both volumes.
 
-1. Take a backup of whatever is left, if the stack still starts: `scripts/backup/backup.sh --on-demand`.
-2. Stop the writers: `docker compose stop api worker`. Leave `postgres` running.
-3. Recreate an empty database and the roles:
+1. Check the set you are about to restore. The restore in step 6 runs as the superuser, and age does not prove who wrote a file, so restore only a set you trust:
+   - Its `status=ok set=<UTC>` line is in the server's own `backup.log`, or in a copy you took from the server one way (never from a two-way synced folder that other devices write to).
+   - The three file names carry that same `<UTC>` timestamp, and their sizes match the line's `db_bytes`, `documents_bytes` and `resumes_bytes`: `ls -l "$BACKUP_DIR"/eve-*-<UTC>.*`.
+   - If you can, restore it first with the drill (`scripts/backup/restore-drill.sh --identity ... --set <UTC>`), which runs against a throwaway database.
+2. Take a backup of whatever is left, if the stack still starts: `scripts/backup/backup.sh --on-demand`.
+3. Stop the writers: `docker compose stop api worker`. Leave `postgres` running.
+4. Recreate an empty database and the roles:
 
    ```sh
    docker compose exec postgres dropdb -U "$POSTGRES_USER" job_assistant
@@ -265,13 +281,13 @@ Use this only when the live data is lost or damaged. It replaces the live databa
    ```
 
    Replace `job_assistant` with your `POSTGRES_DB`, and take `POSTGRES_USER` from `.env`.
-4. Empty the two file volumes. Look at the contents first, because this deletes them:
+5. Empty the two file volumes. Look at the contents first, because this deletes them:
 
    ```sh
    docker run --rm -v job-assistant_document-data:/d -v job-assistant_resume-data:/r alpine sh -c 'rm -rf /d/* /d/.[!.]* /r/* /r/.[!.]*'
    ```
 
-5. Restore as the bootstrap superuser, with the live-data flag. Row-level security binds the owner role, so only a superuser can load and check every row:
+6. Restore as the bootstrap superuser, with the live-data flag. Row-level security binds the owner role, so only a superuser can load and check every row:
 
    ```sh
    read -rs PGPASSWORD && export PGPASSWORD   # paste POSTGRES_PASSWORD; it is not echoed or kept in history
@@ -283,8 +299,8 @@ Use this only when the live data is lost or damaged. It replaces the live databa
    ```
 
    Use your `POSTGRES_USER` for `--target-db-user`. `PGPASSWORD` is needed only if local connections ask for a password. The script never prints it. Run `unset PGPASSWORD` afterwards. The set is looked up in `BACKUP_DIR` from `.env`; add `--backup-dir DIR` if the files are elsewhere. The flag `--replace-live-data` is the only way past the live-target refusal.
-6. The archives keep the original owners and modes (`node`, `0700`/`0600`). Check this with `docker run --rm -v job-assistant_document-data:/d alpine ls -ln /d | head -3`.
-7. Hand the restored objects to the owner role, re-apply the grants and start the stack:
+7. The archives keep the original owners and modes (`node`, `0700`/`0600`). Check this with `docker run --rm -v job-assistant_document-data:/d alpine ls -ln /d | head -3`.
+8. Hand the restored objects to the owner role, re-apply the grants and start the stack:
 
    ```sh
    docker compose run --rm provision-roles
@@ -293,7 +309,7 @@ Use this only when the live data is lost or damaged. It replaces the live databa
    ```
 
    `migrate` must print `No pending migrations` and exit 0. If it fails with `permission denied for table ...`, something in `public` or `pgboss` is still owned by `POSTGRES_USER`: run `provision-roles` again, which hands it over, then `migrate`. Then take a backup (`scripts/backup/backup.sh --on-demand`) and check that it ends with `status=ok`.
-8. Remove the identity file from the server.
+9. Remove the identity file from the server.
 
 ## Off-box copies
 
