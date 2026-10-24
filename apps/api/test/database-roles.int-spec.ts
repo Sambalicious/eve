@@ -111,4 +111,27 @@ describe("least-privilege runtime role (SEC-001)", () => {
     }
     expect(await migrateAndGrant(database.ownerUrl, database.roles.runtime.name)).toEqual([])
   })
+
+  // A restore with --no-acl drops 0020's privileges: PUBLIC executes bind_candidate again and
+  // the owner's default privileges give the runtime role DML on the binding table. `migrate` re-applies them.
+  it("migrate re-applies 0020's binding privileges after a restore loses them", async () => {
+    const owner = createDatabase(database.ownerUrl)
+    const runtimeRole = sql.id(database.roles.runtime.name)
+    try {
+      await sql`grant execute on function public.bind_candidate(uuid) to public`.execute(owner)
+      await sql`grant usage on schema tenant_binding to ${runtimeRole}`.execute(owner)
+      await sql`grant select, insert, update, delete on tenant_binding.candidate_binding to ${runtimeRole}`.execute(owner)
+      expect(await migrateAndGrant(database.ownerUrl, database.roles.runtime.name)).toEqual([])
+      const privileges = await sql<{ publicBind: boolean; runtimeBind: boolean; runtimeBound: boolean; schemaUsage: boolean; tableAny: boolean }>`
+        select has_function_privilege('public', 'public.bind_candidate(uuid)', 'execute') as "publicBind",
+          has_function_privilege(${database.roles.runtime.name}, 'public.bind_candidate(uuid)', 'execute') as "runtimeBind",
+          has_function_privilege(${database.roles.runtime.name}, 'public.bound_candidate()', 'execute') as "runtimeBound",
+          has_schema_privilege(${database.roles.runtime.name}, 'tenant_binding', 'usage') as "schemaUsage",
+          has_table_privilege(${database.roles.runtime.name}, 'tenant_binding.candidate_binding', 'select,insert,update,delete') as "tableAny"`.execute(owner)
+      expect(privileges.rows[0]).toEqual({ publicBind: false, runtimeBind: true, runtimeBound: true, schemaUsage: false, tableAny: false })
+      expect(await refusal(sql`select count(*) from tenant_binding.candidate_binding`)).toMatch(/permission denied/)
+    } finally {
+      await owner.destroy()
+    }
+  })
 })

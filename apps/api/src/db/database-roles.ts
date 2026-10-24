@@ -101,6 +101,25 @@ export async function grantRuntimeAccess(owner: AnyDatabase, runtimeRole: string
     await sql`grant execute on all functions in schema ${schema} to ${runtime}`.execute(owner)
   }
   await sql`revoke all on table public.kysely_migration, public.kysely_migration_lock from ${runtime}`.execute(owner)
+  await restoreCandidateBindingAcl(owner, runtimeRole)
+}
+
+/**
+ * Migration 0020 (F-SEC-10) sets these privileges once. A restore with
+ * `--no-acl` loses them: the restored `bind_candidate` falls back to the
+ * default PUBLIC execute, and the owner's default privileges grant the runtime
+ * role DML on the restored binding table. Re-applied on every `migrate`, so
+ * the documented restore (restore, then `migrate`) ends with 0020's privileges.
+ */
+async function restoreCandidateBindingAcl(owner: AnyDatabase, runtimeRole: string): Promise<void> {
+  const { rows } = await sql<{ n: number }>`select 1 as n from pg_namespace where nspname = 'tenant_binding'`.execute(owner)
+  if (rows.length === 0) return
+  const runtime = sql.id(runtimeRole)
+  await sql`revoke all on schema tenant_binding from public, ${runtime}`.execute(owner)
+  await sql`revoke all on table tenant_binding.candidate_binding from public, ${runtime}`.execute(owner)
+  await sql`revoke all on function public.bind_candidate(uuid) from public`.execute(owner)
+  await sql`grant execute on function public.bind_candidate(uuid) to ${runtime}`.execute(owner)
+  await sql`grant execute on function public.bound_candidate() to public`.execute(owner)
 }
 
 async function ensureLoginRole(admin: AnyDatabase, name: string, password: string): Promise<void> {
