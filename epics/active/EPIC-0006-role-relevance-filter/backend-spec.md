@@ -116,3 +116,57 @@ These changes follow architecture.r1 "Migration interplay" and the contract's li
 None for the backend. Contract defects found: none. The implementation follows `api-contract.r1.md` as written.
 
 Cost: reporting_only. Estimate unavailable. Actual cost unavailable for this Backend session.
+
+## Repair wave 1 (Q-5)
+
+Finding Q-5 (`.runs/epic-0006/findings/Q-5.md`): `origin/main` moved to `c01f56b` (EPIC-0002 A0 gap, PR #39). That commit added the guarded snapshot `owner-criteria-regression.snap.json`. With this branch merged in, the 13-family classifier changes five of its role families.
+
+### What changed
+
+- `08037ca`: merge of `origin/main` (`c01f56b`) into `epic-0006/be`. No conflicts. The merge adds the A0-gap golden builders, specs and snapshots, the Stack posts golden, and two more entries in `GOLDEN_SNAPSHOTS`.
+- `152d023`: snapshot-only commit. It re-captures `apps/api/src/discovery/rules/__golden__/owner-criteria-regression.snap.json` with `UPDATE_GOLDEN=1`. The commit body gives the reason and each changed row, as the `snapshot-guard.ts` rule requires: the commit touches only the snapshot, and its message has a body.
+- No product code, contract or `*.epic-0006.*` test file changed.
+
+### Changed snapshot rows (`underCriteriaSet2`, `roleFamily` only)
+
+| Fixture | Title | Old family | New family | Spec row |
+|---|---|---|---|---|
+| golden-36 | Data Analyst | other | data_ml | Classifier output for a title the pre-filter skips (see note) |
+| golden-48 | Platform Engineer | devops_platform | platform_engineering | AC-1.1 example; role-family-catalog "devops_platform no longer holds platform engineering titles" |
+| golden-50 | Machine Learning Engineer | other | data_ml | AC-1.1 example; catalog AC-1.1 examples table |
+| golden-54 | Customer Engineer | other | solutions_customer | Classifier output for a title the pre-filter skips (see note) |
+| golden-55 | Solutions Engineer | other | solutions_customer | Classifier output for a title the pre-filter skips (see note) |
+
+`technologyPostingsUnderOwnerCriteria`: no change. Ranked order: unchanged in both parts. The old families (`other`, `devops_platform`) and the new ones are all in the last ranking tier (AC-1.4). Coverage, origin, discovery time and id still decide the order.
+
+Note on golden-36, -54 and -55: the golden harness calls `assessPosting` directly, which runs `classifyRoleFamily` without the pre-filter. In production, `isSoftwareTitle` skips "Data Analyst" (no software word), "Customer Engineer" and "Solutions Engineer" (`NON_SOFTWARE_ENGINEER_TITLE`, slice 8S.1). `discovery.repository.ts:640` stores those titles with `role_family = null`, and they stay `skipped` / `not_software_role` (P17, AC-1.7). The gherkin r5 note on the "pre-filter skips" outline allows this: "Calling the classifier function directly may still return a family; only the stored fact is asserted here." The sibling `owner-regression.snap.json` already records the same five families (its `preFilter` field shows `not_software_role` for these three), re-captured in `cdd6102`. No row contradicts AC-1.3 or role-family-catalog r5, so this is not a code defect.
+
+### Migration numbering
+
+`src/db/migrations` after the merge: `0001` to `0020`, one migration per number. `0020-role-relevance.ts` is the only `0020` migration. The other files that share a number are specs or seeds: `0004-discovery.seed.ts`, `0011-frozen.spec.ts`, `0018-owner-preferences.spec.ts` and `0020-frozen.spec.ts`. `c01f56b` adds no migration.
+
+### P16 and P17: no product change
+
+- **P16**: `startingState` (`pre-filters.ts:127`) returns the stored pre-filter skip first, then `skipped` / `unsupported_application_system` for a manual-apply posting, and checks `hidden` only after both. So an undated remote-board posting that is not resolved through an ATS keeps `unsupported_application_system`, and `not_checked` applies only to a posting that would otherwise start as `checking`. The code matches prd.r3 AC-4.3 and AC-7.10.
+- **P17**: `isSoftwareTitle` is unchanged from `main` (`git diff c01f56b HEAD -- pre-filters.ts` touches only `StartingState` and `startingState`). `storeShared` sets `role_family` only when `prefilterSkip === null` (`discovery.repository.ts:640`). The code matches prd.r3 AC-1.1, AC-1.3 and AC-1.7.
+
+### Fast checks (HEAD `152d023`, `apps/api`, macOS, 2026-10-24)
+
+| Check | Command | Result |
+|---|---|---|
+| Typecheck | `pnpm typecheck` | exit 0 |
+| Lint | `pnpm lint` | exit 0 |
+| Unit | `pnpm test:unit` (run in parallel with typecheck and lint) | exit 1: 4 failed, 3934 passed (99 files) |
+| Unit rerun | `npx vitest run --project unit` on the 4 failing files plus `src/discovery/rules/__golden__` | 1 failed, 259 passed. The two CPU-time budgets (504 ms over 500, 1026 ms over 1000) and the `snapshot-guard` 5 s git-log timeout pass when run alone, so they were load effects. |
+| Pre-existing unit failure | `resume-text.spec.ts` "heap_limit" | Fails on a clean `origin/main` worktree too (`timeout` instead of `heap_limit`, 30 s). This branch does not touch `career-profile/`. It is the same environmental failure recorded above. |
+| Golden and snapshot specs | `src/discovery/rules/__golden__`, `test/__golden__/snapshot-guard.spec.ts` | pass, including "every commit on this branch that changed a snapshot keeps the rule" |
+| Targeted integration | `npx vitest run --project integration --maxWorkers=4` on 12 discovery and migration specs plus `test/__golden__/` | exit 0: 14 files, 222 tests passed |
+| Full integration | `npx vitest run --project integration --maxWorkers=4` (12:52 to 12:55 UTC) | exit 1: 6 files failed, 80 passed. 83 tests failed, 2194 passed, 6 skipped. All 83 failures are in the six QA-owned `*.epic-0006.int-spec.ts` files: 62 job-postings-visibility, 15 ingestion-and-evaluation, 3 role-relevance-migration, 2 check-again-and-criteria, 1 classifier-and-seniority, plus the performance file. That is the same count and the same files as the QA gate's Q-1 to Q-4 baseline (test-plan.md). The merge added no integration failure. |
+
+Logs: `/tmp/q5-unit.log`, `/tmp/q5-int-targeted.log`, `/tmp/q5-int-full.log` (local, not committed). Integration used Testcontainers. The `eve-*` containers and the live DB were not touched.
+
+### Blockers
+
+None for the backend. The open `*.epic-0006.*` failures belong to QA (Q-1 to Q-4) and are being fixed in a parallel QA session.
+
+Cost: reporting_only. Estimate unavailable. Actual cost unavailable for this repair session.
