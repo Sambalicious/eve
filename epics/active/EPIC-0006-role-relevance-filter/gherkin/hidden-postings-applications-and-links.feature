@@ -11,8 +11,9 @@
 # First-reason order: off-target, below seniority floor, undated, older than 60 days (AC-3.4).
 # Unless a scenario says otherwise: today in WAT is 2026-10-24 and the Job criteria are the EPIC-0006 defaults.
 # r3 (api-contract.md v1.18.0): creating an Application, including a Manual Application, or a sample from a posting
-#   hidden for the session Candidate is 409 "posting_hidden": "This Job Posting is hidden from your board. No new
-#   Application can start from it." Nothing is created or changed.
+#   hidden for the session Candidate is 409 "posting_hidden". Nothing is created or changed. r4 (api-contract.r1.md,
+#   copy-deck.r1.md): the message is api.error.posting_hidden, "This Job Posting is hidden from your board. Eve won't
+#   start a new Application or sample from it. Reload the page to see why."
 # "Dropped before submission" is the existing EPIC-0001 AC 6.2 / EPIC-0004 AC 5.8 check for postings no longer ranked.
 
 Feature: Hidden postings keep their links from Applications, samples and emails
@@ -157,7 +158,7 @@ Feature: Hidden postings keep their links from Applications, samples and emails
   Scenario: A Manual Application cannot be created from a hidden posting through the API
     Given the Job Posting "Staff Frontend at Umbrella" posted 2026-08-01 with apply mode "manual" is stored
     When a signed-in request with a valid CSRF token asks to create a Manual Application for that posting
-    Then the response is 409 "posting_hidden" with the message "This Job Posting is hidden from your board. No new Application can start from it."
+    Then the response is 409 "posting_hidden" with the message "This Job Posting is hidden from your board. Eve won't start a new Application or sample from it. Reload the page to see why." (api.error.posting_hidden)
     And no Manual Application exists for that posting
 
   @sad @AC-3.9
@@ -227,4 +228,5 @@ Feature: Hidden postings keep their links from Applications, samples and emails
 # Total scenarios:   21  (21 automated, 0 @manual) — 4 Scenario Outlines
 # Path coverage:     happy, sad, permission
 # Gaps:              None. r3: API refusals are 409 posting_hidden (api-contract.md v1.18.0).
+#                    r4: posting_hidden message is api.error.posting_hidden (copy-deck.r1.md).
 # ─────────────────────────────────────────────────────────────────────

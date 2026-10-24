@@ -15,6 +15,11 @@
 #   "posting_hidden". "Check again" answers "queued" and "movedTo"; for a non-Operator "movedTo" is
 #   "waiting_to_be_checked" and the dashboard shows the toast postings.checkAgain.toast.waiting (copy-deck.r1.md; asserted
 #   by key only). The posted date "basis" is the contract's "postedDateKind".
+# r4 (api-contract.r1.md, copy-deck.r1.md): the 409 "posting_hidden" message is api.error.posting_hidden.
+#   "GET /v1/job-postings" carries "waitingReason": null when "waitingToBeCheckedCount" is 0, "cost_pause" for the
+#   Operator, "checks_not_enabled" for every other Candidate until EPIC-0002 slice D. The Ranked tab waiting notice
+#   is postings.waitingNotice.text for "cost_pause" and postings.waitingNotice.textInvitee for "checks_not_enabled",
+#   each followed by the link "See them" (postings.waitingNotice.link); no notice for null.
 # Unless stated: migration "0020-role-relevance" has run on a test database; today in WAT is 2026-10-24; every posting
 #   is dated 2026-10-20 with basis "published"; Ada's and Kofi's Job criteria are the EPIC-0006 defaults; the Career
 #   Profile is approved; the global and cost pauses are off; the installation ceiling is USD 50.00.
@@ -157,7 +162,7 @@ Feature: Role relevance follows each Candidate's own Job criteria
     Given Ada and Kofi both hold the posting "Staff Frontend Engineer at Umbrella" with apply mode "manual" and role family "senior_frontend"
     And Kofi's target Role families do not include "senior_frontend"
     When Kofi sends a signed-in request with a valid CSRF token to create a Manual Application for that posting
-    Then the response is 409 "posting_hidden" with the message "This Job Posting is hidden from your board. No new Application can start from it."
+    Then the response is 409 "posting_hidden" with the message "This Job Posting is hidden from your board. Eve won't start a new Application or sample from it. Reload the page to see why." (api.error.posting_hidden)
     And Kofi has no Manual Application for that posting
     And Ada's detail page for that posting still offers the start-Manual-Application action
 
@@ -336,6 +341,60 @@ Feature: Role relevance follows each Candidate's own Job criteria
     And each was reserved against the installation-wide November ceiling
     And each of Kofi's 3 postings still has status "waiting_to_be_checked"
 
+  # ── Waiting notice per Candidate (AC-7.4, AC-7.5; r4) ───────
+
+  @happy @AC-7.4
+  Scenario: The Operator's waiting postings show the cost-pause waiting notice
+    Given paid automation is paused for the cost ceiling
+    And Ada holds 2 visible "waiting_to_be_checked" postings
+    When Ada requests the Job Postings list for tab "ranked"
+    Then "waitingToBeCheckedCount" is 2
+    And "waitingReason" is "cost_pause"
+    When Ada opens the Job Postings page on the Ranked tab
+    Then the notice "2 postings are waiting to be checked. Eve checks them when the cost pause ends, then ranks them with the rest." (postings.waitingNotice.text) is shown with the link "See them"
+    And the text of postings.waitingNotice.textInvitee is not shown
+
+  @happy @AC-7.4 @AC-7.5
+  Scenario: A non-Operator's waiting postings show the checks-not-enabled waiting notice
+    Given Kofi holds 3 visible "waiting_to_be_checked" postings
+    When Kofi requests the Job Postings list for tab "ranked"
+    Then "waitingToBeCheckedCount" is 3
+    And "waitingReason" is "checks_not_enabled"
+    When Kofi opens the Job Postings page on the Ranked tab
+    Then the notice "3 postings are waiting to be checked. They aren't checked until the person who runs your Eve turns on checks for you." (postings.waitingNotice.textInvitee) is shown with the link "See them"
+    And no text mentioning the cost pause is shown
+
+  @happy @AC-7.4 @AC-7.5
+  Scenario: A non-Operator with one waiting posting sees the singular checks-not-enabled notice
+    Given Kofi holds 1 visible "waiting_to_be_checked" posting
+    When Kofi opens the Job Postings page on the Ranked tab
+    Then the notice "1 posting is waiting to be checked. It isn't checked until the person who runs your Eve turns on checks for you." (postings.waitingNotice.textInvitee) is shown with the link "See them"
+
+  @empty-state @AC-7.4
+  Scenario Outline: A Candidate with no visible waiting posting gets a null waiting reason and no notice
+    Given <candidate> holds no visible "waiting_to_be_checked" posting
+    And <candidate> holds 1 hidden "waiting_to_be_checked" posting
+    When <candidate> requests the Job Postings list for tab "ranked"
+    Then "waitingToBeCheckedCount" is 0
+    And "waitingReason" is null
+    When <candidate> opens the Job Postings page on the Ranked tab
+    Then no waiting notice is shown
+
+    Examples:
+      | candidate |
+      | Ada       |
+      | Kofi      |
+
+  @happy @AC-7.4
+  Scenario: Each Candidate's waiting reason follows the session Candidate, not the posting
+    Given Ada and Kofi both hold the visible posting "Senior Frontend Engineer at Globex"
+    And paid automation is paused for the cost ceiling
+    And Ada's row and Kofi's row both have status "waiting_to_be_checked"
+    When Ada requests the Job Postings list for tab "ranked"
+    Then "waitingReason" is "cost_pause"
+    When Kofi requests the Job Postings list for tab "ranked"
+    Then "waitingReason" is "checks_not_enabled"
+
   @permission @AC-7.5
   Scenario: A "Check again" request cannot act for another Candidate
     Given Kofi holds 3 visible "evaluation_failed" postings
@@ -358,8 +417,9 @@ Feature: Role relevance follows each Candidate's own Job criteria
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   34  (33 automated, 1 @manual) — 0 Scenario Outlines
+# Total scenarios:   39  (38 automated, 1 @manual) — 1 Scenario Outline (2 examples)
 # Path coverage:     happy, sad, permission, duplicate, empty-state, concurrent
 # Gaps:              None. Non-Operator evaluation and per-Candidate ceilings are EPIC-0002 slice D, out of scope.
 #                    r3: 409 posting_hidden, strict Check again body (400), waiting toast by key only.
+#                    r4: posting_hidden message api.error.posting_hidden; waitingReason and waiting notice per Candidate.
 # ─────────────────────────────────────────────────────────────────────

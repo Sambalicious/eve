@@ -247,7 +247,8 @@ Feature: Discovery of Job Postings
     And paid automation was paused for the cost ceiling on "2026-10-25"
     And 2 links were pasted and saved unevaluated during the cost pause
     When the Candidate opens the Ranked tab of Job Postings
-    Then the notice "2 saved link(s) aren't checked yet. They're checked when the cost pause ends, then ranked with the rest." is shown with the link "See them"
+    # Notice text superseded by EPIC-0006 (copy-deck.r1.md postings.waitingNotice.text); was "2 saved link(s) aren't checked yet. ..."
+    Then the notice "2 postings are waiting to be checked. Eve checks them when the cost pause ends, then ranks them with the rest." (postings.waitingNotice.text) is shown with the link "See them"
     And neither saved link is listed on the Ranked tab
 
   @sad @ac-3.3 @ac-10.1 @ac-10.2 @r4

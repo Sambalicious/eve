@@ -1,7 +1,7 @@
 # EPIC-0006 Gherkin index
 
-Source: `../prd.r2.md` (PROPOSAL P1–P15 treated as approved defaults), `../design-spec.r1.md`, `../copy-deck.md`, `../architecture.r1.md` and `../overnight-decisions.md` (D1–D12).
-Revision: r3 (round 3 of 3, small). See "r3 changes", "r2 changes" and "r1 changes" below. r3 aligns with `../api-contract.md` v1.18.0.
+Source: `../prd.r2.md` (PROPOSAL P1–P15 treated as approved defaults), `../design-spec.r1.md`, `../copy-deck.md` and `../copy-deck.r1.md`, `../api-contract.r1.md`, `../architecture.r1.md` and `../overnight-decisions.md` (D1–D12).
+Revision: r4 (small). See "r4 changes", "r3 changes", "r2 changes" and "r1 changes" below. r3 aligns with `../api-contract.md` v1.18.0; r4 with `../api-contract.r1.md` and `../copy-deck.r1.md`.
 Tags: every scenario carries `@AC-x.y` tags for the PRD criteria it covers.
 
 ## Files
@@ -20,8 +20,8 @@ Tags: every scenario carries `@AC-x.y` tags for the PRD criteria it covers.
 | `check-again-and-worker-key.feature` | 50 | 9 | 1 | AC-3.2, 4.3, 5.6, 7.1–7.6, 7.9, 7.10, 8.4 |
 | `evaluation-failure-lines.feature` | 6 | 2 | 0 | AC-3.10, 7.7 |
 | `migration-and-performance.feature` | 29 | 1 | 3 | AC-1.6, 2.1, 3.1, 3.4, 7.10, 8.1–8.6, 9.1 |
-| `per-candidate-tenancy.feature` (r2, new) | 34 | 0 | 1 | AC-1.5–1.8, 2.1, 2.2, 3.1–3.4, 3.6–3.10, 4.1–4.4, 5.1, 5.6, 5.8, 7.1, 7.3–7.5, 7.10 |
-| **Total** | **353** | **75** | **6** | |
+| `per-candidate-tenancy.feature` (r2, new) | 39 | 1 | 1 | AC-1.5–1.8, 2.1, 2.2, 3.1–3.4, 3.6–3.10, 4.1–4.4, 5.1, 5.6, 5.8, 7.1, 7.3–7.5, 7.10 |
+| **Total** | **358** | **76** | **6** | |
 
 ## AC coverage
 
@@ -44,7 +44,7 @@ Every AC from AC-1.1 to AC-9.1, including r1's AC-7.9 and AC-7.10 and r2's AC-8.
 | 7.7 | evaluation-failure-lines | "Paste the link again later" removed everywhere |
 | 8.1–8.5, 9.1 | migration-and-performance | `0020-role-relevance` after `0016`–`0019`; defaults on every Candidate's Job criteria; Operator-only core items; hidden counts logged per Candidate; second Candidate in the live seed; no row deleted; rollback; 5,000-row p95 |
 | 8.6 | migration-and-performance | @manual: live DB stays at `0015-retention`; cutover preconditions |
-| r2 tenancy | per-candidate-tenancy | per-Candidate settings, hidden, counts, ranks, filter panel, detail notice, Manual Application, summary, status; shared family flip, posted date and backfill; backfill queues the discovering Candidate only; Check again per Candidate; non-Operator → waiting before slice D; cost-pause release Operator only; cross-Candidate request ids ignored |
+| r2 tenancy | per-candidate-tenancy | per-Candidate settings, hidden, counts, ranks, filter panel, detail notice, Manual Application, summary, status; shared family flip, posted date and backfill; backfill queues the discovering Candidate only; Check again per Candidate; non-Operator → waiting before slice D; cost-pause release Operator only; cross-Candidate request ids ignored; r4 `waitingReason` and waiting notice per Candidate |
 
 ## Superseded scenarios in other epics
 
@@ -81,6 +81,20 @@ These are for reconciliation before slice B1 (families and seniority) and B2 (fo
 - `job-postings-per-candidate.feature:454` and `:473`, the nine-key tier scenarios. `:514` lists `not_software_role` on tabs.
 - `golden-capture.feature:171`, which assumes that "Platform Engineer" leaves `devops_platform`. This epic does that.
 - `migration-and-operator-bootstrap.feature:771`. A stored "Platform Engineer" is now `platform_engineering`.
+
+## r4 changes
+
+Driven by `../api-contract.r1.md` (`waitingReason` on `JobPostingsResponse`, revised `posting_hidden` message) and `../copy-deck.r1.md` (`api.error.posting_hidden`, `postings.waitingNotice.text`, `postings.waitingNotice.textInvitee`). Closes the deck's and contract's BLOCKER[gherkin] items.
+
+- `hidden-postings-applications-and-links.feature` (21, unchanged count): the Manual Application refusal message is now "This Job Posting is hidden from your board. Eve won't start a new Application or sample from it. Reload the page to see why." (`api.error.posting_hidden`). Header updated.
+- `per-candidate-tenancy.feature` (34 → 39):
+  - Manual Application refusal message changed as above.
+  - New: "The Operator's waiting postings show the cost-pause waiting notice" (`waitingReason` "cost_pause", `postings.waitingNotice.text`, plural).
+  - New: "A non-Operator's waiting postings show the checks-not-enabled waiting notice" (`waitingReason` "checks_not_enabled", `postings.waitingNotice.textInvitee`, plural, no cost-pause wording).
+  - New: "A non-Operator with one waiting posting sees the singular checks-not-enabled notice".
+  - New outline (Ada, Kofi): "A Candidate with no visible waiting posting gets a null waiting reason and no notice" (a hidden waiting row does not count).
+  - New: "Each Candidate's waiting reason follows the session Candidate, not the posting".
+- EPIC-0001 (outside this folder): `postings-page-filter.feature:472` (WEB-39, "The waiting-to-be-checked notice ignores the filter") and `discovery.feature:250` ("The Ranked tab says how many saved links are not checked yet") now quote `postings.waitingNotice.text` ("2 postings are waiting to be checked. Eve checks them when the cost pause ends, then ranks them with the rest.") with a "superseded by EPIC-0006" comment. Scenario names and counts unchanged.
 
 ## r3 changes
 
@@ -153,4 +167,5 @@ Driven by `prd.r1.md` (P10–P15). Both r0 `BLOCKER[product-manager]` items are 
 - r2: architecture.r1 settles the absent-field rule (both fields required, 400) and names the hidden-count fields (`hiddenCounts`, `recheckableCount`); scenarios still assert counts by meaning. The contract decides the error code when the Manual Application API refuses a hidden posting, and whether a Check again body with unknown fields is ignored or refused.
 - Non-blocking (r2): the AC-7.4 "queued" number for a non-Operator before slice D is the number moved to waiting (AC-7.5).
 - r3: the non-Operator toast is `postings.checkAgain.toast.waiting`, asserted by key reference only (singular and plural forms). `copy-deck.r1.md` is not present in this worktree at r3, so the key has no text yet; scenarios do not quote it. The contract's interim fallback to `postings.checkAgain.toast.queued` no longer satisfies these scenarios.
+- r4: the r3 note above is superseded. `copy-deck.r1.md` is present; the waiting toast stays asserted by key, and the waiting notice and `posting_hidden` message are quoted from the deck.
 - r3: the r2 open points on the Manual Application error code and unknown Check again body fields are settled by the contract (409 `posting_hidden`; strict body, 400).
