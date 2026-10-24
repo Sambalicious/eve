@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -66,6 +66,37 @@ describe("CandidateFiles (architecture r1/r4 File storage layout; data-isolation
     await files.remove(ADA, "documents", NAME)
     expect(await files.list(ADA, "documents")).toEqual([])
     await expect(files.remove(ADA, "documents", "../escape.pdf")).rejects.toThrow()
+  })
+})
+
+describe("CandidateFiles never follows a symlink planted in the root (F-SEC-03)", () => {
+  it("refuses to read a stored name that is a symlink", async () => {
+    const outside = join(root, "outside.txt")
+    await writeFile(outside, "SECRET")
+    await files.ensureDirectory(ADA, "resumes")
+    await symlink(outside, join(root, ADA, "resumes", NAME))
+    await expect(files.read(ADA, "resumes", NAME)).rejects.toThrow()
+  })
+
+  it("refuses to read through a Candidate or area directory that is a symlink", async () => {
+    await files.write(KOFI, "resumes", NAME, Buffer.from("KOFI"))
+    await symlink(join(root, KOFI), join(root, ADA))
+    await expect(files.read(ADA, "resumes", NAME)).rejects.toThrow()
+    await mkdir(join(root, "elsewhere"))
+    await rm(join(root, ADA))
+    await mkdir(join(root, ADA))
+    await symlink(join(root, KOFI, "resumes"), join(root, ADA, "documents"))
+    await expect(files.read(ADA, "documents", NAME)).rejects.toThrow()
+    await expect(files.write(ADA, "documents", "2b4e28ba-2fa1-4d3b-a3f5-ef19b5a7633b.pdf", Buffer.from("X"))).rejects.toThrow()
+  })
+
+  it("remove unlinks a planted symlink without touching its target", async () => {
+    const outside = join(root, "outside.txt")
+    await writeFile(outside, "KEEP")
+    await files.ensureDirectory(ADA, "resumes")
+    await symlink(outside, join(root, ADA, "resumes", NAME))
+    await files.remove(ADA, "resumes", NAME)
+    expect((await readFile(outside)).toString()).toBe("KEEP")
   })
 })
 

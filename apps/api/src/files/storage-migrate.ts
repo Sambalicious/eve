@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto"
-import { chmod, copyFile, readFile, readdir, rm } from "node:fs/promises"
+import { chmod, lstat, readdir, rm, writeFile } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 
-import { CANDIDATE_STORAGE_NAME, CandidateFiles, type FileArea, assertStorageMigrated, markStorageMigrated } from "./candidate-files.js"
+import { CANDIDATE_STORAGE_NAME, CandidateFiles, type FileArea, NotRegularFileError, assertStorageMigrated, markStorageMigrated, readRegularFile } from "./candidate-files.js"
 
 /** One stored file a database row names, with the SHA-256 the row recorded. */
 export type StoredFileRow = Readonly<{
@@ -14,7 +14,7 @@ export type StoredFileRow = Readonly<{
   required: boolean
 }>
 
-export type StorageProblem = Readonly<{ kind: "sha256_mismatch" | "missing" | "invalid_row" | "row_count_mismatch"; candidateId: string; area: string; storageName: string }>
+export type StorageProblem = Readonly<{ kind: "sha256_mismatch" | "missing" | "invalid_row" | "row_count_mismatch" | "not_regular_file"; candidateId: string; area: string; storageName: string }>
 
 export type StorageMigrateReport = Readonly<{
   result: "completed" | "already_complete" | "failed"
@@ -66,7 +66,8 @@ export async function migrateStorage(rows: readonly StoredFileRow[], options: St
   let skippedOptional = 0
   for (const row of rows) {
     const target = files.path(row.candidateId, row.area, row.storageName)
-    const inPlace = await readFile(target).catch(() => null)
+    // A symlink at the target never counts as in place (F-SEC-03); it is unlinked below.
+    const inPlace = await readRegularFile(target).catch(() => null)
     if (inPlace && sha256(inPlace) === row.sha256) {
       // A crash between copy and chmod leaves the umask mode: fix it on resume (F-QA-02).
       await restrictModes(files, row, target)
@@ -75,7 +76,11 @@ export async function migrateStorage(rows: readonly StoredFileRow[], options: St
       continue
     }
     const source = join(oldDir(row.area), row.storageName)
-    const original = await readFile(source).catch(() => null)
+    const original = await readRegularFile(source).catch((error: unknown) => (error instanceof NotRegularFileError ? "not_regular" : null))
+    if (original === "not_regular") {
+      problems.push(problem("not_regular_file", row))
+      continue
+    }
     if (!original) {
       if (row.required) problems.push(problem("missing", row))
       else skippedOptional++
@@ -86,10 +91,11 @@ export async function migrateStorage(rows: readonly StoredFileRow[], options: St
       continue
     }
     await files.ensureDirectory(row.candidateId, row.area)
-    if (inPlace) await rm(target, { force: true })
-    await copyFile(source, target)
+    if (await lstat(target).then(() => true, () => false)) await rm(target, { force: true })
+    // Writes the verified bytes (never copyFile, which follows a source symlink); wx never follows the target.
+    await writeFile(target, original, { flag: "wx", mode: 0o600 })
     await restrictModes(files, row, target)
-    const copy = await readFile(target)
+    const copy = await readRegularFile(target)
     if (sha256(copy) !== row.sha256) {
       await rm(target, { force: true })
       problems.push(problem("sha256_mismatch", row))

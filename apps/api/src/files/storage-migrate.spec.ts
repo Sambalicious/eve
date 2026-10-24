@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { access, chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
+import { access, chmod, lstat, mkdir, symlink, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -104,6 +104,32 @@ describe("storage:migrate (architecture r4 Files; exit proof: file SHA-256 test)
     expect((await stat(target)).mode & 0o777).toBe(0o600)
     expect((await stat(join(root, ADA))).mode & 0o777).toBe(0o700)
     expect((await stat(join(root, ADA, "documents"))).mode & 0o777).toBe(0o700)
+  })
+
+  it("refuses an original that is a symlink, even when its target has the right SHA-256 (F-SEC-03)", async () => {
+    const rows = await seedOwner()
+    const linked = rows[3]!
+    const real = join(base, "planted")
+    await writeFile(real, await readFile(join(oldDocuments, linked.storageName)))
+    await rm(join(oldDocuments, linked.storageName))
+    await symlink(real, join(oldDocuments, linked.storageName))
+    const report = await migrateStorage(rows, options())
+    expect(report.result).toBe("failed")
+    expect(report.problems).toEqual([{ kind: "not_regular_file", candidateId: ADA, area: "documents", storageName: linked.storageName }])
+    expect(await exists(join(root, ".storage-migrated"))).toBe(false)
+  })
+
+  it("does not count a symlink at the target as in place; replaces it with a real copy (F-SEC-03)", async () => {
+    const rows = await seedOwner()
+    const first = rows[1]!
+    const real = join(base, "planted")
+    await writeFile(real, await readFile(join(oldDocuments, first.storageName)))
+    await mkdir(join(root, ADA, "documents"), { recursive: true })
+    const target = join(root, ADA, "documents", first.storageName)
+    await symlink(real, target)
+    expect(await migrateStorage(rows, options())).toMatchObject({ result: "completed", copied: 19, alreadyInPlace: 0 })
+    expect((await lstat(target)).isFile()).toBe(true)
+    expect(await exists(real)).toBe(true)
   })
 
   it("a SHA-256 mismatch keeps every original, writes no marker and fails", async () => {

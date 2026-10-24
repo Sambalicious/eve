@@ -1,4 +1,5 @@
-import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises"
+import { constants } from "node:fs"
+import { lstat, mkdir, open, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { join, resolve, sep } from "node:path"
 
 import { assertCandidateId } from "../db/candidate-scope.js"
@@ -56,8 +57,11 @@ export class CandidateFiles {
     await writeFile(target, bytes, { flag: "wx", mode: 0o600 })
   }
 
-  read(candidateId: string, area: FileArea, storageName: string): Promise<Buffer> {
-    return readFile(this.path(candidateId, area, storageName))
+  /** Never follows a symlink: not in the Candidate or area directory, nor the file itself (F-SEC-03). */
+  async read(candidateId: string, area: FileArea, storageName: string): Promise<Buffer> {
+    const target = this.path(candidateId, area, storageName)
+    await this.assertRealDirectories(candidateId, area)
+    return readRegularFile(target)
   }
 
   /** A missing file is fine. */
@@ -79,7 +83,44 @@ export class CandidateFiles {
     await mkdir(this.root, { recursive: true, mode: 0o700 })
     await mkdir(resolve(directory, ".."), { recursive: true, mode: 0o700 })
     await mkdir(directory, { recursive: true, mode: 0o700 })
+    await this.assertRealDirectories(candidateId, area)
     return directory
+  }
+
+  /** `<root>/<id>` and `<root>/<id>/<area>` must be real directories: mkdir and open would follow a planted symlink. */
+  private async assertRealDirectories(candidateId: string, area: FileArea): Promise<void> {
+    const directory = this.directory(candidateId, area)
+    for (const level of [resolve(directory, ".."), directory]) {
+      const entry = await lstat(level)
+      if (!entry.isDirectory()) throw new NotRegularFileError()
+    }
+  }
+}
+
+export class NotRegularFileError extends Error {
+  constructor() {
+    super("Stored file path is not a regular file or directory")
+    this.name = "NotRegularFileError"
+  }
+}
+
+/**
+ * Reads a regular file without following a symlink at the last component
+ * (O_NOFOLLOW gives ELOOP), and refuses anything that is not a regular file.
+ */
+export async function readRegularFile(path: string): Promise<Buffer> {
+  let handle
+  try {
+    handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW)
+  } catch (error) {
+    if ((error as { code?: string }).code === "ELOOP") throw new NotRegularFileError()
+    throw error
+  }
+  try {
+    if (!(await handle.stat()).isFile()) throw new NotRegularFileError()
+    return await handle.readFile()
+  } finally {
+    await handle.close()
   }
 }
 
