@@ -112,19 +112,65 @@ export async function grantRuntimeAccess(owner: AnyDatabase, runtimeRole: string
  */
 export type BackupRole = Readonly<{ name: string; password: string | undefined }>
 
-export async function ensureBackupRole(admin: AnyDatabase, role: BackupRole): Promise<void> {
+/** The app's own roles, which the backup role must never be (SEC-FBR-01). */
+export type BackupRoleContext = Readonly<{ owner: string; runtime: string }>
+
+/** Set by ensureBackupRole: marks a role as the dedicated backup role this code created. */
+export const BACKUP_ROLE_MARKER = "eve backup role (provision-roles, fix-backup-role); read-only, BYPASSRLS"
+
+/**
+ * SEC-FBR-01: BYPASSRLS on the wrong role removes A1's tenant isolation, so every
+ * check runs before any CREATE or ALTER. Refused: the owner, runtime and bootstrap
+ * (current) user by name, and any existing role that is privileged, owns objects
+ * (in any database), has role memberships, or was not made by this function
+ * (no marker and not exactly the backup attributes). Messages name only env keys.
+ */
+async function refuseUnsafeBackupRole(admin: AnyDatabase, name: string, context: BackupRoleContext): Promise<boolean> {
+  const refuse = (reason: string): never => {
+    throw new Error(`DB_BACKUP_ROLE ${reason}; choose a new, unused name for DB_BACKUP_ROLE (docs/ops/backups.md, "Backup role")`)
+  }
+  if (name === context.runtime) refuse("must not name DB_RUNTIME_ROLE")
+  if (name === context.owner) refuse("must not name DB_OWNER_ROLE")
+  const session = await sql<{ current: string; session: string }>`select current_user as current, session_user as session`.execute(admin)
+  if (name === session.rows[0]!.current || name === session.rows[0]!.session) refuse("must not name the bootstrap user (POSTGRES_USER)")
+  const found = await sql<{
+    super: boolean; createrole: boolean; createdb: boolean; replication: boolean; inherit: boolean; bypass: boolean
+    owns: boolean; memberships: boolean; marked: boolean
+  }>`
+    select r.rolsuper as super, r.rolcreaterole as createrole, r.rolcreatedb as createdb, r.rolreplication as replication,
+      r.rolinherit as inherit, r.rolbypassrls as bypass,
+      exists (select 1 from pg_shdepend d where d.refclassid = 'pg_authid'::regclass and d.refobjid = r.oid and d.deptype = 'o') as owns,
+      exists (select 1 from pg_auth_members m where m.member = r.oid or m.roleid = r.oid) as memberships,
+      coalesce(shobj_description(r.oid, 'pg_authid') = ${BACKUP_ROLE_MARKER}, false) as marked
+    from pg_roles r where r.rolname = ${name}`.execute(admin)
+  const role = found.rows[0]
+  if (!role) return false
+  if (role.super) refuse("names an existing superuser")
+  if (role.createrole) refuse("names an existing role with CREATEROLE")
+  if (role.createdb) refuse("names an existing role with CREATEDB")
+  if (role.replication) refuse("names an existing role with REPLICATION")
+  if (role.owns) refuse("names an existing role that owns objects")
+  if (role.memberships) refuse("names an existing role with role memberships")
+  // A role made before the marker existed (attempt 1) has exactly the backup attributes.
+  const backupShaped = !role.inherit && role.bypass
+  if (!role.marked && !backupShaped) refuse("names an existing role that is not a backup role created by provision-roles")
+  return true
+}
+
+export async function ensureBackupRole(admin: AnyDatabase, role: BackupRole, context: BackupRoleContext): Promise<void> {
   assertRoleName(role.name)
   const login = role.password !== undefined && role.password !== ""
   if (login && role.password!.length < 12) throw new Error(`Password for role ${role.name} must be at least 12 characters`)
-  const exists = await sql<{ n: number }>`select 1 as n from pg_roles where rolname = ${role.name}`.execute(admin)
+  const exists = await refuseUnsafeBackupRole(admin, role.name, context)
   const name = sql.id(role.name)
   const attributes = sql.raw(`${login ? "login" : "nologin"} nosuperuser nocreatedb nocreaterole noinherit noreplication bypassrls`)
   const password = login ? sql`password ${sql.lit(role.password!)}` : sql`password null`
-  if (exists.rows.length === 0) {
+  if (!exists) {
     await sql`create role ${name} with ${attributes} ${password}`.execute(admin)
   } else {
     await sql`alter role ${name} with ${attributes} ${password}`.execute(admin)
   }
+  await sql`comment on role ${name} is ${sql.lit(BACKUP_ROLE_MARKER)}`.execute(admin)
   for (const powerful of ["pg_execute_server_program", "pg_read_server_files", "pg_write_server_files"]) {
     await sql`revoke ${sql.id(powerful)} from ${name}`.execute(admin)
   }

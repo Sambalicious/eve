@@ -4,7 +4,7 @@ import { type Kysely, sql } from "kysely"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
 import { createDatabase } from "../src/db/create-database.js"
-import { ensureBackupRole } from "../src/db/database-roles.js"
+import { type BackupRoleContext, ensureBackupRole } from "../src/db/database-roles.js"
 import { migrateAndGrant } from "../src/db/migrate-and-grant.js"
 import { INSTALLATION_TABLES } from "../src/db/migrations/0017-row-level-security.js"
 import type { Database } from "../src/db/schema.js"
@@ -22,6 +22,17 @@ import { insertSecondCandidate } from "./support/second-candidate.js"
 const RUN = Date.now().toString(36)
 const BACKUP = { name: `ja_backup_${RUN}`, password: "backup-password-for-tests" }
 const NOLOGIN_BACKUP = `ja_backup_nologin_${RUN}`
+/** SEC-FBR-01 probes: pre-existing roles the backup role must never be. */
+const PROBES = {
+  superuser: `ja_fbr_super_${RUN}`,
+  createrole: `ja_fbr_createrole_${RUN}`,
+  createdb: `ja_fbr_createdb_${RUN}`,
+  replication: `ja_fbr_replication_${RUN}`,
+  owner: `ja_fbr_owns_${RUN}`,
+  member: `ja_fbr_member_${RUN}`,
+  hasMember: `ja_fbr_hasmember_${RUN}`,
+  plain: `ja_fbr_plain_${RUN}`,
+} as const
 
 let database: TestDatabase
 let backup: Kysely<Database>
@@ -75,7 +86,7 @@ beforeAll(async () => {
   // Installation-only data (C36): visible to no application role without the installation scope.
   await sql`insert into access_request (id, email, email_key, note, created_at, window_id)
     values (${randomUUID()}, 'Someone@example.test', 'someone@example.test', '', now(), ${randomUUID()})`.execute(database.db)
-  await withAdmin((admin) => ensureBackupRole(admin, BACKUP))
+  await withAdmin((admin) => ensureBackupRole(admin, BACKUP, context()))
   await migrateAndGrant(database.ownerUrl, database.roles.runtime.name, { operatorGoogleSub: undefined }, { backupRole: BACKUP.name })
   const clusterUrl = new URL(database.adminUrl)
   backup = createDatabase(urlFor(clusterUrl.toString(), BACKUP, clusterUrl.pathname.slice(1)))
@@ -89,12 +100,27 @@ afterAll(async () => {
   await runtime?.destroy()
   await database?.stop()
   await withAdminCluster(async (admin) => {
-    for (const role of [BACKUP.name, NOLOGIN_BACKUP]) {
+    for (const role of [BACKUP.name, NOLOGIN_BACKUP, ...Object.values(PROBES)]) {
       await sql`drop owned by ${sql.id(role)}`.execute(admin).catch(() => undefined)
       await sql`drop role if exists ${sql.id(role)}`.execute(admin)
     }
   })
 })
+
+function context(): BackupRoleContext {
+  return { owner: database.roles.owner.name, runtime: database.roles.runtime.name }
+}
+
+/** Every attribute, membership and grant a role holds, to prove a refusal changed nothing. */
+async function roleState(name: string): Promise<unknown> {
+  const attributes = await sql`select a.rolsuper, a.rolinherit, a.rolcreaterole, a.rolcreatedb, a.rolcanlogin, a.rolreplication, a.rolbypassrls, a.rolconnlimit, a.rolpassword,
+      (select array_agg(c order by c) from pg_db_role_setting s, unnest(s.setconfig) c where s.setrole = a.oid) as config,
+      shobj_description(a.oid, 'pg_authid') as comment from pg_authid a where a.rolname = ${name}`.execute(database.db)
+  const members = await sql`select roleid::regrole::text as role, member::regrole::text as member from pg_auth_members
+      where roleid = ${name}::regrole or member = ${name}::regrole order by 1, 2`.execute(database.db)
+  const grants = await sql`select table_schema, table_name, privilege_type from information_schema.table_privileges where grantee = ${name} order by 1, 2, 3`.execute(database.db)
+  return { attributes: attributes.rows, members: members.rows, grants: grants.rows }
+}
 
 /** The database is dropped by then; `drop owned` and `drop role` need any database on the cluster. */
 async function withAdminCluster(work: (admin: Kysely<unknown>) => Promise<void>): Promise<void> {
@@ -124,7 +150,7 @@ describe("backup role attributes (fix-backup-role)", () => {
   })
 
   it("without a password the role exists but cannot log in (never LOGIN with no password)", async () => {
-    await withAdmin((admin) => ensureBackupRole(admin, { name: NOLOGIN_BACKUP, password: undefined }))
+    await withAdmin((admin) => ensureBackupRole(admin, { name: NOLOGIN_BACKUP, password: undefined }, context()))
     const { rows } = await sql<{ login: boolean; password: boolean; bypass: boolean }>`
       select rolcanlogin as login, rolpassword is not null as password, rolbypassrls as bypass from pg_authid where rolname = ${NOLOGIN_BACKUP}`.execute(database.db)
     expect(rows[0]).toEqual({ login: false, password: false, bypass: true })
@@ -132,12 +158,104 @@ describe("backup role attributes (fix-backup-role)", () => {
 
   it("refuses a short password, an unsafe name, and the owner or runtime role's name", async () => {
     await withAdmin(async (admin) => {
-      await expect(ensureBackupRole(admin, { name: `ja_backup_short_${RUN}`, password: "short" })).rejects.toThrow(/at least 12 characters/)
-      await expect(ensureBackupRole(admin, { name: "Robert'); drop", password: BACKUP.password })).rejects.toThrow(/Not a safe identifier/)
+      await expect(ensureBackupRole(admin, { name: `ja_backup_short_${RUN}`, password: "short" }, context())).rejects.toThrow(/at least 12 characters/)
+      await expect(ensureBackupRole(admin, { name: "Robert'); drop", password: BACKUP.password }, context())).rejects.toThrow(/Not a safe identifier/)
     })
     await expect(migrateAndGrant(database.ownerUrl, database.roles.runtime.name, undefined, { backupRole: database.roles.runtime.name })).rejects.toThrow(/must differ/)
     await expect(migrateAndGrant(database.ownerUrl, database.roles.runtime.name, undefined, { backupRole: `ja_backup_missing_${RUN}` })).rejects.toThrow(/does not exist.*provision-roles/)
   })
+})
+
+/**
+ * SEC-FBR-01: DB_BACKUP_ROLE=ja_runtime must never give the runtime role BYPASSRLS.
+ * Every refusal happens before any CREATE or ALTER, names only the env keys, and
+ * leaves the role exactly as it was.
+ */
+describe("ensureBackupRole refuses any role that is not a dedicated backup role (SEC-FBR-01)", () => {
+  beforeAll(async () => {
+    await withAdmin(async (admin) => {
+      await sql`create role ${sql.id(PROBES.superuser)} superuser nologin`.execute(admin)
+      await sql`create role ${sql.id(PROBES.createrole)} createrole nologin`.execute(admin)
+      await sql`create role ${sql.id(PROBES.createdb)} createdb nologin`.execute(admin)
+      await sql`create role ${sql.id(PROBES.replication)} replication nologin`.execute(admin)
+      await sql`create role ${sql.id(PROBES.owner)} nologin`.execute(admin)
+      await sql`create table public.fbr_owned_probe (id int)`.execute(admin)
+      await sql`alter table public.fbr_owned_probe owner to ${sql.id(PROBES.owner)}`.execute(admin)
+      await sql`create role ${sql.id(PROBES.plain + "_g")} nologin`.execute(admin)
+      await sql`create role ${sql.id(PROBES.member)} nologin in role ${sql.id(PROBES.plain + "_g")}`.execute(admin)
+      await sql`create role ${sql.id(PROBES.hasMember)} nologin`.execute(admin)
+      await sql`grant ${sql.id(PROBES.hasMember)} to ${sql.id(PROBES.createdb)}`.execute(admin)
+      await sql`create role ${sql.id(PROBES.plain)} login password 'plain-role-password-0'`.execute(admin)
+    })
+  })
+
+  afterAll(async () => {
+    await withAdmin(async (admin) => {
+      await sql`drop table if exists public.fbr_owned_probe`.execute(admin)
+    })
+    await withAdminCluster(async (admin) => {
+      await sql`drop role if exists ${sql.id(PROBES.member)}`.execute(admin).catch(() => undefined)
+      await sql`drop role if exists ${sql.id(PROBES.plain + "_g")}`.execute(admin).catch(() => undefined)
+    })
+  })
+
+  it.each([
+    ["the runtime role (the reproduction)", () => database.roles.runtime.name, /DB_BACKUP_ROLE must not name DB_RUNTIME_ROLE/],
+    ["the owner role", () => database.roles.owner.name, /DB_BACKUP_ROLE must not name DB_OWNER_ROLE/],
+    ["the provisioning (bootstrap) user", () => decodeURIComponent(new URL(database.adminUrl).username), /DB_BACKUP_ROLE must not name the bootstrap user/],
+  ])("refuses %s by name, before any change", async (_label, name, message) => {
+    const role = name()
+    const before = await roleState(role)
+    await withAdmin((admin) => expect(ensureBackupRole(admin, { name: role, password: BACKUP.password }, context())).rejects.toThrow(message))
+    await withAdmin((admin) => expect(ensureBackupRole(admin, { name: role, password: undefined }, context())).rejects.toThrow(message))
+    expect(await roleState(role)).toEqual(before)
+  })
+
+  it("after the refusal the runtime and owner roles still cannot bypass RLS and can still log in", async () => {
+    const { rows } = await sql<{ name: string; bypass: boolean; login: boolean }>`
+      select rolname as name, rolbypassrls as bypass, rolcanlogin as login from pg_roles where rolname in (${database.roles.owner.name}, ${database.roles.runtime.name}) order by 1`.execute(database.db)
+    expect(rows).toEqual([{ name: database.roles.owner.name, bypass: false, login: true }, { name: database.roles.runtime.name, bypass: false, login: true }].sort((a, b) => a.name.localeCompare(b.name)))
+    expect(await count(runtime, "application")).toBe(0)
+    expect(await count(owner, "application")).toBe(0)
+  })
+
+  it.each([
+    ["a superuser", () => PROBES.superuser, /superuser/],
+    ["a CREATEROLE role", () => PROBES.createrole, /CREATEROLE/],
+    ["a CREATEDB role", () => PROBES.createdb, /CREATEDB/],
+    ["a REPLICATION role", () => PROBES.replication, /REPLICATION/],
+    ["a role that owns objects", () => PROBES.owner, /owns objects/],
+    ["a role that is a member of another role", () => PROBES.member, /role memberships/],
+    ["a role that has members", () => PROBES.hasMember, /role memberships/],
+    ["an ordinary login role this code did not create", () => PROBES.plain, /not a backup role created by provision-roles/],
+  ])("refuses an existing role that is %s, and changes nothing", async (_label, name, reason) => {
+    const role = name()
+    const before = await roleState(role)
+    const error = await withAdmin((admin) => ensureBackupRole(admin, { name: role, password: BACKUP.password }, context()).then(() => null, (e: Error) => e))
+    expect(error?.message).toMatch(reason)
+    expect(error?.message).toMatch(/^DB_BACKUP_ROLE /)
+    expect(error?.message).not.toContain(role)
+    expect(await roleState(role)).toEqual(before)
+  })
+
+  it("accepts the backup role it created before (COMMENT marker), and converges it", async () => {
+    const before = await sql<{ comment: string | null }>`select shobj_description(oid, 'pg_authid') as comment from pg_roles where rolname = ${BACKUP.name}`.execute(database.db)
+    expect(before.rows[0]?.comment).toMatch(/eve backup role/)
+    await withAdmin((admin) => ensureBackupRole(admin, BACKUP, context()))
+  })
+
+  it("accepts a role with exactly the backup attributes and no marker (a role made by attempt 1), then marks it", async () => {
+    const legacy = `ja_backup_legacy_${RUN}`
+    await withAdmin((admin) => sql`create role ${sql.id(legacy)} login nosuperuser nocreatedb nocreaterole noinherit noreplication bypassrls password 'legacy-password-000'`.execute(admin))
+    try {
+      await withAdmin((admin) => ensureBackupRole(admin, { name: legacy, password: BACKUP.password }, context()))
+      const { rows } = await sql<{ comment: string | null }>`select shobj_description(oid, 'pg_authid') as comment from pg_roles where rolname = ${legacy}`.execute(database.db)
+      expect(rows[0]?.comment).toMatch(/eve backup role/)
+    } finally {
+      await withAdminCluster((admin) => sql`drop role ${sql.id(legacy)}`.execute(admin).then(() => undefined))
+    }
+  })
+
 })
 
 describe("the backup role reads every row under forced RLS", () => {
@@ -175,17 +293,25 @@ describe("the backup role reads every row under forced RLS", () => {
 })
 
 describe("the backup role cannot write", () => {
-  it("is refused INSERT, UPDATE, DELETE and TRUNCATE", async () => {
-    await expect(sql`insert into candidate (email, google_sub, role) values ('x@example.test', 'x', 'candidate')`.execute(backup)).rejects.toThrow(/permission denied/)
-    await expect(sql`update application set role_title = 'changed'`.execute(backup)).rejects.toThrow(/permission denied/)
-    await expect(sql`delete from application`.execute(backup)).rejects.toThrow(/permission denied/)
-    await expect(sql`truncate application`.execute(backup)).rejects.toThrow(/permission denied/)
+  /** Proves the grants, not only the read-only default: each statement runs in a read-write transaction. */
+  async function asWriter(statement: ReturnType<typeof sql>): Promise<unknown> {
+    return backup.transaction().execute(async (trx) => {
+      await sql`set transaction read write`.execute(trx)
+      return statement.execute(trx)
+    })
+  }
+
+  it("is refused INSERT, UPDATE, DELETE and TRUNCATE even in a read-write transaction", async () => {
+    await expect(asWriter(sql`insert into candidate (email, google_sub, role) values ('x@example.test', 'x', 'candidate')`)).rejects.toThrow(/permission denied/)
+    await expect(asWriter(sql`update application set role_title = 'changed'`)).rejects.toThrow(/permission denied/)
+    await expect(asWriter(sql`delete from application`)).rejects.toThrow(/permission denied/)
+    await expect(asWriter(sql`truncate application`)).rejects.toThrow(/permission denied/)
     expect(await count(database.db, "application")).toBe(3)
   })
 
   it("cannot create objects or change policies", async () => {
-    await expect(sql`create table public.intruder (x int)`.execute(backup)).rejects.toThrow(/permission denied/)
-    await expect(sql`alter table application disable row level security`.execute(backup)).rejects.toThrow(/must be owner/)
+    await expect(asWriter(sql`create table public.intruder (x int)`)).rejects.toThrow(/permission denied/)
+    await expect(asWriter(sql`alter table application disable row level security`)).rejects.toThrow(/must be owner/)
   })
 
   it("holds only SELECT on application tables", async () => {
@@ -202,19 +328,25 @@ describe("the backup role cannot write", () => {
 })
 
 describe("future tables and re-runs", () => {
+  const asWriterFuture = (statement: ReturnType<typeof sql>) =>
+    backup.transaction().execute(async (trx) => {
+      await sql`set transaction read write`.execute(trx)
+      return statement.execute(trx)
+    })
+
   it("a table the owner creates later is readable by the backup role (default privileges)", async () => {
     await sql`create table public.backup_probe_future (id int)`.execute(owner)
     try {
       await sql`insert into public.backup_probe_future values (1)`.execute(owner)
       expect(await count(backup, "backup_probe_future")).toBe(1)
-      await expect(sql`insert into public.backup_probe_future values (2)`.execute(backup)).rejects.toThrow(/permission denied/)
+      await expect(asWriterFuture(sql`insert into public.backup_probe_future values (2)`)).rejects.toThrow(/permission denied/)
     } finally {
       await sql`drop table public.backup_probe_future`.execute(owner)
     }
   })
 
   it("provisioning and migrate are safe to run again", async () => {
-    await withAdmin((admin) => ensureBackupRole(admin, BACKUP))
+    await withAdmin((admin) => ensureBackupRole(admin, BACKUP, context()))
     expect(await migrateAndGrant(database.ownerUrl, database.roles.runtime.name, undefined, { backupRole: BACKUP.name })).toEqual([])
     expect(await count(backup, "application")).toBe(3)
   })

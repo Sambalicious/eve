@@ -31,7 +31,8 @@ try {
   })
   const backupRole = process.env.DB_BACKUP_ROLE
   if (backupRole) {
-    await ensureBackupRole(admin, { name: backupRole, password: process.env.DB_BACKUP_PASSWORD })
+    // SEC-FBR-01: refuses the owner, runtime or bootstrap role, or any privileged existing role, before changing anything.
+    await ensureBackupRole(admin, { name: backupRole, password: process.env.DB_BACKUP_PASSWORD }, { owner: env.DB_OWNER_ROLE, runtime: env.DB_RUNTIME_ROLE })
     if (!process.env.DB_BACKUP_PASSWORD) process.stderr.write(`Backup role ${backupRole} has no password: it cannot log in until DB_BACKUP_PASSWORD is set and provision-roles runs again\n`)
   } else {
     process.stderr.write("DB_BACKUP_ROLE is not set: no backup role, so scripts/backup/backup.sh cannot dump the database (docs/ops/backups.md)\n")
