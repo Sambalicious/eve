@@ -2,12 +2,13 @@ import { Link } from "react-router-dom"
 
 import {
   AttributionLink,
-  evaluationFailureLine,
   jobPostingCopy,
   ManualApplicationBadge,
+  PostingAge,
   postingsCopy,
   PostingStatusBadge,
-  skipLine,
+  reasonLine,
+  showsAgeLabel,
   TechnologiesNotCheckedBadge,
   UnverifiedLabels,
   type JobPosting,
@@ -132,8 +133,17 @@ function PostingTitle({ posting }: { posting: JobPosting }) {
       >
         {postingName(posting)}
       </Link>
-      {posting.attribution && (
-        <AttributionLink attribution={posting.attribution} />
+      {(posting.attribution || showsAgeLabel(posting.postedDate)) && (
+        // design-spec.r1 B2: "via Himalayas · Posted 45 days ago" on one meta line that wraps, never truncates.
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          {posting.attribution && <AttributionLink attribution={posting.attribution} />}
+          {posting.attribution && showsAgeLabel(posting.postedDate) && (
+            <span aria-hidden="true" className="text-xs text-muted-foreground">
+              ·
+            </span>
+          )}
+          <PostingAge postedDate={posting.postedDate} />
+        </div>
       )}
     </div>
   )
@@ -143,6 +153,7 @@ function EligibilitySummary({ posting }: { posting: JobPosting }) {
   if (
     posting.status === "checking" ||
     posting.status === "waiting_to_be_checked" ||
+    posting.status === "not_checked" ||
     posting.status === "evaluation_failed"
   ) {
     return null
@@ -158,10 +169,7 @@ function EligibilitySummary({ posting }: { posting: JobPosting }) {
 }
 
 function StatusCell({ posting }: { posting: JobPosting }) {
-  const reason =
-    posting.status === "evaluation_failed" && posting.evaluationFailure
-      ? evaluationFailureLine[posting.evaluationFailure]
-      : skipLine(posting)
+  const reason = reasonLine(posting)
   // Design-spec decision on PRD Open question 5: ranked rows only.
   const notChecked = posting.status === "ranked" && posting.technologiesNotChecked
   const hasBadges = posting.status !== "ranked" || posting.isManual || notChecked

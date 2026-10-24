@@ -1,5 +1,9 @@
 import {
+  checkAgainRequestSchema,
+  checkAgainResponseSchema,
   CSRF_HEADER,
+  DEFAULT_TARGET_ROLE_FAMILIES,
+  JOB_POSTINGS_CHECK_AGAIN_PATH,
   EMPLOYER_LIST_APPROVE_PATH,
   JOB_POSTING_LINKS_PATH,
   JOB_POSTINGS_PATH,
@@ -12,9 +16,13 @@ import {
   pasteJobLinkResponseSchema,
   setJobSourceEnabledRequestSchema,
   verifyJobSourceRequestSchema,
+  type CheckAgainResponse,
+  type HiddenCounts,
   type JobPostingDetail,
   type JobPostingSummary,
   type JobSourcesResponse,
+  type RoleFamilyValue,
+  type WaitingReason,
 } from "@eve/contracts"
 import { http, HttpResponse, type JsonBodyType } from "msw"
 
@@ -34,6 +42,19 @@ export interface DiscoveryState {
   sources: JobSourcesResponse
   /** What the next pasted, new link becomes. */
   nextPasted: (url: string) => JobPostingDetail
+  /**
+   * v1.18.0: the session Candidate's targets. The fake does not classify: a
+   * posting is hidden when its stored `hiddenReason` is set (tests set it).
+   */
+  targetRoleFamilies: RoleFamilyValue[]
+  /** v1.18.0: the reason sent while `waitingToBeCheckedCount > 0` (`cost_pause` for the Operator). */
+  waitingReason: WaitingReason
+  /** v1.18.0: hidden counts added to the ones computed from hidden fixtures, for large-number cases. */
+  extraHiddenCounts: Partial<Omit<HiddenCounts, "total">>
+  /** v1.18.0: where Check again moves claimed rows ("checking" for the Operator). */
+  checkAgainMovesTo: CheckAgainResponse["movedTo"]
+  /** v1.18.0: the next Check again answers this way instead of claiming. */
+  nextCheckAgain: "ok" | "internal_error" | "csrf_invalid" | "malformed" | "network"
 }
 
 const NOW = "2026-10-19T09:00:00.000Z"
@@ -64,6 +85,11 @@ export function rankedPosting(overrides: Partial<JobPostingDetail> = {}): JobPos
     technologiesNotChecked: false,
     technologies: null,
     discoveredAt: NOW,
+    postedAt: NOW,
+    postedOn: "2026-10-19",
+    postedDateKind: "published",
+    ageDays: 5,
+    hiddenReason: null,
     postingText: "Acme builds payment APIs for merchants.\nRemote, open to candidates in Nigeria.",
     employmentType: "direct",
     eligibility: {
@@ -173,14 +199,39 @@ function board(
   }
 }
 
-function summaryOf(detail: JobPostingDetail): JobPostingSummary {
+/** A posting with a posted date `ageDays` WAT days before 2026-10-24 (posting-age.feature's "today"). */
+export function dated(ageDays: number, kind: "published" | "updated" = "published"): Pick<JobPostingDetail, "postedAt" | "postedOn" | "postedDateKind" | "ageDays"> {
+  const day = new Date(Date.UTC(2026, 9, 24) - ageDays * 86_400_000).toISOString().slice(0, 10)
+  return { postedAt: `${day}T09:00:00.000Z`, postedOn: day, postedDateKind: kind, ageDays }
+}
+
+/** No posted date: always hidden as `undated` unless an earlier reason applies. */
+export const UNDATED = { postedAt: null, postedOn: null, postedDateKind: null, ageDays: null } as const
+
+/** The API's v1.18.0 rules for what a stored row sends: no rank when hidden, a failure kind only while failed. */
+function asSent(detail: JobPostingDetail): JobPostingDetail {
+  return {
+    ...detail,
+    rank: detail.hiddenReason === null ? detail.rank : null,
+    evaluationFailure: detail.status === "evaluation_failed" ? detail.evaluationFailure : null,
+  }
+}
+
+function summaryOf(stored: JobPostingDetail): JobPostingSummary {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { postingText, employmentType, eligibility, match, technologies, ...summary } = detail
+  const { postingText, employmentType, eligibility, match, technologies, ...summary } = asSent(stored)
   return {
     ...summary,
     match: match && { coveredCount: match.coveredCount, totalCount: match.totalCount, thresholdPercent: match.thresholdPercent },
   }
 }
+
+const HIDDEN_KEY = {
+  off_target: "offTarget",
+  below_seniority_floor: "belowSeniorityFloor",
+  undated: "undated",
+  older_than_60_days: "olderThan60Days",
+} as const satisfies Record<NonNullable<JobPostingDetail["hiddenReason"]>, keyof HiddenCounts>
 
 export function createDiscoveryApi(initial: Partial<DiscoveryState> = {}) {
   const state: DiscoveryState = {
@@ -190,6 +241,11 @@ export function createDiscoveryApi(initial: Partial<DiscoveryState> = {}) {
     sources: draftSources(),
     nextPasted: (url) =>
       rankedPosting({ applicationUrl: url, applyUrl: url, status: "checking", rank: null, eligibility: null, match: null, title: null, company: null }),
+    targetRoleFamilies: [...DEFAULT_TARGET_ROLE_FAMILIES],
+    waitingReason: "cost_pause",
+    extraHiddenCounts: {},
+    checkAgainMovesTo: "checking",
+    nextCheckAgain: "ok",
     ...initial,
   }
   const requests: { method: string; path: string; body: unknown }[] = []
@@ -202,10 +258,17 @@ export function createDiscoveryApi(initial: Partial<DiscoveryState> = {}) {
   const record = (request: Request, body: unknown) =>
     requests.push({ method: request.method, path: new URL(request.url).pathname, body })
 
+  const visible = () => state.postings.filter((p) => p.hiddenReason === null)
   const byTab = (tab: string) => {
-    if (tab === "ranked") return state.postings.filter((p) => p.status === "ranked").sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))
-    if (tab === "skipped") return state.postings.filter((p) => p.status === "skipped" || p.status === "excluded")
-    return state.postings
+    if (tab === "ranked") return visible().filter((p) => p.status === "ranked").sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))
+    if (tab === "skipped") return visible().filter((p) => p.status === "skipped" || p.status === "excluded")
+    return visible()
+  }
+  const isRecheckable = (p: JobPostingDetail) => p.status === "evaluation_failed" || p.status === "not_checked"
+  const hiddenCounts = (): HiddenCounts => {
+    const counts = { offTarget: 0, belowSeniorityFloor: 0, undated: 0, olderThan60Days: 0, ...state.extraHiddenCounts }
+    for (const p of state.postings) if (p.hiddenReason !== null) counts[HIDDEN_KEY[p.hiddenReason]] += 1
+    return { ...counts, total: counts.offTarget + counts.belowSeniorityFloor + counts.undated + counts.olderThan60Days }
   }
 
   const handlers = [
@@ -238,11 +301,31 @@ export function createDiscoveryApi(initial: Partial<DiscoveryState> = {}) {
         nextCursor: next,
         totalCount: matching.length,
         criteriaEmptyState: state.criteriaEmptyState,
+        hiddenCounts: hiddenCounts(),
+        recheckableCount: visible().filter(isRecheckable).length,
+        targetRoleFamilies: state.targetRoleFamilies,
+        waitingReason: state.waitingToBeCheckedCount > 0 ? state.waitingReason : null,
       })
+    }),
+    http.post(JOB_POSTINGS_CHECK_AGAIN_PATH, async ({ request }) => {
+      if (csrfRefused(request)) return apiErrorResponse("csrf_invalid")
+      const text = await request.text()
+      const body: unknown = text === "" ? undefined : JSON.parse(text)
+      record(request, body)
+      if (body !== undefined && !checkAgainRequestSchema.safeParse(body).success) return apiErrorResponse("bad_request")
+      const outcome = state.nextCheckAgain
+      state.nextCheckAgain = "ok"
+      if (outcome === "network") return HttpResponse.error()
+      if (outcome === "internal_error" || outcome === "csrf_invalid") return apiErrorResponse(outcome)
+      if (outcome === "malformed") return HttpResponse.json({ movedTo: state.checkAgainMovesTo })
+      const claimed = visible().filter(isRecheckable)
+      state.postings = state.postings.map((p) => (claimed.includes(p) ? { ...p, status: state.checkAgainMovesTo } : p))
+      if (state.checkAgainMovesTo === "waiting_to_be_checked") state.waitingToBeCheckedCount += claimed.length
+      return respond(checkAgainResponseSchema, { queued: claimed.length, movedTo: state.checkAgainMovesTo })
     }),
     http.get(`${JOB_POSTINGS_PATH}/:id`, ({ params }) => {
       const found = state.postings.find((p) => p.id === params.id)
-      return found ? respond(jobPostingDetailSchema, found) : apiErrorResponse("not_found")
+      return found ? respond(jobPostingDetailSchema, asSent(found)) : apiErrorResponse("not_found")
     }),
     http.post(JOB_POSTING_LINKS_PATH, async ({ request }) => {
       if (csrfRefused(request)) return apiErrorResponse("csrf_invalid")
@@ -334,4 +417,4 @@ function readCursor(cursor: string): { view: string; offset: number } | null {
 }
 
 /** Read-only defaults: no postings, the draft list. Keeps unrelated tests off unhandled requests. */
-export const freshDiscoveryHandlers = createDiscoveryApi().handlers.filter((_, i) => i === 0 || i === 3)
+export const freshDiscoveryHandlers = createDiscoveryApi().handlers.filter((_, i) => i === 0 || i === 4)

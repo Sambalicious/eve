@@ -29,7 +29,8 @@ export function usePasteJobLink({ onOutcome }: { onOutcome: (outcome: PasteOutco
     mutationFn: async (url: string) => pasteJobLink(url, await ensureCsrfToken(queryClient)),
     onSuccess: ({ created, posting }) => {
       void queryClient.invalidateQueries({ queryKey: jobPostingsQueryKey })
-      if (created) toastSuccess(LINK_ACCEPTED)
+      // EPIC-0006 B7: a hidden result gets the inline line instead of the toast (one message, not two).
+      if (created && posting.hiddenReason === null) toastSuccess(LINK_ACCEPTED)
       onOutcome({ kind: created ? "created" : "existing", posting })
     },
     onError: (error) => {

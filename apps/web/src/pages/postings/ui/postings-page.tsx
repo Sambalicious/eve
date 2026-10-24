@@ -1,12 +1,22 @@
 import { useRef } from "react"
-import { BriefcaseBusiness, CircleAlert, Clock, ListChecks, SearchX } from "lucide-react"
+import { BriefcaseBusiness, CircleAlert, Clock, EyeOff, ListChecks, SearchX } from "lucide-react"
 import { Link } from "react-router-dom"
 import { cn } from "cn"
 
 import { AppShell } from "@/components/app-shell"
 import { PostingsListSkeleton } from "@/components/page-skeletons"
 import { PostingList } from "@/components/posting-list"
-import { jobPostingCopy, postingsCopy, type PostingsTab } from "@/entities/job-posting"
+import {
+  hiddenCountsLine,
+  jobPostingCopy,
+  postingsCopy,
+  relevanceCopy,
+  waitingNoticeText,
+  type HiddenCounts,
+  type PostingsTab,
+  type WaitingReason,
+} from "@/entities/job-posting"
+import { CheckAgainPanel, useCheckAgain } from "@/features/check-again"
 import { FilterBar, POSTINGS_TABS } from "@/features/filter-postings"
 import { AddJobLink } from "@/features/paste-job-link"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
@@ -33,13 +43,28 @@ export function PostingsPage() {
   const { tab, page } = view
   const { content } = view
   const isFilterEmpty = content === "filterEmpty"
+  const checkAgain = useCheckAgain({ onAnnounce: view.announce })
+  const tabListRef = useRef<HTMLDivElement>(null)
 
   return (
     <AppShell title={jobPostingCopy.pageTitle}>
       <div className="flex w-full max-w-[1120px] flex-col gap-4 px-4 lg:px-6">
         <AddJobLink className="mb-6" />
+        {/* recheckableCount ignores tab, filter and cursor: the same panel on every tab (P13). */}
+        {page && page.recheckableCount > 0 && (
+          <CheckAgainPanel
+            count={page.recheckableCount}
+            open={checkAgain.open}
+            alert={checkAgain.alert}
+            isPending={checkAgain.isPending}
+            onOpen={checkAgain.openDialog}
+            onOpenChange={checkAgain.onOpenChange}
+            onConfirm={checkAgain.confirm}
+            onLeaveWithFocus={() => tabListRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus()}
+          />
+        )}
         <Tabs value={tab} onValueChange={(next) => view.setTab(String(next) as PostingsTab)}>
-          <TabsList variant="line" className="w-full max-w-full justify-start overflow-x-auto">
+          <TabsList ref={tabListRef} variant="line" className="w-full max-w-full justify-start overflow-x-auto">
             {POSTINGS_TABS.map((value) => (
               <TabsTrigger key={value} value={value}>
                 {jobPostingCopy.tabs[value]}
@@ -49,6 +74,7 @@ export function PostingsPage() {
         </Tabs>
         <FilterBar
           filter={view.filter}
+          families={view.targetRoleFamilies}
           onChange={view.setFilter}
           showClear={!isFilterEmpty}
           searchRef={searchRef}
@@ -63,13 +89,14 @@ export function PostingsPage() {
           ) : page && content ? (
             <div className="flex flex-col gap-4">
               {tab === "ranked" && page.waitingToBeCheckedCount > 0 && (
-                <WaitingNotice count={page.waitingToBeCheckedCount} />
+                <WaitingNotice count={page.waitingToBeCheckedCount} reason={page.waitingReason ?? "cost_pause"} />
               )}
               {content === "list" ? (
                 <div className="flex flex-col gap-3">
                   <div className="flex flex-col gap-1 text-[0.8125rem] leading-[1.45] text-muted-foreground tabular-nums">
                     <p>{view.countLine}</p>
                     {tab === "ranked" && view.isFiltered && <p>{postingsCopy.rankHint.filtered}</p>}
+                    <HiddenCountsLine counts={page.hiddenCounts} withLink />
                   </div>
                   <div
                     ref={listRef}
@@ -87,12 +114,20 @@ export function PostingsPage() {
                 // stays, dimmed like the rows (finding-r3-empty-flash).
                 <div
                   className={cn(
-                    "transition-opacity duration-150 ease-[cubic-bezier(0.25,1,0.5,1)] motion-reduce:transition-none",
+                    "flex flex-col gap-3 transition-opacity duration-150 ease-[cubic-bezier(0.25,1,0.5,1)] motion-reduce:transition-none",
                     view.isStale && "opacity-60 delay-150"
                   )}
                 >
+                  {/* design-spec.r1 B3/B4: the line sits alone above the empty state; the all-hidden state carries the one link. */}
+                  <HiddenCountsLine
+                    counts={page.hiddenCounts}
+                    withLink={content !== "allHidden"}
+                    className="text-[0.8125rem] leading-[1.45] text-muted-foreground tabular-nums"
+                  />
                   {content === "filterEmpty" ? (
                     <FilterEmpty onClear={view.clearFilters} />
+                  ) : content === "allHidden" ? (
+                    <AllHiddenEmpty undated={page.hiddenCounts.undated > 0} />
                   ) : content === "criteriaEmpty" ? (
                     <CriteriaEmptyState />
                   ) : (
@@ -116,19 +151,64 @@ export function PostingsPage() {
   )
 }
 
-/** `postings.waitingNotice.*`. Ignores the filter, and its link drops it: waiting postings have no role family (8W.13). */
-/** C-LINK-11. A calm, persistent fact: a polite status, not an alert (design r3, 8d.24). */
-function WaitingNotice({ count }: { count: number }) {
+/**
+ * EPIC-0006 `postings.waitingNotice.*`: the text follows `waitingReason` (cost pause for the
+ * Operator, checks not enabled for everyone else). Ignores the filter, and its link drops it.
+ * A calm, persistent fact: a polite status, not an alert (design r3, 8d.24).
+ */
+function WaitingNotice({ count, reason }: { count: number; reason: WaitingReason }) {
   return (
     <Alert role="status">
       <Clock aria-hidden="true" />
       <AlertTitle className="font-normal">
-        {postingsCopy.waitingNotice.text(count)}{" "}
+        {waitingNoticeText(reason, count)}{" "}
         <Link to="/postings?tab=all" className="underline underline-offset-4">
-          {postingsCopy.waitingNotice.link}
+          {relevanceCopy.postings.waitingNotice.link}
         </Link>
       </AlertTitle>
     </Alert>
+  )
+}
+
+/**
+ * EPIC-0006 B3 `postings.hidden.*`: hidden total and each non-zero reason, then
+ * "Change job criteria". A plain paragraph, not a live region. Absent at zero.
+ */
+function HiddenCountsLine({ counts, withLink, className }: { counts: HiddenCounts; withLink: boolean; className?: string }) {
+  const line = hiddenCountsLine(counts)
+  if (line === null) return null
+  return (
+    <p className={cn("flex items-start gap-1.5", className)}>
+      <EyeOff aria-hidden="true" className="mt-[0.2em] size-3.5 shrink-0" />
+      <span>
+        {line}
+        {withLink && (
+          <>
+            {" "}
+            <Link to={jobPostingCopy.criteria.settingsHref} className="text-foreground underline underline-offset-4">
+              {relevanceCopy.postings.hidden.link}
+            </Link>
+          </>
+        )}
+      </span>
+    </p>
+  )
+}
+
+/** EPIC-0006 B4 `postings.allHidden.*`: Eve holds postings but every one is hidden. */
+function AllHiddenEmpty({ undated }: { undated: boolean }) {
+  const copy = relevanceCopy.postings.allHidden
+  return (
+    <QuietEmpty
+      icon={<EyeOff />}
+      title={copy.title}
+      description={undated ? copy.bodyUndated : copy.body}
+      action={
+        <ButtonLink to={jobPostingCopy.criteria.settingsHref} variant="outline">
+          {copy.action}
+        </ButtonLink>
+      }
+    />
   )
 }
 
