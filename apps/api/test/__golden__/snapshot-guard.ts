@@ -11,6 +11,9 @@ export const GOLDEN_SNAPSHOTS: readonly string[] = [
   "apps/api/src/submission/__golden__/work-question-regression.snap.json",
   "apps/api/test/__golden__/job-postings-page.snap.json",
   "apps/api/test/__golden__/controls.snap.json",
+  // r5 "Should A0 cover job criteria and Stack posts?": criteria set 2 verdicts and A0 item 9.
+  "apps/api/src/discovery/rules/__golden__/owner-criteria-regression.snap.json",
+  "apps/api/src/stack-posts/__golden__/stack-posts.snap.json",
 ]
 
 /** One changed path of a commit, as `git show --name-status` prints it: A, M, D, or R/C (the new path). */
