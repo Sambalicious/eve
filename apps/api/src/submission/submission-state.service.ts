@@ -14,7 +14,8 @@ import {
   type SubmissionListView,
   type SubmissionStatus,
 } from "@eve/contracts"
-import { type Selectable, sql } from "kysely"
+import { type Selectable } from "kysely"
+import { sql } from "../db/sql.js"
 
 import type { ApplicationTable, ExistingApplicationTable } from "../db/schema.js"
 import { normaliseApplicationUrl } from "../discovery/application-url.js"

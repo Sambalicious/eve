@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common"
-import { sql } from "kysely"
+import { sql } from "../db/sql.js"
 
 import type { AccessRequestStatus, NotificationError } from "../db/schema.js"
 import { INSTALLATION_OUTBOX_KINDS } from "../db/migrations/0017-row-level-security.js"

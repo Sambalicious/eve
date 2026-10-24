@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common"
 import { type AlertFeedFailureReason, type StackSearchGroup, buildStackSearchGroups, maskAlertFeedUrl } from "@eve/contracts"
-import { sql } from "kysely"
+import { sql } from "../db/sql.js"
 
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"

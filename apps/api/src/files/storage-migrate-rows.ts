@@ -1,4 +1,5 @@
-import { type Kysely, sql } from "kysely"
+import { type Kysely } from "kysely"
+import { sql } from "../db/sql.js"
 
 import type { Database } from "../db/schema.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"

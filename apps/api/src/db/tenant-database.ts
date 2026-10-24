@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common"
-import { type Kysely, type Transaction, sql } from "kysely"
+import { type Kysely, type KyselyPlugin, type PluginTransformQueryArgs, type PluginTransformResultArgs, type QueryResult, type RootOperationNode, type Transaction, type UnknownRow, sql } from "kysely"
 
 import { CandidateScope, assertCandidateId } from "./candidate-scope.js"
 import { DATABASE } from "./database-token.js"
@@ -18,6 +18,62 @@ export type SharedTx = Transaction<Database> & { readonly [sharedTx]: true }
 /** A transaction with `eve.scope = 'installation'` and no Candidate: installation-only rows (C36) only. */
 export type InstallationTx = Transaction<Database> & { readonly [installationTx]: true }
 
+/** A transaction's RLS key no longer holds what TenantDatabase set: the transaction is rolled back and the statement's rows withheld. */
+export class TenantScopeTamperedError extends Error {
+  constructor() {
+    super("Refused: the transaction's tenant scope was changed; the transaction is rolled back")
+    this.name = "TenantScopeTamperedError"
+  }
+}
+
+/** What TenantDatabase set on a transaction: `eve.candidate_id` and `eve.scope` ('' when unset). */
+type ScopeKey = Readonly<{ candidate: string; scope: string }>
+
+/**
+ * Repair wave 2 (tenant scope integrity): one transaction's guard. After every
+ * statement run through the scoped transaction, and once more before commit,
+ * it reads both settings on the same connection and compares them with what
+ * TenantDatabase set. On a mismatch it throws, so the statement's rows never
+ * reach the caller and the transaction rolls back. A caught mismatch still
+ * fails the commit (`tampered` stays set).
+ */
+class ScopeGuard implements KyselyPlugin {
+  #tampered = false
+
+  constructor(
+    private readonly raw: Transaction<Database>,
+    private expected: ScopeKey
+  ) {}
+
+  /** operatorStepWithin moves the expectation to the Operator and back. */
+  expect(key: ScopeKey): void {
+    this.expected = key
+  }
+
+  transformQuery(args: PluginTransformQueryArgs): RootOperationNode {
+    return args.node
+  }
+
+  async transformResult(args: PluginTransformResultArgs): Promise<QueryResult<UnknownRow>> {
+    await this.verify()
+    return args.result
+  }
+
+  async verify(): Promise<void> {
+    if (!this.#tampered) {
+      const { rows } = await sql<{ candidate: string; scope: string }>`select coalesce(current_setting('eve.candidate_id', true), '') as candidate, coalesce(current_setting('eve.scope', true), '') as scope`.execute(this.raw)
+      const actual = rows[0]
+      if (actual?.candidate === this.expected.candidate && actual.scope === this.expected.scope) return
+      this.#tampered = true
+    }
+    throw new TenantScopeTamperedError()
+  }
+}
+
+/** Guards by scoped transaction: operatorStepWithin finds the raw transaction and the guard behind a SharedTx. */
+const guards = new WeakMap<object, ScopeGuard>()
+const raws = new WeakMap<object, Transaction<Database>>()
+
 /**
  * The only door from Candidate code to Postgres (architecture r2, Tenancy
  * mechanism 3). Every transaction it opens sets its scope with
@@ -31,10 +87,7 @@ export class TenantDatabase {
   /** Runs `work` in a transaction scoped to `candidateId`. */
   async forCandidate<T>(candidateId: string, work: (tx: CandidateTx) => Promise<T>): Promise<T> {
     const id = assertCandidateId(candidateId)
-    return this.db.transaction().execute(async (trx) => {
-      await sql`select set_config('eve.candidate_id', ${id}, true)`.execute(trx)
-      return CandidateScope.run(id, () => work(trx as CandidateTx))
-    })
+    return this.scoped(sql`select set_config('eve.candidate_id', ${id}, true)`, { candidate: id, scope: "" }, (tx) => CandidateScope.run(id, () => work(tx as CandidateTx)))
   }
 
   /**
@@ -42,10 +95,7 @@ export class TenantDatabase {
    * `ai_call` rows). Never sets `eve.candidate_id`, so no Candidate row is visible.
    */
   forShared<T>(work: (tx: SharedTx) => Promise<T>): Promise<T> {
-    return this.db.transaction().execute(async (trx) => {
-      await sql`select set_config('eve.scope', 'shared', true)`.execute(trx)
-      return work(trx as SharedTx)
-    })
+    return this.scoped(sql`select set_config('eve.scope', 'shared', true)`, { candidate: "", scope: "shared" }, (tx) => work(tx as SharedTx))
   }
 
   /**
@@ -56,10 +106,7 @@ export class TenantDatabase {
    * sender's installation outbox and the access-request retention jobs.
    */
   forInstallation<T>(work: (tx: InstallationTx) => Promise<T>): Promise<T> {
-    return this.db.transaction().execute(async (trx) => {
-      await sql`select set_config('eve.scope', 'installation', true)`.execute(trx)
-      return work(trx as InstallationTx)
-    })
+    return this.scoped(sql`select set_config('eve.scope', 'installation', true)`, { candidate: "", scope: "installation" }, (tx) => work(tx as InstallationTx))
   }
 
   /**
@@ -73,12 +120,37 @@ export class TenantDatabase {
     const operator = await shared.selectFrom("candidate").select("id").where("role", "=", "operator").executeTakeFirst()
     if (!operator) throw new Error("No Operator: the multi-candidate migration has not run")
     const id = assertCandidateId(operator.id)
-    await sql`select set_config('eve.candidate_id', ${id}, true)`.execute(shared)
+    const raw = raws.get(shared)
+    const guard = guards.get(shared)
+    if (!raw || !guard) throw new Error("operatorStepWithin needs a transaction from TenantDatabase.forShared")
+    const step = new ScopeGuard(raw, { candidate: id, scope: "shared" })
+    await sql`select set_config('eve.candidate_id', ${id}, true)`.execute(raw)
+    guard.expect({ candidate: id, scope: "shared" })
     // On failure the transaction rolls back and the setting with it; resetting
     // first would fail on an aborted transaction and hide the real error.
-    const result = await work(shared as unknown as CandidateTx, id)
-    await sql`select set_config('eve.candidate_id', '', true)`.execute(shared)
+    const result = await work(raw.withPlugin(step) as unknown as CandidateTx, id)
+    await step.verify()
+    await sql`select set_config('eve.candidate_id', '', true)`.execute(raw)
+    guard.expect({ candidate: "", scope: "shared" })
     return result
+  }
+
+  /**
+   * Opens a transaction, sets its scope with `setScope`, and hands `work` the
+   * guarded transaction. The guard checks the scope after every statement and
+   * before commit (repair wave 2).
+   */
+  private scoped<T>(setScope: { execute(db: Transaction<Database>): Promise<unknown> }, key: ScopeKey, work: (tx: Transaction<Database>) => Promise<T>): Promise<T> {
+    return this.db.transaction().execute(async (raw) => {
+      await setScope.execute(raw)
+      const guard = new ScopeGuard(raw, key)
+      const tx = raw.withPlugin(guard)
+      guards.set(tx, guard)
+      raws.set(tx, raw)
+      const result = await work(tx)
+      await guard.verify()
+      return result
+    })
   }
 
   /**

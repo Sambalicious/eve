@@ -1,6 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common"
 import type { RetentionResponse } from "@eve/contracts"
-import { sql } from "kysely"
+import { sql } from "../db/sql.js"
 
 import { TenantDatabase } from "../db/tenant-database.js"
 import { CLOCK, type Clock } from "../shared/clock.js"

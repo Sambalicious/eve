@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto"
 
 import { Inject, Injectable, Logger } from "@nestjs/common"
 import type { MinimalRecordsResponse, Outcome, OutcomeTypeValue, OutcomesResponse } from "@eve/contracts"
-import { type Selectable, sql } from "kysely"
+import { type Selectable } from "kysely"
+import { sql } from "../db/sql.js"
 
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import type { OutcomeTable } from "../db/schema.js"

@@ -1,5 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common"
-import { type Kysely, sql } from "kysely"
+import { type Kysely } from "kysely"
+import { sql } from "../db/sql.js"
 
 import { DATABASE } from "../db/database.module.js"
 import type { Database } from "../db/schema.js"

@@ -3,6 +3,8 @@ import globals from "globals"
 import tseslint from "typescript-eslint"
 import { defineConfig, globalIgnores } from "eslint/config"
 
+import { tenantRules } from "./eslint.tenant-rules.js"
+
 /**
  * Architecture r2, Tenancy mechanism 3: Candidate code reaches Postgres only
  * through `TenantDatabase` / `CandidateTx`. The raw `DATABASE` handle is for
@@ -315,6 +317,13 @@ export default defineConfig([
     files: ["src/**/*.ts"],
     ignores: ["src/**/*.spec.ts"],
     rules: { ...STRING_EXECUTION_RULES, "no-restricted-globals": ["error", ...STRING_EXECUTION_GLOBALS] },
+  },
+  {
+    // Repair wave 2: Kysely's raw-SQL helpers and executor routes only in src/db (eslint.tenant-rules.js).
+    files: ["src/**/*.ts"],
+    ignores: ["src/db/**", "src/**/*.spec.ts"],
+    plugins: { tenant: tenantRules },
+    rules: { "tenant/no-raw-sql": "error" },
   },
   {
     // ESLint flat config replaces a rule per file, so this block repeats the
