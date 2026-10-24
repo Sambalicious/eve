@@ -638,10 +638,14 @@ describe("AC-5.6 @AC-5.6 @AC-5.8 backfill (posted-date:402-523, per-candidate:20
   })
 
   it("posted-date:504 a backfill during the cost pause leaves the posting waiting after evaluation is attempted, with no spend", async () => {
-    await database.db.updateTable("control_state").set({ cost_paused: true, cost_paused_month: "2026-10-01" }).execute()
+    // Repair wave 1: a discovery run is itself a paid action and does not start during the cost pause
+    // (slice 7, SEC-306), so "paused, then a run backfills" (posted-date:522 Given order) cannot happen. The
+    // reachable order: the run backfills and queues the posting, the cost pause starts, evaluation meets it.
     const id = await storedUndated(57, { status: "not_checked" })
     serve("greenhouse", { jobs: [greenhouseJob(57, "Senior Frontend Engineer", { first_published: "2026-10-10T09:00:00Z" })] })
     const summary = await runDaily()
+    expect(summary.postingIdsToEvaluate).toEqual([id])
+    await database.db.updateTable("control_state").set({ cost_paused: true, cost_paused_month: "2026-10-01" }).execute()
     for (const queued of summary.postingIdsToEvaluate) await evaluateAs(adaId, queued)
     expect(anthropic.requests).toHaveLength(0)
     expect(await spendRows()).toBe(0)
