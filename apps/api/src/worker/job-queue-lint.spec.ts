@@ -187,3 +187,62 @@ describe("string execution, computed global keys and claim aliasing fail lint (F
     expect(await ruleErrors(`export const f = () => import("./migrations/index.js")\n`, "src/db/migrator.ts")).toEqual([])
   })
 })
+
+/**
+ * F-SEC-09 (security-review.md, run epic-0002-a2b): routes that passed lint on
+ * 2844c15 and ran under Node 26, plus their near variants. Each must give a
+ * lint error in every src file outside specs, src/db included.
+ */
+const MEMBER_ROUTES: Record<string, string> = {
+  "new globalThis.Function": `export const f = () => new globalThis.Function("return import('pg-boss')")()\n`,
+  "indirect globalThis.Function": `export const f = () => (0, globalThis.Function)("return import('pg-boss')")()\n`,
+  "global.Function": `export const f = () => new global.Function("return import('pg-boss')")()\n`,
+  "globalThis.globalThis.Function": `export const f = () => new globalThis.globalThis.Function("return 1")()\n`,
+  "globalThis Function by literal key": `export const f = () => new (globalThis as { Function: FunctionConstructor })["Function"]("return 1")()\n`,
+  "Function destructured from a member": `const { Function: F } = globalThis.globalThis\nexport const f = () => F("return 1")\n`,
+  "AsyncFunction member": `declare const lib: { AsyncFunction: FunctionConstructor }\nexport const f = () => new lib.AsyncFunction("return 1")\n`,
+  "Reflect.get on globalThis.process": `export const f = () => Reflect.get(globalThis.process, "getBuiltin" + "Module")\n`,
+  "Reflect.apply": `export const f = (g: () => unknown) => Reflect.apply(g, undefined, [])\n`,
+  "Reflect.getOwnPropertyDescriptor": `export const f = () => Reflect.getOwnPropertyDescriptor(globalThis.process, "getBuiltin" + "Module")\n`,
+  "Reflect alias": `const R = Reflect\nexport const f = () => R\n`,
+  "globalThis.Reflect": `export const f = () => globalThis.Reflect.get(globalThis.process, "x")\n`,
+  "descriptor route to AsyncFunction": `export const f = () => Object.getOwnPropertyDescriptor(Object.getPrototypeOf(async function () {}), "constru" + "ctor")!.value("return 1")\n`,
+  "getOwnPropertyDescriptors": `export const f = () => Object.getOwnPropertyDescriptors(Object.getPrototypeOf(async () => undefined))\n`,
+  "getOwnPropertyNames of a prototype": `export const f = () => Object.getOwnPropertyNames(Object.getPrototypeOf(async () => undefined))\n`,
+  "__proto__ route": `export const f = () => (async () => undefined).__proto__\n`,
+  "concatenated computed key": `export const f = (fn: () => void) => (fn as unknown as Record<string, () => unknown>)["constru" + "ctor"]\n`,
+  "template computed key": "const part = \"ructor\"\nexport const f = (fn: () => void) => (fn as unknown as Record<string, unknown>)[`const${part}`]\n",
+  "computed key on a function literal": `const key = "constructor"\nexport const f = () => (async () => undefined)[key as "name"]\n`,
+  "Object member by variable key": `const k = "getPrototype" + "Of"\nexport const f = () => (Object as unknown as Record<string, (x: unknown) => unknown>)[k as "name"]\n`,
+  "Object member by identifier key": `declare const k: "keys"\nexport const f = () => Object[k]\n`,
+  "Object alias": `const O = Object\nexport const f = (k: "keys") => O[k]\n`,
+  "computed destructuring key": `const { ["constru" + "ctor"]: AsyncFn } = async () => undefined\nexport const f = () => AsyncFn\n`,
+}
+const TENANT_KEY_ROUTES: Record<string, string> = {
+  "set_config of eve.candidate_id": "import { sql } from \"kysely\"\nexport const q = (other: string) => sql`select set_config('eve.candidate_id', ${other}, true)`\n",
+  "set_config of eve.scope": "import { sql } from \"kysely\"\nexport const q = sql`select set_config('eve.scope', 'installation', true)`\n",
+  "SET LOCAL eve.candidate_id": `import { sql } from "kysely"\nexport const q = sql.raw("set local eve.candidate_id = 'x'")\n`,
+  "eve.candidate_id in a string": `export const key = "eve.candidate_id"\n`,
+  "set_config in a string": `export const fn = 'set_config'\n`,
+}
+const NON_DB_FILES = SOURCE_FILES.filter((file) => !file.startsWith("src/db/"))
+
+describe("Function members, Reflect, the descriptor route and the tenant key fail lint (F-SEC-09)", { timeout: 30_000 }, () => {
+  beforeAll(async () => {
+    await eslint.lintText("export const warmUp = 1\n", { filePath: `${API_ROOT}src/db/warm-up.ts` })
+  }, 120_000)
+
+  it.each(cases(MEMBER_ROUTES, [...SOURCE_FILES, "src/worker/job-queue.ts", "src/worker/candidate-job-runner.ts"]))("%s fails in %s", async (probe, file) => {
+    expect((await ruleErrors(MEMBER_ROUTES[probe]!, file)).length).toBeGreaterThanOrEqual(1)
+  })
+
+  it.each(cases(TENANT_KEY_ROUTES, [...NON_DB_FILES, "src/worker/job-queue.ts", "src/worker/candidate-job-runner.ts", "src/stack-posts/stack-posts.repository.ts"]))("%s fails in %s", async (probe, file) => {
+    expect((await ruleErrors(TENANT_KEY_ROUTES[probe]!, file)).length).toBeGreaterThanOrEqual(1)
+  })
+
+  it("TenantDatabase still sets the key, and ordinary computed access, dot access and prototype-free code still pass", async () => {
+    expect(await ruleErrors("import { sql } from \"kysely\"\nexport const q = (id: string) => sql`select set_config('eve.candidate_id', ${id}, true)`\n", "src/db/tenant-database.ts")).toEqual([])
+    const ordinary = `export const f = (rows: Record<string, number>, key: string, list: number[], i: number) => rows[key]! + list[i]! + rows["count"]!\nexport const g = (error: Error) => error.constructor.name\nexport const h = () => Object.keys({ a: 1 })\n`
+    expect(await ruleErrors(ordinary, "src/discovery/posting-evaluator.ts")).toEqual([])
+  })
+})
