@@ -3,6 +3,7 @@ import { type Kysely, type KyselyPlugin, type PluginTransformQueryArgs, type Plu
 
 import { CandidateScope, assertCandidateId } from "./candidate-scope.js"
 import { DATABASE } from "./database-token.js"
+import { scopedCheckout } from "./scoped-checkout.js"
 import type { Database } from "./schema.js"
 
 declare const candidateTx: unique symbol
@@ -249,16 +250,19 @@ export class TenantDatabase {
    * before commit (repair wave 2).
    */
   private scoped<T>(setScope: { execute(db: Transaction<Database>): Promise<unknown> }, key: ScopeKey, work: (tx: Transaction<Database>) => Promise<T>): Promise<T> {
-    return this.db.transaction().execute(async (raw) => {
-      await setScope.execute(raw)
-      const guard = new ScopeGuard(raw, key)
-      const tx = guardedTransaction(raw.withPlugin(guard), guard)
-      guards.set(tx, guard)
-      raws.set(tx, raw)
-      const result = await work(tx)
-      await guard.verify()
-      return result
-    })
+    // The transaction's connection is the scope's first checkout, so every statement on it uses the extended protocol (run a2c).
+    return scopedCheckout(() =>
+      this.db.transaction().execute(async (raw) => {
+        await setScope.execute(raw)
+        const guard = new ScopeGuard(raw, key)
+        const tx = guardedTransaction(raw.withPlugin(guard), guard)
+        guards.set(tx, guard)
+        raws.set(tx, raw)
+        const result = await work(tx)
+        await guard.verify()
+        return result
+      })
+    )
   }
 
   /**
