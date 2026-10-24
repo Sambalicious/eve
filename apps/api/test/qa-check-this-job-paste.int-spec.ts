@@ -26,6 +26,9 @@ import { TestClock } from "./support/test-clock.js"
  *   - :173 "The same URL pasted through both forms gives the same stored
  *     result": two Candidates with identical settings, Career Profiles and stubs
  *     paste the same Greenhouse URL and get equal outcomes.
+ *   - outbound-and-separation.feature "Phase 2 spends only what the existing
+ *     pasted-link evaluation spends": during the cost pause the paste is saved
+ *     and waits, with no ai_call row and no spend entry.
  */
 let database: TestDatabase
 let google: FakeGoogle
@@ -168,6 +171,22 @@ describe("check-this-job.feature :158 a direct API paste of a linkedin.com URL i
     expect(pasteJobLinkResponseSchema.parse(again.body)).toMatchObject({ created: false, posting: { id: pasted.posting.id } })
     expect(await database.db.selectFrom("candidate_posting").select("job_posting_id").execute()).toHaveLength(1)
     expect(outbound.urls).toEqual([])
+  })
+})
+
+describe("outbound-and-separation.feature: Phase 2 spends only what the existing pasted-link evaluation spends, under the existing ceilings", () => {
+  it("during the cost pause a pasted Greenhouse link is saved and waits, with no model call, no ai_call row and no spend entry", async () => {
+    await database.db.deleteFrom("spend_entry").execute()
+    await database.db.updateTable("control_state").set({ cost_paused: true }).execute()
+    google.server.use(greenhousePosting())
+    const pasted = pasteJobLinkResponseSchema.parse((await paste(ada, GREENHOUSE_URL)).body)
+    expect(pasted).toMatchObject({ created: true, posting: { origin: "pasted_link" } })
+    // The POST answers before evaluation; after it settles the posting is saved and waiting (as discovery.int-spec "during the cost pause").
+    const detail = jobPostingDetailSchema.parse((await ada.get(`/v1/job-postings/${pasted.posting.id}`).expect(200)).body)
+    expect(detail.status).toBe("waiting_to_be_checked")
+    expect(anthropic.requests).toHaveLength(0)
+    expect(await database.db.selectFrom("ai_call").select("id").execute()).toEqual([])
+    expect(await database.db.selectFrom("spend_entry").select("id").execute()).toEqual([])
   })
 })
 
