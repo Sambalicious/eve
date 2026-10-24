@@ -137,6 +137,8 @@ export class DiscoveryPipeline {
       structured: EMPTY_STRUCTURED,
       attribution: null,
       manualOnly: false,
+      // A non-ATS link carries no date (P2: undated, so hidden).
+      postedDate: [],
     }
     const stored = await this.store(posting, { origin: "pasted_link", employerBoardId: null, remoteBoardKey: null })
     return { ...stored.result, evaluate: stored.result.created && stored.evaluate }

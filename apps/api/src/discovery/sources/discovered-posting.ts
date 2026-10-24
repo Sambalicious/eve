@@ -1,5 +1,6 @@
 import { isWebUrl } from "../application-url.js"
 import type { EmploymentType, StructuredFields } from "../rules/eligibility.js"
+import type { DateCandidate } from "./posted-date.js"
 
 /** One posting as a Job Source reports it, before it is stored or evaluated. */
 export type DiscoveredPosting = Readonly<{
@@ -18,6 +19,12 @@ export type DiscoveredPosting = Readonly<{
   attribution: Readonly<{ name: string; url: string }> | null
   /** True when the board's terms forbid automatic submission (Himalayas). */
   manualOnly: boolean
+  /**
+   * EPIC-0006 (AC-5.2): the source's date fields in preference order, parsed
+   * but not yet bounded. The pipeline picks the first one within the AC-5.4
+   * bounds of its read moment (`resolvePostedDate`). Empty: undated.
+   */
+  postedDate: readonly DateCandidate[]
 }>
 
 export const EMPTY_STRUCTURED: StructuredFields = {
