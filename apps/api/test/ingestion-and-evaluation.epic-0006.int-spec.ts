@@ -93,6 +93,7 @@ const STRONG = {
   niceToHave: [],
 }
 
+const ALL_TARGETS = [...DEFAULT_TARGETS, "devops_platform", "data_ml", "solutions_customer", "other"]
 const asOwner = <T>(work: () => Promise<T>) => app.get(TenantDatabase).asOperator(work)
 const runDaily = () => asOwner(() => app.get(DiscoveryPipeline).runDaily({ ignoreApproval: true }))
 const evaluateAs = (candidateId: string, postingId: string) => CandidateScope.run(candidateId, () => app.get(PostingEvaluator).evaluate(postingId))
@@ -873,5 +874,71 @@ describe("CHK-19 / CHK-21 @AC-5.4 untrusted source dates (threat-model CHK-19, C
     expect(rows).toEqual([{ posted_at: null }])
     expect(({} as Record<string, unknown>).date).toBeUndefined()
     expect(({} as Record<string, unknown>).epoch).toBeUndefined()
+  })
+})
+
+describe("AC-1.8 @AC-1.8 evaluation changes a stored family only between technical_lead and people_management (role-family-catalog:338-362, CR-2)", () => {
+  /** The fake model's job answer with `duties` as the one core responsibility, quoted from the posting text. */
+  function replyWithDuties(duties: string) {
+    anthropic.replyWithObject({ ...STRONG, coreResponsibilities: [{ text: duties, quote: duties, factId: "F1" }] })
+  }
+
+  /** Stores a visible, dated posting with `family` (the store-time family), held `checking` by Ada, and evaluates it. */
+  async function evaluateStored(title: string | null, family: NonNullable<Parameters<typeof insertPosting>[1]>["family"], duties: string) {
+    await setCriteria(database.db, adaId, { targets: ALL_TARGETS })
+    const id = await insertPosting(database.db, { title, family, postingText: `Remote, open to candidates in Nigeria. ${duties}.`, origin: title === null ? "pasted_link" : "employer_board" })
+    await hold(database.db, adaId, id, { status: "checking" })
+    replyWithDuties(duties)
+    expect(await evaluateAs(adaId, id)).toBe("evaluated")
+    expect(anthropic.requests).toHaveLength(1)
+    return id
+  }
+
+  const MANAGEMENT = "Hiring, performance reviews and line management of 12 engineers"
+  const HANDS_ON = "Write React and TypeScript code daily and ship features hands-on"
+
+  it("role-family-catalog:338 Engineering Lead (technical_lead) with management duties is stored people_management", async () => {
+    const id = await evaluateStored("Engineering Lead", "technical_lead", MANAGEMENT)
+    expect((await factsOf(database.db, id)).role_family).toBe("people_management")
+  })
+
+  it("role-family-catalog:345 Head of Engineering (people_management) with hands-on duties gets classifyRoleFamily's family for that title and those duties", async () => {
+    // "Head of Engineering" is a management title: classifyRoleFamily gives people_management whatever the duties.
+    const id = await evaluateStored("Head of Engineering", "people_management", HANDS_ON)
+    expect((await factsOf(database.db, id)).role_family).toBe("people_management")
+  })
+
+  it("role-family-catalog:338/:345 a lead title moves to people_management on management duties and back to technical_lead on hands-on duties", async () => {
+    const id = await evaluateStored("Lead Engineer", "technical_lead", MANAGEMENT)
+    expect((await factsOf(database.db, id)).role_family).toBe("people_management")
+    // Re-evaluated with hands-on duties (Check again path: back to checking).
+    await sql`update candidate_posting set status = 'checking' where candidate_id = ${adaId} and job_posting_id = ${id}`.execute(database.db)
+    await sql`update job_posting set posting_text = ${`Remote, open to candidates in Nigeria. ${HANDS_ON}.`} where id = ${id}`.execute(database.db)
+    anthropic.reset()
+    replyWithDuties(HANDS_ON)
+    expect(await evaluateAs(adaId, id)).toBe("evaluated")
+    expect((await factsOf(database.db, id)).role_family).toBe("technical_lead")
+  })
+
+  it.each([
+    ["Senior Software Engineer", "software_engineering", "Build React frontends and lead the team hands-on"],
+    ["Senior Data Engineer", "data_ml", "Hiring, performance reviews and line management of 6 engineers"],
+    ["Solutions Architect", "solutions_customer", "Write TypeScript services and ship features"],
+    ["Senior Platform Engineer", "platform_engineering", "Run SRE on-call and DevOps pipelines"],
+    // CR-1 trigger: a non-lead IC title whose evaluated duties are management-only.
+    ["Senior Frontend Engineer", "senior_frontend", "Hiring, performance reviews and line management of 6 engineers"],
+    ["Senior Backend Engineer", "backend", "Hiring, performance reviews and line management of 6 engineers"],
+    // Expected red until Backend's CR-1 fix (wire reconcileRoleFamily into the evaluation write) merges:
+    // the Senior Frontend Engineer and Senior Backend Engineer rows are stored people_management today.
+  ] as const)("role-family-catalog:351 %s stored %s keeps its family after evaluation returns %j (management-only rows expected red pending CR-1)", async (title, family, duties) => {
+    const id = await evaluateStored(title, family, duties)
+    expect((await factsOf(database.db, id)).role_family).toBe(family)
+  })
+
+  it("role-family-catalog:262 an untitled posting (stored with a null family, as the store path writes) takes the evaluated family", async () => {
+    // Untitled: the store path writes role_family null (discovery.repository storePosting); the duty rule alone
+    // decides at evaluation (management duties → people_management).
+    const id = await evaluateStored(null, null, MANAGEMENT)
+    expect((await factsOf(database.db, id)).role_family).toBe("people_management")
   })
 })
