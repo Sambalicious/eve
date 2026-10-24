@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto"
+
 import { createHmac, hkdfSync, randomUUID } from "node:crypto"
 
 import { describe, expect, it } from "vitest"
@@ -95,6 +97,14 @@ describe("cursor version 2 (EPIC-0002 A1)", () => {
     const [payload] = cursor.split(".") as [string]
     const v1Mac = createHmac("sha256", Buffer.from(hkdfSync("sha256", Buffer.from("test-secret", "utf8"), Buffer.alloc(0), "eve/job-postings-cursor/v1", 32))).update(payload, "utf8").digest("base64url")
     expect(() => codec.decode(`${payload}.${v1Mac}`, bindingFor(owner))).toThrow(InvalidCursorError)
+  })
+
+  it("EPIC-0006: TIER_HASH differs from the nine-family v1.17 hash, so every cursor issued before the deploy is 400 once", () => {
+    const nine = [["senior_frontend", 0], ["technical_lead", 0], ["fullstack", 1], ["product_engineering", 1], ["backend", 2], ["mobile", 2], ["devops_platform", 2], ["people_management", 2], ["other", 2]]
+    const v117 = createHash("sha256").update(JSON.stringify(nine), "utf8").digest("base64url").slice(0, 22)
+    expect(TIER_HASH).not.toBe(v117)
+    const issuedBefore = codec.encode({ tab: "all", families: [], foldedKeyword: null, candidateId: SCOPE.candidateId, tierHash: v117 }, { kind: "newest", discoveredUs: "1792400000000000", id: SCOPE.candidateId })
+    expect(() => codec.decode(issuedBefore, { tab: "all", families: [], foldedKeyword: null, candidateId: SCOPE.candidateId, tierHash: TIER_HASH })).toThrow(InvalidCursorError)
   })
 
   it("TIER_HASH is the hash of the built TIER map and changes with it", () => {
