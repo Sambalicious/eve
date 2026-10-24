@@ -121,6 +121,12 @@ async function seedIdentities(adminUrl: string): Promise<void> {
       "insert into candidate (email, google_sub, role, onboarded_at) values ($1, $2, 'candidate', now()) on conflict (google_sub) do nothing",
       [BOLA.email, BOLA.sub]
     )
+    // QA-G-01: the per-Candidate job_criteria row the api fixtures give every second Candidate
+    // (apps/api/test/candidate-posting-isolation.int-spec.ts, qa-two-candidate-postings.int-spec.ts).
+    await client.query(
+      "insert into job_criteria (candidate_id, min_core_match_percent) select id, 70 from candidate where google_sub = $1 on conflict (candidate_id) do nothing",
+      [BOLA.sub]
+    )
   } finally {
     await client.end()
   }

@@ -348,11 +348,25 @@ test.describe("Check this job: refused writes (AC 1.3)", () => {
     const hiring = new HiringPage(page)
     await hiring.open()
     await hiring.urlField().fill(GREENHOUSE_JOB_URL)
-    await context.setOffline(true)
+    // QA-G-02: the network fails while the browser stays online. context.setOffline flips
+    // navigator.onLine, and TanStack Query then pauses the mutation instead of failing it
+    // (the existing /postings form does the same). This is the suite's only route use:
+    // failure injection, not a canned response. It aborts exactly one POST at the network layer
+    // (net::ERR_INTERNET_DISCONNECTED, so fetch rejects) and lets every other request through.
+    let aborted = 0
+    // eslint-disable-next-line no-restricted-properties -- single request-abort failure injection (QA-G-02)
+    await page.route("**/v1/job-postings/links", async (route) => {
+      if (route.request().method() !== "POST" || aborted > 0) return route.fallback()
+      aborted += 1
+      await route.abort("internetdisconnected")
+    })
+    expect(await page.evaluate(() => navigator.onLine)).toBe(true)
     await hiring.submitButton().click()
     await expect(hiring.toasts().getByText(COPY.checkFailed, { exact: true })).toBeVisible()
-    await context.setOffline(false)
+    expect(aborted).toBe(1)
+    await page.unrouteAll()
     await expect(hiring.urlField()).toHaveValue(GREENHOUSE_JOB_URL)
+    await expect(hiring.submitButton()).toHaveText(COPY.submit)
     expect(await postingCount()).toBe(0)
   })
 })
