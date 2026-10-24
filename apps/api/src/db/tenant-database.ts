@@ -9,7 +9,11 @@ declare const candidateTx: unique symbol
 declare const sharedTx: unique symbol
 declare const installationTx: unique symbol
 
-/** A transaction whose `eve.candidate_id` is set to one Candidate (RLS key). Only `TenantDatabase` makes one. */
+/**
+ * A transaction bound to one Candidate: `eve.candidate_id` set and the
+ * transaction recorded by `bind_candidate` (migration 0020), which the RLS
+ * policies read. Only `TenantDatabase` makes one.
+ */
 export type CandidateTx = Transaction<Database> & { readonly [candidateTx]: true }
 
 /** A transaction with `eve.scope = 'shared'` and no Candidate: shared rows only. */
@@ -50,13 +54,19 @@ class ScopeGuard implements KyselyPlugin {
     this.expected = key
   }
 
+  /** Once a change was seen, every later statement is refused before it is sent (repair wave 3). */
   transformQuery(args: PluginTransformQueryArgs): RootOperationNode {
+    this.refuseIfTampered()
     return args.node
   }
 
   async transformResult(args: PluginTransformResultArgs): Promise<QueryResult<UnknownRow>> {
     await this.verify()
     return args.result
+  }
+
+  refuseIfTampered(): void {
+    if (this.#tampered) throw new TenantScopeTamperedError()
   }
 
   async verify(): Promise<void> {
@@ -70,6 +80,90 @@ class ScopeGuard implements KyselyPlugin {
   }
 }
 
+/** A scoped transaction was asked for a member outside the guarded handle's allowlist. */
+export class TenantHandleMemberError extends Error {
+  constructor(member: string) {
+    super(`Refused: ${member} is not available on a scoped transaction`)
+    this.name = "TenantHandleMemberError"
+  }
+}
+
+/**
+ * Repair wave 3 (F-SEC-10): members a scoped transaction hands out. Anything
+ * else (withoutPlugins, withPlugin, executeQuery, connection, fn, ...) throws,
+ * however its name was spelled, so a key built at run time cannot drop the guard.
+ * `with`/`withRecursive` return a query creator, wrapped the same way.
+ */
+const QUERY_CREATOR_MEMBERS: ReadonlySet<string> = new Set(["selectFrom", "selectNoFrom", "insertInto", "replaceInto", "deleteFrom", "updateTable", "mergeInto", "with", "withRecursive"])
+const TX_MEMBERS: ReadonlySet<string> = new Set([...QUERY_CREATOR_MEMBERS, "getExecutor", "isTransaction"])
+/** What the executor behind `getExecutor` hands out (raw `sql` runs through it); no way to drop plugins or reach the connection. */
+const EXECUTOR_MEMBERS: ReadonlySet<string> = new Set(["adapter", "plugins", "transformQuery", "compileQuery", "executeQuery", "withPlugins", "withPlugin", "withPluginAtFront"])
+/** Executor members that return another executor: wrapped the same way. */
+const EXECUTOR_FACTORIES: ReadonlySet<string> = new Set(["withPlugins", "withPlugin", "withPluginAtFront"])
+
+type Wrap = (key: string, value: unknown) => unknown
+
+function guardedHandle<T extends object>(target: T, allowed: ReadonlySet<string>, wrap: Wrap): T {
+  return new Proxy(target, {
+    get(object, key) {
+      // Symbols (inspection) and `then` (a thenable check) read as absent, never as a member.
+      if (typeof key === "symbol" || key === "then") return undefined
+      if (!allowed.has(key)) throw new TenantHandleMemberError(key)
+      const value = (object as Record<string, unknown>)[key]
+      if (typeof value !== "function") return value
+      return (...args: unknown[]) => wrap(key, (value as (...a: unknown[]) => unknown).apply(object, args))
+    },
+    set(_object, key) {
+      throw new TenantHandleMemberError(String(key))
+    },
+    defineProperty(_object, key) {
+      throw new TenantHandleMemberError(String(key))
+    },
+    deleteProperty(_object, key) {
+      throw new TenantHandleMemberError(String(key))
+    },
+    getOwnPropertyDescriptor() {
+      return undefined
+    },
+    setPrototypeOf() {
+      throw new TenantHandleMemberError("prototype")
+    },
+  })
+}
+
+/** Whether the scope already failed; `executeQuery` asks before it sends anything. */
+type Refuser = Readonly<{ refuseIfTampered(): void }>
+
+function guardedExecutor(executor: object, guard: Refuser): object {
+  return guardedHandle(executor, EXECUTOR_MEMBERS, (key, value) => (EXECUTOR_FACTORIES.has(key) ? guardedExecutor(value as object, guard) : value))
+}
+
+function guardedExecutorProxy(executor: object, guard: Refuser): object {
+  const inner = guardedExecutor(executor, guard) as { executeQuery: (...a: unknown[]) => unknown }
+  return new Proxy(inner, {
+    get(object, key) {
+      if (key !== "executeQuery") return (object as Record<string | symbol, unknown>)[key]
+      return (...args: unknown[]) => {
+        guard.refuseIfTampered()
+        return object.executeQuery(...args)
+      }
+    },
+  })
+}
+
+function guardedCreator<T extends object>(creator: T, allowed: ReadonlySet<string>, guard: Refuser): T {
+  return guardedHandle(creator, allowed, (key, value) => {
+    if (key === "getExecutor") return guardedExecutorProxy(value as object, guard)
+    if (key === "with" || key === "withRecursive") return guardedCreator(value as object, QUERY_CREATOR_MEMBERS, guard)
+    return value
+  })
+}
+
+/** The scoped transaction Candidate code gets: only query builders and a guarded executor. */
+export function guardedTransaction(tx: Transaction<Database>, guard: Refuser): Transaction<Database> {
+  return guardedCreator(tx, TX_MEMBERS, guard)
+}
+
 /** Guards by scoped transaction: operatorStepWithin finds the raw transaction and the guard behind a SharedTx. */
 const guards = new WeakMap<object, ScopeGuard>()
 const raws = new WeakMap<object, Transaction<Database>>()
@@ -78,7 +172,9 @@ const raws = new WeakMap<object, Transaction<Database>>()
  * The only door from Candidate code to Postgres (architecture r2, Tenancy
  * mechanism 3). Every transaction it opens sets its scope with
  * `set_config(..., true)`, which lasts until commit or rollback, so a pooled
- * connection never carries one Candidate's setting into another's work.
+ * connection never carries one Candidate's setting into another's work. A
+ * Candidate scope also binds the transaction to its Candidate (migration 0020):
+ * the policies read that binding, which no later setting change can move.
  */
 @Injectable()
 export class TenantDatabase {
@@ -128,7 +224,7 @@ export class TenantDatabase {
     guard.expect({ candidate: id, scope: "shared" })
     // On failure the transaction rolls back and the setting with it; resetting
     // first would fail on an aborted transaction and hide the real error.
-    const result = await work(raw.withPlugin(step) as unknown as CandidateTx, id)
+    const result = await work(guardedTransaction(raw.withPlugin(step), step) as CandidateTx, id)
     await step.verify()
     await sql`select set_config('eve.candidate_id', '', true)`.execute(raw)
     guard.expect({ candidate: "", scope: "shared" })
@@ -144,7 +240,7 @@ export class TenantDatabase {
     return this.db.transaction().execute(async (raw) => {
       await setScope.execute(raw)
       const guard = new ScopeGuard(raw, key)
-      const tx = raw.withPlugin(guard)
+      const tx = guardedTransaction(raw.withPlugin(guard), guard)
       guards.set(tx, guard)
       raws.set(tx, raw)
       const result = await work(tx)

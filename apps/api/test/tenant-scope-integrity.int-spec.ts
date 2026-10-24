@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
 import { createDatabase } from "../src/db/create-database.js"
 import type { Database } from "../src/db/schema.js"
-import { TenantDatabase, TenantScopeTamperedError } from "../src/db/tenant-database.js"
+import { TenantDatabase, TenantHandleMemberError, TenantScopeTamperedError } from "../src/db/tenant-database.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { insertSecondCandidate } from "./support/second-candidate.js"
 
@@ -79,14 +79,20 @@ describe("TenantDatabase: a Candidate scope checks its own RLS key", () => {
     await expect(tenant.forCandidate(database.operatorId, (tx) => sql`select set_config('eve.scope', 'shared', true)`.execute(tx))).rejects.toBeInstanceOf(TenantScopeTamperedError)
   })
 
-  it("checks before commit too: a switch made past the per-statement check rolls back", async () => {
+  it("checks before commit too: a caught switch rolls back even after the key is set back", async () => {
     const attempt = tenant.forCandidate(database.operatorId, async (tx) => {
       await tx.insertInto("approved_answer").values(answer(database.operatorId, OWN_KEY)).execute()
-      // A statement run on the unguarded transaction (src/db internals or a test) skips the statement check.
-      await pointAt(otherId).execute(tx.withoutPlugins())
+      await pointAt(otherId).execute(tx).catch(() => undefined)
+      await pointAt(database.operatorId).execute(tx).catch(() => undefined)
     })
     await expect(attempt).rejects.toBeInstanceOf(TenantScopeTamperedError)
     expect(await database.db.selectFrom("approved_answer").select("id").where("answer_key", "=", OWN_KEY).execute()).toEqual([])
+  })
+
+  it("repair wave 3: the scoped handle refuses a member named at run time, so the guard cannot be dropped", async () => {
+    const key = ["without", "Plugins"].join("")
+    const attempt = tenant.forCandidate(database.operatorId, async (tx) => (tx as unknown as Record<string, () => unknown>)[key]!())
+    await expect(attempt).rejects.toBeInstanceOf(TenantHandleMemberError)
   })
 
   it("leaves the pooled connection unscoped after an aborted transaction", async () => {
