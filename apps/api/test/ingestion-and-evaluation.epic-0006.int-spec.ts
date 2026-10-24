@@ -637,10 +637,9 @@ describe("AC-5.6 @AC-5.6 @AC-5.8 backfill (posted-date:402-523, per-candidate:20
     expect((await list(ada, "tab=all")).hiddenCounts.olderThan60Days).toBe(1)
   })
 
-  it("posted-date:504 a backfill during the cost pause leaves the posting waiting after evaluation is attempted, with no spend", async () => {
-    // Repair wave 1: a discovery run is itself a paid action and does not start during the cost pause
-    // (slice 7, SEC-306), so "paused, then a run backfills" (posted-date:522 Given order) cannot happen. The
-    // reachable order: the run backfills and queues the posting, the cost pause starts, evaluation meets it.
+  it("posted-date:524 (r6 Q3-1) @AC-5.8 @AC-7.10 a posting a backfill queued waits when the cost pause starts before it is evaluated: no model call, no spend, waiting_to_be_checked", async () => {
+    // Gherkin r6 order: the run backfills and queues the posting, then paid automation is paused for the cost
+    // ceiling, then evaluation reaches the queued posting. (A run does not start during the cost pause.)
     const id = await storedUndated(57, { status: "not_checked" })
     serve("greenhouse", { jobs: [greenhouseJob(57, "Senior Frontend Engineer", { first_published: "2026-10-10T09:00:00Z" })] })
     const summary = await runDaily()

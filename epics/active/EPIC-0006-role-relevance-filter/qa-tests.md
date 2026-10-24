@@ -151,3 +151,37 @@ No failures remain. Typecheck and lint report no errors in the epic files.
 
 - **Gherkin `posted-date:522` cannot happen in the order written.** Its Given clause, "paid automation is paused for the cost ceiling" before the run, cannot occur, because the run refuses to start (`notStarted("cost_paused")`). The test covers the reachable order: the run, then the pause, then evaluation. Suggest a `BLOCKER[gherkin]` wording fix: "the cost pause starts after the run queues it". This is not a product defect.
 - The pre-filter list (P17) and the remote-board starting state (P16) are now the approved r5 behaviour. No candidate product defect was found in this wave.
+
+## Repair wave 1 (run2): gherkin r6
+
+Base: `233697f`, which is gherkin r6 (Q3-1, Q3-3 / P18) plus the gate's gap tests `d6b0c23`. I changed test files only. No assertion was weakened.
+
+### Changes
+
+| Gherkin r6 | File | Change |
+|---|---|---|
+| posted-date:524 (Q3-1, reordered) | ingestion | The test from run 1 already used this order: backfill and queue, then the cost pause, then evaluation. It is renamed to the r6 scenario and tagged `@AC-5.8 @AC-7.10`. All four assertions are unchanged: queued by the run, no model call, no spend, `waiting_to_be_checked`. |
+| applications-and-links:206-221 (AC-3.10, P18) | new `daily-summary.epic-0006.int-spec.ts` | The real `NotificationSender` (in `NotificationWorkerModule`) runs with a recording Mailer and the real renderer. The seed: a hidden `not_software_role` skip, a visible weak skip, a `documents_failed` Application on hidden Solutions Architect at Globex, and a `documents_blocked` Application on visible Senior Frontend Engineer at Hooli. Asserts: the "Skipped" section holds only "Frontend Engineer at Initech: weak core Match"; the "Failures" section holds only "Senior Frontend Engineer at Hooli: document validation blocked". |
+| applications-and-links:224 (AC-3.10) | daily-summary | 40 hidden postings stored that day give exactly one summary, no "hidden" text, and "Nothing was skipped." |
+| evaluation-failure-lines:78-84 (AC-7.7, P18) | daily-summary | A visible `timed_out` evaluation failure does not appear in the failure list ("Nothing failed."), and the summary does not contain "Paste the link again later". |
+
+The gate's `qa-gate-gaps.epic-0006.int-spec.ts` is not mine. I ran it and did not edit it.
+
+### Results on `epic-0006/qa`, final tree
+
+| File | Pass / total |
+|---|---|
+| `role-relevance-migration.epic-0006.int-spec.ts` | 23 / 23 |
+| `classifier-and-seniority.epic-0006.int-spec.ts` | 21 / 21 |
+| `job-postings-visibility.epic-0006.int-spec.ts` | 157 / 157 |
+| `check-again-and-criteria.epic-0006.int-spec.ts` | 83 / 83 |
+| `ingestion-and-evaluation.epic-0006.int-spec.ts` | 128 / 128 |
+| `performance.epic-0006.int-spec.ts` | 6 / 6 |
+| `daily-summary.epic-0006.int-spec.ts` | 3 / 4 (1 expected red) |
+| `qa-gate-gaps.epic-0006.int-spec.ts` (gate's) | 8 / 8 |
+| `role-relevance-board.epic-0006.test.tsx` | 78 / 78 |
+| `role-relevance-settings.epic-0006.test.tsx` | 18 / 18 |
+
+### Expected red
+
+- `daily-summary.epic-0006.int-spec.ts` › "applications-and-links:221 the failure list holds 'Senior Frontend Engineer at Hooli' only (expected red pending Q3-2)". Received: both "Solutions Architect at Globex: documents not generated" and "Senior Frontend Engineer at Hooli: document validation blocked". The cause: `NotificationRepository.dailySummaryFacts` filters the skipped list by visibility (`visibleSql`), but not the failures query (`notification.repository.ts:284-294`). This is product defect Q3-2, which Backend is fixing in parallel. The assertion is kept as written and should turn green when that fix merges.
