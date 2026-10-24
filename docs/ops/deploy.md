@@ -61,7 +61,9 @@ Order: backup, then `migrate`, then `storage-migrate`, then the api and worker.
    docker compose build && docker compose up migrate
    ```
 
-   `migrate` must exit 0. A2 adds no migration, so it reports nothing new on a database that already has A1.
+   `migrate` must exit 0. On a database that does not have A1 yet, it applies `0016-multi-candidate` through `0020-candidate-binding` in order, each in its own transaction. On a database that already has A1 (0016 to 0019), it applies only `0020-candidate-binding`. Success ends with `Applied migrations: ..., 0020-candidate-binding`. A rerun prints `No pending migrations`. If `migrate` fails, every migration that completed stays applied and the failed one is rolled back. Do not start the api or worker. Fix the cause and run `migrate` again, or roll back (see "Rolling back A2").
+
+   `0020-candidate-binding` binds each Candidate transaction to one Candidate. It creates the owner-only schema `tenant_binding` and two security-definer functions, `bind_candidate(uuid)` and `bound_candidate()`. It also rewrites every `<table>_candidate` row policy so that a row is visible only when the transaction is bound to its Candidate. `migrate` then re-applies the grants: the runtime role may execute both functions but has no access to `tenant_binding`.
 5. Move the files. Run this only after step 3 printed `BACKUP_OK`:
 
    ```sh
@@ -77,7 +79,7 @@ Order: backup, then `migrate`, then `storage-migrate`, then the api and worker.
    docker compose up -d api worker
    ```
 
-   Both must reach `healthy` (`docker compose ps`). A container that exits with "Stored files are not in the per-Candidate layout" means step 5 did not complete.
+   Both must reach `healthy` (`docker compose ps`). A container that exits with "Stored files are not in the per-Candidate layout" means step 5 did not complete. A container that refuses to boot over a missing `0020-candidate-binding` schema marker means step 4 did not complete. Never start an image older than this release on a database that has 0020: it binds no Candidate, so every Candidate page shows empty data. That old image fails closed and leaks nothing.
 7. Check the files. Open a stored resume and a Tailored Document in the dashboard.
 
 Steps 3 and 5 together form the guard: `&& echo BACKUP_OK` shows that the backup succeeded, and the move runs only after that. To run both in one line, chain them so that the move cannot start after a failed backup:
@@ -99,3 +101,39 @@ The A2 code cannot read the flat layout, and the pre-A2 code cannot read the per
 - **storage-migrate failed (exit 1).** It deleted nothing and the flat volumes are unchanged. Check out the previous release, then run `docker compose build && docker compose up -d api worker`.
 - **After a completed move.** Stop the api and worker. Check out the previous release, then restore the step 3 set into the flat volumes (`backups.md`, "Real disaster: restoring over the live stack"). The step 3 set has no candidates archive, so the restore does not need a candidates target. Files that Candidates uploaded after the move exist only in `job-assistant_candidate-data`, under `<candidate_id>/resumes` and `<candidate_id>/documents`. Copy them back into the flat volumes by file name before you start the old stack. Then start the api and worker.
 - Never delete `job-assistant_candidate-data` during a rollback. It is the only copy of files written after the move.
+
+#### Rolling back the database migrations (0016 to 0020)
+
+The migrations have no down step. `0020-candidate-binding` replaces every Candidate row policy, and the previous release does not call `bind_candidate`, so it shows no Candidate rows on a migrated database. The image and the database must move back together:
+
+1. Stop the api and worker: `docker compose stop api worker`.
+2. Check out the previous release and run `docker compose build`.
+3. Restore the step 3 set over the live stack (`backups.md`, "Real disaster: restoring over the live stack"). Restore the files too if `storage-migrate` completed (see above).
+4. Run `docker compose run --rm migrate`. The previous release has no 0020, so it applies nothing and re-applies its own grants.
+5. Start the api and worker: `docker compose up -d api worker`.
+
+The restore loses every database write made after step 3. If the new release is healthy but has a bug, prefer a fix release over a restore.
+
+The restore drops privileges (`--no-acl`). `migrate` re-applies them, including 0020's: `bind_candidate` executable only by the runtime role, and no runtime access to `tenant_binding`. Always run `migrate` after a restore and before the api starts.
+
+### Running SQL by hand against Candidate tables (after 0020)
+
+Every Candidate table has forced row-level security. As the owner or runtime role, a transaction sees a Candidate's rows only after two steps: it sets `eve.candidate_id` and it calls `bind_candidate` with the same ID. Without the binding the query returns 0 rows and raises no error. That is easy to misread as missing data.
+
+```sql
+begin;
+select set_config('eve.candidate_id', '<candidate_id>', true);
+select public.bind_candidate('<candidate_id>');
+-- queries for that Candidate here
+commit;
+```
+
+- Both steps last only for the transaction. Run them inside `begin` ... `commit`. Outside a transaction, every statement is its own transaction, so the binding is gone by the next statement.
+- A transaction binds to one Candidate. Binding a second Candidate fails with `Refused: this transaction is bound to another Candidate`. To work on another Candidate, commit and open a new transaction.
+- `bind_candidate` refuses an ID that is not in `candidate` (`Refused: not a Candidate`). Find IDs with `select id, role, email from candidate` (the `candidate` table has no row security).
+- The runtime role and the owner role (which owns the function) can execute `bind_candidate`. PUBLIC cannot. Use the runtime role (`DATABASE_URL`) for reads and writes by hand, because the owner role can also change the schema.
+- The bootstrap superuser (`POSTGRES_USER`) bypasses row security and sees every Candidate's rows. Use it only for read-only diagnosis, and never to write Candidate rows.
+
+### Known gap: database backups after A1 (BLOCKER[devops], open)
+
+`backup.sh` dumps as `DB_OWNER_ROLE`. Since `0017-row-level-security`, the owner role obeys forced row security, so `pg_dump` fails on the first forced table (`query would be affected by row-level security policy for table "access_request"`). This was found in a throwaway stack in repair wave 3. It started with 0017, not 0020. A database before A1 (0015 and earlier) is not affected, so a pre-A1 step 3 backup still works. On a database that has 0017, `backup.sh` ends with `status=fail step=db`. That includes the step 3 backup if A1 was deployed separately, and every nightly backup after the deploy. Do not deploy A1 or A2 until the owner chooses a fix: a dedicated read-only backup role with `BYPASSRLS`, or dumping as the bootstrap superuser.
