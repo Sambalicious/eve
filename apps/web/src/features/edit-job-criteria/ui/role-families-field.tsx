@@ -37,9 +37,11 @@ export function RoleFamiliesField({ selected, error, isSaving, firstCheckboxRef,
   }
 
   return (
-    <FieldSet className="gap-2" aria-describedby={describedBy} aria-invalid={error ? true : undefined}>
+    // The legend sits in a row with the counter, so it is not the fieldset's first child;
+    // aria-labelledby keeps the group's name exactly the legend text.
+    <FieldSet className="gap-2" aria-labelledby={`${id}-legend`} aria-describedby={describedBy} aria-invalid={error ? true : undefined}>
       <div className="flex items-baseline justify-between gap-3">
-        <FieldLegend variant="label" className="mb-0">
+        <FieldLegend variant="label" id={`${id}-legend`} className="mb-0">
           {copy.legend}
         </FieldLegend>
         <span id={`${id}-count`} className="shrink-0 text-xs text-muted-foreground tabular-nums">
