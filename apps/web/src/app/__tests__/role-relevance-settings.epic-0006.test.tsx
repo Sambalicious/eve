@@ -63,7 +63,7 @@ describe("AC-1.5 @AC-1.5 @AC-2.1 @AC-1.2 the Role families and Seniority fields"
       else expect(box).not.toBeChecked()
     }
     expect(within(seniority).getByRole("radio", { name: HIDE })).toBeChecked()
-    expect(within(region).getByLabelText("Minimum core Match")).toHaveValue(80)
+    expect(within(region).getByLabelText("Minimum core Match")).toHaveValue("80")
     expect(within(region).getByRole("list", { name: "Frameworks" })).toHaveTextContent("React")
   })
 
@@ -180,7 +180,7 @@ describe("AC-1.5 @AC-1.5 @validation zero families is refused in the UI (target-
     for (const label of DEFAULT_LABELS) await user.click(within(families).getByRole("checkbox", { name: label }))
     await user.click(save())
     await within(families).findByText("Choose at least one role family.")
-    expect(match).toHaveValue(85)
+    expect(match).toHaveValue("85")
     expect(state.criteria.minCoreMatchPercent).toBe(70)
   })
 
