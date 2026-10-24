@@ -79,7 +79,8 @@ const LOADER_SYNTAX = [
   { selector: `ExportNamedDeclaration[source.value=${MODULE_SOURCE}]`, message: LOADER_MESSAGE },
   { selector: `ExportAllDeclaration[source.value=${MODULE_SOURCE}]`, message: LOADER_MESSAGE },
   { selector: `TSImportType[argument.literal.value=${MODULE_SOURCE}]`, message: LOADER_MESSAGE },
-  { selector: "CallExpression[callee.name='require']", message: LOADER_MESSAGE },
+  // Spelled differently from ADR 0012's require selector: no-restricted-syntax keys by selector, so an equal one would replace its message.
+  { selector: "CallExpression[callee.type='Identifier'][callee.name='require']", message: LOADER_MESSAGE },
   { selector: "MemberExpression[property.name=/^(createRequire|getBuiltinModule)$/]", message: LOADER_MESSAGE },
   { selector: "MemberExpression[computed=true][property.value=/^(createRequire|getBuiltinModule)$/]", message: LOADER_MESSAGE },
 ]
