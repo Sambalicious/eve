@@ -1,9 +1,11 @@
 import { createDatabase } from "./create-database.js"
-import { provisionDatabaseRoles } from "./database-roles.js"
+import { ensureBackupRole, provisionDatabaseRoles } from "./database-roles.js"
 
 /**
  * One-time bootstrap, run with the superuser the Postgres image creates (SEC-001).
  * Creates the owner and runtime roles. Values come from the environment only.
+ * fix-backup-role: also the read-only backup role (BYPASSRLS needs a superuser)
+ * when DB_BACKUP_ROLE is set. Without DB_BACKUP_PASSWORD it is NOLOGIN.
  */
 const required = [
   "ADMIN_DATABASE_URL",
@@ -27,6 +29,13 @@ try {
     owner: { name: env.DB_OWNER_ROLE, password: env.DB_OWNER_PASSWORD },
     runtime: { name: env.DB_RUNTIME_ROLE, password: env.DB_RUNTIME_PASSWORD },
   })
+  const backupRole = process.env.DB_BACKUP_ROLE
+  if (backupRole) {
+    await ensureBackupRole(admin, { name: backupRole, password: process.env.DB_BACKUP_PASSWORD })
+    if (!process.env.DB_BACKUP_PASSWORD) process.stderr.write(`Backup role ${backupRole} has no password: it cannot log in until DB_BACKUP_PASSWORD is set and provision-roles runs again\n`)
+  } else {
+    process.stderr.write("DB_BACKUP_ROLE is not set: no backup role, so scripts/backup/backup.sh cannot dump the database (docs/ops/backups.md)\n")
+  }
   process.stdout.write("Database roles provisioned\n")
 } catch (error) {
   process.stderr.write(`${error instanceof Error ? error.message : "Provisioning failed"}\n`)

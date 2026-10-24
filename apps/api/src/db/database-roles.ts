@@ -103,6 +103,62 @@ export async function grantRuntimeAccess(owner: AnyDatabase, runtimeRole: string
   await sql`revoke all on table public.kysely_migration, public.kysely_migration_lock from ${runtime}`.execute(owner)
 }
 
+/**
+ * fix-backup-role: since 0017 every Candidate and installation table forces RLS,
+ * so `pg_dump` as the owner fails. The backup role is the one role that bypasses
+ * RLS, and it can only read: it gets SELECT and nothing else (grantBackupAccess).
+ * BYPASSRLS can only be set by a superuser, so the role is created here, by the
+ * bootstrap superuser. With no password it is NOLOGIN: never LOGIN without one.
+ */
+export type BackupRole = Readonly<{ name: string; password: string | undefined }>
+
+export async function ensureBackupRole(admin: AnyDatabase, role: BackupRole): Promise<void> {
+  assertRoleName(role.name)
+  const login = role.password !== undefined && role.password !== ""
+  if (login && role.password!.length < 12) throw new Error(`Password for role ${role.name} must be at least 12 characters`)
+  const exists = await sql<{ n: number }>`select 1 as n from pg_roles where rolname = ${role.name}`.execute(admin)
+  const name = sql.id(role.name)
+  const attributes = sql.raw(`${login ? "login" : "nologin"} nosuperuser nocreatedb nocreaterole noinherit noreplication bypassrls`)
+  const password = login ? sql`password ${sql.lit(role.password!)}` : sql`password null`
+  if (exists.rows.length === 0) {
+    await sql`create role ${name} with ${attributes} ${password}`.execute(admin)
+  } else {
+    await sql`alter role ${name} with ${attributes} ${password}`.execute(admin)
+  }
+  for (const powerful of ["pg_execute_server_program", "pg_read_server_files", "pg_write_server_files"]) {
+    await sql`revoke ${sql.id(powerful)} from ${name}`.execute(admin)
+  }
+}
+
+/**
+ * Run by the owner in the migrate step, every time (converges like grantRuntimeAccess):
+ * CONNECT, USAGE on the schemas, SELECT on every table and sequence, and the same
+ * for every table and sequence the owner creates later. No INSERT, UPDATE,
+ * DELETE, TRUNCATE, sequence USAGE (nextval) or TEMPORARY.
+ */
+export async function grantBackupAccess(owner: AnyDatabase, roles: Readonly<{ backup: string; runtime: string }>, schemas: readonly string[]): Promise<void> {
+  assertRoleName(roles.backup)
+  const current = await sql<{ owner: string }>`select current_user as owner`.execute(owner)
+  const ownerName = current.rows[0]!.owner
+  if (roles.backup === roles.runtime || roles.backup === ownerName) {
+    throw new Error(`The backup role must differ from the owner and runtime roles (got ${roles.backup})`)
+  }
+  const found = await sql<{ bypass: boolean }>`select rolbypassrls as bypass from pg_roles where rolname = ${roles.backup}`.execute(owner)
+  if (found.rows.length === 0) throw new Error(`Backup role ${roles.backup} does not exist; run provision-roles with DB_BACKUP_ROLE set first`)
+  const backup = sql.id(roles.backup)
+  const database = await sql<{ name: string }>`select current_database() as name`.execute(owner)
+  await sql`grant connect on database ${sql.id(database.rows[0]!.name)} to ${backup}`.execute(owner)
+  for (const schemaName of schemas) {
+    assertRoleName(schemaName)
+    const schema = sql.id(schemaName)
+    await sql`grant usage on schema ${schema} to ${backup}`.execute(owner)
+    await sql`grant select on all tables in schema ${schema} to ${backup}`.execute(owner)
+    await sql`grant select on all sequences in schema ${schema} to ${backup}`.execute(owner)
+  }
+  await sql`alter default privileges grant select on tables to ${backup}`.execute(owner)
+  await sql`alter default privileges grant select on sequences to ${backup}`.execute(owner)
+}
+
 async function ensureLoginRole(admin: AnyDatabase, name: string, password: string): Promise<void> {
   assertRoleName(name)
   if (password.length < 12) throw new Error(`Password for role ${name} must be at least 12 characters`)
