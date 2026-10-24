@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { chmod, copyFile, readFile, readdir, rm } from "node:fs/promises"
-import { join, resolve } from "node:path"
+import { dirname, join, resolve } from "node:path"
 
 import { CANDIDATE_STORAGE_NAME, CandidateFiles, type FileArea, assertStorageMigrated, markStorageMigrated } from "./candidate-files.js"
 
@@ -68,6 +68,8 @@ export async function migrateStorage(rows: readonly StoredFileRow[], options: St
     const target = files.path(row.candidateId, row.area, row.storageName)
     const inPlace = await readFile(target).catch(() => null)
     if (inPlace && sha256(inPlace) === row.sha256) {
+      // A crash between copy and chmod leaves the umask mode: fix it on resume (F-QA-02).
+      await restrictModes(files, row, target)
       alreadyInPlace++
       moved.push(row)
       continue
@@ -86,7 +88,7 @@ export async function migrateStorage(rows: readonly StoredFileRow[], options: St
     await files.ensureDirectory(row.candidateId, row.area)
     if (inPlace) await rm(target, { force: true })
     await copyFile(source, target)
-    await chmod(target, 0o600)
+    await restrictModes(files, row, target)
     const copy = await readFile(target)
     if (sha256(copy) !== row.sha256) {
       await rm(target, { force: true })
@@ -110,6 +112,13 @@ export async function migrateStorage(rows: readonly StoredFileRow[], options: St
   }
   await markStorageMigrated(options.candidateRoot, { files: moved.length })
   return { result: "completed", copied, alreadyInPlace, skippedOptional, unreferenced, problems: [] }
+}
+
+async function restrictModes(files: CandidateFiles, row: StoredFileRow, target: string): Promise<void> {
+  const directory = await files.ensureDirectory(row.candidateId, row.area)
+  await chmod(dirname(directory), 0o700)
+  await chmod(directory, 0o700)
+  await chmod(target, 0o600)
 }
 
 function problem(kind: StorageProblem["kind"], row: StoredFileRow): StorageProblem {

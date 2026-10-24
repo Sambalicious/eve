@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { access, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
+import { access, chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -89,6 +89,21 @@ describe("storage:migrate (architecture r4 Files; exit proof: file SHA-256 test)
     await writeFile(join(root, ADA, "documents", first.storageName), await readFile(join(oldDocuments, first.storageName)))
     const report = await migrateStorage(rows, options())
     expect(report).toMatchObject({ result: "completed", copied: 18, alreadyInPlace: 1 })
+  })
+
+  it("a resumed run sets 0600 on a file already in place and 0700 on its directories (F-QA-02)", async () => {
+    const rows = await seedOwner()
+    const first = rows[1]!
+    await mkdir(join(root, ADA, "documents"), { recursive: true, mode: 0o755 })
+    const target = join(root, ADA, "documents", first.storageName)
+    await writeFile(target, await readFile(join(oldDocuments, first.storageName)), { mode: 0o644 })
+    await chmod(join(root, ADA), 0o755)
+    await chmod(join(root, ADA, "documents"), 0o755)
+    await chmod(target, 0o644)
+    expect(await migrateStorage(rows, options())).toMatchObject({ result: "completed", alreadyInPlace: 1 })
+    expect((await stat(target)).mode & 0o777).toBe(0o600)
+    expect((await stat(join(root, ADA))).mode & 0o777).toBe(0o700)
+    expect((await stat(join(root, ADA, "documents"))).mode & 0o777).toBe(0o700)
   })
 
   it("a SHA-256 mismatch keeps every original, writes no marker and fails", async () => {
