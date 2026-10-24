@@ -7,6 +7,8 @@ export const JOB_SOURCES_PATH = "/v1/job-sources"
 export const EMPLOYER_LIST_APPROVE_PATH = "/v1/job-sources/employer-list/approve"
 export const JOB_POSTINGS_PATH = "/v1/job-postings"
 export const JOB_POSTING_LINKS_PATH = "/v1/job-postings/links"
+/** v1.18.0 (EPIC-0006): re-queue the session Candidate's visible failed and not-checked postings. */
+export const JOB_POSTINGS_CHECK_AGAIN_PATH = "/v1/job-postings/check-again"
 export const ELIGIBILITY_SETTINGS_PATH = "/v1/eligibility-settings"
 
 export const applicationSystemSchema = z.enum(["greenhouse", "lever", "ashby"])
@@ -81,6 +83,8 @@ export const jobPostingStatusSchema = z.enum([
   "checking",
   /** Saved during the cost pause, not evaluated yet ("Waiting to be checked"). */
   "waiting_to_be_checked",
+  /** v1.18.0: hidden when stored for this Candidate, or a queued check found it hidden; never evaluated for them. "Not checked yet". */
+  "not_checked",
   /** Eligible with a strong core Match; on the Ranked tab. */
   "ranked",
   /** Not eligible: a rule is violated (C-SKIP-1). */
@@ -115,23 +119,70 @@ export const evaluationFailureSchema = z.enum([
 ])
 
 /**
- * Role families in display order (PRD slice 8, 8R.7): Role Preference tiers
- * first, then the last tier. v1.12.0 adds `backend`, `mobile` and
- * `devops_platform`, which rank in the last tier with `people_management` and
- * `other`.
+ * Role families in display order (AC-1.2). v1.12.0 added `backend`, `mobile`
+ * and `devops_platform`. v1.18.0 (EPIC-0006) adds `software_engineering`,
+ * `platform_engineering`, `data_ml` and `solutions_customer`, which rank in the
+ * last tier, and narrows `devops_platform` (no platform engineering titles).
  */
 export const roleFamilySchema = z.enum([
   "senior_frontend",
   "technical_lead",
   "fullstack",
   "product_engineering",
+  "software_engineering",
   "backend",
   "mobile",
+  "platform_engineering",
   "devops_platform",
   "people_management",
+  "data_ml",
+  "solutions_customer",
   "other",
 ])
 export type RoleFamilyValue = z.infer<typeof roleFamilySchema>
+
+/** v1.18.0 (AC-1.6): the default and migrated target families, catalog order. */
+export const DEFAULT_TARGET_ROLE_FAMILIES = Object.freeze([
+  "senior_frontend",
+  "technical_lead",
+  "fullstack",
+  "product_engineering",
+  "software_engineering",
+  "backend",
+  "mobile",
+  "platform_engineering",
+  "people_management",
+] as const)
+
+/** v1.18.0: first reason in AC-3.4 order. */
+export const hiddenReasonSchema = z.enum(["off_target", "below_seniority_floor", "undated", "older_than_60_days"])
+export type HiddenReason = z.infer<typeof hiddenReasonSchema>
+
+/** v1.18.0: which source field gave the posted date (AC-5.1, AC-5.3). */
+export const postedDateKindSchema = z.enum(["published", "updated"])
+export type PostedDateKind = z.infer<typeof postedDateKindSchema>
+
+/** v1.18.0 (AC-2.1). */
+export const seniorityFloorSchema = z.enum(["all_levels", "hide_entry_level"])
+export type SeniorityFloor = z.infer<typeof seniorityFloorSchema>
+export const DEFAULT_SENIORITY_FLOOR = "hide_entry_level" satisfies SeniorityFloor
+
+/** v1.18.0 (AC-3.4): over all of the session Candidate's postings; ignores tab, filter and cursor. */
+export const hiddenCountsSchema = z
+  .object({
+    offTarget: z.int().nonnegative(),
+    belowSeniorityFloor: z.int().nonnegative(),
+    undated: z.int().nonnegative(),
+    olderThan60Days: z.int().nonnegative(),
+    /** offTarget + belowSeniorityFloor + undated + olderThan60Days. */
+    total: z.int().nonnegative(),
+  })
+  .strict()
+export type HiddenCounts = z.infer<typeof hiddenCountsSchema>
+
+/** v1.18.0 (r1): why the session Candidate's visible waiting postings wait. */
+export const waitingReasonSchema = z.enum(["cost_pause", "checks_not_enabled"])
+export type WaitingReason = z.infer<typeof waitingReasonSchema>
 
 export const employmentTypeSchema = z.enum(["direct", "employer_of_record", "contract"])
 
@@ -155,9 +206,10 @@ export const jobPostingSummarySchema = z
     skipReason: skipReasonSchema.nullable(),
     /** For `violated_rule`: the first violated rule in AC order. For `uncovered_mandatory_prerequisite`: the requirement text. */
     skipDetail: z.string().nullable(),
+    /** v1.18.0: non-null only when status is "evaluation_failed". */
     evaluationFailure: evaluationFailureSchema.nullable(),
     roleFamily: roleFamilySchema.nullable(),
-    /** 1-based Role Preference rank among `ranked` postings; null otherwise. */
+    /** 1-based Role Preference rank among the Candidate's visible `ranked` postings; null when hidden or not ranked (v1.18.0). */
     rank: z.int().positive().nullable(),
     unverifiedLabels: z.array(ruleNameSchema),
     match: z
@@ -178,14 +230,25 @@ export const jobPostingSummarySchema = z
      */
     technologiesNotChecked: z.boolean(),
     discoveredAt: z.iso.datetime({ offset: true }),
+    /** v1.18.0: the posted date instant (UTC, offset "Z"); null when undated. */
+    postedAt: z.iso.datetime({ offset: true }).nullable(),
+    /** v1.18.0: postedAt's WAT calendar date, "YYYY-MM-DD"; null when undated. */
+    postedOn: z.iso.date().nullable(),
+    /** v1.18.0: basis of postedAt; null when undated. */
+    postedDateKind: postedDateKindSchema.nullable(),
+    /** v1.18.0: whole WAT days since postedOn; null when undated. */
+    ageDays: z.int().nonnegative().nullable(),
+    /** v1.18.0: first hidden reason for the session Candidate. Always null in GET /v1/job-postings rows (they are visible). */
+    hiddenReason: hiddenReasonSchema.nullable(),
   })
   .strict()
 export type JobPostingSummary = z.infer<typeof jobPostingSummarySchema>
 
 export const jobPostingsResponseSchema = z
   .object({
+    /** v1.18.0: visible postings only. */
     postings: z.array(jobPostingSummarySchema),
-    /** Every `waiting_to_be_checked` posting; ignores the tab, the Posting filter and the cursor (8P.11). */
+    /** Every visible `waiting_to_be_checked` posting (v1.18.0: visible only); ignores the tab, the Posting filter and the cursor (8P.11). */
     waitingToBeCheckedCount: z.int().nonnegative(),
     /** v1.12.0: opaque; pass it back as `cursor` with the same tab and filter. Null on the last page. */
     nextCursor: z.string().min(1).nullable(),
@@ -198,6 +261,14 @@ export const jobPostingsResponseSchema = z
      * (decision D1). Same value on every tab and page.
      */
     criteriaEmptyState: z.boolean(),
+    /** v1.18.0 (AC-3.4). */
+    hiddenCounts: hiddenCountsSchema,
+    /** v1.18.0 (AC-7.3, AC-7.10): visible evaluation_failed + visible not_checked. Ignores tab, filter, cursor. */
+    recheckableCount: z.int().nonnegative(),
+    /** v1.18.0: the session Candidate's target families, in catalog order (AC-3.7). */
+    targetRoleFamilies: z.array(roleFamilySchema).min(1).max(13),
+    /** v1.18.0 (r1): null exactly when waitingToBeCheckedCount === 0. */
+    waitingReason: waitingReasonSchema.nullable(),
   })
   .strict()
 export type JobPostingsResponse = z.infer<typeof jobPostingsResponseSchema>
@@ -385,6 +456,18 @@ export const pasteJobLinkResponseSchema = z
   })
   .strict()
 export type PasteJobLinkResponse = z.infer<typeof pasteJobLinkResponseSchema>
+
+/** v1.18.0: absent body or exactly `{}`; any key is a 400. */
+export const checkAgainRequestSchema = z.object({}).strict()
+export const checkAgainResponseSchema = z
+  .object({
+    /** Rows newly claimed for the session Candidate by this request. */
+    queued: z.int().nonnegative(),
+    /** "checking": jobs queued (the Operator). "waiting_to_be_checked": no job, no model call (every other Candidate until EPIC-0002 slice D). */
+    movedTo: z.enum(["checking", "waiting_to_be_checked"]),
+  })
+  .strict()
+export type CheckAgainResponse = z.infer<typeof checkAgainResponseSchema>
 
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 
