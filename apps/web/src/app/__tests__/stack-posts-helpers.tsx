@@ -6,6 +6,7 @@ import type { JobCriteriaResponse } from "@eve/contracts"
 import {
   controls,
   createCareerSetupApi,
+  defaultJobCriteria,
   createControlsApi,
   createStackPostsApi,
   server,
@@ -29,7 +30,7 @@ export function openStackPosts(
   } = {}
 ) {
   const career = createCareerSetupApi({
-    jobCriteria: { minCoreMatchPercent: 70, frameworks: [], technologies: [], version: 1, ...options.criteria },
+    jobCriteria: { ...defaultJobCriteria(), version: 1, ...options.criteria },
   })
   const stack = createStackPostsApi(options.stack)
   const controlsApi = createControlsApi({ controls: controls({ globalPaused: options.globalPaused ?? false }), ...options.controls })

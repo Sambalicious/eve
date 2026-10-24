@@ -1,5 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react"
-import { JOB_POSTINGS_PATH, type JobPostingDetail } from "@eve/contracts"
+import { DEFAULT_TARGET_ROLE_FAMILIES, JOB_POSTINGS_PATH, type JobPostingDetail } from "@eve/contracts"
 import { http } from "msw"
 import { describe, expect, it } from "vitest"
 
@@ -47,7 +47,7 @@ describe("Filter controls (8W.1, 8R.7)", () => {
     expect(within(landmark).getByRole("button", { name: "Role family" })).toBeVisible()
   })
 
-  it("WEB-02 the panel has the title Role family and Close in its header above a divider, then the nine checkboxes in order", async () => {
+  it("WEB-02 the panel has the title Role family and Close in its header above a divider, then one checkbox per target family in catalog order (EPIC-0006 P7)", async () => {
     const { user } = openDiscovery("/postings", { postings: many(3) })
     await screen.findByRole("search")
 
@@ -57,15 +57,15 @@ describe("Filter controls (8W.1, 8R.7)", () => {
     expect(header.nextElementSibling).toHaveAttribute("data-slot", "separator")
     const group = within(panel).getByRole("group", { name: "Show these role families" })
     expect(within(group).getAllByRole("checkbox").map((box) => box.closest("label")?.textContent)).toEqual([
-      "Senior frontend",
+      "Frontend",
       "Hands-on technical lead",
       "Fullstack",
       "Product engineering",
+      "Software engineering",
       "Backend",
       "Mobile",
-      "DevOps and platform",
-      "People management",
-      "Other",
+      "Platform engineering",
+      "Engineering management",
     ])
     expect(within(panel).queryByRole("button", { name: "Show all role families" })).not.toBeInTheDocument()
   })
@@ -73,7 +73,7 @@ describe("Filter controls (8W.1, 8R.7)", () => {
   it.each([
     ["Senior Backend Engineer", "backend", "Backend"],
     ["iOS Engineer", "mobile", "Mobile"],
-    ["Site Reliability Engineer", "devops_platform", "DevOps and platform"],
+    ["Site Reliability Engineer", "devops_platform", "DevOps and SRE"],
   ] as const)("WEB-03 the list shows %s with the family label %s", async (title, family, label) => {
     openDiscovery("/postings?tab=ranked", { postings: [rankedPosting({ title, roleFamily: family })] })
 
@@ -133,7 +133,7 @@ describe("Role family panel (design r2 B2, D13)", () => {
     const panel = await screen.findByRole("dialog", { name: "Role family" })
     expect(trigger).toHaveAttribute("aria-expanded", "true")
     expect(within(panel).getByRole("button", { name: "Close" })).toBeVisible()
-    const first = within(panel).getByRole("checkbox", { name: "Senior frontend" })
+    const first = within(panel).getByRole("checkbox", { name: "Frontend" })
     await waitFor(() => expect(first).toHaveFocus())
 
     await user.keyboard(" ")
@@ -164,7 +164,7 @@ describe("Role family panel (design r2 B2, D13)", () => {
     await waitFor(() => expect(currentPath()).toBe("/postings?tab=ranked&families=mobile"))
     expect(within(panel).getByRole("checkbox", { name: "Mobile" })).toHaveAttribute("aria-checked", "true")
 
-    within(panel).getByRole("checkbox", { name: "Senior frontend" }).focus()
+    within(panel).getByRole("checkbox", { name: "Frontend" }).focus()
     await user.tab({ shift: true })
     expect(within(panel).getByRole("button", { name: "Close" })).toHaveFocus()
   })
@@ -179,7 +179,7 @@ describe("Role family panel (design r2 B2, D13)", () => {
     trigger.focus()
     await user.keyboard("{Enter}")
     const panel = await screen.findByRole("dialog", { name: "Role family" })
-    await waitFor(() => expect(within(panel).getByRole("checkbox", { name: "Senior frontend" })).toHaveFocus())
+    await waitFor(() => expect(within(panel).getByRole("checkbox", { name: "Frontend" })).toHaveFocus())
     await user.tab({ shift: true })
     expect(within(panel).getByRole("button", { name: "Close" })).toHaveFocus()
 
@@ -197,7 +197,7 @@ describe("Role family panel (design r2 B2, D13)", () => {
     const panel = await openFamilyPanel(user)
     within(panel).getByRole("button", { name: "Close" }).focus()
     await user.tab()
-    expect(within(panel).getByRole("checkbox", { name: "Senior frontend" })).toHaveFocus()
+    expect(within(panel).getByRole("checkbox", { name: "Frontend" })).toHaveFocus()
     expect(screen.getByRole("dialog", { name: "Role family" })).toBeVisible()
   })
 
@@ -600,6 +600,11 @@ describe("Client dedupe (8W.9)", () => {
           nextCursor: hasCursor ? pages.length > 2 ? "c2" : null : "c1",
           totalCount: 49,
           criteriaEmptyState: false,
+          // v1.18.0 required keys.
+          hiddenCounts: { offTarget: 0, belowSeniorityFloor: 0, undated: 0, olderThan60Days: 0, total: 0 },
+          recheckableCount: 0,
+          targetRoleFamilies: [...DEFAULT_TARGET_ROLE_FAMILIES],
+          waitingReason: null,
         })
         return Response.json(body)
       })
@@ -737,10 +742,11 @@ describe("Global rank and empty states (8W.10 to 8W.13)", () => {
     })
 
     expect(
-      await screen.findByText(/2 saved link\(s\) aren't checked yet\. They're checked when the cost pause ends, then ranked with the rest\./)
+      // EPIC-0006 copy-deck.r1 postings.waitingNotice.text replaces the "saved link(s)" text.
+      await screen.findByText(/2 postings are waiting to be checked\. Eve checks them when the cost pause ends, then ranks them with the rest\./)
     ).toBeVisible()
     // 8d.24: a polite status, not an alert.
-    const notice = screen.getByText(/saved link\(s\) aren't checked yet/).closest("[data-slot=alert]")
+    const notice = screen.getByText(/postings are waiting to be checked/).closest("[data-slot=alert]")
     expect(notice).toHaveAttribute("role", "status")
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     expect(screen.getByRole("heading", { name: "No postings match these filters" })).toBeVisible()
@@ -858,7 +864,8 @@ describe("Accessibility (8W.14)", () => {
     expect(within(panel).getByRole("button", { name: "Close" })).toBeVisible()
     const backend = within(panel).getByRole("checkbox", { name: "Backend" })
     await waitFor(() => expect(within(panel).getAllByRole("checkbox")[0]).toHaveFocus())
-    for (let i = 0; i < 4; i += 1) await user.tab()
+    // EPIC-0006: Software engineering now sits before Backend in the catalog.
+    for (let i = 0; i < 5; i += 1) await user.tab()
     expect(backend).toHaveFocus()
     await user.keyboard(" ")
     await waitFor(() => expect(currentPath()).toBe("/postings?tab=ranked&families=backend"))

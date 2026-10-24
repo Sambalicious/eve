@@ -3,6 +3,8 @@
 export type PostingStatus =
   | "checking"
   | "waiting_to_be_checked"
+  /** Contract v1.18.0: stored while hidden, never evaluated for this Candidate ("Not checked yet"). */
+  | "not_checked"
   | "ranked"
   | "excluded"
   | "skipped"
@@ -35,11 +37,45 @@ export type RoleFamily =
   | "technical_lead"
   | "fullstack"
   | "product_engineering"
+  | "software_engineering"
   | "backend"
   | "mobile"
+  | "platform_engineering"
   | "devops_platform"
   | "people_management"
+  | "data_ml"
+  | "solutions_customer"
   | "other"
+
+/** Contract v1.18.0: the first reason a posting is hidden for the session Candidate (AC-3.4 order). */
+export type HiddenReason = "off_target" | "below_seniority_floor" | "undated" | "older_than_60_days"
+
+/** Contract v1.18.0: which source field gave the posted date. "updated" reads "Updated {n} days ago". */
+export type PostedDateKind = "published" | "updated"
+
+/** Contract v1.18.0: why the Candidate's visible waiting postings wait (chooses the waiting notice text). */
+export type WaitingReason = "cost_pause" | "checks_not_enabled"
+
+/**
+ * The posted date as the server computed it in WAT (AC-6.1). The client never
+ * computes an age from `postedAt` itself, so the label agrees with what is hidden.
+ */
+export interface PostedDate {
+  /** WAT calendar date, "YYYY-MM-DD", for `<time dateTime>` and `formatWatDate`. */
+  readonly on: string
+  readonly kind: PostedDateKind
+  /** Whole WAT days since `on`. */
+  readonly ageDays: number
+}
+
+/** Hidden postings per first reason, over all of the Candidate's postings (AC-3.4). */
+export interface HiddenCounts {
+  readonly offTarget: number
+  readonly belowSeniorityFloor: number
+  readonly undated: number
+  readonly olderThan60Days: number
+  readonly total: number
+}
 
 export type EmploymentType = "direct" | "employer_of_record" | "contract"
 
@@ -74,6 +110,10 @@ export interface JobPosting {
   /** True only when the technology criterion is on now and the posting has no technology data (AC 4.5, 3.6). */
   readonly technologiesNotChecked: boolean
   readonly discoveredAt: string
+  /** Null when undated (always hidden then). */
+  readonly postedDate: PostedDate | null
+  /** Null when visible. Always null on list rows. */
+  readonly hiddenReason: HiddenReason | null
 }
 
 /** One page of `GET /v1/job-postings` (v1.12.0). */
@@ -86,20 +126,49 @@ export interface JobPostingPage {
   readonly totalCount: number
   /** AC 6.3: the Ranked tab is empty because of the Job criteria. Same value on every tab. */
   readonly criteriaEmptyState: boolean
+  /** v1.18.0: same on every tab, page and filter. */
+  readonly hiddenCounts: HiddenCounts
+  /** v1.18.0: visible `evaluation_failed` plus visible `not_checked`; the Check again count. */
+  readonly recheckableCount: number
+  /** v1.18.0: the Candidate's target families in catalog order; the Posting filter panel lists only these. */
+  readonly targetRoleFamilies: readonly RoleFamily[]
+  /** v1.18.0: null exactly when nothing waits. */
+  readonly waitingReason: WaitingReason | null
 }
 
-/** Role families in Role Preference display order (PRD 8R.7, C-FAMILY-1). */
+/**
+ * Outcome of Check again (v1.18.0). `movedTo` "checking": checks were queued (the
+ * Operator). "waiting_to_be_checked": no check scheduled (every other Candidate
+ * until EPIC-0002 slice D).
+ */
+export interface CheckAgainResult {
+  readonly queued: number
+  readonly movedTo: "checking" | "waiting_to_be_checked"
+}
+
+/** The 13 role families in catalog order (EPIC-0006 AC-1.2). */
 export const ROLE_FAMILIES = [
   "senior_frontend",
   "technical_lead",
   "fullstack",
   "product_engineering",
+  "software_engineering",
   "backend",
   "mobile",
+  "platform_engineering",
   "devops_platform",
   "people_management",
+  "data_ml",
+  "solutions_customer",
   "other",
 ] as const satisfies readonly RoleFamily[]
+
+/** The age label shows only from 31 days (AC-6.3). */
+export const AGE_LABEL_MIN_DAYS = 31
+
+export function showsAgeLabel(postedDate: PostedDate | null): postedDate is PostedDate {
+  return postedDate !== null && postedDate.ageDays >= AGE_LABEL_MIN_DAYS
+}
 
 /** The on-screen Posting filter. Families in ROLE_FAMILIES order; keyword trimmed, null when blank. */
 export interface PostingFilter {

@@ -20,6 +20,8 @@ export async function saveJobCriteria(input: JobCriteriaInput, csrfToken: string
       minCoreMatchPercent: input.minCoreMatchPercent,
       frameworks: [...input.frameworks],
       technologies: [...input.technologies],
+      targetRoleFamilies: [...input.targetRoleFamilies],
+      seniorityFloor: input.seniorityFloor,
     },
   })
   return toJobCriteria(jobCriteriaResponseSchema.parse(await response.json()))
@@ -30,6 +32,8 @@ function toJobCriteria(body: JobCriteriaResponse): JobCriteria {
     minCoreMatchPercent: body.minCoreMatchPercent,
     frameworks: [...body.frameworks],
     technologies: [...body.technologies],
+    targetRoleFamilies: [...body.targetRoleFamilies],
+    seniorityFloor: body.seniorityFloor,
     version: body.version,
   }
 }

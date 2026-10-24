@@ -1,5 +1,10 @@
 export type {
   Attribution,
+  CheckAgainResult,
+  HiddenCounts,
+  HiddenReason,
+  PostedDate,
+  WaitingReason,
   Eligibility,
   EligibilityRule,
   EmploymentType,
@@ -16,7 +21,16 @@ export type {
   RuleResult,
   SkipReason,
 } from "./model/job-posting"
-export { coveragePercent, isPostingFilterActive, loadedPostings, ROLE_FAMILIES } from "./model/job-posting"
+export { coveragePercent, isPostingFilterActive, loadedPostings, ROLE_FAMILIES, showsAgeLabel } from "./model/job-posting"
+export {
+  ageLabel,
+  hiddenCountsLine,
+  hiddenReasonHasSettingsLink,
+  pastedHiddenLine,
+  plural,
+  relevanceCopy,
+  waitingNoticeText,
+} from "./model/relevance-copy"
 export { employmentTypeLabel, evaluationFailureLine, jobPostingCopy, roleFamilyLabel, skipLine } from "./model/copy"
 export { countLine, formatCopy, loadedAnnouncement, postingsCopy } from "./model/postings-copy"
 export {
@@ -27,11 +41,13 @@ export {
   jobPostingsListQueryKey,
   jobPostingsQueryKey,
 } from "./model/job-posting-query"
-export { pasteJobLink } from "./api/job-posting-repository"
+export { reasonLine } from "./model/reason-line"
+export { checkAgain, pasteJobLink } from "./api/job-posting-repository"
 export {
   AttributionLink,
   EmployerPageLink,
   ManualApplicationBadge,
+  PostingAge,
   PostingStatusBadge,
   RuleResultBadge,
   TechnologiesNotCheckedBadge,
