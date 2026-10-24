@@ -93,6 +93,7 @@ const STRONG = {
   niceToHave: [],
 }
 
+const ALL_TARGETS = [...DEFAULT_TARGETS, "devops_platform", "data_ml", "solutions_customer", "other"]
 const asOwner = <T>(work: () => Promise<T>) => app.get(TenantDatabase).asOperator(work)
 const runDaily = () => asOwner(() => app.get(DiscoveryPipeline).runDaily({ ignoreApproval: true }))
 const evaluateAs = (candidateId: string, postingId: string) => CandidateScope.run(candidateId, () => app.get(PostingEvaluator).evaluate(postingId))
@@ -802,5 +803,142 @@ describe("AC-7.1 @AC-7.1 @AC-7.10 hidden postings start not_checked and the eval
     await evaluateAs(adaId, summary.postingIdsToEvaluate[0]!)
     expect(anthropic.requests).toHaveLength(1)
     for (const request of anthropic.requests) expect(request.apiKey).not.toMatch(/^sk-ant-api\d\d-[A-Za-z0-9_-]{20,}/)
+  })
+})
+
+describe("CHK-19 / CHK-21 @AC-5.4 untrusted source dates (threat-model CHK-19, CHK-21, SEC-603)", () => {
+  /** Serves a raw JSON body for the canonical Greenhouse board, so keys like __proto__ reach JSON.parse as written. */
+  function serveRawGreenhouse(body: string) {
+    google.server.use(
+      http.get("https://boards-api.greenhouse.io/v1/boards/:token/jobs", ({ params }) =>
+        params.token === "canonical" ? new HttpResponse(body, { headers: { "content-type": "application/json" } }) : HttpResponse.json({ jobs: [] })
+      )
+    )
+  }
+
+  async function storedByRequisition() {
+    const { rows } = await sql<{ requisition_id: string; posted_at: Date | null; posted_date_kind: string | null }>`
+      select requisition_id, posted_at, posted_date_kind from job_posting order by requisition_id`.execute(database.db)
+    return new Map(rows.map((r) => [r.requisition_id, r]))
+  }
+
+  it("CHK-19 one invalid date in a 100-posting source: 99 dated, 1 undated, the source read does not fail", async () => {
+    const jobs: Record<string, unknown>[] = Array.from({ length: 100 }, (_, i) =>
+      i === 42
+        ? // A value a naive parser would throw on or mis-read: an object with toString/valueOf as first_published.
+          greenhouseJob(8000 + i, `Senior Frontend Engineer ${i}`, { first_published: { toString: "2026-10-20", valueOf: 1792497600000 }, updated_at: "UPDATED_AT" })
+        : greenhouseJob(8000 + i, `Senior Frontend Engineer ${i}`, { first_published: "2026-10-20T10:00:00Z" })
+    )
+    // ...and an updated_at of 1.5e400, which JSON.parse turns into Infinity.
+    const patched = JSON.stringify({ jobs }).replace(`"updated_at":"UPDATED_AT"`, `"updated_at":1.5e400`)
+    expect(patched).toContain(`"updated_at":1.5e400`)
+    serveRawGreenhouse(patched)
+    const summary = await runDaily()
+    expect(summary.sourcesFailed).toBe(0)
+    expect(summary.stored).toBe(100)
+    const rows = await storedByRequisition()
+    expect(rows.size).toBe(100)
+    const undated = [...rows.values()].filter((r) => r.posted_at === null)
+    expect(undated.map((r) => r.requisition_id)).toEqual(["GH-8042"])
+    expect([...rows.values()].filter((r) => r.posted_at !== null && r.posted_date_kind === "published")).toHaveLength(99)
+  })
+
+  it("CHK-21 __proto__, constructor and prototype keys carrying date fields leave the posting undated and pollute nothing", async () => {
+    const job = greenhouseJob(8100, "Senior Frontend Engineer")
+    const raw = JSON.stringify({ jobs: [job] }).replace(
+      `"id":8100,`,
+      `"id":8100,"__proto__":{"first_published":"2026-10-20T10:00:00Z","updated_at":"2026-10-20T10:00:00Z","date":"2026-10-20"},"constructor":{"prototype":{"first_published":"2026-10-20T10:00:00Z","date":"2026-10-20"}},"prototype":{"first_published":"2026-10-20T10:00:00Z"},`
+    )
+    expect(raw).toContain(`"__proto__":{`)
+    serveRawGreenhouse(raw)
+    const summary = await runDaily()
+    expect(summary.sourcesFailed).toBe(0)
+    const row = (await storedByRequisition()).get("GH-8100")!
+    expect(row).toMatchObject({ posted_at: null, posted_date_kind: null })
+    const probe: Record<string, unknown> = {}
+    expect(probe.date).toBeUndefined()
+    expect(probe.first_published).toBeUndefined()
+    expect(probe.updated_at).toBeUndefined()
+    expect((Object.prototype as Record<string, unknown>).first_published).toBeUndefined()
+  })
+
+  it("CHK-21 a Remote OK item with a __proto__ date is undated and Object.prototype stays clean", async () => {
+    await enableRemote("remoteok")
+    const item = remoteOkJob("ro-proto", "Senior Frontend Engineer")
+    const raw = JSON.stringify([REMOTE_OK_LEGAL, item]).replace(`"id":"ro-proto",`, `"id":"ro-proto","__proto__":{"date":"2026-10-20T12:00:00+00:00","epoch":1792497600},`)
+    expect(raw).toContain(`"__proto__":{"date"`)
+    google.server.use(http.get("https://remoteok.com/api", () => new HttpResponse(raw, { headers: { "content-type": "application/json" } })))
+    const summary = await runDaily()
+    expect(summary.sourcesFailed).toBe(0)
+    const { rows } = await sql<{ posted_at: Date | null }>`select posted_at from job_posting`.execute(database.db)
+    expect(rows).toEqual([{ posted_at: null }])
+    expect(({} as Record<string, unknown>).date).toBeUndefined()
+    expect(({} as Record<string, unknown>).epoch).toBeUndefined()
+  })
+})
+
+describe("AC-1.8 @AC-1.8 evaluation changes a stored family only between technical_lead and people_management (role-family-catalog:338-362, CR-2)", () => {
+  /** The fake model's job answer with `duties` as the one core responsibility, quoted from the posting text. */
+  function replyWithDuties(duties: string) {
+    anthropic.replyWithObject({ ...STRONG, coreResponsibilities: [{ text: duties, quote: duties, factId: "F1" }] })
+  }
+
+  /** Stores a visible, dated posting with `family` (the store-time family), held `checking` by Ada, and evaluates it. */
+  async function evaluateStored(title: string | null, family: NonNullable<Parameters<typeof insertPosting>[1]>["family"], duties: string) {
+    await setCriteria(database.db, adaId, { targets: ALL_TARGETS })
+    const id = await insertPosting(database.db, { title, family, postingText: `Remote, open to candidates in Nigeria. ${duties}.`, origin: title === null ? "pasted_link" : "employer_board" })
+    await hold(database.db, adaId, id, { status: "checking" })
+    replyWithDuties(duties)
+    expect(await evaluateAs(adaId, id)).toBe("evaluated")
+    expect(anthropic.requests).toHaveLength(1)
+    return id
+  }
+
+  const MANAGEMENT = "Hiring, performance reviews and line management of 12 engineers"
+  const HANDS_ON = "Write React and TypeScript code daily and ship features hands-on"
+
+  it("role-family-catalog:338 Engineering Lead (technical_lead) with management duties is stored people_management", async () => {
+    const id = await evaluateStored("Engineering Lead", "technical_lead", MANAGEMENT)
+    expect((await factsOf(database.db, id)).role_family).toBe("people_management")
+  })
+
+  it("role-family-catalog:345 Head of Engineering (people_management) with hands-on duties gets classifyRoleFamily's family for that title and those duties", async () => {
+    // "Head of Engineering" is a management title: classifyRoleFamily gives people_management whatever the duties.
+    const id = await evaluateStored("Head of Engineering", "people_management", HANDS_ON)
+    expect((await factsOf(database.db, id)).role_family).toBe("people_management")
+  })
+
+  it("role-family-catalog:338/:345 a lead title moves to people_management on management duties and back to technical_lead on hands-on duties", async () => {
+    const id = await evaluateStored("Lead Engineer", "technical_lead", MANAGEMENT)
+    expect((await factsOf(database.db, id)).role_family).toBe("people_management")
+    // Re-evaluated with hands-on duties (Check again path: back to checking).
+    await sql`update candidate_posting set status = 'checking' where candidate_id = ${adaId} and job_posting_id = ${id}`.execute(database.db)
+    await sql`update job_posting set posting_text = ${`Remote, open to candidates in Nigeria. ${HANDS_ON}.`} where id = ${id}`.execute(database.db)
+    anthropic.reset()
+    replyWithDuties(HANDS_ON)
+    expect(await evaluateAs(adaId, id)).toBe("evaluated")
+    expect((await factsOf(database.db, id)).role_family).toBe("technical_lead")
+  })
+
+  it.each([
+    ["Senior Software Engineer", "software_engineering", "Build React frontends and lead the team hands-on"],
+    ["Senior Data Engineer", "data_ml", "Hiring, performance reviews and line management of 6 engineers"],
+    ["Solutions Architect", "solutions_customer", "Write TypeScript services and ship features"],
+    ["Senior Platform Engineer", "platform_engineering", "Run SRE on-call and DevOps pipelines"],
+    // CR-1 trigger: a non-lead IC title whose evaluated duties are management-only.
+    ["Senior Frontend Engineer", "senior_frontend", "Hiring, performance reviews and line management of 6 engineers"],
+    ["Senior Backend Engineer", "backend", "Hiring, performance reviews and line management of 6 engineers"],
+    // Expected red until Backend's CR-1 fix (wire reconcileRoleFamily into the evaluation write) merges:
+    // the Senior Frontend Engineer and Senior Backend Engineer rows are stored people_management today.
+  ] as const)("role-family-catalog:351 %s stored %s keeps its family after evaluation returns %j (management-only rows expected red pending CR-1)", async (title, family, duties) => {
+    const id = await evaluateStored(title, family, duties)
+    expect((await factsOf(database.db, id)).role_family).toBe(family)
+  })
+
+  it("role-family-catalog:262 an untitled posting (stored with a null family, as the store path writes) takes the evaluated family", async () => {
+    // Untitled: the store path writes role_family null (discovery.repository storePosting); the duty rule alone
+    // decides at evaluation (management duties → people_management).
+    const id = await evaluateStored(null, null, MANAGEMENT)
+    expect((await factsOf(database.db, id)).role_family).toBe("people_management")
   })
 })

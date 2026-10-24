@@ -486,3 +486,48 @@ describe("AC-8.1 @AC-8.1 idempotency, empty install and rollback on failure (mig
     expect(rows[0]!.n).toBe("0")
   })
 })
+
+describe("CHK-30 @AC-8.1 the status-check lookup refuses unless exactly one constraint matches (threat-model CHK-30, SEC-603)", () => {
+  async function checks(db: Db) {
+    return (await sql<{ table: string; name: string; def: string }>`
+      select conrelid::regclass::text as table, conname::text as name, pg_get_constraintdef(oid) as def
+      from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace order by 1, 2`.execute(db)).rows
+  }
+
+  it("zero status checks on candidate_posting: 0020 refuses, rolls back and is not recorded", async () => {
+    const db = await databaseAt("0019-candidate-posting")
+    const name = (await sql<{ name: string }>`select conname::text as name from pg_constraint where conrelid = 'candidate_posting'::regclass and contype = 'c' and pg_get_constraintdef(oid) like '%status%'`.execute(db)).rows
+    expect(name).toHaveLength(1)
+    await sql`alter table candidate_posting drop constraint ${sql.id(name[0]!.name)}`.execute(db)
+    const { error } = await migrate0020(db)
+    expect(String(error)).toMatch(/expected one status check on candidate_posting, found 0/)
+    expect(await applied(db)).not.toContain(MIGRATION)
+    const columns = (await sql<{ column_name: string }>`select column_name from information_schema.columns where table_name = 'job_posting'`.execute(db)).rows.map((r) => r.column_name)
+    expect(columns).not.toContain("posted_at")
+  })
+
+  it("two status checks on candidate_posting: 0020 refuses and both checks are left as they were", async () => {
+    const db = await databaseAt("0019-candidate-posting")
+    await sql`alter table candidate_posting add constraint e6_second_status_check check (status <> 'bogus')`.execute(db)
+    const before = await checks(db)
+    const { error } = await migrate0020(db)
+    expect(String(error)).toMatch(/expected one status check on candidate_posting, found 2/)
+    expect(await applied(db)).not.toContain(MIGRATION)
+    expect(await checks(db)).toEqual(before)
+  })
+
+  it("exactly one match: of the existing check constraints, only candidate_posting_status_check changes, and it now allows not_checked", async () => {
+    const db = await databaseAt("0019-candidate-posting")
+    const before = await checks(db)
+    expect((await migrate0020(db)).error).toBeUndefined()
+    const after = await checks(db)
+    const key = (c: { table: string; name: string }) => `${c.table}.${c.name}`
+    const afterByKey = new Map(after.map((c) => [key(c), c.def]))
+    const changed = before.filter((c) => afterByKey.get(key(c)) !== c.def).map(key)
+    expect(changed).toEqual(["candidate_posting.candidate_posting_status_check"])
+    expect(afterByKey.get("candidate_posting.candidate_posting_status_check")).toContain("not_checked")
+    // New checks belong only to the 0020 columns on job_posting and job_criteria.
+    const added = after.filter((c) => !before.some((b) => key(b) === key(c))).map((c) => c.table)
+    expect([...new Set(added)].sort()).toEqual(["job_criteria", "job_posting"])
+  })
+})

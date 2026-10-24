@@ -11,9 +11,11 @@ import {
   jobCriteriaResponseSchema,
 } from "@eve/contracts"
 import { sql } from "kysely"
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { SESSION_COOKIE } from "../src/auth/cookies.js"
+import { API_STATEMENT_TIMEOUT_MS } from "../src/db/statement-timeouts.js"
+import { EvaluationQueue } from "../src/discovery/evaluation-queue.js"
 import { JobCriteriaSaveLimiter } from "../src/job-criteria/job-criteria-save-limit.guard.js"
 import { Browser } from "./support/browser.js"
 import { FakeAnthropic, OutboundRecorder } from "./support/fake-anthropic.js"
@@ -628,5 +630,123 @@ describe("AC-4.1 @AC-4.1 @AC-4.2 @AC-4.3 @AC-4.4 a families or floor save applie
     expect((await statusOf(database.db, kofiId, id)).status).toBe("not_checked")
     expect(anthropic.requests).toHaveLength(0)
     expect(await spendRows()).toBe(0)
+  })
+})
+
+describe("CHK-5 / CHK-7 @AC-7.5 Check again claim and enqueue are atomic and bounded (threat-model CHK-5, CHK-7, SEC-603)", () => {
+  it("CHK-5 a failure while inserting the jobs, after the claim UPDATE, rolls back: no status changes, no job, 500", async () => {
+    const posted = await seedFailed(adaId, 3)
+    const queue = app.get(EvaluationQueue)
+    const seen: { trxIsTransaction: boolean; ids: readonly string[] }[] = []
+    const spy = vi.spyOn(queue, "enqueue").mockImplementation(async (trx, _candidateId, ids) => {
+      // The claim already ran in `trx`: the rows read as claimed inside the transaction.
+      const inside = await sql<{ n: string }>`select count(*) as n from candidate_posting where status = 'checking'`.execute(trx)
+      seen.push({ trxIsTransaction: trx.isTransaction, ids })
+      expect(inside.rows[0]!.n).toBe("3")
+      throw new Error("forced enqueue failure (CHK-5)")
+    })
+    try {
+      const response = await checkAgain(ada).send({}).expect(500)
+      expect(response.body).toEqual({ error: { code: "internal_error", message: "Something went wrong." } })
+    } finally {
+      spy.mockRestore()
+    }
+    expect(seen).toHaveLength(1)
+    expect(seen[0]!.trxIsTransaction).toBe(true)
+    expect([...seen[0]!.ids].sort()).toEqual([...posted].sort())
+    for (const id of posted) expect(await statusOf(database.db, adaId, id)).toMatchObject({ status: "evaluation_failed", evaluation_failure: "not_configured" })
+    expect(await queuedEvaluations(database.db)).toEqual([])
+    expect((await list(ada, "tab=all")).recheckableCount).toBe(3)
+  })
+
+  it("CHK-5 a job-insert failure inside pg-boss (not a mocked enqueue) rolls back the claim too", async () => {
+    const posted = await seedFailed(adaId, 2)
+    // Make pg-boss's own insert fail in the claim transaction: a trigger on its job table raises for this queue.
+    await sql`create or replace function pgboss.e6_refuse_insert() returns trigger language plpgsql as $$ begin raise exception 'e6 forced job insert failure'; end $$`.execute(database.db)
+    await sql`create trigger e6_refuse_insert before insert on pgboss.job for each row when (new.name = 'evaluate.posting') execute function pgboss.e6_refuse_insert()`.execute(database.db)
+    try {
+      await checkAgain(ada).send({}).expect(500)
+    } finally {
+      await sql`drop trigger if exists e6_refuse_insert on pgboss.job`.execute(database.db)
+      await sql`drop function if exists pgboss.e6_refuse_insert()`.execute(database.db)
+    }
+    for (const id of posted) expect((await statusOf(database.db, adaId, id)).status).toBe("evaluation_failed")
+    expect(await queuedEvaluations(database.db)).toEqual([])
+    // Afterwards the same press succeeds: nothing was left half-claimed.
+    expect((await checkAgain(ada).send({}).expect(200)).body).toEqual({ queued: 2, movedTo: "checking" })
+  })
+
+  it("CHK-7 a 929-row claim with its 929 jobs completes inside the api statement timeout (5 s)", async () => {
+    // 929 visible failed postings (the live failure count), inserted in bulk.
+    await sql`insert into job_posting (id, application_url, requisition_id, apply_url, application_system, apply_mode, origin, title, title_folded, company, structured, role_family, discovered_at, posted_at, posted_date_kind, seniority_marker, posting_text)
+      select gen_random_uuid(), 'https://x.test/chk7/' || g, 'CHK7-' || g, 'https://x.test/chk7/' || g, 'greenhouse', 'automatic', 'employer_board',
+        'Senior Frontend Engineer ' || g, 'senior frontend engineer ' || g, 'Co', '{}', 'senior_frontend', now(), timestamptz '2026-10-20T00:00:00Z', 'published', 'mid_plus', 'x'
+      from generate_series(1, 929) g`.execute(database.db)
+    await sql`insert into candidate_posting (candidate_id, job_posting_id, origin, status, evaluation_failure, discovered_at, evaluated_at)
+      select ${adaId}::uuid, id, origin, 'evaluation_failed', 'not_configured', discovered_at, now() from job_posting where application_url like 'https://x.test/chk7/%'`.execute(database.db)
+    const started = performance.now()
+    const response = await checkAgain(ada).send({}).expect(200)
+    const elapsed = performance.now() - started
+    expect(response.body).toEqual({ queued: 929, movedTo: "checking" })
+    expect(elapsed).toBeLessThan(API_STATEMENT_TIMEOUT_MS)
+    expect(await queuedEvaluations(database.db)).toHaveLength(929)
+  }, 60_000)
+
+  it("CHK-7 a claim blocked past the statement timeout returns 500 and rolls back fully", async () => {
+    const posted = await seedFailed(adaId, 3)
+    // Another session holds Ada's job_criteria row FOR UPDATE, so the claim's FOR SHARE read waits until the api
+    // statement_timeout cancels it.
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    let locked!: () => void
+    const isLocked = new Promise<void>((resolve) => (locked = resolve))
+    const holder = database.db.transaction().execute(async (trx) => {
+      await sql`select 1 from job_criteria where candidate_id = ${adaId} for update`.execute(trx)
+      locked()
+      await held
+    })
+    await isLocked
+    try {
+      const response = await checkAgain(ada).send({})
+      expect(response.status).toBe(500)
+      expect(response.body.error.code).toBe("internal_error")
+    } finally {
+      release()
+      await holder
+    }
+    for (const id of posted) expect((await statusOf(database.db, adaId, id)).status).toBe("evaluation_failed")
+    expect(await queuedEvaluations(database.db)).toEqual([])
+  }, 30_000)
+})
+
+describe("CHK-21 @AC-1.5 prototype-pollution keys in Job criteria and Check again input (threat-model CHK-21, SEC-603)", () => {
+  const raw = (who: SignedInCandidate, path: string, method: "put" | "post", text: string) =>
+    who[method](path).set("content-type", "application/json").send(text)
+
+  it.each([
+    ["a top-level __proto__ key", `{"minCoreMatchPercent":70,"frameworks":[],"technologies":[],"targetRoleFamilies":["data_ml"],"seniorityFloor":"all_levels","__proto__":{"targetRoleFamilies":["other"],"isAdmin":true}}`],
+    ["a top-level constructor.prototype key", `{"minCoreMatchPercent":70,"frameworks":[],"technologies":[],"targetRoleFamilies":["data_ml"],"seniorityFloor":"all_levels","constructor":{"prototype":{"isAdmin":true}}}`],
+    ["a prototype key", `{"minCoreMatchPercent":70,"frameworks":[],"technologies":[],"targetRoleFamilies":["data_ml"],"seniorityFloor":"all_levels","prototype":{"isAdmin":true}}`],
+  ])("a criteria save with %s is 400 bad_request (unknown field), stores nothing and pollutes no object", async (_label, body) => {
+    const response = await raw(ada, JOB_CRITERIA_PATH, "put", body)
+    // An own key outside the request schema is an unknown field: 400 with no fieldErrors (target-families:226).
+    expect(response.status).toBe(400)
+    expect(response.body).toEqual(BAD_REQUEST)
+    expect(await readCriteria(database.db, adaId)).toMatchObject({ targets: [...DEFAULT_TARGETS], floor: "hide_entry_level", version: 1 })
+    const probe: Record<string, unknown> = {}
+    expect(probe.isAdmin).toBeUndefined()
+    expect(probe.targetRoleFamilies).toBeUndefined()
+    expect((Object.prototype as Record<string, unknown>).isAdmin).toBeUndefined()
+  })
+
+  it("a Check again body of {\"__proto__\":{…}} is 400 with nothing claimed and no pollution", async () => {
+    const posted = await seedFailed(adaId, 2)
+    const response = await raw(ada, JOB_POSTINGS_CHECK_AGAIN_PATH, "post", `{"__proto__":{"postingIds":["x"],"isAdmin":true}}`)
+    // A strict empty body: __proto__ as an own JSON key is an unknown field.
+    expect(response.status).toBe(400)
+    expect(response.body).toEqual(BAD_REQUEST)
+    for (const id of posted) expect((await statusOf(database.db, adaId, id)).status).toBe("evaluation_failed")
+    expect(await queuedEvaluations(database.db)).toEqual([])
+    expect(({} as Record<string, unknown>).isAdmin).toBeUndefined()
   })
 })
