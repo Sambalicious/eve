@@ -52,8 +52,12 @@ export async function createSession(email: string): Promise<Session> {
 /** Signs the browser context in as `email`. */
 export async function signIn(context: BrowserContext, email: string): Promise<Session> {
   const session = await createSession(email)
-  const { baseUrl } = stackState()
-  await context.addCookies([{ name: SESSION_COOKIE, value: session.cookie, url: baseUrl, secure: true, httpOnly: true, sameSite: "Lax" }])
+  // `__Host-` needs Secure, Path=/ and no Domain. CDP refuses a Secure cookie set
+  // for an http:// URL, so it is set for the https form of the same host; Chrome
+  // treats localhost as a secure context and sends it to http://localhost too.
+  const host = new URL(stackState().baseUrl)
+  host.protocol = "https:"
+  await context.addCookies([{ name: SESSION_COOKIE, value: session.cookie, url: host.origin, secure: true, httpOnly: true, sameSite: "Lax" }])
   return session
 }
 
