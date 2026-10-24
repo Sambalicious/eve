@@ -17,7 +17,8 @@ import { recordSchemaMarker } from "./schema-markers.js"
  *    same Candidate again is a no-op. It also removes up to 1,000 rows of
  *    finished transactions, skipping locked rows so callers never wait.
  * 3. `public.bound_candidate()`, security definer, reads the current
- *    transaction's Candidate, or null.
+ *    transaction's Candidate, or null. Executable by every role, since every
+ *    policy calls it; `bind_candidate` only by roles granted it.
  * 4. Every `<table>_candidate` policy now admits a row only when its
  *    `candidate_id` equals the bound Candidate AND `eve.candidate_id`. Changing
  *    the setting can only narrow what is visible, never switch Candidates;
@@ -71,7 +72,10 @@ export const up: Migration["up"] = async (db: Kysely<unknown>) => {
     language sql stable security definer set search_path = pg_catalog, pg_temp as $$
       select b.candidate_id from tenant_binding.candidate_binding b where b.xact = pg_current_xact_id_if_assigned()
     $$`.execute(db)
-  await sql`revoke all on function public.bind_candidate(uuid), public.bound_candidate() from public`.execute(db)
+  // Only roles granted execute bind (the runtime role, by grantRuntimeAccess). Every role that queries a
+  // Candidate table runs the policy, so it may read the binding; it only ever names its own transaction's.
+  await sql`revoke all on function public.bind_candidate(uuid) from public`.execute(db)
+  await sql`grant execute on function public.bound_candidate() to public`.execute(db)
 
   const { rows: policies } = await sql<{ table: string; policy: string }>`
     select c.relname as table, p.polname as policy from pg_policy p

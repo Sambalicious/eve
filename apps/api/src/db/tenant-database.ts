@@ -90,12 +90,13 @@ export class TenantHandleMemberError extends Error {
 
 /**
  * Repair wave 3 (F-SEC-10): members a scoped transaction hands out. Anything
- * else (withoutPlugins, withPlugin, executeQuery, connection, fn, ...) throws,
+ * else (withoutPlugins, withPlugin, withSchema, connection, fn, ...) throws,
  * however its name was spelled, so a key built at run time cannot drop the guard.
  * `with`/`withRecursive` return a query creator, wrapped the same way.
  */
 const QUERY_CREATOR_MEMBERS: ReadonlySet<string> = new Set(["selectFrom", "selectNoFrom", "insertInto", "replaceInto", "deleteFrom", "updateTable", "mergeInto", "with", "withRecursive"])
-const TX_MEMBERS: ReadonlySet<string> = new Set([...QUERY_CREATOR_MEMBERS, "getExecutor", "isTransaction"])
+/** `executeQuery` runs a compiled query through the guarded executor (pg-boss's `fromKysely` adapter needs it). */
+const TX_MEMBERS: ReadonlySet<string> = new Set([...QUERY_CREATOR_MEMBERS, "getExecutor", "executeQuery", "isTransaction"])
 /** What the executor behind `getExecutor` hands out (raw `sql` runs through it); no way to drop plugins or reach the connection. */
 const EXECUTOR_MEMBERS: ReadonlySet<string> = new Set(["adapter", "plugins", "transformQuery", "compileQuery", "executeQuery", "withPlugins", "withPlugin", "withPluginAtFront"])
 /** Executor members that return another executor: wrapped the same way. */
@@ -152,10 +153,21 @@ function guardedExecutorProxy(executor: object, guard: Refuser): object {
 }
 
 function guardedCreator<T extends object>(creator: T, allowed: ReadonlySet<string>, guard: Refuser): T {
-  return guardedHandle(creator, allowed, (key, value) => {
+  const handle = guardedHandle(creator, allowed, (key, value) => {
     if (key === "getExecutor") return guardedExecutorProxy(value as object, guard)
     if (key === "with" || key === "withRecursive") return guardedCreator(value as object, QUERY_CREATOR_MEMBERS, guard)
     return value
+  })
+  // `executeQuery` on the transaction itself: refused once the scope failed, like the executor's.
+  return new Proxy(handle, {
+    get(object, key) {
+      const value = (object as Record<string | symbol, unknown>)[key]
+      if (key !== "executeQuery") return value
+      return (...args: unknown[]) => {
+        guard.refuseIfTampered()
+        return (value as (...a: unknown[]) => unknown)(...args)
+      }
+    },
   })
 }
 

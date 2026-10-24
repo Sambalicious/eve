@@ -49,7 +49,7 @@ const callMember = (target: object, key: string) => (member(target, key) as () =
 
 describe("TenantDatabase: the scoped transaction refuses members outside its allowlist", () => {
   it.each([
-    ["withoutPlugins"], ["withPlugin"], ["withPlugins"], ["withPluginAtFront"], ["withSchema"], ["withTables"], ["executeQuery"],
+    ["withoutPlugins"], ["withPlugin"], ["withPlugins"], ["withPluginAtFront"], ["withSchema"], ["withTables"],
     ["connection"], ["transaction"], ["startTransaction"], ["fn"], ["schema"], ["dynamic"], ["introspection"], ["case"], ["destroy"], ["constructor"], ["__proto__"],
   ])("a call through a non-literal %s throws", async (name) => {
     const { tenant } = fakeDatabase()
@@ -102,13 +102,14 @@ describe("TenantDatabase: after a detected change, every later statement and the
     const attempt = tenant.forCandidate(OWN, async (tx) => {
       await sql`select set_config('eve.candidate_id', ${OTHER}, true)`.execute(tx).catch((error: unknown) => outcomes.push((error as Error).name))
       const before = statements.length
-      for (const next of [async (): Promise<unknown> => tx.selectFrom("approved_answer").select("value").execute(), async (): Promise<unknown> => sql`select 1`.execute(tx), async (): Promise<unknown> => tx.getExecutor().executeQuery({ sql: "select 1", parameters: [], query: undefined as never, queryId: { queryId: "q" } } as CompiledQuery)]) {
+      const raw = { sql: "select 1", parameters: [], query: { kind: "RawNode" }, queryId: { queryId: "q" } } as unknown as CompiledQuery
+      for (const next of [async (): Promise<unknown> => tx.selectFrom("approved_answer").select("value").execute(), async (): Promise<unknown> => sql`select 1`.execute(tx), async (): Promise<unknown> => tx.getExecutor().executeQuery(raw), async (): Promise<unknown> => tx.executeQuery(raw)]) {
         await Promise.resolve().then(next).catch((error: unknown) => outcomes.push((error as Error).name))
       }
       outcomes.push(`sent:${statements.length - before}`)
     })
     await expect(attempt).rejects.toBeInstanceOf(TenantScopeTamperedError)
-    expect(outcomes).toEqual(["TenantScopeTamperedError", "TenantScopeTamperedError", "TenantScopeTamperedError", "TenantScopeTamperedError", "sent:0"])
+    expect(outcomes).toEqual(["TenantScopeTamperedError", "TenantScopeTamperedError", "TenantScopeTamperedError", "TenantScopeTamperedError", "TenantScopeTamperedError", "sent:0"])
     expect(events).toEqual(["begin", "rollback"])
   })
 
