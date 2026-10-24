@@ -15,7 +15,7 @@ import type { PostingKey } from "./posting-cursor.js"
 import type { StructuredFields } from "./rules/eligibility.js"
 import { type PreFilterResult, type SharedPostingFacts, type StartingState, startingState } from "./pre-filters.js"
 import { evaluationAllowed } from "./evaluation-allowed.js"
-import { classifyTitle } from "./rules/ranking.js"
+import { classifyTitle, reconcileRoleFamily } from "./rules/ranking.js"
 import { foldForKeywords } from "./rules/rule-result.js"
 import { seniorityMarker } from "./rules/seniority.js"
 
@@ -58,7 +58,7 @@ export type StoredForCandidate = StoredPosting & Readonly<{ state: StartingState
 
 /** What the evaluation found from the posting alone; the verdict is decided under the criteria lock. */
 export type EvaluationRecord = Readonly<{
-  roleFamily: string
+  roleFamily: RoleFamilyValue
   eligibility: Readonly<{
     arrangement: "remote" | "relocation" | "onsite"
     relocationCountry: string | null
@@ -505,9 +505,13 @@ export class DiscoveryRepository {
         .where("job_posting_id", "=", id)
         .execute()
       // Role family and technologies are facts about the posting, shared by every Candidate (r4).
+      // EPIC-0006 AC-1.8 (CR-1): the evaluation moves the stored family only between technical lead and people
+      // management; an untitled posting (stored null) takes it. The row lock is taken here, where the update below
+      // took it before, so the lock order is unchanged and a concurrent evaluation reconciles against this result.
+      const current = await trx.selectFrom("job_posting").select("role_family").where("id", "=", id).forUpdate().executeTakeFirstOrThrow()
       await trx
         .updateTable("job_posting")
-        .set({ role_family: record.roleFamily, technologies: record.technologies === null ? null : JSON.stringify(record.technologies) })
+        .set({ role_family: reconcileRoleFamily(storedFamily(current.role_family), record.roleFamily), technologies: record.technologies === null ? null : JSON.stringify(record.technologies) })
         .where("id", "=", id)
         .execute()
       return criteria
@@ -729,6 +733,12 @@ async function findSharedFacts(tx: CandidateTx, applicationUrl: string, requisit
 }
 
 /** A 52-bit advisory lock key for (Candidate, posting); a collision only serialises two unrelated evaluations. */
+/** A stored `job_posting.role_family`, as a catalog key; null when none (untitled, or a value outside the catalog). */
+function storedFamily(value: string | null): RoleFamilyValue | null {
+  const parsed = roleFamilySchema.safeParse(value)
+  return parsed.success ? parsed.data : null
+}
+
 export function evaluationLockKey(candidateId: string, postingId: string): number {
   const digest = createHash("sha256").update(`eve/evaluate/${candidateId}/${postingId}`).digest()
   return digest.readUIntBE(0, 6) % 2 ** 52

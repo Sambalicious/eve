@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger } from "@nestjs/common"
 import { ModelGateway } from "../ai/model-gateway.js"
 import type { StoredSection } from "../db/schema.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
+import { Semaphore } from "../shared/semaphore.js"
 import { DiscoveryRepository } from "./discovery.repository.js"
 import { FX_RATES } from "./fx-rates.js"
 import {
@@ -23,6 +24,14 @@ import { EMPTY_STRUCTURED } from "./sources/discovered-posting.js"
 export type EvaluationResult = "evaluated" | "waiting" | "failed" | "not_claimed" | "hidden"
 
 /**
+ * SEC-601: evaluations this process runs at once. Each holds one pooled
+ * connection for the TM-04 session lock and needs at most one more for its
+ * short transactions, so 4 use at most 8 of the 10 pool connections and leave
+ * room for requests and /v1/health. The rest wait here, holding no connection.
+ */
+export const EVALUATION_SLOTS = 4
+
+/**
  * Evaluates one stored Job Posting (architecture r1, `evaluate.posting`): one
  * metered ModelGateway call behind the provider approval gate, then every
  * decision in code. During the cost pause nothing is sent; the posting waits
@@ -39,6 +48,7 @@ export type EvaluationResult = "evaluated" | "waiting" | "failed" | "not_claimed
 @Injectable()
 export class PostingEvaluator {
   private readonly logger = new Logger(PostingEvaluator.name)
+  private readonly slots = new Semaphore(EVALUATION_SLOTS)
 
   constructor(
     private readonly repository: DiscoveryRepository,
@@ -47,7 +57,7 @@ export class PostingEvaluator {
   ) {}
 
   async evaluate(postingId: string): Promise<EvaluationResult> {
-    const result = await this.repository.exclusiveEvaluation(postingId, () => this.evaluateOnce(postingId))
+    const result = await this.slots.use(() => this.repository.exclusiveEvaluation(postingId, () => this.evaluateOnce(postingId)))
     return result === "locked" ? "not_claimed" : result
   }
 

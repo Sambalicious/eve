@@ -204,3 +204,68 @@ Logs: `/tmp/q32-red.log`, `/tmp/q32-green.log`, `/tmp/q32-red2.log`, `/tmp/q32-u
 None.
 
 Cost: reporting_only. Estimate unavailable. Actual cost unavailable for this repair session.
+
+## Repair wave 2 (CR-1, SEC-601)
+
+Base: `601acd6` (candidate `bb4d6f9` plus the QA, code-review and security reports). Both findings are High. No contract change and no migration. No `*.epic-0006.*` file changed.
+
+### CR-1: AC-1.8 reconcile at evaluation
+
+Finding (`code-review.md`, `findings/CR-1.md`): `recordEvaluation` wrote `classifyRoleFamily(title, duties)` straight to the shared `job_posting.role_family`. `reconcileRoleFamily` had no production caller.
+
+Fix (`discovery.repository.ts`, `recordEvaluationOnce`): in the verdict transaction, before the shared update, read the stored family with `SELECT ... FOR UPDATE` and write `reconcileRoleFamily(stored, evaluated)`.
+- **Race:** the row lock is the one the existing `UPDATE job_posting` took, now taken one statement earlier in the same transaction, so the lock order is unchanged. Two evaluations of one posting for different Candidates serialise on it, and the second reconciles against the first one's result.
+- **Values:** a stored value outside the catalog parses to null and takes the evaluated family. That shape cannot occur after `0020`, which maps every row to a catalog key.
+- **Types:** `EvaluationRecord.roleFamily` is now `RoleFamilyValue`, not `string`.
+
+Regression test (new, backend-owned): `apps/api/test/evaluation-role-family.int-spec.ts`. It runs through `PostingEvaluator` with real Postgres and the fake Anthropic endpoint.
+
+| Case | Before the fix | After the fix |
+|---|---|---|
+| "Senior Frontend Engineer" (senior_frontend) with management-only duties keeps its family | **fail**: `people_management` | pass |
+| "Senior Backend Engineer" (backend), same duties | **fail**: `people_management` | pass |
+| "Senior Software Engineer" (software_engineering), same duties | **fail**: `people_management` | pass |
+| "Engineering Lead" stored technical_lead with management duties → people_management | pass (control) | pass |
+| "Engineering Lead" stored people_management with hands-on duties → technical_lead | pass (control) | pass |
+| untitled (stored null) takes the evaluated family | pass (control) | pass |
+
+Red: `npx vitest run --project integration test/evaluation-role-family.int-spec.ts`, exit 1, 3 failed and 3 passed (`/tmp/cr1-red.log`). Green: exit 0, 6 passed (`/tmp/cr1-green.log`).
+
+### SEC-601: api pool deadlock from the TM-04 session lock
+
+Finding (`security-review.md`, `findings/SEC-601.md`): each evaluation held one of the 10 pooled connections for `pg_try_advisory_lock`, and its body needed a second. With 10 or more overlapping evaluations every connection was a lock holder waiting for another, and pg-pool waited forever. The api hung, `/v1/health` included.
+
+Fix, in two parts:
+1. **Bounded evaluation concurrency per process** (`posting-evaluator.ts`, new `shared/semaphore.ts`). `PostingEvaluator.evaluate` takes one of `EVALUATION_SLOTS = 4` slots before it takes the TM-04 lock. A waiter holds no connection. Each running evaluation holds at most 2 connections (the lock, plus one short transaction at a time: the ledger reserve, the call rows and the settle are sequential, never nested). So evaluations use at most 8 of 10, and at least 2 always remain for requests, sessions and `/v1/health`. The worker already runs `evaluate.posting` one at a time, so the bound only changes the api's background paste evaluations.
+2. **Pool wait timeout** (`create-database.ts`, `database.module.ts`). The api and worker pools set `connectionTimeoutMillis: POOL_CONNECTION_TIMEOUT_MS` (10 s). If anything else ever starves the pool, the waiting query fails with an error instead of hanging. The paste evaluation catch marks the posting `provider_error`, which Check again can retry, and the process stays up. `migrate` and role provisioning keep pg's default: no options, no timeout.
+
+Why not move the lock into the transaction (`pg_try_advisory_xact_lock`)? The evaluation is not one transaction. It is several short ones: the gate, the claim, the ledger reserve in shared scope, the model call of up to 60 s, the settle, and the verdict under `FOR SHARE` criteria. A transaction-scoped lock would either be released after the first step, which gives no exclusivity, or need one transaction held open idle across the model call, which still holds a connection per evaluation, keeps locks open for up to 60 s, and changes the CR-04 verdict-lock timing. A claim-token column would remove the held connection, but it needs a migration and changes the evaluator's claim protocol. That is too large for a bounded repair, and the security review lists the semaphore and the pool timeout as acceptable alternatives. TM-04 is unchanged: same key, same session lock, database-wide across api and worker.
+
+Trade-off: a fifth concurrent paste evaluation waits for a slot. Its row shows `checking` meanwhile, and the paste response is unaffected. With 60 s model calls, a burst of 12 pastes finishes in about 3 call rounds, not one. `SEC-602` (no paste rate limit) is still open as accepted risk.
+
+Regression test (new, backend-owned): `apps/api/test/evaluation-concurrency.int-spec.ts`. It uses the default api config: the 5 s statement timeout and the api pool.
+
+| Case | Before the fix | After the fix |
+|---|---|---|
+| 12 concurrent `PostingEvaluator.evaluate` (hidden postings, no model call) finish within 15 s; `/v1/health` then 200 | **fail**: "12 concurrent evaluations did not finish within 15000 ms"; the `afterAll` hook then timed out at 120 s (pool deadlocked) | pass |
+| TM-04 / CHK-11: a second evaluation of the same posting while the first holds its model call → `not_claimed`; 1 model request, 1 `ai` reservation | pass when run alone on the old code (control); failed in the full red run only because the earlier case had deadlocked the pool | pass |
+| 12 parallel `POST /v1/job-postings/links` (new Lever links) return 201 with `/v1/health` answering 200 meanwhile; all 12 evaluate to `ranked` with 12 model requests | **fail**: "GET /v1/health did not finish within 15000 ms" | pass |
+
+Red, with only the product fix stashed (`posting-evaluator.ts`, `create-database.ts`, `database.module.ts`): exit 1, 3 failed, and the hook timed out (`/tmp/sec601-red.log`, `/tmp/sec601-red2.log`). CHK-11 alone on the old code: exit 0 (`/tmp/chk11-old.log`). Green: exit 0, 3 passed, 5.5 s for the file (`/tmp/sec601-green.log`). `src/shared/semaphore.spec.ts` (unit): 3 passed.
+
+### Fast checks (HEAD before commit = `601acd6` plus this change; `apps/api`; 2026-10-24)
+
+| Check | Result |
+|---|---|
+| `pnpm typecheck` | exit 0 |
+| `pnpm lint` | exit 0 |
+| `pnpm test:unit` | exit 1: 1 failed, 3940 passed (100 files). The failure is `snapshot-guard.spec.ts` "every commit on this branch…" with a 5 s timeout on `git log`, under load. Alone: 8 passed. Same load effect as in Q-5. |
+| `pnpm test:int`, via `npx vitest run --project integration --maxWorkers=4` (20:11 to 20:15 UTC) | exit 0: 90 files, 2329 tests passed. This includes the two new specs, all `*.epic-0006.int-spec.ts`, `criteria-evaluation` (CR-04 verdict lock), `discovery-worker` (TM-01) and `role-relevance-board` (TM-05, CHK-38). |
+
+Logs: `/tmp/w2-tc.log`, `/tmp/w2-lint.log`, `/tmp/w2-unit.log`, `/tmp/w2-int.log` (local). Testcontainers only. The `eve-*` containers and the live DB were not touched.
+
+### Blockers
+
+None. Security should re-verify CHK-11 and SEC-601 on the new candidate.
+
+Cost: reporting_only. Estimate unavailable. Actual cost unavailable for this repair session.
