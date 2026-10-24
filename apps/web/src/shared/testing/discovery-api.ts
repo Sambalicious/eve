@@ -54,7 +54,7 @@ export interface DiscoveryState {
   /** v1.18.0: where Check again moves claimed rows ("checking" for the Operator). */
   checkAgainMovesTo: CheckAgainResponse["movedTo"]
   /** v1.18.0: the next Check again answers this way instead of claiming. */
-  nextCheckAgain: "ok" | "internal_error" | "csrf_invalid" | "malformed" | "network"
+  nextCheckAgain: "ok" | "nothing_left" | "internal_error" | "csrf_invalid" | "malformed" | "network"
 }
 
 const NOW = "2026-10-19T09:00:00.000Z"
@@ -318,6 +318,8 @@ export function createDiscoveryApi(initial: Partial<DiscoveryState> = {}) {
       if (outcome === "network") return HttpResponse.error()
       if (outcome === "internal_error" || outcome === "csrf_invalid") return apiErrorResponse(outcome)
       if (outcome === "malformed") return HttpResponse.json({ movedTo: state.checkAgainMovesTo })
+      // Another tab claimed every row first.
+      if (outcome === "nothing_left") return respond(checkAgainResponseSchema, { queued: 0, movedTo: state.checkAgainMovesTo })
       const claimed = visible().filter(isRecheckable)
       state.postings = state.postings.map((p) => (claimed.includes(p) ? { ...p, status: state.checkAgainMovesTo } : p))
       if (state.checkAgainMovesTo === "waiting_to_be_checked") state.waitingToBeCheckedCount += claimed.length
