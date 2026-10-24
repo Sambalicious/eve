@@ -35,7 +35,7 @@ const RAW_DATABASE_RULE = {
  * sample client writes into it inside the approval transaction, and db/ installs
  * its schema. Everything else sends through JobQueue.sendShared /
  * sendForCandidate, and only CandidateJobRunner registers a Candidate handler
- * (JobQueue.rawBoss is restricted below).
+ * (pg-boss is a #private field on JobQueue; see LOADER_SYNTAX and CLAIM_SYNTAX).
  */
 const PG_BOSS_ALLOWED = ["src/db/**", "src/worker/job-queue.ts", "src/worker/candidate-job-runner.ts", "src/submission/sample-submission-queue.ts"]
 const PG_BOSS_PATH = {
@@ -44,12 +44,9 @@ const PG_BOSS_PATH = {
 }
 const RAW_BOSS_ALLOWED = ["src/worker/job-queue.ts", "src/worker/candidate-job-runner.ts"]
 const RAW_BOSS_MESSAGE = "Only JobQueue and CandidateJobRunner use pg-boss directly; register Candidate handlers with CandidateJobRunner.work (EPIC-0002 A2)."
+/** Kept as a belt to the #private field (F-SEC-02): the old public name stays refused in every spelling lint can see. */
 const RAW_BOSS_SYNTAX = [
-  {
-    selector: "MemberExpression[property.name='rawBoss']",
-    message: RAW_BOSS_MESSAGE,
-  },
-  // F-SEC-02: destructuring and computed access reach the same field.
+  { selector: "MemberExpression[property.name='rawBoss']", message: RAW_BOSS_MESSAGE },
   { selector: "ObjectPattern > Property[key.name='rawBoss']", message: RAW_BOSS_MESSAGE },
   { selector: "ObjectPattern > Property[key.value='rawBoss']", message: RAW_BOSS_MESSAGE },
   { selector: "MemberExpression[computed=true][property.value='rawBoss']", message: RAW_BOSS_MESSAGE },
@@ -66,6 +63,33 @@ const DYNAMIC_IMPORT_SYNTAX = [
     selector: "ImportExpression",
     message: "Use a static import: a dynamic import() bypasses the raw database and shared queue rules (EPIC-0002 A2).",
   },
+]
+
+/**
+ * F-SEC-02 recheck: `createRequire`, `require` and `process.getBuiltinModule`
+ * load pg-boss or the raw database without an import statement, so the static
+ * import rules never see them. src/ needs no module loader outside src/db.
+ * `rawBoss` is gone: pg-boss is a #private field on JobQueue, which closes
+ * `Reflect.get` and variable-key access structurally.
+ */
+const LOADER_MESSAGE = "A module loader (node:module, require, process.getBuiltinModule) bypasses the raw database and shared queue rules. Use a static import (EPIC-0002 A2)."
+const MODULE_SOURCE = "/^(node:)?module(\\/.*)?$/"
+const LOADER_SYNTAX = [
+  { selector: `ImportDeclaration[source.value=${MODULE_SOURCE}]`, message: LOADER_MESSAGE },
+  { selector: `ExportNamedDeclaration[source.value=${MODULE_SOURCE}]`, message: LOADER_MESSAGE },
+  { selector: `ExportAllDeclaration[source.value=${MODULE_SOURCE}]`, message: LOADER_MESSAGE },
+  { selector: `TSImportType[argument.literal.value=${MODULE_SOURCE}]`, message: LOADER_MESSAGE },
+  { selector: "CallExpression[callee.name='require']", message: LOADER_MESSAGE },
+  { selector: "MemberExpression[property.name=/^(createRequire|getBuiltinModule)$/]", message: LOADER_MESSAGE },
+  { selector: "MemberExpression[computed=true][property.value=/^(createRequire|getBuiltinModule)$/]", message: LOADER_MESSAGE },
+]
+/** Only candidate-job-runner.ts claims the Candidate handler registration (job-queue.ts, claimCandidateWorker). */
+const CLAIM_MESSAGE = "Only CandidateJobRunner claims the Candidate worker registration; register Candidate handlers with CandidateJobRunner.work (EPIC-0002 A2)."
+const CLAIM_SYNTAX = [
+  { selector: "ImportSpecifier[imported.name='claimCandidateWorker']", message: CLAIM_MESSAGE },
+  { selector: "ExportSpecifier[local.name='claimCandidateWorker']", message: CLAIM_MESSAGE },
+  { selector: "MemberExpression[property.name='claimCandidateWorker']", message: CLAIM_MESSAGE },
+  { selector: "MemberExpression[computed=true][property.value='claimCandidateWorker']", message: CLAIM_MESSAGE },
 ]
 
 /**
@@ -142,18 +166,22 @@ export default defineConfig([
   {
     files: ["src/**/*.ts"],
     ignores: [...INSTALLATION_SCOPE_ALLOWED, ...RAW_BOSS_ALLOWED, "src/**/*.spec.ts"],
-    rules: { "no-restricted-syntax": ["error", ...INSTALLATION_SCOPE_SYNTAX, ...RAW_BOSS_SYNTAX, ...DYNAMIC_IMPORT_SYNTAX] },
+    rules: { "no-restricted-syntax": ["error", ...INSTALLATION_SCOPE_SYNTAX, ...RAW_BOSS_SYNTAX, ...DYNAMIC_IMPORT_SYNTAX, ...LOADER_SYNTAX, ...CLAIM_SYNTAX] },
   },
   {
-    // ESLint flat config replaces a rule per file: the installation-scope allow list keeps the rawBoss rule.
+    // ESLint flat config replaces a rule per file: the installation-scope allow list keeps the queue rules.
     files: INSTALLATION_SCOPE_ALLOWED.filter((file) => !file.startsWith("src/db/")),
     ignores: [...RAW_BOSS_ALLOWED, "src/**/*.spec.ts"],
-    rules: { "no-restricted-syntax": ["error", ...RAW_BOSS_SYNTAX, ...DYNAMIC_IMPORT_SYNTAX] },
+    rules: { "no-restricted-syntax": ["error", ...RAW_BOSS_SYNTAX, ...DYNAMIC_IMPORT_SYNTAX, ...LOADER_SYNTAX, ...CLAIM_SYNTAX] },
   },
   {
-    files: RAW_BOSS_ALLOWED,
-    ignores: [...INSTALLATION_SCOPE_ALLOWED],
-    rules: { "no-restricted-syntax": ["error", ...INSTALLATION_SCOPE_SYNTAX, ...DYNAMIC_IMPORT_SYNTAX] },
+    files: ["src/worker/job-queue.ts"],
+    rules: { "no-restricted-syntax": ["error", ...INSTALLATION_SCOPE_SYNTAX, ...DYNAMIC_IMPORT_SYNTAX, ...LOADER_SYNTAX, ...CLAIM_SYNTAX] },
+  },
+  {
+    // The one claimant of the Candidate worker registration.
+    files: ["src/worker/candidate-job-runner.ts"],
+    rules: { "no-restricted-syntax": ["error", ...INSTALLATION_SCOPE_SYNTAX, ...DYNAMIC_IMPORT_SYNTAX, ...LOADER_SYNTAX] },
   },
   {
     // ESLint flat config replaces a rule per file, so this block repeats the
@@ -175,7 +203,7 @@ export default defineConfig([
           ],
         },
       ],
-      "no-restricted-syntax": ["error", ...RESTRICTED_SYNTAX, ...INSTALLATION_SCOPE_SYNTAX, ...RAW_BOSS_SYNTAX, ...DYNAMIC_IMPORT_SYNTAX],
+      "no-restricted-syntax": ["error", ...RESTRICTED_SYNTAX, ...INSTALLATION_SCOPE_SYNTAX, ...RAW_BOSS_SYNTAX, ...DYNAMIC_IMPORT_SYNTAX, ...LOADER_SYNTAX, ...CLAIM_SYNTAX],
       "no-eval": "error",
       "no-implied-eval": "error",
       "no-new-func": "error",

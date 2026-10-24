@@ -4,7 +4,10 @@ import type { Job, WorkOptions } from "pg-boss"
 import { CandidateScope, assertCandidateId } from "../db/candidate-scope.js"
 import { TenantDatabase } from "../db/tenant-database.js"
 import { capabilityFor } from "../shared/converted-features.js"
-import { type CandidateQueue, JobQueue } from "./job-queue.js"
+import { type CandidateQueue, JobQueue, claimCandidateWorker } from "./job-queue.js"
+
+/** F-SEC-02: claimed at module load, so no other module can register a Candidate handler. */
+const registerCandidateWorker = claimCandidateWorker()
 
 export type CandidateJobRefusal = "missing_candidate_id" | "candidate_not_active" | "feature_not_yet_available"
 export type CandidateJobResult = { result: "ran"; candidateId: string } | { result: "refused"; reason: CandidateJobRefusal }
@@ -32,9 +35,9 @@ export class CandidateJobRunner {
   ) {}
 
   async work<T extends object, O extends WorkOptions>(queue: CandidateQueue<T>, options: O, handler: CandidateHandler<T>): Promise<string> {
-    return this.queue.rawBoss.work<object>(queue.name, options, (async (jobs: Job<object>[]) => {
+    return registerCandidateWorker(this.queue, queue.name, options, async (jobs: Job<object>[]) => {
       for (const job of jobs) await this.run(queue, job.data, handler)
-    }) as never)
+    })
   }
 
   async run<T extends object>(queue: CandidateQueue<T>, data: unknown, handler: CandidateHandler<T>): Promise<CandidateJobResult> {
