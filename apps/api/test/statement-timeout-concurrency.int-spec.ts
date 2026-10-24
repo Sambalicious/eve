@@ -19,7 +19,7 @@ import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/tes
 import { TestClock } from "./support/test-clock.js"
 
 /**
- * job-postings-per-candidate.feature:271 (@concurrent, AC 5.16, SEC-803; owner
+ * job-postings-per-candidate.feature:273 (@concurrent, AC 5.16, SEC-803; owner
  * decision D33 automated it): Kofi's ranked query takes 6 s, and Wanjiru pages
  * her Ranked tab at the same moment. Real api app, real runtime pool with the
  * 5 s statement timeout, real Postgres.
@@ -85,7 +85,7 @@ afterAll(async () => {
   await database?.stop()
 })
 
-describe("one Candidate's slow page does not hold another's (job-postings-per-candidate.feature:271)", () => {
+describe("one Candidate's slow page does not hold another's (job-postings-per-candidate.feature:273)", () => {
   it("Kofi's 6 s query ends with the generic error after about 5 s while Wanjiru's pages return within her normal response time", async () => {
     const page = () => wanjiru.get("/v1/job-postings?tab=ranked")
     for (let index = 0; index < 3; index++) await page().expect(200)
