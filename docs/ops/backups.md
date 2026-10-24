@@ -103,7 +103,9 @@ Notes:
 scripts/backup/backup.sh --on-demand
 ```
 
-It uses the same encryption, names, modes, log and retention as the nightly run, and logs `mode=on-demand`. If the nightly run is busy, the command exits 3. Wait and run it again.
+It uses the same encryption, names, modes, log and retention as the nightly run, and logs `mode=on-demand`. The EPIC-0002 deploy steps that need this backup first are in [deploy.md](deploy.md).
+
+After the EPIC-0002 A2 deploy, stored files live in `job-assistant_candidate-data`, which this script does not archive yet. See deploy.md, "After A2: backups miss the new root". If the nightly run is busy, the command exits 3. Wait and run it again.
 
 Exit codes: `0` ok, `1` a step failed, `2` configuration refused, `3` another run holds the lock.
 
