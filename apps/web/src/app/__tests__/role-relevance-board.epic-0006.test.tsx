@@ -200,7 +200,8 @@ describe("AC-7.3 @AC-7.3 @AC-7.5 Check again on the board (check-again-and-worke
     expect(screen.getByText("3 postings on your board haven't been checked.")).toBeVisible()
     const tablist = screen.getByRole("tablist")
     expect(button.compareDocumentPosition(tablist) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(screen.getByRole("tabpanel").contains(button)).toBe(false)
+    // Q-4: the page renders tab content in a <section> labelled with the tab name (no tabpanel role).
+    expect(screen.getByRole("region", { name: tab }).contains(button)).toBe(false)
   })
 
   it("check-again:159 a filter does not change the count", async () => {
@@ -213,7 +214,7 @@ describe("AC-7.3 @AC-7.3 @AC-7.5 Check again on the board (check-again-and-worke
     await user.click(await screen.findByRole("button", { name: "Check again" }))
     const dialog = await screen.findByRole("alertdialog", { name: "Check 929 postings again?" })
     expect(within(dialog).getByText("Each check uses AI spend and counts toward this month's cost ceiling. If the ceiling is reached, the rest wait until the cost pause ends.")).toBeVisible()
-    expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus()
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus())
     expect(within(dialog).getByRole("button", { name: "Check 929 postings" })).toBeVisible()
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }))
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
@@ -337,7 +338,8 @@ describe("AC-3.8 @AC-3.8 the hidden notice on the detail page (applications-and-
   ] as const)("reason %s: notice title, body, and a Job criteria link only for setting reasons", async (reason, title, link) => {
     const p = posting({ hiddenReason: reason, rank: null, postedAt: reason === "undated" ? null : "2026-08-01T10:00:00.000Z", postedOn: reason === "undated" ? null : "2026-08-01", postedDateKind: reason === "undated" ? null : "published", ageDays: reason === "undated" ? null : 84 })
     openBoard(`/postings/${p.id}`, { hidden: [p] })
-    const notice = (await screen.findByText(title)).closest("[role=alert], [role=status], div")!
+    // Q-4: the title is its own element; the notice is its container (title and body are siblings).
+    const notice = (await screen.findByText(title)).parentElement!
     expect(within(notice as HTMLElement).getByText("Eve keeps this posting, and any Application for it still links here. No new Application can start from it.")).toBeVisible()
     const links = within(notice as HTMLElement).queryAllByRole("link", { name: CHANGE })
     expect(links).toHaveLength(link ? 1 : 0)

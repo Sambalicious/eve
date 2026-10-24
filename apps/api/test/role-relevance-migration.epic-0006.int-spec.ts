@@ -350,7 +350,7 @@ describe("AC-8.2 @AC-8.2 reclassification and seniority marker (migration:91-180
     expect(before.other).toBe(3)
     expect(after.solutions_customer).toBe(2)
     expect(after.software_engineering).toBe(1)
-    const candidates = log!.candidates as { candidateId: string; hidden: Record<string, number> }[]
+    const candidates = log!.hidden as { candidateId: string; hidden: Record<string, number> }[]
     const kofiLog = candidates.find((c) => c.candidateId === kofi)!
     expect(kofiLog.hidden).toEqual({ offTarget: 0, belowSeniorityFloor: 0, undated: 10, olderThan60Days: 0 })
     const opLog = candidates.find((c) => c.candidateId === op)!
@@ -400,7 +400,7 @@ describe("AC-8.4 @AC-8.4 @AC-8.5 @AC-3.4 live distribution after the migration (
     const { rows } = await sql<{ reason: string; n: string }>`
       with c as (select target_role_families t, seniority_floor f from job_criteria where candidate_id = ${candidateId})
       select case
-        when p.prefilter_skip is not null or (p.title is not null and btrim(p.title) <> '' and not (p.role_family = any((select t from c)))) then 'offTarget'
+        when p.prefilter_skip is not null or (p.title is not null and btrim(p.title) <> '' and not (coalesce(p.role_family = any((select t from c)::text[]), false))) then 'offTarget'
         when (select f from c) = 'hide_entry_level' and p.seniority_marker = 'entry' then 'belowSeniorityFloor'
         when p.posted_at is null then 'undated'
         when (${today}::date - (p.posted_at at time zone 'Africa/Lagos')::date) > 60 then 'olderThan60Days'
@@ -415,7 +415,7 @@ describe("AC-8.4 @AC-8.4 @AC-8.5 @AC-3.4 live distribution after the migration (
     await sql`insert into job_posting (id, application_url, requisition_id, apply_url, application_system, apply_mode, origin, title, title_folded, company, structured, role_family, discovered_at, prefilter_skip)
       select gen_random_uuid(), 'https://x.test/' || g, g::text, 'https://x.test/' || g, 'greenhouse', 'automatic', 'employer_board',
         case when g <= 1135 then 'Hotline Paralegal ' || g when g <= 1293 then 'Senior Frontend Engineer ' || g when g % 2 = 0 then 'Solutions Architect ' || g else 'Senior Software Engineer ' || g end,
-        null, 'Co', '{}', case when g <= 1135 then null when g <= 1293 then 'senior_frontend' else 'other' end, ${T0},
+        lower(case when g <= 1135 then 'Hotline Paralegal ' || g when g <= 1293 then 'Senior Frontend Engineer ' || g when g % 2 = 0 then 'Solutions Architect ' || g else 'Senior Software Engineer ' || g end), 'Co', '{}', case when g <= 1135 then null when g <= 1293 then 'senior_frontend' else 'other' end, ${T0},
         case when g <= 1135 then 'not_software_role' else null end
       from generate_series(1, 2222) g`.execute(db)
     await sql`insert into candidate_posting (candidate_id, job_posting_id, origin, status, skip_reason, evaluation_failure, discovered_at)
@@ -430,7 +430,7 @@ describe("AC-8.4 @AC-8.4 @AC-8.5 @AC-3.4 live distribution after the migration (
     expect(counts.visible ?? 0).toBe(0)
     expect(counts.offTarget).toBeGreaterThanOrEqual(1135)
     expect((counts.offTarget ?? 0) + (counts.undated ?? 0)).toBe(2222)
-    const opLog = (log!.candidates as { candidateId: string; hidden: Record<string, number> }[]).find((c) => c.candidateId === op)!
+    const opLog = (log!.hidden as { candidateId: string; hidden: Record<string, number> }[]).find((c) => c.candidateId === op)!
     expect(Object.values(opLog.hidden).reduce((a, b) => a + b, 0)).toBe(2222)
     expect(opLog.hidden).toMatchObject({ offTarget: counts.offTarget, undated: counts.undated, belowSeniorityFloor: 0, olderThan60Days: 0 })
   })

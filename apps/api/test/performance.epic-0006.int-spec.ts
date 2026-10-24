@@ -53,7 +53,7 @@ beforeAll(async () => {
     select ${database.operatorId}::uuid, id, origin, case when random() < 0.6 then 'ranked' else 'skipped' end, null, discovered_at, now() from job_posting`.execute(database.db)
   await sql`update candidate_posting set skip_reason = 'weak_core_match' where status = 'skipped'`.execute(database.db)
   await sql`insert into match_evidence (candidate_id, job_posting_id, career_profile_version, verdict, weak_reason, covered_count, total_count, threshold, items, evaluated_at, criteria_version)
-    select candidate_id, job_posting_id, 1, case when status = 'ranked' then 'strong' else 'weak' end, null, case when status = 'ranked' then 8 else 5 end, 10, '0.700', '[]', now(), 1 from candidate_posting`.execute(database.db)
+    select candidate_id, job_posting_id, 1, case when status = 'ranked' then 'strong' else 'weak' end, case when status = 'ranked' then null else 'coverage_below_threshold' end, case when status = 'ranked' then 8 else 5 end, 10, '0.700', '[]', now(), 1 from candidate_posting`.execute(database.db)
   await sql`insert into job_posting (id, application_url, requisition_id, apply_url, application_system, apply_mode, origin, title, title_folded, company, structured, role_family, discovered_at, posted_at, posted_date_kind, seniority_marker)
     select gen_random_uuid(), 'https://x.test/k/' || g, g::text, 'https://x.test/k/' || g, 'greenhouse', 'automatic', 'employer_board',
       'Backend Engineer ' || g, 'backend engineer ' || g, 'Co', '{}', 'backend', now(), timestamptz '2026-10-20T00:00:00Z', 'published', 'mid_plus'

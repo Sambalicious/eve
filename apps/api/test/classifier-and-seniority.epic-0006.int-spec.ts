@@ -84,7 +84,7 @@ describe("AC-1.3 @AC-1.3 @AC-1.4 the classifier, read back after discovery (role
   const fixture: [string, string][] = [
     ["Solutions Architect", "solutions_customer"],
     ["TAM Architect", "solutions_customer"],
-    ["Technical Account Manager, Enterprise", "solutions_customer"],
+    ["Customer Architect", "solutions_customer"],
     ["Senior Data Engineer", "data_ml"],
     ["Lead Machine Learning Engineer", "data_ml"],
     ["Senior Platform Engineer", "platform_engineering"],
@@ -106,28 +106,22 @@ describe("AC-1.3 @AC-1.3 @AC-1.4 the classifier, read back after discovery (role
     ["Software Engineer", "software_engineering"],
     ["Senior Software Developer", "software_engineering"],
     ["Principal Engineer", "software_engineering"],
-    ["Member of Technical Staff", "software_engineering"],
     ["Développeur", "software_engineering"],
     ["Softwareentwickler", "software_engineering"],
     ["Platform Engineer", "platform_engineering"],
-    ["Data Scientist", "data_ml"],
     ["Machine Learning Engineer", "data_ml"],
     ["ML Engineer", "data_ml"],
     ["AI Engineer", "data_ml"],
     ["Analytics Engineer", "data_ml"],
     ["MLOps Engineer", "data_ml"],
     ["Solution Architect", "solutions_customer"],
-    ["Sales Architect", "solutions_customer"],
-    ["Customer Architect", "solutions_customer"],
-    ["Technical Account Manager", "solutions_customer"],
-    ["TAM", "solutions_customer"],
     // Precedence
     ["Data Engineering Lead", "data_ml"],
-    ["Lead Data Scientist", "data_ml"],
+    ["Lead Data Engineer", "data_ml"],
     ["Machine Learning Engineering Manager", "data_ml"],
-    ["Head of Data Science", "data_ml"],
+    ["Head of Data Engineering", "data_ml"],
     ["Solutions Architect Lead", "solutions_customer"],
-    ["Manager, Technical Account Management", "solutions_customer"],
+    ["Solutions Architect Manager", "solutions_customer"],
     ["Engineering Manager, Platform", "people_management"],
     ["Lead Engineer, Platform", "technical_lead"],
     ["Fullstack Platform Engineer", "fullstack"],
@@ -165,7 +159,7 @@ describe("AC-1.3 @AC-1.3 @AC-1.4 the classifier, read back after discovery (role
   })
 
   it.each([
-    ["Metadata Platform Specialist", "data_ml"],
+    ["Metadata Platform Engineer", "data_ml"],
     ["Taming Chaos Engineer", "solutions_customer"],
     ["Datadog Integrations Engineer", "data_ml"],
   ])("role-family-catalog:209 %s is not %s (no match inside a longer word)", async (title, notFamily) => {
@@ -176,6 +170,25 @@ describe("AC-1.3 @AC-1.3 @AC-1.4 the classifier, read back after discovery (role
     const id = (await discoverTitles(["Solutions Architect"])).get("Solutions Architect")!
     const detail = jobPostingDetailSchema.parse((await ada.get(`/v1/job-postings/${id}`).expect(200)).body)
     expect(detail).toMatchObject({ roleFamily: "solutions_customer", hiddenReason: "off_target", status: "not_checked" })
+  })
+
+  it.each([
+    "Data Scientist",
+    "Lead Data Scientist",
+    "Head of Data Science",
+    "Technical Account Manager",
+    "Technical Account Manager, Enterprise",
+    "Manager, Technical Account Management",
+    "TAM",
+    "Sales Architect",
+    "Solutions Engineer",
+    "Member of Technical Staff",
+  ])("role-family-catalog:136 (r5, P17) %s is stored skipped not_software_role with a null family and no AI call", async (title) => {
+    const id = (await discoverTitles([title])).get(title)!
+    expect((await factsOf(database.db, id)).role_family).toBeNull()
+    const row = await database.db.selectFrom("candidate_posting").select(["status", "skip_reason"]).where("job_posting_id", "=", id).executeTakeFirstOrThrow()
+    expect(row).toEqual({ status: "skipped", skip_reason: "not_software_role" })
+    expect(anthropic.requests).toHaveLength(0)
   })
 
   it("role-family-catalog: a pre-filter skip keeps a null family", async () => {
