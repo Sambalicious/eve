@@ -114,6 +114,11 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:?set in .env}
       DOCUMENT_STORAGE_DIR: /data/documents
+      # EPIC-0006 AC-7.2: the worker evaluates Job Postings, so it needs the same key and model as the api,
+      # from the same sources and defaults. Env only (ADR 0006): never stored, logged or returned.
+      # Empty key: evaluations fail as not_configured with no spend.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-haiku-5-5}
       # ADR 0008: off unless exactly "1".
       SUBMISSION_BROWSER_ENABLED: ${SUBMISSION_BROWSER_ENABLED:-0}
       # SEC-515 repair wave 3: off unless exactly "1"; leftover required fields then block as Missing Approved Answer.
