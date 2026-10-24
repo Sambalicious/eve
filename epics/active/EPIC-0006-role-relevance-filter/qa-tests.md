@@ -107,3 +107,47 @@ Typecheck: `apps/api` reports no errors in `epic-0006` files. `apps/web` reports
 ## Cost
 
 Reporting only. Actual cost: unavailable, because this session has no token or price telemetry. Estimate: see the run's shared feature estimate.
+
+## Repair wave 1 (findings Q-1 to Q-4, gherkin r5)
+
+Base: `586af4e` (implementation, PRD r3, gherkin r5). I edited only the step [5e] test files and wrote no product code. No assertion on approved behaviour was weakened, skipped or removed.
+
+### Fixes
+
+| Finding | File | Change |
+|---|---|---|
+| Q-1 | visibility | `posting-age:65` rewinds the clock to 2026-09-23. It now signs in its own session of the same Operator at the rewound time and restores `TODAY` in `finally`, so the shared session is never touched in the past. The age assertions are unchanged. |
+| Q-2 | `support/epic-0006.ts`, performance | Weak `match_evidence` rows now carry `weak_reason = 'coverage_below_threshold'`, as the `match_evidence_verdict_reason` constraint requires. |
+| Q-3 spend | ingestion | `spendRows()` counts only non-discovery spend. The run settles its own `discovery`/`discovery_run` row, which is not evaluation spend. Every "no spend" and "spend > 0" assertion stays. |
+| Q-3 quote | `support/epic-0006.ts` | The default posting text includes "Build React features", so the fake model's core-responsibility quote is verifiable. |
+| Q-3 shadowing | ingestion | The empty employer-board answers are registered once in `beforeEach`, before any test handler. `serve()` adds only the source under test, so a test's own ATS lookup (Ashby `globex`) wins. |
+| Q-3 `http.all` | ingestion | `posted-date:450` fails only outbound requests (a regex that excludes loopback), so supertest reaches the app. "No fetch" is still asserted. |
+| Q-3 cost pause | ingestion | The cost pause is set with `cost_paused_month`, and `beforeEach` clears it. In `posted-date:504` the pause starts after the backfilling run, because a discovery run is itself a paid action and does not start during the cost pause (slice 7, SEC-306). All four assertions are kept: queued by the run, no model call, no spend, `waiting_to_be_checked`. |
+| Q-3 log key | migration | The test reads `log.hidden`, which is what the product writes (`0020-role-relevance.ts:82`, same shape). |
+| Q-3 SQL | migration | `any((select t from c)::text[])` fixes `text = text[]`. The 2,222-row seed now writes a folded title, as live rows have; the product reads `title_folded` as "titled". |
+| Q-4 | web board | The hidden notice is the title's container (`parentElement`), not the title itself. Tab content is checked against the `<section>` region named after the tab (no `tabpanel` role exists). Cancel focus is asserted with `waitFor`. |
+| Q-4 | web settings | `toHaveValue("80")` and `toHaveValue("85")`: the Match field is a text input. |
+| r5 P16 | ingestion, visibility | Undated remote-board postings that are not ATS-resolved (Himalayas, Remote OK, Remotive, WWR) now expect `skipped`/`unsupported_application_system`, hidden as undated, `recheckableCount` 0, no model call. ATS sources (Lever, Ashby) still expect `not_checked`. Added: store-time skips count in neither count, and a pre-filter skip with every family targeted lists nothing. |
+| r5 P17 | classifier, visibility | The fixture table now matches r5. Customer Architect is `solutions_customer`. Lead Data Engineer, Head of Data Engineering, Solutions Architect Manager and Metadata Platform Engineer are added. Added: 10 pre-filter-skipped titles are stored `skipped`/`not_software_role` with a null family and no AI call; 6 such titles stay off-target when `data_ml` and `solutions_customer` are targeted; 5 titles that pass the pre-filter are listed when targeted. "Junior Data Scientist" is replaced by "Junior Data Engineer", as in r5. |
+
+### Results on `epic-0006/qa`, final tree
+
+Commands: `apps/api: vitest run --project integration --maxWorkers=4 test/<file>`, one file at a time, each well under the 20-minute cap; `apps/web: vitest run <both epic files>`.
+
+| File | Pass / total |
+|---|---|
+| `role-relevance-migration.epic-0006.int-spec.ts` | 23 / 23 |
+| `classifier-and-seniority.epic-0006.int-spec.ts` | 21 / 21 |
+| `job-postings-visibility.epic-0006.int-spec.ts` | 157 / 157 |
+| `check-again-and-criteria.epic-0006.int-spec.ts` | 83 / 83 |
+| `ingestion-and-evaluation.epic-0006.int-spec.ts` | 128 / 128 |
+| `performance.epic-0006.int-spec.ts` | 6 / 6 |
+| `role-relevance-board.epic-0006.test.tsx` | 78 / 78 |
+| `role-relevance-settings.epic-0006.test.tsx` | 18 / 18 |
+
+No failures remain. Typecheck and lint report no errors in the epic files.
+
+### Notes for the gate
+
+- **Gherkin `posted-date:522` cannot happen in the order written.** Its Given clause, "paid automation is paused for the cost ceiling" before the run, cannot occur, because the run refuses to start (`notStarted("cost_paused")`). The test covers the reachable order: the run, then the pause, then evaluation. Suggest a `BLOCKER[gherkin]` wording fix: "the cost pause starts after the run queues it". This is not a product defect.
+- The pre-filter list (P17) and the remote-board starting state (P16) are now the approved r5 behaviour. No candidate product defect was found in this wave.
