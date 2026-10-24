@@ -3,7 +3,12 @@ import globals from "globals"
 import tseslint from "typescript-eslint"
 import { defineConfig, globalIgnores } from "eslint/config"
 
+import { globSync } from "node:fs"
+
 import { tenantRules } from "./eslint.tenant-rules.js"
+
+/** Every src file outside src/db and the specs, read when the config loads. */
+const TYPED_SRC_FILES = globSync("src/**/*.ts", { cwd: import.meta.dirname }).filter((file) => !file.startsWith("src/db/") && !file.endsWith(".spec.ts"))
 
 /**
  * Architecture r2, Tenancy mechanism 3: Candidate code reaches Postgres only
@@ -323,8 +328,16 @@ export default defineConfig([
     files: ["src/**/*.ts"],
     ignores: ["src/db/**", "src/**/*.spec.ts"],
     plugins: { tenant: tenantRules },
+    rules: { "tenant/no-raw-sql": "error" },
+  },
+  {
+    // Repair wave 2: the type-aware module boundary rule, on every src file on disk outside src/db.
+    // Lint probes (*-lint.spec.ts) lint text as src paths that may not exist; the project service
+    // cannot type those, so they get the rules above only.
+    files: TYPED_SRC_FILES,
+    plugins: { tenant: tenantRules },
     languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
-    rules: { "tenant/no-raw-sql": "error", "tenant/no-computed-function-member": "error" },
+    rules: { "tenant/no-computed-function-member": "error" },
   },
   {
     // ESLint flat config replaces a rule per file, so this block repeats the
