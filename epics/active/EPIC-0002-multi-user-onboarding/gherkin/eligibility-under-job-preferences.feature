@@ -1,3 +1,6 @@
+# Revision r6 (2026-10-23): prd.r6.md R6-AC1, R6-AC8 supersede prd.r4 AC 5.20's shared 70% threshold. The
+#   minimum core Match is a per-Candidate Job Preferences field (slice B2); until B2 it is the per-Candidate
+#   Job criteria record (r5). The two "shared setting" scenarios are replaced; changed scenarios are tagged @r6.
 # Revision r4 (2026-10-21)
 # Revision r3 (2026-10-21)
 # Revision r2 (2026-10-21)
@@ -35,7 +38,7 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
     Given the multi-Candidate migration has run and Ada is the Operator with her migrated Job Preferences
     And Kofi is an active Candidate who has completed onboarding with an approved Career Profile
     And Wanjiru is an active Candidate who has completed onboarding with an approved Career Profile
-    And the Match threshold backend setting is 70%
+    And Kofi's and Wanjiru's minimum core Match is 70 with empty Frameworks and Technologies
 
   # ── Shared posting facts ────────────────────────────────────
 
@@ -677,24 +680,28 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
     When Match is evaluated for Kofi
     Then no Match evidence cites "Built Kafka event pipelines"
 
-  @boundary @ac-5.20
-  Scenario Outline: The 70% threshold is one shared backend setting
-    Given the Match threshold backend setting is 70%
-    And Kofi's approved Career Profile backs <backed> of 10 core responsibilities with no unmet mandatory requirement
-    When Match is evaluated for Kofi
-    Then the strong core Match result is "<strong>"
+  @boundary @ac-5.20 @r6 @ac-R6-1 @ac-R6-8 @slice-B2
+  Scenario Outline: The Match line is each Candidate's own minimum core Match
+    Given Kofi's minimum core Match is <kofi> and Wanjiru's is <wanjiru>
+    And both approved Career Profiles back <backed> of 10 core responsibilities with no unmet mandatory requirement
+    When Match is evaluated for Kofi and for Wanjiru
+    Then Kofi's posting is "<kofi result>"
+    And Wanjiru's posting is "<wanjiru result>"
 
     Examples:
-      | backed | strong |
-      | 7      | yes    |
-      | 6      | no     |
+      | kofi | wanjiru | backed | kofi result     | wanjiru result  |
+      | 70   | 70      | 7      | ranked          | ranked          |
+      | 70   | 70      | 6      | weak_core_match | weak_core_match |
+      | 70   | 80      | 7      | ranked          | weak_core_match |
+      | 100  | 1       | 9      | weak_core_match | ranked          |
 
-  @permission @ac-5.20
-  Scenario: A Candidate has no setting to change the Match threshold
-    Given Kofi is signed in
-    When Kofi opens Settings and Job Preferences
-    Then no Match threshold field is offered
-    And a request from Kofi to set the Match threshold to 50% returns "404"
+  @happy @ac-5.20 @r6 @ac-R6-1 @ac-R6-5 @slice-B2
+  Scenario: A Candidate changes their Match line in Job Preferences and no shared setting exists
+    Given Kofi is signed in and his Job Preferences are at version 4
+    When Kofi saves minimum core Match 50 in Job Preferences with baseVersion 4
+    Then Kofi's Job Preferences are at version 5 with minimum core Match 50
+    And Wanjiru's minimum core Match is still 70
+    And no shared Match threshold setting exists to read or change
 
   # ── Preference change re-evaluation ─────────────────────────
 

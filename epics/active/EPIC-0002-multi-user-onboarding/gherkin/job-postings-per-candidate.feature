@@ -1,3 +1,6 @@
+# Revision r6 (2026-10-23): prd.r6.md R6-2, R6-3. A save now skips newly excluded-family and newly
+#   keyword-mismatched postings at once (no AI call); returning postings still wait. Changed scenarios are tagged
+#   @r6 and @slice-B1. The full R6 set is in job-criteria-in-preferences.feature.
 # Revision r4 (2026-10-21)
 # Source: EPIC-0002 prd.r4.md — User stories 7, 8, 9; Acceptance criteria 4.12 to 4.16, 5.14 to 5.17
 #   (with 1.13, 4.11, 4.23, 6.2), decisions D15, R4-1, R4-3, R4-6 and conflicts C28 to C32, C39 to C42.
@@ -421,14 +424,22 @@ Feature: Job Postings per Candidate
     And Wanjiru's status is "ranked"
     And the posting's role family is "mobile" for both
 
-  @happy @ac-5.14 @slice-B @r4
+  @happy @ac-5.14 @slice-B @r4 @r6 @ac-R6-10 @slice-B1
   Scenario: Un-excluding a family returns its skipped postings to evaluation at the next release
     Given Kofi has 3 postings skipped with the reason "excluded_role_family" for family "mobile"
     When Kofi saves preferences moving "mobile" from "excluded" to tier 2
-    Then those 3 postings have status "waiting_to_be_checked" for Kofi
+    Then those 3 postings have status "waiting_to_be_checked" for Kofi in the same save
     And the next release evaluates them under the new preferences version
 
-  @sad @ac-4.23 @ac-5.14 @slice-B @slice-E @r4
+  @happy @ac-5.14 @slice-B @r6 @ac-R6-10 @slice-B1
+  Scenario: Excluding a family skips its ranked postings in the same save
+    Given "Senior Flutter Engineer" classified "mobile" is ranked for Kofi with rank 2
+    When Kofi saves preferences setting "mobile" to "excluded"
+    Then "Senior Flutter Engineer" is skipped for Kofi with the reason "excluded_role_family" in the same save
+    And it is listed on Kofi's Excluded families tab and not on his Ranked or All tabs
+    And the save makes no Match call and reserves no spend
+
+  @sad @ac-4.23 @ac-5.14 @slice-B @slice-E @r4 @r6 @ac-R6-13 @slice-B1
   Scenario: Excluding a family drops its queued Applications before their next attempt
     Given Kofi has a queued Application for "Senior Android Engineer" classified "mobile"
     When Kofi saves preferences setting "mobile" to "excluded"
@@ -910,12 +921,12 @@ Feature: Job Postings per Candidate
     When Kofi requests the Job Postings list with that cursor, tab "all" and keyword "\u200B"
     Then the response contains Kofi's next page
 
-  @happy @ac-4.12 @ac-4.15 @slice-B @r4
+  @happy @ac-4.12 @ac-4.15 @slice-B @r4 @r6 @ac-R6-10 @slice-B1
   Scenario: A blank saved keyword means no keyword
-    Given Kofi's saved title keyword is "react"
+    Given Kofi's saved title keyword is "react" and 2 postings are skipped for him as "keyword_mismatch"
     When Kofi clears the title keyword in Job Preferences and saves
     Then Kofi's stored title keyword is null
-    And no posting is skipped for Kofi with the reason "keyword_mismatch" at the next release
+    And those 2 postings are "waiting_to_be_checked" for Kofi in the same save
 
   @validation @ac-4.12 @slice-B @r4
   Scenario Outline: The saved keyword is trimmed and must be 1 to 100 characters after trimming
@@ -951,14 +962,23 @@ Feature: Job Postings per Candidate
     Then the skip reason is "excluded_role_family"
     And the posting is not listed on Kofi's All tab
 
-  @happy @ac-4.15 @slice-B @r4
-  Scenario: Changing the saved keyword returns keyword-mismatch postings to evaluation at the next release
-    Given Kofi's saved title keyword is "react" and 4 postings are skipped for him as "keyword_mismatch"
+  @happy @ac-4.15 @slice-B @r4 @r6 @ac-R6-10 @slice-B1
+  Scenario: Changing the saved keyword returns keyword-mismatch postings that now match to evaluation at the next release
+    Given Kofi's saved title keyword is "react" and 4 postings titled "... Engineer" are skipped for him as "keyword_mismatch"
     When Kofi saves the title keyword "engineer"
     Then those 4 postings have status "waiting_to_be_checked" for Kofi in the same save
-    And the next release applies the keyword "engineer" to them
+    And the next release evaluates them under the new preferences version
 
-  @sad @ac-4.15 @ac-4.23 @slice-B @slice-E @r4
+  @happy @ac-4.15 @slice-B @r6 @ac-R6-10 @slice-B1
+  Scenario: Setting or changing the saved keyword skips ranked postings that miss it in the same save
+    Given Kofi's saved title keyword is "engineer"
+    And "Senior React Engineer" and "React Developer" are ranked for Kofi
+    When Kofi saves the title keyword "react engineer"
+    Then "React Developer" is skipped for Kofi as "keyword_mismatch" in the same save
+    And "Senior React Engineer" is still ranked
+    And the save makes no Match call and reserves no spend
+
+  @sad @ac-4.15 @ac-4.23 @slice-B @slice-E @r4 @r6 @ac-R6-13 @slice-B1
   Scenario: A queued Application whose title no longer matches the new keyword is dropped before its next attempt
     Given Kofi has a queued Application for "Senior Vue Engineer" and no saved keyword
     When Kofi saves the title keyword "react"
@@ -987,10 +1007,10 @@ Feature: Job Postings per Candidate
     Then the response has the slice 8 fields only
     And the list applies no on-screen keyword
 
-  @happy @ac-4.13 @slice-B @r4
+  @happy @ac-4.13 @slice-B @r4 @r6 @slice-B1
   Scenario: The saved keyword changes no rank among matching postings
     Given Kofi has ranked postings "React Engineer A" and "React Engineer B" with ranks 1 and 2 and no saved keyword
-    When Kofi saves the title keyword "react" and the next release runs
+    When Kofi saves the title keyword "react"
     Then "React Engineer A" and "React Engineer B" keep ranks 1 and 2
 
   @happy @ac-1.7 @ac-4.12 @slice-B @r4
@@ -1009,12 +1029,13 @@ Feature: Job Postings per Candidate
 
   # ── Concurrent / race ───────────────────────────────────────
 
-  @concurrent @ac-4.15 @ac-4.23 @slice-B @r4
-  Scenario: A keyword saved during an evaluation run applies from the next run
+  @concurrent @ac-4.15 @ac-4.23 @slice-B @r4 @r6 @ac-R6-4 @slice-B1
+  Scenario: A keyword saved during an evaluation run applies before the run records its verdicts
     Given Kofi's evaluation run started under preferences version 6 with no saved keyword
     When Kofi saves preferences version 7 with the title keyword "react" while the run is evaluating
-    Then every posting in that run is evaluated under version 6
-    And the next run applies the keyword "react"
+    Then every Eligibility result in that run records the values read at its start
+    And no posting the run records for Kofi is ranked with a title that lacks "react"
+    And each recorded verdict is stamped with preferences version 7
 
   @concurrent @ac-5.16 @slice-A1 @r4
   Scenario: Two Candidates paging at the same time each reach only their own postings
