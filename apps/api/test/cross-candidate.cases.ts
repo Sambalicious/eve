@@ -24,5 +24,6 @@ export const CROSS_CANDIDATE_CASES: readonly RegistryCase[] = [
   { method: "GET", path: "/v1/job-postings", kind: "own list + cursor", proof: "B's list holds B's postings only; A's nextCursor presented by B is 400" },
   { method: "GET", path: "/v1/job-postings/:id", kind: "own record by ID", proof: "A's posting ID that B does not hold is 404 for B" },
   { method: "POST", path: "/v1/job-postings/links", kind: "create for session Candidate", proof: "a link A holds, pasted by B, gives B their own row; A's row is unchanged" },
+  { method: "POST", path: "/v1/job-postings/check-again", kind: "create for session Candidate", proof: "B's press claims B's rows only (to waiting, no job); A's rows and A's jobs are unchanged" },
   
 ]

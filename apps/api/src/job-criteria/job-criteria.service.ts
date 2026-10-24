@@ -40,6 +40,9 @@ export class JobCriteriaService {
       minCoreMatchPercent: criteria.minCoreMatchPercent,
       frameworks: criteria.frameworks.length,
       technologies: criteria.technologies.length,
+      targetRoleFamilies: criteria.targetRoleFamilies.length,
+      seniorityFloor: criteria.seniorityFloor,
+      redecided: result.redecided,
       considered,
       changed: changed.length,
       changedToRanked: changed.filter((row) => row.status === "ranked").length,
@@ -57,6 +60,8 @@ function toResponse(criteria: StoredJobCriteria): JobCriteriaResponse {
     minCoreMatchPercent: criteria.minCoreMatchPercent,
     frameworks: [...criteria.frameworks],
     technologies: [...criteria.technologies],
+    targetRoleFamilies: [...criteria.targetRoleFamilies],
+    seniorityFloor: criteria.seniorityFloor,
     version: criteria.version,
   }
 }

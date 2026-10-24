@@ -39,7 +39,7 @@ describe("v1.12.0 GET /v1/job-postings query (slice 8, 8P.1, 8P.12, 8F.2, 8F.4)"
   it("families: comma list, deduplicated and sorted; empty means none", () => {
     expect(parse({ families: "mobile,backend,backend" }).data?.families).toEqual(["backend", "mobile"])
     expect(parse({ families: "" }).data?.families).toEqual([])
-    expect(parse({ families: roleFamilySchema.options.join(",") }).data?.families).toHaveLength(9)
+    expect(parse({ families: roleFamilySchema.options.join(",") }).data?.families).toHaveLength(13)
   })
 
   it.each(["robotics", "Backend", "BACKEND", "frontend", "devops", "backend,", ",backend", "backend,,mobile", "backend, mobile", "senior-frontend", "null"])(
@@ -89,23 +89,38 @@ describe("v1.12.0 GET /v1/job-postings query (slice 8, 8P.1, 8P.12, 8F.2, 8F.4)"
 })
 
 describe("v1.12.0 GET /v1/job-postings response and role families", () => {
-  it("role families: the nine keys in display order (8R.1, 8R.7)", () => {
+  it("role families: v1.18.0 has the 13 keys in AC-1.2 display order (was nine in v1.12.0, 8R.1, 8R.7)", () => {
     expect(roleFamilySchema.options).toEqual([
       "senior_frontend",
       "technical_lead",
       "fullstack",
       "product_engineering",
+      "software_engineering",
       "backend",
       "mobile",
+      "platform_engineering",
       "devops_platform",
       "people_management",
+      "data_ml",
+      "solutions_customer",
       "other",
     ])
   })
 
   // v1.13.0 (merge with EPIC-0004): criteriaEmptyState is also required alongside slice 8's nextCursor and totalCount.
   it("requires nextCursor, totalCount and criteriaEmptyState", () => {
-    const valid = { postings: [], waitingToBeCheckedCount: 0, nextCursor: null, totalCount: 0, criteriaEmptyState: false }
+    // v1.18.0 adds four more required keys (role-relevance.spec.ts covers them).
+    const valid = {
+      postings: [],
+      waitingToBeCheckedCount: 0,
+      nextCursor: null,
+      totalCount: 0,
+      criteriaEmptyState: false,
+      hiddenCounts: { offTarget: 0, belowSeniorityFloor: 0, undated: 0, olderThan60Days: 0, total: 0 },
+      recheckableCount: 0,
+      targetRoleFamilies: ["senior_frontend"],
+      waitingReason: null,
+    }
     expect(jobPostingsResponseSchema.safeParse(valid).success).toBe(true)
     expect(jobPostingsResponseSchema.safeParse({ postings: [], waitingToBeCheckedCount: 0 }).success).toBe(false)
     expect(jobPostingsResponseSchema.safeParse({ postings: [], waitingToBeCheckedCount: 0, nextCursor: null, totalCount: 0 }).success).toBe(false)

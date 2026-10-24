@@ -60,6 +60,8 @@ export const apiErrorCodeSchema = z.enum([
   "access_request_invalid",
   "rate_limited_ip",
   "rate_limited_global",
+  // v1.18.0: EPIC-0006 hidden postings
+  "posting_hidden",
 ])
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>
 

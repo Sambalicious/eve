@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { DEFAULT_SENIORITY_FLOOR, DEFAULT_TARGET_ROLE_FAMILIES, type RoleFamilyValue, roleFamilySchema, seniorityFloorSchema } from "./discovery.js"
 import { normaliseTechnologyName } from "./technology-names.js"
 
 /**
@@ -13,8 +14,16 @@ export const JOB_CRITERIA_PATH = "/v1/candidate-settings/job-criteria"
 export const JOB_CRITERIA_ENTRY_PATTERN = /^[\p{L}0-9 .+#\-/_]+$/u
 export const JOB_CRITERIA_ENTRY_MAX_LENGTH = 40
 export const JOB_CRITERIA_LIST_MAX_ENTRIES = 20
-/** The migrated and default criteria (AC 1.2, 2.1, 6.3). */
-export const DEFAULT_JOB_CRITERIA = Object.freeze({ minCoreMatchPercent: 70, frameworks: [], technologies: [] })
+/** The migrated and default criteria (AC 1.2, 2.1, 6.3; v1.18.0 adds the target families and the seniority floor). */
+export const DEFAULT_JOB_CRITERIA = Object.freeze({
+  minCoreMatchPercent: 70,
+  frameworks: [],
+  technologies: [],
+  targetRoleFamilies: DEFAULT_TARGET_ROLE_FAMILIES,
+  seniorityFloor: DEFAULT_SENIORITY_FLOOR,
+})
+/** v1.18.0: at most one entry per family. */
+export const TARGET_ROLE_FAMILIES_MAX_ENTRIES = 13
 
 export const jobCriteriaListNames = ["frameworks", "technologies"] as const
 export type JobCriteriaListName = (typeof jobCriteriaListNames)[number]
@@ -64,8 +73,35 @@ export function findDuplicateEntries(lists: Readonly<Record<JobCriteriaListName,
   return duplicates
 }
 
+/**
+ * v1.18.0 (AC-1.5, AC-1.9): 1 to 13 entries, each an exact role family key,
+ * each at most once. Whole-field problems (not an array, empty, too many) give
+ * no per-entry issue. Parses to the families in catalog order.
+ */
+const targetRoleFamilies = z
+  .array(z.unknown())
+  .min(1)
+  .max(TARGET_ROLE_FAMILIES_MAX_ENTRIES)
+  .superRefine((entries, ctx) => {
+    if (entries.length === 0 || entries.length > TARGET_ROLE_FAMILIES_MAX_ENTRIES) return
+    const seen = new Set<string>()
+    entries.forEach((entry, index) => {
+      if (typeof entry !== "string") ctx.addIssue({ code: "custom", message: "invalid", path: [index], input: entry })
+      else if (!roleFamilySchema.safeParse(entry).success) ctx.addIssue({ code: "custom", message: "unknown_entry", path: [index], input: entry })
+      else if (seen.has(entry)) ctx.addIssue({ code: "custom", message: "duplicate_entry", path: [index], input: entry })
+      else seen.add(entry)
+    })
+  })
+  .transform((entries): RoleFamilyValue[] => roleFamilySchema.options.filter((family) => entries.includes(family)))
+
 export const jobCriteriaRequestSchema = z
-  .object({ minCoreMatchPercent: z.int().min(1).max(100), frameworks: list, technologies: list })
+  .object({
+    minCoreMatchPercent: z.int().min(1).max(100),
+    frameworks: list,
+    technologies: list,
+    targetRoleFamilies,
+    seniorityFloor: seniorityFloorSchema,
+  })
   .strict()
   .superRefine((value, ctx) => {
     for (const duplicate of findDuplicateEntries(value)) {
@@ -80,13 +116,17 @@ export const jobCriteriaResponseSchema = z
     /** Trimmed, as typed, in the order saved. */
     frameworks: z.array(z.string()),
     technologies: z.array(z.string()),
+    /** v1.18.0: the session Candidate's targets, unique, catalog order. */
+    targetRoleFamilies: z.array(roleFamilySchema).min(1).max(TARGET_ROLE_FAMILIES_MAX_ENTRIES),
+    /** v1.18.0. */
+    seniorityFloor: seniorityFloorSchema,
     /** Read-only criteria version (AC 5.7). Every successful save adds 1. */
     version: z.int().positive(),
   })
   .strict()
 export type JobCriteriaResponse = z.infer<typeof jobCriteriaResponseSchema>
 
-export const jobCriteriaFieldSchema = z.enum(["minCoreMatchPercent", "frameworks", "technologies"])
+export const jobCriteriaFieldSchema = z.enum(["minCoreMatchPercent", "frameworks", "technologies", "targetRoleFamilies", "seniorityFloor"])
 export const jobCriteriaFieldProblemSchema = z.enum([
   "invalid",
   "too_many_entries",
@@ -94,6 +134,9 @@ export const jobCriteriaFieldProblemSchema = z.enum([
   "entry_too_long",
   "entry_disallowed_characters",
   "duplicate_entry",
+  // v1.18.0
+  "too_few_entries",
+  "unknown_entry",
 ])
 
 /** One field-level error on `400 bad_request` from `PUT /v1/candidate-settings/job-criteria`. */
@@ -137,12 +180,17 @@ function toFieldError(issue: ZodIssue): FieldError | null {
   const [head, index] = issue.path
   const field = jobCriteriaFieldSchema.safeParse(head)
   if (!field.success) return null
-  if (field.data === "minCoreMatchPercent") return { field: field.data, position: null, problem: "invalid" }
-  if (index === undefined) {
-    return { field: field.data, position: null, problem: issue.code === "too_big" ? "too_many_entries" : "invalid" }
-  }
+  if (field.data === "minCoreMatchPercent" || field.data === "seniorityFloor") return { field: field.data, position: null, problem: "invalid" }
+  if (index === undefined) return { field: field.data, position: null, problem: wholeListProblem(issue) }
   if (typeof index !== "number") return null
   return { field: field.data, position: index + 1, problem: entryProblem(issue) }
+}
+
+function wholeListProblem(issue: ZodIssue): FieldError["problem"] {
+  if (issue.code === "too_big") return "too_many_entries"
+  // Only the target families have a minimum (v1.18.0); the lists may be empty.
+  if (issue.code === "too_small") return "too_few_entries"
+  return "invalid"
 }
 
 function entryProblem(issue: ZodIssue): FieldError["problem"] {
@@ -154,7 +202,8 @@ function entryProblem(issue: ZodIssue): FieldError["problem"] {
     case "invalid_format":
       return "entry_disallowed_characters"
     case "custom":
-      return issue.message === "duplicate_entry" ? "duplicate_entry" : "invalid"
+      if (issue.message === "duplicate_entry") return "duplicate_entry"
+      return issue.message === "unknown_entry" ? "unknown_entry" : "invalid"
     default:
       return "invalid"
   }

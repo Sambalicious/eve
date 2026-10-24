@@ -19,7 +19,13 @@ import { migrationsFor } from "../src/db/migrations/index.js"
  */
 const OWNER_SUB = "google-sub-ada-0001"
 const admin = () => createDatabase(inject("postgresAdminUrl")) as unknown as Kysely<unknown>
-const ALL = migrationsFor({ operatorGoogleSub: OWNER_SUB })
+/**
+ * EPIC-0006 (architecture.r1 "Migration interplay"): this file proves EPIC-0002's 0016 to 0019 chain, so it
+ * migrates only through 0019. 0020-role-relevance reclassifies role families on purpose; its own test is
+ * role-relevance-migration.int-spec.ts.
+ */
+const throughEpic0002 = (migrations: ReturnType<typeof migrationsFor>) => Object.fromEntries(Object.entries(migrations).filter(([name]) => name < "0020"))
+const ALL = throughEpic0002(migrationsFor({ operatorGoogleSub: OWNER_SUB }))
 const BEFORE = Object.fromEntries(Object.entries(ALL).filter(([name]) => name < "0016"))
 const SUBMISSION_STATES = ["queued", "submit_claimed", "submitting", "confirmed", "uncertain", "blocked", "manual", "not_submitted", "declined", null] as const
 
@@ -52,7 +58,7 @@ async function databaseAtPrevious(): Promise<Db> {
 }
 
 async function migrate(db: Db, sub: string | null = OWNER_SUB) {
-  return new Migrator({ db, provider: { getMigrations: async () => migrationsFor({ operatorGoogleSub: sub ?? undefined }) } }).migrateToLatest()
+  return new Migrator({ db, provider: { getMigrations: async () => throughEpic0002(migrationsFor({ operatorGoogleSub: sub ?? undefined })) } }).migrateToLatest()
 }
 
 async function appliedNames(db: Db): Promise<string[]> {

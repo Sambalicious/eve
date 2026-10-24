@@ -2,7 +2,10 @@ import { Inject, Injectable, Logger } from "@nestjs/common"
 import {
   DEFAULT_JOB_CRITERIA,
   normaliseTechnologyName,
+  type CheckAgainResponse,
   type EligibilitySettings,
+  type HiddenReason,
+  type WaitingReason,
   type JobPostingDetail,
   type JobPostingSummary,
   type JobPostingsQuery,
@@ -21,10 +24,13 @@ import { CLOCK, type Clock } from "../shared/clock.js"
 import { checkPastedLink } from "./application-url.js"
 import { DiscoveryPipeline } from "./discovery-pipeline.js"
 import { DiscoveryRepository } from "./discovery.repository.js"
+import { EvaluationQueue } from "./evaluation-queue.js"
 import { type CandidatePostingView, type PageFilter, type PageRow, keyOf } from "./job-postings-query.js"
 import { PostingEvaluator, careerFacts } from "./posting-evaluator.js"
 import type { StoredJobCriteria } from "./discovery.repository.js"
 import { type CursorBinding, InvalidCursorError, PostingCursorCodec, TIER_HASH } from "./posting-cursor.js"
+import { visibilityFactsOf } from "./discovery.repository.js"
+import { ageDays, hiddenReason, watDate } from "./visibility.js"
 import { canonicalEntries } from "./rules/job-criteria.js"
 import { foldForKeywords } from "./rules/rule-result.js"
 import { boardUrl } from "./sources/ats-readers.js"
@@ -33,10 +39,12 @@ type PostingRow = Readonly<
   CandidatePostingView & {
     posting_text?: string
     structured?: unknown
-    title_folded?: string | null
     technologies_missing: boolean
   }
 >
+
+/** A single posting read with its visibility facts (detail, pasted link). */
+type DetailRow = PostingRow & Readonly<{ title_folded: string | null; prefilter_skip: string | null; seniority_marker: string | null }>
 
 type MatchCounts = NonNullable<JobPostingSummary["match"]>
 
@@ -50,6 +58,7 @@ export class DiscoveryService {
     private readonly repository: DiscoveryRepository,
     private readonly pipeline: DiscoveryPipeline,
     private readonly evaluator: PostingEvaluator,
+    private readonly queue: EvaluationQueue,
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(APP_CONFIG) config: AppConfig | SharedRuntimeConfig
   ) {
@@ -139,24 +148,33 @@ export class DiscoveryService {
         throw error
       }
     }
-    const [rows, totalCount, waitingToBeCheckedCount, criteria, counts] = await Promise.all([
-      this.repository.readPage({ tab: query.tab, filter, after, limit: query.limit }),
-      this.repository.countMatching(query.tab, filter),
-      this.repository.countWaiting(),
-      this.repository.readCriteria(),
-      this.repository.criteriaEmptyStateCounts(),
-    ])
+    const now = this.clock.now()
+    const { rows, totalCount, aggregate, criteria, operator } = await this.repository.listPage({ tab: query.tab, filter, after, limit: query.limit, now })
     const page = rows.slice(0, query.limit)
     const last = page.at(-1)
     const nextCursor = rows.length > query.limit && last ? this.cursors.encode(binding, keyOf(query.tab, last)) : null
-    const criteriaEmptyState = counts.ranked === 0 && counts.criteriaSkipped > 0 && !isDefaultCriteria(criteria)
-    return { postings: await this.pageSummaries(page, criteria), waitingToBeCheckedCount, nextCursor, totalCount, criteriaEmptyState }
+    // EPIC-0006 (AC-3.2): the empty-state counts cover visible postings only.
+    const criteriaEmptyState = aggregate.ranked === 0 && aggregate.criteriaSkipped > 0 && !isDefaultCriteria(criteria)
+    const { hidden } = aggregate
+    return {
+      // Every list row is visible: its hiddenReason is null.
+      postings: await this.pageSummaries(page, criteria, now),
+      waitingToBeCheckedCount: aggregate.waiting,
+      nextCursor,
+      totalCount,
+      criteriaEmptyState,
+      hiddenCounts: { ...hidden, total: hidden.offTarget + hidden.belowSeniorityFloor + hidden.undated + hidden.olderThan60Days },
+      recheckableCount: aggregate.recheckable,
+      targetRoleFamilies: criteria.targetRoleFamilies,
+      waitingReason: waitingReason(aggregate.waiting, operator),
+    }
   }
 
   async posting(id: string): Promise<JobPostingDetail> {
     const row = await this.repository.findPosting(id)
     if (!row) throw new ApiException("not_found")
     const criteria = await this.repository.readCriteria()
+    // EPIC-0006 (AC-3.8): a hidden posting still opens; its hiddenReason is set and its rank is null.
     const [summary] = await this.summaries([row], criteria)
     const [eligibility, match, profile, technologies] = await Promise.all([
       this.repository.findEligibility(id),
@@ -227,8 +245,16 @@ export class DiscoveryService {
     }
     const row = await this.repository.findPosting(stored.id)
     if (!row) throw new ApiException("internal_error")
+    // EPIC-0006 (AC-5.7): the posting's first hidden reason, if any.
     const [summary] = await this.summaries([row], await this.repository.readCriteria())
     return { created: stored.created, posting: summary as JobPostingSummary }
+  }
+
+  /** EPIC-0006 Check again for the session Candidate (AC-7.3 to 7.5). Spends nothing itself. */
+  async checkAgain(): Promise<CheckAgainResponse> {
+    const result = await this.repository.checkAgain(this.clock.now(), (trx, candidateId, ids) => this.queue.enqueue(trx, candidateId, ids))
+    this.logger.log(JSON.stringify({ event: "job_postings.check_again", queued: result.queued, movedTo: result.movedTo }))
+    return result
   }
 
   /** Waits for evaluations started by this process. Used by tests. */
@@ -248,11 +274,14 @@ export class DiscoveryService {
   }
 
   /** Summaries of single postings (detail, pasted link); the rank comes from the same SQL order as the list. */
-  private async summaries(rows: readonly PostingRow[], criteria: StoredJobCriteria): Promise<JobPostingSummary[]> {
+  private async summaries(rows: readonly DetailRow[], criteria: StoredJobCriteria): Promise<JobPostingSummary[]> {
     const ids = rows.map((row) => row.id)
+    const now = this.clock.now()
+    const ctx = await this.repository.visibilityContext(now)
+    const reasons = new Map(rows.map((row) => [row.id, hiddenReason(visibilityFactsOf(row), ctx)]))
     const [counts, ranks] = await Promise.all([
       this.repository.findMatchCounts(ids),
-      this.repository.ranksOf(rows.filter((row) => row.status === "ranked").map((row) => row.id)),
+      this.repository.ranksOf(ctx, rows.filter((row) => row.status === "ranked" && reasons.get(row.id) === null).map((row) => row.id)),
     ])
     const countBy = new Map(
       counts.map((row) => [
@@ -260,26 +289,30 @@ export class DiscoveryService {
         { coveredCount: row.covered_count, totalCount: row.total_count, thresholdPercent: thresholdPercent(row.threshold) },
       ])
     )
-    return this.toSummaries(rows, criteria, (row) => countBy.get(row.id) ?? null, (row) => ranks.get(row.id) ?? null)
+    return this.toSummaries(rows, criteria, now, (row) => countBy.get(row.id) ?? null, (row) => ranks.get(row.id) ?? null, (row) => reasons.get(row.id) ?? null)
   }
 
-  private pageSummaries(rows: readonly PageRow[], criteria: StoredJobCriteria): Promise<JobPostingSummary[]> {
+  private pageSummaries(rows: readonly PageRow[], criteria: StoredJobCriteria, now: Date): Promise<JobPostingSummary[]> {
     return this.toSummaries(
       rows,
       criteria,
+      now,
       (row) =>
         row.covered_count === null || row.total_count === null || row.threshold === null
           ? null
           : { coveredCount: row.covered_count, totalCount: row.total_count, thresholdPercent: thresholdPercent(row.threshold) },
-      (row) => row.rank
+      (row) => row.rank,
+      () => null
     )
   }
 
   private async toSummaries<Row extends PostingRow>(
     rows: readonly Row[],
     criteria: StoredJobCriteria,
+    now: Date,
     matchOf: (row: Row) => MatchCounts | null,
-    rankOf: (row: Row) => number | null
+    rankOf: (row: Row) => number | null,
+    hiddenOf: (row: Row) => HiddenReason | null
   ): Promise<JobPostingSummary[]> {
     const technologyCriterionOn = criteria.frameworks.length + criteria.technologies.length > 0
     const labels = await this.repository.findUnverifiedLabels(rows.map((row) => row.id))
@@ -303,16 +336,31 @@ export class DiscoveryService {
       status: row.status,
       skipReason: row.skip_reason as JobPostingSummary["skipReason"],
       skipDetail: row.skip_detail,
-      evaluationFailure: row.evaluation_failure as JobPostingSummary["evaluationFailure"],
+      // v1.18.0: a queued (checking) row keeps its stored kind server-side but sends null.
+      evaluationFailure: row.status === "evaluation_failed" ? (row.evaluation_failure as JobPostingSummary["evaluationFailure"]) : null,
       roleFamily: row.role_family as JobPostingSummary["roleFamily"],
-      rank: row.status === "ranked" ? rankOf(row) : null,
+      rank: row.status === "ranked" && hiddenOf(row) === null ? rankOf(row) : null,
       unverifiedLabels: labelsBy.get(row.id) ?? [],
       match: matchOf(row),
       // AC 4.5, 3.6: criterion on now, Match evidence exists, no technology data.
       technologiesNotChecked: technologyCriterionOn && matchOf(row) !== null && row.technologies_missing,
       discoveredAt: row.discovered_at.toISOString(),
+      ...postedDateFields(row, now),
+      hiddenReason: hiddenOf(row),
     }))
   }
+}
+
+/** v1.18.0 (AC-5.1, AC-6.1): all four null when undated; the same shared values for every holder, age per read. */
+function postedDateFields(row: Readonly<{ posted_at: Date | null; posted_date_kind: "published" | "updated" | null }>, now: Date) {
+  if (row.posted_at === null || row.posted_date_kind === null) return { postedAt: null, postedOn: null, postedDateKind: null, ageDays: null }
+  return { postedAt: row.posted_at.toISOString(), postedOn: watDate(row.posted_at), postedDateKind: row.posted_date_kind, ageDays: ageDays(row.posted_at, now) }
+}
+
+/** v1.18.0 (r1): null when nothing waits; the Operator's rows wait for the cost pause, everyone else's for checks to be enabled (EPIC-0002 slice D). */
+function waitingReason(waiting: number, operator: boolean): WaitingReason | null {
+  if (waiting === 0) return null
+  return operator ? "cost_pause" : "checks_not_enabled"
 }
 
 function thresholdPercent(threshold: string): number {

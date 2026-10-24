@@ -66,8 +66,11 @@ describe("owner Eligibility golden (EPIC-0002 A0)", () => {
     for (const entry of noRate) expect(entry.rules.pay?.result).toBe("unverified")
   })
 
-  it.each(FAMILIES)("item 1: at least 2 fixtures classify as %s", (family) => {
-    expect(snapshot().postings.filter((p) => p.roleFamily === family).length).toBeGreaterThanOrEqual(2)
+  // EPIC-0006 (P8): A0's devops_platform titles split into devops_platform and platform_engineering, so the
+  // A0 nine-family coverage rule counts both for devops_platform. The four new families need no A0 coverage.
+  const A0_FAMILY: Readonly<Record<string, string>> = { platform_engineering: "devops_platform" }
+  it.each(FAMILIES)("item 1: at least 2 fixtures classify as %s (A0 catalog)", (family) => {
+    expect(snapshot().postings.filter((p) => (A0_FAMILY[p.roleFamily] ?? p.roleFamily) === family).length).toBeGreaterThanOrEqual(2)
   })
 
   it("item 1: the classifier precedence cases are covered", () => {

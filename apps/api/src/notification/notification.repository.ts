@@ -6,6 +6,7 @@ import { sql } from "kysely"
 import type { CostPausePayload, NotificationError, NotificationKind } from "../db/schema.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { nextWatDay } from "../submission/wat-day.js"
+import { visibilityContext, visibleSql } from "../discovery/visibility.js"
 
 export type ClaimedNotification = Readonly<{
   id: string
@@ -292,12 +293,15 @@ async function dailySummaryFacts(tx: CandidateTx, candidateId: string, day: stri
     .limit(LIST_LIMIT)
     .execute()
   const decidedAt = sql`coalesce(cp.evaluated_at, cp.discovered_at)`
+  // EPIC-0006 (AC-3.10): only postings visible for this Candidate at the end of the summary's WAT day; no new line.
+  const ctx = await visibilityContext(tx, candidateId, new Date(end.getTime() - 1))
   const skipped = await tx
     .selectFrom("candidate_posting as cp")
     .innerJoin("job_posting as p", "p.id", "cp.job_posting_id")
     .select(["p.title", "p.company", "cp.skip_reason", "cp.skip_detail"])
     .where("cp.candidate_id", "=", candidateId)
     .where("cp.status", "in", ["skipped", "excluded"])
+    .where(visibleSql("p", ctx))
     .where(sql<boolean>`${decidedAt} >= ${start} and ${decidedAt} < ${end}`)
     .orderBy(decidedAt)
     .limit(LIST_LIMIT)
