@@ -2,13 +2,13 @@
 # Tests for scripts/backup (docs/ops/backups.md). TAP-style output, plain bash
 # like docker/test/*.sh (the repo has no bats). Uses ONLY throwaway resources:
 #   - compose project ja-ops-backup-test (source Postgres, fake data),
-#   - volumes ja-ops-backup-test_documents / _resumes (fake files),
+#   - volumes ja-ops-backup-test_documents / _resumes / _candidates (fake files),
 #   - compose project ja-ops-backup-test-drill (restore target),
 #   - an age key pair generated in a temp dir and deleted at the end.
 # It never touches the eve / job-assistant projects or their volumes, and
 # never prints the private key.
 #
-# Usage: scripts/backup/test/run-tests.sh [--unit-only]
+# Usage: [BACKUP_TEST_PROJECT=name] scripts/backup/test/run-tests.sh [--unit-only]
 # Needs bash, docker with Compose v2 and age/age-keygen on PATH (or AGE_BIN_DIR).
 set -Euo pipefail
 umask 077
@@ -21,11 +21,17 @@ UNIT_ONLY=0
 export PATH
 command -v age >/dev/null && command -v age-keygen >/dev/null || { echo "Bail out! age and age-keygen are required"; exit 1; }
 
-PROJECT="ja-ops-backup-test"
-DRILL_PROJECT="ja-ops-backup-test-drill"
+# BACKUP_TEST_PROJECT renames the throwaway projects and volumes (for runs that
+# must use a reserved prefix); live names are still refused below.
+PROJECT="${BACKUP_TEST_PROJECT:-ja-ops-backup-test}"
+DRILL_PROJECT="${PROJECT}-drill"
 DOC_VOL="${PROJECT}_documents"
 RES_VOL="${PROJECT}_resumes"
-for name in "$PROJECT" "$DRILL_PROJECT" "$DOC_VOL" "$RES_VOL"; do
+# EPIC-0002 A2 per-Candidate root. Absent until the A2 section at the end, so every
+# earlier test runs the pre-A2 (flat volumes only) path.
+CAND_VOL="${PROJECT}_candidates"
+A2_DOC_VOL="${PROJECT}_a2documents" A2_RES_VOL="${PROJECT}_a2resumes"
+for name in "$PROJECT" "$DRILL_PROJECT" "$DOC_VOL" "$RES_VOL" "$CAND_VOL" "$A2_DOC_VOL" "$A2_RES_VOL"; do
   case "$name" in eve | eve_* | eve-* | job-assistant*) echo "Bail out! refusing live name"; exit 1 ;; esac
 done
 
@@ -61,7 +67,7 @@ cleanup() {
     "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
     "${DRILL_COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
     docker rm -f "${PROJECT}-deadhelper" "${PROJECT}-otherhelper" "${PROJECT}-probe-default" "${PROJECT}-probe-none" >/dev/null 2>&1 || true
-    docker volume rm -f "$DOC_VOL" "$RES_VOL" "${DRILL_PROJECT}_documents" "${DRILL_PROJECT}_resumes" "${DRILL_PROJECT}_w1" "${DRILL_PROJECT}_w2" ja-ops-backup-test-foreign_documents >/dev/null 2>&1 || true
+    docker volume rm -f "$DOC_VOL" "$RES_VOL" "$CAND_VOL" "$A2_DOC_VOL" "$A2_RES_VOL" "${DRILL_PROJECT}_documents" "${DRILL_PROJECT}_resumes" "${DRILL_PROJECT}_candidates" "${DRILL_PROJECT}_w1" "${DRILL_PROJECT}_w2" ${PROJECT}-foreign_documents >/dev/null 2>&1 || true
   fi
   if [[ -n "${BACKUP_TEST_KEEP_OUTPUT:-}" ]]; then
     # Debug aid: keep outputs, but never the keys.
@@ -96,6 +102,7 @@ BACKUP_DIR=$3
 BACKUP_COMPOSE_PROJECT=$PROJECT
 BACKUP_DOCUMENT_VOLUME=$DOC_VOL
 BACKUP_RESUME_VOLUME=$RES_VOL
+BACKUP_CANDIDATE_VOLUME=$CAND_VOL
 EOF
 }
 
@@ -156,6 +163,26 @@ left="$(cd "$R2" && ls | sort | tr '\n' ' ')"
 check "retention never deletes the newest complete set, even when it is older than 30 days" test "$left" = "eve-db-20260201T010000Z.dump.age eve-documents-20260201T010000Z.tar.age eve-resumes-20260201T010000Z.tar.age "
 check "older and incomplete sets past 30 days are deleted around it" test "$del" = 5
 
+# EPIC-0002 A2: sets with a fourth (candidates) file.
+R3="$T/retention3"
+mkdir -p "$R3"
+R="$R3"
+mkset 20261120T010000Z && echo x >"$R/eve-candidates-20261120T010000Z.tar.age"   # A2 set, fresh
+mkset 20261001T010000Z && echo x >"$R/eve-candidates-20261001T010000Z.tar.age"   # A2 set, old
+mkset 20260901T010000Z                                                           # pre-A2 set, old
+echo x >"$R/eve-candidates-20260801T010000Z.tar.age.partial"
+del="$(eve_retention "$R3" "$now" 30)"
+left="$(cd "$R3" && ls | sort | tr '\n' ' ')"
+check "A2: retention treats a set with a candidates file as complete and deletes old candidates files with their set" \
+  test "$left" = "eve-candidates-20261120T010000Z.tar.age eve-db-20261120T010000Z.dump.age eve-documents-20261120T010000Z.tar.age eve-resumes-20261120T010000Z.tar.age "
+check "A2: retention count includes the old candidates file and its partial (4 + 3 + 1)" test "$del" = 8
+R4="$T/retention4"
+mkdir -p "$R4"
+R="$R4"
+mkset 20260101T010000Z && echo x >"$R/eve-candidates-20260101T010000Z.tar.age"
+del="$(eve_retention "$R4" "$now" 30)"
+check "A2: the newest complete set keeps its candidates file even when older than 30 days" test "$del" = 0 -a -f "$R4/eve-candidates-20260101T010000Z.tar.age"
+
 # Env parsing: whitelisted keys only, never sourced.
 cat >"$T/parse.env" <<'EOF'
 BACKUP_DIR="/tmp/quoted dir"
@@ -209,6 +236,19 @@ check "restore refuses target project job-assistant" live_refusal --target-proje
 check "restore refuses volume job-assistant_document-data" live_refusal --target-project scratch --documents-volume job-assistant_document-data --resumes-volume scratch_r
 check "restore refuses volume job-assistant_resume-data" live_refusal --target-project scratch --documents-volume scratch_d --resumes-volume job-assistant_resume-data
 check "restore refuses any eve_* volume" live_refusal --target-project scratch --documents-volume eve_documents --resumes-volume scratch_r
+check "A2: restore refuses volume job-assistant_candidate-data" live_refusal --target-project scratch --documents-volume scratch_d --resumes-volume scratch_r --candidates-volume job-assistant_candidate-data
+mkdir -p "$T/fakeset4"
+for k in db:dump documents:tar resumes:tar candidates:tar; do echo x >"$T/fakeset4/eve-${k%%:*}-20261023T010000Z.${k#*:}.age"; done
+mkdir -p "$T/c4d" "$T/c4r"
+rm -f "$T/docker.calls"
+out="$(env -i PATH="$FAKE:$PATH" HOME="$HOME" bash "$SCRIPTS/restore.sh" --env-file /dev/null --identity "$KEY" --set 20261023T010000Z --backup-dir "$T/fakeset4" --no-verify-log --target-project scratch --documents-dir "$T/c4d" --resumes-dir "$T/c4r" 2>&1)"
+check "A2: restore of a set with a candidates archive refuses without a candidates target (no docker call)" bash -c '[[ $1 == *"reason=no-candidates-target"* && ! -e $2 ]]' _ "$out" "$T/docker.calls"
+out="$(env -i PATH="$FAKE:$PATH" HOME="$HOME" bash "$SCRIPTS/restore.sh" --env-file /dev/null --identity "$KEY" --target-project scratch --set 20261023T010000Z --backup-dir "$T/fakeset4" --no-verify-log --documents-dir "$T/c4d" --resumes-dir "$T/c4r" --candidates-volume scratch_c --candidates-dir "$T/c4d" 2>&1)"
+check "A2: restore refuses two candidates targets" test "$out" != "${out/reason=two-candidates-targets/}"
+out="$(env -i PATH="$FAKE:$PATH" HOME="$HOME" bash "$SCRIPTS/restore.sh" --env-file /dev/null --identity "$KEY" --target-project scratch --set 20261023T010000Z --backup-dir "$T/fakeset4" --no-verify-log --documents-volume scratch_d --resumes-volume scratch_r --candidates-volume scratch_d 2>&1)"
+check "A2: restore refuses the same volume for candidates and documents" test "$out" != "${out/reason=same-volume-twice/}"
+printf 'BACKUP_CANDIDATE_VOLUME=live_cand\n' >"$T/livecand.env"
+check "A2: restore refuses the configured BACKUP_CANDIDATE_VOLUME" live_refusal --env-file "$T/livecand.env" --target-project scratch --documents-volume scratch_d --resumes-volume scratch_r --candidates-volume live_cand
 out="$(env -i PATH="$FAKE:$PATH" HOME="$HOME" bash "$SCRIPTS/restore.sh" --target-project scratch --set 20261023T010000Z --backup-dir "$T/fakeset" --documents-dir "$T" --resumes-dir "$T" 2>&1)"
 check "restore refuses without an identity file" test "$out" != "${out/reason=no-identity/}"
 mkdir -p "$T/notempty" && echo x >"$T/notempty/f"
@@ -299,7 +339,7 @@ MNTS=()
 detach_all() { local m; for m in ${MNTS[@]+"${MNTS[@]}"}; do hdiutil detach "$m" -force >/dev/null 2>&1; done; MNTS=(); }
 fsrun() { # fsrun MOUNT TAG: runs backup.sh with BACKUP_DIR on MOUNT, prints rc
   printf '%s\n' "BACKUP_AGE_RECIPIENT=$RECIPIENT" "BACKUP_DIR=$1/eve-backups" POSTGRES_DB=x DB_OWNER_ROLE=y \
-    BACKUP_COMPOSE_PROJECT=ja-ops-backup-test-fake BACKUP_DOCUMENT_VOLUME=ja-ops-backup-test-fake_docs BACKUP_RESUME_VOLUME=ja-ops-backup-test-fake_res >"$T/fs.env"
+    BACKUP_COMPOSE_PROJECT=ja-ops-backup-test-fake BACKUP_DOCUMENT_VOLUME=ja-ops-backup-test-fake_docs BACKUP_RESUME_VOLUME=ja-ops-backup-test-fake_res BACKUP_CANDIDATE_VOLUME=ja-ops-backup-test-fake_cand >"$T/fs.env"
   env -i PATH="$FD:$PATH" HOME="$T" FAKE_DB="${FAKE_DB:-ok}" bash "$SCRIPTS/backup.sh" --env-file "$T/fs.env" >"$T/fs-$2.out" 2>&1
   echo $?
 }
@@ -313,8 +353,8 @@ if command -v hdiutil >/dev/null 2>&1; then
     touch "$m/a"; ln "$m/a" "$m/b" 2>/dev/null && hl=yes || hl=no; rm -f "$m/a" "$m/b"
     check "$fs image has no hard links (the case under test)" test "$hl" = no
     rc1="$(fsrun "$m" "$fs-1")"; rc2="$(fsrun "$m" "$fs-2")"
-    check "F-QA-B2-01: on $fs two runs in a row both exit 0 and write a set each" \
-      bash -c '[[ $1 == 0 && $2 == 0 ]] && [[ $(ls "$3" | grep -c "\.age$") == 6 ]]' _ "$rc1" "$rc2" "$m/eve-backups"
+    check "F-QA-B2-01: on $fs two runs in a row both exit 0 and write a set each (4 files: the fake docker reports a candidates volume)" \
+      bash -c '[[ $1 == 0 && $2 == 0 ]] && [[ $(ls "$3" | grep -c "\.age$") == 8 ]]' _ "$rc1" "$rc2" "$m/eve-backups"
     check "F-QA-B2-01: on $fs no lock or takeover dir is left behind" bash -c '! ls -A "$1" | grep -q "^\.backup\.lock"' _ "$m/eve-backups"
     mkdir "$m/eve-backups/.backup.lock" && echo 999999 >"$m/eve-backups/.backup.lock/pid"
     check "F-QA-B2-01: on $fs a stale lock (dead pid) is taken over (exit 0)" test "$(fsrun "$m" "$fs-stale")" = 0
@@ -372,7 +412,7 @@ echo "# integration (compose project $PROJECT)"
 export BACKUP_TEST_BOOTSTRAP_PASSWORD="$BOOTSTRAP_PW"
 "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
 "${DRILL_COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
-docker volume rm -f "$DOC_VOL" "$RES_VOL" >/dev/null 2>&1 || true
+docker volume rm -f "$DOC_VOL" "$RES_VOL" "$CAND_VOL" "$A2_DOC_VOL" "$A2_RES_VOL" >/dev/null 2>&1 || true
 if ! "${COMPOSE[@]}" up -d --wait >/dev/null 2>&1; then echo "Bail out! compose up failed"; exit 1; fi
 eve_wait_pg "$PROJECT" job_assistant test_bootstrap "$BOOTSTRAP_PW" || { echo "Bail out! test postgres not ready"; exit 1; }
 PG="$(eve_pg_container "$PROJECT")" || { echo "Bail out! no test postgres"; exit 1; }
@@ -426,6 +466,7 @@ run_backup "$T/run1.out" --nightly; rc=$?
 check "nightly backup exits 0" test "$rc" = 0
 SET1="$(sed -nE 's/.* status=ok set=([0-9]{8}T[0-9]{6}Z) .*/\1/p' "$T/run1.out" | tail -n 1)"
 check "a status=ok line names the set" test -n "$SET1"
+check "pre-A2 (no candidates volume): the candidates step is skipped and no candidates file is written" bash -c 'grep -q "step=candidates status=skipped reason=no-volume" "$1" && [[ ! -e "$2" ]]' _ "$T/run1.out" "$B/eve-candidates-$SET1.tar.age"
 check "three encrypted files exist with the UTC set name" test -s "$B/eve-db-$SET1.dump.age" -a -s "$B/eve-documents-$SET1.tar.age" -a -s "$B/eve-resumes-$SET1.tar.age"
 modes_ok=1
 for f in "$B"/eve-*-"$SET1".*.age "$B/backup.log"; do [[ "$(mode_of "$f")" == 600 ]] || modes_ok=0; [[ -O "$f" ]] || modes_ok=0; done
@@ -447,9 +488,9 @@ check "resumes archive holds exactly the volume's regular files ($SRC_RES)" test
 check "the log reports the same file counts and table/row totals" grep -q " status=ok set=$SET1 .* documents_files=$SRC_DOCS resumes_files=$SRC_RES tables=5 rows=261 " "$B/backup.log"
 check "archives keep relative paths (nested dir with spaces)" bash -c 'age -d -i "$1" "$2" | tar -tf - | grep -qx "./nested dir/deeper/a file.txt"' _ "$KEY" "$B/eve-documents-$SET1.tar.age"
 check "the database step is logged before the documents and resumes steps" bash -c 'grep -n "step=" "$1" | grep -E "step=(db|documents|resumes) status=done" | cut -d" " -f4 | tr "\n" " " | grep -q "step=db step=documents step=resumes"' _ "$T/run1.out"
-check "log and stdout lines are the same" bash -c 'diff <(grep "set=$2\| step=db\| step=documents\| step=resumes" "$1/backup.log" | tail -n 5) <(tail -n 5 "$3") >/dev/null' _ "$B" "$SET1" "$T/run1.out"
+check "log and stdout lines are the same" bash -c 'diff <(grep "set=$2\| step=db\| step=candidates\| step=documents\| step=resumes" "$1/backup.log" | tail -n 5) <(tail -n 5 "$3") >/dev/null' _ "$B" "$SET1" "$T/run1.out"
 check "log scrub: no password, URL, recipient, identity, profile text or file names in log or stdout" no_markers "$B/backup.log" "$T/run1.out"
-check "log lines hold only whitelisted fields" bash -c '! grep -vE "^[0-9TZ:-]+ eve-backup mode=(nightly|on-demand)( (step|status|set|reason|seconds|bytes|tables|rows|counts|files|db_bytes|documents_bytes|resumes_bytes|documents_files|resumes_files|deleted)=[A-Za-z0-9_.-]+)+$" "$1"' _ "$B/backup.log"
+check "log lines hold only whitelisted fields" bash -c '! grep -vE "^[0-9TZ:-]+ eve-backup mode=(nightly|on-demand)( (step|status|set|reason|seconds|bytes|tables|rows|counts|files|db_bytes|documents_bytes|resumes_bytes|documents_files|resumes_files|candidates_bytes|candidates_files|deleted)=[A-Za-z0-9_.-]+)+$" "$1"' _ "$B/backup.log"
 
 # Status check (B.12).
 st="$(env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/backup-status.sh" --backup-dir "$B" --env-file /dev/null)"; src=$?
@@ -509,7 +550,7 @@ check "missing resumes volume: exit 1, step=resumes reason=no-volume, the volume
 check "a failed run deletes nothing (old set kept) and leaves no partials" bash -c 'test -f "$1/eve-db-20200301T010000Z.dump.age" && ! ls -A "$1" | grep -q partial' _ "$B"
 check "exactly one final status line per failed run" test "$(grep -c 'status=failed' "$T/novol.out")" = 1
 sed -i.bak "s/^BACKUP_RESUME_VOLUME=.*/BACKUP_RESUME_VOLUME=$RES_VOL/" "$T/test.env" && rm -f "$T/test.env.bak"
-sed -i.bak "s/^BACKUP_COMPOSE_PROJECT=.*/BACKUP_COMPOSE_PROJECT=ja-ops-backup-test-absent/" "$T/test.env" && rm -f "$T/test.env.bak"
+sed -i.bak "s/^BACKUP_COMPOSE_PROJECT=.*/BACKUP_COMPOSE_PROJECT=${PROJECT}-absent/" "$T/test.env" && rm -f "$T/test.env.bak"
 run_backup "$T/nopg.out"; rc=$?
 check "stack down: exit 1, step=db reason=no-postgres" bash -c '[[ $1 == 1 ]] && grep -q "status=failed step=db reason=no-postgres" "$2"' _ "$rc" "$T/nopg.out"
 sed -i.bak "s/^BACKUP_COMPOSE_PROJECT=.*/BACKUP_COMPOSE_PROJECT=$PROJECT/" "$T/test.env" && rm -f "$T/test.env.bak"
@@ -606,12 +647,12 @@ check "SEC-B-02: an interrupted run in the spaced folder removes its partial and
   bash -c '! ls -A "$1" | grep -q -e partial -e "^\.backup\.lock$" && [[ $(ls "$2" | grep -c .) == 5 ]]' _ "$SB" "$DECOY"
 
 # SEC-B-04: the drill refuses to tear down a project it did not create.
-docker volume create "ja-ops-backup-test-foreign_documents" >/dev/null
-echo keep | docker run --rm -i --log-driver none -v "ja-ops-backup-test-foreign_documents:/v" --entrypoint sh postgres:17-alpine -c 'cat >/v/f' >/dev/null
-env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --project ja-ops-backup-test-foreign --env-file /dev/null >"$T/drill-foreign.out" 2>&1; rc=$?
+docker volume create "${PROJECT}-foreign_documents" >/dev/null
+echo keep | docker run --rm -i --log-driver none -v "${PROJECT}-foreign_documents:/v" --entrypoint sh postgres:17-alpine -c 'cat >/v/f' >/dev/null
+env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --project "${PROJECT}-foreign" --env-file /dev/null >"$T/drill-foreign.out" 2>&1; rc=$?
 check "SEC-B-04: drill refuses a project whose volume it did not label (exit 2), and the volume and its data survive" \
-  bash -c '[[ $1 == 2 ]] && grep -q "reason=foreign-project" "$2" && docker run --rm --log-driver none -v ja-ops-backup-test-foreign_documents:/v --entrypoint cat postgres:17-alpine /v/f | grep -qx keep' _ "$rc" "$T/drill-foreign.out"
-docker volume rm -f "ja-ops-backup-test-foreign_documents" >/dev/null 2>&1
+  bash -c '[[ $1 == 2 ]] && grep -q "reason=foreign-project" "$2" && docker run --rm --log-driver none -v "$3-foreign_documents:/v" --entrypoint cat postgres:17-alpine /v/f | grep -qx keep' _ "$rc" "$T/drill-foreign.out" "$PROJECT"
+docker volume rm -f "${PROJECT}-foreign_documents" >/dev/null 2>&1
 
 # F-QA-B-02: a dead run's .work dir and helper container are cleaned up under the lock.
 mkdir -p "$B/.work.deadrun" && echo "EVECOUNTS tables=1 rows=1 counts=0000000000000000" >"$B/.work.deadrun/db.err"
@@ -668,6 +709,63 @@ check "restore refuses a target database that already has tables" bash -c '[[ $1
 check "restore outputs hold no markers" no_markers "$T/restore-dirs.out" "$T/restore-again.out" "$T/drill-bad.out" "$T/drill-rows.out"
 "${DRILL_COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1
 docker volume rm -f "${DRILL_PROJECT}_x1" "${DRILL_PROJECT}_x2" >/dev/null 2>&1 || true
+
+# ------------------------------------- EPIC-0002 A2: per-Candidate candidates volume
+echo "# integration: EPIC-0002 A2 candidates volume"
+# After storage:migrate: rows carry candidate_id, files live at <id>/{resumes,documents}/<name>
+# in the candidates volume, and the flat volumes are empty.
+C1="11111111-1111-4111-8111-111111111111" C2="22222222-2222-4222-8222-222222222222"
+psql_owner >/dev/null <<SQL
+ALTER TABLE public.resume_upload ADD COLUMN candidate_id uuid;
+ALTER TABLE public.tailored_document ADD COLUMN candidate_id uuid;
+UPDATE public.resume_upload SET candidate_id = CASE id WHEN 'r1' THEN '$C1'::uuid ELSE '$C2'::uuid END;
+UPDATE public.tailored_document SET candidate_id = CASE id WHEN 'd1' THEN '$C1'::uuid ELSE '$C2'::uuid END;
+SQL
+for v in "$CAND_VOL" "$A2_DOC_VOL" "$A2_RES_VOL"; do docker volume create --label "com.docker.compose.project=$PROJECT" "$v" >/dev/null; done
+docker run --rm --network none -e MD="$MARK_DOCNAME" -e MP="$MARK_PROFILE" -e C1="$C1" -e C2="$C2" -v "$CAND_VOL:/c" --entrypoint sh postgres:17-alpine -c '
+  set -e
+  mkdir -p "/c/$C1/resumes" "/c/$C1/documents" "/c/$C1/exports" "/c/$C2/resumes" "/c/$C2/documents"
+  printf "%s r\n" "$MP" >"/c/$C1/resumes/r1.pdf"; printf "%s r\n" "$MP" >"/c/$C2/resumes/r2.docx"
+  for n in d1.pdf d1.docx; do printf "%s d %s\n" "$MP" "$n" >"/c/$C1/documents/$n"; done
+  for n in "$MD" d2.docx; do printf "%s d %s\n" "$MP" "$n" >"/c/$C2/documents/$n"; done
+  printf "{\"version\":1}" >/c/.storage-migrated
+  chown -R 1000:1000 /c; find /c -type d -exec chmod 700 {} +; find /c -type f -exec chmod 600 {} +' >/dev/null
+CAND_FILES=7
+env_file "$T/a2.env" "$RECIPIENT" "$B"
+sed -i.bak -e "s/^BACKUP_DOCUMENT_VOLUME=.*/BACKUP_DOCUMENT_VOLUME=$A2_DOC_VOL/" -e "s/^BACKUP_RESUME_VOLUME=.*/BACKUP_RESUME_VOLUME=$A2_RES_VOL/" "$T/a2.env" && rm -f "$T/a2.env.bak"
+env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/a2.env" >"$T/a2-run.out" 2>&1; rc=$?
+A2SET="$(sed -nE 's/.* status=ok set=([0-9]{8}T[0-9]{6}Z) .*/\1/p' "$T/a2-run.out" | tail -n 1)"
+check "A2: backup with the candidates volume exits 0" test "$rc" = 0 -a -n "$A2SET"
+check "A2: four encrypted files; the candidates archive has the age header and mode 0600" \
+  bash -c 'f="$1/eve-candidates-$2.tar.age"; test -s "$f" && head -c 21 "$f" | grep -q "age-encryption.org/v1" && [[ $(ls "$1" | grep -c -- "-$2\.") == 4 ]] && [[ $(stat -f %Lp "$f" 2>/dev/null || stat -c %a "$f") == 600 ]]' _ "$B" "$A2SET"
+check "A2: the candidates archive cannot be decrypted with a different key" bash -c '! age -d -i "$1" "$2" >/dev/null 2>&1' _ "$OTHER_KEY" "$B/eve-candidates-$A2SET.tar.age"
+candn="$(age -d -i "$KEY" "$B/eve-candidates-$A2SET.tar.age" | tar -tvf - | grep -c '^-')"
+check "A2: the candidates archive holds every regular file of the root ($CAND_FILES)" test "$candn" = "$CAND_FILES"
+check "A2: the log line counts candidates files and still counts the (empty) flat volumes" grep -q " status=ok set=$A2SET .* documents_files=0 resumes_files=0 .* candidates_bytes=[0-9]* candidates_files=$CAND_FILES deleted=" "$B/backup.log"
+check "A2: the candidates step runs after db and before documents and resumes" bash -c 'grep -E "step=(db|candidates|documents|resumes) status=done" "$1" | cut -d" " -f4 | tr "\n" " " | grep -q "step=db step=candidates step=documents step=resumes"' _ "$T/a2-run.out"
+env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/backup-status.sh" --backup-dir "$B" --env-file /dev/null >/dev/null; src=$?
+check "A2: backup-status reads the longer status line (fresh, exit 0)" test "$src" = 0
+env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --set "$A2SET" --project "$DRILL_PROJECT" --env-file /dev/null >"$T/a2-drill.out" 2>&1; rc=$?
+check "A2: restore drill of the four-file set exits 0" test "$rc" = 0
+check "A2: drill verified counts against backup.log, including candidates_files" grep -q "eve-restore status=ok set=$A2SET verified=backup-log .* documents_files=0 resumes_files=0 candidates_files=$CAND_FILES " "$T/a2-drill.out"
+check "A2: every row resolves to <candidate_id>/<area>/<name> in the restored candidates volume" grep -q "step=references resume_refs=2 resume_missing=0 document_refs=4 document_missing=0" "$T/a2-drill.out"
+check "A2: the drill removed its candidates volume" bash -c '! docker volume inspect "$1_candidates" >/dev/null 2>&1' _ "$DRILL_PROJECT"
+# A row whose file is only in another Candidate's folder must not count as found.
+psql_owner -c "UPDATE public.resume_upload SET candidate_id = '$C2'::uuid WHERE id = 'r1'" >/dev/null
+env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/a2.env" >"$T/a2-wrong.out" 2>&1
+env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --project "$DRILL_PROJECT" --env-file /dev/null >"$T/a2-drill-wrong.out" 2>&1; rc=$?
+check "A2: drill fails (exit 1) when a row's file sits under another Candidate's folder" bash -c '[[ $1 == 1 ]] && grep -q "resume_missing=1" "$2"' _ "$rc" "$T/a2-drill-wrong.out"
+psql_owner -c "UPDATE public.resume_upload SET candidate_id = '$C1'::uuid WHERE id = 'r1'" >/dev/null
+# A log line that counts candidates files without its archive must refuse, not restore a partial set.
+mv "$B/eve-candidates-$A2SET.tar.age" "$T/held.age"
+env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --set "$A2SET" --project "$DRILL_PROJECT" --env-file /dev/null >"$T/a2-drill-missing.out" 2>&1; rc=$?
+check "A2: restore refuses (exit 2) a set whose log counts candidates files but whose archive is missing" bash -c '[[ $1 == 2 ]] && grep -q "reason=backup-file-missing" "$2"' _ "$rc" "$T/a2-drill-missing.out"
+mv "$T/held.age" "$B/eve-candidates-$A2SET.tar.age"
+# Backward compatibility: a pre-A2 three-file set still restores with the new drill.
+env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --set "$LATEST" --project "$DRILL_PROJECT" --env-file /dev/null >"$T/a2-drill-old.out" 2>&1; rc=$?
+check "A2: a pre-A2 three-file set still restores and verifies (candidates skipped, references found flat)" \
+  bash -c '[[ $1 == 0 ]] && grep -q "step=candidates status=skipped reason=no-archive" "$2" && grep -q "eve-restore status=ok set=$3 verified=backup-log" "$2"' _ "$rc" "$T/a2-drill-old.out" "$LATEST"
+check "A2: outputs hold no markers, identity or recipient" no_markers "$T"/a2-*.out
 
 check "no backup run anywhere in this suite printed a marker" no_markers "$T"/*.out "$B/backup.log" "$B2/backup.log"
 

@@ -1,22 +1,24 @@
 # Backups and restore
 
-Eve keeps everything in one Postgres database and two volumes. This page covers the nightly encrypted backup of all three, the on-demand backup before a deploy, checking that last night's run worked, restoring, the monthly restore drill, and getting the files off the machine.
+Eve keeps everything in one Postgres database and its file volumes: two flat volumes before the EPIC-0002 A2 deploy, plus the per-Candidate volume after it. This page covers the nightly encrypted backup of all of them, the on-demand backup before a deploy, checking that last night's run worked, restoring, the monthly restore drill, and getting the files off the machine.
 
 Brief: [backups-brief.md](backups-brief.md) (B.1 to B.14). Decisions: ADR 0004 (nightly backups, kept at most 30 days) and ADR 0008 (evidence snapshots fall under the same 30-day rule).
 
 ## What a backup is
 
-Each run writes one set of three files into `BACKUP_DIR` (default `~/eve-backups`). The names carry the UTC time of the run:
+Each run writes one set of three files, or four after the EPIC-0002 A2 deploy, into `BACKUP_DIR` (default `~/eve-backups`). The names carry the UTC time of the run:
 
 | File | Contents |
 |---|---|
 | `eve-db-20261023T010000Z.dump.age` | `pg_dump -Fc` of `POSTGRES_DB`, as `DB_OWNER_ROLE` (not the bootstrap superuser). Includes the `pgboss` schema. |
+| `eve-candidates-20261023T010000Z.tar.age` | From EPIC-0002 A2: tar of the `job-assistant_candidate-data` volume (`<candidate_id>/{resumes,documents,exports}` and the `.storage-migrated` marker), mounted read-only. Written only when that volume exists; before the A2 deploy the run logs `step=candidates status=skipped reason=no-volume`. |
 | `eve-documents-20261023T010000Z.tar.age` | Tar of the `job-assistant_document-data` volume (tailored documents), mounted read-only. |
 | `eve-resumes-20261023T010000Z.tar.age` | Tar of the `job-assistant_resume-data` volume (uploaded résumés), mounted read-only. |
 
 How it works:
 
-- The database is dumped first, then the volumes. A restored set can hold orphan files, which the expiry sweep removes later. It cannot hold a row that points at a file that existed when the dump was taken but is missing from the archive.
+- The flat document and resume archives stay in every set. Before `storage:migrate` they hold every file. After it they are empty (0 files), and the files are in the candidates archive. A restore therefore works for sets from either side of the A2 deploy.
+- The database is dumped first, then the volumes (candidates, documents, resumes). A restored set can hold orphan files, which the expiry sweep removes later. It cannot hold a row that points at a file that existed when the dump was taken but is missing from the archive.
 - Each stream goes straight from `docker exec` or `docker run` into `age -r "$BACKUP_AGE_RECIPIENT"`. No plaintext touches the disk.
 - Each file is written as `*.partial` and renamed only after its pipeline succeeds. An interrupted run never leaves a file that looks complete.
 - The run sets `umask 077`. `BACKUP_DIR` is `0700`, and every file and `backup.log` is `0600`, owned by the user who runs it.
@@ -59,7 +61,7 @@ How it works:
 
    `docker compose` reads the same file a little differently: it keeps a comment-only value, and a tab before `#`, as part of the value. No compose service uses the `BACKUP_*` keys, so this changes nothing for the stack.
 
-   `.env.example` lists the optional keys (`BACKUP_RETENTION_DAYS`, `BACKUP_COMPOSE_PROJECT`, `BACKUP_DOCUMENT_VOLUME`, `BACKUP_RESUME_VOLUME`, `BACKUP_HELPER_IMAGE`). The defaults match `docker-compose.yml`.
+   `.env.example` lists the optional keys (`BACKUP_RETENTION_DAYS`, `BACKUP_COMPOSE_PROJECT`, `BACKUP_DOCUMENT_VOLUME`, `BACKUP_RESUME_VOLUME`, `BACKUP_CANDIDATE_VOLUME`, `BACKUP_HELPER_IMAGE`). The defaults match `docker-compose.yml`.
 4. Run one backup by hand from the repository folder, with the stack up:
 
    ```sh
@@ -159,7 +161,9 @@ By default, `restore.sh` refuses the live project (`eve`, `job-assistant`) and t
 `restore.sh` reads `BACKUP_DIR` and the configured names from `.env` (or `--env-file PATH`). Besides the default names, it refuses, in any letter case:
 
 - any `eve*`, `job-assistant*` or `job_assistant*` project or volume;
-- the configured `BACKUP_COMPOSE_PROJECT`, `BACKUP_DOCUMENT_VOLUME` and `BACKUP_RESUME_VOLUME`.
+- the configured `BACKUP_COMPOSE_PROJECT`, `BACKUP_DOCUMENT_VOLUME`, `BACKUP_RESUME_VOLUME` and `BACKUP_CANDIDATE_VOLUME`.
+
+For a set with a candidates archive, `restore.sh` needs `--candidates-volume V` or `--candidates-dir D` and refuses without one (`reason=no-candidates-target`). It also refuses a set whose `backup.log` line counts candidates files when that archive is missing. Each `resume_upload` and `tailored_document` row must resolve either to its flat file (pre-A2 set) or to `<candidate_id>/resumes/<name>` or `<candidate_id>/documents/<name>` in the candidates target. A file in another Candidate's folder does not count. For an older three-file set, the step logs `step=candidates status=skipped reason=no-archive`.
 
 The drill applies the same project rule. It also refuses a project that already has containers or file volumes it did not create itself (it labels its own with `eve.backup.drill=1`).
 
@@ -167,7 +171,7 @@ Run `scripts/backup/restore.sh --help` for every option.
 
 ## Restore drill (monthly)
 
-Do this once a month, and after any change to the backup scripts. It restores the newest successful set into a throwaway Postgres and throwaway volumes (compose project `ja-ops-backup-drill`, file `scripts/backup/drill.compose.yml`, no published ports, no network route out). It runs every check above, then removes the project and its volumes. It never touches the live stack.
+Do this once a month, and after any change to the backup scripts. It restores the newest successful set into a throwaway Postgres and three throwaway volumes (documents, resumes, candidates) (compose project `ja-ops-backup-drill`, file `scripts/backup/drill.compose.yml`, no published ports, no network route out). It runs every check above, then removes the project and its volumes. It never touches the live stack.
 
 1. Copy your identity file to the machine that holds the backups, for example to `~/drill-identity.txt`. Run `chmod 600` on it.
 2. From the repository folder, run:
@@ -184,18 +188,19 @@ Do this once a month, and after any change to the backup scripts. It restores th
    eve-restore step=db status=done tables=N rows=N counts=...
    eve-restore step=documents status=done files=N
    eve-restore step=resumes status=done files=N
+   eve-restore step=candidates status=done files=N        (after A2; before it: status=skipped reason=no-archive)
    eve-restore step=references resume_refs=N resume_missing=0 document_refs=N document_missing=0
-   eve-restore status=ok set=... verified=backup-log tables=N rows=N documents_files=N resumes_files=N ...
+   eve-restore status=ok set=... verified=backup-log tables=N rows=N documents_files=N resumes_files=N candidates_files=N ...
    eve-drill status=ok set=... project=ja-ops-backup-drill
    ```
 
    Exit 0 means the backup is restorable. Anything else ends with `status=failed step=... reason=...`. `reason=mismatch,...` names what differs.
 4. Delete the identity file again: `rm ~/drill-identity.txt`.
-5. Note the date and the result. Use `--keep` if you want to look around in the drill database first. Then remove it with `docker compose -p ja-ops-backup-drill -f scripts/backup/drill.compose.yml down --volumes && docker volume rm ja-ops-backup-drill_documents ja-ops-backup-drill_resumes`.
+5. Note the date and the result. Use `--keep` if you want to look around in the drill database first. Then remove it with `docker compose -p ja-ops-backup-drill -f scripts/backup/drill.compose.yml down --volumes && docker volume rm ja-ops-backup-drill_documents ja-ops-backup-drill_resumes ja-ops-backup-drill_candidates`.
 
 ## Real disaster: restoring over the live stack
 
-Use this only when the live data is lost or damaged. It replaces the live database and both volumes.
+Use this only when the live data is lost or damaged. It replaces the live database and the file volumes (two before the A2 deploy, three after).
 
 1. Take a backup of whatever is left, if the stack still starts: `scripts/backup/backup.sh --on-demand`.
 2. Stop the writers: `docker compose stop api worker`. Leave `postgres` running.
@@ -208,11 +213,13 @@ Use this only when the live data is lost or damaged. It replaces the live databa
    ```
 
    Replace `job_assistant` with your `POSTGRES_DB`, and take `POSTGRES_USER` from `.env`.
-4. Empty the two file volumes. Look at the contents first, because this deletes them:
+4. Empty the file volumes. Look at the contents first, because this deletes them:
 
    ```sh
    docker run --rm -v job-assistant_document-data:/d -v job-assistant_resume-data:/r alpine sh -c 'rm -rf /d/* /d/.[!.]* /r/* /r/.[!.]*'
    ```
+
+   After the A2 deploy, empty `job-assistant_candidate-data` the same way (`-v job-assistant_candidate-data:/c`, then `rm -rf /c/* /c/.[!.]*`).
 
 5. Restore as the owner role, with the live-data flag:
 
@@ -224,6 +231,8 @@ Use this only when the live data is lost or damaged. It replaces the live databa
      --documents-volume job-assistant_document-data --resumes-volume job-assistant_resume-data \
      --replace-live-data
    ```
+
+   For a set taken after the A2 deploy, add `--candidates-volume job-assistant_candidate-data`. The restore refuses that set without it. It restores the `.storage-migrated` marker too, so the api and worker start.
 
    `PGPASSWORD` is needed only if local connections ask for a password. The script never prints it. Run `unset PGPASSWORD` afterwards. The set is looked up in `BACKUP_DIR` from `.env`; add `--backup-dir DIR` if the files are elsewhere. The flag `--replace-live-data` is the only way past the live-target refusal.
 6. The archives keep the original owners and modes (`node`, `0700`/`0600`). Check this with `docker run --rm -v job-assistant_document-data:/d alpine ls -ln /d | head -3`.

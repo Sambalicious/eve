@@ -86,14 +86,16 @@ Steps 3 and 5 together form the guard: `&& echo BACKUP_OK` shows that the backup
 scripts/backup/backup.sh --on-demand && docker compose build && docker compose up migrate && docker compose --profile storage-migrate run --rm storage-migrate && docker compose up -d api worker
 ```
 
-### After A2: backups miss the new root (open)
+### Backups after A2
 
-`backup.sh` archives `job-assistant_resume-data` and `job-assistant_document-data`. After A2 those volumes are empty, and every file is in `job-assistant_candidate-data`, which the script does not archive yet. Extend the backup, restore and drill scripts to cover `job-assistant_candidate-data` before the first nightly run after A2. Until then, take a manual encrypted tar of that volume after each change you care about.
+`backup.sh` archives `job-assistant_candidate-data` as a fourth encrypted file (`eve-candidates-<UTC>.tar.age`) whenever that volume exists. Before the A2 deploy the volume does not exist, so the run logs `step=candidates status=skipped`. The flat volumes stay in every set: the step 3 backup holds every file there, and later sets hold them empty. `restore.sh` and `restore-drill.sh` restore both kinds of set. See [backups.md](backups.md).
+
+After the first nightly run following A2, check that its `backup.log` line has `candidates_files=N`, with N greater than 0 when any Candidate has files. Then run the restore drill once on that set.
 
 ### Rolling back A2
 
 The A2 code cannot read the flat layout, and the pre-A2 code cannot read the per-Candidate layout. Roll back the image and the files together.
 
 - **storage-migrate failed (exit 1).** It deleted nothing and the flat volumes are unchanged. Check out the previous release, then run `docker compose build && docker compose up -d api worker`.
-- **After a completed move.** Stop the api and worker. Check out the previous release, then restore the step 3 set into the flat volumes (`backups.md`, "Real disaster: restoring over the live stack"). Files that Candidates uploaded after the move exist only in `job-assistant_candidate-data`, under `<candidate_id>/resumes` and `<candidate_id>/documents`. Copy them back into the flat volumes by file name before you start the old stack. Then start the api and worker.
+- **After a completed move.** Stop the api and worker. Check out the previous release, then restore the step 3 set into the flat volumes (`backups.md`, "Real disaster: restoring over the live stack"). The step 3 set has no candidates archive, so the restore does not need a candidates target. Files that Candidates uploaded after the move exist only in `job-assistant_candidate-data`, under `<candidate_id>/resumes` and `<candidate_id>/documents`. Copy them back into the flat volumes by file name before you start the old stack. Then start the api and worker.
 - Never delete `job-assistant_candidate-data` during a rollback. It is the only copy of files written after the move.

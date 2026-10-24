@@ -2,7 +2,7 @@
 # Always run with its own project name, never eve or job-assistant:
 #   docker compose -p ja-ops-backup-drill -f scripts/backup/drill.compose.yml up -d --wait
 # No published ports and no network route out. restore-drill.sh creates the
-# file volumes <project>_documents and <project>_resumes itself and removes
+# file volumes <project>_documents, <project>_resumes and <project>_candidates itself and removes
 # them with the project (`down --volumes` only removes pgdata).
 services:
   postgres:

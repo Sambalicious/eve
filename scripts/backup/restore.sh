@@ -1,17 +1,25 @@
 #!/usr/bin/env bash
 # Restore one Eve backup set (docs/ops/backups.md). Decrypts with an age
 # identity file, pg_restores the dump into the postgres service of a target
-# compose project, unpacks the documents and resumes archives into target
-# volumes (or empty host directories), then checks the result:
+# compose project, unpacks the documents and resumes archives (and, for sets
+# taken after the EPIC-0002 A2 deploy, the per-Candidate candidates archive)
+# into target volumes (or empty host directories), then checks the result:
 #   - table count, total rows and the per-table count digest match backup.log;
-#   - document and resume file counts match backup.log;
-#   - every resume_upload / tailored_document row points at a restored file.
+#   - document, resume (and candidates) file counts match backup.log;
+#   - every resume_upload / tailored_document row points at a restored file,
+#     either flat (pre-A2) or at <candidate_id>/{resumes,documents}/<name> in the
+#     candidates target (A2 layout).
 #
 # Usage:
 #   restore.sh --identity FILE --target-project NAME [--target-db NAME] [--target-db-user NAME]
 #              (--set UTC_TS [--backup-dir DIR] | --db F --documents F --resumes F [--backup-dir DIR])
 #              (--documents-volume V | --documents-dir D) (--resumes-volume V | --resumes-dir D)
+#              [--candidates-volume V | --candidates-dir D] [--candidates F]
 #              [--env-file PATH] [--no-verify-log] [--replace-live-data]
+#
+# A candidates target is required when the set has a candidates archive
+# (eve-candidates-<set>.tar.age, or --candidates F). For an older set without
+# one, a given candidates target is left empty.
 #
 # The target database must exist and hold no tables; target volumes and
 # directories must be empty. Restores use --no-owner --no-acl: objects belong
@@ -19,7 +27,8 @@
 # (--env-file, default <repo>/.env). Refused unless --replace-live-data is given
 # (documented only in the disaster runbook): any eve* or job-assistant* /
 # job_assistant* project or volume in any letter case, and the configured
-# BACKUP_COMPOSE_PROJECT, BACKUP_DOCUMENT_VOLUME and BACKUP_RESUME_VOLUME.
+# BACKUP_COMPOSE_PROJECT, BACKUP_DOCUMENT_VOLUME, BACKUP_RESUME_VOLUME and
+# BACKUP_CANDIDATE_VOLUME.
 # The identity is read from FILE by age only: never copied, printed or logged.
 # Output holds counts only, never file names or row values.
 # Exit: 0 restored and verified, 1 a step or check failed, 2 refused (arguments or live target).
@@ -34,6 +43,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 ENV_FILE="$REPO_ROOT/.env"
 IDENTITY="" PROJECT="" TARGET_DB="" TARGET_USER="" SET_TS="" BACKUP_DIR_ARG=""
 DB_FILE="" DOC_FILE="" RES_FILE="" DOC_VOLUME="" DOC_DIR="" RES_VOLUME="" RES_DIR=""
+CAND_FILE="" CAND_VOLUME="" CAND_DIR=""
 VERIFY_LOG=1 REPLACE_LIVE=0
 
 say() { printf '%s eve-restore %s\n' "$(eve_now_iso)" "$*"; }
@@ -57,10 +67,13 @@ while (($#)); do
     --documents-dir) need "$@"; DOC_DIR="$2"; shift ;;
     --resumes-volume) need "$@"; RES_VOLUME="$2"; shift ;;
     --resumes-dir) need "$@"; RES_DIR="$2"; shift ;;
+    --candidates) need "$@"; CAND_FILE="$2"; shift ;;
+    --candidates-volume) need "$@"; CAND_VOLUME="$2"; shift ;;
+    --candidates-dir) need "$@"; CAND_DIR="$2"; shift ;;
     --env-file) need "$@"; ENV_FILE="$2"; shift ;;
     --no-verify-log) VERIFY_LOG=0 ;;
     --replace-live-data) REPLACE_LIVE=1 ;;
-    -h | --help) sed -n '2,25p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,34p' "$0"; exit 0 ;;
     *) refuse unknown-argument ;;
   esac
   shift
@@ -74,6 +87,7 @@ HELPER_IMAGE="${BACKUP_HELPER_IMAGE:-postgres:17-alpine}"
 LIVE_PROJECT="${BACKUP_COMPOSE_PROJECT:-eve}"
 LIVE_DOC_VOLUME="${BACKUP_DOCUMENT_VOLUME:-job-assistant_document-data}"
 LIVE_RES_VOLUME="${BACKUP_RESUME_VOLUME:-job-assistant_resume-data}"
+LIVE_CAND_VOLUME="${BACKUP_CANDIDATE_VOLUME:-job-assistant_candidate-data}"
 
 # --- argument and live-target checks: nothing is contacted before these pass ---
 [[ -n "$IDENTITY" ]] || refuse no-identity
@@ -88,16 +102,19 @@ TARGET_USER="${TARGET_USER:-${DB_OWNER_ROLE:-postgres}}"
 [[ -z "$DOC_VOLUME" || -z "$DOC_DIR" ]] || refuse two-documents-targets
 [[ -n "$RES_VOLUME" || -n "$RES_DIR" ]] || refuse no-resumes-target
 [[ -z "$RES_VOLUME" || -z "$RES_DIR" ]] || refuse two-resumes-targets
-for v in "$DOC_VOLUME" "$RES_VOLUME"; do
+[[ -z "$CAND_VOLUME" || -z "$CAND_DIR" ]] || refuse two-candidates-targets
+for v in "$DOC_VOLUME" "$RES_VOLUME" "$CAND_VOLUME"; do
   [[ -z "$v" || "$v" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || refuse bad-volume-name
 done
 [[ -z "$DOC_VOLUME" || "$DOC_VOLUME" != "$RES_VOLUME" ]] || refuse same-volume-twice
+[[ -z "$CAND_VOLUME" || ( "$CAND_VOLUME" != "$DOC_VOLUME" && "$CAND_VOLUME" != "$RES_VOLUME" ) ]] || refuse same-volume-twice
 
 live=""
-is_live_volume() { eve_is_live_name "$1" || eve_is_live_volume "$1" || [[ "$1" == "$LIVE_DOC_VOLUME" || "$1" == "$LIVE_RES_VOLUME" ]]; }
+is_live_volume() { eve_is_live_name "$1" || eve_is_live_volume "$1" || [[ "$1" == "$LIVE_DOC_VOLUME" || "$1" == "$LIVE_RES_VOLUME" || "$1" == "$LIVE_CAND_VOLUME" ]]; }
 { eve_is_live_name "$PROJECT" || eve_is_live_project "$PROJECT" || [[ "$PROJECT" == "$LIVE_PROJECT" ]]; } && live="$live project"
 [[ -n "$DOC_VOLUME" ]] && is_live_volume "$DOC_VOLUME" && live="$live documents-volume"
 [[ -n "$RES_VOLUME" ]] && is_live_volume "$RES_VOLUME" && live="$live resumes-volume"
+[[ -n "$CAND_VOLUME" ]] && is_live_volume "$CAND_VOLUME" && live="$live candidates-volume"
 if [[ -n "$live" && "$REPLACE_LIVE" != 1 ]]; then
   refuse "live-target${live// /,}"
 fi
@@ -105,18 +122,21 @@ fi
 
 BACKUP_DIR="$(eve_expand_home "${BACKUP_DIR_ARG:-${BACKUP_DIR:-~/eve-backups}}")"
 if [[ -n "$SET_TS" ]]; then
-  [[ -z "$DB_FILE$DOC_FILE$RES_FILE" ]] || refuse set-and-files
+  [[ -z "$DB_FILE$DOC_FILE$RES_FILE$CAND_FILE" ]] || refuse set-and-files
   eve_epoch_of_ts "$SET_TS" >/dev/null || refuse bad-set
   DB_FILE="$BACKUP_DIR/eve-db-$SET_TS.dump.age"
   DOC_FILE="$BACKUP_DIR/eve-documents-$SET_TS.tar.age"
   RES_FILE="$BACKUP_DIR/eve-resumes-$SET_TS.tar.age"
+  # Sets taken before the EPIC-0002 A2 deploy have no candidates archive.
+  [[ -e "$BACKUP_DIR/eve-candidates-$SET_TS.tar.age" ]] && CAND_FILE="$BACKUP_DIR/eve-candidates-$SET_TS.tar.age"
 else
   [[ -n "$DB_FILE" && -n "$DOC_FILE" && -n "$RES_FILE" ]] || refuse no-backup-files
   re="$EVE_BACKUP_NAME_RE"
   [[ "${DB_FILE##*/}" =~ $re ]] && SET_TS="${BASH_REMATCH[2]}" || SET_TS=""
 fi
-for f in "$DB_FILE" "$DOC_FILE" "$RES_FILE"; do [[ -f "$f" && -r "$f" ]] || refuse backup-file-missing; done
-for d in "$DOC_DIR" "$RES_DIR"; do
+for f in "$DB_FILE" "$DOC_FILE" "$RES_FILE" ${CAND_FILE:+"$CAND_FILE"}; do [[ -f "$f" && -r "$f" ]] || refuse backup-file-missing; done
+[[ -z "$CAND_FILE" || -n "$CAND_VOLUME$CAND_DIR" ]] || refuse no-candidates-target
+for d in "$DOC_DIR" "$RES_DIR" "$CAND_DIR"; do
   [[ -z "$d" ]] && continue
   [[ -d "$d" ]] || refuse target-dir-missing
   [[ -z "$(ls -A "$d")" ]] || refuse target-dir-not-empty
@@ -125,13 +145,18 @@ command -v age >/dev/null 2>&1 || refuse no-age
 command -v docker >/dev/null 2>&1 || refuse no-docker
 
 # Expected counts from the backup's own status=ok line (B.10, B.11).
-EXP_TABLES="" EXP_ROWS="" EXP_DIGEST="" EXP_DOCS="" EXP_RES=""
+EXP_TABLES="" EXP_ROWS="" EXP_DIGEST="" EXP_DOCS="" EXP_RES="" EXP_CAND=""
 if ((VERIFY_LOG)); then
   [[ -n "$SET_TS" && -f "$BACKUP_DIR/backup.log" ]] || refuse no-backup-log-use-no-verify-log
   line="$(grep " status=ok set=$SET_TS " "$BACKUP_DIR/backup.log" | tail -n 1 || true)"
   [[ -n "$line" ]] || refuse set-not-in-backup-log
   [[ "$line" =~ \ documents_files=([0-9]+)\ resumes_files=([0-9]+)\ tables=([0-9]+)\ rows=([0-9]+)\ counts=([0-9a-f]{16})\  ]] || refuse unreadable-backup-log
   EXP_DOCS="${BASH_REMATCH[1]}" EXP_RES="${BASH_REMATCH[2]}" EXP_TABLES="${BASH_REMATCH[3]}" EXP_ROWS="${BASH_REMATCH[4]}" EXP_DIGEST="${BASH_REMATCH[5]}"
+  # EPIC-0002 A2: a set whose log line counts candidates files must have that archive.
+  if [[ "$line" =~ \ candidates_files=([0-9]+)\  ]]; then
+    EXP_CAND="${BASH_REMATCH[1]}"
+    [[ -n "$CAND_FILE" ]] || refuse backup-file-missing
+  fi
 fi
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/eve-restore.XXXXXX")"
@@ -207,6 +232,13 @@ restore_archive documents "$DOC_FILE" "$DOC_VOLUME" "$DOC_DIR"
 GOT_DOCS="$ARCHIVE_FILES"
 restore_archive resumes "$RES_FILE" "$RES_VOLUME" "$RES_DIR"
 GOT_RES="$ARCHIVE_FILES"
+GOT_CAND=""
+if [[ -n "$CAND_FILE" ]]; then
+  restore_archive candidates "$CAND_FILE" "$CAND_VOLUME" "$CAND_DIR"
+  GOT_CAND="$ARCHIVE_FILES"
+else
+  say "step=candidates status=skipped reason=no-archive"
+fi
 
 # --- 4. file references: every stored name in the database exists in its restored folder ---
 STEP="references"
@@ -223,16 +255,33 @@ list_files() {
     (cd "$dir" && find . -type f | sed 's|^\./||')
   fi
 }
-RES_SQL="select case when to_regclass('public.resume_upload') is null then '' else (select coalesce(string_agg(storage_name, E'\n'), '') from public.resume_upload) end"
-DOC_SQL="select case when to_regclass('public.tailored_document') is null then '' else (select coalesce(string_agg(n, E'\n'), '') from (select pdf_storage_name as n from public.tailored_document union all select docx_storage_name from public.tailored_document) s) end"
+# A2 layout: <candidate_id>/<area>/<name> in the candidates target. Tables
+# without candidate_id (pre-EPIC-0002 schema) give an empty Candidate ID.
+has_cid() { # has_cid TABLE: prints 1 when public.TABLE has candidate_id
+  q_names "select count(*) from information_schema.columns where table_schema = 'public' and table_name = '$1' and column_name = 'candidate_id'"
+}
+cid_expr() { if [[ "$(has_cid "$1")" == 1 ]]; then echo "candidate_id::text"; else echo "''"; fi; }
+RES_CID="$(cid_expr resume_upload)" || die count
+DOC_CID="$(cid_expr tailored_document)" || die count
+RES_SQL="select case when to_regclass('public.resume_upload') is null then '' else (select coalesce(string_agg($RES_CID || '|' || storage_name, E'\n'), '') from public.resume_upload) end"
+DOC_SQL="select case when to_regclass('public.tailored_document') is null then '' else (select coalesce(string_agg(c || '|' || n, E'\n'), '') from (select $DOC_CID as c, pdf_storage_name as n from public.tailored_document union all select $DOC_CID, docx_storage_name from public.tailored_document) s) end"
 q_names "$RES_SQL" | grep . | sort -u >"$WORK/res.refs" || true
 q_names "$DOC_SQL" | grep . | sort -u >"$WORK/doc.refs" || true
 list_files "$RES_VOLUME" "$RES_DIR" | sort -u >"$WORK/res.files" || die list
 list_files "$DOC_VOLUME" "$DOC_DIR" | sort -u >"$WORK/doc.files" || die list
+: >"$WORK/cand.files"
+if [[ -n "$CAND_FILE" ]]; then list_files "$CAND_VOLUME" "$CAND_DIR" | sort -u >"$WORK/cand.files" || die list; fi
+# missing <refs> <flat files> <area>: a reference is found flat, or at its A2 path.
+missing() {
+  awk -F'|' -v area="$3" 'FILENAME == ARGV[1] { flat[$0] = 1; next }
+    FILENAME == ARGV[2] { cand[$0] = 1; next }
+    { name = substr($0, length($1) + 2); if (!(name in flat) && !($1 != "" && ($1 "/" area "/" name) in cand)) n++ }
+    END { printf "%d", n }' "$2" "$WORK/cand.files" "$1"
+}
 RES_REFS="$(grep -c . "$WORK/res.refs" || true)"
 DOC_REFS="$(grep -c . "$WORK/doc.refs" || true)"
-RES_MISSING="$(comm -23 "$WORK/res.refs" "$WORK/res.files" | grep -c . || true)"
-DOC_MISSING="$(comm -23 "$WORK/doc.refs" "$WORK/doc.files" | grep -c . || true)"
+RES_MISSING="$(missing "$WORK/res.refs" "$WORK/res.files" resumes)"
+DOC_MISSING="$(missing "$WORK/doc.refs" "$WORK/doc.files" documents)"
 say "step=references resume_refs=$RES_REFS resume_missing=$RES_MISSING document_refs=$DOC_REFS document_missing=$DOC_MISSING"
 
 # --- 5. compare with backup.log ---
@@ -246,12 +295,13 @@ if ((VERIFY_LOG)); then
   [[ "$GOT_DIGEST" == "$EXP_DIGEST" ]] || problems="$problems,per-table-counts"
   [[ "$GOT_DOCS" == "$EXP_DOCS" ]] || problems="$problems,documents-files"
   [[ "$GOT_RES" == "$EXP_RES" ]] || problems="$problems,resumes-files"
+  [[ "$GOT_CAND" == "$EXP_CAND" ]] || problems="$problems,candidates-files"
   verified="backup-log"
 else
   verified="references-only"
 fi
 if [[ -n "$problems" ]]; then
-  say "status=failed step=verify reason=mismatch${problems} expected_tables=${EXP_TABLES:-?} tables=$GOT_TABLES expected_rows=${EXP_ROWS:-?} rows=$GOT_ROWS expected_documents=${EXP_DOCS:-?} documents=$GOT_DOCS expected_resumes=${EXP_RES:-?} resumes=$GOT_RES"
+  say "status=failed step=verify reason=mismatch${problems} expected_tables=${EXP_TABLES:-?} tables=$GOT_TABLES expected_rows=${EXP_ROWS:-?} rows=$GOT_ROWS expected_documents=${EXP_DOCS:-?} documents=$GOT_DOCS expected_resumes=${EXP_RES:-?} resumes=$GOT_RES expected_candidates=${EXP_CAND:-none} candidates=${GOT_CAND:-none}"
   exit 1
 fi
-say "status=ok set=${SET_TS:-files} verified=$verified tables=$GOT_TABLES rows=$GOT_ROWS documents_files=$GOT_DOCS resumes_files=$GOT_RES resume_missing=0 document_missing=0 seconds=$((SECONDS - STARTED))"
+say "status=ok set=${SET_TS:-files} verified=$verified tables=$GOT_TABLES rows=$GOT_ROWS documents_files=$GOT_DOCS resumes_files=$GOT_RES${GOT_CAND:+ candidates_files=$GOT_CAND} resume_missing=0 document_missing=0 seconds=$((SECONDS - STARTED))"

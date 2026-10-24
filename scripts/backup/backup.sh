@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
 # Nightly and on-demand encrypted backup of Eve (docs/ops/backups.md, ADR 0004).
 #
-# Writes three age-encrypted files into BACKUP_DIR (default ~/eve-backups):
-#   eve-db-<UTC>.dump.age         pg_dump -Fc of POSTGRES_DB as DB_OWNER_ROLE (SEC-001)
-#   eve-documents-<UTC>.tar.age   tar of the document-data volume, mounted read-only
-#   eve-resumes-<UTC>.tar.age     tar of the resume-data volume, mounted read-only
+# Writes three or four age-encrypted files into BACKUP_DIR (default ~/eve-backups):
+#   eve-db-<UTC>.dump.age          pg_dump -Fc of POSTGRES_DB as DB_OWNER_ROLE (SEC-001)
+#   eve-candidates-<UTC>.tar.age   tar of the per-Candidate file root (EPIC-0002 A2,
+#                                  candidate-data volume), mounted read-only; only when
+#                                  that volume exists (it does not before the A2 deploy)
+#   eve-documents-<UTC>.tar.age    tar of the document-data volume, mounted read-only
+#   eve-resumes-<UTC>.tar.age      tar of the resume-data volume, mounted read-only
+# The flat document and resume volumes stay in every set: before storage:migrate
+# they hold every file, after it they are empty.
 # The database is dumped first, then the volumes (B.3). Every stream goes
 # straight into `age -r BACKUP_AGE_RECIPIENT`; plaintext never touches the disk.
 # Each file is written as *.partial and renamed only after its pipeline succeeded.
@@ -93,6 +98,7 @@ RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-30}"
 PROJECT="${BACKUP_COMPOSE_PROJECT:-eve}"
 DOC_VOLUME="${BACKUP_DOCUMENT_VOLUME:-job-assistant_document-data}"
 RES_VOLUME="${BACKUP_RESUME_VOLUME:-job-assistant_resume-data}"
+CAND_VOLUME="${BACKUP_CANDIDATE_VOLUME:-job-assistant_candidate-data}"
 HELPER_IMAGE="${BACKUP_HELPER_IMAGE:-postgres:17-alpine}"
 
 # A failed config check logs to backup.log only when the folder already exists:
@@ -279,6 +285,17 @@ run_archive() {
   ARCHIVE_RESULT="$result"
 }
 
+# EPIC-0002 A2: the per-Candidate root, before the flat volumes so that a set with
+# a resumes file always has its candidates file too (retention counts on that).
+# Before the A2 deploy the volume does not exist and the step is skipped.
+CAND_FIELDS=""
+STEP="candidates"
+if docker volume inspect "$CAND_VOLUME" >/dev/null 2>&1; then
+  run_archive candidates "$CAND_VOLUME" candidates
+  CAND_FIELDS=" candidates_bytes=${ARCHIVE_RESULT% *} candidates_files=${ARCHIVE_RESULT#* }"
+else
+  log "step=candidates status=skipped reason=no-volume"
+fi
 run_archive documents "$DOC_VOLUME" documents
 DOC_BYTES="${ARCHIVE_RESULT% *}" DOC_FILES="${ARCHIVE_RESULT#* }"
 run_archive resumes "$RES_VOLUME" resumes
@@ -291,4 +308,4 @@ DELETED="$(eve_retention "$BACKUP_DIR" "$NOW_EPOCH" "$RETENTION_DAYS")" || fail 
 
 STEP="done"
 FINAL_LOGGED=1
-log "status=ok set=$TS db_bytes=$DB_BYTES documents_bytes=$DOC_BYTES resumes_bytes=$RES_BYTES documents_files=$DOC_FILES resumes_files=$RES_FILES tables=$TABLES rows=$ROWS counts=$DIGEST deleted=$DELETED seconds=$((SECONDS - STARTED))"
+log "status=ok set=$TS db_bytes=$DB_BYTES documents_bytes=$DOC_BYTES resumes_bytes=$RES_BYTES documents_files=$DOC_FILES resumes_files=$RES_FILES tables=$TABLES rows=$ROWS counts=$DIGEST${CAND_FIELDS} deleted=$DELETED seconds=$((SECONDS - STARTED))"

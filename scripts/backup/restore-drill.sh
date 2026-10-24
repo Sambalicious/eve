@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Restore drill (docs/ops/backups.md, B.10). Starts a throwaway Postgres and
-# two throwaway volumes in their own compose project, restores one backup set
+# three throwaway volumes (documents, resumes, candidates) in their own compose project, restores one backup set
 # with restore.sh, checks it against backup.log and the file references, then
 # removes the project with its volumes.
 #
@@ -10,7 +10,7 @@
 #   --project   defaults to ja-ops-backup-drill; eve and job-assistant are refused
 #   --keep      leave the drill project running for a look around (then remove it with
 #               docker compose -p NAME -f scripts/backup/drill.compose.yml down --volumes
-#               and docker volume rm NAME_documents NAME_resumes)
+#               and docker volume rm NAME_documents NAME_resumes NAME_candidates)
 # Exit: restore.sh's exit code (0 restored and verified), 2 refused.
 set -Eeuo pipefail
 umask 077
@@ -62,7 +62,7 @@ teardown() {
     say "kept project=$PROJECT"
   else
     "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
-    docker volume rm -f "${PROJECT}_documents" "${PROJECT}_resumes" >/dev/null 2>&1 || true
+    docker volume rm -f "${PROJECT}_documents" "${PROJECT}_resumes" "${PROJECT}_candidates" >/dev/null 2>&1 || true
   fi
   exit "$rc"
 }
@@ -72,25 +72,27 @@ trap teardown EXIT
 foreign="$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" 2>/dev/null | while read -r id; do
   [[ "$(docker inspect -f '{{index .Config.Labels "eve.backup.drill"}}' "$id" 2>/dev/null)" == 1 ]] || echo "$id"
 done)"
-for v in "${PROJECT}_documents" "${PROJECT}_resumes"; do
+for v in "${PROJECT}_documents" "${PROJECT}_resumes" "${PROJECT}_candidates"; do
   if docker volume inspect "$v" >/dev/null 2>&1; then
     [[ "$(docker volume inspect -f '{{index .Labels "eve.backup.drill"}}' "$v" 2>/dev/null)" == 1 ]] || foreign="$foreign $v"
   fi
 done
 if [[ -n "${foreign// /}" ]]; then KEEP=1; refuse foreign-project; fi
 "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
-docker volume rm -f "${PROJECT}_documents" "${PROJECT}_resumes" >/dev/null 2>&1 || true
+docker volume rm -f "${PROJECT}_documents" "${PROJECT}_resumes" "${PROJECT}_candidates" >/dev/null 2>&1 || true
 say "step=start project=$PROJECT set=$SET_TS"
 "${COMPOSE[@]}" up -d --wait >/dev/null 2>&1 || { say "status=failed step=start reason=compose-up"; exit 1; }
 eve_wait_pg "$PROJECT" "$DB_NAME" postgres || { say "status=failed step=start reason=postgres-not-ready"; exit 1; }
 # Named volumes are created only when a service mounts them: create them now.
 docker volume create --label "com.docker.compose.project=$PROJECT" --label eve.backup.drill=1 "${PROJECT}_documents" >/dev/null
 docker volume create --label "com.docker.compose.project=$PROJECT" --label eve.backup.drill=1 "${PROJECT}_resumes" >/dev/null
+# EPIC-0002 A2: per-Candidate files. restore.sh leaves it empty for a set without a candidates archive.
+docker volume create --label "com.docker.compose.project=$PROJECT" --label eve.backup.drill=1 "${PROJECT}_candidates" >/dev/null
 
 set +e
 "$SCRIPT_DIR/restore.sh" --env-file "$ENV_FILE" --identity "$IDENTITY" --set "$SET_TS" --backup-dir "$BACKUP_DIR" \
   --target-project "$PROJECT" --target-db "$DB_NAME" --target-db-user postgres \
-  --documents-volume "${PROJECT}_documents" --resumes-volume "${PROJECT}_resumes"
+  --documents-volume "${PROJECT}_documents" --resumes-volume "${PROJECT}_resumes" --candidates-volume "${PROJECT}_candidates"
 rc=$?
 set -e
 if ((rc == 0)); then say "status=ok set=$SET_TS project=$PROJECT"; else say "status=failed set=$SET_TS exit=$rc"; fi

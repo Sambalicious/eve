@@ -4,15 +4,16 @@
 # Sourced, never executed. Nothing here prints a secret, a row value or a file
 # name from inside a volume.
 
-EVE_BACKUP_NAME_RE='^eve-(db|documents|resumes)-([0-9]{8}T[0-9]{6}Z)\.(dump|tar)\.age(\.partial)?$'
+EVE_BACKUP_NAME_RE='^eve-(db|documents|resumes|candidates)-([0-9]{8}T[0-9]{6}Z)\.(dump|tar)\.age(\.partial)?$'
 EVE_TS_RE='^([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})([0-9]{2})Z$'
 # X25519 age recipient: "age1" plus 58 bech32 characters. Plugin recipients are not supported.
 EVE_RECIPIENT_RE='^age1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}$'
 # Keys the scripts read from the env file. Anything else in .env is ignored.
-EVE_ENV_KEYS="BACKUP_AGE_RECIPIENT BACKUP_DIR BACKUP_RETENTION_DAYS BACKUP_COMPOSE_PROJECT BACKUP_DOCUMENT_VOLUME BACKUP_RESUME_VOLUME BACKUP_HELPER_IMAGE POSTGRES_DB DB_OWNER_ROLE DB_OWNER_PASSWORD"
+EVE_ENV_KEYS="BACKUP_AGE_RECIPIENT BACKUP_DIR BACKUP_RETENTION_DAYS BACKUP_COMPOSE_PROJECT BACKUP_DOCUMENT_VOLUME BACKUP_RESUME_VOLUME BACKUP_CANDIDATE_VOLUME BACKUP_HELPER_IMAGE POSTGRES_DB DB_OWNER_ROLE DB_OWNER_PASSWORD"
 # Names that belong to the live stack (docker-compose.yml). Restores never target them by default.
 EVE_LIVE_PROJECTS="eve job-assistant"
-EVE_LIVE_VOLUMES="job-assistant_document-data job-assistant_resume-data job-assistant_postgres-data"
+# job-assistant_candidate-data is the per-Candidate file root from EPIC-0002 A2.
+EVE_LIVE_VOLUMES="job-assistant_document-data job-assistant_resume-data job-assistant_candidate-data job-assistant_postgres-data"
 
 eve_now_iso() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 eve_now_ts() { date -u +%Y%m%dT%H%M%SZ; }
@@ -145,6 +146,9 @@ eve_wait_pg() { # eve_wait_pg PROJECT DB USER [PASSWORD]
 # Retention (B.7): delete backup files whose filename timestamp is older than
 # $3 days before $2 (epoch), never the newest complete set, never a file whose
 # name does not match the backup pattern. Prints the number deleted.
+# A set is complete when it has db, documents and resumes. Sets from EPIC-0002 A2
+# on also have candidates, which backup.sh writes before documents and resumes,
+# so a set that has resumes always has its candidates file too.
 eve_retention() {
   local dir="$1" now="$2" days="$3" re="$EVE_BACKUP_NAME_RE"
   local f base kind ts ext partial cutoff newest="" deleted=0 e
@@ -157,7 +161,7 @@ eve_retention() {
       [[ -n "${BASH_REMATCH[4]}" ]] && continue
       [[ -f "$f" ]] || continue
       printf '%s %s\n' "${BASH_REMATCH[2]}" "${BASH_REMATCH[1]}"
-    done | sort -u | awk '{n[$1]++} END{for (t in n) if (n[t]==3) print t}' | sort | tail -n 1
+    done | sort -u | awk '$2 != "candidates" {n[$1]++} END{for (t in n) if (n[t]==3) print t}' | sort | tail -n 1
   )"
   newest="$complete"
   for f in "$dir"/eve-*; do
