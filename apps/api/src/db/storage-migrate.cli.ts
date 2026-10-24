@@ -1,6 +1,6 @@
 import { createDatabase } from "./create-database.js"
 import { migrateStorage } from "../files/storage-migrate.js"
-import { storedFileRows } from "../files/storage-migrate-rows.js"
+import { countStoredFileRows, storedFileRows } from "../files/storage-migrate-rows.js"
 
 /**
  * `pnpm storage:migrate` (EPIC-0002 A2, architecture r4 Files). Runs once at
@@ -17,7 +17,11 @@ if (!databaseUrl) {
 }
 const db = createDatabase(databaseUrl, { statementTimeoutMs: 0 })
 try {
-  const report = await migrateStorage(await storedFileRows(db), {
+  // Read as the owner role under forced RLS: one forCandidate scope per Candidate (F-QA-01).
+  const rows = await storedFileRows(db)
+  const expectedRows = await countStoredFileRows(db)
+  const report = await migrateStorage(rows, {
+    expectedRows,
     oldResumeDir: process.env.OLD_RESUME_STORAGE_DIR ?? "/data/resumes",
     oldDocumentDir: process.env.OLD_DOCUMENT_STORAGE_DIR ?? "/data/documents",
     candidateRoot: process.env.CANDIDATE_STORAGE_DIR ?? "/data/candidates",

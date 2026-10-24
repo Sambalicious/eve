@@ -137,6 +137,14 @@ describe("storage:migrate (architecture r4 Files; exit proof: file SHA-256 test)
     await expect(assertStorageMigrated(root)).resolves.toBeUndefined()
   })
 
+  it("writes no marker when the rows read differ from the expected row count (F-QA-01)", async () => {
+    const rows = await seedOwner()
+    const report = await migrateStorage([], { ...options(), expectedRows: rows.length })
+    expect(report).toMatchObject({ result: "failed", copied: 0, problems: [{ kind: "row_count_mismatch" }] })
+    expect(await exists(join(root, ".storage-migrated"))).toBe(false)
+    expect((await readdir(oldDocuments)).length).toBe(18)
+  })
+
   it("refuses a row whose storage name is not a server name, and fails before touching anything", async () => {
     const rows = await seedOwner()
     const report = await migrateStorage([...rows, { candidateId: ADA, area: "documents", storageName: "../../etc/passwd", sha256: "x", required: true }], options())

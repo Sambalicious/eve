@@ -14,7 +14,7 @@ export type StoredFileRow = Readonly<{
   required: boolean
 }>
 
-export type StorageProblem = Readonly<{ kind: "sha256_mismatch" | "missing" | "invalid_row"; candidateId: string; area: string; storageName: string }>
+export type StorageProblem = Readonly<{ kind: "sha256_mismatch" | "missing" | "invalid_row" | "row_count_mismatch"; candidateId: string; area: string; storageName: string }>
 
 export type StorageMigrateReport = Readonly<{
   result: "completed" | "already_complete" | "failed"
@@ -26,7 +26,13 @@ export type StorageMigrateReport = Readonly<{
   problems: StorageProblem[]
 }>
 
-export type StorageMigrateOptions = Readonly<{ oldResumeDir: string; oldDocumentDir: string; candidateRoot: string }>
+export type StorageMigrateOptions = Readonly<{
+  oldResumeDir: string
+  oldDocumentDir: string
+  candidateRoot: string
+  /** Rows the database holds, counted separately (countStoredFileRows). A differing row set fails before any I/O and writes no marker. */
+  expectedRows?: number
+}>
 
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex")
 
@@ -44,6 +50,9 @@ const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex
 export async function migrateStorage(rows: readonly StoredFileRow[], options: StorageMigrateOptions): Promise<StorageMigrateReport> {
   const empty = { copied: 0, alreadyInPlace: 0, skippedOptional: 0, unreferenced: 0, problems: [] as StorageProblem[] }
   if (await assertStorageMigrated(options.candidateRoot).then(() => true, () => false)) return { result: "already_complete", ...empty }
+  if (options.expectedRows !== undefined && options.expectedRows !== rows.length) {
+    return { result: "failed", ...empty, problems: [{ kind: "row_count_mismatch", candidateId: "-", area: "-", storageName: `${rows.length} of ${options.expectedRows}` }] }
+  }
   const files = new CandidateFiles(options.candidateRoot)
   const oldDir = (area: StoredFileRow["area"]) => resolve(area === "resumes" ? options.oldResumeDir : options.oldDocumentDir)
 
@@ -86,6 +95,9 @@ export async function migrateStorage(rows: readonly StoredFileRow[], options: St
     }
     copied++
     moved.push(row)
+  }
+  if (options.expectedRows !== undefined && moved.length + skippedOptional !== options.expectedRows) {
+    problems.push({ kind: "row_count_mismatch", candidateId: "-", area: "-", storageName: `${moved.length + skippedOptional} of ${options.expectedRows}` })
   }
   if (problems.length > 0) return { result: "failed", copied, alreadyInPlace, skippedOptional, unreferenced: 0, problems }
 

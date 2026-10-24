@@ -7,7 +7,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
 import { StorageNotMigratedError } from "../src/files/candidate-files.js"
 import { migrateStorage } from "../src/files/storage-migrate.js"
-import { storedFileRows } from "../src/files/storage-migrate-rows.js"
+import { countStoredFileRows, storedFileRows } from "../src/files/storage-migrate-rows.js"
+import { createDatabase } from "../src/db/create-database.js"
+import { insertSecondCandidate } from "./support/second-candidate.js"
 import { insertPostingFor } from "./support/candidate-posting.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { Test } from "@nestjs/testing"
@@ -64,6 +66,38 @@ describe("storage:migrate over the owner's rows", () => {
     expect(await readdir(join(root, op, "documents"))).toHaveLength(18)
     expect(await readdir(documents)).toEqual([])
     expect(await readdir(resumes)).toEqual([])
+  })
+})
+
+describe("storage:migrate as the migration owner role (F-QA-01)", () => {
+  it("moves the Operator's and an invitee's files and counts the same rows it read", async () => {
+    const resumes = join(base, "owner-resumes")
+    const documents = join(base, "owner-documents")
+    await mkdir(resumes)
+    await mkdir(documents)
+    const invitee = await insertSecondCandidate(database.db, "owner-role.invitee@example.test")
+    const names = new Set<string>()
+    for (const candidateId of [database.operatorId, invitee]) {
+      const id = randomUUID()
+      names.add(`${id}.pdf`)
+      await writeFile(join(resumes, `${id}.pdf`), `R ${id}`)
+      await database.db.insertInto("resume_upload").values({ candidate_id: candidateId, id, original_filename: "r.pdf", media_type: "application/pdf", byte_size: 1, sha256: sha(`R ${id}`), storage_name: `${id}.pdf`, status: "drafted", failure_reason: null, started_at: new Date(), finished_at: new Date() }).execute()
+    }
+    const superuserCount = (await storedFileRows(database.db)).length
+    const owner = createDatabase(database.ownerUrl, { statementTimeoutMs: 0 })
+    try {
+      const rows = await storedFileRows(owner)
+      expect(rows).toHaveLength(superuserCount)
+      expect(await countStoredFileRows(owner)).toBe(superuserCount)
+      const mine = rows.filter((row) => names.has(row.storageName))
+      expect(mine.map((row) => row.candidateId).sort()).toEqual([database.operatorId, invitee].sort())
+      const root = join(base, "owner-candidates")
+      const report = await migrateStorage(mine, { oldResumeDir: resumes, oldDocumentDir: join(base, "owner-none"), candidateRoot: root, expectedRows: mine.length })
+      expect(report).toMatchObject({ result: "completed", copied: 2, problems: [] })
+      for (const row of mine) expect(sha((await readFile(join(root, row.candidateId, "resumes", row.storageName))).toString())).toBe(row.sha256)
+    } finally {
+      await owner.destroy()
+    }
   })
 })
 
