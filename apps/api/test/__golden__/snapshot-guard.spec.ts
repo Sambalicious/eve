@@ -9,6 +9,8 @@ import { GOLDEN_SNAPSHOTS, checkSnapshotCommit, messageGivesReason } from "./sna
 const REPO = fileURLToPath(new URL("../../../../", import.meta.url))
 const OWNER = "apps/api/src/discovery/rules/__golden__/owner-regression.snap.json"
 const PAGE = "apps/api/test/__golden__/job-postings-page.snap.json"
+const CRITERIA = "apps/api/src/discovery/rules/__golden__/owner-criteria-regression.snap.json"
+const STACK = "apps/api/src/stack-posts/__golden__/stack-posts.snap.json"
 
 function git(args: readonly string[]): string {
   return execFileSync("git", args, { cwd: REPO, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
@@ -26,6 +28,14 @@ function gitAvailable(): boolean {
 describe("snapshot-change guard (EPIC-0002 A0 item 6)", () => {
   it("every guarded snapshot exists", () => {
     for (const path of GOLDEN_SNAPSHOTS) expect(existsSync(`${REPO}${path}`), path).toBe(true)
+  })
+
+  it("guards the r5 Job criteria and Stack posts snapshots", () => {
+    expect(GOLDEN_SNAPSHOTS).toContain(CRITERIA)
+    expect(GOLDEN_SNAPSHOTS).toContain(STACK)
+    expect(checkSnapshotCommit([{ status: "M", path: CRITERIA }, { status: "M", path: "apps/api/src/discovery/rules/job-criteria.ts" }], "Re-capture criteria snapshot: step 5 fixed").ok).toBe(false)
+    expect(checkSnapshotCommit([{ status: "M", path: STACK }], "Update snapshot")).toEqual({ ok: false, reason: "snapshot_change_without_reason", snapshots: [STACK] })
+    expect(checkSnapshotCommit([{ status: "M", path: STACK }], "Re-capture Stack posts snapshot: alias table gained an entry")).toEqual({ ok: true })
   })
 
   it("refuses a snapshot change bundled with other changes", () => {

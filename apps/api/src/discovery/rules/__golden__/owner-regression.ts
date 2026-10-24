@@ -5,7 +5,7 @@ import type { DecisionCriteria } from "../job-criteria.js"
 import { decisionCriteria } from "../job-criteria.js"
 import { rankPostings } from "../ranking.js"
 import { foldForKeywords } from "../rule-result.js"
-import { OWNER_FACT_IDS, OWNER_POSTINGS } from "./owner-postings.js"
+import { type GoldenPosting, OWNER_FACT_IDS, OWNER_POSTINGS } from "./owner-postings.js"
 
 /**
  * The owner's values as they are on main before EPIC-0002 (evaluation_setting
@@ -46,10 +46,17 @@ export function buildOwnerSnapshot(): string {
 }
 
 /** Every fixture with its verdict under the owner's values. The Job Postings page seed (test/__golden__) stores these. */
-export function ownerVerdicts(): { posting: (typeof OWNER_POSTINGS)[number]; verdict: PostingAssessment & PostingVerdict }[] {
+export function ownerVerdicts(): OwnerVerdict[] {
+  return verdictsUnder(OWNER_POSTINGS, OWNER_CRITERIA)
+}
+
+export type OwnerVerdict = { posting: GoldenPosting; verdict: PostingAssessment & PostingVerdict }
+
+/** Every posting with its verdict under the owner's evaluation values and the given Job criteria. */
+export function verdictsUnder(postings: readonly GoldenPosting[], criteria: DecisionCriteria): OwnerVerdict[] {
   const facts = new Set(OWNER_FACT_IDS)
   const evaluatedOn = new Date(OWNER_EVALUATION.evaluatedOn)
-  return OWNER_POSTINGS.map((posting) => {
+  return postings.map((posting) => {
     const verdict = decidePosting({
       title: posting.title,
       postingText: posting.postingText,
@@ -59,7 +66,7 @@ export function ownerVerdicts(): { posting: (typeof OWNER_POSTINGS)[number]; ver
       hours: OWNER_EVALUATION.hours,
       rates: FX_RATES,
       evaluatedOn,
-    }, OWNER_CRITERIA)
+    }, criteria)
     return { posting, verdict }
   })
 }
