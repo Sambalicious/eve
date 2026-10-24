@@ -24,7 +24,13 @@ import { migrationsFor } from "../src/db/migrations/index.js"
  * r5-new-tables-isolation.feature @slice-A1 migration scenarios.
  */
 const OWNER_SUB = "google-sub-qa-0001"
-const ALL = migrationsFor({ operatorGoogleSub: OWNER_SUB })
+/**
+ * EPIC-0006 (architecture.r1 "Migration interplay"): this file proves EPIC-0002's 0016 to 0019 chain, so it
+ * migrates only through 0019. 0020-role-relevance reclassifies role families on purpose; its own test is
+ * role-relevance-migration.int-spec.ts.
+ */
+const throughEpic0002 = (migrations: ReturnType<typeof migrationsFor>) => Object.fromEntries(Object.entries(migrations).filter(([name]) => name < "0020"))
+const ALL = throughEpic0002(migrationsFor({ operatorGoogleSub: OWNER_SUB }))
 const BEFORE = Object.fromEntries(Object.entries(ALL).filter(([name]) => name < "0016"))
 const FAMILIES = ["senior_frontend", "technical_lead", "fullstack", "product_engineering", "backend", "mobile", "devops_platform", "people_management", "other"] as const
 const STATUSES = ["checking", "waiting_to_be_checked", "ranked", "excluded", "skipped", "evaluation_failed"] as const
