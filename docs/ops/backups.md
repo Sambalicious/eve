@@ -208,7 +208,7 @@ The target database must exist and contain no tables. Target volumes and folders
 
 By default, `restore.sh` refuses the live project (`eve`, `job-assistant`) and the live volumes (`job-assistant_*`, `eve_*`) before it contacts Docker. Restoring over live data is covered only in the disaster runbook below.
 
-`--no-owner --no-acl` means the restored objects belong to `--target-db-user`. The drill uses the drill database's own superuser, so nothing needs to exist first. For the real disaster restore, restore as the bootstrap superuser (`POSTGRES_USER`), then run `provision-roles` and `migrate`: `provision-roles` hands every restored object to `DB_OWNER_ROLE`, and `migrate` re-applies the runtime and backup roles' grants (see the runbook).
+`--no-owner --no-acl` means the restored objects belong to `--target-db-user`. The drill uses the drill database's own superuser, so nothing needs to exist first. For the real disaster restore, restore as the bootstrap superuser (`POSTGRES_USER`), then run `provision-roles` and `migrate`: `provision-roles` hands every restored object in `public` and `pgboss` to `DB_OWNER_ROLE` (tables, partitioned tables and their partitions, sequences, views, types such as `pgboss.job_state`, routines, and the `pgboss` schema), and `migrate` re-applies the runtime and backup roles' grants (see the runbook). Both are safe to run again.
 
 Why not restore as `DB_OWNER_ROLE`: the dump keeps `FORCE ROW LEVEL SECURITY` and the policies, so once they are restored the owner sees no Candidate rows, and the count and file-reference checks would run on nothing. The count check runs with `row_security=off`, so a target user bound by the policies fails with `reason=rls-hides-rows` instead of passing on missing rows.
 
@@ -283,7 +283,15 @@ Use this only when the live data is lost or damaged. It replaces the live databa
 
    Use your `POSTGRES_USER` for `--target-db-user`. `PGPASSWORD` is needed only if local connections ask for a password. The script never prints it. Run `unset PGPASSWORD` afterwards. The set is looked up in `BACKUP_DIR` from `.env`; add `--backup-dir DIR` if the files are elsewhere. The flag `--replace-live-data` is the only way past the live-target refusal.
 6. The archives keep the original owners and modes (`node`, `0700`/`0600`). Check this with `docker run --rm -v job-assistant_document-data:/d alpine ls -ln /d | head -3`.
-7. Hand the restored objects to the owner role, re-apply the grants and start the stack: `docker compose run --rm provision-roles && docker compose run --rm migrate && docker compose up -d`.
+7. Hand the restored objects to the owner role, re-apply the grants and start the stack:
+
+   ```sh
+   docker compose run --rm provision-roles
+   docker compose run --rm migrate
+   docker compose up -d
+   ```
+
+   `migrate` must print `No pending migrations` and exit 0. If it fails with `permission denied for table ...`, something in `public` or `pgboss` is still owned by `POSTGRES_USER`: run `provision-roles` again, which hands it over, then `migrate`. Then take a backup (`scripts/backup/backup.sh --on-demand`) and check that it ends with `status=ok`.
 8. Remove the identity file from the server.
 
 ## Off-box copies

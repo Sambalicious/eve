@@ -57,7 +57,10 @@ export async function grantDatabaseAccess(admin: AnyDatabase, roles: DatabaseRol
  * CR2-09: a slice 1 installation ran migrations as the image's superuser, so its
  * tables, sequences and functions (and `kysely_migration`) belong to that role and
  * the owner role could neither migrate nor grant on them. This hands every object
- * in the application schemas to the owner role. It is scoped to `public` and
+ * in the application schemas to the owner role. F-QA-01: the same is needed after
+ * the disaster restore, which runs as the superuser, so partitions (pg-boss's
+ * `job_common`, `queue_stats_*`) and types (`pgboss.job_state`) are included.
+ * It is scoped to `public` and
  * `pgboss` on purpose: `REASSIGN OWNED BY <superuser>` would also try to move
  * objects that role owns in other databases and system catalogs. A fresh database
  * has nothing to transfer, so this is safe to run every time.
@@ -69,11 +72,28 @@ async function transferExistingObjects(admin: AnyDatabase, ownerName: string): P
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where n.nspname in ('public', 'pgboss') and c.relkind in ('r', 'p', 'v', 'm', 'S', 'f')
       and pg_get_userbyid(c.relowner) <> ${ownerName}
-      and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype in ('a', 'i', 'e'))`.execute(admin)
+      -- Extension members, and objects internal to another object, stay with their parent. A
+      -- partitioned table has an internal dependency on itself, which must not exclude it.
+      and not exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid
+        and (d.deptype = 'e' or (d.deptype = 'i' and not (d.refclassid = 'pg_class'::regclass and d.refobjid = c.oid))))
+      -- A sequence owned by a column moves with its table; ALTER SEQUENCE would be refused.
+      and not (c.relkind = 'S' and exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'a'))`.execute(admin)
   for (const relation of relations.rows) {
     const target = sql.id(relation.schema, relation.name)
     const kind = relation.kind === "S" ? sql.raw("sequence") : relation.kind === "v" ? sql.raw("view") : relation.kind === "m" ? sql.raw("materialized view") : sql.raw("table")
     await sql`alter ${kind} ${target} owner to ${owner}`.execute(admin)
+  }
+  // F-QA-01: types a restore leaves behind (pg-boss's job_state enum). Row types and
+  // array types move with their table or element type; extension members are left alone.
+  const types = await sql<{ name: string }>`
+    select t.oid::regtype::text as name
+    from pg_type t join pg_namespace n on n.oid = t.typnamespace
+    where n.nspname in ('public', 'pgboss') and pg_get_userbyid(t.typowner) <> ${ownerName}
+      and t.typtype in ('e', 'd', 'r', 'c')
+      and (t.typrelid = 0 or (select c.relkind from pg_class c where c.oid = t.typrelid) = 'c')
+      and not exists (select 1 from pg_depend d where d.classid = 'pg_type'::regclass and d.objid = t.oid and d.deptype in ('i', 'e'))`.execute(admin)
+  for (const type of types.rows) {
+    await sql`alter type ${sql.raw(type.name)} owner to ${owner}`.execute(admin)
   }
   const functions = await sql<{ signature: string }>`
     select p.oid::regprocedure::text as signature
