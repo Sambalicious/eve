@@ -27,8 +27,59 @@ export type CandidateQueueOptions = Readonly<{
 /** A queue whose every job acts for one Candidate, named by `candidateId` in its payload. `T` is the payload without it. */
 export type CandidateQueue<T extends object> = Readonly<{ name: string; kind: "candidate"; options: CandidateQueueOptions; [candidateBrand]: T }>
 
-export const sharedQueue = (name: string): SharedQueue => ({ name, kind: "shared" }) as SharedQueue
-export const candidateQueue = <T extends object>(name: string, options: CandidateQueueOptions = {}): CandidateQueue<T> => ({ name, kind: "candidate", options }) as CandidateQueue<T>
+type DeclaredQueue = SharedQueue | CandidateQueue<object>
+
+/**
+ * F-SEC-06: the private name-to-queue registry. A queue's kind is decided here,
+ * when its name is first declared, not by the `kind` label on whatever object a
+ * caller passes. A name is shared or Candidate for the life of the process, and
+ * only the frozen object returned by its declaration opens a JobQueue method,
+ * so a spread, relabelled or hand-built object is refused.
+ */
+const declared = new Map<string, DeclaredQueue>()
+
+function declare<Q extends DeclaredQueue>(queue: Q): Q {
+  const existing = declared.get(queue.name)
+  if (existing === undefined) {
+    Object.freeze(queue)
+    declared.set(queue.name, queue)
+    return queue
+  }
+  if (existing.kind !== queue.kind) throw new Error(`${queue.name} is ${describe(existing.kind)}: it cannot also be declared ${describe(queue.kind)}`)
+  if (existing.kind === "candidate" && JSON.stringify(existing.options) !== JSON.stringify((queue as CandidateQueue<object>).options)) {
+    throw new Error(`${queue.name} is already declared with other Candidate queue options`)
+  }
+  return existing as Q
+}
+
+const describe = (kind: DeclaredQueue["kind"]): string => (kind === "shared" ? "a shared queue" : "a Candidate queue")
+
+export const sharedQueue = (name: string): SharedQueue => declare({ name, kind: "shared" } as SharedQueue)
+export const candidateQueue = <T extends object>(name: string, options: CandidateQueueOptions = {}): CandidateQueue<T> =>
+  declare({ name, kind: "candidate", options: Object.freeze({ ...options }) } as CandidateQueue<T>)
+
+/**
+ * Returns the declared queue `queue` stands for, or throws. The name decides
+ * the kind: a Candidate name is refused by the shared methods and a shared name
+ * by the Candidate methods, whatever label the object carries.
+ */
+function requireDeclared(queue: SharedQueue, kind: "shared"): SharedQueue
+function requireDeclared<T extends object>(queue: CandidateQueue<T>, kind: "candidate"): CandidateQueue<T>
+function requireDeclared(queue: DeclaredQueue, kind: DeclaredQueue["kind"]): DeclaredQueue {
+  const name = typeof queue?.name === "string" ? queue.name : String(queue?.name)
+  const entry = declared.get(name)
+  if (entry !== undefined && entry.kind !== kind) {
+    throw new Error(entry.kind === "candidate" ? `${name} is a Candidate queue: use sendForCandidate, and register its handler with CandidateJobRunner.work` : `${name} is a shared queue: use sendShared`)
+  }
+  if (entry !== queue) throw new Error(`${name} is not a declared ${kind === "shared" ? "shared" : "Candidate"} queue`)
+  return entry
+}
+
+function requireAnyDeclared(queue: DeclaredQueue): DeclaredQueue {
+  const entry = declared.get(queue?.name)
+  if (entry === undefined) throw new Error(`${String(queue?.name)} is not a declared queue`)
+  return entry.kind === "shared" ? requireDeclared(queue as SharedQueue, "shared") : requireDeclared(queue as CandidateQueue<object>, "candidate")
+}
 
 /** The payload a Candidate job carries on the wire. */
 export type CandidateJobData<T extends object> = T & { candidateId: string }
@@ -75,28 +126,28 @@ export class JobQueue implements OnApplicationBootstrap, OnApplicationShutdown {
     await this.#boss.stop({ graceful: true })
   }
 
-  createQueue(queue: SharedQueue | CandidateQueue<object>, options?: Omit<Queue, "name">): Promise<void> {
-    return this.#boss.createQueue(queue.name, options)
+  async createQueue(queue: SharedQueue | CandidateQueue<object>, options?: Omit<Queue, "name">): Promise<void> {
+    return this.#boss.createQueue(requireAnyDeclared(queue).name, options)
   }
 
-  schedule(queue: SharedQueue, cron: string, options?: ScheduleOptions): Promise<void> {
-    return this.#boss.schedule(requireShared(queue).name, cron, null, options)
+  async schedule(queue: SharedQueue, cron: string, options?: ScheduleOptions): Promise<void> {
+    return this.#boss.schedule(requireDeclared(queue, "shared").name, cron, null, options)
   }
 
-  unschedule(queue: SharedQueue): Promise<void> {
-    return this.#boss.unschedule(requireShared(queue).name)
+  async unschedule(queue: SharedQueue): Promise<void> {
+    return this.#boss.unschedule(requireDeclared(queue, "shared").name)
   }
 
   /** A shared job: its payload never names a Candidate. */
   async sendShared(queue: SharedQueue, data: object, options?: SendOptions): Promise<string | null> {
-    requireShared(queue)
+    requireDeclared(queue, "shared")
     if ("candidateId" in data) throw new Error(`A ${queue.name} job carries no Candidate ID`)
     return this.#boss.send(queue.name, data, options)
   }
 
   /** A Candidate job: the ID goes into the payload, where CandidateJobRunner reads it. */
   async sendForCandidate<T extends object>(queue: CandidateQueue<T>, candidateId: string, data: T, options?: SendOptions): Promise<string | null> {
-    if (queue.kind !== "candidate") throw new Error(`${queue.name} is a shared queue: use sendShared`)
+    requireDeclared(queue, "candidate")
     let id: string
     try {
       id = assertCandidateId(candidateId)
@@ -109,7 +160,7 @@ export class JobQueue implements OnApplicationBootstrap, OnApplicationShutdown {
 
   /** Registers a shared handler. Candidate handlers go through CandidateJobRunner.work. */
   async workShared<O extends WorkOptions>(queue: SharedQueue, options: O, handler: (jobs: Job<object>[]) => Promise<void>): Promise<string> {
-    if (queue.kind !== "shared") throw new Error(`${queue.name} is a Candidate queue: register its handler with CandidateJobRunner.work`)
+    requireDeclared(queue, "shared")
     return this.#boss.work<object>(queue.name, options, handler as never)
   }
 }
@@ -127,7 +178,3 @@ export function claimCandidateWorker(claimant = "CandidateJobRunner"): Candidate
   return registration
 }
 
-function requireShared(queue: SharedQueue): SharedQueue {
-  if (queue.kind !== "shared") throw new Error(`${queue.name} is a Candidate queue: use sendForCandidate`)
-  return queue
-}
