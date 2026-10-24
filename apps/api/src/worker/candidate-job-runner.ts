@@ -4,7 +4,7 @@ import type { Job, WorkOptions } from "pg-boss"
 import { CandidateScope, assertCandidateId } from "../db/candidate-scope.js"
 import { TenantDatabase } from "../db/tenant-database.js"
 import { capabilityFor } from "../shared/converted-features.js"
-import { type CandidateQueue, JobQueue, claimCandidateWorker } from "./job-queue.js"
+import { type CandidateQueue, JobQueue, claimCandidateWorker, requireDeclaredCandidate } from "./job-queue.js"
 
 /** F-SEC-02: claimed at module load, so no other module can register a Candidate handler. */
 const registerCandidateWorker = claimCandidateWorker()
@@ -24,6 +24,10 @@ export type CandidateHandler<T extends object> = (candidateId: string, data: T) 
  * feature converts. Then it runs the handler in that Candidate's scope, so the
  * handler's repositories see only that Candidate's rows (RLS). A refused job
  * completes with a logged reason and is not retried.
+ *
+ * F-SEC-08: `work` and `run` first resolve the queue through the JobQueue
+ * registry and use only the registered entry's name and options. An object
+ * that is not the declared Candidate queue throws.
  */
 @Injectable()
 export class CandidateJobRunner {
@@ -35,12 +39,14 @@ export class CandidateJobRunner {
   ) {}
 
   async work<T extends object, O extends WorkOptions>(queue: CandidateQueue<T>, options: O, handler: CandidateHandler<T>): Promise<string> {
-    return registerCandidateWorker(this.queue, queue.name, options, async (jobs: Job<object>[]) => {
-      for (const job of jobs) await this.run(queue, job.data, handler)
+    const declared = requireDeclaredCandidate(queue)
+    return registerCandidateWorker(this.queue, declared, options, async (jobs: Job<object>[]) => {
+      for (const job of jobs) await this.run(declared, job.data, handler)
     })
   }
 
-  async run<T extends object>(queue: CandidateQueue<T>, data: unknown, handler: CandidateHandler<T>): Promise<CandidateJobResult> {
+  async run<T extends object>(caller: CandidateQueue<T>, data: unknown, handler: CandidateHandler<T>): Promise<CandidateJobResult> {
+    const queue = requireDeclaredCandidate(caller)
     const payload = (typeof data === "object" && data !== null ? data : {}) as Record<string, unknown>
     const { candidateId: raw, ...rest } = payload
     const candidateId = await this.resolve(queue, raw)

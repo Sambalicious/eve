@@ -81,11 +81,26 @@ function requireAnyDeclared(queue: DeclaredQueue): DeclaredQueue {
   return entry.kind === "shared" ? requireDeclared(queue as SharedQueue, "shared") : requireDeclared(queue as CandidateQueue<object>, "candidate")
 }
 
+/**
+ * F-SEC-08: the registry entry a Candidate queue object stands for, or throws.
+ * CandidateJobRunner reads the name and options from the returned entry, never
+ * from the caller's object, so a hand-built, copied, spread or relabelled
+ * object cannot pick a shared or undeclared name or drop `operatorOnlyUntil`.
+ */
+export function requireDeclaredCandidate<T extends object>(queue: CandidateQueue<T>): CandidateQueue<T> {
+  return requireDeclared(queue, "candidate")
+}
+
 /** The payload a Candidate job carries on the wire. */
 export type CandidateJobData<T extends object> = T & { candidateId: string }
 
 /** Registers a Candidate handler on the pg-boss instance behind a JobQueue. */
-export type CandidateWorkerRegistration = (queue: JobQueue, name: string, options: WorkOptions, handler: (jobs: Job<object>[]) => Promise<void>) => Promise<string>
+export type CandidateWorkerRegistration = (
+  jobQueue: JobQueue,
+  queue: CandidateQueue<object>,
+  options: WorkOptions,
+  handler: (jobs: Job<object>[]) => Promise<void>
+) => Promise<string>
 
 let registerCandidateWorker: CandidateWorkerRegistration | undefined
 let claimedBy: string | undefined
@@ -108,7 +123,8 @@ export class JobQueue implements OnApplicationBootstrap, OnApplicationShutdown {
   readonly #boss: PgBoss
 
   static {
-    registerCandidateWorker = (queue, name, options, handler) => queue.#boss.work<object>(name, options, handler as never)
+    // F-SEC-08: the registration resolves the name through the registry itself, so only a declared Candidate queue gets a handler.
+    registerCandidateWorker = (jobQueue, queue, options, handler) => jobQueue.#boss.work<object>(requireDeclared(queue, "candidate").name, options, handler as never)
   }
 
   constructor(@Inject(WORKER_CONFIG) config: { databaseUrl: string }) {

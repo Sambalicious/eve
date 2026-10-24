@@ -8,7 +8,7 @@ import type { Database } from "../src/db/schema.js"
 import { TenantDatabase } from "../src/db/tenant-database.js"
 import { CandidateJobRunner } from "../src/worker/candidate-job-runner.js"
 import { EVALUATE_POSTING } from "../src/worker/discovery-jobs.js"
-import { JobQueue } from "../src/worker/job-queue.js"
+import { type CandidateQueue, JobQueue, candidateQueue } from "../src/worker/job-queue.js"
 import { SAMPLE_SUBMISSION } from "../src/worker/submission-jobs.js"
 import { insertPostingFor } from "./support/candidate-posting.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
@@ -52,7 +52,11 @@ describe("CandidateJobRunner with the runtime role", () => {
     // evaluate.posting accepts pre-A2 payloads as the Operator's; a strict queue does not.
     expect(await runner.run(EVALUATE_POSTING, {}, async () => undefined)).toEqual({ result: "ran", candidateId: database.operatorId })
     let ran = false
-    expect(await runner.run({ ...EVALUATE_POSTING, options: {} }, { postingId: "p" }, async () => void (ran = true))).toEqual({ result: "refused", reason: "missing_candidate_id" })
+    const strict = candidateQueue<{ postingId: string }>("test.runner.strict")
+    expect(await runner.run(strict, { postingId: "p" }, async () => void (ran = true))).toEqual({ result: "refused", reason: "missing_candidate_id" })
+    // F-SEC-08: a copy of evaluate.posting with other options is not the declared queue.
+    const copy = { ...EVALUATE_POSTING, options: {} } as CandidateQueue<{ postingId: string }>
+    await expect(runner.run(copy, { postingId: "p" }, async () => void (ran = true))).rejects.toThrow(/not a declared Candidate queue/)
     expect(ran).toBe(false)
   })
 

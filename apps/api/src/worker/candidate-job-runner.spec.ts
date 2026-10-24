@@ -4,8 +4,9 @@ import { describe, expect, it, vi } from "vitest"
 import { CandidateScope } from "../db/candidate-scope.js"
 import type { TenantDatabase } from "../db/tenant-database.js"
 import { CandidateJobRunner } from "./candidate-job-runner.js"
-import { candidateQueue } from "./job-queue.js"
+import { type CandidateQueue, candidateQueue, sharedQueue } from "./job-queue.js"
 import type { JobQueue } from "./job-queue.js"
+import { SAMPLE_SUBMISSION } from "./submission-jobs.js"
 
 const OPERATOR = "00000000-0000-4000-8000-0000000000a1"
 const INVITEE = "00000000-0000-4000-8000-0000000000b2"
@@ -68,5 +69,59 @@ describe("CandidateJobRunner (data-isolation.feature:361, :391, :612)", () => {
     expect(await runner.run(SUBMISSION, { candidateId: INVITEE, applicationId: "a1" }, handler)).toEqual({ result: "refused", reason: "feature_not_yet_available" })
     expect(await runner.run(SUBMISSION, { candidateId: OPERATOR, applicationId: "a2" }, handler)).toEqual({ result: "ran", candidateId: OPERATOR })
     expect(calls.map((call) => call.data)).toEqual([{ applicationId: "a2" }])
+  })
+})
+
+describe("CandidateJobRunner resolves the queue through the private registry (F-SEC-08)", () => {
+  const forged = <T extends object>(queue: object) => queue as CandidateQueue<T>
+  const NOT_REGISTERED = /is not a declared Candidate queue|is a shared queue/
+
+  it("refuses a hand-built object naming a shared queue, in work and in run, and runs nothing", async () => {
+    sharedQueue("retention.daily")
+    const { calls, handler } = recording()
+    const fake = forged<object>({ name: "retention.daily", kind: "candidate", options: { legacyMissingIsOperator: true } })
+    await expect(runner.work(fake, {}, handler)).rejects.toThrow(/retention\.daily is a shared queue/)
+    await expect(runner.run(fake, {}, handler)).rejects.toThrow(/retention\.daily is a shared queue/)
+    expect(calls).toEqual([])
+  })
+
+  it("refuses a hand-built object naming an undeclared queue", async () => {
+    const { calls, handler } = recording()
+    const fake = forged<object>({ name: "never.declared", kind: "candidate", options: { legacyMissingIsOperator: true } })
+    await expect(runner.work(fake, {}, handler)).rejects.toThrow(/never\.declared is not a declared Candidate queue/)
+    await expect(runner.run(fake, {}, handler)).rejects.toThrow(/never\.declared is not a declared Candidate queue/)
+    expect(calls).toEqual([])
+  })
+
+  it("a copy of SAMPLE_SUBMISSION without operatorOnlyUntil does not run an invitee's job; the declared object still refuses it", async () => {
+    const { calls, handler } = recording()
+    const copy = forged<{ applicationId: string }>({ ...SAMPLE_SUBMISSION, options: {} })
+    const relabelled = forged<{ applicationId: string }>({ ...SAMPLE_SUBMISSION })
+    for (const queue of [copy, relabelled]) {
+      await expect(runner.work(queue, {}, handler)).rejects.toThrow(NOT_REGISTERED)
+      await expect(runner.run(queue, { candidateId: INVITEE, applicationId: "a1" }, handler)).rejects.toThrow(NOT_REGISTERED)
+    }
+    expect(await runner.run(SAMPLE_SUBMISSION, { candidateId: INVITEE, applicationId: "a1" }, handler)).toEqual({ result: "refused", reason: "feature_not_yet_available" })
+    expect(calls).toEqual([])
+  })
+
+  it("reads options from the registry entry, not from a caller's object that mutates after declaration", async () => {
+    const { calls, handler } = recording()
+    expect(Object.isFrozen(SAMPLE_SUBMISSION) && Object.isFrozen(SAMPLE_SUBMISSION.options)).toBe(true)
+    expect(() => Object.assign(SAMPLE_SUBMISSION.options as object, { operatorOnlyUntil: undefined })).toThrow(TypeError)
+    expect(await runner.run(SAMPLE_SUBMISSION, { candidateId: INVITEE, applicationId: "a1" }, handler)).toEqual({ result: "refused", reason: "feature_not_yet_available" })
+    expect(calls).toEqual([])
+  })
+
+  it("refuses a job with no Candidate ID on a declared strict queue, and a forged legacy label cannot change that", async () => {
+    const { calls, handler } = recording()
+    const warn = vi.spyOn(Logger.prototype, "warn").mockImplementation(() => undefined)
+    try {
+      expect(await runner.run(STRICT, { postingId: "p1" }, handler)).toEqual({ result: "refused", reason: "missing_candidate_id" })
+      await expect(runner.run(forged<{ postingId: string }>({ ...STRICT, options: { legacyMissingIsOperator: true } }), { postingId: "p1" }, handler)).rejects.toThrow(NOT_REGISTERED)
+    } finally {
+      warn.mockRestore()
+    }
+    expect(calls).toEqual([])
   })
 })
