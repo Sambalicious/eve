@@ -1,3 +1,4 @@
+import { ANTHROPIC_TERMS } from "@eve/contracts"
 import { randomUUID } from "node:crypto"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -62,7 +63,7 @@ const OPERATOR_TABLES = [
   "application", "outcome", "tailored_document", "approved_answer", "gross_salary_answer", "preferred_net_pay", "candidate_setting", "candidate_contact",
   "career_profile_version", "candidate_posting", "match_evidence", "alert_feed", "existing_application", "activation_state", "ai_terms_approval", "job_criteria",
 ] as const
-const SHARED_TABLES = ["employer_list_state", "remote_board", "evaluation_setting", "alert_feed_verification", "control_state", "spend_month"] as const
+const SHARED_TABLES = ["employer_list_state", "remote_board", "evaluation_setting", "alert_feed_verification", "control_state", "spend_month", "ai_provider_approval"] as const
 
 /** Ada's rows and the shared singletons, as JSON, for the "nothing of A's changed" check. */
 async function snapshotOfA(): Promise<string> {
@@ -198,6 +199,21 @@ describe("operator only: B gets 404 and nothing is written; the Operator is not 
     expect(response.status).toBe(404)
     expect(response.body).toEqual({ error: { code: "not_found", message: "Not found." } })
     expect(await snapshotOfA()).toBe(before)
+  })
+
+  it("a non-Operator cannot record the installation-wide AI provider approval while none exists (F-SEC-01)", async () => {
+    const saved = await database.db.selectFrom("ai_provider_approval").selectAll().execute()
+    await database.db.deleteFrom("ai_provider_approval").execute()
+    try {
+      const response = await kofi.post("/v1/ai-provider/approval").send({ termsCheckedOn: ANTHROPIC_TERMS.checkedOn })
+      expect(response.status).toBe(404)
+      expect(await database.db.selectFrom("ai_provider_approval").selectAll().execute()).toEqual([])
+      await ada.post("/v1/ai-provider/approval").send({ termsCheckedOn: ANTHROPIC_TERMS.checkedOn }).expect(200)
+      expect(await database.db.selectFrom("ai_provider_approval").selectAll().execute()).toHaveLength(1)
+    } finally {
+      await database.db.deleteFrom("ai_provider_approval").execute()
+      if (saved.length > 0) await database.db.insertInto("ai_provider_approval").values(saved).execute()
+    }
   })
 
   it("the Operator still reaches the shared catalog writes", async () => {

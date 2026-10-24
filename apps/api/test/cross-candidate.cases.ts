@@ -80,7 +80,7 @@ export const CROSS_CANDIDATE_CASES: readonly RegistryCase[] = [
 
   // ── Slice 1-2: AI provider, Career Profile, answers, settings ───────
   { method: "GET", path: "/v1/ai-provider", kind: "own-scope", proof: "B's approval state; none of A's approval time" },
-  { method: "POST", path: "/v1/ai-provider/approval", kind: "own-scope", proof: "records B's approval only; A's row is unchanged", send: { termsCheckedOn: ANTHROPIC_TERMS.checkedOn } },
+  { method: "POST", path: "/v1/ai-provider/approval", kind: "operator-only", proof: "a non-Operator gets 404; the installation-wide ai_provider_approval stays as it was, even when empty (F-SEC-01; per-Candidate ai_terms_approval arrives in slice C)", send: { termsCheckedOn: ANTHROPIC_TERMS.checkedOn } },
   { method: "GET", path: "/v1/career-profile", kind: "own-scope", proof: "B's profile; none of A's facts" },
   { method: "GET", path: "/v1/career-profile/versions/:version", kind: "foreign-id", resource: "career-profile-version", proof: "a version only A holds is 404 for B" },
   { method: "POST", path: "/v1/career-profile/resume", kind: "own-scope", proof: "B's upload is refused or stored for B; A's rows are unchanged", send: {} },
