@@ -270,7 +270,7 @@ Feature: Job Postings per Candidate
     When Kofi requests the Job Postings list with tab "ranked"
     Then the response status is 200
 
-  @concurrent @manual @ac-5.16 @slice-A2 @r4
+  @concurrent @ac-5.16 @slice-A2 @r4
   Scenario: One Candidate's slow page does not hold another Candidate's page past the timeout
     Given the test makes Kofi's ranked postings query take 6 seconds
     When Kofi and Wanjiru request their Ranked tabs at the same moment
@@ -1046,7 +1046,7 @@ Feature: Job Postings per Candidate
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   see SUMMARY.md (all tagged @r4; 1 @manual)
+# Total scenarios:   see SUMMARY.md (all tagged @r4; 0 @manual; :273 automated per D33)
 # Path coverage:     happy, sad, validation, boundary, permission,
 #                    duplicate (cursor reuse across Candidates), empty-state, concurrent
 # Gaps:              Copy is referenced by slot key; exact strings are in copy-deck.r4.md.
