@@ -1,0 +1,156 @@
+# EPIC-0006 Gherkin index
+
+Source: `../prd.r2.md` (PROPOSAL P1–P15 treated as approved defaults), `../design-spec.r1.md`, `../copy-deck.md`, `../architecture.r1.md` and `../overnight-decisions.md` (D1–D12).
+Revision: r3 (round 3 of 3, small). See "r3 changes", "r2 changes" and "r1 changes" below. r3 aligns with `../api-contract.md` v1.18.0.
+Tags: every scenario carries `@AC-x.y` tags for the PRD criteria it covers.
+
+## Files
+
+| File | Scenarios | Outlines | @manual | ACs |
+|---|---|---|---|---|
+| `role-family-catalog.feature` | 23 | 13 | 0 | AC-1.1, 1.2, 1.3, 1.4, 1.8 |
+| `target-families-and-seniority-settings.feature` | 30 | 5 | 0 | AC-1.5, 1.6, 1.9, 2.1, 4.2, 8.1 |
+| `seniority-floor.feature` | 12 | 10 | 0 | AC-2.1, 2.2, 2.3, 2.4 |
+| `hidden-postings-board.feature` | 45 | 7 | 1 | AC-1.1, 1.7, 3.1–3.7, 3.11, 8.4 |
+| `hidden-postings-applications-and-links.feature` | 21 | 4 | 0 | AC-3.8, 3.9, 3.10 |
+| `settings-apply-to-stored-postings.feature` | 22 | 0 | 0 | AC-4.1–4.4, 7.1, 7.3, 7.10 |
+| `posted-date.feature` | 47 | 14 | 0 | AC-5.1–5.8, 6.2, 6.4, 7.10 |
+| `posting-age.feature` | 19 | 8 | 0 | AC-3.4, 3.8, 5.3, 6.1–6.6 |
+| `evaluation-of-hidden-postings.feature` | 15 | 2 | 0 | AC-7.1, 7.3, 7.8, 7.10 |
+| `check-again-and-worker-key.feature` | 50 | 9 | 1 | AC-3.2, 4.3, 5.6, 7.1–7.6, 7.9, 7.10, 8.4 |
+| `evaluation-failure-lines.feature` | 6 | 2 | 0 | AC-3.10, 7.7 |
+| `migration-and-performance.feature` | 29 | 1 | 3 | AC-1.6, 2.1, 3.1, 3.4, 7.10, 8.1–8.6, 9.1 |
+| `per-candidate-tenancy.feature` (r2, new) | 34 | 0 | 1 | AC-1.5–1.8, 2.1, 2.2, 3.1–3.4, 3.6–3.10, 4.1–4.4, 5.1, 5.6, 5.8, 7.1, 7.3–7.5, 7.10 |
+| **Total** | **353** | **75** | **6** | |
+
+## AC coverage
+
+Every AC from AC-1.1 to AC-9.1, including r1's AC-7.9 and AC-7.10 and r2's AC-8.6, has at least one scenario (59 of 59).
+
+| AC | Main file | Boundaries covered |
+|---|---|---|
+| 1.1–1.4 | role-family-catalog | full AC-1.3 fixture table; precedence (P9); `devops_platform` narrowing (P8); last tier |
+| 1.5, 1.6, 1.9 | target-families-and-seniority-settings | none, one, thirteen families; API unknown/duplicate/non-array/empty |
+| 1.7 | hidden-postings-board | `not_software_role` always off-target; untitled never off-target |
+| 1.8 | role-family-catalog | store-time family; only lead↔management changes on evaluation |
+| 2.1–2.4 | seniority-floor | every marker word; whole words; mid-or-higher overrides; Associate and "I" (P1); untitled |
+| 3.1–3.7, 3.11 | hidden-postings-board | first-reason counting; counts ignore tab/filter/cursor; line absent at zero; line always links (P15); all-hidden state has one link; non-target family URL; cursor across a save |
+| 3.8–3.10 | hidden-postings-applications-and-links | detail by direct link and from each Application, sample and email; notice links only for off-target and below-floor (P15); no new Application; queued Application dropped |
+| 4.1–4.4 | settings-apply-to-stored-postings | hide and unhide with no AI call, network fetch or spend; "Not checked yet" |
+| 5.1–5.8 | posted-date | observed source fields and units (P12): Lever ms, Himalayas and Remote OK epoch seconds, Ashby no fallback, Remotive offset-less as UTC; updated-only (P4, Greenhouse only); invalid values; 2000-01-01 calendar bound; +24 h; date-only = 00:00 WAT; backfill never overwrites; pasted links not exempt (P2) |
+| 6.1–6.6 | posting-age | day 30/31/60/61 at 2026-10-24 WAT; WAT vs UTC midnight; browser time zone; recompute with no job |
+| 7.1, 7.8 | evaluation-of-hidden-postings | each path checks visibility before the call; return state per prior status (failed, not checked, waiting); in-flight call finishes |
+| 7.2–7.6, 7.9, 7.10 | check-again-and-worker-key | compose key and model; page-level placement and one combined count (P13, P14); status/count table per status; CSRF; spend ceiling mid-queue; cost pause → waiting; global pause evaluates (P10); idempotent; missing preconditions |
+| 7.7 | evaluation-failure-lines | "Paste the link again later" removed everywhere |
+| 8.1–8.5, 9.1 | migration-and-performance | `0020-role-relevance` after `0016`–`0019`; defaults on every Candidate's Job criteria; Operator-only core items; hidden counts logged per Candidate; second Candidate in the live seed; no row deleted; rollback; 5,000-row p95 |
+| 8.6 | migration-and-performance | @manual: live DB stays at `0015-retention`; cutover preconditions |
+| r2 tenancy | per-candidate-tenancy | per-Candidate settings, hidden, counts, ranks, filter panel, detail notice, Manual Application, summary, status; shared family flip, posted date and backfill; backfill queues the discovering Candidate only; Check again per Candidate; non-Operator → waiting before slice D; cost-pause release Operator only; cross-Candidate request ids ignored |
+
+## Superseded scenarios in other epics
+
+These files are not edited. Owners update them, per the PRD's Supersessions section.
+
+### EPIC-0001 (`epics/active/EPIC-0001-job-application-assistant/gherkin/`)
+
+- `pre-filter-titles.feature:155`, "A posting skipped by the new rules shows on the Skipped and excluded tab with the existing reason" (8S.6). A `not_software_role` posting is now hidden on every tab (AC-1.7).
+- `role-family-classification.feature:30`, "Titles classify into the family the precedence rules give". The row `Platform Engineer → devops_platform` is now `platform_engineering`. The rows `Software Engineer → other` and `Data Engineer → other` are now `software_engineering` and `data_ml` (AC-1.1, AC-1.3).
+- `role-family-classification.feature:71`, "Every listed title word or phrase selects its new family". The rows `Senior Platform Engineer` and `Platform Engineering Specialist → devops_platform` are now `platform_engineering`.
+- `role-family-classification.feature:137`, "Duties never decide a new family". `Software Engineer` gives `software_engineering`, not `other`. The rule that duties never decide still holds.
+- `role-family-classification.feature:163`, "Every title the pre-slice-8 classifier puts in one of the five named families stays there". Under P9, titles such as "Data Engineering Lead" move from `technical_lead` to `data_ml`.
+- `role-family-classification.feature:170`, "The existing family keys are unchanged in the contract". The contract now has thirteen keys.
+- `role-family-classification.feature:236` and `:418`, the migration 0011 reclassification and frozen-copy scenarios. They stay valid for 0011 alone. The EPIC-0006 migration then reclassifies again, and ":418 frozen copies agree with the live functions" holds only at commit 121802c.
+- `postings-page-filter.feature:55`, "The family multi-select lists every family label in Role Preference order". The panel now lists only target families, with the AC-1.2 labels (AC-3.7, P7).
+- `postings-page-filter.feature:73`, "The posting list and detail page show the label of each new role family". The label "DevOps and platform" is now "DevOps and SRE".
+- `postings-paging-and-filter.feature:510`, "Without a family filter every family and untitled or unclassified posting is listed". The skipped `Sales Engineer` row (P3) is now hidden.
+- `postings-paging-and-filter.feature:522`, "Each role family key is accepted as a filter". The catalog has 13 keys. Under the defaults, non-target keys return no postings.
+- `postings-paging-and-filter.feature:579`, "All nine families listed together match every classified posting". The catalog has thirteen families, and hidden postings never match.
+- **Fixture impact on every board scenario in EPIC-0001 slice 8 and EPIC-0004.** A posting with no posted date is now hidden (AC-5.5). Every list, tab, rank, `totalCount` and `waitingToBeCheckedCount` scenario needs dated fixtures within 60 days, in target families, with no entry-level marker. Otherwise it fails for reasons unrelated to its intent. This applies to `postings-paging-and-filter.feature`, `postings-page-filter.feature`, `discovery.feature:245` and the ranking-reader scenarios.
+
+### EPIC-0004 (`epics/active/EPIC-0004-settings-job-criteria/gherkin/`)
+
+- `postings-page.feature:74`, "Each tab lists the postings with the matching status" ("the All tab lists all five postings"). With the default families, "Data Engineer at Pied Piper" (`data_ml`) is hidden. The All tab shows every visible posting only (AC 6.2 superseded).
+- `postings-page.feature:35`, "The Postings page offers no Job criteria controls" ("the only list controls are ..."). The page now also offers the "Check again" action and the hidden-count link. Neither is a Job criteria control, but the "only list controls" assertion needs updating.
+- `technology-extraction.feature:83`, "A posting evaluated again later gets technology data through the normal single call". Revision r7 removed the failed-check retry row because no retry path existed (r3 D2, QA-08). "Check again" (AC-7.3) is now that path, so the row can return.
+- `job-criteria-settings.feature:41`, "The Job criteria section holds three fields and one 'Save changes' action". The section now holds five fields (AC-1.5, AC-2.1).
+
+### EPIC-0002 (partly built: A0 and A1 on `main`; `epics/active/EPIC-0002-multi-user-onboarding/gherkin/`)
+
+These are for reconciliation before slice B1 (families and seniority) and B2 (fold of Job criteria into Job Preferences). Slice B is not current behaviour; A1 per-Candidate scope is, and this epic's scenarios follow it.
+
+- `job-preferences.feature:188`, "The role family catalog is the nine slice 8 families".
+- `job-postings-per-candidate.feature:454` and `:473`, the nine-key tier scenarios. `:514` lists `not_software_role` on tabs.
+- `golden-capture.feature:171`, which assumes that "Platform Engineer" leaves `devops_platform`. This epic does that.
+- `migration-and-operator-bootstrap.feature:771`. A stored "Platform Engineer" is now `platform_engineering`.
+
+## r3 changes
+
+Driven by `../api-contract.md` v1.18.0 (strict request bodies, `409 posting_hidden`, Check again body absent or `{}`, field names `postedDateKind` and `recheckableCount`). Both r2 open points (Manual Application error code, unknown Check again body fields) are now asserted exactly.
+
+- `target-families-and-seniority-settings.feature` (27 → 30):
+  - Fixed the old line-269 scenario: "A save body naming another Candidate's id is refused and neither Candidate's Job criteria change" asserts 400 `bad_request` with no field-level errors, and both Candidates' families and criteria versions unchanged.
+  - New: "A Candidate id in the address of a save is ignored and the save applies to the session Candidate" (contract: query strings on PUT are not read).
+  - New outline: "The API refuses a save body with an unknown field and changes nothing" (`version`, `baseVersion`, `notes`).
+  - New boundary: more than thirteen entries gives one whole-field `too_many_entries` error.
+  - API refusal outlines now assert position and `problem` from the contract's `fieldErrors` table (`too_few_entries`, `unknown_entry`, `invalid`, `duplicate_entry`).
+- `check-again-and-worker-key.feature` (47 → 50):
+  - "The request cannot choose which postings are queued" now asserts 400 `bad_request`, nothing queued, statuses and kinds unchanged (was "reports 2 or refuses per the contract").
+  - New outline: a body other than absent or `{}` (`postingIds`, `ids`, `candidateId`, `[]`, `null`, `"x"`) is 400 and queues nothing.
+  - New outline: no body and `{}` are both accepted, `movedTo` "checking".
+  - New: a 200 response without `queued` shows `postings.checkAgain.dialog.errorNet` and no toast.
+  - Header: the count is `recheckableCount`; response is `{ queued, movedTo }`.
+- `per-candidate-tenancy.feature` (30 → 34):
+  - Manual Application refusal asserts 409 `posting_hidden` with the contract's exact message.
+  - "A Check again request cannot act for another Candidate" asserts 400 `bad_request`, nothing queued for either Candidate.
+  - Non-Operator response asserts `movedTo` "waiting_to_be_checked".
+  - New: non-Operator waiting toast `postings.checkAgain.toast.waiting` (plural and count-1 form), asserted by key reference only; Operator still gets `postings.checkAgain.toast.queued` and not the waiting toast; a non-Operator press with nothing left shows `postings.checkAgain.toast.nothingNew`, not the waiting toast.
+- `hidden-postings-applications-and-links.feature` (19 → 21): Manual Application refusal asserts 409 `posting_hidden` and message. New: an existing Application does not bypass the refusal and stays unchanged; sample generation for a hidden posting's Application is 409 with no model call.
+- Header notes only: `hidden-postings-board.feature` (`hiddenCounts`, `recheckableCount`, `postedDateKind`), `posted-date.feature`, `posting-age.feature`, `migration-and-performance.feature` (step-text "basis" = `postedDateKind`).
+
+## r2 changes
+
+Driven by `prd.r2.md` (per-Candidate tenancy, migration `0020-role-relevance`, AC-8.6), `design-spec.r1.md` and the final `copy-deck.md` (its non-blocking `BLOCKER[gherkin]`: cite deck keys). No PRD decision or asserted behaviour from r1 is reversed; single-Candidate scenarios now read as the session Candidate (the Operator, Ada).
+
+- Every file: source line now `prd.r2.md`, plus a tenancy header: posting facts shared; Job criteria, status and counts per Candidate.
+- New `per-candidate-tenancy.feature` (30): per-Candidate defaults and saves; one Candidate's save leaves the other's board, statuses and spend unchanged; same posting hidden for one and visible for another (families, floor); undated/stale hidden for all; every count per Candidate (two scenarios, one per side); first-run state for a Candidate with no postings; per-Candidate ranks; filter panel per Candidate; detail notice per Candidate; Manual Application refusal per Candidate; Operator summary; `not_checked` per Candidate; AC-1.8 flip shared; shared posted date and age label; backfill dates for every holder (AC-5.6); backfill queues only the discovering Candidate (AC-5.8), others see "Not checked yet" and count it in their own Check again; visibility checked against the evaluating Candidate (AC-7.1); Operator Check again claims only Operator rows; non-Operator Check again → `waiting_to_be_checked`, no call, no spend (AC-7.4, D13); idempotent for non-Operator; Operator rows untouched by Kofi; cost-pause release Operator only; body cannot name another Candidate; @manual simultaneous presses.
+- `migration-and-performance.feature` (22 → 29): new "every Candidate's Job criteria get the defaults"; "0020 refuses to run before 0016–0019"; "0020 runs after 0019 and records its schema marker"; "reads only the Operator's core responsibilities"; "second Candidate's hidden counts follow their own settings" (AC-8.5); two @manual AC-8.6 scenarios (live DB not migrated; cutover preconditions). Changed: logs hidden counts per Candidate; `not_checked` scenario uses Candidate postings for two Candidates; defaults scenario names the Operator; 2,222-row scenario on a test database with copy keys; rollback covers every Candidate's Job criteria; p95 seeds a second Candidate.
+- `target-families-and-seniority-settings.feature` (26 → 27): empty-selection message is "Choose at least one role family." (`jobCriteria.families.errorNone`); the absent-field scenario became an outline refusing an absent target families or seniority floor field with 400 (architecture.r1: both required); new "A save request cannot name another Candidate's Job criteria"; migrated-installation scenario names `0020-role-relevance` and the Operator.
+- `hidden-postings-board.feature`: hidden-count line asserted as exact rendered text (`postings.hidden.*`, link "Change job criteria"); all-hidden empty state asserts `postings.allHidden.title` and `.bodyUndated` / `.body`; link accessible name "Change job criteria".
+- `check-again-and-worker-key.feature`: confirmation asserts `postings.checkAgain.dialog.title` / `.body`; success toast `postings.checkAgain.toast.queued`; second press shows `postings.checkAgain.toast.nothingNew`; not_configured line quoted (`posting.failure.not_configured`); morning recovery runs on a test database (AC-8.6).
+- `posted-date.feature`: paste results quote `addJobLink.hidden.created` ("Saved, but hidden: {reason}.") and `addJobLink.hidden.existing` ("You already have this Job Posting. It's hidden: {reason}."); the re-paste scenario was renamed (it no longer says "already saved"); backfill queuing is the Operator's row.
+- `evaluation-failure-lines.feature`, `hidden-postings-applications-and-links.feature`: "or the Copywriter's approved equivalent" dropped; exact strings cite `posting.failure.provider_error` and `postingDetail.hidden.reason.older_than_60_days`; notice link text "Change job criteria"; summary scenario notes it is the Operator's.
+- `settings-apply-to-stored-postings.feature`, `posting-age.feature`, `role-family-catalog.feature`: header notes only (copy keys; shared family).
+- Design-spec r1 legend rule ("Role families" accessible name, counter as description) already matches `target-families-and-seniority-settings.feature` accessibility scenario; no change.
+
+## r1 changes
+
+Driven by `prd.r1.md` (P10–P15). Both r0 `BLOCKER[product-manager]` items are resolved (P10, P11) and removed. The r0 assumption about offset-less date-times is settled by AC-5.4 and removed. "Never evaluated" wording is replaced by status `not_checked` everywhere.
+
+- `posted-date.feature` (rewritten; 37 → 47):
+  - "Each source's published field becomes the posted date": Ashby value now has milliseconds and offset; Himalayas value is epoch seconds `1792497600`.
+  - New: "Epoch fields are read in the unit the source uses"; "Himalayas expiryDate is ignored"; "A Himalayas posting with only an expiryDate is undated"; "A date-time with no offset is read as UTC"; "An offset-less Remotive date near the 60-day boundary decides visibility by its UTC reading"; "An Ashby posting with no valid publishedAt is undated because Ashby sends no updated field"; "An invalid epoch-seconds value leaves the posting undated"; "The lower bound applies to epoch values"; "A backfill from Himalayas reads pubDate as epoch seconds"; "A backfilled failed posting is not queued by the run; "Check again" counts it instead".
+  - Changed: the updated-only outline became the Greenhouse-only scenario (Ashby row removed, no `updatedAt`); Ashby added to "A source with no fallback field ..."; "The 2000-01-01 lower bound compares WAT calendar dates" (rows at 1999-12-31T23:00Z and offset-less); "An invalid published value" now uses Greenhouse ISO values; "up to 24 hours ahead" uses epoch seconds; "An invalid epoch value" renamed to milliseconds; Ashby backfill replaced by Greenhouse `GH-77`; two-sources duplicate uses epoch seconds.
+  - Status assertions added (`not_checked`, `checking`, `waiting_to_be_checked`) to the undated, paste and backfill scenarios.
+- `check-again-and-worker-key.feature` (36 → 47):
+  - Changed: "The action shows one combined count of visible failed and not-checked postings" (was "... never-evaluated ..."; now includes `checking`, `waiting_to_be_checked` and hidden `not_checked` rows); "The action sits at page level, above the tabs, with the same count on every tab" (was "offered on every tab"); "Confirming queues every counted posting ... moves them to checking"; "The action is absent when no visible posting is failed or not checked"; "The ceiling stops a reservation mid-queue ..." (waiting status); "Postings left waiting ..."; "Confirming "Check again" during the cost pause ..." (status and count); "Hidden failed and not-checked postings are not queued"; "A posting already queued by discovery ..." (status `checking`).
+  - Replaced: "during the global pause evaluates postings and leaves submission paused" by "during the global pause is accepted and evaluates postings" and "... feeds an automatic Application only after resume" (AC-7.9).
+  - New: "Each visible status counts in exactly one of the two counts, or neither"; "A hidden posting counts in neither count, whatever its status"; "The Posting filter does not change the action or its count"; "Confirming with a Posting filter on queues postings outside the filter too"; "The action shows whether or not the worker has the key"; "Queuing keeps the failure kind until the evaluator claims the posting"; "Postings the cost pause stops move from the "Check again" count to waitingToBeCheckedCount"; "When the cost pause ends only visible waiting postings are released"; "With both the global pause and the cost pause on, the cost-pause rule applies"; "Postings waiting for the cost pause are not queued a second time".
+- `evaluation-of-hidden-postings.feature` (12 → 15):
+  - Changed: "A posting hidden after it was queued but before its model call returns to its state before the attempt" (outline by prior status); discovery and paste scenarios assert `not_checked`.
+  - Replaced: "A queued posting that ages past 60 days ..." by "A failed posting queued by "Check again" that ages past 60 days ... returns to failed" and "A not-checked posting ... returns to not checked".
+  - New: "A waiting posting found hidden at a cost-pause release stays waiting"; "A posting returned to not checked counts toward "Check again" again once it is visible".
+- `settings-apply-to-stored-postings.feature` (19 → 22): never-evaluated fixtures now status `not_checked`; scenario names say "not-checked". New: "A visible not-checked posting is not counted as waiting"; "The "Not checked yet" state reads differently from the failed "Not checked" state"; "A not-checked posting hidden again keeps its status and appears nowhere".
+- `hidden-postings-board.feature` (42 → 45): "waitingToBeCheckedCount counts only visible waiting postings" adds `not_checked` and `checking` rows; both all-hidden empty-state scenarios now assert the line has no link and the page has one link (P15). New: "The hidden-count line links to Job criteria whatever the mix of reasons"; "With a Posting filter on, an empty result keeps the filter empty state and the linked hidden-count line"; "The all-hidden empty state does not show while any visible posting exists on another tab".
+- `hidden-postings-applications-and-links.feature` (17 → 19). New: "The notice links to Job criteria only for setting-driven reasons"; "The notice link follows the first reason when a setting-driven reason comes first".
+- `migration-and-performance.feature` (21 → 22). New: "The migration adds the not_checked status and moves no existing row to it". Changed: "After the migration every existing posting is undated and hidden, and the board explains it" (one link, dates-fill-in text).
+- Source line only (no scenario change): `posting-age`, `evaluation-failure-lines`, `role-family-catalog`, `seniority-floor`, `target-families-and-seniority-settings`.
+
+## Spec gaps
+
+- Non-blocking (r1 interpretation): AC-5.4 says the 2000-01-01 bound "compares calendar dates" and gives date-only "2000-01-01" → 1999-12-31T23:00Z as valid. The scenarios read the calendar date in WAT, the only reading consistent with that example, so the earliest valid instant is 1999-12-31T23:00:00Z for every format.
+- Non-blocking: AC-3.9 covers samples "already shown for review" only. An Activation Gate sample that was selected but not yet shown, whose posting becomes hidden, is unspecified.
+- Non-blocking: when two sources list the same undated requisition with different dates in one run, the scenarios assume the first stored date wins, from AC-5.6's never-overwrite rule.
+- r2: copy is final; scenarios cite `copy-deck.md` keys and quote fixed strings. Notice titles for reasons other than older-than-60-days are asserted by their reason phrase plus the "Hidden from your board: " prefix.
+- r2: architecture.r1 settles the absent-field rule (both fields required, 400) and names the hidden-count fields (`hiddenCounts`, `recheckableCount`); scenarios still assert counts by meaning. The contract decides the error code when the Manual Application API refuses a hidden posting, and whether a Check again body with unknown fields is ignored or refused.
+- Non-blocking (r2): the AC-7.4 "queued" number for a non-Operator before slice D is the number moved to waiting (AC-7.5).
+- r3: the non-Operator toast is `postings.checkAgain.toast.waiting`, asserted by key reference only (singular and plural forms). `copy-deck.r1.md` is not present in this worktree at r3, so the key has no text yet; scenarios do not quote it. The contract's interim fallback to `postings.checkAgain.toast.queued` no longer satisfies these scenarios.
+- r3: the r2 open points on the Manual Application error code and unknown Check again body fields are settled by the contract (409 `posting_hidden`; strict body, 400).
