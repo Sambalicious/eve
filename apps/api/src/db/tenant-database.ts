@@ -87,7 +87,7 @@ export class TenantDatabase {
   /** Runs `work` in a transaction scoped to `candidateId`. */
   async forCandidate<T>(candidateId: string, work: (tx: CandidateTx) => Promise<T>): Promise<T> {
     const id = assertCandidateId(candidateId)
-    return this.scoped(sql`select set_config('eve.candidate_id', ${id}, true)`, { candidate: id, scope: "" }, (tx) => CandidateScope.run(id, () => work(tx as CandidateTx)))
+    return this.scoped(sql`select set_config('eve.candidate_id', ${id}, true), public.bind_candidate(${id}::uuid)`, { candidate: id, scope: "" }, (tx) => CandidateScope.run(id, () => work(tx as CandidateTx)))
   }
 
   /**
@@ -124,7 +124,7 @@ export class TenantDatabase {
     const guard = guards.get(shared)
     if (!raw || !guard) throw new Error("operatorStepWithin needs a transaction from TenantDatabase.forShared")
     const step = new ScopeGuard(raw, { candidate: id, scope: "shared" })
-    await sql`select set_config('eve.candidate_id', ${id}, true)`.execute(raw)
+    await sql`select set_config('eve.candidate_id', ${id}, true), public.bind_candidate(${id}::uuid)`.execute(raw)
     guard.expect({ candidate: id, scope: "shared" })
     // On failure the transaction rolls back and the setting with it; resetting
     // first would fail on an aborted transaction and hide the real error.
