@@ -323,7 +323,8 @@ export default defineConfig([
     files: ["src/**/*.ts"],
     ignores: ["src/db/**", "src/**/*.spec.ts"],
     plugins: { tenant: tenantRules },
-    rules: { "tenant/no-raw-sql": "error" },
+    languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
+    rules: { "tenant/no-raw-sql": "error", "tenant/no-computed-function-member": "error" },
   },
   {
     // ESLint flat config replaces a rule per file, so this block repeats the

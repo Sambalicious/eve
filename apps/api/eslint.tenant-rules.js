@@ -63,3 +63,54 @@ const noRawSql = {
 }
 
 export const tenantRules = { rules: { "no-raw-sql": noRawSql } }
+
+const FUNCTION_MEMBER_MESSAGE = "A computed key on a function or class value can reach its constructor, prototype or statics past every member rule. Use dot access or a literal key (repair wave 2, EPIC-0002 A2)."
+const FUNCTION_TYPES = new Set(["Function", "CallableFunction", "NewableFunction"])
+
+/** True when `type` (or any union/intersection member) is callable, constructible or a Function type; `any` counts, since it may be one. */
+function isFunctionLike(type, seen = new Set()) {
+  if (seen.has(type)) return false
+  seen.add(type)
+  if (type.flags & 1 /* Any */) return true
+  if (type.isUnionOrIntersection?.()) return type.types.some((part) => isFunctionLike(part, seen))
+  if (type.getCallSignatures().length > 0 || type.getConstructSignatures().length > 0) return true
+  const name = type.getSymbol?.()?.getName()
+  return name !== undefined && FUNCTION_TYPES.has(name)
+}
+
+const isLiteralKey = (property) => property.type === "Literal" || (property.type === "TemplateLiteral" && property.expressions.length === 0)
+
+/**
+ * `fn[key]`, `Class[key]` with a key that is not a literal: refused when the
+ * object's type is a function, a class (constructor) or `any`. Needs type
+ * information (parserOptions.projectService); literal keys and dot access are
+ * left to the other rules.
+ */
+const noComputedFunctionMember = {
+  meta: { type: "problem", schema: [] },
+  create(context) {
+    const services = context.sourceCode.parserServices
+    if (!services?.program) throw new Error("tenant/no-computed-function-member needs type information (parserOptions.projectService)")
+    // A cast hides the value's type (`(f as never)[k]`), so every layer down to the value is checked.
+    const ASSERTIONS = new Set(["TSAsExpression", "TSSatisfiesExpression", "TSTypeAssertion", "TSNonNullExpression", "ChainExpression"])
+    const report = (node, objectNode) => {
+      for (let current = objectNode; current; current = ASSERTIONS.has(current.type) ? current.expression : undefined) {
+        if (isFunctionLike(services.getTypeAtLocation(current))) return context.report({ node, message: FUNCTION_MEMBER_MESSAGE })
+      }
+    }
+    return {
+      "MemberExpression[computed=true]"(node) {
+        if (!isLiteralKey(node.property)) report(node, node.object)
+      },
+      // `const { [key]: value } = fn` is the same read.
+      "ObjectPattern > Property[computed=true]"(node) {
+        if (isLiteralKey(node.key)) return
+        const pattern = node.parent
+        const source = pattern.parent.type === "VariableDeclarator" ? pattern.parent.init : pattern.parent.type === "AssignmentExpression" ? pattern.parent.right : undefined
+        if (source) report(node, source)
+      },
+    }
+  },
+}
+
+tenantRules.rules["no-computed-function-member"] = noComputedFunctionMember
