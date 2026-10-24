@@ -226,7 +226,8 @@ const F_DEVOPS = frozenWords(["devops", "dev ops", "site reliability", "sre", "r
 const F_NOT_SOFTWARE = frozenWords(["qa", "quality assurance", "sdet", "in test", "test engineer", "test automation", "developer relations", "developer advocate", "devrel"])
 const F_SOFTWARE = frozenWords([
   "software", "developer", "programmer", "sde", "staff engineer", "principal engineer", "member of technical staff", "mts",
-  "developpeur", "developpeuse", "programmeur", "programmeuse", "ingenieure? logiciel", "ingenieure? developpement",
+  "developpeur", "developpeuse", "programmeur", "programmeuse",
+  "ingenieur(?:\\(e\\)|\u00b7e|-e|e)? (?:logiciel|developpement)",
   "desarrollador", "desarrolladora", "programador", "programadora", "ingenier[oa] de software",
   "desenvolvedor", "desenvolvedora", "engenheir[oa] de software",
   "entwickler", "entwicklerin", "softwareentwickler", "softwareentwicklerin", "webentwickler", "webentwicklerin",

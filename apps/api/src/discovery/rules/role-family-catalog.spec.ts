@@ -32,6 +32,12 @@ const FIXTURES: ReadonlyArray<readonly [string, RoleFamily]> = [
   ["Member of Technical Staff", "software_engineering"],
   ["Développeur", "software_engineering"],
   ["Softwareentwickler", "software_engineering"],
+  // 8e inclusive forms (pre-filter-titles.feature 8e.8): software engineering, not other.
+  ["Ingénieur(e) logiciel", "software_engineering"],
+  ["Ingénieur\u00b7e logiciel", "software_engineering"],
+  ["Ingénieur-e développement", "software_engineering"],
+  ["Ingénieure logiciel", "software_engineering"],
+  ["Ingénieur logiciel", "software_engineering"],
   ["Platform Engineer", "platform_engineering"],
   ["Data Scientist", "data_ml"],
   ["Machine Learning Engineer", "data_ml"],

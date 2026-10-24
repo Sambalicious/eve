@@ -14,6 +14,7 @@ import { lookUpAtsPosting } from "./sources/ats-lookup.js"
 import { BOARD_HTTP } from "./sources/board-http.provider.js"
 import type { BoardHttp } from "./sources/board-http.js"
 import { type DiscoveredPosting, EMPTY_STRUCTURED } from "./sources/discovered-posting.js"
+import { resolvePostedDate } from "./sources/posted-date.js"
 import { readRemoteBoard, resolveThroughAts } from "./sources/remote-boards.js"
 
 export const DISCOVERY_TIME_ZONE = "Africa/Lagos"
@@ -162,6 +163,8 @@ export class DiscoveryPipeline {
       const stored = await this.store(posting, origin)
       if (!stored.result.created) {
         summary.alreadyStored += 1
+        // EPIC-0006 (AC-5.8): a backfill made this Candidate's not_checked row visible; it was claimed, so queue it.
+        if (stored.evaluate) summary.postingIdsToEvaluate.push(stored.result.id)
         continue
       }
       summary.stored += 1
@@ -178,6 +181,8 @@ export class DiscoveryPipeline {
    */
   private async store(posting: DiscoveredPosting, origin: Origin): Promise<{ result: StoredPosting; evaluate: boolean }> {
     const applyMode = applyModeFor(posting.applicationUrl, posting.manualOnly)
+    // EPIC-0006 (AC-5.4): the date is bounded against the moment this posting was read.
+    const now = this.clock.now()
     // SEC-410: title and company are stored as one clean, bounded line.
     const title = cleanPostingName(posting.title)
     const stored = await this.repository.storeOnce(
@@ -195,7 +200,8 @@ export class DiscoveryPipeline {
         company: cleanPostingName(posting.company),
         postingText: posting.text,
         structured: posting.structured,
-        discoveredAt: this.clock.now(),
+        discoveredAt: now,
+        ...resolvePostedDate(posting.postedDate, now),
       },
       () => preFilter({ title })
     )

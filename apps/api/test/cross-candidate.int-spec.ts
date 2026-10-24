@@ -9,6 +9,7 @@ import {
   jobCriteriaResponseSchema,
   stackPostsResponseSchema,
 } from "@eve/contracts"
+import { sql } from "kysely"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { CandidateScope } from "../src/db/candidate-scope.js"
@@ -186,5 +187,19 @@ describe("cross-Candidate cases (B never reads or changes A's rows)", () => {
     expect(pasted).toMatchObject({ created: true })
     expect(await database.db.selectFrom("candidate_posting").select("job_posting_id").where("candidate_id", "=", otherId).execute()).toEqual([{ job_posting_id: pasted.posting.id }])
     expect(await database.db.selectFrom("candidate_posting").selectAll().where("candidate_id", "=", database.operatorId).execute()).toEqual(before)
+  })
+
+  it("POST check again: B's press claims B's rows only (to waiting, no job); A's rows and A's jobs are unchanged", async () => {
+    // A visible failed posting held by both: dated, on target, not entry level.
+    await database.db.updateTable("job_posting").set({ posted_at: new Date("2026-10-20T09:00:00.000Z"), posted_date_kind: "published", title_folded: "owner-posting", seniority_marker: "none" }).where("id", "=", OWNER_POSTING).execute()
+    await database.db.updateTable("candidate_posting").set({ status: "evaluation_failed", evaluation_failure: "not_configured" }).where("candidate_id", "=", database.operatorId).execute()
+    await insertCandidatePosting(database.db, otherId, OWNER_POSTING, { status: "evaluation_failed", evaluationFailure: "provider_error" })
+    const ownerBefore = await database.db.selectFrom("candidate_posting").selectAll().where("candidate_id", "=", database.operatorId).execute()
+    const jobsBefore = await sql<{ n: number }>`select count(*)::int as n from pgboss.job where name = 'evaluate.posting'`.execute(database.db)
+    const theirs = await asOther(() => app.get(PostingsService).checkAgain())
+    expect(theirs).toEqual({ queued: 1, movedTo: "waiting_to_be_checked" })
+    expect(await database.db.selectFrom("candidate_posting").select(["status", "evaluation_failure"]).where("candidate_id", "=", otherId).execute()).toEqual([{ status: "waiting_to_be_checked", evaluation_failure: "provider_error" }])
+    expect(await database.db.selectFrom("candidate_posting").selectAll().where("candidate_id", "=", database.operatorId).execute()).toEqual(ownerBefore)
+    expect((await sql<{ n: number }>`select count(*)::int as n from pgboss.job where name = 'evaluate.posting'`.execute(database.db)).rows).toEqual(jobsBefore.rows)
   })
 })

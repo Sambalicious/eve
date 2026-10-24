@@ -28,7 +28,7 @@ describe("ISO-8601 values (AC-5.2, AC-5.4)", () => {
     expect(iso(value)).toBe(stored)
   })
 
-  it.each(["not a date", "", null, "2026-02-30", "2026-13-01T00:00:00Z", "1999-12-31T22:59:59Z", "1970-01-01T00:00:00Z", "2026-10-25T08:00:01Z", "2027-01-01T00:00:00Z", true, {}, "1999-12-31", "2026-10-26", "2026-10-20T24:00:00Z", "20261020", undefined])(
+  it.each(["not a date", "", null, "2026-02-30", "2026-13-01T00:00:00Z", "1999-12-31T22:59:59Z", "1970-01-01T00:00:00Z", "2026-10-25T08:00:01Z", "2027-01-01T00:00:00Z", true, {}, "1999-12-31", "2026-10-26", "2026-10-20T24:00:00Z", "20261020", undefined, "0001-01-01", "0001-01-01T00:00:00Z", "2026-10-20T12:00:00+25:00", "2026-10-20T12:60:00Z", "+275760-09-13T00:00:00Z", " 2026-10-20", "2026-10-20 12:00:00"])(
     "%j leaves the posting undated",
     (value) => {
       expect(iso(value)).toBeNull()
@@ -48,7 +48,7 @@ describe("epoch values (AC-5.2, AC-5.4)", () => {
     expect(seconds(value)).toBe(stored)
   })
 
-  it.each([1792497600000, -1, 0, 946681199, 1792915201, "soon", null, 1.5, Number.POSITIVE_INFINITY, Number.NaN])("seconds %j is undated", (value) => {
+  it.each([1792497600000, -1, 0, 946681199, 1792915201, "soon", null, 1.5, Number.POSITIVE_INFINITY, Number.NaN, 9_000_000_000_000, Number.MAX_SAFE_INTEGER, -Number.MAX_SAFE_INTEGER])("seconds %j is undated", (value) => {
     expect(seconds(value)).toBeNull()
   })
 
@@ -59,7 +59,7 @@ describe("epoch values (AC-5.2, AC-5.4)", () => {
     expect(millis(value)).toBe(stored)
   })
 
-  it.each([1792497600, -1, 0, 946681199999, 1792915200001, "soon", Number.POSITIVE_INFINITY])("milliseconds %j is undated", (value) => {
+  it.each([1792497600, -1, 0, 946681199999, 1792915200001, "soon", Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER, 8_640_000_000_000_001])("milliseconds %j is undated", (value) => {
     expect(millis(value)).toBeNull()
   })
 })

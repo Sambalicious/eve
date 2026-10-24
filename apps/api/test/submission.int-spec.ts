@@ -1280,7 +1280,7 @@ describe("EPIC-0004 r5 (prd.r2 AC 4.6, 5.6, 5.8): a criteria save and the pre-su
     // SEC-006: these tests share one session; the limit has its own spec.
     app.get(JobCriteriaSaveLimiter).reset()
     await database.db.deleteFrom("match_evidence").execute()
-    await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [], version: 1 }).execute()
+    await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [], target_role_families: [...ROLE_RELEVANCE_DEFAULTS.targetRoleFamilies], seniority_floor: ROLE_RELEVANCE_DEFAULTS.seniorityFloor, version: 1 }).execute()
   })
 
   // criteria-decision.feature r5 "A criteria save moves a queued Application's posting out of Ranked … with no model call"

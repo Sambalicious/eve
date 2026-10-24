@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { SESSION_COOKIE } from "../src/auth/cookies.js"
 import { PostingCursorCodec, TIER_HASH } from "../src/discovery/posting-cursor.js"
 import { Browser } from "./support/browser.js"
-import { insertCandidatePosting } from "./support/candidate-posting.js"
+import { insertCandidatePosting, targetEveryFamily, visibleByDefault } from "./support/candidate-posting.js"
 import { FakeGoogle } from "./support/fake-google.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
@@ -38,7 +38,8 @@ async function posting(id: string, title: string, family: string, minute: number
   const url = `https://boards.greenhouse.io/qa2/jobs/${id}`
   await database.db
     .insertInto("job_posting")
-    .values({ id, application_url: url, requisition_id: id, apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title, title_folded: title.toLowerCase(), company: "QA2", posting_text: "Remote.", role_family: family, discovered_at: new Date(Date.UTC(2026, 9, 20, 8, minute)) })
+    // EPIC-0006: dated and marked like a stored posting (support/candidate-posting.ts visibleByDefault).
+    .values(visibleByDefault({ id, application_url: url, requisition_id: id, apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title, title_folded: title.toLowerCase(), company: "QA2", posting_text: "Remote.", role_family: family, discovered_at: new Date(Date.UTC(2026, 9, 20, 8, minute)) }))
     .execute()
 }
 
@@ -63,6 +64,9 @@ beforeAll(async () => {
   const csrf = (await browser.getSession(sessionCookie).expect(200)).body.csrfToken as string
   kofi = new (ada.constructor as typeof SignedInCandidate)(browser, `${SESSION_COOKIE}=${sessionCookie}`, csrf, "kofi.qa@example.test")
   await database.db.insertInto("job_criteria").values({ candidate_id: kofiId, min_core_match_percent: 70 }).onConflict((oc) => oc.column("candidate_id").doNothing()).execute()
+  // EPIC-0006: this spec is about order and tenancy, not visibility; every family is a target (support/candidate-posting.ts).
+  await targetEveryFamily(database.db, database.operatorId)
+  await targetEveryFamily(database.db, kofiId)
 
   // Ada: 3 ranked (frontend), 1 waiting. Kofi: 12 ranked (backend and mobile), 2 waiting, 1 skipped.
   for (let n = 1; n <= 3; n += 1) {

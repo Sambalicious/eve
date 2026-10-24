@@ -33,7 +33,8 @@ export function resolvePostedDate(candidates: readonly DateCandidate[], readAt: 
 
 function bound(instant: Date, readAt: Date): Date | null {
   const at = instant.getTime()
-  if (at < EARLIEST) return null
+  // An epoch beyond the Date range is an Invalid Date (NaN); it must never reach toISOString.
+  if (!Number.isFinite(at) || at < EARLIEST) return null
   if (at > readAt.getTime() + FUTURE_SLACK_MS) return null
   return at > readAt.getTime() ? new Date(readAt.getTime()) : instant
 }
@@ -81,7 +82,8 @@ function calendarInstant(year: number, month: number, day: number, hour: number,
 export function epochCandidate(value: unknown, unit: "seconds" | "milliseconds", kind: PostedDateKind): DateCandidate {
   if (typeof value !== "number" || !Number.isSafeInteger(value)) return { kind, instant: null }
   const millis = unit === "seconds" ? value * 1000 : value
-  return { kind, instant: Number.isSafeInteger(millis) ? new Date(millis) : null }
+  const instant = Number.isSafeInteger(millis) ? new Date(millis) : null
+  return { kind, instant: instant !== null && Number.isFinite(instant.getTime()) ? instant : null }
 }
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]

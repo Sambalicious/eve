@@ -113,7 +113,7 @@ export type SharedPostingFacts = Readonly<{
 }>
 
 export type StartingState = Readonly<{
-  status: "checking" | "skipped"
+  status: "checking" | "not_checked" | "skipped"
   skipReason: "not_software_role" | "unsupported_application_system" | null
   skipDetail: string | null
 }>
@@ -124,9 +124,11 @@ export type StartingState = Readonly<{
  * Application (skipped before any AI cost), else it waits for evaluation. The
  * pre-filter is never re-run here; its result is the stored `prefilter_skip`.
  */
-export function startingState(facts: SharedPostingFacts): StartingState {
+export function startingState(facts: SharedPostingFacts, hidden = false): StartingState {
   if (facts.prefilterSkip !== null) return { status: "skipped", skipReason: facts.prefilterSkip, skipDetail: null }
   if (facts.applyMode === "manual") return { status: "skipped", skipReason: "unsupported_application_system", skipDetail: facts.applicationSystem }
+  // EPIC-0006 (AC-4.3): hidden for this Candidate when stored, so never evaluated for them ("Not checked yet").
+  if (hidden) return { status: "not_checked", skipReason: null, skipDetail: null }
   return { status: "checking", skipReason: null, skipDetail: null }
 }
 

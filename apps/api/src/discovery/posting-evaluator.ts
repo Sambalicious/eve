@@ -20,7 +20,7 @@ import type { StructuredFields } from "./rules/eligibility.js"
 import { RULE_NAMES } from "./rules/rule-result.js"
 import { EMPTY_STRUCTURED } from "./sources/discovered-posting.js"
 
-export type EvaluationResult = "evaluated" | "waiting" | "failed" | "not_claimed"
+export type EvaluationResult = "evaluated" | "waiting" | "failed" | "not_claimed" | "hidden"
 
 /**
  * Evaluates one stored Job Posting (architecture r1, `evaluate.posting`): one
@@ -28,6 +28,13 @@ export type EvaluationResult = "evaluated" | "waiting" | "failed" | "not_claimed
  * decision in code. During the cost pause nothing is sent; the posting waits
  * (Candidate decision r3, 2026-10-17). A global pause alone does not stop
  * evaluation (r3: pasted links are evaluated and queued).
+ *
+ * EPIC-0006 (AC-7.1): the first steps, before the cost-pause check, are the
+ * D13 rule (`evaluationAllowed`: a non-Operator's row returns to waiting) and
+ * the visibility gate for the scope Candidate. A hidden posting reserves nothing,
+ * calls no model and returns "hidden"; its row goes back to the state the
+ * attempt found (`DiscoveryRepository.hideIfHidden`). A model call already in
+ * flight when a posting becomes hidden finishes and records its verdict.
  */
 @Injectable()
 export class PostingEvaluator {
@@ -40,6 +47,19 @@ export class PostingEvaluator {
   ) {}
 
   async evaluate(postingId: string): Promise<EvaluationResult> {
+    const result = await this.repository.exclusiveEvaluation(postingId, () => this.evaluateOnce(postingId))
+    return result === "locked" ? "not_claimed" : result
+  }
+
+  private async evaluateOnce(postingId: string): Promise<EvaluationResult> {
+    // TM-05 / CHK-38: the same D13 rule as Check again and the worker, before anything that could spend.
+    if (await this.repository.deferIfNotAllowed(postingId)) return "waiting"
+    const hidden = await this.repository.hideIfHidden(postingId, this.clock.now())
+    if (hidden === undefined) return "not_claimed"
+    if (hidden !== null) {
+      this.logger.log(JSON.stringify({ event: "posting.evaluation_skipped_hidden", postingId, reason: hidden }))
+      return "hidden"
+    }
     const control = await this.repository.readControl()
     if (control.cost_paused) {
       await this.repository.markWaiting(postingId)

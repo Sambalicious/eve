@@ -126,6 +126,11 @@ export class TenantDatabase {
     })
   }
 
+  /** Role and state of one Candidate, from the identity table (EPIC-0006 worker job check, TM-01); undefined when unknown. */
+  async candidateIdentity(candidateId: string): Promise<{ role: string; state: string } | undefined> {
+    return this.db.selectFrom("candidate").select(["role", "state"]).where("id", "=", candidateId).executeTakeFirst()
+  }
+
   /** The Operator's ID, from the identity table (Operator-only worker jobs, A1). */
   async operatorId(): Promise<string> {
     const row = await this.db.selectFrom("candidate").select("id").where("role", "=", "operator").executeTakeFirst()

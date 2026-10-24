@@ -46,7 +46,8 @@ export class SampleService {
       if (needed <= 0) return { created: 0, stoppedBy: null }
       // SEC-002 (AC 5.8): candidates must be ranked under committed criteria; a save re-deciding them finishes first.
       await this.samples.shareCriteria(trx)
-      const rows = await this.samples.candidates(trx)
+      // EPIC-0006 (AC-3.9): only postings visible for this Candidate become samples.
+      const rows = await this.samples.candidates(trx, await this.samples.visibilityContext(trx, this.clock.now()))
       const byId = new Map(rows.map((row) => [row.id, row]))
       // Slice 8d (RF-28): the Ranked tab order, tie broken on the posting id.
       const order = rankApplications(rows)

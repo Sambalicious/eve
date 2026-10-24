@@ -5,6 +5,7 @@ import { DiscoveryPipeline } from "./discovery-pipeline.js"
 import { DiscoveryRepository } from "./discovery.repository.js"
 import { JobPostingsController, JobSourcesController, EligibilitySettingsController } from "./discovery.controller.js"
 import { DiscoveryService } from "./discovery.service.js"
+import { EvaluationQueue } from "./evaluation-queue.js"
 import { PostingEvaluator } from "./posting-evaluator.js"
 import { createBoardHttp } from "./sources/board-http.js"
 import { BOARD_HTTP } from "./sources/board-http.provider.js"
@@ -18,6 +19,7 @@ import { BOARD_HTTP } from "./sources/board-http.provider.js"
     DiscoveryPipeline,
     PostingEvaluator,
     DiscoveryService,
+    EvaluationQueue,
     { provide: BOARD_HTTP, useFactory: () => createBoardHttp() },
   ],
   exports: [DiscoveryPipeline, PostingEvaluator, DiscoveryRepository],
