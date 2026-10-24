@@ -170,3 +170,37 @@ Logs: `/tmp/q5-unit.log`, `/tmp/q5-int-targeted.log`, `/tmp/q5-int-full.log` (lo
 None for the backend. The open `*.epic-0006.*` failures belong to QA (Q-1 to Q-4) and are being fixed in a parallel QA session.
 
 Cost: reporting_only. Estimate unavailable. Actual cost unavailable for this repair session.
+
+## Repair wave 1 (Q3-2)
+
+Finding Q3-2 (`.runs/epic-0006/findings/Q3-2.md`, QA gate r1 `test-plan.r1.md`): `api-contract.r1.md` "Other" requires both the skipped list and the failure list of `NotificationRepository.dailySummaryFacts` to hold only postings visible for the Operator (AC-3.10). Only the skipped list was filtered. The failures query listed an Application in `documents_failed` on a hidden posting.
+
+### Change
+
+- `apps/api/src/notification/notification.repository.ts`: the failures query now applies `visibleSql("job_posting", ctx)`, the shared SQL predicate from `discovery/visibility.ts`. It uses the same `visibilityContext` as the skipped list, evaluated at the last instant of the summary's WAT day. I moved the context lookup above the failures query so both lists share it. Nothing else changed: no new line, no new field, and no change to the email template or the contract (P18). The failure list still holds only `documents_blocked` and `documents_failed`.
+- `apps/api/test/notifications.int-spec.ts`: a backend-owned regression test, "EPIC-0006 (AC-3.10): the failure list leaves out Application failures on postings hidden for the Operator; no new line". It follows `hidden-postings-applications-and-links.feature:207` (r6) and the QA probe. It uses a `documents_failed` Application on an off-target `solutions_customer` posting (Globex) and a `documents_blocked` Application on a visible posting (Hooli). The failure list must be `["Hooli"]`. A control step adds `solutions_customer` to the targets, after which the list is `["Globex", "Hooli"]`, so visibility alone made the difference. A `finally` restores the targets. No `*.epic-0006.*` file changed.
+
+### Red to green (`apps/api`, real Postgres via Testcontainers)
+
+| Step | Command | Result |
+|---|---|---|
+| Red, before the fix | `npx vitest run --project integration test/notifications.int-spec.ts -t "failure list leaves out"` | exit 1: `expected [ 'Globex', 'Hooli' ] to deeply equal [ 'Hooli' ]` |
+| Green, with the fix | same | exit 0: 1 passed |
+| Red again: final test, fix stashed | same, with `git stash` on `notification.repository.ts` | exit 1: same assertion |
+
+### Fast checks (2026-10-24, base `233697f` plus this change)
+
+| Check | Result |
+|---|---|
+| `pnpm typecheck` | exit 0 |
+| `pnpm lint` | exit 0 |
+| `pnpm test:unit` | exit 0: 99 files, 3938 tests passed |
+| Integration (`--maxWorkers=4`): `notifications`, `notifications-isolation`, `notification-migration`, `retention`, `retention-isolation`, and all seven `*.epic-0006.int-spec.ts` files | exit 0: 12 files, 537 tests passed (16:55 to 16:56 UTC) |
+
+Logs: `/tmp/q32-red.log`, `/tmp/q32-green.log`, `/tmp/q32-red2.log`, `/tmp/q32-unit.log`, `/tmp/q32-int.log` (local). The `eve-*` containers and the live DB were not touched.
+
+### Blockers
+
+None.
+
+Cost: reporting_only. Estimate unavailable. Actual cost unavailable for this repair session.

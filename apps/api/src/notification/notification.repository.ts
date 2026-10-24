@@ -281,20 +281,22 @@ async function dailySummaryFacts(tx: CandidateTx, candidateId: string, day: stri
     .orderBy("application.submit_clicked_at")
     .limit(LIST_LIMIT)
     .execute()
+  // EPIC-0006 (AC-3.10, api-contract.r1 "Other"): the skipped and failure lists hold only postings visible for this
+  // Candidate at the end of the summary's WAT day; no new line.
+  const ctx = await visibilityContext(tx, candidateId, new Date(end.getTime() - 1))
   const failures = await tx
     .selectFrom("application")
     .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
     .select([role.as("role"), "application.company", "application.state"])
     .where("application.candidate_id", "=", candidateId)
     .where("application.state", "in", ["documents_blocked", "documents_failed"])
+    .where(visibleSql("job_posting", ctx))
     .where("application.updated_at", ">=", start)
     .where("application.updated_at", "<", end)
     .orderBy("application.updated_at")
     .limit(LIST_LIMIT)
     .execute()
   const decidedAt = sql`coalesce(cp.evaluated_at, cp.discovered_at)`
-  // EPIC-0006 (AC-3.10): only postings visible for this Candidate at the end of the summary's WAT day; no new line.
-  const ctx = await visibilityContext(tx, candidateId, new Date(end.getTime() - 1))
   const skipped = await tx
     .selectFrom("candidate_posting as cp")
     .innerJoin("job_posting as p", "p.id", "cp.job_posting_id")

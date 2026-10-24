@@ -465,6 +465,28 @@ describe("E3: the daily summary (AC 7.3)", () => {
     expect(facts.skipped.map((row) => row.company)).toEqual(["Hooli"])
   })
 
+  // applications-and-links:207 (r6, P18); api-contract.r1 "Other"; Q3-2: the failure list is Application document failures on visible postings only.
+  it("EPIC-0006 (AC-3.10): the failure list leaves out Application failures on postings hidden for the Operator; no new line", async () => {
+    clock.set("2026-10-20T19:00:00.000Z")
+    const hidden = await queuedApplication({ company: "Globex", role: "Solutions Architect" })
+    const visible = await queuedApplication({ company: "Hooli", role: "Senior Frontend Engineer" })
+    const posting = await database.db.selectFrom("application").select("job_posting_id").where("id", "=", hidden.id).executeTakeFirstOrThrow()
+    await database.db.updateTable("job_posting").set({ role_family: "solutions_customer" }).where("id", "=", posting.job_posting_id).execute()
+    await database.db.updateTable("application").set({ state: "documents_failed", submission_state: null, updated_at: clock.now() }).where("id", "=", hidden.id).execute()
+    await database.db.updateTable("application").set({ state: "documents_blocked", blocked_document: "resume", blocked_claim: "Led a team of 40", submission_state: null, updated_at: clock.now() }).where("id", "=", visible.id).execute()
+    const facts = await app.get(TenantDatabase).asOperator(() => app.get(NotificationRepository).dailySummaryFacts("2026-10-20"))
+    expect(facts.failures.map((row) => row.company)).toEqual(["Hooli"])
+    // Control: once solutions_customer is targeted the same failure is listed, so visibility alone left it out.
+    const criteria = () => database.db.updateTable("job_criteria").where("candidate_id", "=", database.operatorId)
+    await criteria().set({ target_role_families: sql`array_append(target_role_families, 'solutions_customer')` }).execute()
+    try {
+      const after = await app.get(TenantDatabase).asOperator(() => app.get(NotificationRepository).dailySummaryFacts("2026-10-20"))
+      expect(after.failures.map((row) => row.company).sort()).toEqual(["Globex", "Hooli"])
+    } finally {
+      await criteria().set({ target_role_families: sql`array_remove(target_role_families, 'solutions_customer')` }).execute()
+    }
+  })
+
   // EPIC-0004 criteria-decision.feature @ac-5.9 (both daily-summary scenarios).
   it("lists technology_mismatch skips with the dashboard line and keeps 'weak core Match' for weak_core_match", async () => {
     clock.set("2026-10-20T19:00:00.000Z")
