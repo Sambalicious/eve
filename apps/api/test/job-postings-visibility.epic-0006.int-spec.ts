@@ -130,6 +130,28 @@ describe("AC-1.7 @AC-1.7 @AC-3.2 off-target postings appear on no tab (hidden-po
     expect(ids(await list(ada, "tab=ranked"))).toContain(id)
   })
 
+  it.each(["Data Scientist at Initech", "Head of Data Science at Hooli", "Technical Account Manager, Enterprise at Globex", "TAM at Umbrella", "Sales Architect at Acme", "Solutions Engineer at Contoso"])(
+    "board r5 (P17) pre-filter-skipped %s stays off-target with data_ml and solutions_customer targeted",
+    async (title) => {
+      await setCriteria(database.db, adaId, { targets: [...DEFAULT_TARGETS, "data_ml", "solutions_customer"] })
+      const id = await seed(database.db, adaId, { title, family: null, prefilterSkip: "not_software_role", marker: "none" }, { status: "skipped", skipReason: "not_software_role" })
+      for (const tab of ["ranked", "skipped", "all"]) expect(ids(await list(ada, `tab=${tab}`))).not.toContain(id)
+      expect((await list(ada, "tab=all")).hiddenCounts).toEqual(counts({ offTarget: 1 }))
+    }
+  )
+
+  it.each([
+    ["Senior Data Engineer at Initech", "data_ml"],
+    ["ML Engineer at Hooli", "data_ml"],
+    ["Solutions Architect at Globex", "solutions_customer"],
+    ["Customer Architect at Umbrella", "solutions_customer"],
+    ["TAM Architect at Acme", "solutions_customer"],
+  ] as const)("board r5 (P17) %s (%s, passes the pre-filter) is listed on Ranked when targeted", async (title, family) => {
+    await setCriteria(database.db, adaId, { targets: [...DEFAULT_TARGETS, "data_ml", "solutions_customer"] })
+    const id = await seed(database.db, adaId, { title, family }, ranked)
+    expect(ids(await list(ada, "tab=ranked"))).toContain(id)
+  })
+
   it("board:100 an untitled dated posting is never off-target", async () => {
     const id = await seed(database.db, adaId, { title: null, family: "other", origin: "pasted_link" }, { status: "waiting_to_be_checked" })
     expect(ids(await list(ada, "tab=all"))).toContain(id)
@@ -792,6 +814,25 @@ describe("AC-7.4 @AC-7.4 @AC-7.10 waitingReason and recheckableCount (per-candid
   it("contract: evaluationFailure is null for a checking row even when a kind is stored", async () => {
     const id = await seed(database.db, adaId, {}, { status: "checking", evaluationFailure: "not_configured" })
     expect((await list(ada, "tab=all")).postings.find((p) => p.id === id)?.evaluationFailure).toBeNull()
+  })
+
+  it.each([
+    ["Senior Frontend Engineer at Himalayas Co", "senior_frontend"],
+    ["Senior Backend Engineer at Remotive Co", "backend"],
+  ] as const)("check-again r5 (P16) a store-time skip %s keeps skipped/unsupported_application_system and counts in neither count", async (title, family) => {
+    await setCriteria(database.db, adaId, { targets: ALL_FAMILIES })
+    const id = await seed(database.db, adaId, { title, family, origin: "remote_board", applyMode: "manual" }, { status: "skipped", skipReason: "unsupported_application_system" })
+    const page = await list(ada, "tab=all")
+    expect(page.postings.find((p) => p.id === id)).toMatchObject({ status: "skipped", skipReason: "unsupported_application_system" })
+    expect(page).toMatchObject({ recheckableCount: 0, waitingToBeCheckedCount: 0 })
+  })
+
+  it("check-again r5 (P16) a dated pre-filter skip with every family targeted lists nothing and counts in neither count", async () => {
+    await setCriteria(database.db, adaId, { targets: ALL_FAMILIES })
+    await seed(database.db, adaId, { title: "Data Scientist at Initech", family: null, prefilterSkip: "not_software_role", marker: "none" }, { status: "skipped", skipReason: "not_software_role" })
+    const page = await list(ada, "tab=all")
+    expect(page.postings).toEqual([])
+    expect(page).toMatchObject({ recheckableCount: 0, waitingToBeCheckedCount: 0 })
   })
 
   it("check-again:259 @AC-8.4 every posting undated: recheckableCount is 0", async () => {
