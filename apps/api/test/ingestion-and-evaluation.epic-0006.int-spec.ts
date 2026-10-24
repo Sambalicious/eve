@@ -96,7 +96,8 @@ const STRONG = {
 const asOwner = <T>(work: () => Promise<T>) => app.get(TenantDatabase).asOperator(work)
 const runDaily = () => asOwner(() => app.get(DiscoveryPipeline).runDaily({ ignoreApproval: true }))
 const evaluateAs = (candidateId: string, postingId: string) => CandidateScope.run(candidateId, () => app.get(PostingEvaluator).evaluate(postingId))
-const spendRows = async () => Number((await sql<{ n: string }>`select count(*) as n from spend_entry`.execute(database.db)).rows[0]!.n)
+/** Evaluation spend only (Q-3): a discovery run settles its own `discovery`/`discovery_run` row, which is not evaluation spend. */
+const spendRows = async () => Number((await sql<{ n: string }>`select count(*) as n from spend_entry where category <> 'discovery'`.execute(database.db)).rows[0]!.n)
 
 beforeAll(async () => {
   database = await startMigratedDatabase()
@@ -119,6 +120,13 @@ beforeEach(async () => {
   clock.set(READ_AT)
   await app.get(DiscoveryService).settled()
   google.server.resetHandlers()
+  // Q-3: every employer board answers empty unless a test overrides it. Registered here, before any test's own
+  // handlers, so a test's ATS lookup (for example Ashby "globex") is never shadowed (msw: the last `use` wins).
+  google.server.use(
+    http.get("https://boards-api.greenhouse.io/v1/boards/:token/jobs", () => HttpResponse.json({ jobs: [] })),
+    http.get("https://api.lever.co/v0/postings/:token", () => HttpResponse.json([])),
+    http.get("https://api.ashbyhq.com/posting-api/job-board/:token", () => HttpResponse.json({ jobs: [] }))
+  )
   anthropic.install()
   anthropic.reset()
   anthropic.onRequest = null
@@ -128,7 +136,7 @@ beforeEach(async () => {
   await database.db.deleteFrom("spend_entry").execute()
   await database.db.updateTable("employer_board").set({ last_read_at: null }).execute()
   await database.db.updateTable("remote_board").set({ enabled: false, last_read_at: null }).execute()
-  await database.db.updateTable("control_state").set({ global_paused: false, cost_paused: false }).execute()
+  await database.db.updateTable("control_state").set({ global_paused: false, cost_paused: false, cost_paused_month: null }).execute()
 })
 
 afterAll(async () => {
@@ -142,11 +150,6 @@ type Source = "greenhouse" | "lever" | "ashby" | "himalayas" | "remoteok" | "rem
 /** Every employer board answers empty except the one source under test. */
 function serve(source: Source, raw: unknown) {
   const payload = raw as JsonBodyType
-  const empty = [
-    http.get("https://boards-api.greenhouse.io/v1/boards/:token/jobs", () => HttpResponse.json({ jobs: [] })),
-    http.get("https://api.lever.co/v0/postings/:token", () => HttpResponse.json([])),
-    http.get("https://api.ashbyhq.com/posting-api/job-board/:token", () => HttpResponse.json({ jobs: [] })),
-  ]
   const handlers = {
     greenhouse: http.get("https://boards-api.greenhouse.io/v1/boards/:token/jobs", ({ params }) => HttpResponse.json(params.token === "canonical" ? payload : { jobs: [] })),
     lever: http.get("https://api.lever.co/v0/postings/:token", ({ params }) => HttpResponse.json(params.token === "metabase" ? payload : [])),
@@ -156,7 +159,7 @@ function serve(source: Source, raw: unknown) {
     remotive: http.get("https://remotive.com/api/remote-jobs", () => HttpResponse.json(payload)),
     weworkremotely: http.get("https://weworkremotely.com/categories/remote-front-end-programming-jobs.rss", () => HttpResponse.text(raw as string, { headers: { "content-type": "application/rss+xml" } })),
   }
-  google.server.use(handlers[source], ...empty)
+  google.server.use(handlers[source])
 }
 
 async function enableRemote(key: "himalayas" | "remoteok" | "remotive" | "weworkremotely") {
@@ -296,16 +299,30 @@ describe("AC-5.3 @AC-5.3 updated-only dates and no-fallback sources (posted-date
   it.each([
     ["lever", leverJob("lv-x", "Senior Frontend Engineer", "garbage")],
     ["ashby", ashbyJob("as-x", "Senior Frontend Engineer", "garbage")],
-    ["himalayas", himalayasJob("hm-x", "Senior Frontend Engineer", { pubDate: "garbage" })],
-    ["remoteok", remoteOkJob("ro-x", "Senior Frontend Engineer", { date: "garbage", epoch: "garbage" })],
-    ["remotive", remotiveJob(906, "Senior Frontend Engineer", "garbage")],
-    ["weworkremotely", wwrItem("acme-x", "Senior Frontend Engineer", "garbage")],
-  ] as const)("posted-date:170 %s with no valid published field: undated, hidden, not_checked, no model call", async (source, job) => {
+  ] as const)("posted-date:170 ATS source %s with no valid published field: undated, hidden, not_checked, no model call", async (source, job) => {
     await discover(source, job)
     const row = await stored()
     expect(row.posted_at).toBeNull()
     expect(row.posted_date_kind).toBeNull()
     expect((await statusOf(database.db, adaId, row.id)).status).toBe("not_checked")
+    expect((await list(ada, "tab=all")).hiddenCounts.undated).toBe(1)
+    expect(anthropic.requests).toHaveLength(0)
+  })
+
+  it.each([
+    ["himalayas", himalayasJob("hm-x", "Senior Frontend Engineer", { pubDate: "garbage" })],
+    ["remoteok", remoteOkJob("ro-x", "Senior Frontend Engineer", { date: "garbage", epoch: "garbage" })],
+    ["remotive", remotiveJob(906, "Senior Frontend Engineer", "garbage")],
+    ["weworkremotely", wwrItem("acme-x", "Senior Frontend Engineer", "garbage")],
+  ] as const)("posted-date r5 (P16) remote board %s, undated and not ATS-resolved: skipped unsupported_application_system, hidden, no model call", async (source, job) => {
+    await discover(source, job)
+    const row = await stored()
+    expect(row.posted_at).toBeNull()
+    expect(row.posted_date_kind).toBeNull()
+    expect(await statusOf(database.db, adaId, row.id)).toMatchObject({ status: "skipped", skip_reason: "unsupported_application_system" })
+    const page = await list(ada, "tab=all")
+    expect(page.hiddenCounts.undated).toBe(1)
+    expect(page.recheckableCount).toBe(0)
     expect(anthropic.requests).toHaveLength(0)
   })
 
@@ -482,7 +499,7 @@ describe("AC-5.5 @AC-5.5 @AC-5.7 @AC-7.1 pasted links: hidden reason, not_checke
     ["data-1", "Senior Data Engineer", 1792497600000, "off_target"],
     ["junior-1", "Junior Frontend Developer", 1792497600000, "below_seniority_floor"],
     ["old-1", "Senior Frontend Engineer", Date.parse("2026-08-01T10:00:00Z"), "older_than_60_days"],
-    ["junior-data-undated", "Junior Data Scientist", undefined, "off_target"],
+    ["junior-data-undated", "Junior Data Engineer", undefined, "off_target"],
   ])("posted-date:372 a new pasted %s is hidden with reason %s and no AI call", async (id, title, createdAt, reason) => {
     const { body } = await pasteLever(id, title, createdAt)
     expect(body.posting.hiddenReason).toBe(reason)
@@ -572,7 +589,10 @@ describe("AC-5.6 @AC-5.6 @AC-5.8 backfill (posted-date:402-523, per-candidate:20
     const id = await insertPosting(database.db, { postedAt: null, requisitionId: "abc-999", origin: "pasted_link" })
     await sql`update job_posting set application_url = 'https://jobs.lever.co/globex/abc-999', apply_url = 'https://jobs.lever.co/globex/abc-999', application_system = 'lever' where id = ${id}`.execute(database.db)
     await hold(database.db, adaId, id, { status: "not_checked" })
-    google.server.use(http.all("*", () => HttpResponse.error()))
+    // Q-3: fail every OUTBOUND request only; the supertest call to the app on loopback must pass.
+    google.server.use(
+      http.all(/^https?:\/\/(?!127\.0\.0\.1|localhost|\[::1\])/, () => HttpResponse.error())
+    )
     await ada.post("/v1/job-postings/links").send({ url: "https://jobs.lever.co/globex/abc-999" }).expect(200)
     expect(outbound.urls).toEqual([])
     expect((await factsOf(database.db, id)).posted_at).toBeNull()
@@ -618,7 +638,7 @@ describe("AC-5.6 @AC-5.6 @AC-5.8 backfill (posted-date:402-523, per-candidate:20
   })
 
   it("posted-date:504 a backfill during the cost pause leaves the posting waiting after evaluation is attempted, with no spend", async () => {
-    await database.db.updateTable("control_state").set({ cost_paused: true }).execute()
+    await database.db.updateTable("control_state").set({ cost_paused: true, cost_paused_month: "2026-10-01" }).execute()
     const id = await storedUndated(57, { status: "not_checked" })
     serve("greenhouse", { jobs: [greenhouseJob(57, "Senior Frontend Engineer", { first_published: "2026-10-10T09:00:00Z" })] })
     const summary = await runDaily()

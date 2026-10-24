@@ -261,7 +261,7 @@ describe("AC-3.3 @AC-3.3 ranks over visible ranked postings only (board:181-220)
 describe("AC-3.4 @AC-3.4 hiddenCounts by first reason, ignoring tab, filter and cursor (board:224-264, 491)", () => {
   it("board:225 each hidden posting counts once under its first reason", async () => {
     await seed(database.db, adaId, { title: "Hotline Paralegal", family: null, prefilterSkip: "not_software_role", marker: "none" }, { status: "skipped", skipReason: "not_software_role" })
-    await seed(database.db, adaId, { title: "Junior Data Scientist", family: "data_ml", postedAt: null, marker: "entry" }, ranked)
+    await seed(database.db, adaId, { title: "Junior Data Engineer", family: "data_ml", postedAt: null, marker: "entry" }, ranked)
     await seed(database.db, adaId, { title: "Junior Frontend Developer", postedAt: wat("2026-08-01"), marker: "entry" }, { status: "skipped", skipReason: "weak_core_match", covered: 5 })
     await seed(database.db, adaId, { title: "Senior Frontend Engineer", postedAt: null }, { status: "evaluation_failed", evaluationFailure: "not_configured" })
     await seed(database.db, adaId, { title: "Staff Frontend Engineer", postedAt: wat("2026-08-24") }, ranked)
@@ -458,8 +458,15 @@ describe("AC-6.1 @AC-6.1 @AC-6.2 @AC-6.6 posting age in WAT days, computed by th
     ["2026-09-23T22:59:59Z", 0],
   ])("posting-age:65 the PRD WAT example: posted 2026-09-23T23:30+01:00, now %s gives age %i", async (now, age) => {
     const id = await seed(database.db, adaId, { postedAt: new Date("2026-09-23T23:30:00+01:00") }, ranked)
+    // Q-1: rewinding the clock >14 days would touch the shared session in the past and expire it for the rest
+    // of the file. Use a session of the same Operator signed in at the rewound time, then restore the clock.
     clock.set(now)
-    expect((await list(ada, "tab=all")).postings.find((p) => p.id === id)?.ageDays).toBe(age)
+    try {
+      const rewound = await signInCandidate(new Browser(app, google))
+      expect((await list(rewound, "tab=all")).postings.find((p) => p.id === id)?.ageDays).toBe(age)
+    } finally {
+      clock.set(TODAY)
+    }
   })
 
   it("posting-age:107 the server returns ageDays 40 for 2026-09-14 WAT", async () => {
@@ -516,7 +523,7 @@ describe("AC-3.8 @AC-3.8 a hidden posting's detail is 200 with its first reason 
     ["Senior Frontend Engineer", "senior_frontend", null, "mid_plus", "undated"],
     ["Staff Frontend Engineer", "senior_frontend", wat("2026-08-01", "11:00"), "mid_plus", "older_than_60_days"],
     ["Junior Frontend Developer", "senior_frontend", null, "entry", "below_seniority_floor"],
-    ["Junior Data Scientist", "data_ml", null, "entry", "off_target"],
+    ["Junior Data Engineer", "data_ml", null, "entry", "off_target"],
   ] as const)("detail of %s (%s) gives hiddenReason by AC-3.4 order", async (title, family, postedAt, marker, reason) => {
     const id = await seed(database.db, adaId, { title, family, postedAt, marker }, ranked)
     const detail = jobPostingDetailSchema.parse((await ada.get(`/v1/job-postings/${id}`).expect(200)).body)

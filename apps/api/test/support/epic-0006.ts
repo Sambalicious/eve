@@ -98,7 +98,7 @@ export async function insertPosting(db: Kysely<Database>, f: PostingFixture = {}
       employer_board_id, remote_board_key, attribution_name, attribution_url, title, title_folded, company, posting_text,
       role_family, prefilter_skip, discovered_at, posted_at, posted_date_kind, seniority_marker)
     values (${id}, ${url}, ${f.requisitionId ?? id.slice(0, 13)}, ${url}, 'greenhouse', ${f.applyMode ?? "automatic"}, ${f.origin ?? "employer_board"},
-      null, null, null, null, ${title}, ${titled ? foldForKeywords(title) : null}, ${f.company ?? "QA6"}, ${f.postingText ?? "Remote, open to candidates in Nigeria."},
+      null, null, null, null, ${title}, ${titled ? foldForKeywords(title) : null}, ${f.company ?? "QA6"}, ${f.postingText ?? "Remote, open to candidates in Nigeria. Build React features."},
       ${family}, ${f.prefilterSkip ?? null}, ${f.discoveredAt ?? new Date("2026-10-20T08:00:00Z")},
       ${postedAt}, ${postedAt === null ? null : (f.kind ?? "published")}, ${marker})`.execute(db)
   return id
@@ -123,7 +123,7 @@ export async function hold(db: Kysely<Database>, candidateId: string, postingId:
   if (covered !== null) {
     await db
       .insertInto("match_evidence")
-      .values({ candidate_id: candidateId, job_posting_id: postingId, career_profile_version: 1, verdict: covered * 10 >= 70 ? "strong" : "weak", weak_reason: null, covered_count: covered, total_count: 10, threshold: "0.700", items: "[]", evaluated_at: new Date("2026-10-20T09:00:00Z"), criteria_version: 1 })
+      .values({ candidate_id: candidateId, job_posting_id: postingId, career_profile_version: 1, verdict: covered * 10 >= 70 ? "strong" : "weak", weak_reason: covered * 10 >= 70 ? null : "coverage_below_threshold", covered_count: covered, total_count: 10, threshold: "0.700", items: "[]", evaluated_at: new Date("2026-10-20T09:00:00Z"), criteria_version: 1 })
       .execute()
   }
 }
