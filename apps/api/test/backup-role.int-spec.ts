@@ -256,6 +256,11 @@ describe("ensureBackupRole refuses any role that is not a dedicated backup role 
     }
   })
 
+  it("SEC-FBR-02: the backup role's sessions are read-only by default", async () => {
+    const { rows } = await sql<{ setting: string }>`select current_setting('default_transaction_read_only') as setting`.execute(backup)
+    expect(rows[0]?.setting).toBe("on")
+    await expect(sql`select lo_create(0)`.execute(backup)).rejects.toThrow(/read-only transaction/)
+  })
 })
 
 describe("the backup role reads every row under forced RLS", () => {
@@ -306,6 +311,7 @@ describe("the backup role cannot write", () => {
     await expect(asWriter(sql`update application set role_title = 'changed'`)).rejects.toThrow(/permission denied/)
     await expect(asWriter(sql`delete from application`)).rejects.toThrow(/permission denied/)
     await expect(asWriter(sql`truncate application`)).rejects.toThrow(/permission denied/)
+    await expect(sql`update application set role_title = 'changed'`.execute(backup)).rejects.toThrow(/read-only transaction/)
     expect(await count(database.db, "application")).toBe(3)
   })
 

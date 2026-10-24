@@ -191,6 +191,9 @@ export async function ensureBackupRole(admin: AnyDatabase, role: BackupRole, con
     await sql`alter role ${name} with ${attributes} ${password}`.execute(admin)
   }
   await sql`comment on role ${name} is ${sql.lit(BACKUP_ROLE_MARKER)}`.execute(admin)
+  // SEC-FBR-02: every session starts read-only (pg_dump and the counts only read), so
+  // the role cannot write even where PUBLIC can, for example large objects.
+  await sql`alter role ${name} set default_transaction_read_only = on`.execute(admin)
   for (const powerful of ["pg_execute_server_program", "pg_read_server_files", "pg_write_server_files"]) {
     await sql`revoke ${sql.id(powerful)} from ${name}`.execute(admin)
   }

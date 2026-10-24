@@ -409,6 +409,8 @@ CREATE ROLE ja_owner LOGIN PASSWORD '$MARK_PW';
 ALTER DATABASE job_assistant OWNER TO ja_owner;
 -- fix-backup-role: as provision-roles creates it (ensureBackupRole).
 CREATE ROLE ja_backup LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION BYPASSRLS PASSWORD '$MARK_BACKUP_PW';
+-- SEC-FBR-02: sessions start read-only; pg_dump and the counts must still work.
+ALTER ROLE ja_backup SET default_transaction_read_only = on;
 REVOKE ALL ON DATABASE job_assistant FROM PUBLIC;
 SQL
 psql_owner >/dev/null <<SQL
@@ -462,6 +464,7 @@ backup_cannot_write() {
     test "$(psql_boot -c "select count(*) from application")" = 3
 }
 check "the backup role cannot write (insert, update, delete refused; rows unchanged)" backup_cannot_write
+check "SEC-FBR-02: the backup role's sessions start read-only" test "$(psql_backup -c "show default_transaction_read_only")" = on
 
 
 # Fake volumes shaped like the api's: node-owned (1000), directories 0700, files 0600.

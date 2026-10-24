@@ -38,6 +38,7 @@ The backups therefore run as a separate role, `DB_BACKUP_ROLE` (for example `ja_
 - It is `NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION`, and is a member of no role.
 - It has `CONNECT` on the database, `USAGE` on `public` and `pgboss`, and `SELECT` on every table and sequence. Default privileges give it `SELECT` on every table and sequence the owner creates later.
 - It has no `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `TEMPORARY` or sequence `USAGE`. It cannot change data or policies.
+- Its sessions start read-only (`default_transaction_read_only = on`), so it cannot write even where every role can by default, such as large objects. `pg_dump` and the row counts only read.
 - No other role bypasses row-level security. The owner and runtime roles are unchanged.
 
 Two keys in `.env` configure it:
