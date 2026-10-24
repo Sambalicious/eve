@@ -21,6 +21,7 @@ import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/tes
 import { TestClock } from "./support/test-clock.js"
 import { asOperator } from "./support/operator-scope.js"
 import { insertPostingFor, postingsOf, setStateWhere } from "./support/candidate-posting.js"
+import { ROLE_RELEVANCE_DEFAULTS } from "./support/job-criteria-body.js"
 
 /**
  * EPIC-0004 evaluations with real Postgres and the fake Anthropic endpoint:
@@ -134,7 +135,7 @@ async function evaluate(text: string, body: unknown) {
 }
 
 async function criteria(body: { minCoreMatchPercent?: number; frameworks?: string[]; technologies?: string[] }) {
-  await candidate.put(JOB_CRITERIA_PATH).send({ minCoreMatchPercent: 70, frameworks: [], technologies: [], ...body }).expect(200)
+  await candidate.put(JOB_CRITERIA_PATH).send({ ...ROLE_RELEVANCE_DEFAULTS, minCoreMatchPercent: 70, frameworks: [], technologies: [], ...body }).expect(200)
 }
 
 async function result(id: string) {

@@ -12,6 +12,7 @@ import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 import { insertPostingFor, postingsOf } from "./support/candidate-posting.js"
+import { ROLE_RELEVANCE_DEFAULTS } from "./support/job-criteria-body.js"
 
 /**
  * SEC-006 (EPIC-0004 security review): `PUT /v1/candidate-settings/job-criteria`
@@ -55,7 +56,7 @@ afterAll(async () => {
 })
 
 function saveAs(who: SignedInCandidate, minCoreMatchPercent = 75) {
-  return who.put(JOB_CRITERIA_PATH).send({ minCoreMatchPercent, frameworks: [], technologies: [] })
+  return who.put(JOB_CRITERIA_PATH).send({ ...ROLE_RELEVANCE_DEFAULTS, minCoreMatchPercent, frameworks: [], technologies: [] })
 }
 
 async function saveTimes(who: SignedInCandidate, times: number) {
@@ -173,9 +174,9 @@ describe("PUT /v1/candidate-settings/job-criteria rate limit (SEC-006)", () => {
 
   it("refusals for a missing session or CSRF token come first and do not use up the session's saves", async () => {
     for (let index = 0; index < LIMIT + 2; index += 1) {
-      await browser.http().put(JOB_CRITERIA_PATH).send({ minCoreMatchPercent: 60, frameworks: [], technologies: [] }).expect(401)
-      await browser.http().put(JOB_CRITERIA_PATH).set("cookie", candidate.cookie).send({ minCoreMatchPercent: 60, frameworks: [], technologies: [] }).expect(403)
-      await browser.http().put(JOB_CRITERIA_PATH).set("cookie", candidate.cookie).set(CSRF_HEADER, "wrong").send({ minCoreMatchPercent: 60, frameworks: [], technologies: [] }).expect(403)
+      await browser.http().put(JOB_CRITERIA_PATH).send({ ...ROLE_RELEVANCE_DEFAULTS, minCoreMatchPercent: 60, frameworks: [], technologies: [] }).expect(401)
+      await browser.http().put(JOB_CRITERIA_PATH).set("cookie", candidate.cookie).send({ ...ROLE_RELEVANCE_DEFAULTS, minCoreMatchPercent: 60, frameworks: [], technologies: [] }).expect(403)
+      await browser.http().put(JOB_CRITERIA_PATH).set("cookie", candidate.cookie).set(CSRF_HEADER, "wrong").send({ ...ROLE_RELEVANCE_DEFAULTS, minCoreMatchPercent: 60, frameworks: [], technologies: [] }).expect(403)
     }
     await saveTimes(candidate, LIMIT)
   })

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto"
 import { Injectable } from "@nestjs/common"
 import { sql } from "kysely"
 
-import type { PostingsTabValue } from "@eve/contracts"
+import { type PostingsTabValue, type RoleFamilyValue, type SeniorityFloor, roleFamilySchema } from "@eve/contracts"
 
 import type { JobPostingStatus, RemoteBoardKey, StoredMatchItem, StoredRule, StoredTechnology } from "../db/schema.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
@@ -58,11 +58,14 @@ export type EvaluationRecord = Readonly<{
   evaluatedAt: Date
 }>
 
-/** The stored Job criteria (EPIC-0004). */
+/** The stored Job criteria (EPIC-0004; EPIC-0006 adds the target families and the seniority floor). */
 export type StoredJobCriteria = Readonly<{
   minCoreMatchPercent: number
   frameworks: string[]
   technologies: string[]
+  /** Catalog order (the PUT stores them that way; unknown stored keys cannot pass the CHECK). */
+  targetRoleFamilies: RoleFamilyValue[]
+  seniorityFloor: SeniorityFloor
   version: number
 }>
 
@@ -568,8 +571,17 @@ export function criteriaRow(tx: CandidateTx, candidateId: string) {
   return tx.selectFrom("job_criteria").selectAll().where("candidate_id", "=", candidateId)
 }
 
-export function criteriaOf(row: Readonly<{ min_core_match_percent: number; frameworks: string[]; technologies: string[]; version: number }>): StoredJobCriteria {
-  return { minCoreMatchPercent: row.min_core_match_percent, frameworks: row.frameworks, technologies: row.technologies, version: row.version }
+export function criteriaOf(
+  row: Readonly<{ min_core_match_percent: number; frameworks: string[]; technologies: string[]; target_role_families: string[]; seniority_floor: SeniorityFloor; version: number }>
+): StoredJobCriteria {
+  return {
+    minCoreMatchPercent: row.min_core_match_percent,
+    frameworks: row.frameworks,
+    technologies: row.technologies,
+    targetRoleFamilies: roleFamilySchema.options.filter((family) => row.target_role_families.includes(family)),
+    seniorityFloor: row.seniority_floor,
+    version: row.version,
+  }
 }
 
 /** Keeps stored entries shaped `{ name: string, quote: string }`; a stored non-array is data that mentions nothing. */

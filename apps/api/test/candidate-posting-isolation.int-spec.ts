@@ -15,6 +15,7 @@ import { insertSecondCandidate } from "./support/second-candidate.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { ROLE_RELEVANCE_DEFAULTS } from "./support/job-criteria-body.js"
 
 /**
  * EPIC-0002 A1 item 6 (architecture r2 "Shared posting split"; data-isolation
@@ -130,7 +131,7 @@ describe("last writer no longer wins", () => {
     await strongMatch(otherId, SHARED, 9)
 
     // 100% makes every one of the other Candidate's ranked postings a weak Match.
-    await asOther(() => app.get(JobCriteriaService).save({ minCoreMatchPercent: 100, frameworks: [], technologies: [] }))
+    await asOther(() => app.get(JobCriteriaService).save({ ...ROLE_RELEVANCE_DEFAULTS, minCoreMatchPercent: 100, frameworks: [], technologies: [] }))
 
     expect(await stateOf(otherId, SHARED)).toEqual({ status: "skipped", skip_reason: "weak_core_match" })
     expect(await stateOf(otherId, OTHERS_ONLY)).toEqual({ status: "skipped", skip_reason: "weak_core_match" })
@@ -140,7 +141,7 @@ describe("last writer no longer wins", () => {
   })
 
   it("the owner's Job criteria save leaves the other Candidate's skip in place", async () => {
-    await owner.put(JOB_CRITERIA_PATH).send({ minCoreMatchPercent: 50, frameworks: [], technologies: [] }).expect(200)
+    await owner.put(JOB_CRITERIA_PATH).send({ ...ROLE_RELEVANCE_DEFAULTS, minCoreMatchPercent: 50, frameworks: [], technologies: [] }).expect(200)
     expect(await stateOf(otherId, SHARED)).toEqual({ status: "skipped", skip_reason: "weak_core_match" })
     expect(await stateOf(database.operatorId, SHARED)).toEqual({ status: "ranked", skip_reason: null })
   })

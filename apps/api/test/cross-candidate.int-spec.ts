@@ -25,6 +25,7 @@ import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 import { COVERED_PREFIXES, CROSS_CANDIDATE_CASES } from "./cross-candidate.cases.js"
+import { ROLE_RELEVANCE_DEFAULTS } from "./support/job-criteria-body.js"
 
 /**
  * EPIC-0002 cross-Candidate 404 registry (architecture r4; r5-addendum "Routes
@@ -129,7 +130,7 @@ describe("cross-Candidate cases (B never reads or changes A's rows)", () => {
 
   it("PUT job criteria: B's save changes B's row only; A's row and version are byte-equal", async () => {
     const before = await database.db.selectFrom("job_criteria").selectAll().where("candidate_id", "=", database.operatorId).executeTakeFirstOrThrow()
-    await asOther(() => app.get(JobCriteriaService).save({ minCoreMatchPercent: 60, frameworks: ["Vue"], technologies: [] }))
+    await asOther(() => app.get(JobCriteriaService).save({ ...ROLE_RELEVANCE_DEFAULTS, minCoreMatchPercent: 60, frameworks: ["Vue"], technologies: [] }))
     expect(await database.db.selectFrom("job_criteria").selectAll().where("candidate_id", "=", database.operatorId).executeTakeFirstOrThrow()).toEqual(before)
     expect(await database.db.selectFrom("job_criteria").select("min_core_match_percent").where("candidate_id", "=", otherId).executeTakeFirstOrThrow()).toEqual({ min_core_match_percent: 60 })
     expect(await database.db.selectFrom("candidate_posting").select("status").where("candidate_id", "=", database.operatorId).execute()).toEqual([{ status: "ranked" }])

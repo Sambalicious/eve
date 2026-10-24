@@ -21,6 +21,7 @@ import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 import { insertPostingFor, postingsOf, setStateWhere } from "./support/candidate-posting.js"
+import { ROLE_RELEVANCE_DEFAULTS } from "./support/job-criteria-body.js"
 
 let database: TestDatabase
 let google: FakeGoogle
@@ -367,7 +368,7 @@ describe("untrusted posting text (AC 10.7, 10.8)", () => {
   // EPIC-0004 supersedes "the threshold is a backend setting": the Candidate saves it through the endpoint.
   it("the minimum core Match is the Candidate's: saving 60 makes 6 of 10 strong", async () => {
     await approveAnthropicAndProfile()
-    await candidate.put("/v1/candidate-settings/job-criteria").send({ minCoreMatchPercent: 60, frameworks: [], technologies: [] }).expect(200)
+    await candidate.put("/v1/candidate-settings/job-criteria").send({ ...ROLE_RELEVANCE_DEFAULTS, minCoreMatchPercent: 60, frameworks: [], technologies: [] }).expect(200)
     const duties = Array.from({ length: 10 }, (_, index) => `Duty ${index + 1}`)
     google.server.use(leverPosting(`${POSTING_TEXT} ${duties.join(". ")}.`))
     anthropic.replyWithObject({
