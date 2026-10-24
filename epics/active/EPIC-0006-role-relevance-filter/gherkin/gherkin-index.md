@@ -1,7 +1,7 @@
 # EPIC-0006 Gherkin index
 
-Source: `../prd.r3.md` (PROPOSAL P1–P17 treated as approved defaults), `../design-spec.r1.md`, `../copy-deck.md` and `../copy-deck.r1.md`, `../api-contract.r1.md`, `../architecture.r1.md` and `../overnight-decisions.md` (D1–D12).
-Revision: r5 (small). See "r5 changes", "r4 changes", "r3 changes", "r2 changes" and "r1 changes" below. r3 aligns with `../api-contract.md` v1.18.0; r4 with `../api-contract.r1.md` and `../copy-deck.r1.md`; r5 with `../prd.r3.md` (P16, P17) and `../test-plan.md` (Q-6, Q-7).
+Source: `../prd.r3.md` (PROPOSAL P1–P17 treated as approved defaults; orchestrator PROPOSAL P18 at r6), `../design-spec.r1.md`, `../copy-deck.md` and `../copy-deck.r1.md`, `../api-contract.r1.md`, `../architecture.r1.md` and `../overnight-decisions.md` (D1–D12).
+Revision: r6 (small). See "r6 changes", "r5 changes", "r4 changes", "r3 changes", "r2 changes" and "r1 changes" below. r3 aligns with `../api-contract.md` v1.18.0; r4 with `../api-contract.r1.md` and `../copy-deck.r1.md`; r5 with `../prd.r3.md` (P16, P17) and `../test-plan.md` (Q-6, Q-7); r6 with `../test-plan.r1.md` (Q3-1, Q3-3) and P18.
 Tags: every scenario carries `@AC-x.y` tags for the PRD criteria it covers.
 
 ## Files
@@ -35,13 +35,13 @@ Every AC from AC-1.1 to AC-9.1, including r1's AC-7.9 and AC-7.10 and r2's AC-8.
 | 1.8 | role-family-catalog | store-time family; only lead↔management changes on evaluation |
 | 2.1–2.4 | seniority-floor | every marker word; whole words; mid-or-higher overrides; Associate and "I" (P1); untitled |
 | 3.1–3.7, 3.11 | hidden-postings-board | first-reason counting; counts ignore tab/filter/cursor; line absent at zero; line always links (P15); all-hidden state has one link; non-target family URL; cursor across a save |
-| 3.8–3.10 | hidden-postings-applications-and-links | detail by direct link and from each Application, sample and email; notice links only for off-target and below-floor (P15); no new Application; queued Application dropped |
+| 3.8–3.10 | hidden-postings-applications-and-links | detail by direct link and from each Application, sample and email; notice links only for off-target and below-floor (P15); no new Application; queued Application dropped; summary skipped list and Application failure list exclude hidden postings (P18) |
 | 4.1–4.4 | settings-apply-to-stored-postings | hide and unhide with no AI call, network fetch or spend; "Not checked yet" |
 | 5.1–5.8 | posted-date | observed source fields and units (P12): Lever ms, Himalayas and Remote OK epoch seconds, Ashby no fallback, Remotive offset-less as UTC; updated-only (P4, Greenhouse only); invalid values; 2000-01-01 calendar bound; +24 h; date-only = 00:00 WAT; backfill never overwrites; pasted links not exempt (P2) |
 | 6.1–6.6 | posting-age | day 30/31/60/61 at 2026-10-24 WAT; WAT vs UTC midnight; browser time zone; recompute with no job |
 | 7.1, 7.8 | evaluation-of-hidden-postings | each path checks visibility before the call; return state per prior status (failed, not checked, waiting); in-flight call finishes |
 | 7.2–7.6, 7.9, 7.10 | check-again-and-worker-key | compose key and model; page-level placement and one combined count (P13, P14); status/count table per status; CSRF; spend ceiling mid-queue; cost pause → waiting; global pause evaluates (P10); idempotent; missing preconditions |
-| 7.7 | evaluation-failure-lines | "Paste the link again later" removed everywhere |
+| 7.7 | evaluation-failure-lines | "Paste the link again later" removed everywhere; daily summary lists no posting evaluation failure (P18) |
 | 8.1–8.5, 9.1 | migration-and-performance | `0020-role-relevance` after `0016`–`0019`; defaults on every Candidate's Job criteria; Operator-only core items; hidden counts logged per Candidate; second Candidate in the live seed; no row deleted; rollback; 5,000-row p95 |
 | 8.6 | migration-and-performance | @manual: live DB stays at `0015-retention`; cutover preconditions |
 | r2 tenancy | per-candidate-tenancy | per-Candidate settings, hidden, counts, ranks, filter panel, detail notice, Manual Application, summary, status; shared family flip, posted date and backfill; backfill queues the discovering Candidate only; Check again per Candidate; non-Operator → waiting before slice D; cost-pause release Operator only; cross-Candidate request ids ignored; r4 `waitingReason` and waiting notice per Candidate |
@@ -81,6 +81,16 @@ These are for reconciliation before slice B1 (families and seniority) and B2 (fo
 - `job-postings-per-candidate.feature:454` and `:473`, the nine-key tier scenarios. `:514` lists `not_software_role` on tabs.
 - `golden-capture.feature:171`, which assumes that "Platform Engineer" leaves `devops_platform`. This epic does that.
 - `migration-and-operator-bootstrap.feature:771`. A stored "Platform Engineer" is now `platform_engineering`.
+
+## r6 changes
+
+Driven by `../test-plan.r1.md` findings Q3-1 and Q3-3 (`.runs/epic-0006/findings/Q3-1-3.md`). No scenario count changes (total stays 364).
+
+- **P18 (orchestrator PROPOSAL, r6; the owner can change it):** the daily summary does not list posting evaluation failures. Its failure list holds only Application document failures (`documents_blocked`, `documents_failed`), as it always has (`notification-sender.ts` `FAILURE_LABEL` and `failures`). AC-3.10 adds no new summary line. If the owner reverses P18, the summary needs a new posting-failure section, which AC-3.10 currently rules out, and both scenarios below change back.
+- `posted-date.feature` (48, unchanged count), Q3-1: "A posting a backfill makes visible during the cost pause waits, like a newly stored posting" → "A posting a backfill queued waits when the cost pause starts before it is evaluated, like a newly stored posting". A discovery run is a paid action and does not start during the cost pause, so the Given order is now: the run backfills and queues the posting, then the cost pause starts; the When is evaluation reaching the queued posting. Outcome unchanged: no model call, no spend, `waiting_to_be_checked` (AC-5.8, AC-7.4, AC-7.10). Matches `ingestion-and-evaluation.epic-0006.int-spec.ts:640`.
+- `hidden-postings-applications-and-links.feature` (21, unchanged count), Q3-3 / P18: "Hidden postings are left out of the daily summary's skipped and failure lists" keeps both AC-3.10 assertions. The failure-list fixtures are now Applications in `documents_failed` (posting hidden, off-target) and `documents_blocked` (visible), instead of `evaluation_failed` postings. The failure-list assertion depends on the Q3-2 repair (failures query filtered by visibility).
+- `evaluation-failure-lines.feature` (6, unchanged count), Q3-3 / P18: "The daily summary's failure list uses the same retry wording for a visible transient failure" → "The daily summary lists no posting evaluation failure": a `timed_out` posting has no failure-list entry and the summary does not contain "Paste the link again later". TL;DR gap note updated.
+- No change needed: `per-candidate-tenancy.feature:170` asserts the skipped list only.
 
 ## r5 changes
 
@@ -196,3 +206,4 @@ Driven by `prd.r1.md` (P10–P15). Both r0 `BLOCKER[product-manager]` items are 
 - r4: the r3 note above is superseded. `copy-deck.r1.md` is present; the waiting toast stays asserted by key, and the waiting notice and `posting_hidden` message are quoted from the deck.
 - r3: the r2 open points on the Manual Application error code and unknown Check again body fields are settled by the contract (409 `posting_hidden`; strict body, 400).
 - r5: Q-6 and Q-7 are settled by P16 and P17 (orchestrator defaults; the owner may change them). If the owner reverses P16, the remote-board outline in `posted-date.feature` returns to `not_checked`. If the owner widens the pre-filter (backlog "Widen the pre-filter for opted-in families"), the skipped-title outlines in `role-family-catalog.feature` and `hidden-postings-board.feature` change.
+- r6: P18 settles Q3-3 (orchestrator default; the owner may change it). The AC-3.10 failure-list assertion in `hidden-postings-applications-and-links.feature` passes only once Q3-2 is repaired or the PM rewords AC-3.10; if the PM keeps Application failures on hidden postings listed, that assertion changes to list both Applications.

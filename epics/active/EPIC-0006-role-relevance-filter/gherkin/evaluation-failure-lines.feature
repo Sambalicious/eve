@@ -72,16 +72,21 @@ Feature: Failure lines name the action that actually retries a check
     Then the phrase "Paste the link again later" appears nowhere
     And the web copy catalogue holds no string containing "Paste the link again later"
 
+  # r6 (Q3-3, PROPOSAL P18): the daily summary's failure list holds only Application document failures.
+  #   It never lists posting evaluation failures, and AC-3.10 adds no new summary line, so failure lines
+  #   appear only on the dashboard.
   @happy @AC-7.7 @AC-3.10
-  Scenario: The daily summary's failure list uses the same retry wording for a visible transient failure
+  Scenario: The daily summary lists no posting evaluation failure
     Given on WAT day "2026-10-24" the visible Job Posting "Senior Frontend Engineer at Globex" failed with failure kind "timed_out"
+    And no Application failed on WAT day "2026-10-24"
     When that day's daily summary is sent
-    Then its failure entry for "Senior Frontend Engineer at Globex" does not contain "Paste the link again later"
+    Then its failure list holds no entry for "Senior Frontend Engineer at Globex"
+    And the summary does not contain "Paste the link again later"
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
 # Total scenarios:   6  (6 automated, 0 @manual) — 2 Scenario Outlines
 # Path coverage:     happy
-# Gaps:              None for text (copy-deck keys). Whether the daily summary email names "Check again" is not
-#                    stated by the PRD; scenario asserts only that the old phrase is gone.
+# Gaps:              None for text (copy-deck keys). r6 (P18): the daily summary lists no posting evaluation
+#                    failure, so it carries no failure line.
 # ─────────────────────────────────────────────────────────────────────

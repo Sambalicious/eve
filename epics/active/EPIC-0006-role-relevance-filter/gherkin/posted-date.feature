@@ -519,11 +519,14 @@ Feature: Every Job Posting stores the date its employer published it
     And its status is still "not_checked"
 
   @sad @AC-5.8 @AC-7.10
-  Scenario: A posting a backfill makes visible during the cost pause waits, like a newly stored posting
-    Given paid automation is paused for the cost ceiling
-    And the Job Posting "Senior Frontend Engineer at Globex" with requisition "GH-57" is stored with no posted date and status "not_checked"
+  # r6 (Q3-1): a discovery run is a paid action and does not start during the cost
+  # pause, so the run backfills and queues first, and the cost pause starts after it.
+  Scenario: A posting a backfill queued waits when the cost pause starts before it is evaluated, like a newly stored posting
+    Given the Job Posting "Senior Frontend Engineer at Globex" with requisition "GH-57" is stored with no posted date and status "not_checked"
     And a Greenhouse response lists requisition "GH-57" with first_published "2026-10-10T09:00:00Z"
-    When a discovery run reads that source
+    And a discovery run has read that source, backfilled the posted date and queued the posting for evaluation
+    And paid automation has since been paused for the cost ceiling
+    When evaluation reaches the queued posting
     Then no model call is made for it
     And no spend is reserved
     And its status is "waiting_to_be_checked" until the cost pause ends

@@ -206,12 +206,16 @@ Feature: Hidden postings keep their links from Applications, samples and emails
   @happy @AC-3.10
   Scenario: Hidden postings are left out of the daily summary's skipped and failure lists
     # r2: the summary goes to the Operator until EPIC-0002 sends summaries to others; "hidden" is for the Operator.
-    Given on WAT day "2026-10-24" these postings were decided:
+    # r6 (Q3-3, PROPOSAL P18): the failure list holds only Application document failures
+    #   (documents_blocked, documents_failed). Posting evaluation failures are never listed (evaluation-failure-lines.feature).
+    Given on WAT day "2026-10-24" these postings were skipped:
       | posting                                | outcome                     | hidden because |
       | Hotline Paralegal at Acme Legal        | skipped not_software_role   | off-target     |
-      | Solutions Architect at Globex          | evaluation_failed           | off-target     |
       | Frontend Engineer at Initech           | skipped weak_core_match     |                |
-      | Senior Frontend Engineer at Hooli      | evaluation_failed           |                |
+    And on WAT day "2026-10-24" these Applications failed:
+      | posting                                | Application state   | hidden because |
+      | Solutions Architect at Globex          | documents_failed    | off-target     |
+      | Senior Frontend Engineer at Hooli      | documents_blocked   |                |
     When that day's daily summary is sent
     Then the skipped list holds "Frontend Engineer at Initech" only
     And the failure list holds "Senior Frontend Engineer at Hooli" only
