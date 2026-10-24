@@ -1,4 +1,5 @@
 import type { FieldKind, LabelCheck, SchemaQuestion } from "./answer-assignment.js"
+import type { StoredDocument } from "./stored-document.js"
 
 /** One control of the application form, read by backend code (architecture r1 journey 2 step 3). Values are never sent to a model. */
 export type FormControl = Readonly<{
@@ -50,7 +51,8 @@ export type PageAfterSubmit = Readonly<{
 export interface FormSession {
   open(applyUrl: string): Promise<FormRead>
   fill(ref: string, value: string): Promise<void>
-  attach(ref: string, filePath: string): Promise<void>
+  /** Uploads a stored document; its bytes are read through CandidateFiles (F-SEC-03), never from a path. */
+  attach(ref: string, document: StoredDocument): Promise<void>
   /** Re-reads the form with current values, keyed by ref. */
   readValues(): Promise<Readonly<{ form: FormRead; values: Readonly<Record<string, string>> }>>
   clickSubmit(): Promise<void>

@@ -1,4 +1,5 @@
 import { z } from "zod"
+import type { StoredDocument } from "../stored-document.js"
 
 import type { GatewayFailure, GatewayResult } from "../../ai/model-gateway.js"
 import { type AnswerSources, type FieldAnswer, type Leftover, agentCatalog, catalogValue, isFreeTextField, isWorkAnswer, isYesNoValue } from "../answer-assignment.js"
@@ -53,7 +54,7 @@ export type FormAgentInput = Readonly<{
   model: FormAgentModel
   sources: AnswerSources
   leftovers: readonly Leftover[]
-  documents: Readonly<Record<"resume" | "cover_letter", string | null>>
+  documents: Readonly<Record<"resume" | "cover_letter", StoredDocument | null>>
   isPaused: () => Promise<boolean>
   /** Visible page text read at `open`, before any value was filled (SEC-504: the agent never sees filled values). */
   pageText: string
@@ -163,11 +164,11 @@ export async function runFormAgent(input: FormAgentInput): Promise<FormAgentResu
         break
       case "attach_document": {
         const field = leftovers.get(action.field)
-        const path = input.documents[action.kind]
+        const document = input.documents[action.kind]
         if (!field || field.kind !== "file" || assigned.has(action.field)) lastReply = `${action.field}: rejected, not a leftover file field`
-        else if (path === null) lastReply = `${action.field}: rejected, no ${action.kind} document`
+        else if (document === null) lastReply = `${action.field}: rejected, no ${action.kind} document`
         else {
-          await input.session.attach(action.field, path)
+          await input.session.attach(action.field, document)
           assigned.set(action.field, { ref: action.field, kind: "document", document: action.kind })
           lastReply = `${action.field}: attached`
         }

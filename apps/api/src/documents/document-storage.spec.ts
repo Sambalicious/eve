@@ -1,9 +1,10 @@
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises"
+import { mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
+import { NotRegularFileError } from "../files/candidate-files.js"
 import { readDocumentFile, storeDocumentFile } from "./document-storage.js"
 
 let root: string
@@ -38,5 +39,13 @@ describe("document storage (owner-only, like resumes)", () => {
 
   it("refuses an id that is not a UUID", async () => {
     await expect(storeDocumentFile(join(root, "store"), "../x", "pdf", Buffer.from("x"))).rejects.toThrow(/storage name/)
+  })
+
+  it("F-SEC-03: refuses to read a stored name that is a symlink to a file outside the store", async () => {
+    const outside = join(root, "outside.txt")
+    await writeFile(outside, "HOST SECRET")
+    const name = "2b4e28ba-2fa1-4d3b-a3f5-ef19b5a7633b.pdf"
+    await symlink(outside, join(root, "store", name))
+    await expect(readDocumentFile(join(root, "store"), name)).rejects.toBeInstanceOf(NotRegularFileError)
   })
 })
