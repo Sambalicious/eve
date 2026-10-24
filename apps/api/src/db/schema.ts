@@ -62,7 +62,7 @@ export interface ResumeUploadTable {
   media_type: string
   byte_size: number
   sha256: string
-  /** Server-generated file name inside RESUME_STORAGE_DIR; never derived from the upload. */
+  /** Server-generated file name inside the Candidate's `resumes` area (A2 CandidateFiles); never derived from the upload. */
   storage_name: string
   status: ResumeUploadStatus
   failure_reason: string | null

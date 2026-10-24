@@ -144,3 +144,24 @@ describe("parseConfig", () => {
     })
   })
 })
+
+// EPIC-0002 A2 (architecture r4 line 527, 575, 691): the flat storage keys are read only by storage:migrate.
+describe("retired storage keys (A2 env removals)", () => {
+  it.each(["RESUME_STORAGE_DIR", "DOCUMENT_STORAGE_DIR"])("refuses %s with fixed text that never echoes the value", (key) => {
+    let error: unknown
+    try {
+      parseConfig({ ...validEnv, [key]: "/data/secret-path" })
+    } catch (caught) {
+      error = caught
+    }
+    expect(error).toBeInstanceOf(InvalidConfigError)
+    expect((error as InvalidConfigError).invalidKeys).toEqual([key])
+    expect((error as Error).message).toContain(`${key} must be removed after storage:migrate`)
+    expect((error as Error).message).not.toContain("/data/secret-path")
+  })
+
+  it("a blank value counts as unset, and CANDIDATE_STORAGE_DIR defaults to /data/candidates", () => {
+    expect(parseConfig({ ...validEnv, RESUME_STORAGE_DIR: "", DOCUMENT_STORAGE_DIR: " " }).candidateStorageDir).toBe("/data/candidates")
+    expect(parseConfig({ ...validEnv, CANDIDATE_STORAGE_DIR: "/srv/candidates" }).candidateStorageDir).toBe("/srv/candidates")
+  })
+})

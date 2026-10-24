@@ -97,3 +97,14 @@ describe("parseWorkerConfig RETENTION_JOB_DISABLED (automatic-expiry.feature E3.
     expect(parseWorkerConfig({ ...BASE, ...(value === undefined ? {} : { RETENTION_JOB_DISABLED: value }) }).retentionJobDisabled).toBe(false)
   })
 })
+
+describe("retired storage keys in the worker (A2 env removals)", () => {
+  it("refuses DOCUMENT_STORAGE_DIR and RESUME_STORAGE_DIR without echoing the value; reads CANDIDATE_STORAGE_DIR", () => {
+    for (const key of ["DOCUMENT_STORAGE_DIR", "RESUME_STORAGE_DIR"]) {
+      expect(() => parseWorkerConfig({ ...BASE, [key]: "/data/secret-path" })).toThrow(`${key} must be removed after storage:migrate`)
+      expect(() => parseWorkerConfig({ ...BASE, [key]: "/data/secret-path" })).not.toThrow(/secret-path/)
+    }
+    expect(parseWorkerConfig(BASE).candidateStorageDir).toBe("/data/candidates")
+    expect(parseWorkerConfig({ ...BASE, CANDIDATE_STORAGE_DIR: "/srv/c" }).candidateStorageDir).toBe("/srv/c")
+  })
+})

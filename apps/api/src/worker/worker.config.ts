@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { type AnthropicConfig, anthropicConfig, invalidKeysMessage, optionalApiKeySchema, retiredSubSchema } from "../config/env.js"
+import { type AnthropicConfig, RETIRED_STORAGE_KEYS, anthropicConfig, invalidKeysMessage, optionalApiKeySchema, retiredSubSchema } from "../config/env.js"
 import { type MailerConfig, parseMailerEnv } from "../notification/mailer-config.js"
 import { type SpendConfig, parseSpendEnv } from "../spend/spend-math.js"
 
@@ -25,6 +25,8 @@ const workerEnvSchema = z.object({
   NOTIFY_DAILY_SUMMARY_ENABLED: z.string().optional(),
   /** Retired (EPIC-0002 A1): the worker refuses a leftover value exactly as the api does. */
   CANDIDATE_GOOGLE_SUB: retiredSubSchema,
+  /** Retired (EPIC-0002 A2): read only by storage:migrate. */
+  ...RETIRED_STORAGE_KEYS,
   /** Automatic expiry (E3.8): exactly "1" unschedules retention.daily. Any other value, or none, schedules it. */
   RETENTION_JOB_DISABLED: z.string().optional(),
 })

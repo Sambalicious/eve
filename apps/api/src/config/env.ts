@@ -30,12 +30,24 @@ export const retiredSubSchema = z
   .optional()
   .refine((value) => value === undefined || value.trim() === "", { message: RETIRED_SUB_MESSAGE })
 
+/** EPIC-0002 A2: the pre-A2 flat storage keys, read only by storage:migrate (as OLD_*). Fixed text, never the value. */
+export const retiredStorageKeyMessage = (key: string) => `${key} must be removed after storage:migrate`
+export const retiredStorageSchema = (key: string) =>
+  z
+    .string()
+    .optional()
+    .refine((value) => value === undefined || value.trim() === "", { message: retiredStorageKeyMessage(key) })
+export const RETIRED_STORAGE_KEYS = {
+  RESUME_STORAGE_DIR: retiredStorageSchema("RESUME_STORAGE_DIR"),
+  DOCUMENT_STORAGE_DIR: retiredStorageSchema("DOCUMENT_STORAGE_DIR"),
+}
+
 /** The fixed start-up error for invalid keys: names only, plus the retirement text when that key failed. */
 export function invalidKeysMessage(issues: readonly Readonly<{ path: readonly PropertyKey[]; message: string }>[]): { keys: string[]; message: string } {
   const keys = [...new Set(issues.map((issue) => issue.path.map(String).join(".")))]
-  const retired = issues.some((issue) => issue.message === RETIRED_SUB_MESSAGE)
+  const retired = [...new Set(issues.map((issue) => issue.message).filter((message) => message === RETIRED_SUB_MESSAGE || message.endsWith(" must be removed after storage:migrate")))]
   const base = `Invalid or missing environment variables: ${keys.join(", ")}`
-  return { keys, message: retired ? `${RETIRED_SUB_MESSAGE}; invalid keys: ${keys.join(", ")}` : base }
+  return { keys, message: retired.length > 0 ? `${retired.join("; ")}; invalid keys: ${keys.join(", ")}` : base }
 }
 
 export const optionalApiKeySchema = z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? undefined : value), z.string().trim().min(1).optional())
@@ -57,6 +69,8 @@ const envSchema = z.object({
    * a leftover; blank (compose `${X:-}`) counts as unset.
    */
   CANDIDATE_GOOGLE_SUB: retiredSubSchema,
+  /** Retired (EPIC-0002 A2): read only by storage:migrate. */
+  ...RETIRED_STORAGE_KEYS,
   /** Anthropic API key from the environment only (Candidate decision). Optional so the
    * dashboard still runs; drafting then fails with `ai_provider_not_configured`. */
   ANTHROPIC_API_KEY: optionalApiKeySchema,
