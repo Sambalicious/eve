@@ -94,6 +94,79 @@ const CLAIM_SYNTAX = [
 ]
 
 /**
+ * F-SEC-02 round 2 and F-SEC-07: string execution reaches pg-boss and the raw
+ * database the way a module loader does (`new Function("return import('pg-boss')")`),
+ * and a computed key on a global object reaches a loader whose name lint cannot
+ * read (`process["getBuiltin" + "Module"]`). src/ needs neither, so in every
+ * src file, including src/db, lint refuses: eval, implied eval and the Function
+ * constructor (core rules, plus `Function` as a value and the `.constructor`
+ * route to AsyncFunction); node:vm; `import x = require()`; a dynamic import()
+ * whose source is not a string literal; and any computed member access on, cast
+ * of, alias of, spread of, or call argument of `process`, `globalThis`,
+ * `global` or `module`. Dot access (`process.env`) stays allowed.
+ */
+const STRING_EXECUTION_MESSAGE = "String execution (eval, Function, node:vm) can load the shared queue or the raw database past every import rule. src/ needs none (F-SEC-02, EPIC-0002 A2)."
+const VM_SOURCE = "/^(node:)?vm$/"
+const STRING_EXECUTION_SYNTAX = [
+  { selector: `ImportDeclaration[source.value=${VM_SOURCE}]`, message: STRING_EXECUTION_MESSAGE },
+  { selector: `ExportNamedDeclaration[source.value=${VM_SOURCE}]`, message: STRING_EXECUTION_MESSAGE },
+  { selector: `ExportAllDeclaration[source.value=${VM_SOURCE}]`, message: STRING_EXECUTION_MESSAGE },
+  { selector: `TSImportType[argument.literal.value=${VM_SOURCE}]`, message: STRING_EXECUTION_MESSAGE },
+  { selector: "TSImportEqualsDeclaration[moduleReference.type='TSExternalModuleReference']", message: LOADER_MESSAGE },
+  { selector: "ImportExpression:not([source.type='Literal'])", message: "A dynamic import() source must be a string literal (F-SEC-02, EPIC-0002 A2)." },
+  // The AsyncFunction / GeneratorFunction constructors run strings too. `error.constructor.name` stays allowed.
+  { selector: "MemberExpression[property.name='constructor']:not(MemberExpression[property.name='name'] > MemberExpression.object)", message: STRING_EXECUTION_MESSAGE },
+  { selector: "MemberExpression[computed=true][property.value='constructor']", message: STRING_EXECUTION_MESSAGE },
+  { selector: "ObjectPattern > Property[key.name='constructor']", message: STRING_EXECUTION_MESSAGE },
+  { selector: "ObjectPattern > Property[key.value='constructor']", message: STRING_EXECUTION_MESSAGE },
+]
+const STRING_EXECUTION_GLOBALS = ["eval", "Function"].map((name) => ({ name, message: STRING_EXECUTION_MESSAGE }))
+const STRING_EXECUTION_RULES = { "no-eval": "error", "no-implied-eval": "error", "no-new-func": "error" }
+
+const GLOBAL_KEY_MESSAGE = "Reach process, globalThis, global and module by dot access only: a computed key, cast, alias or spread hides a module loader from lint (F-SEC-07, EPIC-0002 A2)."
+const GLOBAL_HANDLE = "/^(process|globalThis|global|module)$/"
+const GLOBAL_KEY_SYNTAX = [
+  { selector: `MemberExpression[computed=true][object.name=${GLOBAL_HANDLE}]`, message: GLOBAL_KEY_MESSAGE },
+  { selector: "MemberExpression[computed=true][object.type='MemberExpression'][object.property.name=/^(process|globalThis|global)$/]", message: GLOBAL_KEY_MESSAGE },
+  { selector: `:matches(TSAsExpression, TSSatisfiesExpression, TSTypeAssertion, TSNonNullExpression) > Identifier.expression[name=${GLOBAL_HANDLE}]`, message: GLOBAL_KEY_MESSAGE },
+  { selector: `VariableDeclarator > Identifier.init[name=${GLOBAL_HANDLE}]`, message: GLOBAL_KEY_MESSAGE },
+  { selector: `AssignmentExpression > Identifier.right[name=${GLOBAL_HANDLE}]`, message: GLOBAL_KEY_MESSAGE },
+  { selector: `AssignmentPattern > Identifier.right[name=${GLOBAL_HANDLE}]`, message: GLOBAL_KEY_MESSAGE },
+  { selector: `:matches(CallExpression, NewExpression) > Identifier.arguments[name=${GLOBAL_HANDLE}]`, message: GLOBAL_KEY_MESSAGE },
+  { selector: `SpreadElement > Identifier.argument[name=${GLOBAL_HANDLE}]`, message: GLOBAL_KEY_MESSAGE },
+]
+
+/**
+ * F-SEC-07 import boundary: only candidate-job-runner.ts may take
+ * `claimCandidateWorker`, so every other way to get a binding to it is refused
+ * outside that file: a named import under any name or string name, a namespace
+ * import of job-queue (which would allow destructuring, `Reflect.get`, computed
+ * keys or `Object.values`), `export *` from it, a string-named re-export, and a
+ * dynamic import of it.
+ */
+const JOB_QUEUE_SOURCE = "/(^|\\/)job-queue(\\.js)?$/"
+const CLAIM_BOUNDARY_SYNTAX = [
+  { selector: "ImportSpecifier[imported.value='claimCandidateWorker']", message: CLAIM_MESSAGE },
+  { selector: "ExportSpecifier[local.value='claimCandidateWorker']", message: CLAIM_MESSAGE },
+  { selector: `ImportDeclaration[source.value=${JOB_QUEUE_SOURCE}] > ImportNamespaceSpecifier`, message: CLAIM_MESSAGE },
+  { selector: `ExportAllDeclaration[source.value=${JOB_QUEUE_SOURCE}]`, message: CLAIM_MESSAGE },
+  { selector: `ImportExpression[source.value=${JOB_QUEUE_SOURCE}]`, message: CLAIM_MESSAGE },
+]
+/**
+ * Residuals lint cannot close, accepted in writing (ADR 0012 calls these rules
+ * defence in depth, not a sandbox): `node:child_process` and
+ * `node:worker_threads` (resume-text.ts spawns a child) can start a second
+ * Node process that loads anything, and `import pg from "pg"` is allowed
+ * (api-exception.filter.ts). Neither reaches Candidate rows or the claim: the
+ * runtime role has no `eve.candidate_id` outside a scope, so RLS returns no
+ * Candidate row; pg-boss in this process is a #private field no property access
+ * returns; and claimCandidateWorker is one-shot, claimed when the runner module
+ * loads, so an earlier thief stops the worker from booting.
+ */
+/** Every src file except the claimant and specs. */
+const HARDENING_SYNTAX = [...STRING_EXECUTION_SYNTAX, ...GLOBAL_KEY_SYNTAX, ...CLAIM_BOUNDARY_SYNTAX]
+
+/**
  * C36 (architecture r4 Tenancy 2a): only the access-request module, the sender's
  * installation outbox (access-request rendering and status counts) and the
  * access-request retention jobs open the installation scope.
@@ -167,22 +240,34 @@ export default defineConfig([
   {
     files: ["src/**/*.ts"],
     ignores: [...INSTALLATION_SCOPE_ALLOWED, ...RAW_BOSS_ALLOWED, "src/**/*.spec.ts"],
-    rules: { "no-restricted-syntax": ["error", ...INSTALLATION_SCOPE_SYNTAX, ...RAW_BOSS_SYNTAX, ...DYNAMIC_IMPORT_SYNTAX, ...LOADER_SYNTAX, ...CLAIM_SYNTAX] },
+    rules: { "no-restricted-syntax": ["error", ...INSTALLATION_SCOPE_SYNTAX, ...RAW_BOSS_SYNTAX, ...DYNAMIC_IMPORT_SYNTAX, ...LOADER_SYNTAX, ...CLAIM_SYNTAX, ...HARDENING_SYNTAX] },
   },
   {
     // ESLint flat config replaces a rule per file: the installation-scope allow list keeps the queue rules.
     files: INSTALLATION_SCOPE_ALLOWED.filter((file) => !file.startsWith("src/db/")),
     ignores: [...RAW_BOSS_ALLOWED, "src/**/*.spec.ts"],
-    rules: { "no-restricted-syntax": ["error", ...RAW_BOSS_SYNTAX, ...DYNAMIC_IMPORT_SYNTAX, ...LOADER_SYNTAX, ...CLAIM_SYNTAX] },
+    rules: { "no-restricted-syntax": ["error", ...RAW_BOSS_SYNTAX, ...DYNAMIC_IMPORT_SYNTAX, ...LOADER_SYNTAX, ...CLAIM_SYNTAX, ...HARDENING_SYNTAX] },
   },
   {
     files: ["src/worker/job-queue.ts"],
-    rules: { "no-restricted-syntax": ["error", ...INSTALLATION_SCOPE_SYNTAX, ...DYNAMIC_IMPORT_SYNTAX, ...LOADER_SYNTAX, ...CLAIM_SYNTAX] },
+    rules: { "no-restricted-syntax": ["error", ...INSTALLATION_SCOPE_SYNTAX, ...DYNAMIC_IMPORT_SYNTAX, ...LOADER_SYNTAX, ...CLAIM_SYNTAX, ...HARDENING_SYNTAX] },
   },
   {
     // The one claimant of the Candidate worker registration.
     files: ["src/worker/candidate-job-runner.ts"],
-    rules: { "no-restricted-syntax": ["error", ...INSTALLATION_SCOPE_SYNTAX, ...DYNAMIC_IMPORT_SYNTAX, ...LOADER_SYNTAX] },
+    rules: { "no-restricted-syntax": ["error", ...INSTALLATION_SCOPE_SYNTAX, ...DYNAMIC_IMPORT_SYNTAX, ...LOADER_SYNTAX, ...STRING_EXECUTION_SYNTAX, ...GLOBAL_KEY_SYNTAX] },
+  },
+  {
+    // src/db may load modules (migrations, the pg-boss schema) but runs no strings, reads no global by computed key and takes no claim.
+    files: ["src/db/**/*.ts"],
+    ignores: ["src/**/*.spec.ts"],
+    rules: { "no-restricted-syntax": ["error", ...CLAIM_SYNTAX, ...HARDENING_SYNTAX] },
+  },
+  {
+    // String execution: every src file outside specs. The stack-posts block below repeats Function next to its ADR 0012 globals.
+    files: ["src/**/*.ts"],
+    ignores: ["src/**/*.spec.ts"],
+    rules: { ...STRING_EXECUTION_RULES, "no-restricted-globals": ["error", ...STRING_EXECUTION_GLOBALS] },
   },
   {
     // ESLint flat config replaces a rule per file, so this block repeats the
@@ -191,7 +276,7 @@ export default defineConfig([
     files: ["src/stack-posts/**/*.ts"],
     ignores: ["src/stack-posts/alert-feed-http.ts", "src/stack-posts/**/*.spec.ts"],
     rules: {
-      "no-restricted-globals": ["error", ...["fetch", "XMLHttpRequest", "WebSocket", "EventSource", "eval"].map((name) => ({ name, message: ADR_0012 }))],
+      "no-restricted-globals": ["error", ...["fetch", "XMLHttpRequest", "WebSocket", "EventSource", "eval"].map((name) => ({ name, message: ADR_0012 })), { name: "Function", message: STRING_EXECUTION_MESSAGE }],
       "no-restricted-properties": ["error", ...RESTRICTED_PROPERTIES],
       "no-restricted-imports": [
         "error",
@@ -204,7 +289,7 @@ export default defineConfig([
           ],
         },
       ],
-      "no-restricted-syntax": ["error", ...RESTRICTED_SYNTAX, ...INSTALLATION_SCOPE_SYNTAX, ...RAW_BOSS_SYNTAX, ...DYNAMIC_IMPORT_SYNTAX, ...LOADER_SYNTAX, ...CLAIM_SYNTAX],
+      "no-restricted-syntax": ["error", ...RESTRICTED_SYNTAX, ...INSTALLATION_SCOPE_SYNTAX, ...RAW_BOSS_SYNTAX, ...DYNAMIC_IMPORT_SYNTAX, ...LOADER_SYNTAX, ...CLAIM_SYNTAX, ...HARDENING_SYNTAX],
       "no-eval": "error",
       "no-implied-eval": "error",
       "no-new-func": "error",

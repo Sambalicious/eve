@@ -99,3 +99,91 @@ describe("job queue and raw database lint rules (A2, gap G3)", { timeout: 30_000
     expect(await messages(LOADER_BYPASSES["createRequire of pg-boss (g)"]!, "src/db/job-queue-schema.ts", LOADER_MESSAGE)).toEqual([])
   })
 })
+
+/**
+ * F-SEC-02 round 2 (recheck-F-SEC-02.r2.md) and F-SEC-07 (security-review.r2.md):
+ * string execution, computed loader keys on the global objects, and every way to
+ * alias `claimCandidateWorker` that the reports named, plus their near variants.
+ * Each must produce a lint error, not a parse error.
+ */
+const STRING_EXECUTION: Record<string, string> = {
+  "new Function returning import('pg-boss')": `export const f = () => new Function("return import('pg-boss')")()\n`,
+  "Function call": `export const f = () => Function("return import('pg-boss')")()\n`,
+  "Function alias": `const F = Function\nexport const f = () => F("return import('pg-boss')")()\n`,
+  eval: `export const f = () => eval("import('pg-boss')")\n`,
+  "indirect eval": `export const f = () => (0, eval)("import('pg-boss')")\n`,
+  "globalThis.eval": `export const f = () => globalThis.eval("import('pg-boss')")\n`,
+  "setTimeout with a string": `export const f = () => setTimeout("import('pg-boss')", 1)\n`,
+  "node:vm runInThisContext": `import vm from "node:vm"\nexport const f = () => vm.runInThisContext("import('pg-boss')")\n`,
+  "vm named import": `import { runInThisContext } from "vm"\nexport const f = () => runInThisContext("import('pg-boss')")\n`,
+  "vm re-export": `export { Script } from "node:vm"\n`,
+  "AsyncFunction constructor call": `export const f = () => (async () => undefined).constructor("return import('pg-boss')")()\n`,
+  "AsyncFunction constructor alias": `const AsyncFn = (async () => undefined).constructor\nexport const f = () => new AsyncFn("return import('pg-boss')")\n`,
+  "constructor by literal bracket": `export const f = () => (async () => undefined)["constructor"]("return import('pg-boss')")()\n`,
+  "constructor destructuring": `const { constructor: AsyncFn } = async () => undefined\nexport const f = () => AsyncFn("return 1")\n`,
+  "dynamic import with a template expression": "const part = \"boss\"\nexport const f = () => import(`pg-${part}`)\n",
+  "import-equals require": `import jq = require("./job-queue.js")\nexport const f = () => jq\n`,
+}
+const COMPUTED_GLOBALS: Record<string, string> = {
+  "process computed key (F-SEC-07)": `export const f = () => process["getBuiltin" + "Module"]("module")\n`,
+  "globalThis computed key (F-SEC-07)": `export const f = () => globalThis["req" + "uire"]\n`,
+  "global computed key": `declare const global: Record<string, unknown>\nexport const f = (k: string) => global[k]\n`,
+  "module computed key": `declare const module: Record<string, unknown>\nexport const f = (k: string) => module[k]\n`,
+  "process template key": "const part = \"Module\"\nexport const f = () => process[`getBuiltin${part}`]\n",
+  "process key in a variable": `const key = "getBuiltinModule"\nexport const f = () => process[key]\n`,
+  "globalThis.process computed key": `export const f = () => globalThis.process["getBuiltin" + "Module"]\n`,
+  "cast process computed key": `export const f = (k: string) => (process as unknown as Record<string, unknown>)[k]\n`,
+  "process alias": `const p = process\nexport const f = (k: string) => (p as unknown as Record<string, unknown>)[k]\n`,
+  "globalThis alias by assignment": `let g: unknown\ng = globalThis\nexport const f = () => g\n`,
+  "process destructuring": `const { getBuiltinModule: load } = process\nexport const f = () => load("module")\n`,
+  "Reflect.get on process": `export const f = () => Reflect.get(process, "getBuiltin" + "Module")\n`,
+  "property descriptor of globalThis": `export const f = (k: string) => Object.getOwnPropertyDescriptor(globalThis, k)\n`,
+  "process spread": `export const f = () => ({ ...process })\n`,
+}
+const CLAIM_ALIASES: Record<string, string> = {
+  "namespace destructuring (F-SEC-07)": `import * as jq from "./job-queue.js"\nexport const { claimCandidateWorker: c } = jq\n`,
+  "namespace Reflect.get": `import * as jq from "./job-queue.js"\nexport const c = Reflect.get(jq, "claimCandidateWorker")\n`,
+  "namespace computed key": `import * as jq from "./job-queue.js"\nexport const c = (jq as Record<string, unknown>)["claim" + "CandidateWorker"]\n`,
+  "namespace Object.values": `import * as jq from "../worker/job-queue.js"\nexport const all = Object.values(jq)\n`,
+  "renamed import": `import { claimCandidateWorker as c } from "./job-queue.js"\nexport const steal = c()\n`,
+  "string-named import": `import { "claimCandidateWorker" as c } from "./job-queue.js"\nexport const steal = c()\n`,
+  "export star": `export * from "./job-queue.js"\n`,
+  "export star as namespace": `export * as jq from "../worker/job-queue.js"\n`,
+  "string-named re-export": `export { "claimCandidateWorker" as c } from "./job-queue.js"\n`,
+}
+const BYPASS_RULES = new Set(["no-restricted-syntax", "no-restricted-globals", "no-eval", "no-implied-eval", "no-new-func"])
+const SOURCE_FILES = ["src/worker/discovery-jobs.ts", "src/discovery/posting-evaluator.ts", "src/stack-posts/stack-posts.reader.ts", "src/access-request/access-request.service.ts", "src/auth/auth.service.ts", "src/submission/sample-submission-queue.ts", "src/main.worker.ts", "src/worker/worker.module.ts", "src/db/job-queue-schema.ts"]
+
+async function ruleErrors(code: string, file: string): Promise<string[]> {
+  const [result] = await eslint.lintText(code, { filePath: `${API_ROOT}${file}` })
+  const fatal = result!.messages.filter((message) => message.fatal)
+  if (fatal.length > 0) throw new Error(`Probe does not parse: ${fatal[0]!.message}`)
+  return result!.messages.filter((message) => message.severity === 2 && BYPASS_RULES.has(message.ruleId ?? "")).map((message) => `${message.ruleId}: ${message.message}`)
+}
+
+const cases = (probes: Record<string, string>, files: string[]) => Object.keys(probes).flatMap((probe) => files.map((file) => [probe, file] as const))
+
+describe("string execution, computed global keys and claim aliasing fail lint (F-SEC-02 r2, F-SEC-07)", { timeout: 30_000 }, () => {
+  beforeAll(async () => {
+    await eslint.lintText("export const warmUp = 1\n", { filePath: `${API_ROOT}src/db/warm-up.ts` })
+  }, 120_000)
+
+  it.each(cases(STRING_EXECUTION, [...SOURCE_FILES, "src/worker/job-queue.ts", "src/worker/candidate-job-runner.ts"]))("%s fails in %s", async (probe, file) => {
+    expect((await ruleErrors(STRING_EXECUTION[probe]!, file)).length).toBeGreaterThanOrEqual(1)
+  })
+
+  it.each(cases(COMPUTED_GLOBALS, [...SOURCE_FILES, "src/worker/job-queue.ts", "src/worker/candidate-job-runner.ts"]))("%s fails in %s", async (probe, file) => {
+    expect((await ruleErrors(COMPUTED_GLOBALS[probe]!, file)).length).toBeGreaterThanOrEqual(1)
+  })
+
+  it.each(cases(CLAIM_ALIASES, SOURCE_FILES))("claimCandidateWorker %s fails in %s", async (probe, file) => {
+    expect((await ruleErrors(CLAIM_ALIASES[probe]!, file)).length).toBeGreaterThanOrEqual(1)
+  })
+
+  it("dot access on process and the claim's one legitimate import still pass", async () => {
+    expect(await ruleErrors(`export const url = process.env.DATABASE_URL\nexport const out = () => process.stdout.write("x")\n`, "src/worker/discovery-jobs.ts")).toEqual([])
+    expect(await ruleErrors(`export const name = (error: Error) => error.constructor.name\n`, "src/stack-posts/stack-posts-reader.ts")).toEqual([])
+    expect(await ruleErrors(`import { claimCandidateWorker } from "./job-queue.js"\nexport const registration = claimCandidateWorker()\n`, "src/worker/candidate-job-runner.ts")).toEqual([])
+    expect(await ruleErrors(`export const f = () => import("./migrations/index.js")\n`, "src/db/migrator.ts")).toEqual([])
+  })
+})
