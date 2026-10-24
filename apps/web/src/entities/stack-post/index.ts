@@ -9,6 +9,16 @@ export type {
   StackPostsPage,
 } from "./model/stack-post"
 export { stackPostsCopy } from "./model/copy"
+export { hiringCopy } from "./model/hiring-copy"
 export { readPageParam } from "./model/page-param"
-export { alertFeedsQueryKey, alertFeedsQueryOptions, stackPostsQueryKey, stackPostsQueryOptions } from "./model/stack-post-query"
-export { registerAlertFeed, removeAlertFeed, saveAlertFeedVerification } from "./api/stack-post-repository"
+export {
+  alertFeedsQueryKey,
+  alertFeedsQueryOptions,
+  stackPostsQueryKey,
+  stackPostsQueryOptions,
+} from "./model/stack-post-query"
+export {
+  registerAlertFeed,
+  removeAlertFeed,
+  saveAlertFeedVerification,
+} from "./api/stack-post-repository"
