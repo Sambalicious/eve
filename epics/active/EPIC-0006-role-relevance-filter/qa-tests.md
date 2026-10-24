@@ -185,3 +185,54 @@ The gate's `qa-gate-gaps.epic-0006.int-spec.ts` is not mine. I ran it and did no
 ### Expected red
 
 - `daily-summary.epic-0006.int-spec.ts` › "applications-and-links:221 the failure list holds 'Senior Frontend Engineer at Hooli' only (expected red pending Q3-2)". Received: both "Solutions Architect at Globex: documents not generated" and "Senior Frontend Engineer at Hooli: document validation blocked". The cause: `NotificationRepository.dailySummaryFacts` filters the skipped list by visibility (`visibleSql`), but not the failures query (`notification.repository.ts:284-294`). This is product defect Q3-2, which Backend is fixing in parallel. The assertion is kept as written and should turn green when that fix merges.
+
+## Repair wave 2 (run2): CR-2 and SEC-603
+
+Base: `601acd6` (candidate `bb4d6f9` plus code-review and security-review reports). I changed test files only. No assertion was weakened.
+
+### CR-2: evaluator-level AC-1.8 (`ingestion-and-evaluation.epic-0006.int-spec.ts`)
+
+Each test stores a visible, dated posting with its store-time family and gives Ada a `checking` row. It then runs the real `PostingEvaluator` with the fake model. The model returns the given duty as the one core responsibility, quoted in the posting text. Each test reads `job_posting.role_family` back.
+
+| Gherkin | Case | Expected stored family |
+|---|---|---|
+| role-family-catalog:338 | Engineering Lead (`technical_lead`), management duties | `people_management` |
+| role-family-catalog:345 | Head of Engineering (`people_management`), hands-on duties | `classifyRoleFamily`'s result, `people_management` (management title) |
+| :338/:345 round trip | Lead Engineer: management duties, then a re-check with hands-on duties | `people_management`, then `technical_lead` |
+| role-family-catalog:351 ×4 | the outline rows (software_engineering, data_ml, solutions_customer, platform_engineering) | unchanged |
+| :351 plus the CR-1 trigger | Senior Frontend Engineer and Senior Backend Engineer with management-only duties | unchanged (`senior_frontend`, `backend`) |
+| :262 untitled | null title, null stored family, management duties | `people_management` (the evaluated family) |
+
+### SEC-603: committed regression tests for the threat-model controls
+
+| Control | File | Test |
+|---|---|---|
+| CHK-5 | check-again-and-criteria | (1) `EvaluationQueue.enqueue` is spied to throw after the claim. Inside the transaction it first checks that the 3 rows read as claimed and that the handle is a transaction. Then: 500 `internal_error`, all 3 rows back to `evaluation_failed`/`not_configured`, no `evaluate.posting` job, `recheckableCount` 3. (2) A trigger on `pgboss.job` makes pg-boss's own insert fail; the claim rolls back, and the same press then succeeds with `{queued: 2}`. |
+| CHK-7 | check-again-and-criteria | (1) 929 visible failed postings: Check again returns `{queued: 929}` in under `API_STATEMENT_TIMEOUT_MS` (5 s), with 929 jobs. (2) Another session holds Ada's `job_criteria` row `FOR UPDATE`, so the claim's `FOR SHARE` read waits until the api `statement_timeout` cancels it: 500, nothing claimed, no job. |
+| CHK-19 | ingestion | One Greenhouse feed of 100 postings. Posting 42 has `first_published` as an object with `toString`/`valueOf` and `updated_at: 1.5e400` (Infinity after `JSON.parse`). Result: `sourcesFailed` 0, 100 stored, 99 dated `published`, only `GH-8042` undated. |
+| CHK-21 | ingestion, check-again-and-criteria | Raw JSON feeds (Greenhouse, Remote OK) with `__proto__`, `constructor.prototype` and `prototype` keys carrying date fields: the posting is undated, the source does not fail, and `({}).date`, `({}).first_published` and `Object.prototype.first_published` stay undefined. A criteria PUT with a `__proto__`, `constructor` or `prototype` key is a strict 400 `bad_request` with nothing stored. A Check again body of `{"__proto__":{…}}` is 400 with nothing claimed. No object is polluted. |
+| CHK-30 | role-relevance-migration | (1) With zero status checks on `candidate_posting`, 0020 refuses with "expected one status check … found 0", rolls back and is not recorded. (2) With two checks, it refuses with "found 2" and every check constraint is left unchanged. (3) With exactly one, `candidate_posting_status_check` is the only existing check whose definition changes; it now allows `not_checked`, and new checks appear only on `job_posting` and `job_criteria`. |
+
+Every control was reachable from tests without product changes.
+
+### Results on `epic-0006/qa`, final tree
+
+| File | Pass / total |
+|---|---|
+| `role-relevance-migration.epic-0006.int-spec.ts` | 26 / 26 |
+| `classifier-and-seniority.epic-0006.int-spec.ts` | 21 / 21 |
+| `job-postings-visibility.epic-0006.int-spec.ts` | 157 / 157 |
+| `check-again-and-criteria.epic-0006.int-spec.ts` | 91 / 91 |
+| `ingestion-and-evaluation.epic-0006.int-spec.ts` | 139 / 141 (2 expected red) |
+| `performance.epic-0006.int-spec.ts` | 6 / 6 |
+| `daily-summary.epic-0006.int-spec.ts` | 4 / 4 (Q3-2 fixed in `bb4d6f9`; no longer red) |
+| `qa-gate-gaps.epic-0006.int-spec.ts` (gate's) | 8 / 8 |
+| `role-relevance-board.epic-0006.test.tsx` | 78 / 78 |
+| `role-relevance-settings.epic-0006.test.tsx` | 18 / 18 |
+
+### Expected red (pending CR-1)
+
+- `ingestion-and-evaluation` › "role-family-catalog:351 Senior Frontend Engineer stored senior_frontend keeps its family after evaluation returns 'Hiring, performance reviews and line management of 6 engineers'". Received `people_management`.
+- `ingestion-and-evaluation` › "role-family-catalog:351 Senior Backend Engineer stored backend keeps its family …". Received `people_management`.
+
+Cause: `assessPosting` writes `classifyRoleFamily(title, core)` directly; `reconcileRoleFamily` is not wired in (code-review CR-1). Backend's CR-1 fix is running in parallel. These two tests should pass once it merges. The other 8 AC-1.8 cases already pass, because the lead↔management moves and the title-first families are unaffected.
