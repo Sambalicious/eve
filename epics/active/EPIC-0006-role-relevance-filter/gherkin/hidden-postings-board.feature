@@ -1,9 +1,10 @@
-# Source: EPIC-0006 prd.r2.md — User stories 1, 3, 6, 7; Acceptance criteria AC-1.7, AC-3.1 to AC-3.7, AC-3.11
+# Source: EPIC-0006 prd.r3.md — User stories 1, 3, 6, 7; Acceptance criteria AC-1.7, AC-3.1 to AC-3.7, AC-3.11
 # r2 tenancy (prd.r2): "the Candidate" is the session Candidate, the Operator Ada unless a scenario names another.
 #   Posting facts (title, role family, seniority marker, posted date) are shared; Job criteria, status and counts
 #   belong to each Candidate. Cross-Candidate cases live in per-candidate-tenancy.feature. Copy: copy-deck.md keys.
 # A posting is hidden when any holds: off-target (AC-1.7), below the seniority floor (AC-2.2), undated (AC-5.5),
-#   older than 60 days (AC-6.2). Hidden is derived at read time from stored facts, current Job criteria and the
+#   older than 60 days (AC-6.2). r5 (P17): every not_software_role skip is off-target, including data and solutions
+#   titles the unchanged pre-filter skips, for a Candidate who targets data_ml or solutions_customer. Hidden is derived at read time from stored facts, current Job criteria and the
 #   current WAT date. It is not a status.
 # First-reason order for counts and notices (AC-3.4): off-target, below seniority floor, undated, older than 60 days.
 # Hidden-count line (AC-3.5): example text from the PRD "1,293 postings hidden: 1,247 off-target roles, 12 entry-level,
@@ -63,6 +64,39 @@ Feature: Hidden postings stay off every Job Postings tab
     When the Candidate opens the "Skipped and excluded" tab
     Then "Customer Success Engineer at Globex" is not listed
     And the hidden-count line counts it as an off-target role
+
+  @happy @AC-1.7
+  Scenario Outline: A data or solutions title the pre-filter skips stays off-target when its family is targeted
+    # r5 (PROPOSAL P17): the pre-filter is unchanged, so these titles are stored not_software_role with no family.
+    Given the Candidate's target Role families include "data_ml" and "solutions_customer"
+    And a new Job Posting "<posting>" dated 2026-10-20 is stored and skipped by the pre-filter as "not_software_role"
+    When the Candidate opens each of the tabs "Ranked", "Skipped and excluded" and "All"
+    Then "<posting>" is listed on no tab
+    And the hidden-count line counts it as an off-target role
+
+    Examples:
+      | posting                                         |
+      | Data Scientist at Initech                       |
+      | Head of Data Science at Hooli                   |
+      | Technical Account Manager, Enterprise at Globex |
+      | TAM at Umbrella                                 |
+      | Sales Architect at Acme                         |
+      | Solutions Engineer at Contoso                   |
+
+  @happy @AC-1.7
+  Scenario Outline: A data or solutions title that passes the pre-filter is visible when its family is targeted
+    Given the Candidate's target Role families include "data_ml" and "solutions_customer"
+    And a new Job Posting "<posting>" dated 2026-10-20 passes the pre-filter, is stored with role family "<family>" and is ranked
+    When the Candidate opens the Ranked tab
+    Then "<posting>" is listed
+
+    Examples:
+      | posting                         | family             |
+      | Senior Data Engineer at Initech | data_ml            |
+      | ML Engineer at Hooli            | data_ml            |
+      | Solutions Architect at Globex   | solutions_customer |
+      | Customer Architect at Umbrella  | solutions_customer |
+      | TAM Architect at Acme           | solutions_customer |
 
   @happy @AC-1.7
   Scenario Outline: A titled posting outside the target set is off-target and hidden
@@ -226,7 +260,7 @@ Feature: Hidden postings stay off every Job Postings tab
     Given these Job Postings are stored:
       | label | title                     | role family     | status            | posted date | reasons that hold                    |
       | H1    | Hotline Paralegal         | (null)          | skipped           | 2026-10-20  | off-target                           |
-      | H2    | Junior Data Scientist     | data_ml         | ranked            | (none)      | off-target, below floor, undated     |
+      | H2    | Junior Data Engineer      | data_ml         | ranked            | (none)      | off-target, below floor, undated     |
       | H3    | Junior Frontend Developer | senior_frontend | skipped           | 2026-08-01  | below floor, older than 60 days      |
       | H4    | Senior Frontend Engineer  | senior_frontend | evaluation_failed | (none)      | undated                              |
       | H5    | Staff Frontend Engineer   | senior_frontend | ranked            | 2026-08-24  | older than 60 days                   |
@@ -507,7 +541,7 @@ Feature: Hidden postings stay off every Job Postings tab
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   45  (44 automated, 1 @manual) — 7 Scenario Outlines
+# Total scenarios:   47  (46 automated, 1 @manual) — 9 Scenario Outlines
 # Path coverage:     happy, sad, validation, boundary, permission, duplicate, empty-state, concurrent
 # Gaps:              None. r2: text from copy-deck keys; second-Candidate isolation in per-candidate-tenancy.feature.
 # ─────────────────────────────────────────────────────────────────────

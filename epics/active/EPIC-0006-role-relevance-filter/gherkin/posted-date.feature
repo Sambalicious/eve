@@ -1,4 +1,4 @@
-# Source: EPIC-0006 prd.r2.md — User stories 5, 6; Acceptance criteria AC-5.1 to AC-5.8 (D6, D7, D8), AC-7.10
+# Source: EPIC-0006 prd.r3.md — User stories 5, 6; Acceptance criteria AC-5.1 to AC-5.8 (D6, D7, D8), AC-7.10
 # r3 (api-contract.md v1.18.0): the posted date "basis" in step text is the response field "postedDateKind"
 #   ("published" or "updated"); postedAt, postedOn, postedDateKind and ageDays are all null or all set.
 # r2 tenancy (prd.r2): "the Candidate" is the session Candidate, the Operator Ada unless a scenario names another.
@@ -26,6 +26,10 @@
 # Status (AC-4.3, AC-7.10, P11): a posting hidden when stored is not evaluated and gets status "not_checked".
 #   A visible new or backfilled posting is queued (status "checking"); stopped by the cost pause it is
 #   "waiting_to_be_checked".
+# r5 (prd.r3, PROPOSAL P16): "not_checked" applies only to a posting that would otherwise start as "checking". A
+#   pre-filter skip keeps "skipped" / "not_software_role"; a posting with no supported application system, including
+#   an undated remote-board posting not resolved through an ATS, keeps "skipped" / "unsupported_application_system".
+#   Both stay hidden while undated or off-target.
 # PROPOSAL P2 (default): pasted links are NOT exempt from the undated or off-target rules.
 # PROPOSAL P4 (default): an updated-only date is stored with basis "updated".
 # r2 paste result text is copy-deck.md B7: a new hidden link shows "Saved, but hidden: {reason}."
@@ -163,9 +167,9 @@ Feature: Every Job Posting stores the date its employer published it
     Then the stored posting's posted date is 2026-10-22T10:00:00Z
     And its posted date basis is "updated"
 
-  @sad @AC-5.2
-  Scenario Outline: A source with no fallback field and no valid published field leaves the posting undated
-    Given a <source> response lists a new posting with no valid <published field>
+  @sad @AC-5.2 @AC-4.3 @AC-7.10
+  Scenario Outline: An ATS source with no fallback field and no valid published field leaves the posting undated and not checked
+    Given a <source> response lists a new posting titled "Senior Frontend Engineer" with no valid <published field>
     When a discovery run reads that source
     Then the stored posting has no posted date
     And it is hidden as undated
@@ -175,6 +179,20 @@ Feature: Every Job Posting stores the date its employer published it
       | source               | published field  |
       | Lever postings API   | createdAt        |
       | Ashby job board API  | publishedAt      |
+
+  @sad @AC-5.2 @AC-4.3 @AC-7.10
+  Scenario Outline: An undated remote-board posting not resolved through an ATS stays skipped as an unsupported application system
+    # r5 (PROPOSAL P16): its starting state is unchanged by this epic; it never gets "not_checked".
+    Given the model gateway fake records every call
+    And a <source> response lists a new posting titled "Senior Frontend Engineer" with no valid <published field> whose apply link resolves to no supported ATS
+    When a discovery run reads that source
+    Then the stored posting has no posted date
+    And it is hidden as undated
+    And its status is "skipped" with skip reason "unsupported_application_system"
+    And the model gateway fake recorded no call for it
+
+    Examples:
+      | source               | published field  |
       | Himalayas            | pubDate          |
       | Remote OK            | date or epoch    |
       | Remotive             | publication_date |
@@ -353,7 +371,7 @@ Feature: Every Job Posting stores the date its employer published it
   @happy @AC-5.5 @AC-7.10
   Scenario: An undated discovered posting is stored as not checked, hidden and never sent to the model
     Given the model gateway fake records every call
-    And a Himalayas response lists a new posting titled "Senior Frontend Engineer" with no pubDate
+    And a Lever postings API response lists a new posting titled "Senior Frontend Engineer" with no createdAt
     When a discovery run reads that source
     Then the posting is stored with no posted date
     And it is hidden as undated
@@ -381,7 +399,7 @@ Feature: Every Job Posting stores the date its employer published it
       | https://jobs.lever.co/globex/data-1              | Senior Data Engineer      | 2026-10-20T10:00:00Z | off-target role              |
       | https://jobs.lever.co/globex/junior-1            | Junior Frontend Developer | 2026-10-20T10:00:00Z | entry-level role             |
       | https://jobs.lever.co/globex/old-1               | Senior Frontend Engineer  | 2026-08-01T10:00:00Z | posted more than 60 days ago |
-      | https://jobs.lever.co/globex/junior-data-undated | Junior Data Scientist     | (none)               | off-target role              |
+      | https://jobs.lever.co/globex/junior-data-undated | Junior Data Engineer      | (none)               | off-target role              |
 
   @happy @AC-5.7
   Scenario: Re-pasting a known hidden link says the Candidate already has it and names the hidden reason
@@ -539,7 +557,7 @@ Feature: Every Job Posting stores the date its employer published it
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   47  (47 automated, 0 @manual) — 14 Scenario Outlines
+# Total scenarios:   48  (48 automated, 0 @manual) — 15 Scenario Outlines
 # Path coverage:     happy, sad, validation, boundary, duplicate
 # Gaps:              None. Non-blocking interpretations: the 2000-01-01 calendar-date bound is read in WAT (the only
 #                    reading that matches the PRD's date-only example); two sources listing the same undated

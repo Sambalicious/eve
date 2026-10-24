@@ -1,4 +1,4 @@
-# Source: EPIC-0006 prd.r2.md — User story 1; Acceptance criteria AC-1.1, AC-1.2, AC-1.3, AC-1.4, AC-1.8
+# Source: EPIC-0006 prd.r3.md — User story 1; Acceptance criteria AC-1.1, AC-1.2, AC-1.3, AC-1.4, AC-1.7, AC-1.8
 # r2 tenancy (prd.r2): "the Candidate" is the session Candidate, the Operator Ada unless a scenario names another.
 #   Posting facts (title, role family, seniority marker, posted date) are shared; Job criteria, status and counts
 #   belong to each Candidate. Cross-Candidate cases live in per-candidate-tenancy.feature. Copy: copy-deck.md keys.
@@ -10,6 +10,12 @@
 # r2 (AC-1.8): role family is a shared posting fact; a lead/management flip applies to every Candidate who holds the
 #   posting (cross-Candidate case in per-candidate-tenancy.feature).
 # "Classified" means the backend title classifier, with no AI call (CONTEXT.md "Role family").
+# r5 (prd.r3, PROPOSAL P17): the title pre-filter is unchanged in this epic. The classifier runs only on titles that
+#   pass it, and the AC-1.3 fixture table asserts the STORED family, so every fixture title passes the pre-filter.
+#   Titles it skips ("Data Scientist", "Head of Data Science", "Technical Account Manager", "TAM", "Sales Architect",
+#   "Solutions Engineer", "Member of Technical Staff") are stored as not_software_role with a null family and are
+#   off-target for every Candidate (AC-1.7). Checked against the candidate's isSoftwareTitle on 2026-10-24.
+#   "Classifier assigns" scenarios (precedence, folding, duties) use only titles that pass the pre-filter.
 
 Feature: Thirteen Role families classified from the title
   As the Candidate
@@ -81,17 +87,18 @@ Feature: Thirteen Role families classified from the title
   # ── Happy path: the classifier fixture table (AC-1.3) ───────
 
   @happy @AC-1.3
-  Scenario Outline: The classifier gives the PRD fixture family for each title
-    Given a Job Posting titled "<title>" with no core responsibilities
-    When the classifier assigns its role family
-    Then the role family is "<family>"
-    And no AI call is made
+  Scenario Outline: A new posting is stored with the PRD fixture family for its title
+    Given the model gateway fake records every call
+    When the assistant stores a new Job Posting titled "<title>" with no core responsibilities
+    Then it passes the pre-filter
+    And its stored role family is "<family>"
+    And no AI call is made to classify it
 
     Examples: AC-1.3 fixture table
       | title                                 | family               |
       | Solutions Architect                   | solutions_customer   |
       | TAM Architect                         | solutions_customer   |
-      | Technical Account Manager, Enterprise | solutions_customer   |
+      | Customer Architect                    | solutions_customer   |
       | Senior Data Engineer                  | data_ml              |
       | Lead Machine Learning Engineer        | data_ml              |
       | Senior Platform Engineer              | platform_engineering |
@@ -115,21 +122,38 @@ Feature: Thirteen Role families classified from the title
       | Software Engineer         | software_engineering |
       | Senior Software Developer | software_engineering |
       | Principal Engineer        | software_engineering |
-      | Member of Technical Staff | software_engineering |
       | Développeur               | software_engineering |
       | Softwareentwickler        | software_engineering |
       | Platform Engineer         | platform_engineering |
-      | Data Scientist            | data_ml              |
       | Machine Learning Engineer | data_ml              |
       | ML Engineer               | data_ml              |
       | AI Engineer               | data_ml              |
       | Analytics Engineer        | data_ml              |
       | MLOps Engineer            | data_ml              |
       | Solution Architect        | solutions_customer   |
-      | Sales Architect           | solutions_customer   |
-      | Customer Architect        | solutions_customer   |
-      | Technical Account Manager | solutions_customer   |
-      | TAM                       | solutions_customer   |
+
+  @sad @AC-1.1 @AC-1.3 @AC-1.7
+  Scenario Outline: A title the unchanged pre-filter skips is stored as not_software_role with no family
+    # r5 (PROPOSAL P17): the pre-filter is unchanged; the family classifier never runs on these titles. Calling the
+    #   classifier function directly may still return a family; only the stored fact is asserted here.
+    Given the model gateway fake records every call
+    When the assistant stores a new Job Posting titled "<title>"
+    Then its status is "skipped" with skip reason "not_software_role"
+    And its stored role family is null
+    And no AI call is made for it
+
+    Examples:
+      | title                                 |
+      | Data Scientist                        |
+      | Lead Data Scientist                   |
+      | Head of Data Science                  |
+      | Technical Account Manager             |
+      | Technical Account Manager, Enterprise |
+      | Manager, Technical Account Management |
+      | TAM                                   |
+      | Sales Architect                       |
+      | Solutions Engineer                    |
+      | Member of Technical Staff             |
 
   # ── Precedence (AC-1.3, P9) ─────────────────────────────────
 
@@ -142,11 +166,11 @@ Feature: Thirteen Role families classified from the title
     Examples:
       | title                               | family             |
       | Data Engineering Lead               | data_ml            |
-      | Lead Data Scientist                 | data_ml            |
+      | Lead Data Engineer                  | data_ml            |
       | Machine Learning Engineering Manager | data_ml           |
-      | Head of Data Science                | data_ml            |
+      | Head of Data Engineering            | data_ml            |
       | Solutions Architect Lead            | solutions_customer |
-      | Manager, Technical Account Management | solutions_customer |
+      | Solutions Architect Manager         | solutions_customer |
 
   @happy @AC-1.3
   Scenario Outline: The existing rules keep their order ahead of platform, DevOps and software engineering
@@ -218,7 +242,7 @@ Feature: Thirteen Role families classified from the title
 
     Examples:
       | title                          | not family         |
-      | Metadata Platform Specialist   | data_ml            |
+      | Metadata Platform Engineer     | data_ml            |
       | Taming Chaos Engineer          | solutions_customer |
       | Datadog Integrations Engineer  | data_ml            |
 
@@ -345,8 +369,10 @@ Feature: Thirteen Role families classified from the title
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   23  (23 automated, 0 @manual) — 13 Scenario Outlines
+# Total scenarios:   24  (24 automated, 0 @manual) — 14 Scenario Outlines
 # Path coverage:     happy, sad, boundary
 # Gaps:              None for AC-1.1–1.4, 1.8. Word lists are the Architect's; extra precedence rows beyond the
 #                    PRD table follow AC-1.3's stated order and must be confirmed against the Architect's lists.
+#                    r5 (P17): pre-filter-skipped titles are stored not_software_role with no family.
+#                    Widening the pre-filter is backlog.
 # ─────────────────────────────────────────────────────────────────────

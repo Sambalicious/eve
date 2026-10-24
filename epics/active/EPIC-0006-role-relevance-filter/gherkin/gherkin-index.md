@@ -1,27 +1,27 @@
 # EPIC-0006 Gherkin index
 
-Source: `../prd.r2.md` (PROPOSAL P1–P15 treated as approved defaults), `../design-spec.r1.md`, `../copy-deck.md` and `../copy-deck.r1.md`, `../api-contract.r1.md`, `../architecture.r1.md` and `../overnight-decisions.md` (D1–D12).
-Revision: r4 (small). See "r4 changes", "r3 changes", "r2 changes" and "r1 changes" below. r3 aligns with `../api-contract.md` v1.18.0; r4 with `../api-contract.r1.md` and `../copy-deck.r1.md`.
+Source: `../prd.r3.md` (PROPOSAL P1–P17 treated as approved defaults), `../design-spec.r1.md`, `../copy-deck.md` and `../copy-deck.r1.md`, `../api-contract.r1.md`, `../architecture.r1.md` and `../overnight-decisions.md` (D1–D12).
+Revision: r5 (small). See "r5 changes", "r4 changes", "r3 changes", "r2 changes" and "r1 changes" below. r3 aligns with `../api-contract.md` v1.18.0; r4 with `../api-contract.r1.md` and `../copy-deck.r1.md`; r5 with `../prd.r3.md` (P16, P17) and `../test-plan.md` (Q-6, Q-7).
 Tags: every scenario carries `@AC-x.y` tags for the PRD criteria it covers.
 
 ## Files
 
 | File | Scenarios | Outlines | @manual | ACs |
 |---|---|---|---|---|
-| `role-family-catalog.feature` | 23 | 13 | 0 | AC-1.1, 1.2, 1.3, 1.4, 1.8 |
+| `role-family-catalog.feature` | 24 | 14 | 0 | AC-1.1, 1.2, 1.3, 1.4, 1.7, 1.8 |
 | `target-families-and-seniority-settings.feature` | 30 | 5 | 0 | AC-1.5, 1.6, 1.9, 2.1, 4.2, 8.1 |
 | `seniority-floor.feature` | 12 | 10 | 0 | AC-2.1, 2.2, 2.3, 2.4 |
-| `hidden-postings-board.feature` | 45 | 7 | 1 | AC-1.1, 1.7, 3.1–3.7, 3.11, 8.4 |
+| `hidden-postings-board.feature` | 47 | 9 | 1 | AC-1.1, 1.7, 3.1–3.7, 3.11, 8.4 |
 | `hidden-postings-applications-and-links.feature` | 21 | 4 | 0 | AC-3.8, 3.9, 3.10 |
 | `settings-apply-to-stored-postings.feature` | 22 | 0 | 0 | AC-4.1–4.4, 7.1, 7.3, 7.10 |
-| `posted-date.feature` | 47 | 14 | 0 | AC-5.1–5.8, 6.2, 6.4, 7.10 |
+| `posted-date.feature` | 48 | 15 | 0 | AC-4.3, 5.1–5.8, 6.2, 6.4, 7.10 |
 | `posting-age.feature` | 19 | 8 | 0 | AC-3.4, 3.8, 5.3, 6.1–6.6 |
 | `evaluation-of-hidden-postings.feature` | 15 | 2 | 0 | AC-7.1, 7.3, 7.8, 7.10 |
-| `check-again-and-worker-key.feature` | 50 | 9 | 1 | AC-3.2, 4.3, 5.6, 7.1–7.6, 7.9, 7.10, 8.4 |
+| `check-again-and-worker-key.feature` | 52 | 10 | 1 | AC-3.2, 4.3, 5.6, 7.1–7.6, 7.9, 7.10, 8.4 |
 | `evaluation-failure-lines.feature` | 6 | 2 | 0 | AC-3.10, 7.7 |
 | `migration-and-performance.feature` | 29 | 1 | 3 | AC-1.6, 2.1, 3.1, 3.4, 7.10, 8.1–8.6, 9.1 |
 | `per-candidate-tenancy.feature` (r2, new) | 39 | 1 | 1 | AC-1.5–1.8, 2.1, 2.2, 3.1–3.4, 3.6–3.10, 4.1–4.4, 5.1, 5.6, 5.8, 7.1, 7.3–7.5, 7.10 |
-| **Total** | **358** | **76** | **6** | |
+| **Total** | **364** | **81** | **6** | |
 
 ## AC coverage
 
@@ -29,9 +29,9 @@ Every AC from AC-1.1 to AC-9.1, including r1's AC-7.9 and AC-7.10 and r2's AC-8.
 
 | AC | Main file | Boundaries covered |
 |---|---|---|
-| 1.1–1.4 | role-family-catalog | full AC-1.3 fixture table; precedence (P9); `devops_platform` narrowing (P8); last tier |
+| 1.1–1.4 | role-family-catalog | full AC-1.3 fixture table as stored family (P17: every fixture passes the pre-filter); pre-filter-skipped titles stored `not_software_role` with no family; precedence (P9); `devops_platform` narrowing (P8); last tier |
 | 1.5, 1.6, 1.9 | target-families-and-seniority-settings | none, one, thirteen families; API unknown/duplicate/non-array/empty |
-| 1.7 | hidden-postings-board | `not_software_role` always off-target; untitled never off-target |
+| 1.7 | hidden-postings-board | `not_software_role` always off-target, including data and solutions titles the pre-filter skips when `data_ml` / `solutions_customer` are targeted (P17); untitled never off-target |
 | 1.8 | role-family-catalog | store-time family; only lead↔management changes on evaluation |
 | 2.1–2.4 | seniority-floor | every marker word; whole words; mid-or-higher overrides; Associate and "I" (P1); untitled |
 | 3.1–3.7, 3.11 | hidden-postings-board | first-reason counting; counts ignore tab/filter/cursor; line absent at zero; line always links (P15); all-hidden state has one link; non-target family URL; cursor across a save |
@@ -81,6 +81,32 @@ These are for reconciliation before slice B1 (families and seniority) and B2 (fo
 - `job-postings-per-candidate.feature:454` and `:473`, the nine-key tier scenarios. `:514` lists `not_software_role` on tabs.
 - `golden-capture.feature:171`, which assumes that "Platform Engineer" leaves `devops_platform`. This epic does that.
 - `migration-and-operator-bootstrap.feature:771`. A stored "Platform Engineer" is now `platform_engineering`.
+
+## r5 changes
+
+Driven by `../prd.r3.md` (PROPOSAL P16, P17; changed AC-1.1, 1.3, 1.7, 4.3, 7.10), which resolves the QA gate's requirement conflicts Q-6 and Q-7 in `../test-plan.md`. Fixture titles were checked against the candidate's `isSoftwareTitle` and `classifyTitle` on 2026-10-24 (throwaway probe, not committed).
+
+- `posted-date.feature` (47 → 48), Q-6 / P16:
+  - Split "A source with no fallback field and no valid published field leaves the posting undated" (old lines 166-181). The Lever and Ashby rows stay as "An ATS source with no fallback field ... leaves the posting undated and not checked" (`not_checked`).
+  - New outline: "An undated remote-board posting not resolved through an ATS stays skipped as an unsupported application system" (Himalayas, Remote OK, Remotive, We Work Remotely): no posted date, hidden as undated, `skipped` / `unsupported_application_system`, no model call.
+  - "An undated discovered posting is stored as not checked, hidden and never sent to the model" now uses a Lever posting instead of Himalayas (the Himalayas case is now a P16 skip).
+  - Paste-result row "Junior Data Scientist" → "Junior Data Engineer" (the pre-filter skips "Data Scientist"; the row still tests first reason "off-target role").
+  - Header: r5 status rule (P16).
+- `role-family-catalog.feature` (23 → 24), Q-7 / P17:
+  - "The classifier gives the PRD fixture family for each title" → "A new posting is stored with the PRD fixture family for its title": asserts the stored family and that the title passes the pre-filter. AC-1.3 row "Technical Account Manager, Enterprise → solutions_customer" → "Customer Architect → solutions_customer". AC-1.1 rows removed: "Member of Technical Staff", "Data Scientist", "Sales Architect", "Customer Architect" (moved to the AC-1.3 table), "Technical Account Manager", "TAM".
+  - New outline: "A title the unchanged pre-filter skips is stored as not_software_role with no family" (Data Scientist, Lead Data Scientist, Head of Data Science, Technical Account Manager, Technical Account Manager Enterprise, Manager Technical Account Management, TAM, Sales Architect, Solutions Engineer, Member of Technical Staff).
+  - Precedence rows replaced with titles that pass the pre-filter: "Lead Data Scientist" → "Lead Data Engineer", "Head of Data Science" → "Head of Data Engineering", "Manager, Technical Account Management" → "Solutions Architect Manager".
+  - Whole-word boundary row "Metadata Platform Specialist" (skipped) → "Metadata Platform Engineer" (passes, `platform_engineering`).
+- `hidden-postings-board.feature` (45 → 47), AC-1.7 / P17:
+  - New outline: "A data or solutions title the pre-filter skips stays off-target when its family is targeted" (on no tab; counted as off-target).
+  - New outline: "A data or solutions title that passes the pre-filter is visible when its family is targeted" (Senior Data Engineer, ML Engineer, Solutions Architect, Customer Architect, TAM Architect).
+  - First-reason counting row H2 "Junior Data Scientist" → "Junior Data Engineer" (same reasons and counts).
+- `check-again-and-worker-key.feature` (50 → 52), AC-7.10 / P16:
+  - Header status table gains the row "skipped (any reason): no, no" and the r5 rule.
+  - New outline: "A posting skipped when stored keeps its skip reason and counts in neither count once visible" (`unsupported_application_system`, backfilled date).
+  - New: "A pre-filter skip is never visible, so it counts in neither count even when every family is targeted".
+- `hidden-postings-applications-and-links.feature` (21, unchanged count): the notice first-reason fixture "Junior Data Scientist" → "Junior Data Engineer".
+- No change needed: `evaluation-of-hidden-postings.feature`, `settings-apply-to-stored-postings.feature`, `per-candidate-tenancy.feature` and `migration-and-performance.feature` use only titles that pass the pre-filter and postings that would otherwise start as `checking`.
 
 ## r4 changes
 
@@ -169,3 +195,4 @@ Driven by `prd.r1.md` (P10–P15). Both r0 `BLOCKER[product-manager]` items are 
 - r3: the non-Operator toast is `postings.checkAgain.toast.waiting`, asserted by key reference only (singular and plural forms). `copy-deck.r1.md` is not present in this worktree at r3, so the key has no text yet; scenarios do not quote it. The contract's interim fallback to `postings.checkAgain.toast.queued` no longer satisfies these scenarios.
 - r4: the r3 note above is superseded. `copy-deck.r1.md` is present; the waiting toast stays asserted by key, and the waiting notice and `posting_hidden` message are quoted from the deck.
 - r3: the r2 open points on the Manual Application error code and unknown Check again body fields are settled by the contract (409 `posting_hidden`; strict body, 400).
+- r5: Q-6 and Q-7 are settled by P16 and P17 (orchestrator defaults; the owner may change them). If the owner reverses P16, the remote-board outline in `posted-date.feature` returns to `not_checked`. If the owner widens the pre-filter (backlog "Widen the pre-filter for opted-in families"), the skipped-title outlines in `role-family-catalog.feature` and `hidden-postings-board.feature` change.

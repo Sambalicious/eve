@@ -65,7 +65,7 @@ Feature: Hidden postings keep their links from Applications, samples and emails
 
   @happy @AC-3.8
   Scenario: The notice names only the first reason when several hold
-    Given the Job Posting "Junior Data Scientist at Initech" with role family "data_ml", title "Junior Data Scientist" and no posted date is stored
+    Given the Job Posting "Junior Data Engineer at Initech" with role family "data_ml", title "Junior Data Engineer" and no posted date is stored
     When the Candidate opens the posting's detail page by direct link
     Then the notice names the hidden reason "off-target role"
     And the notice does not name "entry-level role" or "no posted date"

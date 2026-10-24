@@ -1,4 +1,4 @@
-# Source: EPIC-0006 prd.r2.md — User story 8; Acceptance criteria AC-7.2 to AC-7.6, AC-7.8, AC-7.9, AC-7.10 (D11, D12)
+# Source: EPIC-0006 prd.r3.md — User story 8; Acceptance criteria AC-7.2 to AC-7.6, AC-7.8, AC-7.9, AC-7.10 (D11, D12)
 # r2 tenancy (prd.r2): "the Candidate" is the session Candidate, the Operator Ada unless a scenario names another.
 #   Posting facts (title, role family, seniority marker, posted date) are shared; Job criteria, status and counts
 #   belong to each Candidate. Cross-Candidate cases live in per-candidate-tenancy.feature. Copy: copy-deck.md keys.
@@ -14,6 +14,11 @@
 #   | checking              | no                  | no                      |
 #   | waiting_to_be_checked | no                  | yes                     |
 #   | evaluation_failed     | yes                 | no                      |
+#   | skipped (any reason)  | no                  | no                      |
+#   r5 (prd.r3, PROPOSAL P16): "not_checked" applies only to a posting that would otherwise start as "checking". A
+#   pre-filter skip keeps "skipped" / "not_software_role" (always off-target, so never visible); a posting with no
+#   supported application system, including an undated remote-board posting not resolved through an ATS, keeps
+#   "skipped" / "unsupported_application_system" and is never counted toward "Check again".
 #   Pressing "Check again" moves counted postings to "checking"; a posting the cost pause then stops moves to
 #   "waiting_to_be_checked". Hidden postings count in none of these.
 # r1 global pause (AC-7.9, P10): during the global pause "Check again" is accepted and its postings are evaluated, as
@@ -126,6 +131,31 @@ Feature: "Check again" re-queues failed postings, and the worker receives the An
       | ranked                | 0                 | 0             |
       | skipped               | 0                 | 0             |
       | excluded              | 0                 | 0             |
+
+  @happy @AC-7.10 @AC-4.3
+  Scenario Outline: A posting skipped when stored keeps its skip reason and counts in neither count once visible
+    # r5 (PROPOSAL P16): a store-time skip never becomes "not_checked".
+    Given the Candidate's target Role families include every family
+    And the only Job Posting is "<posting>", stored as "skipped" with skip reason "<reason>"
+    And it was dated 2026-10-20 by a later backfill
+    When the Job Postings list is requested with tab "all"
+    Then its status is still "skipped" with skip reason "<reason>"
+    And the "Check again" count is 0
+    And "waitingToBeCheckedCount" is 0
+
+    Examples:
+      | posting                                     | reason                         |
+      | Senior Frontend Engineer at Himalayas Co    | unsupported_application_system |
+      | Senior Backend Engineer at Remotive Co      | unsupported_application_system |
+
+  @happy @AC-7.10 @AC-1.7
+  Scenario: A pre-filter skip is never visible, so it counts in neither count even when every family is targeted
+    Given the Candidate's target Role families include every family
+    And the only Job Posting is "Data Scientist at Initech" dated 2026-10-20, stored as "skipped" with skip reason "not_software_role" and no role family
+    When the Job Postings list is requested with tab "all"
+    Then the response lists no posting
+    And the "Check again" count is 0
+    And "waitingToBeCheckedCount" is 0
 
   @happy @AC-7.10 @AC-3.2
   Scenario Outline: A hidden posting counts in neither count, whatever its status
@@ -564,10 +594,11 @@ Feature: "Check again" re-queues failed postings, and the worker receives the An
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   50  (49 automated, 1 @manual) — 9 Scenario Outlines
+# Total scenarios:   52  (51 automated, 1 @manual) — 10 Scenario Outlines
 # Path coverage:     happy, sad, boundary, permission, duplicate, empty-state, concurrent
 # Gaps:              None. r1: global pause settled by AC-7.9 (P10); status and counts by AC-7.10 (P11); placement
 #                    and single count by AC-7.3 (P13, P14). r2: copy keys cited; per-Candidate cases in
 #                    per-candidate-tenancy.feature. r3: strict body (400, nothing queued), accepted empty
-#                    bodies, unreadable response → errorNet, per api-contract.md.
+#                    bodies, unreadable response → errorNet, per api-contract.md. r5: store-time skips keep
+#                    their reason and count in neither count (P16).
 # ─────────────────────────────────────────────────────────────────────
