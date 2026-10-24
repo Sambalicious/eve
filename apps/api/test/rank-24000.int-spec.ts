@@ -5,7 +5,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { SESSION_COOKIE } from "../src/auth/cookies.js"
 import { createDatabase } from "../src/db/create-database.js"
 import { API_STATEMENT_TIMEOUT_MS } from "../src/db/statement-timeouts.js"
-import { TenantDatabase } from "../src/db/tenant-database.js"
 import { ranksOf } from "../src/discovery/job-postings-query.js"
 import { Browser } from "./support/browser.js"
 import { FakeGoogle } from "./support/fake-google.js"
@@ -99,7 +98,9 @@ describe("ranking a 24,000-posting Candidate stays inside the timeout (:289)", (
     const sent: CompiledQuery[] = []
     const runtime = createDatabase(database.url, { statementTimeoutMs: API_STATEMENT_TIMEOUT_MS })
     try {
-      const plan = await new TenantDatabase(runtime).forCandidate(kofiId, async (tx) => {
+      // A raw runtime-role transaction scoped as TenantDatabase.forCandidate scopes it: its guarded handle hides the executor this test records.
+      const plan = await runtime.transaction().execute(async (tx) => {
+        await sql`select set_config('eve.candidate_id', ${kofiId}, true), public.bind_candidate(${kofiId}::uuid)`.execute(tx)
         const ids = (await tx.selectFrom("candidate_posting").select("job_posting_id").where("candidate_id", "=", kofiId).limit(3).execute()).map((row) => row.job_posting_id)
         const recording = tx.withoutPlugins()
         const executor = recording.getExecutor()

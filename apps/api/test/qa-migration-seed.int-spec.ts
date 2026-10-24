@@ -129,9 +129,9 @@ afterAll(async () => {
 })
 
 describe("QA: slice 7 shared state through 0016-0019", () => {
-  it("lands at 0019-candidate-posting", async () => {
+  it("lands at 0020-candidate-binding", async () => {
     const { rows: applied } = await sql<{ name: string }>`select name from kysely_migration order by name desc limit 1`.execute(db)
-    expect(applied[0]?.name).toBe("0019-candidate-posting")
+    expect(applied[0]?.name).toBe("0020-candidate-binding")
   })
 
   it.each(["spend_month", "spend_entry", "control_state", "notification_sender_state", "alert_feed_verification"])("%s: rows byte-equal, no candidate_id column, no RLS (shared until slice D / r5 K6)", async (table) => {
