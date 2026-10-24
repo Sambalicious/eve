@@ -718,3 +718,35 @@ describe("CHK-5 / CHK-7 @AC-7.5 Check again claim and enqueue are atomic and bou
     expect(await queuedEvaluations(database.db)).toEqual([])
   }, 30_000)
 })
+
+describe("CHK-21 @AC-1.5 prototype-pollution keys in Job criteria and Check again input (threat-model CHK-21, SEC-603)", () => {
+  const raw = (who: SignedInCandidate, path: string, method: "put" | "post", text: string) =>
+    who[method](path).set("content-type", "application/json").send(text)
+
+  it.each([
+    ["a top-level __proto__ key", `{"minCoreMatchPercent":70,"frameworks":[],"technologies":[],"targetRoleFamilies":["data_ml"],"seniorityFloor":"all_levels","__proto__":{"targetRoleFamilies":["other"],"isAdmin":true}}`],
+    ["a top-level constructor.prototype key", `{"minCoreMatchPercent":70,"frameworks":[],"technologies":[],"targetRoleFamilies":["data_ml"],"seniorityFloor":"all_levels","constructor":{"prototype":{"isAdmin":true}}}`],
+    ["a prototype key", `{"minCoreMatchPercent":70,"frameworks":[],"technologies":[],"targetRoleFamilies":["data_ml"],"seniorityFloor":"all_levels","prototype":{"isAdmin":true}}`],
+  ])("a criteria save with %s is 400 bad_request (unknown field), stores nothing and pollutes no object", async (_label, body) => {
+    const response = await raw(ada, JOB_CRITERIA_PATH, "put", body)
+    // An own key outside the request schema is an unknown field: 400 with no fieldErrors (target-families:226).
+    expect(response.status).toBe(400)
+    expect(response.body).toEqual(BAD_REQUEST)
+    expect(await readCriteria(database.db, adaId)).toMatchObject({ targets: [...DEFAULT_TARGETS], floor: "hide_entry_level", version: 1 })
+    const probe: Record<string, unknown> = {}
+    expect(probe.isAdmin).toBeUndefined()
+    expect(probe.targetRoleFamilies).toBeUndefined()
+    expect((Object.prototype as Record<string, unknown>).isAdmin).toBeUndefined()
+  })
+
+  it("a Check again body of {\"__proto__\":{…}} is 400 with nothing claimed and no pollution", async () => {
+    const posted = await seedFailed(adaId, 2)
+    const response = await raw(ada, JOB_POSTINGS_CHECK_AGAIN_PATH, "post", `{"__proto__":{"postingIds":["x"],"isAdmin":true}}`)
+    // A strict empty body: __proto__ as an own JSON key is an unknown field.
+    expect(response.status).toBe(400)
+    expect(response.body).toEqual(BAD_REQUEST)
+    for (const id of posted) expect((await statusOf(database.db, adaId, id)).status).toBe("evaluation_failed")
+    expect(await queuedEvaluations(database.db)).toEqual([])
+    expect(({} as Record<string, unknown>).isAdmin).toBeUndefined()
+  })
+})
