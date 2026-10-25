@@ -2,6 +2,7 @@ import { type Kysely, sql } from "kysely"
 
 import type { Database } from "../../src/db/schema.js"
 import { preFilter } from "../../src/discovery/pre-filters.js"
+import { classifyTitle } from "../../src/discovery/rules/ranking.js"
 import { OWNER_EVALUATION, ownerVerdicts } from "../../src/discovery/rules/__golden__/owner-regression.js"
 import { RULE_NAMES, foldForKeywords } from "../../src/discovery/rules/rule-result.js"
 
@@ -137,7 +138,17 @@ async function insertPosting(db: Kysely<Database>, holder: string | null, row: P
     return
   }
   const prefilter = row.skipReason === "not_software_role" ? "not_software_role" : null
-  await sql`insert into job_posting (${factColumns}, prefilter_skip) values (${facts}, ${prefilter})`.execute(db)
+  // EPIC-0006 (0020): a posting is dated with its discovery time when the schema has posted_at, so the A0 rows
+  // stay visible by date; not_software_role skips are off-target and hidden, as the epic intends.
+  const dated = await sql<{ present: boolean }>`select exists (select 1 from information_schema.columns where table_name = 'job_posting' and column_name = 'posted_at') as present`.execute(db)
+  if (dated.rows[0]?.present) {
+    // AC-1.8: from 0020 a stored titled posting past the pre-filter has its store-time family, even before evaluation.
+    const family = row.roleFamily ?? (prefilter === null ? classifyTitle(row.title) : null)
+    await sql`insert into job_posting (${factColumns}, prefilter_skip, posted_at, posted_date_kind) values (${facts}, ${prefilter}, ${row.discoveredAt}, 'published')`.execute(db)
+    if (family !== row.roleFamily) await sql`update job_posting set role_family = ${family} where id = ${row.id}::uuid`.execute(db)
+  } else {
+    await sql`insert into job_posting (${factColumns}, prefilter_skip) values (${facts}, ${prefilter})`.execute(db)
+  }
   await sql`insert into candidate_posting (candidate_id, job_posting_id, origin, status, skip_reason, skip_detail, evaluation_failure, discovered_at, evaluated_at)
     values (${holder}::uuid, ${row.id}::uuid, ${row.origin}, ${row.status}, ${row.skipReason}, ${row.skipDetail}, ${row.failure}, ${row.discoveredAt}, ${row.evaluatedAt})`.execute(db)
 }

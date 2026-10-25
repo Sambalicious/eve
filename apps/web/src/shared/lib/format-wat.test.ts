@@ -9,6 +9,11 @@ describe("WAT date formatting", () => {
     expect(formatWatDateTime("2026-10-20T09:15:00Z")).toBe("20 Oct 2026, 10:15 WAT")
   })
 
+  it("writes every month with three letters, September included", () => {
+    expect(formatWatDate("2026-09-24")).toBe("24 Sep 2026")
+    expect(formatWatDateTime("2026-09-24T09:15:00Z")).toBe("24 Sep 2026, 10:15 WAT")
+  })
+
   it("keeps a calendar date on its day", () => {
     expect(formatWatDate("2026-10-16")).toBe("16 Oct 2026")
   })

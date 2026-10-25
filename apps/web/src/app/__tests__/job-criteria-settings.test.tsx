@@ -1,9 +1,9 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import { http, HttpResponse } from "msw"
 import { describe, expect, it } from "vitest"
-import { CANDIDATE_CONTACT_PATH, CSRF_HEADER, JOB_CRITERIA_PATH } from "@eve/contracts"
+import { CANDIDATE_CONTACT_PATH, CSRF_HEADER, DEFAULT_TARGET_ROLE_FAMILIES, JOB_CRITERIA_PATH } from "@eve/contracts"
 
-import { apiErrorResponse, rankedPosting, server, strongMatch, TEST_CSRF_TOKEN } from "@/shared/testing"
+import { apiErrorResponse, defaultJobCriteria, rankedPosting, server, strongMatch, TEST_CSRF_TOKEN } from "@/shared/testing"
 import { findToast } from "./career-setup-helpers"
 import { criteriaSection, openWithCriteria } from "./job-criteria-helpers"
 import { renderApp } from "./test-app"
@@ -64,7 +64,7 @@ describe("Settings: Job criteria section (job-criteria-settings.feature)", () =>
     expect(input("Frameworks")).toBeVisible()
     expect(input("Technologies")).toBeVisible()
     expect(within(region).getAllByRole("button", { name: "Save changes" })).toHaveLength(1)
-    expect(within(region).getByText("Eve ranks an eligible posting only if it meets these criteria. Saving re-checks the postings Eve already found.")).toBeVisible()
+    expect(within(region).getByText("These criteria decide which postings Eve shows and ranks. Saving applies them to postings Eve already found.")).toBeVisible()
   })
 
   it("@ac-1.2 a migrated installation shows 70, no entries and the technology-off note", async () => {
@@ -104,7 +104,7 @@ describe("Settings: Job criteria section (job-criteria-settings.feature)", () =>
     server.events.removeAllListeners()
     expect(csrf).toBe(TEST_CSRF_TOKEN)
     expect(view.putRequests()).toEqual([
-      { method: "PUT", path: JOB_CRITERIA_PATH, body: { minCoreMatchPercent: 80, frameworks: ["React", "Next.js"], technologies: ["TypeScript"] } },
+      { method: "PUT", path: JOB_CRITERIA_PATH, body: { minCoreMatchPercent: 80, frameworks: ["React", "Next.js"], technologies: ["TypeScript"], targetRoleFamilies: [...DEFAULT_TARGET_ROLE_FAMILIES], seniorityFloor: "hide_entry_level" } },
     ])
     expect(view.career.state.jobCriteria).toMatchObject({ minCoreMatchPercent: 80, version: 2 })
 
@@ -158,7 +158,7 @@ describe("Settings: Job criteria section (job-criteria-settings.feature)", () =>
     server.use(
       http.put(JOB_CRITERIA_PATH, async () => {
         await new Promise<void>((resolve) => (release = resolve))
-        return HttpResponse.json({ minCoreMatchPercent: 70, frameworks: [], technologies: [], version: 2 })
+        return HttpResponse.json({ ...defaultJobCriteria(), version: 2 })
       })
     )
     await view.user.click(view.save())
@@ -279,8 +279,8 @@ describe("Job criteria: failed saves (AC 1.3, design-spec.r1 J2 step 4)", () => 
     const alert = await within(view.region).findByRole("alert")
     expect(alert).toHaveTextContent(/^Couldn't save your job criteria\. Nothing changed\. Try again\.$/)
     expect(screen.queryByText("Something went wrong.")).not.toBeInTheDocument()
-    expect(view.career.state.jobCriteria).toEqual({ minCoreMatchPercent: 70, frameworks: [], technologies: [], version: 1 })
-    expect(view.putRequests().map((r) => r.body)).toEqual([{ minCoreMatchPercent: 60, frameworks: ["React"], technologies: [] }])
+    expect(view.career.state.jobCriteria).toEqual({ ...defaultJobCriteria(), version: 1 })
+    expect(view.putRequests().map((r) => r.body)).toEqual([{ minCoreMatchPercent: 60, frameworks: ["React"], technologies: [], targetRoleFamilies: [...DEFAULT_TARGET_ROLE_FAMILIES], seniorityFloor: "hide_entry_level" }])
 
     await view.user.click(screen.getByRole("link", { name: "Job Postings" }))
     const ranked = await screen.findByRole("region", { name: "Job Postings, scrolls horizontally" })
@@ -362,7 +362,7 @@ describe("Job criteria: failed saves (AC 1.3, design-spec.r1 J2 step 4)", () => 
     const view = openWithCriteria("/settings")
     server.use(
       http.get(JOB_CRITERIA_PATH, () =>
-        fail ? apiErrorResponse("bad_request") : HttpResponse.json({ minCoreMatchPercent: 70, frameworks: [], technologies: [], version: 1 })
+        fail ? apiErrorResponse("bad_request") : HttpResponse.json({ ...defaultJobCriteria(), version: 1 })
       )
     )
     const retry = await screen.findByRole("button", { name: "Try again" })
@@ -596,8 +596,8 @@ describe("Job criteria: list entries (AC 3.1 to 3.3)", () => {
 
     expect(await screen.findAllByText("Saved.")).not.toHaveLength(0)
     expect(view.putRequests().map((r) => r.body)).toEqual([
-      { minCoreMatchPercent: 75, frameworks: ["React"], technologies: [] },
-      { minCoreMatchPercent: 75, frameworks: ["React"], technologies: [] },
+      { minCoreMatchPercent: 75, frameworks: ["React"], technologies: [], targetRoleFamilies: [...DEFAULT_TARGET_ROLE_FAMILIES], seniorityFloor: "hide_entry_level" },
+      { minCoreMatchPercent: 75, frameworks: ["React"], technologies: [], targetRoleFamilies: [...DEFAULT_TARGET_ROLE_FAMILIES], seniorityFloor: "hide_entry_level" },
     ])
     expect(view.career.state.jobCriteria).toMatchObject({ minCoreMatchPercent: 75, frameworks: ["React"], technologies: [] })
   })
@@ -644,7 +644,7 @@ describe("Job criteria: server field errors (AC 3.7)", () => {
     const response = await fetch(new URL(JOB_CRITERIA_PATH, window.location.origin), {
       method: "PUT",
       headers: { "content-type": "application/json", [CSRF_HEADER]: TEST_CSRF_TOKEN },
-      body: JSON.stringify({ minCoreMatchPercent: 70, frameworks: ["Next.js", "Vue", "NextJS"], technologies: [] }),
+      body: JSON.stringify({ minCoreMatchPercent: 70, frameworks: ["Next.js", "Vue", "NextJS"], technologies: [], targetRoleFamilies: [...DEFAULT_TARGET_ROLE_FAMILIES], seniorityFloor: "hide_entry_level" }),
     })
     expect(response.status).toBe(400)
     expect(await response.json()).toEqual({

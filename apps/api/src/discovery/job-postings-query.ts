@@ -1,9 +1,10 @@
 import type { PostingsTabValue, RoleFamilyValue } from "@eve/contracts"
-import { type Kysely, type RawBuilder, sql } from "kysely"
+import { type Kysely, type RawBuilder, type Selectable, sql } from "kysely"
 
 import type { CandidatePostingTable, Database, JobPostingTable } from "../db/schema.js"
 import type { PostingKey } from "./posting-cursor.js"
 import { type RoleFamily, TIER } from "./rules/ranking.js"
+import { type VisibilityContext, hiddenReasonSql, visibleSql } from "./visibility.js"
 
 /**
  * Slice 8: one page of `GET /v1/job-postings`, served by Postgres with keyset
@@ -39,13 +40,19 @@ import { type RoleFamily, TIER } from "./rules/ranking.js"
  * Match evidence joins on `(candidate_id, job_posting_id)`. Rank, counts and
  * cursors therefore cover only this Candidate's postings. The tier map is still
  * the built TIER (slice B reads it from the Candidate's preferences).
+ *
+ * EPIC-0006 (AC-3.2, AC-3.3): every query ANDs `visibleSql('p', ctx)`, so
+ * hidden postings appear on no tab and count in no total, and ranks number
+ * only the Candidate's visible ranked postings. `not_checked` rows appear on
+ * the All tab only. A cursor issued before a save still decodes; rows hidden
+ * since then drop out of later pages (AC-3.7).
  */
 
 export type PageFilter = Readonly<{ families: readonly RoleFamilyValue[]; foldedKeyword: string | null }>
 
 /** A posting as one Candidate sees it: the shared facts plus their own `candidate_posting` state. */
-export type CandidatePostingView = Omit<JobPostingTable, "posting_text" | "structured" | "title_folded" | "technologies" | "prefilter_skip"> &
-  Omit<CandidatePostingTable, "candidate_id" | "job_posting_id">
+export type CandidatePostingView = Omit<Selectable<JobPostingTable>, "posting_text" | "structured" | "title_folded" | "technologies" | "prefilter_skip" | "seniority_marker"> &
+  Omit<Selectable<CandidatePostingTable>, "candidate_id" | "job_posting_id">
 
 export type PageRow = Readonly<
   CandidatePostingView & {
@@ -81,14 +88,14 @@ const timestampOf = (us: string) => sql`(timestamptz 'epoch' + ${us}::bigint * i
 const COLUMNS = sql`p.id, p.application_url, p.requisition_id, p.apply_url, p.application_system, p.apply_mode, cp.origin,
   p.employer_board_id, p.remote_board_key, p.attribution_name, p.attribution_url, p.title, p.company, cp.status,
   cp.skip_reason, cp.skip_detail, cp.evaluation_failure, p.role_family, cp.discovered_at, cp.evaluated_at,
-  (p.technologies is null) as technologies_missing`
+  p.posted_at, p.posted_date_kind, (p.technologies is null) as technologies_missing`
 
 /** The Candidate's postings: their `candidate_posting` rows joined to the shared facts. */
 const POSTINGS = sql`candidate_posting cp join job_posting p on p.id = cp.job_posting_id
   left join match_evidence m on m.job_posting_id = cp.job_posting_id and m.candidate_id = cp.candidate_id`
 
 /** Every ranked posting with its sort columns and global rank. */
-function rankedRows(candidateId: string): RawBuilder<unknown> {
+function rankedRows(candidateId: string, ctx: VisibilityContext): RawBuilder<unknown> {
   const tier = tierSql(sql.ref("p.role_family"))
   const covered = sql`coalesce(m.covered_count, 0)`
   const total = sql`coalesce(m.total_count, 0)`
@@ -100,7 +107,7 @@ function rankedRows(candidateId: string): RawBuilder<unknown> {
       ${ms} as rank_discovered_at, ${usOf(sql.ref("cp.discovered_at"))} as discovered_us, ${usOf(ms)} as rank_discovered_us,
       (row_number() over (order by ${tier}, ${coverageSql(covered, total)} desc, ${fromEmployer} desc, ${ms}, p.id))::int as rank
     from ${POSTINGS}
-    where cp.candidate_id = ${candidateId}::uuid and cp.status = 'ranked'`
+    where cp.candidate_id = ${candidateId}::uuid and cp.status = 'ranked' and ${visibleSql("p", ctx)}`
 }
 
 function filterParts(alias: string, filter: PageFilter): RawBuilder<unknown>[] {
@@ -139,19 +146,19 @@ function newestAfter(key: Extract<PostingKey, { kind: "newest" }>): RawBuilder<u
 export async function readPage(
   db: Kysely<Database>,
   candidateId: string,
-  input: Readonly<{ tab: PostingsTabValue; filter: PageFilter; after: PostingKey | null; limit: number }>
+  input: Readonly<{ tab: PostingsTabValue; filter: PageFilter; after: PostingKey | null; limit: number; ctx: VisibilityContext }>
 ): Promise<PageRow[]> {
   const take = input.limit + 1
   if (input.tab === "ranked") {
     const parts = filterParts("r", input.filter)
     if (input.after?.kind === "ranked") parts.push(rankedAfter(input.after))
-    const result = await sql<PageRow>`with r as (${rankedRows(candidateId)})
+    const result = await sql<PageRow>`with r as (${rankedRows(candidateId, input.ctx)})
       select * from r where ${and(parts)}
       order by r.tier, r.coverage desc, r.from_employer_board desc, r.rank_discovered_at, r.id
       limit ${take}`.execute(db)
     return result.rows
   }
-  const parts = [sql`cp.candidate_id = ${candidateId}::uuid`, ...tabParts("cp", input.tab), ...filterParts("p", input.filter)]
+  const parts = [sql`cp.candidate_id = ${candidateId}::uuid`, ...tabParts("cp", input.tab), ...filterParts("p", input.filter), visibleSql("p", input.ctx)]
   if (input.after?.kind === "newest") parts.push(newestAfter(input.after))
   const result = await sql<Omit<PageRow, "rank">>`
     select ${COLUMNS}, m.covered_count, m.total_count, m.threshold, ${tierSql(sql.ref("p.role_family"))} as tier,
@@ -161,21 +168,21 @@ export async function readPage(
     where ${and(parts)}
     order by cp.discovered_at desc, cp.job_posting_id
     limit ${take}`.execute(db)
-  const ranks = await ranksOf(db, candidateId, result.rows.filter((row) => row.status === "ranked").map((row) => row.id))
+  const ranks = await ranksOf(db, candidateId, input.ctx, result.rows.filter((row) => row.status === "ranked").map((row) => row.id))
   return result.rows.map((row) => ({ ...row, rank: ranks.get(row.id) ?? null }))
 }
 
 /** Exact count of the Candidate's postings matching the tab and the filter (8P.3). */
-export async function countMatching(db: Kysely<Database>, candidateId: string, tab: PostingsTabValue, filter: PageFilter): Promise<number> {
-  const parts = [sql`cp.candidate_id = ${candidateId}::uuid`, ...tabParts("cp", tab), ...filterParts("p", filter)]
+export async function countMatching(db: Kysely<Database>, candidateId: string, tab: PostingsTabValue, filter: PageFilter, ctx: VisibilityContext): Promise<number> {
+  const parts = [sql`cp.candidate_id = ${candidateId}::uuid`, ...tabParts("cp", tab), ...filterParts("p", filter), visibleSql("p", ctx)]
   const result = await sql<{ n: string }>`select count(*)::text as n from candidate_posting cp join job_posting p on p.id = cp.job_posting_id where ${and(parts)}`.execute(db)
   return Number(result.rows[0]?.n ?? 0)
 }
 
-/** Global ranks of the given postings, from the same SQL order as the Ranked tab. Non-ranked ids are absent. */
-export async function ranksOf(db: Kysely<Database>, candidateId: string, ids: readonly string[]): Promise<Map<string, number>> {
+/** Global ranks of the given postings, from the same SQL order as the Ranked tab. Non-ranked and hidden ids are absent. */
+export async function ranksOf(db: Kysely<Database>, candidateId: string, ctx: VisibilityContext, ids: readonly string[]): Promise<Map<string, number>> {
   if (ids.length === 0) return new Map()
-  const result = await sql<{ id: string; rank: number }>`with r as (${rankedRows(candidateId)})
+  const result = await sql<{ id: string; rank: number }>`with r as (${rankedRows(candidateId, ctx)})
     select r.id, r.rank from r where r.id in (${sql.join(ids.map((id) => sql`${id}::uuid`))})`.execute(db)
   return new Map(result.rows.map((row) => [row.id, row.rank]))
 }
@@ -192,5 +199,45 @@ export function keyOf(tab: PostingsTabValue, row: PageRow): PostingKey {
     fromEmployerBoard: row.from_employer_board,
     discoveredUs: row.rank_discovered_us,
     id: row.id,
+  }
+}
+
+/** EPIC-0006: the counts every list response carries, over all of the Candidate's postings (no tab, filter or cursor). */
+export type ListAggregate = Readonly<{
+  hidden: Readonly<{ offTarget: number; belowSeniorityFloor: number; undated: number; olderThan60Days: number }>
+  /** Visible `waiting_to_be_checked`. */
+  waiting: number
+  /** Visible `evaluation_failed` (any kind) + visible `not_checked` (AC-7.3, AC-7.10). */
+  recheckable: number
+  /** Visible ranked, and visible skipped as weak_core_match or technology_mismatch (EPIC-0004 AC 6.3 inputs). */
+  ranked: number
+  criteriaSkipped: number
+}>
+
+/** One pass over the Candidate's `cp ⋈ p`: hidden counts by first reason (AC-3.4) and the visible counts. */
+export async function listAggregate(db: Kysely<Database>, candidateId: string, ctx: VisibilityContext): Promise<ListAggregate> {
+  const result = await sql<Record<"off_target" | "below_floor" | "undated" | "older" | "waiting" | "recheckable" | "ranked" | "criteria_skipped", number>>`
+    with r as (
+      select cp.status, cp.skip_reason, ${hiddenReasonSql("p", ctx)} as reason
+      from candidate_posting cp join job_posting p on p.id = cp.job_posting_id
+      where cp.candidate_id = ${candidateId}::uuid
+    )
+    select
+      count(*) filter (where reason = 'off_target')::int as off_target,
+      count(*) filter (where reason = 'below_seniority_floor')::int as below_floor,
+      count(*) filter (where reason = 'undated')::int as undated,
+      count(*) filter (where reason = 'older_than_60_days')::int as older,
+      count(*) filter (where reason is null and status = 'waiting_to_be_checked')::int as waiting,
+      count(*) filter (where reason is null and status in ('evaluation_failed', 'not_checked'))::int as recheckable,
+      count(*) filter (where reason is null and status = 'ranked')::int as ranked,
+      count(*) filter (where reason is null and status = 'skipped' and skip_reason in ('weak_core_match', 'technology_mismatch'))::int as criteria_skipped
+    from r`.execute(db)
+  const row = result.rows[0]
+  return {
+    hidden: { offTarget: row?.off_target ?? 0, belowSeniorityFloor: row?.below_floor ?? 0, undated: row?.undated ?? 0, olderThan60Days: row?.older ?? 0 },
+    waiting: row?.waiting ?? 0,
+    recheckable: row?.recheckable ?? 0,
+    ranked: row?.ranked ?? 0,
+    criteriaSkipped: row?.criteria_skipped ?? 0,
   }
 }

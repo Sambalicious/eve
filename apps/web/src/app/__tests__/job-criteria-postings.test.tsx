@@ -218,7 +218,7 @@ describe("Postings page: slice 8 filters under Job criteria (postings-page.featu
 
     await user.click(screen.getByRole("button", { name: /^Role family/ }))
     const panel = await screen.findByRole("dialog", { name: "Role family" })
-    await user.click(within(panel).getByRole("checkbox", { name: "Senior frontend" }))
+    await user.click(within(panel).getByRole("checkbox", { name: "Frontend" }))
     await user.keyboard("{Escape}")
     await user.type(search(), "React{Enter}")
 

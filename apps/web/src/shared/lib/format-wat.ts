@@ -19,15 +19,23 @@ const timeFormat = new Intl.DateTimeFormat("en-GB", {
   hourCycle: "h23",
 })
 
-/** "16 Oct 2026" for an ISO timestamp or a `YYYY-MM-DD` date. */
+/**
+ * "16 Oct 2026" for an ISO timestamp or a `YYYY-MM-DD` date. Some ICU builds
+ * write September as "Sept" in en-GB; the design spec's month names are always
+ * three letters ("24 Sep 2026", posting-age.feature AC-6.4).
+ */
 export function formatWatDate(value: string): string {
-  return dateFormat.format(toDate(value))
+  return threeLetterMonth(dateFormat.format(toDate(value)))
+}
+
+function threeLetterMonth(text: string): string {
+  return text.replace(/\bSept\b/, "Sep")
 }
 
 /** "20 Oct 2026, 10:15 WAT". */
 export function formatWatDateTime(value: string): string {
   const date = toDate(value)
-  return `${dateFormat.format(date)}, ${timeFormat.format(date)} WAT`
+  return `${threeLetterMonth(dateFormat.format(date))}, ${timeFormat.format(date)} WAT`
 }
 
 /** A bare `YYYY-MM-DD` is a calendar date; read it at noon WAT so no zone moves it a day. */

@@ -85,6 +85,7 @@ export class DocumentsService implements OnApplicationBootstrap {
   async createApplication(jobPostingId: string): Promise<CreateApplicationResponse> {
     const result = await this.repository.createIfRanked(jobPostingId, this.clock.now())
     if (result.outcome === "not_found") throw new ApiException("not_found")
+    if (result.outcome === "hidden") throw new ApiException("posting_hidden")
     if (result.outcome === "not_eligible") throw new ApiException("application_not_eligible")
     const row = await this.repository.findApplication(result.id)
     if (!row) throw new ApiException("internal_error")

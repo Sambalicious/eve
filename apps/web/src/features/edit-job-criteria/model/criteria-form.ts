@@ -47,9 +47,16 @@ export function checkNewEntry(
   return { ok: true, entry }
 }
 
+/** AC-1.5: at least one family must be chosen before a save is sent. */
+export function checkFamilies(families: readonly unknown[]): string | null {
+  return families.length === 0 ? jobCriteriaCopy.families.errorNone : null
+}
+
 /** Server field errors placed on the form: the Match field, each list, and each chip by 0-based index. */
 export interface ServerFieldErrors {
   readonly match: string | null
+  /** v1.18.0: any field error on `targetRoleFamilies` shows `jobCriteria.families.errorServer`. */
+  readonly families: string | null
   readonly lists: Readonly<Record<JobCriteriaListName, ListServerErrors>>
 }
 
@@ -62,6 +69,7 @@ export interface ListServerErrors {
 
 export const NO_SERVER_ERRORS: ServerFieldErrors = {
   match: null,
+  families: null,
   lists: {
     frameworks: { list: null, entries: new Map() },
     technologies: { list: null, entries: new Map() },
@@ -75,6 +83,7 @@ export const NO_SERVER_ERRORS: ServerFieldErrors = {
  */
 export function mapServerFieldErrors(fieldErrors: readonly FieldError[], lists: Lists): ServerFieldErrors | null {
   let match: string | null = null
+  let families: string | null = null
   const result: Record<JobCriteriaListName, { list: string | null; entries: Map<number, string> }> = {
     frameworks: { list: null, entries: new Map() },
     technologies: { list: null, entries: new Map() },
@@ -84,6 +93,13 @@ export function mapServerFieldErrors(fieldErrors: readonly FieldError[], lists: 
       match = jobCriteriaCopy.matchError
       continue
     }
+    // The Candidate can't act on "unknown key" or "duplicate": one message under the legend (design-spec.r1 J2 step 4).
+    if (error.field === "targetRoleFamilies") {
+      families = jobCriteriaCopy.families.errorServer
+      continue
+    }
+    // The form always sends one of the two values, so a floor error can't be placed on a field.
+    if (error.field === "seniorityFloor") return null
     const target = result[error.field]
     if (error.position === null) {
       if (error.problem !== "too_many_entries") return null
@@ -96,7 +112,7 @@ export function mapServerFieldErrors(fieldErrors: readonly FieldError[], lists: 
     if (message === null || entry === undefined) return null
     target.entries.set(index, message)
   }
-  return { match, lists: result }
+  return { match, families, lists: result }
 }
 
 function entryProblemMessage(problem: FieldError["problem"], entry: string | undefined): string | null {
@@ -113,6 +129,8 @@ function entryProblemMessage(problem: FieldError["problem"], entry: string | und
     case "too_many_entries":
       return errors.full
     case "invalid":
+    case "too_few_entries":
+    case "unknown_entry":
       return null
   }
 }

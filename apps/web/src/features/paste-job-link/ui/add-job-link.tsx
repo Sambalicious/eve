@@ -2,6 +2,7 @@ import { useId, useRef, useState, type FormEvent } from "react"
 import { Link2 } from "lucide-react"
 import { Link } from "react-router-dom"
 
+import { pastedHiddenLine, relevanceCopy, type HiddenReason } from "@/entities/job-posting"
 import { ButtonSpinner } from "@/shared/ui/button-spinner"
 import { Section } from "@/shared/ui/section"
 import { FieldDescription, FieldError, FieldLabel } from "@/shared/ui/field"
@@ -21,6 +22,16 @@ const HELP =
 const ALREADY_SAVED = "You already have this Job Posting."
 
 /**
+ * The status line under the field: a known link (C-LINK-2), or (EPIC-0006 B7) a
+ * saved link that is hidden, which names the first hidden reason.
+ */
+interface PasteStatus {
+  readonly postingId: string
+  readonly created: boolean
+  readonly hiddenReason: HiddenReason | null
+}
+
+/**
  * "Add a job link" (Home and `/postings`): input group with the Link2 icon and
  * "Check link". Validation shows inline under the field; focus returns to it.
  */
@@ -29,14 +40,18 @@ export function AddJobLink({ className }: { className?: string }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [value, setValue] = useState("")
   const [error, setError] = useState<string | null>(null)
-  const [existingId, setExistingId] = useState<string | null>(null)
+  const [result, setResult] = useState<PasteStatus | null>(null)
   const { paste, isPasting } = usePasteJobLink({
     onOutcome: (outcome: PasteOutcome) => {
       if (outcome.kind === "created") {
         setValue("")
+        const reason = outcome.posting.hiddenReason
+        if (reason) setResult({ postingId: outcome.posting.id, created: true, hiddenReason: reason })
         return
       }
-      if (outcome.kind === "existing") return setExistingId(outcome.posting.id)
+      if (outcome.kind === "existing") {
+        return setResult({ postingId: outcome.posting.id, created: false, hiddenReason: outcome.posting.hiddenReason })
+      }
       setError(outcome.message)
       inputRef.current?.focus()
     },
@@ -44,7 +59,7 @@ export function AddJobLink({ className }: { className?: string }) {
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    setExistingId(null)
+    setResult(null)
     const problem = jobLinkProblem(value)
     setError(problem)
     if (problem) {
@@ -57,7 +72,7 @@ export function AddJobLink({ className }: { className?: string }) {
   const describedBy = [
     `${id}-help`,
     error && `${id}-error`,
-    existingId && `${id}-existing`,
+    result && `${id}-existing`,
   ]
     .filter(Boolean)
     .join(" ")
@@ -103,14 +118,14 @@ export function AddJobLink({ className }: { className?: string }) {
             </InputGroupAddon>
           </InputGroup>
           {error && <FieldError id={`${id}-error`}>{error}</FieldError>}
-          {existingId && (
-            <p id={`${id}-existing`} role="status" className="text-sm">
-              {ALREADY_SAVED}{" "}
+          {result && (
+            <p id={`${id}-existing`} role="status" className="text-sm [overflow-wrap:anywhere]">
+              {result.hiddenReason ? pastedHiddenLine(result.created, result.hiddenReason) : ALREADY_SAVED}{" "}
               <Link
-                to={`/postings/${existingId}`}
+                to={`/postings/${result.postingId}`}
                 className="underline underline-offset-4"
               >
-                View it
+                {relevanceCopy.addJobLink.hidden.view}
               </Link>
             </p>
           )}

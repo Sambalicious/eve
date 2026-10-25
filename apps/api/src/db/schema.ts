@@ -168,6 +168,10 @@ export interface JobCriteriaTable {
   technologies: ColumnType<string[], string[] | undefined, string[]>
   version: Generated<number>
   updated_at: Generated<Date>
+  /** Migration 0020 (EPIC-0006): target role families, catalog order; defaults to the AC-1.6 nine. */
+  target_role_families: ColumnType<string[], string[] | undefined, string[]>
+  /** Migration 0020 (EPIC-0006 AC-2.1). */
+  seniority_floor: ColumnType<"all_levels" | "hide_entry_level", "all_levels" | "hide_entry_level" | undefined, "all_levels" | "hide_entry_level">
 }
 
 /** Migration 0013 (EPIC-0005): the Alert feed permitted-use verification, one row or none per Candidate (0016). */
@@ -260,7 +264,8 @@ export interface RemoteBoardTable {
   last_read_at: Date | null
 }
 
-export type JobPostingStatus = "checking" | "waiting_to_be_checked" | "ranked" | "excluded" | "skipped" | "evaluation_failed"
+/** Migration 0020 (EPIC-0006) adds `not_checked` on `candidate_posting`. */
+export type JobPostingStatus = "checking" | "waiting_to_be_checked" | "not_checked" | "ranked" | "excluded" | "skipped" | "evaluation_failed"
 
 export interface JobPostingTable {
   id: string
@@ -293,6 +298,11 @@ export interface JobPostingTable {
   technologies: ColumnType<StoredTechnology[] | null, string | null | undefined, string | null>
   /** Slice 8: `foldForKeywords(title)`, written with the title; null when untitled. The title keyword matches against it. */
   title_folded: Generated<string | null>
+  /** Migration 0020 (EPIC-0006 AC-5.1): the shared posted date; null = undated. Never overwritten once set (AC-5.6). */
+  posted_at: ColumnType<Date | null, Date | null | undefined, Date | null>
+  posted_date_kind: ColumnType<"published" | "updated" | null, "published" | "updated" | null | undefined, "published" | "updated" | null>
+  /** Migration 0020 (AC-2.2): from the title; null when untitled. */
+  seniority_marker: ColumnType<"entry" | "mid_plus" | "none" | null, "entry" | "mid_plus" | "none" | null | undefined, "entry" | "mid_plus" | "none" | null>
 }
 
 /**

@@ -66,29 +66,29 @@
       "tab": "skipped",
       "families": "",
       "keyword": "",
-      "totalCount": 26,
+      "totalCount": 17,
       "waitingToBeCheckedCount": 1,
       "pages": [
         {
           "postings": [
             {
-              "id": "golden-59",
+              "id": "golden-41",
               "rank": null
             },
             {
-              "id": "golden-57",
+              "id": "golden-30",
               "rank": null
             },
             {
-              "id": "golden-56",
+              "id": "golden-29",
               "rank": null
             },
             {
-              "id": "golden-55",
+              "id": "golden-28",
               "rank": null
             },
             {
-              "id": "golden-54",
+              "id": "golden-26",
               "rank": null
             }
           ],
@@ -97,23 +97,23 @@
         {
           "postings": [
             {
-              "id": "golden-53",
+              "id": "golden-25",
               "rank": null
             },
             {
-              "id": "golden-52",
+              "id": "golden-24",
               "rank": null
             },
             {
-              "id": "golden-41",
+              "id": "golden-95",
               "rank": null
             },
             {
-              "id": "golden-36",
+              "id": "golden-22",
               "rank": null
             },
             {
-              "id": "golden-30",
+              "id": "golden-21",
               "rank": null
             }
           ],
@@ -125,7 +125,7 @@
       "tab": "all",
       "families": "",
       "keyword": "",
-      "totalCount": 66,
+      "totalCount": 57,
       "waitingToBeCheckedCount": 1,
       "pages": [
         {
@@ -139,16 +139,16 @@
               "rank": 9
             },
             {
-              "id": "golden-59",
-              "rank": null
-            },
-            {
               "id": "golden-58",
               "rank": 33
             },
             {
-              "id": "golden-57",
-              "rank": null
+              "id": "golden-51",
+              "rank": 21
+            },
+            {
+              "id": "golden-50",
+              "rank": 32
             }
           ],
           "nextCursorIsNull": false
@@ -156,24 +156,24 @@
         {
           "postings": [
             {
-              "id": "golden-56",
-              "rank": null
+              "id": "golden-49",
+              "rank": 37
             },
             {
-              "id": "golden-55",
-              "rank": null
+              "id": "golden-48",
+              "rank": 31
             },
             {
-              "id": "golden-54",
-              "rank": null
+              "id": "golden-47",
+              "rank": 36
             },
             {
-              "id": "golden-53",
-              "rank": null
+              "id": "golden-46",
+              "rank": 30
             },
             {
-              "id": "golden-52",
-              "rank": null
+              "id": "golden-45",
+              "rank": 25
             }
           ],
           "nextCursorIsNull": false
@@ -302,7 +302,7 @@
       "tab": "all",
       "families": "senior_frontend",
       "keyword": "",
-      "totalCount": 37,
+      "totalCount": 39,
       "waitingToBeCheckedCount": 1,
       "pages": [
         {
@@ -567,7 +567,7 @@
       "tab": "all",
       "families": "backend",
       "keyword": "",
-      "totalCount": 2,
+      "totalCount": 3,
       "waitingToBeCheckedCount": 1,
       "pages": [
         {
@@ -579,6 +579,10 @@
             {
               "id": "golden-33",
               "rank": 34
+            },
+            {
+              "id": "golden-92",
+              "rank": null
             }
           ],
           "nextCursorIsNull": true
@@ -611,11 +615,16 @@
       "tab": "skipped",
       "families": "mobile",
       "keyword": "",
-      "totalCount": 0,
+      "totalCount": 1,
       "waitingToBeCheckedCount": 1,
       "pages": [
         {
-          "postings": [],
+          "postings": [
+            {
+              "id": "golden-95",
+              "rank": null
+            }
+          ],
           "nextCursorIsNull": true
         }
       ]
@@ -624,7 +633,7 @@
       "tab": "all",
       "families": "mobile",
       "keyword": "",
-      "totalCount": 2,
+      "totalCount": 3,
       "waitingToBeCheckedCount": 1,
       "pages": [
         {
@@ -636,6 +645,10 @@
             {
               "id": "golden-34",
               "rank": 29
+            },
+            {
+              "id": "golden-95",
+              "rank": null
             }
           ],
           "nextCursorIsNull": true
@@ -646,15 +659,11 @@
       "tab": "ranked",
       "families": "devops_platform",
       "keyword": "",
-      "totalCount": 2,
+      "totalCount": 1,
       "waitingToBeCheckedCount": 1,
       "pages": [
         {
           "postings": [
-            {
-              "id": "golden-48",
-              "rank": 31
-            },
             {
               "id": "golden-35",
               "rank": 35
@@ -681,15 +690,11 @@
       "tab": "all",
       "families": "devops_platform",
       "keyword": "",
-      "totalCount": 2,
+      "totalCount": 1,
       "waitingToBeCheckedCount": 1,
       "pages": [
         {
           "postings": [
-            {
-              "id": "golden-48",
-              "rank": 31
-            },
             {
               "id": "golden-35",
               "rank": 35
@@ -760,15 +765,11 @@
       "tab": "ranked",
       "families": "other",
       "keyword": "",
-      "totalCount": 2,
+      "totalCount": 1,
       "waitingToBeCheckedCount": 1,
       "pages": [
         {
           "postings": [
-            {
-              "id": "golden-50",
-              "rank": 32
-            },
             {
               "id": "golden-58",
               "rank": 33
@@ -795,7 +796,7 @@
       "tab": "all",
       "families": "other",
       "keyword": "",
-      "totalCount": 2,
+      "totalCount": 1,
       "waitingToBeCheckedCount": 1,
       "pages": [
         {
@@ -803,10 +804,6 @@
             {
               "id": "golden-58",
               "rank": 33
-            },
-            {
-              "id": "golden-50",
-              "rank": 32
             }
           ],
           "nextCursorIsNull": true
@@ -847,11 +844,16 @@
       "tab": "skipped",
       "families": "backend,mobile",
       "keyword": "",
-      "totalCount": 0,
+      "totalCount": 1,
       "waitingToBeCheckedCount": 1,
       "pages": [
         {
-          "postings": [],
+          "postings": [
+            {
+              "id": "golden-95",
+              "rank": null
+            }
+          ],
           "nextCursorIsNull": true
         }
       ]
@@ -860,7 +862,7 @@
       "tab": "all",
       "families": "backend,mobile",
       "keyword": "",
-      "totalCount": 4,
+      "totalCount": 6,
       "waitingToBeCheckedCount": 1,
       "pages": [
         {
@@ -880,6 +882,19 @@
             {
               "id": "golden-33",
               "rank": 34
+            },
+            {
+              "id": "golden-95",
+              "rank": null
+            }
+          ],
+          "nextCursorIsNull": false
+        },
+        {
+          "postings": [
+            {
+              "id": "golden-92",
+              "rank": null
             }
           ],
           "nextCursorIsNull": true
@@ -1073,34 +1088,9 @@
       "tab": "skipped",
       "families": "",
       "keyword": "engineer",
-      "totalCount": 23,
+      "totalCount": 17,
       "waitingToBeCheckedCount": 1,
       "pages": [
-        {
-          "postings": [
-            {
-              "id": "golden-56",
-              "rank": null
-            },
-            {
-              "id": "golden-55",
-              "rank": null
-            },
-            {
-              "id": "golden-54",
-              "rank": null
-            },
-            {
-              "id": "golden-53",
-              "rank": null
-            },
-            {
-              "id": "golden-52",
-              "rank": null
-            }
-          ],
-          "nextCursorIsNull": false
-        },
         {
           "postings": [
             {
@@ -1125,6 +1115,31 @@
             }
           ],
           "nextCursorIsNull": false
+        },
+        {
+          "postings": [
+            {
+              "id": "golden-25",
+              "rank": null
+            },
+            {
+              "id": "golden-24",
+              "rank": null
+            },
+            {
+              "id": "golden-95",
+              "rank": null
+            },
+            {
+              "id": "golden-22",
+              "rank": null
+            },
+            {
+              "id": "golden-21",
+              "rank": null
+            }
+          ],
+          "nextCursorIsNull": false
         }
       ]
     },
@@ -1132,7 +1147,7 @@
       "tab": "all",
       "families": "",
       "keyword": "engineer",
-      "totalCount": 59,
+      "totalCount": 53,
       "waitingToBeCheckedCount": 1,
       "pages": [
         {
@@ -1150,12 +1165,12 @@
               "rank": 33
             },
             {
-              "id": "golden-56",
-              "rank": null
+              "id": "golden-51",
+              "rank": 21
             },
             {
-              "id": "golden-55",
-              "rank": null
+              "id": "golden-50",
+              "rank": 32
             }
           ],
           "nextCursorIsNull": false
@@ -1163,24 +1178,24 @@
         {
           "postings": [
             {
-              "id": "golden-54",
-              "rank": null
+              "id": "golden-49",
+              "rank": 37
             },
             {
-              "id": "golden-53",
-              "rank": null
+              "id": "golden-48",
+              "rank": 31
             },
             {
-              "id": "golden-52",
-              "rank": null
+              "id": "golden-47",
+              "rank": 36
             },
             {
-              "id": "golden-51",
-              "rank": 21
+              "id": "golden-45",
+              "rank": 25
             },
             {
-              "id": "golden-50",
-              "rank": 32
+              "id": "golden-43",
+              "rank": 20
             }
           ],
           "nextCursorIsNull": false
@@ -1222,7 +1237,7 @@
       "tab": "all",
       "families": "backend",
       "keyword": "engineer",
-      "totalCount": 1,
+      "totalCount": 2,
       "waitingToBeCheckedCount": 1,
       "pages": [
         {
@@ -1230,6 +1245,10 @@
             {
               "id": "golden-33",
               "rank": 34
+            },
+            {
+              "id": "golden-92",
+              "rank": null
             }
           ],
           "nextCursorIsNull": true

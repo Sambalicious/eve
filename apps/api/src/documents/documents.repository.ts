@@ -4,6 +4,8 @@ import { Injectable } from "@nestjs/common"
 import { sql } from "kysely"
 
 import { CandidateScope } from "../db/candidate-scope.js"
+import { visibilityFactsOf } from "../discovery/discovery.repository.js"
+import { type VisibilityContext, hiddenReason, visibilityContext, visibleSql } from "../discovery/visibility.js"
 import type { ApplicationState } from "../db/schema.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
@@ -26,7 +28,7 @@ export type StoredDocument = Readonly<{
  */
 export const CREATE_TIMEOUTS = transactionTimeouts(5_000, 10_000)
 
-export type CreateOutcome = Readonly<{ outcome: "not_found" } | { outcome: "not_eligible" } | { outcome: "ok"; id: string; created: boolean }>
+export type CreateOutcome = Readonly<{ outcome: "not_found" } | { outcome: "hidden" } | { outcome: "not_eligible" } | { outcome: "ok"; id: string; created: boolean }>
 
 /**
  * The scope's Candidate's Applications, Tailored Documents, contact details and
@@ -60,16 +62,20 @@ export class DocumentsRepository {
   async createIfRanked(postingId: string, at: Date): Promise<CreateOutcome> {
     return this.tenant.run(async (trx, candidateId) => {
       await applyTransactionTimeouts(trx, CREATE_TIMEOUTS)
-      await trx.selectFrom("job_criteria").select("version").where("candidate_id", "=", candidateId).forShare().executeTakeFirstOrThrow()
+      // EPIC-0006: the visibility context comes from the same criteria row, FOR SHARE (AC-3.9 serialisation).
+      const ctx = await visibilityContext(trx, candidateId, at, "share")
       const posting = await trx
-        .selectFrom("candidate_posting")
-        .select(["job_posting_id", "status"])
-        .where("candidate_id", "=", candidateId)
-        .where("job_posting_id", "=", postingId)
+        .selectFrom("candidate_posting as cp")
+        .innerJoin("job_posting as p", "p.id", "cp.job_posting_id")
+        .select(["cp.job_posting_id", "cp.status", "p.title_folded", "p.prefilter_skip", "p.role_family", "p.seniority_marker", "p.posted_at"])
+        .where("cp.candidate_id", "=", candidateId)
+        .where("cp.job_posting_id", "=", postingId)
         .executeTakeFirst()
       if (!posting) return { outcome: "not_found" } as const
+      // Contract order: not held 404, then hidden 409 posting_hidden (even with an existing Application), then not ranked.
+      if (hiddenReason(visibilityFactsOf(posting), ctx) !== null) return { outcome: "hidden" } as const
       if (posting.status !== "ranked") return { outcome: "not_eligible" } as const
-      const result = await this.insertOnce(trx, postingId, at)
+      const result = await this.insertOnce(trx, postingId, at, ctx)
       return result ? ({ outcome: "ok", ...result } as const) : ({ outcome: "not_eligible" } as const)
     })
   }
@@ -81,8 +87,9 @@ export class DocumentsRepository {
    * the same key loses on the unique index and reads the winner. Undefined when
    * the posting is not ranked for them and no Application exists.
    */
-  async insertOnce(trx: CandidateTx, postingId: string, at: Date): Promise<{ id: string; created: boolean } | undefined> {
+  async insertOnce(trx: CandidateTx, postingId: string, at: Date, ctx?: VisibilityContext): Promise<{ id: string; created: boolean } | undefined> {
     const candidateId = CandidateScope.require()
+    const visible = visibleSql("p", ctx ?? (await visibilityContext(trx, candidateId, at)))
     const { rows } = await sql<{ id: string }>`
       insert into application (id, candidate_id, job_posting_id, application_url, requisition_id, company, role_title, state,
                                career_profile_version, blocked_document, blocked_claim, failure, created_at, updated_at)
@@ -90,7 +97,7 @@ export class DocumentsRepository {
              null, null, null, null, ${at}, ${at}
       from job_posting p
       join candidate_posting cp on cp.job_posting_id = p.id and cp.candidate_id = ${candidateId}::uuid
-      where p.id = ${postingId} and cp.status = 'ranked'
+      where p.id = ${postingId} and cp.status = 'ranked' and ${visible}
       on conflict (candidate_id, application_url, requisition_id) do nothing
       returning id`.execute(trx)
     if (rows[0]) return { id: rows[0].id, created: true }
