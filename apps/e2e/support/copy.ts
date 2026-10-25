@@ -42,6 +42,14 @@ export const COPY = {
   checkFailed: "Couldn't check the link. Nothing changed. Try again.", // C-ERR-2 via toastActionFailed("check the link")
   addJobLinkTitle: "Add a job link", // existing paste form section on /postings
 
+  // EPIC-0006 B7 hidden result (check-this-job.feature r3, owner decision D10), from EPIC-0006 copy-deck.r1.md
+  hiddenCreated: (reason: string) => `Saved, but hidden: ${reason}.`, // addJobLink.hidden.created
+  hiddenExisting: (reason: string) => `You already have this Job Posting. It's hidden: ${reason}.`, // addJobLink.hidden.existing
+  hiddenView: "View it", // addJobLink.hidden.view
+  hiddenUndated: "no posted date", // addJobLink.hidden.reason.undated
+  detailHiddenUndated: "Hidden from your board: no posted date.", // postingDetail.hidden.reason.undated
+  statusWaiting: "Waiting to be checked", // posting status badge
+
   // EPIC-0005 Stack posts view (unchanged)
   stackLinksTitle: "Search links",
   stackFeedsTitle: "Alert feeds",

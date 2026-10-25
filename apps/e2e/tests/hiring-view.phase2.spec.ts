@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 
-import { COPY, PLACEHOLDER_PATTERN } from "../support/copy.ts"
+import { COPY } from "../support/copy.ts"
 import { expireSession, setJobCriteriaTerms, signIn } from "../support/db.ts"
 import { HiringPage } from "../support/hiring-page.ts"
 import { ADA } from "../support/stack.ts"
@@ -94,25 +94,8 @@ test.describe("Hiring view frame (Phase 2)", () => {
     })
   }
 
-  test("HV-09 with Phase 2 alone the only section is \"Check this job\", with no placeholder", async ({ page }) => {
-    const hiring = new HiringPage(page)
-    await hiring.open("hiring")
-    await expect(hiring.checkSection()).toBeVisible()
-    const panel = page.getByRole("tabpanel", { name: COPY.viewHiring })
-    await expect(panel.getByRole("heading", { level: 2 })).toHaveText([COPY.checkTitle])
-    for (const title of [COPY.hiringLinksTitle, COPY.hiringFeedsTitle, COPY.hiringPostsTitle]) {
-      await expect(hiring.heading(title)).toHaveCount(0)
-    }
-    await expect(panel).not.toContainText(PLACEHOLDER_PATTERN)
-  })
-
-  test("HV-10 with Phase 2 alone the help text is C-HP-CHECK-HELP-SOLO and no C-HP-HINT note is shown", async ({ page }) => {
-    const hiring = new HiringPage(page)
-    await hiring.open("hiring")
-    await expect(hiring.checkSection().getByText(COPY.checkHelpSolo, { exact: true })).toBeVisible()
-    await expect(page.getByText(COPY.checkHelp, { exact: true })).toHaveCount(0)
-    await expect(page.getByText(COPY.hint, { exact: true })).toHaveCount(0)
-  })
+  // HV-09 and HV-10 retired in repair wave 1 (QA-P1-T-04, Gherkin r3): "Phase 2 alone" is unreachable in this build.
+  // The "Phases 2 and 1" rows are HV1-01 (HV:104) and HV1-05/HV1-06 (HV:284, HV:294) in hiring-view.phase1.spec.ts.
 
   test("HV-11 two tabs can show different views at the same time", async ({ page, context }) => {
     const a = new HiringPage(page)

@@ -13,7 +13,7 @@ import { appendFileSync } from "node:fs"
 import { HttpResponse, http } from "msw"
 import { setupServer } from "msw/node"
 
-import { ASHBY_BOARD, ATS_API, GREENHOUSE_JOB, LEVER_JOB } from "./ats-fixtures.mjs"
+import { ASHBY_BOARD, ATS_API, GREENHOUSE_JOB, HIDDEN_CASES, LEVER_JOB } from "./ats-fixtures.mjs"
 
 const LOG = process.env.E2E_OUTBOUND_LOG
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"])
@@ -22,6 +22,8 @@ const server = setupServer(
   http.get(ATS_API.greenhouse, () => HttpResponse.json(GREENHOUSE_JOB)),
   http.get(ATS_API.lever, () => HttpResponse.json(LEVER_JOB)),
   http.get(ATS_API.ashby, () => HttpResponse.json(ASHBY_BOARD)),
+  // Repair wave 1: the hidden-result rows (check-this-job.feature r3 CTJ:92).
+  ...HIDDEN_CASES.filter((row) => row.api !== null).map((row) => http.get(row.api, () => HttpResponse.json(row.body))),
   // Any other external call would leave the machine: fail it (it is still recorded).
   http.all(/^https?:\/\//, ({ request }) => {
     if (LOOPBACK.has(new URL(request.url).hostname)) return undefined

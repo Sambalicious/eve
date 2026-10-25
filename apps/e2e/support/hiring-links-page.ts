@@ -8,14 +8,29 @@ import { LINKS_COPY } from "./hiring-links-copy.ts"
  * role, accessible name and copy-deck text only.
  */
 export class HiringLinksPage extends HiringPage {
+  /** Opens the Hiring view and waits until the links section has left its loading state (QA-P1-T-05). */
   async openWith(params: Record<string, string> = {}): Promise<void> {
     const search = new URLSearchParams({ view: "hiring", ...params })
     await this.page.goto(`/stack-posts?${search.toString()}`)
+    await this.waitUntilReady()
   }
 
   /** Raw query string, for values URLSearchParams would normalise (a trailing space, markup). */
   async openRaw(query: string): Promise<void> {
     await this.page.goto(`/stack-posts?${query}`)
+    await this.waitUntilReady()
+  }
+
+  /**
+   * QA-P1-T-05: the section renders first in its loading state (design-spec H4
+   * step 1), so it is ready only once it shows a hiring link or the no-family
+   * empty state (C-HP-NOFAMILY-TITLE). Call after every navigation or reload
+   * before reading hrefs, query strings or the family choice.
+   */
+  async waitUntilReady(): Promise<void> {
+    await expect(this.linksSection()).toBeVisible()
+    const ready = this.linkedinLinks().first().or(this.linksSection().getByText(LINKS_COPY.noFamilyTitle, { exact: true }))
+    await expect(ready).toBeVisible()
   }
 
   linksSection(): Locator {

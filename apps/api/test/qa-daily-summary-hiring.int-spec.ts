@@ -43,10 +43,13 @@ let sender: INestApplicationContext
 let otherId: string
 let operatorPrefs: Record<string, unknown>
 const clock = new TestClock("2026-10-25T20:00:00.000Z")
-const plainText = (raw: string) => Buffer.from(plainTextLatin1(raw), "latin1").toString("utf8")
+/** QA-P1-T-01: SMTP lines end in CRLF; normalise to "\n" as stack-posts-summary.int-spec.ts does. */
+const plainText = (raw: string) => Buffer.from(plainTextLatin1(raw), "latin1").toString("utf8").replace(/\r\n/g, "\n")
 /** The whole message with quoted-printable undone, as UTF-8 (the HTML part). */
 const decodedRaw = (raw: string) =>
-  Buffer.from(raw.replace(/=\r\n/g, "").replace(/=([0-9A-F]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16))), "latin1").toString("utf8")
+  Buffer.from(raw.replace(/=\r\n/g, "").replace(/=([0-9A-F]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16))), "latin1")
+    .toString("utf8")
+    .replace(/\r\n/g, "\n")
 const htmlDecode = (s: string) => s.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
 
 const ALL: Hint[] = ["remote", "relocation", "visa sponsorship"]

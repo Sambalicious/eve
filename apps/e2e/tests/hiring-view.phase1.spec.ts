@@ -46,7 +46,7 @@ test.describe("Sections and the search-hint statement (AC 1.2, 1.4)", () => {
     await expect(hiring.hintNote()).toContainText(LINKS_COPY.hint)
     await expect(hiring.hintLink()).toBeVisible()
     await hiring.hintLink().click()
-    await expect(page).toHaveURL(/#check-this-job$/)
+    // QA-P1-T-02: HV:257 and design-spec B1 step 1 require the move and focus, not a URL change.
     await expect(hiring.heading(COPY.checkTitle)).toBeFocused()
     await expect(hiring.heading(COPY.checkTitle)).toBeInViewport()
   })
@@ -190,9 +190,14 @@ test.describe("Keyboard and names (AC 1.3)", () => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"])
     await setHiringInputs(ADA.email, { families: ["senior_frontend", "backend"], frameworks: ["React"], prefs: null })
     const hiring = await openAs(page, ADA.email)
+    // QA-P1-T-03: a native <select> is keyboard-operable by platform behaviour, but ArrowDown does not change it in
+    // headless Chromium on macOS. Reach it by keyboard focus, then change it with selectOption (platform-independent).
     await hiring.familySelect().focus()
-    await page.keyboard.press("ArrowDown")
+    await expect(hiring.familySelect()).toBeFocused()
+    await hiring.familySelect().selectOption("backend")
     await expect(page).toHaveURL(/family=backend/)
+    // The Tab walk starts from the select (focus it again in case the change moved focus).
+    await hiring.familySelect().focus()
     const reached: string[] = []
     for (let i = 0; i < 12 && !reached.includes("toggle"); i += 1) {
       await page.keyboard.press("Tab")

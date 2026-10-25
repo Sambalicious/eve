@@ -240,6 +240,7 @@ test.describe("Family choice (AC 2.2)", () => {
     await expect(page).toHaveURL(/family=backend/)
     await page.goto("/stack-posts")
     await hiring.tab("Hiring").click()
+    await hiring.waitUntilReady()
     await expect(hiring.familySelect()).toHaveValue("senior_frontend")
     expect(new URL(page.url()).searchParams.get("family")).toBeNull()
     expect(await databaseFingerprint()).toEqual(before)
@@ -462,8 +463,11 @@ test.describe("Clause rules and empty technology lists (AC 3.2, 3.3)", () => {
     await expect(hiring.groups().first()).toContainText(LINKS_COPY.groupAny)
     expect(decodedParam((await hiring.linkedinHrefs())[0]!, "keywords")).toBe(`${HIRING_CLAUSE} AND ${FRONTEND} AND ("remote")`)
     expect(await hiring.alertsQueries()).toEqual([`site:linkedin.com/posts ${HIRING_CLAUSE} ${FRONTEND} ("remote")`])
-    await expect(hiring.linksSection().getByText(LINKS_COPY.anyTechNote, { exact: true })).toBeVisible()
-    await expect(hiring.linksSection().getByRole("link", { name: LINKS_COPY.anyTechLink, exact: true })).toHaveAttribute("href", JOB_CRITERIA_HREF)
+    // QA-P1-T-06: the note's paragraph also holds the C-HP-ANYTECH-NOTE-LINK link, so its text is note + " " + link.
+    const note = hiring.linksSection().locator("p").filter({ hasText: LINKS_COPY.anyTechNote })
+    await expect(note).toHaveCount(1)
+    await expect(note).toHaveText(`${LINKS_COPY.anyTechNote} ${LINKS_COPY.anyTechLink}`)
+    await expect(note.getByRole("link", { name: LINKS_COPY.anyTechLink, exact: true })).toHaveAttribute("href", JOB_CRITERIA_HREF)
   })
 
   test("HSL-36 no technologies and no Job Preferences: hiring and role clauses only", async ({ page }) => {
@@ -602,6 +606,7 @@ test.describe("Freshness (AC 3.8)", () => {
     await page.waitForTimeout(1000)
     await expect(tabA.linkedinLinks().first()).toHaveAccessibleName(LINKS_COPY.linkLiSr("Frontend", "React"))
     await page.reload()
+    await tabA.waitUntilReady()
     await expect(tabA.linkedinLinks().first()).toHaveAccessibleName(LINKS_COPY.linkLiSr("Frontend", "Vue"))
   })
 
