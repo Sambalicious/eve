@@ -174,7 +174,7 @@ scripts/backup/backup.sh --on-demand
 
 It uses the same encryption, names, modes, log and retention as the nightly run, and logs `mode=on-demand`. The EPIC-0002 deploy steps that need this backup first are in [deploy.md](deploy.md).
 
-After the EPIC-0002 A2 deploy, stored files live in `job-assistant_candidate-data`, which this script does not archive yet. See deploy.md, "After A2: backups miss the new root". If the nightly run is busy, the command exits 3. Wait and run it again.
+After the EPIC-0002 A2 deploy, stored files live in `job-assistant_candidate-data`, and the run archives that volume too (`eve-candidates-<UTC>.tar.age`; see [deploy.md](deploy.md), "Backups after A2"). If the nightly run is busy, the command exits 3. Wait and run it again.
 
 Exit codes: `0` ok, `1` a step failed, `2` configuration refused, `3` another run holds the lock.
 
@@ -215,11 +215,11 @@ The log holds only times, the run mode, step names, durations, encrypted byte si
 `scripts/backup/restore.sh` decrypts a set with your identity file and restores it:
 
 1. It runs `pg_restore --no-owner --no-acl --exit-on-error` into the postgres of a target compose project.
-2. It unpacks the two archives into target volumes or into empty host folders.
+2. It unpacks the documents and résumés archives, and the candidates archive when the set has one (after the EPIC-0002 A2 deploy), into target volumes or into empty host folders.
 3. It checks the result:
    - the table count, the total rows and the per-table count digest match the set's `status=ok` line in `backup.log`. Both sides count logged tables only, so the empty restored `tenant_binding.candidate_binding` is not compared;
-   - the document and résumé file counts match that line;
-   - every `resume_upload.storage_name` and every `tailored_document` PDF and DOCX name exists in the restored folders.
+   - the document and résumé file counts match that line, and so does the candidates file count (`candidates_files`) for a set with a candidates archive;
+   - every `resume_upload.storage_name` and every `tailored_document` PDF and DOCX name exists in the restored folders: flat for a pre-A2 set, or at `<candidate_id>/resumes/<name>` and `<candidate_id>/documents/<name>` in the candidates target.
 
 The target database must exist and contain no tables. Target volumes and folders must be empty. The identity file is read by `age` only. It is never copied, printed or logged. Bring it onto the machine for the restore and remove it afterwards.
 
@@ -275,7 +275,7 @@ Use this only when the live data is lost or damaged. It replaces the live databa
 
 1. Check the set you are about to restore. The restore in step 6 runs as the superuser, and age does not prove who wrote a file, so restore only a set you trust:
    - Its `status=ok set=<UTC>` line is in the server's own `backup.log`, or in a copy you took from the server one way (never from a two-way synced folder that other devices write to).
-   - The three file names carry that same `<UTC>` timestamp, and their sizes match the line's `db_bytes`, `documents_bytes` and `resumes_bytes`: `ls -l "$BACKUP_DIR"/eve-*-<UTC>.*`.
+   - The three file names (four for a set taken after the A2 deploy) carry that same `<UTC>` timestamp, and their sizes match the line's `db_bytes`, `documents_bytes`, `resumes_bytes` and, when present, `candidates_bytes`: `ls -l "$BACKUP_DIR"/eve-*-<UTC>.*`.
    - If you can, restore it first with the drill (`scripts/backup/restore-drill.sh --identity ... --set <UTC>`), which runs against a throwaway database.
 2. Take a backup of whatever is left, if the stack still starts: `scripts/backup/backup.sh --on-demand`.
 3. Stop the writers: `docker compose stop api worker`. Leave `postgres` running.
