@@ -39,7 +39,7 @@ The backups therefore run as a separate role, `DB_BACKUP_ROLE` (for example `ja_
 - It has `BYPASSRLS`, so it reads every row of every Candidate and of the installation.
 - It is `NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION`, and is a member of no role.
 - It has `CONNECT` on the database, `USAGE` on `public` and `pgboss`, and `SELECT` on every table and sequence. Default privileges give it `SELECT` on every table and sequence the owner creates later.
-- It has no `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `TEMPORARY` or sequence `USAGE`. It cannot change data or policies.
+- It has no `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `TEMPORARY` or sequence `USAGE`. It cannot change data or policies. From EPIC-0002 A2 (`0022-runtime-no-temporary`), `PUBLIC` has no `TEMPORARY` either, and every `migrate` revokes a direct `TEMPORARY` grant from the backup role.
 - Its sessions start read-only (`default_transaction_read_only = on`), so it cannot write even where every role can by default, such as large objects. `pg_dump` and the row counts only read.
 - No other role bypasses row-level security. The owner and runtime roles are unchanged.
 
@@ -225,7 +225,7 @@ The target database must exist and contain no tables. Target volumes and folders
 
 By default, `restore.sh` refuses the live project (`eve`, `job-assistant`) and the live volumes (`job-assistant_*`, `eve_*`) before it contacts Docker. Restoring over live data is covered only in the disaster runbook below.
 
-`--no-owner --no-acl` means the restored objects belong to `--target-db-user`. The drill uses the drill database's own superuser, so nothing needs to exist first. For the real disaster restore, restore as the bootstrap superuser (`POSTGRES_USER`), then run `provision-roles` and `migrate`: `provision-roles` hands every restored object in `public` and `pgboss` to `DB_OWNER_ROLE` (tables, partitioned tables and their partitions, sequences, views, types such as `pgboss.job_state`, routines, and the `pgboss` schema), and `migrate` re-applies the runtime and backup roles' grants (see the runbook). Both are safe to run again.
+`--no-owner --no-acl` means the restored objects belong to `--target-db-user`. The drill uses the drill database's own superuser, so nothing needs to exist first. For the real disaster restore, restore as the bootstrap superuser (`POSTGRES_USER`), then run `provision-roles` and `migrate`: `provision-roles` hands every restored object in `public`, `pgboss` and, from EPIC-0002 A2, `tenant_binding` to `DB_OWNER_ROLE` (tables, partitioned tables and their partitions, sequences, views, types such as `pgboss.job_state`, routines, and the `pgboss` and `tenant_binding` schemas), and `migrate` re-applies the runtime and backup roles' grants (see the runbook). Both are safe to run again.
 
 Why not restore as `DB_OWNER_ROLE`: the dump keeps `FORCE ROW LEVEL SECURITY` and the policies, so once they are restored the owner sees no Candidate rows, and the count and file-reference checks would run on nothing. The count check runs with `row_security=off`, so a target user bound by the policies fails with `reason=rls-hides-rows` instead of passing on missing rows.
 
@@ -319,7 +319,7 @@ Use this only when the live data is lost or damaged. It replaces the live databa
    docker compose up -d
    ```
 
-   `migrate` must print `No pending migrations` and exit 0. If it fails with `permission denied for table ...`, something in `public` or `pgboss` is still owned by `POSTGRES_USER`: run `provision-roles` again, which hands it over, then `migrate`. Then take a backup (`scripts/backup/backup.sh --on-demand`) and check that it ends with `status=ok`.
+   `migrate` must print `No pending migrations` and exit 0. If it fails with `permission denied for table ...`, something in `public`, `pgboss` or `tenant_binding` is still owned by `POSTGRES_USER`: run `provision-roles` again, which hands it over, then `migrate`. Then take a backup (`scripts/backup/backup.sh --on-demand`) and check that it ends with `status=ok`.
 9. Remove the identity file from the server.
 
 ## Off-box copies
