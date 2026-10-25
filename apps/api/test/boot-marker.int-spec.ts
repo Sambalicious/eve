@@ -98,7 +98,7 @@ describe("boot refusal without the multi-candidate marker", () => {
 })
 
 describe("boot refusal on a database stopped partway through 0016 to 0019 (architecture r4 step 8, F-CR-05)", () => {
-  it.each(["0017-row-level-security", "0018-owner-preferences", "0019-candidate-posting", "0020-candidate-binding", "0021-runtime-no-temporary"])("refuses a database that has the marker but not %s, and names it", async (missing) => {
+  it.each(["0017-row-level-security", "0018-owner-preferences", "0019-candidate-posting", "0020-role-relevance", "0020-candidate-binding", "0021-runtime-no-temporary"])("refuses a database that has the marker but not %s, and names it", async (missing) => {
     const url = await databaseStoppedBefore(missing)
     await expect(boot(url)).rejects.toThrow(new RegExp(`schema is not at the version this build needs: missing ${missing}.*run the migrate step`))
   })

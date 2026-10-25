@@ -5,6 +5,7 @@ import { sql } from "../db/sql.js"
 import { CandidateScope } from "../db/candidate-scope.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
+import { type VisibilityContext, visibilityContext, visibleSql } from "../discovery/visibility.js"
 
 type Db = CandidateTx
 
@@ -50,6 +51,11 @@ export class SampleRepository {
     await trx.selectFrom("job_criteria").select("version").where("candidate_id", "=", cid()).forShare().executeTakeFirstOrThrow()
   }
 
+  /** EPIC-0006: the scope Candidate's visibility context from the criteria row this transaction holds FOR SHARE. */
+  visibilityContext(trx: CandidateTx, now: Date): Promise<VisibilityContext> {
+    return visibilityContext(trx, cid(), now, "share")
+  }
+
   readControl(db: Db) {
     return db.selectFrom("control_state").select(["global_paused", "cost_paused"]).executeTakeFirstOrThrow()
   }
@@ -80,9 +86,11 @@ export class SampleRepository {
    * Sample candidates (AC 2.1, design F2): documents ready, not yet in
    * submission or sampling, an automatic posting that is ranked, eligible and a
    * strong Match, not a recorded existing application, and no other active or
-   * sampled Application at the same company.
+   * sampled Application at the same company. EPIC-0006 (AC-3.9): and visible
+   * for the scope Candidate under `ctx` (read from the criteria row this
+   * transaction holds FOR SHARE).
    */
-  candidates(db: Db) {
+  candidates(db: Db, ctx: VisibilityContext) {
     const candidateId = cid()
     return db
       .selectFrom("application")
@@ -105,6 +113,7 @@ export class SampleRepository {
       .where("application.submission_state", "is", null)
       .where("application.sample_state", "is", null)
       .where("candidate_posting.status", "=", "ranked")
+      .where(visibleSql("job_posting", ctx))
       .where("job_posting.apply_mode", "=", "automatic")
       .where("eligibility_result.eligible", "=", true)
       .where("match_evidence.verdict", "=", "strong")

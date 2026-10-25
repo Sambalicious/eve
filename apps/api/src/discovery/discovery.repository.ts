@@ -1,17 +1,23 @@
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 
 import { Injectable } from "@nestjs/common"
 import { sql } from "../db/sql.js"
 
-import type { PostingsTabValue } from "@eve/contracts"
+import { type HiddenReason, type PostingsTabValue, type RoleFamilyValue, type SeniorityFloor, roleFamilySchema } from "@eve/contracts"
 
 import type { JobPostingStatus, RemoteBoardKey, StoredMatchItem, StoredRule, StoredTechnology } from "../db/schema.js"
+import { CandidateScope } from "../db/candidate-scope.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, isLockTimeout, transactionTimeouts } from "../db/transaction-timeouts.js"
-import { type PageFilter, countMatching, ranksOf, readPage } from "./job-postings-query.js"
+import { type ListAggregate, type PageFilter, type PageRow, countMatching, listAggregate, ranksOf, readPage } from "./job-postings-query.js"
+import { type VisibilityContext, type VisibilityFacts, hiddenReason, visibilityContext, visibleSql } from "./visibility.js"
+import type { PostingKey } from "./posting-cursor.js"
 import type { StructuredFields } from "./rules/eligibility.js"
 import { type PreFilterResult, type SharedPostingFacts, type StartingState, startingState } from "./pre-filters.js"
+import { evaluationAllowed } from "./evaluation-allowed.js"
+import { classifyTitle, reconcileRoleFamily } from "./rules/ranking.js"
 import { foldForKeywords } from "./rules/rule-result.js"
+import { seniorityMarker } from "./rules/seniority.js"
 
 export type NewPosting = Readonly<{
   applicationUrl: string
@@ -28,16 +34,31 @@ export type NewPosting = Readonly<{
   postingText: string
   structured: StructuredFields
   discoveredAt: Date
+  /** EPIC-0006 (AC-5.1 to 5.4): the bounded posted date; null when undated. */
+  postedAt: Date | null
+  postedDateKind: "published" | "updated" | null
 }>
 
 export type StoredPosting = Readonly<{ id: string; created: boolean }>
 
-/** `storeOnce`'s result: `evaluate` is true when this Candidate's new row waits for evaluation ("checking"). */
+/** EPIC-0006: one list request's reads, from one transaction. */
+export type ListPage = Readonly<{ rows: PageRow[]; totalCount: number; aggregate: ListAggregate; criteria: StoredJobCriteria; operator: boolean }>
+
+/** The visibility facts of a row read with POSTING_LIST_COLUMNS. */
+export function visibilityFactsOf(row: Readonly<{ title_folded: string | null; prefilter_skip: string | null; role_family: string | null; seniority_marker: string | null; posted_at: Date | null }>): VisibilityFacts {
+  return { titled: row.title_folded !== null, prefilterSkip: row.prefilter_skip, roleFamily: row.role_family, seniorityMarker: row.seniority_marker, postedAt: row.posted_at }
+}
+
+/**
+ * `storeOnce`'s result: `evaluate` is true when this Candidate's row waits for
+ * evaluation ("checking"): a new visible row, or (EPIC-0006 AC-5.8) a held
+ * `not_checked` row a backfill just made visible and this call claimed.
+ */
 export type StoredForCandidate = StoredPosting & Readonly<{ state: StartingState; evaluate: boolean }>
 
 /** What the evaluation found from the posting alone; the verdict is decided under the criteria lock. */
 export type EvaluationRecord = Readonly<{
-  roleFamily: string
+  roleFamily: RoleFamilyValue
   eligibility: Readonly<{
     arrangement: "remote" | "relocation" | "onsite"
     relocationCountry: string | null
@@ -58,11 +79,14 @@ export type EvaluationRecord = Readonly<{
   evaluatedAt: Date
 }>
 
-/** The stored Job criteria (EPIC-0004). */
+/** The stored Job criteria (EPIC-0004; EPIC-0006 adds the target families and the seniority floor). */
 export type StoredJobCriteria = Readonly<{
   minCoreMatchPercent: number
   frameworks: string[]
   technologies: string[]
+  /** Catalog order (the PUT stores them that way; unknown stored keys cannot pass the CHECK). */
+  targetRoleFamilies: RoleFamilyValue[]
+  seniorityFloor: SeniorityFloor
   version: number
 }>
 
@@ -101,6 +125,12 @@ const POSTING_LIST_COLUMNS = [
   "p.role_family",
   "cp.discovered_at",
   "cp.evaluated_at",
+  "p.posted_at",
+  "p.posted_date_kind",
+  // EPIC-0006: the shared facts the visibility rule reads.
+  "p.title_folded",
+  "p.prefilter_skip",
+  "p.seniority_marker",
 ] as const
 
 /**
@@ -141,7 +171,10 @@ export class DiscoveryRepository {
   async storeOnce(posting: NewPosting, runPreFilter: () => PreFilterResult): Promise<StoredForCandidate> {
     return this.tenant.run(async (tx, candidateId) => {
       const shared = await insertPostingOnce(tx, posting, runPreFilter)
-      const state = startingState(shared.facts)
+      // EPIC-0006 (AC-4.3, AC-7.1): a row that would start "checking" but is hidden for this Candidate starts
+      // "not_checked" and is not evaluated. Pre-filter and unsupported-system skips keep their state.
+      const ctx = await visibilityContext(tx, candidateId, posting.discoveredAt)
+      const state = startingState(shared.facts, hiddenReason(shared.visibility, ctx) !== null)
       const held = await tx
         .insertInto("candidate_posting")
         .values({
@@ -158,7 +191,10 @@ export class DiscoveryRepository {
         .onConflict((oc) => oc.columns(["candidate_id", "job_posting_id"]).doNothing())
         .returning("job_posting_id")
         .executeTakeFirst()
-      return { id: shared.id, created: held !== undefined, state, evaluate: state.status === "checking" }
+      if (held !== undefined) return { id: shared.id, created: true, state, evaluate: state.status === "checking" }
+      // AC-5.8: a backfill that makes this Candidate's not_checked row visible claims it for evaluation. Other holders are not queued.
+      const claimed = shared.backfilled && hiddenReason(shared.visibility, ctx) === null ? await claimNotChecked(tx, candidateId, shared.id) : false
+      return { id: shared.id, created: false, state, evaluate: claimed }
     })
   }
 
@@ -192,45 +228,94 @@ export class DiscoveryRepository {
     )
   }
 
-  /** Slice 8: one keyset page of the list, with its global ranks (job-postings-query.ts). */
-  readPage(input: Parameters<typeof readPage>[2]) {
-    return this.tenant.run((tx, candidateId) => readPage(tx, candidateId, input))
+  /**
+   * EPIC-0006: one list request in one transaction, so the page, the count,
+   * the aggregate and the criteria all see the same Job criteria row and the
+   * same visibility context (architecture.r1 "DiscoveryService.listPostings").
+   */
+  listPage(input: Readonly<{ tab: PostingsTabValue; filter: PageFilter; after: PostingKey | null; limit: number; now: Date }>): Promise<ListPage> {
+    return this.tenant.run(async (tx, candidateId) => {
+      const row = await criteriaRow(tx, candidateId).executeTakeFirstOrThrow()
+      const criteria = criteriaOf(row)
+      const ctx = await visibilityContext(tx, candidateId, input.now)
+      const rows = await readPage(tx, candidateId, { ...input, ctx })
+      const totalCount = await countMatching(tx, candidateId, input.tab, input.filter, ctx)
+      const aggregate = await listAggregate(tx, candidateId, ctx)
+      const operator = aggregate.waiting > 0 ? await isOperatorIn(tx, candidateId) : false
+      return { rows, totalCount, aggregate, criteria, operator }
+    })
   }
 
-  countMatching(tab: PostingsTabValue, filter: PageFilter): Promise<number> {
-    return this.tenant.run((tx, candidateId) => countMatching(tx, candidateId, tab, filter))
+  /**
+   * EPIC-0006 (threat model TM-04): runs one evaluation while this process
+   * holds a session advisory lock on (scope Candidate, posting). A second
+   * concurrent evaluation of the same pair gets "locked" at once and does
+   * nothing, so two jobs never both reach the reservation and the model call.
+   */
+  exclusiveEvaluation<T>(postingId: string, work: () => Promise<T>): Promise<T | "locked"> {
+    return this.tenant.tryWithSessionLock(evaluationLockKey(CandidateScope.require(), postingId), work)
   }
 
-  ranksOf(ids: readonly string[]): Promise<Map<string, number>> {
-    return this.tenant.run((tx, candidateId) => ranksOf(tx, candidateId, ids))
+  /**
+   * EPIC-0006 Check again (contract "POST /v1/job-postings/check-again"), one
+   * transaction for the session Candidate: lock their Job criteria FOR SHARE,
+   * claim every visible `evaluation_failed` or `not_checked` row with
+   * `UPDATE ... RETURNING` (the only dedupe; concurrent presses claim disjoint
+   * rows), and, for the Operator only, insert one job per claimed row in the
+   * same transaction. `evaluation_failure` is left as stored. Any failure
+   * rolls back the claim and the jobs.
+   */
+  async checkAgain(now: Date, enqueue: (trx: CandidateTx, candidateId: string, ids: readonly string[]) => Promise<void>): Promise<{ queued: number; movedTo: "checking" | "waiting_to_be_checked" }> {
+    return this.tenant.run(async (tx, candidateId) => {
+      const ctx = await visibilityContext(tx, candidateId, now, "share")
+      const movedTo = evaluationAllowed(await identityIn(tx, candidateId)) ? "checking" : "waiting_to_be_checked"
+      const claimed = await sql<{ id: string }>`
+        update candidate_posting cp set status = ${movedTo}
+        from job_posting p
+        where cp.candidate_id = ${candidateId}::uuid and p.id = cp.job_posting_id
+          and cp.status in ('evaluation_failed', 'not_checked') and ${visibleSql("p", ctx)}
+        returning cp.job_posting_id::text as id`.execute(tx)
+      const ids = claimed.rows.map((row) => row.id)
+      if (movedTo === "checking") await enqueue(tx, candidateId, ids)
+      return { queued: ids.length, movedTo }
+    })
   }
 
-  /** Postings saved during a cost pause, oldest first (cost-ceiling.feature @r4). */
-  async waitingIds(limit: number): Promise<string[]> {
-    const rows = await this.tenant.run((tx, candidateId) =>
-      tx
-        .selectFrom("candidate_posting")
-        .select("job_posting_id")
-        .where("candidate_id", "=", candidateId)
-        .where("status", "=", "waiting_to_be_checked")
-        .orderBy("discovered_at")
-        .orderBy("job_posting_id")
+  /** Role and state of a Candidate from the identity table (no RLS), for the worker's job check (TM-01). Not scoped. */
+  candidateIdentity(candidateId: string) {
+    return this.tenant.candidateIdentity(candidateId)
+  }
+
+  /** The scope Candidate's visibility context (their `job_criteria` row and the request's WAT date). */
+  visibilityContext(now: Date): Promise<VisibilityContext> {
+    return this.tenant.run((tx, candidateId) => visibilityContext(tx, candidateId, now))
+  }
+
+  ranksOf(ctx: VisibilityContext, ids: readonly string[]): Promise<Map<string, number>> {
+    return this.tenant.run((tx, candidateId) => ranksOf(tx, candidateId, ctx, ids))
+  }
+
+  /**
+   * Postings saved during a cost pause, oldest first (cost-ceiling.feature @r4).
+   * EPIC-0006 (AC-7.1, AC-7.4): only the scope Candidate's visible ones; a
+   * hidden waiting posting stays waiting.
+   */
+  async waitingIds(limit: number, now: Date): Promise<string[]> {
+    const rows = await this.tenant.run(async (tx, candidateId) => {
+      const ctx = await visibilityContext(tx, candidateId, now)
+      return tx
+        .selectFrom("candidate_posting as cp")
+        .innerJoin("job_posting as p", "p.id", "cp.job_posting_id")
+        .select("cp.job_posting_id")
+        .where("cp.candidate_id", "=", candidateId)
+        .where("cp.status", "=", "waiting_to_be_checked")
+        .where(visibleSql("p", ctx))
+        .orderBy("cp.discovered_at")
+        .orderBy("cp.job_posting_id")
         .limit(limit)
         .execute()
-    )
+    })
     return rows.map((row) => row.job_posting_id)
-  }
-
-  countWaiting(): Promise<number> {
-    return this.tenant.run((tx, candidateId) =>
-      tx
-        .selectFrom("candidate_posting")
-        .select((eb) => eb.fn.countAll<string>().as("n"))
-        .where("candidate_id", "=", candidateId)
-        .where("status", "=", "waiting_to_be_checked")
-        .executeTakeFirstOrThrow()
-        .then((row) => Number(row.n))
-    )
   }
 
   /** `date` columns are read as text so no time zone can shift the day. */
@@ -267,6 +352,56 @@ export class DiscoveryRepository {
     return this.tenant.run((tx, candidateId) =>
       tx.selectFrom("eligibility_result").select(["job_posting_id", "rules"]).where("candidate_id", "=", candidateId).where("job_posting_id", "in", ids).execute()
     )
+  }
+
+  /**
+   * EPIC-0006 evaluator gate (AC-7.1): the posting's first hidden reason for
+   * the scope Candidate, from their committed criteria (a plain read: a save in
+   * progress does not block the gate; the verdict transaction serialises with
+   * it as before, and AC-7.1 lets an in-flight call record its verdict).
+   * When hidden, the row returns to the state the attempt found it in:
+   * `checking` with a stored failure kind -> `evaluation_failed` (kind kept),
+   * `checking` without one -> `not_checked`; `waiting_to_be_checked` and
+   * `evaluation_failed` are left as they are. Undefined: the Candidate holds
+   * no such posting.
+   */
+  async hideIfHidden(id: string, now: Date): Promise<HiddenReason | null | undefined> {
+    return this.tenant.run(async (tx, candidateId) => {
+      const ctx = await visibilityContext(tx, candidateId, now)
+      const row = await tx
+        .selectFrom("job_posting as p")
+        .innerJoin("candidate_posting as cp", (join) => join.onRef("cp.job_posting_id", "=", "p.id").on("cp.candidate_id", "=", candidateId))
+        .select(["p.title_folded", "p.prefilter_skip", "p.role_family", "p.seniority_marker", "p.posted_at", "cp.status"])
+        .where("p.id", "=", id)
+        .forUpdate("cp")
+        .executeTakeFirst()
+      if (!row) return undefined
+      const reason = hiddenReason(visibilityFactsOf(row), ctx)
+      if (reason !== null && row.status === "checking") {
+        await sql`update candidate_posting set status = case when evaluation_failure is null then 'not_checked' else 'evaluation_failed' end
+          where candidate_id = ${candidateId}::uuid and job_posting_id = ${id}::uuid and status = 'checking'`.execute(tx)
+      }
+      return reason
+    })
+  }
+
+  /**
+   * EPIC-0006 (TM-05, CHK-38): when the scope Candidate may not have postings
+   * evaluated yet, moves their `checking` row to `waiting_to_be_checked` and
+   * returns true; the caller stops before any reservation.
+   */
+  async deferIfNotAllowed(id: string): Promise<boolean> {
+    return this.tenant.run(async (tx, candidateId) => {
+      if (evaluationAllowed(await identityIn(tx, candidateId))) return false
+      await tx
+        .updateTable("candidate_posting")
+        .set({ status: "waiting_to_be_checked" })
+        .where("candidate_id", "=", candidateId)
+        .where("job_posting_id", "=", id)
+        .where("status", "=", "checking")
+        .execute()
+      return true
+    })
   }
 
   /** Moves this Candidate's posting to "checking" from one of `from`; false when it is in any other state. */
@@ -370,9 +505,13 @@ export class DiscoveryRepository {
         .where("job_posting_id", "=", id)
         .execute()
       // Role family and technologies are facts about the posting, shared by every Candidate (r4).
+      // EPIC-0006 AC-1.8 (CR-1): the evaluation moves the stored family only between technical lead and people
+      // management; an untitled posting (stored null) takes it. The row lock is taken here, where the update below
+      // took it before, so the lock order is unchanged and a concurrent evaluation reconciles against this result.
+      const current = await trx.selectFrom("job_posting").select("role_family").where("id", "=", id).forUpdate().executeTakeFirstOrThrow()
       await trx
         .updateTable("job_posting")
-        .set({ role_family: record.roleFamily, technologies: record.technologies === null ? null : JSON.stringify(record.technologies) })
+        .set({ role_family: reconcileRoleFamily(storedFamily(current.role_family), record.roleFamily), technologies: record.technologies === null ? null : JSON.stringify(record.technologies) })
         .where("id", "=", id)
         .execute()
       return criteria
@@ -392,24 +531,6 @@ export class DiscoveryRepository {
   async findTechnologies(id: string): Promise<StoredTechnology[] | null> {
     const row = await this.tenant.run((tx) => tx.selectFrom("job_posting").select("technologies").where("id", "=", id).executeTakeFirst())
     return wellFormedTechnologies(row?.technologies ?? null)
-  }
-
-  /** AC 6.3 inputs over every posting, not the 500-row list: ranked count and criteria-skip count. */
-  async criteriaEmptyStateCounts(): Promise<{ ranked: number; criteriaSkipped: number }> {
-    const row = await this.tenant.run((tx, candidateId) =>
-      tx
-        .selectFrom("candidate_posting")
-        .where("candidate_id", "=", candidateId)
-        .select((eb) => [
-          eb.fn.countAll<string>().filterWhere("status", "=", "ranked").as("ranked"),
-          eb.fn
-            .countAll<string>()
-            .filterWhere((w) => w.and([w("status", "=", "skipped"), w("skip_reason", "in", ["weak_core_match", "technology_mismatch"])]))
-            .as("criteria_skipped"),
-        ])
-        .executeTakeFirstOrThrow()
-    )
-    return { ranked: Number(row.ranked), criteriaSkipped: Number(row.criteria_skipped) }
   }
 
   // Settings, pauses and Job Sources.
@@ -504,7 +625,8 @@ export class DiscoveryRepository {
   }
 }
 
-type SharedPosting = Readonly<{ id: string; facts: SharedPostingFacts }>
+/** `visibility`: the shared facts after any backfill. `backfilled`: this call wrote the posted date onto an existing undated row. */
+type SharedPosting = Readonly<{ id: string; facts: SharedPostingFacts; visibility: VisibilityFacts; backfilled: boolean }>
 
 /**
  * The shared posting for this requisition key: the stored row's facts when it
@@ -514,9 +636,13 @@ type SharedPosting = Readonly<{ id: string; facts: SharedPostingFacts }>
  */
 async function insertPostingOnce(tx: CandidateTx, posting: NewPosting, runPreFilter: () => PreFilterResult): Promise<SharedPosting> {
   const stored = await findSharedFacts(tx, posting.applicationUrl, posting.requisitionId)
-  if (stored) return stored
+  if (stored) return backfillPostedDate(tx, stored, posting)
   const filter = runPreFilter()
   const prefilterSkip = filter.pass ? null : filter.reason
+  const titleFolded = posting.title === null || posting.title.trim() === "" ? null : foldForKeywords(posting.title)
+  // EPIC-0006 (AC-1.8): family from the title at first store, when titled and past the pre-filter; marker when titled.
+  const roleFamily = titleFolded !== null && prefilterSkip === null ? classifyTitle(posting.title ?? "") : null
+  const marker = seniorityMarker(posting.title)
   const inserted = await tx
     .insertInto("job_posting")
     .values({
@@ -532,31 +658,101 @@ async function insertPostingOnce(tx: CandidateTx, posting: NewPosting, runPreFil
       attribution_name: posting.attribution?.name ?? null,
       attribution_url: posting.attribution?.url ?? null,
       title: posting.title,
-      title_folded: posting.title === null || posting.title.trim() === "" ? null : foldForKeywords(posting.title),
+      title_folded: titleFolded,
       company: posting.company,
       posting_text: posting.postingText,
       structured: JSON.stringify(posting.structured),
-      role_family: null,
+      role_family: roleFamily,
       discovered_at: posting.discoveredAt,
       prefilter_skip: prefilterSkip,
+      posted_at: posting.postedAt,
+      posted_date_kind: posting.postedAt === null ? null : posting.postedDateKind,
+      seniority_marker: marker,
     })
     .onConflict((oc) => oc.columns(["application_url", "requisition_id"]).doNothing())
     .returning("id")
     .executeTakeFirst()
-  if (inserted) return { id: inserted.id, facts: { prefilterSkip, applyMode: posting.applyMode, applicationSystem: posting.applicationSystem } }
+  if (inserted) {
+    return {
+      id: inserted.id,
+      facts: { prefilterSkip, applyMode: posting.applyMode, applicationSystem: posting.applicationSystem },
+      visibility: { titled: titleFolded !== null, prefilterSkip, roleFamily, seniorityMarker: marker, postedAt: posting.postedAt },
+      backfilled: false,
+    }
+  }
   const winner = await findSharedFacts(tx, posting.applicationUrl, posting.requisitionId)
   if (!winner) throw new Error("Job Posting vanished after a conflicting insert")
-  return winner
+  return backfillPostedDate(tx, winner, posting)
+}
+
+/**
+ * EPIC-0006 backfill (AC-5.6): an existing undated row gets the posted date this
+ * read found; a stored date is never overwritten and nothing else changes. The
+ * date is shared, so it serves every holder at once.
+ */
+async function backfillPostedDate(tx: CandidateTx, stored: SharedPosting, posting: NewPosting): Promise<SharedPosting> {
+  if (posting.postedAt === null || posting.postedDateKind === null || stored.visibility.postedAt !== null) return stored
+  const updated = await tx
+    .updateTable("job_posting")
+    .set({ posted_at: posting.postedAt, posted_date_kind: posting.postedDateKind })
+    .where("id", "=", stored.id)
+    .where("posted_at", "is", null)
+    .returning(["posted_at"])
+    .executeTakeFirst()
+  if (!updated) return stored
+  return { ...stored, visibility: { ...stored.visibility, postedAt: updated.posted_at }, backfilled: true }
+}
+
+/** AC-5.8: this Candidate's `not_checked` row to `checking`; false when it is in any other state. */
+async function claimNotChecked(tx: CandidateTx, candidateId: string, id: string): Promise<boolean> {
+  const result = await tx
+    .updateTable("candidate_posting")
+    .set({ status: "checking" })
+    .where("candidate_id", "=", candidateId)
+    .where("job_posting_id", "=", id)
+    .where("status", "=", "not_checked")
+    .executeTakeFirst()
+  return Number(result.numUpdatedRows) > 0
 }
 
 async function findSharedFacts(tx: CandidateTx, applicationUrl: string, requisitionId: string): Promise<SharedPosting | undefined> {
   const row = await tx
     .selectFrom("job_posting")
-    .select(["id", "prefilter_skip", "apply_mode", "application_system"])
+    .select(["id", "prefilter_skip", "apply_mode", "application_system", "title_folded", "role_family", "seniority_marker", "posted_at"])
     .where("application_url", "=", applicationUrl)
     .where("requisition_id", "=", requisitionId)
     .executeTakeFirst()
-  return row && { id: row.id, facts: { prefilterSkip: row.prefilter_skip, applyMode: row.apply_mode, applicationSystem: row.application_system } }
+  return (
+    row && {
+      id: row.id,
+      facts: { prefilterSkip: row.prefilter_skip, applyMode: row.apply_mode, applicationSystem: row.application_system },
+      visibility: visibilityFactsOf(row),
+      backfilled: false,
+    }
+  )
+}
+
+/** A 52-bit advisory lock key for (Candidate, posting); a collision only serialises two unrelated evaluations. */
+/** A stored `job_posting.role_family`, as a catalog key; null when none (untitled, or a value outside the catalog). */
+function storedFamily(value: string | null): RoleFamilyValue | null {
+  const parsed = roleFamilySchema.safeParse(value)
+  return parsed.success ? parsed.data : null
+}
+
+export function evaluationLockKey(candidateId: string, postingId: string): number {
+  const digest = createHash("sha256").update(`eve/evaluate/${candidateId}/${postingId}`).digest()
+  return digest.readUIntBE(0, 6) % 2 ** 52
+}
+
+/** Role and state of the scope Candidate, inside their transaction (the identity table has no RLS). */
+function identityIn(tx: CandidateTx, candidateId: string) {
+  return tx.selectFrom("candidate").select(["role", "state"]).where("id", "=", candidateId).executeTakeFirst()
+}
+
+/** The Operator check (StackPostsRepository.isOperator pattern), inside the session's scope. */
+async function isOperatorIn(tx: CandidateTx, candidateId: string): Promise<boolean> {
+  const row = await tx.selectFrom("candidate").select("role").where("id", "=", candidateId).executeTakeFirst()
+  return row?.role === "operator"
 }
 
 function findPostingIdByKey(tx: CandidateTx, applicationUrl: string, requisitionId: string) {
@@ -568,8 +764,17 @@ export function criteriaRow(tx: CandidateTx, candidateId: string) {
   return tx.selectFrom("job_criteria").selectAll().where("candidate_id", "=", candidateId)
 }
 
-export function criteriaOf(row: Readonly<{ min_core_match_percent: number; frameworks: string[]; technologies: string[]; version: number }>): StoredJobCriteria {
-  return { minCoreMatchPercent: row.min_core_match_percent, frameworks: row.frameworks, technologies: row.technologies, version: row.version }
+export function criteriaOf(
+  row: Readonly<{ min_core_match_percent: number; frameworks: string[]; technologies: string[]; target_role_families: string[]; seniority_floor: SeniorityFloor; version: number }>
+): StoredJobCriteria {
+  return {
+    minCoreMatchPercent: row.min_core_match_percent,
+    frameworks: row.frameworks,
+    technologies: row.technologies,
+    targetRoleFamilies: roleFamilySchema.options.filter((family) => row.target_role_families.includes(family)),
+    seniorityFloor: row.seniority_floor,
+    version: row.version,
+  }
 }
 
 /** Keeps stored entries shaped `{ name: string, quote: string }`; a stored non-array is data that mentions nothing. */

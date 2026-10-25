@@ -224,9 +224,9 @@ describe("a list request cancelled by the timeout (PF-79, 8d.12)", () => {
     }
     const repository = app.get(DiscoveryRepository)
     const SECRET_PARAMETER = "sleep-param-sentinel-8d12"
-    vi.spyOn(repository, "readPage").mockImplementationOnce(async () => {
+    vi.spyOn(repository, "listPage").mockImplementationOnce(async () => {
       await sql`select pg_sleep(6), ${SECRET_PARAMETER}::text as marker`.execute(apiDb())
-      return []
+      throw new Error("unreachable: the statement timeout fires first")
     })
     const errors = vi.spyOn(Logger.prototype, "error")
     try {
@@ -255,8 +255,8 @@ describe("a list request cancelled by the timeout (PF-79, 8d.12)", () => {
 describe("A2 boundary: a list request that finishes inside the timeout (job-postings-per-candidate.feature:264)", () => {
   it("a 4 s query under the 5 s api timeout returns 200", async () => {
     const repository = app.get(DiscoveryRepository)
-    const original = repository.readPage.bind(repository)
-    vi.spyOn(repository, "readPage").mockImplementationOnce(async (...args: Parameters<typeof repository.readPage>) => {
+    const original = repository.listPage.bind(repository)
+    vi.spyOn(repository, "listPage").mockImplementationOnce(async (...args: Parameters<typeof repository.listPage>) => {
       await sql`select pg_sleep(4)`.execute(apiDb())
       return original(...args)
     })

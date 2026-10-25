@@ -11,7 +11,7 @@ import { type Kysely, sql } from "kysely"
 
 import { APP_CONFIG } from "../config/config.module.js"
 import type { SharedRuntimeConfig } from "../config/env.js"
-import { createDatabase } from "./create-database.js"
+import { POOL_CONNECTION_TIMEOUT_MS, createDatabase } from "./create-database.js"
 import { DATABASE } from "./database-token.js"
 import type { Database } from "./schema.js"
 import { TenantDatabase } from "./tenant-database.js"
@@ -92,7 +92,7 @@ class DatabaseLifecycle implements OnModuleInit, OnApplicationShutdown {
     {
       provide: DATABASE,
       inject: [APP_CONFIG],
-      useFactory: (config: SharedRuntimeConfig) => createDatabase(config.databaseUrl, { statementTimeoutMs: config.statementTimeoutMs }),
+      useFactory: (config: SharedRuntimeConfig) => createDatabase(config.databaseUrl, { statementTimeoutMs: config.statementTimeoutMs, connectionTimeoutMs: POOL_CONNECTION_TIMEOUT_MS }),
     },
     DatabaseLifecycle,
     TenantDatabase,

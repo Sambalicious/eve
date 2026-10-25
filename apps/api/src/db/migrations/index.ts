@@ -19,6 +19,7 @@ import { type MultiCandidateContext, multiCandidateMigration } from "./0016-mult
 import * as rowLevelSecurity from "./0017-row-level-security.js"
 import * as ownerPreferences from "./0018-owner-preferences.js"
 import * as candidatePosting from "./0019-candidate-posting.js"
+import * as roleRelevance from "./0020-role-relevance.js"
 import * as candidateBinding from "./0020-candidate-binding.js"
 import * as runtimeNoTemporary from "./0021-runtime-no-temporary.js"
 
@@ -46,14 +47,14 @@ const STATIC_MIGRATIONS: Record<string, Migration> = {
  * output free of filesystem lookups. Never rename or reorder an entry.
  * 0012 is EPIC-0004 (job criteria); 0013 is EPIC-0005 (stack posts); 0014 is
  * EPIC-0003 (access requests, merged first); 0015 is EPIC-0001 slice 9
- * (12-month expiry, merged first); EPIC-0002 A1 is 0016 to 0019; A2 repair
- * wave 3 is 0020 (Candidate binding); run a2c repair wave 2 is 0021 (no
- * temporary tables for the runtime role).
+ * (12-month expiry, merged first); EPIC-0002 A1 is 0016 to 0019; EPIC-0006 is
+ * 0020 (merged first); A2 repair wave 3 is 0020 (Candidate binding); run a2c
+ * repair wave 2 is 0021 (no temporary tables for the runtime role).
  * D19 (r5-addendum): no number is reserved, merge order decides, and a
  * migration that has run on production is never renamed.
  */
 export function migrationsFor(context: MultiCandidateContext): Record<string, Migration> {
-  return { ...STATIC_MIGRATIONS, "0016-multi-candidate": multiCandidateMigration(context), "0017-row-level-security": rowLevelSecurity, "0018-owner-preferences": ownerPreferences, "0019-candidate-posting": candidatePosting, "0020-candidate-binding": candidateBinding, "0021-runtime-no-temporary": runtimeNoTemporary }
+  return { ...STATIC_MIGRATIONS, "0016-multi-candidate": multiCandidateMigration(context), "0017-row-level-security": rowLevelSecurity, "0018-owner-preferences": ownerPreferences, "0019-candidate-posting": candidatePosting, "0020-role-relevance": roleRelevance, "0020-candidate-binding": candidateBinding, "0021-runtime-no-temporary": runtimeNoTemporary }
 }
 
 /** With no bound owner `sub`: enough for an empty database (a fresh install or a test template). */

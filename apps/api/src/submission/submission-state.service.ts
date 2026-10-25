@@ -121,7 +121,10 @@ export class SubmissionStateService {
   async makeSample(id: string): Promise<Submission> {
     await this.repository.run(async (trx, candidateId) => {
       const row = await trx.selectFrom("application").selectAll().where("candidate_id", "=", candidateId).where("id", "=", id).forUpdate().executeTakeFirst()
+      // Threat model CHK-33: an Application the Candidate does not hold is 404 before any hidden check (no existence oracle).
       if (!row) throw new ApiException("not_found")
+      // EPIC-0006 (AC-3.9): a posting hidden for this Candidate starts no sample; nothing changes. Criteria FOR SHARE.
+      if (await this.repository.postingHiddenFor(trx, candidateId, row.job_posting_id, this.clock.now())) throw new ApiException("posting_hidden")
       if (row.sample_state !== null) return
       // SEC-507 / F-QA5B-01: samples exist only before the gate; the gate row is locked against a concurrent pass.
       const activation = await trx.selectFrom("activation_state").select("gate_passed_at").where("candidate_id", "=", candidateId).forShare().executeTakeFirstOrThrow()

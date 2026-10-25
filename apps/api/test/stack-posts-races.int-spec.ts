@@ -26,6 +26,7 @@ import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { FIXTURE_POSTED_ISO } from "./support/posted-date-fixture.js"
 
 /**
  * QA (run epic-0005-f, D-E5-16): the nine EPIC-0005 `@manual` race scenarios
@@ -596,8 +597,8 @@ describe("outbound-and-separation.feature @concurrent @ac-9.1 (a feed read durin
         params.token === "canonical"
           ? {
               jobs: [
-                { id: 1042, title: "Senior Frontend Engineer", absolute_url: "https://boards.greenhouse.io/canonical/jobs/1042", requisition_id: "R-1042", content: "Remote. React." },
-                { id: 2, title: "Account Executive", absolute_url: "https://boards.greenhouse.io/canonical/jobs/2", requisition_id: "R-2", content: "Sales." },
+                { id: 1042, title: "Senior Frontend Engineer", absolute_url: "https://boards.greenhouse.io/canonical/jobs/1042", first_published: FIXTURE_POSTED_ISO, requisition_id: "R-1042", content: "Remote. React." },
+                { id: 2, title: "Account Executive", absolute_url: "https://boards.greenhouse.io/canonical/jobs/2", first_published: FIXTURE_POSTED_ISO, requisition_id: "R-2", content: "Sales." },
               ],
             }
           : { jobs: [] }

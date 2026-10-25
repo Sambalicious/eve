@@ -1,4 +1,5 @@
 import type { INestApplication } from "@nestjs/common"
+import { DEFAULT_SENIORITY_FLOOR, DEFAULT_TARGET_ROLE_FAMILIES } from "@eve/contracts"
 import { CompiledQuery, sql } from "kysely"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
@@ -6,6 +7,7 @@ import { SESSION_COOKIE } from "../src/auth/cookies.js"
 import { createDatabase } from "../src/db/create-database.js"
 import { API_STATEMENT_TIMEOUT_MS } from "../src/db/statement-timeouts.js"
 import { ranksOf } from "../src/discovery/job-postings-query.js"
+import { buildVisibilityContext } from "../src/discovery/visibility.js"
 import { Browser } from "./support/browser.js"
 import { FakeGoogle } from "./support/fake-google.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
@@ -19,6 +21,8 @@ import { TestClock } from "./support/test-clock.js"
  * limit 100 to the last page of his Ranked tab on the real api, whose pool has
  * the 5 s statement_timeout; every page returns inside 5 s, the ranks run
  * 1..24,000, and the rank query's plan reads only Kofi's candidate_posting rows.
+ * After the EPIC-0006 merge every posting is dated inside 60 days and on a
+ * default target family, so all 24,000 stay visible (an undated one is hidden).
  */
 const PER_CANDIDATE = 24_000
 let database: TestDatabase
@@ -31,10 +35,10 @@ const clock = new TestClock("2026-10-21T09:00:00.000Z")
 const KOFI_SUB = "200000000000000000289"
 
 async function seedRanked(candidateId: string, prefix: string): Promise<void> {
-  await sql`insert into job_posting (id, application_url, requisition_id, apply_url, application_system, apply_mode, origin, title, title_folded, company, structured, status, role_family, discovered_at)
+  await sql`insert into job_posting (id, application_url, requisition_id, apply_url, application_system, apply_mode, origin, title, title_folded, company, structured, status, role_family, discovered_at, posted_at, posted_date_kind)
     select gen_random_uuid(), 'https://boards.greenhouse.io/' || ${prefix} || '/jobs/' || g, g::text, 'https://boards.greenhouse.io/' || ${prefix} || '/jobs/' || g, 'greenhouse', 'automatic', 'employer_board',
       ${prefix} || ' Engineer ' || g, ${prefix} || ' engineer ' || g, 'Co', '{}', 'ranked', case g % 3 when 0 then 'senior_frontend' when 1 then 'fullstack' else 'backend' end,
-      timestamptz '2026-10-01 08:00:00Z' + g * interval '1 second'
+      timestamptz '2026-10-01 08:00:00Z' + g * interval '1 second', timestamptz '2026-10-01 08:00:00Z' + g * interval '1 second', 'published'
     from generate_series(1, ${PER_CANDIDATE}) g`.execute(database.db)
   await sql`insert into candidate_posting (candidate_id, job_posting_id, origin, status, discovered_at, evaluated_at)
     select ${candidateId}::uuid, p.id, p.origin, 'ranked', p.discovered_at, p.discovered_at from job_posting p where p.application_url like ${`https://boards.greenhouse.io/${prefix}/%`}`.execute(database.db)
@@ -106,7 +110,7 @@ describe("ranking a 24,000-posting Candidate stays inside the timeout (:289)", (
         const executor = recording.getExecutor()
         const original = executor.executeQuery.bind(executor)
         Object.assign(executor, { executeQuery: (query: CompiledQuery, ...rest: unknown[]) => (sent.push(query), (original as (q: CompiledQuery, ...r: unknown[]) => unknown)(query, ...rest)) })
-        expect([...(await ranksOf(recording as never, kofiId, ids)).values()].every((rank) => rank >= 1 && rank <= PER_CANDIDATE)).toBe(true)
+        expect([...(await ranksOf(recording as never, kofiId, buildVisibilityContext({ targetRoleFamilies: [...DEFAULT_TARGET_ROLE_FAMILIES], seniorityFloor: DEFAULT_SENIORITY_FLOOR }, clock.now()), ids)).values()].every((rank) => rank >= 1 && rank <= PER_CANDIDATE)).toBe(true)
         const rankQuery = sent.find((query) => /row_number\(\)/.test(query.sql))!
         // With two equal-sized Candidates a sequential scan is cheaper, so the planner's choice
         // says nothing about the access path; disable it to show the bounded path the query takes.

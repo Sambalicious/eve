@@ -9,7 +9,8 @@ EVE_TS_RE='^([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})([0-9]{2})Z$'
 # X25519 age recipient: "age1" plus 58 bech32 characters. Plugin recipients are not supported.
 EVE_RECIPIENT_RE='^age1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}$'
 # Keys the scripts read from the env file. Anything else in .env is ignored.
-EVE_ENV_KEYS="BACKUP_AGE_RECIPIENT BACKUP_DIR BACKUP_RETENTION_DAYS BACKUP_COMPOSE_PROJECT BACKUP_DOCUMENT_VOLUME BACKUP_RESUME_VOLUME BACKUP_CANDIDATE_VOLUME BACKUP_HELPER_IMAGE POSTGRES_DB DB_OWNER_ROLE DB_OWNER_PASSWORD"
+# DB_BACKUP_* (fix-backup-role): the read-only BYPASSRLS role backup.sh dumps as.
+EVE_ENV_KEYS="BACKUP_AGE_RECIPIENT BACKUP_DIR BACKUP_RETENTION_DAYS BACKUP_COMPOSE_PROJECT BACKUP_DOCUMENT_VOLUME BACKUP_RESUME_VOLUME BACKUP_CANDIDATE_VOLUME BACKUP_HELPER_IMAGE POSTGRES_DB DB_OWNER_ROLE DB_OWNER_PASSWORD DB_BACKUP_ROLE DB_BACKUP_PASSWORD"
 # Names that belong to the live stack (docker-compose.yml). Restores never target them by default.
 EVE_LIVE_PROJECTS="eve job-assistant"
 # job-assistant_candidate-data is the per-Candidate file root from EPIC-0002 A2.
@@ -188,7 +189,11 @@ EVE_COUNT_SQL="SELECT n.nspname || '.' || c.relname || '=' || (xpath('/row/c/tex
 
 # POSIX sh run inside the postgres container. Env: EVE_DB_NAME, EVE_DB_USER,
 # EVE_COUNT_SQL, optional PGPASSWORD and EVE_SNAPSHOT. Prints only the summary.
+# row_security=off (as pg_dump sets it): a role bound by row-level security gets
+# an error instead of a count that silently leaves out the rows it cannot see.
 EVE_COUNT_SH='set -eu
+PGOPTIONS="${PGOPTIONS:-} -c row_security=off"
+export PGOPTIONS
 summarise() {
   tables=$(printf "%s\n" "$1" | grep -c . || true)
   rows=$(printf "%s\n" "$1" | awk -F= "NF{s+=\$NF} END{printf \"%d\", s}")

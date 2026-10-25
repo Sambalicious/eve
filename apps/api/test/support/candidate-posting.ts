@@ -1,6 +1,11 @@
+import { roleFamilySchema } from "@eve/contracts"
 import { type Insertable, type Kysely, sql } from "kysely"
 
 import type { CandidatePostingTable, Database, JobPostingStatus, JobPostingTable } from "../../src/db/schema.js"
+import { classifyTitle } from "../../src/discovery/rules/ranking.js"
+import { foldForKeywords } from "../../src/discovery/rules/rule-result.js"
+import { seniorityMarker } from "../../src/discovery/rules/seniority.js"
+import { type VisibilityContext, buildVisibilityContext, hiddenReason } from "../../src/discovery/visibility.js"
 
 export type CandidatePostingState = Readonly<{
   status: JobPostingStatus
@@ -62,9 +67,17 @@ type LegacyState = Readonly<{
  * `candidate_posting` row (origin and discovery time copied). Lets the slice 3
  * to 8 fixtures keep their one-object rows (codemod in the item 6 commit).
  */
-export async function insertPostingFor(db: Kysely<Database>, candidateId: string, row: Insertable<JobPostingTable> & LegacyState): Promise<void> {
+export async function insertPostingFor(
+  db: Kysely<Database>,
+  candidateId: string,
+  row: Insertable<JobPostingTable> & LegacyState,
+  options: Readonly<{ keepFamily?: boolean }> = {}
+): Promise<void> {
   const { status, skip_reason, skip_detail, evaluation_failure, evaluated_at, ...facts } = row
-  await db.insertInto("job_posting").values(facts).execute()
+  // A pre-split fixture that writes a not_software_role skip as status (no prefilter_skip) keeps no family.
+  const preFiltered = skip_reason === "not_software_role" && !("role_family" in facts && facts.role_family !== null)
+  const keepFamily = preFiltered || options.keepFamily === true
+  await db.insertInto("job_posting").values(visibleByDefault(preFiltered ? { ...facts, role_family: null, prefilter_skip: facts.prefilter_skip ?? null } : facts, keepFamily)).execute()
   await db
     .insertInto("candidate_posting")
     .values({
@@ -102,6 +115,9 @@ export function postingsOf(db: Kysely<Database>, candidateId: string) {
         "p.role_family",
         "p.technologies",
         "p.prefilter_skip",
+        "p.title_folded",
+        "p.seniority_marker",
+        "p.posted_at",
         "cp.origin",
         "cp.status",
         "cp.skip_reason",
@@ -139,4 +155,58 @@ export async function holdAllPostings(db: Kysely<Database>, candidateId: string)
   await sql`insert into candidate_posting (candidate_id, job_posting_id, origin, status, skip_reason, skip_detail, evaluation_failure, discovered_at, evaluated_at)
     select ${candidateId}::uuid, p.id, p.origin, p.status, p.skip_reason, p.skip_detail, p.evaluation_failure, p.discovered_at, p.evaluated_at
     from job_posting p where not exists (select 1 from candidate_posting cp where cp.candidate_id = ${candidateId}::uuid and cp.job_posting_id = p.id)`.execute(db)
+}
+
+/**
+ * EPIC-0006: postings that tests before this epic insert are visible unless the
+ * test says otherwise, as the store path makes them in production. A posting
+ * with no posted date gets its `discovered_at` (a fresh posting, dated); a
+ * titled posting without `title_folded` gets the fold, and its seniority marker
+ * from the title. A titled posting past the pre-filter with a null family (the
+ * pre-epic "not evaluated yet" shape, which AC-1.8 no longer stores) gets
+ * `classifyTitle(title)`; a named family is kept. Pass `posted_at: null` to
+ * test an undated posting; insert with `db` directly for a titled family-null row.
+ */
+export function visibleByDefault(facts: Insertable<JobPostingTable>, keepFamily = false): Insertable<JobPostingTable> {
+  const title = facts.title ?? null
+  const titled = title !== null && title.trim() !== ""
+  const postedAt = "posted_at" in facts ? (facts.posted_at ?? null) : (facts.discovered_at as Date)
+  const family = keepFamily ? (facts.role_family ?? null) : (facts.role_family ?? (titled && (facts.prefilter_skip ?? null) === null ? classifyTitle(title) : null))
+  return {
+    ...facts,
+    role_family: family,
+    title_folded: "title_folded" in facts ? facts.title_folded : titled ? foldForKeywords(title) : null,
+    seniority_marker: "seniority_marker" in facts ? facts.seniority_marker : seniorityMarker(title),
+    posted_at: postedAt,
+    posted_date_kind: "posted_date_kind" in facts ? facts.posted_date_kind : postedAt === null ? null : "published",
+  }
+}
+
+/**
+ * EPIC-0006: slice 8 ranking, paging and reader-order specs are about order,
+ * not visibility, and seed every family (and null). They target all 13
+ * families with `all_levels`, so only the date rule could hide a row, and the
+ * fixture helper dates every row.
+ */
+export async function targetEveryFamily(db: Kysely<Database>, candidateId: string): Promise<void> {
+  await db
+    .updateTable("job_criteria")
+    .set({ target_role_families: [...roleFamilySchema.options], seniority_floor: "all_levels" })
+    .where("candidate_id", "=", candidateId)
+    .execute()
+}
+
+/**
+ * EPIC-0006: the TS visibility rule as a query filter over `postingsOf`, for
+ * the slice 8 reference orders (every row a list returns is visible). Under
+ * `targetEveryFamily` only a titled family-null or pre-filtered row, or an
+ * undated or old one, is hidden.
+ */
+export function visibleFilter(ctx: VisibilityContext) {
+  return (row: Readonly<{ title_folded: string | null; prefilter_skip: string | null; role_family: string | null; seniority_marker: string | null; posted_at: Date | null }>) =>
+    hiddenReason({ titled: row.title_folded !== null, prefilterSkip: row.prefilter_skip, roleFamily: row.role_family, seniorityMarker: row.seniority_marker, postedAt: row.posted_at }, ctx) === null
+}
+
+export function everyFamilyContext(now: Date): VisibilityContext {
+  return buildVisibilityContext({ targetRoleFamilies: [...roleFamilySchema.options], seniorityFloor: "all_levels" }, now)
 }

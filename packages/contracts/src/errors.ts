@@ -61,7 +61,9 @@ export const apiErrorCodeSchema = z.enum([
   "access_request_invalid",
   "rate_limited_ip",
   "rate_limited_global",
-  // v1.18.0: EPIC-0002 A2, a route behind ConvertedFeatureGuard before its converting slice
+  // v1.18.0: EPIC-0006 hidden postings
+  "posting_hidden",
+  // v1.19.0: EPIC-0002 A2, a route behind ConvertedFeatureGuard before its converting slice
   "feature_not_yet_available",
 ])
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>

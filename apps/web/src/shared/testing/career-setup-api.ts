@@ -20,6 +20,7 @@ import {
   CSRF_HEADER,
   CURRENT_SALARY_PATH,
   DEFAULT_WORK_AUTHORIZATION,
+  DEFAULT_JOB_CRITERIA,
   JOB_CRITERIA_PATH,
   jobCriteriaFieldErrors,
   jobCriteriaRequestSchema,
@@ -136,6 +137,17 @@ export function approvedState(): Partial<CareerSetupState> {
   }
 }
 
+/** The migrated and default Job criteria (v1.18.0: plus the nine default families and the entry-level floor). */
+export function defaultJobCriteria(): Omit<JobCriteriaResponse, "version"> {
+  return {
+    minCoreMatchPercent: DEFAULT_JOB_CRITERIA.minCoreMatchPercent,
+    frameworks: [],
+    technologies: [],
+    targetRoleFamilies: [...DEFAULT_JOB_CRITERIA.targetRoleFamilies],
+    seniorityFloor: DEFAULT_JOB_CRITERIA.seniorityFloor,
+  }
+}
+
 export function createCareerSetupApi(initial: Partial<CareerSetupState> = {}) {
   const state: CareerSetupState = {
     approval: null,
@@ -144,7 +156,7 @@ export function createCareerSetupApi(initial: Partial<CareerSetupState> = {}) {
     answers: [],
     salary: { grossSalaryPolicy: null, currentSalary: null, preferredNetPay: null },
     workAuthorization: DEFAULT_WORK_AUTHORIZATION,
-    jobCriteria: { minCoreMatchPercent: 70, frameworks: [], technologies: [], version: 1 },
+    jobCriteria: { ...defaultJobCriteria(), version: 1 },
     ...initial,
   }
   const requests: RecordedRequest[] = []
@@ -581,7 +593,5 @@ export const freshInstallationHandlers = [
     HttpResponse.json({ grossSalaryPolicy: null, currentSalary: null, preferredNetPay: null })
   ),
   http.get(CANDIDATE_SETTINGS_PATH, () => HttpResponse.json({ workAuthorization: DEFAULT_WORK_AUTHORIZATION })),
-  http.get(JOB_CRITERIA_PATH, () =>
-    HttpResponse.json({ minCoreMatchPercent: 70, frameworks: [], technologies: [], version: 1 })
-  ),
+  http.get(JOB_CRITERIA_PATH, () => HttpResponse.json({ ...defaultJobCriteria(), version: 1 })),
 ]

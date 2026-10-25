@@ -40,7 +40,7 @@ done
 [[ -n "$IDENTITY" ]] || refuse no-identity
 [[ "$PROJECT" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || refuse bad-project
 eve_load_env "$ENV_FILE"
-unset DB_OWNER_PASSWORD
+unset DB_OWNER_PASSWORD DB_BACKUP_PASSWORD
 # SEC-B-04: the drill deletes its project's volumes, so refuse every live-looking name.
 eve_is_live_name "$PROJECT" && refuse live-project
 eve_is_live_project "$PROJECT" && refuse live-project

@@ -77,6 +77,7 @@ export const CROSS_CANDIDATE_CASES: readonly RegistryCase[] = [
   { method: "GET", path: "/v1/job-postings", kind: "own-scope", proof: "B's list holds B's postings only; A's nextCursor presented by B is 400", named: true },
   { method: "GET", path: "/v1/job-postings/:id", kind: "foreign-id", resource: "posting", proof: "A's posting ID that B does not hold is 404 for B", named: true },
   { method: "POST", path: "/v1/job-postings/links", kind: "own-scope", proof: "a link A holds, pasted by B, gives B their own row; A's row is unchanged", named: true },
+  { method: "POST", path: "/v1/job-postings/check-again", kind: "own-scope", proof: "B's press claims B's rows only (to waiting, no job); A's rows and A's jobs are unchanged", named: true },
 
   // ── Slice 1-2: AI provider, Career Profile, answers, settings ───────
   { method: "GET", path: "/v1/ai-provider", kind: "own-scope", proof: "B's approval state; none of A's approval time" },

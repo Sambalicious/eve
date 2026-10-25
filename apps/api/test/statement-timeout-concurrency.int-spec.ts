@@ -102,10 +102,10 @@ describe("one Candidate's slow page does not hold another's (job-postings-per-ca
 
     // Only Kofi's page is slow: the sleep runs on the api pool inside his request's scope.
     const repository = app.get(DiscoveryRepository)
-    const original = repository.readPage.bind(repository)
+    const original = repository.listPage.bind(repository)
     const apiDb = app.get<Kysely<Database>>(DATABASE)
     let kofiSlept = false
-    const slow = vi.spyOn(repository, "readPage").mockImplementation(async (...args: Parameters<typeof repository.readPage>) => {
+    const slow = vi.spyOn(repository, "listPage").mockImplementation(async (...args: Parameters<typeof repository.listPage>) => {
       if (CandidateScope.current() === kofiId) {
         kofiSlept = true
         await sql`select pg_sleep(6)`.execute(apiDb)

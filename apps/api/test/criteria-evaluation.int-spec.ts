@@ -21,6 +21,8 @@ import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/tes
 import { TestClock } from "./support/test-clock.js"
 import { asOperator } from "./support/operator-scope.js"
 import { insertPostingFor, postingsOf, setStateWhere } from "./support/candidate-posting.js"
+import { ROLE_RELEVANCE_DEFAULTS } from "./support/job-criteria-body.js"
+import { FIXTURE_POSTED_MS } from "./support/posted-date-fixture.js"
 
 /**
  * EPIC-0004 evaluations with real Postgres and the fake Anthropic endpoint:
@@ -78,7 +80,7 @@ beforeEach(async () => {
   await database.db.deleteFrom("candidate_posting").execute()
   await database.db.deleteFrom("job_posting").execute()
   await database.db.updateTable("control_state").set({ global_paused: false, cost_paused: false }).execute()
-  await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [], version: 1 }).execute()
+  await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [], target_role_families: [...ROLE_RELEVANCE_DEFAULTS.targetRoleFamilies], seniority_floor: ROLE_RELEVANCE_DEFAULTS.seniorityFloor, version: 1 }).execute()
 })
 
 afterAll(async () => {
@@ -134,7 +136,7 @@ async function evaluate(text: string, body: unknown) {
 }
 
 async function criteria(body: { minCoreMatchPercent?: number; frameworks?: string[]; technologies?: string[] }) {
-  await candidate.put(JOB_CRITERIA_PATH).send({ minCoreMatchPercent: 70, frameworks: [], technologies: [], ...body }).expect(200)
+  await candidate.put(JOB_CRITERIA_PATH).send({ ...ROLE_RELEVANCE_DEFAULTS, minCoreMatchPercent: 70, frameworks: [], technologies: [], ...body }).expect(200)
 }
 
 async function result(id: string) {
@@ -255,7 +257,7 @@ describe("every evaluation path uses the criteria current at verdict time (AC 5.
   const body = () => extraction(9, 10, tech(text, "PHP"))
   function lever() {
     return http.get("https://api.lever.co/v0/postings/globex/abc-123", () =>
-      HttpResponse.json({ id: "abc-123", text: "Senior Frontend Engineer", hostedUrl: LEVER_URL, descriptionPlain: text })
+      HttpResponse.json({ id: "abc-123", text: "Senior Frontend Engineer", hostedUrl: LEVER_URL, createdAt: FIXTURE_POSTED_MS, descriptionPlain: text })
     )
   }
 
@@ -578,7 +580,7 @@ describe("technology extraction through the single model call (AC 4.1 to 4.9)", 
     const text = postingText(10, sentence)
     const leverRoute = () =>
       http.get("https://api.lever.co/v0/postings/globex/abc-123", () =>
-        HttpResponse.json({ id: "abc-123", text: "Senior Frontend Engineer", hostedUrl: LEVER_URL, descriptionPlain: text })
+        HttpResponse.json({ id: "abc-123", text: "Senior Frontend Engineer", hostedUrl: LEVER_URL, createdAt: FIXTURE_POSTED_MS, descriptionPlain: text })
       )
 
     async function pastedId(): Promise<string> {

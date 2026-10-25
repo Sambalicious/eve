@@ -43,6 +43,7 @@ import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp, markStorageMigratedSync } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 import { insertPostingFor, postingsOf, setStateWhere } from "./support/candidate-posting.js"
+import { ROLE_RELEVANCE_DEFAULTS } from "./support/job-criteria-body.js"
 
 /**
  * Slice 5 submission against real Postgres and the real api app. The browser
@@ -1274,13 +1275,13 @@ describe("EPIC-0004 r5 (prd.r2 AC 4.6, 5.6, 5.8): a criteria save and the pre-su
     posting: await postingsOf(database.db, database.operatorId).select(["status", "skip_reason", "technologies", "evaluated_at"]).where("id", "=", postingId).executeTakeFirstOrThrow(),
     evidence: await database.db.selectFrom("match_evidence").selectAll().where("job_posting_id", "=", postingId).executeTakeFirstOrThrow(),
   })
-  const saveCriteria = (body: Record<string, unknown>) => candidate.put(JOB_CRITERIA_PATH).send({ minCoreMatchPercent: 70, frameworks: [], technologies: [], ...body }).expect(200)
+  const saveCriteria = (body: Record<string, unknown>) => candidate.put(JOB_CRITERIA_PATH).send({ ...ROLE_RELEVANCE_DEFAULTS, minCoreMatchPercent: 70, frameworks: [], technologies: [], ...body }).expect(200)
 
   beforeEach(async () => {
     // SEC-006: these tests share one session; the limit has its own spec.
     app.get(JobCriteriaSaveLimiter).reset()
     await database.db.deleteFrom("match_evidence").execute()
-    await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [], version: 1 }).execute()
+    await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [], target_role_families: [...ROLE_RELEVANCE_DEFAULTS.targetRoleFamilies], seniority_floor: ROLE_RELEVANCE_DEFAULTS.seniorityFloor, version: 1 }).execute()
   })
 
   // criteria-decision.feature r5 "A criteria save moves a queued Application's posting out of Ranked … with no model call"
@@ -1446,7 +1447,7 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
     try {
       submitting = service().submit(application.id, "automatic")
       await waitUntil(waitingOnMutex)
-      await candidate.put(JOB_CRITERIA_PATH).send({ minCoreMatchPercent: 60, frameworks: [], technologies: [] }).expect(200)
+      await candidate.put(JOB_CRITERIA_PATH).send({ ...ROLE_RELEVANCE_DEFAULTS, minCoreMatchPercent: 60, frameworks: [], technologies: [] }).expect(200)
     } finally {
       await mutex.release()
     }
@@ -1660,7 +1661,7 @@ describe("SEC-017 (AC 5.8): the click re-checks Ranked under the Job criteria lo
     forms.use({
       host: APPLY_HOST,
       controls: STANDARD_FORM,
-      onFill: onFirstFill(async () => void (await candidate.put(JOB_CRITERIA_PATH).send({ minCoreMatchPercent: 60, frameworks: [], technologies: [] }).expect(200))),
+      onFill: onFirstFill(async () => void (await candidate.put(JOB_CRITERIA_PATH).send({ ...ROLE_RELEVANCE_DEFAULTS, minCoreMatchPercent: 60, frameworks: [], technologies: [] }).expect(200))),
     })
     expect(await service().submit(application.id, "automatic")).toEqual({ result: "confirmed" })
     expect(forms.clicks).toHaveLength(1)

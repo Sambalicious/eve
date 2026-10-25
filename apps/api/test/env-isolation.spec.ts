@@ -61,6 +61,28 @@ describe("compose env isolation (AC 11.22)", () => {
   })
 })
 
+/**
+ * EPIC-0006 AC-7.2. The worker evaluates Job Postings, so it must receive the
+ * Anthropic key and model from the same sources and defaults as the api. Without
+ * this every evaluation fails as not_configured (929 live postings did).
+ */
+describe("compose worker Anthropic env (EPIC-0006 AC-7.2)", () => {
+  const services = composeServices(readFileSync(join(ROOT, "docker-compose.yml"), "utf8"))
+  const value = (service: string, key: string) =>
+    services
+      .get(service)
+      ?.map((line) => new RegExp(`^\\s+${key}:\\s*(.*?)\\s*$`).exec(line)?.[1])
+      .find((match) => match !== undefined)
+
+  it.each([
+    ["ANTHROPIC_API_KEY", "${ANTHROPIC_API_KEY:-}"],
+    ["ANTHROPIC_MODEL", "${ANTHROPIC_MODEL:-claude-haiku-5-5}"],
+  ])("%s is set on the worker with the same expression as the api", (key, expression) => {
+    expect(value("worker", key)).toBe(expression)
+    expect(value("api", key)).toBe(expression)
+  })
+})
+
 describe("access-request table isolation (AC 11.23)", () => {
   const allowed = (path: string) =>
     path.startsWith("access-request/") || path.startsWith("notification/") || path.startsWith("db/") || path === "worker/access-request-jobs.ts" || path === "config/env.ts"

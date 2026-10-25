@@ -4,6 +4,7 @@ import type { JobCriteriaResponse } from "@eve/contracts"
 
 import {
   createCareerSetupApi,
+  defaultJobCriteria,
   createDiscoveryApi,
   createDocumentsApi,
   server,
@@ -27,7 +28,7 @@ export function openWithCriteria(
   } = {}
 ) {
   const career = createCareerSetupApi({
-    jobCriteria: { minCoreMatchPercent: 70, frameworks: [], technologies: [], version: 1, ...options.criteria },
+    jobCriteria: { ...defaultJobCriteria(), version: 1, ...options.criteria },
   })
   const discovery = createDiscoveryApi(options.discovery)
   const documents = createDocumentsApi(options.documents)

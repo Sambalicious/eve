@@ -27,7 +27,12 @@ export { API_STATEMENT_TIMEOUT_MS, WORKER_STATEMENT_TIMEOUT_MS } from "./stateme
 export type DatabaseOptions = Readonly<{
   /** Milliseconds; omitted means Postgres's default (0, no timeout). */
   statementTimeoutMs?: number
+  /** SEC-601: milliseconds a query waits for a free pooled connection before it fails; omitted means pg's default (wait forever). */
+  connectionTimeoutMs?: number
 }>
+
+/** SEC-601: the api and worker pool wait. A starved pool fails the waiting query instead of hanging the process. */
+export const POOL_CONNECTION_TIMEOUT_MS = 10_000
 
 /**
  * A Kysely instance over a pg pool. The server can end any pooled connection at
@@ -46,6 +51,7 @@ export function createDatabase(connectionString: string, options: DatabaseOption
     connectionString,
     max: 10,
     ...(options.statementTimeoutMs === undefined ? {} : { statement_timeout: options.statementTimeoutMs }),
+    ...(options.connectionTimeoutMs === undefined ? {} : { connectionTimeoutMillis: options.connectionTimeoutMs }),
   })
   pool.on("error", (error: Error & { code?: string }) => {
     logger.warn(`Idle database connection closed: ${error.code ?? error.name}`)

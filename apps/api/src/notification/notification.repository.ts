@@ -6,6 +6,7 @@ import { sql } from "../db/sql.js"
 import type { CostPausePayload, NotificationError, NotificationKind } from "../db/schema.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { nextWatDay } from "../submission/wat-day.js"
+import { visibilityContext, visibleSql } from "../discovery/visibility.js"
 
 export type ClaimedNotification = Readonly<{
   id: string
@@ -280,12 +281,16 @@ async function dailySummaryFacts(tx: CandidateTx, candidateId: string, day: stri
     .orderBy("application.submit_clicked_at")
     .limit(LIST_LIMIT)
     .execute()
+  // EPIC-0006 (AC-3.10, api-contract.r1 "Other"): the skipped and failure lists hold only postings visible for this
+  // Candidate at the end of the summary's WAT day; no new line.
+  const ctx = await visibilityContext(tx, candidateId, new Date(end.getTime() - 1))
   const failures = await tx
     .selectFrom("application")
     .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
     .select([role.as("role"), "application.company", "application.state"])
     .where("application.candidate_id", "=", candidateId)
     .where("application.state", "in", ["documents_blocked", "documents_failed"])
+    .where(visibleSql("job_posting", ctx))
     .where("application.updated_at", ">=", start)
     .where("application.updated_at", "<", end)
     .orderBy("application.updated_at")
@@ -298,6 +303,7 @@ async function dailySummaryFacts(tx: CandidateTx, candidateId: string, day: stri
     .select(["p.title", "p.company", "cp.skip_reason", "cp.skip_detail"])
     .where("cp.candidate_id", "=", candidateId)
     .where("cp.status", "in", ["skipped", "excluded"])
+    .where(visibleSql("p", ctx))
     .where(sql<boolean>`${decidedAt} >= ${start} and ${decidedAt} < ${end}`)
     .orderBy(decidedAt)
     .limit(LIST_LIMIT)

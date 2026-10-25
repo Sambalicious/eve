@@ -81,8 +81,8 @@ done
 
 # F-QA-B-03 / SEC-B-04: read BACKUP_DIR and the configured live names from .env.
 eve_load_env "$ENV_FILE"
-# Restore never needs the owner password from .env; a target that asks for one gets PGPASSWORD.
-unset DB_OWNER_PASSWORD
+# Restore never needs a password from .env; a target that asks for one gets PGPASSWORD.
+unset DB_OWNER_PASSWORD DB_BACKUP_PASSWORD
 HELPER_IMAGE="${BACKUP_HELPER_IMAGE:-postgres:17-alpine}"
 LIVE_PROJECT="${BACKUP_COMPOSE_PROJECT:-eve}"
 LIVE_DOC_VOLUME="${BACKUP_DOCUMENT_VOLUME:-job-assistant_document-data}"
@@ -179,7 +179,12 @@ st=("${PIPESTATUS[@]}")
 set -e
 ((st[0] == 0)) || { STEP="decrypt"; die age; }
 ((st[1] == 0)) || die pg_restore
-counts="$(docker exec -e PGPASSWORD -e EVE_DB_NAME -e EVE_DB_USER -e EVE_COUNT_SQL -e EVE_COUNT_SH "$PG" sh -c "$EVE_COUNT_SH" 2>"$WORK/db.err")" || die count
+if ! counts="$(docker exec -e PGPASSWORD -e EVE_DB_NAME -e EVE_DB_USER -e EVE_COUNT_SQL -e EVE_COUNT_SH "$PG" sh -c "$EVE_COUNT_SH" 2>"$WORK/db.err")"; then
+  # The target user is bound by the restored FORCE ROW LEVEL SECURITY, so it cannot
+  # see every row to check them. Restore as a superuser (see docs/ops/backups.md).
+  grep -q 'row-level security' "$WORK/db.err" && die rls-hides-rows
+  die count
+fi
 [[ "$counts" =~ ^EVECOUNTS\ tables=([0-9]+)\ rows=([0-9]+)\ counts=([0-9a-f]{16})$ ]] || die count
 GOT_TABLES="${BASH_REMATCH[1]}" GOT_ROWS="${BASH_REMATCH[2]}" GOT_DIGEST="${BASH_REMATCH[3]}"
 say "step=db status=done tables=$GOT_TABLES rows=$GOT_ROWS counts=$GOT_DIGEST"

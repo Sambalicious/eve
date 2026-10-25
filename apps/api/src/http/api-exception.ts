@@ -46,6 +46,9 @@ const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   access_request_invalid: HttpStatus.BAD_REQUEST,
   rate_limited_ip: HttpStatus.TOO_MANY_REQUESTS,
   rate_limited_global: HttpStatus.TOO_MANY_REQUESTS,
+  // v1.18.0 (EPIC-0006 AC-3.9)
+  posting_hidden: HttpStatus.CONFLICT,
+  // v1.19.0 (EPIC-0002 A2): a route behind ConvertedFeatureGuard before its converting slice
   feature_not_yet_available: HttpStatus.CONFLICT,
 }
 
@@ -96,6 +99,9 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   access_request_invalid: "Check the highlighted fields.",
   rate_limited_ip: "Too many requests from this network. Try again later.",
   rate_limited_global: "Eve can't take more requests today. Try again tomorrow.",
+  // v1.18.0: copy-deck.r1 row api.error.posting_hidden, byte for byte (straight apostrophe).
+  posting_hidden: "This Job Posting is hidden from your board. Eve won't start a new Application or sample from it. Reload the page to see why.",
+  // v1.19.0 (EPIC-0002 A2): a route behind ConvertedFeatureGuard before its converting slice
   feature_not_yet_available: "This feature isn't available for your account yet.",
 }
 

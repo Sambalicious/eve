@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { FileQuestion, Info } from "lucide-react"
+import { EyeOff, FileQuestion, Info } from "lucide-react"
 import { Link, useParams } from "react-router-dom"
 
 import { AppShell } from "@/components/app-shell"
@@ -12,20 +12,24 @@ import {
   waitingLine,
   EmployerPageLink,
   employmentTypeLabel,
-  evaluationFailureLine,
+  hiddenReasonHasSettingsLink,
   jobPostingCopy,
   jobPostingQueryOptions,
   ManualApplicationBadge,
+  PostingAge,
   PostingStatusBadge,
+  reasonLine,
+  relevanceCopy,
   roleFamilyLabel,
-  skipLine,
+  type HiddenReason,
   type JobPostingDetail,
 } from "@/entities/job-posting"
 import { isTechnologyCriterionOn, jobCriteriaQueryOptions } from "@/entities/candidate-settings"
 import { PrepareDocumentsButton } from "@/features/prepare-application"
 import { hasErrorCode } from "@/shared/api"
+import { formatWatDate } from "@/shared/lib/format-wat"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
-import { Alert, AlertTitle } from "@/shared/ui/alert"
+import { Alert, AlertDescription, AlertTitle } from "@/shared/ui/alert"
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -92,11 +96,10 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
   // Only the "m of n are in your criteria" line needs this; until it loads, that line is hidden.
   const criteria = useQuery(jobCriteriaQueryOptions())
   const criterionOn = criteria.data ? isTechnologyCriterionOn(criteria.data) : null
-  const reason =
-    posting.status === "evaluation_failed" && posting.evaluationFailure
-      ? evaluationFailureLine[posting.evaluationFailure]
-      : skipLine(posting)
+  const reason = reasonLine(posting)
   const now = new Date()
+  // AC-3.8, 3.9: a hidden posting offers no action that starts an Application, whatever its stored status.
+  const canPrepare = posting.status === "ranked" && posting.hiddenReason === null
   return (
     <>
       <header className="flex flex-col gap-5 border-b pb-6">
@@ -111,13 +114,14 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
               <PostingStatusBadge posting={posting} />
               {posting.isManual && <ManualApplicationBadge />}
+              <PostingAge postedDate={posting.postedDate} className="text-sm [&>svg]:size-3.5" />
               {posting.attribution && (
                 <AttributionLink attribution={posting.attribution} />
               )}
               <EmployerPageLink href={posting.applyUrl} />
             </div>
           </div>
-          {posting.status === "ranked" && (
+          {canPrepare && (
             <div className="w-full sm:w-auto">
               <PrepareDocumentsButton
                 jobPostingId={posting.id}
@@ -149,8 +153,20 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
               value={employmentTypeLabel[posting.employmentType]}
             />
           )}
+          {posting.postedDate && (
+            <Fact
+              label={
+                posting.postedDate.kind === "updated"
+                  ? relevanceCopy.postingDetail.updated.label
+                  : relevanceCopy.postingDetail.posted.label
+              }
+              value={formatWatDate(posting.postedDate.on)}
+              dateTime={posting.postedDate.on}
+            />
+          )}
         </dl>
       </header>
+      {posting.hiddenReason && <HiddenNotice reason={posting.hiddenReason} />}
       {reason && (
         <Alert
           variant={posting.status === "excluded" ? "destructive" : "default"}
@@ -215,14 +231,42 @@ function CheckingState({ tooLong }: { tooLong: boolean }) {
   )
 }
 
+/**
+ * EPIC-0006 B6: why the posting is off the board. A static notice, no live role.
+ * Links to Job criteria only for the setting-driven reasons (P15).
+ */
+function HiddenNotice({ reason }: { reason: HiddenReason }) {
+  const copy = relevanceCopy.postingDetail.hidden
+  return (
+    <Alert role={undefined}>
+      <EyeOff aria-hidden="true" />
+      <AlertTitle className="font-normal [overflow-wrap:anywhere]">{copy.reason[reason]}</AlertTitle>
+      <AlertDescription className="[overflow-wrap:anywhere]">
+        {copy.body}
+        {hiddenReasonHasSettingsLink(reason) && (
+          <>
+            {" "}
+            <Link to={jobPostingCopy.criteria.settingsHref} className="text-foreground underline underline-offset-4">
+              {copy.link}
+            </Link>
+          </>
+        )}
+      </AlertDescription>
+    </Alert>
+  )
+}
+
 function Fact({
   label,
   value,
   mono = false,
+  dateTime,
 }: {
   label: string
   value: string
   mono?: boolean
+  /** Renders the value as `<time dateTime>`. */
+  dateTime?: string
 }) {
   return (
     <>
@@ -231,7 +275,7 @@ function Fact({
         <dd
           className={`min-w-0 [overflow-wrap:anywhere] ${mono ? "font-mono text-[13px]" : ""}`}
         >
-          {value}
+          {dateTime ? <time dateTime={dateTime}>{value}</time> : value}
         </dd>
       </div>
     </>

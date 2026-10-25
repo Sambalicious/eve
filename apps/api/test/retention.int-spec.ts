@@ -33,6 +33,9 @@ import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp, markStorageMigratedS
 import { TestClock } from "./support/test-clock.js"
 import { insertPostingFor } from "./support/candidate-posting.js"
 
+/** EPIC-0006: the shared posting is re-posted near the run, so it is visible (AC-6.2) and a create reaches the duplicate rule. */
+const RUN_POSTED_AT = new Date("2026-10-15T08:00:00.000Z")
+
 /**
  * automatic-expiry.feature (PRD prd-12-month-expiry.md r1) through the real api,
  * real Postgres (runtime role) and real files. The job's RetentionRunner runs on
@@ -74,7 +77,7 @@ async function application(seed: Seed = {}): Promise<{ id: string; files: string
   const company = seed.company ?? "Acme Payments"
   const created = new Date(seed.created ?? "2025-10-20T09:15:00+01:00")
   const candidateId = seed.candidateId ?? database.operatorId
-  await insertPostingFor(database.db, candidateId, { id: postingId, application_url: url, requisition_id: requisition, apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Backend Engineer", company, status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: created, evaluated_at: created })
+  await insertPostingFor(database.db, candidateId, { id: postingId, application_url: url, requisition_id: requisition, apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Backend Engineer", company, status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: created, evaluated_at: created, posted_at: RUN_POSTED_AT, posted_date_kind: "published" })
   const id = randomUUID()
   await database.db
     .insertInto("application")

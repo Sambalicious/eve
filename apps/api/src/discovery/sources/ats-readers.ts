@@ -12,6 +12,7 @@ import {
   htmlToText,
   onlyWebUrls,
 } from "./discovered-posting.js"
+import { epochCandidate, isoCandidate } from "./posted-date.js"
 
 /** The employer board readers (architecture r1, "Why the job board APIs matter"). Public GET APIs only. */
 export type EmployerBoardRef = Readonly<{ company: string; applicationSystem: "greenhouse" | "lever" | "ashby"; boardToken: string }>
@@ -43,9 +44,16 @@ const greenhouseSchema = z.object({
       content: z.string().nullish(),
       location: z.object({ name: z.string().nullish() }).nullish(),
       company_name: z.string().nullish(),
+      first_published: z.unknown().optional(),
+      updated_at: z.unknown().optional(),
     })
   ),
 })
+
+/** Greenhouse (AC-5.2): `first_published` (published), else `updated_at` (updated); both ISO-8601. */
+export function greenhouseDates(job: Readonly<{ first_published?: unknown; updated_at?: unknown }>) {
+  return [isoCandidate(job.first_published, "published"), isoCandidate(job.updated_at, "updated")]
+}
 
 async function readGreenhouse(http: BoardHttp, board: EmployerBoardRef): Promise<DiscoveredPosting[]> {
   const body = parse(greenhouseSchema, await http.getJson(boardUrl(board)))
@@ -61,6 +69,7 @@ async function readGreenhouse(http: BoardHttp, board: EmployerBoardRef): Promise
       structured: { ...EMPTY_STRUCTURED, workplace: /remote/i.test(location ?? "") ? "remote" : null },
       attribution: null,
       manualOnly: false,
+      postedDate: greenhouseDates(job),
     }
   })
 }
@@ -80,8 +89,14 @@ const leverSchema = z.array(
     salaryRange: z
       .object({ currency: z.string(), interval: z.string(), min: z.number(), max: z.number() })
       .nullish(),
+    createdAt: z.unknown().optional(),
   })
 )
+
+/** Lever (AC-5.2): `createdAt`, epoch milliseconds; no updated field exists. */
+export function leverDates(job: Readonly<{ createdAt?: unknown }>) {
+  return [epochCandidate(job.createdAt, "milliseconds", "published")]
+}
 
 async function readLever(http: BoardHttp, board: EmployerBoardRef): Promise<DiscoveredPosting[]> {
   const jobs = parse(leverSchema, await http.getJson(boardUrl(board)))
@@ -103,6 +118,7 @@ async function readLever(http: BoardHttp, board: EmployerBoardRef): Promise<Disc
       },
       attribution: null,
       manualOnly: false,
+      postedDate: leverDates(job),
     }
   })
 }
@@ -120,6 +136,8 @@ const ashbySchema = z.object({
       location: z.string().nullish(),
       descriptionPlain: z.string().nullish(),
       isListed: z.boolean().nullish(),
+      publishedAt: z.unknown().optional(),
+      updatedAt: z.unknown().optional(),
       compensation: z
         .object({
           summaryComponents: z
@@ -138,6 +156,11 @@ const ashbySchema = z.object({
     })
   ),
 })
+
+/** Ashby (AC-5.2): `publishedAt`; an `updatedAt` is accepted if one ever appears (none observed). */
+function ashbyDates(job: Readonly<{ publishedAt?: unknown; updatedAt?: unknown }>) {
+  return [isoCandidate(job.publishedAt, "published"), isoCandidate(job.updatedAt, "updated")]
+}
 
 async function readAshby(http: BoardHttp, board: EmployerBoardRef): Promise<DiscoveredPosting[]> {
   const body = parse(ashbySchema, await http.getJson(boardUrl(board)))
@@ -163,6 +186,7 @@ async function readAshby(http: BoardHttp, board: EmployerBoardRef): Promise<Disc
         },
         attribution: null,
         manualOnly: false,
+        postedDate: ashbyDates(job),
       }
     })
 }

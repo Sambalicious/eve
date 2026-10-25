@@ -7,6 +7,7 @@ import { lookUpAtsPosting } from "./ats-lookup.js"
 import { BoardReadError, createBoardHttp } from "./board-http.js"
 import { decodeEntities, htmlToText } from "./discovered-posting.js"
 import { applyModeFor } from "../pre-filters.js"
+import { epochCandidate, resolvePostedDate } from "./posted-date.js"
 import { readRemoteBoard, resolveThroughAts } from "./remote-boards.js"
 
 const server = setupServer()
@@ -353,5 +354,134 @@ describe("repair wave 2: unsafe URLs and bad entities (SEC-301, SEC-304)", () =>
     )
     const postings = await readEmployerBoard(boardHttp, { company: "Ent", applicationSystem: "greenhouse", boardToken: "ent" })
     expect(postings.map((posting) => posting.title)).toEqual(["Odd", "Fine"])
+  })
+})
+
+// EPIC-0006 posted-date.feature (AC-5.2): each reader hands the pipeline its source's date fields in preference order.
+describe("EPIC-0006 posted date fields per source (AC-5.2)", () => {
+  const READ_AT = new Date("2026-10-24T08:00:00Z")
+  const dateOf = (posting: { postedDate: Parameters<typeof resolvePostedDate>[0] } | undefined) =>
+    posting ? resolvePostedDate(posting.postedDate, READ_AT) : null
+  const posted = (iso: string, kind: "published" | "updated" = "published") => ({ postedAt: new Date(iso), postedDateKind: kind })
+
+  it("Greenhouse board: first_published, else updated_at as basis updated", async () => {
+    server.use(
+      http.get("https://boards-api.greenhouse.io/v1/boards/acme/jobs", () =>
+        HttpResponse.json({
+          jobs: [
+            { id: 1, title: "A", absolute_url: "https://boards.greenhouse.io/acme/jobs/1", first_published: "2026-10-20T14:30:00-04:00", updated_at: "2026-10-22T10:00:00Z" },
+            { id: 2, title: "B", absolute_url: "https://boards.greenhouse.io/acme/jobs/2", updated_at: "2026-10-22T10:00:00Z" },
+            { id: 3, title: "C", absolute_url: "https://boards.greenhouse.io/acme/jobs/3", first_published: "garbage", updated_at: null },
+          ],
+        })
+      )
+    )
+    const postings = await readEmployerBoard(boardHttp, { company: "Acme", applicationSystem: "greenhouse", boardToken: "acme" })
+    expect(postings.map(dateOf)).toEqual([posted("2026-10-20T18:30:00Z"), posted("2026-10-22T10:00:00Z", "updated"), { postedAt: null, postedDateKind: null }])
+  })
+
+  it("Lever board: createdAt in epoch milliseconds", async () => {
+    server.use(http.get("https://api.lever.co/v0/postings/globex", () => HttpResponse.json([{ id: "a", text: "A", hostedUrl: "https://jobs.lever.co/globex/a", createdAt: 1792497600000 }])))
+    const [posting] = await readEmployerBoard(boardHttp, { company: "Globex", applicationSystem: "lever", boardToken: "globex" })
+    expect(dateOf(posting)).toEqual(posted("2026-10-20T12:00:00Z"))
+  })
+
+  it("Ashby board: publishedAt; no updatedAt key means no fallback", async () => {
+    server.use(
+      http.get("https://api.ashbyhq.com/posting-api/job-board/umbrella", () =>
+        HttpResponse.json({
+          jobs: [
+            { id: "a", title: "A", jobUrl: "https://jobs.ashbyhq.com/umbrella/a", publishedAt: "2026-10-20T12:00:00.000+00:00" },
+            { id: "b", title: "B", jobUrl: "https://jobs.ashbyhq.com/umbrella/b", publishedAt: "garbage" },
+          ],
+        })
+      )
+    )
+    const postings = await readEmployerBoard(boardHttp, { company: "Umbrella", applicationSystem: "ashby", boardToken: "umbrella" })
+    expect(postings.map(dateOf)).toEqual([posted("2026-10-20T12:00:00Z"), { postedAt: null, postedDateKind: null }])
+  })
+
+  it("Himalayas: pubDate in epoch seconds; expiryDate ignored", async () => {
+    server.use(
+      http.get("https://himalayas.app/jobs/api", () =>
+        HttpResponse.json({
+          jobs: [
+            { title: "A", companyName: "Co", applicationLink: "https://himalayas.app/companies/co/jobs/a", pubDate: 1792497600, expiryDate: 1795089600 },
+            { title: "B", companyName: "Co", applicationLink: "https://himalayas.app/companies/co/jobs/b", expiryDate: 1795089600 },
+          ],
+        })
+      )
+    )
+    const postings = await readRemoteBoard(boardHttp, "himalayas")
+    expect(postings.map(dateOf)).toEqual([posted("2026-10-20T12:00:00Z"), { postedAt: null, postedDateKind: null }])
+  })
+
+  it("Remote OK: date first, epoch seconds when date is invalid", async () => {
+    server.use(
+      http.get("https://remoteok.com/api", () =>
+        HttpResponse.json([
+          { legal: "notice" },
+          { id: 1, position: "A", company: "Co", url: "https://remoteok.com/remote-jobs/1", date: "2026-10-20T12:00:00+00:00", epoch: 1792584000 },
+          { id: 2, position: "B", company: "Co", url: "https://remoteok.com/remote-jobs/2", date: "not a date", epoch: 1792497600 },
+        ])
+      )
+    )
+    const postings = await readRemoteBoard(boardHttp, "remoteok")
+    expect(postings.map(dateOf)).toEqual([posted("2026-10-20T12:00:00Z"), posted("2026-10-20T12:00:00Z")])
+  })
+
+  it("We Work Remotely: RSS pubDate", async () => {
+    server.use(
+      http.get("https://weworkremotely.com/categories/remote-front-end-programming-jobs.rss", () =>
+        HttpResponse.text(
+          `<rss><channel><item><title>Co: Frontend Engineer</title><link>https://weworkremotely.com/remote-jobs/co-frontend</link><pubDate>Tue, 20 Oct 2026 12:00:00 +0000</pubDate></item></channel></rss>`
+        )
+      )
+    )
+    const [posting] = await readRemoteBoard(boardHttp, "weworkremotely")
+    expect(dateOf(posting)).toEqual(posted("2026-10-20T12:00:00Z"))
+  })
+
+  it("Remotive: offset-less publication_date read as UTC", async () => {
+    server.use(
+      http.get("https://remotive.com/api/remote-jobs", () =>
+        HttpResponse.json({ jobs: [{ id: 1, url: "https://remotive.com/remote-jobs/software-dev/a-1", title: "A", company_name: "Co", publication_date: "2026-10-17T16:04:29" }] })
+      )
+    )
+    const [posting] = await readRemoteBoard(boardHttp, "remotive")
+    expect(dateOf(posting)).toEqual(posted("2026-10-17T16:04:29Z"))
+  })
+
+  it("a remote-board posting resolved through an ATS uses the board date, else the ATS fields", async () => {
+    server.use(
+      http.get("https://boards-api.greenhouse.io/v1/boards/globex/jobs/77", () =>
+        HttpResponse.json({ id: 77, title: "A", absolute_url: "https://boards.greenhouse.io/globex/jobs/77", first_published: "2026-10-10T09:00:00Z" })
+      )
+    )
+    const base = {
+      applicationUrl: "https://remoteok.com/remote-jobs/9",
+      requisitionId: "9",
+      applyUrl: "https://remoteok.com/remote-jobs/9",
+      title: "A",
+      company: "Globex",
+      text: "Apply at https://boards.greenhouse.io/globex/jobs/77",
+      structured: { workplace: "remote" as const, locationRestrictions: null, pay: null, employmentType: null },
+      attribution: { name: "Remote OK", url: "https://remoteok.com/remote-jobs/9" },
+      manualOnly: false,
+    }
+    const withBoardDate = await resolveThroughAts(boardHttp, { ...base, postedDate: [epochCandidate(1792314000, "seconds", "published")] })
+    expect(dateOf(withBoardDate)).toEqual(posted("2026-10-18T09:00:00Z"))
+    const withoutBoardDate = await resolveThroughAts(boardHttp, { ...base, postedDate: [epochCandidate(null, "seconds", "published")] })
+    expect(dateOf(withoutBoardDate)).toEqual(posted("2026-10-10T09:00:00Z"))
+  })
+
+  it("a pasted Lever link carries createdAt from its lookup", async () => {
+    server.use(
+      http.get("https://api.lever.co/v0/postings/globex/abc-123", () =>
+        HttpResponse.json({ id: "abc-123", text: "A", hostedUrl: "https://jobs.lever.co/globex/abc-123", createdAt: 1792497600000 })
+      )
+    )
+    const posting = await lookUpAtsPosting(boardHttp, "https://jobs.lever.co/globex/abc-123")
+    expect(dateOf(posting ?? undefined)).toEqual(posted("2026-10-20T12:00:00Z"))
   })
 })

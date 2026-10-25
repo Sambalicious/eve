@@ -10,6 +10,8 @@ import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction
 import { normaliseApplicationUrl } from "../discovery/application-url.js"
 import type { AnswerSources } from "./answer-assignment.js"
 import type { FormControl } from "./form-session.js"
+import { visibilityFactsOf } from "../discovery/discovery.repository.js"
+import { hiddenReason, visibilityContext } from "../discovery/visibility.js"
 
 export const DAILY_CAP = 5
 
@@ -330,26 +332,46 @@ export class SubmissionRepository {
    * the criteria share lock.
    */
   private async dropUnlessRanked(trx: Db, applicationId: string, at: Date): Promise<boolean> {
-    if (await this.isRanked(trx, applicationId)) return false
+    if (await this.isRanked(trx, applicationId, at)) return false
     await this.dropQueued(applicationId, at, trx)
     return true
   }
 
   /**
-   * The Application's posting is ranked for the scope's Candidate. A missing
+   * The Application's posting is ranked for the scope's Candidate and, since
+   * EPIC-0006 (AC-3.9), visible for them at `at`: a queued Application whose
+   * posting became hidden is dropped by this same check. A missing
    * `candidate_posting` row reads as not ranked (fail-closed). Call under the
-   * criteria share lock.
+   * criteria share lock (the visibility context reads that same row).
    */
-  private async isRanked(trx: Db, applicationId: string): Promise<boolean> {
+  private async isRanked(trx: Db, applicationId: string, at: Date): Promise<boolean> {
     const candidateId = cid()
+    const ctx = await visibilityContext(trx, candidateId, at)
     const posting = await trx
       .selectFrom("application")
       .innerJoin("candidate_posting", (join) => join.onRef("candidate_posting.job_posting_id", "=", "application.job_posting_id").on("candidate_posting.candidate_id", "=", candidateId))
-      .select("candidate_posting.status")
+      .innerJoin("job_posting as p", "p.id", "application.job_posting_id")
+      .select(["candidate_posting.status", "p.title_folded", "p.prefilter_skip", "p.role_family", "p.seniority_marker", "p.posted_at"])
       .where("application.candidate_id", "=", candidateId)
       .where("application.id", "=", applicationId)
       .executeTakeFirst()
-    return posting?.status === "ranked"
+    return posting?.status === "ranked" && hiddenReason(visibilityFactsOf(posting), ctx) === null
+  }
+
+  /**
+   * EPIC-0006 (AC-3.9): the posting is hidden for `candidateId` at `at`, with
+   * the visibility context read from their criteria row FOR SHARE in `trx`. A
+   * posting they do not hold reads as hidden (fail-closed).
+   */
+  async postingHiddenFor(trx: Db, candidateId: string, postingId: string, at: Date): Promise<boolean> {
+    const ctx = await visibilityContext(trx, candidateId, at, "share")
+    const posting = await trx
+      .selectFrom("job_posting as p")
+      .innerJoin("candidate_posting as cp", (join) => join.onRef("cp.job_posting_id", "=", "p.id").on("cp.candidate_id", "=", candidateId))
+      .select(["p.title_folded", "p.prefilter_skip", "p.role_family", "p.seniority_marker", "p.posted_at"])
+      .where("p.id", "=", postingId)
+      .executeTakeFirst()
+    return posting === undefined || hiddenReason(visibilityFactsOf(posting), ctx) !== null
   }
 
   /** Nothing was sent for an approved sample: it waits for the Candidate's review again (C-SAMPLE-13). */
@@ -412,7 +434,7 @@ export class SubmissionRepository {
         .forUpdate()
         .executeTakeFirst()
       if (app?.attempt_id !== attemptId || app.submission_state !== "submit_claimed") return "not_claimable" as const
-      if (await this.isRanked(trx, applicationId)) return (await this.setSubmitting(trx, candidateId, applicationId, attemptId, at)) ? ("submitting" as const) : ("not_claimable" as const)
+      if (await this.isRanked(trx, applicationId, at)) return (await this.setSubmitting(trx, candidateId, applicationId, attemptId, at)) ? ("submitting" as const) : ("not_claimable" as const)
       await this.dropClaimed(trx, candidateId, applicationId, attemptId, at)
       return "posting_closed" as const
     })

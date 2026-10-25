@@ -3,7 +3,6 @@ import { fileURLToPath } from "node:url"
 
 import { describe, expect, it } from "vitest"
 
-import { classifyRoleFamily } from "../../discovery/rules/ranking.js"
 import { foldForKeywords } from "../../discovery/rules/rule-result.js"
 import { frozenClassifyTitle, frozenFold } from "./0011-postings-paging-filter.js"
 
@@ -54,11 +53,17 @@ describe("migration 0011 frozen copies (8d.18)", () => {
     expect(generated).toHaveLength(500)
   })
 
-  it("RF-33: the frozen fold and title classifier agree with the live functions on every title", () => {
-    const disagreements = [...corpus, ...generated].filter(
-      (title) => frozenFold(title) !== foldForKeywords(title) || frozenClassifyTitle(title) !== classifyRoleFamily(title, [])
-    )
-    expect(disagreements).toEqual([])
+  /**
+   * RF-33 (EPIC-0006, architecture.r1 "Migration interplay"): EPIC-0006 changed the live classifier on purpose,
+   * so 0011's frozen classifier is now compared with a snapshot of its own outputs (captured from 0011 at
+   * cdd6102, when it still equalled the slice 8 live classifier). The fold still matches the live fold.
+   * 0020-frozen.spec.ts compares the live classifier with 0020's copy.
+   */
+  it("RF-33: the frozen fold agrees with the live fold, and the frozen classifier with its own snapshot", () => {
+    const snapshot = JSON.parse(readFileSync(here("./__fixtures__/0011-classifier.snap.json"), "utf8")) as Record<string, string>
+    const titles = [...corpus, ...generated]
+    expect(titles.filter((title) => frozenFold(title) !== foldForKeywords(title))).toEqual([])
+    expect(Object.fromEntries(titles.map((title) => [title, frozenClassifyTitle(title)]))).toEqual(snapshot)
   })
 
   it("RF-32: the migration imports no application code", () => {

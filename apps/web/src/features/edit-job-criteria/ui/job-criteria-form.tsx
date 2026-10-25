@@ -5,6 +5,8 @@ import {
   isTechnologyCriterionOn,
   type JobCriteria,
   type JobCriteriaListName,
+  type SeniorityFloor,
+  type TargetRoleFamily,
 } from "@/entities/candidate-settings"
 import { Alert, AlertTitle } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
@@ -14,6 +16,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@/shared/ui/input-
 import { Section } from "@/shared/ui/section"
 import { jobCriteriaCopy } from "../model/copy"
 import {
+  checkFamilies,
   checkNewEntry,
   LIST_NAMES,
   mapServerFieldErrors,
@@ -24,6 +27,8 @@ import {
 } from "../model/criteria-form"
 import { useSaveJobCriteria, type SaveFailure } from "../model/use-save-job-criteria"
 import { CriteriaListField, type ListEntry } from "./criteria-list-field"
+import { RoleFamiliesField } from "./role-families-field"
+import { SeniorityField } from "./seniority-field"
 
 type ByList<T> = Record<JobCriteriaListName, T>
 
@@ -36,14 +41,19 @@ const toEntries = (values: readonly string[]): ListEntry[] => values.map((value)
 type SaveAlert = { readonly kind: "message" | "conflict"; readonly message: string }
 
 /**
- * Settings, "Job criteria" (`#job-criteria`, design-spec B1): minimum core
- * Match with a "%" suffix, the Frameworks and Technologies chip lists, and one
- * "Save changes". Lists are checked as entries are added, the Match field on
- * Save. Every typed value stays on screen when a save fails.
+ * Settings, "Job criteria" (`#job-criteria`, EPIC-0006 design-spec.r1 B1): Role
+ * families and Seniority first (they decide what reaches the board), then the
+ * minimum core Match, the Frameworks and Technologies chip lists, and one
+ * "Save changes" that sends all five fields. Lists are checked as entries are
+ * added, the Match field and the families on Save. Every value stays on screen
+ * when a save fails.
  */
 export function JobCriteriaForm({ criteria }: { criteria: JobCriteria }) {
   const id = useId()
 
+  const [families, setFamilies] = useState<TargetRoleFamily[]>(() => [...criteria.targetRoleFamilies])
+  const [familiesError, setFamiliesError] = useState<string | null>(null)
+  const [seniorityFloor, setSeniorityFloor] = useState<SeniorityFloor>(criteria.seniorityFloor)
   const [matchText, setMatchText] = useState(String(criteria.minCoreMatchPercent))
   const [matchError, setMatchError] = useState<string | null>(null)
   const [entries, setEntries] = useState<ByList<ListEntry[]>>(() => ({
@@ -58,6 +68,7 @@ export function JobCriteriaForm({ criteria }: { criteria: JobCriteria }) {
   const { save, isSaving, reload } = useSaveJobCriteria()
 
   const matchRef = useRef<HTMLInputElement>(null)
+  const firstFamilyRef = useRef<HTMLButtonElement>(null)
   const alertRef = useRef<HTMLDivElement>(null)
   const inputRefs = useRef<ByList<HTMLInputElement | null>>({ frameworks: null, technologies: null })
   const removeRefs = useRef<ByList<(HTMLButtonElement | null)[]>>({ frameworks: [], technologies: [] })
@@ -70,6 +81,9 @@ export function JobCriteriaForm({ criteria }: { criteria: JobCriteria }) {
   const afterRender = (focus: () => void) => requestAnimationFrame(focus)
 
   const resetFrom = (next: JobCriteria) => {
+    setFamilies([...next.targetRoleFamilies])
+    setFamiliesError(null)
+    setSeniorityFloor(next.seniorityFloor)
     setMatchText(String(next.minCoreMatchPercent))
     setMatchError(null)
     setEntries({ frameworks: toEntries(next.frameworks), technologies: toEntries(next.technologies) })
@@ -125,6 +139,7 @@ export function JobCriteriaForm({ criteria }: { criteria: JobCriteria }) {
   }
 
   const focusFirstServerError = (mapped: ServerFieldErrors) => {
+    if (mapped.families) return firstFamilyRef.current?.focus()
     if (mapped.match) return matchRef.current?.focus()
     for (const list of LIST_NAMES) {
       const first = [...mapped.lists[list].entries.keys()].sort((a, b) => a - b)[0]
@@ -139,6 +154,8 @@ export function JobCriteriaForm({ criteria }: { criteria: JobCriteria }) {
     setSaveAlert(null)
     setServerErrors(NO_SERVER_ERRORS)
 
+    const familyProblem = checkFamilies(families)
+    setFamiliesError(familyProblem)
     const match = parseMinCoreMatch(matchText)
     setMatchError(match.ok ? null : match.error)
 
@@ -161,12 +178,20 @@ export function JobCriteriaForm({ criteria }: { criteria: JobCriteria }) {
     setEntries(next)
     setEntryErrors(nextErrors)
 
+    // Families come first in the section, so their refusal takes focus first (design-spec.r1 J2 step 2).
+    if (familyProblem) return firstFamilyRef.current?.focus()
     if (!match.ok) return matchRef.current?.focus()
     if (firstBadList) return inputRefs.current[firstBadList]?.focus()
 
     const sent = values(next)
     save(
-      { minCoreMatchPercent: match.value, frameworks: sent.frameworks, technologies: sent.technologies },
+      {
+        minCoreMatchPercent: match.value,
+        frameworks: sent.frameworks,
+        technologies: sent.technologies,
+        targetRoleFamilies: families,
+        seniorityFloor,
+      },
       { onSaved: resetFrom, onFailed: (failure) => showFailure(failure, sent) }
     )
   }
@@ -190,6 +215,19 @@ export function JobCriteriaForm({ criteria }: { criteria: JobCriteria }) {
       headingProps={{ id: `${id}-heading`, tabIndex: -1 }}
     >
       <form noValidate onSubmit={submit} aria-busy={isSaving} className="flex flex-col gap-6">
+        <RoleFamiliesField
+          selected={families}
+          error={familiesError ?? serverErrors.families}
+          isSaving={isSaving}
+          firstCheckboxRef={firstFamilyRef}
+          onChange={(next) => {
+            setFamilies(next)
+            // Once shown, the refusal re-validates on every change (design-spec.r1 J2 step 3).
+            if (familiesError) setFamiliesError(checkFamilies(next))
+            if (serverErrors.families) setServerErrors((current) => ({ ...current, families: null }))
+          }}
+        />
+        <SeniorityField value={seniorityFloor} isSaving={isSaving} onChange={setSeniorityFloor} />
         <div className="flex flex-col gap-1.5">
           <FieldLabel htmlFor={`${id}-match`}>{jobCriteriaCopy.matchLabel}</FieldLabel>
           <InputGroup className="w-28">

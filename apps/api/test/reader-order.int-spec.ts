@@ -19,7 +19,7 @@ import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
-import { insertPostingFor } from "./support/candidate-posting.js"
+import { insertPostingFor, targetEveryFamily } from "./support/candidate-posting.js"
 
 /**
  * Slice 8d (8d.16, 8d.17, CR8-02; RF-27 to RF-31): the three readers of the
@@ -64,6 +64,8 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   vi.restoreAllMocks()
+  // EPIC-0006: this spec is about order and tenancy, not visibility; every family is a target (support/candidate-posting.ts).
+  await targetEveryFamily(database.db, database.operatorId)
   applicationOf.clear()
   postingOf.clear()
   for (const table of ["notification_outbox", "submission_event", "application_form_read", "tailored_document", "application", "candidate_posting", "job_posting", "career_profile_version"] as const) {

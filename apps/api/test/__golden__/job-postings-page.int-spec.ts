@@ -12,6 +12,7 @@ import { type SignedInCandidate, signInCandidate } from "../support/signed-in.js
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "../support/test-app.js"
 import { TestClock } from "../support/test-clock.js"
 import { goldenUuid, postingHolder, seedOwnerPostings } from "./job-postings-page.seed.js"
+import { targetEveryFamily } from "../support/candidate-posting.js"
 
 /**
  * EPIC-0002 A0 item 4 (architecture r4; golden-capture.feature "Item 4"):
@@ -58,6 +59,8 @@ beforeAll(async () => {
   google.listen()
   app = await createTestApp({ databaseUrl: database.url, clock })
   candidate = await signInCandidate(new Browser(app, google))
+  // EPIC-0006: the golden page is about order, not visibility; every family is a target.
+  await targetEveryFamily(database.db, database.operatorId)
   await seedOwnerPostings(database.db, await postingHolder(database.db))
   for (let index = 1; index <= 99; index++) {
     const key = `golden-${String(index).padStart(2, "0")}`

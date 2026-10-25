@@ -25,9 +25,17 @@ interface ConfirmDialogProps {
   destructive?: boolean
   onConfirm: () => void
   /** Where focus goes on close, when the element that opened it is gone (for example a closed menu's item). */
-  finalFocus?: React.RefObject<HTMLElement | null>
+  finalFocus?: React.RefObject<HTMLElement | null> | (() => HTMLElement | null | boolean)
   /** A failure shown inside the dialog above the footer, when the dialog stays open after a refused request. */
   alert?: React.ReactNode
+  /**
+   * While pending, keep both buttons focusable (`aria-disabled`, presses ignored)
+   * instead of natively disabled, so focus never drops to <body> inside the open
+   * modal (EPIC-0006 design-preview DP-1). The confirm button's ref is exposed for
+   * focus after a refusal.
+   */
+  keepFocusWhilePending?: boolean
+  confirmRef?: React.Ref<HTMLButtonElement>
 }
 
 /**
@@ -47,8 +55,12 @@ export function ConfirmDialog({
   onConfirm,
   finalFocus,
   alert,
+  keepFocusWhilePending = false,
+  confirmRef,
 }: ConfirmDialogProps) {
   const cancelRef = React.useRef<HTMLButtonElement>(null)
+  const nativeDisabled = isPending && !keepFocusWhilePending
+  const ariaDisabled = isPending && keepFocusWhilePending ? true : undefined
   return (
     <AlertDialog open={open} onOpenChange={(next) => !isPending && onOpenChange(next)}>
       <AlertDialogContent initialFocus={cancelRef} finalFocus={finalFocus}>
@@ -58,14 +70,25 @@ export function ConfirmDialog({
         </AlertDialogHeader>
         {alert}
         <AlertDialogFooter>
-          <AlertDialogCancel ref={cancelRef} disabled={isPending}>
+          <AlertDialogCancel
+            ref={cancelRef}
+            disabled={nativeDisabled}
+            aria-disabled={ariaDisabled}
+            onClick={(event) => {
+              if (isPending) event.preventBaseUIHandler()
+            }}
+          >
             Cancel
           </AlertDialogCancel>
           <AlertDialogAction
+            ref={confirmRef}
             variant={destructive ? "destructive" : "default"}
             aria-busy={isPending}
-            disabled={isPending}
-            onClick={onConfirm}
+            disabled={nativeDisabled}
+            aria-disabled={ariaDisabled}
+            onClick={() => {
+              if (!isPending) onConfirm()
+            }}
           >
             {isPending && <ButtonSpinner />}
             {isPending ? pendingLabel : confirmLabel}

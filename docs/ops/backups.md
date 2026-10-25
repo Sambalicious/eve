@@ -10,7 +10,7 @@ Each run writes one set of three files, or four after the EPIC-0002 A2 deploy, i
 
 | File | Contents |
 |---|---|
-| `eve-db-20261023T010000Z.dump.age` | `pg_dump -Fc` of `POSTGRES_DB`, as `DB_OWNER_ROLE` (not the bootstrap superuser). Includes the `pgboss` schema. |
+| `eve-db-20261023T010000Z.dump.age` | `pg_dump -Fc` of `POSTGRES_DB`, as the read-only backup role `DB_BACKUP_ROLE` (not the bootstrap superuser, not the owner). Includes the `pgboss` schema and every row of the row-level-security tables. |
 | `eve-candidates-20261023T010000Z.tar.age` | From EPIC-0002 A2: tar of the `job-assistant_candidate-data` volume (`<candidate_id>/{resumes,documents,exports}` and the `.storage-migrated` marker), mounted read-only. Written only when that volume exists; before the A2 deploy the run logs `step=candidates status=skipped reason=no-volume`. |
 | `eve-documents-20261023T010000Z.tar.age` | Tar of the `job-assistant_document-data` volume (tailored documents), mounted read-only. |
 | `eve-resumes-20261023T010000Z.tar.age` | Tar of the `job-assistant_resume-data` volume (uploaded résumés), mounted read-only. |
@@ -30,6 +30,69 @@ How it works:
 - Retention runs only after a complete set is written. It deletes any backup file whose **file-name** timestamp is more than 30 days old, plus any `*.partial` left by a killed run. It goes by the name, not the mtime, because sync tools change mtimes. It never deletes the newest complete set, and it never deletes a file that does not match the backup name pattern. A failed run deletes nothing.
 - The private key is never needed on the server. Only the public key (`age1…`) goes in `.env`.
 
+## Backup role
+
+Since migration 0017 every Candidate table and installation table has `FORCE ROW LEVEL SECURITY`. The owner role (`DB_OWNER_ROLE`) and the runtime role obey the policies, so with no Candidate scope they see no rows, and `pg_dump` as the owner fails with `query would be affected by row-level security policy for table ...`.
+
+The backups therefore run as a separate role, `DB_BACKUP_ROLE` (for example `ja_backup`):
+
+- It has `BYPASSRLS`, so it reads every row of every Candidate and of the installation.
+- It is `NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION`, and is a member of no role.
+- It has `CONNECT` on the database, `USAGE` on `public` and `pgboss`, and `SELECT` on every table and sequence. Default privileges give it `SELECT` on every table and sequence the owner creates later.
+- It has no `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `TEMPORARY` or sequence `USAGE`. It cannot change data or policies.
+- Its sessions start read-only (`default_transaction_read_only = on`), so it cannot write even where every role can by default, such as large objects. `pg_dump` and the row counts only read.
+- No other role bypasses row-level security. The owner and runtime roles are unchanged.
+
+Two keys in `.env` configure it:
+
+| Key | Used by | Meaning |
+|---|---|---|
+| `DB_BACKUP_ROLE` | `provision-roles`, `migrate`, `backup.sh` | The role name. |
+| `DB_BACKUP_PASSWORD` | `provision-roles`, `backup.sh` | Its password, at least 12 characters. Generate one with `openssl rand -hex 24`. |
+
+`provision-roles` (the bootstrap superuser) creates the role, because only a superuser can grant `BYPASSRLS`. While `DB_BACKUP_PASSWORD` is empty the role is `NOLOGIN`, so it never has a login without a password. `migrate` (the owner) grants the read rights on every run. Both keys are optional for the stack, which starts without them, but `backup.sh` refuses to run until both are set (`reason=no-backup-role` or `reason=no-backup-password`). `backup.sh` never uses `DB_OWNER_PASSWORD`.
+
+### One-time step for an installation deployed before the backup role
+
+Backups have failed since the row-level-security deploy (`status=failed step=db`). After you deploy this change:
+
+1. Add the two keys to the server's `.env`. Generate the password on the server so it never leaves it:
+
+   ```sh
+   printf 'DB_BACKUP_ROLE=ja_backup\nDB_BACKUP_PASSWORD=%s\n' "$(openssl rand -hex 24)" >>.env
+   ```
+
+2. Create the role and grant it, from the repository folder:
+
+   ```sh
+   docker compose run --rm provision-roles
+   docker compose run --rm migrate
+   ```
+
+   `migrate` prints `No pending migrations` (the grants need no migration) and exits 0. `provision-roles` warns on stderr if `DB_BACKUP_ROLE` or `DB_BACKUP_PASSWORD` is still empty.
+3. Take a backup and check it:
+
+   ```sh
+   scripts/backup/backup.sh --on-demand
+   scripts/backup/backup-status.sh
+   ```
+
+   The backup must end with `status=ok`. Then run the restore drill below once.
+
+`provision-roles` and `migrate` are safe to run again at any time: they converge the roles and grants. To change the password, edit `DB_BACKUP_PASSWORD` and run `provision-roles` again.
+
+`provision-roles` refuses a `DB_BACKUP_ROLE` that names `DB_OWNER_ROLE`, `DB_RUNTIME_ROLE` or `POSTGRES_USER`, and any existing role that is a superuser, has `CREATEROLE`, `CREATEDB` or `REPLICATION`, owns objects, has role memberships, or was not created by `provision-roles` as a backup role (it marks its role with a comment). It exits 1 before it changes anything, so a typo can never give an app role `BYPASSRLS`. Pick a new, unused name.
+
+### Renaming the backup role
+
+Changing `DB_BACKUP_ROLE` creates a new role. The old one keeps its login, `BYPASSRLS` and its read grants until you remove it. After `provision-roles` and `migrate` have run with the new name and a backup ends with `status=ok`, drop the old role as the bootstrap superuser. Replace `ja_backup_old` with the old name:
+
+```sh
+docker compose exec postgres psql -U "$POSTGRES_USER" -d job_assistant -c 'DROP OWNED BY ja_backup_old' -c 'DROP ROLE ja_backup_old'
+```
+
+`DROP OWNED BY` removes the old role's grants and default privileges in this database (it owns nothing else). Check that no other role can bypass row-level security: `docker compose exec postgres psql -U "$POSTGRES_USER" -d job_assistant -c "select rolname from pg_roles where rolbypassrls"` should list only `POSTGRES_USER` and the new `DB_BACKUP_ROLE`.
+
 ## Install
 
 1. Install `age` on the host (version 1.1 or newer):
@@ -48,7 +111,11 @@ How it works:
    ```sh
    BACKUP_AGE_RECIPIENT=age1...
    BACKUP_DIR=
+   DB_BACKUP_ROLE=ja_backup
+   DB_BACKUP_PASSWORD=
    ```
+
+   Fill in `DB_BACKUP_PASSWORD` with a long random value, then run `provision-roles` and `migrate` (see [Backup role](#backup-role)).
 
    Keep comments on their own lines. The scripts read each `KEY=value` line by these rules:
 
@@ -57,7 +124,7 @@ How it works:
    - A `#` with no space or tab before it is part of the value (`pa#ss` stays `pa#ss`).
    - A value that is only a comment (`KEY=   # note`) is empty.
    - A value in `"double"` or `'single'` quotes is kept exactly, `#` and spaces included. Anything after the closing quote is dropped. There are no escapes and no `$VAR` expansion.
-   - Only the `BACKUP_*`, `POSTGRES_DB`, `DB_OWNER_ROLE` and `DB_OWNER_PASSWORD` keys are read. The file is parsed, never run as shell code.
+   - Only the `BACKUP_*`, `POSTGRES_DB`, `DB_OWNER_ROLE`, `DB_OWNER_PASSWORD`, `DB_BACKUP_ROLE` and `DB_BACKUP_PASSWORD` keys are read. The file is parsed, never run as shell code. `backup.sh` ignores `DB_OWNER_PASSWORD`, and restores ignore both passwords.
 
    `docker compose` reads the same file a little differently: it keeps a comment-only value, and a tab before `#`, as part of the value. No compose service uses the `BACKUP_*` keys, so this changes nothing for the stack.
 
@@ -70,9 +137,9 @@ How it works:
 
    It must end with a line containing `status=ok`. Run it as the user who will own the files, not with `sudo`. That user needs to run `docker` and `age`.
 
-The scripts read only these keys from `.env`: `BACKUP_*`, `POSTGRES_DB`, `DB_OWNER_ROLE` and `DB_OWNER_PASSWORD`. They parse the file and never source it. Variables already set in the environment win over `.env`. Use `--env-file PATH` for a different file.
+The scripts read only these keys from `.env`: `BACKUP_*`, `POSTGRES_DB`, `DB_OWNER_ROLE`, `DB_OWNER_PASSWORD`, `DB_BACKUP_ROLE` and `DB_BACKUP_PASSWORD`. They parse the file and never source it. Variables already set in the environment win over `.env`. Use `--env-file PATH` for a different file.
 
-The script refuses to start when `BACKUP_AGE_RECIPIENT` is missing (`reason=no-recipient`) or is not a valid age public key (`reason=bad-recipient`). It exits 2 before it touches Docker, and it writes nothing.
+The script refuses to start when `BACKUP_AGE_RECIPIENT` is missing (`reason=no-recipient`) or is not a valid age public key (`reason=bad-recipient`), or when `DB_BACKUP_ROLE` or `DB_BACKUP_PASSWORD` is empty (`reason=no-backup-role`, `reason=no-backup-password`; it also names the two keys on stderr). It exits 2 before it touches Docker, and it writes nothing.
 
 ## Schedule (02:00 WAT)
 
@@ -135,9 +202,11 @@ The log holds only times, the run mode, step names, durations, encrypted byte si
 |---|---|---|
 | `config` / `no-recipient`, `bad-recipient` | `BACKUP_AGE_RECIPIENT` is empty or not an `age1…` public key. | Fix `.env`. |
 | `config` / `no-age`, `no-docker` | The tool is not on cron's `PATH`. | Fix the `PATH=` line in the crontab. |
+| `config` / `no-backup-role`, `no-backup-password`, `bad-backup-role` | `DB_BACKUP_ROLE` or `DB_BACKUP_PASSWORD` is empty, or the name is not a plain lower-case identifier. | Do the [one-time step](#one-time-step-for-an-installation-deployed-before-the-backup-role). |
 | `lock` / `busy` | Another backup is running. | Wait. |
 | `db` / `no-postgres` | The `eve` stack's postgres is not running. | `docker compose up -d`. |
-| `db` / `connect`, `pg_dump`, `count` | The owner role could not connect or dump. | Check `DB_OWNER_ROLE` and `DB_OWNER_PASSWORD`. |
+| `db` / `rls-hides-rows` | The role is bound by row-level security: it is not the backup role, or it has lost `BYPASSRLS`. | Check `DB_BACKUP_ROLE`, then run `provision-roles` and `migrate` again. |
+| `db` / `connect`, `pg_dump`, `count` | The backup role could not connect or dump. | Check `DB_BACKUP_ROLE` and `DB_BACKUP_PASSWORD`, and that `provision-roles` and `migrate` ran with them. |
 | `documents`, `resumes` / `no-volume` | The volume does not exist. | Check the volume names. The script never creates one. |
 | `encrypt` / `age` | `age` failed (for example, the disk is full). | Check the free space in `BACKUP_DIR`. |
 
@@ -156,7 +225,9 @@ The target database must exist and contain no tables. Target volumes and folders
 
 By default, `restore.sh` refuses the live project (`eve`, `job-assistant`) and the live volumes (`job-assistant_*`, `eve_*`) before it contacts Docker. Restoring over live data is covered only in the disaster runbook below.
 
-`--no-owner --no-acl` means the restored objects belong to `--target-db-user`. The drill uses the drill database's own superuser, so nothing needs to exist first. For the real disaster restore, run `provision-roles` first and restore as `DB_OWNER_ROLE`. `migrate` then re-applies the runtime role's grants (see the runbook).
+`--no-owner --no-acl` means the restored objects belong to `--target-db-user`. The drill uses the drill database's own superuser, so nothing needs to exist first. For the real disaster restore, restore as the bootstrap superuser (`POSTGRES_USER`), then run `provision-roles` and `migrate`: `provision-roles` hands every restored object in `public` and `pgboss` to `DB_OWNER_ROLE` (tables, partitioned tables and their partitions, sequences, views, types such as `pgboss.job_state`, routines, and the `pgboss` schema), and `migrate` re-applies the runtime and backup roles' grants (see the runbook). Both are safe to run again.
+
+Why not restore as `DB_OWNER_ROLE`: the dump keeps `FORCE ROW LEVEL SECURITY` and the policies, so once they are restored the owner sees no Candidate rows, and the count and file-reference checks would run on nothing. The count check runs with `row_security=off`, so a target user bound by the policies fails with `reason=rls-hides-rows` instead of passing on missing rows.
 
 `restore.sh` reads `BACKUP_DIR` and the configured names from `.env` (or `--env-file PATH`). Besides the default names, it refuses, in any letter case:
 
@@ -202,9 +273,13 @@ Do this once a month, and after any change to the backup scripts. It restores th
 
 Use this only when the live data is lost or damaged. It replaces the live database and the file volumes (two before the A2 deploy, three after).
 
-1. Take a backup of whatever is left, if the stack still starts: `scripts/backup/backup.sh --on-demand`.
-2. Stop the writers: `docker compose stop api worker`. Leave `postgres` running.
-3. Recreate an empty database and the roles:
+1. Check the set you are about to restore. The restore in step 6 runs as the superuser, and age does not prove who wrote a file, so restore only a set you trust:
+   - Its `status=ok set=<UTC>` line is in the server's own `backup.log`, or in a copy you took from the server one way (never from a two-way synced folder that other devices write to).
+   - The three file names carry that same `<UTC>` timestamp, and their sizes match the line's `db_bytes`, `documents_bytes` and `resumes_bytes`: `ls -l "$BACKUP_DIR"/eve-*-<UTC>.*`.
+   - If you can, restore it first with the drill (`scripts/backup/restore-drill.sh --identity ... --set <UTC>`), which runs against a throwaway database.
+2. Take a backup of whatever is left, if the stack still starts: `scripts/backup/backup.sh --on-demand`.
+3. Stop the writers: `docker compose stop api worker`. Leave `postgres` running.
+4. Recreate an empty database and the roles:
 
    ```sh
    docker compose exec postgres dropdb -U "$POSTGRES_USER" job_assistant
@@ -213,7 +288,7 @@ Use this only when the live data is lost or damaged. It replaces the live databa
    ```
 
    Replace `job_assistant` with your `POSTGRES_DB`, and take `POSTGRES_USER` from `.env`.
-4. Empty the file volumes. Look at the contents first, because this deletes them:
+5. Empty the file volumes. Look at the contents first, because this deletes them:
 
    ```sh
    docker run --rm -v job-assistant_document-data:/d -v job-assistant_resume-data:/r alpine sh -c 'rm -rf /d/* /d/.[!.]* /r/* /r/.[!.]*'
@@ -221,23 +296,31 @@ Use this only when the live data is lost or damaged. It replaces the live databa
 
    After the A2 deploy, empty `job-assistant_candidate-data` the same way (`-v job-assistant_candidate-data:/c`, then `rm -rf /c/* /c/.[!.]*`).
 
-5. Restore as the owner role, with the live-data flag:
+6. Restore as the bootstrap superuser, with the live-data flag. Row-level security binds the owner role, so only a superuser can load and check every row:
 
    ```sh
-   read -rs PGPASSWORD && export PGPASSWORD   # paste DB_OWNER_PASSWORD; it is not echoed or kept in history
+   read -rs PGPASSWORD && export PGPASSWORD   # paste POSTGRES_PASSWORD; it is not echoed or kept in history
    scripts/backup/restore.sh \
      --identity ~/eve-backup-identity.txt --set 20261023T010000Z \
-     --target-project eve --target-db job_assistant --target-db-user ja_owner \
+     --target-project eve --target-db job_assistant --target-db-user postgres_bootstrap \
      --documents-volume job-assistant_document-data --resumes-volume job-assistant_resume-data \
      --replace-live-data
    ```
 
    For a set taken after the A2 deploy, add `--candidates-volume job-assistant_candidate-data`. The restore refuses that set without it. It restores the `.storage-migrated` marker too, so the api and worker start.
 
-   `PGPASSWORD` is needed only if local connections ask for a password. The script never prints it. Run `unset PGPASSWORD` afterwards. The set is looked up in `BACKUP_DIR` from `.env`; add `--backup-dir DIR` if the files are elsewhere. The flag `--replace-live-data` is the only way past the live-target refusal.
-6. The archives keep the original owners and modes (`node`, `0700`/`0600`). Check this with `docker run --rm -v job-assistant_document-data:/d alpine ls -ln /d | head -3`.
-7. Re-apply the grants and start the stack: `docker compose run --rm migrate && docker compose up -d`.
-8. Remove the identity file from the server.
+   Use your `POSTGRES_USER` for `--target-db-user`. `PGPASSWORD` is needed only if local connections ask for a password. The script never prints it. Run `unset PGPASSWORD` afterwards. The set is looked up in `BACKUP_DIR` from `.env`; add `--backup-dir DIR` if the files are elsewhere. The flag `--replace-live-data` is the only way past the live-target refusal.
+7. The archives keep the original owners and modes (`node`, `0700`/`0600`). Check this with `docker run --rm -v job-assistant_document-data:/d alpine ls -ln /d | head -3`.
+8. Hand the restored objects to the owner role, re-apply the grants and start the stack:
+
+   ```sh
+   docker compose run --rm provision-roles
+   docker compose run --rm migrate
+   docker compose up -d
+   ```
+
+   `migrate` must print `No pending migrations` and exit 0. If it fails with `permission denied for table ...`, something in `public` or `pgboss` is still owned by `POSTGRES_USER`: run `provision-roles` again, which hands it over, then `migrate`. Then take a backup (`scripts/backup/backup.sh --on-demand`) and check that it ends with `status=ok`.
+9. Remove the identity file from the server.
 
 ## Off-box copies
 

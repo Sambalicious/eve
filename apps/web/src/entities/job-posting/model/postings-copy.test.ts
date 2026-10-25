@@ -19,9 +19,14 @@ function deckSlots(): Map<string, string> {
   return slots
 }
 
+/**
+ * Slots EPIC-0006 `copy-deck.r1.md` supersedes: the 13 `family.*` labels and the
+ * waiting notice. `relevance-copy.test.ts` checks them against that deck instead.
+ */
+const SUPERSEDED_BY_EPIC_0006 = (key: string) => key.startsWith("postings.family.") || key.startsWith("postings.waitingNotice.")
+
 /** What the build renders for a deck key. Function slots are rendered with their placeholder. */
 function built(key: string): string | undefined {
-  if (key === "postings.waitingNotice.text") return postingsCopy.waitingNotice.text(Number.NaN).replace("NaN", "{q}")
   if (key === "postingDetail.meta.familyLabel") return jobPostingCopy.roleFamilyLabel
   if (key === "postings.list.skipNotSoftware") return skipLine({ skipReason: "not_software_role", skipDetail: null, applicationSystem: "", coverage: null }) ?? undefined
   let node: unknown = postingsCopy
@@ -38,7 +43,7 @@ describe("postingsCopy follows the copy deck", () => {
     expect(slots.size).toBe(56)
   })
 
-  it.each([...slots])("%s is the deck's copy", (key, copy) => {
+  it.each([...slots].filter(([key]) => !SUPERSEDED_BY_EPIC_0006(key)))("%s is the deck's copy", (key, copy) => {
     expect(built(key)).toBe(copy)
   })
 })

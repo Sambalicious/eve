@@ -469,7 +469,8 @@ Feature: Job Postings page filter, result count and Load more
     And 2 links were pasted and saved unevaluated during the cost pause
     And 5 ranked "senior_frontend" Job Postings exist
     When the Candidate opens "/postings?tab=ranked&families=mobile&keyword=flutter"
-    Then the notice "2 saved link(s) aren't checked yet. They're checked when the cost pause ends, then ranked with the rest." is shown with the link "See them"
+    # Notice text superseded by EPIC-0006 (copy-deck.r1.md postings.waitingNotice.text); was "2 saved link(s) aren't checked yet. ..."
+    Then the notice "2 postings are waiting to be checked. Eve checks them when the cost pause ends, then ranks them with the rest." (postings.waitingNotice.text) is shown with the link "See them"
     And the notice is a status message (role "status"), not an alert
 
   # ── Accessibility and viewport (8W.14) ──────────────────────
