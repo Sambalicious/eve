@@ -15,7 +15,8 @@ import { migrationsFor } from "../src/db/migrations/index.js"
  * frozen copies.
  */
 const OWNER_SUB = "google-sub-ada-0020"
-const ALL = migrationsFor({ operatorGoogleSub: OWNER_SUB })
+/** Through 0020: this file tests 0020 and its `down`. Later migrations (EPIC-0007's 0021) are out of scope. */
+const ALL = Object.fromEntries(Object.entries(migrationsFor({ operatorGoogleSub: OWNER_SUB })).filter(([name]) => name < "0021"))
 const THROUGH_0019 = Object.fromEntries(Object.entries(ALL).filter(([name]) => name < "0020"))
 
 type Db = Kysely<unknown>
