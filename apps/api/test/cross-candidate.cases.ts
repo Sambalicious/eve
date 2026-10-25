@@ -17,6 +17,7 @@ export const CROSS_CANDIDATE_CASES: readonly RegistryCase[] = [
   { method: "GET", path: "/v1/candidate-settings/job-criteria", kind: "own record", proof: "B's body holds B's values, none of A's" },
   { method: "PUT", path: "/v1/candidate-settings/job-criteria", kind: "own record", proof: "B's save changes B's row only; A's row and version are byte-equal" },
   { method: "GET", path: "/v1/stack-posts", kind: "own list", proof: "B's page and totalCount count B's posts only" },
+  { method: "GET", path: "/v1/stack-posts/hiring-search-inputs", kind: "own record (EPIC-0007 P1)", proof: "reflects only the caller's own preferences: A has hints, B has none, so B gets []" },
   { method: "GET", path: "/v1/stack-posts/alert-feeds", kind: "own list + shared verification", proof: "B sees B's feeds only; the verification is the installation's" },
   { method: "PUT", path: "/v1/stack-posts/alert-feeds/verification", kind: "Operator only (r5 K6)", proof: "a non-Operator gets 404 and nothing is written" },
   { method: "POST", path: "/v1/stack-posts/alert-feeds", kind: "create for session Candidate", proof: "a URL A registered is accepted for B; B's limit counts B's feeds" },

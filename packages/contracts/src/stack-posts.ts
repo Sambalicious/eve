@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { hiringHintTermSchema } from "./stack-search-links.js"
+
 /**
  * v1.14.0 (EPIC-0005): Stack posts. v1.15.1: label and basis lengths in code
  * points, control characters refused with `invalid_characters`. Alert feed verification, registration,
@@ -9,6 +11,20 @@ import { z } from "zod"
 export const STACK_POSTS_PATH = "/v1/stack-posts"
 export const ALERT_FEEDS_PATH = "/v1/stack-posts/alert-feeds"
 export const ALERT_FEED_VERIFICATION_PATH = "/v1/stack-posts/alert-feeds/verification"
+
+/**
+ * v1.19.0 (EPIC-0007 Phase 1): the hint terms for the Hiring view's search links,
+ * from the session Candidate's Job Preferences. `GET`, session only, no CSRF.
+ */
+export const HIRING_SEARCH_INPUTS_PATH = "/v1/stack-posts/hiring-search-inputs"
+
+export const hiringSearchInputsResponseSchema = z
+  .object({
+    /** In AC 2.5 order, unique. [] when the Candidate has no Job Preferences row or it cannot be read. */
+    hintTerms: z.array(hiringHintTermSchema).max(3),
+  })
+  .strict()
+export type HiringSearchInputsResponse = z.infer<typeof hiringSearchInputsResponseSchema>
 
 /** AC 4.2 (ADR 0012): the only accepted feed URL shape, checked after trimming. */
 export const ALERT_FEED_URL_PATTERN = /^https:\/\/www\.google\.com\/alerts\/feeds\/[0-9]+\/[0-9]+$/

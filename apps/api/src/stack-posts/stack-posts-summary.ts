@@ -1,9 +1,21 @@
 import { Injectable } from "@nestjs/common"
-import { type AlertFeedFailureReason, type StackSearchGroup, buildStackSearchGroups, maskAlertFeedUrl } from "@eve/contracts"
+import {
+  type AlertFeedFailureReason,
+  DEFAULT_JOB_CRITERIA,
+  type HiringSearchGroup,
+  type RoleFamilyValue,
+  type StackSearchGroup,
+  buildHiringSearchGroups,
+  buildStackSearchGroups,
+  hiringFamilies,
+  maskAlertFeedUrl,
+  roleFamilySchema,
+} from "@eve/contracts"
 import { sql } from "kysely"
 
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
+import { hiringHintsIn } from "./hiring-hints.js"
 import { SUMMARY_WINDOW_LOCK_KEY } from "./stack-posts.repository.js"
 
 /**
@@ -17,8 +29,41 @@ export const SUMMARY_READ_TIMEOUTS = transactionTimeouts(5_000, 10_000)
 export const SUMMARY_POST_LIMIT = 10
 const DAY_MS = 24 * 60 * 60 * 1000
 
+/**
+ * EPIC-0007 Phase 1 (contract v1.19.0): the hiring links part. The first target
+ * family with phrases in catalog order (D6) and its groups, or `family: null`
+ * when no target family has phrases (AC 4.2).
+ */
+export type HiringLinksPart =
+  | Readonly<{
+      family: RoleFamilyValue
+      groups: readonly HiringSearchGroup[]
+      /** More than one target family has phrases: the email links to the Hiring view (C-HP-EMAIL-OTHER). */
+      hasOtherFamilies: boolean
+    }>
+  | Readonly<{ family: null }>
+
+/** Pure: the part for these saved values. The Hiring view calls the same builder with the same inputs (AC 3.1). */
+export function hiringLinksPart(targets: readonly RoleFamilyValue[], frameworks: readonly string[], technologies: readonly string[], hintTerms: Parameters<typeof buildHiringSearchGroups>[0]["hintTerms"]): HiringLinksPart {
+  const families = hiringFamilies(targets)
+  const family = families[0]
+  if (family === undefined) return { family: null }
+  return { family, groups: buildHiringSearchGroups({ family, frameworks, technologies, hintTerms }), hasOtherFamilies: families.length > 1 }
+}
+
+/** Stored keys outside the current catalog are ignored rather than trusted. */
+function storedTargets(stored: readonly string[] | undefined): RoleFamilyValue[] {
+  if (stored === undefined) return [...DEFAULT_JOB_CRITERIA.targetRoleFamilies]
+  return stored.flatMap((key) => {
+    const parsed = roleFamilySchema.safeParse(key)
+    return parsed.success ? [parsed.data] : []
+  })
+}
+
 export type StackPostsSummary = Readonly<{
   groups: readonly StackSearchGroup[]
+  /** EPIC-0007 Phase 1: built whether or not the verification exists (AC 4.1). */
+  hiring: HiringLinksPart
   /** False: the posts and failures parts and the plain-text count are left out (AC 8.3). */
   verified: boolean
   newPosts: readonly Readonly<{ title: string; kind: "post" | "article"; canonicalUrl: string; date: Date; dateKind: "posted" | "found"; matchedTechnologies: readonly string[] }>[]
@@ -53,11 +98,13 @@ export class StackPostsSummaryReader {
   private async read(db: CandidateTx, candidateId: string, outboxId: string, claimedAt: Date): Promise<StackPostsSummary> {
     // SEC-E5F-04: bounds set first, so the window-lock wait below is bounded (the whole read is this one CandidateTx).
     await applyTransactionTimeouts(db, SUMMARY_READ_TIMEOUTS)
-    const criteria = await db.selectFrom("job_criteria").select(["frameworks", "technologies"]).where("candidate_id", "=", candidateId).executeTakeFirst()
+    const criteria = await db.selectFrom("job_criteria").select(["frameworks", "technologies", "target_role_families"]).where("candidate_id", "=", candidateId).executeTakeFirst()
     const groups = buildStackSearchGroups(criteria?.frameworks ?? [], criteria?.technologies ?? [])
+    // EPIC-0007 Phase 1: same transaction, so the links reflect one consistent read (AC 3.8). An absent row uses the defaults.
+    const hiring = hiringLinksPart(storedTargets(criteria?.target_role_families), criteria?.frameworks ?? [], criteria?.technologies ?? [], await hiringHintsIn(db, candidateId))
     // r5 K6: the shared installation record.
     const verified = (await db.selectFrom("alert_feed_verification").select("singleton").executeTakeFirst()) !== undefined
-    if (!verified) return { groups, verified, newPosts: [], newCount: 0, failingFeeds: [] }
+    if (!verified) return { groups, hiring, verified, newPosts: [], newCount: 0, failingFeeds: [] }
 
     const previous = await db
       .selectFrom("notification_outbox")
@@ -94,6 +141,7 @@ export class StackPostsSummaryReader {
 
     return {
       groups,
+      hiring,
       verified,
       newCount: Number(count),
       newPosts: rows.map((row) => ({

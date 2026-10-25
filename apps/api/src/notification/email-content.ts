@@ -1,4 +1,11 @@
-import { type AlertFeedFailureReason, type StackSearchGroup, alertFeedFailurePhrase, isSafeAccessRequestEmail } from "@eve/contracts"
+import {
+  type AlertFeedFailureReason,
+  type HiringSearchGroup,
+  type RoleFamilyValue,
+  type StackSearchGroup,
+  alertFeedFailurePhrase,
+  isSafeAccessRequestEmail,
+} from "@eve/contracts"
 
 import type { BlockedReason, BlockedSubReason, EvidenceKind } from "../db/schema.js"
 import { formatUsd } from "../spend/spend-math.js"
@@ -249,6 +256,8 @@ function retentionBlocks(deleted: number, base: string): Block[] {
 /** EPIC-0005 AC 8: no snippets (D-E5-4); failing feeds by name and mask, never the URL (AC 7.4). */
 export type StackPostsSection = Readonly<{
   groups: readonly StackSearchGroup[]
+  /** EPIC-0007 Phase 1: the "Hiring search links" part, after the Stack posts search links. Absent leaves it out. */
+  hiring?: HiringLinksSection
   verified: boolean
   newPosts: readonly Readonly<{ title: string; kind: "post" | "article"; canonicalUrl: string; date: Date; dateKind: "posted" | "found"; matchedTechnologies: readonly string[] }>[]
   newCount: number
@@ -273,6 +282,70 @@ const STACK_COPY = {
   summaryCount: (n: number) => (n === 1 ? "1 new Stack post" : `${n} new Stack posts`),
 } as const
 
+/** EPIC-0007 Phase 1 (contract v1.19.0): the first target family with phrases (D6), or none (AC 4.2). */
+export type HiringLinksSection =
+  | Readonly<{ family: RoleFamilyValue; groups: readonly HiringSearchGroup[]; hasOtherFamilies: boolean }>
+  | Readonly<{ family: null }>
+
+/**
+ * EPIC-0006 copy deck `family.*` labels, the same words the web shows. Email
+ * keeps its own map until a shared server-side one exists (architecture r1).
+ */
+const ROLE_FAMILY_LABEL: Readonly<Record<RoleFamilyValue, string>> = {
+  senior_frontend: "Frontend",
+  technical_lead: "Hands-on technical lead",
+  fullstack: "Fullstack",
+  product_engineering: "Product engineering",
+  software_engineering: "Software engineering",
+  backend: "Backend",
+  mobile: "Mobile",
+  platform_engineering: "Platform engineering",
+  devops_platform: "DevOps and SRE",
+  people_management: "Engineering management",
+  data_ml: "Data and ML",
+  solutions_customer: "Solutions and customer engineering",
+  other: "Other",
+}
+
+/** EPIC-0007 copy deck r1, C-HP-EMAIL-* and the reused C-HP-GROUP-ANY, C-HP-LINK-LI, C-HP-LINK-G. */
+const HIRING_COPY = {
+  linksTitle: "Hiring search links",
+  linksIntro: (family: string) => `Past-week search hints for ${family} roles. Some results won't fit, and Eve can't check pay, hours or sponsorship from them.`,
+  groupAny: "Any technology",
+  linkLinkedIn: "LinkedIn posts",
+  linkGoogle: "Google posts",
+  other: "Searches for your other role families",
+  noFamily: "Hiring searches need job titles, and Other has none. Choose another role family in your job criteria.",
+  noFamilyLink: "Choose role families",
+} as const
+
+/**
+ * The hiring links part (design-spec r1 B5): title, intro naming the family, one
+ * label-plus-links block per group (LinkedIn and Google only, no query string),
+ * then the link to the Hiring view when other families have phrases. Hrefs come
+ * only from the builder, whose URLs start with the fixed https bases (P1-4).
+ */
+function hiringLinksBlocks(hiring: HiringLinksSection, base: string): Block[] {
+  const blocks: Block[] = [{ kind: "p", text: HIRING_COPY.linksTitle }]
+  if (hiring.family === null) {
+    blocks.push({ kind: "p", text: HIRING_COPY.noFamily }, { kind: "link", label: HIRING_COPY.noFamilyLink, href: `${base}/settings#job-criteria`, style: "colon" })
+    return blocks
+  }
+  blocks.push({ kind: "p", text: HIRING_COPY.linksIntro(ROLE_FAMILY_LABEL[hiring.family]) })
+  for (const group of hiring.groups) {
+    blocks.push({
+      kind: "inline-links",
+      label: group.label === "" ? HIRING_COPY.groupAny : group.label,
+      links: [
+        { label: HIRING_COPY.linkLinkedIn, href: group.linkedin },
+        { label: HIRING_COPY.linkGoogle, href: group.google },
+      ],
+    })
+  }
+  if (hiring.hasOtherFamilies) blocks.push({ kind: "link", label: HIRING_COPY.other, href: `${base}/stack-posts?view=hiring`, style: "colon" })
+  return blocks
+}
+
 function stackPostsBlocks(section: StackPostsSection, base: string): Block[] {
   const blocks: Block[] = [{ kind: "heading", text: STACK_COPY.heading }]
   if (section.groups.length === 0) {
@@ -291,6 +364,7 @@ function stackPostsBlocks(section: StackPostsSection, base: string): Block[] {
       })
     }
   }
+  if (section.hiring) blocks.push(...hiringLinksBlocks(section.hiring, base))
   if (!section.verified) return blocks
   if (section.newCount === 0) blocks.push({ kind: "p", text: STACK_COPY.noneNew })
   else {

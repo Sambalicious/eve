@@ -4,6 +4,7 @@ import {
   type AlertFeed,
   type AlertFeedVerificationRequest,
   type AlertFeedsResponse,
+  type HiringSearchInputsResponse,
   type RegisterAlertFeedRequest,
   type RegisterAlertFeedResponse,
   STACK_POSTS_PAGE_SIZE,
@@ -61,6 +62,14 @@ export class StackPostsService {
   async feeds(): Promise<AlertFeedsResponse> {
     const [verification, feeds] = await Promise.all([this.repository.verification(), this.repository.feeds()])
     return { verification: toVerification(verification), feeds: feeds.map(toAlertFeed), limit: ALERT_FEED_LIMIT }
+  }
+
+  /**
+   * EPIC-0007 Phase 1: hint terms for the Hiring view. Not gated by the
+   * verification or either pause; no outbound request, no AI, no write.
+   */
+  async hiringSearchInputs(): Promise<HiringSearchInputsResponse> {
+    return { hintTerms: await this.repository.hiringHints() }
   }
 
   /** Today in WAT, the latest date a verification may carry (AC 3.2). */

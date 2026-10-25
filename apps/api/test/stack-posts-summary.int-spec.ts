@@ -241,6 +241,27 @@ describe("the rendered email (daily-summary.feature)", () => {
   })
 })
 
+describe("EPIC-0007 Phase 1: the sent summary's hiring links part (daily-summary-hiring.feature @phase1 @ac-4.1)", () => {
+  it("follows the Stack posts search links, names Frontend, carries one LinkedIn and one Google link, and links to the Hiring view", async () => {
+    await database.db.updateTable("job_criteria").set({ target_role_families: ["senior_frontend", "backend"] }).where("candidate_id", "=", database.operatorId).execute()
+    await database.db.insertInto("notification_outbox").values({ candidate_id: database.operatorId, id: randomUUID(), application_id: null, kind: "daily_summary", local_day: "2026-10-21", created_at: clock.now(), sent_at: null }).execute()
+    expect(await sender.get(TenantDatabase).asOperator(() => sender.get(NotificationSender).sendDue())).toMatchObject({ sent: 1 })
+    const raw = decodedRaw(smtp.received[0]!.raw)
+    const text = plainText(smtp.received[0]!.raw).replace(/\r\n/g, "\n")
+    expect(text.indexOf("Google articles: ")).toBeLessThan(text.indexOf("Hiring search links"))
+    expect(text).toContain("Past-week search hints for Frontend roles. Some results won't fit, and Eve can't check pay, hours or sponsorship from them.")
+    const hiringText = text.slice(text.indexOf("Hiring search links"))
+    expect(hiringText).toContain("React, TypeScript\nLinkedIn posts: https://www.linkedin.com/search/results/content/?keywords=")
+    expect(hiringText.match(/^LinkedIn posts: /gm)).toHaveLength(1)
+    expect(hiringText.match(/^Google posts: /gm)).toHaveLength(1)
+    expect(text).toContain(`Searches for your other role families: ${PUBLIC_ORIGIN}/stack-posts?view=hiring`)
+    expect(raw).toMatch(/<a href="https:\/\/www\.google\.com\/search\?q=site%3Alinkedin\.com%2Fposts[^"]*" target="_blank" rel="noopener noreferrer"/)
+    expect(text).not.toContain("site:linkedin.com/posts (")
+    expect(await database.db.selectFrom("ai_call").select("id").execute()).toEqual([])
+    expect(await database.db.selectFrom("spend_entry").select("id").execute()).toEqual([])
+  })
+})
+
 describe("daily-summary.feature @sad @ac-8.2 (a summary read that times out on the window lock, SEC-E5F-04)", () => {
   async function withWindowLockHeld<T>(work: () => Promise<T>): Promise<T> {
     const holder = new pg.Client({ connectionString: database.adminUrl })
