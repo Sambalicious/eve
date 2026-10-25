@@ -30,8 +30,11 @@
 # foreign-project: a container of the project, a file volume, or a volume or network
 # of the drill compose project (NAME_pgdata, NAME_drill) exists without
 # eve.backup.drill=1.
-# Every exit after the check removes the project and its volumes, or with --keep
-# leaves them and prints "kept project=NAME" as the last line.
+# Every exit after the check removes the project's containers (including restore.sh
+# helpers labelled eve.backup.target-project=NAME, running or only created), then
+# the project, its volumes and network, and checks nothing is left; a leftover prints
+# "status=failed step=teardown reason=leftover left=..." last and turns exit 0 into 1.
+# With --keep it leaves them and prints "kept project=NAME" as the last line.
 set -Eeuo pipefail
 umask 077
 
@@ -119,19 +122,53 @@ owned=0
 check_ownership || owned=$?
 ((owned != 2)) || refuse docker-unavailable
 ((owned != 1)) || refuse foreign-project
+# remove_project: removes every container of the drill (compose containers and the
+# restore helpers that mount its volumes, created or running), then the compose
+# project and all its volumes and networks. Helpers first: a volume in use by any
+# container cannot be removed (F-QA-22, F-SEC-22).
+remove_project() {
+  local ids
+  ids="$(docker ps -aq --filter "label=eve.backup.target-project=$PROJECT" 2>/dev/null; docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" 2>/dev/null)" || true
+  # shellcheck disable=SC2086 # container IDs
+  [[ -z "${ids//[[:space:]]/}" ]] || docker rm -f $ids >/dev/null 2>&1 || true
+  "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
+  # shellcheck disable=SC2086 # validated names
+  docker volume rm -f $DRILL_VOLUMES >/dev/null 2>&1 || true
+  # shellcheck disable=SC2086
+  docker network rm $DRILL_NETWORKS >/dev/null 2>&1 || true
+}
+# leftovers: prints every drill container, volume or network that still exists, or
+# "unverified" if Docker cannot list them (never reported as clean by mistake).
+# shellcheck disable=SC2329 # used by teardown (EXIT trap)
+leftovers() {
+  local have n
+  have="$(docker ps -aq --filter "label=eve.backup.target-project=$PROJECT" 2>/dev/null &&
+    docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" 2>/dev/null)" || { echo unverified; return 0; }
+  for n in $have; do echo "container:$n"; done
+  have="$(docker volume ls --format '{{.Name}}' 2>/dev/null)" || { echo unverified; return 0; }
+  for n in $DRILL_VOLUMES; do grep -Fxq -- "$n" <<<"$have" && echo "volume:$n"; done
+  have="$(docker network ls --format '{{.Name}}' 2>/dev/null)" || { echo unverified; return 0; }
+  for n in $DRILL_NETWORKS; do grep -Fxq -- "$n" <<<"$have" && echo "network:$n"; done
+  return 0
+}
 # The teardown trap is installed only here, after the check passed: no exit before
 # this line can remove anything.
 # shellcheck disable=SC2329 # invoked by the EXIT trap below
 teardown() {
-  local rc=$?
+  local rc=$? left
   trap '' HUP INT QUIT TERM # finish the teardown even if another signal arrives
   if ((KEEP)); then
     # After a hangup stdout may be gone; a failed write must not end the shell (set -e)
     # with another exit code.
     say "kept project=$PROJECT" 2>/dev/null || true
   else
-    "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
-    docker volume rm -f "${PROJECT}_documents" "${PROJECT}_resumes" "${PROJECT}_candidates" >/dev/null 2>&1 || true
+    remove_project
+    left="$(leftovers)"
+    if [[ -n "$left" ]]; then
+      # Never silent: a drill volume left behind can hold restored, unencrypted data.
+      say "status=failed step=teardown reason=leftover left=${left//$'\n'/,}" 2>/dev/null || true
+      ((rc != 0)) || rc=1
+    fi
   fi
   exit "$rc"
 }
@@ -196,8 +233,7 @@ run_step() { # run_step CMD...: runs CMD as a waited-for background job, returns
 }
 trap teardown EXIT
 signal_traps
-"${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
-docker volume rm -f "${PROJECT}_documents" "${PROJECT}_resumes" "${PROJECT}_candidates" >/dev/null 2>&1 || true
+remove_project
 say "step=start project=$PROJECT set=$SET_TS"
 run_step "${COMPOSE[@]}" up -d --wait >/dev/null 2>&1 || { say "status=failed step=start reason=compose-up"; exit 1; }
 eve_wait_pg "$PROJECT" "$DB_NAME" postgres || { say "status=failed step=start reason=postgres-not-ready"; exit 1; }

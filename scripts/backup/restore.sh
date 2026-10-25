@@ -84,6 +84,10 @@ eve_load_env "$ENV_FILE"
 # Restore never needs a password from .env; a target that asks for one gets PGPASSWORD.
 unset DB_OWNER_PASSWORD DB_BACKUP_PASSWORD
 HELPER_IMAGE="${BACKUP_HELPER_IMAGE:-postgres:17-alpine}"
+# F-QA-22, F-SEC-22: every helper container is labelled with the target project, so a
+# caller (the drill's teardown) can find and remove one a signal left `created` or
+# running. --init gives it a PID 1 that forwards signals, so TERM stops it promptly.
+HELPER_LABELS=(--init --label eve.backup.restore-helper=1 --label "eve.backup.target-project=$PROJECT")
 LIVE_PROJECT="${BACKUP_COMPOSE_PROJECT:-eve}"
 LIVE_DOC_VOLUME="${BACKUP_DOCUMENT_VOLUME:-job-assistant_document-data}"
 LIVE_RES_VOLUME="${BACKUP_RESUME_VOLUME:-job-assistant_resume-data}"
@@ -197,14 +201,14 @@ unpack() {
   if [[ -n "$volume" ]]; then
     set +e
     age -d -i "$IDENTITY" "$file" 2>"$WORK/age.err" |
-      docker run --rm -i --log-driver none --network none --entrypoint sh -v "$volume:/dst" "$HELPER_IMAGE" -c \
-        '[ -z "$(ls -A /dst)" ] || { echo EVEFAIL not-empty >&2; exit 9; }; tar -xf - -C /dst' 2>"$WORK/tar.err"
+      docker run --rm -i "${HELPER_LABELS[@]}" --log-driver none --network none --entrypoint sh -v "$volume:/dst" "$HELPER_IMAGE" -c \
+        '[ -z "$(ls -A /dst)" ] || { echo EVEFAIL not-empty >&2; exit 9; }; exec tar -xf - -C /dst' 2>"$WORK/tar.err"
     st=("${PIPESTATUS[@]}")
     set -e
     ((st[0] == 0)) || return 12
     ((st[1] == 9)) && return 14
     ((st[1] == 0)) || return 11
-    docker run --rm --log-driver none --network none --entrypoint sh -v "$volume:/dst:ro" "$HELPER_IMAGE" -c "$COUNT_FILES_SH" || return 11
+    docker run --rm "${HELPER_LABELS[@]}" --log-driver none --network none --entrypoint sh -v "$volume:/dst:ro" "$HELPER_IMAGE" -c "$COUNT_FILES_SH" || return 11
   else
     set +e
     age -d -i "$IDENTITY" "$file" 2>"$WORK/age.err" | tar -xf - -C "$dir" 2>"$WORK/tar.err"
@@ -255,7 +259,7 @@ q_names() {
 list_files() {
   local volume="$1" dir="$2"
   if [[ -n "$volume" ]]; then
-    docker run --rm --log-driver none --network none --entrypoint sh -v "$volume:/dst:ro" "$HELPER_IMAGE" -c 'cd /dst && find . -type f | sed "s|^\./||"'
+    docker run --rm "${HELPER_LABELS[@]}" --log-driver none --network none --entrypoint sh -v "$volume:/dst:ro" "$HELPER_IMAGE" -c 'cd /dst && find . -type f | sed "s|^\./||"'
   else
     (cd "$dir" && find . -type f | sed 's|^\./||')
   fi

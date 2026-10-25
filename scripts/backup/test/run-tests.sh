@@ -457,6 +457,13 @@ add_cfg_stub() { # add_cfg_stub STUB: answers compose config from stubcfg.sh bef
   local tmp="$1.tmp"
   { head -n 1 "$1"; printf '[[ "$1 $2" == "compose -p" && "$*" == *" config --format json"* ]] && exec bash "%s" "$3"\n' "$T/stubcfg.sh"; tail -n +2 "$1"; } >"$tmp" && mv "$tmp" "$1" && chmod +x "$1"
 }
+# Stub state (F-QA-22): once the drill has removed things (`volume rm` in the call log),
+# `ps -aq`, `volume ls` and `network ls` report nothing, as real Docker would, so the
+# teardown's leftover check passes. Inserted after the config answer.
+add_removed_stub() { # add_removed_stub STUB
+  local tmp="$1.tmp"
+  { head -n 2 "$1"; printf '%s\n' 'case "$*" in "ps -aq"* | "volume ls"* | "network ls"*) grep -q "^volume rm" "$STUB_LOG" 2>/dev/null && { echo "$*" >>"$STUB_LOG"; exit 0; } ;; esac'; tail -n +3 "$1"; } >"$tmp" && mv "$tmp" "$1" && chmod +x "$1"
+}
 # F-CR-06: the drill exits 1 with no exit=N line when its database does not start, and the docs say so.
 FD6="$T/fakedocker-up-fails"; mkdir -p "$FD6" "$T/drill6"
 printf '#!/usr/bin/env bash\ncase "$*" in "volume inspect"* | *" up -d --wait"*) exit 1 ;; esac\nexit 0\n' >"$FD6/docker"; chmod +x "$FD6/docker"; add_cfg_stub "$FD6/docker"
@@ -489,7 +496,7 @@ case "$STUB_MODE:$*" in
 esac
 exit 0
 STUB
-chmod +x "$FD19/docker"; add_cfg_stub "$FD19/docker"
+chmod +x "$FD19/docker"; add_cfg_stub "$FD19/docker"; add_removed_stub "$FD19/docker"
 drill19() { # drill19 MODE [--keep]; sets out, rc, calls
   : >"$T/f19.calls"
   out="$(env -i PATH="$FD19:$PATH" HOME="$TEST_HOME" STUB_MODE="$1" STUB_LOG="$T/f19.calls" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill19" --set 20261023T010000Z --project ja-a2f-drill19 --env-file /dev/null "${@:2}" 2>&1)"; rc=$?
@@ -567,7 +574,7 @@ case "$STUB_MODE:$*" in
 esac
 exit 0
 STUB
-chmod +x "$FD18/docker"
+chmod +x "$FD18/docker"; add_removed_stub "$FD18/docker"
 drill18() { # drill18 MODE [SCRIPTS_DIR] [--keep]; sets out, rc, calls
   : >"$T/f18.calls"
   out="$(env -i PATH="$FD18:$PATH" HOME="$TEST_HOME" STUB_MODE="$1" STUB_LOG="$T/f18.calls" bash "${2:-$SCRIPTS}/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill19" --set 20261023T010000Z --project ja-a2g-drill18 --env-file /dev/null "${@:3}" 2>&1)"; rc=$?
@@ -702,6 +709,51 @@ check "F-SEC-20/21: SIG${sc%:*} between starting the step and recording its PID 
   bash -c '[[ $1 == $5 && $2 -le 8 && -n $3 ]] && ! kill -0 "$3" 2>/dev/null && ! grep -q up-finished "$4" && sed -n "/up -d --wait/,\$p" "$4" | grep -q "down --volumes"' _ "$rc" "$dt" "$upid" "$T/f20r.calls" "${sc#*:}"
 [[ -n $upid ]] && kill "$upid" 2>/dev/null
 done
+
+# F-QA-22, F-SEC-22: restore.sh's file-volume helpers are not compose containers. A
+# signal can leave one `created` (never ran, so --rm never fires) or still running,
+# holding a drill volume. Teardown must remove every such container first, then the
+# volumes, then check that nothing is left, and report a leftover instead of hiding it.
+check "F-QA-22: every restore.sh helper is labelled eve.backup.restore-helper=1 and eve.backup.target-project, and runs under --init" \
+  bash -c 'n=$(grep -c "docker run --rm" "$1"); [[ $n -ge 3 && $(grep "docker run --rm" "$1" | grep -cF -- "\"\${HELPER_LABELS[@]}\"") == "$n" ]] && grep -q "^HELPER_LABELS=(--init --label eve.backup.restore-helper=1 --label \"eve.backup.target-project=\$PROJECT\")" "$1"' _ "$SCRIPTS/restore.sh"
+check "F-SEC-22: the unpack helper execs tar, so TERM reaches it directly" grep -q "exec tar -xf - -C /dst" "$SCRIPTS/restore.sh"
+FDH="$T/fakedocker-helper"; mkdir -p "$FDH"
+cat >"$FDH/docker" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_LOG"
+P=ja-a2g-helper
+started() { grep -q "up -d --wait" "$STUB_LOG"; }
+helper_gone() { grep -q "^rm -f.* h0000001" "$STUB_LOG"; }
+vol_gone() { [[ $STUB_MODE != volrmfail ]] && helper_gone && grep -q "^volume rm -f.* ${P}_documents" "$STUB_LOG"; }
+case "$*" in
+  "ps -aq --filter label=eve.backup.target-project=$P"*) started && ! helper_gone && echo h0000001; exit 0 ;;
+  "ps -aq"*) exit 0 ;;
+  "rm -f"*) exit 0 ;;
+  "volume ls"*) started && ! vol_gone && echo "${P}_documents"; exit 0 ;;
+  "volume rm"*) vol_gone || exit 1; exit 0 ;;
+  "network ls"*) exit 0 ;;
+  "volume inspect"*) exit 1 ;;
+  *" up -d --wait"*) exit 1 ;;
+esac
+exit 0
+STUB
+chmod +x "$FDH/docker"; add_cfg_stub "$FDH/docker"
+drillh() { # drillh MODE [--keep]; sets out rc calls
+  : >"$T/fh.calls"
+  out="$(env -i PATH="$FDH:$PATH" HOME="$TEST_HOME" STUB_MODE="$1" STUB_LOG="$T/fh.calls" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill19" --set 20261023T010000Z --project ja-a2g-helper --env-file /dev/null "${@:2}" 2>&1)"; rc=$?
+  calls="$(cat "$T/fh.calls")"
+}
+for mode in created running; do
+  drillh "$mode"
+  check "F-QA-22: a $mode restore helper holding a drill volume is removed before the volumes; teardown leaves nothing and reports no leftover" \
+    bash -c 'post=$(sed -n "/up -d --wait/,\$p" <<<"$3"); [[ $1 == 1 && $(tail -n 1 <<<"$2") == *"reason=compose-up" && $2 != *"step=teardown"* ]] && grep -n "^rm -f" <<<"$post" | grep -q h0000001 && (( $(grep -n "^rm -f" <<<"$post" | head -1 | cut -d: -f1) < $(grep -n "^volume rm" <<<"$post" | head -1 | cut -d: -f1) ))' _ "$rc" "$out" "$calls"
+done
+drillh volrmfail
+check "F-SEC-22: a drill volume that cannot be removed is reported (status=failed step=teardown reason=leftover names it, last line), exit non-zero" \
+  bash -c '[[ $1 != 0 && $(tail -n 1 <<<"$2") == *"eve-drill status=failed step=teardown reason=leftover"*"ja-a2g-helper_documents"* ]]' _ "$rc" "$out"
+drillh volrmfail --keep
+check "F-SEC-22: with --keep nothing is removed or checked: last line kept project=" \
+  bash -c '[[ $(tail -n 1 <<<"$2") == *"kept project=ja-a2g-helper" && $2 != *"step=teardown"* ]] && ! sed -n "/up -d --wait/,\$p" <<<"$3" | grep -q -e "^rm -f" -e "^volume rm" -e "down --volumes"' _ "$rc" "$out" "$calls"
 
 # Exit-path table: SIGTERM after the ownership check tears down and exits 143. (A background job
 # ignores SIGINT, so INT, exit 130, uses the same trap but is not driven here.)
