@@ -462,7 +462,7 @@ add_cfg_stub() { # add_cfg_stub STUB: answers compose config from stubcfg.sh bef
 # teardown's leftover check passes. Inserted after the config answer.
 add_removed_stub() { # add_removed_stub STUB
   local tmp="$1.tmp"
-  { head -n 2 "$1"; printf '%s\n' 'case "$*" in "ps -aq"* | "volume ls"* | "network ls"*) grep -q "^volume rm" "$STUB_LOG" 2>/dev/null && { echo "$*" >>"$STUB_LOG"; exit 0; } ;; esac'; tail -n +3 "$1"; } >"$tmp" && mv "$tmp" "$1" && chmod +x "$1"
+  { head -n 2 "$1"; printf '%s\n' 'case "$*" in "ps -aq"* | "volume ls"* | "network ls"*) grep -qE "^(volume rm|rm -fv)" "$STUB_LOG" 2>/dev/null && { echo "$*" >>"$STUB_LOG"; exit 0; } ;; esac'; tail -n +3 "$1"; } >"$tmp" && mv "$tmp" "$1" && chmod +x "$1"
 }
 # F-CR-06: the drill exits 1 with no exit=N line when its database does not start, and the docs say so.
 FD6="$T/fakedocker-up-fails"; mkdir -p "$FD6" "$T/drill6"
@@ -733,6 +733,7 @@ case "$*" in
   "volume ls"*) started && ! vol_gone && echo "${P}_documents"; [[ $STUB_MODE == anonleft ]] && started && echo anon0000001; exit 0 ;;
   "volume rm"*) vol_gone || exit 1; exit 0 ;;
   "network ls"*) exit 0 ;;
+  "volume inspect -f"*) started && echo 1; started || exit 1; exit 0 ;;
   "volume inspect"*) exit 1 ;;
   *" up -d --wait"*) exit 1 ;;
 esac
@@ -805,6 +806,7 @@ case "$*" in
   "volume ls"*) started && ! [[ -e $STUB_LOG.volgone ]] && echo "${P}_documents"; exit 0 ;;
   "volume rm"*) grep -q "^rm -fv.* h0000002" "$STUB_LOG" || { echo "volume is in use" >&2; exit 1; }; : >"$STUB_LOG.volgone"; exit 0 ;;
   "network ls"*) exit 0 ;;
+  "volume inspect -f"*) started && echo 1; started || exit 1; exit 0 ;;
   "volume inspect"*) exit 1 ;;
   *" up -d --wait"*) exit 1 ;;
 esac
@@ -846,6 +848,34 @@ check "F-QA-24: teardown writes the stop flag before it removes anything" \
 # started), not only restore.sh, before teardown runs.
 check "F-SEC-24: on_signal waits until no descendant of the step is left (bounded, then KILL)" \
   bash -c 'sed -n "/^on_signal()/,/^}/p" "$1" | grep -q "descendants" && sed -n "/^on_signal()/,/^}/p" "$1" | grep -q "kill -KILL"' _ "$SCRIPTS/restore-drill.sh"
+
+# F-SEC-25: `restore-drill.sh --cleanup NAME` removes a kept drill project with the
+# same teardown and verification (helpers first), and refuses a project it did not
+# create, or a live name, before removing anything. It needs no identity or backup.
+drillc() { # drillc STUBDIR MODE PROJECT [seed]; sets out rc calls. seed: the stub's
+  # "project is up" marker, as left by a kept drill.
+  : >"$T/fc.calls"; rm -f "$T/fc.calls.t" "$T/fc.calls.volgone"
+  [[ -z "${4:-}" ]] || echo "seed: up -d --wait" >"$T/fc.calls"
+  out="$(env -i PATH="$1:$PATH" HOME="$TEST_HOME" STUB_MODE="$2" STUB_LOG="$T/fc.calls" bash "$SCRIPTS/restore-drill.sh" --cleanup "$3" --env-file /dev/null 2>&1)"; rc=$?
+  calls="$(cat "$T/fc.calls")"
+}
+drillc "$FD19" clean ja-a2f-drill19
+check "F-SEC-25: --cleanup of an owned kept project: removes helpers (rm -fv) then volumes, verifies, exit 0, last line status=ok step=cleanup" \
+  bash -c '[[ $1 == 0 && $(tail -n 1 <<<"$2") == *"eve-drill status=ok step=cleanup project=ja-a2f-drill19" ]] && grep -q "^rm -fv" <<<"$3" && grep -q "^volume rm" <<<"$3" && (( $(grep -n "^rm -fv" <<<"$3" | head -1 | cut -d: -f1) < $(grep -n "^volume rm" <<<"$3" | head -1 | cut -d: -f1) )) && ! grep -q "up -d" <<<"$3"' _ "$rc" "$out" "$calls"
+drillc "$FD19" foreign ja-a2f-drill19
+check "F-SEC-25: --cleanup refuses a project with an unlabelled container (foreign-project), removes nothing" \
+  bash -c '[[ $1 == 2 && $(tail -n 1 <<<"$2") == *"reason=foreign-project" ]] && ! grep -qE "^(rm |volume rm|network rm|compose .* down)" <<<"$3"' _ "$rc" "$out" "$calls"
+drillc "$FD19" clean eve
+check "F-SEC-25: --cleanup refuses a live project name before any docker call" \
+  bash -c '[[ $1 == 2 && $2 == *"reason=live-project"* && -z $3 ]]' _ "$rc" "$out" "$calls"
+drillc "$FDL" x ja-a2h-late seed
+check "F-SEC-25: --cleanup uses the same settle loop: a helper appearing after the first pass is removed before the volumes" \
+  bash -c '[[ $1 == 0 ]] && grep -q "^rm -fv.* h0000002" <<<"$2" && (( $(grep -n "^rm -fv.* h0000002" <<<"$2" | head -1 | cut -d: -f1) < $(grep -n "^volume rm" <<<"$2" | tail -1 | cut -d: -f1) ))' _ "$rc" "$calls"
+drillc "$FDH" volrmfail ja-a2g-helper seed
+check "F-SEC-25: --cleanup reports a leftover it cannot remove (status=failed step=cleanup reason=leftover), exit 1" \
+  bash -c '[[ $1 == 1 && $(tail -n 1 <<<"$2") == *"status=failed step=cleanup reason=leftover"*"ja-a2g-helper_documents"* ]]' _ "$rc" "$out"
+check "F-SEC-25: the docs' --keep removal and the header point at --cleanup" \
+  bash -c 'grep -q "restore-drill.sh --cleanup" "$1" && grep -q -- "--cleanup" "$2" && ! grep -q "drill.compose.yml down --volumes && docker volume rm" "$1"' _ "$SCRIPTS/../../docs/ops/backups.md" "$SCRIPTS/restore-drill.sh"
 
 # F-SEC-23: the EXIT trap's first command ignores HUP INT QUIT TERM, before teardown
 # runs anything, and still passes the original exit code on. Checked on the installed

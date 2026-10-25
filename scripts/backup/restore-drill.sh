@@ -6,11 +6,15 @@
 #
 # Usage: restore-drill.sh --identity FILE [--set UTC_TS] [--backup-dir DIR]
 #                         [--project NAME] [--env-file PATH] [--keep]
+#        restore-drill.sh --cleanup NAME [--env-file PATH]
 #   --set       defaults to the newest status=ok set in BACKUP_DIR/backup.log
 #   --project   defaults to ja-ops-backup-drill; eve and job-assistant are refused
-#   --keep      leave the drill project running for a look around (then remove it with
-#               docker compose -p NAME -f scripts/backup/drill.compose.yml down --volumes
-#               and docker volume rm NAME_documents NAME_resumes NAME_candidates)
+#   --keep      leave the drill project running for a look around; remove it afterwards
+#               with restore-drill.sh --cleanup NAME
+#   --cleanup   remove a kept or left-behind drill project NAME with the teardown below,
+#               after the same name and ownership checks; starts nothing, needs no
+#               identity. Last line "status=ok step=cleanup project=NAME" (exit 0) or
+#               "status=failed step=cleanup reason=leftover left=..." (exit 1).
 # Exit: (table in docs/ops/backups.md, "Every exit of the drill") 0 restored and verified;
 #       restore.sh's code (1 or 2) after "status=failed set=... exit=N"; 1 the drill
 #       database did not start (status=failed step=start, no exit=N line), or a
@@ -30,10 +34,16 @@
 # foreign-project: a container of the project, a file volume, or a volume or network
 # of the drill compose project (NAME_pgdata, NAME_drill) exists without
 # eve.backup.drill=1.
-# Every exit after the check removes the project's containers (including restore.sh
-# helpers labelled eve.backup.target-project=NAME, running or only created), then
-# the project, its volumes and network, and checks nothing is left; a leftover prints
-# "status=failed step=teardown reason=leftover left=..." last and turns exit 0 into 1.
+# Every exit after the check tears down: it first creates a stop flag, so restore.sh
+# starts no new helper container, then removes every container of the project with
+# its anonymous volumes (docker rm -fv; compose containers and restore.sh helpers
+# labelled eve.backup.target-project=NAME, running or only created), repeating until
+# none has appeared for 2 s (at most 30 s), then removes the project, its volumes and
+# network, and checks nothing is left, including the helpers' anonymous volumes. A
+# leftover prints "status=failed step=teardown reason=leftover left=..." last and
+# turns exit 0 into 1. After a signal the drill first waits (up to 10 s, then KILL)
+# for every process of the stopped step. The EXIT trap ignores further signals as
+# its first command.
 # With --keep it leaves them and prints "kept project=NAME" as the last line, also
 # after a signal during compose up.
 set -Eeuo pipefail
@@ -44,7 +54,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 # shellcheck source=lib.sh
 . "$SCRIPT_DIR/lib.sh"
 
-IDENTITY="" SET_TS="" DIR_ARG="" PROJECT="ja-ops-backup-drill" KEEP=0 ENV_FILE="$REPO_ROOT/.env"
+IDENTITY="" SET_TS="" DIR_ARG="" PROJECT="ja-ops-backup-drill" KEEP=0 CLEANUP=0 ENV_FILE="$REPO_ROOT/.env"
 say() { printf '%s eve-drill %s\n' "$(eve_now_iso)" "$*"; }
 refuse() { say "status=refused reason=$1"; exit 2; }
 while (($#)); do
@@ -55,13 +65,14 @@ while (($#)); do
     --project) PROJECT="${2:-}"; shift ;;
     --env-file) ENV_FILE="${2:-}"; shift ;;
     --keep) KEEP=1 ;;
+    --cleanup) CLEANUP=1; PROJECT="${2:-}"; shift ;;
     -h | --help) eve_print_help "$0"; exit 0 ;;
     *) refuse unknown-argument ;;
   esac
   shift
 done
 
-[[ -n "$IDENTITY" ]] || refuse no-identity
+((CLEANUP)) || [[ -n "$IDENTITY" ]] || refuse no-identity
 [[ "$PROJECT" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || refuse bad-project
 eve_load_env "$ENV_FILE"
 unset DB_OWNER_PASSWORD DB_BACKUP_PASSWORD
@@ -72,7 +83,7 @@ eve_is_live_project "$PROJECT" && refuse live-project
 BACKUP_DIR="$(eve_expand_home "${DIR_ARG:-${BACKUP_DIR:-~/eve-backups}}")"
 DB_NAME="${POSTGRES_DB:-job_assistant}"
 [[ "$DB_NAME" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || refuse bad-db-name
-if [[ -z "$SET_TS" ]]; then
+if ((CLEANUP == 0)) && [[ -z "$SET_TS" ]]; then
   [[ -f "$BACKUP_DIR/backup.log" ]] || refuse no-backup-log
   SET_TS="$(grep -E ' status=ok set=[0-9]{8}T[0-9]{6}Z ' "$BACKUP_DIR/backup.log" | tail -n 1 | sed -E 's/.* status=ok set=([0-9]{8}T[0-9]{6}Z) .*/\1/' || true)"
   [[ -n "$SET_TS" ]] || refuse no-ok-set-in-log
@@ -289,6 +300,18 @@ quietly() { "$@" >/dev/null 2>&1; }
 # F-SEC-23: the trap's first command ignores further signals, so none can cut the
 # teardown short or skip its report. It also captures the exit code first:
 # ${_E[...]} with an arithmetic subscript sets EXIT_RC without changing $?.
+# F-SEC-25: --cleanup NAME removes a kept drill project with the same removal and
+# verification as the teardown, after the same ownership check. It starts nothing.
+if ((CLEANUP)); then
+  trap '' HUP INT QUIT TERM
+  stop_flag
+  remove_project
+  left="$(leftovers)"
+  rm -rf -- "$STOP_DIR" 2>/dev/null || true
+  if [[ -n "$left" ]]; then say "status=failed step=cleanup reason=leftover left=${left//$'\n'/,}"; exit 1; fi
+  say "status=ok step=cleanup project=$PROJECT"
+  exit 0
+fi
 _E=()
 trap 'trap -- "" HUP INT QUIT TERM ${_E[$((EXIT_RC = $?))]-}; teardown "$EXIT_RC"' EXIT
 signal_traps
