@@ -12,8 +12,11 @@
 #               docker compose -p NAME -f scripts/backup/drill.compose.yml down --volumes
 #               and docker volume rm NAME_documents NAME_resumes NAME_candidates)
 # Exit: restore.sh's exit code (0 restored and verified), 1 the drill database did not
-#       start (status=failed step=start, no exit=N line), 2 refused. With --keep, or
-#       after reason=foreign-project, the last line is "kept project=NAME".
+#       start (status=failed step=start, no exit=N line), 2 refused.
+# Refusals before any Docker call (arguments, identity, project name, live project,
+# database name, backup.log) create nothing and print no "kept" line. After that,
+# reason=foreign-project always prints "kept project=NAME" and removes nothing; every
+# later exit removes the project, or with --keep leaves it and prints "kept project=NAME".
 set -Eeuo pipefail
 umask 077
 
