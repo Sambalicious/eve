@@ -38,6 +38,12 @@ done
 T="$(mktemp -d "${TMPDIR:-/tmp}/eve-backup-test.XXXXXX")"
 export TMPDIR="$T/tmp"
 mkdir -p "$TMPDIR"
+# Guard HOME for every script run (run a2g safety): its eve-backups is a plain file,
+# so a call that fell back to the default ~/eve-backups fails instead of writing the
+# owner's real backups. Docker keeps its real config (contexts, compose plugin).
+TEST_HOME="$T/guard-home"
+mkdir -p "$TEST_HOME" && : >"$TEST_HOME/eve-backups"
+DOCKER_CFG="${DOCKER_CONFIG:-$HOME/.docker}"
 KEY="$T/keys/identity.txt"
 mkdir -p "$T/keys"
 age-keygen -o "$KEY" 2>/dev/null
@@ -109,6 +115,21 @@ BACKUP_RESUME_VOLUME=$RES_VOL
 BACKUP_CANDIDATE_VOLUME=$CAND_VOL
 EOF
 }
+
+# Safety (run a2g): no invocation in this suite may resolve BACKUP_DIR to the owner's
+# real ~/eve-backups. Every run of a backup script goes through `env -i` with HOME set
+# to a guard directory whose eve-backups is a plain file (any default write fails), and
+# the real folder's listing must be unchanged at the end.
+REAL_EVE_BACKUPS="$HOME/eve-backups"
+real_backups_state() { ls -lAT "$REAL_EVE_BACKUPS" 2>/dev/null | grep -v '^total' | shasum 2>/dev/null || true; }
+REAL_BACKUPS_BEFORE="$(real_backups_state)"
+script_calls_use_guard_home() { # every line that runs a backup script (not --help) uses env -i and a non-real HOME
+  local bad
+  bad="$(grep -nE '(backup|restore|restore-drill|backup-status)\.sh"' "$1" | grep -E '"\$(SCRIPTS|\{2:-\$SCRIPTS\})/' | grep -v -- '--help' | grep -vE 'env -i .*HOME="\$(TEST_HOME|HOMET|T(/[a-z-]+)?)"' || true)"
+  [[ -z "$bad" ]] || { printf '# unguarded: %s\n' "$bad" >&2; return 1; }
+}
+check "safety: every backup-script call in this suite uses env -i with a guard HOME, never the real one" script_calls_use_guard_home "$TEST_DIR/run-tests.sh"
+check "safety: the guard HOME's eve-backups is a plain file, so a default BACKUP_DIR cannot be written" bash -c '[[ -n ${2:-} && $2 != "$1" && -f $2/eve-backups && ! -d $2/eve-backups ]]' _ "$HOME" "${TEST_HOME:-}"
 
 # ---------------------------------------------------------------- unit tests
 echo "# unit"
@@ -194,7 +215,7 @@ BACKUP_AGE_RECIPIENT=$(touch /tmp/eve-backup-test-should-not-exist)
 EVIL=$(touch /tmp/eve-backup-test-should-not-exist)
 export POSTGRES_DB=job_assistant
 EOF
-parsed="$(env -i PATH="$PATH" HOME="$HOME" bash -c '. "$1"; eve_load_env "$2"; printf "%s|%s|%s|%s" "$BACKUP_DIR" "$BACKUP_AGE_RECIPIENT" "${EVIL-unset}" "$POSTGRES_DB"' _ "$SCRIPTS/lib.sh" "$T/parse.env")"
+parsed="$(env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash -c '. "$1"; eve_load_env "$2"; printf "%s|%s|%s|%s" "$BACKUP_DIR" "$BACKUP_AGE_RECIPIENT" "${EVIL-unset}" "$POSTGRES_DB"' _ "$SCRIPTS/lib.sh" "$T/parse.env")"
 check "env file is parsed, not sourced: quotes stripped, no command substitution, unknown keys ignored" \
   test "$parsed" = '/tmp/quoted dir|$(touch /tmp/eve-backup-test-should-not-exist)|unset|job_assistant'
 check "no command in the env file ran" test ! -e /tmp/eve-backup-test-should-not-exist
@@ -208,7 +229,7 @@ refusal() { # refusal NAME RECIPIENT EXPECTED_REASON
   local d="$T/refuse-$1" out rc
   rm -f "$T/docker.calls"
   env_file "$T/refuse.env" "$2" "$d"
-  out="$(env -i PATH="$FAKE:$PATH" HOME="$HOME" bash "$SCRIPTS/backup.sh" --nightly --env-file "$T/refuse.env" 2>&1)"
+  out="$(env -i PATH="$FAKE:$PATH" HOME="$TEST_HOME" bash "$SCRIPTS/backup.sh" --nightly --env-file "$T/refuse.env" 2>&1)"
   rc=$?
   printf '%s\n' "$out" >"$T/refuse-$1.out"
   [[ "$rc" == 2 ]] && [[ "$out" == *"status=failed step=config reason=$3"* ]] && [[ ! -e "$d" ]] && [[ ! -e "$T/docker.calls" ]]
@@ -223,7 +244,7 @@ role_refusal() { # role_refusal NAME SED EXPECTED_REASON
   rm -f "$T/docker.calls"
   env_file "$T/refuse.env" "$RECIPIENT" "$d"
   sed -i.bak "$2" "$T/refuse.env" && rm -f "$T/refuse.env.bak"
-  out="$(env -i PATH="$FAKE:$PATH" HOME="$HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/refuse.env" 2>&1)"
+  out="$(env -i PATH="$FAKE:$PATH" HOME="$TEST_HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/refuse.env" 2>&1)"
   rc=$?
   printf '%s\n' "$out" >"$T/refuse-$1.out"
   [[ "$rc" == 2 && "$out" == *"status=failed step=config reason=$3"* && "$out" == *"DB_BACKUP_ROLE and DB_BACKUP_PASSWORD"* && ! -e "$d" && ! -e "$T/docker.calls" ]]
@@ -233,11 +254,11 @@ check "empty DB_BACKUP_PASSWORD: exit 2, reason=no-backup-password, nothing writ
 check "the owner password is not a fallback: owner keys set, backup password missing still refuses" role_refusal ownerpw '/^DB_BACKUP_PASSWORD=/d' no-backup-password
 check "role refusals never print a password" no_markers "$T"/refuse-norole.out "$T"/refuse-nopw.out "$T"/refuse-ownerpw.out
 env_file "$T/refuse.env" "$RECIPIENT" "$T/refuse-ret" && echo "BACKUP_RETENTION_DAYS=45" >>"$T/refuse.env"
-out="$(env -i PATH="$FAKE:$PATH" HOME="$HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/refuse.env" 2>&1)"; rc=$?
+out="$(env -i PATH="$FAKE:$PATH" HOME="$TEST_HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/refuse.env" 2>&1)"; rc=$?
 check "retention above ADR 0004's 30 days is refused (exit 2, reason=bad-retention)" bash -c '[[ $1 == 2 && $2 == *"reason=bad-retention"* ]] && [[ ! -e $3 ]]' _ "$rc" "$out" "$T/refuse-ret"
 mkdir -p "$T/refuse-existing" && chmod 700 "$T/refuse-existing" && : >"$T/refuse-existing/backup.log"
 env_file "$T/refuse.env" "" "$T/refuse-existing"
-env -i PATH="$FAKE:$PATH" HOME="$HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/refuse.env" >/dev/null 2>&1
+env -i PATH="$FAKE:$PATH" HOME="$TEST_HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/refuse.env" >/dev/null 2>&1
 check "with an existing backup.log, a refused run logs its status=failed line there" grep -q "status=failed step=config reason=no-recipient" "$T/refuse-existing/backup.log"
 
 # restore.sh refuses live targets before contacting docker.
@@ -246,7 +267,7 @@ for k in db:dump documents:tar resumes:tar; do echo x >"$T/fakeset/eve-${k%%:*}-
 live_refusal() {
   rm -f "$T/docker.calls"
   local out rc
-  out="$(env -i PATH="$FAKE:$PATH" HOME="$HOME" bash "$SCRIPTS/restore.sh" --identity "$KEY" --set 20261023T010000Z --backup-dir "$T/fakeset" --no-verify-log "$@" 2>&1)"
+  out="$(env -i PATH="$FAKE:$PATH" HOME="$TEST_HOME" bash "$SCRIPTS/restore.sh" --identity "$KEY" --set 20261023T010000Z --backup-dir "$T/fakeset" --no-verify-log "$@" 2>&1)"
   rc=$?
   [[ "$rc" == 2 && "$out" == *"status=refused reason=live-target"* && ! -e "$T/docker.calls" ]]
 }
@@ -260,20 +281,20 @@ mkdir -p "$T/fakeset4"
 for k in db:dump documents:tar resumes:tar candidates:tar; do echo x >"$T/fakeset4/eve-${k%%:*}-20261023T010000Z.${k#*:}.age"; done
 mkdir -p "$T/c4d" "$T/c4r"
 rm -f "$T/docker.calls"
-out="$(env -i PATH="$FAKE:$PATH" HOME="$HOME" bash "$SCRIPTS/restore.sh" --env-file /dev/null --identity "$KEY" --set 20261023T010000Z --backup-dir "$T/fakeset4" --no-verify-log --target-project scratch --documents-dir "$T/c4d" --resumes-dir "$T/c4r" 2>&1)"
+out="$(env -i PATH="$FAKE:$PATH" HOME="$TEST_HOME" bash "$SCRIPTS/restore.sh" --env-file /dev/null --identity "$KEY" --set 20261023T010000Z --backup-dir "$T/fakeset4" --no-verify-log --target-project scratch --documents-dir "$T/c4d" --resumes-dir "$T/c4r" 2>&1)"
 check "A2: restore of a set with a candidates archive refuses without a candidates target (no docker call)" bash -c '[[ $1 == *"reason=no-candidates-target"* && ! -e $2 ]]' _ "$out" "$T/docker.calls"
-out="$(env -i PATH="$FAKE:$PATH" HOME="$HOME" bash "$SCRIPTS/restore.sh" --env-file /dev/null --identity "$KEY" --target-project scratch --set 20261023T010000Z --backup-dir "$T/fakeset4" --no-verify-log --documents-dir "$T/c4d" --resumes-dir "$T/c4r" --candidates-volume scratch_c --candidates-dir "$T/c4d" 2>&1)"
+out="$(env -i PATH="$FAKE:$PATH" HOME="$TEST_HOME" bash "$SCRIPTS/restore.sh" --env-file /dev/null --identity "$KEY" --target-project scratch --set 20261023T010000Z --backup-dir "$T/fakeset4" --no-verify-log --documents-dir "$T/c4d" --resumes-dir "$T/c4r" --candidates-volume scratch_c --candidates-dir "$T/c4d" 2>&1)"
 check "A2: restore refuses two candidates targets" test "$out" != "${out/reason=two-candidates-targets/}"
-out="$(env -i PATH="$FAKE:$PATH" HOME="$HOME" bash "$SCRIPTS/restore.sh" --env-file /dev/null --identity "$KEY" --target-project scratch --set 20261023T010000Z --backup-dir "$T/fakeset4" --no-verify-log --documents-volume scratch_d --resumes-volume scratch_r --candidates-volume scratch_d 2>&1)"
+out="$(env -i PATH="$FAKE:$PATH" HOME="$TEST_HOME" bash "$SCRIPTS/restore.sh" --env-file /dev/null --identity "$KEY" --target-project scratch --set 20261023T010000Z --backup-dir "$T/fakeset4" --no-verify-log --documents-volume scratch_d --resumes-volume scratch_r --candidates-volume scratch_d 2>&1)"
 check "A2: restore refuses the same volume for candidates and documents" test "$out" != "${out/reason=same-volume-twice/}"
 printf 'BACKUP_CANDIDATE_VOLUME=live_cand\n' >"$T/livecand.env"
 check "A2: restore refuses the configured BACKUP_CANDIDATE_VOLUME" live_refusal --env-file "$T/livecand.env" --target-project scratch --documents-volume scratch_d --resumes-volume scratch_r --candidates-volume live_cand
-out="$(env -i PATH="$FAKE:$PATH" HOME="$HOME" bash "$SCRIPTS/restore.sh" --target-project scratch --set 20261023T010000Z --backup-dir "$T/fakeset" --documents-dir "$T" --resumes-dir "$T" 2>&1)"
+out="$(env -i PATH="$FAKE:$PATH" HOME="$TEST_HOME" bash "$SCRIPTS/restore.sh" --target-project scratch --set 20261023T010000Z --backup-dir "$T/fakeset" --documents-dir "$T" --resumes-dir "$T" 2>&1)"
 check "restore refuses without an identity file" test "$out" != "${out/reason=no-identity/}"
 mkdir -p "$T/notempty" && echo x >"$T/notempty/f"
-out="$(env -i PATH="$FAKE:$PATH" HOME="$HOME" bash "$SCRIPTS/restore.sh" --identity "$KEY" --target-project scratch --set 20261023T010000Z --backup-dir "$T/fakeset" --no-verify-log --documents-dir "$T/notempty" --resumes-volume scratch_r 2>&1)"
+out="$(env -i PATH="$FAKE:$PATH" HOME="$TEST_HOME" bash "$SCRIPTS/restore.sh" --identity "$KEY" --target-project scratch --set 20261023T010000Z --backup-dir "$T/fakeset" --no-verify-log --documents-dir "$T/notempty" --resumes-volume scratch_r 2>&1)"
 check "restore refuses a non-empty target directory" test "$out" != "${out/reason=target-dir-not-empty/}"
-out="$(env -i PATH="$FAKE:$PATH" HOME="$HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --project eve --backup-dir "$T/fakeset" --set 20261023T010000Z 2>&1)"
+out="$(env -i PATH="$FAKE:$PATH" HOME="$TEST_HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --project eve --backup-dir "$T/fakeset" --set 20261023T010000Z 2>&1)"
 check "restore drill refuses the eve project name" test "$out" != "${out/reason=live-project/}"
 check "refusal outputs never contain the identity contents" bash -c '! grep -rq AGE-SECRET-KEY "$1"/refuse-*.out' _ "$T"
 
@@ -288,7 +309,7 @@ DB_OWNER_PASSWORD=pa#ss word#x
 DB_OWNER_ROLE="ja owner # quoted"   # trailing comment after quotes
 BACKUP_RESUME_VOLUME=  vol_r	
 EOF
-parsed="$(env -i PATH="$PATH" HOME="$HOME" bash -c '. "$1"; eve_load_env "$2"; printf "[%s][%s][%s][%s][%s][%s]" "$BACKUP_AGE_RECIPIENT" "$BACKUP_DIR" "$POSTGRES_DB" "$DB_OWNER_PASSWORD" "$DB_OWNER_ROLE" "$BACKUP_RESUME_VOLUME"' _ "$SCRIPTS/lib.sh" "$T/inline.env")"
+parsed="$(env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash -c '. "$1"; eve_load_env "$2"; printf "[%s][%s][%s][%s][%s][%s]" "$BACKUP_AGE_RECIPIENT" "$BACKUP_DIR" "$POSTGRES_DB" "$DB_OWNER_PASSWORD" "$DB_OWNER_ROLE" "$BACKUP_RESUME_VOLUME"' _ "$SCRIPTS/lib.sh" "$T/inline.env")"
 check "env parser strips unquoted ' # comment' and surrounding spaces/tabs, keeps '#' inside a value and inside quotes" \
   test "$parsed" = "[$RECIPIENT][][job_assistant][pa#ss word#x][ja owner # quoted][vol_r]"
 # The exact Install snippet from the docs must give a run that passes config (fake docker stops it at the db step).
@@ -320,7 +341,7 @@ printf 'BACKUP_COMPOSE_PROJECT=ja-live\nBACKUP_DOCUMENT_VOLUME=live_docs\nBACKUP
 check "restore refuses the configured BACKUP_COMPOSE_PROJECT (ja-live from --env-file)" live_refusal --env-file "$T/live.env" --target-project ja-live --documents-dir "$T" --resumes-dir "$T"
 check "restore refuses the configured BACKUP_DOCUMENT_VOLUME" live_refusal --env-file "$T/live.env" --target-project scratch --documents-volume live_docs --resumes-volume scratch_r
 check "restore refuses the configured BACKUP_RESUME_VOLUME" live_refusal --env-file "$T/live.env" --target-project scratch --documents-volume scratch_d --resumes-volume live_res
-drill_refusal() { rm -f "$T/docker.calls"; local out rc; out="$(env -i PATH="$FAKE:$PATH" HOME="$HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/fakeset" --set 20261023T010000Z "$@" 2>&1)"; rc=$?; [[ $rc == 2 && $out == *"reason=live-project"* && ! -e $T/docker.calls ]]; }
+drill_refusal() { rm -f "$T/docker.calls"; local out rc; out="$(env -i PATH="$FAKE:$PATH" HOME="$TEST_HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/fakeset" --set 20261023T010000Z "$@" 2>&1)"; rc=$?; [[ $rc == 2 && $out == *"reason=live-project"* && ! -e $T/docker.calls ]]; }
 check "drill refuses project job_assistant (no docker call)" drill_refusal --project job_assistant --env-file /dev/null
 check "drill refuses project eve-prod (no docker call)" drill_refusal --project eve-prod --env-file /dev/null
 check "drill refuses the configured BACKUP_COMPOSE_PROJECT" drill_refusal --project ja-live --env-file "$T/live.env"
@@ -329,7 +350,7 @@ check "drill refuses the configured BACKUP_COMPOSE_PROJECT" drill_refusal --proj
 printf 'BACKUP_DIR=%s\n' "$T/fakeset" >"$T/restore-dir.env"
 mkdir -p "$T/rd0" "$T/rr0"
 rm -f "$T/docker.calls"
-out="$(env -i PATH="$FAKE:$PATH" HOME="$HOME" bash "$SCRIPTS/restore.sh" --env-file "$T/restore-dir.env" --identity "$KEY" --set 20261023T010000Z --no-verify-log --target-project scratch --documents-dir "$T/rd0" --resumes-dir "$T/rr0" 2>&1)"
+out="$(env -i PATH="$FAKE:$PATH" HOME="$TEST_HOME" bash "$SCRIPTS/restore.sh" --env-file "$T/restore-dir.env" --identity "$KEY" --set 20261023T010000Z --no-verify-log --target-project scratch --documents-dir "$T/rd0" --resumes-dir "$T/rr0" 2>&1)"
 check "restore finds the set in BACKUP_DIR from --env-file (no backup-file-missing; reaches docker)" bash -c '[[ $1 != *backup-file-missing* && $1 == *"step=db reason=no-postgres"* ]]' _ "$out"
 
 # SEC-B-05: lock semantics (portable link lock), checked without docker.
@@ -337,7 +358,7 @@ lockcase() { # lockcase NAME SETUP EXPECTED_RC
   local d="$T/lock-$1"; mkdir -p "$d"; chmod 700 "$d"; : >"$d/backup.log"; chmod 600 "$d/backup.log"
   eval "$2"
   env_file "$T/lock.env" "$RECIPIENT" "$d"
-  env -i PATH="$FAKE:$PATH" HOME="$HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/lock.env" >"$T/lock-$1.out" 2>&1
+  env -i PATH="$FAKE:$PATH" HOME="$TEST_HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/lock.env" >"$T/lock-$1.out" 2>&1
   [[ $? == "$3" ]]
 }
 sleep 300 & SLEEPER=$!
@@ -414,7 +435,7 @@ check "... so the next run takes over the stale lock" bash -c '[[ ! -e "$1/.back
 RD="$T/race"; mkdir -p "$RD"; chmod 700 "$RD"; mkdir "$RD/.backup.lock"; echo 999999 >"$RD/.backup.lock/pid"
 env_file "$T/race.env" "$RECIPIENT" "$RD"
 for i in 1 2 3 4 5 6 7 8; do
-  ( env -i PATH="$FD:$PATH" HOME="$HOME" FAKE_DB=slow bash "$SCRIPTS/backup.sh" --env-file "$T/race.env" >"$T/race-$i.out" 2>&1; echo $? >"$T/race-$i.rc" ) &
+  ( env -i PATH="$FD:$PATH" HOME="$TEST_HOME" FAKE_DB=slow bash "$SCRIPTS/backup.sh" --env-file "$T/race.env" >"$T/race-$i.out" 2>&1; echo $? >"$T/race-$i.rc" ) &
 done
 wait
 wins="$(cat "$T"/race-*.rc | grep -c '^0$')"; busy="$(cat "$T"/race-*.rc | grep -c '^3$')"
@@ -430,7 +451,7 @@ done
 # F-CR-06: the drill exits 1 with no exit=N line when its database does not start, and the docs say so.
 FD6="$T/fakedocker-up-fails"; mkdir -p "$FD6" "$T/drill6"
 printf '#!/usr/bin/env bash\ncase "$*" in "volume inspect"* | *" up -d --wait"*) exit 1 ;; esac\nexit 0\n' >"$FD6/docker"; chmod +x "$FD6/docker"
-out="$(env -i PATH="$FD6:$PATH" HOME="$HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill6" --set 20261023T010000Z --project ja-ops-drill-f6 --env-file /dev/null 2>&1)"; rc=$?
+out="$(env -i PATH="$FD6:$PATH" HOME="$TEST_HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill6" --set 20261023T010000Z --project ja-ops-drill-f6 --env-file /dev/null 2>&1)"; rc=$?
 check "F-CR-06: a drill whose database does not start exits 1, ends with step=start reason=compose-up and prints no exit= line" \
   bash -c '[[ $1 == 1 && $(printf "%s\n" "$2" | tail -n 1) == *"status=failed step=start reason=compose-up" && $2 != *"exit="* ]]' _ "$rc" "$out"
 check "F-CR-06: backups.md says no exit=N line follows a start failure" grep -q "no \`exit=N\` line follows" "$SCRIPTS/../../docs/ops/backups.md"
@@ -462,7 +483,7 @@ STUB
 chmod +x "$FD19/docker"
 drill19() { # drill19 MODE [--keep]; sets out, rc, calls
   : >"$T/f19.calls"
-  out="$(env -i PATH="$FD19:$PATH" HOME="$HOME" STUB_MODE="$1" STUB_LOG="$T/f19.calls" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill19" --set 20261023T010000Z --project ja-a2f-drill19 --env-file /dev/null "${@:2}" 2>&1)"; rc=$?
+  out="$(env -i PATH="$FD19:$PATH" HOME="$TEST_HOME" STUB_MODE="$1" STUB_LOG="$T/f19.calls" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill19" --set 20261023T010000Z --project ja-a2f-drill19 --env-file /dev/null "${@:2}" 2>&1)"; rc=$?
   calls="$(cat "$T/f19.calls")"
 }
 removes() { [[ $1 == *"down --volumes"* || $1 == *"volume rm"* ]]; }
@@ -525,7 +546,7 @@ STUB
 chmod +x "$FD18/docker"
 drill18() { # drill18 MODE [SCRIPTS_DIR] [--keep]; sets out, rc, calls
   : >"$T/f18.calls"
-  out="$(env -i PATH="$FD18:$PATH" HOME="$HOME" STUB_MODE="$1" STUB_LOG="$T/f18.calls" bash "${2:-$SCRIPTS}/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill19" --set 20261023T010000Z --project ja-a2g-drill18 --env-file /dev/null "${@:3}" 2>&1)"; rc=$?
+  out="$(env -i PATH="$FD18:$PATH" HOME="$TEST_HOME" STUB_MODE="$1" STUB_LOG="$T/f18.calls" bash "${2:-$SCRIPTS}/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill19" --set 20261023T010000Z --project ja-a2g-drill18 --env-file /dev/null "${@:3}" 2>&1)"; rc=$?
   calls="$(cat "$T/f18.calls")"
 }
 refused_nothing_removed() { # rc out calls reason
@@ -574,7 +595,7 @@ exit 0
 STUB
 chmod +x "$FD20/docker"
 : >"$T/f20.calls"; rm -f "$T/f20.calls.blocked"
-env -i PATH="$FD20:$PATH" HOME="$HOME" STUB_LOG="$T/f20.calls" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill20" --set 20261023T010000Z --project ja-a2g-drill20 --env-file /dev/null >"$T/f20.out" 2>&1 &
+env -i PATH="$FD20:$PATH" HOME="$TEST_HOME" STUB_LOG="$T/f20.calls" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill20" --set 20261023T010000Z --project ja-a2g-drill20 --env-file /dev/null >"$T/f20.out" 2>&1 &
 spid=$!
 for _ in $(seq 200); do [[ -s "$T/f20.calls.blocked" ]] && break; sleep 0.05; done
 t0=$SECONDS; kill -TERM "$spid"; wait "$spid"; rc=$?; dt=$((SECONDS - t0))
@@ -589,7 +610,7 @@ FDS="$T/fakedocker-sig"; mkdir -p "$FDS"
 printf '#!/usr/bin/env bash\necho "$*" >>"$STUB_LOG"\ncase "$*" in "volume ls"*) exit 0 ;; "volume inspect"*) exit 1 ;; *" up -d --wait"*) sleep 5 ;; esac\nexit 0\n' >"$FDS/docker"; chmod +x "$FDS/docker"
 for sig in TERM:143; do
   : >"$T/sig.calls"
-  env -i PATH="$FDS:$PATH" HOME="$HOME" STUB_LOG="$T/sig.calls" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill19" --set 20261023T010000Z --project ja-a2f-drill19 --env-file /dev/null >"$T/sig.out" 2>&1 &
+  env -i PATH="$FDS:$PATH" HOME="$TEST_HOME" STUB_LOG="$T/sig.calls" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill19" --set 20261023T010000Z --project ja-a2f-drill19 --env-file /dev/null >"$T/sig.out" 2>&1 &
   spid=$!
   for _ in $(seq 100); do grep -q "up -d --wait" "$T/sig.calls" && break; sleep 0.05; done
   kill -"${sig%:*}" "$spid"; wait "$spid"; rc=$?
@@ -598,6 +619,7 @@ for sig in TERM:143; do
 done
 
 if ((UNIT_ONLY)); then
+  check "safety: the real ~/eve-backups listing is unchanged by the suite" test "$(real_backups_state)" = "$REAL_BACKUPS_BEFORE"
   echo "1..$N"
   echo "# pass=$PASS fail=$FAIL"
   ((FAIL == 0))
@@ -703,7 +725,7 @@ echo keep >"$B/my-notes.txt"
 
 run_backup() { # run_backup OUTFILE [args...]; returns the exit code
   local outf="$1"; shift
-  env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/test.env" "$@" >"$outf" 2>&1
+  env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/backup.sh" --env-file "$T/test.env" "$@" >"$outf" 2>&1
 }
 # The folder already exists here (it holds the old files); creation is tested below.
 run_backup "$T/run1.out" --nightly; rc=$?
@@ -741,19 +763,19 @@ check "log scrub: no password, URL, recipient, identity, profile text or file na
 check "log lines hold only whitelisted fields" bash -c '! grep -vE "^[0-9TZ:-]+ eve-backup mode=(nightly|on-demand)( (step|status|set|reason|seconds|bytes|tables|rows|counts|files|db_bytes|documents_bytes|resumes_bytes|documents_files|resumes_files|candidates_bytes|candidates_files|deleted)=[A-Za-z0-9_.-]+)+$" "$1"' _ "$B/backup.log"
 
 # Status check (B.12).
-st="$(env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/backup-status.sh" --backup-dir "$B" --env-file /dev/null)"; src=$?
+st="$(env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/backup-status.sh" --backup-dir "$B" --env-file /dev/null)"; src=$?
 check "backup-status: fresh after a run, exit 0, prints the last result line" bash -c '[[ $1 == 0 && $2 == *"status=ok set="* && $2 == *"fresh=yes"* ]]' _ "$src" "$st"
 S="$T/stale" && mkdir -p "$S" && grep " status=ok " "$B/backup.log" | tail -n 1 | sed -E "s/^[^ ]+/$(date -u -v-27H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '27 hours ago' +%Y-%m-%dT%H:%M:%SZ)/" >"$S/backup.log"
-env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/backup-status.sh" --backup-dir "$S" --env-file /dev/null >"$T/stale.out"; src=$?
+env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/backup-status.sh" --backup-dir "$S" --env-file /dev/null >"$T/stale.out"; src=$?
 check "backup-status: last ok 27 h ago is stale (exit 1, fresh=no)" bash -c '[[ $1 == 1 ]] && grep -q "fresh=no last_ok_hours=27 max_hours=26" "$2"' _ "$src" "$T/stale.out"
 grep " status=ok " "$B/backup.log" | tail -n 1 | sed -E "s/^[^ ]+/$(date -u -v-25H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '25 hours ago' +%Y-%m-%dT%H:%M:%SZ)/" >"$S/backup.log"
-env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/backup-status.sh" --backup-dir "$S" --env-file /dev/null >/dev/null; src=$?
+env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/backup-status.sh" --backup-dir "$S" --env-file /dev/null >/dev/null; src=$?
 check "backup-status: last ok 25 h ago is fresh (exit 0)" test "$src" = 0
 
 # Folder creation with 0700 when missing.
 B2="$T/new/nested/backups"
 env_file "$T/test2.env" "$RECIPIENT" "$B2"
-env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/test2.env" >"$T/run2.out" 2>&1; rc=$?
+env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/backup.sh" --env-file "$T/test2.env" >"$T/run2.out" 2>&1; rc=$?
 check "on-demand backup into a missing folder: exit 0, folder created 0700" test "$rc" = 0 -a "$(mode_of "$B2" 2>/dev/null)" = 700
 check "on-demand runs log mode=on-demand" grep -q "mode=on-demand status=ok" "$B2/backup.log"
 
@@ -787,7 +809,7 @@ check "concurrent runs: the first succeeds, the second refuses with exit 3" test
 count_age() { ls "$B" | grep -c '\.age$'; }
 before="$(count_age)"
 env_file "$T/badpw.env" "$RECIPIENT" "$B" "wrong-$MARK_BACKUP_PW"
-env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/badpw.env" >"$T/badpw.out" 2>&1; rc=$?
+env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/backup.sh" --env-file "$T/badpw.env" >"$T/badpw.out" 2>&1; rc=$?
 check "wrong backup password: exit 1, step=db, no new files, no partials" bash -c '[[ $1 == 1 ]] && grep -q "status=failed step=db reason=" "$2" && [[ $(ls "$3" | grep -c "\.age$") == $4 ]] && ! ls -A "$3" | grep -q partial' _ "$rc" "$T/badpw.out" "$B" "$before"
 check "the failed run never prints the password it tried" no_markers "$T/badpw.out" "$B/backup.log"
 sed -i.bak "s/^BACKUP_RESUME_VOLUME=.*/BACKUP_RESUME_VOLUME=${PROJECT}_missing/" "$T/test.env" && rm -f "$T/test.env.bak"
@@ -833,7 +855,7 @@ exec "$(command -v age)" "\$@"
 EOF
 chmod 755 "$WRAP/docker" "$WRAP/age"
 rm -f "$T/docker-run.args" "$T/age-pgpassword.seen"
-env -i PATH="$WRAP:$PATH" HOME="$HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/test.env" >"$T/wrap.out" 2>&1; rc=$?
+env -i PATH="$WRAP:$PATH" HOME="$TEST_HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/test.env" >"$T/wrap.out" 2>&1; rc=$?
 check "wrapped backup run exits 0" test "$rc" = 0
 check "SEC-B-01: both helper docker run calls in backup.sh pass --log-driver none" \
   bash -c '[[ $(grep -c . "$1") == 2 ]] && [[ $(grep -c -- "--log-driver none" "$1") == 2 ]]' _ "$T/docker-run.args"
@@ -857,7 +879,7 @@ rm -f "$T/docker-run.args"
 "${DRILL_COMPOSE[@]}" up -d --wait >/dev/null 2>&1
 eve_wait_pg "$DRILL_PROJECT" job_assistant postgres || echo "# drill postgres not ready"
 WSET="$(sed -nE 's/.* status=ok set=([0-9]{8}T[0-9]{6}Z) .*/\1/p' "$T/wrap.out" | tail -n 1)"
-env -i PATH="$WRAP:$PATH" HOME="$HOME" bash "$SCRIPTS/restore.sh" --env-file /dev/null --identity "$KEY" --target-project "$DRILL_PROJECT" --target-db-user postgres \
+env -i PATH="$WRAP:$PATH" HOME="$TEST_HOME" bash "$SCRIPTS/restore.sh" --env-file /dev/null --identity "$KEY" --target-project "$DRILL_PROJECT" --target-db-user postgres \
   --set "$WSET" --backup-dir "$B" --documents-volume "${DRILL_PROJECT}_w1" --resumes-volume "${DRILL_PROJECT}_w2" >"$T/wrap-restore.out" 2>&1; rc=$?
 check "wrapped restore exits 0" test "$rc" = 0
 check "every docker run in restore.sh passes --log-driver none" bash -c '[[ $(grep -c . "$1") -ge 4 ]] && ! grep -v -- "--log-driver none" "$1" | grep -q .' _ "$T/docker-run.args"
@@ -873,10 +895,10 @@ mkdir -p "$DECOY" && for n in keep1 keep2 "keep 3" b a; do echo d >"$DECOY/$n"; 
 # under set -e and stop the loop before it reached '*', hiding the bug.
 echo d >"$T/bk" && echo d >"$T/a"
 env_file "$T/glob.env" "$RECIPIENT" "$SB"
-(cd "$DECOY" && env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/glob.env" >"$T/glob-ok.out" 2>&1); rc=$?
+(cd "$DECOY" && env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/backup.sh" --env-file "$T/glob.env" >"$T/glob-ok.out" 2>&1); rc=$?
 check "backup into 'bk a * b' succeeds" bash -c '[[ $1 == 0 ]] && ls "$2" | grep -c "\.age$" | grep -qx 3' _ "$rc" "$SB"
 sed -i.bak "s/^BACKUP_RESUME_VOLUME=.*/BACKUP_RESUME_VOLUME=${PROJECT}_missing/" "$T/glob.env" && rm -f "$T/glob.env.bak"
-(cd "$DECOY" && env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/glob.env" >"$T/glob-fail.out" 2>&1); rc=$?
+(cd "$DECOY" && env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/backup.sh" --env-file "$T/glob.env" >"$T/glob-fail.out" 2>&1); rc=$?
 check "failing run in 'bk a * b' exits 1 at step=resumes" bash -c '[[ $1 == 1 ]] && grep -q "step=resumes reason=no-volume" "$2"' _ "$rc" "$T/glob-fail.out"
 check "SEC-B-02: after the failed run every decoy in the working directory survives" bash -c 'for n in keep1 keep2 "keep 3" a b; do [[ -f "$1/$n" ]] || exit 1; done' _ "$DECOY"
 check "SEC-B-02: sibling files named after the path's words survive" test -f "$T/bk" -a -f "$T/a"
@@ -887,7 +909,7 @@ mkdir -p "$T/control cwd" && echo d >"$T/control cwd/victim"
 (cd "$T/control cwd" && RUN_PARTIALS=" $SB/eve-db-x.dump.age.partial" bash -c 'for p in $RUN_PARTIALS; do rm -f -- "$p"; done')
 check "control: the dfb5e23 unquoted cleanup loop over 'bk a * b' would delete a file in the working directory" test ! -e "$T/control cwd/victim"
 sed -i.bak "s/^BACKUP_RESUME_VOLUME=.*/BACKUP_RESUME_VOLUME=$RES_VOL/" "$T/glob.env" && rm -f "$T/glob.env.bak"
-( cd "$DECOY" && exec env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/glob.env" >"$T/glob-kill.out" 2>&1 ) &
+( cd "$DECOY" && exec env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/backup.sh" --env-file "$T/glob.env" >"$T/glob-kill.out" 2>&1 ) &
 kpid=$!
 for _ in $(seq 300); do ls "$SB" | grep -q '\.partial$' && break; sleep 0.02; done
 kill -TERM "$kpid" 2>/dev/null; wait "$kpid" 2>/dev/null
@@ -897,7 +919,7 @@ check "SEC-B-02: an interrupted run in the spaced folder removes its partial and
 # SEC-B-04: the drill refuses to tear down a project it did not create.
 docker volume create "${PROJECT}-foreign_documents" >/dev/null
 echo keep | docker run --rm -i --log-driver none -v "${PROJECT}-foreign_documents:/v" --entrypoint sh postgres:17-alpine -c 'cat >/v/f' >/dev/null
-env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --project "${PROJECT}-foreign" --env-file /dev/null >"$T/drill-foreign.out" 2>&1; rc=$?
+env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --project "${PROJECT}-foreign" --env-file /dev/null >"$T/drill-foreign.out" 2>&1; rc=$?
 check "SEC-B-04: drill refuses a project whose volume it did not label (exit 2), and the volume and its data survive" \
   bash -c '[[ $1 == 2 ]] && grep -q "reason=foreign-project" "$2" && docker run --rm --log-driver none -v "$3-foreign_documents:/v" --entrypoint cat postgres:17-alpine /v/f | grep -qx keep' _ "$rc" "$T/drill-foreign.out" "$PROJECT"
 docker volume rm -f "${PROJECT}-foreign_documents" >/dev/null 2>&1
@@ -920,7 +942,7 @@ check "helper containers of a finished run are gone" bash -c '[[ -z $(docker ps 
 
 # Restore drill (B.10): isolated postgres and volumes, counts and references.
 LATEST="$(sed -nE 's/.* status=ok set=([0-9]{8}T[0-9]{6}Z) .*/\1/p' "$B/backup.log" | tail -n 1)"
-env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --project "$DRILL_PROJECT" --env-file /dev/null >"$T/drill.out" 2>&1; rc=$?
+env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --project "$DRILL_PROJECT" --env-file /dev/null >"$T/drill.out" 2>&1; rc=$?
 check "restore drill of the latest set exits 0" test "$rc" = 0
 check "drill restored the newest status=ok set" grep -q "eve-drill status=ok set=$LATEST " "$T/drill.out"
 check "drill: table count, row total and per-table digest matched backup.log" grep -q "eve-restore status=ok set=$LATEST verified=backup-log tables=$SRC_TABLES rows=$SRC_ROWS documents_files=$SRC_DOCS resumes_files=$SRC_RES " "$T/drill.out"
@@ -931,14 +953,14 @@ check "drill output holds no markers, identity or recipient" no_markers "$T/dril
 # Negative drill: a row that points at a missing file must fail the check.
 psql_owner -c "INSERT INTO public.resume_upload VALUES ('r3', 'x.pdf', 'r3-missing.pdf')" >/dev/null
 run_backup "$T/run-dangling.out"; rc=$?
-env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --project "$DRILL_PROJECT" --env-file /dev/null >"$T/drill-bad.out" 2>&1; rc2=$?
+env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --project "$DRILL_PROJECT" --env-file /dev/null >"$T/drill-bad.out" 2>&1; rc2=$?
 check "drill fails (exit 1) when a résumé row points at a file missing from the backup" bash -c '[[ $1 == 0 && $2 == 1 ]] && grep -q "resume_missing=1" "$3" && grep -q "reason=mismatch,resume-files-missing" "$3"' _ "$rc" "$rc2" "$T/drill-bad.out"
 psql_owner -c "DELETE FROM public.resume_upload WHERE id = 'r3'" >/dev/null
 
 # Count mismatch: a backup.log line that disagrees with the restored data must fail.
 cp "$B/backup.log" "$T/backup.log.orig"
 sed -i.bak -E "/ status=ok set=$LATEST /s/ rows=$SRC_ROWS / rows=$((SRC_ROWS + 1)) /" "$B/backup.log" && rm -f "$B/backup.log.bak"
-env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --set "$LATEST" --project "$DRILL_PROJECT" --env-file /dev/null >"$T/drill-rows.out" 2>&1; rc=$?
+env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --set "$LATEST" --project "$DRILL_PROJECT" --env-file /dev/null >"$T/drill-rows.out" 2>&1; rc=$?
 check "restore fails when the restored row total differs from backup.log" bash -c '[[ $1 == 1 ]] && grep -q "reason=mismatch,rows" "$2"' _ "$rc" "$T/drill-rows.out"
 cp "$T/backup.log.orig" "$B/backup.log"
 
@@ -946,7 +968,7 @@ cp "$T/backup.log.orig" "$B/backup.log"
 mkdir -p "$T/rd" "$T/rr"
 "${DRILL_COMPOSE[@]}" up -d --wait >/dev/null 2>&1
 eve_wait_pg "$DRILL_PROJECT" job_assistant postgres || echo "# drill postgres not ready"
-env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/restore.sh" --identity "$KEY" --target-project "$DRILL_PROJECT" --target-db-user postgres \
+env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/restore.sh" --identity "$KEY" --target-project "$DRILL_PROJECT" --target-db-user postgres \
   --db "$B/eve-db-$LATEST.dump.age" --documents "$B/eve-documents-$LATEST.tar.age" --resumes "$B/eve-resumes-$LATEST.tar.age" --backup-dir "$B" \
   --documents-dir "$T/rd" --resumes-dir "$T/rr" >"$T/restore-dirs.out" 2>&1; rc=$?
 check "restore with file paths into empty host directories exits 0 and verifies" bash -c '[[ $1 == 0 ]] && grep -q "status=ok .* verified=backup-log" "$2"' _ "$rc" "$T/restore-dirs.out"
@@ -958,11 +980,11 @@ check "round trip: the restored forced-RLS table has both Candidates' rows (1 an
 docker exec "$DPG" psql -X -q -U postgres -d job_assistant -c "CREATE ROLE drill_owner LOGIN" >/dev/null 2>&1
 docker exec "$DPG" psql -X -q -U postgres -d job_assistant -c "CREATE DATABASE drill_owner_db OWNER drill_owner" >/dev/null 2>&1
 mkdir -p "$T/rd2" "$T/rr2"
-env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/restore.sh" --identity "$KEY" --target-project "$DRILL_PROJECT" --target-db drill_owner_db --target-db-user drill_owner --set "$LATEST" --backup-dir "$B" \
+env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/restore.sh" --identity "$KEY" --target-project "$DRILL_PROJECT" --target-db drill_owner_db --target-db-user drill_owner --set "$LATEST" --backup-dir "$B" \
   --documents-dir "$T/rd2" --resumes-dir "$T/rr2" >"$T/restore-owner.out" 2>&1; rc=$?
 check "restore as a role bound by RLS (an owner without BYPASSRLS) fails with reason=rls-hides-rows, never a false ok" \
   bash -c '[[ $1 == 1 ]] && grep -q "status=failed step=db reason=rls-hides-rows" "$2" && ! grep -q "status=ok" "$2"' _ "$rc" "$T/restore-owner.out"
-env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/restore.sh" --identity "$KEY" --target-project "$DRILL_PROJECT" --target-db-user postgres --set "$LATEST" --backup-dir "$B" \
+env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/restore.sh" --identity "$KEY" --target-project "$DRILL_PROJECT" --target-db-user postgres --set "$LATEST" --backup-dir "$B" \
   --documents-volume "${DRILL_PROJECT}_x1" --resumes-volume "${DRILL_PROJECT}_x2" >"$T/restore-again.out" 2>&1; rc=$?
 check "restore refuses a target database that already has tables" bash -c '[[ $1 == 1 ]] && grep -q "reason=target-db-not-empty" "$2"' _ "$rc" "$T/restore-again.out"
 check "restore outputs hold no markers" no_markers "$T/restore-dirs.out" "$T/restore-owner.out" "$T/restore-again.out" "$T/drill-bad.out" "$T/drill-rows.out"
@@ -1003,7 +1025,7 @@ GRANT SELECT ON tenant_binding.candidate_binding TO ja_backup;
 SQL
 env_file "$T/a2.env" "$RECIPIENT" "$B"
 sed -i.bak -e "s/^BACKUP_DOCUMENT_VOLUME=.*/BACKUP_DOCUMENT_VOLUME=$A2_DOC_VOL/" -e "s/^BACKUP_RESUME_VOLUME=.*/BACKUP_RESUME_VOLUME=$A2_RES_VOL/" "$T/a2.env" && rm -f "$T/a2.env.bak"
-env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/a2.env" >"$T/a2-run.out" 2>&1; rc=$?
+env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/backup.sh" --env-file "$T/a2.env" >"$T/a2-run.out" 2>&1; rc=$?
 A2SET="$(sed -nE 's/.* status=ok set=([0-9]{8}T[0-9]{6}Z) .*/\1/p' "$T/a2-run.out" | tail -n 1)"
 check "A2: backup with the candidates volume exits 0" test "$rc" = 0 -a -n "$A2SET"
 check "A2: four encrypted files; the candidates archive has the age header and mode 0600" \
@@ -1019,32 +1041,33 @@ a2counts="$(psql_backup -c "$EVE_COUNT_SQL")"
 check "F-DEV-01: the per-table counts leave out the unlogged binding table and keep the logged ones" \
   bash -c '[[ $1 != *"tenant_binding."* && $1 == *"public.application=3"* ]]' _ "$a2counts"
 check "A2: the candidates step runs after db and before documents and resumes" bash -c 'grep -E "step=(db|candidates|documents|resumes) status=done" "$1" | cut -d" " -f4 | tr "\n" " " | grep -q "step=db step=candidates step=documents step=resumes"' _ "$T/a2-run.out"
-env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/backup-status.sh" --backup-dir "$B" --env-file /dev/null >/dev/null; src=$?
+env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/backup-status.sh" --backup-dir "$B" --env-file /dev/null >/dev/null; src=$?
 check "A2: backup-status reads the longer status line (fresh, exit 0)" test "$src" = 0
-env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --set "$A2SET" --project "$DRILL_PROJECT" --env-file /dev/null >"$T/a2-drill.out" 2>&1; rc=$?
+env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --set "$A2SET" --project "$DRILL_PROJECT" --env-file /dev/null >"$T/a2-drill.out" 2>&1; rc=$?
 check "A2: restore drill of the four-file set exits 0" test "$rc" = 0
 check "A2: drill verified counts against backup.log, including candidates_files" grep -q "eve-restore status=ok set=$A2SET verified=backup-log .* documents_files=0 resumes_files=0 candidates_files=$CAND_FILES " "$T/a2-drill.out"
 check "A2: every row resolves to <candidate_id>/<area>/<name> in the restored candidates volume" grep -q "step=references resume_refs=2 resume_missing=0 document_refs=4 document_missing=0" "$T/a2-drill.out"
 check "A2: the drill removed its candidates volume" bash -c '! docker volume inspect "$1_candidates" >/dev/null 2>&1' _ "$DRILL_PROJECT"
 # A row whose file is only in another Candidate's folder must not count as found.
 psql_owner -c "UPDATE public.resume_upload SET candidate_id = '$C2'::uuid WHERE id = 'r1'" >/dev/null
-env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/a2.env" >"$T/a2-wrong.out" 2>&1
-env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --project "$DRILL_PROJECT" --env-file /dev/null >"$T/a2-drill-wrong.out" 2>&1; rc=$?
+env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/backup.sh" --env-file "$T/a2.env" >"$T/a2-wrong.out" 2>&1
+env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --project "$DRILL_PROJECT" --env-file /dev/null >"$T/a2-drill-wrong.out" 2>&1; rc=$?
 check "A2: drill fails (exit 1) when a row's file sits under another Candidate's folder" bash -c '[[ $1 == 1 ]] && grep -q "resume_missing=1" "$2"' _ "$rc" "$T/a2-drill-wrong.out"
 psql_owner -c "UPDATE public.resume_upload SET candidate_id = '$C1'::uuid WHERE id = 'r1'" >/dev/null
 # A log line that counts candidates files without its archive must refuse, not restore a partial set.
 mv "$B/eve-candidates-$A2SET.tar.age" "$T/held.age"
-env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --set "$A2SET" --project "$DRILL_PROJECT" --env-file /dev/null >"$T/a2-drill-missing.out" 2>&1; rc=$?
+env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --set "$A2SET" --project "$DRILL_PROJECT" --env-file /dev/null >"$T/a2-drill-missing.out" 2>&1; rc=$?
 check "A2: restore refuses (exit 2) a set whose log counts candidates files but whose archive is missing" bash -c '[[ $1 == 2 ]] && grep -q "reason=backup-file-missing" "$2"' _ "$rc" "$T/a2-drill-missing.out"
 mv "$T/held.age" "$B/eve-candidates-$A2SET.tar.age"
 # Backward compatibility: a pre-A2 three-file set still restores with the new drill.
-env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --set "$LATEST" --project "$DRILL_PROJECT" --env-file /dev/null >"$T/a2-drill-old.out" 2>&1; rc=$?
+env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --set "$LATEST" --project "$DRILL_PROJECT" --env-file /dev/null >"$T/a2-drill-old.out" 2>&1; rc=$?
 check "A2: a pre-A2 three-file set still restores and verifies (candidates skipped, references found flat)" \
   bash -c '[[ $1 == 0 ]] && grep -q "step=candidates status=skipped reason=no-archive" "$2" && grep -q "eve-restore status=ok set=$3 verified=backup-log" "$2"' _ "$rc" "$T/a2-drill-old.out" "$LATEST"
 check "A2: outputs hold no markers, identity or recipient" no_markers "$T"/a2-*.out
 
 check "no backup run anywhere in this suite printed a marker" no_markers "$T"/*.out "$B/backup.log" "$B2/backup.log"
 
+check "safety: the real ~/eve-backups listing is unchanged by the suite" test "$(real_backups_state)" = "$REAL_BACKUPS_BEFORE"
 echo "1..$N"
 echo "# pass=$PASS fail=$FAIL"
 ((FAIL == 0))
