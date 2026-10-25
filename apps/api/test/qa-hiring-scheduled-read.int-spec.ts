@@ -90,13 +90,13 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   clock.set("2026-10-24T07:00:00.000Z")
-  await clearPhase3(database.db)
-  await database.db.updateTable("candidate").set({ state: "active" } as never).where("id", "=", bolaId).execute()
-  await database.db.updateTable("job_criteria").set({ frameworks: ["React"], technologies: ["TypeScript"] }).execute()
   feeds.reset()
   outbound.reset()
   sleeps.length = 0
   logs.length = 0
+  await clearPhase3(database.db)
+  await database.db.updateTable("candidate").set({ state: "active" } as never).where("id", "=", bolaId).execute()
+  await database.db.updateTable("job_criteria").set({ frameworks: ["React"], technologies: ["TypeScript"] }).execute()
   Logger.overrideLogger(capture)
 })
 

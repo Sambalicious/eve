@@ -89,11 +89,11 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   clock.set("2026-10-24T09:00:00.000Z")
-  await clearPhase3(database.db)
   feeds.reset()
   gate.reset()
   outbound.reset()
   logs.length = 0
+  await clearPhase3(database.db)
   Logger.overrideLogger(capture)
 })
 
