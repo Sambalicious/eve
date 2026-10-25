@@ -127,8 +127,8 @@ const feedState = (id: string) => database.db.selectFrom("hiring_alert_feed").se
 const entry = (target: string, extra: Partial<Parameters<typeof atomFeed>[0][number]> = {}) => ({ title: "We're hiring", link: googleRedirect(target), content: "React and TypeScript, remote", ...extra })
 const serve = (url: string, targets: readonly string[]) => feeds.on(url, { kind: "body", body: atomFeed(targets.map((target) => entry(target))) })
 
-describe("per-Candidate gate (AC 6.3; HAF:746 to :797; threat model P3-5, P3-14)", () => {
-  it("HAF:746 nobody has her own record: nothing read even with the shared record; each Candidate's run is skipped_unverified", async () => {
+describe("per-Candidate gate (AC 6.3; HAF:751 to :797; threat model P3-5, P3-14)", () => {
+  it("HAF:751 nobody has her own record: nothing read even with the shared record; each Candidate's run is skipped_unverified", async () => {
     await recordShared(database.db)
     await insertHiringFeed(database.db, ADA(), HFEED_A)
     await insertHiringFeed(database.db, bolaId, HFEED_B)
@@ -140,7 +140,7 @@ describe("per-Candidate gate (AC 6.3; HAF:746 to :797; threat model P3-5, P3-14)
     for (const id of [ADA(), bolaId, chidiId]) expect((await runs(id)).map((row) => row.outcome)).toEqual(["skipped_unverified"])
   })
 
-  it("HAF:756, P3-14a only Candidates with their own record are read; an inactive Candidate is not read (HAF:797)", async () => {
+  it("HAF:761, P3-14a only Candidates with their own record are read; an inactive Candidate is not read (HAF:802)", async () => {
     await recordOwn(database.db, ADA())
     await recordOwn(database.db, chidiId)
     await database.db.updateTable("candidate").set({ state: "revoked" }).where("id", "=", chidiId).execute()
@@ -201,7 +201,7 @@ describe("per-Candidate gate (AC 6.3; HAF:746 to :797; threat model P3-5, P3-14)
     expect(forward).toEqual({ a: ["skipped_unverified"], b: ["completed"], reqA: 0, reqB: 1 })
   })
 
-  it("HAF:765 a Candidate's feeds are read from the first run after she records her check", async () => {
+  it("HAF:770 a Candidate's feeds are read from the first run after she records her check", async () => {
     await insertHiringFeed(database.db, bolaId, HFEED_B)
     serve(HFEED_B, [POST_2])
     await jobs.runScheduled()
@@ -213,7 +213,7 @@ describe("per-Candidate gate (AC 6.3; HAF:746 to :797; threat model P3-5, P3-14)
     expect(feeds.requestsTo(HFEED_B)).toBe(1)
   })
 
-  it("HAF:774, P3-14b one Candidate's internal failure never stops another's read", async () => {
+  it("HAF:779, P3-14b one Candidate's internal failure never stops another's read", async () => {
     await recordOwn(database.db, ADA())
     await recordOwn(database.db, bolaId)
     await insertHiringFeed(database.db, ADA(), HFEED_A)
@@ -240,7 +240,7 @@ describe("per-Candidate gate (AC 6.3; HAF:746 to :797; threat model P3-5, P3-14)
   it.each([
     ["the Stack posts read", "stack"],
     ["ada's Hiring read", "hiring"],
-  ] as const)("HAF:783 a failure in %s does not stop the other list's reads", async (_name, failing) => {
+  ] as const)("HAF:788 a failure in %s does not stop the other list's reads", async (_name, failing) => {
     await recordShared(database.db)
     await recordOwn(database.db, ADA())
     await recordOwn(database.db, bolaId)
@@ -273,7 +273,7 @@ describe("reading (AC 6.4, 7.1, 7.2)", () => {
     await recordOwn(database.db, ADA())
   })
 
-  it("HAF:882 Stack and Hiring feeds on the same run, no double reads; items become their own kind only", async () => {
+  it("HAF:888 Stack and Hiring feeds on the same run, no double reads; items become their own kind only", async () => {
     await recordShared(database.db)
     await insertStackFeed(database.db, ADA(), SFEED_A)
     await insertHiringFeed(database.db, ADA(), HFEED_A)
@@ -285,7 +285,7 @@ describe("reading (AC 6.4, 7.1, 7.2)", () => {
     expect((await posts(ADA())).map((row) => row.canonical_url)).toEqual([POST_1])
   })
 
-  it("HAF:875 four runs give one GET per feed per run", async () => {
+  it("HAF:881 four runs give one GET per feed per run", async () => {
     await insertHiringFeed(database.db, ADA(), HFEED_A)
     await insertHiringFeed(database.db, ADA(), HFEED_B)
     serve(HFEED_A, [POST_1])
@@ -297,7 +297,7 @@ describe("reading (AC 6.4, 7.1, 7.2)", () => {
     expect([feeds.requestsTo(HFEED_A), feeds.requestsTo(HFEED_B)]).toEqual([4, 4])
   })
 
-  it("HAF:891 a failed read marks the feed failing with reason and time; the others continue", async () => {
+  it("HAF:897 a failed read marks the feed failing with reason and time; the others continue", async () => {
     const a = await insertHiringFeed(database.db, ADA(), HFEED_A)
     await insertHiringFeed(database.db, ADA(), HFEED_B)
     feeds.on(HFEED_A, { kind: "status", status: 500 })
@@ -309,7 +309,7 @@ describe("reading (AC 6.4, 7.1, 7.2)", () => {
     expect(sleeps).toEqual([1_000, 4_000])
   })
 
-  it("HAF:901 a timeout then a success is retried within the board limit and not marked failing", async () => {
+  it("HAF:907 a timeout then a success is retried within the board limit and not marked failing", async () => {
     const a = await insertHiringFeed(database.db, ADA(), HFEED_A)
     feeds.on(HFEED_A, (attempt) => (attempt === 1 ? { kind: "status", status: 429 } : { kind: "body", body: atomFeed([entry(POST_1)]) }))
     await jobs.runScheduled()
@@ -317,7 +317,7 @@ describe("reading (AC 6.4, 7.1, 7.2)", () => {
     expect(feeds.requestsTo(HFEED_A)).toBeLessThanOrEqual(3)
   })
 
-  it("HAF:910 a removed feed is not read; its posts stay", async () => {
+  it("HAF:916 a removed feed is not read; its posts stay", async () => {
     const a = await insertHiringFeed(database.db, ADA(), HFEED_A)
     await insertHiringPosts(database.db, ADA(), [{ feedId: a }])
     await database.db.deleteFrom("hiring_alert_feed").where("id", "=", a).execute()
@@ -327,7 +327,7 @@ describe("reading (AC 6.4, 7.1, 7.2)", () => {
     expect((await posts(ADA())).map((row) => row.source_feed_id)).toEqual([null])
   })
 
-  it("HAF:927 a redirect is not followed and the feed is marked redirected", async () => {
+  it("HAF:933 a redirect is not followed and the feed is marked redirected", async () => {
     const a = await insertHiringFeed(database.db, ADA(), HFEED_A)
     feeds.on(HFEED_A, { kind: "redirect", status: 302, location: "https://www.google.com/url?q=https://www.linkedin.com/posts/x" })
     await jobs.runScheduled()
@@ -335,7 +335,14 @@ describe("reading (AC 6.4, 7.1, 7.2)", () => {
     expect((await feedState(a)).last_failure_reason).toBe("redirected")
   })
 
-  it("HAF:936, OUT:58 a stored URL outside the Alerts path is never requested; an internal error, state unchanged", async () => {
+  it("HAF:942, OUT:75 (r5) a direct insert of a Google search URL is refused by the table check; the run requests no Google search page", async () => {
+    await expect(insertHiringFeed(database.db, ADA(), "https://www.google.com/search?q=hiring")).rejects.toThrow(/hiring_alert_feed_url_check/)
+    expect(await database.db.selectFrom("hiring_alert_feed").select("id").where("candidate_id", "=", ADA()).execute()).toEqual([])
+    await jobs.runScheduled()
+    expect(feeds.requests).toEqual([])
+  })
+
+  it("P3-1c defence in depth: were a non-feed URL stored (table check dropped for this test), the client refuses it before any request and the feed state is unchanged", async () => {
     await sql`alter table hiring_alert_feed drop constraint hiring_alert_feed_url_check`.execute(database.db)
     try {
       const bad = await insertHiringFeed(database.db, ADA(), "https://www.google.com/search?q=hiring")
@@ -351,7 +358,7 @@ describe("reading (AC 6.4, 7.1, 7.2)", () => {
     }
   })
 
-  it("HAF:944 the global pause skips the run with no request", async () => {
+  it("HAF:952 the global pause skips the run with no request", async () => {
     await insertHiringFeed(database.db, ADA(), HFEED_A)
     await database.db.updateTable("control_state").set({ global_paused: true }).execute()
     await jobs.runScheduled()
@@ -359,7 +366,7 @@ describe("reading (AC 6.4, 7.1, 7.2)", () => {
     expect((await runs(ADA())).map((row) => row.outcome)).toEqual(["skipped_global_pause"])
   })
 
-  it("HAF:962, OUT:81 the cost pause does not stop Hiring reads", async () => {
+  it("HAF:970, OUT:95 the cost pause does not stop Hiring reads", async () => {
     await insertHiringFeed(database.db, ADA(), HFEED_A)
     serve(HFEED_A, [POST_1])
     await database.db.updateTable("control_state").set({ cost_paused: true }).execute()
@@ -367,7 +374,7 @@ describe("reading (AC 6.4, 7.1, 7.2)", () => {
     expect((await posts(ADA())).map((row) => row.canonical_url)).toEqual([POST_1])
   })
 
-  it("HAF:1022 the same feed URL registered by two Candidates is read for each separately", async () => {
+  it("HAF:1030 the same feed URL registered by two Candidates is read for each separately", async () => {
     await recordOwn(database.db, bolaId)
     const a = await insertHiringFeed(database.db, ADA(), HFEED_A)
     const b = await insertHiringFeed(database.db, bolaId, HFEED_A)
@@ -379,7 +386,7 @@ describe("reading (AC 6.4, 7.1, 7.2)", () => {
     expect((await posts(bolaId)).map((row) => row.source_feed_id)).toEqual([b])
   })
 
-  it("HAF:1038, OUT:74 reads make no AI call and record no spend", async () => {
+  it("HAF:1046, OUT:88 reads make no AI call and record no spend", async () => {
     await insertHiringFeed(database.db, ADA(), HFEED_A)
     serve(HFEED_A, [POST_1])
     await jobs.runScheduled()
@@ -387,7 +394,7 @@ describe("reading (AC 6.4, 7.1, 7.2)", () => {
     expect(await database.db.selectFrom("spend_entry").select("id").execute()).toEqual([])
   })
 
-  it("HP:33, OUT:50 the target is read from the url parameter; 20 redirect entries cause exactly 1 request, to the feed", async () => {
+  it("HP:33, OUT:54 the target is read from the url parameter; 20 redirect entries cause exactly 1 request, to the feed", async () => {
     await insertHiringFeed(database.db, ADA(), HFEED_A)
     feeds.on(HFEED_A, { kind: "body", body: atomFeed(Array.from({ length: 20 }, (_, i) => entry(`https://www.linkedin.com/posts/fixture-${i}-activity-1`))) })
     await jobs.runScheduled()
@@ -557,8 +564,8 @@ describe("retention (AC 7.3; threat model P3-9)", () => {
   })
 })
 
-describe("separation (AC 10.1; OUT:101, :146)", () => {
-  it("OUT:101 a Hiring read creates no Job Posting, Job Source or Application", async () => {
+describe("separation (AC 10.1; OUT:115, :146)", () => {
+  it("OUT:115 a Hiring read creates no Job Posting, Job Source or Application", async () => {
     await recordOwn(database.db, ADA())
     const before = await sql<{ p: number; a: number }>`select (select count(*)::int from job_posting) as p, (select count(*)::int from application) as a`.execute(database.db)
     await insertHiringFeed(database.db, ADA(), HFEED_A)

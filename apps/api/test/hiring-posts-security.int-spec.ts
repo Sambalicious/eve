@@ -28,8 +28,8 @@ import { TestClock } from "./support/test-clock.js"
  * EPIC-0007 Phase 3 threat model r1 required checks 1, 4 (migration half), 8 and 9:
  * forced RLS and the copied stack_post policy on the four tables (P3-3, P3-16), no
  * backfill (D16), cascade on Candidate deletion, the per-Candidate transaction advisory
- * lock and the cross-list race (P3-4), the first-save race (HAF:725), and the 503 on a
- * lock wait (HAF:186). Real Postgres, runtime role; a local feed server; no live network.
+ * lock and the cross-list race (P3-4), the first-save race (HAF:730), and the 503 on a
+ * lock wait (HAF:191). Real Postgres, runtime role; a local feed server; no live network.
  */
 let database: TestDatabase
 let runtime: Kysely<Database>
@@ -89,7 +89,7 @@ describe("check 1: forced RLS and the copied stack_post policy on all four table
     }
   })
 
-  it("HAF:665, HAF:1007, HP:341 the runtime role with no Candidate setting reads zero rows; a scoped session reads only its own", async () => {
+  it("HAF:670, HAF:1015, HP:341 the runtime role with no Candidate setting reads zero rows; a scoped session reads only its own", async () => {
     await recordOwn(database.db, ADA())
     await recordOwn(database.db, bolaId)
     for (const id of [ADA(), bolaId]) {
@@ -113,7 +113,7 @@ describe("check 1: forced RLS and the copied stack_post policy on all four table
     })
   })
 
-  it("HAF:665, P3-3c an insert into hiring_feed_verification without the setting, or naming another Candidate, is refused by the policy", async () => {
+  it("HAF:670, P3-3c an insert into hiring_feed_verification without the setting, or naming another Candidate, is refused by the policy", async () => {
     await expect(sql`insert into hiring_feed_verification (candidate_id, verified_on, verification_basis, updated_at) values (${bolaId}, '2026-10-21', 'x', now())`.execute(runtime)).rejects.toThrow(/row-level security/)
     await expect(
       tenant().forCandidate(bolaId, (trx) => trx.insertInto("hiring_feed_verification").values({ candidate_id: ADA(), verified_on: "2026-10-21", verification_basis: "forged", updated_at: new Date() }).execute())
@@ -140,7 +140,7 @@ describe("check 1: forced RLS and the copied stack_post policy on all four table
 })
 
 describe("check 9 and P3-16: the migration (no backfill, cascade, down)", () => {
-  it("HAF:717, P3-16c with an existing EPIC-0005 shared record, 0021 leaves hiring_feed_verification empty", async () => {
+  it("HAF:722, P3-16c with an existing EPIC-0005 shared record, 0021 leaves hiring_feed_verification empty", async () => {
     const cluster = createDatabase(inject("postgresAdminUrl")) as unknown as Kysely<unknown>
     const name = `ja_hiring_${randomUUID().replaceAll("-", "").slice(0, 16)}`
     await sql`create database ${sql.id(name)}`.execute(cluster)
@@ -190,7 +190,7 @@ describe("check 8: the per-Candidate transaction advisory lock (P3-4)", () => {
     expect([72_000_002, 72_000_914, 72_005_001, 72_006]).not.toContain(FEED_REGISTRATION_LOCK_CLASS)
   })
 
-  it("HAF:175, :186, P3-4b one URL sent to both lists at once, 50 rounds: exactly one list each time, the other in_other_list, no 500", async () => {
+  it("HAF:180, :186, P3-4b one URL sent to both lists at once, 50 rounds: exactly one list each time, the other in_other_list, no 500", async () => {
     await recordOwn(database.db, ADA())
     await recordShared(database.db)
     feeds.on(HFEED_A, { kind: "body", body: atomFeed([]) })
@@ -233,7 +233,7 @@ describe("check 8: the per-Candidate transaction advisory lock (P3-4)", () => {
     }
   })
 
-  it("HAF:302 two registrations for the 10th slot leave exactly 10; the other is limit_reached", async () => {
+  it("HAF:307 two registrations for the 10th slot leave exactly 10; the other is limit_reached", async () => {
     await recordOwn(database.db, ADA())
     for (let n = 0; n < 9; n++) await insertHiringFeed(database.db, ADA(), hiringFeedUrl(n))
     feeds.on(hiringFeedUrl(100), { kind: "body", body: atomFeed([]) })
@@ -244,7 +244,7 @@ describe("check 8: the per-Candidate transaction advisory lock (P3-4)", () => {
     expect(await database.db.selectFrom("hiring_alert_feed").select("id").where("candidate_id", "=", ADA()).execute()).toHaveLength(10)
   })
 
-  it("HAF:849 a double submit stores one feed; the other is duplicate", async () => {
+  it("HAF:855 a double submit stores one feed; the other is duplicate", async () => {
     await recordOwn(database.db, ADA())
     feeds.on(HFEED_A, { kind: "body", body: atomFeed([]) })
     const responses = await Promise.all([ada.post(HIRING_ALERT_FEEDS_PATH).send({ url: HFEED_A, label: null }), ada.post(HIRING_ALERT_FEEDS_PATH).send({ url: HFEED_A, label: null })])
@@ -252,7 +252,7 @@ describe("check 8: the per-Candidate transaction advisory lock (P3-4)", () => {
     expect(await database.db.selectFrom("hiring_alert_feed").select("id").execute()).toHaveLength(1)
   })
 
-  it("HAF:733, P3-4c registrations of different Candidates do not wait on each other's lock", async () => {
+  it("HAF:738, P3-4c registrations of different Candidates do not wait on each other's lock", async () => {
     await recordOwn(database.db, ADA())
     await recordOwn(database.db, bolaId)
     feeds.on(HFEED_A, { kind: "body", body: atomFeed([]) })
@@ -272,7 +272,7 @@ describe("check 8: the per-Candidate transaction advisory lock (P3-4)", () => {
     }
   })
 
-  it("HAF:186, P3-4 a lock wait past 3 s answers 503 service_unavailable with Retry-After 5 and stores nothing", async () => {
+  it("HAF:191, P3-4 a lock wait past 3 s answers 503 service_unavailable with Retry-After 5 and stores nothing", async () => {
     await recordOwn(database.db, ADA())
     feeds.on(HFEED_A, { kind: "body", body: atomFeed([]) })
     const client = new pg.Client({ connectionString: database.adminUrl })
@@ -299,7 +299,7 @@ describe("check 8: the per-Candidate transaction advisory lock (P3-4)", () => {
     expect(rows[0]!.n).toBe(0)
   })
 
-  it("HAF:725 a registration racing the first permitted-use save never stores a feed without the record", async () => {
+  it("HAF:730 a registration racing the first permitted-use save never stores a feed without the record", async () => {
     feeds.on(HFEED_A, { kind: "body", body: atomFeed([]) })
     for (let round = 0; round < 10; round++) {
       const [saved, registered] = await Promise.all([

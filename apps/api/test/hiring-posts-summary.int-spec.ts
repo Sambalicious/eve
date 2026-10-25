@@ -174,7 +174,7 @@ describe("the window (DSH:181, :189)", () => {
   })
 })
 
-describe("the sent email (DSH:142 to :330; HAF:619 summary half)", () => {
+describe("the sent email (DSH:142 to :330; HAF:624 summary half)", () => {
   async function send(candidateId: string): Promise<string> {
     await database.db.insertInto("notification_outbox").values({ candidate_id: candidateId, id: randomUUID(), application_id: null, kind: "daily_summary", local_day: "2026-10-24", created_at: clock.now(), sent_at: null }).execute()
     expect(await CandidateScope.run(candidateId, () => sender.get(NotificationSender).sendDue())).toMatchObject({ sent: 1 })

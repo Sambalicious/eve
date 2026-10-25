@@ -90,7 +90,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
-  // HAF:971, P3-7: no full feed URL in any log line; nothing left 127.0.0.1 (AC 10.3, 10.5).
+  // HAF:979, P3-7: no full feed URL in any log line; nothing left 127.0.0.1 (AC 10.3, 10.5).
   expect(logs.join("\n")).not.toContain(HFEED_A_DIGITS)
   expect(outbound.urls).toEqual([])
 })
@@ -120,20 +120,20 @@ const twoEntries = () =>
   ])
 const NOT_VERIFIED = { error: { code: "alert_feeds_not_verified", message: "Record the permitted-use verification for Google Alerts feeds before registering a feed." } }
 
-describe("GET hiring-feeds (HAF:314, :341, :352)", () => {
+describe("GET hiring-feeds (HAF:319, :341, :352)", () => {
   it.each([
     ["ada (Operator)", true],
     ["ada (Operator)", false],
     ["bola (invited)", true],
     ["bola (invited)", false],
-  ])("HAF:314 %s with no own record and the shared record %s gets verification null and no feeds", async (who, shared) => {
+  ])("HAF:319 %s with no own record and the shared record %s gets verification null and no feeds", async (who, shared) => {
     if (shared) await recordShared(database.db)
     const response = await hiringFeeds(who.startsWith("ada") ? ada : bola).expect(200)
     expect(response.headers["cache-control"]).toBe("no-store")
     expect(hiringAlertFeedsResponseSchema.parse(response.body)).toEqual({ verification: null, feeds: [], limit: 10 })
   })
 
-  it("HAF:352 the response holds exactly verification, feeds and limit for the Operator and the invitee (no role field)", async () => {
+  it("HAF:357 the response holds exactly verification, feeds and limit for the Operator and the invitee (no role field)", async () => {
     for (const who of [ada, bola]) {
       const body = (await hiringFeeds(who).expect(200)).body as Record<string, unknown>
       expect(Object.keys(body).sort()).toEqual(["feeds", "limit", "verification"])
@@ -141,21 +141,21 @@ describe("GET hiring-feeds (HAF:314, :341, :352)", () => {
     }
   })
 
-  it("HAF:341 with her own record: verifiedOn, verificationBasis and updatedAt, field by field (P3-6a)", async () => {
+  it("HAF:346 with her own record: verifiedOn, verificationBasis and updatedAt, field by field (P3-6a)", async () => {
     await recordOwn(database.db, bolaId)
     const body = hiringAlertFeedsResponseSchema.parse((await hiringFeeds(bola).expect(200)).body)
     expect(body.verification).toEqual({ verifiedOn: "2026-10-21", verificationBasis: "Read Google's terms for Alerts RSS on 21 Oct.", updatedAt: "2026-10-21T10:00:00.000Z" })
     expect(Object.keys(body.verification!).sort()).toEqual(["updatedAt", "verificationBasis", "verifiedOn"])
   })
 
-  it("HAF:1030 without a session is refused as unauthenticated", async () => {
+  it("HAF:1038 without a session is refused as unauthenticated", async () => {
     const response = await new Browser(app, google).http().get(HIRING_ALERT_FEEDS_PATH).expect(401)
     expect(response.body.error.code).toBe("unauthenticated")
   })
 })
 
-describe("PUT hiring-feeds/verification (AC 6.6; HAF:374 to :619)", () => {
-  it("HAF:374, :558 any Candidate records her own: 200 with the saved record; the Operator and the invitee alike (no role check)", async () => {
+describe("PUT hiring-feeds/verification (AC 6.6; HAF:379 to :619)", () => {
+  it("HAF:379, :558 any Candidate records her own: 200 with the saved record; the Operator and the invitee alike (no role check)", async () => {
     for (const [who, basis] of [[ada, "Ada's basis"], [bola, "Bola's basis"]] as const) {
       const response = await save(who, { verifiedOn: "2026-10-21", verificationBasis: basis }).expect(200)
       expect(response.headers["cache-control"]).toBe("no-store")
@@ -165,7 +165,7 @@ describe("PUT hiring-feeds/verification (AC 6.6; HAF:374 to :619)", () => {
     expect((await ownRows()).map((row) => row.verification_basis).sort()).toEqual(["Ada's basis", "Bola's basis"])
   })
 
-  it("HAF:395, :565 a second save replaces the first, one row, newer updated_at; HAF:572 the last save wins", async () => {
+  it("HAF:400, :565 a second save replaces the first, one row, newer updated_at; HAF:577 the last save wins", async () => {
     await save(bola, { verifiedOn: "2026-10-21", verificationBasis: "Read terms." }).expect(200)
     clock.set("2026-10-24T09:05:00.000Z")
     await save(bola, { verifiedOn: "2026-10-21", verificationBasis: "Read terms." }).expect(200)
@@ -174,7 +174,7 @@ describe("PUT hiring-feeds/verification (AC 6.6; HAF:374 to :619)", () => {
     expect(await ownRows()).toEqual([{ candidate_id: bolaId, verified_on: "2026-10-24", verification_basis: "From tab B", updated_at: new Date("2026-10-24T09:06:00.000Z") }])
   })
 
-  it("HAF:572 two saves racing: exactly one row, one of the two bodies, no error", async () => {
+  it("HAF:577 two saves racing: exactly one row, one of the two bodies, no error", async () => {
     const [a, b] = await Promise.all([save(bola, { verifiedOn: "2026-10-21", verificationBasis: "From tab A" }), save(bola, { verifiedOn: "2026-10-21", verificationBasis: "From tab B" })])
     expect([a.status, b.status]).toEqual([200, 200])
     const rows = await ownRows()
@@ -182,7 +182,7 @@ describe("PUT hiring-feeds/verification (AC 6.6; HAF:374 to :619)", () => {
     expect(["From tab A", "From tab B"]).toContain(rows[0]!.verification_basis)
   })
 
-  it("HAF:406 updating keeps her Hiring Alert feeds and answers with them masked", async () => {
+  it("HAF:411 updating keeps her Hiring Alert feeds and answers with them masked", async () => {
     await recordOwn(database.db, ADA())
     await insertHiringFeed(database.db, ADA(), HFEED_A, { label: "A" })
     await insertHiringFeed(database.db, ADA(), HFEED_B, { createdAt: new Date("2026-10-21T09:00:00Z") })
@@ -208,7 +208,7 @@ describe("PUT hiring-feeds/verification (AC 6.6; HAF:374 to :619)", () => {
     [{ verifiedOn: "2026-10-21", verificationBasis: "a".repeat(501) }, [["verificationBasis", "too_long"]]],
     [{ verifiedOn: "2026-10-21", verificationBasis: "\u0007".repeat(501) }, [["verificationBasis", "invalid_characters"]]],
     [{ verifiedOn: "2026-10-25", verificationBasis: "" }, [["verifiedOn", "future_date"], ["verificationBasis", "missing"]]],
-  ])("HAF:442, :467 refuses %j with exactly those field errors and saves nothing", async (body, expected) => {
+  ])("HAF:447, :467 refuses %j with exactly those field errors and saves nothing", async (body, expected) => {
     const response = await save(bola, body).expect(400)
     expect(apiErrorResponseSchema.parse(response.body).error.message).toBe("The request is not valid.")
     expect(fieldErrors(response.body)).toEqual(expected.map(([field, problem]) => ({ field, position: null, problem })))
@@ -218,13 +218,13 @@ describe("PUT hiring-feeds/verification (AC 6.6; HAF:374 to :619)", () => {
   it.each([
     ["a JSON array", ["2026-10-21", "Read terms."]],
     ["a JSON string", "2026-10-21"],
-  ])("HAF:477 %s is a plain 400 with no field errors", async (_name, body) => {
+  ])("HAF:482 %s is a plain 400 with no field errors", async (_name, body) => {
     const response = await bola.put(HIRING_FEED_VERIFICATION_PATH).set("content-type", "application/json").send(JSON.stringify(body)).expect(400)
     expect(apiErrorResponseSchema.parse(response.body).error.fieldErrors).toBeUndefined()
     expect(await ownRows()).toEqual([])
   })
 
-  it("HAF:477, P3-13a an unknown candidateId key aimed at another Candidate is a plain 400; both rows unchanged", async () => {
+  it("HAF:482, P3-13a an unknown candidateId key aimed at another Candidate is a plain 400; both rows unchanged", async () => {
     await recordOwn(database.db, ADA(), "Ada's basis")
     await recordOwn(database.db, bolaId, "Bola's basis")
     const before = await ownRows()
@@ -239,7 +239,7 @@ describe("PUT hiring-feeds/verification (AC 6.6; HAF:374 to :619)", () => {
     ["2026-10-24T23:01:00Z", "2026-10-25", 200],
     ["2026-10-24T23:01:00Z", "2026-10-26", 400],
     ["2026-10-24T23:01:00Z", "1999-01-01", 200],
-  ])("HAF:490 at %s the date %s answers %i (WAT day boundary)", async (now, date, status) => {
+  ])("HAF:495 at %s the date %s answers %i (WAT day boundary)", async (now, date, status) => {
     clock.set(now)
     const response = await save(bola, { verifiedOn: date, verificationBasis: "Read terms." }).expect(status)
     if (status === 400) expect(fieldErrors(response.body)).toEqual([{ field: "verifiedOn", position: null, problem: "future_date" }])
@@ -252,12 +252,12 @@ describe("PUT hiring-feeds/verification (AC 6.6; HAF:374 to :619)", () => {
     ["é".repeat(500), "é".repeat(500), 200],
     ["a".repeat(501), null, 400],
     ["Line one\nLine two\tend", "Line one\nLine two\tend", 200],
-  ])("HAF:505 basis length in code points after trimming (%#)", async (basis, stored, status) => {
+  ])("HAF:510 basis length in code points after trimming (%#)", async (basis, stored, status) => {
     await save(bola, { verifiedOn: "2026-10-21", verificationBasis: basis }).expect(status)
     expect((await ownRows()).map((row) => row.verification_basis)).toEqual(stored === null ? [] : [stored])
   })
 
-  describe("HAF:545, P3-12a/c session, CSRF and media type refusals write nothing", () => {
+  describe("HAF:550, P3-12a/c session, CSRF and media type refusals write nothing", () => {
     const body = { verifiedOn: "2026-10-21", verificationBasis: "Read terms." }
     it("no session, a valid-looking CSRF token: 401 unauthenticated", async () => {
       const response = await new Browser(app, google).http().put(HIRING_FEED_VERIFICATION_PATH).set(CSRF_HEADER, bola.csrfToken).send(body).expect(401)
@@ -289,7 +289,7 @@ describe("PUT hiring-feeds/verification (AC 6.6; HAF:374 to :619)", () => {
     })
   })
 
-  it("HAF:580 no route deletes the record: DELETE, POST and PATCH on the path are not served (DELETE meets the :id route's non-UUID 400) and leave it unchanged", async () => {
+  it("HAF:585 no route deletes the record: DELETE, POST and PATCH on the path are not served (DELETE meets the :id route's non-UUID 400) and leave it unchanged", async () => {
     await recordOwn(database.db, bolaId)
     const before = await ownRows()
     for (const method of ["delete", "post", "patch"] as const) {
@@ -303,12 +303,12 @@ describe("PUT hiring-feeds/verification (AC 6.6; HAF:374 to :619)", () => {
   it.each([
     ["the global pause", { global_paused: true }],
     ["the cost pause", { cost_paused: true }],
-  ])("HAF:588 works during %s", async (_name, pause) => {
+  ])("HAF:593 works during %s", async (_name, pause) => {
     await database.db.updateTable("control_state").set(pause).execute()
     await save(bola, { verifiedOn: "2026-10-21", verificationBasis: "Read terms." }).expect(200)
   })
 
-  it("HAF:601 recording and updating make no outbound request, no AI call, no spend", async () => {
+  it("HAF:606 recording and updating make no outbound request, no AI call, no spend", async () => {
     await save(bola, { verifiedOn: "2026-10-21", verificationBasis: "Read terms." }).expect(200)
     await save(bola, { verifiedOn: "2026-10-22", verificationBasis: "Read again." }).expect(200)
     expect(feeds.requests).toEqual([])
@@ -316,7 +316,7 @@ describe("PUT hiring-feeds/verification (AC 6.6; HAF:374 to :619)", () => {
     expect(await database.db.selectFrom("spend_entry").select("id").execute()).toEqual([])
   })
 
-  it("HAF:610, P3-6c/d the basis is never logged or echoed; the log records the save with her Candidate id", async () => {
+  it("HAF:615, P3-6c/d the basis is never logged or echoed; the log records the save with her Candidate id", async () => {
     await save(bola, { verifiedOn: "2026-10-21", verificationBasis: "Basis-marker-7c1f" }).expect(200)
     await save(bola, { verifiedOn: "2026-10-21", verificationBasis: "Basis-marker-9e2a" }).expect(200)
     const refused = await save(bola, { verifiedOn: "2026-10-21", verificationBasis: `Basis-marker-7c1f${"a".repeat(600)}` }).expect(400)
@@ -328,7 +328,7 @@ describe("PUT hiring-feeds/verification (AC 6.6; HAF:374 to :619)", () => {
     expect(all).toContain(`Hiring feed verification saved for Candidate ${bolaId}`)
   })
 
-  it("HAF:619, P3-6f the basis is returned only to its author", async () => {
+  it("HAF:624, P3-6f the basis is returned only to its author", async () => {
     await save(bola, { verifiedOn: "2026-10-21", verificationBasis: "Bola's basis" }).expect(200)
     await save(ada, { verifiedOn: "2026-10-21", verificationBasis: "Ada's basis" }).expect(200)
     const bolaBody = JSON.stringify((await hiringFeeds(bola).expect(200)).body)
@@ -340,7 +340,7 @@ describe("PUT hiring-feeds/verification (AC 6.6; HAF:374 to :619)", () => {
     for (const who of [ada, bola]) expect(JSON.stringify((await who.get(HIRING_POSTS_PATH).expect(200)).body)).not.toMatch(/basis/i)
   })
 
-  it("HAF:656 saving one Candidate's record never changes another's (row and update time byte-equal)", async () => {
+  it("HAF:661 saving one Candidate's record never changes another's (row and update time byte-equal)", async () => {
     await recordOwn(database.db, ADA(), "Ada's basis", "2026-10-01")
     const adaBefore = await database.db.selectFrom("hiring_feed_verification").selectAll().where("candidate_id", "=", ADA()).executeTakeFirstOrThrow()
     await save(bola, { verifiedOn: "2026-10-21", verificationBasis: "Bola's basis" }).expect(200)
@@ -350,7 +350,7 @@ describe("PUT hiring-feeds/verification (AC 6.6; HAF:374 to :619)", () => {
 })
 
 describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
-  it("HAF:47, :82, :979 registers with a label: 201 with the full URL once, posts stored from the one fetch, no Stack post", async () => {
+  it("HAF:52, :82, :979 registers with a label: 201 with the full URL once, posts stored from the one fetch, no Stack post", async () => {
     await recordOwn(database.db, ADA())
     feeds.on(HFEED_A, { kind: "body", body: twoEntries() })
     const response = await registerHiring(ada, HFEED_A, "Frontend hiring").expect(201)
@@ -366,14 +366,14 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
     expect(later).toContain("…123456")
   })
 
-  it("HAF:74 no label is stored as null", async () => {
+  it("HAF:79 no label is stored as null", async () => {
     await recordOwn(database.db, ADA())
     feeds.on(HFEED_A, { kind: "body", body: atomFeed([]) })
     await registerHiring(ada, HFEED_A, "   ").expect(201)
     expect(await hiringFeedRows(ADA())).toEqual([{ url: HFEED_A, label: null }])
   })
 
-  it("HAF:57, :66 the lists are separate: a Hiring feed is not in alert-feeds, a Stack feed is not in hiring-feeds", async () => {
+  it("HAF:62, :66 the lists are separate: a Hiring feed is not in alert-feeds, a Stack feed is not in hiring-feeds", async () => {
     await recordOwn(database.db, ADA())
     await recordShared(database.db)
     await insertHiringFeed(database.db, ADA(), HFEED_A, { label: "Frontend hiring" })
@@ -384,7 +384,7 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
     expect(hiring.feeds.map((feed) => feed.label)).toEqual(["Frontend hiring"])
   })
 
-  it("HAF:630, :648 without her own record: 409 with the exact message, no request; another Candidate's record does not count", async () => {
+  it("HAF:635, :648 without her own record: 409 with the exact message, no request; another Candidate's record does not count", async () => {
     await recordOwn(database.db, ADA())
     feeds.on(HFEED_A, { kind: "body", body: atomFeed([]) })
     const response = await registerHiring(bola, HFEED_A).expect(409)
@@ -393,13 +393,13 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
     expect(await hiringFeedRows(bolaId)).toEqual([])
   })
 
-  it("HAF:673 the shared EPIC-0005 record enables Hiring feeds for neither the Operator nor the invitee", async () => {
+  it("HAF:678 the shared EPIC-0005 record enables Hiring feeds for neither the Operator nor the invitee", async () => {
     await recordShared(database.db)
     for (const who of [ada, bola]) expect((await registerHiring(who, HFEED_A).expect(409)).body).toEqual(NOT_VERIFIED)
     expect(feeds.requests).toEqual([])
   })
 
-  it("HAF:681 a missing shared record does not block her own Hiring feeds; Stack posts still 409", async () => {
+  it("HAF:686 a missing shared record does not block her own Hiring feeds; Stack posts still 409", async () => {
     await recordOwn(database.db, bolaId)
     feeds.on(HFEED_A, { kind: "body", body: atomFeed([]) })
     await registerHiring(bola, HFEED_A).expect(201)
@@ -407,14 +407,14 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
     expect(feeds.requestsTo(SFEED_A)).toBe(0)
   })
 
-  it("HAF:692, P3-17c recording her own Hiring record leaves the shared record absent and her Stack posts registration still 409", async () => {
+  it("HAF:697, P3-17c recording her own Hiring record leaves the shared record absent and her Stack posts registration still 409", async () => {
     await save(ada, { verifiedOn: "2026-10-21", verificationBasis: "Ada's own." }).expect(200)
     expect(await database.db.selectFrom("alert_feed_verification").selectAll().execute()).toEqual([])
     expect(alertFeedsResponseSchema.parse((await ada.get(ALERT_FEEDS_PATH).expect(200)).body).verification).toBeNull()
     expect((await registerStack(ada, SFEED_A).expect(409)).body).toEqual(NOT_VERIFIED)
   })
 
-  it("HAF:701, P3-17a the shared EPIC-0005 write stays Operator-only: an invitee gets 404 and nothing changes", async () => {
+  it("HAF:706, P3-17a the shared EPIC-0005 write stays Operator-only: an invitee gets 404 and nothing changes", async () => {
     await recordOwn(database.db, bolaId, "Bola's own", "2026-10-21")
     const response = await bola.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-21", verificationBasis: "Invitee." }).expect(404)
     expect(response.body.error.code).toBe("not_found")
@@ -422,13 +422,13 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
     expect((await ownRows()).map((row) => row.verified_on)).toEqual(["2026-10-21"])
   })
 
-  it("HAF:710 the Operator's EPIC-0005 write is unchanged and creates no Hiring record", async () => {
+  it("HAF:715 the Operator's EPIC-0005 write is unchanged and creates no Hiring record", async () => {
     await ada.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-21", verificationBasis: "Shared." }).expect(200)
     expect(await database.db.selectFrom("alert_feed_verification").select("verification_basis").execute()).toEqual([{ verification_basis: "Shared." }])
     expect(await ownRows()).toEqual([])
   })
 
-  it("HAF:216 a field error comes before the own-record 409, with no request", async () => {
+  it("HAF:221 a field error comes before the own-record 409, with no request", async () => {
     const response = await bola.post(HIRING_ALERT_FEEDS_PATH).send({ url: "https://www.google.com/alerts/feeds/0123", label: null }).expect(400)
     expect(fieldErrors(response.body)).toEqual([{ field: "url", position: null, problem: "invalid_format" }])
     expect(feeds.requests).toEqual([])
@@ -437,13 +437,13 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
   it.each([
     ["no session", (body: object) => new Browser(app, google).http().post(HIRING_ALERT_FEEDS_PATH).send(body), "unauthenticated"],
     ["no CSRF token", (body: object) => new Browser(app, google).http().post(HIRING_ALERT_FEEDS_PATH).set("cookie", bola.cookie).send(body), "csrf_invalid"],
-  ] as const)("HAF:224 %s comes before the own-record refusal", async (_name, send, code) => {
+  ] as const)("HAF:229 %s comes before the own-record refusal", async (_name, send, code) => {
     const response = await send({ url: HFEED_A, label: null })
     expect(response.body.error.code).toBe(code)
     expect(feeds.requests).toEqual([])
   })
 
-  describe("HAF:198 the first refusal in check order wins, with no request", () => {
+  describe("HAF:203 the first refusal in check order wins, with no request", () => {
     it("no own record, the shared record, 10 feeds including HFEED_A: 409", async () => {
       await recordShared(database.db)
       for (let n = 0; n < 9; n++) await insertHiringFeed(database.db, ADA(), hiringFeedUrl(n))
@@ -483,7 +483,7 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
     })
   })
 
-  describe("HAF:236 the Stack posts route keeps its order with in_other_list after duplicate", () => {
+  describe("HAF:241 the Stack posts route keeps its order with in_other_list after duplicate", () => {
     it("no shared record, her own Hiring record, HFEED_A in her Hiring list: 409 (her own record does not lift it)", async () => {
       await recordOwn(database.db, ADA())
       await insertHiringFeed(database.db, ADA(), HFEED_A)
@@ -501,7 +501,7 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
       await insertHiringFeed(database.db, ADA(), SFEED_A)
       expect(fieldErrors((await registerStack(ada, SFEED_A).expect(400)).body)).toEqual([{ field: "url", position: null, problem: "duplicate" }])
     })
-    it("HAF:105, :128 shared record, HFEED_A a Hiring feed (sent with spaces), would time out: in_other_list", async () => {
+    it("HAF:110, :128 shared record, HFEED_A a Hiring feed (sent with spaces), would time out: in_other_list", async () => {
       await recordShared(database.db)
       await insertHiringFeed(database.db, ADA(), HFEED_A)
       feeds.on(HFEED_A, { kind: "hang" })
@@ -513,7 +513,7 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
     })
   })
 
-  it("HAF:94, :147 a Stack posts feed URL (sent with spaces) is refused as in_other_list with no request and nothing stored", async () => {
+  it("HAF:99, :147 a Stack posts feed URL (sent with spaces) is refused as in_other_list with no request and nothing stored", async () => {
     await recordOwn(database.db, ADA())
     await insertStackFeed(database.db, ADA(), SFEED_A)
     expect(fieldErrors((await registerHiring(ada, `  ${SFEED_A}  `).expect(400)).body)).toEqual([{ field: "url", position: null, problem: "in_other_list" }])
@@ -521,14 +521,14 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
     expect(await hiringFeedRows(ADA())).toEqual([])
   })
 
-  it("HAF:137 a Stack posts registration in no other list behaves as in EPIC-0005", async () => {
+  it("HAF:142 a Stack posts registration in no other list behaves as in EPIC-0005", async () => {
     await recordShared(database.db)
     feeds.on(SFEED_A, { kind: "body", body: atomFeed([]) })
     await registerStack(ada, SFEED_A, "React posts").expect(201)
     expect(await stackFeedRows(ADA())).toEqual([{ url: SFEED_A }])
   })
 
-  it("HAF:155 after removing a Stack posts feed its URL can be registered as a Hiring feed", async () => {
+  it("HAF:160 after removing a Stack posts feed its URL can be registered as a Hiring feed", async () => {
     await recordOwn(database.db, ADA())
     const stackId = await insertStackFeed(database.db, ADA(), SFEED_A)
     await ada.delete(`${ALERT_FEEDS_PATH}/${stackId}`).expect(204)
@@ -536,7 +536,7 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
     await registerHiring(ada, SFEED_A).expect(201)
   })
 
-  it("HAF:164 another Candidate's Stack posts feed URL does not block registration and is not revealed", async () => {
+  it("HAF:169 another Candidate's Stack posts feed URL does not block registration and is not revealed", async () => {
     await recordOwn(database.db, bolaId)
     await insertStackFeed(database.db, ADA(), SFEED_A)
     await insertHiringFeed(database.db, ADA(), HFEED_A)
@@ -547,7 +547,7 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
     expect(JSON.stringify([a.body, b.body])).not.toMatch(/another|other Candidate|ada\.okafor|Operator/i)
   })
 
-  it("HAF:254, :261, :270, :287 the cap is 10 Hiring feeds, separate from 10 Stack feeds; removing one frees a slot", async () => {
+  it("HAF:259, :261, :270, :287 the cap is 10 Hiring feeds, separate from 10 Stack feeds; removing one frees a slot", async () => {
     await recordOwn(database.db, ADA())
     for (let n = 0; n < 10; n++) await insertStackFeed(database.db, ADA(), hiringFeedUrl(100 + n))
     for (let n = 0; n < 9; n++) await insertHiringFeed(database.db, ADA(), hiringFeedUrl(n), { createdAt: new Date(Date.UTC(2026, 9, 20, 0, n)) })
@@ -563,7 +563,7 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
     await registerHiring(ada, hiringFeedUrl(10)).expect(201)
   })
 
-  it("HAF:279 10 Hiring feeds do not block a 10th Stack feed", async () => {
+  it("HAF:284 10 Hiring feeds do not block a 10th Stack feed", async () => {
     await recordShared(database.db)
     for (let n = 0; n < 10; n++) await insertHiringFeed(database.db, ADA(), hiringFeedUrl(n))
     for (let n = 0; n < 9; n++) await insertStackFeed(database.db, ADA(), hiringFeedUrl(100 + n))
@@ -571,14 +571,14 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
     await registerStack(ada, SFEED_A).expect(201)
   })
 
-  it("HAF:294 the cap counts only the session Candidate's feeds", async () => {
+  it("HAF:299 the cap counts only the session Candidate's feeds", async () => {
     await recordOwn(database.db, bolaId)
     for (let n = 0; n < 10; n++) await insertHiringFeed(database.db, ADA(), hiringFeedUrl(n))
     feeds.on(HFEED_B, { kind: "body", body: atomFeed([]) })
     await registerHiring(bola, HFEED_B).expect(201)
   })
 
-  it("HAF:841 a duplicate is refused before any request", async () => {
+  it("HAF:847 a duplicate is refused before any request", async () => {
     await recordOwn(database.db, ADA())
     await insertHiringFeed(database.db, ADA(), HFEED_A)
     expect(fieldErrors((await registerHiring(ada, HFEED_A).expect(400)).body)).toEqual([{ field: "url", position: null, problem: "duplicate" }])
@@ -594,7 +594,8 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
     "https://www.google.com/search?q=site:linkedin.com/posts",
     "https://www.linkedin.com/search/results/content/?keywords=hiring",
     "https://www.google.com/alerts/feeds/0123/4567?x=1",
-  ])("HAF:806 %s is refused as invalid_format before any request", async (url) => {
+    "https://www.google.com/search?q=hiring",
+  ])("HAF:811, OUT:75 %s is refused as invalid_format before any request", async (url) => {
     await recordOwn(database.db, ADA())
     expect(fieldErrors((await registerHiring(ada, url).expect(400)).body)).toEqual([{ field: "url", position: null, problem: "invalid_format" }])
     expect(feeds.requests).toEqual([])
@@ -606,7 +607,7 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
     ["   ", 201, null],
     ["  Frontend hiring  ", 201, "Frontend hiring"],
     ["Hiring\tposts", 400, "invalid_characters"],
-  ] as const)("HAF:825 label %j", async (label, status, expected) => {
+  ] as const)("HAF:831 label %j", async (label, status, expected) => {
     await recordOwn(database.db, ADA())
     feeds.on(HFEED_A, { kind: "body", body: atomFeed([]) })
     const response = await registerHiring(ada, HFEED_A, label).expect(status)
@@ -621,7 +622,7 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
     ["an HTML page", { kind: "body", body: "<!doctype html><html><body>hi</body></html>" } as const, "not_a_feed"],
     ["a stream past the cap", { kind: "stream", chunkBytes: 64 * 1024 } as const, "too_large"],
     ["no answer", { kind: "hang" } as const, "timed_out"],
-  ])("HAF:857 %s: refused with %s, nothing stored, one attempt", async (_name, reply, reason) => {
+  ])("HAF:863 %s: refused with %s, nothing stored, one attempt", async (_name, reply, reason) => {
     await recordOwn(database.db, ADA())
     feeds.on(HFEED_A, reply)
     expect(fieldErrors((await registerHiring(ada, HFEED_A).expect(400)).body)).toEqual([{ field: "url", position: null, problem: reason }])
@@ -633,14 +634,14 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
   it.each([
     ["the global pause", { global_paused: true }],
     ["the cost pause", { cost_paused: true }],
-  ])("HAF:953, OUT:81 registration is allowed during %s (EPIC-0005 rule)", async (_name, pause) => {
+  ])("HAF:961, OUT:95 registration is allowed during %s (EPIC-0005 rule)", async (_name, pause) => {
     await recordOwn(database.db, ADA())
     await database.db.updateTable("control_state").set(pause).execute()
     feeds.on(HFEED_A, { kind: "body", body: atomFeed([]) })
     await registerHiring(ada, HFEED_A).expect(201)
   })
 
-  it("HAF:1038 registration makes no AI call and records no spend", async () => {
+  it("HAF:1046 registration makes no AI call and records no spend", async () => {
     await recordOwn(database.db, ADA())
     feeds.on(HFEED_A, { kind: "body", body: twoEntries() })
     await registerHiring(ada, HFEED_A).expect(201)
@@ -649,8 +650,8 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
   })
 })
 
-describe("DELETE hiring-feeds/:id (HAF:910, :919, :998)", () => {
-  it("HAF:910 removes the feed, keeps its posts with source null; the URL can then go in either list", async () => {
+describe("DELETE hiring-feeds/:id (HAF:916, :919, :998)", () => {
+  it("HAF:916 removes the feed, keeps its posts with source null; the URL can then go in either list", async () => {
     await recordOwn(database.db, ADA())
     await recordShared(database.db)
     const id = await insertHiringFeed(database.db, ADA(), HFEED_A, { label: "Frontend hiring" })
@@ -663,7 +664,7 @@ describe("DELETE hiring-feeds/:id (HAF:910, :919, :998)", () => {
     await registerStack(ada, HFEED_A).expect(201)
   })
 
-  it("HAF:919 removing an already removed feed changes nothing; a non-UUID is a plain 400", async () => {
+  it("HAF:925 removing an already removed feed changes nothing; a non-UUID is a plain 400", async () => {
     const keep = await insertHiringFeed(database.db, ADA(), HFEED_B)
     await ada.delete(`${HIRING_ALERT_FEEDS_PATH}/00000000-0000-4000-8000-000000000999`).expect(204)
     const bad = await ada.delete(`${HIRING_ALERT_FEEDS_PATH}/not-a-uuid`).expect(400)
@@ -671,7 +672,7 @@ describe("DELETE hiring-feeds/:id (HAF:910, :919, :998)", () => {
     expect((await database.db.selectFrom("hiring_alert_feed").select("id").execute()).map((row) => row.id)).toEqual([keep])
   })
 
-  it("HAF:998, P3-8 another Candidate's feed id gets 204 and the row stays", async () => {
+  it("HAF:1006, P3-8 another Candidate's feed id gets 204 and the row stays", async () => {
     const id = await insertHiringFeed(database.db, ADA(), HFEED_A)
     await bola.delete(`${HIRING_ALERT_FEEDS_PATH}/${id}`).expect(204)
     expect(await hiringFeedRows(ADA())).toEqual([{ url: HFEED_A, label: null }])
@@ -751,7 +752,7 @@ describe("GET hiring-posts (AC 7.4)", () => {
     expect(hiringPostsResponseSchema.parse((await bola.get(HIRING_POSTS_PATH).expect(200)).body).totalCount).toBe(1)
   })
 
-  it("HAF:990, :1015 a Candidate never sees another's Hiring feeds or failing state", async () => {
+  it("HAF:998, :1015 a Candidate never sees another's Hiring feeds or failing state", async () => {
     await recordOwn(database.db, ADA())
     await recordOwn(database.db, bolaId)
     await insertHiringFeed(database.db, ADA(), HFEED_A, { label: "Ada frontend hiring", failure: "timed_out" })
