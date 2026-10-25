@@ -14,6 +14,8 @@ function fakePool() {
   const makeClient = () => ({
     query(config: unknown, values?: unknown): Promise<unknown> {
       const record = typeof config === "string" ? { text: config, values, queryMode: undefined } : { ...(config as Record<string, unknown>) }
+      // Repair wave 2: the reset on release is covered by its own tests below.
+      if (record.text === "discard all") return Promise.resolve({ rows: [] })
       sent.push({ text: record.text, values: record.values, queryMode: record.queryMode })
       return Promise.resolve({ rows: [] })
     },
@@ -68,5 +70,70 @@ describe("scoped checkout: a scope's pooled connection runs every statement thro
     await again.query("select 3")
     again.release()
     expect(sent.map((s) => s.queryMode)).toEqual([undefined, undefined])
+  })
+})
+
+/** Run a2c repair wave 2 (F-SEC-14): nothing a scope left on its connection reaches the next user of the pool. */
+function resettingPool(options: { discardFails?: boolean } = {}) {
+  const sent: string[] = []
+  const released: unknown[] = []
+  const makeClient = () => ({
+    query(config: unknown): Promise<unknown> {
+      const text = typeof config === "string" ? config : String((config as { text: unknown }).text)
+      sent.push(text)
+      if (text === "discard all" && options.discardFails) return Promise.reject(new Error("connection lost"))
+      return Promise.resolve({ rows: [] })
+    },
+    // pg-pool installs a fresh release function on every checkout.
+    release: (error?: unknown): void => void released.push(error),
+  })
+  const pool = { connect: async () => makeClient() }
+  extendedProtocolForScopes(pool as never)
+  return { pool: pool as unknown as { connect(): Promise<{ query(text: string): Promise<unknown>; release(error?: unknown): void }> }, sent, released }
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+describe("scoped checkout (repair wave 2): a scope's connection is reset before it goes back to the pool", () => {
+  it("runs DISCARD ALL on release, then hands the client back", async () => {
+    const { pool, sent, released } = resettingPool()
+    await scopedCheckout(async () => {
+      const client = await pool.connect()
+      await client.query("select 1")
+      client.release()
+    })
+    await settle()
+    expect(sent).toEqual(["select 1", "discard all"])
+    expect(released).toEqual([undefined])
+  })
+
+  it("destroys the client when DISCARD ALL fails", async () => {
+    const { pool, released } = resettingPool({ discardFails: true })
+    await scopedCheckout(async () => (await pool.connect()).release())
+    await settle()
+    expect(released).toHaveLength(1)
+    expect(released[0]).toBeInstanceOf(Error)
+  })
+
+  it("a client released with an error is destroyed without a reset", async () => {
+    const { pool, sent, released } = resettingPool()
+    const failure = new Error("broken")
+    await scopedCheckout(async () => (await pool.connect()).release(failure))
+    await settle()
+    expect(sent).toEqual([])
+    expect(released).toEqual([failure])
+  })
+
+  it("a checkout outside a scope, or a scope's second checkout, is released as is", async () => {
+    const { pool, sent, released } = resettingPool()
+    ;(await pool.connect()).release()
+    await scopedCheckout(async () => {
+      const first = await pool.connect()
+      ;(await pool.connect()).release()
+      first.release()
+    })
+    await settle()
+    expect(sent).toEqual(["discard all"])
+    expect(released).toEqual([undefined, undefined, undefined])
   })
 })

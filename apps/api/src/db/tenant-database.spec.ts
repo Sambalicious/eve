@@ -14,6 +14,7 @@ const OTHER = "00000000-0000-4000-8000-000000000002"
 
 function fakeDatabase() {
   const statements: string[] = []
+  const streamed: string[] = []
   const events: string[] = []
   let candidate = ""
   const connection: DatabaseConnection = {
@@ -24,9 +25,11 @@ function fakeDatabase() {
       if (query.sql.includes("pg_current_xact_id()")) return { rows: [{ xact: "700" }] as R[] }
       return { rows: [] }
     },
-    // eslint-disable-next-line require-yield -- never streamed
-    streamQuery: async function* () {
-      throw new Error("not used")
+    // Repair wave 2 (F-QA-12): a streamed statement is recorded like any other, then yields one row.
+    streamQuery: async function* <R>(query: CompiledQuery): AsyncIterableIterator<QueryResult<R>> {
+      statements.push(query.sql)
+      streamed.push(query.sql)
+      yield { rows: [{ value: "row" }] as R[] }
     },
   }
   const driver: Driver = {
@@ -41,7 +44,7 @@ function fakeDatabase() {
   const db = new Kysely<Database>({
     dialect: { createAdapter: () => new PostgresAdapter(), createDriver: () => driver, createIntrospector: (k) => new PostgresIntrospector(k), createQueryCompiler: () => new PostgresQueryCompiler() },
   })
-  return { tenant: new TenantDatabase(db), statements, events }
+  return { tenant: new TenantDatabase(db), statements, streamed, events }
 }
 
 /** A member name the type checker and lint cannot read: built at run time. */
@@ -133,6 +136,8 @@ describe("TenantDatabase: after a detected change, every later statement and the
  */
 function fakePgDatabase(options: { xactIds?: string[] } = {}) {
   const sent: Array<{ text: string; mode: unknown }> = []
+  // Repair wave 2: the pool's reset after release is logged apart from the transaction's statements.
+  const resets: string[] = []
   const xactIds = [...(options.xactIds ?? [])]
   let candidate = ""
   const client = {
@@ -140,6 +145,7 @@ function fakePgDatabase(options: { xactIds?: string[] } = {}) {
     query(config: unknown, values?: unknown[]): Promise<unknown> {
       const text = typeof config === "string" ? config : String((config as { text: string }).text)
       const parameters = typeof config === "string" ? values : (config as { values?: unknown[] }).values
+      if (text === "discard all") return Promise.resolve(void resets.push(text))
       sent.push({ text, mode: typeof config === "string" ? undefined : (config as { queryMode?: unknown }).queryMode })
       if (text.includes("set_config('eve.candidate_id'")) candidate = String(parameters?.[0])
       const xact = () => (xactIds.length > 1 ? xactIds.shift() : (xactIds[0] ?? "700"))
@@ -151,7 +157,7 @@ function fakePgDatabase(options: { xactIds?: string[] } = {}) {
   }
   const pool = extendedProtocolForScopes({ connect: async () => client, end: async () => undefined })
   const db = new Kysely<Database>({ dialect: new PostgresDialect({ pool: pool as never }) })
-  return { tenant: new TenantDatabase(db), sent, texts: () => sent.map((entry) => entry.text) }
+  return { tenant: new TenantDatabase(db), sent, resets, texts: () => sent.map((entry) => entry.text) }
 }
 
 describe("TenantDatabase (run a2c): a Candidate scope runs one statement at a time in one transaction", () => {
@@ -360,5 +366,92 @@ describe("TenantDatabase (repair wave 1, F-SEC-12): a plugin-built statement pas
     expect(outcomes).toEqual(["TenantStatementRefusedError"])
     expect(texts().filter((text) => /commit/.test(text))).toEqual([])
     expect(texts().at(-1)).toBe("rollback")
+  })
+})
+
+/** A compiled statement as a caller could hand executeQuery (pg-boss's fromKysely route), with any `sql` value. */
+const compiledWith = (text: unknown) => ({ sql: text, parameters: [], query: { kind: "RawNode" }, queryId: { queryId: "wave2" } }) as unknown as CompiledQuery
+
+describe("TenantDatabase (repair wave 2, F-SEC-13): a scoped statement's text must be a non-empty string", () => {
+  it.each([[undefined], [null], [7], [{ toString: () => "select 1" }], [""]])("sql %j is refused before it is sent, and the scope fails even when the error is caught", async (text) => {
+    const { tenant, texts } = fakePgDatabase()
+    const outcomes: string[] = []
+    const attempt = tenant.forCandidate(OWN, async (tx) => {
+      await tx.executeQuery(compiledWith(text)).catch((error: unknown) => outcomes.push((error as Error).name))
+      await sql`select 1`.execute(tx).catch((error: unknown) => outcomes.push((error as Error).name))
+    })
+    await expect(attempt).rejects.toBeInstanceOf(TenantScopeTamperedError)
+    expect(outcomes).toEqual(["TenantStatementRefusedError", "TenantScopeTamperedError"])
+    expect(texts().at(-1)).toBe("rollback")
+    expect(texts()).not.toContain("select 1")
+  })
+
+  it("the text is read once: a getter that turns into transaction control after the check is never sent", async () => {
+    const { tenant, texts } = fakePgDatabase()
+    let reads = 0
+    const shifty = { parameters: [], query: { kind: "RawNode" }, queryId: { queryId: "shifty" }, get sql() { return reads++ === 0 ? "select 1" : "commit" } } as unknown as CompiledQuery
+    await tenant.forCandidate(OWN, (tx) => tx.executeQuery(shifty))
+    expect(texts().filter((text) => text === "commit")).toEqual(["commit"])
+    expect(texts().at(-1)).toBe("commit")
+    expect(texts()).toContain("select 1")
+  })
+})
+
+describe("TenantDatabase (repair wave 2, F-SEC-14): a Candidate scope sends data statements only", () => {
+  it.each([
+    ["set statement_timeout = 0"], ["set search_path = public"], ["create temp table t (x int)"], ["prepare p as select 1"], ["listen channel"], ["do $$ begin end $$"],
+    ["copy approved_answer to stdout"], ["lock table approved_answer"], ["select pg_advisory_lock(1)"], ["select pg_try_advisory_lock(1)"], ["select set_config('eve.leak', 'x', false)"],
+    ["select 1 into temp t"], ["declare c cursor with hold for select 1"], ["discard all"],
+  ])("%j is refused before it is sent, and the scope fails even when the error is caught", async (text) => {
+    const { tenant, texts } = fakePgDatabase()
+    const outcomes: string[] = []
+    const attempt = tenant.forCandidate(OWN, async (tx) => {
+      await sql`${sql.raw(text)}`.execute(tx).catch((error: unknown) => outcomes.push((error as Error).name))
+    })
+    await expect(attempt).rejects.toBeInstanceOf(TenantScopeTamperedError)
+    expect(outcomes).toEqual(["TenantStatementRefusedError"])
+    expect(texts()).not.toContain(text)
+    expect(texts().at(-1)).toBe("rollback")
+  })
+
+  it("data statements, SET LOCAL, transaction advisory locks and TenantDatabase.savepoint still run and commit", async () => {
+    const { tenant, texts } = fakePgDatabase()
+    await tenant.forCandidate(OWN, async (tx) => {
+      await tx.selectFrom("approved_answer").select("value").execute()
+      await tx.insertInto("approved_answer").values({ value: "v" } as never).execute()
+      await tx.updateTable("approved_answer").set({ value: "w" } as never).execute()
+      await tx.deleteFrom("approved_answer").execute()
+      await tx.with("x", (db) => db.selectNoFrom(sql`1`.as("n"))).selectFrom("x").selectAll().execute()
+      await sql`set local lock_timeout = 1000`.execute(tx)
+      await sql`select pg_advisory_xact_lock(1)`.execute(tx)
+      await tenant.savepoint(tx, () => sql`select 2`.execute(tx), () => false)
+    })
+    expect(texts()).toEqual(expect.arrayContaining(["set local lock_timeout = 1000", "select pg_advisory_xact_lock(1)", "select 2"]))
+    expect(texts().at(-1)).toBe("commit")
+  })
+
+  it("the scope's connection is reset with DISCARD ALL after it goes back to the pool", async () => {
+    const { tenant, resets } = fakePgDatabase()
+    await tenant.forCandidate(OWN, (tx) => sql`select 1`.execute(tx))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(resets).toEqual(["discard all"])
+  })
+})
+
+describe("TenantDatabase (repair wave 2, F-QA-12): a streamed statement passes the same text check", () => {
+  it("a plugin-built multi-statement stream is refused before it is sent, and the scope fails", async () => {
+    const { tenant, streamed, events } = fakeDatabase()
+    const outcomes: string[] = []
+    const attempt = tenant.forCandidate(OWN, async (tx) => {
+      try {
+        for await (const row of tx.selectFrom("approved_answer").select("value").withPlugin(rewriter).stream()) outcomes.push(String(row))
+      } catch (error) {
+        outcomes.push((error as Error).name)
+      }
+    })
+    await expect(attempt).rejects.toBeInstanceOf(TenantScopeTamperedError)
+    expect(outcomes).toEqual(["TenantStatementRefusedError"])
+    expect(streamed).toEqual([])
+    expect(events).toEqual(["begin", "rollback"])
   })
 })

@@ -35,6 +35,8 @@ export class TenantScopeTamperedError extends Error {
 /**
  * Run a2c invariant 2: a scoped statement that would end, restart, split or
  * re-authorise the scope's transaction, or that holds more than one statement.
+ * Repair wave 2: also one whose text is not a non-empty string, or that is not
+ * a data statement, or that would leave state on the pooled session.
  * It is never sent, and the scope fails (every later statement and the commit
  * are refused), so a caught refusal cannot be worked around. It is a
  * TenantScopeTamperedError: the scope's failed state, with the reason named.
@@ -42,7 +44,7 @@ export class TenantScopeTamperedError extends Error {
 export class TenantStatementRefusedError extends TenantScopeTamperedError {
   constructor(readonly reason: RefusedStatement) {
     super()
-    this.message = `Refused: a scoped statement may not be transaction control or more than one statement (${reason}); the transaction is rolled back`
+    this.message = `Refused: a scoped statement must be one data statement that leaves nothing on the session (${reason}); the transaction is rolled back`
     this.name = "TenantStatementRefusedError"
   }
 }
@@ -115,7 +117,7 @@ class ScopeGuard implements KyselyPlugin {
   }
 
   /** Run a2c invariant 2: refuses, and fails the scope on, a statement text a scope may not send. */
-  checkText(text: string): void {
+  checkText(text: unknown): void {
     const reason = refusedStatementReason(text)
     if (reason === undefined) return
     this.#tampered = true
@@ -191,13 +193,19 @@ function guardedHandle<T extends object>(target: T, allowed: ReadonlySet<string>
 }
 
 /** Whether the scope already failed, and whether a compiled text may run. */
-type Refuser = Readonly<{ refuseIfTampered(): void; checkText(text: string): void }>
+type Refuser = Readonly<{ refuseIfTampered(): void; checkText(text: unknown): void }>
 
-/** Refuses a compiled statement the scope may not send; a refused text fails the scope. */
-function check(guard: Refuser, compiled: CompiledQuery): void {
+/**
+ * Refuses a compiled statement the scope may not send; a refused text fails
+ * the scope. Repair wave 2 (F-SEC-13): `sql` is read once, and anything but a
+ * non-empty string is refused. What is sent is a frozen copy holding the text
+ * that was checked, so a getter cannot hand the connection different text.
+ */
+function check(guard: Refuser, compiled: CompiledQuery): CompiledQuery {
   guard.refuseIfTampered()
   const text: unknown = compiled.sql
-  guard.checkText(typeof text === "string" ? text : "")
+  guard.checkText(text)
+  return Object.freeze({ query: compiled.query, queryId: compiled.queryId, sql: text as string, parameters: Object.freeze([...compiled.parameters]) })
 }
 
 /**
@@ -209,14 +217,8 @@ function check(guard: Refuser, compiled: CompiledQuery): void {
  */
 function checkedConnection(connection: DatabaseConnection, guard: Refuser): DatabaseConnection {
   return {
-    executeQuery: (compiled, options) => {
-      check(guard, compiled)
-      return connection.executeQuery(compiled, options)
-    },
-    streamQuery: (compiled, chunkSize, options) => {
-      check(guard, compiled)
-      return connection.streamQuery(compiled, chunkSize, options)
-    },
+    executeQuery: (compiled, options) => connection.executeQuery(check(guard, compiled), options),
+    streamQuery: (compiled, chunkSize, options) => connection.streamQuery(check(guard, compiled), chunkSize, options),
     ...(connection.cancelQuery ? { cancelQuery: connection.cancelQuery.bind(connection) } : {}),
     ...(connection.killSession ? { killSession: connection.killSession.bind(connection) } : {}),
     ...(connection.collectSessionInfo ? { collectSessionInfo: connection.collectSessionInfo.bind(connection) } : {}),
