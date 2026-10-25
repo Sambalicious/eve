@@ -638,7 +638,7 @@ test.describe("No-family empty state (AC 3.7)", () => {
     const hiring = await openAs(page, ADA.email)
     await hiring.linksSection().getByRole("link", { name: LINKS_COPY.noFamilyAction, exact: true }).click()
     await expect(page).toHaveURL(JOB_CRITERIA_HREF)
-    await expect(page.getByRole("group", { name: "Role families" })).toBeVisible()
+    await expect(page.getByRole("group", { name: /^Role families/ })).toBeVisible()
   })
 
   test("HSL-47 a family in the URL does not override the empty state", async ({ page }) => {
