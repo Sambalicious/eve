@@ -1,8 +1,6 @@
 /**
- * EPIC-0007 Phase 1 contract exports, the one place the web reads them from.
- * Until the backend's `@eve/contracts` build lands, they come from the local
- * shim. INTEGRATION SWAP (one line): replace `"./hiring-contracts-shim"` below
- * with `"@eve/contracts"`, then delete `hiring-contracts-shim.ts` and its test.
+ * EPIC-0007 Phase 1 contract exports (contract v1.19.0), the one place the web
+ * reads them from.
  */
 export {
   buildHiringSearchGroups,
@@ -16,4 +14,4 @@ export {
   type HiringHintTerm,
   type HiringSearchGroup,
   type HiringSearchInputsResponse,
-} from "./hiring-contracts-shim"
+} from "@eve/contracts"
