@@ -85,22 +85,33 @@ test.describe("Not recorded (HAF:314, :333, :352; HP:357)", () => {
     await hiring.verifyMissingButton().click()
     await hiring.saveVerification("2026-10-21", BASIS)
     await expect(hiring.updateButton()).toBeVisible()
+    // Repair wave 1 (G-03): the dialog is modal, so the page behind it is aria-hidden while it is open.
+    // Read the dialog while open, then the section once the dialog has closed.
     await hiring.updateButton().click()
     await expect(hiring.dialog()).toBeVisible()
-    const text = `${await hiring.feedsSection().innerText()}\n${await hiring.dialog().innerText()}`
-    for (const forbidden of FORBIDDEN_ROLE_TEXT) expect(text).not.toContain(forbidden)
+    const dialogText = await hiring.dialog().innerText()
+    await expect(hiring.dialog().locator('a[href*="#alert-feeds"]')).toHaveCount(0)
+    await hiring.dialog().getByRole("button", { name: P3.cancel, exact: true }).click()
+    await expect(hiring.dialog()).toHaveCount(0)
+    const sectionText = await hiring.feedsSection().innerText()
+    for (const forbidden of FORBIDDEN_ROLE_TEXT) {
+      expect(dialogText).not.toContain(forbidden)
+      expect(sectionText).not.toContain(forbidden)
+    }
     await expect(hiring.feedsSection().locator('a[href*="#alert-feeds"]')).toHaveCount(0)
   })
 })
 
 test.describe("Record and update her own permitted use (HAF:362 to :421; AC 6.6; Ada and Bola independent)", () => {
-  test("HAF-04 Record opens the dialog empty: title, help, today's WAT date, empty basis, submit, no delete", async ({ page }) => {
+  test("HAF-04 Record opens the dialog empty: title, help, today's WAT date focused, empty basis, submit, no delete", async ({ page }) => {
     const hiring = await openAs(page, BOLA.email)
     await hiring.verifyMissingButton().click()
     const dialog = hiring.dialog()
     await expect(dialog).toBeVisible()
     await expect(dialog.getByText(P3.dialogHelp, { exact: true })).toBeVisible()
     await expect(hiring.dateField()).toHaveValue(watDay())
+    // Design-spec r2 H6b step 1 / EPIC-0005 F3 (design review B-1): the dialog opens with focus on the date.
+    await expect(hiring.dateField()).toBeFocused()
     await expect(hiring.basisField()).toHaveValue("")
     await expect(hiring.saveButton()).toBeVisible()
     await expect(dialog.getByRole("button", { name: /delete|clear/i })).toHaveCount(0)
@@ -174,6 +185,7 @@ test.describe("Record and update her own permitted use (HAF:362 to :421; AC 6.6;
     await expect(page.getByText(BASIS)).toHaveCount(0)
     await hiring.updateButton().click()
     await expect(hiring.dateField()).toHaveValue("2026-10-21")
+    await expect(hiring.dateField()).toBeFocused() // design review B-1: focus on the date, not Close
     await expect(hiring.basisField()).toHaveValue(BASIS)
     const today = watDay()
     await hiring.saveVerification(today, "Re-read the Alerts terms.")
@@ -310,11 +322,19 @@ test.describe("Limit, duplicate and the other list (HAF:94 to :164, :254 to :294
     const hiring = await openAs(page, ADA.email)
     expect((await hiring.registerFeed(HFEED_A, "Tenth")).status()).toBe(201)
     await expect(hiring.feedsSection().getByText(P3.feedsCount(10), { exact: true })).toBeVisible()
-    const refused = await hiring.registerFeed(HFEED_B, "Eleventh")
-    expect(refused.status()).toBe(400)
-    await expect(hiring.feedsSection().getByText(P3.feedErrLimit, { exact: true })).toBeVisible()
+    // Repair wave 1 (G-04): design-spec r2 B3 step 8 and HAF:266 refuse the 11th before any request,
+    // so the browser sends no POST (the server's 400 limit_reached is covered by qa-hiring-registration "cap").
+    const browserRequests = recordRequests(page)
+    await hiring.feedUrlField().fill(HFEED_B)
+    await hiring.feedLabelField().fill("Eleventh")
+    await hiring.addFeedButton().click()
+    const limitError = hiring.feedsSection().getByText(P3.feedErrLimit, { exact: true })
+    await expect(limitError).toBeVisible()
     await expect(hiring.feedUrlField()).toHaveValue(HFEED_B)
+    await expect(hiring.feedLabelField()).toHaveValue("Eleventh")
     await expect(hiring.addFeedButton()).toBeEnabled()
+    await page.waitForTimeout(500)
+    expect(browserRequests.filter((r) => r.method() === "POST" && new URL(r.url()).pathname === HIRING_FEEDS_PATH)).toHaveLength(0)
     expect(await feedRequests(HFEED_B)).toHaveLength(0)
     expect(await hiringFeeds(ADA.email)).toHaveLength(10)
   })

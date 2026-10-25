@@ -95,7 +95,7 @@ test.describe("Hiring view frame (Phase 2)", () => {
   }
 
   // HV-09 and HV-10 retired in repair wave 1 (QA-P1-T-04, Gherkin r3): "Phase 2 alone" is unreachable in this build.
-  // The "Phases 2 and 1" rows are HV1-01 (HV:104) and HV1-05/HV1-06 (HV:284, HV:294) in hiring-view.phase1.spec.ts.
+  // HV1-01 is retired (Gherkin r5 point 1); HV:104 r5 is OUT3-01. HV1-05/HV1-06 cover HV:284 and HV:291 r5 in hiring-view.phase1.spec.ts.
 
   test("HV-11 two tabs can show different views at the same time", async ({ page, context }) => {
     const a = new HiringPage(page)

@@ -114,7 +114,8 @@ afterAll(async () => {
 
 const register = (who: SignedInCandidate, url: string, label: string | null = null) => who.post(HIRING_FEEDS_PATH).send({ url, label })
 const registerStack = (who: SignedInCandidate, url: string, label: string | null = null) => who.post(ALERT_FEEDS_PATH).send({ url, label })
-const problems = (body: unknown) => ((body as ApiError).error.fieldErrors ?? []).map((e) => `${e.field}/${e.problem}`)
+/** Field problems of a refusal; [] for a success body (`{ feed, storedPosts }` has no `error`). Repair wave 1 (G-02). */
+const problems = (body: unknown) => ((body as Partial<ApiError>).error?.fieldErrors ?? []).map((e) => `${e.field}/${e.problem}`)
 const serveAll = (...urls: string[]) => urls.forEach((url) => feeds.on(url, { kind: "body", body: atomFeed([]) }))
 const verifyAda = () => setHiringVerification(database.db, database.operatorId)
 const verifyBola = () => setHiringVerification(database.db, bolaId)

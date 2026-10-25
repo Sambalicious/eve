@@ -30,7 +30,7 @@ import { ADA, BOLA } from "../support/stack.ts"
 
 /**
  * EPIC-0007 Phase 1, hiring-search-links.feature r2 (@phase1 scenarios a browser
- * can exercise). Ship state: Phases 2 and 1 (D3). Every Candidate's Job criteria
+ * can exercise). Ship state: Phases 1, 2 and 3 (Gherkin r5 point 1; originally written for Phases 2 and 1, D3). Every Candidate's Job criteria
  * and Job Preferences are seeded in the isolated Postgres; links are read from
  * the rendered page and compared with support/hiring-oracle.ts (independent of
  * @eve/contracts) and the contract's literal AC 3.4 example. No first-party
@@ -135,7 +135,11 @@ test.describe("Copy and Google Alerts (AC 3.6, 1.3)", () => {
     expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).toBe(`site:linkedin.com/posts ${HIRING_CLAUSE} ${FRONTEND} ("React")`)
   })
 
-  test("HSL-06 before Phase 3 the disclosure has \"Open Google Alerts\" to google.com/alerts and C-HP-ALERTQ-HOWTO, not the feeds text", async ({ page }) => {
+  // HSL-06 retired in Phase 3 repair wave 1 (G-05, QA-P3-T-01): Gherkin r5 point 1 removed the old
+  // HSL:96 "Before Phase 3 ships…" and C-HP-ALERTQ-HOWTO is not shown in this build. The instruction
+  // text (C-HP-ALERTQ-HOWTO-FEEDS and its in-page link, HSL:89 r5) is OUT3-02 in
+  // tests/outbound-and-separation.phase3.spec.ts. HSL-06b keeps the link check of HSL:82 r5.
+  test("HSL-06b (HSL:82 r5) the disclosure has \"Open Google Alerts\" to google.com/alerts in a new tab with noopener noreferrer", async ({ page }) => {
     await setHiringInputs(ADA.email, { families: ["senior_frontend"], frameworks: ["React"] })
     const hiring = await openAs(page, ADA.email)
     await hiring.alertsToggles().first().click()
@@ -143,8 +147,6 @@ test.describe("Copy and Google Alerts (AC 3.6, 1.3)", () => {
     await expect(open).toHaveAttribute("href", GOOGLE_ALERTS)
     await expect(open).toHaveAttribute("target", "_blank")
     await expect(open).toHaveAttribute("rel", "noopener noreferrer")
-    await expect(hiring.linksSection().getByText(LINKS_COPY.alertsHowTo, { exact: false })).toBeVisible()
-    await expect(page.getByText(LINKS_COPY.alertsHowToFeeds, { exact: false })).toHaveCount(0)
   })
 })
 

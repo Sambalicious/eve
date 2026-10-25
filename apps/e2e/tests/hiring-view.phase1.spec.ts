@@ -1,6 +1,6 @@
 import { type Page, expect, test } from "@playwright/test"
 
-import { COPY, PLACEHOLDER_PATTERN } from "../support/copy.ts"
+import { COPY } from "../support/copy.ts"
 import { signIn } from "../support/db.ts"
 import { restoreHiringInputs, setHiringInputs, snapshotHiringInputs } from "../support/hiring-db.ts"
 import { HiringLinksPage } from "../support/hiring-links-page.ts"
@@ -9,9 +9,9 @@ import { ALL_HINTS, type Family, HIRING_CLAUSE, ROLE_PHRASES, clause, decodedPar
 import { ADA, BOLA } from "../support/stack.ts"
 
 /**
- * EPIC-0007 Phase 1, hiring-view.feature r2 (@phase1 scenarios). Ship state:
- * Phases 2 and 1 (D3), so the Hiring view holds "Hiring search links" then
- * "Check this job". Hint terms come from each Candidate's own job_preferences.
+ * EPIC-0007 Phase 1, hiring-view.feature r2 (@phase1 scenarios). Written for the
+ * Phases 2 and 1 ship state (D3); since Phase 3 shipped (Gherkin r5 point 1) the
+ * Hiring view also holds the Phase 3 sections, covered in the *.phase3.spec.ts files. Hint terms come from each Candidate's own job_preferences.
  */
 let saved: Awaited<ReturnType<typeof snapshotHiringInputs>>
 test.beforeAll(async () => {
@@ -30,14 +30,10 @@ async function openAs(page: Page, email: string, params: Record<string, string> 
 }
 
 test.describe("Sections and the search-hint statement (AC 1.2, 1.4)", () => {
-  test("HV1-01 with Phases 2 and 1 the sections are, in order, \"Hiring search links\" and \"Check this job\", with no placeholder", async ({ page }) => {
-    await setHiringInputs(ADA.email, { families: ["senior_frontend"], frameworks: ["React"] })
-    const hiring = await openAs(page, ADA.email)
-    const panel = page.getByRole("tabpanel", { name: COPY.viewHiring })
-    await expect(panel.getByRole("heading", { level: 2 })).toHaveText([LINKS_COPY.title, COPY.checkTitle])
-    for (const title of [COPY.hiringFeedsTitle, COPY.hiringPostsTitle]) await expect(hiring.heading(title)).toHaveCount(0)
-    await expect(panel).not.toContainText(PLACEHOLDER_PATTERN)
-  })
+  // HV1-01 retired in Phase 3 repair wave 1 (G-05, QA-P3-T-01): Gherkin r5 point 1 removed the
+  // "Phases 2 and 1" row of the old HV:105 Outline; that state is unreachable once Phase 3 ships.
+  // Replacement: HV:104 r5 "exactly four sections in order, no placeholder" is OUT3-01 in
+  // tests/outbound-and-separation.phase3.spec.ts.
 
   test("HV1-02 the section shows C-HP-HINT ending with the link \"Paste job links in Check this job\", which moves to Check this job", async ({ page }) => {
     await setHiringInputs(ADA.email, { families: ["senior_frontend"], frameworks: ["React"] })
@@ -95,7 +91,7 @@ test.describe("Sections and the search-hint statement (AC 1.2, 1.4)", () => {
     [["senior_frontend"], true],
     [["other"], false],
   ] as [Family[], boolean][]) {
-    test(`HV1-06 Phases 2 and 1, targets ${families.join("+")}: C-HP-HINT ${hint ? "rendered" : "not rendered"}, help ${hint ? "C-HP-CHECK-HELP" : "C-HP-CHECK-HELP-SOLO"}`, async ({ page }) => {
+    test(`HV1-06 (HV:291 r5, Phases 1, 2 and 3) targets ${families.join("+")}: C-HP-HINT ${hint ? "rendered" : "not rendered"}, help ${hint ? "C-HP-CHECK-HELP" : "C-HP-CHECK-HELP-SOLO"}`, async ({ page }) => {
       await setHiringInputs(ADA.email, { families, frameworks: ["React"] })
       const hiring = await openAs(page, ADA.email)
       await expect(page.getByText(LINKS_COPY.hint, { exact: false })).toHaveCount(hint ? 1 : 0)

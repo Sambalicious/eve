@@ -26,7 +26,7 @@ test.beforeEach(async ({ context }) => {
   await signIn(context, ADA.email)
 })
 
-test("OUT3-01 with Phases 1, 2 and 3 the Hiring view has four sections in order and no placeholder (HV:98, :105)", async ({ page }) => {
+test("OUT3-01 with Phases 1, 2 and 3 the Hiring view has four sections in order and no placeholder (HV:104 r5; replaces retired HV1-01)", async ({ page }) => {
   const hiring = new HiringPhase3Page(page)
   await hiring.openAndWait()
   const panel = page.getByRole("tabpanel", { name: COPY.viewHiring })
@@ -34,7 +34,7 @@ test("OUT3-01 with Phases 1, 2 and 3 the Hiring view has four sections in order 
   await expect(panel).not.toContainText(PLACEHOLDER_PATTERN)
 })
 
-test("OUT3-02 with Phase 3 the Alerts disclosure says C-HP-ALERTQ-HOWTO-FEEDS and its \"Hiring Alert feeds\" links to the section (HSL:87)", async ({ page }) => {
+test("OUT3-02 with Phase 3 the Alerts disclosure says C-HP-ALERTQ-HOWTO-FEEDS and its \"Hiring Alert feeds\" links to the section (HSL:89 r5; replaces retired HSL-06)", async ({ page }) => {
   const hiring = new HiringPhase3Page(page)
   await hiring.openAndWait()
   const links = page.getByRole("region", { name: LINKS_COPY.title, exact: true })

@@ -43,7 +43,7 @@ import { TestClock } from "./support/test-clock.js"
  * hiring-posts.feature r4 HP:33, :99 to :130, :170 to :212;
  * outbound-and-separation.feature r4 OUT:49, :73, :80.
  *
- * Runs the real worker module (job handler, repositories, runtime role) with
+ * Runs the real worker module (`StackPostsJobs.runScheduled`, job handler, repositories, runtime role) with
  * the production Alert feed client pointed at a local feed server and a
  * recorded no-op sleep. Faults are injected with a fixture-only trigger that
  * makes one Candidate's run-row insert raise (the read's first step).
@@ -114,12 +114,17 @@ afterAll(async () => {
   Logger.overrideLogger(false)
 })
 
-/** One scheduled run through the job handler. A Stack posts failure may still surface; the Hiring reads must have run. */
+/**
+ * One scheduled run through the job handler's entry point (api-contract.r1 "Scheduled read":
+ * the Stack posts read, then every active Candidate's Hiring read). Repair wave 1 (G-01):
+ * `runRead()` is the Stack posts read alone; `runScheduled()` is what the pg-boss worker calls.
+ * It rethrows a Stack posts error after the Hiring reads; the assertions check every list's effects.
+ */
 async function scheduledRun(): Promise<void> {
   try {
-    await worker.get(StackPostsJobs).runRead()
+    await worker.get(StackPostsJobs).runScheduled()
   } catch {
-    // The Stack posts read's own error may be rethrown for pg-boss; the assertions check every list's effects.
+    // The Stack posts read's own error is rethrown for pg-boss after the Hiring reads ran.
   }
 }
 
