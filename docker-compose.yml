@@ -31,7 +31,8 @@ services:
       timeout: 3s
       retries: 20
 
-  # SEC-001: the image's superuser is used only here, to create the owner and runtime roles.
+  # SEC-001: the image's superuser is used only here, to create the owner and runtime roles,
+  # and the read-only backup role (BYPASSRLS, which only a superuser can set; docs/ops/backups.md).
   provision-roles:
     <<: *api-image
     command: ["node", "dist/db/provision-roles.cli.js"]
@@ -42,6 +43,10 @@ services:
       DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD:?set in .env}
       DB_RUNTIME_ROLE: ${DB_RUNTIME_ROLE:?set in .env}
       DB_RUNTIME_PASSWORD: ${DB_RUNTIME_PASSWORD:?set in .env}
+      # Optional here so the stack still starts without it; scripts/backup/backup.sh refuses to run until both are set.
+      # No default password: with DB_BACKUP_PASSWORD empty the role is created NOLOGIN.
+      DB_BACKUP_ROLE: ${DB_BACKUP_ROLE:-}
+      DB_BACKUP_PASSWORD: ${DB_BACKUP_PASSWORD:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -54,6 +59,8 @@ services:
     environment:
       DATABASE_URL: ${MIGRATION_DATABASE_URL:?set in .env}
       RUNTIME_DATABASE_ROLE: ${DB_RUNTIME_ROLE:?set in .env}
+      # Read-only backup role: SELECT on every table and sequence, now and later. The name only, never the password.
+      DB_BACKUP_ROLE: ${DB_BACKUP_ROLE:-}
       # EPIC-0002 multi-candidate migration (0016-multi-candidate) binds the existing data to this owner, once; empty is fine on a fresh install.
       # Remove it from .env after that run; rebind later with `operator:rebind-sub` on the host.
       CANDIDATE_GOOGLE_SUB: ${CANDIDATE_GOOGLE_SUB:-}

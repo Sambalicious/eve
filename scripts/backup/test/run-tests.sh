@@ -21,8 +21,10 @@ UNIT_ONLY=0
 export PATH
 command -v age >/dev/null && command -v age-keygen >/dev/null || { echo "Bail out! age and age-keygen are required"; exit 1; }
 
-PROJECT="ja-ops-backup-test"
-DRILL_PROJECT="ja-ops-backup-test-drill"
+# BACKUP_TEST_PROJECT lets parallel runs use their own throwaway names (must start with ja-).
+PROJECT="${BACKUP_TEST_PROJECT:-ja-ops-backup-test}"
+[[ "$PROJECT" =~ ^ja-[a-z0-9-]+$ ]] || { echo "Bail out! BACKUP_TEST_PROJECT must match ja-[a-z0-9-]+"; exit 1; }
+DRILL_PROJECT="${PROJECT}-drill"
 DOC_VOL="${PROJECT}_documents"
 RES_VOL="${PROJECT}_resumes"
 for name in "$PROJECT" "$DRILL_PROJECT" "$DOC_VOL" "$RES_VOL"; do
@@ -42,6 +44,8 @@ age-keygen -o "$OTHER_KEY" 2>/dev/null
 export BOOTSTRAP_PW="tb$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
 # Marker strings (B.11). None of them may appear in any backup or restore output.
 MARK_PW="MarkerOwnerPw$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+# fix-backup-role: the backup role's password. backup.sh logs in with this one, never the owner's.
+MARK_BACKUP_PW="MarkerBackupPw$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
 MARK_PROFILE="MarkerProfileText-Ada-Lovelace-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
 MARK_DOCNAME="MarkerSecretCoverLetter-Acme.pdf"
 MARK_RESNAME="MarkerResumeOriginal-Ada.pdf"
@@ -61,7 +65,7 @@ cleanup() {
     "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
     "${DRILL_COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
     docker rm -f "${PROJECT}-deadhelper" "${PROJECT}-otherhelper" "${PROJECT}-probe-default" "${PROJECT}-probe-none" >/dev/null 2>&1 || true
-    docker volume rm -f "$DOC_VOL" "$RES_VOL" "${DRILL_PROJECT}_documents" "${DRILL_PROJECT}_resumes" "${DRILL_PROJECT}_w1" "${DRILL_PROJECT}_w2" ja-ops-backup-test-foreign_documents >/dev/null 2>&1 || true
+    docker volume rm -f "$DOC_VOL" "$RES_VOL" "${DRILL_PROJECT}_documents" "${DRILL_PROJECT}_resumes" "${DRILL_PROJECT}_w1" "${DRILL_PROJECT}_w2" ${PROJECT}-foreign_documents >/dev/null 2>&1 || true
   fi
   if [[ -n "${BACKUP_TEST_KEEP_OUTPUT:-}" ]]; then
     # Debug aid: keep outputs, but never the keys.
@@ -79,17 +83,19 @@ no_markers() {
   local f
   for f in "$@"; do
     [[ -f "$f" ]] || continue
-    if grep -F -q -e "$MARK_PW" -e "$MARK_PROFILE" -e "$MARK_DOCNAME" -e "$MARK_RESNAME" -e "$MARK_URL" -e "$RECIPIENT" -e "AGE-SECRET-KEY" -e "$KEY" -e "$BOOTSTRAP_PW" "$f"; then
+    if grep -F -q -e "$MARK_PW" -e "$MARK_BACKUP_PW" -e "$MARK_PROFILE" -e "$MARK_DOCNAME" -e "$MARK_RESNAME" -e "$MARK_URL" -e "$RECIPIENT" -e "AGE-SECRET-KEY" -e "$KEY" -e "$BOOTSTRAP_PW" "$f"; then
       return 1
     fi
   done
 }
-env_file() { # env_file PATH RECIPIENT DIR [owner_pw]
+env_file() { # env_file PATH RECIPIENT DIR [backup_pw]
   cat >"$1" <<EOF
 # test env, fake values only
 POSTGRES_DB=job_assistant
 DB_OWNER_ROLE=ja_owner
-DB_OWNER_PASSWORD=${4-$MARK_PW}
+DB_OWNER_PASSWORD=$MARK_PW
+DB_BACKUP_ROLE=ja_backup
+DB_BACKUP_PASSWORD=${4-$MARK_BACKUP_PW}
 MIGRATION_DATABASE_URL=$MARK_URL
 BACKUP_AGE_RECIPIENT=$2
 BACKUP_DIR=$3
@@ -186,6 +192,21 @@ check "no recipient: exit 2, reason=no-recipient, nothing written, docker never 
 check "malformed recipient: exit 2, reason=bad-recipient, nothing written, docker never called" refusal bad "age1notavalidkey" bad-recipient
 check "bad checksum recipient: exit 2, reason=bad-recipient" refusal checksum "$bad_checksum" bad-recipient
 check "refusal output never echoes the bad recipient value" bash -c '! grep -q -e age1notavalidkey -e "$1" "$2"/refuse-*.out' _ "$bad_checksum" "$T"
+# fix-backup-role: the dump needs the backup role (0017 forces RLS; no other role can read every row).
+role_refusal() { # role_refusal NAME SED EXPECTED_REASON
+  local d="$T/refuse-$1" out rc
+  rm -f "$T/docker.calls"
+  env_file "$T/refuse.env" "$RECIPIENT" "$d"
+  sed -i.bak "$2" "$T/refuse.env" && rm -f "$T/refuse.env.bak"
+  out="$(env -i PATH="$FAKE:$PATH" HOME="$HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/refuse.env" 2>&1)"
+  rc=$?
+  printf '%s\n' "$out" >"$T/refuse-$1.out"
+  [[ "$rc" == 2 && "$out" == *"status=failed step=config reason=$3"* && "$out" == *"DB_BACKUP_ROLE and DB_BACKUP_PASSWORD"* && ! -e "$d" && ! -e "$T/docker.calls" ]]
+}
+check "no DB_BACKUP_ROLE: exit 2, reason=no-backup-role, says which keys to set, nothing written, docker never called" role_refusal norole '/^DB_BACKUP_ROLE=/d' no-backup-role
+check "empty DB_BACKUP_PASSWORD: exit 2, reason=no-backup-password, nothing written, docker never called" role_refusal nopw 's/^DB_BACKUP_PASSWORD=.*/DB_BACKUP_PASSWORD=/' no-backup-password
+check "the owner password is not a fallback: owner keys set, backup password missing still refuses" role_refusal ownerpw '/^DB_BACKUP_PASSWORD=/d' no-backup-password
+check "role refusals never print a password" no_markers "$T"/refuse-norole.out "$T"/refuse-nopw.out "$T"/refuse-ownerpw.out
 env_file "$T/refuse.env" "$RECIPIENT" "$T/refuse-ret" && echo "BACKUP_RETENTION_DAYS=45" >>"$T/refuse.env"
 out="$(env -i PATH="$FAKE:$PATH" HOME="$HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/refuse.env" 2>&1)"; rc=$?
 check "retention above ADR 0004's 30 days is refused (exit 2, reason=bad-retention)" bash -c '[[ $1 == 2 && $2 == *"reason=bad-retention"* ]] && [[ ! -e $3 ]]' _ "$rc" "$out" "$T/refuse-ret"
@@ -236,9 +257,11 @@ check "env parser strips unquoted ' # comment' and surrounding spaces/tabs, keep
 snippet="$(awk '/^## Install/{i=1} i && /^   ```sh$/{c++; next} i && c==2 && /^   ```$/{exit} i && c==2 {sub(/^   /,""); print}' "$SCRIPTS/../../docs/ops/backups.md")"
 check "the docs' Install .env snippet has no inline comments" bash -c '[[ -n $1 ]] && ! printf "%s\n" "$1" | grep -E "^[A-Z_]+=.*[[:space:]]#"' _ "$snippet"
 { printf '%s\n' "$snippet" | sed "s|^BACKUP_AGE_RECIPIENT=.*|BACKUP_AGE_RECIPIENT=$RECIPIENT|"; echo POSTGRES_DB=job_assistant; echo DB_OWNER_ROLE=ja_owner; } >"$T/snippet.env"
+check "the docs' Install snippet sets DB_BACKUP_ROLE and DB_BACKUP_PASSWORD" bash -c 'grep -q "^DB_BACKUP_ROLE=" "$1" && grep -q "^DB_BACKUP_PASSWORD=" "$1"' _ "$T/snippet.env"
+sed -i.bak "s|^DB_BACKUP_ROLE=.*|DB_BACKUP_ROLE=ja_backup|;s|^DB_BACKUP_PASSWORD=.*|DB_BACKUP_PASSWORD=$MARK_BACKUP_PW|" "$T/snippet.env" && rm -f "$T/snippet.env.bak"
 out="$(env -i PATH="$FAKE:$PATH" HOME="$T/snippet-home" bash "$SCRIPTS/backup.sh" --env-file "$T/snippet.env" 2>&1)"; rc=$?
 check "a run configured from the docs snippet passes config (fails later at step=db with fake docker, not step=config)" bash -c '[[ $1 == 1 && $2 == *"step=db reason=no-postgres"* ]]' _ "$rc" "$out"
-cp "$T/inline.env" "$T/inline2.env" && sed -i.bak '/^DB_OWNER_ROLE=/d;/^BACKUP_RESUME_VOLUME=/d' "$T/inline2.env" && echo DB_OWNER_ROLE=ja_owner >>"$T/inline2.env"
+cp "$T/inline.env" "$T/inline2.env" && sed -i.bak '/^DB_OWNER_ROLE=/d;/^BACKUP_RESUME_VOLUME=/d' "$T/inline2.env" && printf 'DB_OWNER_ROLE=ja_owner\nDB_BACKUP_ROLE=ja_backup   # inline comment\nDB_BACKUP_PASSWORD="%s"\n' "$MARK_BACKUP_PW" >>"$T/inline2.env"
 out="$(env -i PATH="$FAKE:$PATH" HOME="$T/inline-home" bash "$SCRIPTS/backup.sh" --env-file "$T/inline2.env" 2>&1)"; rc=$?
 check "a run whose .env has inline comments and trailing spaces passes config (step=db)" bash -c '[[ $1 == 1 && $2 == *"step=db reason=no-postgres"* ]]' _ "$rc" "$out"
 
@@ -298,8 +321,8 @@ FD="$T/fakedock"; mkdir -p "$FD"; cp "$TEST_DIR/fakedocker.sh" "$FD/docker"; chm
 MNTS=()
 detach_all() { local m; for m in ${MNTS[@]+"${MNTS[@]}"}; do hdiutil detach "$m" -force >/dev/null 2>&1; done; MNTS=(); }
 fsrun() { # fsrun MOUNT TAG: runs backup.sh with BACKUP_DIR on MOUNT, prints rc
-  printf '%s\n' "BACKUP_AGE_RECIPIENT=$RECIPIENT" "BACKUP_DIR=$1/eve-backups" POSTGRES_DB=x DB_OWNER_ROLE=y \
-    BACKUP_COMPOSE_PROJECT=ja-ops-backup-test-fake BACKUP_DOCUMENT_VOLUME=ja-ops-backup-test-fake_docs BACKUP_RESUME_VOLUME=ja-ops-backup-test-fake_res >"$T/fs.env"
+  printf '%s\n' "BACKUP_AGE_RECIPIENT=$RECIPIENT" "BACKUP_DIR=$1/eve-backups" POSTGRES_DB=x DB_OWNER_ROLE=y DB_BACKUP_ROLE=z DB_BACKUP_PASSWORD=fake-backup-password-0 \
+    BACKUP_COMPOSE_PROJECT=${PROJECT}-fake BACKUP_DOCUMENT_VOLUME=${PROJECT}-fake_docs BACKUP_RESUME_VOLUME=${PROJECT}-fake_res >"$T/fs.env"
   env -i PATH="$FD:$PATH" HOME="$T" FAKE_DB="${FAKE_DB:-ok}" bash "$SCRIPTS/backup.sh" --env-file "$T/fs.env" >"$T/fs-$2.out" 2>&1
   echo $?
 }
@@ -378,11 +401,17 @@ eve_wait_pg "$PROJECT" job_assistant test_bootstrap "$BOOTSTRAP_PW" || { echo "B
 PG="$(eve_pg_container "$PROJECT")" || { echo "Bail out! no test postgres"; exit 1; }
 psql_boot() { docker exec -i -e PGPASSWORD="$BOOTSTRAP_PW" "$PG" psql -X -q -At -v ON_ERROR_STOP=1 -U test_bootstrap -d job_assistant "$@"; }
 psql_owner() { docker exec -i -e PGPASSWORD="$MARK_PW" "$PG" psql -X -q -At -v ON_ERROR_STOP=1 -U ja_owner -d job_assistant "$@"; }
+psql_backup() { docker exec -i -e PGPASSWORD="$MARK_BACKUP_PW" "$PG" psql -X -q -At -v ON_ERROR_STOP=1 -U ja_backup -d job_assistant "$@"; }
 
 # Fake schema shaped like Eve's: owner role owns the database, public tables and pgboss.
 psql_boot >/dev/null <<SQL
 CREATE ROLE ja_owner LOGIN PASSWORD '$MARK_PW';
 ALTER DATABASE job_assistant OWNER TO ja_owner;
+-- fix-backup-role: as provision-roles creates it (ensureBackupRole).
+CREATE ROLE ja_backup LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION BYPASSRLS PASSWORD '$MARK_BACKUP_PW';
+-- SEC-FBR-02: sessions start read-only; pg_dump and the counts must still work.
+ALTER ROLE ja_backup SET default_transaction_read_only = on;
+REVOKE ALL ON DATABASE job_assistant FROM PUBLIC;
 SQL
 psql_owner >/dev/null <<SQL
 CREATE SCHEMA pgboss;
@@ -395,7 +424,48 @@ INSERT INTO public.resume_upload VALUES ('r1', '$MARK_RESNAME', 'r1.pdf'), ('r2'
 INSERT INTO public.career_profile_version (content) SELECT '$MARK_PROFILE ' || g FROM generate_series(1, 250) g;
 INSERT INTO public.tailored_document VALUES ('d1', 'd1.pdf', 'd1.docx'), ('d2', '$MARK_DOCNAME', 'd2.docx');
 INSERT INTO pgboss.job (name, data) SELECT 'expiry', jsonb_build_object('note', '$MARK_PROFILE') FROM generate_series(1, 7);
+-- Shaped like 0017: two Candidates, a Candidate table and an installation table, RLS enabled and FORCED.
+CREATE TABLE public.candidate (id uuid primary key, role text not null);
+INSERT INTO public.candidate VALUES ('00000000-0000-4000-8000-00000000000a', 'operator'), ('00000000-0000-4000-8000-00000000000b', 'candidate');
+CREATE TABLE public.application (id serial primary key, candidate_id uuid not null references public.candidate(id), role_title text);
+INSERT INTO public.application (candidate_id, role_title) VALUES
+  ('00000000-0000-4000-8000-00000000000a', '$MARK_PROFILE A'),
+  ('00000000-0000-4000-8000-00000000000b', '$MARK_PROFILE B1'), ('00000000-0000-4000-8000-00000000000b', '$MARK_PROFILE B2');
+ALTER TABLE public.application ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.application FORCE ROW LEVEL SECURITY;
+CREATE POLICY application_candidate ON public.application FOR ALL
+  USING (candidate_id = nullif(current_setting('eve.candidate_id', true), '')::uuid)
+  WITH CHECK (candidate_id = nullif(current_setting('eve.candidate_id', true), '')::uuid);
+CREATE TABLE public.access_request (id serial primary key, email text not null);
+INSERT INTO public.access_request (email) VALUES ('marker-request@example.test');
+ALTER TABLE public.access_request ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.access_request FORCE ROW LEVEL SECURITY;
+CREATE POLICY access_request_installation ON public.access_request FOR ALL
+  USING (current_setting('eve.scope', true) = 'installation') WITH CHECK (current_setting('eve.scope', true) = 'installation');
+-- As migrate grants it (grantBackupAccess): connect, usage, select, default privileges.
+GRANT CONNECT ON DATABASE job_assistant TO ja_backup;
+GRANT USAGE ON SCHEMA public, pgboss TO ja_backup;
+GRANT SELECT ON ALL TABLES IN SCHEMA public, pgboss TO ja_backup;
+GRANT SELECT ON ALL SEQUENCES IN SCHEMA public, pgboss TO ja_backup;
+ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO ja_backup;
+ALTER DEFAULT PRIVILEGES GRANT SELECT ON SEQUENCES TO ja_backup;
 SQL
+SRC_TABLES=8 SRC_ROWS=267
+# The reproduction (fix-backup-role): the owner role is bound by FORCE, so its pg_dump fails.
+owner_dump_err="$(docker exec -e PGPASSWORD="$MARK_PW" "$PG" pg_dump -Fc -U ja_owner -d job_assistant 2>&1 >/dev/null)"; odrc=$?
+check "control: pg_dump as the owner role fails on the forced-RLS tables (the bug)" bash -c '[[ $1 != 0 && $2 == *"row-level security policy"* ]]' _ "$odrc" "$owner_dump_err"
+check "control: the owner role sees no Candidate or installation rows without a scope" test "$(psql_owner -c "select (select count(*) from application) + (select count(*) from access_request)")" = 0
+check "the backup role reads every row of the forced-RLS tables, for both Candidates" \
+  test "$(psql_backup -c "select string_agg(n::text, ',' order by n) from (select count(*) n from application group by candidate_id) s")|$(psql_backup -c "select count(*) from access_request")" = "1,2|1"
+backup_cannot_write() {
+  ! psql_backup -c "insert into access_request (email) values ('x@example.test')" >/dev/null 2>&1 &&
+    ! psql_backup -c "update application set role_title = 'x'" >/dev/null 2>&1 &&
+    ! psql_backup -c "delete from application" >/dev/null 2>&1 &&
+    test "$(psql_boot -c "select count(*) from application")" = 3
+}
+check "the backup role cannot write (insert, update, delete refused; rows unchanged)" backup_cannot_write
+check "SEC-FBR-02: the backup role's sessions start read-only" test "$(psql_backup -c "show default_transaction_read_only")" = on
+
 
 # Fake volumes shaped like the api's: node-owned (1000), directories 0700, files 0600.
 docker volume create --label "com.docker.compose.project=$PROJECT" "$DOC_VOL" >/dev/null
@@ -439,12 +509,16 @@ check "the dump cannot be decrypted with a different key" bash -c '! age -d -i "
 list="$(age -d -i "$KEY" "$B/eve-db-$SET1.dump.age" | docker exec -i "$PG" pg_restore --list 2>/dev/null)"; lrc=$?
 check "pg_restore --list succeeds on the decrypted dump" test "$lrc" = 0 -a -n "$list"
 check "the dump includes the pgboss schema" test "$(printf '%s\n' "$list" | grep -c 'SCHEMA - pgboss')" -ge 1
-check "the dump holds objects owned by ja_owner (the run logs in as the owner role with its password; see the wrong-password test)" test "$(printf '%s\n' "$list" | grep -c 'TABLE public resume_upload ja_owner')" = 1
+check "the dump holds objects owned by ja_owner (the run logs in as the backup role with its password; see the wrong-password test)" test "$(printf '%s\n' "$list" | grep -c 'TABLE public resume_upload ja_owner')" = 1
+check "the dump keeps the RLS setup: both policies and both ROW SECURITY entries" \
+  bash -c '[[ $(grep -c -e "POLICY public application application_candidate" -e "POLICY public access_request access_request_installation" <<<"$1") == 2 && $(grep -c "ROW SECURITY" <<<"$1") -ge 2 ]]' _ "$list"
+rls_rows_in_dump() { age -d -i "$KEY" "$B/eve-db-$SET1.dump.age" | docker exec -i "$PG" pg_restore -a -t application -t access_request -f - 2>/dev/null | grep -cE '^[0-9]+[[:space:]]'; }
+check "the dump holds every forced-RLS row (3 application + 1 access_request COPY lines)" test "$(rls_rows_in_dump)" = 4
 docn="$(age -d -i "$KEY" "$B/eve-documents-$SET1.tar.age" | tar -tvf - | grep -c '^-')"
 resn="$(age -d -i "$KEY" "$B/eve-resumes-$SET1.tar.age" | tar -tvf - | grep -c '^-')"
 check "documents archive holds exactly the volume's regular files ($SRC_DOCS)" test "$docn" = "$SRC_DOCS"
 check "resumes archive holds exactly the volume's regular files ($SRC_RES)" test "$resn" = "$SRC_RES"
-check "the log reports the same file counts and table/row totals" grep -q " status=ok set=$SET1 .* documents_files=$SRC_DOCS resumes_files=$SRC_RES tables=5 rows=261 " "$B/backup.log"
+check "the log reports the same file counts and table/row totals" grep -q " status=ok set=$SET1 .* documents_files=$SRC_DOCS resumes_files=$SRC_RES tables=$SRC_TABLES rows=$SRC_ROWS " "$B/backup.log"
 check "archives keep relative paths (nested dir with spaces)" bash -c 'age -d -i "$1" "$2" | tar -tf - | grep -qx "./nested dir/deeper/a file.txt"' _ "$KEY" "$B/eve-documents-$SET1.tar.age"
 check "the database step is logged before the documents and resumes steps" bash -c 'grep -n "step=" "$1" | grep -E "step=(db|documents|resumes) status=done" | cut -d" " -f4 | tr "\n" " " | grep -q "step=db step=documents step=resumes"' _ "$T/run1.out"
 check "log and stdout lines are the same" bash -c 'diff <(grep "set=$2\| step=db\| step=documents\| step=resumes" "$1/backup.log" | tail -n 5) <(tail -n 5 "$3") >/dev/null' _ "$B" "$SET1" "$T/run1.out"
@@ -497,9 +571,9 @@ check "concurrent runs: the first succeeds, the second refuses with exit 3" test
 # Failures: exit non-zero, one status=failed line, no partials, nothing deleted.
 count_age() { ls "$B" | grep -c '\.age$'; }
 before="$(count_age)"
-env_file "$T/badpw.env" "$RECIPIENT" "$B" "wrong-$MARK_PW"
+env_file "$T/badpw.env" "$RECIPIENT" "$B" "wrong-$MARK_BACKUP_PW"
 env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/badpw.env" >"$T/badpw.out" 2>&1; rc=$?
-check "wrong owner password: exit 1, step=db, no new files, no partials" bash -c '[[ $1 == 1 ]] && grep -q "status=failed step=db reason=" "$2" && [[ $(ls "$3" | grep -c "\.age$") == $4 ]] && ! ls -A "$3" | grep -q partial' _ "$rc" "$T/badpw.out" "$B" "$before"
+check "wrong backup password: exit 1, step=db, no new files, no partials" bash -c '[[ $1 == 1 ]] && grep -q "status=failed step=db reason=" "$2" && [[ $(ls "$3" | grep -c "\.age$") == $4 ]] && ! ls -A "$3" | grep -q partial' _ "$rc" "$T/badpw.out" "$B" "$before"
 check "the failed run never prints the password it tried" no_markers "$T/badpw.out" "$B/backup.log"
 sed -i.bak "s/^BACKUP_RESUME_VOLUME=.*/BACKUP_RESUME_VOLUME=${PROJECT}_missing/" "$T/test.env" && rm -f "$T/test.env.bak"
 # An old set that retention would delete must survive a failed run.
@@ -509,7 +583,7 @@ check "missing resumes volume: exit 1, step=resumes reason=no-volume, the volume
 check "a failed run deletes nothing (old set kept) and leaves no partials" bash -c 'test -f "$1/eve-db-20200301T010000Z.dump.age" && ! ls -A "$1" | grep -q partial' _ "$B"
 check "exactly one final status line per failed run" test "$(grep -c 'status=failed' "$T/novol.out")" = 1
 sed -i.bak "s/^BACKUP_RESUME_VOLUME=.*/BACKUP_RESUME_VOLUME=$RES_VOL/" "$T/test.env" && rm -f "$T/test.env.bak"
-sed -i.bak "s/^BACKUP_COMPOSE_PROJECT=.*/BACKUP_COMPOSE_PROJECT=ja-ops-backup-test-absent/" "$T/test.env" && rm -f "$T/test.env.bak"
+sed -i.bak "s/^BACKUP_COMPOSE_PROJECT=.*/BACKUP_COMPOSE_PROJECT=${PROJECT}-absent/" "$T/test.env" && rm -f "$T/test.env.bak"
 run_backup "$T/nopg.out"; rc=$?
 check "stack down: exit 1, step=db reason=no-postgres" bash -c '[[ $1 == 1 ]] && grep -q "status=failed step=db reason=no-postgres" "$2"' _ "$rc" "$T/nopg.out"
 sed -i.bak "s/^BACKUP_COMPOSE_PROJECT=.*/BACKUP_COMPOSE_PROJECT=$PROJECT/" "$T/test.env" && rm -f "$T/test.env.bak"
@@ -606,12 +680,12 @@ check "SEC-B-02: an interrupted run in the spaced folder removes its partial and
   bash -c '! ls -A "$1" | grep -q -e partial -e "^\.backup\.lock$" && [[ $(ls "$2" | grep -c .) == 5 ]]' _ "$SB" "$DECOY"
 
 # SEC-B-04: the drill refuses to tear down a project it did not create.
-docker volume create "ja-ops-backup-test-foreign_documents" >/dev/null
-echo keep | docker run --rm -i --log-driver none -v "ja-ops-backup-test-foreign_documents:/v" --entrypoint sh postgres:17-alpine -c 'cat >/v/f' >/dev/null
-env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --project ja-ops-backup-test-foreign --env-file /dev/null >"$T/drill-foreign.out" 2>&1; rc=$?
+docker volume create "${PROJECT}-foreign_documents" >/dev/null
+echo keep | docker run --rm -i --log-driver none -v "${PROJECT}-foreign_documents:/v" --entrypoint sh postgres:17-alpine -c 'cat >/v/f' >/dev/null
+env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --project "${PROJECT}-foreign" --env-file /dev/null >"$T/drill-foreign.out" 2>&1; rc=$?
 check "SEC-B-04: drill refuses a project whose volume it did not label (exit 2), and the volume and its data survive" \
-  bash -c '[[ $1 == 2 ]] && grep -q "reason=foreign-project" "$2" && docker run --rm --log-driver none -v ja-ops-backup-test-foreign_documents:/v --entrypoint cat postgres:17-alpine /v/f | grep -qx keep' _ "$rc" "$T/drill-foreign.out"
-docker volume rm -f "ja-ops-backup-test-foreign_documents" >/dev/null 2>&1
+  bash -c '[[ $1 == 2 ]] && grep -q "reason=foreign-project" "$2" && docker run --rm --log-driver none -v $3-foreign_documents:/v --entrypoint cat postgres:17-alpine /v/f | grep -qx keep' _ "$rc" "$T/drill-foreign.out" "$PROJECT"
+docker volume rm -f "${PROJECT}-foreign_documents" >/dev/null 2>&1
 
 # F-QA-B-02: a dead run's .work dir and helper container are cleaned up under the lock.
 mkdir -p "$B/.work.deadrun" && echo "EVECOUNTS tables=1 rows=1 counts=0000000000000000" >"$B/.work.deadrun/db.err"
@@ -634,7 +708,7 @@ LATEST="$(sed -nE 's/.* status=ok set=([0-9]{8}T[0-9]{6}Z) .*/\1/p' "$B/backup.l
 env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --project "$DRILL_PROJECT" --env-file /dev/null >"$T/drill.out" 2>&1; rc=$?
 check "restore drill of the latest set exits 0" test "$rc" = 0
 check "drill restored the newest status=ok set" grep -q "eve-drill status=ok set=$LATEST " "$T/drill.out"
-check "drill: table count, row total and per-table digest matched backup.log" grep -q "eve-restore status=ok set=$LATEST verified=backup-log tables=5 rows=261 documents_files=$SRC_DOCS resumes_files=$SRC_RES " "$T/drill.out"
+check "drill: table count, row total and per-table digest matched backup.log" grep -q "eve-restore status=ok set=$LATEST verified=backup-log tables=$SRC_TABLES rows=$SRC_ROWS documents_files=$SRC_DOCS resumes_files=$SRC_RES " "$T/drill.out"
 check "drill: every resume_upload and tailored_document row points at a restored file" grep -q "step=references resume_refs=2 resume_missing=0 document_refs=4 document_missing=0" "$T/drill.out"
 check "drill removed its project and volumes" bash -c '[[ -z $(docker ps -aq --filter label=com.docker.compose.project=$1) ]] && ! docker volume inspect $1_documents >/dev/null 2>&1' _ "$DRILL_PROJECT"
 check "drill output holds no markers, identity or recipient" no_markers "$T/drill.out"
@@ -648,7 +722,7 @@ psql_owner -c "DELETE FROM public.resume_upload WHERE id = 'r3'" >/dev/null
 
 # Count mismatch: a backup.log line that disagrees with the restored data must fail.
 cp "$B/backup.log" "$T/backup.log.orig"
-sed -i.bak -E "/ status=ok set=$LATEST /s/ rows=261 / rows=262 /" "$B/backup.log" && rm -f "$B/backup.log.bak"
+sed -i.bak -E "/ status=ok set=$LATEST /s/ rows=$SRC_ROWS / rows=$((SRC_ROWS + 1)) /" "$B/backup.log" && rm -f "$B/backup.log.bak"
 env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --set "$LATEST" --project "$DRILL_PROJECT" --env-file /dev/null >"$T/drill-rows.out" 2>&1; rc=$?
 check "restore fails when the restored row total differs from backup.log" bash -c '[[ $1 == 1 ]] && grep -q "reason=mismatch,rows" "$2"' _ "$rc" "$T/drill-rows.out"
 cp "$T/backup.log.orig" "$B/backup.log"
@@ -662,10 +736,21 @@ env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/restore.sh" --identity "$KEY" --
   --documents-dir "$T/rd" --resumes-dir "$T/rr" >"$T/restore-dirs.out" 2>&1; rc=$?
 check "restore with file paths into empty host directories exits 0 and verifies" bash -c '[[ $1 == 0 ]] && grep -q "status=ok .* verified=backup-log" "$2"' _ "$rc" "$T/restore-dirs.out"
 check "restored document bytes equal the source" bash -c 'grep -q "fake document d1.pdf" "$1/d1.pdf"' _ "$T/rd"
+DPG="$(eve_pg_container "$DRILL_PROJECT")"
+check "round trip: the restored forced-RLS table has both Candidates' rows (1 and 2), still FORCE ROW LEVEL SECURITY" \
+  test "$(docker exec "$DPG" psql -X -q -At -U postgres -d job_assistant -c "select (select string_agg(n::text, ',' order by n) from (select count(*) n from application group by candidate_id) s) || '|' || (select count(*) from access_request) || '|' || (select bool_and(relforcerowsecurity)::text from pg_class where relname in ('application', 'access_request'))")" = "1,2|1|true"
+# A target user bound by the policies would count 0 rows and pass a references check on nothing.
+docker exec "$DPG" psql -X -q -U postgres -d job_assistant -c "CREATE ROLE drill_owner LOGIN" >/dev/null 2>&1
+docker exec "$DPG" psql -X -q -U postgres -d job_assistant -c "CREATE DATABASE drill_owner_db OWNER drill_owner" >/dev/null 2>&1
+mkdir -p "$T/rd2" "$T/rr2"
+env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/restore.sh" --identity "$KEY" --target-project "$DRILL_PROJECT" --target-db drill_owner_db --target-db-user drill_owner --set "$LATEST" --backup-dir "$B" \
+  --documents-dir "$T/rd2" --resumes-dir "$T/rr2" >"$T/restore-owner.out" 2>&1; rc=$?
+check "restore as a role bound by RLS (an owner without BYPASSRLS) fails with reason=rls-hides-rows, never a false ok" \
+  bash -c '[[ $1 == 1 ]] && grep -q "status=failed step=db reason=rls-hides-rows" "$2" && ! grep -q "status=ok" "$2"' _ "$rc" "$T/restore-owner.out"
 env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/restore.sh" --identity "$KEY" --target-project "$DRILL_PROJECT" --target-db-user postgres --set "$LATEST" --backup-dir "$B" \
   --documents-volume "${DRILL_PROJECT}_x1" --resumes-volume "${DRILL_PROJECT}_x2" >"$T/restore-again.out" 2>&1; rc=$?
 check "restore refuses a target database that already has tables" bash -c '[[ $1 == 1 ]] && grep -q "reason=target-db-not-empty" "$2"' _ "$rc" "$T/restore-again.out"
-check "restore outputs hold no markers" no_markers "$T/restore-dirs.out" "$T/restore-again.out" "$T/drill-bad.out" "$T/drill-rows.out"
+check "restore outputs hold no markers" no_markers "$T/restore-dirs.out" "$T/restore-owner.out" "$T/restore-again.out" "$T/drill-bad.out" "$T/drill-rows.out"
 "${DRILL_COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1
 docker volume rm -f "${DRILL_PROJECT}_x1" "${DRILL_PROJECT}_x2" >/dev/null 2>&1 || true
 
