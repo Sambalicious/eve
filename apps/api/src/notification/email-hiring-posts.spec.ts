@@ -166,7 +166,7 @@ describe("the own-record gate (AC 9.1, 9.2; DSH:222, :239, :267, :319)", () => {
   })
 
   it("DSH:330 a pre-EPIC-0007 section (no Phase 3 fields) renders as before", () => {
-    const { hiringVerified: _a, hiringNewPosts: _b, hiringNewCount: _c, failingHiringFeeds: _d, ...legacy } = section()
+    const legacy: StackPostsSection = { groups: section().groups, hiring: section().hiring, verified: true, newPosts: [STACK_POST], newCount: 4, failingFeeds: [] }
     const { text } = renderDailySummary(input(legacy), BASE)
     expect(text).not.toMatch(/Hiring posts/)
     expect(summaryLine(text)).toBe("0 skipped, 0 failed, 0 uncertain, 4 new Stack posts.")
