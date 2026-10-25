@@ -112,6 +112,15 @@ describe("ADR 0012 lint guard (SEC-E5-02, SEC-E5-07, SEC-E5F-01)", { timeout: PR
     expect(errors).toEqual([])
   }, WARM_UP_TIMEOUT_MS)
 
+  // EPIC-0007 Phase 1 (threat model P1-3): the hiring hint reader sits in the module, so the guard covers it.
+  it.each([
+    ["global fetch", `export const run = () => fetch("https://www.linkedin.com/")`, "no-restricted-globals"],
+    ["dynamic import of node:https", `export const run = () => import("node:https")`, "no-restricted-syntax"],
+    ["another module's HTTP client", `import { createBoardHttp } from "../discovery/sources/board-http.js"\nexport const run = () => createBoardHttp`, "no-restricted-imports"],
+  ])("fails %s in src/stack-posts/hiring-hints.ts", async (_name, code, rule) => {
+    expect(await guardMessages(code, `${API_ROOT}src/stack-posts/hiring-hints.ts`)).toContain(rule)
+  })
+
   it("does not apply to alert-feed-http.ts, the one allowed client", async () => {
     expect(await guardMessages(`export const run = () => fetch("https://www.google.com/alerts/feeds/1/2")`, ALLOWED_FILE)).toEqual([])
   })

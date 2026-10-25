@@ -3,9 +3,11 @@ import { RequestMethod } from "@nestjs/common"
 import { METHOD_METADATA, PATH_METADATA } from "@nestjs/common/constants.js"
 import { DiscoveryService, MetadataScanner, ModulesContainer } from "@nestjs/core"
 import {
+  HIRING_SEARCH_INPUTS_PATH,
   JOB_CRITERIA_PATH,
   STACK_POSTS_PATH,
   alertFeedsResponseSchema,
+  hiringSearchInputsResponseSchema,
   jobCriteriaResponseSchema,
   stackPostsResponseSchema,
 } from "@eve/contracts"
@@ -141,6 +143,11 @@ describe("cross-Candidate cases (B never reads or changes A's rows)", () => {
     const theirs = stackPostsResponseSchema.parse(await asOther(() => app.get(StackPostsService).posts(1)))
     expect(theirs).toMatchObject({ totalCount: 0, items: [] })
     expect(stackPostsResponseSchema.parse((await owner.get(STACK_POSTS_PATH).expect(200)).body).totalCount).toBe(1)
+  })
+
+  it("GET hiring search inputs: reflects only the caller's own preferences: A has hints, B has none, so B gets []", async () => {
+    expect((await owner.get(HIRING_SEARCH_INPUTS_PATH).expect(200)).body).toEqual({ hintTerms: ["remote", "relocation", "visa sponsorship"] })
+    expect(hiringSearchInputsResponseSchema.parse(await asOther(() => app.get(StackPostsService).hiringSearchInputs()))).toEqual({ hintTerms: [] })
   })
 
   it("GET alert feeds: B sees B's feeds only; the verification is the installation's", async () => {

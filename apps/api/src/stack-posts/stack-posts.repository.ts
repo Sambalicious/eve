@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto"
 
 import { Injectable } from "@nestjs/common"
-import { ALERT_FEED_LIMIT, STACK_POSTS_PAGE_SIZE } from "@eve/contracts"
+import { ALERT_FEED_LIMIT, type HiringHintTerm, STACK_POSTS_PAGE_SIZE } from "@eve/contracts"
 import { sql } from "kysely"
 
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import type { AlertFeedFailureCode, Database } from "../db/schema.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
+import { hiringHintsIn } from "./hiring-hints.js"
 import type { CandidateStackPost, MatchCriteria } from "./stack-post-builder.js"
 
 export type VerificationRow = Readonly<{ verifiedOn: string; verificationBasis: string; updatedAt: Date }>
@@ -75,6 +76,11 @@ export class StackPostsRepository {
   async isOperator(): Promise<boolean> {
     const caller = await this.tenant.run((trx, candidateId) => trx.selectFrom("candidate").select("role").where("id", "=", candidateId).executeTakeFirst())
     return caller?.role === "operator"
+  }
+
+  /** EPIC-0007 Phase 1: the scope Candidate's hiring hint terms, in one `CandidateTx`. Reads only. */
+  async hiringHints(): Promise<HiringHintTerm[]> {
+    return this.tenant.run((trx, candidateId) => hiringHintsIn(trx, candidateId))
   }
 
   async verification(): Promise<VerificationRow | null> {
