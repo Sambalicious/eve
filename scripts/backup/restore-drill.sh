@@ -2,7 +2,7 @@
 # Restore drill (docs/ops/backups.md, B.10). Starts a throwaway Postgres and
 # three throwaway volumes (documents, resumes, candidates) in their own compose project, restores one backup set
 # with restore.sh, checks it against backup.log and the file references, then
-# removes the project with its volumes.
+# removes the project with its volumes (unless --keep).
 #
 # Usage: restore-drill.sh --identity FILE [--set UTC_TS] [--backup-dir DIR]
 #                         [--project NAME] [--env-file PATH] [--keep]
@@ -12,7 +12,8 @@
 #               docker compose -p NAME -f scripts/backup/drill.compose.yml down --volumes
 #               and docker volume rm NAME_documents NAME_resumes NAME_candidates)
 # Exit: restore.sh's exit code (0 restored and verified), 1 the drill database did not
-#       start (last line status=failed step=start, no exit=N line), 2 refused.
+#       start (status=failed step=start, no exit=N line), 2 refused. With --keep, or
+#       after reason=foreign-project, the last line is "kept project=NAME".
 set -Eeuo pipefail
 umask 077
 

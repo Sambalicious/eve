@@ -250,7 +250,7 @@ Run `scripts/backup/restore.sh --help` for every option.
 
 ## Restore drill (monthly)
 
-Do this once a month, and after any change to the backup scripts. It restores the newest successful set into a throwaway Postgres and three throwaway volumes (documents, resumes, candidates) (compose project `ja-ops-backup-drill`, file `scripts/backup/drill.compose.yml`, no published ports, no network route out). It runs every check above, then removes the project and its volumes. It never touches the live stack.
+Do this once a month, and after any change to the backup scripts. It restores the newest successful set into a throwaway Postgres and three throwaway volumes (documents, resumes, candidates) (compose project `ja-ops-backup-drill`, file `scripts/backup/drill.compose.yml`, no published ports, no network route out). It runs every check above, then removes the project and its volumes, whether the drill passed or failed (with `--keep` it leaves them; see step 5). It never touches the live stack.
 
 1. Copy your identity file to the machine that holds the backups, for example to `~/drill-identity.txt`. Run `chmod 600` on it.
 2. From the repository folder, run:
@@ -273,7 +273,9 @@ Do this once a month, and after any change to the backup scripts. It restores th
    eve-drill status=ok set=... project=ja-ops-backup-drill
    ```
 
-   Exit 0 means the backup is restorable. Exit 2 means a check refused to start (`status=refused reason=...`). If the drill database does not start, the drill logs `eve-drill status=failed step=start reason=<compose-up|postgres-not-ready>`, removes the project and exits 1; that line is its last, and no `exit=N` line follows. If the restore fails or refuses, `restore.sh` logs `eve-restore status=failed step=<db|decrypt|documents|resumes|candidates|references|verify> reason=...` (or `eve-restore status=refused reason=...`), and the drill then ends with `eve-drill status=failed set=... exit=N`, where N is the restore's exit code (1 or 2). `reason=mismatch,...` names what differs.
+   Exit 0 means the backup is restorable. Exit 2 means a check refused to start (`status=refused reason=...`). If the drill database does not start, the drill logs `eve-drill status=failed step=start reason=<compose-up|postgres-not-ready>` and exits 1, and no `exit=N` line follows. If the restore fails or refuses, `restore.sh` logs `eve-restore status=failed step=<db|decrypt|documents|resumes|candidates|references|verify> reason=...` (or `eve-restore status=refused reason=...`), and the drill then logs `eve-drill status=failed set=... exit=N`, where N is the restore's exit code (1 or 2). `reason=mismatch,...` names what differs.
+
+   Without `--keep`, the drill removes the project and its volumes, and the `eve-drill` result line above (`status=ok`, `status=failed step=start` or `status=failed set=... exit=N`) is its last line. With `--keep`, the drill leaves the project and its volumes in place and adds one more line, `eve-drill kept project=<name>`, after the result line; the exit code is the same. The drill also prints that line, and leaves the project alone, when it refuses a project it did not create (`status=refused reason=foreign-project`, exit 2), with or without `--keep`.
 4. Delete the identity file again: `rm ~/drill-identity.txt`.
 5. Note the date and the result. Use `--keep` if you want to look around in the drill database first. Then remove it with `docker compose -p ja-ops-backup-drill -f scripts/backup/drill.compose.yml down --volumes && docker volume rm ja-ops-backup-drill_documents ja-ops-backup-drill_resumes ja-ops-backup-drill_candidates`.
 
