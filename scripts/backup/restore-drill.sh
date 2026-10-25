@@ -155,9 +155,8 @@ leftovers() {
 # The teardown trap is installed only here, after the check passed: no exit before
 # this line can remove anything.
 # shellcheck disable=SC2329 # invoked by the EXIT trap below
-teardown() {
-  local rc=$? left
-  trap '' HUP INT QUIT TERM # finish the teardown even if another signal arrives
+teardown() { # teardown RC (the EXIT trap passes the exit code)
+  local rc="$1" left
   if ((KEEP)); then
     # After a hangup stdout may be gone; a failed write must not end the shell (set -e)
     # with another exit code.
@@ -236,7 +235,11 @@ run_step() { # run_step CMD...: runs CMD as a waited-for background job, returns
 # also send the signal handler's and teardown's output (the kept line) to /dev/null.
 # shellcheck disable=SC2329 # passed to run_step by name
 quietly() { "$@" >/dev/null 2>&1; }
-trap teardown EXIT
+# F-SEC-23: the trap's first command ignores further signals, so none can cut the
+# teardown short or skip its report. It also captures the exit code first:
+# ${_E[...]} with an arithmetic subscript sets EXIT_RC without changing $?.
+_E=()
+trap 'trap -- "" HUP INT QUIT TERM ${_E[$((EXIT_RC = $?))]-}; teardown "$EXIT_RC"' EXIT
 signal_traps
 remove_project
 say "step=start project=$PROJECT set=$SET_TS"

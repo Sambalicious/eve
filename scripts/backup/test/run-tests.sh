@@ -769,6 +769,19 @@ for sig in TERM:143; do
     bash -c '[[ $1 == $2 ]] && sed -n "/up -d --wait/,\$p" "$3" | grep -q "down --volumes"' _ "$rc" "${sig#*:}" "$T/sig.calls"
 done
 
+# F-SEC-23: the EXIT trap's first command ignores HUP INT QUIT TERM, before teardown
+# runs anything, and still passes the original exit code on. Checked on the installed
+# trap string, then behaviourally: an instrumented copy signals itself as the first
+# thing inside teardown; the teardown must still run to the end.
+check "F-SEC-23: the EXIT trap string starts with trap '' HUP INT QUIT TERM" \
+  bash -c 'grep -qE "^trap '"'"'trap -- \"\" HUP INT QUIT TERM" "$1"' _ "$SCRIPTS/restore-drill.sh"
+mkdir -p "$T/scripts23"; cp "$SCRIPTS"/*.sh "$SCRIPTS/drill.compose.yml" "$T/scripts23/"
+awk '{ print } /^teardown\(\) \{$/ { print "  kill -TERM $$; sleep 0.3" }' "$SCRIPTS/restore-drill.sh" >"$T/scripts23/restore-drill.sh"
+: >"$T/f19.calls"
+out="$(env -i PATH="$FD19:$PATH" HOME="$TEST_HOME" STUB_MODE=clean STUB_LOG="$T/f19.calls" bash "$T/scripts23/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill19" --set 20261023T010000Z --project ja-a2f-drill19 --env-file /dev/null 2>&1)"; rc=$?
+check "F-SEC-23: a TERM as teardown starts cannot cut it short: exit 1 kept, compose down and volume rm still run" \
+  bash -c '[[ $1 == 1 ]] && sed -n "/up -d --wait/,\$p" "$2" | grep -q "down --volumes" && sed -n "/up -d --wait/,\$p" "$2" | grep -q "^volume rm"' _ "$rc" "$T/f19.calls"
+
 # F-QA-23: with --keep, a signal during `compose up` must still print the kept line:
 # the step's output goes to /dev/null, the handler's and teardown's do not.
 for sc in HUP:129 INT:130 QUIT:131 TERM:143; do
