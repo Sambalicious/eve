@@ -98,6 +98,8 @@ test.describe("Check this job: section and submit (AC 5.1 to 5.3)", () => {
     await hiring.submit(LEVER_JOB_URL)
     await expect.poll(() => pasteRequests(requests).length).toBe(2)
     const [fromLegacy, fromHiring] = pasteRequests(requests)
+    // Repair wave 1b: wait for the stored row before the next test's resetPostings.
+    expect((await fromHiring!.response())?.ok()).toBe(true)
     expect(new URL(fromHiring!.url()).pathname).toBe(new URL(fromLegacy!.url()).pathname)
     expect(Object.keys(fromHiring!.postDataJSON() as object)).toEqual(["url"])
   })
@@ -380,6 +382,8 @@ test.describe("Check this job: linkedin.com warning (AC 5.5, 5.7, D7)", () => {
     await expect(hiring.warning()).toBeVisible()
     await hiring.submitButton().click()
     await expect.poll(() => pasteRequests(requests).length).toBe(1)
+    // Repair wave 1b: wait for the stored row before the next test's resetPostings.
+    expect((await pasteRequests(requests)[0]!.response())?.ok()).toBe(true)
   })
 
   test("CTJ-15 editing the field instead removes the warning, sends nothing and keeps focus in the field", async ({ page }) => {
@@ -412,6 +416,8 @@ test.describe("Check this job: linkedin.com warning (AC 5.5, 5.7, D7)", () => {
       await hiring.submit(url)
       await expect.poll(() => pasteRequests(requests).length).toBe(1)
       await expect(hiring.warning()).toHaveCount(0)
+      // Repair wave 1b: wait for the paste response (the row is stored) so the next test's resetPostings does not race the insert.
+      expect((await pasteRequests(requests)[0]!.response())?.ok()).toBe(true)
     })
   }
 
