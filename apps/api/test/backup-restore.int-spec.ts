@@ -53,15 +53,15 @@ async function foreignOwned(db: Kysely<Database>, owner: string): Promise<string
   const { rows } = await sql<{ object: string }>`
     select 'relation ' || c.oid::regclass::text || ' (' || c.relkind::text || ')' as object
       from pg_class c join pg_namespace n on n.oid = c.relnamespace
-      where n.nspname in ('public', 'pgboss') and c.relkind not in ('i', 'I', 't') and pg_get_userbyid(c.relowner) <> ${owner}
+      where n.nspname in ('public', 'pgboss', 'tenant_binding') and c.relkind not in ('i', 'I', 't') and pg_get_userbyid(c.relowner) <> ${owner}
     union all
     select 'type ' || t.oid::regtype::text from pg_type t join pg_namespace n on n.oid = t.typnamespace
-      where n.nspname in ('public', 'pgboss') and pg_get_userbyid(t.typowner) <> ${owner}
+      where n.nspname in ('public', 'pgboss', 'tenant_binding') and pg_get_userbyid(t.typowner) <> ${owner}
     union all
     select 'routine ' || p.oid::regprocedure::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-      where n.nspname in ('public', 'pgboss') and pg_get_userbyid(p.proowner) <> ${owner}
+      where n.nspname in ('public', 'pgboss', 'tenant_binding') and pg_get_userbyid(p.proowner) <> ${owner}
     union all
-    select 'schema ' || nspname from pg_namespace where nspname in ('public', 'pgboss') and pg_get_userbyid(nspowner) <> ${owner}
+    select 'schema ' || nspname from pg_namespace where nspname in ('public', 'pgboss', 'tenant_binding') and pg_get_userbyid(nspowner) <> ${owner}
     order by 1`.execute(db)
   return rows.map((row) => row.object)
 }
@@ -108,6 +108,8 @@ describe("the disaster restore runbook brings the stack back (F-QA-01)", () => {
     inContainer(["pg_restore", "--no-owner", "--no-acl", "--exit-on-error", "-U", superuser, "-d", TARGET], dump)
     const before = await withDb(targetAdmin, (db) => foreignOwned(db, ROLES.owner.name))
     expect(before.some((object) => object.includes("pgboss.job"))).toBe(true)
+    // Run a2e: A2's binding schema (migration 0021) is restored as the superuser's too.
+    expect(before).toContain("schema tenant_binding")
 
     // Step 7: provision-roles, then migrate.
     await withDb(targetAdmin, async (admin) => {
@@ -127,6 +129,12 @@ describe("the disaster restore runbook brings the stack back (F-QA-01)", () => {
     expect(grants.rows[0]?.n).toBeGreaterThan(0)
     const scoped = await withDb(urlFor(clusterUrl, ROLES.runtime, TARGET), (db) => sql<{ n: number }>`select count(*)::int as n from approved_answer`.execute(db))
     expect(scoped.rows[0]?.n).toBe(0)
+    // Migration 0021's binding privileges are back after the --no-acl restore: the runtime role binds, but never reads the table.
+    const binding = await withDb(targetAdmin, (db) =>
+      sql<{ bind: boolean; schema: boolean; table: boolean }>`select has_function_privilege(${ROLES.runtime.name}, 'public.bind_candidate(uuid)', 'EXECUTE') as bind,
+        has_schema_privilege(${ROLES.runtime.name}, 'tenant_binding', 'USAGE') as schema,
+        has_table_privilege(${ROLES.runtime.name}, 'tenant_binding.candidate_binding', 'SELECT') as table`.execute(db))
+    expect(binding.rows[0]).toEqual({ bind: true, schema: false, table: false })
   })
 
   it("running provision-roles and migrate again changes nothing", async () => {

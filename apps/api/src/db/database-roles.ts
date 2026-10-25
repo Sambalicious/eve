@@ -62,8 +62,9 @@ export async function grantDatabaseAccess(admin: AnyDatabase, roles: DatabaseRol
  * in the application schemas to the owner role. F-QA-01: the same is needed after
  * the disaster restore, which runs as the superuser, so partitions (pg-boss's
  * `job_common`, `queue_stats_*`) and types (`pgboss.job_state`) are included.
- * It is scoped to `public` and
- * `pgboss` on purpose: `REASSIGN OWNED BY <superuser>` would also try to move
+ * It is scoped to `public`, `pgboss` and `tenant_binding` (EPIC-0002 A2 migration
+ * 0021's binding schema, run a2e: a restore as the superuser leaves it behind and
+ * migrate then fails on its ACL) on purpose: `REASSIGN OWNED BY <superuser>` would also try to move
  * objects that role owns in other databases and system catalogs. A fresh database
  * has nothing to transfer, so this is safe to run every time.
  */
@@ -72,7 +73,7 @@ async function transferExistingObjects(admin: AnyDatabase, ownerName: string): P
   const relations = await sql<{ schema: string; name: string; kind: string }>`
     select n.nspname as schema, c.relname as name, c.relkind as kind
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
-    where n.nspname in ('public', 'pgboss') and c.relkind in ('r', 'p', 'v', 'm', 'S', 'f')
+    where n.nspname in ('public', 'pgboss', 'tenant_binding') and c.relkind in ('r', 'p', 'v', 'm', 'S', 'f')
       and pg_get_userbyid(c.relowner) <> ${ownerName}
       -- Extension members, and objects internal to another object, stay with their parent. A
       -- partitioned table has an internal dependency on itself, which must not exclude it.
@@ -90,7 +91,7 @@ async function transferExistingObjects(admin: AnyDatabase, ownerName: string): P
   const types = await sql<{ name: string }>`
     select t.oid::regtype::text as name
     from pg_type t join pg_namespace n on n.oid = t.typnamespace
-    where n.nspname in ('public', 'pgboss') and pg_get_userbyid(t.typowner) <> ${ownerName}
+    where n.nspname in ('public', 'pgboss', 'tenant_binding') and pg_get_userbyid(t.typowner) <> ${ownerName}
       and t.typtype in ('e', 'd', 'r', 'c')
       and (t.typrelid = 0 or (select c.relkind from pg_class c where c.oid = t.typrelid) = 'c')
       and not exists (select 1 from pg_depend d where d.classid = 'pg_type'::regclass and d.objid = t.oid and d.deptype in ('i', 'e'))`.execute(admin)
@@ -100,13 +101,13 @@ async function transferExistingObjects(admin: AnyDatabase, ownerName: string): P
   const functions = await sql<{ signature: string }>`
     select p.oid::regprocedure::text as signature
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('public', 'pgboss') and pg_get_userbyid(p.proowner) <> ${ownerName}
+    where n.nspname in ('public', 'pgboss', 'tenant_binding') and pg_get_userbyid(p.proowner) <> ${ownerName}
       and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')`.execute(admin)
   for (const fn of functions.rows) {
     await sql`alter routine ${sql.raw(fn.signature)} owner to ${owner}`.execute(admin)
   }
   const schemas = await sql<{ name: string }>`
-    select nspname as name from pg_namespace where nspname = 'pgboss' and pg_get_userbyid(nspowner) <> ${ownerName}`.execute(admin)
+    select nspname as name from pg_namespace where nspname in ('pgboss', 'tenant_binding') and pg_get_userbyid(nspowner) <> ${ownerName}`.execute(admin)
   for (const schema of schemas.rows) await sql`alter schema ${sql.id(schema.name)} owner to ${owner}`.execute(admin)
 }
 
