@@ -3,7 +3,12 @@ import { RequestMethod } from "@nestjs/common"
 import { METHOD_METADATA, PATH_METADATA } from "@nestjs/common/constants.js"
 import { DiscoveryService, MetadataScanner, ModulesContainer } from "@nestjs/core"
 import {
+  HIRING_ALERT_FEEDS_PATH,
+  HIRING_FEED_VERIFICATION_PATH,
+  HIRING_POSTS_PATH,
   HIRING_SEARCH_INPUTS_PATH,
+  hiringAlertFeedsResponseSchema,
+  hiringPostsResponseSchema,
   JOB_CRITERIA_PATH,
   STACK_POSTS_PATH,
   alertFeedsResponseSchema,
@@ -17,6 +22,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { CandidateScope } from "../src/db/candidate-scope.js"
 import { DiscoveryService as PostingsService } from "../src/discovery/discovery.service.js"
 import { JobCriteriaService } from "../src/job-criteria/job-criteria.service.js"
+import { HiringPostsController } from "../src/stack-posts/hiring-posts.controller.js"
+import { HiringPostsService } from "../src/stack-posts/hiring-posts.service.js"
 import { StackPostsController } from "../src/stack-posts/stack-posts.controller.js"
 import { StackPostsService } from "../src/stack-posts/stack-posts.service.js"
 import { Browser } from "./support/browser.js"
@@ -47,6 +54,8 @@ const clock = new TestClock("2026-10-21T09:00:00.000Z")
 const OWNER_FEED = "00000000-0000-4000-8000-0000000000e1"
 const OWNER_FEED_URL = "https://www.google.com/alerts/feeds/11111111111111111111/2222222222222222222"
 const OWNER_POSTING = "00000000-0000-4000-8000-0000000000e2"
+const OWNER_HIRING_FEED = "00000000-0000-4000-8000-0000000000e3"
+const OWNER_HIRING_FEED_URL = "https://www.google.com/alerts/feeds/33333333333333333333/4444444444444444444"
 const asOther = <T>(work: () => Promise<T>) => CandidateScope.run(otherId, work)
 
 const METHODS: Readonly<Partial<Record<RequestMethod, string>>> = {
@@ -90,7 +99,7 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
-  for (const table of ["stack_post", "stack_post_run", "alert_feed", "alert_feed_verification", "match_evidence", "eligibility_result", "candidate_posting", "job_posting"] as const) {
+  for (const table of ["hiring_post", "hiring_post_run", "hiring_alert_feed", "hiring_feed_verification", "stack_post", "stack_post_run", "alert_feed", "alert_feed_verification", "match_evidence", "eligibility_result", "candidate_posting", "job_posting"] as const) {
     await database.db.deleteFrom(table).execute()
   }
   await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [] }).where("candidate_id", "=", otherId).execute()
@@ -107,6 +116,13 @@ beforeEach(async () => {
     .values({ id: OWNER_POSTING, application_url: url, requisition_id: "1", apply_url: url, application_system: "Greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "OWNER-POSTING", company: "Acme", posting_text: "Remote.", role_family: "senior_frontend", discovered_at: at })
     .execute()
   await insertCandidatePosting(database.db, database.operatorId, OWNER_POSTING, { status: "ranked", evaluatedAt: at })
+  // EPIC-0007 Phase 3: A (the owner) has an own record with a marker basis, a Hiring feed and a Hiring post.
+  await database.db.insertInto("hiring_feed_verification").values({ candidate_id: database.operatorId, verified_on: "2026-10-19", verification_basis: "OWNER-BASIS-MARKER", updated_at: at }).execute()
+  await database.db.insertInto("hiring_alert_feed").values({ candidate_id: database.operatorId, id: OWNER_HIRING_FEED, url: OWNER_HIRING_FEED_URL, label: "OWNER-HIRING-LABEL", created_at: at, last_read_at: at, last_failure_reason: null, last_failed_at: null }).execute()
+  await database.db
+    .insertInto("hiring_post")
+    .values({ candidate_id: database.operatorId, id: crypto.randomUUID(), canonical_url: "https://www.linkedin.com/posts/owner-hiring-registry", kind: "post", title: "OWNER-HIRING-POST", snippet: "s", published_at: null, matched_technologies: [], source_feed_id: OWNER_HIRING_FEED, first_seen_at: at })
+    .execute()
 })
 
 afterAll(async () => {
@@ -175,6 +191,50 @@ describe("cross-Candidate cases (B never reads or changes A's rows)", () => {
     await asOther(() => app.get(StackPostsService).remove(OWNER_FEED))
     await asOther(() => app.get(StackPostsService).remove(crypto.randomUUID()))
     expect(await database.db.selectFrom("alert_feed").select("id").execute()).toEqual([{ id: OWNER_FEED }])
+  })
+
+  it("GET hiring feeds: lists only own feeds and own verification: B gets null and [] while A has both", async () => {
+    const theirs = hiringAlertFeedsResponseSchema.parse(await asOther(() => app.get(HiringPostsService).feeds()))
+    expect(theirs).toEqual({ verification: null, feeds: [], limit: 10 })
+    const mine = hiringAlertFeedsResponseSchema.parse((await owner.get(HIRING_ALERT_FEEDS_PATH).expect(200)).body)
+    expect(mine.verification).toMatchObject({ verifiedOn: "2026-10-19", verificationBasis: "OWNER-BASIS-MARKER" })
+    expect(mine.feeds.map((feed) => feed.id)).toEqual([OWNER_HIRING_FEED])
+  })
+
+  it("PUT hiring feed verification: writes only the caller's row; another Candidate's row, their registration gate and their reads are unchanged", async () => {
+    const before = await database.db.selectFrom("hiring_feed_verification").selectAll().where("candidate_id", "=", database.operatorId).executeTakeFirstOrThrow()
+    const theirs = hiringAlertFeedsResponseSchema.parse(await asOther(() => app.get(HiringPostsController).saveVerification({ verifiedOn: "2026-10-20", verificationBasis: "Invitee basis." })))
+    expect(theirs.verification).toMatchObject({ verifiedOn: "2026-10-20", verificationBasis: "Invitee basis." })
+    expect(JSON.stringify(theirs)).not.toContain("OWNER-")
+    expect(await database.db.selectFrom("hiring_feed_verification").selectAll().where("candidate_id", "=", database.operatorId).executeTakeFirstOrThrow()).toEqual(before)
+    expect(await database.db.selectFrom("hiring_feed_verification").select("candidate_id").orderBy("candidate_id").execute()).toHaveLength(2)
+    // An unknown key (a candidateId aimed at A) is a plain 400 and writes nothing.
+    await expect(asOther(() => app.get(HiringPostsController).saveVerification({ verifiedOn: "2026-10-20", verificationBasis: "x", candidateId: database.operatorId }))).rejects.toMatchObject({ code: "bad_request" })
+    expect(await database.db.selectFrom("hiring_feed_verification").selectAll().where("candidate_id", "=", database.operatorId).executeTakeFirstOrThrow()).toEqual(before)
+    expect((await owner.get(HIRING_FEED_VERIFICATION_PATH.replace("/verification", "")).expect(200)).body.verification.verificationBasis).toBe("OWNER-BASIS-MARKER")
+  })
+
+  it("POST hiring feed: A's record never lifts B's 409; A's URLs in either list never refuse B", async () => {
+    await expect(asOther(() => app.get(HiringPostsService).register({ url: OWNER_HIRING_FEED_URL, label: null }))).rejects.toMatchObject({ code: "alert_feeds_not_verified" })
+    await database.db.insertInto("hiring_feed_verification").values({ candidate_id: otherId, verified_on: "2026-10-19", verification_basis: "B.", updated_at: clock.now() }).execute()
+    // The fetch fails (no feed server here), which proves duplicate and in_other_list passed: both refuse before any fetch.
+    for (const url of [OWNER_HIRING_FEED_URL, OWNER_FEED_URL]) {
+      const refusal = await asOther(() => app.get(HiringPostsService).register({ url, label: null })).catch((error: unknown) => error)
+      expect(JSON.stringify((refusal as { fieldErrors?: unknown }).fieldErrors ?? [])).not.toMatch(/duplicate|in_other_list|limit_reached/)
+    }
+    expect(await database.db.selectFrom("hiring_alert_feed").select(["candidate_id", "id"]).execute()).toEqual([{ candidate_id: database.operatorId, id: OWNER_HIRING_FEED }])
+  })
+
+  it("DELETE hiring feed: A's Hiring feed ID sent by B is the same no-op as an unknown ID, and A's feed stays", async () => {
+    await asOther(() => app.get(HiringPostsService).remove(OWNER_HIRING_FEED))
+    await asOther(() => app.get(HiringPostsService).remove(crypto.randomUUID()))
+    expect(await database.db.selectFrom("hiring_alert_feed").select("id").execute()).toEqual([{ id: OWNER_HIRING_FEED }])
+  })
+
+  it("GET hiring posts: B's page and totalCount count B's Hiring posts only", async () => {
+    const theirs = hiringPostsResponseSchema.parse(await asOther(() => app.get(HiringPostsService).posts(1)))
+    expect(theirs).toMatchObject({ totalCount: 0, totalPages: 0, items: [] })
+    expect(hiringPostsResponseSchema.parse((await owner.get(HIRING_POSTS_PATH).expect(200)).body).totalCount).toBe(1)
   })
 
   it("GET job postings, GET job posting by ID: B sees none of A's postings; A's ID is 404 for B", async () => {

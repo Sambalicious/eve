@@ -34,7 +34,7 @@ export class HiringPostsController {
   /** The caller's own record. Every field error at once; a non-object body or an unknown key is a plain 400. */
   @Put("hiring-feeds/verification")
   @Header("cache-control", "no-store")
-  saveVerification(@Body() body: unknown): Promise<HiringAlertFeedsResponse> {
+  async saveVerification(@Body() body: unknown): Promise<HiringAlertFeedsResponse> {
     const fieldErrors = verificationFieldErrors(body, this.service.today())
     const parsed = alertFeedVerificationRequestSchema.safeParse(body)
     if (!parsed.success || fieldErrors.length > 0) throw ApiException.badRequestWithFieldErrors(fieldErrors)
@@ -44,7 +44,7 @@ export class HiringPostsController {
   @Post("hiring-feeds")
   @HttpCode(201)
   @Header("cache-control", "no-store")
-  register(@Body() body: unknown): Promise<RegisterAlertFeedResponse> {
+  async register(@Body() body: unknown): Promise<RegisterAlertFeedResponse> {
     const parsed = registerAlertFeedRequestSchema.safeParse(body)
     if (!parsed.success) throw ApiException.badRequestWithFieldErrors(registrationFieldErrors(body))
     return this.service.register(parsed.data)
@@ -60,7 +60,7 @@ export class HiringPostsController {
 
   @Get("hiring-posts")
   @Header("cache-control", "no-store")
-  posts(@Query("page") page: unknown): Promise<HiringPostsResponse> {
+  async posts(@Query("page") page: unknown): Promise<HiringPostsResponse> {
     const parsed = parsePage(page)
     if (parsed === null) throw ApiException.badRequestWithFieldErrors([{ field: "page", position: null, problem: "invalid" }])
     return this.service.posts(parsed)
