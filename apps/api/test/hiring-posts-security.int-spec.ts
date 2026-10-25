@@ -190,7 +190,7 @@ describe("check 8: the per-Candidate transaction advisory lock (P3-4)", () => {
     expect([72_000_002, 72_000_914, 72_005_001, 72_006]).not.toContain(FEED_REGISTRATION_LOCK_CLASS)
   })
 
-  it("HAF:180, :186, P3-4b one URL sent to both lists at once, 50 rounds: exactly one list each time, the other in_other_list, no 500", async () => {
+  it("HAF:180, HAF:191, P3-4b one URL sent to both lists at once, 50 rounds: exactly one list each time, the other in_other_list, no 500", async () => {
     await recordOwn(database.db, ADA())
     await recordShared(database.db)
     feeds.on(HFEED_A, { kind: "body", body: atomFeed([]) })

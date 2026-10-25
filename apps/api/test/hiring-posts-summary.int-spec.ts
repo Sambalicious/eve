@@ -109,7 +109,7 @@ async function stackPost(candidateId: string, title: string, firstSeen: string):
     .execute()
 }
 
-describe("the two gates (AC 9.1, 9.2; DSH:222, :239, :250, :259; P3-15a/b)", () => {
+describe("the two gates (AC 9.1, 9.2; DSH:222, DSH:239, DSH:250, DSH:259; P3-15a/b)", () => {
   beforeEach(async () => {
     await stackPost(ADA(), "STACK-NEW", "2026-10-24T10:00:00Z")
     await insertStackFeed(database.db, ADA(), "https://www.google.com/alerts/feeds/01234567890123456789/9876543210987654321", { label: "React posts", failure: "redirected" })
@@ -149,7 +149,7 @@ describe("the two gates (AC 9.1, 9.2; DSH:222, :239, :250, :259; P3-15a/b)", () 
   })
 })
 
-describe("the window (DSH:181, :189)", () => {
+describe("the window (DSH:181, DSH:189)", () => {
   beforeEach(async () => {
     await recordOwn(database.db, ADA())
   })

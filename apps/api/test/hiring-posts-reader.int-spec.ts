@@ -564,7 +564,7 @@ describe("retention (AC 7.3; threat model P3-9)", () => {
   })
 })
 
-describe("separation (AC 10.1; OUT:115, :146)", () => {
+describe("separation (AC 10.1; OUT:115, OUT:160)", () => {
   it("OUT:115 a Hiring read creates no Job Posting, Job Source or Application", async () => {
     await recordOwn(database.db, ADA())
     const before = await sql<{ p: number; a: number }>`select (select count(*)::int from job_posting) as p, (select count(*)::int from application) as a`.execute(database.db)

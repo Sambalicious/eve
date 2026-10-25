@@ -122,7 +122,7 @@ describe("Hiring posts part (AC 9.1)", () => {
   })
 })
 
-describe("the own-record gate (AC 9.1, 9.2; DSH:222, :239, :267, :319)", () => {
+describe("the own-record gate (AC 9.1, 9.2; DSH:222, DSH:239, DSH:267, DSH:319)", () => {
   it.each([true, false])("DSH:222 without her own record (shared record %s): no Hiring posts part and no Hiring count", (shared) => {
     const { text } = render({ verified: shared, hiringVerified: false, hiringNewPosts: [post("SHOULD-NOT-SHOW")], hiringNewCount: 2, failingHiringFeeds: [{ label: "HIDDEN", maskedUrl: "…1", reason: "timed_out" }] })
     expect(text).toContain("Hiring search links")
