@@ -52,7 +52,9 @@ export function visibilityFactsOf(row: Readonly<{ title_folded: string | null; p
 /**
  * `storeOnce`'s result: `evaluate` is true when this Candidate's row waits for
  * evaluation ("checking"): a new visible row, or (EPIC-0006 AC-5.8) a held
- * `not_checked` row a backfill just made visible and this call claimed.
+ * `not_checked` row a backfill just made visible and this call claimed. When
+ * `evaluationAllowed` says no (EPIC-0002 D13), such a row is stored
+ * "waiting_to_be_checked" instead and `evaluate` is false.
  */
 export type StoredForCandidate = StoredPosting & Readonly<{ state: StartingState; evaluate: boolean }>
 
@@ -174,7 +176,12 @@ export class DiscoveryRepository {
       // EPIC-0006 (AC-4.3, AC-7.1): a row that would start "checking" but is hidden for this Candidate starts
       // "not_checked" and is not evaluated. Pre-filter and unsupported-system skips keep their state.
       const ctx = await visibilityContext(tx, candidateId, posting.discoveredAt)
-      const state = startingState(shared.facts, hiddenReason(shared.visibility, ctx) !== null)
+      const visible = hiddenReason(shared.visibility, ctx) === null
+      // EPIC-0002 D13 (EPIC-0007 D13, P1-B-01): a row that would wait for evaluation starts "waiting_to_be_checked"
+      // and is not evaluated while this Candidate may not have postings evaluated, so the paste answers it at once.
+      const allowed = () => identityIn(tx, candidateId).then(evaluationAllowed)
+      const initial = startingState(shared.facts, !visible)
+      const state: StartingState = initial.status === "checking" && !(await allowed()) ? { ...initial, status: "waiting_to_be_checked" } : initial
       const held = await tx
         .insertInto("candidate_posting")
         .values({
@@ -193,8 +200,10 @@ export class DiscoveryRepository {
         .executeTakeFirst()
       if (held !== undefined) return { id: shared.id, created: true, state, evaluate: state.status === "checking" }
       // AC-5.8: a backfill that makes this Candidate's not_checked row visible claims it for evaluation. Other holders are not queued.
-      const claimed = shared.backfilled && hiddenReason(shared.visibility, ctx) === null ? await claimNotChecked(tx, candidateId, shared.id) : false
-      return { id: shared.id, created: false, state, evaluate: claimed }
+      if (!shared.backfilled || !visible) return { id: shared.id, created: false, state, evaluate: false }
+      const evaluate = await allowed()
+      const claimed = await claimNotChecked(tx, candidateId, shared.id, evaluate ? "checking" : "waiting_to_be_checked")
+      return { id: shared.id, created: false, state, evaluate: claimed && evaluate }
     })
   }
 
@@ -704,10 +713,10 @@ async function backfillPostedDate(tx: CandidateTx, stored: SharedPosting, postin
 }
 
 /** AC-5.8: this Candidate's `not_checked` row to `checking`; false when it is in any other state. */
-async function claimNotChecked(tx: CandidateTx, candidateId: string, id: string): Promise<boolean> {
+async function claimNotChecked(tx: CandidateTx, candidateId: string, id: string, to: "checking" | "waiting_to_be_checked"): Promise<boolean> {
   const result = await tx
     .updateTable("candidate_posting")
-    .set({ status: "checking" })
+    .set({ status: to })
     .where("candidate_id", "=", candidateId)
     .where("job_posting_id", "=", id)
     .where("status", "=", "not_checked")
