@@ -103,9 +103,10 @@ export async function grantRuntimeAccess(owner: AnyDatabase, runtimeRole: string
     await sql`grant execute on all functions in schema ${schema} to ${runtime}`.execute(owner)
   }
   await sql`revoke all on table public.kysely_migration, public.kysely_migration_lock from ${runtime}`.execute(owner)
-  // Migration 0021: re-applied on every migrate, as restoreCandidateBindingAcl is.
+  // Migration 0021: re-applied on every migrate, as restoreCandidateBindingAcl is. PUBLIC too
+  // (run a2d, F-QA-14): every role holds PUBLIC's privileges, and a new or restored database grants it TEMPORARY.
   const { rows: current } = await sql<{ name: string }>`select current_database() as name`.execute(owner)
-  await sql`revoke temporary on database ${sql.id(current[0]!.name)} from ${runtime}`.execute(owner)
+  await sql`revoke temporary on database ${sql.id(current[0]!.name)} from public, ${runtime}`.execute(owner)
   await restoreCandidateBindingAcl(owner, runtimeRole)
 }
 

@@ -138,4 +138,27 @@ describe("least-privilege runtime role (SEC-001)", () => {
       await owner.destroy()
     }
   })
+
+  // F-QA-14: a new or restored database gives PUBLIC TEMPORARY, and the runtime role inherits it.
+  it("migrate removes a TEMPORARY grant to PUBLIC, so the runtime role gets no temporary tables", async () => {
+    const admin = createDatabase(database.adminUrl)
+    try {
+      await sql`grant temporary on database ${sql.id(database.roles.database)} to public`.execute(admin)
+      expect(await temporaryPrivileges(admin)).toEqual({ publicTemp: true, runtimeTemp: true })
+      expect(await migrateAndGrant(database.ownerUrl, database.roles.runtime.name)).toEqual([])
+      expect(await temporaryPrivileges(admin)).toEqual({ publicTemp: false, runtimeTemp: false })
+      expect(await refusal(sql`create temp table probe (line text)`)).toMatch(/permission denied to create temporary tables/)
+    } finally {
+      await admin.destroy()
+    }
+  })
 })
+
+async function temporaryPrivileges(admin: Kysely<unknown>): Promise<{ publicTemp: boolean; runtimeTemp: boolean }> {
+  const { rows } = await sql<{ publicTemp: boolean; runtimeTemp: boolean }>`
+    select coalesce(bool_or(a.grantee = 0 and a.privilege_type = 'TEMPORARY'), false) as "publicTemp",
+      has_database_privilege(${database.roles.runtime.name}, current_database(), 'temporary') as "runtimeTemp"
+    from pg_database d left join lateral aclexplode(d.datacl) a on true
+    where d.datname = current_database()`.execute(admin)
+  return rows[0]!
+}
