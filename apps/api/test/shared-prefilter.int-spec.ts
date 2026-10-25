@@ -14,6 +14,7 @@ import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { insertSecondCandidate } from "./support/second-candidate.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { FIXTURE_POSTED_MS } from "./support/posted-date-fixture.js"
 
 /**
  * EPIC-0002 A1, AC 5.17 (architecture r4 "Shared pre-filter", "Migration of
@@ -46,7 +47,7 @@ const FIELD_URL = "https://jobs.lever.co/globex/field-1"
 const FRONTEND_URL = "https://jobs.lever.co/globex/frontend-1"
 
 function leverPosting(slug: string, url: string, title: string) {
-  return http.get(`https://api.lever.co/v0/postings/globex/${slug}`, () => HttpResponse.json({ id: slug, text: title, hostedUrl: url, descriptionPlain: "Remote." }))
+  return http.get(`https://api.lever.co/v0/postings/globex/${slug}`, () => HttpResponse.json({ id: slug, text: title, hostedUrl: url, createdAt: FIXTURE_POSTED_MS, descriptionPlain: "Remote." }))
 }
 
 /** A stored shared posting, as an earlier discovery left it, held by Kofi. */

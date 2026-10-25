@@ -8,13 +8,14 @@ import { DiscoveryService } from "../src/discovery/discovery.service.js"
 import { PostingCursorCodec, TIER_HASH } from "../src/discovery/posting-cursor.js"
 import { JobCriteriaService } from "../src/job-criteria/job-criteria.service.js"
 import { Browser } from "./support/browser.js"
-import { insertCandidatePosting } from "./support/candidate-posting.js"
+import { insertCandidatePosting, targetEveryFamily, visibleByDefault } from "./support/candidate-posting.js"
 import { FakeGoogle } from "./support/fake-google.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { insertSecondCandidate } from "./support/second-candidate.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { ROLE_RELEVANCE_DEFAULTS } from "./support/job-criteria-body.js"
 
 /**
  * EPIC-0002 A1 item 6 (architecture r2 "Shared posting split"; data-isolation
@@ -38,7 +39,8 @@ async function posting(id: string, title: string): Promise<void> {
   const url = `https://boards.greenhouse.io/split/jobs/${id.slice(-2)}`
   await database.db
     .insertInto("job_posting")
-    .values({ id, application_url: url, requisition_id: id.slice(-2), apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title, company: "Split Co", posting_text: "Remote.", role_family: "senior_frontend", discovered_at: AT })
+    // EPIC-0006: dated and marked like a stored posting (support/candidate-posting.ts visibleByDefault).
+    .values(visibleByDefault({ id, application_url: url, requisition_id: id.slice(-2), apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title, company: "Split Co", posting_text: "Remote.", role_family: "senior_frontend", discovered_at: AT }))
     .execute()
 }
 
@@ -71,6 +73,9 @@ beforeAll(async () => {
 beforeEach(async () => {
   for (const table of ["match_evidence", "eligibility_result", "candidate_posting", "job_posting"] as const) await database.db.deleteFrom(table).execute()
   await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [] }).execute()
+  // EPIC-0006: this spec is about order and tenancy, not visibility; every family is a target (support/candidate-posting.ts).
+  await targetEveryFamily(database.db, database.operatorId)
+  await targetEveryFamily(database.db, otherId)
   await posting(SHARED, "Shared Frontend Role")
   await posting(OTHERS_ONLY, "Other Candidate's Pasted Role")
   // Owner: ranked with a strong Match. Other: skipped as a weak Match.
@@ -130,7 +135,7 @@ describe("last writer no longer wins", () => {
     await strongMatch(otherId, SHARED, 9)
 
     // 100% makes every one of the other Candidate's ranked postings a weak Match.
-    await asOther(() => app.get(JobCriteriaService).save({ minCoreMatchPercent: 100, frameworks: [], technologies: [] }))
+    await asOther(() => app.get(JobCriteriaService).save({ ...ROLE_RELEVANCE_DEFAULTS, minCoreMatchPercent: 100, frameworks: [], technologies: [] }))
 
     expect(await stateOf(otherId, SHARED)).toEqual({ status: "skipped", skip_reason: "weak_core_match" })
     expect(await stateOf(otherId, OTHERS_ONLY)).toEqual({ status: "skipped", skip_reason: "weak_core_match" })
@@ -140,7 +145,7 @@ describe("last writer no longer wins", () => {
   })
 
   it("the owner's Job criteria save leaves the other Candidate's skip in place", async () => {
-    await owner.put(JOB_CRITERIA_PATH).send({ minCoreMatchPercent: 50, frameworks: [], technologies: [] }).expect(200)
+    await owner.put(JOB_CRITERIA_PATH).send({ ...ROLE_RELEVANCE_DEFAULTS, minCoreMatchPercent: 50, frameworks: [], technologies: [] }).expect(200)
     expect(await stateOf(otherId, SHARED)).toEqual({ status: "skipped", skip_reason: "weak_core_match" })
     expect(await stateOf(database.operatorId, SHARED)).toEqual({ status: "ranked", skip_reason: null })
   })

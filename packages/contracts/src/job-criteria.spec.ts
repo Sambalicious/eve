@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest"
 import { apiErrorResponseSchema } from "./errors.js"
 import { findDuplicateEntries, isAllowedJobCriteriaEntry, jobCriteriaFieldErrors, jobCriteriaRequestSchema, jobCriteriaResponseSchema } from "./job-criteria.js"
 
-const valid = { minCoreMatchPercent: 70, frameworks: [], technologies: [] }
+// v1.18.0: every body carries the two EPIC-0006 fields, which are required.
+const roleRelevance = { targetRoleFamilies: ["senior_frontend"], seniorityFloor: "hide_entry_level" }
+const valid = { minCoreMatchPercent: 70, frameworks: [], technologies: [], ...roleRelevance }
 
 describe("jobCriteriaRequestSchema (AC 2.7, 3.1, 3.2, 3.7, 1.4)", () => {
   it.each([70, 70.0, 1, 100])("accepts the JSON number %d", (value) => {
@@ -103,7 +105,7 @@ describe("jobCriteriaResponseSchema and the field-error envelope", () => {
 })
 
 describe("jobCriteriaFieldErrors (api-contract.r2 fieldErrors table; moved from the API, F3)", () => {
-  const body = { minCoreMatchPercent: 70, frameworks: ["React"], technologies: ["TypeScript"] }
+  const body = { minCoreMatchPercent: 70, frameworks: ["React"], technologies: ["TypeScript"], ...roleRelevance }
   const many = (count: number) => Array.from({ length: count }, (_, i) => `Tech${i}`)
   const errorsFor = (value: unknown) => {
     const parsed = jobCriteriaRequestSchema.safeParse(value)
@@ -116,7 +118,7 @@ describe("jobCriteriaFieldErrors (api-contract.r2 fieldErrors table; moved from 
     ["an array body", [body], []],
     ["null", null, []],
     ["an unknown key", { ...body, baseVersion: 3 }, []],
-    ["a missing Match value", { frameworks: [], technologies: [] }, [{ field: "minCoreMatchPercent", position: null, problem: "invalid" }]],
+    ["a missing Match value", { frameworks: [], technologies: [], ...roleRelevance }, [{ field: "minCoreMatchPercent", position: null, problem: "invalid" }]],
     ["Match 0", { ...body, minCoreMatchPercent: 0 }, [{ field: "minCoreMatchPercent", position: null, problem: "invalid" }]],
     ["Match \"70\"", { ...body, minCoreMatchPercent: "70" }, [{ field: "minCoreMatchPercent", position: null, problem: "invalid" }]],
     ["a list that is not an array", { ...body, frameworks: "React" }, [{ field: "frameworks", position: null, problem: "invalid" }]],
@@ -137,7 +139,7 @@ describe("jobCriteriaFieldErrors (api-contract.r2 fieldErrors table; moved from 
     ["a non-string entry", { ...body, technologies: [42] }, [{ field: "technologies", position: 1, problem: "invalid" }]],
     [
       "several problems, one error per field and position",
-      { minCoreMatchPercent: 101, frameworks: ["", `${"x".repeat(41)}!`], technologies: many(22) },
+      { minCoreMatchPercent: 101, frameworks: ["", `${"x".repeat(41)}!`], technologies: many(22), ...roleRelevance },
       [
         { field: "minCoreMatchPercent", position: null, problem: "invalid" },
         { field: "frameworks", position: 1, problem: "entry_empty" },

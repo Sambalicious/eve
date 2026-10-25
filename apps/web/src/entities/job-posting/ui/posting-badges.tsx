@@ -1,5 +1,7 @@
 import {
+  CalendarClock,
   CircleCheck,
+  CircleDotDashed,
   CircleDashed,
   CircleQuestionMark,
   CircleX,
@@ -13,8 +15,11 @@ import {
 } from "lucide-react"
 
 import { Badge } from "@/shared/ui/badge"
+import { cn } from "cn"
+
 import { jobPostingCopy } from "../model/copy"
-import type { Attribution, JobPosting, RuleName, RuleResult } from "../model/job-posting"
+import type { Attribution, JobPosting, PostedDate, RuleName, RuleResult } from "../model/job-posting"
+import { ageLabel, relevanceCopy } from "../model/relevance-copy"
 
 const resultIcon = {
   met: CircleCheck,
@@ -92,12 +97,19 @@ export function PostingStatusBadge({ posting }: { posting: Pick<JobPosting, "sta
           {jobPostingCopy.status.excluded}
         </Badge>
       )
+    case "not_checked":
+      // posting.status.notCheckedYet: neutral, distinct from the failed warning badge and from Unverified's CircleDashed.
+      return (
+        <Badge variant="outline">
+          <CircleDotDashed aria-hidden="true" />
+          {relevanceCopy.posting.status.notCheckedYet}
+        </Badge>
+      )
     case "evaluation_failed":
-      // OPEN[designer] FE3-3: no badge label for a failed check; "Not checked" in the warning variant.
       return (
         <Badge variant="warning">
           <TriangleAlert aria-hidden="true" />
-          Not checked
+          {relevanceCopy.posting.status.failed}
         </Badge>
       )
     case "ranked":
@@ -159,5 +171,20 @@ export function TechnologiesNotCheckedBadge() {
       <CircleQuestionMark aria-hidden="true" />
       {jobPostingCopy.criteria.notChecked}
     </Badge>
+  )
+}
+
+/**
+ * Age label (design-spec.r1 B2): "Posted {n} days ago" or "Updated {n} days ago"
+ * from the server's WAT `ageDays`, only from 31 days. Muted text, never a colour signal.
+ */
+export function PostingAge({ postedDate, className }: { postedDate: PostedDate | null; className?: string }) {
+  const label = ageLabel(postedDate)
+  if (postedDate === null || label === null) return null
+  return (
+    <span className={cn("inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums", className)}>
+      <CalendarClock aria-hidden="true" className="size-3 shrink-0" />
+      <time dateTime={postedDate.on}>{label}</time>
+    </span>
   )
 }

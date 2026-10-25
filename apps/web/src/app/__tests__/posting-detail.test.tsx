@@ -217,7 +217,7 @@ describe("Job Posting detail (F4)", () => {
     const posting = rankedPosting({ status: "evaluation_failed", rank: null, evaluationFailure: "no_career_profile", eligibility: null, match: null })
     openDiscovery(`/postings/${posting.id}`, { postings: [posting] })
 
-    expect(await screen.findByText("Not checked: approve your Career Profile first.")).toBeVisible()
+    expect(await screen.findByText("Not checked: the Career Profile isn't approved. Approve it, then use Check again.")).toBeVisible()
   })
 
   it("an unknown id shows C-ERR-3 with Back to Job Postings", async () => {

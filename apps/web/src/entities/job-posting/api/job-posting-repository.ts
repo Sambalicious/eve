@@ -1,4 +1,6 @@
 import {
+  checkAgainResponseSchema,
+  JOB_POSTINGS_CHECK_AGAIN_PATH,
   jobPostingsPath,
   JOB_POSTING_LINKS_PATH,
   JOB_POSTINGS_PATH,
@@ -10,7 +12,7 @@ import {
 } from "@eve/contracts"
 
 import { apiRequest } from "@/shared/api"
-import type { JobPosting, JobPostingDetail, JobPostingPage, PostingFilter, PostingsTab } from "../model/job-posting"
+import type { CheckAgainResult, JobPosting, JobPostingDetail, JobPostingPage, PostingFilter, PostingsTab } from "../model/job-posting"
 
 export interface JobPostingsPageRequest {
   readonly tab: PostingsTab
@@ -30,7 +32,22 @@ export async function fetchJobPostingsPage({ tab, filter, cursor, limit }: JobPo
     nextCursor: body.nextCursor,
     totalCount: body.totalCount,
     criteriaEmptyState: body.criteriaEmptyState,
+    hiddenCounts: { ...body.hiddenCounts },
+    recheckableCount: body.recheckableCount,
+    targetRoleFamilies: [...body.targetRoleFamilies],
+    waitingReason: body.waitingReason,
   }
+}
+
+/**
+ * v1.18.0: re-queues the session Candidate's visible failed and not-checked
+ * postings. No body: the server decides which rows. A 200 the schema refuses
+ * throws, so the caller shows the network error and never a toast without its number.
+ */
+export async function checkAgain(csrfToken: string): Promise<CheckAgainResult> {
+  const response = await apiRequest(JOB_POSTINGS_CHECK_AGAIN_PATH, { method: "POST", csrfToken, json: {} })
+  const body = checkAgainResponseSchema.parse(await response.json())
+  return { queued: body.queued, movedTo: body.movedTo }
 }
 
 export async function fetchJobPosting(id: string): Promise<JobPostingDetail> {
@@ -73,7 +90,16 @@ function toJobPosting(body: JobPostingSummary): JobPosting {
     },
     technologiesNotChecked: body.technologiesNotChecked,
     discoveredAt: body.discoveredAt,
+    postedDate: toPostedDate(body),
+    hiddenReason: body.hiddenReason,
   }
+}
+
+/** The four date fields are all null or all set (v1.18.0); anything else counts as undated. */
+function toPostedDate(body: JobPostingSummary): JobPosting["postedDate"] {
+  const { postedOn, postedDateKind, ageDays } = body
+  if (postedOn === null || postedDateKind === null || ageDays === null) return null
+  return { on: postedOn, kind: postedDateKind, ageDays }
 }
 
 function toJobPostingDetail(body: JobPostingDetailBody): JobPostingDetail {

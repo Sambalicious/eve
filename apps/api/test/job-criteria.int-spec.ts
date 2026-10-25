@@ -27,6 +27,7 @@ import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { CANDIDATE_EMAIL, CANDIDATE_SUB, TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 import { holdAllPostings, insertPostingFor, postingsOf, setCandidatePosting } from "./support/candidate-posting.js"
+import { ROLE_RELEVANCE_DEFAULTS } from "./support/job-criteria-body.js"
 
 /**
  * EPIC-0004 against the real api and Postgres: the Job criteria endpoint
@@ -67,7 +68,7 @@ beforeEach(async () => {
   await database.db.deleteFrom("candidate_posting").execute()
   await database.db.deleteFrom("job_posting").execute()
   await database.db.deleteFrom("ai_call").execute()
-  await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [], version: 1 }).execute()
+  await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [], target_role_families: [...ROLE_RELEVANCE_DEFAULTS.targetRoleFamilies], seniority_floor: ROLE_RELEVANCE_DEFAULTS.seniorityFloor, version: 1 }).execute()
 })
 
 afterAll(async () => {
@@ -150,7 +151,7 @@ async function seed(options: Seed = {}): Promise<string> {
 const tech = (...names: string[]) => names.map((name) => ({ name, quote: `We use ${name}.` }))
 
 function save(body: Record<string, unknown>) {
-  return candidate.put(JOB_CRITERIA_PATH).send({ minCoreMatchPercent: 70, frameworks: [], technologies: [], ...body })
+  return candidate.put(JOB_CRITERIA_PATH).send({ ...ROLE_RELEVANCE_DEFAULTS, minCoreMatchPercent: 70, frameworks: [], technologies: [], ...body })
 }
 
 async function posting(id: string) {
@@ -186,13 +187,13 @@ describe("GET and PUT /v1/candidate-settings/job-criteria (job-criteria-settings
   it("@ac-1.2 a migrated installation reads 70, no frameworks, no technologies, version 1", async () => {
     const response = await candidate.get(JOB_CRITERIA_PATH).expect(200)
     expect(response.headers["cache-control"]).toBe("no-store")
-    expect(jobCriteriaResponseSchema.parse(response.body)).toEqual({ minCoreMatchPercent: 70, frameworks: [], technologies: [], version: 1 })
+    expect(jobCriteriaResponseSchema.parse(response.body)).toEqual({ minCoreMatchPercent: 70, frameworks: [], technologies: [], ...ROLE_RELEVANCE_DEFAULTS, version: 1 })
   })
 
   it("@ac-1.1 @ac-1.2 saves new criteria with the CSRF token and reads them back", async () => {
     const response = await save({ minCoreMatchPercent: 80, frameworks: ["React", "Next.js"], technologies: ["TypeScript"] }).expect(200)
     expect(response.headers["cache-control"]).toBe("no-store")
-    expect(jobCriteriaResponseSchema.parse(response.body)).toEqual({ minCoreMatchPercent: 80, frameworks: ["React", "Next.js"], technologies: ["TypeScript"], version: 2 })
+    expect(jobCriteriaResponseSchema.parse(response.body)).toEqual({ minCoreMatchPercent: 80, frameworks: ["React", "Next.js"], technologies: ["TypeScript"], ...ROLE_RELEVANCE_DEFAULTS, version: 2 })
     expect(jobCriteriaResponseSchema.parse((await candidate.get(JOB_CRITERIA_PATH).expect(200)).body)).toMatchObject({ minCoreMatchPercent: 80, frameworks: ["React", "Next.js"], technologies: ["TypeScript"] })
   })
 
@@ -235,7 +236,7 @@ describe("GET and PUT /v1/candidate-settings/job-criteria (job-criteria-settings
     ])("refuses the minimum core Match %s with a field error, changing nothing", async (_label, value) => {
       await save({ frameworks: ["React"] }).expect(200)
       const ranked = await seed({ covered: 7, total: 10, technologies: tech("React") })
-      const body: Record<string, unknown> = { frameworks: ["Vue"], technologies: [] }
+      const body: Record<string, unknown> = { ...ROLE_RELEVANCE_DEFAULTS, frameworks: ["Vue"], technologies: [] }
       if (value !== undefined) body.minCoreMatchPercent = value
       const response = await candidate.put(JOB_CRITERIA_PATH).send(body).expect(400)
       expect(response.body.error.code).toBe("bad_request")
@@ -254,7 +255,7 @@ describe("GET and PUT /v1/candidate-settings/job-criteria (job-criteria-settings
       const response = await candidate
         .put(JOB_CRITERIA_PATH)
         .set("content-type", "application/json")
-        .send(`{"minCoreMatchPercent":${text},"frameworks":[],"technologies":[]}`)
+        .send(`{"minCoreMatchPercent":${text},"frameworks":[],"technologies":[],"targetRoleFamilies":${JSON.stringify(ROLE_RELEVANCE_DEFAULTS.targetRoleFamilies)},"seniorityFloor":"hide_entry_level"}`)
         .expect(200)
       expect(response.body.minCoreMatchPercent).toBe(value)
       expect((await stored()).min_core_match_percent).toBe(value)
@@ -362,7 +363,7 @@ describe("GET and PUT /v1/candidate-settings/job-criteria (job-criteria-settings
     })
 
     it("saving without a session is refused and nothing changes", async () => {
-      const response = await browser.http().put(JOB_CRITERIA_PATH).send({ minCoreMatchPercent: 50, frameworks: [], technologies: [] }).expect(401)
+      const response = await browser.http().put(JOB_CRITERIA_PATH).send({ ...ROLE_RELEVANCE_DEFAULTS, minCoreMatchPercent: 50, frameworks: [], technologies: [] }).expect(401)
       expect(response.body.error.message).toBe("Sign in to continue.")
       expect((await stored()).min_core_match_percent).toBe(70)
     })
@@ -374,7 +375,7 @@ describe("GET and PUT /v1/candidate-settings/job-criteria (job-criteria-settings
       if (label === "an altered CSRF token") token = `${candidate.csrfToken}x`
       let call = browser.http().put(JOB_CRITERIA_PATH).set("cookie", candidate.cookie)
       if (token !== null) call = call.set(CSRF_HEADER, token)
-      const response = await call.send({ minCoreMatchPercent: 50, frameworks: [], technologies: [] }).expect(403)
+      const response = await call.send({ ...ROLE_RELEVANCE_DEFAULTS, minCoreMatchPercent: 50, frameworks: [], technologies: [] }).expect(403)
       expect(response.body).toEqual({ error: { code: "csrf_invalid", message: "The request is missing a valid CSRF token." } })
       expect((await stored()).min_core_match_percent).toBe(70)
       expect((await posting(ranked)).status).toBe("skipped")

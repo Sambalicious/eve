@@ -1,10 +1,12 @@
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Put, Query, Res } from "@nestjs/common"
 import {
+  type CheckAgainResponse,
   type EligibilitySettings,
   type JobPostingDetail,
   type JobPostingsResponse,
   type JobSourcesResponse,
   type PasteJobLinkResponse,
+  checkAgainRequestSchema,
   eligibilitySettingsSchema,
   jobPostingsQuerySchema,
   pasteJobLinkRequestSchema,
@@ -58,6 +60,20 @@ export class JobPostingsController {
   @Header("cache-control", "no-store")
   list(@Query() query: unknown): Promise<JobPostingsResponse> {
     return this.service.listPostings(parseRequest(jobPostingsQuerySchema, query))
+  }
+
+  /**
+   * EPIC-0006 (v1.18.0): re-queue the session Candidate's visible failed and
+   * not-checked postings. Session and CSRF (global guard). Body absent or
+   * exactly `{}`; any key is a plain 400 and nothing is claimed.
+   */
+  @Post("check-again")
+  @HttpCode(200)
+  @Header("cache-control", "no-store")
+  checkAgain(@Body() body: unknown): Promise<CheckAgainResponse> {
+    // `null`, `[]` and `"x"` are bodies and are refused; only an absent body counts as `{}`.
+    parseRequest(checkAgainRequestSchema, body === undefined ? {} : body)
+    return this.service.checkAgain()
   }
 
   @Get(":id")

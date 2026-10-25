@@ -1,11 +1,43 @@
-import type { JobCriteriaListName } from "@/entities/candidate-settings"
+import type { JobCriteriaListName, SeniorityFloor, TargetRoleFamily } from "@/entities/candidate-settings"
 
 /** EPIC-0004 copy deck, keyed by slot (copy-deck.md). Fixed strings are byte-exact. */
 export const jobCriteriaCopy = {
   /** C-JC-SEC-TITLE */
   title: "Job criteria",
-  /** C-JC-SEC-DESC */
-  description: "Eve ranks an eligible posting only if it meets these criteria. Saving re-checks the postings Eve already found.",
+  /** EPIC-0006 jobCriteria.section.desc (replaces C-JC-SEC-DESC) */
+  description: "These criteria decide which postings Eve shows and ranks. Saving applies them to postings Eve already found.",
+  /** EPIC-0006 copy-deck.r1 `jobCriteria.families.*`. Labels come from `roleFamilyLabel` (`family.*`). */
+  families: {
+    legend: "Role families",
+    count: (n: number) => `${n} of 13`,
+    help: "Postings in unselected families stay hidden and get no AI check. Choose one again and its postings return unchanged.",
+    errorNone: "Choose at least one role family.",
+    errorServer: "Couldn't save your role families. Reload the page and choose them again.",
+    example: {
+      senior_frontend: "e.g. Senior Frontend Engineer, UI Engineer",
+      technical_lead: "e.g. Tech Lead, Lead Engineer, Team Lead",
+      fullstack: "e.g. Full Stack Developer",
+      product_engineering: "e.g. Product Engineer",
+      software_engineering: "e.g. Software Engineer, Staff Engineer, Principal Engineer",
+      backend: "e.g. Backend Engineer",
+      mobile: "e.g. iOS Engineer, Android Developer",
+      platform_engineering: "e.g. Platform Engineer",
+      devops_platform: "e.g. DevOps Engineer, Site Reliability Engineer",
+      people_management: "e.g. Engineering Manager, Director, Head of Engineering",
+      data_ml: "e.g. Data Engineer, Data Scientist, ML Engineer",
+      solutions_customer: "e.g. Solutions Architect, Technical Account Manager",
+      other: "Anything else, e.g. QA or Hardware Engineer",
+    } satisfies Record<TargetRoleFamily, string>,
+  },
+  /** EPIC-0006 copy-deck.r1 `jobCriteria.seniority.*`. */
+  seniority: {
+    legend: "Seniority",
+    option: {
+      all_levels: "Show all levels",
+      hide_entry_level: "Hide intern, junior, graduate and entry-level roles",
+    } satisfies Record<SeniorityFloor, string>,
+    hideEntryHelp: "Mid-level titles and titles with no level stay on your board.",
+  },
   /** C-JC-MATCH-LABEL */
   matchLabel: "Minimum core Match",
   /** C-JC-MATCH-SUFFIX */

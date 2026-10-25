@@ -3,7 +3,7 @@ import { http, HttpResponse, type JsonBodyType } from "msw"
 import { describe, expect, it } from "vitest"
 import { CANDIDATE_CONTACT_PATH, JOB_CRITERIA_PATH, WORK_AUTHORIZATION_PATH } from "@eve/contracts"
 
-import { server } from "@/shared/testing"
+import { defaultJobCriteria, server } from "@/shared/testing"
 import { findToast } from "./career-setup-helpers"
 import { openWithCriteria } from "./job-criteria-helpers"
 
@@ -33,7 +33,7 @@ const sections: Section[] = [
   {
     name: "Job criteria",
     path: JOB_CRITERIA_PATH,
-    response: { minCoreMatchPercent: 70, frameworks: [], technologies: [], version: 2 },
+    response: { ...defaultJobCriteria(), version: 2 },
     field: (region) => within(region).getByLabelText("Minimum core Match"),
   },
   {

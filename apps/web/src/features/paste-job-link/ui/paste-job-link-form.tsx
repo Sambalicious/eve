@@ -2,7 +2,13 @@ import { useId, useRef, useState, type FormEvent } from "react"
 import { Link2, TriangleAlert } from "lucide-react"
 import { Link } from "react-router-dom"
 
-import { PostingStatusBadge, type JobPosting } from "@/entities/job-posting"
+import {
+  PostingStatusBadge,
+  pastedHiddenLine,
+  relevanceCopy,
+  type HiddenReason,
+  type JobPosting,
+} from "@/entities/job-posting"
 import { hiringCopy as h } from "@/entities/stack-post"
 import { Alert, AlertTitle } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
@@ -25,7 +31,9 @@ const FADE_IN =
 
 /**
  * The two places the form is used. Both send the same request through
- * `usePasteJobLink`, with the same validation, toasts and C-LINK-2 line.
+ * `usePasteJobLink`, with the same validation, toasts, C-LINK-2 line and
+ * EPIC-0006 B7 hidden line (a created hidden posting shows that line instead
+ * of the success toast and, in `check`, instead of the created result line).
  * - `add`: "Add a job link" (Home and `/postings`), its help line under the field.
  * - `check`: Check this job (Hiring view, EPIC-0007 design-spec r1 H4, H5). It
  *   adds the linkedin.com warning (D7), the created result line, a read-only
@@ -36,9 +44,19 @@ export type PasteJobLinkFormProps = { label: string } & (
   { kind: "add"; help: string } | { kind: "check"; describedBy: string }
 )
 
+/**
+ * - `created`: a visible new posting (`check` only; `add` relies on the toast).
+ * - `status`: the line under the field: a known link (C-LINK-2), or (EPIC-0006
+ *   B7) a saved link that is hidden, which names the first hidden reason.
+ */
 type Result =
   | { kind: "created"; posting: JobPosting }
-  | { kind: "existing"; postingId: string }
+  | {
+      kind: "status"
+      postingId: string
+      created: boolean
+      hiddenReason: HiddenReason | null
+    }
 
 export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
   const id = useId()
@@ -54,14 +72,25 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
     onOutcome: (outcome: PasteOutcome) => {
       if (outcome.kind === "created") {
         setValue("")
-        if (isCheck) {
-          setResult({ kind: "created", posting: outcome.posting })
-          inputRef.current?.focus()
-        }
+        const { posting } = outcome
+        if (posting.hiddenReason)
+          setResult({
+            kind: "status",
+            postingId: posting.id,
+            created: true,
+            hiddenReason: posting.hiddenReason,
+          })
+        else if (isCheck) setResult({ kind: "created", posting })
+        if (isCheck) inputRef.current?.focus()
         return
       }
       if (outcome.kind === "existing")
-        return setResult({ kind: "existing", postingId: outcome.posting.id })
+        return setResult({
+          kind: "status",
+          postingId: outcome.posting.id,
+          created: false,
+          hiddenReason: outcome.posting.hiddenReason,
+        })
       setError(outcome.message)
       inputRef.current?.focus()
     },
@@ -187,14 +216,20 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
           </Link>
         </p>
       )}
-      {result?.kind === "existing" && (
-        <p id={`${id}-result`} role="status" className="text-sm">
-          {ALREADY_SAVED}{" "}
+      {result?.kind === "status" && (
+        <p
+          id={`${id}-result`}
+          role="status"
+          className="text-sm [overflow-wrap:anywhere]"
+        >
+          {result.hiddenReason
+            ? pastedHiddenLine(result.created, result.hiddenReason)
+            : ALREADY_SAVED}{" "}
           <Link
             to={`/postings/${result.postingId}`}
             className="underline underline-offset-4"
           >
-            View it
+            {relevanceCopy.addJobLink.hidden.view}
           </Link>
         </p>
       )}

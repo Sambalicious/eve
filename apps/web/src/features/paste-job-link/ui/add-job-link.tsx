@@ -8,6 +8,7 @@ const HELP =
 /**
  * "Add a job link" (Home and `/postings`): input group with the Link2 icon and
  * "Check link". Validation shows inline under the field; focus returns to it.
+ * The C-LINK-2 and EPIC-0006 B7 hidden status lines live in `PasteJobLinkForm`.
  */
 export function AddJobLink({ className }: { className?: string }) {
   return (

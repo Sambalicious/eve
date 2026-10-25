@@ -1,6 +1,7 @@
 import type { INestApplication } from "@nestjs/common"
 import {
   jobPostingDetailSchema,
+  roleFamilySchema,
   jobPostingsResponseSchema,
   jobSourcesResponseSchema,
   pasteJobLinkResponseSchema,
@@ -21,6 +22,8 @@ import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 import { insertPostingFor, postingsOf, setStateWhere } from "./support/candidate-posting.js"
+import { ROLE_RELEVANCE_DEFAULTS } from "./support/job-criteria-body.js"
+import { FIXTURE_POSTED_ISO, FIXTURE_POSTED_MS } from "./support/posted-date-fixture.js"
 
 let database: TestDatabase
 let google: FakeGoogle
@@ -71,7 +74,7 @@ const STRONG_EXTRACTION = {
 
 function leverPosting(text = POSTING_TEXT, title = "Senior Frontend Engineer") {
   return http.get("https://api.lever.co/v0/postings/globex/abc-123", () =>
-    HttpResponse.json({ id: "abc-123", text: title, hostedUrl: LEVER_URL, descriptionPlain: text })
+    HttpResponse.json({ id: "abc-123", text: title, hostedUrl: LEVER_URL, createdAt: FIXTURE_POSTED_MS, descriptionPlain: text })
   )
 }
 
@@ -105,7 +108,7 @@ beforeEach(async () => {
   await database.db.updateTable("employer_board").set({ last_read_at: null }).execute()
   await database.db.updateTable("control_state").set({ global_paused: false, cost_paused: false }).execute()
   await database.db.updateTable("evaluation_setting").set({ hours_cutoff: "23:00", hours_time_zone: "Africa/Lagos" }).execute()
-  await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [], version: 1 }).execute()
+  await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [], target_role_families: [...ROLE_RELEVANCE_DEFAULTS.targetRoleFamilies], seniority_floor: ROLE_RELEVANCE_DEFAULTS.seniorityFloor, version: 1 }).execute()
   await database.db.updateTable("remote_board").set({ enabled: false }).execute()
 })
 
@@ -297,8 +300,11 @@ describe("slice 8: new role families and the pre-filter on the ingestion path", 
     const pasted = pasteJobLinkResponseSchema.parse((await paste(LEVER_URL)).body)
     expect(pasted.posting).toMatchObject({ status: "skipped", skipReason: "not_software_role", roleFamily: null })
     expect(anthropic.requests).toHaveLength(0)
+    // EPIC-0006 (AC-1.7): a not_software_role skip is off-target, so hidden from every tab and counted in hiddenCounts.
+    expect(pasted.posting.hiddenReason).toBe("off_target")
     const skipped = jobPostingsResponseSchema.parse((await candidate.get("/v1/job-postings?tab=skipped").expect(200)).body)
-    expect(skipped.postings.map((posting) => posting.id)).toEqual([pasted.posting.id])
+    expect(skipped.postings).toEqual([])
+    expect(skipped.hiddenCounts.offTarget).toBe(1)
     const ranked = jobPostingsResponseSchema.parse((await candidate.get("/v1/job-postings?tab=ranked").expect(200)).body)
     expect(ranked.postings).toEqual([])
   })
@@ -367,7 +373,7 @@ describe("untrusted posting text (AC 10.7, 10.8)", () => {
   // EPIC-0004 supersedes "the threshold is a backend setting": the Candidate saves it through the endpoint.
   it("the minimum core Match is the Candidate's: saving 60 makes 6 of 10 strong", async () => {
     await approveAnthropicAndProfile()
-    await candidate.put("/v1/candidate-settings/job-criteria").send({ minCoreMatchPercent: 60, frameworks: [], technologies: [] }).expect(200)
+    await candidate.put("/v1/candidate-settings/job-criteria").send({ ...ROLE_RELEVANCE_DEFAULTS, minCoreMatchPercent: 60, frameworks: [], technologies: [] }).expect(200)
     const duties = Array.from({ length: 10 }, (_, index) => `Duty ${index + 1}`)
     google.server.use(leverPosting(`${POSTING_TEXT} ${duties.join(". ")}.`))
     anthropic.replyWithObject({
@@ -387,8 +393,8 @@ describe("scheduled discovery (AC 3.1, 3.2)", () => {
         params.token === "canonical"
           ? {
               jobs: [
-                { id: 1042, title: "Senior Frontend Engineer", absolute_url: "https://boards.greenhouse.io/canonical/jobs/1042", requisition_id: "R-1042", content: "Remote." },
-                { id: 2, title: "Account Executive", absolute_url: "https://boards.greenhouse.io/canonical/jobs/2", requisition_id: "R-2", content: "Sales." },
+                { id: 1042, title: "Senior Frontend Engineer", absolute_url: "https://boards.greenhouse.io/canonical/jobs/1042", first_published: FIXTURE_POSTED_ISO, requisition_id: "R-1042", content: "Remote." },
+                { id: 2, title: "Account Executive", absolute_url: "https://boards.greenhouse.io/canonical/jobs/2", first_published: FIXTURE_POSTED_ISO, requisition_id: "R-2", content: "Sales." },
               ],
             }
           : { jobs: [] }
@@ -446,7 +452,7 @@ describe("scheduled discovery (AC 3.1, 3.2)", () => {
       http.get("https://boards-api.greenhouse.io/v1/boards/:token/jobs", ({ params }) =>
         HttpResponse.json(
           params.token === "canonical"
-            ? { jobs: [{ id: 7, title, absolute_url: "https://boards.greenhouse.io/canonical/jobs/7", requisition_id: "R-7", content: "Remote." }] }
+            ? { jobs: [{ id: 7, title, absolute_url: "https://boards.greenhouse.io/canonical/jobs/7", first_published: FIXTURE_POSTED_ISO, requisition_id: "R-7", content: "Remote." }] }
             : { jobs: [] }
         )
       ),
@@ -505,7 +511,7 @@ describe("slice 8d: newly passing titles through discovery (8d.4 to 8d.6)", () =
               jobs: titles.map((title, index) => {
                 const requisition = requisitions?.[index] ?? `R-${index + 1}`
                 // Greenhouse job URLs carry a numeric job id; only then is the posting automatic and evaluated.
-                return { id: 9000 + index, title, absolute_url: `https://boards.greenhouse.io/canonical/jobs/${9000 + index}`, requisition_id: requisition, content: POSTING_TEXT }
+                return { id: 9000 + index, title, absolute_url: `https://boards.greenhouse.io/canonical/jobs/${9000 + index}`, first_published: FIXTURE_POSTED_ISO, requisition_id: requisition, content: POSTING_TEXT }
               }),
             }
           : { jobs: [] }
@@ -532,6 +538,8 @@ describe("slice 8d: newly passing titles through discovery (8d.4 to 8d.6)", () =
   ])("RF-26, PRE-20: %s found on an employer board is evaluated once and ranked as %s", async (title, family) => {
     await approveAnthropicAndProfile()
     await approveList()
+    // EPIC-0006 (AC-1.6): devops_platform is not a default target; this slice 8 test targets every family.
+    await database.db.updateTable("job_criteria").set({ target_role_families: roleFamilySchema.options as unknown as string[] }).where("candidate_id", "=", database.operatorId).execute()
     google.server.use(canonicalBoard([title]), ...otherBoardsEmpty)
     const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())
     expect(summary).toMatchObject({ started: true, stored: 1 })
@@ -595,7 +603,7 @@ describe("slice 8d: newly passing titles through discovery (8d.4 to 8d.6)", () =
         ])
       ),
       http.get("https://api.lever.co/v0/postings/umbrella/dev-77", () =>
-        HttpResponse.json({ id: "dev-77", text: "Desarrolladora Backend", hostedUrl: "https://jobs.lever.co/umbrella/dev-77", descriptionPlain: POSTING_TEXT })
+        HttpResponse.json({ id: "dev-77", text: "Desarrolladora Backend", hostedUrl: "https://jobs.lever.co/umbrella/dev-77", createdAt: FIXTURE_POSTED_MS, descriptionPlain: POSTING_TEXT })
       )
     )
     const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())

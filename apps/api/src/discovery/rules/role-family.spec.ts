@@ -46,15 +46,17 @@ const PRD_TABLE: ReadonlyArray<readonly [string, RoleFamily]> = [
   ["Site Reliability Engineer", "devops_platform"],
   ["SRE", "devops_platform"],
   ["DevOps Engineer", "devops_platform"],
-  ["Platform Engineer", "devops_platform"],
+  // EPIC-0006 (P8, AC-1.3): platform engineering titles moved out of devops_platform.
+  ["Platform Engineer", "platform_engineering"],
   ["Infrastructure Engineer", "devops_platform"],
   ["Cloud Engineer", "devops_platform"],
   ["Backend Infrastructure Engineer", "backend"],
   ["Frontend Platform Engineer", "senior_frontend"],
   ["Lead Engineer, Platform", "technical_lead"],
   ["Head of Infrastructure", "devops_platform"],
-  ["Software Engineer", "other"],
-  ["Data Engineer", "other"],
+  // EPIC-0006 (AC-1.1): generic software and data titles have their own families now.
+  ["Software Engineer", "software_engineering"],
+  ["Data Engineer", "data_ml"],
 ]
 
 // RF-02 (8R.5): every listed word or phrase.
@@ -77,8 +79,8 @@ const PHRASES: ReadonlyArray<readonly [string, RoleFamily]> = [
   ["Site Reliability Specialist", "devops_platform"],
   ["SRE II", "devops_platform"],
   ["Reliability Engineer", "devops_platform"],
-  ["Senior Platform Engineer", "devops_platform"],
-  ["Platform Engineering Specialist", "devops_platform"],
+  ["Senior Platform Engineer", "platform_engineering"],
+  ["Platform Engineering Specialist", "platform_engineering"],
   ["Infrastructure Specialist", "devops_platform"],
   ["Infra Engineer", "devops_platform"],
   ["Senior Cloud Engineer", "devops_platform"],
@@ -100,10 +102,11 @@ describe("slice 8 role families (role-family-classification.feature)", () => {
     expect(classifyRoleFamily(title, [])).toBe(family)
   })
 
+  // EPIC-0006: "Kiosk Software Engineer" is software_engineering ("software" is a whole word); the slice 8 family words still do not match inside it.
   it.each(["Kiosk Software Engineer", "Backendless Engineer", "Automobile Engineer", "Infrastructural Engineer", "Androidology Engineer"])(
     "RF-04: a family word inside a longer word does not select it (%s)",
     (title) => {
-      expect(classifyRoleFamily(title, [])).toBe("other")
+      expect(["other", "software_engineering"]).toContain(classifyRoleFamily(title, []))
     }
   )
 
@@ -112,7 +115,8 @@ describe("slice 8 role families (role-family-classification.feature)", () => {
     ["Ship the iOS and Android apps"],
     ["Run the Kubernetes platform and the DevOps pipeline"],
   ])("RF-05: duties never decide a new family (%s)", (duties) => {
-    expect(classifyRoleFamily("Software Engineer", [duties])).toBe("other")
+    // EPIC-0006: the title alone is software_engineering; the duties still decide nothing.
+    expect(classifyRoleFamily("Software Engineer", [duties])).toBe("software_engineering")
   })
 
   it("RF-06: an untitled posting is other unless its duties make it people management", () => {
@@ -121,7 +125,7 @@ describe("slice 8 role families (role-family-classification.feature)", () => {
     expect(classifyRoleFamily("", ["Hiring, performance reviews and line management of 12 engineers"])).toBe("people_management")
   })
 
-  it("RF-07: every pre-slice-8 named family is unchanged; only other moves, and only to a new family", () => {
+  it("RF-07: every pre-slice-8 named family is unchanged except where EPIC-0006 precedence moves it; other moves only to a newer family", () => {
     const words = [
       "Senior", "Staff", "Lead", "Principal", "Frontend", "Front-End", "Backend", "Back End", "Fullstack", "Full Stack", "Product",
       "Engineer", "Developer", "Tech Lead", "Engineering Manager", "Head of Engineering", "Director", "React", "React Native", "iOS",
@@ -143,8 +147,10 @@ describe("slice 8 role families (role-family-classification.feature)", () => {
     for (const [title, duties] of corpus) {
       const before = legacyClassify(title, duties)
       const after = classifyRoleFamily(title, duties)
-      if (before !== "other") expect({ title, family: after }).toEqual({ title, family: before })
-      else expect(["other", "backend", "mobile", "devops_platform"]).toContain(after)
+      // EPIC-0006 (AC-1.3, P9): data and ML and solutions are decided before the slice 8 rules.
+      if (before !== "other" && !["data_ml", "solutions_customer"].includes(after)) expect({ title, family: after }).toEqual({ title, family: before })
+      else if (before === "other")
+        expect(["other", "backend", "mobile", "devops_platform", "software_engineering", "platform_engineering", "data_ml", "solutions_customer"]).toContain(after)
     }
   })
 
@@ -173,11 +179,12 @@ describe("slice 8 role families (role-family-classification.feature)", () => {
 })
 
 describe("slice 8d housekeeping (RF-35, 8d.20)", () => {
-  it("the tier table is unchanged and the unused tier helper is gone", async () => {
+  it("the tier table keeps every slice 8 tier (EPIC-0006 adds four last-tier families) and the unused tier helper is gone", async () => {
     expect(TIER).toEqual({
       senior_frontend: 0, technical_lead: 0, fullstack: 1, product_engineering: 1,
       backend: 2, mobile: 2, devops_platform: 2, people_management: 2, other: 2,
+      software_engineering: 2, platform_engineering: 2, data_ml: 2, solutions_customer: 2,
     })
-    expect(Object.keys(await import("./ranking.js")).sort()).toEqual(["TIER", "classifyRoleFamily", "rankPostings"])
+    expect(Object.keys(await import("./ranking.js")).sort()).toEqual(["TIER", "classifyRoleFamily", "classifyTitle", "rankPostings", "reconcileRoleFamily"])
   })
 })

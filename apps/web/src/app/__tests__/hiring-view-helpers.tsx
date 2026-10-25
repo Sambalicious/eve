@@ -1,5 +1,6 @@
 import { screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { DEFAULT_TARGET_ROLE_FAMILIES } from "@eve/contracts"
 
 import {
   controls,
@@ -26,6 +27,8 @@ export function openHiring(
       minCoreMatchPercent: 70,
       frameworks: [],
       technologies: [],
+      targetRoleFamilies: [...DEFAULT_TARGET_ROLE_FAMILIES],
+      seniorityFloor: "hide_entry_level",
       version: 1,
     },
   })

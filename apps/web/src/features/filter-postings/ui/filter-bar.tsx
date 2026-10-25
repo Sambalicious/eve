@@ -29,11 +29,14 @@ import { useTitleSearch } from "../model/use-title-search"
  */
 export function FilterBar({
   filter,
+  families,
   onChange,
   showClear,
   searchRef,
 }: {
   filter: PostingFilter
+  /** v1.18.0 (AC-3.7, P7): the families the panel lists, the Candidate's targets in catalog order. */
+  families: readonly RoleFamily[]
   onChange: (filter: PostingFilter) => void
   /** False while the filter empty state shows its own "Clear filters". */
   showClear: boolean
@@ -93,6 +96,7 @@ export function FilterBar({
       </InputGroup>
       <div className="flex items-center gap-2">
         <FamilyPanel
+          families={families}
           selected={filter.families}
           onChange={(families) => onChange({ ...filter, families })}
         />
@@ -119,14 +123,18 @@ export function FilterBar({
 /**
  * The Role family panel (design r2 B2, Candidate decision D13): a non-modal
  * popover with the title "Role family" and Close on one header line, a divider,
- * then the nine family checkboxes in a fieldset. Each check applies at once and
+ * then one checkbox per target family (EPIC-0006 P7) in a fieldset. A non-target
+ * family named in the URL stays in the filter (the API answers it with an empty
+ * page) and is dropped by "Show all role families". Each check applies at once and
  * the panel stays open. Escape, Close, Shift+Tab from Close (8d.22) and "Show all
  * role families" return focus to the button; an outside click leaves focus where it landed.
  */
 function FamilyPanel({
+  families,
   selected,
   onChange,
 }: {
+  families: readonly RoleFamily[]
   selected: readonly RoleFamily[]
   onChange: (families: RoleFamily[]) => void
 }) {
@@ -210,7 +218,7 @@ function FamilyPanel({
             <legend className="float-left w-full px-1.5 pt-1 pb-1.5 text-[0.78125rem] text-muted-foreground">
               {familyMenu.groupLabel}
             </legend>
-            {ROLE_FAMILIES.map((family, index) => (
+            {families.map((family, index) => (
               <label
                 key={family}
                 className="flex min-h-8 cursor-pointer items-start gap-2.5 rounded-md px-1.5 py-1.5 hover:bg-muted pointer-coarse:min-h-11 pointer-coarse:items-center"

@@ -45,9 +45,37 @@ function staticContract(): Plugin {
   }
 }
 
+/**
+ * Designer preview (dev server only, `EVE_PREVIEW=1`): app paths get
+ * `preview.html`, which starts an MSW service worker with the contract fakes
+ * before the app boots. The worker script is served from the msw package, so
+ * nothing is added to `public/` or the build.
+ */
+function contractPreview(): Plugin {
+  return {
+    name: "eve-contract-preview",
+    apply: "serve",
+    configureServer(server) {
+      if (process.env.EVE_PREVIEW !== "1") return
+      const worker = path.resolve(import.meta.dirname, "node_modules/msw/lib/mockServiceWorker.js")
+      server.middlewares.use((req, res, next) => {
+        const url = new URL(req.url ?? "/", "http://preview")
+        if (url.pathname === "/mockServiceWorker.js") {
+          res.setHeader("content-type", "text/javascript")
+          res.setHeader("service-worker-allowed", "/")
+          return res.end(readFileSync(worker))
+        }
+        const isAppPath = req.method === "GET" && !/^\/(@|src\/|node_modules\/|v1\/|assets\/)/.test(url.pathname) && !path.extname(url.pathname)
+        if (isAppPath && (req.headers.accept ?? "").includes("text/html")) req.url = `/preview.html${url.search}`
+        next()
+      })
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), tailwindcss(), staticContract()],
+  plugins: [react(), tailwindcss(), staticContract(), contractPreview()],
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "./src"),
