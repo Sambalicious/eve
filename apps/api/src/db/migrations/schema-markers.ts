@@ -11,7 +11,7 @@ import { type Kysely, sql } from "kysely"
  * Append the name of every later migration whose schema the code needs.
  */
 export const MULTI_CANDIDATE_MARKER = "multi_candidate"
-export const SCHEMA_MARKERS: readonly string[] = [MULTI_CANDIDATE_MARKER, "0017-row-level-security", "0018-owner-preferences", "0019-candidate-posting", "0020-candidate-binding"]
+export const SCHEMA_MARKERS: readonly string[] = [MULTI_CANDIDATE_MARKER, "0017-row-level-security", "0018-owner-preferences", "0019-candidate-posting", "0020-candidate-binding", "0021-runtime-no-temporary"]
 
 export async function recordSchemaMarker(db: Kysely<unknown>, name: string): Promise<void> {
   if (!SCHEMA_MARKERS.includes(name)) throw new Error(`Unknown schema marker ${name}`)

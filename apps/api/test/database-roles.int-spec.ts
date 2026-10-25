@@ -44,8 +44,12 @@ describe("least-privilege runtime role (SEC-001)", () => {
   })
 
   it("is refused COPY ... FROM PROGRAM", async () => {
-    await sql`create temp table probe (line text)`.execute(runtime)
-    expect(await refusal(sql`copy probe from program 'id'`)).toMatch(/permission denied|must be superuser|pg_execute_server_program/)
+    // Run a2c repair wave 2 (migration 0021): the runtime role has no TEMPORARY, so the target is an application table it can write.
+    expect(await refusal(sql`copy dashboard_session (id_hash) from program 'id'`)).toMatch(/permission denied|must be superuser|pg_execute_server_program/)
+  })
+
+  it("cannot create temporary tables (migration 0021)", async () => {
+    expect(await refusal(sql`create temp table probe (line text)`)).toMatch(/permission denied to create temporary tables/)
   })
 
   it("is refused pg_read_file", async () => {

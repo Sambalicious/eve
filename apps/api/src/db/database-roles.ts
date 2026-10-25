@@ -43,7 +43,9 @@ export async function grantDatabaseAccess(admin: AnyDatabase, roles: DatabaseRol
   await transferExistingObjects(admin, roles.owner.name)
   await sql`revoke create on schema public from public`.execute(admin)
   await sql`revoke all on database ${database} from public`.execute(admin)
-  await sql`grant connect, temporary on database ${database} to ${runtime}`.execute(admin)
+  // Run a2c repair wave 2 (F-SEC-14, migration 0021): no temporary tables, which would outlive a Candidate scope on its pooled connection.
+  await sql`grant connect on database ${database} to ${runtime}`.execute(admin)
+  await sql`revoke temporary on database ${database} from ${runtime}`.execute(admin)
   await sql`grant usage on schema public to ${runtime}`.execute(admin)
 
   // Every table, sequence, and schema the owner creates later (migrations, pg-boss)
@@ -101,6 +103,9 @@ export async function grantRuntimeAccess(owner: AnyDatabase, runtimeRole: string
     await sql`grant execute on all functions in schema ${schema} to ${runtime}`.execute(owner)
   }
   await sql`revoke all on table public.kysely_migration, public.kysely_migration_lock from ${runtime}`.execute(owner)
+  // Migration 0021: re-applied on every migrate, as restoreCandidateBindingAcl is.
+  const { rows: current } = await sql<{ name: string }>`select current_database() as name`.execute(owner)
+  await sql`revoke temporary on database ${sql.id(current[0]!.name)} from ${runtime}`.execute(owner)
   await restoreCandidateBindingAcl(owner, runtimeRole)
 }
 

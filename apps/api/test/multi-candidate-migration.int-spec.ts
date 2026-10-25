@@ -196,9 +196,9 @@ describe("migration 0016 on the owner's live data (AC 1)", () => {
 
   it("runs after 0013-stack-posts (EPIC-0005), 0014-access-request (EPIC-0003) and 0015-retention (EPIC-0001 slice 9), with no gap (D19, K7)", async () => {
     expect(await appliedNames(db)).toContain("0016-multi-candidate")
-    expect((await appliedNames(db)).at(-1)).toBe("0020-candidate-binding")
+    expect((await appliedNames(db)).at(-1)).toBe("0021-runtime-no-temporary")
     expect(Object.keys(ALL).filter((name) => name.startsWith("0014"))).toEqual(["0014-access-request"])
-    expect(Object.keys(ALL).slice(-9)).toEqual(["0012-job-criteria", "0013-stack-posts", "0014-access-request", "0015-retention", "0016-multi-candidate", "0017-row-level-security", "0018-owner-preferences", "0019-candidate-posting", "0020-candidate-binding"])
+    expect(Object.keys(ALL).slice(-10)).toEqual(["0012-job-criteria", "0013-stack-posts", "0014-access-request", "0015-retention", "0016-multi-candidate", "0017-row-level-security", "0018-owner-preferences", "0019-candidate-posting", "0020-candidate-binding", "0021-runtime-no-temporary"])
   })
 
   it("creates one Candidate for the owner, the Operator, with the bound sub and no email yet", async () => {
@@ -281,7 +281,7 @@ describe("migration 0016 on the owner's live data (AC 1)", () => {
 
   it("writes the multi_candidate marker, then each later EPIC-0002 migration's schema marker (F-CR-05)", async () => {
     const { rows } = await sql<{ name: string }>`select name from migration_marker order by name`.execute(db)
-    expect(rows.map((row) => row.name)).toEqual(["0017-row-level-security", "0018-owner-preferences", "0019-candidate-posting", "0020-candidate-binding", "multi_candidate"])
+    expect(rows.map((row) => row.name)).toEqual(["0017-row-level-security", "0018-owner-preferences", "0019-candidate-posting", "0020-candidate-binding", "0021-runtime-no-temporary", "multi_candidate"])
   })
 
   it("re-keys every per-Candidate unique as the column map says", async () => {
@@ -427,7 +427,7 @@ describe("migration 0017 rollback, alone and together with 0016", () => {
     await sql`drop policy application_candidate on application`.execute(db)
     const retry = await migrate(db)
     expect(retry.error).toBeUndefined()
-    expect((await appliedNames(db)).at(-1)).toBe("0020-candidate-binding")
+    expect((await appliedNames(db)).at(-1)).toBe("0021-runtime-no-temporary")
     expect(await defaults(db)).toEqual([])
   })
 
@@ -653,6 +653,6 @@ describe("migration 0019: job_posting / candidate_posting split", () => {
 
     await sql`drop index candidate_posting_status_newest_idx`.execute(db)
     expect((await migrate(db)).error).toBeUndefined()
-    expect((await appliedNames(db)).at(-1)).toBe("0020-candidate-binding")
+    expect((await appliedNames(db)).at(-1)).toBe("0021-runtime-no-temporary")
   })
 })
