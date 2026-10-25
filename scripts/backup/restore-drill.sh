@@ -34,7 +34,8 @@
 # helpers labelled eve.backup.target-project=NAME, running or only created), then
 # the project, its volumes and network, and checks nothing is left; a leftover prints
 # "status=failed step=teardown reason=leftover left=..." last and turns exit 0 into 1.
-# With --keep it leaves them and prints "kept project=NAME" as the last line.
+# With --keep it leaves them and prints "kept project=NAME" as the last line, also
+# after a signal during compose up.
 set -Eeuo pipefail
 umask 077
 
@@ -231,11 +232,15 @@ run_step() { # run_step CMD...: runs CMD as a waited-for background job, returns
   CHILD=""
   return "$rc"
 }
+# F-QA-23: the redirect belongs to the step only. `run_step ... >/dev/null` would
+# also send the signal handler's and teardown's output (the kept line) to /dev/null.
+# shellcheck disable=SC2329 # passed to run_step by name
+quietly() { "$@" >/dev/null 2>&1; }
 trap teardown EXIT
 signal_traps
 remove_project
 say "step=start project=$PROJECT set=$SET_TS"
-run_step "${COMPOSE[@]}" up -d --wait >/dev/null 2>&1 || { say "status=failed step=start reason=compose-up"; exit 1; }
+run_step quietly "${COMPOSE[@]}" up -d --wait || { say "status=failed step=start reason=compose-up"; exit 1; }
 eve_wait_pg "$PROJECT" "$DB_NAME" postgres || { say "status=failed step=start reason=postgres-not-ready"; exit 1; }
 # Named volumes are created only when a service mounts them: create them now.
 docker volume create --label "com.docker.compose.project=$PROJECT" --label eve.backup.drill=1 "${PROJECT}_documents" >/dev/null

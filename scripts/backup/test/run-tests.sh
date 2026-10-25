@@ -769,6 +769,18 @@ for sig in TERM:143; do
     bash -c '[[ $1 == $2 ]] && sed -n "/up -d --wait/,\$p" "$3" | grep -q "down --volumes"' _ "$rc" "${sig#*:}" "$T/sig.calls"
 done
 
+# F-QA-23: with --keep, a signal during `compose up` must still print the kept line:
+# the step's output goes to /dev/null, the handler's and teardown's do not.
+for sc in HUP:129 INT:130 QUIT:131 TERM:143; do
+  : >"$T/sig.calls"
+  env -i PATH="$FDS:$PATH" HOME="$TEST_HOME" STUB_LOG="$T/sig.calls" perl -e '$SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec @ARGV' bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill19" --set 20261023T010000Z --project ja-a2g-keepup --env-file /dev/null --keep >"$T/keepup.out" 2>&1 &
+  spid=$!
+  for _ in $(seq 100); do grep -q "up -d --wait" "$T/sig.calls" && break; sleep 0.05; done
+  sleep 0.2; kill -"${sc%:*}" "$spid"; wait "$spid"; rc=$?
+  check "F-QA-23: --keep and SIG${sc%:*} during compose up: exit ${sc#*:}, last line kept project=, nothing removed after up" \
+    bash -c '[[ $1 == $2 && $(tail -n 1 "$3") == *"kept project=ja-a2g-keepup" ]] && ! sed -n "/up -d --wait/,\$p" "$4" | grep -q -e "down --volumes" -e "volume rm"' _ "$rc" "${sc#*:}" "$T/keepup.out" "$T/sig.calls"
+done
+
 if ((UNIT_ONLY)); then
   check "safety: the real ~/eve-backups listing is unchanged by the suite" test "$(real_backups_state)" = "$REAL_BACKUPS_BEFORE"
   echo "1..$N"
