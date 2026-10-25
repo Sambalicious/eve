@@ -17,7 +17,10 @@ import { ADA, BOLA, E2E_DIR, REPO_ROOT, STATE_FILE, type StackState } from "./st
  *   2. Builds @eve/contracts and @eve/api, provisions the owner and runtime roles
  *      and runs every migration, binding the Operator to ADA.sub (migration 0016).
  *   3. Adds BOLA as an onboarded invited Candidate.
- *   4. Starts the built api with support/outbound-stub.mjs preloaded.
+ *   4. Starts support/feed-stand-in.mjs (EPIC-0007 Phase 3: the loopback stand-in
+ *      for Google Alerts feed URLs), then the built api with
+ *      support/outbound-stub.mjs preloaded and ALERT_FEED_TEST_ORIGIN pointing
+ *      at the stand-in.
  *   5. Starts the Vite dev server for apps/web, proxying /v1 to that api.
  *
  * Returns a teardown that stops both processes and the container.
@@ -27,7 +30,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   if (process.env.E2E_BASE_URL) {
     const adminUrl = required("E2E_DATABASE_ADMIN_URL")
     const outboundLog = required("E2E_OUTBOUND_LOG")
-    writeState({ baseUrl: process.env.E2E_BASE_URL, adminUrl, outboundLog, pids: [], containerId: null })
+    const feedStandInOrigin = process.env.E2E_FEED_STAND_IN_ORIGIN ?? null
+    writeState({ baseUrl: process.env.E2E_BASE_URL, adminUrl, outboundLog, feedStandInOrigin, pids: [], containerId: null })
     return async () => {}
   }
 
@@ -70,6 +74,15 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     const outboundLog = path.join(E2E_DIR, "test-results", "api-outbound.jsonl")
     writeFileSync(outboundLog, "")
 
+    // EPIC-0007 Phase 3 (declared double): the only loopback host the api's Alert feed
+    // client may reach in place of https://www.google.com/alerts/feeds/… (EPIC-0005 seam
+    // SEC-E5-04). outbound-stub.mjs already lets loopback through and still fails every
+    // other non-loopback host, so no live Google request can happen.
+    const feedPort = await freePort()
+    const feedStandInOrigin = `http://127.0.0.1:${feedPort}`
+    children.push(spawn("node", [path.join(E2E_DIR, "support/feed-stand-in.mjs")], { stdio: "inherit", env: { ...process.env, FEED_STAND_IN_PORT: String(feedPort) } }))
+    await waitForHttp(`${feedStandInOrigin}/__control/requests`)
+
     children.push(
       spawn("node", ["--import", path.join(E2E_DIR, "support/outbound-stub.mjs"), "dist/main.api.js"], {
         cwd: apiDir,
@@ -89,6 +102,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
           RESUME_STORAGE_DIR: path.join(E2E_DIR, "test-results", "resumes"),
           DOCUMENT_STORAGE_DIR: path.join(E2E_DIR, "test-results", "documents"),
           E2E_OUTBOUND_LOG: outboundLog,
+          ALERT_FEED_TEST_ORIGIN: feedStandInOrigin,
+          ALERT_FEED_TEST_ORIGIN_ENABLED: "1",
         },
       })
     )
@@ -103,7 +118,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     )
     await waitForHttp(`${baseUrl}/`)
 
-    writeState({ baseUrl, adminUrl, outboundLog, pids: children.map((child) => child.pid ?? 0), containerId })
+    writeState({ baseUrl, adminUrl, outboundLog, feedStandInOrigin, pids: children.map((child) => child.pid ?? 0), containerId })
     return teardown
   } catch (error) {
     await teardown()
