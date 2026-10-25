@@ -15,10 +15,12 @@
 #       restore.sh's code (1 or 2) after "status=failed set=... exit=N"; 1 the drill
 #       database did not start (status=failed step=start, no exit=N line), or a
 #       Docker call failed after step=start (no result line); 2 refused; 1 a bare
-#       trailing option (no line); 0 --help; 130/143 interrupted (INT/TERM): Ctrl-C
-#       or a plain `kill PID` stops the running step (compose up, restore.sh and
-#       their children) at once, then tears down as below. No result line; the last
-#       line is whatever the step printed, possibly a raw child error.
+#       trailing option (no line); 0 --help; 129/130/131/143 stopped by HUP, INT,
+#       QUIT or TERM (a closed terminal or SSH session, Ctrl-C, `kill PID`): the
+#       running step (compose up, restore.sh and their children) is stopped at once
+#       and waited for, then the drill tears down as below; a second signal is
+#       ignored. No result line; the last line is whatever the step printed,
+#       possibly a raw child error.
 # Removal: nothing is ever removed before the ownership check has finished and found
 # the project to be the drill's. Refusals (arguments, identity, project name, live
 # project, database name, backup.log, compose-config, docker-unavailable,
@@ -122,30 +124,39 @@ check_ownership || owned=$?
 # shellcheck disable=SC2329 # invoked by the EXIT trap below
 teardown() {
   local rc=$?
+  trap '' HUP INT QUIT TERM # finish the teardown even if another signal arrives
   if ((KEEP)); then
-    say "kept project=$PROJECT"
+    # After a hangup stdout may be gone; a failed write must not end the shell (set -e)
+    # with another exit code.
+    say "kept project=$PROJECT" 2>/dev/null || true
   else
     "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
     docker volume rm -f "${PROJECT}_documents" "${PROJECT}_resumes" "${PROJECT}_candidates" >/dev/null 2>&1 || true
   fi
   exit "$rc"
 }
-# F-QA-20: the long steps (compose up, restore.sh) run as a background job and the
-# drill waits for it. Bash runs a trap only after a foreground child exits, but at
-# once while in `wait`. The trap then sends TERM to the step and all its descendants
-# (a background job ignores INT), so a plain `kill PID` or Ctrl-C stops it now. The
-# step stays in the drill's process group, so age can still prompt on the terminal.
+# F-QA-20, F-SEC-21: the long steps (compose up, restore.sh) run as a background job
+# and the drill waits for it. Bash runs a trap only after a foreground child exits,
+# but at once while in `wait`. Every terminating signal, HUP (a closed terminal or
+# SSH session), INT, QUIT and TERM, goes to on_signal: it sends TERM to the step and
+# all its descendants (a background job ignores INT and QUIT), waits for the step,
+# then exits 128+signal, so the EXIT trap tears down (or keeps) only after the step
+# is gone. The step stays in the drill's process group, so age can still prompt on
+# the terminal.
 CHILD=""
-# shellcheck disable=SC2329 # used by stop_step (INT/TERM traps)
+# shellcheck disable=SC2329 # used by on_signal
 descendants() { # descendants PID: prints every live descendant PID
   local all kids k
   all="$(ps -A -o pid= -o ppid= 2>/dev/null)" || return 0
   kids="$(awk -v p="$1" '$2 == p { print $1 }' <<<"$all")"
   for k in $kids; do echo "$k"; descendants "$k"; done
 }
-# shellcheck disable=SC2329 # invoked by the INT and TERM traps below
-stop_step() { # stop_step CODE
+# shellcheck disable=SC2329 # invoked by the signal traps below
+on_signal() { # on_signal CODE
   local _ p
+  # A second signal must not cut this handler or the teardown short. Ignoring here
+  # does not reach the step: it was forked with the normal dispositions.
+  trap '' HUP INT QUIT TERM
   if [[ -n "$CHILD" ]]; then
     for _ in 1 2; do # twice: catches a child forked while the first pass ran
       for p in $CHILD $(descendants "$CHILD"); do kill -TERM "$p" 2>/dev/null || true; done
@@ -156,23 +167,29 @@ stop_step() { # stop_step CODE
   exit "$1"
 }
 # F-SEC-20: a signal between starting the step and recording its PID would find
-# CHILD empty and orphan the step. So while the step starts, INT/TERM only set
+# CHILD empty and orphan the step. So while the step starts, the signals only set
 # PENDING; once CHILD is set the real traps return and a pending signal stops the
 # step at once. (Not `trap ''`: an ignored signal stays ignored in the child, and
-# the trap could then no longer stop restore.sh.)
+# the drill could then no longer stop restore.sh.)
 PENDING=""
 signal_traps() {
-  trap 'stop_step 130' INT
-  trap 'stop_step 143' TERM
+  trap 'on_signal 129' HUP
+  trap 'on_signal 130' INT
+  trap 'on_signal 131' QUIT
+  trap 'on_signal 143' TERM
 }
 run_step() { # run_step CMD...: runs CMD as a waited-for background job, returns its exit code
   local rc=0
+  trap 'PENDING=129' HUP
   trap 'PENDING=130' INT
+  trap 'PENDING=131' QUIT
   trap 'PENDING=143' TERM
   "$@" &
   CHILD=$!
   signal_traps
-  [[ -z "$PENDING" ]] || stop_step "$PENDING"
+  [[ -z "$PENDING" ]] || on_signal "$PENDING"
+  # `|| rc=$?`: a failed wait never trips set -e, so the shell cannot exit here
+  # while the step still runs.
   wait "$CHILD" || rc=$?
   CHILD=""
   return "$rc"

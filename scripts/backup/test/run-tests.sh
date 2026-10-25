@@ -641,6 +641,39 @@ bpid="$(cat "$T/f20.calls.blocked" 2>/dev/null)"
 check "F-QA-20: kill PID during the restore step exits 143 within 5 s, kills the running step, tears down, and the restore never finishes" \
   bash -c '[[ $1 == 143 && $2 -le 5 && -n $5 ]] && ! kill -0 "$5" 2>/dev/null && ! grep -q exec-finished "$3" && sed -n "/^exec/,\$p" "$3" | grep -q "down --volumes" && ! grep -q "eve-restore status=ok" "$4" && ! grep -q "eve-drill status=" "$4"' _ "$rc" "$dt" "$T/f20.calls" "$T/f20.out" "$bpid"
 
+# F-SEC-21: every terminating signal (HUP, INT, TERM, QUIT) stops the running step,
+# waits for it, then tears down (or keeps), with exit 128+signal. A plain kill reaches
+# only the drill. A background job of this non-interactive suite starts with INT and
+# QUIT ignored (and bash cannot trap a signal ignored on entry), so the drill is
+# started through perl, which restores their default disposition first, as at a
+# terminal.
+sig_during_restore() { # SIG [--keep]: runs the FD20 drill, sends SIG while restore.sh blocks; sets rc dt bpid
+  : >"$T/f20.calls"; rm -f "$T/f20.calls.blocked"
+  env -i PATH="$FD20:$PATH" HOME="$TEST_HOME" STUB_LOG="$T/f20.calls" perl -e '$SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec @ARGV' bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill20" --set 20261023T010000Z --project ja-a2g-drill20 --env-file /dev/null "${@:2}" >"$T/f20.out" 2>&1 &
+  spid=$!
+  for _ in $(seq 200); do [[ -s "$T/f20.calls.blocked" ]] && break; sleep 0.05; done
+  t0=$SECONDS; kill -"$1" "$spid"; wait "$spid"; rc=$?; dt=$((SECONDS - t0))
+  sleep 0.5
+  bpid="$(cat "$T/f20.calls.blocked" 2>/dev/null)"
+  return 0
+}
+reap_stub() { [[ -n ${bpid:-} ]] && kill "$bpid" 2>/dev/null; return 0; } # after the check: no stray stub
+stopped_and_torn_down() { # rc want dt bpid calls out
+  [[ $1 == "$2" && $3 -le 5 && -n $4 ]] && ! kill -0 "$4" 2>/dev/null && ! grep -q exec-finished "$5" && sed -n "/^exec/,\$p" "$5" | grep -q "down --volumes" && ! grep -q "eve-drill status=" "$6"
+}
+for sc in HUP:129 INT:130 QUIT:131 TERM:143; do
+  sig_during_restore "${sc%:*}"
+  check "F-SEC-21: SIG${sc%:*} during the restore step stops the step, tears down and exits ${sc#*:}" \
+    stopped_and_torn_down "$rc" "${sc#*:}" "$dt" "$bpid" "$T/f20.calls" "$T/f20.out"
+  reap_stub
+done
+sig_during_restore HUP --keep
+check "F-SEC-21: SIGHUP with --keep stops the step, removes nothing after it, exits 129, last line kept project=" \
+  bash -c '[[ $1 == 129 && -n $2 ]] && ! kill -0 "$2" 2>/dev/null && ! grep -q exec-finished "$3" && ! sed -n "/^exec/,\$p" "$3" | grep -q -e "down --volumes" -e "volume rm" && [[ $(tail -n 1 "$4") == *"kept project=ja-a2g-drill20" ]]' _ "$rc" "$bpid" "$T/f20.calls" "$T/f20.out"
+reap_stub
+check "F-SEC-21: one handler: the drill traps HUP, INT, QUIT and TERM with codes 129, 130, 131, 143" \
+  bash -c 'for p in "on_signal 129\x27 HUP" "on_signal 130\x27 INT" "on_signal 131\x27 QUIT" "on_signal 143\x27 TERM" "PENDING=129\x27 HUP" "PENDING=131\x27 QUIT"; do grep -qF "$(printf "$p")" "$1" || exit 1; done' _ "$SCRIPTS/restore-drill.sh"
+
 # F-SEC-20: a signal that lands after the step is forked but before the drill records
 # its PID must not orphan the step. That window cannot be hit from outside, so a copy
 # of the drill sends itself TERM exactly there (inserted after `"$@" &` in run_step).
@@ -656,17 +689,19 @@ esac
 exit 0
 STUB
 chmod +x "$FDR/docker"; add_cfg_stub "$FDR/docker"
+for sc in TERM:143 HUP:129; do
 cp "$SCRIPTS"/*.sh "$SCRIPTS/drill.compose.yml" "$T/scripts20/"
-awk '{ print } /^run_step\(\)/ { r = 1 } r && /^  "\$@" &$/ { print "  kill -TERM $$; sleep 0.5"; r = 0 }' "$SCRIPTS/restore-drill.sh" >"$T/scripts20/restore-drill.sh"
-check "F-SEC-20: the instrumented copy really signals itself between fork and CHILD=\$!" grep -q '^  kill -TERM \$\$; sleep 0.5$' "$T/scripts20/restore-drill.sh"
+awk -v sig="${sc%:*}" '{ print } /^run_step\(\)/ { r = 1 } r && /^  "\$@" &$/ { print "  kill -" sig " $$; sleep 0.5"; r = 0 }' "$SCRIPTS/restore-drill.sh" >"$T/scripts20/restore-drill.sh"
+check "F-SEC-20: the instrumented copy really signals itself (SIG${sc%:*}) between fork and CHILD=\$!" grep -q "^  kill -${sc%:*} \$\$; sleep 0.5$" "$T/scripts20/restore-drill.sh"
 : >"$T/f20r.calls"; rm -f "$T/f20r.calls.up"
 t0=$SECONDS
 env -i PATH="$FDR:$PATH" HOME="$TEST_HOME" STUB_LOG="$T/f20r.calls" bash "$T/scripts20/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill19" --set 20261023T010000Z --project ja-a2g-race --env-file /dev/null >"$T/f20r.out" 2>&1; rc=$?
 dt=$((SECONDS - t0)); sleep 0.5
 upid="$(cat "$T/f20r.calls.up" 2>/dev/null)"
-check "F-SEC-20: TERM between starting the step and recording its PID stops the step (no orphan), tears down and exits 143" \
-  bash -c '[[ $1 == 143 && $2 -le 8 && -n $3 ]] && ! kill -0 "$3" 2>/dev/null && ! grep -q up-finished "$4" && sed -n "/up -d --wait/,\$p" "$4" | grep -q "down --volumes"' _ "$rc" "$dt" "$upid" "$T/f20r.calls"
+check "F-SEC-20/21: SIG${sc%:*} between starting the step and recording its PID stops the step (no orphan), tears down and exits ${sc#*:}" \
+  bash -c '[[ $1 == $5 && $2 -le 8 && -n $3 ]] && ! kill -0 "$3" 2>/dev/null && ! grep -q up-finished "$4" && sed -n "/up -d --wait/,\$p" "$4" | grep -q "down --volumes"' _ "$rc" "$dt" "$upid" "$T/f20r.calls" "${sc#*:}"
 [[ -n $upid ]] && kill "$upid" 2>/dev/null
+done
 
 # Exit-path table: SIGTERM after the ownership check tears down and exits 143. (A background job
 # ignores SIGINT, so INT, exit 130, uses the same trap but is not driven here.)
