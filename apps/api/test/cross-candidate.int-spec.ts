@@ -203,13 +203,13 @@ describe("cross-Candidate cases (B never reads or changes A's rows)", () => {
 
   it("PUT hiring feed verification: writes only the caller's row; another Candidate's row, their registration gate and their reads are unchanged", async () => {
     const before = await database.db.selectFrom("hiring_feed_verification").selectAll().where("candidate_id", "=", database.operatorId).executeTakeFirstOrThrow()
-    const theirs = hiringAlertFeedsResponseSchema.parse(await asOther(() => app.get(HiringPostsController).saveVerification({ verifiedOn: "2026-10-20", verificationBasis: "Invitee basis." })))
+    const theirs = hiringAlertFeedsResponseSchema.parse(await asOther(() => app.get(HiringPostsController).saveVerification({ verifiedOn: "2026-10-20", verificationBasis: "Invitee basis." }, "application/json")))
     expect(theirs.verification).toMatchObject({ verifiedOn: "2026-10-20", verificationBasis: "Invitee basis." })
     expect(JSON.stringify(theirs)).not.toContain("OWNER-")
     expect(await database.db.selectFrom("hiring_feed_verification").selectAll().where("candidate_id", "=", database.operatorId).executeTakeFirstOrThrow()).toEqual(before)
     expect(await database.db.selectFrom("hiring_feed_verification").select("candidate_id").orderBy("candidate_id").execute()).toHaveLength(2)
     // An unknown key (a candidateId aimed at A) is a plain 400 and writes nothing.
-    await expect(asOther(() => app.get(HiringPostsController).saveVerification({ verifiedOn: "2026-10-20", verificationBasis: "x", candidateId: database.operatorId }))).rejects.toMatchObject({ code: "bad_request" })
+    await expect(asOther(() => app.get(HiringPostsController).saveVerification({ verifiedOn: "2026-10-20", verificationBasis: "x", candidateId: database.operatorId }, "application/json"))).rejects.toMatchObject({ code: "bad_request" })
     expect(await database.db.selectFrom("hiring_feed_verification").selectAll().where("candidate_id", "=", database.operatorId).executeTakeFirstOrThrow()).toEqual(before)
     expect((await owner.get(HIRING_FEED_VERIFICATION_PATH.replace("/verification", "")).expect(200)).body.verification.verificationBasis).toBe("OWNER-BASIS-MARKER")
   })

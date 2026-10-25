@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put, Query } from "@nestjs/common"
+import { Body, Controller, Delete, Get, Header, HttpCode, Headers, Param, Post, Put, Query } from "@nestjs/common"
 import {
   type HiringAlertFeedsResponse,
   type HiringPostsResponse,
@@ -13,6 +13,15 @@ import { parsePage, registrationFieldErrors, verificationFieldErrors } from "./f
 import { HiringPostsService } from "./hiring-posts.service.js"
 
 const uuid = z.uuid()
+
+/**
+ * Threat model P3-12c: the write bodies are JSON only. The Fastify adapter also parses form
+ * encodings, which a cross-site form can send; such a body is refused as a plain 400 before
+ * validation, with no write.
+ */
+function requireJson(contentType: string | undefined): void {
+  if (!/^application\/json\s*(;|$)/i.test(contentType ?? "")) throw new ApiException("bad_request")
+}
 
 /**
  * EPIC-0007 Phase 3 routes (contract v1.20.0). The global guard requires the
@@ -34,7 +43,8 @@ export class HiringPostsController {
   /** The caller's own record. Every field error at once; a non-object body or an unknown key is a plain 400. */
   @Put("hiring-feeds/verification")
   @Header("cache-control", "no-store")
-  async saveVerification(@Body() body: unknown): Promise<HiringAlertFeedsResponse> {
+  async saveVerification(@Body() body: unknown, @Headers("content-type") contentType: string | undefined): Promise<HiringAlertFeedsResponse> {
+    requireJson(contentType)
     const fieldErrors = verificationFieldErrors(body, this.service.today())
     const parsed = alertFeedVerificationRequestSchema.safeParse(body)
     if (!parsed.success || fieldErrors.length > 0) throw ApiException.badRequestWithFieldErrors(fieldErrors)
@@ -44,7 +54,8 @@ export class HiringPostsController {
   @Post("hiring-feeds")
   @HttpCode(201)
   @Header("cache-control", "no-store")
-  async register(@Body() body: unknown): Promise<RegisterAlertFeedResponse> {
+  async register(@Body() body: unknown, @Headers("content-type") contentType: string | undefined): Promise<RegisterAlertFeedResponse> {
+    requireJson(contentType)
     const parsed = registerAlertFeedRequestSchema.safeParse(body)
     if (!parsed.success) throw ApiException.badRequestWithFieldErrors(registrationFieldErrors(body))
     return this.service.register(parsed.data)
