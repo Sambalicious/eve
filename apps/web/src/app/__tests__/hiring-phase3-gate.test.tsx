@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import type { RoleFamilyValue } from "@eve/contracts"
 
 import { ownRecord21Oct, rankedPosting, storedPost } from "@/shared/testing"
+import { openDocuments } from "./documents-helpers"
 import { checkRegion, openHiring } from "./hiring-view-helpers"
 
 /**
@@ -139,4 +140,22 @@ describe("HV:291 (r5) Check this job shows C-HP-CHECK-HELP-SOLO exactly when the
       }
     }
   )
+})
+
+describe("HP:222 (r6) the privacy page states the posts retention under the 12-month rule", () => {
+  it("C-RET-1, then C-DATA-1 after it; neither removed sentence is shown", async () => {
+    openDocuments("/privacy")
+    const region = await screen.findByRole("region", { name: "Retention" })
+    const rule = within(region).getByText(
+      "Detailed records are deleted automatically 12 months after creation, on the same date one year later. This covers documents, answers and Outcomes. Minimal records stay to block duplicates."
+    )
+    const posts = within(region).getByText(
+      "Eve deletes Stack posts and Hiring posts 90 days after it first finds them, and keeps no more than your newest 2,000 of each."
+    )
+    expect(
+      rule.compareDocumentPosition(posts) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(region).not.toHaveTextContent("Outcomes stay until you delete them")
+    expect(region).not.toHaveTextContent("Nothing is deleted automatically.")
+  })
 })
