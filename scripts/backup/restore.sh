@@ -73,7 +73,7 @@ while (($#)); do
     --env-file) need "$@"; ENV_FILE="$2"; shift ;;
     --no-verify-log) VERIFY_LOG=0 ;;
     --replace-live-data) REPLACE_LIVE=1 ;;
-    -h | --help) sed -n '2,34p' "$0"; exit 0 ;;
+    -h | --help) eve_print_help "$0"; exit 0 ;;
     *) refuse unknown-argument ;;
   esac
   shift

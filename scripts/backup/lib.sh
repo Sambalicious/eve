@@ -16,6 +16,9 @@ EVE_LIVE_PROJECTS="eve job-assistant"
 # job-assistant_candidate-data is the per-Candidate file root from EPIC-0002 A2.
 EVE_LIVE_VOLUMES="job-assistant_document-data job-assistant_resume-data job-assistant_candidate-data job-assistant_postgres-data"
 
+# --help: prints a script's header comment, from line 2 to the last line before the
+# first non-comment line, so it never falls out of step with the header (F-CR-09).
+eve_print_help() { awk 'NR > 1 && !/^#/ { exit } NR > 1' "$1"; }
 eve_now_iso() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 eve_now_ts() { date -u +%Y%m%dT%H%M%SZ; }
 

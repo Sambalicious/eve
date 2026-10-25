@@ -11,7 +11,8 @@
 #   --keep      leave the drill project running for a look around (then remove it with
 #               docker compose -p NAME -f scripts/backup/drill.compose.yml down --volumes
 #               and docker volume rm NAME_documents NAME_resumes NAME_candidates)
-# Exit: restore.sh's exit code (0 restored and verified), 2 refused.
+# Exit: restore.sh's exit code (0 restored and verified), 1 the drill database did not
+#       start (last line status=failed step=start, no exit=N line), 2 refused.
 set -Eeuo pipefail
 umask 077
 
@@ -31,7 +32,7 @@ while (($#)); do
     --project) PROJECT="${2:-}"; shift ;;
     --env-file) ENV_FILE="${2:-}"; shift ;;
     --keep) KEEP=1 ;;
-    -h | --help) sed -n '2,14p' "$0"; exit 0 ;;
+    -h | --help) eve_print_help "$0"; exit 0 ;;
     *) refuse unknown-argument ;;
   esac
   shift

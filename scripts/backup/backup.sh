@@ -10,7 +10,7 @@
 #   eve-documents-<UTC>.tar.age    tar of the document-data volume, mounted read-only
 #   eve-resumes-<UTC>.tar.age      tar of the resume-data volume, mounted read-only
 # The flat document and resume volumes stay in every set: before storage:migrate
-# they hold every file, after it they are empty.
+# they hold every file, after it only the files no database row names (usually none).
 # The database is dumped first, then the volumes (B.3). Every stream goes
 # straight into `age -r BACKUP_AGE_RECIPIENT`; plaintext never touches the disk.
 # Each file is written as *.partial and renamed only after its pipeline succeeded.
@@ -33,7 +33,7 @@ while (($#)); do
     --nightly) MODE="nightly" ;;
     --on-demand) MODE="on-demand" ;;
     --env-file) ENV_FILE="${2:?--env-file needs a path}"; shift ;;
-    -h | --help) sed -n '2,16p' "$0"; exit 0 ;;
+    -h | --help) eve_print_help "$0"; exit 0 ;;
     *) echo "eve-backup: unknown argument (see --help)" >&2; exit 2 ;;
   esac
   shift

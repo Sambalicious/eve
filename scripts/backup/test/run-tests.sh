@@ -421,6 +421,20 @@ wins="$(cat "$T"/race-*.rc | grep -c '^0$')"; busy="$(cat "$T"/race-*.rc | grep 
 check "SEC-B-05: 8 simultaneous runs over a stale lock: exactly 1 succeeds, 7 refuse busy" test "$wins $busy" = "1 7"
 check "SEC-B-05: the race leaves no lock or takeover dir" bash -c '! ls -A "$1" | grep -q "^\.backup\.lock"' _ "$RD"
 
+# F-CR-09: --help prints the whole header comment, including Usage and Exit, for each script.
+for s in backup.sh restore.sh restore-drill.sh; do
+  help="$(bash "$SCRIPTS/$s" --help 2>&1)"; rc=$?
+  check "F-CR-09: $s --help exits 0 and shows Usage and Exit" bash -c '[[ $1 == 0 && $2 == *"# Usage:"* && $2 == *"# Exit:"* ]]' _ "$rc" "$help"
+  check "F-CR-09: $s --help stops at the end of the header comment" bash -c '[[ $1 != *"set -Eeuo pipefail"* && $(printf "%s\n" "$1" | grep -vc "^#") == 0 ]]' _ "$help"
+done
+# F-CR-06: the drill exits 1 with no exit=N line when its database does not start, and the docs say so.
+FD6="$T/fakedocker-up-fails"; mkdir -p "$FD6" "$T/drill6"
+printf '#!/usr/bin/env bash\ncase "$*" in "volume inspect"* | *" up -d --wait"*) exit 1 ;; esac\nexit 0\n' >"$FD6/docker"; chmod +x "$FD6/docker"
+out="$(env -i PATH="$FD6:$PATH" HOME="$HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill6" --set 20261023T010000Z --project ja-ops-drill-f6 --env-file /dev/null 2>&1)"; rc=$?
+check "F-CR-06: a drill whose database does not start exits 1, ends with step=start reason=compose-up and prints no exit= line" \
+  bash -c '[[ $1 == 1 && $(printf "%s\n" "$2" | tail -n 1) == *"status=failed step=start reason=compose-up" && $2 != *"exit="* ]]' _ "$rc" "$out"
+check "F-CR-06: backups.md says no exit=N line follows a start failure" grep -q "no \`exit=N\` line follows" "$SCRIPTS/../../docs/ops/backups.md"
+
 if ((UNIT_ONLY)); then
   echo "1..$N"
   echo "# pass=$PASS fail=$FAIL"
