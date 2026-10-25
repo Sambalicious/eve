@@ -262,6 +262,11 @@ export type StackPostsSection = Readonly<{
   newPosts: readonly Readonly<{ title: string; kind: "post" | "article"; canonicalUrl: string; date: Date; dateKind: "posted" | "found"; matchedTechnologies: readonly string[] }>[]
   newCount: number
   failingFeeds: readonly Readonly<{ label: string | null; maskedUrl: string; reason: AlertFeedFailureReason }>[]
+  /** EPIC-0007 Phase 3 (AC 9.1, 9.2): the summary Candidate's own Hiring record. False or absent leaves the Hiring posts part and count out. */
+  hiringVerified?: boolean
+  hiringNewPosts?: readonly Readonly<{ title: string; kind: "post" | "article"; canonicalUrl: string; date: Date; dateKind: "posted" | "found"; matchedTechnologies: readonly string[] }>[]
+  hiringNewCount?: number
+  failingHiringFeeds?: readonly Readonly<{ label: string | null; maskedUrl: string; reason: AlertFeedFailureReason }>[]
 }>
 
 /** Copy deck C-SP-EMAIL-* and C-SP-UNTITLED-* (final in copy deck r1, D-E5-10). */
@@ -317,6 +322,14 @@ const HIRING_COPY = {
   other: "Searches for your other role families",
   noFamily: "Hiring searches need job titles, and Other has none. Choose another role family in your job criteria.",
   noFamilyLink: "Choose role families",
+  // Phase 3 (copy deck r2): C-HP-EMAIL-POSTS-TITLE, -POST-META, C-HP-NOTCHECKED, -MORE, -NONE-NEW, -FAIL-TITLE, -FAIL-LINE, -SUMMARY-COUNT.
+  postsTitle: (n: number) => `New Hiring posts: ${n}`,
+  notChecked: "Not vetted",
+  more: (n: number) => `${n} more on the Hiring view`,
+  noneNew: "No new Hiring posts.",
+  failTitle: "Failing Hiring Alert feeds",
+  fallbackName: "Hiring Alert feed",
+  summaryCount: (n: number) => (n === 1 ? "1 new Hiring post" : `${n} new Hiring posts`),
 } as const
 
 /**
@@ -365,7 +378,14 @@ function stackPostsBlocks(section: StackPostsSection, base: string): Block[] {
     }
   }
   if (section.hiring) blocks.push(...hiringLinksBlocks(section.hiring, base))
-  if (!section.verified) return blocks
+  if (section.verified) blocks.push(...stackPostsReadBlocks(section, base))
+  if (section.hiringVerified) blocks.push(...hiringPostsBlocks(section, base))
+  return blocks
+}
+
+/** EPIC-0005 AC 8: the new posts and failing feeds parts, shown only with the shared record. Unchanged output. */
+function stackPostsReadBlocks(section: StackPostsSection, base: string): Block[] {
+  const blocks: Block[] = []
   if (section.newCount === 0) blocks.push({ kind: "p", text: STACK_COPY.noneNew })
   else {
     blocks.push({ kind: "p", text: STACK_COPY.newTitle(section.newCount) })
@@ -381,6 +401,41 @@ function stackPostsBlocks(section: StackPostsSection, base: string): Block[] {
     blocks.push(
       { kind: "p", text: STACK_COPY.failTitle },
       { kind: "lines", lines: section.failingFeeds.map((feed) => `${feed.label ? untrusted(feed.label) : STACK_COPY.fallbackName} (${feed.maskedUrl}): ${alertFeedFailurePhrase(feed.reason)}`) }
+    )
+  }
+  return blocks
+}
+
+/**
+ * EPIC-0007 Phase 3 (design-spec r2 B5, AC 9.1): after the Stack posts parts, only with the summary
+ * Candidate's own record. Up to 10 posts, no snippet, title through `untrusted()`; the remaining
+ * count links to the Hiring posts section; failing Hiring Alert feeds by name and mask.
+ */
+function hiringPostsBlocks(section: StackPostsSection, base: string): Block[] {
+  const blocks: Block[] = []
+  const count = section.hiringNewCount ?? 0
+  const posts = section.hiringNewPosts ?? []
+  if (count === 0) blocks.push({ kind: "p", text: HIRING_COPY.noneNew })
+  else {
+    blocks.push({ kind: "p", text: HIRING_COPY.postsTitle(count) })
+    for (const post of posts) {
+      const date = `${post.dateKind === "posted" ? "Posted" : "Found"} ${formatWatDate(watDate(post.date))}`
+      const techs = post.matchedTechnologies.map((name) => untrusted(name)).join(", ")
+      blocks.push({
+        kind: "post",
+        title: post.title === "" ? STACK_COPY.untitled[post.kind] : untrusted(post.title),
+        href: post.canonicalUrl,
+        meta: techs ? `${date} · ${techs} · ${HIRING_COPY.notChecked}` : `${date} · ${HIRING_COPY.notChecked}`,
+      })
+    }
+    const remaining = count - posts.length
+    if (remaining > 0) blocks.push({ kind: "link", label: HIRING_COPY.more(remaining), href: `${base}/stack-posts?view=hiring#hiring-posts`, style: "colon" })
+  }
+  const failing = section.failingHiringFeeds ?? []
+  if (failing.length > 0) {
+    blocks.push(
+      { kind: "p", text: HIRING_COPY.failTitle },
+      { kind: "lines", lines: failing.map((feed) => `${feed.label ? untrusted(feed.label) : HIRING_COPY.fallbackName} (${feed.maskedUrl}): ${alertFeedFailurePhrase(feed.reason)}`) }
     )
   }
   return blocks
@@ -435,7 +490,10 @@ export function renderDailySummary(input: DailySummaryInput, base: string): Rend
     dashboardLink,
   ]
   // C-SP-EMAIL-TEXT-SUMMARY (D-E5-14, AC 8.5): byte for byte the preheader, and the last line of the text part.
-  const summaryLine = `${input.skipped.length} skipped, ${input.failures.length} failed, ${input.uncertain.length} uncertain${input.stackPosts?.verified ? `, ${STACK_COPY.summaryCount(input.stackPosts.newCount)}` : ""}.`
+  // EPIC-0007 Phase 3 (C-HP-EMAIL-SUMMARY-COUNT): the Hiring count follows the Stack posts count, only with the Candidate's own record.
+  const stackCount = input.stackPosts?.verified ? `, ${STACK_COPY.summaryCount(input.stackPosts.newCount)}` : ""
+  const hiringCount = input.stackPosts?.hiringVerified ? `, ${HIRING_COPY.summaryCount(input.stackPosts.hiringNewCount ?? 0)}` : ""
+  const summaryLine = `${input.skipped.length} skipped, ${input.failures.length} failed, ${input.uncertain.length} uncertain${stackCount}${hiringCount}.`
   return render(`Eve, ${formatWatDate(input.watDay)}: ${input.submitted.length} submitted, ${needYou} need you`, summaryLine, blocks, { textTail: { link: dashboardLink, summaryLine } })
 }
 

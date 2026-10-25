@@ -26,6 +26,19 @@ export const hiringSearchInputsResponseSchema = z
   .strict()
 export type HiringSearchInputsResponse = z.infer<typeof hiringSearchInputsResponseSchema>
 
+/**
+ * v1.20.0 (EPIC-0007 Phase 3): Hiring Alert feeds and Hiring posts. Each
+ * Candidate has their own Hiring feed verification (D14); the shared EPIC-0005
+ * record governs Stack posts only (D15). Every route needs the session; writes
+ * need the CSRF header. No role check.
+ */
+export const HIRING_ALERT_FEEDS_PATH = "/v1/stack-posts/hiring-feeds"
+/** v1.20.0 (D14): the session Candidate's own Hiring feed verification. Any Candidate. */
+export const HIRING_FEED_VERIFICATION_PATH = "/v1/stack-posts/hiring-feeds/verification"
+export const HIRING_POSTS_PATH = "/v1/stack-posts/hiring-posts"
+/** D5: per Candidate, separate from ALERT_FEED_LIMIT. */
+export const HIRING_ALERT_FEED_LIMIT = 10
+
 /** AC 4.2 (ADR 0012): the only accepted feed URL shape, checked after trimming. */
 export const ALERT_FEED_URL_PATTERN = /^https:\/\/www\.google\.com\/alerts\/feeds\/[0-9]+\/[0-9]+$/
 export const ALERT_FEED_URL_MAX_LENGTH = 512
@@ -115,6 +128,8 @@ export const stackPostsFieldProblemSchema = z.enum([
   "limit_reached",
   /** v1.15.1: `label` or `verificationBasis` holds a disallowed control character (SEC-E5-06); v1.15.2 adds C1, bidi and invisible characters (SEC-E5F-02). */
   "invalid_characters",
+  /** v1.20.0 (EPIC-0007 Phase 3): the trimmed URL is already registered in the caller's OTHER feed list. */
+  "in_other_list",
   ...alertFeedFailureReasonSchema.options,
 ])
 
@@ -243,6 +258,30 @@ export const stackPostsResponseSchema = z
   })
   .strict()
 export type StackPostsResponse = z.infer<typeof stackPostsResponseSchema>
+
+/** v1.20.0: `GET`/`PUT` Hiring feeds. `verification` is the caller's own record, or null until they record it. */
+export const hiringAlertFeedsResponseSchema = z
+  .object({
+    verification: alertFeedVerificationSchema.nullable(),
+    /** Oldest first. Never a full URL (D-E5-5). Empty while verification is null. */
+    feeds: z.array(alertFeedSchema),
+    limit: z.literal(HIRING_ALERT_FEED_LIMIT),
+  })
+  .strict()
+export type HiringAlertFeedsResponse = z.infer<typeof hiringAlertFeedsResponseSchema>
+
+/** v1.20.0: same fields and meaning as stackPostsResponseSchema. */
+export const hiringPostsResponseSchema = z
+  .object({
+    items: z.array(stackPostSchema),
+    page: z.int().positive(),
+    pageSize: z.literal(STACK_POSTS_PAGE_SIZE),
+    totalCount: z.int().min(0),
+    /** 0 when there are no posts. */
+    totalPages: z.int().min(0),
+  })
+  .strict()
+export type HiringPostsResponse = z.infer<typeof hiringPostsResponseSchema>
 
 /** `?page=` value: a positive integer written in digits, at most 9 of them. Omitted means 1. */
 export const STACK_POSTS_PAGE_PATTERN = /^[1-9][0-9]{0,8}$/
