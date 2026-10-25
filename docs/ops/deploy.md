@@ -82,7 +82,17 @@ Order: backup, then `migrate`, then `storage-migrate`, then the api and worker.
 
    The service uses the owner role (`MIGRATION_DATABASE_URL`) and mounts all three volumes read-write. It copies each file and checks its SHA-256 against the database row. It deletes the originals only after every check has passed, then writes the marker. Success looks like `storage:migrate completed: copied N, ...`. A rerun prints `already_complete`.
 
-   On exit 1 it has deleted nothing and written no marker. The error output names each problem by Candidate ID and file name (`missing`, `sha256_mismatch`, `invalid_row`). Fix the cause, then run the command again. It is idempotent and resumes after a crash.
+   Exit 1 comes in two forms. Read stderr to tell them apart:
+
+   - **A problem list** (`storage:migrate failed: copied N, ...` on stdout, then one `storage:migrate problem <kind>: Candidate <id> <area>/<name>` line per problem on stderr). It has deleted nothing and written no marker; the flat volumes are unchanged. Verified copies it made stay in `job-assistant_candidate-data`, and a rerun counts them as in place. The kinds:
+     - `missing`: a row names a file that is not in the flat volume (a failed résumé upload without a file is not a problem; it counts as `optional missing`).
+     - `sha256_mismatch`: the file, or its copy, does not match the SHA-256 the row recorded. A bad copy is removed again.
+     - `not_regular_file`: the flat path is a symlink, directory or other non-regular file. It is never followed.
+     - `invalid_row`: the row's storage name or Candidate ID cannot form a safe path. Nothing is copied for any row.
+     - `row_count_mismatch` (Candidate `-`, name `N of M`): the rows read differ from the rows the database counted. Checked before any copy (then nothing is copied) and again after the copies (moved plus optional missing must equal the count).
+   - **An exception** (`storage:migrate failed: <ErrorName>` on stderr, no problem list), for example a database or disk error. It can stop at any point, including after it started to delete originals and before it wrote the marker. Some originals may then exist only as their verified per-Candidate copies in `job-assistant_candidate-data`.
+
+   In both cases, fix the cause and run the command again. It is idempotent: copies already in place with the right SHA-256 count as done, so a rerun after an exception finishes the move and deletes nothing it has not verified.
 6. Start the api and the worker:
 
    ```sh
@@ -100,7 +110,7 @@ scripts/backup/backup.sh --on-demand && docker compose build && docker compose u
 
 ### Backups after A2
 
-`backup.sh` archives `job-assistant_candidate-data` as a fourth encrypted file (`eve-candidates-<UTC>.tar.age`) whenever that volume exists. Before the A2 deploy the volume does not exist, so the run logs `step=candidates status=skipped reason=no-volume`. The flat volumes stay in every set: the step 3 backup holds every file there, and later sets hold them empty. `restore.sh` and `restore-drill.sh` restore both kinds of set. See [backups.md](backups.md).
+`backup.sh` archives `job-assistant_candidate-data` as a fourth encrypted file (`eve-candidates-<UTC>.tar.age`) whenever that volume exists. Before the A2 deploy the volume does not exist, so the run logs `step=candidates status=skipped reason=no-volume`. The flat volumes stay in every set: the step 3 backup holds every file there. Later sets hold only the files no database row names, which `storage-migrate` leaves in place and reports as `unreferenced left N` (usually 0). `restore.sh` and `restore-drill.sh` restore both kinds of set. See [backups.md](backups.md).
 
 After the first nightly run following A2, check that its `backup.log` line has `candidates_files=N`, with N greater than 0 when any Candidate has files. Then run the restore drill once on that set.
 
@@ -108,7 +118,8 @@ After the first nightly run following A2, check that its `backup.log` line has `
 
 The A2 code cannot read the flat layout, and the pre-A2 code cannot read the per-Candidate layout. Roll back the image and the files together.
 
-- **storage-migrate failed (exit 1).** It deleted nothing and the flat volumes are unchanged. Check out the previous release, then run `docker compose build && docker compose up -d api worker`.
+- **storage-migrate failed with a problem list** (exit 1, `storage:migrate problem <kind>: ...` lines, no `storage:migrate failed: <ErrorName>` line). It deleted nothing and the flat volumes are unchanged. Check out the previous release, then run `docker compose build && docker compose up -d api worker`. Keep `job-assistant_candidate-data`; the old release does not read it.
+- **storage-migrate failed with an exception** (exit 1, `storage:migrate failed: <ErrorName>`). Some originals may already be deleted, and their only copies are in `job-assistant_candidate-data`. Do not start the old release on the flat volumes as they are: it would miss those files. Rerun `storage-migrate` until it prints `completed` and then roll back as "After a completed move" below, or restore the step 3 set into the flat volumes before you start the old release. Keep `job-assistant_candidate-data` either way.
 - **After a completed move.** Stop the api and worker. Check out the previous release, then restore the step 3 set into the flat volumes (`backups.md`, "Real disaster: restoring over the live stack"). The step 3 set has no candidates archive, so the restore does not need a candidates target. Files that Candidates uploaded after the move exist only in `job-assistant_candidate-data`, under `<candidate_id>/resumes` and `<candidate_id>/documents`. Copy them back into the flat volumes by file name before you start the old stack. Then start the api and worker.
 - Never delete `job-assistant_candidate-data` during a rollback. It is the only copy of files written after the move.
 
