@@ -195,7 +195,7 @@ grep -E 'status=(ok|failed)' ~/eve-backups/backup.log | tail -n 1   # use your B
 The log holds only times, the run mode, step names, durations, encrypted byte sizes, file counts, the table count, the total row count, a 16-character digest of the per-table counts, and the number of files retention deleted. It never holds passwords, connection URLs, the age key, file names from inside the volumes, or any row values. A failure ends with exactly one line:
 
 ```text
-... eve-backup mode=nightly status=failed step=<config|lock|db|documents|resumes|encrypt|retention> reason=<code> seconds=N
+... eve-backup mode=nightly status=failed step=<config|lock|db|candidates|documents|resumes|encrypt|retention> reason=<code> seconds=N
 ```
 
 | `step` / `reason` | Meaning | What to do |
@@ -203,12 +203,20 @@ The log holds only times, the run mode, step names, durations, encrypted byte si
 | `config` / `no-recipient`, `bad-recipient` | `BACKUP_AGE_RECIPIENT` is empty or not an `age1…` public key. | Fix `.env`. |
 | `config` / `no-age`, `no-docker` | The tool is not on cron's `PATH`. | Fix the `PATH=` line in the crontab. |
 | `config` / `no-backup-role`, `no-backup-password`, `bad-backup-role` | `DB_BACKUP_ROLE` or `DB_BACKUP_PASSWORD` is empty, or the name is not a plain lower-case identifier. | Do the [one-time step](#one-time-step-for-an-installation-deployed-before-the-backup-role). |
+| `config` / `bad-backup-dir`, `bad-retention`, `no-database` | `BACKUP_DIR` is not an absolute path, `BACKUP_RETENTION_DAYS` is not 1 to 30, or `POSTGRES_DB` is empty. | Fix `.env`. |
+| `config` / `cannot-create-dir`, `cannot-chmod-dir`, `log-is-symlink` | `BACKUP_DIR` cannot be created or set to mode 700, or `backup.log` is a symbolic link. | Check the folder's owner and permissions, and replace the link with a regular file. |
 | `lock` / `busy` | Another backup is running. | Wait. |
+| `lock` / `lock-is-symlink` | `.backup.lock` or `.backup.lock.takeover` is a symbolic link. Exit 2. | Remove the link. |
+| `lock` / `set-exists` | Files for this second's set name still existed after 5 retries. | Check `BACKUP_DIR` for stray `eve-*` files with a future timestamp. |
 | `db` / `no-postgres` | The `eve` stack's postgres is not running. | `docker compose up -d`. |
 | `db` / `rls-hides-rows` | The role is bound by row-level security: it is not the backup role, or it has lost `BYPASSRLS`. | Check `DB_BACKUP_ROLE`, then run `provision-roles` and `migrate` again. |
 | `db` / `connect`, `pg_dump`, `count` | The backup role could not connect or dump. | Check `DB_BACKUP_ROLE` and `DB_BACKUP_PASSWORD`, and that `provision-roles` and `migrate` ran with them. |
+| `db` / `empty-output` | The encrypted dump is empty. | Check the free space in `BACKUP_DIR`. |
 | `documents`, `resumes` / `no-volume` | The volume does not exist. | Check the volume names. The script never creates one. |
+| `candidates`, `documents`, `resumes` / `tar`, `empty-output` | Reading the volume failed, or the encrypted archive is empty. A missing candidates volume is not a failure: the run logs `step=candidates status=skipped reason=no-volume` and goes on. | Check `docker` and the free space in `BACKUP_DIR`. |
 | `encrypt` / `age` | `age` failed (for example, the disk is full). | Check the free space in `BACKUP_DIR`. |
+| `retention` / `delete` | Deleting sets older than the retention period failed. The new set is complete. | Check the permissions in `BACKUP_DIR`. |
+| any step / `unexpected` | The run stopped without a known reason (for example, it was killed). | Read the cron output, then run `scripts/backup/backup.sh --on-demand`. |
 
 ## Restore
 
@@ -265,7 +273,7 @@ Do this once a month, and after any change to the backup scripts. It restores th
    eve-drill status=ok set=... project=ja-ops-backup-drill
    ```
 
-   Exit 0 means the backup is restorable. Anything else ends with `status=failed step=... reason=...`. `reason=mismatch,...` names what differs.
+   Exit 0 means the backup is restorable. Exit 2 means a check refused to start (`status=refused reason=...`). Any other failure logs `eve-restore status=failed step=<db|decrypt|documents|resumes|candidates|references|verify> reason=...` (or `eve-drill status=failed step=start reason=<compose-up|postgres-not-ready>` before the restore runs), and the drill then ends with `eve-drill status=failed set=... exit=N`. `reason=mismatch,...` names what differs.
 4. Delete the identity file again: `rm ~/drill-identity.txt`.
 5. Note the date and the result. Use `--keep` if you want to look around in the drill database first. Then remove it with `docker compose -p ja-ops-backup-drill -f scripts/backup/drill.compose.yml down --volumes && docker volume rm ja-ops-backup-drill_documents ja-ops-backup-drill_resumes ja-ops-backup-drill_candidates`.
 

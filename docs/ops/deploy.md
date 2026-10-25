@@ -100,7 +100,7 @@ scripts/backup/backup.sh --on-demand && docker compose build && docker compose u
 
 ### Backups after A2
 
-`backup.sh` archives `job-assistant_candidate-data` as a fourth encrypted file (`eve-candidates-<UTC>.tar.age`) whenever that volume exists. Before the A2 deploy the volume does not exist, so the run logs `step=candidates status=skipped`. The flat volumes stay in every set: the step 3 backup holds every file there, and later sets hold them empty. `restore.sh` and `restore-drill.sh` restore both kinds of set. See [backups.md](backups.md).
+`backup.sh` archives `job-assistant_candidate-data` as a fourth encrypted file (`eve-candidates-<UTC>.tar.age`) whenever that volume exists. Before the A2 deploy the volume does not exist, so the run logs `step=candidates status=skipped reason=no-volume`. The flat volumes stay in every set: the step 3 backup holds every file there, and later sets hold them empty. `restore.sh` and `restore-drill.sh` restore both kinds of set. See [backups.md](backups.md).
 
 After the first nightly run following A2, check that its `backup.log` line has `candidates_files=N`, with N greater than 0 when any Candidate has files. Then run the restore drill once on that set.
 
