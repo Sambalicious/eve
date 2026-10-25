@@ -217,7 +217,7 @@ The log holds only times, the run mode, step names, durations, encrypted byte si
 1. It runs `pg_restore --no-owner --no-acl --exit-on-error` into the postgres of a target compose project.
 2. It unpacks the two archives into target volumes or into empty host folders.
 3. It checks the result:
-   - the table count, the total rows and the per-table count digest match the set's `status=ok` line in `backup.log`;
+   - the table count, the total rows and the per-table count digest match the set's `status=ok` line in `backup.log`. Both sides count logged tables only, so the empty restored `tenant_binding.candidate_binding` is not compared;
    - the document and résumé file counts match that line;
    - every `resume_upload.storage_name` and every `tailored_document` PDF and DOCX name exists in the restored folders.
 
