@@ -13,6 +13,8 @@ import { createCareerSetupApi } from "@/shared/testing/career-setup-api"
 import { createControlsApi } from "@/shared/testing/controls-api"
 import { createDiscoveryApi } from "@/shared/testing/discovery-api"
 import { createDocumentsApi } from "@/shared/testing/documents-api"
+import { createHiringSearchInputsApi, OPERATOR_PREFERENCES } from "@/shared/testing/hiring-search-inputs-api"
+import { createStackPostsApi } from "@/shared/testing/stack-posts-api"
 import { freshNotificationHandlers } from "@/shared/testing/notifications-api"
 import { createSubmissionApi } from "@/shared/testing/submission-api"
 import { previewCareer, scenarios, type ScenarioName } from "./scenarios"
@@ -40,6 +42,8 @@ async function start() {
     ...discovery.handlers,
     ...documents.handlers,
     ...createSubmissionApi(documents).handlers,
+    ...createStackPostsApi().handlers,
+    ...createHiringSearchInputsApi({ preferences: OPERATOR_PREFERENCES }).handlers,
     ...freshNotificationHandlers
   )
   await worker.start({ quiet: true })

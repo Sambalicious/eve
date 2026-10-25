@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Clock, Rss, ShieldQuestionMark } from "lucide-react"
 import { Link, useSearchParams } from "react-router-dom"
-import { buildStackSearchGroups } from "@eve/contracts"
+import { buildStackSearchGroups, type RoleFamilyValue } from "@eve/contracts"
 
 import { AppShell } from "@/components/app-shell"
 import {
@@ -14,12 +14,17 @@ import {
   StackPostList,
   StackPostPagination,
 } from "@/components/stack-post-list"
-import { SearchLinksSection } from "@/components/stack-search-links"
+import {
+  HiringSearchLinksSection,
+  SearchLinksSection,
+  type HiringSearchLinksState,
+} from "@/components/stack-search-links"
 import { automationStateQueryOptions } from "@/entities/automation-state"
 import { jobCriteriaQueryOptions } from "@/entities/candidate-settings"
 import {
   alertFeedsQueryOptions,
   hiringCopy as h,
+  hiringHintTermsQueryOptions,
   readPageParam,
   stackPostsCopy as c,
   stackPostsQueryOptions,
@@ -30,7 +35,16 @@ import {
   ALERT_FEEDS_SECTION_ID,
   AlertFeedsSection,
 } from "@/features/manage-alert-feeds"
-import { CheckThisJobSection } from "@/features/paste-job-link"
+import {
+  CHECK_THIS_JOB_SECTION_ID,
+  CheckThisJobSection,
+} from "@/features/paste-job-link"
+import {
+  buildHiringSearchGroups,
+  hiringFamilies,
+  resolveHiringFamily,
+  ROLE_FAMILY_HIRING_PHRASES,
+} from "@/shared/lib/hiring-contracts"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { useScrollToHash } from "@/shared/lib/use-scroll-to-hash"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
@@ -95,17 +109,94 @@ export function StackPostsPage() {
 }
 
 /**
- * The Hiring view. Phase 2 alone (D3): only Check this job, with the solo help
- * text. Phases 1 and 3 add their sections when they ship; nothing stands in
- * for them before then (AC 1.2).
+ * The Hiring view (EPIC-0007 design-spec r1 H1 step 6): Hiring search links
+ * (Phase 1), then Check this job (Phase 2). Phase 3 adds its sections when it
+ * ships; nothing stands in for them before then (AC 1.2). Check this job shows
+ * C-HP-CHECK-HELP only while the links section renders its C-HP-HINT note.
  */
 function HiringView() {
   useScrollToHash(true)
+  const links = useHiringSearchLinks()
   return (
     <SectionStack>
-      <CheckThisJobSection />
+      <HiringSearchLinksSection
+        state={links.state}
+        onFamilyChange={links.changeFamily}
+        onHintLink={focusCheckThisJob}
+        loadingBody={<SearchLinksBodySkeleton />}
+        errorBody={<LoadErrorAlert onRetry={links.retry} />}
+      />
+      <CheckThisJobSection hintShown={links.state.kind === "ready"} />
     </SectionStack>
   )
+}
+
+/**
+ * Hiring search links data (design-spec r1 H2): Job criteria and the hint
+ * terms, each read once per load. The Role family lives in `?family=`
+ * (history replace); a change re-renders from loaded data and sends nothing,
+ * and the value never reaches the API (AC 2.2).
+ */
+function useHiringSearchLinks(): {
+  state: HiringSearchLinksState
+  changeFamily: (family: RoleFamilyValue) => void
+  retry: () => void
+} {
+  const [params, setParams] = useSearchParams()
+  const requested = params.get("family")
+  const criteria = useQuery(jobCriteriaQueryOptions())
+  const targets = criteria.data?.targetRoleFamilies
+  const family = targets ? resolveHiringFamily(targets, requested) : null
+  // The no-family empty state reads nothing more (design-spec r1 H2, AC 3.7).
+  const hints = useQuery({
+    ...hiringHintTermsQueryOptions(),
+    enabled: family !== null,
+  })
+
+  const state = useMemo((): HiringSearchLinksState => {
+    if (criteria.isError) return { kind: "error" }
+    if (!criteria.data) return { kind: "loading" }
+    if (family === null) return { kind: "no-family" }
+    if (hints.isError) return { kind: "error" }
+    if (!hints.data) return { kind: "loading" }
+    return {
+      kind: "ready",
+      families: hiringFamilies(criteria.data.targetRoleFamilies),
+      family,
+      phrases: ROLE_FAMILY_HIRING_PHRASES[family],
+      hintTerms: hints.data,
+      groups: buildHiringSearchGroups({
+        family,
+        frameworks: criteria.data.frameworks,
+        technologies: criteria.data.technologies,
+        hintTerms: hints.data,
+      }),
+    }
+  }, [criteria.data, criteria.isError, family, hints.data, hints.isError])
+
+  const changeFamily = (family: RoleFamilyValue) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        next.set("family", family)
+        return next
+      },
+      { replace: true }
+    )
+  const retry = () => {
+    if (criteria.isError) void criteria.refetch()
+    if (hints.isError) void hints.refetch()
+  }
+  return { state, changeFamily, retry }
+}
+
+/** C-HP-HINT-LINK: scroll to Check this job and focus its heading (design-spec r1 H2 step 1). */
+function focusCheckThisJob() {
+  const section = document.getElementById(CHECK_THIS_JOB_SECTION_ID)
+  if (!section) return
+  section.scrollIntoView?.({ block: "start" })
+  const headingId = section.getAttribute("aria-labelledby")
+  if (headingId) document.getElementById(headingId)?.focus({ preventScroll: true })
 }
 
 /**

@@ -155,22 +155,17 @@ describe("Hiring view frame (hiring-view.feature, Phase 2)", () => {
     }
   )
 
-  it("HV:97 / HV:288 @ac-1.2 Phase 2 alone: only Check this job, solo help, no links section, hint or placeholder", async () => {
-    openHiring()
-    const region = await checkRegion()
+  it("HV:97 @ac-1.2 Phases 2 and 1: exactly Hiring search links then Check this job, no Phase 3 section or placeholder", async () => {
+    openHiring({ criteria: { frameworks: ["React"] } })
+    await screen.findByRole("link", { name: /^LinkedIn posts for/ })
     const panel = screen.getByRole("tabpanel")
     expect(
       within(panel)
         .getAllByRole("heading", { level: 2 })
         .map((h) => h.textContent)
-    ).toEqual(["Check this job"])
-    expect(within(region).getByText(HELP_SOLO)).toBeVisible()
-    expect(screen.queryByText(HELP_WITH_HINT)).not.toBeInTheDocument()
-    expect(
-      screen.queryByText(/Search hints for LinkedIn and Google/)
-    ).not.toBeInTheDocument()
+    ).toEqual(["Hiring search links", "Check this job"])
     expect(panel).not.toHaveTextContent(
-      /coming soon|Hiring search links|Hiring Alert feeds|Hiring posts/i
+      /coming soon|Hiring Alert feeds|Hiring posts/i
     )
   })
 
@@ -229,8 +224,9 @@ describe("Hiring view frame (hiring-view.feature, Phase 2)", () => {
     expect(tab).toHaveFocus()
 
     const field = await applicationLink()
-    // From the tab, Tab reaches the field within a few stops (the panel itself may be one).
-    for (let stop = 0; stop < 5 && document.activeElement !== field; stop++)
+    await screen.findByRole("link", { name: /^LinkedIn posts for/ })
+    // From the tab, Tab reaches the field after the links section's controls (Phase 1).
+    for (let stop = 0; stop < 15 && document.activeElement !== field; stop++)
       await user.tab()
     expect(field).toHaveFocus()
     await user.tab()
@@ -239,6 +235,8 @@ describe("Hiring view frame (hiring-view.feature, Phase 2)", () => {
     for (const control of [
       ...panel.getAllByRole("textbox"),
       ...panel.getAllByRole("button"),
+      ...panel.getAllByRole("link"),
+      ...panel.queryAllByRole("combobox"),
       ...screen.getAllByRole("tab"),
     ]) {
       expect(control).toHaveAccessibleName()
@@ -259,8 +257,10 @@ describe("Hiring view frame (hiring-view.feature, Phase 2)", () => {
 })
 
 describe("Check this job (check-this-job.feature, Phase 2)", () => {
-  it("CTJ:29 @ac-5.1 one URL field 'Application link', one submit 'Check link', and the solo help text", async () => {
-    openHiring()
+  it("CTJ:29 @ac-5.1 one URL field 'Application link', one submit 'Check link', and the solo help text (no C-HP-HINT on screen)", async () => {
+    // With Phase 1 shipped, SOLO is the help whenever the hint note is not rendered: here the no-family state.
+    openHiring({ criteria: { targetRoleFamilies: ["other"] } })
+    await screen.findByText("No role family to search for")
     const region = await checkRegion()
     expect(within(region).getAllByRole("textbox")).toHaveLength(1)
     expect(within(region).getAllByRole("button")).toHaveLength(1)
@@ -273,6 +273,7 @@ describe("Check this job (check-this-job.feature, Phase 2)", () => {
       within(region).getByRole("button", { name: "Check link" })
     ).toBeVisible()
     expect(field).toHaveAccessibleDescription(HELP_SOLO)
+    expect(within(region).queryByText(HELP_WITH_HINT)).not.toBeInTheDocument()
     expect(region.querySelector("#check-this-job")).toBeNull()
     expect(region).toHaveAttribute("id", "check-this-job")
   })

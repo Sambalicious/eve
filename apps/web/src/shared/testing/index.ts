@@ -63,3 +63,9 @@ export {
   type StoredFeed,
   type StoredPost,
 } from "./stack-posts-api"
+export {
+  createHiringSearchInputsApi,
+  OPERATOR_PREFERENCES,
+  type HiringSearchInputsApi,
+  type HiringSearchInputsApiState,
+} from "./hiring-search-inputs-api"
