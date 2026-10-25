@@ -27,7 +27,8 @@ import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp, markStorageMigratedSync, candidateDir } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
-import { insertPostingFor } from "./support/candidate-posting.js"
+import { insertCandidatePosting, insertPostingFor } from "./support/candidate-posting.js"
+import { insertSecondCandidate } from "./support/second-candidate.js"
 
 /**
  * Manual Outcomes (outcome-tracking.feature @r5, dashboard.feature) and deleting
@@ -217,6 +218,28 @@ describe("deleting detailed records (data-retention-and-privacy.feature AC 10.3,
     expect(minimalRecordsResponseSchema.parse((await candidate.get(MINIMAL_RECORDS_PATH).expect(200)).body).records).toEqual([])
     expect(await database.db.selectFrom("application").select("id").where("application_url", "=", url).execute()).toEqual([])
     expect(await database.db.selectFrom("job_posting").select("id").where("application_url", "=", url).execute()).toEqual([])
+  })
+
+  it("repair wave 1 (F-QA-11): clearing deletes an unheld posting, and the scope still commits", async () => {
+    const { id } = await application({ requisition: "R-2001" })
+    await deleteDetails([id]).expect(200)
+    const { job_posting_id: postingId } = await database.db.selectFrom("application").select("job_posting_id").where("id", "=", id).executeTakeFirstOrThrow()
+    await candidate.delete(minimalRecordPath(id)).expect(204)
+    expect(await database.db.selectFrom("job_posting").select("id").where("id", "=", postingId).execute()).toEqual([])
+    expect(await database.db.selectFrom("candidate_posting").select("candidate_id").where("job_posting_id", "=", postingId).execute()).toEqual([])
+  })
+
+  it("repair wave 1 (F-QA-11): a posting another Candidate holds stays; its foreign-key refusal rolls back to the savepoint and the clear still succeeds", async () => {
+    const otherId = await insertSecondCandidate(database.db)
+    const { id } = await application({ requisition: "R-2002" })
+    await deleteDetails([id]).expect(200)
+    const { job_posting_id: postingId } = await database.db.selectFrom("application").select("job_posting_id").where("id", "=", id).executeTakeFirstOrThrow()
+    await insertCandidatePosting(database.db, otherId, postingId, { status: "ranked" })
+    // Without the savepoint the refused delete aborts the transaction and the request answers 500.
+    await candidate.delete(minimalRecordPath(id)).expect(204)
+    expect(await database.db.selectFrom("application").select("id").where("id", "=", id).execute()).toEqual([])
+    expect(await database.db.selectFrom("job_posting").select("id").where("id", "=", postingId).execute()).toEqual([{ id: postingId }])
+    expect(await database.db.selectFrom("candidate_posting").select("candidate_id").where("job_posting_id", "=", postingId).execute()).toEqual([{ candidate_id: otherId }])
   })
 
   it("only a minimal record can be cleared", async () => {
