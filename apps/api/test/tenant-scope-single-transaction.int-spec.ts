@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 
-import { type Kysely, sql as kyselySql } from "kysely"
+import { type Kysely, type KyselyPlugin, RawNode, sql as kyselySql } from "kysely"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
 import { createDatabase } from "../src/db/create-database.js"
@@ -43,6 +43,12 @@ afterAll(async () => {
   await database?.stop()
 })
 
+/** Turns any raw statement into `commit`. */
+const COMMIT_REWRITER: KyselyPlugin = {
+  transformQuery: (args) => (RawNode.is(args.node) ? (RawNode.createWithSql("commit") as never) : args.node),
+  transformResult: async (args) => args.result,
+}
+
 const adaRows = async () => (await database.db.selectFrom("approved_answer").select(["answer_key", "value"]).where("candidate_id", "=", ada).orderBy("answer_key").execute())
 
 describe("run a2c invariant 1: scoped statements use the extended query protocol", () => {
@@ -74,6 +80,9 @@ describe("run a2c: no statement inside Kofi's scope can read or write Ada's rows
     ["reset all", (tx) => sql`reset all`.execute(tx)],
     ["begin", (tx) => sql`begin`.execute(tx)],
     ["prepare transaction", (tx) => sql`prepare transaction 'a2c'`.execute(tx)],
+    // Repair wave 1 (F-SEC-12): a plugin rewrites the statement after the guard's own plugin ran.
+    ["plugin-built commit (raw withPlugin)", (tx) => kyselySql`select 1`.withPlugin(COMMIT_REWRITER).execute(tx).then(() => tx.selectFrom("approved_answer").select("value").execute())],
+    ["plugin-built commit (executor withPlugin)", (tx) => kyselySql`select 1`.execute({ getExecutor: () => tx.getExecutor().withPlugin(COMMIT_REWRITER) }).then(() => tx.selectFrom("approved_answer").select("value").execute())],
   ]
 
   it.each(attacks)("%s: refused, the scope fails, and Ada's rows are unchanged and unread", async (_name, attack) => {
@@ -96,6 +105,21 @@ describe("run a2c: no statement inside Kofi's scope can read or write Ada's rows
     await expect(attempt).rejects.toBeInstanceOf(TenantScopeTamperedError)
     expect(outcomes).toEqual([TenantStatementRefusedError.name])
     expect(await database.db.selectFrom("approved_answer").select("id").where("answer_key", "=", "k-a2c-kofi-rolled-back").execute()).toEqual([])
+  })
+
+  it.each([
+    ["raw builder withPlugin", (tx: Parameters<Parameters<TenantDatabase["forCandidate"]>[1]>[0]) => kyselySql`select 1`.withPlugin(COMMIT_REWRITER).execute(tx)],
+    ["executor withPlugin", (tx: Parameters<Parameters<TenantDatabase["forCandidate"]>[1]>[0]) => kyselySql`select 1`.execute({ getExecutor: () => tx.getExecutor().withPlugin(COMMIT_REWRITER) })],
+  ])("repair wave 1 (F-SEC-12): a plugin-built commit (%s) is never sent, so Kofi's earlier write is rolled back", async (name, attack) => {
+    const key = `k-a2c-plugin-${name.replace(/\W+/g, "-")}`
+    const outcomes: string[] = []
+    const attempt = tenant.forCandidate(kofi, async (tx) => {
+      await tx.insertInto("approved_answer").values(answer(kofi, key)).execute()
+      await attack(tx).catch((error: unknown) => outcomes.push((error as Error).name))
+    })
+    await expect(attempt).rejects.toBeInstanceOf(TenantScopeTamperedError)
+    expect(outcomes).toEqual([TenantStatementRefusedError.name])
+    expect(await database.db.selectFrom("approved_answer").select("id").where("answer_key", "=", key).execute()).toEqual([])
   })
 
   it("a handled error inside TenantDatabase.savepoint rolls back to the savepoint and the scope commits", async () => {
