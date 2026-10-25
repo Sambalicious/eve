@@ -92,13 +92,15 @@ export class StackPostsService {
 
   /**
    * Binding check order: (body already validated) verification → 409, limit,
-   * duplicate, one fetch, then a locked insert that re-checks all three.
+   * duplicate, (EPIC-0007 Phase 3) in_other_list, one fetch, then a locked
+   * insert that re-checks all four.
    * Allowed during the global pause (AC 6.6).
    */
   async register(request: RegisterAlertFeedRequest): Promise<RegisterAlertFeedResponse> {
     if (!(await this.repository.verification())) throw new ApiException("alert_feeds_not_verified")
     if ((await this.repository.feedCount()) >= ALERT_FEED_LIMIT) throw fieldError("url", "limit_reached")
     if (await this.repository.feedUrlExists(request.url)) throw fieldError("url", "duplicate")
+    if (await this.repository.feedUrlInHiringList(request.url)) throw fieldError("url", "in_other_list")
 
     let body: string | null
     try {
