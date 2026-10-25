@@ -53,7 +53,7 @@ describe("hiring links stay local and separate (EPIC-0007 AC 3.9, 10.1, 10.2)", 
  * discovery, submission, AI or spend code, never calls ingestPastedLink, never reads the
  * shared EPIC-0005 verification record and never asks for a role.
  */
-describe("Hiring posts stay separate and per Candidate (EPIC-0007 Phase 3)", () => {
+describe("Hiring posts stay separate and per Candidate (EPIC-0007 Phase 3; OUT:122, OUT:128, OUT:141, OUT:147, OUT:160, OUT:166 by construction)", () => {
   const HIRING = sources(join(SRC, "stack-posts")).filter((path) => /[\\/]hiring-posts[^/\\]*\.ts$/.test(path))
   const code = (path: string) => readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")
 

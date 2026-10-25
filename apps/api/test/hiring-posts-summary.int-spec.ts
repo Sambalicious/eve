@@ -136,7 +136,7 @@ describe("the two gates (AC 9.1, 9.2; DSH:222, DSH:239, DSH:250, DSH:259; P3-15a
     expect(summary.hiring.family).toBe("senior_frontend")
   })
 
-  it("DSH:250 bola's record does not add the Hiring part to ada's summary; DSH:259 and the reverse", async () => {
+  it("DSH:250, DSH:259, DSH:280 bola's record does not add the Hiring part to ada's summary; DSH:259 and the reverse", async () => {
     await recordOwn(database.db, bolaId)
     await insertHiringPosts(database.db, bolaId, [{ title: "BOLA-ONLY", firstSeenAt: new Date("2026-10-24T11:00:00Z") }])
     const adaSummary = await summaryFor(ADA())

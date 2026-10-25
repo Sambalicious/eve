@@ -257,7 +257,7 @@ describe("PUT hiring-feeds/verification (AC 6.6; HAF:379 to :619)", () => {
     expect((await ownRows()).map((row) => row.verification_basis)).toEqual(stored === null ? [] : [stored])
   })
 
-  describe("HAF:550, P3-12a/c session, CSRF and media type refusals write nothing", () => {
+  describe("HAF:550, HV:135, HV:150, P3-12a/c session, CSRF and media type refusals write nothing", () => {
     const body = { verifiedOn: "2026-10-21", verificationBasis: "Read terms." }
     it("no session, a valid-looking CSRF token: 401 unauthenticated", async () => {
       const response = await new Browser(app, google).http().put(HIRING_FEED_VERIFICATION_PATH).set(CSRF_HEADER, bola.csrfToken).send(body).expect(401)
@@ -279,6 +279,17 @@ describe("PUT hiring-feeds/verification (AC 6.6; HAF:379 to :619)", () => {
       expect(response.status).toBeGreaterThanOrEqual(400)
       expect(response.status).toBeLessThan(500)
       expect(await ownRows()).toEqual([])
+    })
+    it("HV:135, HV:150 POST and DELETE: no session is 401 before CSRF, no CSRF is 403; nothing changes and no request", async () => {
+      await recordOwn(database.db, bolaId)
+      const id = await insertHiringFeed(database.db, bolaId, HFEED_B)
+      const anon = () => new Browser(app, google).http()
+      expect((await anon().post(HIRING_ALERT_FEEDS_PATH).send({ url: HFEED_A, label: null })).body.error.code).toBe("unauthenticated")
+      expect((await anon().post(HIRING_ALERT_FEEDS_PATH).set("cookie", bola.cookie).send({ url: HFEED_A, label: null })).body.error.code).toBe("csrf_invalid")
+      expect((await anon().delete(`${HIRING_ALERT_FEEDS_PATH}/${id}`)).body.error.code).toBe("unauthenticated")
+      expect((await anon().delete(`${HIRING_ALERT_FEEDS_PATH}/${id}`).set("cookie", bola.cookie)).body.error.code).toBe("csrf_invalid")
+      expect(await hiringFeedRows(bolaId)).toEqual([{ url: HFEED_B, label: null }])
+      expect(feeds.requests).toEqual([])
     })
     it("a form-encoded registration is refused before any request", async () => {
       await recordOwn(database.db, bolaId)

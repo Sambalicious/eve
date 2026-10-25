@@ -394,7 +394,7 @@ describe("reading (AC 6.4, 7.1, 7.2)", () => {
     expect(await database.db.selectFrom("spend_entry").select("id").execute()).toEqual([])
   })
 
-  it("HP:33, OUT:54 the target is read from the url parameter; 20 redirect entries cause exactly 1 request, to the feed", async () => {
+  it("HP:33, OUT:54, OUT:62 the target is read from the url parameter; 20 redirect entries cause exactly 1 request, to the feed", async () => {
     await insertHiringFeed(database.db, ADA(), HFEED_A)
     feeds.on(HFEED_A, { kind: "body", body: atomFeed(Array.from({ length: 20 }, (_, i) => entry(`https://www.linkedin.com/posts/fixture-${i}-activity-1`))) })
     await jobs.runScheduled()
@@ -487,7 +487,7 @@ describe("reading (AC 6.4, 7.1, 7.2)", () => {
     expect(await database.db.selectFrom("stack_post").select(["title"]).execute()).toEqual([{ title: "STACK" }])
   })
 
-  it("HP:140, HP:147 matched technologies are computed as for Stack posts and fixed at first store", async () => {
+  it("HP:140, HP:147, HSL:524 matched technologies are computed as for Stack posts and fixed at first store", async () => {
     await insertHiringFeed(database.db, ADA(), HFEED_A)
     serve(HFEED_A, [POST_1])
     await jobs.runScheduled()
@@ -565,7 +565,7 @@ describe("retention (AC 7.3; threat model P3-9)", () => {
 })
 
 describe("separation (AC 10.1; OUT:115, OUT:160)", () => {
-  it("OUT:115 a Hiring read creates no Job Posting, Job Source or Application", async () => {
+  it("OUT:115, HP:82, OUT:153 a Hiring read (snippet: an instruction to apply) creates no Job Posting, Job Source or Application", async () => {
     await recordOwn(database.db, ADA())
     const before = await sql<{ p: number; a: number }>`select (select count(*)::int from job_posting) as p, (select count(*)::int from application) as a`.execute(database.db)
     await insertHiringFeed(database.db, ADA(), HFEED_A)
