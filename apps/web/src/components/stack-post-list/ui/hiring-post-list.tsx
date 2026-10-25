@@ -7,10 +7,22 @@ import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 import { SectionNote } from "@/shared/ui/section"
 import { postTitle } from "../model/post-title"
-import { StackPostRowBody } from "./stack-post-list"
+import { StackPostRowBody, type RowBodyParts } from "./stack-post-list"
 
 const PANEL_MOTION =
   "animate-in fade-in slide-in-from-top-1 duration-180 ease-[cubic-bezier(0.25,1,0.5,1)] motion-reduce:animate-none"
+
+/**
+ * D8 line budget at 375px (design-review phase 3 B-2): below 1024px the badges
+ * sit right after the title on its first line instead of wrapping under it; a
+ * long title shrinks and wraps beside them, so the title and badges together
+ * take at most the title's 2 clamped lines. From
+ * 1024px the built Stack posts layout applies (title, then badges inline).
+ */
+const ROW_PARTS: RowBodyParts = {
+  titleRow: "max-lg:flex-nowrap",
+  badges: "max-lg:flex-nowrap",
+}
 
 /**
  * Hiring posts rows (EPIC-0007 design-spec r2 B4, H7): the Stack posts row
@@ -79,6 +91,7 @@ function HiringPostRow({
         <StackPostRowBody
           post={post}
           feedFallbackName={h.feedFallbackName}
+          parts={ROW_PARTS}
           badges={
             <Badge variant="outline">
               <MessageSquareDashed aria-hidden="true" />

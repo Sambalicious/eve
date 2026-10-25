@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent } from "react"
+import { useId, useRef, useState, type FormEvent, type RefObject } from "react"
 import { CircleAlert } from "lucide-react"
 import { codePointLength, VERIFICATION_BASIS_MAX } from "@eve/contracts"
 
@@ -44,10 +44,17 @@ export function VerifyAlertSourceDialog({
   onClose: (saved: boolean) => void
   list?: FeedList
 }) {
+  // Initial focus goes to the date field (design-spec r2 H6b step 1, EPIC-0005 F3), not to
+  // the OverlayHeader's Close, which is first in tab order (design-review phase 3 B-1).
+  const dateRef = useRef<HTMLInputElement>(null)
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose(false)}>
-      <DialogContent showCloseButton={false} className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-lg">
-        {open && <VerifyForm current={current} onClose={onClose} list={list} />}
+      <DialogContent
+        showCloseButton={false}
+        initialFocus={dateRef}
+        className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-lg"
+      >
+        {open && <VerifyForm current={current} onClose={onClose} list={list} dateRef={dateRef} />}
       </DialogContent>
     </Dialog>
   )
@@ -57,14 +64,15 @@ function VerifyForm({
   current,
   onClose,
   list,
+  dateRef,
 }: {
   current: AlertFeedVerification | null
   onClose: (saved: boolean) => void
   list: FeedList
+  dateRef: RefObject<HTMLInputElement | null>
 }) {
   const copy = FEED_LIST_COPY[list]
   const id = useId()
-  const dateRef = useRef<HTMLInputElement>(null)
   const basisRef = useRef<HTMLTextAreaElement>(null)
   const alertRef = useRef<HTMLDivElement>(null)
   const [date, setDate] = useState(() => current?.verifiedOn ?? todayWat())

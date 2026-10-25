@@ -121,6 +121,53 @@ describe("Hiring posts list (hiring-posts.feature, AC 7.4)", () => {
     expect(within(row).getByText("a".repeat(1000))).toHaveClass("line-clamp-2")
   })
 
+  /**
+   * P3-B-2 layout guard (design-spec r2 B4 "Row line exception", D8: up to 7 lines at 375px). jsdom has no
+   * layout, so this pins the structure that keeps the budget; the line counts were measured in Chromium
+   * (frontend-fix.md). Below 1024px the badges stay on the title's line (no wrap); the meta is one inline
+   * paragraph (not a flex row that breaks per part), so date, technologies and source share at most 2 lines;
+   * the source drops its leading "·" below 1024px so no line starts with it.
+   */
+  it("P3-B-2 a worst-case row (2-line title, 6 technologies) keeps its badges with the title and its meta inline", async () => {
+    const feed = storedFeed({ url: HFEED_A, label: "Frontend hiring" })
+    withRecord({
+      hiringFeeds: [feed],
+      hiringPosts: [
+        storedPost({
+          feedId: feed.id,
+          title: "We're hiring a Senior Frontend Engineer to lead our design system work across web and mobile (remote, EMEA)",
+          matchedTechnologies: ["React", "TypeScript", "Next.js", "GraphQL", "Playwright", "AWS"],
+          date: "2026-10-24T08:30:00.000Z",
+        }),
+        storedPost({ feedId: feed.id, title: "No tech", matchedTechnologies: [], date: "2026-10-23T00:00:00.000Z" }),
+      ],
+    })
+    const region = await postsRegion()
+    for (const row of rows(region)) {
+      const title = within(row).getAllByRole("link")[0]
+      expect(title).toHaveClass("line-clamp-2", "min-w-0")
+      const titleRow = title.parentElement as HTMLElement
+      expect(titleRow).toHaveClass("max-lg:flex-nowrap")
+      const badges = within(row).getByText("Not vetted").closest('[data-slot="row-badges"]') as HTMLElement
+      expect(badges.parentElement).toBe(titleRow)
+      expect(badges).toHaveClass("max-lg:flex-nowrap")
+      expect(within(badges).getByText(/^(Post|Article)$/)).toBeInTheDocument()
+
+      const meta = row.querySelector('[data-slot="row-meta"]') as HTMLElement
+      expect(meta.tagName).toBe("P")
+      expect(meta).not.toHaveClass("flex")
+      expect(meta).toHaveTextContent(/Posted \d+ \w+ 2026/)
+      expect(meta).toHaveTextContent("from Frontend hiring")
+      const sourceDot = within(meta).getByText("from Frontend hiring").querySelector('[aria-hidden="true"]')
+      expect(sourceDot).toHaveTextContent("·")
+      expect(sourceDot).toHaveClass("max-lg:hidden")
+    }
+    const [worst, noTech] = rows(region)
+    expect(within(worst).getAllByText(/^(React|TypeScript|Next\.js|GraphQL)$/)).toHaveLength(4)
+    expect(within(worst).getByText("+2")).toBeInTheDocument()
+    expect(within(noTech).getByText("No listed technology in the snippet")).toBeVisible()
+  })
+
   it("HP:271 a post from a removed feed shows 'Removed feed'; an unlabelled feed shows 'Hiring Alert feed …123456'", async () => {
     const unlabelled = storedFeed({ url: HFEED_A, label: null })
     withRecord({

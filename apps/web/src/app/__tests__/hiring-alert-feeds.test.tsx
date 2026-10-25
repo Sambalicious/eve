@@ -209,6 +209,19 @@ describe("Hiring Alert feeds: record and update her own permitted use (HAF, AC 6
     expect(within(dialog).getByRole("button", { name: "Save permitted use" })).toBeVisible()
   })
 
+  it.each([
+    ["Record permitted use", undefined],
+    ["Update", ownRecord21Oct],
+  ] as const)(
+    "P3-B-1 design-spec r2 H6b step 1 / (r2) a11y: '%s' opens the dialog with focus on the date field, not Close",
+    async (_, own) => {
+      const { user } = openHiring({ stack: own ? { hiringVerification: own } : {} })
+      const { dialog, date } = await openDialog(user, own ? /^Update permitted use/ : "Record permitted use")
+      await waitFor(() => expect(date).toHaveFocus())
+      expect(within(dialog).getByRole("button", { name: "Close" })).not.toHaveFocus()
+    }
+  )
+
   it("HAF:400 / HAF:411 a save from Update replaces her record, keeps her feeds and returns focus to Update", async () => {
     const { user, stack } = recorded({
       stack: { hiringFeeds: [storedFeed({ url: HFEED_A, label: "Frontend hiring" }), storedFeed({ url: HFEED_B, label: "Backend hiring" })] },

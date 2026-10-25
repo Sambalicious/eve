@@ -96,6 +96,16 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
     expect(within(feeds).getByText("None added yet. Create an alert from a query in Search links.")).toBeVisible()
   })
 
+  it.each(["Record verification", "Update verification"] as const)(
+    "P3-B-1 EPIC-0005 F3 focus rule kept after the OverlayHeader swap: '%s' opens with focus on the date field",
+    async (button) => {
+      const { user } = openStackPosts(button === "Update verification" ? { stack: { verification: verifiedOn20Oct } } : {})
+      const { dialog, date } = await openDialog(user, button)
+      await waitFor(() => expect(date).toHaveFocus())
+      expect(within(dialog).getByRole("button", { name: "Close" })).not.toHaveFocus()
+    }
+  )
+
   it("@ac-3.4 update pre-fills the stored date and basis; no remove action exists", async () => {
     const { user, stack } = openStackPosts({ stack: { verification: { ...verifiedOn20Oct, verifiedOn: "2026-10-15" } } })
     const feeds = await loadedFeeds()

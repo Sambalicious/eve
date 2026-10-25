@@ -82,7 +82,28 @@ function hiringPosts(n: number) {
       canonicalUrl: `https://www.linkedin.com/posts/acme_hiring-activity-72500000000000000${String(i).padStart(2, "0")}`,
       kind: i % 5 === 4 ? "article" : "post",
       snippet: "Join our team building the web app. React, TypeScript and a design system used by millions. Apply on our careers page.",
-      matchedTechnologies: i % 3 === 0 ? [] : ["React", "TypeScript"],
+      // Row 1 is the design-review worst case: a 2-line title with 6 technologies (4 chips + "+2").
+      matchedTechnologies:
+        i === 0 ? ["React", "TypeScript", "Next.js", "GraphQL", "Playwright", "AWS"] : i % 3 === 0 ? [] : ["React", "TypeScript"],
+      date: new Date(Date.UTC(2026, 9, 24, 8, 30) - i * 3_600_000).toISOString(),
+    })
+  )
+}
+
+/** Stack posts rows for the shared row meta (design-review phase 3 B-2): long title with 6 technologies, no technology, 2 technologies. */
+function stackRowCases() {
+  const feedId = storedFeed().id
+  return [
+    { title: "Shipping a design system across web and mobile with React Server Components", tech: ["React", "TypeScript", "Next.js", "GraphQL", "Playwright", "AWS"] },
+    { title: "Notes on our migration", tech: [] },
+    { title: "Why we moved to TypeScript", tech: ["React", "TypeScript"] },
+  ].map(({ title, tech }, i) =>
+    storedPost({
+      feedId,
+      title,
+      canonicalUrl: `https://www.linkedin.com/posts/ada-obi_stack-activity-${i}-abcd`,
+      snippet: "How we rebuilt our component library and what we learned about React, TypeScript and design tokens.",
+      matchedTechnologies: tech,
       date: new Date(Date.UTC(2026, 9, 24, 8, 30) - i * 3_600_000).toISOString(),
     })
   )
@@ -200,6 +221,7 @@ export const scenarios = {
     stack: {
       verification: verifiedOn20Oct,
       feeds: [storedFeed({ url: FEED_A, label: "React posts" })],
+      posts: stackRowCases(),
       hiringVerification: hiringRecord,
       hiringFeeds: [hiringFeedA, hiringFeedB],
       hiringPosts: hiringPosts(120),

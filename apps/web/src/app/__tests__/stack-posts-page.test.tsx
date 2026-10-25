@@ -324,6 +324,30 @@ describe("Search links (search-links.feature)", () => {
   })
 })
 
+describe("EPIC-0007 P3-B-2: the shared row meta does not make Stack posts rows taller", () => {
+  it("the meta is one inline paragraph with date, 4 chips + '+2' and source; badges wrap under the title as built (no Hiring nowrap)", async () => {
+    const feed = storedFeed({ label: "React posts" })
+    openStackPosts({
+      stack: {
+        verification: verifiedOn20Oct,
+        feeds: [feed],
+        posts: [storedPost({ feedId: feed.id, matchedTechnologies: ["React", "TypeScript", "Next.js", "GraphQL", "Playwright", "AWS"] })],
+      },
+    })
+    const posts = await loadedPosts()
+    const [row] = within(within(posts).getAllByRole("list")[0]).getAllByRole("listitem")
+    const meta = row.querySelector('[data-slot="row-meta"]') as HTMLElement
+    expect(meta.tagName).toBe("P")
+    expect(meta).not.toHaveClass("flex")
+    expect(meta).toHaveTextContent(/^Posted \d+ \w+ 2026/)
+    expect(within(meta).getAllByText(/^(React|TypeScript|Next\.js|GraphQL)$/)).toHaveLength(4)
+    expect(within(meta).getByText("+2")).toBeInTheDocument()
+    expect(meta).toHaveTextContent("from React posts")
+    const badges = row.querySelector('[data-slot="row-badges"]') as HTMLElement
+    expect(badges.parentElement).not.toHaveClass("max-lg:flex-nowrap")
+  })
+})
+
 describe("External links and names (stack-posts-page.feature @ac-1.3 @ac-1.4)", () => {
   it("every LinkedIn and Google link opens in a new tab with rel noopener noreferrer", async () => {
     const { user } = openStackPosts({
