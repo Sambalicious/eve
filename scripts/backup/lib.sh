@@ -122,17 +122,28 @@ eve_is_live_volume() {
   return 1
 }
 
-# Prints the keys of a top-level section (volumes, networks) of a compose file, one
-# per line: the entries at the first indent below "SECTION:". Used by the drill to
-# check every volume and network that `down --volumes` can remove (F-SEC-18).
-eve_compose_keys() { # eve_compose_keys FILE SECTION
-  awk -v sec="$2" '
-    /^[^[:space:]#]/ { in_sec = ($0 ~ "^" sec ":[[:space:]]*$"); ind = ""; next }
-    !in_sec || /^[[:space:]]*(#|$)/ { next }
-    { match($0, /^[[:space:]]+/); cur = substr($0, 1, RLENGTH)
-      if (ind == "") ind = cur
-      if (cur == ind && match($0, /^[[:space:]]+[A-Za-z0-9_.-]+:/)) { k = $0; sub(/^[[:space:]]+/, "", k); sub(/:.*/, "", k); print k } }
-  ' "$1"
+# Prints the real names of the volumes or networks of a compose project, one per line,
+# as Compose itself resolves them (`name:` overrides, the implicit <project>_default
+# network), read from `docker compose config --format json`: `.volumes[].name`,
+# `.networks[].name`. No YAML parsing here (F-SEC-19). Fails (1) if the command
+# fails, if an entry has no name, or if a name is not a plain Docker name. The
+# caller must also treat an empty result as a failure.
+eve_compose_names() { # eve_compose_names PROJECT FILE volumes|networks
+  local json
+  json="$(docker compose -p "$1" -f "$2" config --format json 2>/dev/null)" || return 1
+  # Compose prints indented JSON: sections at 2 spaces, entries at 4, fields at 6.
+  awk -v sec="$3" '
+    /^  "[^"]*": / { in_sec = ($0 ~ "^  \"" sec "\": \\{"); if (key != "") bad = 1; key = ""; next }
+    !in_sec { next }
+    /^    "[^"]*": / { if (key != "") bad = 1; key = $0; next }
+    /^    }/ { if (key != "") bad = 1; key = ""; next }
+    key != "" && /^      "name": "[^"]*",?$/ {
+      n = $0; sub(/^      "name": "/, "", n); sub(/",?$/, "", n)
+      if (n !~ /^[A-Za-z0-9][A-Za-z0-9_.-]*$/) bad = 1; else print n
+      key = ""
+    }
+    END { exit bad }
+  ' <<<"$json"
 }
 
 # Prints the single running postgres container of a compose project, or fails.

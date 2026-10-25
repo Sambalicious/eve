@@ -448,9 +448,18 @@ for s in backup.sh restore.sh restore-drill.sh; do
   check "F-CR-09: $s --help exits 0 and shows Usage and Exit" bash -c '[[ $1 == 0 && $2 == *"# Usage:"* && $2 == *"# Exit:"* ]]' _ "$rc" "$help"
   check "F-CR-09: $s --help stops at the end of the header comment" bash -c '[[ $1 != *"set -Eeuo pipefail"* && $(printf "%s\n" "$1" | grep -vc "^#") == 0 ]]' _ "$help"
 done
+# Stub `docker compose -p NAME ... config --format json`: Compose's pretty JSON with the
+# drill's resolved volume and network names (F-SEC-19). Inserted into the drill stubs.
+cat >"$T/stubcfg.sh" <<'CFG'
+printf '{\n  "name": "%s",\n  "networks": {\n    "drill": {\n      "name": "%s_drill"\n    }\n  },\n  "volumes": {\n    "pgdata": {\n      "name": "%s_pgdata"\n    }\n  }\n}\n' "$1" "$1" "$1"
+CFG
+add_cfg_stub() { # add_cfg_stub STUB: answers compose config from stubcfg.sh before anything else
+  local tmp="$1.tmp"
+  { head -n 1 "$1"; printf '[[ "$1 $2" == "compose -p" && "$*" == *" config --format json"* ]] && exec bash "%s" "$3"\n' "$T/stubcfg.sh"; tail -n +2 "$1"; } >"$tmp" && mv "$tmp" "$1" && chmod +x "$1"
+}
 # F-CR-06: the drill exits 1 with no exit=N line when its database does not start, and the docs say so.
 FD6="$T/fakedocker-up-fails"; mkdir -p "$FD6" "$T/drill6"
-printf '#!/usr/bin/env bash\ncase "$*" in "volume inspect"* | *" up -d --wait"*) exit 1 ;; esac\nexit 0\n' >"$FD6/docker"; chmod +x "$FD6/docker"
+printf '#!/usr/bin/env bash\ncase "$*" in "volume inspect"* | *" up -d --wait"*) exit 1 ;; esac\nexit 0\n' >"$FD6/docker"; chmod +x "$FD6/docker"; add_cfg_stub "$FD6/docker"
 out="$(env -i PATH="$FD6:$PATH" HOME="$TEST_HOME" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill6" --set 20261023T010000Z --project ja-ops-drill-f6 --env-file /dev/null 2>&1)"; rc=$?
 check "F-CR-06: a drill whose database does not start exits 1, ends with step=start reason=compose-up and prints no exit= line" \
   bash -c '[[ $1 == 1 && $(printf "%s\n" "$2" | tail -n 1) == *"status=failed step=start reason=compose-up" && $2 != *"exit="* ]]' _ "$rc" "$out"
@@ -480,7 +489,7 @@ case "$STUB_MODE:$*" in
 esac
 exit 0
 STUB
-chmod +x "$FD19/docker"
+chmod +x "$FD19/docker"; add_cfg_stub "$FD19/docker"
 drill19() { # drill19 MODE [--keep]; sets out, rc, calls
   : >"$T/f19.calls"
   out="$(env -i PATH="$FD19:$PATH" HOME="$TEST_HOME" STUB_MODE="$1" STUB_LOG="$T/f19.calls" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill19" --set 20261023T010000Z --project ja-a2f-drill19 --env-file /dev/null "${@:2}" 2>&1)"; rc=$?
@@ -504,24 +513,39 @@ drill19 clean --keep
 check "F-QA-19: a clean drill project with --keep: exit 1, last line kept project=, nothing removed after up" \
   bash -c '[[ $1 == 1 && $(printf "%s\n" "$2" | tail -n 1) == *"kept project=ja-a2f-drill19" ]] && ! printf "%s\n" "$3" | sed -n "/up -d --wait/,\$p" | grep -q -e "down --volumes" -e "volume rm"' _ "$rc" "$out" "$calls"
 
-# F-SEC-18: the ownership check covers every volume and network the teardown can
-# remove. The compose-declared names come from drill.compose.yml, so the parser must
-# agree with Compose itself, and a name added to the file must be checked too.
-check "F-SEC-18: drill.compose.yml declares volume pgdata and network drill (parsed)" \
-  bash -c '. "$1"; [[ $(eve_compose_keys "$2" volumes) == pgdata && $(eve_compose_keys "$2" networks) == drill ]]' _ "$SCRIPTS/lib.sh" "$SCRIPTS/drill.compose.yml"
-if docker compose version >/dev/null 2>&1; then
-  check "F-SEC-18: the parsed volumes and networks match docker compose config" \
-    bash -c '. "$1"; [[ "$(eve_compose_keys "$2" volumes | sort)" == "$(docker compose -p ja-a2g-parse -f "$2" config --volumes | sort)" && "$(eve_compose_keys "$2" networks | sort)" == "$(docker compose -p ja-a2g-parse -f "$2" config --networks | sort)" ]]' _ "$SCRIPTS/lib.sh" "$SCRIPTS/drill.compose.yml"
-else
-  ok "F-SEC-18: the parsed volumes and networks match docker compose config # SKIP no docker compose"
-fi
+# F-SEC-18, F-SEC-19: the ownership check covers every volume and network the teardown
+# can remove. The names come at runtime from `docker compose config --format json`
+# (.volumes[].name, .networks[].name), so name overrides and the implicit _default
+# network are covered; if that fails or yields no volume, the drill refuses.
 check "F-SEC-18: drill.compose.yml labels pgdata and the drill network eve.backup.drill" \
   bash -c 'awk "/^volumes:/{s=1} /^networks:/{s=2} /^services:/{s=0} s && /eve.backup.drill: \"1\"/{n[s]++} END{exit !(n[1]>=1 && n[2]>=1)}" "$1"' _ "$SCRIPTS/drill.compose.yml"
+check "F-SEC-19: the drill no longer parses drill.compose.yml itself" bash -c '! grep -q eve_compose_keys "$1/restore-drill.sh" "$1/lib.sh"' _ "$SCRIPTS"
+if docker compose version >/dev/null 2>&1; then
+  check "F-SEC-19: eve_compose_names reads pgdata and drill names from real docker compose config" \
+    bash -c '. "$1"; [[ $(eve_compose_names ja-a2g-parse "$2" volumes) == ja-a2g-parse_pgdata && $(eve_compose_names ja-a2g-parse "$2" networks) == ja-a2g-parse_drill ]]' _ "$SCRIPTS/lib.sh" "$SCRIPTS/drill.compose.yml"
+  mkdir -p "$T/cc19"
+  printf 'services:\n  p:\n    image: x\n    volumes:\n      - vol:/d\nvolumes:  # comment\n  "vol":\n    name: custom-v-a2g\n' >"$T/cc19/c.yml"
+  check "F-SEC-19: a name: override, a quoted key, a header comment and the implicit default network are read as Compose resolves them" \
+    bash -c '. "$1"; [[ $(eve_compose_names ja-a2g-cc "$2" volumes) == custom-v-a2g && $(eve_compose_names ja-a2g-cc "$2" networks) == ja-a2g-cc_default ]]' _ "$SCRIPTS/lib.sh" "$T/cc19/c.yml"
+else
+  ok "F-SEC-19: eve_compose_names reads real docker compose config # SKIP no docker compose"
+  ok "F-SEC-19: name override and default network # SKIP no docker compose"
+fi
 FD18="$T/fakedocker-f18"; mkdir -p "$FD18"
 cat >"$FD18/docker" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >>"$STUB_LOG"
 P=ja-a2g-drill18
+if [[ "$*" == *" config --format json"* ]]; then
+  case "$STUB_MODE" in
+    cfgfail) exit 1 ;;
+    cfgempty) echo '{"name":"x","services":{}}'; exit 0 ;;
+    cfgnovol) printf '{\n  "networks": {\n    "drill": {\n      "name": "%s_drill"\n    }\n  }\n}\n' "$P"; exit 0 ;;
+    cfggarbage) echo 'not json'; exit 0 ;;
+    extra) printf '{\n  "networks": {\n    "drill": {\n      "name": "%s_drill"\n    }\n  },\n  "volumes": {\n    "pgdata": {\n      "name": "%s_pgdata"\n    },\n    "extra": {\n      "name": "renamed-extra"\n    }\n  }\n}\n' "$P" "$P"; exit 0 ;;
+    *) printf '{\n  "name": "%s",\n  "networks": {\n    "drill": {\n      "name": "%s_drill",\n      "labels": {\n        "eve.backup.drill": "1"\n      }\n    }\n  },\n  "services": {\n    "postgres": {\n      "volumes": [\n        {\n          "source": "pgdata"\n        }\n      ]\n    }\n  },\n  "volumes": {\n    "pgdata": {\n      "name": "%s_pgdata",\n      "labels": {\n        "eve.backup.drill": "1"\n      }\n    }\n  }\n}\n' "$P" "$P" "$P"; exit 0 ;;
+  esac
+fi
 case "$STUB_MODE:$*" in
   pgforeign:volume\ ls*) echo "${P}_pgdata" ;;
   pgforeign:volume\ inspect\ -f*) echo ;;
@@ -530,7 +554,7 @@ case "$STUB_MODE:$*" in
   netfail:network\ ls*) exit 1 ;;
   netinspectfail:network\ ls*) echo "${P}_drill" ;;
   netinspectfail:network\ inspect*) exit 1 ;;
-  extra:volume\ ls*) echo "${P}_extra" ;;
+  extra:volume\ ls*) echo renamed-extra ;;
   extra:volume\ inspect\ -f*) echo ;;
   ownleft:ps\ -aq*) echo c0000018 ;;
   ownleft:inspect\ *) echo 1 ;;
@@ -568,11 +592,24 @@ check "F-SEC-18: the drill's own labelled leftovers (container, 4 volumes, netwo
 drill18 absent
 check "F-SEC-18: normal path, nothing exists: accepted without any inspect, starts and tears down" \
   bash -c '[[ $1 == 1 && $2 == *"step=start project=ja-a2g-drill18"* && $3 != *"inspect -f"* ]] && sed -n "/up -d --wait/,\$p" <<<"$3" | grep -q "down --volumes"' _ "$rc" "$out" "$calls"
-# A volume added to drill.compose.yml is checked without editing the script.
-mkdir -p "$T/scripts18"; cp "$SCRIPTS"/*.sh "$SCRIPTS/drill.compose.yml" "$T/scripts18/"
-printf '  extra:\n' >>"$T/scripts18/drill.compose.yml"
-drill18 extra "$T/scripts18"
-check "F-SEC-18: a volume added to drill.compose.yml is covered by the check (unlabelled one refused)" refused_nothing_removed "$rc" "$out" "$calls" foreign-project
+for m in cfgfail cfgempty cfgnovol cfggarbage; do
+  drill18 "$m"
+  check "F-SEC-19: docker compose config $m: refuses compose-config, exit 2, removes nothing" refused_nothing_removed "$rc" "$out" "$calls" compose-config
+done
+drill18 cfgfail "" --keep
+check "F-SEC-19: docker compose config fails with --keep: refuses compose-config, no kept line, removes nothing" refused_nothing_removed "$rc" "$out" "$calls" compose-config
+if docker compose version >/dev/null 2>&1; then
+mkdir -p "$T/scripts19"; cp "$SCRIPTS"/*.sh "$T/scripts19/"
+: >"$T/f18.calls"
+out="$(env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$T/scripts19/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill19" --set 20261023T010000Z --project ja-a2g-nofile --env-file /dev/null 2>&1)"; rc=$?
+check "F-SEC-19: drill.compose.yml missing (real docker compose): refuses compose-config, exit 2, prints no step=start" \
+  bash -c '[[ $1 == 2 && $(printf "%s\n" "$2" | tail -n 1) == *"status=refused reason=compose-config" && $2 != *"step=start"* ]]' _ "$rc" "$out"
+else
+  ok "F-SEC-19: drill.compose.yml missing # SKIP no docker compose"
+fi
+# A volume Compose resolves under another name (name: override) is checked by that name.
+drill18 extra
+check "F-SEC-19: a compose volume with a name: override is checked under its real name (unlabelled one refused)" refused_nothing_removed "$rc" "$out" "$calls" foreign-project
 
 # F-QA-20: a plain kill of the drill's PID stops the running step at once. The stub
 # blocks in restore.sh's first docker exec; TERM must end it and its children, tear
@@ -593,7 +630,7 @@ case "$*" in
 esac
 exit 0
 STUB
-chmod +x "$FD20/docker"
+chmod +x "$FD20/docker"; add_cfg_stub "$FD20/docker"
 : >"$T/f20.calls"; rm -f "$T/f20.calls.blocked"
 env -i PATH="$FD20:$PATH" HOME="$TEST_HOME" STUB_LOG="$T/f20.calls" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill20" --set 20261023T010000Z --project ja-a2g-drill20 --env-file /dev/null >"$T/f20.out" 2>&1 &
 spid=$!
@@ -607,7 +644,7 @@ check "F-QA-20: kill PID during the restore step exits 143 within 5 s, kills the
 # Exit-path table: SIGTERM after the ownership check tears down and exits 143. (A background job
 # ignores SIGINT, so INT, exit 130, uses the same trap but is not driven here.)
 FDS="$T/fakedocker-sig"; mkdir -p "$FDS"
-printf '#!/usr/bin/env bash\necho "$*" >>"$STUB_LOG"\ncase "$*" in "volume ls"*) exit 0 ;; "volume inspect"*) exit 1 ;; *" up -d --wait"*) sleep 5 ;; esac\nexit 0\n' >"$FDS/docker"; chmod +x "$FDS/docker"
+printf '#!/usr/bin/env bash\necho "$*" >>"$STUB_LOG"\ncase "$*" in "volume ls"*) exit 0 ;; "volume inspect"*) exit 1 ;; *" up -d --wait"*) sleep 5 ;; esac\nexit 0\n' >"$FDS/docker"; chmod +x "$FDS/docker"; add_cfg_stub "$FDS/docker"
 for sig in TERM:143; do
   : >"$T/sig.calls"
   env -i PATH="$FDS:$PATH" HOME="$TEST_HOME" STUB_LOG="$T/sig.calls" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill19" --set 20261023T010000Z --project ja-a2f-drill19 --env-file /dev/null >"$T/sig.out" 2>&1 &

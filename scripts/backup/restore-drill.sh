@@ -20,10 +20,13 @@
 #       their children) at once, then tears down as below.
 # Removal: nothing is ever removed before the ownership check has finished and found
 # the project to be the drill's. Refusals (arguments, identity, project name, live
-# project, database name, backup.log, docker-unavailable, foreign-project) remove
-# nothing and print no "kept" line, with or without --keep. foreign-project: a
-# container of the project, a file volume, or a volume or network declared in
-# drill.compose.yml (NAME_pgdata, NAME_drill) exists without eve.backup.drill=1.
+# project, database name, backup.log, compose-config, docker-unavailable,
+# foreign-project) remove nothing and print no "kept" line, with or without --keep.
+# compose-config: `docker compose config` of drill.compose.yml failed or listed no
+# volume or no network, so the drill cannot know what its teardown would remove.
+# foreign-project: a container of the project, a file volume, or a volume or network
+# of the drill compose project (NAME_pgdata, NAME_drill) exists without
+# eve.backup.drill=1.
 # Every exit after the check removes the project and its volumes, or with --keep
 # leaves them and prints "kept project=NAME" as the last line.
 set -Eeuo pipefail
@@ -70,16 +73,19 @@ fi
 
 COMPOSE=(docker compose -p "$PROJECT" -f "$SCRIPT_DIR/drill.compose.yml")
 export DRILL_DB="$DB_NAME"
-# SEC-B-04, F-QA-19, F-SEC-18: never tear down a project the drill did not create.
-# Every existing container of the project, and every existing volume and network the
-# teardown can remove, must carry the drill label: the three file volumes plus each
-# volume and network declared in drill.compose.yml (read from the file, so a name
-# added there is checked too). Returns 0 owned (or absent), 1 foreign, 2 a Docker
-# call failed.
-DRILL_VOLUMES="${PROJECT}_documents ${PROJECT}_resumes ${PROJECT}_candidates"
-DRILL_NETWORKS=""
-for k in $(eve_compose_keys "$SCRIPT_DIR/drill.compose.yml" volumes); do DRILL_VOLUMES="$DRILL_VOLUMES ${PROJECT}_$k"; done
-for k in $(eve_compose_keys "$SCRIPT_DIR/drill.compose.yml" networks); do DRILL_NETWORKS="$DRILL_NETWORKS ${PROJECT}_$k"; done
+# SEC-B-04, F-QA-19, F-SEC-18, F-SEC-19: never tear down a project the drill did not
+# create. Every existing container of the project, and every existing volume and
+# network the teardown can remove, must carry the drill label: the three file
+# volumes plus each volume and network of the drill compose project, by the real
+# names Compose resolves (`docker compose config`, so `name:` overrides and an
+# implicit default network count). If Compose cannot report them, or reports no
+# volume or no network, the drill refuses compose-config and removes nothing.
+# check_ownership returns 0 owned (or absent), 1 foreign, 2 a Docker call failed.
+CFG_VOLUMES="$(eve_compose_names "$PROJECT" "$SCRIPT_DIR/drill.compose.yml" volumes)" || refuse compose-config
+CFG_NETWORKS="$(eve_compose_names "$PROJECT" "$SCRIPT_DIR/drill.compose.yml" networks)" || refuse compose-config
+[[ -n "$CFG_VOLUMES" && -n "$CFG_NETWORKS" ]] || refuse compose-config
+DRILL_VOLUMES="${PROJECT}_documents ${PROJECT}_resumes ${PROJECT}_candidates ${CFG_VOLUMES//$'\n'/ }"
+DRILL_NETWORKS="${CFG_NETWORKS//$'\n'/ }"
 check_labelled() { # check_labelled volume|network NAMES...: 0 all present ones labelled, 1 foreign, 2 Docker failed
   local kind="$1" have n label
   shift
