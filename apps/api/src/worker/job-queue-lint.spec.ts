@@ -65,11 +65,11 @@ describe("job queue and raw database lint rules (A2, gap G3)", { timeout: 30_000
     expect(await messages(PG_BOSS, file, /shared queue/)).toHaveLength(1)
   })
 
-  it.each(["src/worker/job-queue.ts", "src/worker/candidate-job-runner.ts", "src/submission/sample-submission-queue.ts", "src/db/job-queue-schema.ts"])("pg-boss import passes in %s", async (file) => {
+  it.each(["src/worker/job-queue.ts", "src/worker/candidate-job-runner.ts", "src/submission/sample-submission-queue.ts", "src/discovery/evaluation-queue.ts", "src/db/job-queue-schema.ts"])("pg-boss import passes in %s", async (file) => {
     expect(await messages(PG_BOSS, file, /shared queue/)).toEqual([])
   })
 
-  it.each(["src/worker/discovery-jobs.ts", "src/worker/submission-jobs.ts", "src/worker/notification-jobs.ts", "src/stack-posts/stack-posts.reader.ts", "src/discovery/discovery.service.ts"])("rawBoss use fails in %s", async (file) => {
+  it.each(["src/worker/discovery-jobs.ts", "src/worker/submission-jobs.ts", "src/worker/notification-jobs.ts", "src/stack-posts/stack-posts.reader.ts", "src/discovery/discovery.service.ts", "src/discovery/evaluation-queue.ts"])("rawBoss use fails in %s", async (file) => {
     expect(await messages(RAW_BOSS, file, /CandidateJobRunner/)).toHaveLength(1)
   })
 
@@ -152,7 +152,7 @@ const CLAIM_ALIASES: Record<string, string> = {
   "string-named re-export": `export { "claimCandidateWorker" as c } from "./job-queue.js"\n`,
 }
 const BYPASS_RULES = new Set(["no-restricted-syntax", "no-restricted-globals", "no-eval", "no-implied-eval", "no-new-func"])
-const SOURCE_FILES = ["src/worker/discovery-jobs.ts", "src/discovery/posting-evaluator.ts", "src/stack-posts/stack-posts.reader.ts", "src/access-request/access-request.service.ts", "src/auth/auth.service.ts", "src/submission/sample-submission-queue.ts", "src/main.worker.ts", "src/worker/worker.module.ts", "src/db/job-queue-schema.ts"]
+const SOURCE_FILES = ["src/worker/discovery-jobs.ts", "src/discovery/posting-evaluator.ts", "src/stack-posts/stack-posts.reader.ts", "src/access-request/access-request.service.ts", "src/auth/auth.service.ts", "src/submission/sample-submission-queue.ts", "src/discovery/evaluation-queue.ts", "src/main.worker.ts", "src/worker/worker.module.ts", "src/db/job-queue-schema.ts"]
 
 async function ruleErrors(code: string, file: string): Promise<string[]> {
   const [result] = await eslint.lintText(code, { filePath: `${API_ROOT}${file}` })

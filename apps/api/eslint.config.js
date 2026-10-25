@@ -39,12 +39,14 @@ const RAW_DATABASE_RULE = {
 /**
  * EPIC-0002 A2 (architecture r1/r4 Worker job scoping): pg-boss is the shared
  * queue. Only JobQueue and CandidateJobRunner hold it, the api's send-only
- * sample client writes into it inside the approval transaction, and db/ installs
- * its schema. Everything else sends through JobQueue.sendShared /
+ * clients write into it inside the caller's transaction (the sample client on
+ * approval; EPIC-0006's evaluation client on Check again, always with the
+ * scope Candidate's ID, which the worker's CandidateJobRunner checks), and db/
+ * installs its schema. Everything else sends through JobQueue.sendShared /
  * sendForCandidate, and only CandidateJobRunner registers a Candidate handler
  * (pg-boss is a #private field on JobQueue; see LOADER_SYNTAX and CLAIM_SYNTAX).
  */
-const PG_BOSS_ALLOWED = ["src/db/**", "src/worker/job-queue.ts", "src/worker/candidate-job-runner.ts", "src/submission/sample-submission-queue.ts"]
+const PG_BOSS_ALLOWED = ["src/db/**", "src/worker/job-queue.ts", "src/worker/candidate-job-runner.ts", "src/submission/sample-submission-queue.ts", "src/discovery/evaluation-queue.ts"]
 const PG_BOSS_PATH = {
   name: "pg-boss",
   message: "Candidate code must not use the shared queue directly. Send through JobQueue.sendShared or sendForCandidate; register Candidate handlers with CandidateJobRunner.work (EPIC-0002 A2).",

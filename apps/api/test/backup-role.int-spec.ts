@@ -333,6 +333,40 @@ describe("the backup role cannot write", () => {
   })
 })
 
+describe("the backup role and TEMPORARY (EPIC-0002 A2 runtime-no-temporary migration, run a2e)", () => {
+  async function backupTemp(): Promise<{ temp: boolean; bypass: boolean }> {
+    const { rows } = await sql<{ temp: boolean; bypass: boolean }>`
+      select has_database_privilege(${BACKUP.name}, current_database(), 'TEMPORARY') as temp,
+        (select rolbypassrls from pg_roles where rolname = ${BACKUP.name}) as bypass`.execute(database.db)
+    return rows[0]!
+  }
+
+  it("holds no TEMPORARY after migrate and still bypasses RLS; it cannot create a temporary table", async () => {
+    expect(await backupTemp()).toEqual({ temp: false, bypass: true })
+    // In a read-write transaction, so the refusal is the missing privilege, not the read-only default (SEC-FBR-02).
+    await expect(
+      backup.transaction().execute(async (trx) => {
+        await sql`set transaction read write`.execute(trx)
+        await sql`create temporary table backup_probe_temp (x int)`.execute(trx)
+      })
+    ).rejects.toThrow(/permission denied/)
+    expect(await count(backup, "application")).toBe(3)
+  })
+
+  it("migrate revokes TEMPORARY granted to the backup role directly or through PUBLIC", async () => {
+    const { rows } = await sql<{ name: string }>`select current_database() as name`.execute(database.db)
+    const db = sql.id(rows[0]!.name)
+    try {
+      await sql`grant temporary on database ${db} to public, ${sql.id(BACKUP.name)}`.execute(database.db)
+      expect((await backupTemp()).temp).toBe(true)
+      await migrateAndGrant(database.ownerUrl, database.roles.runtime.name, undefined, { backupRole: BACKUP.name })
+      expect(await backupTemp()).toEqual({ temp: false, bypass: true })
+    } finally {
+      await sql`revoke temporary on database ${db} from public, ${sql.id(BACKUP.name)}`.execute(database.db)
+    }
+  })
+})
+
 describe("future tables and re-runs", () => {
   const asWriterFuture = (statement: ReturnType<typeof sql>) =>
     backup.transaction().execute(async (trx) => {

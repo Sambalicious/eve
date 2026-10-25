@@ -251,6 +251,9 @@ export async function grantBackupAccess(owner: AnyDatabase, roles: Readonly<{ ba
   }
   await sql`alter default privileges grant select on tables to ${backup}`.execute(owner)
   await sql`alter default privileges grant select on sequences to ${backup}`.execute(owner)
+  // EPIC-0002 A2 runtime-no-temporary migration (run a2e): no TEMPORARY for the backup role either. grantRuntimeAccess
+  // has already revoked PUBLIC's; this removes a direct grant, so the role holds SELECT only.
+  await sql`revoke temporary on database ${sql.id(database.rows[0]!.name)} from ${backup}`.execute(owner)
 }
 
 async function ensureLoginRole(admin: AnyDatabase, name: string, password: string): Promise<void> {
