@@ -14,6 +14,10 @@ export { readPageParam } from "./model/page-param"
 export {
   alertFeedsQueryKey,
   alertFeedsQueryOptions,
+  hiringAlertFeedsQueryKey,
+  hiringAlertFeedsQueryOptions,
+  hiringPostsQueryKey,
+  hiringPostsQueryOptions,
   stackPostsQueryKey,
   stackPostsQueryOptions,
 } from "./model/stack-post-query"
@@ -23,3 +27,8 @@ export {
   removeAlertFeed,
   saveAlertFeedVerification,
 } from "./api/stack-post-repository"
+export {
+  registerHiringAlertFeed,
+  removeHiringAlertFeed,
+  saveHiringFeedVerification,
+} from "./api/hiring-repository"

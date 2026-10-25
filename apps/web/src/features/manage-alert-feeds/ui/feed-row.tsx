@@ -6,6 +6,7 @@ import { Badge } from "@/shared/ui/badge"
 import { cn } from "@/shared/lib/utils"
 import { Button } from "@/shared/ui/button"
 import { feedName } from "../model/feed-name"
+import type { FeedList } from "../model/feed-list"
 import type { RowPhase } from "../model/use-feed-row-presence"
 
 /**
@@ -43,13 +44,16 @@ export function FeedRow({
   onRemove,
   removeRef,
   phase = "present",
+  list = "stack",
 }: {
   feed: AlertFeed
   onRemove: () => void
   removeRef?: Ref<HTMLButtonElement>
   phase?: RowPhase
+  /** Picks the unlabelled name: "Alert feed" or "Hiring Alert feed". */
+  list?: FeedList
 }) {
-  const name = feedName(feed)
+  const name = feedName(feed, list)
   const leaving = phase === "leaving"
   return (
     <li

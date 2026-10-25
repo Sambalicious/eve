@@ -41,7 +41,18 @@ const FADE_IN =
  *   Its help is the section description, linked by `describedBy`.
  */
 export type PasteJobLinkFormProps = { label: string } & (
-  { kind: "add"; help: string } | { kind: "check"; describedBy: string }
+  | { kind: "add"; help: string }
+  | {
+      kind: "check"
+      describedBy: string
+      /**
+       * EPIC-0007 design-spec r2 H7 step 3: a Hiring post row's form has an
+       * outline submit (Check this job keeps the view's filled button, D9) and
+       * takes focus when its panel opens.
+       */
+      submitVariant?: "default" | "outline"
+      autoFocus?: boolean
+    }
 )
 
 /**
@@ -161,12 +172,13 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
           readOnly={isCheck && isPasting}
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy}
+          autoFocus={props.kind === "check" && props.autoFocus}
           onChange={(event) => edit(event.target.value)}
         />
         <InputGroupAddon align="inline-end">
           <InputGroupButton
             type="submit"
-            variant="default"
+            variant={props.kind === "check" ? (props.submitVariant ?? "default") : "default"}
             size="sm"
             className="h-8 rounded-md px-3"
             aria-busy={isPasting}

@@ -42,7 +42,7 @@ async function start() {
     ...discovery.handlers,
     ...documents.handlers,
     ...createSubmissionApi(documents).handlers,
-    ...createStackPostsApi().handlers,
+    ...createStackPostsApi("stack" in scenario ? scenario.stack : {}).handlers,
     ...createHiringSearchInputsApi({ preferences: OPERATOR_PREFERENCES }).handlers,
     ...freshNotificationHandlers
   )

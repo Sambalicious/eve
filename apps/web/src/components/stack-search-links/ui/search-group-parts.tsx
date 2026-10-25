@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Check, ChevronDown, CircleAlert, Copy, ExternalLink } from "lucide-react"
 import { GOOGLE_ALERTS_URL } from "@eve/contracts"
 
@@ -56,7 +56,7 @@ export function AlertsToggle({ open, panelId, label, accessibleName }: { open: b
 }
 
 /** The setup line and the "Open Google Alerts" new-tab link (C-SP-ALERTQ-OPEN). */
-export function AlertsHowTo({ text }: { text: string }) {
+export function AlertsHowTo({ text }: { text: ReactNode }) {
   return (
     <p className="text-[0.8125rem] text-muted-foreground">
       {text}{" "}

@@ -13,6 +13,7 @@ import {
   signedInSession,
   type DiscoveryState,
   type HiringSearchInputsApiState,
+  type StackPostsApiState,
 } from "@/shared/testing"
 import { renderApp } from "./test-app"
 
@@ -33,6 +34,8 @@ export function openHiring(
     }>
     hints?: Partial<HiringSearchInputsApiState>
     controls?: Parameters<typeof controls>[0]
+    /** Stack posts and (Phase 3) Hiring feeds, record and posts. */
+    stack?: Partial<StackPostsApiState>
   } = {}
 ) {
   const career = createCareerSetupApi({
@@ -48,7 +51,7 @@ export function openHiring(
   })
   const hints = createHiringSearchInputsApi(options.hints)
   const discovery = createDiscoveryApi(options.discovery)
-  const stack = createStackPostsApi()
+  const stack = createStackPostsApi(options.stack)
   const controlsApi = createControlsApi({
     controls: controls({ globalPaused: false, ...options.controls }),
   })

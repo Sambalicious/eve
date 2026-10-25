@@ -5,6 +5,7 @@ import type { RoleFamilyValue } from "@eve/contracts"
 
 import { roleFamilyLabel } from "@/entities/job-posting"
 import { hiringCopy as h, stackPostsCopy as c } from "@/entities/stack-post"
+import { HIRING_ALERT_FEEDS_SECTION_ID } from "@/features/manage-alert-feeds"
 import { CHECK_THIS_JOB_SECTION_ID } from "@/features/paste-job-link"
 import type { HiringHintTerm, HiringSearchGroup } from "@/shared/lib/hiring-contracts"
 import { ButtonLink } from "@/shared/ui/button-link"
@@ -42,6 +43,7 @@ export function HiringSearchLinksSection({
   state,
   onFamilyChange,
   onHintLink,
+  onFeedsLink,
   loadingBody,
   errorBody,
 }: {
@@ -49,6 +51,12 @@ export function HiringSearchLinksSection({
   onFamilyChange: (family: RoleFamilyValue) => void
   /** Moves to the Check this job section (C-HP-HINT-LINK). */
   onHintLink: () => void
+  /**
+   * Phase 3: moves to the Hiring Alert feeds section from the link inside
+   * C-HP-ALERTQ-HOWTO-FEEDS. Absent before Phase 3, when the disclosure shows
+   * C-HP-ALERTQ-HOWTO (design-spec r2 H3 step 2).
+   */
+  onFeedsLink?: () => void
   loadingBody: React.ReactNode
   errorBody: React.ReactNode
 }) {
@@ -87,6 +95,7 @@ export function HiringSearchLinksSection({
         <ReadyBody
           state={state}
           onHintLink={onHintLink}
+          onFeedsLink={onFeedsLink}
           onFamilyChange={(family) => {
             onFamilyChange(family)
             announce(h.liveFamily(roleFamilyLabel[family]))
@@ -102,11 +111,13 @@ function ReadyBody({
   state,
   onFamilyChange,
   onHintLink,
+  onFeedsLink,
   onCopied,
 }: {
   state: Extract<HiringSearchLinksState, { kind: "ready" }>
   onFamilyChange: (family: RoleFamilyValue) => void
   onHintLink: () => void
+  onFeedsLink?: () => void
   onCopied: () => void
 }) {
   const selectId = useId()
@@ -188,6 +199,7 @@ function ReadyBody({
             familyName={familyName}
             position={state.groups.length > 1 ? c.groupN(index + 1, state.groups.length) : null}
             onCopied={onCopied}
+            onFeedsLink={onFeedsLink}
           />
         ))}
       </ul>
@@ -200,11 +212,13 @@ function HiringGroupRow({
   familyName,
   position,
   onCopied,
+  onFeedsLink,
 }: {
   group: HiringSearchGroup
   familyName: string
   position: string | null
   onCopied: () => void
+  onFeedsLink?: () => void
 }) {
   const id = useId()
   const [open, setOpen] = useState(false)
@@ -224,7 +238,28 @@ function HiringGroupRow({
           </div>
         </div>
         <CollapsibleContent id={`${id}-panel`} className="flex flex-col gap-3 pt-2">
-          <AlertsHowTo text={h.alertsHowTo} />
+          <AlertsHowTo
+            text={
+              onFeedsLink ? (
+                <>
+                  {h.alertsHowToFeeds.before}
+                  <a
+                    href={`#${HIRING_ALERT_FEEDS_SECTION_ID}`}
+                    onClick={(event) => {
+                      event.preventDefault()
+                      onFeedsLink()
+                    }}
+                    className="font-medium text-foreground underline underline-offset-4"
+                  >
+                    {h.alertsHowToFeeds.link}
+                  </a>
+                  {h.alertsHowToFeeds.after}
+                </>
+              ) : (
+                h.alertsHowTo
+              )
+            }
+          />
           <QueryBlock
             query={group.alertsQuery}
             label={h.queryLabel}

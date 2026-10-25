@@ -9,6 +9,8 @@ import {
 } from "@eve/contracts"
 
 import { stackPostsCopy as c } from "@/entities/stack-post"
+import { HIRING_ALERT_FEED_LIMIT } from "@/shared/lib/hiring-contracts"
+import { FEED_LIST_COPY, type FeedList } from "./feed-list"
 import type { FeedFieldMessages, VerificationFieldMessages } from "./write-failure"
 
 /** Today in WAT (UTC+1, no DST) as `YYYY-MM-DD`: the date input's default and `max`. */
@@ -40,10 +42,16 @@ export function checkVerification(input: { date: string; basis: string }, now: D
  * both in code points after trimming). A duplicate needs the stored URL, which
  * the page never holds after registration (D-E5-5), so only the server checks
  * it. The form is never disabled at 10, so the limit line stays reachable.
+ * Each list has its own limit of 10 and its own limit line (EPIC-0007 D5).
  */
-export function checkFeedForm(input: { url: string; label: string }, existingCount: number): FeedFieldMessages {
+export function checkFeedForm(
+  input: { url: string; label: string },
+  existingCount: number,
+  list: FeedList = "stack"
+): FeedFieldMessages {
   const errors: FeedFieldMessages = {}
-  if (existingCount >= ALERT_FEED_LIMIT) errors.url = c.feedErrLimit
+  const limit = list === "hiring" ? HIRING_ALERT_FEED_LIMIT : ALERT_FEED_LIMIT
+  if (existingCount >= limit) errors.url = FEED_LIST_COPY[list].errLimit
   else if (!isAlertFeedUrl(input.url.trim())) errors.url = c.feedUrlErrFormat
   const label = input.label.trim()
   if (hasDisallowedControlCharacters(label, { allowLineBreaks: false })) errors.label = c.feedLabelErrChars

@@ -3,3 +3,4 @@ export {
   CHECK_THIS_JOB_SECTION_ID,
   CheckThisJobSection,
 } from "./ui/check-this-job-section"
+export { PasteJobLinkForm } from "./ui/paste-job-link-form"
