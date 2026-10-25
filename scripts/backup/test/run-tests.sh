@@ -125,7 +125,7 @@ real_backups_state() { ls -lAT "$REAL_EVE_BACKUPS" 2>/dev/null | grep -v '^total
 REAL_BACKUPS_BEFORE="$(real_backups_state)"
 script_calls_use_guard_home() { # every line that runs a backup script (not --help) uses env -i and a non-real HOME
   local bad
-  bad="$(grep -nE '(backup|restore|restore-drill|backup-status)\.sh"' "$1" | grep -E '"\$(SCRIPTS|\{2:-\$SCRIPTS\})/' | grep -v -- '--help' | grep -vE 'env -i .*HOME="\$(TEST_HOME|HOMET|T(/[a-z-]+)?)"' || true)"
+  bad="$(grep -nE '(backup|restore|restore-drill|backup-status)\.sh"' "$1" | grep -E 'bash "[^"]*/(backup|restore|restore-drill|backup-status)\.sh"' | grep -v -- '--help' | grep -vE '^[0-9]+:[[:space:]]*(awk|cp|grep|sed) ' | grep -vE 'env -i .*HOME="\$(TEST_HOME|HOMET|T(/[a-z-]+)?)"' || true)"
   [[ -z "$bad" ]] || { printf '# unguarded: %s\n' "$bad" >&2; return 1; }
 }
 check "safety: every backup-script call in this suite uses env -i with a guard HOME, never the real one" script_calls_use_guard_home "$TEST_DIR/run-tests.sh"
@@ -640,6 +640,33 @@ sleep 0.5
 bpid="$(cat "$T/f20.calls.blocked" 2>/dev/null)"
 check "F-QA-20: kill PID during the restore step exits 143 within 5 s, kills the running step, tears down, and the restore never finishes" \
   bash -c '[[ $1 == 143 && $2 -le 5 && -n $5 ]] && ! kill -0 "$5" 2>/dev/null && ! grep -q exec-finished "$3" && sed -n "/^exec/,\$p" "$3" | grep -q "down --volumes" && ! grep -q "eve-restore status=ok" "$4" && ! grep -q "eve-drill status=" "$4"' _ "$rc" "$dt" "$T/f20.calls" "$T/f20.out" "$bpid"
+
+# F-SEC-20: a signal that lands after the step is forked but before the drill records
+# its PID must not orphan the step. That window cannot be hit from outside, so a copy
+# of the drill sends itself TERM exactly there (inserted after `"$@" &` in run_step).
+# The stub's `compose up` would run 20 s; the drill must stop it, tear down, exit 143.
+FDR="$T/fakedocker-f20race"; mkdir -p "$FDR" "$T/scripts20"
+cat >"$FDR/docker" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_LOG"
+case "$*" in
+  *" up -d --wait"*) echo "$$" >"$STUB_LOG.up"; sleep 20; echo up-finished >>"$STUB_LOG"; exit 0 ;;
+  "volume inspect"*) exit 1 ;;
+esac
+exit 0
+STUB
+chmod +x "$FDR/docker"; add_cfg_stub "$FDR/docker"
+cp "$SCRIPTS"/*.sh "$SCRIPTS/drill.compose.yml" "$T/scripts20/"
+awk '{ print } /^run_step\(\)/ { r = 1 } r && /^  "\$@" &$/ { print "  kill -TERM $$; sleep 0.5"; r = 0 }' "$SCRIPTS/restore-drill.sh" >"$T/scripts20/restore-drill.sh"
+check "F-SEC-20: the instrumented copy really signals itself between fork and CHILD=\$!" grep -q '^  kill -TERM \$\$; sleep 0.5$' "$T/scripts20/restore-drill.sh"
+: >"$T/f20r.calls"; rm -f "$T/f20r.calls.up"
+t0=$SECONDS
+env -i PATH="$FDR:$PATH" HOME="$TEST_HOME" STUB_LOG="$T/f20r.calls" bash "$T/scripts20/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill19" --set 20261023T010000Z --project ja-a2g-race --env-file /dev/null >"$T/f20r.out" 2>&1; rc=$?
+dt=$((SECONDS - t0)); sleep 0.5
+upid="$(cat "$T/f20r.calls.up" 2>/dev/null)"
+check "F-SEC-20: TERM between starting the step and recording its PID stops the step (no orphan), tears down and exits 143" \
+  bash -c '[[ $1 == 143 && $2 -le 8 && -n $3 ]] && ! kill -0 "$3" 2>/dev/null && ! grep -q up-finished "$4" && sed -n "/up -d --wait/,\$p" "$4" | grep -q "down --volumes"' _ "$rc" "$dt" "$upid" "$T/f20r.calls"
+[[ -n $upid ]] && kill "$upid" 2>/dev/null
 
 # Exit-path table: SIGTERM after the ownership check tears down and exits 143. (A background job
 # ignores SIGINT, so INT, exit 130, uses the same trap but is not driven here.)

@@ -17,7 +17,8 @@
 #       Docker call failed after step=start (no result line); 2 refused; 1 a bare
 #       trailing option (no line); 0 --help; 130/143 interrupted (INT/TERM): Ctrl-C
 #       or a plain `kill PID` stops the running step (compose up, restore.sh and
-#       their children) at once, then tears down as below.
+#       their children) at once, then tears down as below. No result line; the last
+#       line is whatever the step printed, possibly a raw child error.
 # Removal: nothing is ever removed before the ownership check has finished and found
 # the project to be the drill's. Refusals (arguments, identity, project name, live
 # project, database name, backup.log, compose-config, docker-unavailable,
@@ -154,17 +155,30 @@ stop_step() { # stop_step CODE
   fi
   exit "$1"
 }
+# F-SEC-20: a signal between starting the step and recording its PID would find
+# CHILD empty and orphan the step. So while the step starts, INT/TERM only set
+# PENDING; once CHILD is set the real traps return and a pending signal stops the
+# step at once. (Not `trap ''`: an ignored signal stays ignored in the child, and
+# the trap could then no longer stop restore.sh.)
+PENDING=""
+signal_traps() {
+  trap 'stop_step 130' INT
+  trap 'stop_step 143' TERM
+}
 run_step() { # run_step CMD...: runs CMD as a waited-for background job, returns its exit code
   local rc=0
+  trap 'PENDING=130' INT
+  trap 'PENDING=143' TERM
   "$@" &
   CHILD=$!
+  signal_traps
+  [[ -z "$PENDING" ]] || stop_step "$PENDING"
   wait "$CHILD" || rc=$?
   CHILD=""
   return "$rc"
 }
 trap teardown EXIT
-trap 'stop_step 130' INT
-trap 'stop_step 143' TERM
+signal_traps
 "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
 docker volume rm -f "${PROJECT}_documents" "${PROJECT}_resumes" "${PROJECT}_candidates" >/dev/null 2>&1 || true
 say "step=start project=$PROJECT set=$SET_TS"
