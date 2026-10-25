@@ -1,6 +1,6 @@
 import type { JobPostingDetail } from "@eve/contracts"
 
-import { approvedState, type CareerSetupState } from "@/shared/testing/career-setup-api"
+import { approvedState, defaultJobCriteria, type CareerSetupState } from "@/shared/testing/career-setup-api"
 import { dated, rankedPosting, strongMatch, UNDATED, type DiscoveryState } from "@/shared/testing/discovery-api"
 
 /**
@@ -166,4 +166,13 @@ export const scenarios = {
 
 export type ScenarioName = keyof typeof scenarios
 
-export const previewCareer: Partial<CareerSetupState> = approvedState()
+/** Approved provider plus Job criteria that fill the Stack posts and Hiring search links (EPIC-0007 Phase 1 preview). */
+export const previewCareer: Partial<CareerSetupState> = {
+  ...approvedState(),
+  jobCriteria: {
+    ...defaultJobCriteria(),
+    frameworks: ["React", "Next.js", "NestJS"],
+    technologies: ["TypeScript", "Playwright", "AWS"],
+    version: 1,
+  },
+}

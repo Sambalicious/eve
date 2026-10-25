@@ -1,26 +1,39 @@
 import { screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { DEFAULT_TARGET_ROLE_FAMILIES } from "@eve/contracts"
+import { DEFAULT_TARGET_ROLE_FAMILIES, type RoleFamilyValue } from "@eve/contracts"
 
 import {
   controls,
   createCareerSetupApi,
   createControlsApi,
   createDiscoveryApi,
+  createHiringSearchInputsApi,
   createStackPostsApi,
   server,
   signedInSession,
   type DiscoveryState,
+  type HiringSearchInputsApiState,
 } from "@/shared/testing"
 import { renderApp } from "./test-app"
 
 /**
- * Signs in, installs the Job criteria, controls, Stack posts and Job Postings
- * fakes (the last owns `POST /v1/job-postings/links`), then opens `path`
- * (default: the Hiring view).
+ * Signs in, installs the Job criteria, controls, Stack posts, hiring search
+ * inputs and Job Postings fakes (the last owns `POST /v1/job-postings/links`),
+ * then opens `path` (default: the Hiring view). `criteria` overrides the saved
+ * Job criteria; `hints` the Job Preferences behind the hint terms.
  */
 export function openHiring(
-  options: { path?: string; discovery?: Partial<DiscoveryState> } = {}
+  options: {
+    path?: string
+    discovery?: Partial<DiscoveryState>
+    criteria?: Partial<{
+      frameworks: string[]
+      technologies: string[]
+      targetRoleFamilies: RoleFamilyValue[]
+    }>
+    hints?: Partial<HiringSearchInputsApiState>
+    controls?: Parameters<typeof controls>[0]
+  } = {}
 ) {
   const career = createCareerSetupApi({
     jobCriteria: {
@@ -30,24 +43,29 @@ export function openHiring(
       targetRoleFamilies: [...DEFAULT_TARGET_ROLE_FAMILIES],
       seniorityFloor: "hide_entry_level",
       version: 1,
+      ...options.criteria,
     },
   })
+  const hints = createHiringSearchInputsApi(options.hints)
   const discovery = createDiscoveryApi(options.discovery)
   const stack = createStackPostsApi()
   const controlsApi = createControlsApi({
-    controls: controls({ globalPaused: false }),
+    controls: controls({ globalPaused: false, ...options.controls }),
   })
   server.use(
     signedInSession,
     ...career.handlers,
     ...controlsApi.handlers,
     ...stack.handlers,
+    ...hints.handlers,
     ...discovery.handlers
   )
   const user = userEvent.setup({ delay: null })
   return {
     ...renderApp(options.path ?? "/stack-posts?view=hiring"),
+    career,
     discovery,
+    hints,
     stack,
     user,
   }
