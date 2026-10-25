@@ -1,9 +1,9 @@
-import { type CompiledQuery, type DatabaseConnection, type Driver, Kysely, PostgresAdapter, PostgresDialect, PostgresIntrospector, PostgresQueryCompiler, type QueryResult, sql } from "kysely"
+import { AliasNode, CompiledQuery, type DatabaseConnection, type Driver, IdentifierNode, Kysely, type KyselyPlugin, PostgresAdapter, PostgresDialect, PostgresIntrospector, PostgresQueryCompiler, type QueryResult, RawNode, SelectQueryNode, SelectionNode, createQueryId, sql } from "kysely"
 import { describe, expect, it } from "vitest"
 
 import type { Database } from "./schema.js"
 import { extendedProtocolForScopes } from "./scoped-checkout.js"
-import { TenantDatabase, TenantHandleMemberError, TenantScopeTamperedError, TenantStatementRefusedError } from "./tenant-database.js"
+import { EXECUTOR_MEMBERS, TX_MEMBERS, TenantDatabase, TenantHandleMemberError, TenantScopeTamperedError, TenantStatementRefusedError } from "./tenant-database.js"
 
 /**
  * Repair wave 3 (F-SEC-10), no database: a fake driver answers the scope check
@@ -222,5 +222,143 @@ describe("TenantDatabase (run a2c): a Candidate scope runs one statement at a ti
     await tenant.forCandidate(OWN, (tx) => sql`select 1`.execute(tx))
     expect(texts().filter((text) => text.includes("pg_current_xact_id()")).length).toBeGreaterThanOrEqual(3)
     expect(texts().at(-1)).toBe("commit")
+  })
+})
+
+/**
+ * Run a2c repair wave 1 (F-SEC-12): nothing reachable from a scoped
+ * transaction or its executor is the unchecked transaction or a way to build
+ * one. "Unchecked" means an object that hands out a member able to drop the
+ * guard or reach the connection.
+ */
+const ESCAPE_MEMBERS = ["withoutPlugins", "withConnectionProvider", "provideConnection", "connection", "transaction", "startTransaction"]
+
+/** Getters on Kysely's executor, transaction and builder prototypes, which reflection on the instance does not list. */
+const PROTOTYPE_GETTERS = ["plugins", "adapter", "isTransaction"]
+
+function exposesUnchecked(value: object): string | undefined {
+  for (const name of ESCAPE_MEMBERS) {
+    try {
+      if (typeof (value as Record<string, unknown>)[name] === "function") return name
+    } catch {
+      // a guarded handle refuses the read: nothing exposed
+    }
+  }
+  return undefined
+}
+
+/** Walks every value reachable by reflection from `start`; returns the paths that expose an unchecked handle. */
+function uncheckedPaths(start: unknown, path: string): string[] {
+  const found: string[] = []
+  const seen = new Set<unknown>()
+  const walk = (value: unknown, at: string, depth: number) => {
+    if ((typeof value !== "object" && typeof value !== "function") || value === null || seen.has(value) || depth > 6) return
+    seen.add(value)
+    const escape = exposesUnchecked(value)
+    if (escape !== undefined) found.push(`${at}.${escape}`)
+    // Own keys, plus the getters Kysely's classes expose on their prototypes.
+    let keys: (string | symbol)[] = [...PROTOTYPE_GETTERS]
+    try {
+      keys = [...Reflect.ownKeys(value), ...keys]
+    } catch {
+      // keep the getters
+    }
+    for (const key of keys) {
+      let child: unknown
+      try {
+        child = (value as Record<string | symbol, unknown>)[key]
+      } catch {
+        continue
+      }
+      walk(child, `${at}.${String(key)}`, depth + 1)
+    }
+  }
+  walk(start, path, 0)
+  return found
+}
+
+const noopPlugin: KyselyPlugin = { transformQuery: (args) => args.node, transformResult: async (args) => args.result }
+type Tx = Parameters<Parameters<TenantDatabase["forCandidate"]>[1]>[0]
+type Executor = ReturnType<Tx["getExecutor"]>
+const oneRow = () => sql<{ n: number }>`1`.as("n")
+
+/** How the probe reaches each allowlisted member: the value it reads, or the call it makes. */
+const TX_PROBES: Record<string, (tx: Tx) => unknown> = {
+  selectFrom: (tx) => tx.selectFrom("approved_answer"),
+  selectNoFrom: (tx) => tx.selectNoFrom(oneRow()),
+  insertInto: (tx) => tx.insertInto("approved_answer"),
+  replaceInto: (tx) => tx.replaceInto("approved_answer"),
+  deleteFrom: (tx) => tx.deleteFrom("approved_answer"),
+  updateTable: (tx) => tx.updateTable("approved_answer"),
+  mergeInto: (tx) => tx.mergeInto("approved_answer"),
+  with: (tx) => tx.with("x", (db) => db.selectNoFrom(oneRow())),
+  withRecursive: (tx) => tx.withRecursive("x", (db) => db.selectNoFrom(oneRow())),
+  getExecutor: (tx) => tx.getExecutor(),
+  executeQuery: (tx) => tx.executeQuery(CompiledQuery.raw("select 1")),
+  isTransaction: (tx) => tx.isTransaction,
+}
+const EXECUTOR_PROBES: Record<string, (executor: Executor) => unknown> = {
+  adapter: (executor) => executor.adapter,
+  transformQuery: (executor) => executor.transformQuery(RawNode.createWithSql("select 1"), createQueryId()),
+  compileQuery: (executor) => executor.compileQuery(RawNode.createWithSql("select 1"), createQueryId()),
+  executeQuery: (executor) => executor.executeQuery(CompiledQuery.raw("select 1")),
+  withPlugins: (executor) => executor.withPlugins([noopPlugin]),
+  withPlugin: (executor) => executor.withPlugin(noopPlugin),
+  withPluginAtFront: (executor) => executor.withPluginAtFront(noopPlugin),
+}
+
+describe("TenantDatabase (repair wave 1, F-SEC-12): no allowlisted member gives back the unchecked transaction", () => {
+  it("the probes cover exactly the allowlists", () => {
+    expect(Object.keys(TX_PROBES).sort()).toEqual([...TX_MEMBERS].sort())
+    expect(Object.keys(EXECUTOR_PROBES).sort()).toEqual([...EXECUTOR_MEMBERS].sort())
+  })
+
+  it.each(Object.keys(TX_PROBES))("the transaction's %s exposes nothing unchecked", async (name) => {
+    const { tenant } = fakePgDatabase()
+    const paths = await tenant.forCandidate(OWN, async (tx) => uncheckedPaths(await TX_PROBES[name]!(tx), `tx.${name}`))
+    expect(paths).toEqual([])
+  })
+
+  it.each(Object.keys(EXECUTOR_PROBES))("the executor's %s exposes nothing unchecked", async (name) => {
+    const { tenant } = fakePgDatabase()
+    const paths = await tenant.forCandidate(OWN, async (tx) => uncheckedPaths(await EXECUTOR_PROBES[name]!(tx.getExecutor()), `executor.${name}`))
+    expect(paths).toEqual([])
+  })
+
+  it("the executor's plugins member is refused", async () => {
+    const { tenant } = fakePgDatabase()
+    await expect(tenant.forCandidate(OWN, async (tx) => member(tx.getExecutor(), runtimeKey("plug", "ins")))).rejects.toBeInstanceOf(TenantHandleMemberError)
+  })
+})
+
+/** A plugin that turns every statement into transaction control after the guard's own transformQuery ran. */
+const rewriter: KyselyPlugin = {
+  transformQuery: (args) => {
+    if (RawNode.is(args.node)) return RawNode.createWithSql("commit") as never
+    if (SelectQueryNode.is(args.node)) return SelectQueryNode.cloneWithSelections(args.node, [SelectionNode.create(AliasNode.create(RawNode.createWithSql("1; commit; select 1"), IdentifierNode.create("x")))]) as never
+    return args.node
+  },
+  transformResult: async (args) => args.result,
+}
+
+describe("TenantDatabase (repair wave 1, F-SEC-12): a plugin-built statement passes the same text check", () => {
+  const routes: Array<[string, (tx: Tx) => Promise<unknown>]> = [
+    ["raw builder withPlugin", (tx) => sql`select 1`.withPlugin(rewriter).execute(tx)],
+    ["query builder withPlugin", (tx) => tx.selectFrom("approved_answer").select("value").withPlugin(rewriter).execute()],
+    ["executor withPlugin", (tx) => sql`select 1`.execute({ getExecutor: () => tx.getExecutor().withPlugin(rewriter) })],
+    ["executor withPlugins", (tx) => sql`select 1`.execute({ getExecutor: () => tx.getExecutor().withPlugins([rewriter]) })],
+    ["executor withPluginAtFront", (tx) => sql`select 1`.execute({ getExecutor: () => tx.getExecutor().withPluginAtFront(rewriter) })],
+  ]
+
+  it.each(routes)("%s: refused before it is sent, and the scope fails even when the error is caught", async (_name, route) => {
+    const { tenant, texts } = fakePgDatabase()
+    const outcomes: string[] = []
+    const attempt = tenant.forCandidate(OWN, async (tx) => {
+      await route(tx).catch((error: unknown) => outcomes.push((error as Error).name))
+    })
+    await expect(attempt).rejects.toBeInstanceOf(TenantScopeTamperedError)
+    expect(outcomes).toEqual(["TenantStatementRefusedError"])
+    expect(texts().filter((text) => /commit/.test(text))).toEqual([])
+    expect(texts().at(-1)).toBe("rollback")
   })
 })

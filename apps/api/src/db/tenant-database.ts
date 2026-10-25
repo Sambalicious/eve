@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common"
-import { type Kysely, type KyselyPlugin, type PluginTransformQueryArgs, type PluginTransformResultArgs, type QueryResult, type RootOperationNode, type Transaction, type UnknownRow, sql } from "kysely"
+import { type CompiledQuery, type ConnectionProvider, type DatabaseConnection, type Kysely, type KyselyPlugin, type KyselyProps, type PluginTransformQueryArgs, type PluginTransformResultArgs, type QueryExecutor, type QueryResult, type RootOperationNode, Transaction, type UnknownRow, sql } from "kysely"
 
 import { CandidateScope, assertCandidateId } from "./candidate-scope.js"
 import { DATABASE } from "./database-token.js"
@@ -75,28 +75,33 @@ async function currentXact(raw: Transaction<Database>): Promise<string> {
  * reach the caller and the transaction rolls back. A caught mismatch still
  * fails the commit (`tampered` stays set).
  *
- * Run a2c: before a statement is sent it compiles it and checks the text
- * (invariant 2), and for a Candidate scope it also compares the transaction id
- * with the one read at open (invariant 3): a different id means the statement
- * ran in another transaction than the scope's.
+ * Run a2c: the scope's connection checks the text of every statement before
+ * it is sent (invariant 2, `checkedConnection`), and for a Candidate scope
+ * the guard also compares the transaction id with the one read at open
+ * (invariant 3): a different id means the statement ran in another
+ * transaction than the scope's.
+ *
+ * Repair wave 1 (F-SEC-12): the unchecked transaction is a private field, so
+ * nothing reachable from the guard (a plugin in the executor's list) hands it out.
  */
 class ScopeGuard implements KyselyPlugin {
   #tampered = false
+  readonly #raw: Transaction<Database>
+  #expected: ScopeKey
 
-  constructor(
-    private readonly raw: Transaction<Database>,
-    private expected: ScopeKey
-  ) {}
+  constructor(raw: Transaction<Database>, expected: ScopeKey) {
+    this.#raw = raw
+    this.#expected = expected
+  }
 
   /** operatorStepWithin moves the expectation to the Operator and back. */
   expect(key: ScopeKey): void {
-    this.expected = key
+    this.#expected = key
   }
 
-  /** Once a change was seen, every later statement is refused before it is sent (repair wave 3); a refused text fails the scope (run a2c). */
+  /** Once a change was seen, every later statement is refused before it is compiled (repair wave 3). */
   transformQuery(args: PluginTransformQueryArgs): RootOperationNode {
     this.refuseIfTampered()
-    this.checkText(this.raw.getExecutor().compileQuery(args.node, args.queryId).sql)
     return args.node
   }
 
@@ -119,8 +124,8 @@ class ScopeGuard implements KyselyPlugin {
 
   async verify(): Promise<void> {
     if (!this.#tampered) {
-      const expected = this.expected
-      const { rows } = await (expected.xact === undefined ? READ_KEY : READ_KEY_AND_XACT).execute(this.raw)
+      const expected = this.#expected
+      const { rows } = await (expected.xact === undefined ? READ_KEY : READ_KEY_AND_XACT).execute(this.#raw)
       const actual = rows[0] as { candidate: string; scope: string; xact?: string } | undefined
       if (actual?.candidate === expected.candidate && actual.scope === expected.scope && actual.xact === expected.xact) return
       this.#tampered = true
@@ -144,10 +149,14 @@ export class TenantHandleMemberError extends Error {
  * `with`/`withRecursive` return a query creator, wrapped the same way.
  */
 const QUERY_CREATOR_MEMBERS: ReadonlySet<string> = new Set(["selectFrom", "selectNoFrom", "insertInto", "replaceInto", "deleteFrom", "updateTable", "mergeInto", "with", "withRecursive"])
-/** `executeQuery` runs a compiled query through the guarded executor (pg-boss's `fromKysely` adapter needs it). */
-const TX_MEMBERS: ReadonlySet<string> = new Set([...QUERY_CREATOR_MEMBERS, "getExecutor", "executeQuery", "isTransaction"])
-/** What the executor behind `getExecutor` hands out (raw `sql` runs through it); no way to drop plugins or reach the connection. */
-const EXECUTOR_MEMBERS: ReadonlySet<string> = new Set(["adapter", "plugins", "transformQuery", "compileQuery", "executeQuery", "withPlugins", "withPlugin", "withPluginAtFront"])
+/** `executeQuery` runs a compiled query through the checked executor (pg-boss's `fromKysely` adapter needs it). */
+export const TX_MEMBERS: ReadonlySet<string> = new Set([...QUERY_CREATOR_MEMBERS, "getExecutor", "executeQuery", "isTransaction"])
+/**
+ * What the executor behind `getExecutor` hands out (raw `sql` runs through it).
+ * Repair wave 1 (F-SEC-12): not `plugins`, whose list holds the guard; the
+ * plugin factories return an executor over the same checked connection.
+ */
+export const EXECUTOR_MEMBERS: ReadonlySet<string> = new Set(["adapter", "transformQuery", "compileQuery", "executeQuery", "withPlugins", "withPlugin", "withPluginAtFront"])
 /** Executor members that return another executor: wrapped the same way. */
 const EXECUTOR_FACTORIES: ReadonlySet<string> = new Set(["withPlugins", "withPlugin", "withPluginAtFront"])
 
@@ -181,55 +190,82 @@ function guardedHandle<T extends object>(target: T, allowed: ReadonlySet<string>
   })
 }
 
-/** Whether the scope already failed, and whether a compiled text may run; `executeQuery` asks before it sends anything. */
+/** Whether the scope already failed, and whether a compiled text may run. */
 type Refuser = Readonly<{ refuseIfTampered(): void; checkText(text: string): void }>
 
-/** A compiled query handed straight to `executeQuery` (pg-boss's route) skips transformQuery, so its text is checked here. */
-function checkCompiled(guard: Refuser, args: unknown[]): void {
+/** Refuses a compiled statement the scope may not send; a refused text fails the scope. */
+function check(guard: Refuser, compiled: CompiledQuery): void {
   guard.refuseIfTampered()
-  const compiled = args[0] as { sql?: unknown } | undefined
-  guard.checkText(typeof compiled?.sql === "string" ? compiled.sql : "")
+  const text: unknown = compiled.sql
+  guard.checkText(typeof text === "string" ? text : "")
 }
 
-function guardedExecutor(executor: object, guard: Refuser): object {
-  return guardedHandle(executor, EXECUTOR_MEMBERS, (key, value) => (EXECUTOR_FACTORIES.has(key) ? guardedExecutor(value as object, guard) : value))
+/**
+ * Repair wave 1 (F-SEC-12): the scope's connection as the checked transaction
+ * sees it. Every statement any executor built from the checked transaction
+ * sends (its own, a plugin factory's, a builder's or raw builder's
+ * `withPlugin`, `executeQuery` with a compiled query) reaches Postgres through
+ * here, after every plugin ran, so its final text is what is checked.
+ */
+function checkedConnection(connection: DatabaseConnection, guard: Refuser): DatabaseConnection {
+  return {
+    executeQuery: (compiled, options) => {
+      check(guard, compiled)
+      return connection.executeQuery(compiled, options)
+    },
+    streamQuery: (compiled, chunkSize, options) => {
+      check(guard, compiled)
+      return connection.streamQuery(compiled, chunkSize, options)
+    },
+    ...(connection.cancelQuery ? { cancelQuery: connection.cancelQuery.bind(connection) } : {}),
+    ...(connection.killSession ? { killSession: connection.killSession.bind(connection) } : {}),
+    ...(connection.collectSessionInfo ? { collectSessionInfo: connection.collectSessionInfo.bind(connection) } : {}),
+  }
 }
 
-function guardedExecutorProxy(executor: object, guard: Refuser): object {
-  const inner = guardedExecutor(executor, guard) as { executeQuery: (...a: unknown[]) => unknown }
-  return new Proxy(inner, {
-    get(object, key) {
-      if (key !== "executeQuery") return (object as Record<string | symbol, unknown>)[key]
-      return (...args: unknown[]) => {
-        checkCompiled(guard, args)
-        return object.executeQuery(...args)
+/** Kysely members a checked transaction never reaches (the allowlist refuses them first); each throws if it ever were. */
+const REFUSING = new Proxy(
+  {},
+  {
+    get(_object, key) {
+      if (typeof key === "symbol" || key === "then") return undefined
+      return () => {
+        throw new TenantHandleMemberError(String(key))
       }
     },
-  })
+  }
+)
+
+/**
+ * The transaction Candidate code works through: the unchecked transaction's
+ * executor over a connection provider that hands out the checked connection,
+ * with `guard` as its plugin. It holds no reference to the unchecked
+ * transaction, and its driver and dialect refuse every call.
+ */
+function checkedTransaction(raw: Transaction<Database>, guard: ScopeGuard): Transaction<Database> {
+  const rawExecutor = raw.getExecutor()
+  const provider: ConnectionProvider = {
+    provideConnection: (consumer, options) => rawExecutor.provideConnection((connection) => consumer(checkedConnection(connection, guard)), options),
+  }
+  const executor: QueryExecutor = rawExecutor.withConnectionProvider(provider).withPlugin(guard)
+  return new Transaction<Database>({ config: REFUSING, driver: REFUSING, dialect: REFUSING, executor } as unknown as KyselyProps)
 }
 
-function guardedCreator<T extends object>(creator: T, allowed: ReadonlySet<string>, guard: Refuser): T {
-  const handle = guardedHandle(creator, allowed, (key, value) => {
-    if (key === "getExecutor") return guardedExecutorProxy(value as object, guard)
-    if (key === "with" || key === "withRecursive") return guardedCreator(value as object, QUERY_CREATOR_MEMBERS, guard)
+function guardedExecutor(executor: object): object {
+  return guardedHandle(executor, EXECUTOR_MEMBERS, (key, value) => (EXECUTOR_FACTORIES.has(key) ? guardedExecutor(value as object) : value))
+}
+
+function guardedCreator<T extends object>(creator: T, allowed: ReadonlySet<string>): T {
+  return guardedHandle(creator, allowed, (key, value) => {
+    if (key === "getExecutor") return guardedExecutor(value as object)
+    if (key === "with" || key === "withRecursive") return guardedCreator(value as object, QUERY_CREATOR_MEMBERS)
     return value
   })
-  // `executeQuery` on the transaction itself: refused once the scope failed, like the executor's.
-  return new Proxy(handle, {
-    get(object, key) {
-      const value = (object as Record<string | symbol, unknown>)[key]
-      if (key !== "executeQuery") return value
-      return (...args: unknown[]) => {
-        checkCompiled(guard, args)
-        return (value as (...a: unknown[]) => unknown)(...args)
-      }
-    },
-  })
 }
 
-/** The scoped transaction Candidate code gets: only query builders and a guarded executor. */
-export function guardedTransaction(tx: Transaction<Database>, guard: Refuser): Transaction<Database> {
-  return guardedCreator(tx, TX_MEMBERS, guard)
+/** The scoped transaction Candidate code gets: only query builders and a guarded executor, over the checked connection. */
+function guardedTransaction(raw: Transaction<Database>, guard: ScopeGuard): Transaction<Database> {
+  return guardedCreator(checkedTransaction(raw, guard), TX_MEMBERS)
 }
 
 /** Guards by scoped transaction: operatorStepWithin finds the raw transaction and the guard behind a SharedTx. */
@@ -294,7 +330,7 @@ export class TenantDatabase {
     guard.expect({ candidate: id, scope: "shared" })
     // On failure the transaction rolls back and the setting with it; resetting
     // first would fail on an aborted transaction and hide the real error.
-    const result = await work(guardedTransaction(raw.withPlugin(step), step) as CandidateTx, id)
+    const result = await work(guardedTransaction(raw, step) as CandidateTx, id)
     await step.verify()
     await sql`select set_config('eve.candidate_id', '', true)`.execute(raw)
     guard.expect({ candidate: "", scope: "shared" })
@@ -313,7 +349,7 @@ export class TenantDatabase {
         await setScope.execute(raw)
         // Run a2c invariant 3: a Candidate scope records its transaction id once bound; every check compares it.
         const guard = new ScopeGuard(raw, key.candidate === "" ? key : { ...key, xact: await currentXact(raw) })
-        const tx = guardedTransaction(raw.withPlugin(guard), guard)
+        const tx = guardedTransaction(raw, guard)
         guards.set(tx, guard)
         raws.set(tx, raw)
         const result = await work(tx)
