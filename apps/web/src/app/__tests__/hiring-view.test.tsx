@@ -155,7 +155,7 @@ describe("Hiring view frame (hiring-view.feature, Phase 2)", () => {
     }
   )
 
-  it("HV:90 @ac-1.2 Phase 3: exactly Hiring search links, Check this job, Hiring Alert feeds, Hiring posts", async () => {
+  it("HV:104 @ac-1.2 Phase 3: exactly Hiring search links, Check this job, Hiring Alert feeds, Hiring posts", async () => {
     openHiring({ criteria: { frameworks: ["React"] } })
     await screen.findByRole("link", { name: /^LinkedIn posts for/ })
     const panel = screen.getByRole("tabpanel")
