@@ -345,6 +345,8 @@ describe("EPIC-0007 P3-B-2: the shared row meta does not make Stack posts rows t
     expect(meta).toHaveTextContent("from React posts")
     const badges = row.querySelector('[data-slot="row-badges"]') as HTMLElement
     expect(badges.parentElement).not.toHaveClass("max-lg:flex-nowrap")
+    // P3-B-3 (design-spec r3): the Hiring-only meta clamp does not reach Stack posts.
+    expect(meta.className).not.toMatch(/line-clamp/)
   })
 })
 

@@ -2,7 +2,7 @@ import type { JobPostingDetail } from "@eve/contracts"
 
 import { approvedState, defaultJobCriteria, type CareerSetupState } from "@/shared/testing/career-setup-api"
 import { dated, rankedPosting, strongMatch, UNDATED, type DiscoveryState } from "@/shared/testing/discovery-api"
-import { FEED_A, HFEED_A, HFEED_B, storedFeed, storedPost, verifiedOn20Oct, type StackPostsApiState } from "@/shared/testing/stack-posts-api"
+import { FEED_A, FEED_B, HFEED_A, HFEED_B, storedFeed, storedPost, verifiedOn20Oct, type StackPostsApiState } from "@/shared/testing/stack-posts-api"
 
 /**
  * Designer-preview scenarios for EPIC-0006 (dev only, never in a build). Each
@@ -108,6 +108,42 @@ function stackRowCases() {
     })
   )
 }
+
+/**
+ * The seven rows of design-review-phase3 "r1 re-check" (A to G), for re-measuring the Hiring
+ * row budget (D8, design-spec r3 B-3) and the Stack posts rows. The long label is 60 characters
+ * (ALERT_FEED_LABEL_MAX).
+ */
+const LONG_LABEL = "Frontend hiring in Lagos, Nairobi and Berlin (remote EMEA ok"
+function rowCases(list: "hiring" | "stack") {
+  const short = storedFeed({ url: list === "hiring" ? HFEED_A : FEED_A, label: list === "hiring" ? "Frontend hiring" : "React posts" })
+  const long = storedFeed({ url: list === "hiring" ? HFEED_B : FEED_B, label: LONG_LABEL })
+  const twoLine = "We're hiring a Senior Frontend Engineer to lead our design system work across web and mobile (remote, EMEA)"
+  const six = ["React", "TypeScript", "Next.js", "GraphQL", "Playwright", "AWS"]
+  const rows = [
+    { title: "A Frontend Engineer (React)", tech: [], feed: short },
+    { title: `B ${twoLine}`, tech: six, feed: short },
+    { title: "C Frontend Engineer (React)", tech: ["React", "TypeScript"], feed: long },
+    { title: `D ${twoLine}`, tech: [], feed: long, kind: "article" as const },
+    { title: `E ${twoLine}`, tech: six, feed: long, kind: "article" as const },
+    { title: "", tech: ["React", "TypeScript"], feed: null },
+    { title: "G", tech: ["React", "TypeScript"], feed: short },
+  ]
+  const posts = rows.map(({ title, tech, feed, kind }, i) =>
+    storedPost({
+      feedId: feed?.id ?? null,
+      title,
+      kind: kind ?? "post",
+      canonicalUrl: `https://www.linkedin.com/posts/acme_${list}-activity-72500000000000001${i}`,
+      snippet: "Join our team building the web app. React, TypeScript and a design system used by millions. Apply on our careers page.",
+      matchedTechnologies: tech,
+      date: new Date(Date.UTC(2026, 9, 24, 8, 30) - i * 3_600_000).toISOString(),
+    })
+  )
+  return { feeds: [short, long], posts }
+}
+const stackRows = rowCases("stack")
+const hiringRows = rowCases("hiring")
 
 export const scenarios = {
   board: {
@@ -225,6 +261,19 @@ export const scenarios = {
       hiringVerification: hiringRecord,
       hiringFeeds: [hiringFeedA, hiringFeedB],
       hiringPosts: hiringPosts(120),
+    },
+  },
+
+  "hiring-rows": {
+    description: "EPIC-0007 Phase 3 row budget: the design-review rows A to G (long 60-character source label in C, D, E) in both lists",
+    discovery: { postings: board() },
+    stack: {
+      verification: verifiedOn20Oct,
+      feeds: stackRows.feeds,
+      posts: stackRows.posts,
+      hiringVerification: hiringRecord,
+      hiringFeeds: hiringRows.feeds,
+      hiringPosts: hiringRows.posts,
     },
   },
 

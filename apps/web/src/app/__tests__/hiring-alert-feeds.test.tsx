@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react"
+import { defaultScheduler, notifyManager } from "@tanstack/react-query"
 import { http, HttpResponse } from "msw"
 import { describe, expect, it } from "vitest"
 import { ALERT_FEEDS_PATH, CSRF_HEADER } from "@eve/contracts"
@@ -188,6 +189,25 @@ describe("Hiring Alert feeds: record and update her own permitted use (HAF, AC 6
     // Her own record only: the shared EPIC-0005 record is untouched (HAF:697).
     expect(stack.state.verification).toBeNull()
   })
+
+  it("P3-G-06 HAF:379 focus reaches Feed URL even when the recorded branch renders after the next animation frame", async () => {
+    // In Chromium the React Query cache notification (setTimeout 0) can land after
+    // the next animation frame (qa-gate.r1 B). Delay it past a frame to pin that order.
+    const { user } = openHiring()
+    const { region, basis, save } = await openDialog(user, "Record permitted use")
+    await user.type(basis, BASIS)
+    notifyManager.setScheduler((callback) => setTimeout(callback, 40))
+    try {
+      await save()
+      expect(await within(region).findByText(/^Permitted use recorded/)).toBeVisible()
+      await waitFor(() => expect(within(region).getByRole("textbox", { name: "Feed URL" })).toHaveFocus())
+      // Focus stays there once the dialog's exit and every refetch have settled.
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      expect(within(region).getByRole("textbox", { name: "Feed URL" })).toHaveFocus()
+    } finally {
+      notifyManager.setScheduler(defaultScheduler)
+    }
+  }, 20_000)
 
   it("HAF:346 with her own record: the date line, an outline Update with its accessible name, the form; the basis is not on the page", async () => {
     recorded()

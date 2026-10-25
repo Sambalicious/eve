@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { CirclePause, ShieldCheck, ShieldQuestionMark } from "lucide-react"
 
 import { hiringCopy as h, type AlertFeeds } from "@/entities/stack-post"
@@ -48,18 +48,32 @@ function HiringFeedsBody({ data, globalPaused }: { data: AlertFeeds; globalPause
   const updateRef = useRef<HTMLButtonElement>(null)
   const formRef = useRef<RegisterFeedFormHandle>(null)
 
+  /** Set by a first record; consumed once the recorded branch, and so Feed URL, has rendered. */
+  const [focusUrlPending, setFocusUrlPending] = useState(false)
+  const recorded = data.verification !== null
+
   /**
    * Focus after the dialog (H6b steps 6 and 9): a first record goes to Feed URL,
-   * the next step; an update, Cancel or Escape goes back to the opener.
+   * the next step; an update, Cancel or Escape goes back to the opener, which is
+   * on the page already. Feed URL only exists once the saved feeds reach this
+   * component, and React Query delivers them on its own tick, which a browser
+   * may run after the next frame (P3-G-06). So a first record waits for the
+   * render that mounts the form instead of guessing a frame.
    */
   const close = (saved: boolean) => {
     const opened = dialog
     setDialog("closed")
-    requestAnimationFrame(() => {
-      if (saved && opened === "record") formRef.current?.focusUrl()
-      else (opened === "record" ? recordRef : updateRef).current?.focus()
-    })
+    if (saved && opened === "record") return setFocusUrlPending(true)
+    requestAnimationFrame(() => (opened === "record" ? recordRef : updateRef).current?.focus())
   }
+
+  useEffect(() => {
+    if (!focusUrlPending || !recorded) return
+    const input = formRef.current?.urlInput()
+    if (!input) return
+    input.focus()
+    setFocusUrlPending(false)
+  }, [focusUrlPending, recorded])
 
   return (
     <div className="flex flex-col gap-4">

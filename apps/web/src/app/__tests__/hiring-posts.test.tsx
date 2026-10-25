@@ -168,6 +168,36 @@ describe("Hiring posts list (hiring-posts.feature, AC 7.4)", () => {
     expect(within(noTech).getByText("No listed technology in the snippet")).toBeVisible()
   })
 
+  /**
+   * P3-B-3 (design-spec r3 item 1): below 1024px the Hiring row meta is clamped to 2 lines, so a 60-character
+   * source label cannot push the row past 7 lines (D8). The clamp is visual only: the full "from {label}" stays in
+   * the DOM with no aria-label or title, and the parts stay in order (date, chips, source) so only the source is cut.
+   */
+  it("P3-B-3 a 60-character source label: meta clamped to 2 lines below 1024px, full label kept, order date, chips, source", async () => {
+    const label = "L".repeat(60)
+    const feed = storedFeed({ url: HFEED_A, label })
+    withRecord({
+      hiringFeeds: [feed],
+      hiringPosts: [
+        storedPost({
+          feedId: feed.id,
+          matchedTechnologies: ["React", "TypeScript", "Next.js", "GraphQL", "Playwright", "AWS"],
+          date: "2026-10-24T08:30:00.000Z",
+        }),
+      ],
+    })
+    const [row] = rows(await postsRegion())
+    const meta = row.querySelector('[data-slot="row-meta"]') as HTMLElement
+    expect(meta).toHaveClass("max-lg:line-clamp-2")
+    expect(meta).not.toHaveClass("line-clamp-2")
+    expect(meta).not.toHaveAttribute("aria-label")
+    expect(meta).not.toHaveAttribute("title")
+    const source = within(meta).getByText(`from ${label}`)
+    expect(source).not.toHaveAttribute("aria-label")
+    expect(source).not.toHaveAttribute("title")
+    expect(meta).toHaveTextContent(new RegExp(`^Posted \\d+ \\w+ 2026.*React.*GraphQL.*\\+2.*from ${label}$`))
+  })
+
   it("HP:271 a post from a removed feed shows 'Removed feed'; an unlabelled feed shows 'Hiring Alert feed …123456'", async () => {
     const unlabelled = storedFeed({ url: HFEED_A, label: null })
     withRecord({

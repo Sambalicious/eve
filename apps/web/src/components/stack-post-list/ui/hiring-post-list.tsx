@@ -16,12 +16,15 @@ const PANEL_MOTION =
  * D8 line budget at 375px (design-review phase 3 B-2): below 1024px the badges
  * sit right after the title on its first line instead of wrapping under it; a
  * long title shrinks and wraps beside them, so the title and badges together
- * take at most the title's 2 clamped lines. From
- * 1024px the built Stack posts layout applies (title, then badges inline).
+ * take at most the title's 2 clamped lines. The meta is clamped to 2 lines
+ * (design-spec r3 B-3): its parts stay in order (date, chips, source), so only
+ * the end of a long source label is cut; the full label stays in the DOM for
+ * screen readers. From 1024px the built Stack posts layout applies.
  */
 const ROW_PARTS: RowBodyParts = {
   titleRow: "max-lg:flex-nowrap",
   badges: "max-lg:flex-nowrap",
+  meta: "max-lg:line-clamp-2",
 }
 
 /**
