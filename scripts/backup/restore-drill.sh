@@ -129,9 +129,20 @@ check_ownership || owned=$?
 # any container cannot be removed (F-QA-22, F-SEC-22). The anonymous volumes of
 # removed helpers are remembered in HELPER_ANON so leftovers can check them (F-QA-25).
 HELPER_ANON=""
+# F-QA-24: the daemon can still create a helper for a `docker run` that was killed
+# after it sent its request (observed up to 0.25 s later). So teardown's removal repeats until no
+# labelled container has been seen for SETTLE seconds (bounded by SETTLE_MAX), and
+# only then removes the volumes. The stop flag already keeps restore.sh from
+# starting new helpers.
+# The pre-start cleanup settles only when it found a container.
+SETTLE="${EVE_DRILL_SETTLE:-2}" SETTLE_MAX="${EVE_DRILL_SETTLE_MAX:-30}"
+labelled_ids() {
+  docker ps -aq --filter "label=eve.backup.target-project=$PROJECT" 2>/dev/null
+  docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" 2>/dev/null
+}
 remove_containers() { # removes every labelled container with -v; prints nothing
   local ids id m
-  ids="$(docker ps -aq --filter "label=eve.backup.target-project=$PROJECT" 2>/dev/null; docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" 2>/dev/null)" || true
+  ids="$(labelled_ids)" || true
   [[ -n "${ids//[[:space:]]/}" ]] || return 0
   for id in $ids; do
     for m in $(docker inspect -f '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{end}}{{end}}' "$id" 2>/dev/null); do
@@ -141,8 +152,19 @@ remove_containers() { # removes every labelled container with -v; prints nothing
   # shellcheck disable=SC2086 # container IDs
   docker rm -fv $ids >/dev/null 2>&1 || true
 }
-remove_project() {
+remove_project() { # remove_project [prestart]
+  local quiet_since=$SECONDS start=$SECONDS settle="$SETTLE"
+  if [[ "${1:-}" == prestart ]]; then
+    [[ -n "$(labelled_ids | tr -d '[:space:]')" ]] || settle=0
+  fi
   remove_containers
+  while ((SECONDS - quiet_since < settle && SECONDS - start < SETTLE_MAX)); do
+    sleep 0.25
+    if [[ -n "$(labelled_ids | tr -d '[:space:]')" ]]; then
+      remove_containers
+      quiet_since=$SECONDS
+    fi
+  done
   "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
   # shellcheck disable=SC2086 # validated names
   docker volume rm -f $DRILL_VOLUMES $HELPER_ANON >/dev/null 2>&1 || true
@@ -163,11 +185,17 @@ leftovers() {
   for n in $DRILL_NETWORKS; do grep -Fxq -- "$n" <<<"$have" && echo "network:$n"; done
   return 0
 }
+# F-QA-24: the stop flag. restore.sh checks EVE_RESTORE_STOP_FILE right before each
+# helper `docker run` and starts none once the file exists.
+STOP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/eve-drill.XXXXXX")"
+export EVE_RESTORE_STOP_FILE="$STOP_DIR/stop"
+stop_flag() { : >"$EVE_RESTORE_STOP_FILE" 2>/dev/null || true; }
 # The teardown trap is installed only here, after the check passed: no exit before
 # this line can remove anything.
 # shellcheck disable=SC2329 # invoked by the EXIT trap below
 teardown() { # teardown RC (the EXIT trap passes the exit code)
   local rc="$1" left
+  stop_flag # before anything is removed: restore.sh starts no new helper from here on
   if ((KEEP)); then
     # After a hangup stdout may be gone; a failed write must not end the shell (set -e)
     # with another exit code.
@@ -181,6 +209,7 @@ teardown() { # teardown RC (the EXIT trap passes the exit code)
       ((rc != 0)) || rc=1
     fi
   fi
+  rm -rf -- "$STOP_DIR" 2>/dev/null || true
   exit "$rc"
 }
 # F-QA-20, F-SEC-21: the long steps (compose up, restore.sh) run as a background job
@@ -201,7 +230,7 @@ descendants() { # descendants PID: prints every live descendant PID
 }
 # shellcheck disable=SC2329 # invoked by the signal traps below
 on_signal() { # on_signal CODE
-  local _ p
+  local _ p left
   # A second signal must not cut this handler or the teardown short. Ignoring here
   # does not reach the step: it was forked with the normal dispositions.
   trap '' HUP INT QUIT TERM
@@ -209,7 +238,18 @@ on_signal() { # on_signal CODE
     for _ in 1 2; do # twice: catches a child forked while the first pass ran
       for p in $CHILD $(descendants "$CHILD"); do kill -TERM "$p" 2>/dev/null || true; done
     done
+    # F-SEC-24: wait for every process of the step (the docker CLIs restore.sh
+    # started), not only restore.sh. Bounded: after 10 s, KILL what is left.
+    # The step itself is reaped first (an unreaped child still answers kill -0).
+    stop_flag
+    left="$(descendants "$CHILD")"
     wait "$CHILD" 2>/dev/null || true
+    for _ in $(seq 40); do
+      left="$(for p in $left; do kill -0 "$p" 2>/dev/null && echo "$p"; done)"
+      [[ -n "$left" ]] || break
+      sleep 0.25
+    done
+    for p in $left; do kill -KILL "$p" 2>/dev/null || true; done
     CHILD=""
   fi
   exit "$1"
@@ -252,7 +292,7 @@ quietly() { "$@" >/dev/null 2>&1; }
 _E=()
 trap 'trap -- "" HUP INT QUIT TERM ${_E[$((EXIT_RC = $?))]-}; teardown "$EXIT_RC"' EXIT
 signal_traps
-remove_project
+remove_project prestart
 say "step=start project=$PROJECT set=$SET_TS"
 run_step quietly "${COMPOSE[@]}" up -d --wait || { say "status=failed step=start reason=compose-up"; exit 1; }
 eve_wait_pg "$PROJECT" "$DB_NAME" postgres || { say "status=failed step=start reason=postgres-not-ready"; exit 1; }

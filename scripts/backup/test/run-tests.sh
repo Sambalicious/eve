@@ -780,6 +780,73 @@ for sig in TERM:143; do
     bash -c '[[ $1 == $2 ]] && sed -n "/up -d --wait/,\$p" "$3" | grep -q "down --volumes"' _ "$rc" "${sig#*:}" "$T/sig.calls"
 done
 
+# F-QA-24: a helper the daemon creates after the teardown's first removal pass (a
+# killed `docker run` whose create request was already sent) must still be removed:
+# teardown keeps removing labelled containers until none has appeared for a settle
+# period, and only then removes the volumes. The stub makes a second helper appear
+# 0.5 s after the first one is removed.
+FDL="$T/fakedocker-late"; mkdir -p "$FDL"
+cat >"$FDL/docker" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_LOG"
+P=ja-a2h-late
+now() { perl -MTime::HiRes=time -e 'printf "%.3f", time'; }
+started() { grep -q "up -d --wait" "$STUB_LOG"; }
+rm1() { grep -m1 " rm -fv h0000001" "$STUB_LOG.t" 2>/dev/null | cut -d" " -f1; }
+case "$*" in
+  "ps -aq --filter label=eve.backup.target-project=$P"*)
+    started || exit 0
+    grep -q "^rm -fv.* h0000001" "$STUB_LOG" || { echo h0000001; exit 0; }
+    t=$(rm1); [[ -n $t ]] && perl -e 'exit !($ARGV[0] - $ARGV[1] >= 0.5)' "$(now)" "$t" && ! grep -q "^rm -fv.* h0000002" "$STUB_LOG" && echo h0000002
+    exit 0 ;;
+  "ps -aq"*) exit 0 ;;
+  "rm -fv"*) for a in "$@"; do [[ $a == h* ]] && echo "$(now) rm -fv $a" >>"$STUB_LOG.t"; done; exit 0 ;;
+  "inspect -f"*) exit 0 ;;
+  "volume ls"*) started && ! [[ -e $STUB_LOG.volgone ]] && echo "${P}_documents"; exit 0 ;;
+  "volume rm"*) grep -q "^rm -fv.* h0000002" "$STUB_LOG" || { echo "volume is in use" >&2; exit 1; }; : >"$STUB_LOG.volgone"; exit 0 ;;
+  "network ls"*) exit 0 ;;
+  "volume inspect"*) exit 1 ;;
+  *" up -d --wait"*) exit 1 ;;
+esac
+exit 0
+STUB
+chmod +x "$FDL/docker"; add_cfg_stub "$FDL/docker"
+: >"$T/fl.calls"; rm -f "$T/fl.calls.t" "$T/fl.calls.volgone"
+out="$(env -i PATH="$FDL:$PATH" HOME="$TEST_HOME" STUB_LOG="$T/fl.calls" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill19" --set 20261023T010000Z --project ja-a2h-late --env-file /dev/null 2>&1)"; rc=$?
+check "F-QA-24: a helper created after the first removal pass is removed too, before the volumes; no leftover" \
+  bash -c 'post=$(sed -n "/up -d --wait/,\$p" "$3"); [[ $1 == 1 && $2 != *"step=teardown"* ]] && grep -q "^rm -fv.* h0000002" <<<"$post" && (( $(grep -n "^rm -fv.* h0000002" <<<"$post" | head -1 | cut -d: -f1) < $(grep -n "^volume rm" <<<"$post" | tail -1 | cut -d: -f1) ))' _ "$rc" "$out" "$T/fl.calls"
+
+# F-QA-24: restore.sh refuses to start a helper once the drill has asked it to stop
+# (stop-flag file named by EVE_RESTORE_STOP_FILE, checked right before each docker run).
+FDF="$T/fakedocker-flag"; mkdir -p "$FDF"
+cat >"$FDF/docker" <<'STUB'
+#!/usr/bin/env bash
+echo "$1 $2" >>"$FAKE_LOG"
+case "$*" in
+  ps\ *) echo fakepg0024 ;;
+  exec*EVE_COUNT_SH*) cat >/dev/null; echo "EVECOUNTS tables=1 rows=1 counts=0123456789abcdef" ;;
+  exec\ -i*) cat >/dev/null ;;
+  exec*) echo 0 ;;
+  run\ *) cat >/dev/null; echo 0 ;;
+esac
+exit 0
+STUB
+chmod 755 "$FDF/docker"
+printf '#!/bin/sh\ncat >/dev/null 2>&1 || true\n' >"$FDF/age"; chmod 755 "$FDF/age"
+mkdir -p "$T/flagset" "$T/flagrd"; for k in db:dump documents:tar resumes:tar; do echo x >"$T/flagset/eve-${k%%:*}-20261023T010000Z.${k#*:}.age"; done
+: >"$T/flag.stop"; rm -f "$T/flag.dlog"
+out="$(env -i PATH="$FDF:$PATH" HOME="$TEST_HOME" FAKE_LOG="$T/flag.dlog" EVE_RESTORE_STOP_FILE="$T/flag.stop" bash "$SCRIPTS/restore.sh" --env-file /dev/null --identity "$KEY" --set 20261023T010000Z --backup-dir "$T/flagset" --no-verify-log --target-project ja-a2h-flag --target-db-user postgres --documents-volume ja-a2h-flag_documents --resumes-dir "$T/flagrd" 2>&1)"; rc=$?
+check "F-QA-24: with the stop flag present, restore.sh starts no helper container and stops (status=failed reason=stopped)" \
+  bash -c '[[ $1 != 0 && $2 == *"reason=stopped"* ]] && ! grep -q "^run " "$3"' _ "$rc" "$out" "$T/flag.dlog"
+check "F-QA-24: every helper docker run in restore.sh is guarded by the stop-flag check" \
+  bash -c 'n=$(grep -c "docker run --rm" "$1"); [[ $(grep -B2 "docker run --rm" "$1" | grep -c "helper_guard || return 15") == "$n" ]]' _ "$SCRIPTS/restore.sh"
+check "F-QA-24: teardown writes the stop flag before it removes anything" \
+  bash -c 'awk "/^teardown\\(\\) \\{/{t=1} t&&/stop_flag/{print NR; exit}" "$1" | grep -q . && grep -q "EVE_RESTORE_STOP_FILE" "$1"' _ "$SCRIPTS/restore-drill.sh"
+# F-SEC-24: on_signal waits for every process of the step (the docker CLIs restore.sh
+# started), not only restore.sh, before teardown runs.
+check "F-SEC-24: on_signal waits until no descendant of the step is left (bounded, then KILL)" \
+  bash -c 'sed -n "/^on_signal()/,/^}/p" "$1" | grep -q "descendants" && sed -n "/^on_signal()/,/^}/p" "$1" | grep -q "kill -KILL"' _ "$SCRIPTS/restore-drill.sh"
+
 # F-SEC-23: the EXIT trap's first command ignores HUP INT QUIT TERM, before teardown
 # runs anything, and still passes the original exit code on. Checked on the installed
 # trap string, then behaviourally: an instrumented copy signals itself as the first
