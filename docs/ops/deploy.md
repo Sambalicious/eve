@@ -61,9 +61,11 @@ Order: backup, then `migrate`, then `storage-migrate`, then the api and worker.
    docker compose build && docker compose up migrate
    ```
 
-   `migrate` must exit 0. On a database that does not have A1 yet, it applies `0016-multi-candidate` through `0020-candidate-binding` in order, each in its own transaction. On a database that already has A1 (0016 to 0019), it applies only `0020-candidate-binding`. Success ends with `Applied migrations: ..., 0020-candidate-binding`. A rerun prints `No pending migrations`. If `migrate` fails, every migration that completed stays applied and the failed one is rolled back. Do not start the api or worker. Fix the cause and run `migrate` again, or roll back (see "Rolling back A2").
+   `migrate` must exit 0. On a database that does not have A1 yet, it applies `0016-multi-candidate` through `0021-runtime-no-temporary` in order, each in its own transaction. On a database that already has A1 (0016 to 0019), it applies only `0020-candidate-binding` and `0021-runtime-no-temporary`. Success ends with `Applied migrations: ..., 0020-candidate-binding, 0021-runtime-no-temporary`. A rerun prints `No pending migrations`. If `migrate` fails, every migration that completed stays applied and the failed one is rolled back. Do not start the api or worker. Fix the cause and run `migrate` again, or roll back (see "Rolling back A2").
 
    `0020-candidate-binding` binds each Candidate transaction to one Candidate. It creates the owner-only schema `tenant_binding` and two security-definer functions, `bind_candidate(uuid)` and `bound_candidate()`. It also rewrites every `<table>_candidate` row policy so that a row is visible only when the transaction is bound to its Candidate. `migrate` then re-applies the grants: the runtime role may execute both functions but has no access to `tenant_binding`.
+
+   `0021-runtime-no-temporary` revokes `TEMPORARY` on the database from `PUBLIC` and from every role except the database owner. The runtime role can then create no temporary table, which would outlive a Candidate transaction on its pooled connection. Every `migrate` revokes it again: `provision-roles` and the grant step both run the revoke, so a re-provision or a restore cannot bring it back. To check: `docker compose exec postgres psql -U "$DB_OWNER_ROLE" -d "$POSTGRES_DB" -tAc "select has_database_privilege('$DB_RUNTIME_ROLE', current_database(), 'TEMPORARY')"` prints `f`.
 5. Move the files. Run this only after step 3 printed `BACKUP_OK`:
 
    ```sh
@@ -79,7 +81,7 @@ Order: backup, then `migrate`, then `storage-migrate`, then the api and worker.
    docker compose up -d api worker
    ```
 
-   Both must reach `healthy` (`docker compose ps`). A container that exits with "Stored files are not in the per-Candidate layout" means step 5 did not complete. A container that refuses to boot over a missing `0020-candidate-binding` schema marker means step 4 did not complete. Never start an image older than this release on a database that has 0020: it binds no Candidate, so every Candidate page shows empty data. That old image fails closed and leaks nothing.
+   Both must reach `healthy` (`docker compose ps`). A container that exits with "Stored files are not in the per-Candidate layout" means step 5 did not complete. A container that refuses to boot over a missing `0020-candidate-binding` or `0021-runtime-no-temporary` schema marker means step 4 did not complete. Never start an image older than this release on a database that has 0020: it binds no Candidate, so every Candidate page shows empty data. That old image fails closed and leaks nothing.
 7. Check the files. Open a stored resume and a Tailored Document in the dashboard.
 
 Steps 3 and 5 together form the guard: `&& echo BACKUP_OK` shows that the backup succeeded, and the move runs only after that. To run both in one line, chain them so that the move cannot start after a failed backup:
@@ -102,19 +104,21 @@ The A2 code cannot read the flat layout, and the pre-A2 code cannot read the per
 - **After a completed move.** Stop the api and worker. Check out the previous release, then restore the step 3 set into the flat volumes (`backups.md`, "Real disaster: restoring over the live stack"). The step 3 set has no candidates archive, so the restore does not need a candidates target. Files that Candidates uploaded after the move exist only in `job-assistant_candidate-data`, under `<candidate_id>/resumes` and `<candidate_id>/documents`. Copy them back into the flat volumes by file name before you start the old stack. Then start the api and worker.
 - Never delete `job-assistant_candidate-data` during a rollback. It is the only copy of files written after the move.
 
-#### Rolling back the database migrations (0016 to 0020)
+#### Rolling back the database migrations (0016 to 0021)
 
 The migrations have no down step. `0020-candidate-binding` replaces every Candidate row policy, and the previous release does not call `bind_candidate`, so it shows no Candidate rows on a migrated database. The image and the database must move back together:
 
 1. Stop the api and worker: `docker compose stop api worker`.
 2. Check out the previous release and run `docker compose build`.
 3. Restore the step 3 set over the live stack (`backups.md`, "Real disaster: restoring over the live stack"). Restore the files too if `storage-migrate` completed (see above).
-4. Run `docker compose run --rm migrate`. The previous release has no 0020, so it applies nothing and re-applies its own grants.
+4. Run `docker compose run --rm migrate`. The previous release has no 0020 or 0021, so it applies nothing and re-applies its own grants. Its `provision-roles` step, which `migrate` depends on, grants the runtime role `TEMPORARY` again, as that release expects. The restored database has no 0021 marker.
 5. Start the api and worker: `docker compose up -d api worker`.
 
 The restore loses every database write made after step 3. If the new release is healthy but has a bug, prefer a fix release over a restore.
 
-The restore drops privileges (`--no-acl`). `migrate` re-applies them, including 0020's: `bind_candidate` executable only by the runtime role, and no runtime access to `tenant_binding`. Always run `migrate` after a restore and before the api starts.
+The restore drops privileges (`--no-acl`). `migrate` re-applies them, including 0020's and 0021's: `bind_candidate` executable only by the runtime role, no runtime access to `tenant_binding`, and no `TEMPORARY` for any role except the owner. Database-level privileges such as `TEMPORARY` are not in the dump. The target database keeps the ones it had, and a newly created database gives `TEMPORARY` to `PUBLIC` until `migrate` runs. Always run `migrate` after a restore and before the api starts.
+
+To roll back 0021 alone without a restore (for example, if a tool needs temporary tables), grant the privilege again as the owner: `grant temporary on database "$POSTGRES_DB" to "$DB_RUNTIME_ROLE"`. The next `migrate` of this release revokes it again. Doing this reopens F-SEC-14, so prefer a fix release.
 
 ### Running SQL by hand against Candidate tables (after 0020)
 
