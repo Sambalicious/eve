@@ -15,7 +15,9 @@
 #       restore.sh's code (1 or 2) after "status=failed set=... exit=N"; 1 the drill
 #       database did not start (status=failed step=start, no exit=N line), or a
 #       Docker call failed after step=start (no result line); 2 refused; 1 a bare
-#       trailing option (no line); 0 --help; 130/143 interrupted (INT/TERM).
+#       trailing option (no line); 0 --help; 130/143 interrupted (INT/TERM): Ctrl-C
+#       or a plain `kill PID` stops the running step (compose up, restore.sh and
+#       their children) at once, then tears down as below.
 # Removal: nothing is ever removed before the ownership check has finished and found
 # the project to be the drill's. Refusals (arguments, identity, project name, live
 # project, database name, backup.log, docker-unavailable, foreign-project) remove
@@ -121,13 +123,46 @@ teardown() {
   fi
   exit "$rc"
 }
+# F-QA-20: the long steps (compose up, restore.sh) run as a background job and the
+# drill waits for it. Bash runs a trap only after a foreground child exits, but at
+# once while in `wait`. The trap then sends TERM to the step and all its descendants
+# (a background job ignores INT), so a plain `kill PID` or Ctrl-C stops it now. The
+# step stays in the drill's process group, so age can still prompt on the terminal.
+CHILD=""
+# shellcheck disable=SC2329 # used by stop_step (INT/TERM traps)
+descendants() { # descendants PID: prints every live descendant PID
+  local all kids k
+  all="$(ps -A -o pid= -o ppid= 2>/dev/null)" || return 0
+  kids="$(awk -v p="$1" '$2 == p { print $1 }' <<<"$all")"
+  for k in $kids; do echo "$k"; descendants "$k"; done
+}
+# shellcheck disable=SC2329 # invoked by the INT and TERM traps below
+stop_step() { # stop_step CODE
+  local _ p
+  if [[ -n "$CHILD" ]]; then
+    for _ in 1 2; do # twice: catches a child forked while the first pass ran
+      for p in $CHILD $(descendants "$CHILD"); do kill -TERM "$p" 2>/dev/null || true; done
+    done
+    wait "$CHILD" 2>/dev/null || true
+    CHILD=""
+  fi
+  exit "$1"
+}
+run_step() { # run_step CMD...: runs CMD as a waited-for background job, returns its exit code
+  local rc=0
+  "$@" &
+  CHILD=$!
+  wait "$CHILD" || rc=$?
+  CHILD=""
+  return "$rc"
+}
 trap teardown EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+trap 'stop_step 130' INT
+trap 'stop_step 143' TERM
 "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
 docker volume rm -f "${PROJECT}_documents" "${PROJECT}_resumes" "${PROJECT}_candidates" >/dev/null 2>&1 || true
 say "step=start project=$PROJECT set=$SET_TS"
-"${COMPOSE[@]}" up -d --wait >/dev/null 2>&1 || { say "status=failed step=start reason=compose-up"; exit 1; }
+run_step "${COMPOSE[@]}" up -d --wait >/dev/null 2>&1 || { say "status=failed step=start reason=compose-up"; exit 1; }
 eve_wait_pg "$PROJECT" "$DB_NAME" postgres || { say "status=failed step=start reason=postgres-not-ready"; exit 1; }
 # Named volumes are created only when a service mounts them: create them now.
 docker volume create --label "com.docker.compose.project=$PROJECT" --label eve.backup.drill=1 "${PROJECT}_documents" >/dev/null
@@ -136,7 +171,7 @@ docker volume create --label "com.docker.compose.project=$PROJECT" --label eve.b
 docker volume create --label "com.docker.compose.project=$PROJECT" --label eve.backup.drill=1 "${PROJECT}_candidates" >/dev/null
 
 set +e
-"$SCRIPT_DIR/restore.sh" --env-file "$ENV_FILE" --identity "$IDENTITY" --set "$SET_TS" --backup-dir "$BACKUP_DIR" \
+run_step "$SCRIPT_DIR/restore.sh" --env-file "$ENV_FILE" --identity "$IDENTITY" --set "$SET_TS" --backup-dir "$BACKUP_DIR" \
   --target-project "$PROJECT" --target-db "$DB_NAME" --target-db-user postgres \
   --documents-volume "${PROJECT}_documents" --resumes-volume "${PROJECT}_resumes" --candidates-volume "${PROJECT}_candidates"
 rc=$?

@@ -553,6 +553,36 @@ printf '  extra:\n' >>"$T/scripts18/drill.compose.yml"
 drill18 extra "$T/scripts18"
 check "F-SEC-18: a volume added to drill.compose.yml is covered by the check (unlabelled one refused)" refused_nothing_removed "$rc" "$out" "$calls" foreign-project
 
+# F-QA-20: a plain kill of the drill's PID stops the running step at once. The stub
+# blocks in restore.sh's first docker exec; TERM must end it and its children, tear
+# down, exit 143, and not let the restore finish.
+FD20="$T/fakedocker-f20"; mkdir -p "$FD20" "$T/drill20"
+for k in db:dump documents:tar resumes:tar; do echo x >"$T/drill20/eve-${k%%:*}-20261023T010000Z.${k#*:}.age"; done
+echo "2026-10-23T01:00:00Z eve-backup status=ok set=20261023T010000Z documents_files=0 resumes_files=0 tables=1 rows=1 counts=0123456789abcdef db_bytes=1 " >"$T/drill20/backup.log"
+cat >"$FD20/docker" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_LOG"
+case "$*" in
+  "ps -aq"*) exit 0 ;;
+  ps\ *) echo fakepg0020 ;;
+  "volume ls"* | "network ls"*) exit 0 ;;
+  "volume inspect"*) exit 1 ;;
+  exec*"select 1"*) exit 0 ;;
+  exec*) echo "$$" >"$STUB_LOG.blocked"; sleep 20; echo "exec-finished" >>"$STUB_LOG"; exit 0 ;;
+esac
+exit 0
+STUB
+chmod +x "$FD20/docker"
+: >"$T/f20.calls"; rm -f "$T/f20.calls.blocked"
+env -i PATH="$FD20:$PATH" HOME="$HOME" STUB_LOG="$T/f20.calls" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill20" --set 20261023T010000Z --project ja-a2g-drill20 --env-file /dev/null >"$T/f20.out" 2>&1 &
+spid=$!
+for _ in $(seq 200); do [[ -s "$T/f20.calls.blocked" ]] && break; sleep 0.05; done
+t0=$SECONDS; kill -TERM "$spid"; wait "$spid"; rc=$?; dt=$((SECONDS - t0))
+sleep 0.5
+bpid="$(cat "$T/f20.calls.blocked" 2>/dev/null)"
+check "F-QA-20: kill PID during the restore step exits 143 within 5 s, kills the running step, tears down, and the restore never finishes" \
+  bash -c '[[ $1 == 143 && $2 -le 5 && -n $5 ]] && ! kill -0 "$5" 2>/dev/null && ! grep -q exec-finished "$3" && sed -n "/^exec/,\$p" "$3" | grep -q "down --volumes" && ! grep -q "eve-restore status=ok" "$4" && ! grep -q "eve-drill status=" "$4"' _ "$rc" "$dt" "$T/f20.calls" "$T/f20.out" "$bpid"
+
 # Exit-path table: SIGTERM after the ownership check tears down and exits 143. (A background job
 # ignores SIGINT, so INT, exit 130, uses the same trap but is not driven here.)
 FDS="$T/fakedocker-sig"; mkdir -p "$FDS"
