@@ -25,6 +25,16 @@ describe("test database harness", () => {
     }
   })
 
+  it("runs a cluster with room for every parallel file's pools (F-QA-13)", async () => {
+    const database = await startMigratedDatabase()
+    try {
+      const { rows } = await sql<{ max_connections: string }>`show max_connections`.execute(database.db)
+      expect(Number(rows[0]!.max_connections)).toBeGreaterThanOrEqual(300)
+    } finally {
+      await database.stop()
+    }
+  })
+
   it("stop() refuses while a pool on the database is still open, so leaks fail loudly", async () => {
     const database = await startMigratedDatabase()
     const leaked = createDatabase(database.url)
