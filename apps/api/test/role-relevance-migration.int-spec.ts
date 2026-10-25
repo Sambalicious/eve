@@ -17,6 +17,8 @@ import { migrationsFor } from "../src/db/migrations/index.js"
 const OWNER_SUB = "google-sub-ada-0020"
 const ALL = migrationsFor({ operatorGoogleSub: OWNER_SUB })
 const THROUGH_0019 = Object.fromEntries(Object.entries(ALL).filter(([name]) => name < "0020"))
+/** Run a2e: EPIC-0002 A2's 0021 and 0022 now follow 0020, so "latest" and one step down stop at 0020 here. */
+const THROUGH_0020 = Object.fromEntries(Object.entries(ALL).filter(([name]) => name <= "0020-role-relevance"))
 
 type Db = Kysely<unknown>
 const opened: { name: string; db: Db }[] = []
@@ -46,7 +48,7 @@ async function databaseAt0019(): Promise<Db> {
   return db
 }
 
-const migrate0020 = (db: Db) => new Migrator({ db, provider: { getMigrations: async () => ALL } }).migrateToLatest()
+const migrate0020 = (db: Db) => new Migrator({ db, provider: { getMigrations: async () => THROUGH_0020 } }).migrateToLatest()
 
 type Seeded = { operatorId: string; kofiId: string; ids: Record<string, string> }
 
@@ -223,7 +225,7 @@ describe("migration 0020-role-relevance", () => {
     await sql`select set_config('eve.candidate_id', (select id::text from candidate where role = 'operator'), false)`.execute(db)
     await sql`update candidate_posting set status = 'not_checked' where job_posting_id = ${ids.software}::uuid`.execute(db)
     await sql`select set_config('eve.candidate_id', '', false)`.execute(db)
-    const { error } = await new Migrator({ db, provider: { getMigrations: async () => ALL } }).migrateDown()
+    const { error } = await new Migrator({ db, provider: { getMigrations: async () => THROUGH_0020 } }).migrateDown()
     expect(error).toBeUndefined()
     const facts = await sql<{ role_family: string | null; title: string | null }>`select role_family, title from job_posting where title in ('Senior Platform Engineer', 'Software Engineer', 'Solutions Architect') order by title`.execute(db)
     expect(facts.rows).toEqual([

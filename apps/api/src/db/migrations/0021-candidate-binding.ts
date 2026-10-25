@@ -86,5 +86,5 @@ export const up: Migration["up"] = async (db: Kysely<unknown>) => {
   for (const { table, policy } of policies) {
     await sql`alter policy ${sql.id(policy)} on ${sql.table(table)} using (${admitted}) with check (${admitted})`.execute(db)
   }
-  await recordSchemaMarker(db, "0020-candidate-binding")
+  await recordSchemaMarker(db, "0021-candidate-binding")
 }

@@ -43,7 +43,7 @@ export async function grantDatabaseAccess(admin: AnyDatabase, roles: DatabaseRol
   await transferExistingObjects(admin, roles.owner.name)
   await sql`revoke create on schema public from public`.execute(admin)
   await sql`revoke all on database ${database} from public`.execute(admin)
-  // Run a2c repair wave 2 (F-SEC-14, migration 0021): no temporary tables, which would outlive a Candidate scope on its pooled connection.
+  // Run a2c repair wave 2 (F-SEC-14, migration 0022): no temporary tables, which would outlive a Candidate scope on its pooled connection.
   await sql`grant connect on database ${database} to ${runtime}`.execute(admin)
   await sql`revoke temporary on database ${database} from ${runtime}`.execute(admin)
   await sql`grant usage on schema public to ${runtime}`.execute(admin)
@@ -123,7 +123,7 @@ export async function grantRuntimeAccess(owner: AnyDatabase, runtimeRole: string
     await sql`grant execute on all functions in schema ${schema} to ${runtime}`.execute(owner)
   }
   await sql`revoke all on table public.kysely_migration, public.kysely_migration_lock from ${runtime}`.execute(owner)
-  // Migration 0021: re-applied on every migrate, as restoreCandidateBindingAcl is. PUBLIC too
+  // Migration 0022: re-applied on every migrate, as restoreCandidateBindingAcl is. PUBLIC too
   // (run a2d, F-QA-14): every role holds PUBLIC's privileges, and a new or restored database grants it TEMPORARY.
   const { rows: current } = await sql<{ name: string }>`select current_database() as name`.execute(owner)
   await sql`revoke temporary on database ${sql.id(current[0]!.name)} from public, ${runtime}`.execute(owner)
@@ -131,11 +131,11 @@ export async function grantRuntimeAccess(owner: AnyDatabase, runtimeRole: string
 }
 
 /**
- * Migration 0020 (F-SEC-10) sets these privileges once. A restore with
+ * Migration 0021 (F-SEC-10) sets these privileges once. A restore with
  * `--no-acl` loses them: the restored `bind_candidate` falls back to the
  * default PUBLIC execute, and the owner's default privileges grant the runtime
  * role DML on the restored binding table. Re-applied on every `migrate`, so
- * the documented restore (restore, then `migrate`) ends with 0020's privileges.
+ * the documented restore (restore, then `migrate`) ends with 0021's privileges.
  */
 async function restoreCandidateBindingAcl(owner: AnyDatabase, runtimeRole: string): Promise<void> {
   const { rows } = await sql<{ n: number }>`select 1 as n from pg_namespace where nspname = 'tenant_binding'`.execute(owner)

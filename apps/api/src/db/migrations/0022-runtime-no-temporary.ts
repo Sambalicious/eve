@@ -28,5 +28,5 @@ export const up: Migration["up"] = async (db: Kysely<unknown>) => {
         execute format('revoke temporary on database %I from %s', current_database(), grantee);
       end loop;
     end $$`.execute(db)
-  await recordSchemaMarker(db, "0021-runtime-no-temporary")
+  await recordSchemaMarker(db, "0022-runtime-no-temporary")
 }

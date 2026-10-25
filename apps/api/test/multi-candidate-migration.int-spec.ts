@@ -20,11 +20,13 @@ import { migrationsFor } from "../src/db/migrations/index.js"
 const OWNER_SUB = "google-sub-ada-0001"
 const admin = () => createDatabase(inject("postgresAdminUrl")) as unknown as Kysely<unknown>
 /**
- * EPIC-0006 (architecture.r1 "Migration interplay"): this file proves EPIC-0002's 0016 to 0019 chain, so it
- * migrates only through 0019. 0020-role-relevance reclassifies role families on purpose; its own test is
- * role-relevance-migration.int-spec.ts.
+ * EPIC-0006 (architecture.r1 "Migration interplay"): this file proves EPIC-0002's chain (0016 to 0019,
+ * and A2's 0021 and 0022), so it leaves out 0020-role-relevance, which reclassifies role families on
+ * purpose; its own test is role-relevance-migration.int-spec.ts. Run a2e: before the renumber A2's
+ * migrations were 0020 and 0021, so main's `name < "0020"` filter now names the one migration it skips.
  */
-const throughEpic0002 = (migrations: ReturnType<typeof migrationsFor>) => Object.fromEntries(Object.entries(migrations).filter(([name]) => name < "0020"))
+const ROLE_RELEVANCE = "0020-role-relevance"
+const throughEpic0002 = (migrations: ReturnType<typeof migrationsFor>) => Object.fromEntries(Object.entries(migrations).filter(([name]) => name !== ROLE_RELEVANCE))
 const ALL = throughEpic0002(migrationsFor({ operatorGoogleSub: OWNER_SUB }))
 const BEFORE = Object.fromEntries(Object.entries(ALL).filter(([name]) => name < "0016"))
 const SUBMISSION_STATES = ["queued", "submit_claimed", "submitting", "confirmed", "uncertain", "blocked", "manual", "not_submitted", "declined", null] as const
@@ -202,9 +204,9 @@ describe("migration 0016 on the owner's live data (AC 1)", () => {
 
   it("runs after 0013-stack-posts (EPIC-0005), 0014-access-request (EPIC-0003) and 0015-retention (EPIC-0001 slice 9), with no gap (D19, K7)", async () => {
     expect(await appliedNames(db)).toContain("0016-multi-candidate")
-    expect((await appliedNames(db)).at(-1)).toBe("0021-runtime-no-temporary")
+    expect((await appliedNames(db)).at(-1)).toBe("0022-runtime-no-temporary")
     expect(Object.keys(ALL).filter((name) => name.startsWith("0014"))).toEqual(["0014-access-request"])
-    expect(Object.keys(ALL).slice(-10)).toEqual(["0012-job-criteria", "0013-stack-posts", "0014-access-request", "0015-retention", "0016-multi-candidate", "0017-row-level-security", "0018-owner-preferences", "0019-candidate-posting", "0020-candidate-binding", "0021-runtime-no-temporary"])
+    expect(Object.keys(ALL).slice(-10)).toEqual(["0012-job-criteria", "0013-stack-posts", "0014-access-request", "0015-retention", "0016-multi-candidate", "0017-row-level-security", "0018-owner-preferences", "0019-candidate-posting", "0021-candidate-binding", "0022-runtime-no-temporary"])
   })
 
   it("creates one Candidate for the owner, the Operator, with the bound sub and no email yet", async () => {
@@ -287,7 +289,7 @@ describe("migration 0016 on the owner's live data (AC 1)", () => {
 
   it("writes the multi_candidate marker, then each later EPIC-0002 migration's schema marker (F-CR-05)", async () => {
     const { rows } = await sql<{ name: string }>`select name from migration_marker order by name`.execute(db)
-    expect(rows.map((row) => row.name)).toEqual(["0017-row-level-security", "0018-owner-preferences", "0019-candidate-posting", "0020-candidate-binding", "0021-runtime-no-temporary", "multi_candidate"])
+    expect(rows.map((row) => row.name)).toEqual(["0017-row-level-security", "0018-owner-preferences", "0019-candidate-posting", "0021-candidate-binding", "0022-runtime-no-temporary", "multi_candidate"])
   })
 
   it("re-keys every per-Candidate unique as the column map says", async () => {
@@ -433,7 +435,7 @@ describe("migration 0017 rollback, alone and together with 0016", () => {
     await sql`drop policy application_candidate on application`.execute(db)
     const retry = await migrate(db)
     expect(retry.error).toBeUndefined()
-    expect((await appliedNames(db)).at(-1)).toBe("0021-runtime-no-temporary")
+    expect((await appliedNames(db)).at(-1)).toBe("0022-runtime-no-temporary")
     expect(await defaults(db)).toEqual([])
   })
 
@@ -659,6 +661,6 @@ describe("migration 0019: job_posting / candidate_posting split", () => {
 
     await sql`drop index candidate_posting_status_newest_idx`.execute(db)
     expect((await migrate(db)).error).toBeUndefined()
-    expect((await appliedNames(db)).at(-1)).toBe("0021-runtime-no-temporary")
+    expect((await appliedNames(db)).at(-1)).toBe("0022-runtime-no-temporary")
   })
 })

@@ -93,7 +93,7 @@ describe("TenantDatabase: the scoped transaction refuses members outside its all
     expect(events.at(-1)).toBe("commit")
   })
 
-  it("forCandidate binds the transaction to its Candidate (migration 0020)", async () => {
+  it("forCandidate binds the transaction to its Candidate (migration 0021)", async () => {
     const { tenant, statements } = fakeDatabase()
     await tenant.forCandidate(OWN, async () => undefined)
     expect(statements[0]).toMatch(/set_config\('eve\.candidate_id', \$1, true\), public\.bind_candidate\(\$2::uuid\)/)
