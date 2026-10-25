@@ -252,9 +252,25 @@ export async function grantBackupAccess(owner: AnyDatabase, roles: Readonly<{ ba
   }
   await sql`alter default privileges grant select on tables to ${backup}`.execute(owner)
   await sql`alter default privileges grant select on sequences to ${backup}`.execute(owner)
+  await grantBackupBindingRead(owner, backup)
   // EPIC-0002 A2 runtime-no-temporary migration (run a2e): no TEMPORARY for the backup role either. grantRuntimeAccess
   // has already revoked PUBLIC's; this removes a direct grant, so the role holds SELECT only.
   await sql`revoke temporary on database ${sql.id(database.rows[0]!.name)} from ${backup}`.execute(owner)
+}
+
+/**
+ * Run a2e repair wave 1 (F-DEV-01): pg_dump locks every table it dumps, so it
+ * needs SELECT on 0021's binding table even though backup.sh leaves out its rows
+ * (unlogged, per-transaction: `--no-unlogged-table-data`). Migration 0021 revokes
+ * every grant on that table but the owner's, and restoreCandidateBindingAcl keeps
+ * PUBLIC and the runtime role out, so this grant is explicit and re-applied on
+ * every migrate. Read only: no CREATE on the schema, no write on the table.
+ */
+async function grantBackupBindingRead(owner: AnyDatabase, backup: ReturnType<typeof sql.id>): Promise<void> {
+  const { rows } = await sql<{ n: number }>`select 1 as n from pg_namespace where nspname = 'tenant_binding'`.execute(owner)
+  if (rows.length === 0) return
+  await sql`grant usage on schema tenant_binding to ${backup}`.execute(owner)
+  await sql`grant select on all tables in schema tenant_binding to ${backup}`.execute(owner)
 }
 
 async function ensureLoginRole(admin: AnyDatabase, name: string, password: string): Promise<void> {

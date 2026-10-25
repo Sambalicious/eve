@@ -184,8 +184,11 @@ eve_retention() {
 
 # Lines "schema.table=rowcount" in C order, then a one-line summary on stderr.
 # Shared by the backup (inside a snapshot) and the restore checks, so the
-# digest of the same data is identical.
-EVE_COUNT_SQL="SELECT n.nspname || '.' || c.relname || '=' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', n.nspname, c.relname), false, true, '')))[1]::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\\_toast%' AND n.nspname NOT LIKE 'pg\\_temp%' ORDER BY n.nspname COLLATE \"C\", c.relname COLLATE \"C\";"
+# digest of the same data is identical. Unlogged tables are left out, as their
+# rows are left out of the dump (EVE_DUMP_SH): the only one, migration 0021's
+# tenant_binding.candidate_binding, holds per-transaction rows that mean nothing
+# after a restore (run a2e repair wave 1, F-DEV-01).
+EVE_COUNT_SQL="SELECT n.nspname || '.' || c.relname || '=' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', n.nspname, c.relname), false, true, '')))[1]::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND c.relpersistence = 'p' AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\\_toast%' AND n.nspname NOT LIKE 'pg\\_temp%' ORDER BY n.nspname COLLATE \"C\", c.relname COLLATE \"C\";"
 
 # POSIX sh run inside the postgres container. Env: EVE_DB_NAME, EVE_DB_USER,
 # EVE_COUNT_SQL, optional PGPASSWORD and EVE_SNAPSHOT. Prints only the summary.
@@ -209,6 +212,7 @@ summarise "$counts"'
 
 # POSIX sh run inside the postgres container for the backup: export a snapshot,
 # count rows in it (summary to stderr), pg_dump -Fc the same snapshot to stdout.
+# Unlogged tables keep their definition but not their rows (see EVE_COUNT_SQL).
 EVE_DUMP_SH='set -eu
 d=$(mktemp -d)
 trap "rm -rf \"$d\"" EXIT
@@ -226,7 +230,7 @@ done
 EVE_SNAPSHOT=$(head -n 1 "$d/snap")
 export EVE_SNAPSHOT
 sh -c "$EVE_COUNT_SH" >&2 || { echo "EVEFAIL count" >&2; exit 4; }
-pg_dump -Fc --snapshot="$EVE_SNAPSHOT" -U "$EVE_DB_USER" -d "$EVE_DB_NAME" || { echo "EVEFAIL pg_dump" >&2; exit 5; }
+pg_dump -Fc --no-unlogged-table-data --snapshot="$EVE_SNAPSHOT" -U "$EVE_DB_USER" -d "$EVE_DB_NAME" || { echo "EVEFAIL pg_dump" >&2; exit 5; }
 printf "COMMIT;\n" >&3
 exec 3>&-
 wait "$holder" || true'

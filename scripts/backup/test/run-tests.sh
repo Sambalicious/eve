@@ -814,6 +814,17 @@ docker run --rm --network none -e MD="$MARK_DOCNAME" -e MP="$MARK_PROFILE" -e C1
   printf "{\"version\":1}" >/c/.storage-migrated
   chown -R 1000:1000 /c; find /c -type d -exec chmod 700 {} +; find /c -type f -exec chmod 600 {} +' >/dev/null
 CAND_FILES=7
+# Migration 0021 (run a2e repair wave 1, F-DEV-01): the owner-only binding schema with its
+# unlogged table, as migrate grants it (backup role: USAGE and SELECT; nobody else).
+psql_owner >/dev/null <<SQL
+CREATE SCHEMA tenant_binding;
+REVOKE ALL ON SCHEMA tenant_binding FROM PUBLIC;
+CREATE UNLOGGED TABLE tenant_binding.candidate_binding (xact xid8 primary key, candidate_id uuid not null);
+REVOKE ALL ON TABLE tenant_binding.candidate_binding FROM PUBLIC;
+INSERT INTO tenant_binding.candidate_binding VALUES ('1', '$C1'::uuid), ('2', '$C2'::uuid);
+GRANT USAGE ON SCHEMA tenant_binding TO ja_backup;
+GRANT SELECT ON tenant_binding.candidate_binding TO ja_backup;
+SQL
 env_file "$T/a2.env" "$RECIPIENT" "$B"
 sed -i.bak -e "s/^BACKUP_DOCUMENT_VOLUME=.*/BACKUP_DOCUMENT_VOLUME=$A2_DOC_VOL/" -e "s/^BACKUP_RESUME_VOLUME=.*/BACKUP_RESUME_VOLUME=$A2_RES_VOL/" "$T/a2.env" && rm -f "$T/a2.env.bak"
 env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/backup.sh" --env-file "$T/a2.env" >"$T/a2-run.out" 2>&1; rc=$?
@@ -825,6 +836,12 @@ check "A2: the candidates archive cannot be decrypted with a different key" bash
 candn="$(age -d -i "$KEY" "$B/eve-candidates-$A2SET.tar.age" | tar -tvf - | grep -c '^-')"
 check "A2: the candidates archive holds every regular file of the root ($CAND_FILES)" test "$candn" = "$CAND_FILES"
 check "A2: the log line counts candidates files and still counts the (empty) flat volumes" grep -q " status=ok set=$A2SET .* documents_files=0 resumes_files=0 .* candidates_bytes=[0-9]* candidates_files=$CAND_FILES deleted=" "$B/backup.log"
+a2list="$(age -d -i "$KEY" "$B/eve-db-$A2SET.dump.age" | docker exec -i "$PG" pg_restore --list 2>/dev/null)"
+check "F-DEV-01: the dump keeps the binding table's definition but not its rows" \
+  bash -c '[[ $1 == *"TABLE tenant_binding candidate_binding"* && $1 != *"TABLE DATA tenant_binding candidate_binding"* ]]' _ "$a2list"
+a2counts="$(psql_backup -c "$EVE_COUNT_SQL")"
+check "F-DEV-01: the per-table counts leave out the unlogged binding table and keep the logged ones" \
+  bash -c '[[ $1 != *"tenant_binding."* && $1 == *"public.application=3"* ]]' _ "$a2counts"
 check "A2: the candidates step runs after db and before documents and resumes" bash -c 'grep -E "step=(db|candidates|documents|resumes) status=done" "$1" | cut -d" " -f4 | tr "\n" " " | grep -q "step=db step=candidates step=documents step=resumes"' _ "$T/a2-run.out"
 env -i PATH="$PATH" HOME="$HOME" bash "$SCRIPTS/backup-status.sh" --backup-dir "$B" --env-file /dev/null >/dev/null; src=$?
 check "A2: backup-status reads the longer status line (fresh, exit 0)" test "$src" = 0

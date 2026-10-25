@@ -1,5 +1,6 @@
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
+import { fileURLToPath } from "node:url"
 
 import { type Kysely, sql } from "kysely"
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest"
@@ -8,6 +9,7 @@ import { createDatabase } from "../src/db/create-database.js"
 import { type DatabaseRoles, ensureBackupRole, provisionDatabaseRoles } from "../src/db/database-roles.js"
 import { migrateAndGrant } from "../src/db/migrate-and-grant.js"
 import type { Database } from "../src/db/schema.js"
+import { TenantDatabase } from "../src/db/tenant-database.js"
 import { type TestDatabase, startMigratedDatabase, urlFor } from "./support/postgres.js"
 import { insertSecondCandidate } from "./support/second-candidate.js"
 
@@ -142,5 +144,73 @@ describe("the disaster restore runbook brings the stack back (F-QA-01)", () => {
     await withDb(targetAdmin, (admin) => provisionDatabaseRoles(admin, ROLES))
     expect(await migrateAndGrant(urlFor(clusterUrl, ROLES.owner, TARGET), ROLES.runtime.name, undefined, { backupRole: BACKUP.name })).toEqual([])
     expect(await withDb(targetAdmin, (db) => foreignOwned(db, ROLES.owner.name))).toEqual([])
+  })
+})
+
+/**
+ * Run a2e repair wave 1 (F-DEV-01): on a database with 0021, backup.sh failed
+ * (`reason=count`) because the backup role could not reach `tenant_binding`. This
+ * runs backup.sh's own dump-and-count shell (scripts/backup/lib.sh) as the backup
+ * role on a 0022 database with forced RLS, restores the dump as the runbook does,
+ * and checks the api's Candidate scopes still bind on the restored database.
+ */
+describe("backup.sh's dump as the backup role on a 0022 database, then restore and migrate (F-DEV-01)", () => {
+  const SECOND_TARGET = `${TARGET}_b`
+  const LIB = fileURLToPath(new URL("../../../scripts/backup/lib.sh", import.meta.url))
+  const shell = (name: string) => execFileSync("bash", ["-c", `source "$1"; printf '%s' "\${!2}"`, "_", LIB, name], { encoding: "utf8" })
+
+  afterAll(async () => {
+    await sql`select pg_terminate_backend(pid) from pg_stat_activity where datname = ${SECOND_TARGET} and pid <> pg_backend_pid()`.execute(cluster)
+    await sql`drop database if exists ${sql.id(SECOND_TARGET)}`.execute(cluster)
+  })
+
+  it("dumps and counts as the backup role, leaves out the binding rows, and the restored database binds Candidates", async () => {
+    const sourceName = new URL(source.adminUrl).pathname.slice(1)
+    await withDb(source.adminUrl, (admin) => ensureBackupRole(admin, BACKUP, { owner: source.roles.owner.name, runtime: source.roles.runtime.name }))
+    await migrateAndGrant(source.ownerUrl, source.roles.runtime.name, { operatorGoogleSub: undefined }, { backupRole: BACKUP.name })
+    // A binding left by a finished transaction (bind_candidate removes these lazily), so the table is not empty at dump time.
+    await sql`insert into tenant_binding.candidate_binding values ('1'::xid8, ${source.operatorId}::uuid)`.execute(source.db)
+    const env = ["-e", `EVE_DB_NAME=${sourceName}`, "-e", `EVE_DB_USER=${BACKUP.name}`, "-e", `EVE_COUNT_SQL=${shell("EVE_COUNT_SQL")}`, "-e", `EVE_COUNT_SH=${shell("EVE_COUNT_SH")}`]
+    const run = spawnSync("docker", ["exec", ...env, container, "sh", "-c", shell("EVE_DUMP_SH")], { maxBuffer: 256 * 1024 * 1024 })
+    const stderr = run.stderr.toString()
+    expect({ status: run.status, stderr: stderr.split("\n").filter((line) => !line.startsWith("EVECOUNTS")) }).toEqual({ status: 0, stderr: [""] })
+    expect(stderr).toMatch(/^EVECOUNTS tables=\d+ rows=\d+ counts=[0-9a-f]{16}$/m)
+    const dump = run.stdout
+
+    const list = inContainer(["pg_restore", "--list"], dump).toString()
+    expect(list).toMatch(/TABLE tenant_binding candidate_binding/)
+    expect(list).not.toMatch(/TABLE DATA tenant_binding candidate_binding/)
+    expect(list).toMatch(/TABLE DATA public approved_answer/)
+
+    await sql`create database ${sql.id(SECOND_TARGET)}`.execute(cluster)
+    const targetAdmin = urlFor(clusterUrl, undefined, SECOND_TARGET)
+    const second = { ...ROLES, database: SECOND_TARGET }
+    await withDb(targetAdmin, (admin) => provisionDatabaseRoles(admin, second))
+    inContainer(["pg_restore", "--no-owner", "--no-acl", "--exit-on-error", "-U", superuser, "-d", SECOND_TARGET], dump)
+    await withDb(targetAdmin, async (admin) => {
+      await provisionDatabaseRoles(admin, second)
+      await ensureBackupRole(admin, BACKUP, { owner: ROLES.owner.name, runtime: ROLES.runtime.name })
+    })
+    expect(await migrateAndGrant(urlFor(clusterUrl, ROLES.owner, SECOND_TARGET), ROLES.runtime.name, { operatorGoogleSub: undefined }, { backupRole: BACKUP.name })).toEqual([])
+
+    const restored = await withDb(targetAdmin, (db) =>
+      sql<{ rows: number; unlogged: boolean }>`select (select count(*)::int from tenant_binding.candidate_binding) as rows,
+        (select relpersistence = 'u' from pg_class where oid = 'tenant_binding.candidate_binding'::regclass) as unlogged`.execute(db))
+    expect(restored.rows[0]).toEqual({ rows: 0, unlogged: true })
+
+    // The api's Candidate scope binds on the restored database and sees only its own rows.
+    const seen = await withDb(urlFor(clusterUrl, ROLES.runtime, SECOND_TARGET), async (runtime) => {
+      const tenant = new TenantDatabase(runtime)
+      return tenant.forCandidate(source.operatorId, async (tx) => (await tx.selectFrom("approved_answer").select("answer_key").execute()).map((row) => row.answer_key))
+    })
+    expect(seen).toEqual(["k-op"])
+
+    // The runtime role still neither reads nor writes the binding table; the backup role reads it again after migrate.
+    await withDb(urlFor(clusterUrl, ROLES.runtime, SECOND_TARGET), async (runtime) => {
+      await expect(sql`select count(*) from tenant_binding.candidate_binding`.execute(runtime)).rejects.toThrow(/permission denied/)
+      await expect(sql`insert into tenant_binding.candidate_binding values (pg_current_xact_id(), ${source.operatorId}::uuid)`.execute(runtime)).rejects.toThrow(/permission denied/)
+    })
+    const again = spawnSync("docker", ["exec", ...env.map((arg) => arg.replace(`EVE_DB_NAME=${sourceName}`, `EVE_DB_NAME=${SECOND_TARGET}`)), container, "sh", "-c", shell("EVE_DUMP_SH")], { maxBuffer: 256 * 1024 * 1024 })
+    expect(again.status).toBe(0)
   })
 })

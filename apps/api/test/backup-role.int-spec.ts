@@ -333,6 +333,42 @@ describe("the backup role cannot write", () => {
   })
 })
 
+/**
+ * Run a2e repair wave 1 (F-DEV-01): pg_dump locks every table it dumps, including
+ * 0021's `tenant_binding.candidate_binding`, so the backup role needs USAGE on the
+ * schema and SELECT on its table. The runtime role keeps 0021's privileges: none.
+ */
+describe("the backup role and the binding schema (migration 0021, F-DEV-01)", () => {
+  async function bindingPrivileges(role: string): Promise<Record<string, boolean>> {
+    const { rows } = await sql<Record<string, boolean>>`
+      select has_schema_privilege(${role}, 'tenant_binding', 'USAGE') as usage,
+        has_schema_privilege(${role}, 'tenant_binding', 'CREATE') as "create",
+        has_table_privilege(${role}, 'tenant_binding.candidate_binding', 'SELECT') as select,
+        has_table_privilege(${role}, 'tenant_binding.candidate_binding', 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') as write`.execute(database.db)
+    return rows[0]!
+  }
+
+  it("after migrate the backup role may use the schema and read the binding table, and nothing more", async () => {
+    expect(await bindingPrivileges(BACKUP.name)).toEqual({ usage: true, create: false, select: true, write: false })
+    await expect(sql`select count(*) from tenant_binding.candidate_binding`.execute(backup)).resolves.toBeTruthy()
+  })
+
+  it("the runtime role still has no access to the schema or the table", async () => {
+    expect(await bindingPrivileges(database.roles.runtime.name)).toEqual({ usage: false, create: false, select: false, write: false })
+    await expect(sql`select count(*) from tenant_binding.candidate_binding`.execute(runtime)).rejects.toThrow(/permission denied/)
+  })
+
+  it("the backup role cannot write the binding table, even in a read-write transaction", async () => {
+    await expect(
+      backup.transaction().execute(async (trx) => {
+        await sql`set transaction read write`.execute(trx)
+        await sql`insert into tenant_binding.candidate_binding values (pg_current_xact_id(), ${otherId}::uuid)`.execute(trx)
+      })
+    ).rejects.toThrow(/permission denied/)
+    await expect(sql`select public.bind_candidate(${otherId}::uuid)`.execute(backup)).rejects.toThrow(/permission denied|read-only/)
+  })
+})
+
 describe("the backup role and TEMPORARY (EPIC-0002 A2 runtime-no-temporary migration, run a2e)", () => {
   async function backupTemp(): Promise<{ temp: boolean; bypass: boolean }> {
     const { rows } = await sql<{ temp: boolean; bypass: boolean }>`

@@ -10,7 +10,7 @@ Each run writes one set of three files, or four after the EPIC-0002 A2 deploy, i
 
 | File | Contents |
 |---|---|
-| `eve-db-20261023T010000Z.dump.age` | `pg_dump -Fc` of `POSTGRES_DB`, as the read-only backup role `DB_BACKUP_ROLE` (not the bootstrap superuser, not the owner). Includes the `pgboss` schema and every row of the row-level-security tables. |
+| `eve-db-20261023T010000Z.dump.age` | `pg_dump -Fc` of `POSTGRES_DB`, as the read-only backup role `DB_BACKUP_ROLE` (not the bootstrap superuser, not the owner). Includes the `pgboss` schema and every row of the row-level-security tables. Unlogged tables keep their definition but not their rows (`--no-unlogged-table-data`), and the row counts leave them out: the only one, `tenant_binding.candidate_binding`, binds running transactions, so a restore starts it empty. |
 | `eve-candidates-20261023T010000Z.tar.age` | From EPIC-0002 A2: tar of the `job-assistant_candidate-data` volume (`<candidate_id>/{resumes,documents,exports}` and the `.storage-migrated` marker), mounted read-only. Written only when that volume exists; before the A2 deploy the run logs `step=candidates status=skipped reason=no-volume`. |
 | `eve-documents-20261023T010000Z.tar.age` | Tar of the `job-assistant_document-data` volume (tailored documents), mounted read-only. |
 | `eve-resumes-20261023T010000Z.tar.age` | Tar of the `job-assistant_resume-data` volume (uploaded résumés), mounted read-only. |
@@ -38,7 +38,7 @@ The backups therefore run as a separate role, `DB_BACKUP_ROLE` (for example `ja_
 
 - It has `BYPASSRLS`, so it reads every row of every Candidate and of the installation.
 - It is `NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION`, and is a member of no role.
-- It has `CONNECT` on the database, `USAGE` on `public` and `pgboss`, and `SELECT` on every table and sequence. Default privileges give it `SELECT` on every table and sequence the owner creates later.
+- It has `CONNECT` on the database, `USAGE` on `public` and `pgboss`, and `SELECT` on every table and sequence. Default privileges give it `SELECT` on every table and sequence the owner creates later. From EPIC-0002 A2 (`0021-candidate-binding`) it also has `USAGE` on the owner-only `tenant_binding` schema and `SELECT` on its table, which `pg_dump` must lock. The runtime role has no access there.
 - It has no `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `TEMPORARY` or sequence `USAGE`. It cannot change data or policies. From EPIC-0002 A2 (`0022-runtime-no-temporary`), `PUBLIC` has no `TEMPORARY` either, and every `migrate` revokes a direct `TEMPORARY` grant from the backup role.
 - Its sessions start read-only (`default_transaction_read_only = on`), so it cannot write even where every role can by default, such as large objects. `pg_dump` and the row counts only read.
 - No other role bypasses row-level security. The owner and runtime roles are unchanged.
