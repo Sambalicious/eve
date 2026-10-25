@@ -14,6 +14,12 @@ export type StackState = Readonly<{
   /** Bootstrap superuser on the E2E database: fixtures only (RLS does not bind it). */
   adminUrl: string
   outboundLog: string
+  /**
+   * EPIC-0007 Phase 3: origin of support/feed-stand-in.mjs, the loopback stand-in
+   * for Google Alerts feed URLs (api env ALERT_FEED_TEST_ORIGIN). Null when an
+   * external stack was given without E2E_FEED_STAND_IN_ORIGIN.
+   */
+  feedStandInOrigin: string | null
   pids: number[]
   containerId: string | null
 }>
