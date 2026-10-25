@@ -11,12 +11,17 @@
 #   --keep      leave the drill project running for a look around (then remove it with
 #               docker compose -p NAME -f scripts/backup/drill.compose.yml down --volumes
 #               and docker volume rm NAME_documents NAME_resumes NAME_candidates)
-# Exit: restore.sh's exit code (0 restored and verified), 1 the drill database did not
-#       start (status=failed step=start, no exit=N line), 2 refused.
-# Refusals before any Docker call (arguments, identity, project name, live project,
-# database name, backup.log) create nothing and print no "kept" line. After that,
-# reason=foreign-project always prints "kept project=NAME" and removes nothing; every
-# later exit removes the project, or with --keep leaves it and prints "kept project=NAME".
+# Exit: (table in docs/ops/backups.md, "Every exit of the drill") 0 restored and verified;
+#       restore.sh's code (1 or 2) after "status=failed set=... exit=N"; 1 the drill
+#       database did not start (status=failed step=start, no exit=N line), or a
+#       Docker call failed after step=start (no result line); 2 refused; 1 a bare
+#       trailing option (no line); 0 --help; 130/143 interrupted (INT/TERM).
+# Removal: nothing is ever removed before the ownership check has finished and found
+# the project to be the drill's. Refusals (arguments, identity, project name, live
+# project, database name, backup.log, docker-unavailable, foreign-project) remove
+# nothing and print no "kept" line, with or without --keep. Every exit after the
+# check removes the project and its volumes, or with --keep leaves them and prints
+# "kept project=NAME" as the last line.
 set -Eeuo pipefail
 umask 077
 

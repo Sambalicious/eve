@@ -275,13 +275,37 @@ Do this once a month, and after any change to the backup scripts. It restores th
 
    Exit 0 means the backup is restorable. Exit 2 means the drill or the restore refused (`status=refused reason=...`). If the drill database does not start, the drill logs `eve-drill status=failed step=start reason=<compose-up|postgres-not-ready>` and exits 1, and no `exit=N` line follows. If the restore fails or refuses, `restore.sh` logs `eve-restore status=failed step=<db|decrypt|documents|resumes|candidates|references|verify> reason=...` (or `eve-restore status=refused reason=...`), and the drill then logs `eve-drill status=failed set=... exit=N`, where N is the restore's exit code (1 or 2). `reason=mismatch,...` names what differs.
 
-   What the drill does with its project, and its last line, depends on where it stops:
+   What the drill does with its project, and its last line, depends on where it stops. The drill removes nothing until its ownership check has finished and found that the project is its own (every existing container and file volume of the project carries `eve.backup.drill=1`, or none exists). Only then does it install the teardown that removes the project at exit.
 
    - **Refused before it touches Docker** (exit 2): `eve-drill status=refused reason=<unknown-argument|no-identity|bad-project|live-project|bad-db-name|no-backup-log|no-ok-set-in-log>`. It has created nothing, so there is nothing to remove, and that line is its last, with or without `--keep`. An option given as the last argument without its value (for example a bare `--identity`) exits 1 here with no line at all.
-   - **Refused because the project exists and the drill did not create it** (exit 2): `eve-drill status=refused reason=foreign-project`, then `eve-drill kept project=<name>`, with or without `--keep`. It leaves that project and its volumes alone.
-   - **Every later exit** (the result lines above, or exit 1 with no result line if a Docker call fails after `step=start`): without `--keep` the drill removes the project and its volumes, and its last line is the result line. With `--keep` it leaves them and adds `eve-drill kept project=<name>` after it; the exit code is the same.
+   - **Docker fails before `step=start`** (exit 2): if Docker is not running or not installed, or any `docker ps`, `docker inspect` or `docker volume` call in the ownership check fails, the drill prints `eve-drill status=refused reason=docker-unavailable` and stops. That line is its last, with or without `--keep`: no `step=start` line, no `kept` line, and it removes nothing. Start Docker and run the drill again.
+   - **Refused because the project exists and the drill did not create it** (exit 2): `eve-drill status=refused reason=foreign-project` is the last line, with or without `--keep`. It leaves that project and its volumes alone.
+   - **Every exit after `step=start`** (the result lines above, or exit 1 with no result line if a Docker call fails after `step=start`): without `--keep` the drill removes the project and its volumes, and its last line is the result line. With `--keep` it leaves them and adds `eve-drill kept project=<name>` after it; the exit code is the same.
+
+   Every exit of the drill, traced through `scripts/backup/restore-drill.sh` from the top:
+
+   | Exit cause | Last line printed | Exit code | Without `--keep` | With `--keep` |
+   |---|---|---|---|---|
+   | `--help` | last line of the header comment | 0 | nothing created | same |
+   | Unknown argument | `eve-drill status=refused reason=unknown-argument` | 2 | nothing created or removed | same |
+   | Option as the last argument without its value | none | 1 | nothing created or removed | same |
+   | No `--identity` | `eve-drill status=refused reason=no-identity` | 2 | nothing created or removed | same |
+   | Project name not `[a-z0-9][a-z0-9_-]*` | `eve-drill status=refused reason=bad-project` | 2 | nothing created or removed | same |
+   | Live-looking project name, or `BACKUP_COMPOSE_PROJECT` | `eve-drill status=refused reason=live-project` | 2 | nothing created or removed | same |
+   | `--env-file` exists but cannot be read | a bash error on stderr | 1 | nothing created or removed | same |
+   | Bad `POSTGRES_DB` | `eve-drill status=refused reason=bad-db-name` | 2 | nothing created or removed | same |
+   | No `--set` and no `backup.log` | `eve-drill status=refused reason=no-backup-log` | 2 | nothing created or removed | same |
+   | No `--set` and no `status=ok` set in `backup.log` | `eve-drill status=refused reason=no-ok-set-in-log` | 2 | nothing created or removed | same |
+   | Docker call fails in the ownership check | `eve-drill status=refused reason=docker-unavailable` | 2 | nothing removed | same |
+   | Project has a container or file volume without the drill label | `eve-drill status=refused reason=foreign-project` | 2 | nothing removed | same |
+   | `docker compose up` fails | `eve-drill status=failed step=start reason=compose-up` | 1 | project and volumes removed | kept; last line `eve-drill kept project=<name>` |
+   | Drill Postgres does not answer | `eve-drill status=failed step=start reason=postgres-not-ready` | 1 | removed | kept; last line `kept project=<name>` |
+   | `docker volume create` fails | `eve-drill step=start ...` | 1 | removed | kept; last line `kept project=<name>` |
+   | Restore fails or refuses | `eve-drill status=failed set=... exit=N` | N (1 or 2) | removed | kept; last line `kept project=<name>` |
+   | Restore verified | `eve-drill status=ok set=... project=<name>` | 0 | removed | kept; last line `kept project=<name>` |
+   | Ctrl-C or `kill` after the ownership check | whatever was printed last | 130 (INT), 143 (TERM) | removed | kept; last line `kept project=<name>` |
 4. Delete the identity file again: `rm ~/drill-identity.txt`.
-5. Note the date and the result. Use `--keep` if you want to look around in the drill database first. Then remove it with `docker compose -p ja-ops-backup-drill -f scripts/backup/drill.compose.yml down --volumes && docker volume rm ja-ops-backup-drill_documents ja-ops-backup-drill_resumes ja-ops-backup-drill_candidates`.
+5. Note the date and the result. Use `--keep` if you want to look around in the drill database first. A kept project holds a full, unencrypted copy of the restored data, the database and every file, on this host until you remove it. Remove it as soon as you have finished checking, with `docker compose -p ja-ops-backup-drill -f scripts/backup/drill.compose.yml down --volumes && docker volume rm ja-ops-backup-drill_documents ja-ops-backup-drill_resumes ja-ops-backup-drill_candidates`.
 
 ## Real disaster: restoring over the live stack
 

@@ -473,8 +473,8 @@ for keep in "" --keep; do
       bash -c '[[ $1 == 2 && $(printf "%s\n" "$2" | tail -n 1) == *"status=refused reason=docker-unavailable" && $2 != *"kept project"* && $2 != *"step=start"* ]] && ! { [[ $3 == *"down --volumes"* || $3 == *"volume rm"* ]]; }' _ "$rc" "$out" "$calls"
   done
   drill19 foreign $keep
-  check "F-QA-19: a foreign container ${keep:-(no --keep)}: refuses foreign-project, exit 2, removes nothing" \
-    bash -c '[[ $1 == 2 && $2 == *"status=refused reason=foreign-project"* && $2 != *"step=start"* ]] && ! { [[ $3 == *"down --volumes"* || $3 == *"volume rm"* ]]; }' _ "$rc" "$out" "$calls"
+  check "F-QA-19: a foreign container ${keep:-(no --keep)}: refuses foreign-project (last line), exit 2, removes nothing, no kept line" \
+    bash -c '[[ $1 == 2 && $(printf "%s\n" "$2" | tail -n 1) == *"status=refused reason=foreign-project" && $2 != *"kept project"* && $2 != *"step=start"* ]] && ! { [[ $3 == *"down --volumes"* || $3 == *"volume rm"* ]]; }' _ "$rc" "$out" "$calls"
 done
 drill19 clean
 check "F-QA-19: a clean drill project whose start fails is torn down (down --volumes and all three volumes after up), exit 1" \
