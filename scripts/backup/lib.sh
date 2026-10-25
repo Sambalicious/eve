@@ -122,6 +122,19 @@ eve_is_live_volume() {
   return 1
 }
 
+# Prints the keys of a top-level section (volumes, networks) of a compose file, one
+# per line: the entries at the first indent below "SECTION:". Used by the drill to
+# check every volume and network that `down --volumes` can remove (F-SEC-18).
+eve_compose_keys() { # eve_compose_keys FILE SECTION
+  awk -v sec="$2" '
+    /^[^[:space:]#]/ { in_sec = ($0 ~ "^" sec ":[[:space:]]*$"); ind = ""; next }
+    !in_sec || /^[[:space:]]*(#|$)/ { next }
+    { match($0, /^[[:space:]]+/); cur = substr($0, 1, RLENGTH)
+      if (ind == "") ind = cur
+      if (cur == ind && match($0, /^[[:space:]]+[A-Za-z0-9_.-]+:/)) { k = $0; sub(/^[[:space:]]+/, "", k); sub(/:.*/, "", k); print k } }
+  ' "$1"
+}
+
 # Prints the single running postgres container of a compose project, or fails.
 eve_pg_container() {
   local ids n

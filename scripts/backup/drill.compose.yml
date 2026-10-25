@@ -4,6 +4,9 @@
 # No published ports and no network route out. restore-drill.sh creates the
 # file volumes <project>_documents, <project>_resumes and <project>_candidates itself and removes
 # them with the project (`down --volumes` only removes pgdata).
+# Every volume and network declared here carries eve.backup.drill=1: restore-drill.sh
+# reads both sections and refuses to start (or remove anything) if one already exists
+# without that label (F-SEC-18).
 services:
   postgres:
     # restore-drill.sh only tears down a project whose containers carry this label.
@@ -27,6 +30,10 @@ services:
 networks:
   drill:
     internal: true
+    labels:
+      eve.backup.drill: "1"
 
 volumes:
   pgdata:
+    labels:
+      eve.backup.drill: "1"

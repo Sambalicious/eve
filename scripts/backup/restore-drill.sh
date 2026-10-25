@@ -19,9 +19,11 @@
 # Removal: nothing is ever removed before the ownership check has finished and found
 # the project to be the drill's. Refusals (arguments, identity, project name, live
 # project, database name, backup.log, docker-unavailable, foreign-project) remove
-# nothing and print no "kept" line, with or without --keep. Every exit after the
-# check removes the project and its volumes, or with --keep leaves them and prints
-# "kept project=NAME" as the last line.
+# nothing and print no "kept" line, with or without --keep. foreign-project: a
+# container of the project, a file volume, or a volume or network declared in
+# drill.compose.yml (NAME_pgdata, NAME_drill) exists without eve.backup.drill=1.
+# Every exit after the check removes the project and its volumes, or with --keep
+# leaves them and prints "kept project=NAME" as the last line.
 set -Eeuo pipefail
 umask 077
 
@@ -66,23 +68,41 @@ fi
 
 COMPOSE=(docker compose -p "$PROJECT" -f "$SCRIPT_DIR/drill.compose.yml")
 export DRILL_DB="$DB_NAME"
-# SEC-B-04, F-QA-19: never tear down a project the drill did not create. Every
-# existing container of the project, and each existing file volume, must carry the
-# drill label. Returns 0 owned (or absent), 1 foreign, 2 a Docker call failed.
+# SEC-B-04, F-QA-19, F-SEC-18: never tear down a project the drill did not create.
+# Every existing container of the project, and every existing volume and network the
+# teardown can remove, must carry the drill label: the three file volumes plus each
+# volume and network declared in drill.compose.yml (read from the file, so a name
+# added there is checked too). Returns 0 owned (or absent), 1 foreign, 2 a Docker
+# call failed.
+DRILL_VOLUMES="${PROJECT}_documents ${PROJECT}_resumes ${PROJECT}_candidates"
+DRILL_NETWORKS=""
+for k in $(eve_compose_keys "$SCRIPT_DIR/drill.compose.yml" volumes); do DRILL_VOLUMES="$DRILL_VOLUMES ${PROJECT}_$k"; done
+for k in $(eve_compose_keys "$SCRIPT_DIR/drill.compose.yml" networks); do DRILL_NETWORKS="$DRILL_NETWORKS ${PROJECT}_$k"; done
+check_labelled() { # check_labelled volume|network NAMES...: 0 all present ones labelled, 1 foreign, 2 Docker failed
+  local kind="$1" have n label
+  shift
+  have="$(docker "$kind" ls --format '{{.Name}}' 2>/dev/null)" || return 2
+  for n in "$@"; do
+    grep -Fxq -- "$n" <<<"$have" || continue
+    label="$(docker "$kind" inspect -f '{{index .Labels "eve.backup.drill"}}' "$n" 2>/dev/null)" || return 2
+    [[ "$label" == 1 ]] || return 1
+  done
+  return 0
+}
 check_ownership() {
-  local ids id label vols v
+  local ids id label rc
   ids="$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" 2>/dev/null)" || return 2
   for id in $ids; do
     label="$(docker inspect -f '{{index .Config.Labels "eve.backup.drill"}}' "$id" 2>/dev/null)" || return 2
     [[ "$label" == 1 ]] || return 1
   done
-  vols="$(docker volume ls -q 2>/dev/null)" || return 2
-  for v in "${PROJECT}_documents" "${PROJECT}_resumes" "${PROJECT}_candidates"; do
-    grep -Fxq -- "$v" <<<"$vols" || continue
-    label="$(docker volume inspect -f '{{index .Labels "eve.backup.drill"}}' "$v" 2>/dev/null)" || return 2
-    [[ "$label" == 1 ]] || return 1
-  done
-  return 0
+  rc=0
+  # shellcheck disable=SC2086 # word-split lists of validated names
+  check_labelled volume $DRILL_VOLUMES || rc=$?
+  ((rc == 0)) || return "$rc"
+  # shellcheck disable=SC2086
+  check_labelled network $DRILL_NETWORKS || rc=$?
+  return "$rc"
 }
 owned=0
 check_ownership || owned=$?

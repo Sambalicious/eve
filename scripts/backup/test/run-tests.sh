@@ -483,6 +483,76 @@ drill19 clean --keep
 check "F-QA-19: a clean drill project with --keep: exit 1, last line kept project=, nothing removed after up" \
   bash -c '[[ $1 == 1 && $(printf "%s\n" "$2" | tail -n 1) == *"kept project=ja-a2f-drill19" ]] && ! printf "%s\n" "$3" | sed -n "/up -d --wait/,\$p" | grep -q -e "down --volumes" -e "volume rm"' _ "$rc" "$out" "$calls"
 
+# F-SEC-18: the ownership check covers every volume and network the teardown can
+# remove. The compose-declared names come from drill.compose.yml, so the parser must
+# agree with Compose itself, and a name added to the file must be checked too.
+check "F-SEC-18: drill.compose.yml declares volume pgdata and network drill (parsed)" \
+  bash -c '. "$1"; [[ $(eve_compose_keys "$2" volumes) == pgdata && $(eve_compose_keys "$2" networks) == drill ]]' _ "$SCRIPTS/lib.sh" "$SCRIPTS/drill.compose.yml"
+if docker compose version >/dev/null 2>&1; then
+  check "F-SEC-18: the parsed volumes and networks match docker compose config" \
+    bash -c '. "$1"; [[ "$(eve_compose_keys "$2" volumes | sort)" == "$(docker compose -p ja-a2g-parse -f "$2" config --volumes | sort)" && "$(eve_compose_keys "$2" networks | sort)" == "$(docker compose -p ja-a2g-parse -f "$2" config --networks | sort)" ]]' _ "$SCRIPTS/lib.sh" "$SCRIPTS/drill.compose.yml"
+else
+  ok "F-SEC-18: the parsed volumes and networks match docker compose config # SKIP no docker compose"
+fi
+check "F-SEC-18: drill.compose.yml labels pgdata and the drill network eve.backup.drill" \
+  bash -c 'awk "/^volumes:/{s=1} /^networks:/{s=2} /^services:/{s=0} s && /eve.backup.drill: \"1\"/{n[s]++} END{exit !(n[1]>=1 && n[2]>=1)}" "$1"' _ "$SCRIPTS/drill.compose.yml"
+FD18="$T/fakedocker-f18"; mkdir -p "$FD18"
+cat >"$FD18/docker" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_LOG"
+P=ja-a2g-drill18
+case "$STUB_MODE:$*" in
+  pgforeign:volume\ ls*) echo "${P}_pgdata" ;;
+  pgforeign:volume\ inspect\ -f*) echo ;;
+  netforeign:network\ ls*) echo "${P}_drill" ;;
+  netforeign:network\ inspect\ -f*) echo ;;
+  netfail:network\ ls*) exit 1 ;;
+  netinspectfail:network\ ls*) echo "${P}_drill" ;;
+  netinspectfail:network\ inspect*) exit 1 ;;
+  extra:volume\ ls*) echo "${P}_extra" ;;
+  extra:volume\ inspect\ -f*) echo ;;
+  ownleft:ps\ -aq*) echo c0000018 ;;
+  ownleft:inspect\ *) echo 1 ;;
+  ownleft:volume\ ls*) printf '%s\n' "${P}_documents" "${P}_resumes" "${P}_candidates" "${P}_pgdata" ;;
+  ownleft:volume\ inspect\ -f*) echo 1 ;;
+  ownleft:network\ ls*) printf '%s\n' bridge "${P}_drill" "${P}_drillx" ;;
+  ownleft:network\ inspect\ -f*) echo 1 ;;
+  *:volume\ inspect*) exit 1 ;;
+  *"up -d --wait"*) exit 1 ;;
+esac
+exit 0
+STUB
+chmod +x "$FD18/docker"
+drill18() { # drill18 MODE [SCRIPTS_DIR] [--keep]; sets out, rc, calls
+  : >"$T/f18.calls"
+  out="$(env -i PATH="$FD18:$PATH" HOME="$HOME" STUB_MODE="$1" STUB_LOG="$T/f18.calls" bash "${2:-$SCRIPTS}/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill19" --set 20261023T010000Z --project ja-a2g-drill18 --env-file /dev/null "${@:3}" 2>&1)"; rc=$?
+  calls="$(cat "$T/f18.calls")"
+}
+refused_nothing_removed() { # rc out calls reason
+  [[ $1 == 2 && $(printf "%s\n" "$2" | tail -n 1) == *"status=refused reason=$4" && $2 != *"kept project"* && $2 != *"step=start"* && $3 != *"down --volumes"* && $3 != *"volume rm"* && $3 != *"network rm"* ]]
+}
+for keep in "" --keep; do
+  drill18 pgforeign "" $keep
+  check "F-SEC-18: an unlabelled \${PROJECT}_pgdata volume ${keep:-(no --keep)}: refuses foreign-project, exit 2, removes nothing" refused_nothing_removed "$rc" "$out" "$calls" foreign-project
+  drill18 netforeign "" $keep
+  check "F-SEC-18: an unlabelled \${PROJECT}_drill network ${keep:-(no --keep)}: refuses foreign-project, exit 2, removes nothing" refused_nothing_removed "$rc" "$out" "$calls" foreign-project
+done
+drill18 netfail
+check "F-SEC-18: docker network ls fails: refuses docker-unavailable, removes nothing" refused_nothing_removed "$rc" "$out" "$calls" docker-unavailable
+drill18 netinspectfail
+check "F-SEC-18: docker network inspect fails: refuses docker-unavailable, removes nothing" refused_nothing_removed "$rc" "$out" "$calls" docker-unavailable
+drill18 ownleft
+check "F-SEC-18: the drill's own labelled leftovers (container, 4 volumes, network) are accepted: checked each, starts, tears down, exit 1 on up failure" \
+  bash -c '[[ $1 == 1 && $2 == *"step=start project=ja-a2g-drill18"* && $(printf "%s\n" "$2" | tail -n 1) == *"reason=compose-up" ]] && for n in documents resumes candidates pgdata; do grep -q "^volume inspect -f .* ja-a2g-drill18_$n\$" <<<"$3" || exit 1; done && grep -q "^network inspect -f .* ja-a2g-drill18_drill\$" <<<"$3" && ! grep -q "network inspect -f .* ja-a2g-drill18_drillx" <<<"$3"' _ "$rc" "$out" "$calls"
+drill18 absent
+check "F-SEC-18: normal path, nothing exists: accepted without any inspect, starts and tears down" \
+  bash -c '[[ $1 == 1 && $2 == *"step=start project=ja-a2g-drill18"* && $3 != *"inspect -f"* ]] && sed -n "/up -d --wait/,\$p" <<<"$3" | grep -q "down --volumes"' _ "$rc" "$out" "$calls"
+# A volume added to drill.compose.yml is checked without editing the script.
+mkdir -p "$T/scripts18"; cp "$SCRIPTS"/*.sh "$SCRIPTS/drill.compose.yml" "$T/scripts18/"
+printf '  extra:\n' >>"$T/scripts18/drill.compose.yml"
+drill18 extra "$T/scripts18"
+check "F-SEC-18: a volume added to drill.compose.yml is covered by the check (unlabelled one refused)" refused_nothing_removed "$rc" "$out" "$calls" foreign-project
+
 # Exit-path table: SIGTERM after the ownership check tears down and exits 143. (A background job
 # ignores SIGINT, so INT, exit 130, uses the same trap but is not driven here.)
 FDS="$T/fakedocker-sig"; mkdir -p "$FDS"
