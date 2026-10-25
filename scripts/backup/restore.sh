@@ -166,6 +166,14 @@ fi
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/eve-restore.XXXXXX")"
 trap 'rm -rf -- "$WORK"' EXIT
 STARTED=$SECONDS
+# F-QA-25: the helper image declares VOLUME paths (postgres: /var/lib/postgresql/data),
+# so each `docker run` would create an anonymous volume, which a removal without -v
+# leaks. A tmpfs over every declared path means no anonymous volume is created.
+HELPER_TMPFS=()
+docker image inspect "$HELPER_IMAGE" >/dev/null 2>&1 || docker pull -q "$HELPER_IMAGE" >/dev/null 2>&1 || true
+if vols="$(docker image inspect -f '{{range $k, $v := .Config.Volumes}}{{$k}} {{end}}' "$HELPER_IMAGE" 2>/dev/null)"; then
+  for v in $vols; do HELPER_TMPFS+=(--tmpfs "$v"); done
+fi
 
 # --- 1. database ---
 STEP="db"
@@ -201,14 +209,14 @@ unpack() {
   if [[ -n "$volume" ]]; then
     set +e
     age -d -i "$IDENTITY" "$file" 2>"$WORK/age.err" |
-      docker run --rm -i "${HELPER_LABELS[@]}" --log-driver none --network none --entrypoint sh -v "$volume:/dst" "$HELPER_IMAGE" -c \
+      docker run --rm -i "${HELPER_LABELS[@]}" ${HELPER_TMPFS[@]+"${HELPER_TMPFS[@]}"} --log-driver none --network none --entrypoint sh -v "$volume:/dst" "$HELPER_IMAGE" -c \
         '[ -z "$(ls -A /dst)" ] || { echo EVEFAIL not-empty >&2; exit 9; }; exec tar -xf - -C /dst' 2>"$WORK/tar.err"
     st=("${PIPESTATUS[@]}")
     set -e
     ((st[0] == 0)) || return 12
     ((st[1] == 9)) && return 14
     ((st[1] == 0)) || return 11
-    docker run --rm "${HELPER_LABELS[@]}" --log-driver none --network none --entrypoint sh -v "$volume:/dst:ro" "$HELPER_IMAGE" -c "$COUNT_FILES_SH" || return 11
+    docker run --rm "${HELPER_LABELS[@]}" ${HELPER_TMPFS[@]+"${HELPER_TMPFS[@]}"} --log-driver none --network none --entrypoint sh -v "$volume:/dst:ro" "$HELPER_IMAGE" -c "$COUNT_FILES_SH" || return 11
   else
     set +e
     age -d -i "$IDENTITY" "$file" 2>"$WORK/age.err" | tar -xf - -C "$dir" 2>"$WORK/tar.err"
@@ -259,7 +267,7 @@ q_names() {
 list_files() {
   local volume="$1" dir="$2"
   if [[ -n "$volume" ]]; then
-    docker run --rm "${HELPER_LABELS[@]}" --log-driver none --network none --entrypoint sh -v "$volume:/dst:ro" "$HELPER_IMAGE" -c 'cd /dst && find . -type f | sed "s|^\./||"'
+    docker run --rm "${HELPER_LABELS[@]}" ${HELPER_TMPFS[@]+"${HELPER_TMPFS[@]}"} --log-driver none --network none --entrypoint sh -v "$volume:/dst:ro" "$HELPER_IMAGE" -c 'cd /dst && find . -type f | sed "s|^\./||"'
   else
     (cd "$dir" && find . -type f | sed 's|^\./||')
   fi

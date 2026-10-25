@@ -728,8 +728,9 @@ vol_gone() { [[ $STUB_MODE != volrmfail ]] && helper_gone && grep -q "^volume rm
 case "$*" in
   "ps -aq --filter label=eve.backup.target-project=$P"*) started && ! helper_gone && echo h0000001; exit 0 ;;
   "ps -aq"*) exit 0 ;;
+  "inspect -f"*Mounts*h0000001*) echo "${P}_documents anon0000001 "; exit 0 ;;
   "rm -f"*) exit 0 ;;
-  "volume ls"*) started && ! vol_gone && echo "${P}_documents"; exit 0 ;;
+  "volume ls"*) started && ! vol_gone && echo "${P}_documents"; [[ $STUB_MODE == anonleft ]] && started && echo anon0000001; exit 0 ;;
   "volume rm"*) vol_gone || exit 1; exit 0 ;;
   "network ls"*) exit 0 ;;
   "volume inspect"*) exit 1 ;;
@@ -748,6 +749,16 @@ for mode in created running; do
   check "F-QA-22: a $mode restore helper holding a drill volume is removed before the volumes; teardown leaves nothing and reports no leftover" \
     bash -c 'post=$(sed -n "/up -d --wait/,\$p" <<<"$3"); [[ $1 == 1 && $(tail -n 1 <<<"$2") == *"reason=compose-up" && $2 != *"step=teardown"* ]] && grep -n "^rm -f" <<<"$post" | grep -q h0000001 && (( $(grep -n "^rm -f" <<<"$post" | head -1 | cut -d: -f1) < $(grep -n "^volume rm" <<<"$post" | head -1 | cut -d: -f1) ))' _ "$rc" "$out" "$calls"
 done
+# F-QA-25: helpers are removed with -v, and an anonymous volume of a removed helper
+# that still exists is a reported leftover (identified from the helper's mounts).
+drillh created
+check "F-QA-25: teardown removes restore helpers with -v (their anonymous volumes go too)" \
+  bash -c 'sed -n "/up -d --wait/,\$p" <<<"$1" | grep -E "^rm " | grep -q -- "-fv.*h0000001\|-v.*h0000001"' _ "$calls"
+drillh anonleft
+check "F-QA-25: an anonymous volume of a removed helper that is still there is reported as a leftover" \
+  bash -c '[[ $1 != 0 && $(tail -n 1 <<<"$2") == *"reason=leftover"*"volume:anon0000001"* && $(tail -n 1 <<<"$2") != *"ja-a2g-helper_documents"* ]]' _ "$rc" "$out"
+check "F-QA-25: every restore.sh helper mounts a tmpfs over the image's VOLUME paths (no anonymous volume)" \
+  bash -c 'n=$(grep -c "docker run --rm" "$1"); [[ $(grep "docker run --rm" "$1" | grep -cF -- "\"\${HELPER_TMPFS[@]}\"") == "$n" ]] && grep -q "Config.Volumes" "$1"' _ "$SCRIPTS/restore.sh"
 drillh volrmfail
 check "F-SEC-22: a drill volume that cannot be removed is reported (status=failed step=teardown reason=leftover names it, last line), exit non-zero" \
   bash -c '[[ $1 != 0 && $(tail -n 1 <<<"$2") == *"eve-drill status=failed step=teardown reason=leftover"*"ja-a2g-helper_documents"* ]]' _ "$rc" "$out"
@@ -1059,6 +1070,7 @@ env -i PATH="$WRAP:$PATH" HOME="$TEST_HOME" bash "$SCRIPTS/restore.sh" --env-fil
   --set "$WSET" --backup-dir "$B" --documents-volume "${DRILL_PROJECT}_w1" --resumes-volume "${DRILL_PROJECT}_w2" >"$T/wrap-restore.out" 2>&1; rc=$?
 check "wrapped restore exits 0" test "$rc" = 0
 check "every docker run in restore.sh passes --log-driver none" bash -c '[[ $(grep -c . "$1") -ge 4 ]] && ! grep -v -- "--log-driver none" "$1" | grep -q .' _ "$T/docker-run.args"
+check "F-QA-25: every docker run in restore.sh mounts a tmpfs at the helper image's VOLUME path" bash -c '[[ $(grep -c . "$1") -ge 4 ]] && ! grep -v -- "--tmpfs /var/lib/postgresql/data" "$1" | grep -q .' _ "$T/docker-run.args"
 "${DRILL_COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1
 docker volume rm -f "${DRILL_PROJECT}_w1" "${DRILL_PROJECT}_w2" >/dev/null 2>&1 || true
 
@@ -1118,7 +1130,9 @@ check "helper containers of a finished run are gone" bash -c '[[ -z $(docker ps 
 
 # Restore drill (B.10): isolated postgres and volumes, counts and references.
 LATEST="$(sed -nE 's/.* status=ok set=([0-9]{8}T[0-9]{6}Z) .*/\1/p' "$B/backup.log" | tail -n 1)"
+DANGLING0="$(docker volume ls -qf dangling=true | sort)"
 env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --project "$DRILL_PROJECT" --env-file /dev/null >"$T/drill.out" 2>&1; rc=$?
+check "F-QA-25: a real drill leaves no new dangling (anonymous) volume" bash -c '[[ -z $(comm -13 <(printf "%s\n" "$1") <(docker volume ls -qf dangling=true | sort) | grep .) ]]' _ "$DANGLING0"
 check "restore drill of the latest set exits 0" test "$rc" = 0
 check "drill restored the newest status=ok set" grep -q "eve-drill status=ok set=$LATEST " "$T/drill.out"
 check "drill: table count, row total and per-table digest matched backup.log" grep -q "eve-restore status=ok set=$LATEST verified=backup-log tables=$SRC_TABLES rows=$SRC_ROWS documents_files=$SRC_DOCS resumes_files=$SRC_RES " "$T/drill.out"

@@ -124,17 +124,28 @@ check_ownership || owned=$?
 ((owned != 2)) || refuse docker-unavailable
 ((owned != 1)) || refuse foreign-project
 # remove_project: removes every container of the drill (compose containers and the
-# restore helpers that mount its volumes, created or running), then the compose
-# project and all its volumes and networks. Helpers first: a volume in use by any
-# container cannot be removed (F-QA-22, F-SEC-22).
-remove_project() {
-  local ids
+# restore helpers that mount its volumes, created or running) with -v, then the
+# compose project and all its volumes and networks. Helpers first: a volume in use by
+# any container cannot be removed (F-QA-22, F-SEC-22). The anonymous volumes of
+# removed helpers are remembered in HELPER_ANON so leftovers can check them (F-QA-25).
+HELPER_ANON=""
+remove_containers() { # removes every labelled container with -v; prints nothing
+  local ids id m
   ids="$(docker ps -aq --filter "label=eve.backup.target-project=$PROJECT" 2>/dev/null; docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" 2>/dev/null)" || true
+  [[ -n "${ids//[[:space:]]/}" ]] || return 0
+  for id in $ids; do
+    for m in $(docker inspect -f '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{end}}{{end}}' "$id" 2>/dev/null); do
+      case " $DRILL_VOLUMES $HELPER_ANON " in *" $m "*) ;; *) HELPER_ANON="$HELPER_ANON $m" ;; esac
+    done
+  done
   # shellcheck disable=SC2086 # container IDs
-  [[ -z "${ids//[[:space:]]/}" ]] || docker rm -f $ids >/dev/null 2>&1 || true
+  docker rm -fv $ids >/dev/null 2>&1 || true
+}
+remove_project() {
+  remove_containers
   "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
   # shellcheck disable=SC2086 # validated names
-  docker volume rm -f $DRILL_VOLUMES >/dev/null 2>&1 || true
+  docker volume rm -f $DRILL_VOLUMES $HELPER_ANON >/dev/null 2>&1 || true
   # shellcheck disable=SC2086
   docker network rm $DRILL_NETWORKS >/dev/null 2>&1 || true
 }
@@ -147,7 +158,7 @@ leftovers() {
     docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" 2>/dev/null)" || { echo unverified; return 0; }
   for n in $have; do echo "container:$n"; done
   have="$(docker volume ls --format '{{.Name}}' 2>/dev/null)" || { echo unverified; return 0; }
-  for n in $DRILL_VOLUMES; do grep -Fxq -- "$n" <<<"$have" && echo "volume:$n"; done
+  for n in $DRILL_VOLUMES $HELPER_ANON; do grep -Fxq -- "$n" <<<"$have" && echo "volume:$n"; done
   have="$(docker network ls --format '{{.Name}}' 2>/dev/null)" || { echo unverified; return 0; }
   for n in $DRILL_NETWORKS; do grep -Fxq -- "$n" <<<"$have" && echo "network:$n"; done
   return 0
