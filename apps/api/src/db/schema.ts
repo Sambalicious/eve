@@ -228,6 +228,24 @@ export interface StackPostRunTable {
   posts_deleted: Generated<number>
 }
 
+/** Migration 0021 (EPIC-0007 Phase 3): a Candidate's Hiring Alert feed. Same columns as `alert_feed`. */
+export type HiringAlertFeedTable = AlertFeedTable
+
+/** Migration 0021: one Hiring post. Same columns as `stack_post`; `source_feed_id` names a `hiring_alert_feed`. */
+export type HiringPostTable = StackPostTable
+
+/** Migration 0021: one scheduled Hiring read run for one Candidate. */
+export type HiringPostRunTable = StackPostRunTable
+
+/** Migration 0021 (D14): a Candidate's own permitted-use record for Hiring Alert feeds; one row at most. */
+export interface HiringFeedVerificationTable {
+  candidate_id: string
+  /** `date`, read as text. */
+  verified_on: ColumnType<string, string, string>
+  verification_basis: string
+  updated_at: Date
+}
+
 /** A verified technology on `job_posting.technologies` (AC 4.4). */
 export type StoredTechnology = { name: string; quote: string }
 
@@ -748,6 +766,10 @@ export interface Database {
   alert_feed: AlertFeedTable
   stack_post: StackPostTable
   stack_post_run: StackPostRunTable
+  hiring_alert_feed: HiringAlertFeedTable
+  hiring_post: HiringPostTable
+  hiring_post_run: HiringPostRunTable
+  hiring_feed_verification: HiringFeedVerificationTable
   access_request: AccessRequestTable
   access_request_drop: AccessRequestDropTable
   retention_run: RetentionRunTable

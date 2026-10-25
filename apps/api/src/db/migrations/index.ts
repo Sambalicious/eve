@@ -20,6 +20,7 @@ import * as rowLevelSecurity from "./0017-row-level-security.js"
 import * as ownerPreferences from "./0018-owner-preferences.js"
 import * as candidatePosting from "./0019-candidate-posting.js"
 import * as roleRelevance from "./0020-role-relevance.js"
+import * as hiringPosts from "./0021-hiring-posts.js"
 
 /** Migrations that need nothing from the environment. */
 const STATIC_MIGRATIONS: Record<string, Migration> = {
@@ -45,12 +46,12 @@ const STATIC_MIGRATIONS: Record<string, Migration> = {
  * output free of filesystem lookups. Never rename or reorder an entry.
  * 0012 is EPIC-0004 (job criteria); 0013 is EPIC-0005 (stack posts); 0014 is
  * EPIC-0003 (access requests, merged first); 0015 is EPIC-0001 slice 9
- * (12-month expiry, merged first); EPIC-0002 A1 is 0016 to 0019; EPIC-0006 is 0020.
+ * (12-month expiry, merged first); EPIC-0002 A1 is 0016 to 0019; EPIC-0006 is 0020; EPIC-0007 Phase 3 is 0021.
  * D19 (r5-addendum): no number is reserved, merge order decides, and a
  * migration that has run on production is never renamed.
  */
 export function migrationsFor(context: MultiCandidateContext): Record<string, Migration> {
-  return { ...STATIC_MIGRATIONS, "0016-multi-candidate": multiCandidateMigration(context), "0017-row-level-security": rowLevelSecurity, "0018-owner-preferences": ownerPreferences, "0019-candidate-posting": candidatePosting, "0020-role-relevance": roleRelevance }
+  return { ...STATIC_MIGRATIONS, "0016-multi-candidate": multiCandidateMigration(context), "0017-row-level-security": rowLevelSecurity, "0018-owner-preferences": ownerPreferences, "0019-candidate-posting": candidatePosting, "0020-role-relevance": roleRelevance, "0021-hiring-posts": hiringPosts }
 }
 
 /** With no bound owner `sub`: enough for an empty database (a fresh install or a test template). */
