@@ -85,7 +85,7 @@ export type ResumeRefusalReason = z.infer<typeof resumeRefusalReasonSchema>
  * routes, with the `stackPostsFieldErrorSchema` shape.
  * `fields` (v1.16.0) is present only on `access_request_invalid` and lists field
  * codes, never submitted values.
- * `feature` (v1.18.0) is present only on `feature_not_yet_available` and names
+ * `feature` (v1.19.0) is present only on `feature_not_yet_available` and names
  * the unconverted feature the route belongs to.
  */
 export const apiErrorResponseSchema = z

@@ -38,6 +38,20 @@ describe("api-contract.md error table", () => {
   })
 })
 
+// Run a2e (F-CR-03): EPIC-0006 took v1.18.0 on main, so EPIC-0002 A2's additions are v1.19.0.
+describe("api-contract.md EPIC-0002 A2 version", () => {
+  const contract = readFileSync(CONTRACT, "utf8")
+
+  it("labels A2's GET /v1/me and feature_not_yet_available v1.19.0 and gives v1.18.0 to EPIC-0006", () => {
+    expect(contract).toMatch(/^Owner: Backend Engineer\. Version `v1\.19\.0` \(EPIC-0002 A2/m)
+    expect(contract).toMatch(/^### EPIC-0002 A2: who am I, and routes before conversion \(v1\.19\.0\)$/m)
+    expect(contract).toMatch(/^\| `feature_not_yet_available` \| 409 \| [^|]+\| v1\.19\.0 \(EPIC-0002 A2\)/m)
+    expect(contract).toMatch(/^\| v1\.18\.0 \| [0-9-]+ \| EPIC-0006 role relevance/m)
+    expect(contract).toMatch(/^\| v1\.19\.0 \| [0-9-]+ \| EPIC-0002 A2 /m)
+    expect(contract).not.toMatch(/^\| v1\.18\.0 \| [0-9-]+ \| EPIC-0002/m)
+  })
+})
+
 // Slice 8d (PF-80, 8d.19, 8d.21, 8d.26): the contract states the 8d rules and no stale keyword sentence.
 describe("api-contract.md slice 8d content", () => {
   const contract = readFileSync(CONTRACT, "utf8")

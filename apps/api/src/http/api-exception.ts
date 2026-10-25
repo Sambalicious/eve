@@ -122,7 +122,7 @@ export class ApiException extends HttpException {
     readonly retryAfterSeconds?: number,
     /** Only on `bad_request` from the Job criteria PUT (contract v1.13.0) or a Stack posts route (v1.14.0). */
     readonly fieldErrors?: readonly ApiFieldError[],
-    /** Only on `feature_not_yet_available` (contract v1.18.0, EPIC-0002 A2). */
+    /** Only on `feature_not_yet_available` (contract v1.19.0, EPIC-0002 A2). */
     readonly feature?: ConvertedFeature
   ) {
     super(API_ERROR_MESSAGES[code], STATUS_BY_CODE[code])
