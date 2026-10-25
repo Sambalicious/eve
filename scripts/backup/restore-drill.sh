@@ -61,6 +61,31 @@ fi
 
 COMPOSE=(docker compose -p "$PROJECT" -f "$SCRIPT_DIR/drill.compose.yml")
 export DRILL_DB="$DB_NAME"
+# SEC-B-04, F-QA-19: never tear down a project the drill did not create. Every
+# existing container of the project, and each existing file volume, must carry the
+# drill label. Returns 0 owned (or absent), 1 foreign, 2 a Docker call failed.
+check_ownership() {
+  local ids id label vols v
+  ids="$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" 2>/dev/null)" || return 2
+  for id in $ids; do
+    label="$(docker inspect -f '{{index .Config.Labels "eve.backup.drill"}}' "$id" 2>/dev/null)" || return 2
+    [[ "$label" == 1 ]] || return 1
+  done
+  vols="$(docker volume ls -q 2>/dev/null)" || return 2
+  for v in "${PROJECT}_documents" "${PROJECT}_resumes" "${PROJECT}_candidates"; do
+    grep -Fxq -- "$v" <<<"$vols" || continue
+    label="$(docker volume inspect -f '{{index .Labels "eve.backup.drill"}}' "$v" 2>/dev/null)" || return 2
+    [[ "$label" == 1 ]] || return 1
+  done
+  return 0
+}
+owned=0
+check_ownership || owned=$?
+((owned != 2)) || refuse docker-unavailable
+((owned != 1)) || refuse foreign-project
+# The teardown trap is installed only here, after the check passed: no exit before
+# this line can remove anything.
+# shellcheck disable=SC2329 # invoked by the EXIT trap below
 teardown() {
   local rc=$?
   if ((KEEP)); then
@@ -72,17 +97,8 @@ teardown() {
   exit "$rc"
 }
 trap teardown EXIT
-# SEC-B-04: never tear down a project the drill did not create. Every existing
-# container of the project, and each file volume, must carry the drill label.
-foreign="$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" 2>/dev/null | while read -r id; do
-  [[ "$(docker inspect -f '{{index .Config.Labels "eve.backup.drill"}}' "$id" 2>/dev/null)" == 1 ]] || echo "$id"
-done)"
-for v in "${PROJECT}_documents" "${PROJECT}_resumes" "${PROJECT}_candidates"; do
-  if docker volume inspect "$v" >/dev/null 2>&1; then
-    [[ "$(docker volume inspect -f '{{index .Labels "eve.backup.drill"}}' "$v" 2>/dev/null)" == 1 ]] || foreign="$foreign $v"
-  fi
-done
-if [[ -n "${foreign// /}" ]]; then KEEP=1; refuse foreign-project; fi
+trap 'exit 130' INT
+trap 'exit 143' TERM
 "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
 docker volume rm -f "${PROJECT}_documents" "${PROJECT}_resumes" "${PROJECT}_candidates" >/dev/null 2>&1 || true
 say "step=start project=$PROJECT set=$SET_TS"

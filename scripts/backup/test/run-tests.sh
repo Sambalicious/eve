@@ -435,6 +435,68 @@ check "F-CR-06: a drill whose database does not start exits 1, ends with step=st
   bash -c '[[ $1 == 1 && $(printf "%s\n" "$2" | tail -n 1) == *"status=failed step=start reason=compose-up" && $2 != *"exit="* ]]' _ "$rc" "$out"
 check "F-CR-06: backups.md says no exit=N line follows a start failure" grep -q "no \`exit=N\` line follows" "$SCRIPTS/../../docs/ops/backups.md"
 
+# F-QA-19: teardown never removes anything unless the ownership check finished and
+# found the project to be the drill's. A stub docker logs every call; modes:
+#   psfail (docker ps fails), inspectfail, volfail (docker volume ls fails),
+#   foreign (a container without the drill label), clean (all labelled; compose up then fails).
+FD19="$T/fakedocker-f19"; mkdir -p "$FD19" "$T/drill19"
+cat >"$FD19/docker" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_LOG"
+case "$STUB_MODE:$*" in
+  psfail:ps\ *) exit 1 ;;
+  inspectfail:ps\ *) echo c0000001 ;;
+  inspectfail:inspect\ *) exit 1 ;;
+  volfail:volume\ ls*) exit 1 ;;
+  foreign:ps\ *) echo c0000002 ;;
+  foreign:inspect\ *) echo ;;
+  clean:ps\ *) echo c0000003 ;;
+  clean:inspect\ *) echo 1 ;;
+  clean:volume\ ls*) printf '%s\n' ja-a2f-drill19_documents ja-a2f-drill19_resumes ja-a2f-drill19_candidates ;;
+  clean:volume\ inspect\ -f*) echo 1 ;;
+  *:volume\ inspect*) exit 1 ;;
+  *"up -d --wait"*) exit 1 ;;
+esac
+exit 0
+STUB
+chmod +x "$FD19/docker"
+drill19() { # drill19 MODE [--keep]; sets out, rc, calls
+  : >"$T/f19.calls"
+  out="$(env -i PATH="$FD19:$PATH" HOME="$HOME" STUB_MODE="$1" STUB_LOG="$T/f19.calls" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill19" --set 20261023T010000Z --project ja-a2f-drill19 --env-file /dev/null "${@:2}" 2>&1)"; rc=$?
+  calls="$(cat "$T/f19.calls")"
+}
+removes() { [[ $1 == *"down --volumes"* || $1 == *"volume rm"* ]]; }
+for keep in "" --keep; do
+  for mode in psfail inspectfail volfail; do
+    drill19 "$mode" $keep
+    check "F-QA-19: $mode during the ownership check ${keep:-(no --keep)}: refuses docker-unavailable, exit 2, removes nothing, no kept line" \
+      bash -c '[[ $1 == 2 && $(printf "%s\n" "$2" | tail -n 1) == *"status=refused reason=docker-unavailable" && $2 != *"kept project"* && $2 != *"step=start"* ]] && ! { [[ $3 == *"down --volumes"* || $3 == *"volume rm"* ]]; }' _ "$rc" "$out" "$calls"
+  done
+  drill19 foreign $keep
+  check "F-QA-19: a foreign container ${keep:-(no --keep)}: refuses foreign-project, exit 2, removes nothing" \
+    bash -c '[[ $1 == 2 && $2 == *"status=refused reason=foreign-project"* && $2 != *"step=start"* ]] && ! { [[ $3 == *"down --volumes"* || $3 == *"volume rm"* ]]; }' _ "$rc" "$out" "$calls"
+done
+drill19 clean
+check "F-QA-19: a clean drill project whose start fails is torn down (down --volumes and all three volumes after up), exit 1" \
+  bash -c '[[ $1 == 1 && $(printf "%s\n" "$2" | tail -n 1) == *"status=failed step=start reason=compose-up" ]] && printf "%s\n" "$3" | sed -n "/up -d --wait/,\$p" | grep -q "down --volumes" && printf "%s\n" "$3" | sed -n "/up -d --wait/,\$p" | grep -q "volume rm -f ja-a2f-drill19_documents ja-a2f-drill19_resumes ja-a2f-drill19_candidates"' _ "$rc" "$out" "$calls"
+drill19 clean --keep
+check "F-QA-19: a clean drill project with --keep: exit 1, last line kept project=, nothing removed after up" \
+  bash -c '[[ $1 == 1 && $(printf "%s\n" "$2" | tail -n 1) == *"kept project=ja-a2f-drill19" ]] && ! printf "%s\n" "$3" | sed -n "/up -d --wait/,\$p" | grep -q -e "down --volumes" -e "volume rm"' _ "$rc" "$out" "$calls"
+
+# Exit-path table: SIGTERM after the ownership check tears down and exits 143. (A background job
+# ignores SIGINT, so INT, exit 130, uses the same trap but is not driven here.)
+FDS="$T/fakedocker-sig"; mkdir -p "$FDS"
+printf '#!/usr/bin/env bash\necho "$*" >>"$STUB_LOG"\ncase "$*" in "volume ls"*) exit 0 ;; "volume inspect"*) exit 1 ;; *" up -d --wait"*) sleep 5 ;; esac\nexit 0\n' >"$FDS/docker"; chmod +x "$FDS/docker"
+for sig in TERM:143; do
+  : >"$T/sig.calls"
+  env -i PATH="$FDS:$PATH" HOME="$HOME" STUB_LOG="$T/sig.calls" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill19" --set 20261023T010000Z --project ja-a2f-drill19 --env-file /dev/null >"$T/sig.out" 2>&1 &
+  spid=$!
+  for _ in $(seq 100); do grep -q "up -d --wait" "$T/sig.calls" && break; sleep 0.05; done
+  kill -"${sig%:*}" "$spid"; wait "$spid"; rc=$?
+  check "drill interrupted by SIG${sig%:*} after step=start exits ${sig#*:} and tears down" \
+    bash -c '[[ $1 == $2 ]] && sed -n "/up -d --wait/,\$p" "$3" | grep -q "down --volumes"' _ "$rc" "${sig#*:}" "$T/sig.calls"
+done
+
 if ((UNIT_ONLY)); then
   echo "1..$N"
   echo "# pass=$PASS fail=$FAIL"
