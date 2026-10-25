@@ -155,7 +155,7 @@ describe("Hiring view frame (hiring-view.feature, Phase 2)", () => {
     }
   )
 
-  it("HV:97 @ac-1.2 Phases 2 and 1: exactly Hiring search links then Check this job, no Phase 3 section or placeholder", async () => {
+  it("HV:104 @ac-1.2 Phase 3: exactly Hiring search links, Check this job, Hiring Alert feeds, Hiring posts", async () => {
     openHiring({ criteria: { frameworks: ["React"] } })
     await screen.findByRole("link", { name: /^LinkedIn posts for/ })
     const panel = screen.getByRole("tabpanel")
@@ -163,10 +163,8 @@ describe("Hiring view frame (hiring-view.feature, Phase 2)", () => {
       within(panel)
         .getAllByRole("heading", { level: 2 })
         .map((h) => h.textContent)
-    ).toEqual(["Hiring search links", "Check this job"])
-    expect(panel).not.toHaveTextContent(
-      /coming soon|Hiring Alert feeds|Hiring posts/i
-    )
+    ).toEqual(["Hiring search links", "Check this job", "Hiring Alert feeds", "Hiring posts"])
+    expect(panel).not.toHaveTextContent(/coming soon/i)
   })
 
   it("H1 step 7: the Hiring view requests no Stack posts data", async () => {
@@ -696,5 +694,124 @@ describe("Check this job (check-this-job.feature, Phase 2)", () => {
     expect(await findToast(LINK_ACCEPTED)).toBeInTheDocument()
     expect(screen.queryByText(LI_WARN)).not.toBeInTheDocument()
     expect(pastes(discovery)).toHaveLength(1)
+  })
+})
+
+describe("Hiring view with Phase 3 (hiring-view.feature r5, outbound-and-separation.feature)", () => {
+  const record = {
+    verifiedOn: "2026-10-21",
+    verificationBasis: "Read Google's terms for Alerts RSS on 21 Oct.",
+    updatedAt: "2026-10-21T10:15:00.000Z",
+  }
+  const FEED = "https://www.google.com/alerts/feeds/01234567890123456789/5555555555555123456"
+  const feed = { id: "a0000000-0000-4000-8000-00000000f001", url: FEED, label: "Frontend hiring", createdAt: "2026-10-21T13:00:00.000Z", lastReadAt: null, failure: null }
+  const post = {
+    id: "b0000000-0000-4000-8000-00000000f001",
+    canonicalUrl: "https://www.linkedin.com/posts/acme_hiring-activity-1-aaaa",
+    kind: "post" as const,
+    title: "We're hiring",
+    snippet: "Join us.",
+    date: "2026-10-24T08:30:00.000Z",
+    dateKind: "posted" as const,
+    matchedTechnologies: ["React"],
+    feedId: feed.id,
+    firstSeenAt: "2026-10-24T09:00:00.000Z",
+  }
+  const many = (n: number) => Array.from({ length: n }, (_, i) => ({ ...post, id: `b0000000-0000-4000-8000-${String(i).padStart(12, "0")}`, canonicalUrl: `${post.canonicalUrl}-${i}` }))
+
+  it("HV:194 every Phase 3 control is reachable by keyboard: Update, Feed URL, Add feed, Remove, row Check this job, paging", async () => {
+    // Page 2 of 2 holds one row, so tabbing to every control stays short.
+    const { user } = openHiring({
+      path: "/stack-posts?view=hiring&page=2",
+      criteria: { frameworks: ["React"] },
+      stack: { hiringVerification: record, hiringFeeds: [feed], hiringPosts: many(51) },
+    })
+    const posts = await screen.findByRole("region", { name: "Hiring posts" })
+    await within(posts).findByText("Page 2 of 2")
+    const targets = [
+      screen.getByRole("button", { name: "Update permitted use for Hiring Alert feeds" }),
+      screen.getByRole("textbox", { name: "Feed URL" }),
+      screen.getByRole("button", { name: "Add feed" }),
+      screen.getByRole("button", { name: /^Remove Frontend hiring/ }),
+      within(posts).getAllByRole("button", { name: /^Check this job from / })[0],
+      within(posts).getByRole("link", { name: "Previous" }),
+    ]
+    screen.getByRole("tab", { name: "Hiring" }).focus()
+    const reached = new Set<Element>()
+    for (let stop = 0; stop < 80 && reached.size < targets.length; stop++) {
+      await user.tab()
+      if (document.activeElement && targets.includes(document.activeElement as HTMLElement)) reached.add(document.activeElement)
+    }
+    expect(targets.filter((t) => !reached.has(t))).toEqual([])
+  }, 20_000)
+
+  it("HV:201 every Phase 3 control has an accessible name", async () => {
+    openHiring({ stack: { hiringVerification: record, hiringFeeds: [feed], hiringPosts: [post] } })
+    const posts = await screen.findByRole("region", { name: "Hiring posts" })
+    await within(posts).findByRole("button", { name: /^Check this job from / })
+    for (const name of ["Hiring Alert feeds", "Hiring posts"]) {
+      const region = screen.getByRole("region", { name })
+      for (const control of [...within(region).getAllByRole("button"), ...within(region).queryAllByRole("link"), ...within(region).queryAllByRole("textbox")])
+        expect(control).toHaveAccessibleName()
+    }
+  })
+
+  it("HV:135 Phase 3 writes carry the session's CSRF token (register, remove, permitted-use save)", async () => {
+    const { user } = openHiring({ stack: { hiringVerification: record, hiringFeeds: [feed] } })
+    const writes: { method: string; path: string; token: string | null }[] = []
+    server.events.on("request:start", ({ request }) => {
+      const url = new URL(request.url)
+      if (request.method !== "GET" && url.pathname.startsWith("/v1/stack-posts/hiring-feeds"))
+        writes.push({ method: request.method, path: url.pathname, token: request.headers.get("x-csrf-token") })
+    })
+    const feeds = await screen.findByRole("region", { name: "Hiring Alert feeds" })
+    await user.type(await within(feeds).findByRole("textbox", { name: "Feed URL" }), FEED.replace("123456", "777888"))
+    await user.click(within(feeds).getByRole("button", { name: "Add feed" }))
+    await findToast("Hiring Alert feed added.")
+    await user.click(within(feeds).getByRole("button", { name: /^Remove Frontend hiring/ }))
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove feed" }))
+    await findToast("Hiring Alert feed removed.")
+    await user.click(within(feeds).getByRole("button", { name: "Update permitted use for Hiring Alert feeds" }))
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Save permitted use" }))
+    await findToast("Permitted use saved.")
+    server.events.removeAllListeners()
+    expect(writes.map((w) => w.method)).toEqual(["POST", "DELETE", "PUT"])
+    expect(writes.every((w) => w.token === TEST_CSRF_TOKEN)).toBe(true)
+  })
+
+  it("HV:231 every linkedin.com and google.com link (search, Google, Alerts, post title) opens in a new tab with noopener noreferrer", async () => {
+    const { user } = openHiring({
+      criteria: { targetRoleFamilies: ["senior_frontend"], frameworks: ["React"] },
+      stack: { hiringVerification: record, hiringPosts: [post] },
+    })
+    const links = await screen.findByRole("region", { name: "Hiring search links" })
+    await within(links).findByRole("link", { name: /^LinkedIn posts for/ })
+    await user.click(within(links).getByRole("button", { name: /Google Alerts query/ }))
+    const posts = await screen.findByRole("region", { name: "Hiring posts" })
+    await within(posts).findByRole("link", { name: /^We're hiring/ })
+    const external = screen
+      .getAllByRole("link")
+      .filter((a) => /linkedin\.com|google\.com/.test(a.getAttribute("href") ?? ""))
+    expect(external.length).toBeGreaterThanOrEqual(4)
+    for (const a of external) {
+      expect(a).toHaveAttribute("target", "_blank")
+      expect(a).toHaveAttribute("rel", "noopener noreferrer")
+    }
+  })
+
+  it("OUT:29 / OUT:88 the Hiring view with Phase 3 calls only the Eve API (no LinkedIn, Google or AI request)", async () => {
+    const hosts = new Set<string>()
+    server.events.on("request:start", ({ request }) => hosts.add(new URL(request.url).host))
+    const { user } = openHiring({ stack: { hiringVerification: record, hiringFeeds: [feed], hiringPosts: [post] } })
+    const posts = await screen.findByRole("region", { name: "Hiring posts" })
+    await user.click(await within(posts).findByRole("button", { name: /^Check this job from / }))
+    server.events.removeAllListeners()
+    expect([...hosts]).toEqual([window.location.host])
+  })
+
+  it("H1 step 6 / OUT:115 the Hiring view reads only Hiring feeds and Hiring posts, never Stack posts or Job Sources data", async () => {
+    const { stack } = openHiring({ stack: { hiringVerification: record } })
+    await screen.findByRole("heading", { name: "No Hiring Alert feeds yet" })
+    expect(stack.requests.map((r) => r.path.split("?")[0]).sort()).toEqual(["/v1/stack-posts/hiring-feeds", "/v1/stack-posts/hiring-posts"])
   })
 })

@@ -305,11 +305,13 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
       const formEl = dialog.querySelector("form")!
       expect(formEl).toHaveClass("flex", "flex-1", "min-h-0", "flex-col")
       const rows = Array.from(formEl.children)
-      expect(rows.map((el) => el.getAttribute("data-slot"))).toEqual(["dialog-header", "verify-dialog-body", "dialog-footer"])
+      // EPIC-0007 design-spec r2 OQ5: both lists use OverlayHeader (title and close on one row, divider).
+      expect(rows.map((el) => el.getAttribute("data-slot"))).toEqual(["overlay-header", "verify-dialog-body", "dialog-footer"])
       const [header, body, footer] = rows as HTMLElement[]
 
       expect(header).toHaveClass("flex-none")
       expect(within(header).getByRole("heading", { name: "Verify Google Alerts feeds" })).toBeInTheDocument()
+      expect(within(header).getByRole("button", { name: "Close" })).toBeInTheDocument()
       expect(body).toHaveClass("min-h-0", "flex-1", "overflow-y-auto", "overscroll-contain", "-mx-6", "px-6", "py-1")
       expect(body).not.toHaveAttribute("tabindex")
       expect(body).toContainElement(date)

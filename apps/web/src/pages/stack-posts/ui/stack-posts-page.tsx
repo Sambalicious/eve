@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react"
+import { useEffect, useMemo, useRef, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Clock, Rss, ShieldQuestionMark } from "lucide-react"
 import { Link, useSearchParams } from "react-router-dom"
@@ -11,10 +11,12 @@ import {
   SearchLinksBodySkeleton,
 } from "@/components/page-skeletons"
 import {
+  HiringPostList,
   StackPostList,
   StackPostPagination,
 } from "@/components/stack-post-list"
 import {
+  HIRING_SEARCH_LINKS_SECTION_ID,
   HiringSearchLinksSection,
   SearchLinksSection,
   type HiringSearchLinksState,
@@ -23,8 +25,10 @@ import { automationStateQueryOptions } from "@/entities/automation-state"
 import { jobCriteriaQueryOptions } from "@/entities/candidate-settings"
 import {
   alertFeedsQueryOptions,
+  hiringAlertFeedsQueryOptions,
   hiringCopy as h,
   hiringHintTermsQueryOptions,
+  hiringPostsQueryOptions,
   readPageParam,
   stackPostsCopy as c,
   stackPostsQueryOptions,
@@ -34,6 +38,8 @@ import {
 import {
   ALERT_FEEDS_SECTION_ID,
   AlertFeedsSection,
+  HIRING_ALERT_FEEDS_SECTION_ID,
+  HiringAlertFeedsSection,
 } from "@/features/manage-alert-feeds"
 import {
   CHECK_THIS_JOB_SECTION_ID,
@@ -109,25 +115,135 @@ export function StackPostsPage() {
 }
 
 /**
- * The Hiring view (EPIC-0007 design-spec r1 H1 step 6): Hiring search links
- * (Phase 1), then Check this job (Phase 2). Phase 3 adds its sections when it
- * ships; nothing stands in for them before then (AC 1.2). Check this job shows
- * C-HP-CHECK-HELP only while the links section renders its C-HP-HINT note.
+ * The Hiring view (EPIC-0007 design-spec r2 H1 step 6): Hiring search links
+ * (Phase 1), Check this job (Phase 2), then Hiring Alert feeds and Hiring
+ * posts (Phase 3). Check this job shows C-HP-CHECK-HELP only while the links
+ * section renders its C-HP-HINT note. Each section has its own query,
+ * skeleton and load error, so a slow posts query never hides the paste field.
  */
 function HiringView() {
-  useScrollToHash(true)
   const links = useHiringSearchLinks()
+  const feeds = useQuery(hiringAlertFeedsQueryOptions())
+  const automation = useQuery(automationStateQueryOptions())
+  useScrollToHash(feeds.data !== undefined)
   return (
     <SectionStack>
       <HiringSearchLinksSection
         state={links.state}
         onFamilyChange={links.changeFamily}
-        onHintLink={focusCheckThisJob}
+        onHintLink={() => focusSection(CHECK_THIS_JOB_SECTION_ID)}
+        onFeedsLink={() => focusSection(HIRING_ALERT_FEEDS_SECTION_ID)}
         loadingBody={<SearchLinksBodySkeleton />}
         errorBody={<LoadErrorAlert onRetry={links.retry} />}
       />
       <CheckThisJobSection hintShown={links.state.kind === "ready"} />
+      <HiringAlertFeedsSection
+        data={feeds.data}
+        globalPaused={automation.data?.globalPaused ?? false}
+        content={
+          feeds.isError ? (
+            <LoadErrorAlert onRetry={() => void feeds.refetch()} />
+          ) : (
+            <AlertFeedsBodySkeleton />
+          )
+        }
+      />
+      <HiringPostsSection feeds={feeds.data} />
     </SectionStack>
+  )
+}
+
+/**
+ * Hiring posts (`#hiring-posts`, design-spec r2 B4, H7): 50 rows per page from
+ * `?page=` (history push links that keep `view=hiring`), the pagination
+ * status from `totalCount` and `totalPages`, and exactly one empty state chosen
+ * from the session Candidate's own Hiring feeds response (AC 7.5).
+ */
+function HiringPostsSection({ feeds }: { feeds: AlertFeeds | undefined }) {
+  const [params, setParams] = useSearchParams()
+  const rawPage = params.get("page")
+  const page = readPageParam(rawPage)
+  const posts = useQuery(hiringPostsQueryOptions(page))
+  useCorrectedPage(rawPage, page, posts.isPlaceholderData ? undefined : posts.data?.totalPages, setParams)
+  return (
+    <PostsSection
+      id="hiring-posts"
+      title={h.postsTitle}
+      description={h.postsDesc}
+      page={page}
+      posts={posts.data}
+      isError={posts.isError}
+      isChangingPage={posts.isPlaceholderData}
+      onRetry={() => void posts.refetch()}
+      list={(items) => <HiringPostList posts={items} />}
+      pagination={(current, totalPages) => (
+        <StackPostPagination
+          page={current}
+          totalPages={totalPages}
+          navLabel={h.pageNavSr}
+          pageHref={(n) => `?${withPage(params, n).toString()}`}
+        />
+      )}
+      empty={feeds && <HiringPostsEmptyState feeds={feeds} />}
+    />
+  )
+}
+
+/** Exactly one empty state, in the design's order: not recorded, no feeds, waiting (design-spec r2 H7 step 7). */
+function HiringPostsEmptyState({ feeds }: { feeds: AlertFeeds }) {
+  if (!feeds.verification) {
+    return (
+      <QuietEmpty
+        icon={<ShieldQuestionMark />}
+        titleAs="h3"
+        title={h.postsEmptyUnverifiedTitle}
+        description={h.postsEmptyUnverifiedBody}
+        action={
+          <SectionLink target={HIRING_ALERT_FEEDS_SECTION_ID}>
+            {h.postsEmptyUnverifiedAction}
+          </SectionLink>
+        }
+      />
+    )
+  }
+  if (feeds.feeds.length === 0) {
+    return (
+      <QuietEmpty
+        icon={<Rss />}
+        titleAs="h3"
+        title={h.postsEmptyNoFeedsTitle}
+        description={h.postsEmptyNoFeedsBody}
+        action={
+          <SectionLink target={HIRING_SEARCH_LINKS_SECTION_ID}>
+            {h.postsEmptyNoFeedsAction}
+          </SectionLink>
+        }
+      />
+    )
+  }
+  return (
+    <QuietEmpty
+      icon={<Clock />}
+      titleAs="h3"
+      title={h.postsEmptyWaitingTitle}
+      description={h.postsEmptyWaitingBody}
+    />
+  )
+}
+
+/** An in-page link that scrolls to a section and focuses its heading, without touching the URL (`?view=hiring` stays). */
+function SectionLink({ target, children }: { target: string; children: ReactNode }) {
+  return (
+    <a
+      href={`#${target}`}
+      onClick={(event) => {
+        event.preventDefault()
+        focusSection(target)
+      }}
+      className="text-sm font-medium underline underline-offset-4"
+    >
+      {children}
+    </a>
   )
 }
 
@@ -190,9 +306,9 @@ function useHiringSearchLinks(): {
   return { state, changeFamily, retry }
 }
 
-/** C-HP-HINT-LINK: scroll to Check this job and focus its heading (design-spec r1 H2 step 1). */
-function focusCheckThisJob() {
-  const section = document.getElementById(CHECK_THIS_JOB_SECTION_ID)
+/** Scroll to a section and focus its heading (C-HP-HINT-LINK, the posts empty-state links; design-spec r2 H2, H7). */
+function focusSection(sectionId: string) {
+  const section = document.getElementById(sectionId)
   if (!section) return
   section.scrollIntoView?.({ block: "start" })
   const headingId = section.getAttribute("aria-labelledby")
@@ -225,21 +341,7 @@ function StackPostsView() {
     [criteria.data]
   )
 
-  // A malformed `?page=` reads as page 1; a page past the last becomes the last page (design-spec F6 step 4).
-  const totalPages = posts.isPlaceholderData
-    ? undefined
-    : posts.data?.totalPages
-  useEffect(() => {
-    if (rawPage !== null && String(page) !== rawPage) {
-      setParams((current) => withPage(current, null), { replace: true })
-    } else if (
-      totalPages !== undefined &&
-      totalPages > 0 &&
-      page > totalPages
-    ) {
-      setParams((current) => withPage(current, totalPages), { replace: true })
-    }
-  }, [page, rawPage, totalPages, setParams])
+  useCorrectedPage(rawPage, page, posts.isPlaceholderData ? undefined : posts.data?.totalPages, setParams)
 
   return (
     <SectionStack>
@@ -265,15 +367,38 @@ function StackPostsView() {
         }
       />
       <PostsSection
+        id="posts"
+        title={c.postsTitle}
+        description={c.postsDesc}
         page={page}
         posts={posts.data}
         isError={posts.isError}
         isChangingPage={posts.isPlaceholderData}
         onRetry={() => void posts.refetch()}
-        feeds={feeds.data}
+        list={(items) => <StackPostList posts={items} />}
+        pagination={(current, totalPages) => (
+          <StackPostPagination page={current} totalPages={totalPages} />
+        )}
+        empty={feeds.data && <PostsEmptyState feeds={feeds.data} />}
       />
     </SectionStack>
   )
+}
+
+/** A malformed `?page=` reads as page 1; a page past the last becomes the last page (design-spec F6 step 4, r2 H7 step 6). */
+function useCorrectedPage(
+  rawPage: string | null,
+  page: number,
+  totalPages: number | undefined,
+  setParams: ReturnType<typeof useSearchParams>[1]
+) {
+  useEffect(() => {
+    if (rawPage !== null && String(page) !== rawPage) {
+      setParams((current) => withPage(current, null), { replace: true })
+    } else if (totalPages !== undefined && totalPages > 0 && page > totalPages) {
+      setParams((current) => withPage(current, totalPages), { replace: true })
+    }
+  }, [page, rawPage, totalPages, setParams])
 }
 
 function withPage(
@@ -286,20 +411,36 @@ function withPage(
   return next
 }
 
+/**
+ * A posts section (Stack posts `#posts`, Hiring posts `#hiring-posts`): rows,
+ * pagination, or the given empty state. After a page change the new rows
+ * replace the old ones, then the view moves to the heading (EPIC-0005 F6 step
+ * 3, EPIC-0007 H7 step 6); an open row panel closes with its rows.
+ */
 function PostsSection({
+  id,
+  title,
+  description,
   page,
   posts,
   isError,
   isChangingPage,
   onRetry,
-  feeds,
+  list,
+  pagination,
+  empty,
 }: {
+  id: string
+  title: string
+  description: string
   page: number
   posts: StackPostsPage | undefined
   isError: boolean
   isChangingPage: boolean
   onRetry: () => void
-  feeds: AlertFeeds | undefined
+  list: (items: StackPostsPage["items"]) => ReactNode
+  pagination: (page: number, totalPages: number) => ReactNode
+  empty: ReactNode
 }) {
   const headingRef = useRef<HTMLHeadingElement>(null)
   const shownPage = useRef(page)
@@ -315,9 +456,9 @@ function PostsSection({
   const hasPosts = posts !== undefined && posts.totalCount > 0
   return (
     <Section
-      id="posts"
-      title={c.postsTitle}
-      description={hasPosts ? c.postsDesc : undefined}
+      id={id}
+      title={title}
+      description={hasPosts ? description : undefined}
       headingProps={{ tabIndex: -1, ref: headingRef }}
       aria-busy={isChangingPage || undefined}
     >
@@ -328,18 +469,14 @@ function PostsSection({
       ) : hasPosts ? (
         posts.items.length > 0 && (
           <>
-            <StackPostList posts={posts.items} />
-            {posts.totalPages > 1 && (
-              <StackPostPagination
-                page={posts.page}
-                totalPages={posts.totalPages}
-              />
-            )}
+            {/* Keyed by page so a page change closes any open row panel. */}
+            <div key={posts.page}>{list(posts.items)}</div>
+            {posts.totalPages > 1 && pagination(posts.page, posts.totalPages)}
           </>
         )
-      ) : feeds ? (
-        <PostsEmptyState feeds={feeds} />
-      ) : null}
+      ) : (
+        (empty ?? null)
+      )}
     </Section>
   )
 }

@@ -2,6 +2,7 @@ import type { JobPostingDetail } from "@eve/contracts"
 
 import { approvedState, defaultJobCriteria, type CareerSetupState } from "@/shared/testing/career-setup-api"
 import { dated, rankedPosting, strongMatch, UNDATED, type DiscoveryState } from "@/shared/testing/discovery-api"
+import { FEED_A, HFEED_A, HFEED_B, storedFeed, storedPost, verifiedOn20Oct, type StackPostsApiState } from "@/shared/testing/stack-posts-api"
 
 /**
  * Designer-preview scenarios for EPIC-0006 (dev only, never in a build). Each
@@ -12,6 +13,8 @@ export interface PreviewScenario {
   readonly description: string
   readonly discovery: Partial<DiscoveryState>
   readonly career?: Partial<CareerSetupState>
+  /** EPIC-0007 Phase 3: Stack posts and Hiring feeds, record and posts. */
+  readonly stack?: Partial<StackPostsApiState>
 }
 
 /** The stored, hidden link the `paste-hidden` scenario answers as "already have". */
@@ -66,6 +69,23 @@ function hiddenOnes(): JobPostingDetail[] {
     ...dated(84),
   })
   return [off, entry, undated, old]
+}
+
+const hiringFeedA = storedFeed({ url: HFEED_A, label: "Frontend hiring" })
+const hiringFeedB = storedFeed({ url: HFEED_B, label: null })
+const hiringRecord = { verifiedOn: "2026-10-21", verificationBasis: "Read Google's terms for Alerts RSS on 21 Oct.", updatedAt: "2026-10-21T10:15:00.000Z" }
+function hiringPosts(n: number) {
+  return Array.from({ length: n }, (_, i) =>
+    storedPost({
+      feedId: i % 7 === 6 ? null : i % 2 ? hiringFeedB.id : hiringFeedA.id,
+      title: i === 0 ? "We're hiring a Senior Frontend Engineer to lead our design system work across web and mobile (remote, EMEA)" : `We're hiring: frontend engineer ${i + 1}`,
+      canonicalUrl: `https://www.linkedin.com/posts/acme_hiring-activity-72500000000000000${String(i).padStart(2, "0")}`,
+      kind: i % 5 === 4 ? "article" : "post",
+      snippet: "Join our team building the web app. React, TypeScript and a design system used by millions. Apply on our careers page.",
+      matchedTechnologies: i % 3 === 0 ? [] : ["React", "TypeScript"],
+      date: new Date(Date.UTC(2026, 9, 24, 8, 30) - i * 3_600_000).toISOString(),
+    })
+  )
 }
 
 export const scenarios = {
@@ -162,6 +182,30 @@ export const scenarios = {
     description: "First run: no postings, no hidden line",
     discovery: { postings: [] },
   },
+  "hiring-no-record": {
+    description: "EPIC-0007 Phase 3: no own permitted-use record (Hiring view not-recorded panel and posts empty state); open /stack-posts?view=hiring",
+    discovery: { postings: board() },
+    stack: { verification: verifiedOn20Oct, feeds: [storedFeed({ url: FEED_A })] },
+  },
+  "hiring-no-feeds": {
+    description: "EPIC-0007 Phase 3: own record, no feeds (recorded line, form, 'No Hiring Alert feeds yet')",
+    discovery: { postings: board() },
+    stack: { hiringVerification: hiringRecord },
+  },
+  "hiring-posts": {
+    description:
+      "EPIC-0007 Phase 3: own record, 2 feeds (one unlabelled), 120 Hiring posts over 3 pages (long title, removed-feed rows, no-tech rows); " +
+      `Stack posts has ${FEED_A.slice(-6)} so registering it in Hiring shows C-HP-FEED-ERR-OTHER-LIST`,
+    discovery: { postings: board() },
+    stack: {
+      verification: verifiedOn20Oct,
+      feeds: [storedFeed({ url: FEED_A, label: "React posts" })],
+      hiringVerification: hiringRecord,
+      hiringFeeds: [hiringFeedA, hiringFeedB],
+      hiringPosts: hiringPosts(120),
+    },
+  },
+
 } satisfies Record<string, PreviewScenario>
 
 export type ScenarioName = keyof typeof scenarios

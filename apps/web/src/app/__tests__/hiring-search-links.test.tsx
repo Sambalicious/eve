@@ -128,15 +128,17 @@ describe("Hiring search links: PRD example and link shape (HSL, AC 3.2 to 3.6)",
     expect(window.getSelection()?.toString()).toBe(`site:linkedin.com/posts ${HIRING} ${FRONTEND} ("React")`)
   })
 
-  it("HSL:78 / HSL:96 the disclosure links to Google Alerts with C-HP-ALERTQ-HOWTO, never the Phase 3 text", async () => {
+  it("HSL:78 @phase3 the disclosure links to Google Alerts with C-HP-ALERTQ-HOWTO-FEEDS; its link moves to Hiring Alert feeds", async () => {
     const { user } = openHiring({ criteria: { targetRoleFamilies: ["senior_frontend"], frameworks: ["React"] } })
     const [row] = await groupRows()
     await queryOf(row, user)
     const open = within(row).getByRole("link", { name: "Open Google Alerts (opens in a new tab)" })
     expect(open).toHaveAttribute("href", "https://www.google.com/alerts")
-    expect(within(row).getByText(HOWTO, { exact: false })).toBeVisible()
-    expect(screen.queryByText(HOWTO_FEEDS, { exact: false })).not.toBeInTheDocument()
-    expect(within(row).queryByRole("link", { name: "Hiring Alert feeds" })).not.toBeInTheDocument()
+    const howTo = within(row).getByText((_, el) => el?.tagName === "P" && (el.textContent ?? "").startsWith(`${HOWTO_FEEDS} `))
+    expect(howTo).toBeVisible()
+    expect(screen.queryByText(HOWTO, { exact: false })).not.toBeInTheDocument()
+    await user.click(within(row).getByRole("link", { name: "Hiring Alert feeds" }))
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Hiring Alert feeds" })).toHaveFocus())
   })
 
   it("HV:228 every LinkedIn, Google and Google Alerts link opens in a new tab with rel noopener noreferrer", async () => {
