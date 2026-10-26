@@ -74,7 +74,7 @@ cleanup() {
   if ((UNIT_ONLY == 0)); then
     "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
     "${DRILL_COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
-    docker rm -f "${PROJECT}-deadhelper" "${PROJECT}-otherhelper" "${PROJECT}-probe-default" "${PROJECT}-probe-none" >/dev/null 2>&1 || true
+    docker rm -fv "${PROJECT}-deadhelper" "${PROJECT}-otherhelper" "${PROJECT}-probe-default" "${PROJECT}-probe-none" >/dev/null 2>&1 || true
     docker volume rm -f "$DOC_VOL" "$RES_VOL" "$CAND_VOL" "$A2_DOC_VOL" "$A2_RES_VOL" "${DRILL_PROJECT}_documents" "${DRILL_PROJECT}_resumes" "${DRILL_PROJECT}_candidates" "${DRILL_PROJECT}_w1" "${DRILL_PROJECT}_w2" ${PROJECT}-foreign_documents >/dev/null 2>&1 || true
   fi
   if [[ -n "${BACKUP_TEST_KEEP_OUTPUT:-}" ]]; then
@@ -759,7 +759,9 @@ drillh anonleft
 check "F-QA-25: an anonymous volume of a removed helper that is still there is reported as a leftover" \
   bash -c '[[ $1 != 0 && $(tail -n 1 <<<"$2") == *"reason=leftover"*"volume:anon0000001"* && $(tail -n 1 <<<"$2") != *"ja-a2g-helper_documents"* ]]' _ "$rc" "$out"
 check "F-QA-25: every restore.sh helper mounts a tmpfs over the image's VOLUME paths (no anonymous volume)" \
-  bash -c 'n=$(grep -c "docker run --rm" "$1"); [[ $(grep "docker run --rm" "$1" | grep -cF -- "\"\${HELPER_TMPFS[@]}\"") == "$n" ]] && grep -q "Config.Volumes" "$1"' _ "$SCRIPTS/restore.sh"
+  bash -c 'n=$(grep -c "docker run --rm" "$1"); [[ $(grep "docker run --rm" "$1" | grep -cF -- "\"\${HELPER_TMPFS[@]}\"") == "$n" ]] && grep -q "eve_tmpfs_args \"\$HELPER_IMAGE\"" "$1" && grep -q "Config.Volumes" "$2"' _ "$SCRIPTS/restore.sh" "$SCRIPTS/lib.sh"
+check "F-QA-25: backup.sh helpers mount the same tmpfs and its helper cleanup removes with -v" \
+  bash -c 'grep -q "eve_tmpfs_args \"\$HELPER_IMAGE\"" "$1" && grep "docker run --rm -i" -A2 "$1" | grep -qF "\${HELPER_TMPFS[@]+" && grep -q "docker rm -fv \$ids" "$1"' _ "$SCRIPTS/backup.sh"
 drillh volrmfail
 check "F-SEC-22: a drill volume that cannot be removed is reported (status=failed step=teardown reason=leftover names it, last line), exit non-zero" \
   bash -c '[[ $1 != 0 && $(tail -n 1 <<<"$2") == *"eve-drill status=failed step=teardown reason=leftover"*"ja-a2g-helper_documents"* ]]' _ "$rc" "$out"
@@ -912,6 +914,7 @@ fi
 
 # ---------------------------------------------------------- integration tests
 echo "# integration (compose project $PROJECT)"
+SUITE_DANGLING0="$(docker volume ls -qf dangling=true -f label=com.docker.volume.anonymous | sort)"
 export BACKUP_TEST_BOOTSTRAP_PASSWORD="$BOOTSTRAP_PW"
 "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
 "${DRILL_COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
@@ -1151,7 +1154,7 @@ probe() { # probe NAME [extra docker args]: runs the archive snippet over the se
   "$REAL_DOCKER" run --name "$name" "$@" -i --network none --read-only --tmpfs /tmp --cap-drop ALL --cap-add DAC_READ_SEARCH \
     -v "$DOC_VOL:/src:ro" --entrypoint sh postgres:17-alpine -c "$EVE_ARCHIVE_SH" </dev/null >/dev/null 2>&1
   "$REAL_DOCKER" logs "$name" 2>&1 || true
-  "$REAL_DOCKER" rm -f "$name" >/dev/null 2>&1 || true
+  "$REAL_DOCKER" rm -fv "$name" >/dev/null 2>&1 || true
 }
 probe "${PROJECT}-probe-default" >"$T/probe-default.log"
 probe "${PROJECT}-probe-none" --log-driver none >"$T/probe-none.log"
@@ -1222,14 +1225,14 @@ check "F-QA-B-02: the run after a dead one exits 0" test "$rc" = 0
 check "F-QA-B-02: the dead run's .work dir is removed" test ! -e "$B/.work.deadrun"
 check "F-QA-B-02: the dead run's helper container for this BACKUP_DIR is removed" bash -c '! docker inspect "$1" >/dev/null 2>&1' _ "${PROJECT}-deadhelper"
 check "F-QA-B-02: a helper container labelled for another BACKUP_DIR is left alone" docker inspect "${PROJECT}-otherhelper"
-docker rm -f "${PROJECT}-otherhelper" >/dev/null 2>&1
+docker rm -fv "${PROJECT}-otherhelper" >/dev/null 2>&1
 check "helper containers of a finished run are gone" bash -c '[[ -z $(docker ps -aq --filter label=eve.backup.helper=1 --filter "label=eve.backup.dir=$1") ]]' _ "$DIRKEY"
 
 # Restore drill (B.10): isolated postgres and volumes, counts and references.
 LATEST="$(sed -nE 's/.* status=ok set=([0-9]{8}T[0-9]{6}Z) .*/\1/p' "$B/backup.log" | tail -n 1)"
-DANGLING0="$(docker volume ls -qf dangling=true | sort)"
+DANGLING0="$(docker volume ls -qf dangling=true -f label=com.docker.volume.anonymous | sort)"
 env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --project "$DRILL_PROJECT" --env-file /dev/null >"$T/drill.out" 2>&1; rc=$?
-check "F-QA-25: a real drill leaves no new dangling (anonymous) volume" bash -c '[[ -z $(comm -13 <(printf "%s\n" "$1") <(docker volume ls -qf dangling=true | sort) | grep .) ]]' _ "$DANGLING0"
+check "F-QA-25: a real drill leaves no new dangling anonymous volume" bash -c '[[ -z $(comm -13 <(printf "%s\n" "$1") <(docker volume ls -qf dangling=true -f label=com.docker.volume.anonymous | sort) | grep .) ]]' _ "$DANGLING0"
 check "restore drill of the latest set exits 0" test "$rc" = 0
 check "drill restored the newest status=ok set" grep -q "eve-drill status=ok set=$LATEST " "$T/drill.out"
 check "drill: table count, row total and per-table digest matched backup.log" grep -q "eve-restore status=ok set=$LATEST verified=backup-log tables=$SRC_TABLES rows=$SRC_ROWS documents_files=$SRC_DOCS resumes_files=$SRC_RES " "$T/drill.out"
@@ -1354,6 +1357,7 @@ check "A2: outputs hold no markers, identity or recipient" no_markers "$T"/a2-*.
 
 check "no backup run anywhere in this suite printed a marker" no_markers "$T"/*.out "$B/backup.log" "$B2/backup.log"
 
+check "F-QA-25: the whole integration suite leaves no new dangling anonymous volume" bash -c '[[ -z $(comm -13 <(printf "%s\n" "$1") <(docker volume ls -qf dangling=true -f label=com.docker.volume.anonymous | sort) | grep .) ]]' _ "$SUITE_DANGLING0"
 check "safety: the real ~/eve-backups listing is unchanged by the suite" test "$(real_backups_state)" = "$REAL_BACKUPS_BEFORE"
 echo "1..$N"
 echo "# pass=$PASS fail=$FAIL"

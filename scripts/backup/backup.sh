@@ -66,7 +66,8 @@ fail() {
 remove_helpers() {
   local ids
   ids="$(docker ps -aq --filter label=eve.backup.helper=1 --filter "label=eve.backup.dir=$DIR_KEY" 2>/dev/null || true)"
-  [[ -n "$ids" ]] && docker rm -f $ids >/dev/null 2>&1
+  # -v: also their anonymous volumes (F-QA-25).
+  [[ -n "$ids" ]] && docker rm -fv $ids >/dev/null 2>&1
   return 0
 }
 
@@ -250,6 +251,9 @@ DB_BYTES="$(finish "$DB_PARTIAL" "$DB_FINAL")" || fail 1 empty-output
 log "step=db status=done seconds=$((SECONDS - t0)) bytes=$DB_BYTES tables=$TABLES rows=$ROWS counts=$DIGEST"
 
 # --- 2./3. volumes, after the dump (B.3) ---
+# F-QA-25: a tmpfs over every VOLUME path of the helper image, so no anonymous volume.
+HELPER_TMPFS=()
+while IFS= read -r a; do [[ -n "$a" ]] && HELPER_TMPFS+=("$a"); done < <(eve_tmpfs_args "$HELPER_IMAGE")
 # archive <step> <volume> <kind>: prints "<bytes> <files>".
 archive() {
   local step="$1" volume="$2" kind="$3" final partial out files bytes
@@ -261,7 +265,7 @@ archive() {
   # SEC-B-01: --log-driver none. Its stdout is the plaintext tar; with any log driver the
   # daemon would copy it to the Docker host disk (json-file) or ship it (journald, syslog).
   docker run --rm -i --log-driver none --label eve.backup.helper=1 --label "eve.backup.dir=$DIR_KEY" \
-    --network none --read-only --tmpfs /tmp --cap-drop ALL --cap-add DAC_READ_SEARCH \
+    --network none --read-only --tmpfs /tmp ${HELPER_TMPFS[@]+"${HELPER_TMPFS[@]}"} --cap-drop ALL --cap-add DAC_READ_SEARCH \
     --security-opt no-new-privileges:true -v "$volume:/src:ro" --entrypoint sh "$HELPER_IMAGE" -c "$EVE_ARCHIVE_SH" \
     2>"$WORK/$kind.err" </dev/null | ( set -o noclobber; age -r "$BACKUP_AGE_RECIPIENT" >"$partial" ) 2>"$WORK/age.err"
   local st=("${PIPESTATUS[@]}")

@@ -146,6 +146,17 @@ eve_compose_names() { # eve_compose_names PROJECT FILE volumes|networks
   ' <<<"$json"
 }
 
+# Prints "--tmpfs PATH" for every VOLUME path the image declares (pulling it first if
+# needed), so a helper container creates no anonymous volume (F-QA-25). Prints
+# nothing if the image declares none or cannot be inspected.
+eve_tmpfs_args() { # eve_tmpfs_args IMAGE
+  local vols v
+  docker image inspect "$1" >/dev/null 2>&1 || docker pull -q "$1" >/dev/null 2>&1 || true
+  vols="$(docker image inspect -f '{{range $k, $v := .Config.Volumes}}{{$k}}{{"\n"}}{{end}}' "$1" 2>/dev/null)" || return 0
+  while IFS= read -r v; do [[ -n "$v" ]] && printf -- '--tmpfs\n%s\n' "$v"; done <<<"$vols"
+  return 0
+}
+
 # Prints the single running postgres container of a compose project, or fails.
 eve_pg_container() {
   local ids n

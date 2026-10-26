@@ -174,10 +174,7 @@ helper_guard() { [[ -z "${EVE_RESTORE_STOP_FILE:-}" || ! -e "$EVE_RESTORE_STOP_F
 # so each `docker run` would create an anonymous volume, which a removal without -v
 # leaks. A tmpfs over every declared path means no anonymous volume is created.
 HELPER_TMPFS=()
-docker image inspect "$HELPER_IMAGE" >/dev/null 2>&1 || docker pull -q "$HELPER_IMAGE" >/dev/null 2>&1 || true
-if vols="$(docker image inspect -f '{{range $k, $v := .Config.Volumes}}{{$k}} {{end}}' "$HELPER_IMAGE" 2>/dev/null)"; then
-  for v in $vols; do HELPER_TMPFS+=(--tmpfs "$v"); done
-fi
+while IFS= read -r a; do [[ -n "$a" ]] && HELPER_TMPFS+=("$a"); done < <(eve_tmpfs_args "$HELPER_IMAGE")
 
 # --- 1. database ---
 STEP="db"
