@@ -229,7 +229,7 @@ stop_flag() { : >"$EVE_RESTORE_STOP_FILE" 2>/dev/null || true; }
 # matches the recorded one, so a reused PID (another process) is never signalled.
 export EVE_RESTORE_PID_DIR="$STOP_DIR"
 export EVE_RESTORE_WORK_PARENT="$STOP_DIR" # F-SEC-31: restore.sh's work dir lives here
-cli_start() { ps -o lstart= -p "$1" 2>/dev/null | sed 's/[[:space:]]*$//'; }
+cli_start() { eve_proc_start "$1"; } # shared with restore.sh's record (F-QA-26)
 cli_snap() { # prints the recorded helper CLIs as snapshot lines "pid|start"
   local f p rec
   for f in "$STOP_DIR"/cli.*; do
@@ -260,11 +260,12 @@ snapshot() {
 }
 snap_alive() {
   local p st now
+  # Each pid|start pair once (the snapshot is appended to on every pass).
   while IFS='|' read -r p st; do
     [[ "$p" =~ ^[0-9]+$ ]] || continue
     now="$(cli_start "$p")"
     [[ -n "$now" && "$now" == "$st" && "$(ps -o stat= -p "$p" 2>/dev/null)" != Z* ]] && echo "$p"
-  done <<<"$1"
+  done < <(printf '%s\n' "$1" | awk 'NF && !seen[$0]++')
   return 0
 }
 # wait_procs SNAP: waits up to 10 s for the snapshot's processes to exit, then KILLs

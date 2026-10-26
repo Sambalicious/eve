@@ -44,14 +44,17 @@ RUN apt-get update -qq \
 DOCKERFILE
 fi
 
-# The container runs as root so it can use the host socket; the suite's private-dir
-# checks then see root-owned 0700 dirs, as on a host where the operator owns them.
+# The suite runs as an unprivileged user (uid 1000, as an operator on the backup
+# host would), so permission checks behave as there (root would bypass them). It
+# gets the socket's group so it can reach the Docker daemon.
+SOCK_GID="$(docker run --rm -v "$SOCK:/s" "$IMAGE" stat -c %g /s)"
 exec docker run --rm -i \
   --name "${PROJECT}-runner-$$" \
+  --user 1000:1000 --group-add "$SOCK_GID" \
   -v "$REPO:/repo:ro" \
   -v "$SOCK:/var/run/docker.sock" \
   -e BACKUP_TEST_PROJECT="$PROJECT" \
-  --tmpfs /work:rw,exec,mode=700 \
+  --tmpfs /work:rw,exec,mode=700,uid=1000,gid=1000 \
   -e HOME=/work/home -e TMPDIR=/work/tmp \
   -w /repo \
   "$IMAGE" bash -c 'mkdir -p "$HOME" "$TMPDIR" && exec bash scripts/backup/test/run-tests.sh '"$UNIT"

@@ -87,7 +87,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mode_of() { stat -f '%Lp' "$1" 2>/dev/null || stat -c '%a' "$1"; }
+# F-QA-26: the suite uses the same portable mode check as the scripts.
+mode_of() { (. "$SCRIPTS/lib.sh" && eve_mode "$1"); }
 # Fails if any marker or secret shows up in the given files.
 no_markers() {
   local f
@@ -121,7 +122,15 @@ EOF
 # to a guard directory whose eve-backups is a plain file (any default write fails), and
 # the real folder's listing must be unchanged at the end.
 REAL_EVE_BACKUPS="$HOME/eve-backups"
-real_backups_state() { ls -lAT "$REAL_EVE_BACKUPS" 2>/dev/null | grep -v '^total' | shasum 2>/dev/null || true; }
+# Portable (GNU and BSD): names, sizes and mtimes via find + the shared stat flavour.
+real_backups_state() {
+  [[ -d "$REAL_EVE_BACKUPS" ]] || { echo absent; return 0; }
+  if stat --version >/dev/null 2>&1; then
+    find "$REAL_EVE_BACKUPS" -mindepth 1 -exec stat -c '%n %s %Y %a' {} + 2>/dev/null | sort | cksum
+  else
+    find "$REAL_EVE_BACKUPS" -mindepth 1 -exec stat -f '%N %z %m %Lp' {} + 2>/dev/null | sort | cksum
+  fi
+}
 REAL_BACKUPS_BEFORE="$(real_backups_state)"
 script_calls_use_guard_home() { # every line that runs a backup script (not --help) uses env -i and a non-real HOME
   local bad
@@ -410,7 +419,8 @@ if command -v hdiutil >/dev/null 2>&1; then
   done
   detach_all
 else
-  echo "# hdiutil not available: ExFAT/FAT32 lock tests skipped"
+  # Linux: no hdiutil; FAT/ExFAT need a loop mount (root). Reported as TAP skips.
+  for fs in ExFAT MS-DOS; do ok "F-QA-B2-01: $fs lock cases (5) # SKIP hdiutil not available on $(uname -s)"; done
 fi
 
 # F-QA-B2-03: the documented parse rules, including the two cases where compose differs.
@@ -912,6 +922,23 @@ check "F-SEC-25: --cleanup reports a leftover it cannot remove (status=failed st
 check "F-SEC-25: the docs' --keep removal and the header point at --cleanup" \
   bash -c 'grep -q "restore-drill.sh --cleanup" "$1" && grep -q -- "--cleanup" "$2" && ! grep -q "drill.compose.yml down --volumes && docker volume rm" "$1"' _ "$SCRIPTS/../../docs/ops/backups.md" "$SCRIPTS/restore-drill.sh"
 
+# F-QA-26: eve_private_dir must work with GNU stat (Linux) and BSD stat (macOS): true
+# for a real 0700 dir owned by the user, false for 0755, 0770, a symlink to a 0700
+# dir, a missing path and a file.
+mkdir -p "$T/pd700" "$T/pd755" "$T/pd770"; chmod 700 "$T/pd700"; chmod 755 "$T/pd755"; chmod 770 "$T/pd770"
+ln -sfn "$T/pd700" "$T/pdlink"; : >"$T/pdfile"; chmod 700 "$T/pdfile"
+pd="$(env -i PATH="$PATH" bash -c '. "$1"; for d in "$2/pd700" "$2/pd755" "$2/pd770" "$2/pdlink" "$2/pdmissing" "$2/pdfile"; do eve_private_dir "$d" && printf 1 || printf 0; done' _ "$SCRIPTS/lib.sh" "$T")"
+check "F-QA-26: eve_private_dir is true only for a real 0700 dir (700 755 770 symlink missing file -> 100000) on this platform ($(uname -s))" test "$pd" = 100000
+
+# F-QA-26 audit: the PID start time is written (restore.sh) and compared (drill) with
+# one shared function, eve_proc_start in lib.sh, so the format cannot differ between
+# the two sides (GNU procps and BSD ps print lstart differently padded).
+check "F-QA-26: restore.sh and the drill use the same eve_proc_start for the PID start time" \
+  bash -c 'grep -q "^eve_proc_start()" "$1" && grep -q "eve_proc_start" "$2" && grep -q "eve_proc_start" "$3" && ! grep -q "ps -o lstart=" "$2" "$3"' _ "$SCRIPTS/lib.sh" "$SCRIPTS/restore.sh" "$SCRIPTS/restore-drill.sh"
+ps_start="$(env -i PATH="$PATH" bash -c '. "$1"; sleep 2 & p=$!; a="$(eve_proc_start "$p")"; b="$(eve_proc_start "$p")"; kill "$p"; wait "$p" 2>/dev/null; [[ -n $a && $a == "$b" && $a != *" " ]] && echo same' _ "$SCRIPTS/lib.sh")"
+check "F-QA-26: eve_proc_start is stable for a running process, non-empty, with no trailing blanks ($(uname -s))" test "$ps_start" = same
+gone="$(env -i PATH="$PATH" bash -c '. "$1"; sleep 0 & p=$!; wait "$p"; eve_proc_start "$p" && echo found || echo none' _ "$SCRIPTS/lib.sh")"
+check "F-QA-26: eve_proc_start fails for a process that is gone" test "$gone" = none
 # F-SEC-31: a restore.sh that survives TERM (blocked on a pipe a reparented CLI holds)
 # is KILLed after the bound, so its own EXIT trap never removes its work dir, which
 # holds metadata of decrypted data. The drill gives restore.sh a work location inside
@@ -945,7 +972,7 @@ chmod -R u+w "$T/tmp31-locked" 2>/dev/null; rm -rf "$T/tmp31-locked" "$T/tmp31-p
 # F-SEC-34: the pre-TERM descendant snapshot is checked by start time too. A snapshot
 # entry whose PID now belongs to a different process (reused PID) is not selected; a
 # live entry with its own start time is.
-grep -E "^cli_start\(\)" "$SCRIPTS/restore-drill.sh" >"$T/f34.fn"; sed -n "/^snapshot()/,/^}/p;/^snap_alive()/,/^}/p" "$SCRIPTS/restore-drill.sh" >>"$T/f34.fn"
+cat "$SCRIPTS/lib.sh" >"$T/f34.fn"; grep -E "^cli_start\(\)" "$SCRIPTS/restore-drill.sh" >>"$T/f34.fn"; sed -n "/^snapshot()/,/^}/p;/^snap_alive()/,/^}/p" "$SCRIPTS/restore-drill.sh" >>"$T/f34.fn"
 bash -c 'exec -a f34-other sleep 30' & other=$!
 sleep 0.3
 out="$(env -i PATH="$PATH" bash -c '. "$1"; snap_alive "$2|Thu Jan  1 00:00:00 1970"; echo "--"; snap_alive "$(snapshot "$2")"' _ "$T/f34.fn" "$other" 2>&1)"
@@ -957,14 +984,14 @@ check "F-SEC-34: on_signal signals only snapshot entries that are still the same
 
 # F-SEC-33: restore.sh writes a PID record only into a private directory (real dir,
 # owned by the user, 0700) and never through a symlink (noclobber).
-sed -n "/^helper_exec()/,/^}/p" "$SCRIPTS/restore.sh" >"$T/f33.he"; sed -n "/^eve_private_dir()/,/^}/p" "$SCRIPTS/lib.sh" >>"$T/f33.he"
+sed -n "/^helper_exec()/,/^}/p" "$SCRIPTS/restore.sh" >"$T/f33.he"; cat "$SCRIPTS/lib.sh" >>"$T/f33.he"
 mkdir -p "$T/f33open" "$T/f33priv"; chmod 777 "$T/f33open"; chmod 700 "$T/f33priv"
 env -i PATH="$PATH" EVE_RESTORE_PID_DIR="$T/f33open" bash -c '. "$1"; ( helper_exec sleep 0.5 ) & sleep 0.2; ls "$2"; wait' _ "$T/f33.he" "$T/f33open" >"$T/f33a.out" 2>&1
 check "F-SEC-33: no PID record is written into a directory that is not private (0777)" test ! -s "$T/f33a.out"
 : >"$T/f33victim"
 # Deterministic: the command itself is `ps`-free; a wrapper "ps" plants the symlink at
 # cli.<pid> right before helper_exec writes the record (ps runs first, for lstart).
-mkdir -p "$T/f33bin"; printf '#!/bin/sh\n[ "$1" = -o ] && ln -sf "$F33_VICTIM" "$F33_DIR/cli.$4" 2>/dev/null && echo "plant $4" >>"$F33_LOG"\nexec /bin/ps "$@"\n' >"$T/f33bin/ps"; chmod +x "$T/f33bin/ps"
+mkdir -p "$T/f33bin"; printf '#!/bin/sh\n[ "$1" = -o ] && ln -sf "$F33_VICTIM" "$F33_DIR/cli.$4" 2>/dev/null && echo "plant $4" >>"$F33_LOG"\nexec %s "$@"\n' "$(command -v ps)" >"$T/f33bin/ps"; chmod +x "$T/f33bin/ps"
 rm -f "$T/f33plant.log"
 env -i PATH="$T/f33bin:$PATH" F33_VICTIM="$T/f33victim" F33_DIR="$T/f33priv" F33_LOG="$T/f33plant.log" EVE_RESTORE_PID_DIR="$T/f33priv" bash -c '. "$1"; ( helper_exec true ); echo rc=$?; ls -l "$2"' _ "$T/f33.he" "$T/f33priv" >"$T/f33b.out" 2>&1
 check "F-SEC-33: a symlink planted at the record path just before the write is not followed (target stays empty); the command still runs" \
@@ -1009,17 +1036,18 @@ cli="$(cat "$T/f30.calls.cli" 2>/dev/null)"
 # restore.sh is the drill's direct child; every process between it and the CLI is
 # one of its subshells. KILL those, so the CLI's parent becomes PID 1 (or launchd).
 if [[ -n $cli ]]; then
-  rs="$(ps -A -o pid= -o ppid= -o command= | awk -v d="$spid" '$2 == d && /restore\.sh/ { print $1 }')"
+  # The drill's direct child running restore.sh (ps args column; GNU and BSD).
+  rs="$(ps -A -o pid= -o ppid= -o args= | awk -v d="$spid" '$2 == d && /restore\.sh/ { print $1 }')" || rs=""
   pp="$(ps -o ppid= -p "$cli" | tr -d ' ')"
   while [[ -n $pp && $pp != 1 && $pp != "$rs" && $pp != "$spid" ]]; do
     nxt="$(ps -o ppid= -p "$pp" | tr -d ' ')"; kill -KILL "$pp" 2>/dev/null; pp="$nxt"
   done
   sleep 0.3
 fi
-comm30="$(ps -o comm= -p "$cli" 2>/dev/null)"; ppid30="$(ps -o ppid= -p "$cli" 2>/dev/null | tr -d ' ')"
+comm30="$(ps -o args= -p "$cli" 2>/dev/null)"; ppid30="$(ps -o ppid= -p "$cli" 2>/dev/null | tr -d ' ')"
 # Watchdog: without the recorded-PID wait the drill would leave the CLI running and
 # the test must fail, not hang. After 25 s it KILLs the drill and the CLI.
-( sleep 25; kill -KILL "$spid" "$cli" 2>/dev/null ) &
+( sleep 30; kill -KILL "$spid" "$cli" 2>/dev/null ) &
 wd=$!
 t0=$SECONDS; kill -TERM "$spid"; wait "$spid"; rc=$?; dt=$((SECONDS - t0))
 cli_alive=0; kill -0 "$cli" 2>/dev/null && cli_alive=1
@@ -1027,8 +1055,8 @@ kill "$wd" 2>/dev/null; wait "$wd" 2>/dev/null
 sleep 0.3
 check "F-SEC-30: the stub CLI is named docker and is reparented (not a descendant of the step) before the signal" \
   bash -c '[[ $1 == *docker* && -n $2 && $2 != "$3" ]] && ! ps -o command= -p "$2" | grep -q restore' _ "$comm30" "$ppid30" "$rs"
-check "F-SEC-30: a reparented helper CLI found only by its recorded PID is stopped before teardown (exit 143, within 15 s, CLI gone)" \
-  bash -c '[[ $1 == 143 && $2 -le 15 && -n $3 && $5 == 0 ]] && sed -n "/^run /,\$p" "$4" | grep -q "down --volumes"' _ "$rc" "$dt" "$cli" "$T/f30.calls" "$cli_alive"
+check "F-SEC-30: a reparented helper CLI found only by its recorded PID is KILLed after the 10 s bound and reported (exit 143, within 20 s, CLI gone, note=killed)" \
+  bash -c '[[ $1 == 143 && $2 -le 20 && -n $3 && $5 == 0 ]] && grep -q "eve-drill note=killed" "$6" && sed -n "/^run /,\$p" "$4" | grep -q "down --volumes"' _ "$rc" "$dt" "$cli" "$T/f30.calls" "$cli_alive" "$T/f30.out"
 [[ -n $cli ]] && kill -KILL "$cli" 2>/dev/null
 
 # F-SEC-28: PID records are removed when the helper CLI exits, and carry the start
@@ -1037,7 +1065,7 @@ check "F-SEC-30: a reparented helper CLI found only by its recorded PID is stopp
 bash -c 'exec -a docker-unrelated sleep 30' & unrel=$!
 sleep 0.3
 mkdir -p "$T/f28dir"
-grep -E "^cli_start\(\)|^cli_pids\(\)" "$SCRIPTS/restore-drill.sh" >"$T/f28.cp"; sed -n "/^cli_snap()/,/^}/p;/^snap_alive()/,/^}/p" "$SCRIPTS/restore-drill.sh" >>"$T/f28.cp"
+cat "$SCRIPTS/lib.sh" >"$T/f28.cp"; grep -E "^cli_start\(\)|^cli_pids\(\)" "$SCRIPTS/restore-drill.sh" >>"$T/f28.cp"; sed -n "/^cli_snap()/,/^}/p;/^snap_alive()/,/^}/p" "$SCRIPTS/restore-drill.sh" >>"$T/f28.cp"
 printf '%s Thu Jan  1 00:00:00 1970\n' "$unrel" >"$T/f28dir/cli.$unrel"
 out="$(env -i PATH="$PATH" HOME="$TEST_HOME" bash -c '. "$1"; STOP_DIR="$2"; cli_pids' _ "$T/f28.cp" "$T/f28dir" 2>&1)"
 check "F-SEC-28: a stale PID record whose PID now belongs to an unrelated docker-named process is not selected" \
@@ -1047,10 +1075,10 @@ out="$(env -i PATH="$PATH" HOME="$TEST_HOME" bash -c '. "$1"; STOP_DIR="$2"; cli
 check "F-SEC-28: control: a record whose start time matches is selected" test "$out" = "$unrel"
 kill "$unrel" 2>/dev/null
 D28="$(mktemp -d)"; chmod 700 "$D28"
-sed -n "/^helper_exec()/,/^}/p" "$SCRIPTS/restore.sh" >"$T/f28.he"; sed -n "/^eve_private_dir()/,/^}/p" "$SCRIPTS/lib.sh" >>"$T/f28.he"
+sed -n "/^helper_exec()/,/^}/p" "$SCRIPTS/restore.sh" >"$T/f28.he"; cat "$SCRIPTS/lib.sh" >>"$T/f28.he"
 env -i PATH="$PATH" EVE_RESTORE_PID_DIR="$D28" bash -c '. "$1"; ( helper_exec true ); ( helper_exec sh -c "exit 3" ); echo "rc=$?"' _ "$T/f28.he" >"$T/f28.out" 2>&1
 check "F-SEC-28: helper_exec records PID and start time, removes the record when the CLI exits, and keeps its exit code" \
-  bash -c '[[ $(cat "$2") == rc=3 && -z $(ls -A "$1") ]] && sed -n "/^helper_exec()/,/^}/p" "$3" | grep -q "lstart" && sed -n "/^helper_exec()/,/^}/p" "$3" | grep -q "rm -f"' _ "$D28" "$T/f28.out" "$SCRIPTS/restore.sh"
+  bash -c '[[ $(cat "$2") == rc=3 && -z $(ls -A "$1") ]] && sed -n "/^helper_exec()/,/^}/p" "$3" | grep -q "eve_proc_start" && sed -n "/^helper_exec()/,/^}/p" "$3" | grep -q "rm -f"' _ "$D28" "$T/f28.out" "$SCRIPTS/restore.sh"
 rm -rf "$D28"
 
 # F-SEC-26: the unpack helper's `docker run` CLI is a child of a command-substitution

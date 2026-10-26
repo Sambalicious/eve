@@ -178,7 +178,7 @@ STARTED=$SECONDS
 helper_guard() { [[ -z "${EVE_RESTORE_STOP_FILE:-}" || ! -e "$EVE_RESTORE_STOP_FILE" ]]; }
 # F-SEC-26, F-SEC-28: helper_exec CMD... runs CMD and records it in
 # EVE_RESTORE_PID_DIR while it runs: the file cli.<pid> holds "<pid> <start time>"
-# (ps -o lstart=). The drill waits for (and KILLs) every recorded CLI, even after it
+# (eve_proc_start, shared with the drill). The drill waits for (and KILLs) every recorded CLI, even after it
 # has been reparented away from restore.sh, and only if the PID's start time still
 # matches, so a reused PID is never signalled. The record is removed as soon as the
 # CLI exits; the exit code is kept. CMD is started in the background (so its PID is
@@ -192,7 +192,7 @@ helper_exec() {
   # F-SEC-33: only into a private directory (real dir, ours, 0700), and never through
   # an existing file or symlink (noclobber, in a subshell so it stays local).
   if [[ -n "${EVE_RESTORE_PID_DIR:-}" ]] && eve_private_dir "$EVE_RESTORE_PID_DIR"; then
-    (set -C; printf '%s %s\n' "$pid" "$(ps -o lstart= -p "$pid" 2>/dev/null)" >"$EVE_RESTORE_PID_DIR/cli.$pid") 2>/dev/null || true
+    (set -C; printf '%s %s\n' "$pid" "$(eve_proc_start "$pid")" >"$EVE_RESTORE_PID_DIR/cli.$pid") 2>/dev/null || true
   fi
   wait "$pid" || rc=$?
   rm -f -- "${EVE_RESTORE_PID_DIR:-/nonexistent}/cli.$pid" 2>/dev/null || true

@@ -157,12 +157,36 @@ eve_compose_names() { # eve_compose_names PROJECT FILE volumes|networks
   ' <<<"$json"
 }
 
+# File mode in octal (e.g. 700) on GNU (Linux) and BSD (macOS) stat. The flavour is
+# detected once: GNU stat answers --version, BSD stat does not. (GNU `stat -f` means
+# file-system status and exits non-zero after printing it, so trying BSD flags first
+# and falling back is wrong there: F-QA-26.)
+EVE_STAT_FLAVOUR=""
+eve_mode() { # eve_mode PATH: prints the permission bits in octal, or fails
+  if [[ -z "$EVE_STAT_FLAVOUR" ]]; then
+    if stat --version >/dev/null 2>&1; then EVE_STAT_FLAVOUR=gnu; else EVE_STAT_FLAVOUR=bsd; fi
+  fi
+  if [[ "$EVE_STAT_FLAVOUR" == gnu ]]; then stat -c %a -- "$1" 2>/dev/null; else stat -f %Lp "$1" 2>/dev/null; fi
+}
+
+# Start time of process PID as printed by `ps -o lstart=`, trailing blanks removed,
+# or fails if there is no such process. The one function used both to record a PID
+# (restore.sh) and to check it later (the drill), so both sides always agree
+# (BSD ps pads the field, GNU procps does not; F-QA-26).
+eve_proc_start() { # eve_proc_start PID
+  local s
+  s="$(ps -o lstart= -p "$1" 2>/dev/null)" || return 1
+  s="${s%"${s##*[![:space:]]}"}"
+  [[ -n "$s" ]] || return 1
+  printf '%s\n' "$s"
+}
+
 # True if DIR is a real directory (not a symlink), owned by this user, mode 0700:
 # only then may a script create files in a directory it was handed (F-SEC-31/33).
 eve_private_dir() { # eve_private_dir DIR
   local m
   [[ -n "$1" && -d "$1" && ! -L "$1" && -O "$1" ]] || return 1
-  m="$(stat -f %Lp "$1" 2>/dev/null || stat -c %a "$1" 2>/dev/null)" || return 1
+  m="$(eve_mode "$1")" || return 1
   [[ "$m" == 700 ]]
 }
 
