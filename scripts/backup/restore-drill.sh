@@ -229,7 +229,8 @@ cli_pids() { # prints recorded helper CLI PIDs whose start time still matches
     rec="$(cat "$f" 2>/dev/null)" || continue
     p="${rec%% *}"
     [[ "$p" =~ ^[0-9]+$ ]] || continue
-    rec="$(sed 's/[[:space:]]*$//' <<<"${rec#* }")"
+    rec="${rec#* }"
+    rec="${rec%"${rec##*[![:space:]]}"}" # trailing blanks off, as in cli_start
     now="$(cli_start "$p")"
     [[ -n "$now" && "$now" == "$rec" ]] && echo "$p"
   done
