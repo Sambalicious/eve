@@ -930,6 +930,12 @@ ln -sfn "$T/pd700" "$T/pdlink"; : >"$T/pdfile"; chmod 700 "$T/pdfile"
 pd="$(env -i PATH="$PATH" bash -c '. "$1"; for d in "$2/pd700" "$2/pd755" "$2/pd770" "$2/pdlink" "$2/pdmissing" "$2/pdfile"; do eve_private_dir "$d" && printf 1 || printf 0; done' _ "$SCRIPTS/lib.sh" "$T")"
 check "F-QA-26: eve_private_dir is true only for a real 0700 dir (700 755 770 symlink missing file -> 100000) on this platform ($(uname -s))" test "$pd" = 100000
 
+# F-QA-26 audit: no script or test uses the BSD-first "stat -f ... || stat -c" idiom
+# (wrong on GNU: stat -f prints file-system status there). Mode checks go through
+# eve_mode; the only flavour-specific stat calls are inside eve_mode and the guard.
+check "F-QA-26: no 'stat -f ... || stat -c' fallback anywhere in scripts/backup" \
+  bash -c '! grep -rn "stat -f[^|]*||[^|]*stat -c" "$1" | grep -v "F-QA-26"' _ "$SCRIPTS"
+
 # F-QA-26 audit: the PID start time is written (restore.sh) and compared (drill) with
 # one shared function, eve_proc_start in lib.sh, so the format cannot differ between
 # the two sides (GNU procps and BSD ps print lstart differently padded).
@@ -1564,7 +1570,7 @@ env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS
 A2SET="$(sed -nE 's/.* status=ok set=([0-9]{8}T[0-9]{6}Z) .*/\1/p' "$T/a2-run.out" | tail -n 1)"
 check "A2: backup with the candidates volume exits 0" test "$rc" = 0 -a -n "$A2SET"
 check "A2: four encrypted files; the candidates archive has the age header and mode 0600" \
-  bash -c 'f="$1/eve-candidates-$2.tar.age"; test -s "$f" && head -c 21 "$f" | grep -q "age-encryption.org/v1" && [[ $(ls "$1" | grep -c -- "-$2\.") == 4 ]] && [[ $(stat -f %Lp "$f" 2>/dev/null || stat -c %a "$f") == 600 ]]' _ "$B" "$A2SET"
+  bash -c 'f="$1/eve-candidates-$2.tar.age"; test -s "$f" && head -c 21 "$f" | grep -q "age-encryption.org/v1" && [[ $(ls "$1" | grep -c -- "-$2\.") == 4 ]] && [[ $(. "$3" && eve_mode "$f") == 600 ]]' _ "$B" "$A2SET" "$SCRIPTS/lib.sh"
 check "A2: the candidates archive cannot be decrypted with a different key" bash -c '! age -d -i "$1" "$2" >/dev/null 2>&1' _ "$OTHER_KEY" "$B/eve-candidates-$A2SET.tar.age"
 candn="$(age -d -i "$KEY" "$B/eve-candidates-$A2SET.tar.age" | tar -tvf - | grep -c '^-')"
 check "A2: the candidates archive holds every regular file of the root ($CAND_FILES)" test "$candn" = "$CAND_FILES"
