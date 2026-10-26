@@ -40,8 +40,9 @@
 # labelled eve.backup.target-project=NAME, running or only created), repeating until
 # none has appeared for 2 s (at most 30 s), then removes the project, its volumes and
 # network, and checks nothing is left, including the helpers' anonymous volumes. It
-# never removes a named volume other than the drill's own, nor any live-looking name
-# even if it carries the anonymous label. A
+# never removes a named volume other than the drill's own, nor any live volume
+# (live-looking name, built-in, or BACKUP_*_VOLUME from .env) even if it carries the
+# anonymous label; a failed anonymous-volume listing is reported as unverified. A
 # leftover prints "status=failed step=teardown reason=leftover left=..." last and
 # turns exit 0 into 1. After a signal the drill first waits (up to 10 s, then KILL)
 # for every process of the stopped step, including each helper `docker run` CLI,
@@ -149,7 +150,7 @@ check_ownership || owned=$?
 # compose project and all its volumes and networks. Helpers first: a volume in use by
 # any container cannot be removed (F-QA-22, F-SEC-22). The anonymous volumes of
 # removed helpers are remembered in HELPER_ANON so leftovers can check them (F-QA-25).
-HELPER_ANON=""
+HELPER_ANON="" ANON_UNVERIFIED=0
 # F-QA-24: the daemon can still create a helper for a `docker run` that was killed
 # after it sent its request (observed up to 0.25 s later). So teardown's removal repeats until no
 # labelled container has been seen for SETTLE seconds (bounded by SETTLE_MAX), and
@@ -168,13 +169,14 @@ remove_containers() { # removes every labelled container with -v; prints nothing
   # F-SEC-27: only anonymous volumes (Docker's com.docker.volume.anonymous label) of
   # these containers are remembered for removal. A named volume that is not one of the
   # drill's own (DRILL_VOLUMES, ownership-checked) is never removed, whoever mounts it.
-  anon="$(docker volume ls -q --filter label=com.docker.volume.anonymous 2>/dev/null)" || anon=""
+  # F-SEC-29 (b): a failed listing is remembered and reported as unverified.
+  anon="$(docker volume ls -q --filter label=com.docker.volume.anonymous 2>/dev/null)" || { anon=""; ANON_UNVERIFIED=1; }
   for id in $ids; do
     for m in $(docker inspect -f '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{end}}{{end}}' "$id" 2>/dev/null); do
       grep -Fxq -- "$m" <<<"$anon" || continue
-      # F-SEC-29: the anonymous label can be set by anyone; never a live-looking name.
-      eve_is_live_name "$m" && continue
-      eve_is_live_volume "$m" && continue
+      # F-SEC-29: the anonymous label can be set by anyone; never a live volume
+      # (live-looking, built-in, or configured in .env), shared with restore.sh.
+      eve_is_live_target_volume "$m" && continue
       case " $DRILL_VOLUMES $HELPER_ANON " in *" $m "*) ;; *) HELPER_ANON="$HELPER_ANON $m" ;; esac
     done
   done
@@ -205,6 +207,7 @@ remove_project() { # remove_project [prestart]
 # shellcheck disable=SC2329 # used by teardown (EXIT trap)
 leftovers() {
   local have n
+  ((ANON_UNVERIFIED == 0)) || echo "unverified:anonymous-volumes"
   have="$(docker ps -aq --filter "label=eve.backup.target-project=$PROJECT" 2>/dev/null &&
     docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" 2>/dev/null)" || { echo unverified; return 0; }
   for n in $have; do echo "container:$n"; done

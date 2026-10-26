@@ -89,9 +89,7 @@ HELPER_IMAGE="${BACKUP_HELPER_IMAGE:-postgres:17-alpine}"
 # running. --init gives it a PID 1 that forwards signals, so TERM stops it promptly.
 HELPER_LABELS=(--init --label eve.backup.restore-helper=1 --label "eve.backup.target-project=$PROJECT")
 LIVE_PROJECT="${BACKUP_COMPOSE_PROJECT:-eve}"
-LIVE_DOC_VOLUME="${BACKUP_DOCUMENT_VOLUME:-job-assistant_document-data}"
-LIVE_RES_VOLUME="${BACKUP_RESUME_VOLUME:-job-assistant_resume-data}"
-LIVE_CAND_VOLUME="${BACKUP_CANDIDATE_VOLUME:-job-assistant_candidate-data}"
+# The configured live volumes (BACKUP_*_VOLUME) are checked in eve_is_live_target_volume.
 
 # --- argument and live-target checks: nothing is contacted before these pass ---
 [[ -n "$IDENTITY" ]] || refuse no-identity
@@ -114,7 +112,7 @@ done
 [[ -z "$CAND_VOLUME" || ( "$CAND_VOLUME" != "$DOC_VOLUME" && "$CAND_VOLUME" != "$RES_VOLUME" ) ]] || refuse same-volume-twice
 
 live=""
-is_live_volume() { eve_is_live_name "$1" || eve_is_live_volume "$1" || [[ "$1" == "$LIVE_DOC_VOLUME" || "$1" == "$LIVE_RES_VOLUME" || "$1" == "$LIVE_CAND_VOLUME" ]]; }
+is_live_volume() { eve_is_live_target_volume "$1"; }
 { eve_is_live_name "$PROJECT" || eve_is_live_project "$PROJECT" || [[ "$PROJECT" == "$LIVE_PROJECT" ]]; } && live="$live project"
 [[ -n "$DOC_VOLUME" ]] && is_live_volume "$DOC_VOLUME" && live="$live documents-volume"
 [[ -n "$RES_VOLUME" ]] && is_live_volume "$RES_VOLUME" && live="$live resumes-volume"
@@ -191,8 +189,10 @@ helper_exec() {
   local pid rc=0
   "$@" <&0 &
   pid=$!
-  if [[ -n "${EVE_RESTORE_PID_DIR:-}" ]]; then
-    printf '%s %s\n' "$pid" "$(ps -o lstart= -p "$pid" 2>/dev/null)" >"$EVE_RESTORE_PID_DIR/cli.$pid" 2>/dev/null || true
+  # F-SEC-33: only into a private directory (real dir, ours, 0700), and never through
+  # an existing file or symlink (noclobber, in a subshell so it stays local).
+  if [[ -n "${EVE_RESTORE_PID_DIR:-}" ]] && eve_private_dir "$EVE_RESTORE_PID_DIR"; then
+    (set -C; printf '%s %s\n' "$pid" "$(ps -o lstart= -p "$pid" 2>/dev/null)" >"$EVE_RESTORE_PID_DIR/cli.$pid") 2>/dev/null || true
   fi
   wait "$pid" || rc=$?
   rm -f -- "${EVE_RESTORE_PID_DIR:-/nonexistent}/cli.$pid" 2>/dev/null || true

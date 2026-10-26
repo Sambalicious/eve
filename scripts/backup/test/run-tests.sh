@@ -728,8 +728,8 @@ vol_gone() { [[ $STUB_MODE != volrmfail ]] && helper_gone && grep -q "^volume rm
 case "$*" in
   "ps -aq --filter label=eve.backup.target-project=$P"*) started && ! helper_gone && echo h0000001; exit 0 ;;
   "ps -aq"*) exit 0 ;;
-  "inspect -f"*Mounts*h0000001*) echo "${P}_documents anon0000001 other-named eve_fakeanon job-assistant_document-data "; exit 0 ;;
-  "volume ls -q --filter label=com.docker.volume.anonymous"*) printf '%s\n' anon0000001 anon-unrelated eve_fakeanon job-assistant_document-data; exit 0 ;;
+  "inspect -f"*Mounts*h0000001*) echo "${P}_documents anon0000001 other-named eve_fakeanon job-assistant_document-data prod-docs-vol "; exit 0 ;;
+  "volume ls -q --filter label=com.docker.volume.anonymous"*) [[ $STUB_MODE == anonfail ]] && exit 1; printf '%s\n' anon0000001 anon-unrelated eve_fakeanon job-assistant_document-data prod-docs-vol; exit 0 ;;
   "rm -f"*) exit 0 ;;
   "volume ls"*) started && ! vol_gone && echo "${P}_documents"; [[ $STUB_MODE == anonleft ]] && started && echo anon0000001; exit 0 ;;
   "volume rm"*) vol_gone || exit 1; exit 0 ;;
@@ -782,6 +782,19 @@ check "F-SEC-29: teardown never removes a live-named volume even if it carries t
 out="$(env -i PATH="$FDH:$PATH" HOME="$TEST_HOME" STUB_MODE=created STUB_LOG="$T/fc.calls" bash "$SCRIPTS/restore-drill.sh" --cleanup ja-a2g-helper --env-file /dev/null 2>&1)"; rc=$?
 check "F-SEC-29: --cleanup never removes a live-named volume even if it carries the anonymous label" \
   bash -c 'rmv=$(grep "^volume rm" "$1"); ! grep -qw eve_fakeanon <<<"$rmv" && ! grep -qw job-assistant_document-data <<<"$rmv"' _ "$T/fc.calls"
+# F-SEC-29 (a): the live-volume exclusion also covers the volumes configured in .env
+# (BACKUP_DOCUMENT_VOLUME, BACKUP_RESUME_VOLUME, BACKUP_CANDIDATE_VOLUME).
+printf 'BACKUP_DOCUMENT_VOLUME=prod-docs-vol\n' >"$T/f29.env"
+: >"$T/fh.calls"
+out="$(env -i PATH="$FDH:$PATH" HOME="$TEST_HOME" STUB_MODE=created STUB_LOG="$T/fh.calls" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill19" --set 20261023T010000Z --project ja-a2g-helper --env-file "$T/f29.env" 2>&1)"
+check "F-SEC-29a: a volume configured as live in .env (BACKUP_DOCUMENT_VOLUME) is never removed, even labelled anonymous" \
+  bash -c 'rmv=$(grep "^volume rm" "$1"); ! grep -qw prod-docs-vol <<<"$rmv" && grep -qw anon0000001 <<<"$rmv"' _ "$T/fh.calls"
+check "F-SEC-29a: restore.sh and the drill share one live-volume check (eve_is_live_target_volume in lib.sh)" \
+  bash -c 'grep -q "^eve_is_live_target_volume()" "$1" && grep -q "eve_is_live_target_volume" "$2" && grep -q "eve_is_live_target_volume" "$3"' _ "$SCRIPTS/lib.sh" "$SCRIPTS/restore.sh" "$SCRIPTS/restore-drill.sh"
+# F-SEC-29 (b): a failed anonymous-volume listing is reported, not silently skipped.
+drillh anonfail
+check "F-SEC-29b: if Docker cannot list anonymous volumes, teardown reports it (leftover ... unverified), exit non-zero" \
+  bash -c '[[ $1 != 0 && $(tail -n 1 <<<"$2") == *"reason=leftover"*"unverified"* ]]' _ "$rc" "$out"
 drillh volrmfail
 check "F-SEC-22: a drill volume that cannot be removed is reported (status=failed step=teardown reason=leftover names it, last line), exit non-zero" \
   bash -c '[[ $1 != 0 && $(tail -n 1 <<<"$2") == *"eve-drill status=failed step=teardown reason=leftover"*"ja-a2g-helper_documents"* ]]' _ "$rc" "$out"
@@ -942,6 +955,22 @@ kill "$other" 2>/dev/null
 check "F-SEC-34: on_signal signals only snapshot entries that are still the same process (snap_alive), and wait_procs uses snapshots" \
   bash -c 'sed -n "/^on_signal()/,/^}/p" "$1" | grep -q "kill -TERM \"\$p\"" && sed -n "/^on_signal()/,/^}/p" "$1" | grep -q "for p in \$(snap_alive" && sed -n "/^wait_procs()/,/^}/p" "$1" | grep -q snap_alive' _ "$SCRIPTS/restore-drill.sh"
 
+# F-SEC-33: restore.sh writes a PID record only into a private directory (real dir,
+# owned by the user, 0700) and never through a symlink (noclobber).
+sed -n "/^helper_exec()/,/^}/p" "$SCRIPTS/restore.sh" >"$T/f33.he"; sed -n "/^eve_private_dir()/,/^}/p" "$SCRIPTS/lib.sh" >>"$T/f33.he"
+mkdir -p "$T/f33open" "$T/f33priv"; chmod 777 "$T/f33open"; chmod 700 "$T/f33priv"
+env -i PATH="$PATH" EVE_RESTORE_PID_DIR="$T/f33open" bash -c '. "$1"; ( helper_exec sleep 0.5 ) & sleep 0.2; ls "$2"; wait' _ "$T/f33.he" "$T/f33open" >"$T/f33a.out" 2>&1
+check "F-SEC-33: no PID record is written into a directory that is not private (0777)" test ! -s "$T/f33a.out"
+: >"$T/f33victim"
+# Deterministic: the command itself is `ps`-free; a wrapper "ps" plants the symlink at
+# cli.<pid> right before helper_exec writes the record (ps runs first, for lstart).
+mkdir -p "$T/f33bin"; printf '#!/bin/sh\n[ "$1" = -o ] && ln -sf "$F33_VICTIM" "$F33_DIR/cli.$4" 2>/dev/null && echo "plant $4" >>"$F33_LOG"\nexec /bin/ps "$@"\n' >"$T/f33bin/ps"; chmod +x "$T/f33bin/ps"
+rm -f "$T/f33plant.log"
+env -i PATH="$T/f33bin:$PATH" F33_VICTIM="$T/f33victim" F33_DIR="$T/f33priv" F33_LOG="$T/f33plant.log" EVE_RESTORE_PID_DIR="$T/f33priv" bash -c '. "$1"; ( helper_exec true ); echo rc=$?; ls -l "$2"' _ "$T/f33.he" "$T/f33priv" >"$T/f33b.out" 2>&1
+check "F-SEC-33: a symlink planted at the record path just before the write is not followed (target stays empty); the command still runs" \
+  bash -c '[[ -f "$1" && ! -L "$1" && ! -s "$1" ]] && grep -q "rc=0" "$2" && grep -q "^plant " "$3"' _ "$T/f33victim" "$T/f33b.out" "$T/f33plant.log"
+rm -rf "$T/f33open" "$T/f33priv"
+
 # F-SEC-30: the recorded-PID path alone. The stub CLI runs under a process name that
 # contains "docker" (exec -a), ignores TERM, and is detached from restore.sh (its
 # parent subshell exits at once), so it is never a descendant of the step: only the
@@ -1017,8 +1046,8 @@ printf '%s %s\n' "$unrel" "$(ps -o lstart= -p "$unrel")" >"$T/f28dir/cli.$unrel"
 out="$(env -i PATH="$PATH" HOME="$TEST_HOME" bash -c '. "$1"; STOP_DIR="$2"; cli_pids' _ "$T/f28.cp" "$T/f28dir" 2>&1)"
 check "F-SEC-28: control: a record whose start time matches is selected" test "$out" = "$unrel"
 kill "$unrel" 2>/dev/null
-D28="$(mktemp -d)"
-sed -n "/^helper_exec()/,/^}/p" "$SCRIPTS/restore.sh" >"$T/f28.he"
+D28="$(mktemp -d)"; chmod 700 "$D28"
+sed -n "/^helper_exec()/,/^}/p" "$SCRIPTS/restore.sh" >"$T/f28.he"; sed -n "/^eve_private_dir()/,/^}/p" "$SCRIPTS/lib.sh" >>"$T/f28.he"
 env -i PATH="$PATH" EVE_RESTORE_PID_DIR="$D28" bash -c '. "$1"; ( helper_exec true ); ( helper_exec sh -c "exit 3" ); echo "rc=$?"' _ "$T/f28.he" >"$T/f28.out" 2>&1
 check "F-SEC-28: helper_exec records PID and start time, removes the record when the CLI exits, and keeps its exit code" \
   bash -c '[[ $(cat "$2") == rc=3 && -z $(ls -A "$1") ]] && sed -n "/^helper_exec()/,/^}/p" "$3" | grep -q "lstart" && sed -n "/^helper_exec()/,/^}/p" "$3" | grep -q "rm -f"' _ "$D28" "$T/f28.out" "$SCRIPTS/restore.sh"

@@ -122,6 +122,17 @@ eve_is_live_volume() {
   return 1
 }
 
+# True for any volume restore and the drill must treat as live: a live-looking name,
+# a built-in live volume, or one configured in .env (BACKUP_DOCUMENT_VOLUME,
+# BACKUP_RESUME_VOLUME, BACKUP_CANDIDATE_VOLUME, with their defaults). Shared by
+# restore.sh and restore-drill.sh (F-SEC-29).
+eve_is_live_target_volume() { # eve_is_live_target_volume NAME
+  eve_is_live_name "$1" || eve_is_live_volume "$1" && return 0
+  [[ "$1" == "${BACKUP_DOCUMENT_VOLUME:-job-assistant_document-data}" ||
+    "$1" == "${BACKUP_RESUME_VOLUME:-job-assistant_resume-data}" ||
+    "$1" == "${BACKUP_CANDIDATE_VOLUME:-job-assistant_candidate-data}" ]]
+}
+
 # Prints the real names of the volumes or networks of a compose project, one per line,
 # as Compose itself resolves them (`name:` overrides, the implicit <project>_default
 # network), read from `docker compose config --format json`: `.volumes[].name`,
