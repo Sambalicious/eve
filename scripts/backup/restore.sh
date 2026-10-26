@@ -163,7 +163,15 @@ if ((VERIFY_LOG)); then
   fi
 fi
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/eve-restore.XXXXXX")"
+# F-SEC-31: the drill passes EVE_RESTORE_WORK_PARENT, its own 0700 directory, so it
+# can remove this work dir (metadata of decrypted data) even if this shell is KILLed
+# and never runs its trap. Any other value is refused.
+if [[ -n "${EVE_RESTORE_WORK_PARENT:-}" ]]; then
+  eve_private_dir "$EVE_RESTORE_WORK_PARENT" || refuse bad-work-parent
+  WORK="$(mktemp -d "$EVE_RESTORE_WORK_PARENT/work.XXXXXX")"
+else
+  WORK="$(mktemp -d "${TMPDIR:-/tmp}/eve-restore.XXXXXX")"
+fi
 trap 'rm -rf -- "$WORK"' EXIT
 STARTED=$SECONDS
 # F-QA-24: once a caller (the drill's teardown) creates the file named by

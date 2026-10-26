@@ -146,6 +146,15 @@ eve_compose_names() { # eve_compose_names PROJECT FILE volumes|networks
   ' <<<"$json"
 }
 
+# True if DIR is a real directory (not a symlink), owned by this user, mode 0700:
+# only then may a script create files in a directory it was handed (F-SEC-31/33).
+eve_private_dir() { # eve_private_dir DIR
+  local m
+  [[ -n "$1" && -d "$1" && ! -L "$1" && -O "$1" ]] || return 1
+  m="$(stat -f %Lp "$1" 2>/dev/null || stat -c %a "$1" 2>/dev/null)" || return 1
+  [[ "$m" == 700 ]]
+}
+
 # Prints "--tmpfs PATH" for every VOLUME path the image declares (pulling it first if
 # needed), so a helper container creates no anonymous volume (F-QA-25). Prints
 # nothing if the image declares none or cannot be inspected.

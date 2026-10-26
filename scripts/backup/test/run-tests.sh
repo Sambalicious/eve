@@ -899,6 +899,49 @@ check "F-SEC-25: --cleanup reports a leftover it cannot remove (status=failed st
 check "F-SEC-25: the docs' --keep removal and the header point at --cleanup" \
   bash -c 'grep -q "restore-drill.sh --cleanup" "$1" && grep -q -- "--cleanup" "$2" && ! grep -q "drill.compose.yml down --volumes && docker volume rm" "$1"' _ "$SCRIPTS/../../docs/ops/backups.md" "$SCRIPTS/restore-drill.sh"
 
+# F-SEC-31: a restore.sh that survives TERM (blocked on a pipe a reparented CLI holds)
+# is KILLed after the bound, so its own EXIT trap never removes its work dir, which
+# holds metadata of decrypted data. The drill gives restore.sh a work location inside
+# its own 0700 directory and removes it in teardown; a removal failure is reported as
+# a leftover, and the KILL is reported (F-SEC-29 c). Simulated with a copy of
+# restore.sh that ignores the stop signals.
+f31() { # f31 VARIANT(plain|locked); sets rc out tmp
+  local d="$T/scripts31-$1"; tmp="$T/tmp31-$1"
+  rm -rf "$d" "$tmp"; mkdir -p "$d" "$tmp"
+  cp "$SCRIPTS"/*.sh "$SCRIPTS/drill.compose.yml" "$d/"
+  awk -v v="$1" '{ print } /^set -Eeuo pipefail$/ && !s { print "trap \"\" TERM HUP INT QUIT # TEST: survive TERM"; s = 1 }
+    /^trap .rm -rf -- "\$WORK". EXIT$/ && v == "locked" { print "mkdir \"$WORK/locked\"; : >\"$WORK/locked/f\"; chmod 500 \"$WORK/locked\" # TEST" }' \
+    "$SCRIPTS/restore.sh" >"$d/restore.sh"
+  : >"$T/f31.calls"; rm -f "$T/f31.calls.blocked"
+  env -i PATH="$FD20:$PATH" HOME="$TEST_HOME" TMPDIR="$tmp" STUB_LOG="$T/f31.calls" bash "$d/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill20" --set 20261023T010000Z --project ja-a2h-f31 --env-file /dev/null >"$T/f31.out" 2>&1 &
+  local spid=$!
+  for _ in $(seq 400); do [[ -s "$T/f31.calls.blocked" ]] && break; sleep 0.05; done
+  kill -TERM "$spid"; wait "$spid"; rc=$?
+  out="$(cat "$T/f31.out")"
+}
+f31 plain
+check "F-SEC-31: restore.sh's work dir is inside the drill's private dir while it runs (no eve-restore.* elsewhere)" \
+  bash -c '[[ -z $(find "$1" -maxdepth 1 -name "eve-restore.*" 2>/dev/null) ]] && grep -q "^trap \"\" TERM" "$2"' _ "$tmp" "$T/scripts31-plain/restore.sh"
+check "F-SEC-31: a restore.sh KILLed after the bound leaves no work dir; the KILL is reported (note=killed); exit 143; teardown ran" \
+  bash -c '[[ $1 == 143 && -z $(find "$3" -mindepth 1 2>/dev/null) && $2 == *"eve-drill note=killed"* ]] && sed -n "/^exec/,\$p" "$4" | grep -q "down --volumes"' _ "$rc" "$out" "$tmp" "$T/f31.calls"
+f31 locked
+check "F-SEC-31: a work dir that cannot be removed is reported: last line status=failed step=teardown reason=leftover naming workdir:" \
+  bash -c '[[ $1 == 143 && $(tail -n 1 <<<"$2") == *"status=failed step=teardown reason=leftover"*"workdir:"* ]]' _ "$rc" "$out"
+chmod -R u+w "$T/tmp31-locked" 2>/dev/null; rm -rf "$T/tmp31-locked" "$T/tmp31-plain"
+
+# F-SEC-34: the pre-TERM descendant snapshot is checked by start time too. A snapshot
+# entry whose PID now belongs to a different process (reused PID) is not selected; a
+# live entry with its own start time is.
+grep -E "^cli_start\(\)" "$SCRIPTS/restore-drill.sh" >"$T/f34.fn"; sed -n "/^snapshot()/,/^}/p;/^snap_alive()/,/^}/p" "$SCRIPTS/restore-drill.sh" >>"$T/f34.fn"
+bash -c 'exec -a f34-other sleep 30' & other=$!
+sleep 0.3
+out="$(env -i PATH="$PATH" bash -c '. "$1"; snap_alive "$2|Thu Jan  1 00:00:00 1970"; echo "--"; snap_alive "$(snapshot "$2")"' _ "$T/f34.fn" "$other" 2>&1)"
+check "F-SEC-34: a snapshot entry whose PID now has another start time is not selected; a matching one is" \
+  bash -c '[[ $1 == "--"$'"'"'\n'"'"'"$2" ]] && kill -0 "$2"' _ "$out" "$other"
+kill "$other" 2>/dev/null
+check "F-SEC-34: on_signal signals only snapshot entries that are still the same process (snap_alive), and wait_procs uses snapshots" \
+  bash -c 'sed -n "/^on_signal()/,/^}/p" "$1" | grep -q "kill -TERM \"\$p\"" && sed -n "/^on_signal()/,/^}/p" "$1" | grep -q "for p in \$(snap_alive" && sed -n "/^wait_procs()/,/^}/p" "$1" | grep -q snap_alive' _ "$SCRIPTS/restore-drill.sh"
+
 # F-SEC-30: the recorded-PID path alone. The stub CLI runs under a process name that
 # contains "docker" (exec -a), ignores TERM, and is detached from restore.sh (its
 # parent subshell exits at once), so it is never a descendant of the step: only the
@@ -965,7 +1008,7 @@ check "F-SEC-30: a reparented helper CLI found only by its recorded PID is stopp
 bash -c 'exec -a docker-unrelated sleep 30' & unrel=$!
 sleep 0.3
 mkdir -p "$T/f28dir"
-grep -E "^cli_start\(\)" "$SCRIPTS/restore-drill.sh" >"$T/f28.cp"; sed -n "/^cli_pids()/,/^}/p" "$SCRIPTS/restore-drill.sh" >>"$T/f28.cp"
+grep -E "^cli_start\(\)|^cli_pids\(\)" "$SCRIPTS/restore-drill.sh" >"$T/f28.cp"; sed -n "/^cli_snap()/,/^}/p;/^snap_alive()/,/^}/p" "$SCRIPTS/restore-drill.sh" >>"$T/f28.cp"
 printf '%s Thu Jan  1 00:00:00 1970\n' "$unrel" >"$T/f28dir/cli.$unrel"
 out="$(env -i PATH="$PATH" HOME="$TEST_HOME" bash -c '. "$1"; STOP_DIR="$2"; cli_pids' _ "$T/f28.cp" "$T/f28dir" 2>&1)"
 check "F-SEC-28: a stale PID record whose PID now belongs to an unrelated docker-named process is not selected" \

@@ -47,8 +47,12 @@
 # for every process of the stopped step, including each helper `docker run` CLI,
 # which restore.sh records by PID (with its start time, so a reused PID is never
 # signalled) because it can be reparented away from the step; restore.sh itself is
-# waited for in the same bounded loop;
-# teardown also waits for any recorded CLI still running. The EXIT trap ignores
+# waited for in the same bounded loop. Every process is signalled only while its start
+# time still matches its snapshot. Processes KILLed after the bound are reported as
+# "note=killed pids=N". Teardown also waits for any recorded CLI still running, and
+# removes restore.sh's work dir (kept in the drill's private 0700 directory, so it is
+# removed even if restore.sh was KILLed); a work dir it cannot remove is a leftover
+# ("workdir:PATH"), also with --keep. The EXIT trap ignores
 # further signals as its first command.
 # With --keep it leaves them and prints "kept project=NAME" as the last line, also
 # after a signal during compose up.
@@ -221,49 +225,87 @@ stop_flag() { : >"$EVE_RESTORE_STOP_FILE" 2>/dev/null || true; }
 # is tracked by PID. A record counts only while that PID's current start time still
 # matches the recorded one, so a reused PID (another process) is never signalled.
 export EVE_RESTORE_PID_DIR="$STOP_DIR"
+export EVE_RESTORE_WORK_PARENT="$STOP_DIR" # F-SEC-31: restore.sh's work dir lives here
 cli_start() { ps -o lstart= -p "$1" 2>/dev/null | sed 's/[[:space:]]*$//'; }
-cli_pids() { # prints recorded helper CLI PIDs whose start time still matches
-  local f p rec now
+cli_snap() { # prints the recorded helper CLIs as snapshot lines "pid|start"
+  local f p rec
   for f in "$STOP_DIR"/cli.*; do
     [[ -e "$f" ]] || continue
     rec="$(cat "$f" 2>/dev/null)" || continue
     p="${rec%% *}"
     [[ "$p" =~ ^[0-9]+$ ]] || continue
     rec="${rec#* }"
-    rec="${rec%"${rec##*[![:space:]]}"}" # trailing blanks off, as in cli_start
-    now="$(cli_start "$p")"
-    [[ -n "$now" && "$now" == "$rec" ]] && echo "$p"
+    rec="${rec%"${rec##*[![:space:]]}"}"
+    printf '%s|%s\n' "$p" "$rec"
   done
   return 0
 }
-# wait_procs PIDS...: waits up to 10 s for them to exit, then KILLs what is left.
+# shellcheck disable=SC2329 # kept as the documented selector (tests use it)
+cli_pids() { snap_alive "$(cli_snap)"; } # recorded helper CLI PIDs whose start time still matches
+# F-SEC-34: process snapshots. A PID is signalled only while its start time still
+# matches the one recorded in the snapshot, so a PID reused by another process is
+# never signalled. snapshot PIDS... prints "pid|start" lines; snap_alive SNAP prints
+# the PIDs of SNAP that are still the same process and not a zombie.
+snapshot() {
+  local p st
+  for p in "$@"; do
+    [[ "$p" =~ ^[0-9]+$ ]] || continue
+    st="$(cli_start "$p")"
+    [[ -n "$st" ]] && printf '%s|%s\n' "$p" "$st"
+  done
+  return 0
+}
+snap_alive() {
+  local p st now
+  while IFS='|' read -r p st; do
+    [[ "$p" =~ ^[0-9]+$ ]] || continue
+    now="$(cli_start "$p")"
+    [[ -n "$now" && "$now" == "$st" && "$(ps -o stat= -p "$p" 2>/dev/null)" != Z* ]] && echo "$p"
+  done <<<"$1"
+  return 0
+}
+# wait_procs SNAP: waits up to 10 s for the snapshot's processes to exit, then KILLs
+# what is left and reports it (F-SEC-29 c): "eve-drill note=killed pids=N".
 wait_procs() {
-  local left="$*" p _
+  local snap="$1" left p _ n=0
   for _ in $(seq 40); do
-    # `|| true`: a gone last PID makes the loop's status 1, which set -e must not see.
-    # A zombie (exited, not yet reaped) counts as gone.
-    left="$(for p in $left; do kill -0 "$p" 2>/dev/null && [[ "$(ps -o stat= -p "$p" 2>/dev/null)" != Z* ]] && echo "$p"; done)" || true
+    left="$(snap_alive "$snap")"
     [[ -n "$left" ]] || return 0
     sleep 0.25
   done
-  for p in $left; do kill -KILL "$p" 2>/dev/null || true; done
+  for p in $left; do kill -KILL "$p" 2>/dev/null && n=$((n + 1)); done
+  ((n == 0)) || say "note=killed pids=$n" 2>/dev/null || true
   return 0
 }
 # The teardown trap is installed only here, after the check passed: no exit before
 # this line can remove anything.
 # shellcheck disable=SC2329 # invoked by the EXIT trap below
 teardown() { # teardown RC (the EXIT trap passes the exit code)
-  local rc="$1" left
+  local rc="$1" left work_left w
   stop_flag # before anything is removed: restore.sh starts no new helper from here on
-  # shellcheck disable=SC2046 # PIDs
-  wait_procs $(cli_pids) # any helper CLI still running (F-SEC-26)
+  wait_procs "$(cli_snap)" # any helper CLI still running (F-SEC-26)
+  # F-SEC-31: restore.sh's work dir (metadata of decrypted data) is removed here even
+  # if restore.sh was KILLed; one that cannot be removed is a reported leftover.
+  work_left=""
+  for w in "$STOP_DIR"/work.*; do
+    [[ -e "$w" ]] || continue
+    rm -rf -- "$w" 2>/dev/null || true
+    [[ ! -e "$w" ]] || work_left="${work_left:+$work_left,}workdir:$w"
+  done
   if ((KEEP)); then
+    if [[ -n "$work_left" ]]; then
+      say "status=failed step=teardown reason=leftover left=$work_left" 2>/dev/null || true
+      ((rc != 0)) || rc=1
+    fi
     # After a hangup stdout may be gone; a failed write must not end the shell (set -e)
     # with another exit code.
     say "kept project=$PROJECT" 2>/dev/null || true
   else
     remove_project
     left="$(leftovers)"
+    [[ -z "$work_left" ]] || left="${left:+$left
+}${work_left//,/
+}"
     if [[ -n "$left" ]]; then
       # Never silent: a drill volume left behind can hold restored, unencrypted data.
       say "status=failed step=teardown reason=leftover left=${left//$'\n'/,}" 2>/dev/null || true
@@ -291,7 +333,7 @@ descendants() { # descendants PID: prints every live descendant PID
 }
 # shellcheck disable=SC2329 # invoked by the signal traps below
 on_signal() { # on_signal CODE
-  local _ p left
+  local _ p snap
   # A second signal must not cut this handler or the teardown short. Ignoring here
   # does not reach the step: it was forked with the normal dispositions.
   trap '' HUP INT QUIT TERM
@@ -300,17 +342,22 @@ on_signal() { # on_signal CODE
     # The process list is taken before TERM, while every process is still a
     # descendant; the recorded helper CLIs are added by PID (F-SEC-26).
     stop_flag
-    left="$(descendants "$CHILD") $(cli_pids)"
+    # shellcheck disable=SC2046 # descendants prints PIDs, one per line
+    snap="$(snapshot "$CHILD" $(descendants "$CHILD"))
+$(cli_snap)"
     for _ in 1 2; do # twice: catches a child forked while the first pass ran
-      for p in $CHILD $left $(descendants "$CHILD") $(cli_pids); do kill -TERM "$p" 2>/dev/null || true; done
+      for p in $(snap_alive "$snap"); do kill -TERM "$p" 2>/dev/null || true; done
+      # shellcheck disable=SC2046 # PIDs
+      snap="$snap
+$(snapshot $(descendants "$CHILD"))
+$(cli_snap)"
     done
     # F-SEC-24, F-SEC-30: wait for every process of the step, restore.sh included,
     # bounded (10 s, then KILL). restore.sh itself is waited for in the same bounded
     # loop: it can block on a command substitution whose pipe a reparented CLI still
-    # holds open, so an unbounded `wait` could hang. It is reaped afterwards (an
-    # unreaped child still answers kill -0, so it is checked with ps).
-    # shellcheck disable=SC2086,SC2046 # PID lists
-    wait_procs "$CHILD" $left $(cli_pids)
+    # holds open, so an unbounded `wait` could hang. It is reaped afterwards.
+    wait_procs "$snap
+$(cli_snap)"
     wait "$CHILD" 2>/dev/null || true
     CHILD=""
   fi
