@@ -396,6 +396,8 @@ Run it on both platforms before a change ships: macOS (BSD `stat`, `ps`) with `r
 
 **Security:** mounting the Docker socket gives the test container control of the Docker host (equivalent to root on it). Run `run-linux.sh` only on a trusted local or CI machine, from a checkout you trust. Never run it on the production backup host.
 
+**Stopping the suite:** stop it with Ctrl-C, `kill PID` or by closing the terminal. On exit (normal, TERM, INT or HUP) it first stops every process it started, including drills that were reparented away from it (TERM, then KILL after 20 s), and only then removes its temporary directory and the volumes its unit cases created (names `ja-a2*_…` and `ja-ops-drill-f6_…` that did not exist when it started). It must stop them first: a script that outlives the directory holding its stub `docker` would reach the real Docker CLI. A `kill -9` of the suite itself skips this cleanup. It can leave a drill running and an unlabelled empty volume such as `ja-a2h-f26_documents`. In that case, stop any `restore-drill.sh` still running from a deleted `eve-backup-test.*` directory, check that `docker ps -a --filter volume=NAME` is empty, and run `docker volume rm NAME`.
+
 It checks the following:
 
 - refusal with a missing or malformed recipient;

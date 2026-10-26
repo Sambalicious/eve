@@ -69,7 +69,53 @@ check() { local name="$1"; shift; if "$@"; then ok "$name"; else not_ok "$name";
 
 COMPOSE=(docker compose -p "$PROJECT" -f "$TEST_DIR/compose.test.yml")
 DRILL_COMPOSE=(docker compose -p "$DRILL_PROJECT" -f "$SCRIPTS/drill.compose.yml")
+# Harness exit (run a2i, devops-3): every script this suite starts runs against stubs
+# in $T. A script still running when $T is removed would find its stub directory gone
+# and fall through to the real docker CLI (this left the unlabelled volume
+# ja-a2h-f26_documents behind when a run was killed). So, before anything is removed,
+# stop_suite_procs ends every process of this run: the harness's descendants and any
+# process whose command line names $T (helpers reparented away from the harness),
+# TERM first, so the drills tear down against their stubs, then KILL after 20 s.
+# Then remove_suite_volumes removes the unit cases' fixed-name volumes that did not
+# exist when the run started. A kill -9 of the harness itself cannot run any of this
+# and can still leave such a volume: remove it by hand (docs/ops/backups.md).
+suite_procs() { # suite_procs ROOT TAG: PIDs of this run: ROOT's descendants and processes naming TAG
+  # One snapshot; the subtree of this lookup itself (its subshell, ps, awk) is left
+  # out, and TAG is passed in the environment so it is not in awk's own command line.
+  # (bash 3.2 on macOS has no BASHPID: the PPID of an exec'd sh is this shell.)
+  local self snap
+  self="$(exec sh -c 'echo "$PPID"')"
+  snap="$(ps -A -o pid= -o ppid= -o args= 2>/dev/null)" || return 0
+  t="$2" awk -v root="$1" -v self="$self" '
+    function under(p, a,   n) { n = 0; while (p + 0 > 1 && n++ < 4096) { if (p == a) return 1; p = pp[p] } return 0 }
+    { pid[NR] = $1; pp[$1] = $2; line[$1] = $0 }
+    END { for (i = 1; i <= NR; i++) { p = pid[i]
+      if (p != root && !under(p, self) && (under(p, root) || index(line[p], ENVIRON["t"]))) print p } }' <<<"$snap"
+}
+SUITE_STOP_BOUND=20
+stop_suite_procs() { # stop_suite_procs ROOT TAG
+  local p left start=$SECONDS
+  for p in $(suite_procs "$1" "$2"); do kill -TERM "$p" 2>/dev/null || true; done
+  while left="$(suite_procs "$1" "$2")"; [[ -n "$left" ]] && ((SECONDS - start < SUITE_STOP_BOUND)); do sleep 0.25; done
+  for p in $left; do kill -KILL "$p" 2>/dev/null || true; done
+  return 0
+}
+# The fixed throwaway projects of the unit cases (never used outside this suite).
+SUITE_UNIT_PROJECTS="ja-a2f-drill19 ja-a2g-drill18 ja-a2g-drill20 ja-a2g-helper ja-a2g-keepup ja-a2g-nofile ja-a2g-race ja-a2h-f26 ja-a2h-f30 ja-a2h-f31 ja-a2h-late ja-a2h-flag ja-a2i-q27 ja-ops-drill-f6"
+SUITE_VOLS0="$(docker volume ls -q 2>/dev/null | sort || true)"
+remove_suite_volumes() { # removes new volumes named <unit project>_* (in-use ones are refused by Docker)
+  local v p rm=()
+  while IFS= read -r v; do
+    [[ -n "$v" ]] || continue
+    grep -qxF -- "$v" <<<"$SUITE_VOLS0" && continue
+    for p in $SUITE_UNIT_PROJECTS; do [[ "$v" == "${p}_"* ]] && rm+=("$v"); done
+  done < <(docker volume ls -q 2>/dev/null)
+  ((${#rm[@]} == 0)) || docker volume rm "${rm[@]}" >/dev/null 2>&1 || true
+}
 cleanup() {
+  trap '' HUP INT TERM # a second signal must not cut the cleanup short
+  stop_suite_procs "$$" "$T"
+  remove_suite_volumes
   for m in ${MNTS[@]+"${MNTS[@]}"}; do hdiutil detach "$m" -force >/dev/null 2>&1; done
   if ((UNIT_ONLY == 0)); then
     "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
@@ -86,6 +132,9 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
+# TERM and HUP end bash at once and run the EXIT trap. A non-interactive bash would
+# wait for the foreground command on INT, so INT exits explicitly.
+trap 'exit 130' INT
 
 # F-QA-26: the suite uses the same portable mode check as the scripts.
 mode_of() { (. "$SCRIPTS/lib.sh" && eve_mode "$1"); }
@@ -1229,6 +1278,48 @@ for sc in HUP:129 INT:130 QUIT:131 TERM:143; do
   check "F-QA-23: --keep and SIG${sc%:*} during compose up: exit ${sc#*:}, last line kept project=, nothing removed after up" \
     bash -c '[[ $1 == $2 && $(tail -n 1 "$3") == *"kept project=ja-a2g-keepup" ]] && ! sed -n "/up -d --wait/,\$p" "$4" | grep -q -e "down --volumes" -e "volume rm"' _ "$rc" "${sc#*:}" "$T/keepup.out" "$T/sig.calls"
 done
+
+# Harness exit (run a2i, devops-3): a TERM (or HUP, INT) of the harness stops every
+# process of the run before $T is removed, both its descendants and processes that
+# were reparented away but name $T, so no script can fall through to the real docker
+# CLI. A process that ignores TERM is KILLed after the bound. Then the unit cases'
+# fixed-name volumes that did not exist at the start are removed, and nothing else.
+mkdir -p "$T/hx/tag" "$T/hx/bin"
+sed -n '/^suite_procs()/,/^}/p;/^SUITE_STOP_BOUND=/p;/^stop_suite_procs()/,/^}/p;/^SUITE_UNIT_PROJECTS=/p;/^remove_suite_volumes()/,/^}/p' "$TEST_DIR/run-tests.sh" >"$T/hx/fn.sh"
+cat >"$T/hx/harness.sh" <<'HX'
+. "$1"; TAG="$2"; SUITE_STOP_BOUND=3
+trap 'stop_suite_procs "$$" "$TAG"; echo cleaned >>"$TAG/log"' EXIT
+# a descendant that tears down on TERM, a reparented one that names TAG, and one that ignores TERM
+bash -c 'trap "echo child-term >>\"$0/log\"; exit 0" TERM; echo $$ >"$0/child.pid"; while :; do sleep 0.1; done' "$TAG" &
+( bash -c 'trap "echo orphan-term >>\"$0/log\"; exit 0" TERM; echo $$ >"$0/orphan.pid"; while :; do sleep 0.1; done' "$TAG" & )
+( bash -c 'trap "" TERM; echo $$ >"$0/stubborn.pid"; while :; do sleep 0.1; done' "$TAG" & )
+echo ready >>"$TAG/log"
+while :; do sleep 0.1; done
+HX
+: >"$T/hx/tag/log"
+bash "$T/hx/harness.sh" "$T/hx/fn.sh" "$T/hx/tag" & hpid=$!
+for _ in $(seq 200); do [[ -s $T/hx/tag/child.pid && -s $T/hx/tag/orphan.pid && -s $T/hx/tag/stubborn.pid ]] && grep -q ready "$T/hx/tag/log" && break; sleep 0.05; done
+hxp="$(cat "$T/hx/tag/child.pid" "$T/hx/tag/orphan.pid" "$T/hx/tag/stubborn.pid" 2>/dev/null | tr '\n' ' ')"
+kill -TERM "$hpid"; wait "$hpid"; hrc=$?
+sleep 0.3
+hx_alive=""; for p in $hxp; do kill -0 "$p" 2>/dev/null && hx_alive="$hx_alive $p"; done
+check "harness exit: on TERM the run's processes (a descendant, a reparented one naming \$T, one ignoring TERM) are all stopped before cleanup ends (exit 143)" \
+  bash -c '[[ $1 == 143 && $(wc -w <<<"$2") -eq 3 && -z $3 ]] && grep -q child-term "$4" && grep -q orphan-term "$4" && grep -q cleaned "$4"' _ "$hrc" "$hxp" "$hx_alive" "$T/hx/tag/log"
+for p in $hx_alive; do kill -KILL "$p" 2>/dev/null; done
+cat >"$T/hx/bin/docker" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_LOG"
+case "$*" in
+  "volume ls -q") printf '%s\n' old-vol ja-a2h-f30_documents ja-a2h-f26_documents ja-a2h-f26x_documents investor-gap_mongo_data ja-a2h-f31 ;;
+esac
+exit 0
+STUB
+chmod +x "$T/hx/bin/docker"; : >"$T/hx/rm.calls"
+env -i PATH="$T/hx/bin:$PATH" STUB_LOG="$T/hx/rm.calls" bash -c '. "$1"; SUITE_VOLS0=$(printf "%s\n" old-vol ja-a2h-f30_documents); remove_suite_volumes' _ "$T/hx/fn.sh"
+check "harness exit: only new volumes of the unit cases' projects are removed (ja-a2h-f26_documents; not a pre-existing one, a lookalike, another project's)" \
+  bash -c '[[ $(grep "^volume rm" "$1") == "volume rm ja-a2h-f26_documents" ]]' _ "$T/hx/rm.calls"
+check "harness exit: the EXIT trap stops the run's processes and removes test volumes before \$T is removed; INT exits" \
+  bash -c 's=$(sed -n "/^cleanup()/,/^}/p" "$1"); grep -q "^trap cleanup EXIT$" "$1" && grep -q "^trap .exit 130. INT$" "$1" && [[ $(grep -n stop_suite_procs <<<"$s" | head -1 | cut -d: -f1) -lt $(grep -n remove_suite_volumes <<<"$s" | head -1 | cut -d: -f1) && $(grep -n remove_suite_volumes <<<"$s" | head -1 | cut -d: -f1) -lt $(grep -n "rm -rf -- \"\$T\"$" <<<"$s" | cut -d: -f1) ]]' _ "$TEST_DIR/run-tests.sh"
 
 if ((UNIT_ONLY)); then
   check "safety: the real ~/eve-backups listing is unchanged by the suite" test "$(real_backups_state)" = "$REAL_BACKUPS_BEFORE"
