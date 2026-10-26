@@ -170,13 +170,25 @@ STARTED=$SECONDS
 # EVE_RESTORE_STOP_FILE, no new helper container is started: each docker run is
 # preceded by this check, and the restore stops with reason=stopped.
 helper_guard() { [[ -z "${EVE_RESTORE_STOP_FILE:-}" || ! -e "$EVE_RESTORE_STOP_FILE" ]]; }
-# F-SEC-26: helper_exec CMD... records its own PID in EVE_RESTORE_PID_DIR, then execs
-# CMD, so the recorded PID is the docker CLI itself. The drill waits for (and KILLs)
-# every recorded CLI even after it has been reparented away from restore.sh.
-# (bash 3.2 has no BASHPID, so a tiny sh records its own $$ and execs the CLI.)
+# F-SEC-26, F-SEC-28: helper_exec CMD... runs CMD and records it in
+# EVE_RESTORE_PID_DIR while it runs: the file cli.<pid> holds "<pid> <start time>"
+# (ps -o lstart=). The drill waits for (and KILLs) every recorded CLI, even after it
+# has been reparented away from restore.sh, and only if the PID's start time still
+# matches, so a reused PID is never signalled. The record is removed as soon as the
+# CLI exits; the exit code is kept. CMD is started in the background (so its PID is
+# known) with this shell's stdin passed on explicitly: a background job of a
+# non-interactive shell would otherwise read /dev/null, and the unpack helper reads
+# the decrypted tar on stdin.
 helper_exec() {
-  # shellcheck disable=SC2016 # expanded by the inner sh
-  exec sh -c '[ -z "$EVE_RESTORE_PID_DIR" ] || echo $$ >"$EVE_RESTORE_PID_DIR/cli.$$" 2>/dev/null; exec "$@"' sh "$@"
+  local pid rc=0
+  "$@" <&0 &
+  pid=$!
+  if [[ -n "${EVE_RESTORE_PID_DIR:-}" ]]; then
+    printf '%s %s\n' "$pid" "$(ps -o lstart= -p "$pid" 2>/dev/null)" >"$EVE_RESTORE_PID_DIR/cli.$pid" 2>/dev/null || true
+  fi
+  wait "$pid" || rc=$?
+  rm -f -- "${EVE_RESTORE_PID_DIR:-/nonexistent}/cli.$pid" 2>/dev/null || true
+  return "$rc"
 }
 # F-QA-25: the helper image declares VOLUME paths (postgres: /var/lib/postgresql/data),
 # so each `docker run` would create an anonymous volume, which a removal without -v

@@ -899,6 +899,28 @@ check "F-SEC-25: --cleanup reports a leftover it cannot remove (status=failed st
 check "F-SEC-25: the docs' --keep removal and the header point at --cleanup" \
   bash -c 'grep -q "restore-drill.sh --cleanup" "$1" && grep -q -- "--cleanup" "$2" && ! grep -q "drill.compose.yml down --volumes && docker volume rm" "$1"' _ "$SCRIPTS/../../docs/ops/backups.md" "$SCRIPTS/restore-drill.sh"
 
+# F-SEC-28: PID records are removed when the helper CLI exits, and carry the start
+# time; teardown signals a recorded PID only if its start time still matches. A stale
+# record whose PID now belongs to an unrelated docker-named process is left alone.
+bash -c 'exec -a docker-unrelated sleep 30' & unrel=$!
+sleep 0.3
+mkdir -p "$T/f28dir"
+grep -E "^cli_start\(\)" "$SCRIPTS/restore-drill.sh" >"$T/f28.cp"; sed -n "/^cli_pids()/,/^}/p" "$SCRIPTS/restore-drill.sh" >>"$T/f28.cp"
+printf '%s Thu Jan  1 00:00:00 1970\n' "$unrel" >"$T/f28dir/cli.$unrel"
+out="$(env -i PATH="$PATH" HOME="$TEST_HOME" bash -c '. "$1"; STOP_DIR="$2"; cli_pids' _ "$T/f28.cp" "$T/f28dir" 2>&1)"
+check "F-SEC-28: a stale PID record whose PID now belongs to an unrelated docker-named process is not selected" \
+  bash -c '[[ -z $1 ]] && kill -0 "$2"' _ "$out" "$unrel"
+printf '%s %s\n' "$unrel" "$(ps -o lstart= -p "$unrel")" >"$T/f28dir/cli.$unrel"
+out="$(env -i PATH="$PATH" HOME="$TEST_HOME" bash -c '. "$1"; STOP_DIR="$2"; cli_pids' _ "$T/f28.cp" "$T/f28dir" 2>&1)"
+check "F-SEC-28: control: a record whose start time matches is selected" test "$out" = "$unrel"
+kill "$unrel" 2>/dev/null
+D28="$(mktemp -d)"
+sed -n "/^helper_exec()/,/^}/p" "$SCRIPTS/restore.sh" >"$T/f28.he"
+env -i PATH="$PATH" EVE_RESTORE_PID_DIR="$D28" bash -c '. "$1"; ( helper_exec true ); ( helper_exec sh -c "exit 3" ); echo "rc=$?"' _ "$T/f28.he" >"$T/f28.out" 2>&1
+check "F-SEC-28: helper_exec records PID and start time, removes the record when the CLI exits, and keeps its exit code" \
+  bash -c '[[ $(cat "$2") == rc=3 && -z $(ls -A "$1") ]] && sed -n "/^helper_exec()/,/^}/p" "$3" | grep -q "lstart" && sed -n "/^helper_exec()/,/^}/p" "$3" | grep -q "rm -f"' _ "$D28" "$T/f28.out" "$SCRIPTS/restore.sh"
+rm -rf "$D28"
+
 # F-SEC-26: the unpack helper's `docker run` CLI is a child of a command-substitution
 # subshell, not of restore.sh. When TERM kills that subshell, the CLI is reparented and
 # is no longer a descendant of the step; an attached CLI forwards the signal and keeps

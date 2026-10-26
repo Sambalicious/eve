@@ -213,18 +213,23 @@ leftovers() {
 STOP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/eve-drill.XXXXXX")"
 export EVE_RESTORE_STOP_FILE="$STOP_DIR/stop"
 stop_flag() { : >"$EVE_RESTORE_STOP_FILE" 2>/dev/null || true; }
-# F-SEC-24, F-SEC-26: restore.sh records each helper `docker run` CLI's own PID in
-# EVE_RESTORE_PID_DIR (helper_exec). The CLI is a child of a subshell that dies on
-# TERM, so it is reparented and no longer a descendant of the step; it is tracked by
-# PID instead. A PID counts only while it is still a docker process (no PID reuse).
+# F-SEC-24, F-SEC-26, F-SEC-28: restore.sh records each running helper `docker run`
+# CLI in EVE_RESTORE_PID_DIR as "cli.<pid>" holding "<pid> <start time>", and removes
+# the record when the CLI exits. The CLI can be reparented away from the step, so it
+# is tracked by PID. A record counts only while that PID's current start time still
+# matches the recorded one, so a reused PID (another process) is never signalled.
 export EVE_RESTORE_PID_DIR="$STOP_DIR"
-cli_pids() { # prints recorded helper CLI PIDs that are still docker processes
-  local f p
+cli_start() { ps -o lstart= -p "$1" 2>/dev/null | sed 's/[[:space:]]*$//'; }
+cli_pids() { # prints recorded helper CLI PIDs whose start time still matches
+  local f p rec now
   for f in "$STOP_DIR"/cli.*; do
     [[ -e "$f" ]] || continue
-    p="$(cat "$f" 2>/dev/null)"
+    rec="$(cat "$f" 2>/dev/null)" || continue
+    p="${rec%% *}"
     [[ "$p" =~ ^[0-9]+$ ]] || continue
-    [[ "$(ps -o comm= -p "$p" 2>/dev/null)" == *docker* ]] && echo "$p"
+    rec="$(sed 's/[[:space:]]*$//' <<<"${rec#* }")"
+    now="$(cli_start "$p")"
+    [[ -n "$now" && "$now" == "$rec" ]] && echo "$p"
   done
   return 0
 }
