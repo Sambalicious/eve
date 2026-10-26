@@ -387,7 +387,10 @@ The scripts have a plain-bash test suite (TAP output). It uses only throwaway re
 ```sh
 scripts/backup/test/run-tests.sh              # unit + integration (needs docker and age)
 scripts/backup/test/run-tests.sh --unit-only  # no docker containers
+scripts/backup/test/run-linux.sh [--unit-only] # the same suite in a debian:stable-slim container
 ```
+
+Run it on both platforms before a change ships: macOS (BSD `stat`, `ps`) with `run-tests.sh`, and Linux (GNU coreutils and procps, the platform of the backup host) with `run-linux.sh`. `run-linux.sh` builds a small test image (`ja-backup-linux-test:debian`) once, mounts the repo read-only, runs as an unprivileged user with a temp home, and uses the host Docker socket for the throwaway compose projects. The ExFAT and MS-DOS lock cases need macOS `hdiutil`; on Linux they are reported as skipped.
 
 It checks the following:
 
