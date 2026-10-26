@@ -295,7 +295,9 @@ describe("check 8: the per-Candidate transaction advisory lock (P3-4)", () => {
     await recordOwn(database.db, ADA())
     feeds.on(HFEED_A, { kind: "body", body: atomFeed([]) })
     await ada.post(HIRING_ALERT_FEEDS_PATH).send({ url: HFEED_A, label: null }).expect(201)
-    const { rows } = await sql<{ n: number }>`select count(*)::int as n from pg_locks where locktype = 'advisory' and classid = ${FEED_REGISTRATION_LOCK_CLASS}::oid`.execute(database.db)
+    // pg_locks is cluster-wide and other integration files share this Postgres server, holding this lock class in their own databases.
+    // Scope to this file's database: every session connected to it (the app's pool and this file's clients) belongs to this file.
+    const { rows } = await sql<{ n: number }>`select count(*)::int as n from pg_locks where locktype = 'advisory' and classid = ${FEED_REGISTRATION_LOCK_CLASS}::oid and database = (select oid from pg_database where datname = current_database())`.execute(database.db)
     expect(rows[0]!.n).toBe(0)
   })
 
