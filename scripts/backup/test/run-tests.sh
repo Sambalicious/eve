@@ -930,6 +930,14 @@ ln -sfn "$T/pd700" "$T/pdlink"; : >"$T/pdfile"; chmod 700 "$T/pdfile"
 pd="$(env -i PATH="$PATH" bash -c '. "$1"; for d in "$2/pd700" "$2/pd755" "$2/pd770" "$2/pdlink" "$2/pdmissing" "$2/pdfile"; do eve_private_dir "$d" && printf 1 || printf 0; done' _ "$SCRIPTS/lib.sh" "$T")"
 check "F-QA-26: eve_private_dir is true only for a real 0700 dir (700 755 770 symlink missing file -> 100000) on this platform ($(uname -s))" test "$pd" = 100000
 
+# F-SEC-37: report the awk in use; in the Linux container it must be the host default
+# (mawk on Debian/Ubuntu), so every awk program in the scripts runs under it.
+AWK_IMPL="$(awk -W version 2>&1 </dev/null | head -n 1; awk --version 2>&1 </dev/null | head -n 1)"
+echo "# awk: $(readlink -f "$(command -v awk)" 2>/dev/null || command -v awk) ${AWK_IMPL//$'\n'/ | }"
+if [[ "$(uname -s)" == Linux && -n "${EVE_TEST_EXPECT_AWK:-}" ]]; then
+  check "F-SEC-37: the suite runs under the expected awk ($EVE_TEST_EXPECT_AWK)" bash -c '[[ $(readlink -f "$(command -v awk)") == *"$1"* ]]' _ "$EVE_TEST_EXPECT_AWK"
+fi
+
 # F-QA-26 audit: no script or test uses the BSD-first "stat -f ... || stat -c" idiom
 # (wrong on GNU: stat -f prints file-system status there). Mode checks go through
 # eve_mode; the only flavour-specific stat calls are inside eve_mode and the guard.
