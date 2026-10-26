@@ -1106,7 +1106,11 @@ rm -rf "$D28"
 # is no longer a descendant of the step; an attached CLI forwards the signal and keeps
 # running. The drill must still wait for it (it records each helper CLI's own PID)
 # and KILL it after the bounded wait. The stub CLI ignores TERM and blocks.
-FDR26="$T/fakedocker-f26"; mkdir -p "$FDR26"
+# F-QA-27: proven by order, not wall time (load-robust): the CLI's PID record exists
+# before the signal; the stub's `compose down` (teardown) logs whether the CLI is
+# still alive at that moment; the drill reports the KILL (note=killed). Wall time only
+# guards against a hang (10 s bound + 40 s margin; a 60 s watchdog ends a stuck run).
+FDR26="$T/fakedocker-f26"; mkdir -p "$FDR26" "$T/tmp26"
 cat >"$FDR26/docker" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >>"$STUB_LOG"
@@ -1117,7 +1121,8 @@ case "$*" in
   exec\ -i*) cat >/dev/null; exit 0 ;;
   exec*EVE_COUNT_SH*) echo "EVECOUNTS tables=1 rows=1 counts=0123456789abcdef"; exit 0 ;;
   exec*) echo 0; exit 0 ;;
-  "run "*) echo "$$" >"$STUB_LOG.cli"; trap '' TERM INT HUP; sleep 30; echo cli-finished >>"$STUB_LOG"; exit 0 ;;
+  "run "*) echo "$$" >"$STUB_LOG.cli"; trap '' TERM INT HUP; sleep 60; echo cli-finished >>"$STUB_LOG"; exit 0 ;;
+  *" down --volumes"*) c="$(cat "$STUB_LOG.cli" 2>/dev/null)"; if [[ -n $c ]] && kill -0 "$c" 2>/dev/null; then echo "cli-alive-at-down" >>"$STUB_LOG"; else echo "cli-gone-at-down" >>"$STUB_LOG"; fi; exit 0 ;;
   "volume ls"* | "network ls"*) exit 0 ;;
   "volume inspect"*) exit 1 ;;
 esac
@@ -1126,14 +1131,21 @@ STUB
 chmod +x "$FDR26/docker"; add_cfg_stub "$FDR26/docker"
 printf '#!/bin/sh\ncat >/dev/null 2>&1; exit 0\n' >"$FDR26/age"; chmod +x "$FDR26/age"
 : >"$T/f26.calls"; rm -f "$T/f26.calls.cli"
-env -i PATH="$FDR26:$PATH" HOME="$TEST_HOME" STUB_LOG="$T/f26.calls" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill20" --set 20261023T010000Z --project ja-a2h-f26 --env-file /dev/null >"$T/f26.out" 2>&1 &
+env -i PATH="$FDR26:$PATH" HOME="$TEST_HOME" TMPDIR="$T/tmp26" STUB_LOG="$T/f26.calls" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill20" --set 20261023T010000Z --project ja-a2h-f26 --env-file /dev/null >"$T/f26.out" 2>&1 &
 spid=$!
 for _ in $(seq 400); do [[ -s "$T/f26.calls.cli" ]] && break; sleep 0.05; done
 cli="$(cat "$T/f26.calls.cli" 2>/dev/null)"
+recorded=no
+for _ in $(seq 40); do compgen -G "$T/tmp26/eve-drill.*/cli.$cli" >/dev/null && { recorded=yes; break; }; sleep 0.05; done
+( sleep 60; kill -KILL "$spid" "$cli" 2>/dev/null ) &
+wd=$!
 t0=$SECONDS; kill -TERM "$spid"; wait "$spid"; rc=$?; dt=$((SECONDS - t0))
+kill "$wd" 2>/dev/null; wait "$wd" 2>/dev/null
 sleep 0.3
-check "F-SEC-26: a reparented helper CLI that ignores TERM is waited for and KILLed before the drill exits (exit 143, within 15 s, CLI gone, teardown ran after it)" \
-  bash -c '[[ $1 == 143 && $2 -le 15 && -n $3 ]] && ! kill -0 "$3" 2>/dev/null && ! grep -q cli-finished "$4" && sed -n "/^run /,\$p" "$4" | grep -q "down --volumes"' _ "$rc" "$dt" "$cli" "$T/f26.calls"
+check "F-SEC-26: the helper CLI's own PID was recorded (cli.<pid> in the drill's dir) before the signal" test "$recorded" = yes
+check "F-SEC-26: a helper CLI that ignores TERM is KILLed after the bound and reported (note=killed), and is gone before teardown's compose down; exit 143" \
+  bash -c '[[ $1 == 143 && -n $3 ]] && ! kill -0 "$3" 2>/dev/null && ! grep -q cli-finished "$4" && grep -q "^cli-gone-at-down$" "$4" && ! grep -q "^cli-alive-at-down$" "$4" && grep -q "eve-drill note=killed" "$5"' _ "$rc" "$dt" "$cli" "$T/f26.calls" "$T/f26.out"
+check "F-SEC-26: the drill's wait is bounded (finished within the 10 s bound + 40 s margin, measured $dt s)" test "$dt" -le 50
 [[ -n $cli ]] && kill -KILL "$cli" 2>/dev/null
 check "F-SEC-26: every helper docker run in restore.sh records its CLI PID (helper_exec)" \
   bash -c 'n=$(grep -c "docker run --rm" "$1"); [[ $n -ge 3 && $(grep "docker run --rm" "$1" | grep -c "helper_exec docker run --rm") == "$n" ]]' _ "$SCRIPTS/restore.sh"
