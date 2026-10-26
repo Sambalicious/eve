@@ -184,16 +184,21 @@ remove_containers() { # removes every labelled container with -v; prints nothing
   docker rm -fv $ids >/dev/null 2>&1 || true
 }
 remove_project() { # remove_project [prestart]
-  local quiet_since=$SECONDS start=$SECONDS settle="$SETTLE"
+  local quiet_since=$SECONDS start=$SECONDS settle="$SETTLE" quiet_checks=0
   if [[ "${1:-}" == prestart ]]; then
     [[ -n "$(labelled_ids | tr -d '[:space:]')" ]] || settle=0
   fi
   remove_containers
-  while ((SECONDS - quiet_since < settle && SECONDS - start < SETTLE_MAX)); do
+  # Quiet means no labelled container for SETTLE seconds AND for at least 4 checks:
+  # under heavy load one check can take longer than the whole settle period, which
+  # would otherwise end the loop after a single look (F-QA-27).
+  while ((settle > 0 && SECONDS - start < SETTLE_MAX)) && ((SECONDS - quiet_since < settle || quiet_checks < 4)); do
     sleep 0.25
     if [[ -n "$(labelled_ids | tr -d '[:space:]')" ]]; then
       remove_containers
-      quiet_since=$SECONDS
+      quiet_since=$SECONDS quiet_checks=0
+    else
+      quiet_checks=$((quiet_checks + 1))
     fi
   done
   "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true

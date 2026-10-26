@@ -655,8 +655,8 @@ for _ in $(seq 200); do [[ -s "$T/f20.calls.blocked" ]] && break; sleep 0.05; do
 t0=$SECONDS; kill -TERM "$spid"; wait "$spid"; rc=$?; dt=$((SECONDS - t0))
 sleep 0.5
 bpid="$(cat "$T/f20.calls.blocked" 2>/dev/null)"
-check "F-QA-20: kill PID during the restore step exits 143 within 5 s, kills the running step, tears down, and the restore never finishes" \
-  bash -c '[[ $1 == 143 && $2 -le 5 && -n $5 ]] && ! kill -0 "$5" 2>/dev/null && ! grep -q exec-finished "$3" && sed -n "/^exec/,\$p" "$3" | grep -q "down --volumes" && ! grep -q "eve-restore status=ok" "$4" && ! grep -q "eve-drill status=" "$4"' _ "$rc" "$dt" "$T/f20.calls" "$T/f20.out" "$bpid"
+check "F-QA-20: kill PID during the restore step exits 143 (no hang: within 30 s), kills the running step, tears down, and the restore never finishes" \
+  bash -c '[[ $1 == 143 && $2 -le 30 && -n $5 ]] && ! kill -0 "$5" 2>/dev/null && ! grep -q exec-finished "$3" && sed -n "/^exec/,\$p" "$3" | grep -q "down --volumes" && ! grep -q "eve-restore status=ok" "$4" && ! grep -q "eve-drill status=" "$4"' _ "$rc" "$dt" "$T/f20.calls" "$T/f20.out" "$bpid"
 
 # F-SEC-21: every terminating signal (HUP, INT, TERM, QUIT) stops the running step,
 # waits for it, then tears down (or keeps), with exit 128+signal. A plain kill reaches
@@ -675,8 +675,19 @@ sig_during_restore() { # SIG [--keep]: runs the FD20 drill, sends SIG while rest
   return 0
 }
 reap_stub() { [[ -n ${bpid:-} ]] && kill "$bpid" 2>/dev/null; return 0; } # after the check: no stray stub
+# F-QA-27: no idle-host wall-time bound. The step must be stopped (gone, never
+# finished) and teardown must follow; time only guards against a hang (the drill's own
+# bound is 10 s; 30 s allows for heavy load). On failure, print why.
 stopped_and_torn_down() { # rc want dt bpid calls out
-  [[ $1 == "$2" && $3 -le 5 && -n $4 ]] && ! kill -0 "$4" 2>/dev/null && ! grep -q exec-finished "$5" && sed -n "/^exec/,\$p" "$5" | grep -q "down --volumes" && ! grep -q "eve-drill status=" "$6"
+  local why=""
+  [[ $1 == "$2" ]] || why="$why rc=$1(want $2)"
+  [[ $3 -le 30 ]] || why="$why dt=$3"
+  [[ -n $4 ]] || why="$why no-step-pid"
+  [[ -n $4 ]] && kill -0 "$4" 2>/dev/null && why="$why step-alive"
+  grep -q exec-finished "$5" && why="$why step-finished"
+  sed -n "/^exec/,\$p" "$5" | grep -q "down --volumes" || why="$why no-teardown"
+  grep -q "eve-drill status=" "$6" && why="$why result-line"
+  [[ -z $why ]] || { echo "# stopped_and_torn_down:$why" >&2; return 1; }
 }
 for sc in HUP:129 INT:130 QUIT:131 TERM:143; do
   sig_during_restore "${sc%:*}"
@@ -716,7 +727,7 @@ env -i PATH="$FDR:$PATH" HOME="$TEST_HOME" STUB_LOG="$T/f20r.calls" bash "$T/scr
 dt=$((SECONDS - t0)); sleep 0.5
 upid="$(cat "$T/f20r.calls.up" 2>/dev/null)"
 check "F-SEC-20/21: SIG${sc%:*} between starting the step and recording its PID stops the step (no orphan), tears down and exits ${sc#*:}" \
-  bash -c '[[ $1 == $5 && $2 -le 8 && -n $3 ]] && ! kill -0 "$3" 2>/dev/null && ! grep -q up-finished "$4" && sed -n "/up -d --wait/,\$p" "$4" | grep -q "down --volumes"' _ "$rc" "$dt" "$upid" "$T/f20r.calls" "${sc#*:}"
+  bash -c '[[ $1 == $5 && $2 -le 30 && -n $3 ]] && ! kill -0 "$3" 2>/dev/null && ! grep -q up-finished "$4" && sed -n "/up -d --wait/,\$p" "$4" | grep -q "down --volumes"' _ "$rc" "$dt" "$upid" "$T/f20r.calls" "${sc#*:}"
 [[ -n $upid ]] && kill "$upid" 2>/dev/null
 done
 
@@ -1100,6 +1111,32 @@ env -i PATH="$PATH" EVE_RESTORE_PID_DIR="$D28" bash -c '. "$1"; ( helper_exec tr
 check "F-SEC-28: helper_exec records PID and start time, removes the record when the CLI exits, and keeps its exit code" \
   bash -c '[[ $(cat "$2") == rc=3 && -z $(ls -A "$1") ]] && sed -n "/^helper_exec()/,/^}/p" "$3" | grep -q "eve_proc_start" && sed -n "/^helper_exec()/,/^}/p" "$3" | grep -q "rm -f"' _ "$D28" "$T/f28.out" "$SCRIPTS/restore.sh"
 rm -rf "$D28"
+
+# F-QA-27: the settle loop needs both SETTLE seconds and at least 4 quiet checks, so a
+# helper that appears late is still caught when a single check takes longer than the
+# settle period (heavy load). Simulated with a docker stub whose listing takes 2.5 s
+# and whose second helper appears on the third listing.
+FDQ="$T/fakedocker-q27"; mkdir -p "$FDQ"
+cat >"$FDQ/docker" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_LOG"
+case "$*" in
+  "ps -aq --filter label=eve.backup.target-project="*)
+    n=$(grep -c "^ps -aq --filter label=eve.backup.target-project=" "$STUB_LOG"); sleep 2.5
+    [[ $n == 1 ]] && echo q0000001
+    # q0000002 appears on the third look and stays until removed, as in Docker.
+    [[ $n -ge 3 ]] && ! grep -q "^rm -fv.*q0000002" "$STUB_LOG" && echo q0000002
+    exit 0 ;;
+  "ps -aq"* | "rm -fv"* | "inspect -f"* | "volume rm"* | "network rm"* | "volume ls"* | "network ls"*) exit 0 ;;
+esac
+exit 0
+STUB
+chmod +x "$FDQ/docker"
+cat "$SCRIPTS/lib.sh" >"$T/q27.fn"; sed -n '/^labelled_ids()/,/^}/p;/^remove_containers()/,/^}/p;/^remove_project()/,/^}/p' "$SCRIPTS/restore-drill.sh" >>"$T/q27.fn"
+: >"$T/q27.calls"
+env -i PATH="$FDQ:$PATH" STUB_LOG="$T/q27.calls" bash -c '. "$1"; PROJECT=ja-a2i-q27 SETTLE=2 SETTLE_MAX=60 DRILL_VOLUMES="" DRILL_NETWORKS="" HELPER_ANON="" ANON_UNVERIFIED=0; COMPOSE=(true); remove_project' _ "$T/q27.fn" >/dev/null 2>&1
+check "F-QA-27: with a listing slower than the settle period, a helper appearing on the third look is still removed (q0000002)" \
+  grep -q "^rm -fv.*q0000002" "$T/q27.calls"
 
 # F-QA-27: the drill's wait bound is wall-clock (10 s), not a number of polls, so it
 # holds when each poll is slow (heavy load). A ps that takes 1 s per call must not
