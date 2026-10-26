@@ -939,6 +939,12 @@ ps_start="$(env -i PATH="$PATH" bash -c '. "$1"; sleep 2 & p=$!; a="$(eve_proc_s
 check "F-QA-26: eve_proc_start is stable for a running process, non-empty, with no trailing blanks ($(uname -s))" test "$ps_start" = same
 gone="$(env -i PATH="$PATH" bash -c '. "$1"; sleep 0 & p=$!; wait "$p"; eve_proc_start "$p" && echo found || echo none' _ "$SCRIPTS/lib.sh")"
 check "F-QA-26: eve_proc_start fails for a process that is gone" test "$gone" = none
+# F-SEC-36: restore.sh removes cli.<pid> only from a directory it accepted (and wrote).
+mkdir -p "$T/f36open"; chmod 777 "$T/f36open"
+sed -n "/^helper_exec()/,/^}/p" "$SCRIPTS/restore.sh" >"$T/f36.he"; cat "$SCRIPTS/lib.sh" >>"$T/f36.he"
+out36="$(env -i PATH="$PATH" EVE_RESTORE_PID_DIR="$T/f36open" bash -c '. "$1"; sleep 0.3 & s=$!; ( exec sleep 0 ); n=$(( s + 1 )); for i in $(seq 0 50); do : >"$2/cli.$(( s + i ))"; done; ( helper_exec true ); ls "$2" | wc -l | tr -d " "' _ "$T/f36.he" "$T/f36open" 2>&1)"
+check "F-SEC-36: helper_exec never removes cli.<pid> from a directory it refused (0777): all 51 planted files remain" test "$out36" = 51
+
 # F-SEC-31: a restore.sh that survives TERM (blocked on a pipe a reparented CLI holds)
 # is KILLed after the bound, so its own EXIT trap never removes its work dir, which
 # holds metadata of decrypted data. The drill gives restore.sh a work location inside

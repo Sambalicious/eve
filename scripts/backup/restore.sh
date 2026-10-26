@@ -186,16 +186,17 @@ helper_guard() { [[ -z "${EVE_RESTORE_STOP_FILE:-}" || ! -e "$EVE_RESTORE_STOP_F
 # non-interactive shell would otherwise read /dev/null, and the unpack helper reads
 # the decrypted tar on stdin.
 helper_exec() {
-  local pid rc=0
+  local pid rc=0 rec=""
   "$@" <&0 &
   pid=$!
   # F-SEC-33: only into a private directory (real dir, ours, 0700), and never through
   # an existing file or symlink (noclobber, in a subshell so it stays local).
   if [[ -n "${EVE_RESTORE_PID_DIR:-}" ]] && eve_private_dir "$EVE_RESTORE_PID_DIR"; then
-    (set -C; printf '%s %s\n' "$pid" "$(eve_proc_start "$pid")" >"$EVE_RESTORE_PID_DIR/cli.$pid") 2>/dev/null || true
+    (set -C; printf '%s %s\n' "$pid" "$(eve_proc_start "$pid")" >"$EVE_RESTORE_PID_DIR/cli.$pid") 2>/dev/null && rec="$EVE_RESTORE_PID_DIR/cli.$pid"
   fi
   wait "$pid" || rc=$?
-  rm -f -- "${EVE_RESTORE_PID_DIR:-/nonexistent}/cli.$pid" 2>/dev/null || true
+  # F-SEC-36: remove only the record this call wrote.
+  [[ -z "$rec" ]] || rm -f -- "$rec" 2>/dev/null || true
   return "$rc"
 }
 # F-QA-25: the helper image declares VOLUME paths (postgres: /var/lib/postgresql/data),
