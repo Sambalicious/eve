@@ -854,13 +854,13 @@ out="$(env -i PATH="$FDF:$PATH" HOME="$TEST_HOME" FAKE_LOG="$T/flag.dlog" EVE_RE
 check "F-QA-24: with the stop flag present, restore.sh starts no helper container and stops (status=failed reason=stopped)" \
   bash -c '[[ $1 != 0 && $2 == *"reason=stopped"* ]] && ! grep -q "^run " "$3"' _ "$rc" "$out" "$T/flag.dlog"
 check "F-QA-24: every helper docker run in restore.sh is guarded by the stop-flag check" \
-  bash -c 'n=$(grep -c "docker run --rm" "$1"); [[ $(grep -B2 "docker run --rm" "$1" | grep -c "helper_guard || return 15") == "$n" ]]' _ "$SCRIPTS/restore.sh"
+  bash -c 'n=$(grep -c "docker run --rm" "$1"); [[ $(grep -B3 "docker run --rm" "$1" | grep -c "^ *helper_guard || return 15") == "$n" ]]' _ "$SCRIPTS/restore.sh"
 check "F-QA-24: teardown writes the stop flag before it removes anything" \
   bash -c 'awk "/^teardown\\(\\) \\{/{t=1} t&&/stop_flag/{print NR; exit}" "$1" | grep -q . && grep -q "EVE_RESTORE_STOP_FILE" "$1"' _ "$SCRIPTS/restore-drill.sh"
 # F-SEC-24: on_signal waits for every process of the step (the docker CLIs restore.sh
 # started), not only restore.sh, before teardown runs.
 check "F-SEC-24: on_signal waits until no descendant of the step is left (bounded, then KILL)" \
-  bash -c 'sed -n "/^on_signal()/,/^}/p" "$1" | grep -q "descendants" && sed -n "/^on_signal()/,/^}/p" "$1" | grep -q "kill -KILL"' _ "$SCRIPTS/restore-drill.sh"
+  bash -c 'sed -n "/^on_signal()/,/^}/p" "$1" | grep -q "descendants" && sed -n "/^on_signal()/,/^}/p" "$1" | grep -q "wait_procs" && sed -n "/^wait_procs()/,/^}/p" "$1" | grep -q "kill -KILL"' _ "$SCRIPTS/restore-drill.sh"
 
 # F-SEC-25: `restore-drill.sh --cleanup NAME` removes a kept drill project with the
 # same teardown and verification (helpers first), and refuses a project it did not
@@ -889,6 +889,43 @@ check "F-SEC-25: --cleanup reports a leftover it cannot remove (status=failed st
   bash -c '[[ $1 == 1 && $(tail -n 1 <<<"$2") == *"status=failed step=cleanup reason=leftover"*"ja-a2g-helper_documents"* ]]' _ "$rc" "$out"
 check "F-SEC-25: the docs' --keep removal and the header point at --cleanup" \
   bash -c 'grep -q "restore-drill.sh --cleanup" "$1" && grep -q -- "--cleanup" "$2" && ! grep -q "drill.compose.yml down --volumes && docker volume rm" "$1"' _ "$SCRIPTS/../../docs/ops/backups.md" "$SCRIPTS/restore-drill.sh"
+
+# F-SEC-26: the unpack helper's `docker run` CLI is a child of a command-substitution
+# subshell, not of restore.sh. When TERM kills that subshell, the CLI is reparented and
+# is no longer a descendant of the step; an attached CLI forwards the signal and keeps
+# running. The drill must still wait for it (it records each helper CLI's own PID)
+# and KILL it after the bounded wait. The stub CLI ignores TERM and blocks.
+FDR26="$T/fakedocker-f26"; mkdir -p "$FDR26"
+cat >"$FDR26/docker" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_LOG"
+case "$*" in
+  "ps -aq"*) exit 0 ;;
+  "ps -q"*) echo fakepg0026; exit 0 ;;
+  exec*"select 1"*) exit 0 ;;
+  exec\ -i*) cat >/dev/null; exit 0 ;;
+  exec*EVE_COUNT_SH*) echo "EVECOUNTS tables=1 rows=1 counts=0123456789abcdef"; exit 0 ;;
+  exec*) echo 0; exit 0 ;;
+  "run "*) echo "$$" >"$STUB_LOG.cli"; trap '' TERM INT HUP; sleep 30; echo cli-finished >>"$STUB_LOG"; exit 0 ;;
+  "volume ls"* | "network ls"*) exit 0 ;;
+  "volume inspect"*) exit 1 ;;
+esac
+exit 0
+STUB
+chmod +x "$FDR26/docker"; add_cfg_stub "$FDR26/docker"
+printf '#!/bin/sh\ncat >/dev/null 2>&1; exit 0\n' >"$FDR26/age"; chmod +x "$FDR26/age"
+: >"$T/f26.calls"; rm -f "$T/f26.calls.cli"
+env -i PATH="$FDR26:$PATH" HOME="$TEST_HOME" STUB_LOG="$T/f26.calls" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill20" --set 20261023T010000Z --project ja-a2h-f26 --env-file /dev/null >"$T/f26.out" 2>&1 &
+spid=$!
+for _ in $(seq 400); do [[ -s "$T/f26.calls.cli" ]] && break; sleep 0.05; done
+cli="$(cat "$T/f26.calls.cli" 2>/dev/null)"
+t0=$SECONDS; kill -TERM "$spid"; wait "$spid"; rc=$?; dt=$((SECONDS - t0))
+sleep 0.3
+check "F-SEC-26: a reparented helper CLI that ignores TERM is waited for and KILLed before the drill exits (exit 143, within 15 s, CLI gone, teardown ran after it)" \
+  bash -c '[[ $1 == 143 && $2 -le 15 && -n $3 ]] && ! kill -0 "$3" 2>/dev/null && ! grep -q cli-finished "$4" && sed -n "/^run /,\$p" "$4" | grep -q "down --volumes"' _ "$rc" "$dt" "$cli" "$T/f26.calls"
+[[ -n $cli ]] && kill -KILL "$cli" 2>/dev/null
+check "F-SEC-26: every helper docker run in restore.sh records its CLI PID (helper_exec)" \
+  bash -c 'n=$(grep -c "docker run --rm" "$1"); [[ $n -ge 3 && $(grep "docker run --rm" "$1" | grep -c "helper_exec docker run --rm") == "$n" ]]' _ "$SCRIPTS/restore.sh"
 
 # F-SEC-23: the EXIT trap's first command ignores HUP INT QUIT TERM, before teardown
 # runs anything, and still passes the original exit code on. Checked on the installed

@@ -43,8 +43,10 @@
 # never removes a named volume other than the drill's own. A
 # leftover prints "status=failed step=teardown reason=leftover left=..." last and
 # turns exit 0 into 1. After a signal the drill first waits (up to 10 s, then KILL)
-# for every process of the stopped step. The EXIT trap ignores further signals as
-# its first command.
+# for every process of the stopped step, including each helper `docker run` CLI,
+# which restore.sh records by PID because it can be reparented away from the step;
+# teardown also waits for any recorded CLI still running. The EXIT trap ignores
+# further signals as its first command.
 # With --keep it leaves them and prints "kept project=NAME" as the last line, also
 # after a signal during compose up.
 set -Eeuo pipefail
@@ -207,12 +209,41 @@ leftovers() {
 STOP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/eve-drill.XXXXXX")"
 export EVE_RESTORE_STOP_FILE="$STOP_DIR/stop"
 stop_flag() { : >"$EVE_RESTORE_STOP_FILE" 2>/dev/null || true; }
+# F-SEC-24, F-SEC-26: restore.sh records each helper `docker run` CLI's own PID in
+# EVE_RESTORE_PID_DIR (helper_exec). The CLI is a child of a subshell that dies on
+# TERM, so it is reparented and no longer a descendant of the step; it is tracked by
+# PID instead. A PID counts only while it is still a docker process (no PID reuse).
+export EVE_RESTORE_PID_DIR="$STOP_DIR"
+cli_pids() { # prints recorded helper CLI PIDs that are still docker processes
+  local f p
+  for f in "$STOP_DIR"/cli.*; do
+    [[ -e "$f" ]] || continue
+    p="$(cat "$f" 2>/dev/null)"
+    [[ "$p" =~ ^[0-9]+$ ]] || continue
+    [[ "$(ps -o comm= -p "$p" 2>/dev/null)" == *docker* ]] && echo "$p"
+  done
+  return 0
+}
+# wait_procs PIDS...: waits up to 10 s for them to exit, then KILLs what is left.
+wait_procs() {
+  local left="$*" p _
+  for _ in $(seq 40); do
+    # `|| true`: a gone last PID makes the loop's status 1, which set -e must not see.
+    left="$(for p in $left; do kill -0 "$p" 2>/dev/null && echo "$p"; done)" || true
+    [[ -n "$left" ]] || return 0
+    sleep 0.25
+  done
+  for p in $left; do kill -KILL "$p" 2>/dev/null || true; done
+  return 0
+}
 # The teardown trap is installed only here, after the check passed: no exit before
 # this line can remove anything.
 # shellcheck disable=SC2329 # invoked by the EXIT trap below
 teardown() { # teardown RC (the EXIT trap passes the exit code)
   local rc="$1" left
   stop_flag # before anything is removed: restore.sh starts no new helper from here on
+  # shellcheck disable=SC2046 # PIDs
+  wait_procs $(cli_pids) # any helper CLI still running (F-SEC-26)
   if ((KEEP)); then
     # After a hangup stdout may be gone; a failed write must not end the shell (set -e)
     # with another exit code.
@@ -252,21 +283,20 @@ on_signal() { # on_signal CODE
   # does not reach the step: it was forked with the normal dispositions.
   trap '' HUP INT QUIT TERM
   if [[ -n "$CHILD" ]]; then
-    for _ in 1 2; do # twice: catches a child forked while the first pass ran
-      for p in $CHILD $(descendants "$CHILD"); do kill -TERM "$p" 2>/dev/null || true; done
-    done
-    # F-SEC-24: wait for every process of the step (the docker CLIs restore.sh
-    # started), not only restore.sh. Bounded: after 10 s, KILL what is left.
-    # The step itself is reaped first (an unreaped child still answers kill -0).
+    # The stop flag first, so restore.sh starts no new helper while it is stopped.
+    # The process list is taken before TERM, while every process is still a
+    # descendant; the recorded helper CLIs are added by PID (F-SEC-26).
     stop_flag
-    left="$(descendants "$CHILD")"
-    wait "$CHILD" 2>/dev/null || true
-    for _ in $(seq 40); do
-      left="$(for p in $left; do kill -0 "$p" 2>/dev/null && echo "$p"; done)"
-      [[ -n "$left" ]] || break
-      sleep 0.25
+    left="$(descendants "$CHILD") $(cli_pids)"
+    for _ in 1 2; do # twice: catches a child forked while the first pass ran
+      for p in $CHILD $left $(descendants "$CHILD") $(cli_pids); do kill -TERM "$p" 2>/dev/null || true; done
     done
-    for p in $left; do kill -KILL "$p" 2>/dev/null || true; done
+    # F-SEC-24: wait for every process of the step, not only restore.sh, bounded
+    # (10 s, then KILL). The step itself is reaped first (an unreaped child still
+    # answers kill -0).
+    wait "$CHILD" 2>/dev/null || true
+    # shellcheck disable=SC2086,SC2046 # PID lists
+    wait_procs $left $(cli_pids)
     CHILD=""
   fi
   exit "$1"

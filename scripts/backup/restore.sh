@@ -170,6 +170,14 @@ STARTED=$SECONDS
 # EVE_RESTORE_STOP_FILE, no new helper container is started: each docker run is
 # preceded by this check, and the restore stops with reason=stopped.
 helper_guard() { [[ -z "${EVE_RESTORE_STOP_FILE:-}" || ! -e "$EVE_RESTORE_STOP_FILE" ]]; }
+# F-SEC-26: helper_exec CMD... records its own PID in EVE_RESTORE_PID_DIR, then execs
+# CMD, so the recorded PID is the docker CLI itself. The drill waits for (and KILLs)
+# every recorded CLI even after it has been reparented away from restore.sh.
+# (bash 3.2 has no BASHPID, so a tiny sh records its own $$ and execs the CLI.)
+helper_exec() {
+  # shellcheck disable=SC2016 # expanded by the inner sh
+  exec sh -c '[ -z "$EVE_RESTORE_PID_DIR" ] || echo $$ >"$EVE_RESTORE_PID_DIR/cli.$$" 2>/dev/null; exec "$@"' sh "$@"
+}
 # F-QA-25: the helper image declares VOLUME paths (postgres: /var/lib/postgresql/data),
 # so each `docker run` would create an anonymous volume, which a removal without -v
 # leaks. A tmpfs over every declared path means no anonymous volume is created.
@@ -210,16 +218,17 @@ unpack() {
   if [[ -n "$volume" ]]; then
     set +e
     helper_guard || return 15
+    # shellcheck disable=SC2016 # the -c script runs in the container's sh
     age -d -i "$IDENTITY" "$file" 2>"$WORK/age.err" |
-      docker run --rm -i "${HELPER_LABELS[@]}" ${HELPER_TMPFS[@]+"${HELPER_TMPFS[@]}"} --log-driver none --network none --entrypoint sh -v "$volume:/dst" "$HELPER_IMAGE" -c \
-        '[ -z "$(ls -A /dst)" ] || { echo EVEFAIL not-empty >&2; exit 9; }; exec tar -xf - -C /dst' 2>"$WORK/tar.err"
+      ( helper_exec docker run --rm -i "${HELPER_LABELS[@]}" ${HELPER_TMPFS[@]+"${HELPER_TMPFS[@]}"} --log-driver none --network none --entrypoint sh -v "$volume:/dst" "$HELPER_IMAGE" -c \
+        '[ -z "$(ls -A /dst)" ] || { echo EVEFAIL not-empty >&2; exit 9; }; exec tar -xf - -C /dst' ) 2>"$WORK/tar.err"
     st=("${PIPESTATUS[@]}")
     set -e
     ((st[0] == 0)) || return 12
     ((st[1] == 9)) && return 14
     ((st[1] == 0)) || return 11
     helper_guard || return 15
-    docker run --rm "${HELPER_LABELS[@]}" ${HELPER_TMPFS[@]+"${HELPER_TMPFS[@]}"} --log-driver none --network none --entrypoint sh -v "$volume:/dst:ro" "$HELPER_IMAGE" -c "$COUNT_FILES_SH" || return 11
+    ( helper_exec docker run --rm "${HELPER_LABELS[@]}" ${HELPER_TMPFS[@]+"${HELPER_TMPFS[@]}"} --log-driver none --network none --entrypoint sh -v "$volume:/dst:ro" "$HELPER_IMAGE" -c "$COUNT_FILES_SH" ) || return 11
   else
     set +e
     age -d -i "$IDENTITY" "$file" 2>"$WORK/age.err" | tar -xf - -C "$dir" 2>"$WORK/tar.err"
@@ -272,7 +281,7 @@ list_files() {
   local volume="$1" dir="$2"
   if [[ -n "$volume" ]]; then
     helper_guard || return 15
-    docker run --rm "${HELPER_LABELS[@]}" ${HELPER_TMPFS[@]+"${HELPER_TMPFS[@]}"} --log-driver none --network none --entrypoint sh -v "$volume:/dst:ro" "$HELPER_IMAGE" -c 'cd /dst && find . -type f | sed "s|^\./||"'
+    ( helper_exec docker run --rm "${HELPER_LABELS[@]}" ${HELPER_TMPFS[@]+"${HELPER_TMPFS[@]}"} --log-driver none --network none --entrypoint sh -v "$volume:/dst:ro" "$HELPER_IMAGE" -c 'cd /dst && find . -type f | sed "s|^\./||"' )
   else
     (cd "$dir" && find . -type f | sed 's|^\./||')
   fi
