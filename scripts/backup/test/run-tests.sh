@@ -728,7 +728,8 @@ vol_gone() { [[ $STUB_MODE != volrmfail ]] && helper_gone && grep -q "^volume rm
 case "$*" in
   "ps -aq --filter label=eve.backup.target-project=$P"*) started && ! helper_gone && echo h0000001; exit 0 ;;
   "ps -aq"*) exit 0 ;;
-  "inspect -f"*Mounts*h0000001*) echo "${P}_documents anon0000001 "; exit 0 ;;
+  "inspect -f"*Mounts*h0000001*) echo "${P}_documents anon0000001 other-named "; exit 0 ;;
+  "volume ls -q --filter label=com.docker.volume.anonymous"*) echo anon0000001; echo anon-unrelated; exit 0 ;;
   "rm -f"*) exit 0 ;;
   "volume ls"*) started && ! vol_gone && echo "${P}_documents"; [[ $STUB_MODE == anonleft ]] && started && echo anon0000001; exit 0 ;;
   "volume rm"*) vol_gone || exit 1; exit 0 ;;
@@ -762,6 +763,16 @@ check "F-QA-25: every restore.sh helper mounts a tmpfs over the image's VOLUME p
   bash -c 'n=$(grep -c "docker run --rm" "$1"); [[ $(grep "docker run --rm" "$1" | grep -cF -- "\"\${HELPER_TMPFS[@]}\"") == "$n" ]] && grep -q "eve_tmpfs_args \"\$HELPER_IMAGE\"" "$1" && grep -q "Config.Volumes" "$2"' _ "$SCRIPTS/restore.sh" "$SCRIPTS/lib.sh"
 check "F-QA-25: backup.sh helpers mount the same tmpfs and its helper cleanup removes with -v" \
   bash -c 'grep -q "eve_tmpfs_args \"\$HELPER_IMAGE\"" "$1" && grep "docker run --rm -i" -A2 "$1" | grep -qF "\${HELPER_TMPFS[@]+" && grep -q "docker rm -fv \$ids" "$1"' _ "$SCRIPTS/backup.sh"
+# F-SEC-27: only the drill's own volumes and anonymous volumes of its helpers are
+# removed. A labelled container that mounts some other named volume must not make the
+# drill (or --cleanup) delete that volume.
+drillh created
+check "F-SEC-27: teardown never removes a named volume the drill does not own (other-named), but does remove the helper's anonymous volume" \
+  bash -c 'rmv=$(grep "^volume rm" <<<"$1"); ! grep -qw other-named <<<"$rmv" && grep -qw anon0000001 <<<"$rmv" && ! grep -qw anon-unrelated <<<"$rmv"' _ "$calls"
+: >"$T/fc.calls"; echo "seed: up -d --wait" >"$T/fc.calls"
+out="$(env -i PATH="$FDH:$PATH" HOME="$TEST_HOME" STUB_MODE=created STUB_LOG="$T/fc.calls" bash "$SCRIPTS/restore-drill.sh" --cleanup ja-a2g-helper --env-file /dev/null 2>&1)"; rc=$?
+check "F-SEC-27: --cleanup never removes a named volume the drill does not own, but removes the helper's anonymous volume" \
+  bash -c 'rmv=$(grep "^volume rm" "$1"); [[ $2 == 0 ]] && ! grep -qw other-named <<<"$rmv" && grep -qw anon0000001 <<<"$rmv"' _ "$T/fc.calls" "$rc"
 drillh volrmfail
 check "F-SEC-22: a drill volume that cannot be removed is reported (status=failed step=teardown reason=leftover names it, last line), exit non-zero" \
   bash -c '[[ $1 != 0 && $(tail -n 1 <<<"$2") == *"eve-drill status=failed step=teardown reason=leftover"*"ja-a2g-helper_documents"* ]]' _ "$rc" "$out"

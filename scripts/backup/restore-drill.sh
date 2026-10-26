@@ -39,7 +39,8 @@
 # its anonymous volumes (docker rm -fv; compose containers and restore.sh helpers
 # labelled eve.backup.target-project=NAME, running or only created), repeating until
 # none has appeared for 2 s (at most 30 s), then removes the project, its volumes and
-# network, and checks nothing is left, including the helpers' anonymous volumes. A
+# network, and checks nothing is left, including the helpers' anonymous volumes. It
+# never removes a named volume other than the drill's own. A
 # leftover prints "status=failed step=teardown reason=leftover left=..." last and
 # turns exit 0 into 1. After a signal the drill first waits (up to 10 s, then KILL)
 # for every process of the stopped step. The EXIT trap ignores further signals as
@@ -152,11 +153,16 @@ labelled_ids() {
   docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" 2>/dev/null
 }
 remove_containers() { # removes every labelled container with -v; prints nothing
-  local ids id m
+  local ids id m anon
   ids="$(labelled_ids)" || true
   [[ -n "${ids//[[:space:]]/}" ]] || return 0
+  # F-SEC-27: only anonymous volumes (Docker's com.docker.volume.anonymous label) of
+  # these containers are remembered for removal. A named volume that is not one of the
+  # drill's own (DRILL_VOLUMES, ownership-checked) is never removed, whoever mounts it.
+  anon="$(docker volume ls -q --filter label=com.docker.volume.anonymous 2>/dev/null)" || anon=""
   for id in $ids; do
     for m in $(docker inspect -f '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{end}}{{end}}' "$id" 2>/dev/null); do
+      grep -Fxq -- "$m" <<<"$anon" || continue
       case " $DRILL_VOLUMES $HELPER_ANON " in *" $m "*) ;; *) HELPER_ANON="$HELPER_ANON $m" ;; esac
     done
   done
