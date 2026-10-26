@@ -1101,6 +1101,20 @@ check "F-SEC-28: helper_exec records PID and start time, removes the record when
   bash -c '[[ $(cat "$2") == rc=3 && -z $(ls -A "$1") ]] && sed -n "/^helper_exec()/,/^}/p" "$3" | grep -q "eve_proc_start" && sed -n "/^helper_exec()/,/^}/p" "$3" | grep -q "rm -f"' _ "$D28" "$T/f28.out" "$SCRIPTS/restore.sh"
 rm -rf "$D28"
 
+# F-QA-27: the drill's wait bound is wall-clock (10 s), not a number of polls, so it
+# holds when each poll is slow (heavy load). A ps that takes 1 s per call must not
+# stretch the wait: wait_procs on a TERM-ignoring process returns (after KILL) within
+# 10 s + one poll + margin.
+mkdir -p "$T/slowps"; printf '#!/bin/sh\nsleep 1\nexec %s "$@"\n' "$(command -v ps)" >"$T/slowps/ps"; chmod +x "$T/slowps/ps"
+cat "$SCRIPTS/lib.sh" >"$T/fqa27.fn"; sed -n '/^cli_start()/p;/^snap_alive()/,/^}/p;/^wait_procs()/,/^}/p;/^snapshot()/,/^}/p' "$SCRIPTS/restore-drill.sh" >>"$T/fqa27.fn"
+bash -c 'trap "" TERM; exec -a fqa27-stuck sleep 60' & stuck=$!
+sleep 0.2
+out27="$(env -i PATH="$T/slowps:$PATH" bash -c 'say() { echo "$*"; }; . "$1"; s=$(snapshot "$2"); t0=$SECONDS; wait_procs "$s"; echo "dt=$((SECONDS - t0))"' _ "$T/fqa27.fn" "$stuck" 2>&1)"
+kill -KILL "$stuck" 2>/dev/null; wait "$stuck" 2>/dev/null
+dt27="${out27##*dt=}"
+check "F-QA-27: wait_procs' 10 s bound is wall-clock: with a 1 s ps it KILLs and returns within 16 s (measured ${dt27} s), reporting note=killed" \
+  bash -c '[[ $1 =~ ^[0-9]+$ && $1 -ge 9 && $1 -le 16 && $2 == *"note=killed pids=1"* ]]' _ "$dt27" "$out27"
+
 # F-SEC-26: the unpack helper's `docker run` CLI is a child of a command-substitution
 # subshell, not of restore.sh. When TERM kills that subshell, the CLI is reparented and
 # is no longer a descendant of the step; an attached CLI forwards the signal and keeps

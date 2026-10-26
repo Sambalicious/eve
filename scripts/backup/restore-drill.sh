@@ -270,11 +270,14 @@ snap_alive() {
 }
 # wait_procs SNAP: waits up to 10 s for the snapshot's processes to exit, then KILLs
 # what is left and reports it (F-SEC-29 c): "eve-drill note=killed pids=N".
+# The 10 s bound is wall-clock (SECONDS), not a number of polls, so it holds when
+# each poll is slow under heavy load (F-QA-27).
 wait_procs() {
-  local snap="$1" left p _ n=0
-  for _ in $(seq 40); do
+  local snap="$1" left p n=0 start=$SECONDS
+  while :; do
     left="$(snap_alive "$snap")"
     [[ -n "$left" ]] || return 0
+    ((SECONDS - start < 10)) || break
     sleep 0.25
   done
   for p in $left; do kill -KILL "$p" 2>/dev/null && n=$((n + 1)); done
