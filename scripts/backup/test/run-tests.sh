@@ -728,8 +728,8 @@ vol_gone() { [[ $STUB_MODE != volrmfail ]] && helper_gone && grep -q "^volume rm
 case "$*" in
   "ps -aq --filter label=eve.backup.target-project=$P"*) started && ! helper_gone && echo h0000001; exit 0 ;;
   "ps -aq"*) exit 0 ;;
-  "inspect -f"*Mounts*h0000001*) echo "${P}_documents anon0000001 other-named "; exit 0 ;;
-  "volume ls -q --filter label=com.docker.volume.anonymous"*) echo anon0000001; echo anon-unrelated; exit 0 ;;
+  "inspect -f"*Mounts*h0000001*) echo "${P}_documents anon0000001 other-named eve_fakeanon job-assistant_document-data "; exit 0 ;;
+  "volume ls -q --filter label=com.docker.volume.anonymous"*) printf '%s\n' anon0000001 anon-unrelated eve_fakeanon job-assistant_document-data; exit 0 ;;
   "rm -f"*) exit 0 ;;
   "volume ls"*) started && ! vol_gone && echo "${P}_documents"; [[ $STUB_MODE == anonleft ]] && started && echo anon0000001; exit 0 ;;
   "volume rm"*) vol_gone || exit 1; exit 0 ;;
@@ -773,6 +773,15 @@ check "F-SEC-27: teardown never removes a named volume the drill does not own (o
 out="$(env -i PATH="$FDH:$PATH" HOME="$TEST_HOME" STUB_MODE=created STUB_LOG="$T/fc.calls" bash "$SCRIPTS/restore-drill.sh" --cleanup ja-a2g-helper --env-file /dev/null 2>&1)"; rc=$?
 check "F-SEC-27: --cleanup never removes a named volume the drill does not own, but removes the helper's anonymous volume" \
   bash -c 'rmv=$(grep "^volume rm" "$1"); [[ $2 == 0 ]] && ! grep -qw other-named <<<"$rmv" && grep -qw anon0000001 <<<"$rmv"' _ "$T/fc.calls" "$rc"
+# F-SEC-29: the anonymous label can be set by anyone with Docker access. A volume
+# whose name matches the live-name guards is never removed, even when so labelled.
+drillh created
+check "F-SEC-29: teardown never removes a live-named volume even if it carries the anonymous label" \
+  bash -c 'rmv=$(grep "^volume rm" <<<"$1"); ! grep -qw eve_fakeanon <<<"$rmv" && ! grep -qw job-assistant_document-data <<<"$rmv" && grep -qw anon0000001 <<<"$rmv"' _ "$calls"
+: >"$T/fc.calls"; echo "seed: up -d --wait" >"$T/fc.calls"
+out="$(env -i PATH="$FDH:$PATH" HOME="$TEST_HOME" STUB_MODE=created STUB_LOG="$T/fc.calls" bash "$SCRIPTS/restore-drill.sh" --cleanup ja-a2g-helper --env-file /dev/null 2>&1)"; rc=$?
+check "F-SEC-29: --cleanup never removes a live-named volume even if it carries the anonymous label" \
+  bash -c 'rmv=$(grep "^volume rm" "$1"); ! grep -qw eve_fakeanon <<<"$rmv" && ! grep -qw job-assistant_document-data <<<"$rmv"' _ "$T/fc.calls"
 drillh volrmfail
 check "F-SEC-22: a drill volume that cannot be removed is reported (status=failed step=teardown reason=leftover names it, last line), exit non-zero" \
   bash -c '[[ $1 != 0 && $(tail -n 1 <<<"$2") == *"eve-drill status=failed step=teardown reason=leftover"*"ja-a2g-helper_documents"* ]]' _ "$rc" "$out"

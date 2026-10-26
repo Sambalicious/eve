@@ -40,7 +40,8 @@
 # labelled eve.backup.target-project=NAME, running or only created), repeating until
 # none has appeared for 2 s (at most 30 s), then removes the project, its volumes and
 # network, and checks nothing is left, including the helpers' anonymous volumes. It
-# never removes a named volume other than the drill's own. A
+# never removes a named volume other than the drill's own, nor any live-looking name
+# even if it carries the anonymous label. A
 # leftover prints "status=failed step=teardown reason=leftover left=..." last and
 # turns exit 0 into 1. After a signal the drill first waits (up to 10 s, then KILL)
 # for every process of the stopped step, including each helper `docker run` CLI,
@@ -165,6 +166,9 @@ remove_containers() { # removes every labelled container with -v; prints nothing
   for id in $ids; do
     for m in $(docker inspect -f '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{end}}{{end}}' "$id" 2>/dev/null); do
       grep -Fxq -- "$m" <<<"$anon" || continue
+      # F-SEC-29: the anonymous label can be set by anyone; never a live-looking name.
+      eve_is_live_name "$m" && continue
+      eve_is_live_volume "$m" && continue
       case " $DRILL_VOLUMES $HELPER_ANON " in *" $m "*) ;; *) HELPER_ANON="$HELPER_ANON $m" ;; esac
     done
   done
