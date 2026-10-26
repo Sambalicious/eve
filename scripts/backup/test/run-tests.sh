@@ -899,6 +899,66 @@ check "F-SEC-25: --cleanup reports a leftover it cannot remove (status=failed st
 check "F-SEC-25: the docs' --keep removal and the header point at --cleanup" \
   bash -c 'grep -q "restore-drill.sh --cleanup" "$1" && grep -q -- "--cleanup" "$2" && ! grep -q "drill.compose.yml down --volumes && docker volume rm" "$1"' _ "$SCRIPTS/../../docs/ops/backups.md" "$SCRIPTS/restore-drill.sh"
 
+# F-SEC-30: the recorded-PID path alone. The stub CLI runs under a process name that
+# contains "docker" (exec -a), ignores TERM, and is detached from restore.sh (its
+# parent subshell exits at once), so it is never a descendant of the step: only the
+# recorded PID (and start time) lets the drill find it. It must be TERMed/KILLed
+# before teardown, within the bounded wait.
+FD30="$T/fakedocker-f30"; mkdir -p "$FD30"
+cat >"$FD30/docker" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_LOG"
+case "$*" in
+  "ps -aq"*) exit 0 ;;
+  "ps -q"*) echo fakepg0030; exit 0 ;;
+  exec*"select 1"*) exit 0 ;;
+  exec\ -i*) cat >/dev/null; exit 0 ;;
+  exec*EVE_COUNT_SH*) echo "EVECOUNTS tables=1 rows=1 counts=0123456789abcdef"; exit 0 ;;
+  exec*) echo 0; exit 0 ;;
+  "run "*)
+    # Replace this process (keeping its PID, the recorded one) by a TERM-ignoring
+    # loop named docker-cli-stub, then orphan it: a double fork would change the
+    # PID, so instead the stub re-parents by having restore.sh's subshell be killed.
+    exec -a docker-cli-stub bash -c 'trap "" TERM INT HUP; echo "$$" >"$0.cli"; while :; do sleep 0.2; done' "$STUB_LOG" ;;
+  "volume ls"* | "network ls"*) exit 0 ;;
+  "volume inspect"*) exit 1 ;;
+esac
+exit 0
+STUB
+chmod +x "$FD30/docker"; add_cfg_stub "$FD30/docker"
+printf '#!/bin/sh\ncat >/dev/null 2>&1; exit 0\n' >"$FD30/age"; chmod +x "$FD30/age"
+: >"$T/f30.calls"; rm -f "$T/f30.calls.cli"
+env -i PATH="$FD30:$PATH" HOME="$TEST_HOME" STUB_LOG="$T/f30.calls" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$T/drill20" --set 20261023T010000Z --project ja-a2h-f30 --env-file /dev/null >"$T/f30.out" 2>&1 &
+spid=$!
+for _ in $(seq 400); do [[ -s "$T/f30.calls.cli" ]] && break; sleep 0.05; done
+cli="$(cat "$T/f30.calls.cli" 2>/dev/null)"
+# Detach the CLI from the step before the drill takes its snapshot: kill every
+# ancestor between restore.sh and the CLI (the subshells), so the CLI is reparented.
+# restore.sh is the drill's direct child; every process between it and the CLI is
+# one of its subshells. KILL those, so the CLI's parent becomes PID 1 (or launchd).
+if [[ -n $cli ]]; then
+  rs="$(ps -A -o pid= -o ppid= -o command= | awk -v d="$spid" '$2 == d && /restore\.sh/ { print $1 }')"
+  pp="$(ps -o ppid= -p "$cli" | tr -d ' ')"
+  while [[ -n $pp && $pp != 1 && $pp != "$rs" && $pp != "$spid" ]]; do
+    nxt="$(ps -o ppid= -p "$pp" | tr -d ' ')"; kill -KILL "$pp" 2>/dev/null; pp="$nxt"
+  done
+  sleep 0.3
+fi
+comm30="$(ps -o comm= -p "$cli" 2>/dev/null)"; ppid30="$(ps -o ppid= -p "$cli" 2>/dev/null | tr -d ' ')"
+# Watchdog: without the recorded-PID wait the drill would leave the CLI running and
+# the test must fail, not hang. After 25 s it KILLs the drill and the CLI.
+( sleep 25; kill -KILL "$spid" "$cli" 2>/dev/null ) &
+wd=$!
+t0=$SECONDS; kill -TERM "$spid"; wait "$spid"; rc=$?; dt=$((SECONDS - t0))
+cli_alive=0; kill -0 "$cli" 2>/dev/null && cli_alive=1
+kill "$wd" 2>/dev/null; wait "$wd" 2>/dev/null
+sleep 0.3
+check "F-SEC-30: the stub CLI is named docker and is reparented (not a descendant of the step) before the signal" \
+  bash -c '[[ $1 == *docker* && -n $2 && $2 != "$3" ]] && ! ps -o command= -p "$2" | grep -q restore' _ "$comm30" "$ppid30" "$rs"
+check "F-SEC-30: a reparented helper CLI found only by its recorded PID is stopped before teardown (exit 143, within 15 s, CLI gone)" \
+  bash -c '[[ $1 == 143 && $2 -le 15 && -n $3 && $5 == 0 ]] && sed -n "/^run /,\$p" "$4" | grep -q "down --volumes"' _ "$rc" "$dt" "$cli" "$T/f30.calls" "$cli_alive"
+[[ -n $cli ]] && kill -KILL "$cli" 2>/dev/null
+
 # F-SEC-28: PID records are removed when the helper CLI exits, and carry the start
 # time; teardown signals a recorded PID only if its start time still matches. A stale
 # record whose PID now belongs to an unrelated docker-named process is left alone.

@@ -45,7 +45,9 @@
 # leftover prints "status=failed step=teardown reason=leftover left=..." last and
 # turns exit 0 into 1. After a signal the drill first waits (up to 10 s, then KILL)
 # for every process of the stopped step, including each helper `docker run` CLI,
-# which restore.sh records by PID because it can be reparented away from the step;
+# which restore.sh records by PID (with its start time, so a reused PID is never
+# signalled) because it can be reparented away from the step; restore.sh itself is
+# waited for in the same bounded loop;
 # teardown also waits for any recorded CLI still running. The EXIT trap ignores
 # further signals as its first command.
 # With --keep it leaves them and prints "kept project=NAME" as the last line, also
@@ -238,7 +240,8 @@ wait_procs() {
   local left="$*" p _
   for _ in $(seq 40); do
     # `|| true`: a gone last PID makes the loop's status 1, which set -e must not see.
-    left="$(for p in $left; do kill -0 "$p" 2>/dev/null && echo "$p"; done)" || true
+    # A zombie (exited, not yet reaped) counts as gone.
+    left="$(for p in $left; do kill -0 "$p" 2>/dev/null && [[ "$(ps -o stat= -p "$p" 2>/dev/null)" != Z* ]] && echo "$p"; done)" || true
     [[ -n "$left" ]] || return 0
     sleep 0.25
   done
@@ -300,12 +303,14 @@ on_signal() { # on_signal CODE
     for _ in 1 2; do # twice: catches a child forked while the first pass ran
       for p in $CHILD $left $(descendants "$CHILD") $(cli_pids); do kill -TERM "$p" 2>/dev/null || true; done
     done
-    # F-SEC-24: wait for every process of the step, not only restore.sh, bounded
-    # (10 s, then KILL). The step itself is reaped first (an unreaped child still
-    # answers kill -0).
-    wait "$CHILD" 2>/dev/null || true
+    # F-SEC-24, F-SEC-30: wait for every process of the step, restore.sh included,
+    # bounded (10 s, then KILL). restore.sh itself is waited for in the same bounded
+    # loop: it can block on a command substitution whose pipe a reparented CLI still
+    # holds open, so an unbounded `wait` could hang. It is reaped afterwards (an
+    # unreaped child still answers kill -0, so it is checked with ps).
     # shellcheck disable=SC2086,SC2046 # PID lists
-    wait_procs $left $(cli_pids)
+    wait_procs "$CHILD" $left $(cli_pids)
+    wait "$CHILD" 2>/dev/null || true
     CHILD=""
   fi
   exit "$1"
