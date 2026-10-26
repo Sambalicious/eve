@@ -1050,6 +1050,7 @@ case "$*" in
     # loop named docker-cli-stub, then orphan it: a double fork would change the
     # PID, so instead the stub re-parents by having restore.sh's subshell be killed.
     exec -a docker-cli-stub bash -c 'trap "" TERM INT HUP; echo "$$" >"$0.cli"; while :; do sleep 0.2; done' "$STUB_LOG" ;;
+  *" down --volumes"*) c="$(cat "$STUB_LOG.cli" 2>/dev/null)"; if [[ -n $c ]] && kill -0 "$c" 2>/dev/null; then echo "cli-alive-at-down" >>"$STUB_LOG"; else echo "cli-gone-at-down" >>"$STUB_LOG"; fi; exit 0 ;;
   "volume ls"* | "network ls"*) exit 0 ;;
   "volume inspect"*) exit 1 ;;
 esac
@@ -1077,8 +1078,10 @@ if [[ -n $cli ]]; then
 fi
 comm30="$(ps -o args= -p "$cli" 2>/dev/null)"; ppid30="$(ps -o ppid= -p "$cli" 2>/dev/null | tr -d ' ')"
 # Watchdog: without the recorded-PID wait the drill would leave the CLI running and
-# the test must fail, not hang. After 25 s it KILLs the drill and the CLI.
-( sleep 30; kill -KILL "$spid" "$cli" 2>/dev/null ) &
+# the test must fail, not hang. After 60 s it KILLs the drill and the CLI.
+# F-QA-27: proven by order (the stub's compose down logs whether the CLI is still
+# alive), not by wall time; the time check only guards against a hang.
+( sleep 60; kill -KILL "$spid" "$cli" 2>/dev/null ) &
 wd=$!
 t0=$SECONDS; kill -TERM "$spid"; wait "$spid"; rc=$?; dt=$((SECONDS - t0))
 cli_alive=0; kill -0 "$cli" 2>/dev/null && cli_alive=1
@@ -1086,8 +1089,9 @@ kill "$wd" 2>/dev/null; wait "$wd" 2>/dev/null
 sleep 0.3
 check "F-SEC-30: the stub CLI is named docker and is reparented (not a descendant of the step) before the signal" \
   bash -c '[[ $1 == *docker* && -n $2 && $2 != "$3" ]] && ! ps -o command= -p "$2" | grep -q restore' _ "$comm30" "$ppid30" "$rs"
-check "F-SEC-30: a reparented helper CLI found only by its recorded PID is KILLed after the 10 s bound and reported (exit 143, within 20 s, CLI gone, note=killed)" \
-  bash -c '[[ $1 == 143 && $2 -le 20 && -n $3 && $5 == 0 ]] && grep -q "eve-drill note=killed" "$6" && sed -n "/^run /,\$p" "$4" | grep -q "down --volumes"' _ "$rc" "$dt" "$cli" "$T/f30.calls" "$cli_alive" "$T/f30.out"
+check "F-SEC-30: a reparented helper CLI found only by its recorded PID is KILLed after the bound and reported (note=killed), and is gone before teardown's compose down; exit 143" \
+  bash -c '[[ $1 == 143 && -n $3 && $5 == 0 ]] && grep -q "eve-drill note=killed" "$6" && grep -q "^cli-gone-at-down$" "$4" && ! grep -q "^cli-alive-at-down$" "$4"' _ "$rc" "$dt" "$cli" "$T/f30.calls" "$cli_alive" "$T/f30.out"
+check "F-SEC-30: the drill's wait is bounded (no hang: within 50 s, measured $dt s)" test "$dt" -le 50
 [[ -n $cli ]] && kill -KILL "$cli" 2>/dev/null
 
 # F-SEC-28: PID records are removed when the helper CLI exits, and carry the start
