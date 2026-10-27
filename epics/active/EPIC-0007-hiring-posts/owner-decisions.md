@@ -25,6 +25,8 @@ The Candidate answered the PRD open questions. Every answer matches the PRD's re
 | D15 | OQ-R2-1: EPIC-0005 Stack posts Alert feeds still use one shared record that only the Operator writes (provisional) | Recommended default, applied because the owner dismissed the question (2026-10-25). Logged as a separate follow-up epic. EPIC-0005 stays as built, and EPIC-0007 does not depend on it. The owner can overturn this. |
 | D16 | OQ-R2-2: copy the Operator's existing record into their Hiring feeds record (provisional) | Recommended default, applied because the owner dismissed the question. No copy: everyone, the Operator included, records their own check once (D14). The owner can overturn this. |
 
+D15 and D16 confirmed by the owner 2026-10-27 22:11Z (no longer provisional). The D15 follow-up is EPIC-0008 (`epics/active/EPIC-0008-stack-feeds-per-user/`).
+
 Ship order: Phase 2, then Phase 1, then Phase 3.
 
 ## Open blocker after step 3
