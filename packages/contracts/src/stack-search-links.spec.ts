@@ -273,7 +273,8 @@ describe("buildHiringSearchGroups: encoding (AC 3.4-3.6, 3.9; threat model P1-1)
   it("terms with URL structure characters never change the origin, path or parameter keys", () => {
     const hostile = ["a&b=c", "x#frag", "q?y=1", "100%", "line\nbreak", "<b>", "C#", "C++", "CI/CD", "x'y"]
     const groups = buildHiringSearchGroups({ family: "software_engineering", frameworks: hostile, technologies: [], hintTerms: ["remote"] })
-    expect(groups.flatMap((group) => group.terms)).toEqual(hostile)
+    // SEC-P1-02: the line break is stripped; every other character is kept as entered.
+    expect(groups.flatMap((group) => group.terms)).toEqual(hostile.map((term) => (term === "line\nbreak" ? "linebreak" : term)))
     for (const group of groups) {
       const li = new URL(group.linkedin)
       expect(`${li.origin}${li.pathname}`).toBe("https://www.linkedin.com/search/results/content/")
@@ -313,6 +314,39 @@ describe('buildHiringSearchGroups: quote handling (SEC-E7-04, threat model P1-2)
     const [group] = buildHiringSearchGroups({ family: "senior_frontend", frameworks: ["React"], technologies: [], hintTerms: ['remote" OR "x' as never] })
     expect(group!.linkedinExpression.endsWith('AND ("remote OR x")')).toBe(true)
     expect(balanced(group!.linkedinExpression)).toBe(true)
+  })
+})
+
+describe("buildHiringSearchGroups: control characters and line separators (SEC-P1-02)", () => {
+  const SEPARATORS = /[\p{Cc}\u2028\u2029]/u
+
+  it("strips CR/LF, NUL, tab, DEL, C1 controls and U+2028/U+2029 from every term, label and expression", () => {
+    const built = buildHiringSearchGroups({
+      family: "senior_frontend",
+      frameworks: ["line\r\nBcc: evil@x", "\u0000nul", "ta\tb", "de\u007fl", "c1\u0085x"],
+      technologies: ["ls\u2028x", "ps\u2029y"],
+      hintTerms: ["remote\n" as never],
+    })
+    expect(built.flatMap((group) => group.terms)).toEqual(["lineBcc: evil@x", "nul", "tab", "del", "c1x", "lsx", "psy"])
+    for (const group of built) {
+      for (const text of [group.label, group.linkedinExpression, group.googleExpression, group.alertsQuery]) {
+        expect(text).not.toMatch(SEPARATORS)
+      }
+      expect(group.linkedinExpression.endsWith('AND ("remote")')).toBe(true)
+      expect(decodeURIComponent(group.linkedin)).not.toMatch(SEPARATORS)
+      expect(decodeURIComponent(group.google)).not.toMatch(SEPARATORS)
+    }
+  })
+
+  it("drops a term that is only control characters or separators after stripping", () => {
+    const built = buildHiringSearchGroups({ family: "senior_frontend", frameworks: ["\r\n", "\u2028", "\t\u0000", "React"], technologies: [], hintTerms: [] })
+    expect(built.map((group) => group.terms)).toEqual([["React"]])
+  })
+
+  it("leaves valid terms byte-identical", () => {
+    const valid = ["C#", "C++", "CI/CD", "Zürich", "node.js", "a_b-c"]
+    const built = buildHiringSearchGroups({ family: "senior_frontend", frameworks: valid, technologies: [], hintTerms: [] })
+    expect(built.flatMap((group) => group.terms)).toEqual(valid)
   })
 })
 
