@@ -47,6 +47,7 @@ export { blockedReasonLabel, evidenceLabel, subReasonFallback, submissionCopy } 
 export {
   formAnswersQueryOptions,
   samplesQueryOptions,
+  submissionListQueryKey,
   submissionListQueryOptions,
   submissionQueryKey,
   submissionQueryOptions,

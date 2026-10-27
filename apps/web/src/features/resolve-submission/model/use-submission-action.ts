@@ -1,7 +1,8 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { type QueryKey, useMutation, useQueryClient } from "@tanstack/react-query"
 
 import {
   applicationsQueryKey,
+  submissionListQueryKey,
   submissionQueryKey,
   submitAction,
   submitReasonAction,
@@ -61,7 +62,12 @@ export function useSubmissionAction({ failure, onDone, onRefused }: Options) {
 
 export async function refreshSubmissions(queryClient: ReturnType<typeof useQueryClient>, { keepLists = false } = {}) {
   await Promise.all([
-    queryClient.invalidateQueries({ queryKey: submissionQueryKey, predicate: (query) => !keepLists || query.queryKey[1] !== "list" }),
+    queryClient.invalidateQueries({ queryKey: submissionQueryKey, predicate: (query) => !keepLists || !isSubmissionList(query.queryKey) }),
     queryClient.invalidateQueries({ queryKey: applicationsQueryKey }),
   ])
+}
+
+/** CR-03: a Submission list query, by the exported key prefix. */
+function isSubmissionList(queryKey: QueryKey): boolean {
+  return submissionListQueryKey.every((part, index) => queryKey[index] === part)
 }
