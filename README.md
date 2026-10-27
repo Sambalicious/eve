@@ -28,6 +28,22 @@ pnpm install
 pnpm turbo run typecheck lint test build
 ```
 
+## CI
+
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`. It needs no secrets and no repository settings. It has two jobs, and you can run both locally with Node 24 (`.nvmrc`) and Docker running:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm turbo run typecheck lint test      # job "typecheck, lint, test"
+pnpm --filter @eve/e2e exec playwright install chromium
+pnpm turbo run e2e                      # job "e2e (Playwright)"
+```
+
+- The api integration tests start their own `postgres:17-alpine` with Testcontainers, so they need Docker but no database settings.
+- The e2e global setup (`apps/e2e/support/global-setup.ts`) starts Postgres in Docker, the built api and the Vite dev server on port 5199. When a run fails, CI uploads `apps/e2e/playwright-report/` and `apps/e2e/test-results/` as an artifact.
+- The dev toolchain needs Node 24.15 or later. On Node 22, jsdom's `Blob` and Node's `Blob` differ and one web test fails. The api image still runs on Node 22 (`apps/api/Dockerfile`).
+- On a loaded machine add `--concurrency=1`. Timing budgets in some tests can still fail under heavy load; rerun those files alone.
+
 ## Docs
 
 - [Backups and restore](docs/ops/backups.md): nightly encrypted backups, restore, the monthly restore drill, and off-box copies.
