@@ -6,12 +6,14 @@ import path from "node:path"
 import pg from "pg"
 
 import { DEFAULT_WEB_PORT } from "../playwright.config.ts"
+import { assertDisposableAdminUrl } from "./database-locality.ts"
 import { ADA, BOLA, E2E_DIR, REPO_ROOT, STATE_FILE, type StackState } from "./stack.ts"
 
 /**
  * Starts the isolated real stack the journeys run against, unless E2E_BASE_URL
  * is set (then E2E_DATABASE_ADMIN_URL and E2E_OUTBOUND_LOG must be set too and
- * nothing is started).
+ * nothing is started). The admin URL must be a loopback database whose name
+ * contains "e2e" unless E2E_ALLOW_REMOTE_DB=1 (SEC-P2-01).
  *
  *   1. Postgres 17 in a throwaway Docker container (`docker run --rm`).
  *   2. Builds @eve/contracts and @eve/api, provisions the owner and runtime roles
@@ -29,6 +31,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   mkdirSync(path.dirname(STATE_FILE), { recursive: true })
   if (process.env.E2E_BASE_URL) {
     const adminUrl = required("E2E_DATABASE_ADMIN_URL")
+    assertDisposableAdminUrl(adminUrl)
     const outboundLog = required("E2E_OUTBOUND_LOG")
     const feedStandInOrigin = process.env.E2E_FEED_STAND_IN_ORIGIN ?? null
     writeState({ baseUrl: process.env.E2E_BASE_URL, adminUrl, outboundLog, feedStandInOrigin, pids: [], containerId: null })
