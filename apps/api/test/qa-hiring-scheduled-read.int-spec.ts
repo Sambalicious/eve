@@ -30,7 +30,7 @@ import {
   setSharedVerification,
 } from "./support/qa-hiring-feeds.js"
 import { insertSecondCandidate } from "./support/second-candidate.js"
-import { TEST_CLIENT_ID, TEST_CLIENT_SECRET } from "./support/test-app.js"
+import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, migratedStorageRoot } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 
 /**
@@ -75,7 +75,7 @@ beforeAll(async () => {
   bolaId = await insertSecondCandidate(database.db, "bola.read@example.test")
   await database.db.insertInto("job_criteria").values({ candidate_id: bolaId, min_core_match_percent: 70 }).onConflict((oc) => oc.column("candidate_id").doNothing()).execute()
   worker = await Test.createTestingModule({
-    imports: [WorkerModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), documentStorageDir: "/nonexistent-document-dir" })],
+    imports: [WorkerModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), candidateStorageDir: migratedStorageRoot() })],
   })
     .overrideProvider(WorkerHeartbeat)
     .useValue({ onApplicationBootstrap: () => undefined, onApplicationShutdown: () => undefined })
