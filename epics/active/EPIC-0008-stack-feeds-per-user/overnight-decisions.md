@@ -13,3 +13,18 @@ Binding input: EPIC-0007 D12 ("There is no operator to validate anything") and D
 | OD-5 | Keep `PUT /v1/stack-posts/alert-feeds/verification` and `alertFeedsResponseSchema`? | Yes. Only who may save, and which row is read, change. | The web already shows Record and Update to everyone; smallest contract change. |
 | OD-6 | Read order inside one scheduled run | Stack posts loop over active Candidates, then the Hiring loop, each Candidate isolated. Architect may interleave per Candidate if AC 3.3 holds. | Mirrors the existing Hiring loop. |
 | OD-7 | Keep invitees' Stack posts feeds registered before the migration? | Yes. They wait for that invitee's own record. | No data loss; no change from today, where they were never read. |
+
+## Designer additions (2026-10-27 22:40 UTC, provisional)
+
+Added by the Product Designer while writing `design-spec.md`. The owner was asleep. Each row is provisional.
+
+| ID | Question | Provisional decision | Why |
+|---|---|---|---|
+| OD-D1 | Is the Stack posts Record button filled or outline? | Filled. | The Stack posts view's one filled button is Add feed, which is absent until a record exists, so Record is the view's only primary. Hiring uses outline only because Check this job keeps its filled button. |
+| OD-D2 | Keep printing "Verified {date}: {basis}" on the Stack posts page? | No. Show "Permitted use recorded {date}" plus Update; the basis shows only in the dialog. | Matches Hiring and AC 1.6; keeps the section short with a 500-character basis. The Operator sees the date only after deploy. |
+| OD-D3 | What does an invitee with feeds from before the migration see with no record? | The not-recorded panel with a "{n} saved feeds" body, plus a read-only feed list (Remove only, no form). | Hiding the feeds would read as data loss. A list without a form makes Record the next step. |
+| OD-D4 | Posts exist but there is no record | A note above the list with a link to Alert feeds. | A list that never grows otherwise looks broken. |
+| OD-D5 | Vocabulary on the Stack posts view | "Permitted use" replaces "verification" in titles, buttons and toasts; the field labels keep "Verification date" (shared with Hiring). | One vocabulary across both views. |
+| OD-D6 | Change C-SP-PAUSED? | Yes, to match C-HP-PAUSED ("after automation resumes"). | An invitee can't lift the global pause. |
+| OD-D7 | Reword the `alert_feeds_not_verified` server message? | Only in a list-neutral way, because the Hiring endpoint returns the same text; otherwise leave it as it is. | The PRD leaves Hiring unchanged. |
+| OD-D8 | Retire the EPIC-0005 verification row slots (C-SP-VERIFY-SOURCE, -NONE, -DONE, -WHY, -RECORD, -ACTION)? | Yes. | They're replaced by the Hiring pattern. "Same rule as every Job Source" implies a shared catalog owner. |
