@@ -38,6 +38,10 @@ const section = (overrides: Partial<StackPostsSection> = {}): StackPostsSection 
   newPosts: [],
   newCount: 0,
   failingFeeds: [],
+  hiringVerified: false,
+  hiringNewPosts: [],
+  hiringNewCount: 0,
+  failingHiringFeeds: [],
   ...overrides,
 })
 
