@@ -1,0 +1,194 @@
+import type { INestApplication } from "@nestjs/common"
+import { jobPostingDetailSchema, pasteJobLinkResponseSchema } from "@eve/contracts"
+import { HttpResponse, http } from "msw"
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+
+import { DiscoveryService } from "../src/discovery/discovery.service.js"
+import { Browser } from "./support/browser.js"
+import { clearPostings, queuedEvaluations, setCriteria, signInSecondCandidate, statusOf } from "./support/epic-0006.js"
+import { FakeAnthropic } from "./support/fake-anthropic.js"
+import { FakeGoogle } from "./support/fake-google.js"
+import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
+import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
+import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
+import { TestClock } from "./support/test-clock.js"
+
+/**
+ * EPIC-0007 Phase 1 repair wave 2, finding P1-B-01 (owner decisions D12, D13;
+ * EPIC-0002 D13; check-this-job.feature r3 :269). POST /v1/job-postings/links
+ * reads the same `evaluationAllowed` rule as Check again and the worker before
+ * it answers: an invitee's new visible pasted row is stored and returned as
+ * `waiting_to_be_checked`, with no job queued, no model call and no spend. The
+ * Operator's path, hidden pastes (`not_checked`) and the cost pause are unchanged.
+ */
+let database: TestDatabase
+let google: FakeGoogle
+let anthropic: FakeAnthropic
+let app: INestApplication
+let ada: SignedInCandidate
+let kofi: SignedInCandidate
+let kofiId: string
+const clock = new TestClock("2026-10-24T09:00:00.000Z")
+
+const GREENHOUSE_URL = "https://boards.greenhouse.io/acme/jobs/4012345"
+const POSTING_TEXT = "Remote, open to candidates in Nigeria. Salary USD 60,000–80,000 per year. Build React features."
+
+const SECTIONS = [
+  { id: "s1", kind: "experience", title: "Senior Frontend Engineer", organization: "Brightwave Ltd", period: "2021-2024", sourceQuote: null, facts: [{ id: "F1", text: "Built React features", sourceQuote: null }] },
+]
+
+const EXTRACTION = {
+  workArrangement: "remote",
+  locationQuote: "Remote, open to candidates in Nigeria",
+  relocationCountry: null,
+  relocationQuote: null,
+  sponsorshipQuote: null,
+  payQuote: "Salary USD 60,000–80,000 per year",
+  hoursQuote: null,
+  employerBusiness: null,
+  businessQuote: null,
+  employmentType: null,
+  coreResponsibilities: [{ text: "Build React features", quote: "Build React features", factId: "F1" }],
+  mandatoryPrerequisites: [],
+  niceToHave: [],
+}
+
+/** A visible posting: dated 4 days before the test clock, Frontend, mid-or-higher. */
+const visiblePosting = () =>
+  http.get("https://boards-api.greenhouse.io/v1/boards/acme/jobs/4012345", () =>
+    HttpResponse.json({ id: 4012345, title: "Senior Frontend Engineer", absolute_url: GREENHOUSE_URL, requisition_id: "4012345", company_name: "Acme", content: POSTING_TEXT, first_published: "2026-10-20T10:00:00Z" })
+  )
+
+/** An undated Lever posting: hidden as undated for both Candidates. */
+const HIDDEN_LINK = "https://jobs.lever.co/acme/fe-undated-1"
+const hiddenPosting = () =>
+  http.get("https://api.lever.co/v0/postings/acme/fe-undated-1", () =>
+    HttpResponse.json({ id: "fe-undated-1", text: "Senior Frontend Engineer", hostedUrl: HIDDEN_LINK, descriptionPlain: "Remote." })
+  )
+
+const spendRows = () => database.db.selectFrom("spend_entry").select("id").execute()
+const aiCalls = () => database.db.selectFrom("ai_call").select("id").execute()
+
+/** The POST response as sent, before any background evaluation is awaited. */
+async function pasteRaw(who: SignedInCandidate, url: string) {
+  const response = await who.post("/v1/job-postings/links").send({ url })
+  return { status: response.status, body: pasteJobLinkResponseSchema.parse(response.body) }
+}
+
+beforeAll(async () => {
+  database = await startMigratedDatabase()
+  google = await FakeGoogle.create(TEST_CLIENT_ID, TEST_CLIENT_SECRET)
+  google.listen()
+  anthropic = new FakeAnthropic(google.server)
+  app = await createTestApp({ databaseUrl: database.url, clock })
+  ada = await signInCandidate(new Browser(app, google))
+  ;({ candidate: kofi, id: kofiId } = await signInSecondCandidate(app, google, database.db, { sub: "200000000000000000808", email: "kofi.paste@example.test" }))
+  await ada.post("/v1/ai-provider/approval").send({ termsCheckedOn: "2026-10-16" }).expect(200)
+  for (const candidateId of [database.operatorId, kofiId]) {
+    await setCriteria(database.db, candidateId, { targets: ["senior_frontend"], floor: "hide_entry_level", min: 70 })
+    await database.db
+      .insertInto("career_profile_version")
+      .values({ candidate_id: candidateId, version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: JSON.stringify(SECTIONS), created_at: new Date(), approved_at: new Date() })
+      .execute()
+  }
+})
+
+beforeEach(async () => {
+  await app.get(DiscoveryService).settled()
+  google.server.resetHandlers()
+  anthropic.install()
+  anthropic.reset()
+  await clearPostings(database.db)
+  await database.db.deleteFrom("spend_entry").execute()
+  await database.db.updateTable("control_state").set({ global_paused: false, cost_paused: false }).execute()
+})
+
+afterAll(async () => {
+  await app?.close()
+  google?.close()
+  await database?.stop()
+})
+
+describe("P1-B-01: an invitee's new pasted posting is stored and returned as waiting_to_be_checked (D13)", () => {
+  it("201 with status waiting_to_be_checked in the response itself; the row is stored waiting; no job, no model call, no ai_call, no spend", async () => {
+    google.server.use(visiblePosting())
+    const pasted = await pasteRaw(kofi, GREENHOUSE_URL)
+    expect(pasted.status).toBe(201)
+    expect(pasted.body).toMatchObject({ created: true, posting: { origin: "pasted_link", status: "waiting_to_be_checked", hiddenReason: null } })
+    expect((await statusOf(database.db, kofiId, pasted.body.posting.id)).status).toBe("waiting_to_be_checked")
+
+    await app.get(DiscoveryService).settled()
+    expect((await statusOf(database.db, kofiId, pasted.body.posting.id)).status).toBe("waiting_to_be_checked")
+    expect(await queuedEvaluations(database.db)).toEqual([])
+    expect(anthropic.requests).toHaveLength(0)
+    expect(await aiCalls()).toEqual([])
+    expect(await spendRows()).toEqual([])
+    const detail = jobPostingDetailSchema.parse((await kofi.get(`/v1/job-postings/${pasted.body.posting.id}`).expect(200)).body)
+    expect(detail).toMatchObject({ status: "waiting_to_be_checked", eligibility: null, match: null })
+  })
+
+  it("a second paste of the same URL by the invitee answers 200 created false, still waiting, with nothing queued", async () => {
+    google.server.use(visiblePosting())
+    const first = await pasteRaw(kofi, GREENHOUSE_URL)
+    const again = await pasteRaw(kofi, GREENHOUSE_URL)
+    expect(again.status).toBe(200)
+    expect(again.body).toMatchObject({ created: false, posting: { id: first.body.posting.id, status: "waiting_to_be_checked" } })
+    await app.get(DiscoveryService).settled()
+    expect(await queuedEvaluations(database.db)).toEqual([])
+    expect(anthropic.requests).toHaveLength(0)
+  })
+
+  it("a hidden pasted posting for the invitee keeps its EPIC-0006 behaviour: not_checked with the hidden reason, no model call", async () => {
+    google.server.use(hiddenPosting())
+    const pasted = await pasteRaw(kofi, HIDDEN_LINK)
+    expect(pasted.status).toBe(201)
+    expect(pasted.body).toMatchObject({ created: true, posting: { status: "not_checked", hiddenReason: "undated" } })
+    await app.get(DiscoveryService).settled()
+    expect((await statusOf(database.db, kofiId, pasted.body.posting.id)).status).toBe("not_checked")
+    expect(anthropic.requests).toHaveLength(0)
+    expect(await queuedEvaluations(database.db)).toEqual([])
+  })
+
+  it("during the cost pause the invitee's paste is waiting_to_be_checked, with no model call and no spend", async () => {
+    await database.db.updateTable("control_state").set({ cost_paused: true }).execute()
+    google.server.use(visiblePosting())
+    const pasted = await pasteRaw(kofi, GREENHOUSE_URL)
+    expect(pasted.body.posting.status).toBe("waiting_to_be_checked")
+    await app.get(DiscoveryService).settled()
+    expect((await statusOf(database.db, kofiId, pasted.body.posting.id)).status).toBe("waiting_to_be_checked")
+    expect(anthropic.requests).toHaveLength(0)
+    expect(await spendRows()).toEqual([])
+  })
+})
+
+describe("P1-B-01: the Operator's paste path is unchanged", () => {
+  it("the response says checking, the evaluation runs in the api after the response and ranks the posting", async () => {
+    google.server.use(visiblePosting())
+    anthropic.replyWithObject(EXTRACTION)
+    const pasted = await pasteRaw(ada, GREENHOUSE_URL)
+    expect(pasted.status).toBe(201)
+    expect(pasted.body).toMatchObject({ created: true, posting: { origin: "pasted_link", status: "checking", hiddenReason: null } })
+    await app.get(DiscoveryService).settled()
+    expect(anthropic.requests).toHaveLength(1)
+    expect((await statusOf(database.db, database.operatorId, pasted.body.posting.id)).status).toBe("ranked")
+  })
+
+  it("during the cost pause the Operator's response says checking and the row then waits, as before (no model call, no spend)", async () => {
+    await database.db.updateTable("control_state").set({ cost_paused: true }).execute()
+    google.server.use(visiblePosting())
+    const pasted = await pasteRaw(ada, GREENHOUSE_URL)
+    expect(pasted.body.posting.status).toBe("checking")
+    await app.get(DiscoveryService).settled()
+    expect((await statusOf(database.db, database.operatorId, pasted.body.posting.id)).status).toBe("waiting_to_be_checked")
+    expect(anthropic.requests).toHaveLength(0)
+    expect(await spendRows()).toEqual([])
+  })
+
+  it("a hidden pasted posting for the Operator is still not_checked with its hidden reason", async () => {
+    google.server.use(hiddenPosting())
+    const pasted = await pasteRaw(ada, HIDDEN_LINK)
+    expect(pasted.body).toMatchObject({ created: true, posting: { status: "not_checked", hiddenReason: "undated" } })
+    await app.get(DiscoveryService).settled()
+    expect(anthropic.requests).toHaveLength(0)
+  })
+})

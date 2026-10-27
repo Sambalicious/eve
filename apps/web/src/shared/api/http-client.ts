@@ -1,11 +1,12 @@
 import {
-  apiErrorResponseSchema,
   CSRF_HEADER,
   type AccessRequestFieldCode,
   type ApiErrorCode,
-  type ApiFieldError,
   type ResumeRefusalReason,
 } from "@eve/contracts"
+
+// EPIC-0007 Phase 3: the envelope accepts the `in_other_list` field problem (contract shim until v1.20.0).
+import { apiErrorResponseSchema, type ApiFieldError } from "@/shared/lib/hiring-contracts"
 
 /**
  * An error response from the API. `code` is null when the body is not the

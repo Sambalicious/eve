@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put, Query } from "@nestjs/common"
 import {
   type AlertFeedsResponse,
+  type HiringSearchInputsResponse,
   type RegisterAlertFeedResponse,
   type StackPostsResponse,
   alertFeedVerificationRequestSchema,
@@ -15,7 +16,7 @@ import { StackPostsService } from "./stack-posts.service.js"
 const uuid = z.uuid()
 
 /**
- * EPIC-0005 routes (contract v1.15.1). The global guard requires the
+ * EPIC-0005 routes (contract v1.15.1) and EPIC-0007 Phase 1's hiring search inputs (v1.19.0). The global guard requires the
  * Candidate's session on every route and the CSRF header on PUT, POST and
  * DELETE. Responses are `no-store`: the registration response carries the
  * full feed URL once (D-E5-5).
@@ -30,6 +31,13 @@ export class StackPostsController {
     const parsed = parsePage(page)
     if (parsed === null) throw ApiException.badRequestWithFieldErrors([{ field: "page", position: null, problem: "invalid" }])
     return this.service.posts(parsed)
+  }
+
+  /** v1.19.0: `{ hintTerms }` from the session Candidate's Job Preferences. Session only (safe method); no parameters. */
+  @Get("hiring-search-inputs")
+  @Header("cache-control", "no-store")
+  hiringSearchInputs(): Promise<HiringSearchInputsResponse> {
+    return this.service.hiringSearchInputs()
   }
 
   @Get("alert-feeds")

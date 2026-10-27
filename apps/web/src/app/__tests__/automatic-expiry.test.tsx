@@ -62,6 +62,18 @@ const tableRows = () => within(screen.getByRole("region", { name: "Applications,
 const listedRequisitions = () => tableRows().map((row) => within(row).getAllByRole("cell")[2].textContent)
 
 describe("E5.1 the Retention rule (C-RET-1 replaces C-DATA-1)", () => {
+  it("EPIC-0007 C-DATA-1 (Phase 3): the Retention section states the Stack posts and Hiring posts limits", async () => {
+    open("/privacy")
+    const region = await retentionRegion()
+    expect(
+      within(region).getByText(
+        "Eve deletes Stack posts and Hiring posts 90 days after it first finds them, and keeps no more than your newest 2,000 of each."
+      )
+    ).toBeVisible()
+    expect(within(region).getByText(RULE)).toBeVisible()
+    expect(region).not.toHaveTextContent("Outcomes stay until you delete them")
+  })
+
   it("@ac-E5.1 says detailed records go automatically 12 months after creation, minimal records stay, and no longer says nothing is deleted", async () => {
     open("/privacy")
     const region = await retentionRegion()

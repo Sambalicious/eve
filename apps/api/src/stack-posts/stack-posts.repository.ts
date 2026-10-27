@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto"
 
 import { Injectable } from "@nestjs/common"
-import { ALERT_FEED_LIMIT, STACK_POSTS_PAGE_SIZE } from "@eve/contracts"
+import { ALERT_FEED_LIMIT, type HiringHintTerm, STACK_POSTS_PAGE_SIZE } from "@eve/contracts"
 import { sql } from "kysely"
 
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import type { AlertFeedFailureCode, Database } from "../db/schema.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
+import { hiringHintsIn } from "./hiring-hints.js"
 import type { CandidateStackPost, MatchCriteria } from "./stack-post-builder.js"
 
 export type VerificationRow = Readonly<{ verifiedOn: string; verificationBasis: string; updatedAt: Date }>
@@ -35,7 +36,9 @@ export type StackPostRow = Readonly<{
   sourceFeedId: string | null
 }>
 
-export type InsertFeedResult = Readonly<{ kind: "stored"; feed: FeedRow; storedPosts: number }> | Readonly<{ kind: "refused"; reason: "not_verified" | "limit_reached" | "duplicate" }>
+export type InsertFeedResult =
+  | Readonly<{ kind: "stored"; feed: FeedRow; storedPosts: number }>
+  | Readonly<{ kind: "refused"; reason: "not_verified" | "limit_reached" | "duplicate" | "in_other_list" }>
 
 /** AC 5.8: posts first seen more than 90 days before the run are deleted, then all but the newest 2,000. */
 export const RETENTION_DAYS = 90
@@ -60,6 +63,22 @@ export const SUMMARY_WINDOW_LOCK_KEY = 72_005_100
 export const REGISTER_FEED_TIMEOUTS = transactionTimeouts(3_000, 10_000)
 
 /**
+ * EPIC-0007 Phase 3 (api-contract.r1.md, threat model P3-4): the class of the
+ * per-Candidate registration lock, `pg_advisory_xact_lock(class, hashtext(candidate_id))`.
+ * Both registration routes (Stack posts and Hiring) take it first, after the
+ * timeouts, so for one Candidate the cross-list, duplicate and limit re-checks
+ * run one at a time. Transaction-scoped; the two-key form cannot collide with
+ * the single-key SUMMARY_WINDOW_LOCK_KEY. Registrations of different Candidates
+ * wait for each other only on a `hashtext` collision, which never changes a result.
+ */
+export const FEED_REGISTRATION_LOCK_CLASS = 72_007_001
+
+/** The first lock in every feed registration transaction. The id is the scope's (`tenant.run`), never the request's. */
+export async function takeFeedRegistrationLock(trx: CandidateTx, candidateId: string): Promise<void> {
+  await sql`select pg_advisory_xact_lock(${FEED_REGISTRATION_LOCK_CLASS}::int, hashtext(${candidateId}::text))`.execute(trx)
+}
+
+/**
  * Data access for the Stack posts module. The only writer of its four tables.
  *
  * EPIC-0002 A1: `alert_feed`, `stack_post` and `stack_post_run` are Candidate
@@ -75,6 +94,11 @@ export class StackPostsRepository {
   async isOperator(): Promise<boolean> {
     const caller = await this.tenant.run((trx, candidateId) => trx.selectFrom("candidate").select("role").where("id", "=", candidateId).executeTakeFirst())
     return caller?.role === "operator"
+  }
+
+  /** EPIC-0007 Phase 1: the scope Candidate's hiring hint terms, in one `CandidateTx`. Reads only. */
+  async hiringHints(): Promise<HiringHintTerm[]> {
+    return this.tenant.run((trx, candidateId) => hiringHintsIn(trx, candidateId))
   }
 
   async verification(): Promise<VerificationRow | null> {
@@ -120,6 +144,14 @@ export class StackPostsRepository {
     return row !== undefined
   }
 
+  /** EPIC-0007 Phase 3: the trimmed URL is one of the caller's Hiring Alert feeds (`url/in_other_list`). */
+  async feedUrlInHiringList(url: string): Promise<boolean> {
+    const row = await this.tenant.run((trx, candidateId) =>
+      trx.selectFrom("hiring_alert_feed").select("id").where("candidate_id", "=", candidateId).where("url", "=", url).executeTakeFirst()
+    )
+    return row !== undefined
+  }
+
   async feedExists(id: string): Promise<boolean> {
     const row = await this.tenant.run((trx, candidateId) =>
       trx.selectFrom("alert_feed").select("id").where("candidate_id", "=", candidateId).where("id", "=", id).executeTakeFirst()
@@ -143,16 +175,20 @@ export class StackPostsRepository {
    * Registration step 3 (architecture "Registration flow"): the verification
    * row is locked FOR UPDATE, so concurrent registrations serialise; verified,
    * count < 10 and URL not present are re-checked, then the feed and its posts
-   * are written in one transaction.
+   * are written in one transaction. EPIC-0007 Phase 3: the per-Candidate
+   * registration lock comes first, and the URL must not be one of the caller's
+   * Hiring Alert feeds (`in_other_list`, after `duplicate`).
    */
   async insertFeedWithPosts(url: string, label: string | null, posts: readonly CandidateStackPost[], at: Date): Promise<InsertFeedResult> {
     return this.tenant.run(async (trx, candidateId) => {
       await applyTransactionTimeouts(trx, REGISTER_FEED_TIMEOUTS)
+      await takeFeedRegistrationLock(trx, candidateId)
       const verified = await trx.selectFrom("alert_feed_verification").select("singleton").forUpdate().executeTakeFirst()
       if (!verified) return { kind: "refused", reason: "not_verified" } as const
       const { count } = await trx.selectFrom("alert_feed").select((eb) => eb.fn.countAll<string>().as("count")).where("candidate_id", "=", candidateId).executeTakeFirstOrThrow()
       if (Number(count) >= ALERT_FEED_LIMIT) return { kind: "refused", reason: "limit_reached" } as const
       if (await trx.selectFrom("alert_feed").select("id").where("candidate_id", "=", candidateId).where("url", "=", url).executeTakeFirst()) return { kind: "refused", reason: "duplicate" } as const
+      if (await trx.selectFrom("hiring_alert_feed").select("id").where("candidate_id", "=", candidateId).where("url", "=", url).executeTakeFirst()) return { kind: "refused", reason: "in_other_list" } as const
       const row = await trx
         .insertInto("alert_feed")
         .values({ candidate_id: candidateId, id: randomUUID(), url, label, created_at: at, last_read_at: at, last_failure_reason: null, last_failed_at: null })

@@ -55,6 +55,10 @@ export {
   createStackPostsApi,
   FEED_A,
   FEED_B,
+  HFEED_A,
+  HFEED_B,
+  ownRecord21Oct,
+  SFEED_A,
   storedFeed,
   storedPost,
   verifiedOn20Oct,
@@ -63,3 +67,9 @@ export {
   type StoredFeed,
   type StoredPost,
 } from "./stack-posts-api"
+export {
+  createHiringSearchInputsApi,
+  OPERATOR_PREFERENCES,
+  type HiringSearchInputsApi,
+  type HiringSearchInputsApiState,
+} from "./hiring-search-inputs-api"

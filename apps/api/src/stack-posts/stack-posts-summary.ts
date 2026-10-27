@@ -1,9 +1,21 @@
 import { Injectable } from "@nestjs/common"
-import { type AlertFeedFailureReason, type StackSearchGroup, buildStackSearchGroups, maskAlertFeedUrl } from "@eve/contracts"
+import {
+  type AlertFeedFailureReason,
+  DEFAULT_JOB_CRITERIA,
+  type HiringSearchGroup,
+  type RoleFamilyValue,
+  type StackSearchGroup,
+  buildHiringSearchGroups,
+  buildStackSearchGroups,
+  hiringFamilies,
+  maskAlertFeedUrl,
+  roleFamilySchema,
+} from "@eve/contracts"
 import { sql } from "kysely"
 
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
+import { hiringHintsIn } from "./hiring-hints.js"
 import { SUMMARY_WINDOW_LOCK_KEY } from "./stack-posts.repository.js"
 
 /**
@@ -17,14 +29,70 @@ export const SUMMARY_READ_TIMEOUTS = transactionTimeouts(5_000, 10_000)
 export const SUMMARY_POST_LIMIT = 10
 const DAY_MS = 24 * 60 * 60 * 1000
 
+/**
+ * EPIC-0007 Phase 1 (contract v1.19.0): the hiring links part. The first target
+ * family with phrases in catalog order (D6) and its groups, or `family: null`
+ * when no target family has phrases (AC 4.2).
+ */
+export type HiringLinksPart =
+  | Readonly<{
+      family: RoleFamilyValue
+      groups: readonly HiringSearchGroup[]
+      /** More than one target family has phrases: the email links to the Hiring view (C-HP-EMAIL-OTHER). */
+      hasOtherFamilies: boolean
+    }>
+  | Readonly<{ family: null }>
+
+/** Pure: the part for these saved values. The Hiring view calls the same builder with the same inputs (AC 3.1). */
+export function hiringLinksPart(targets: readonly RoleFamilyValue[], frameworks: readonly string[], technologies: readonly string[], hintTerms: Parameters<typeof buildHiringSearchGroups>[0]["hintTerms"]): HiringLinksPart {
+  const families = hiringFamilies(targets)
+  const family = families[0]
+  if (family === undefined) return { family: null }
+  return { family, groups: buildHiringSearchGroups({ family, frameworks, technologies, hintTerms }), hasOtherFamilies: families.length > 1 }
+}
+
+/** Stored keys outside the current catalog are ignored rather than trusted. */
+function storedTargets(stored: readonly string[] | undefined): RoleFamilyValue[] {
+  if (stored === undefined) return [...DEFAULT_JOB_CRITERIA.targetRoleFamilies]
+  return stored.flatMap((key) => {
+    const parsed = roleFamilySchema.safeParse(key)
+    return parsed.success ? [parsed.data] : []
+  })
+}
+
+export type SummaryPost = Readonly<{ title: string; kind: "post" | "article"; canonicalUrl: string; date: Date; dateKind: "posted" | "found"; matchedTechnologies: readonly string[] }>
+export type SummaryFailingFeed = Readonly<{ label: string | null; maskedUrl: string; reason: AlertFeedFailureReason }>
+
 export type StackPostsSummary = Readonly<{
   groups: readonly StackSearchGroup[]
-  /** False: the posts and failures parts and the plain-text count are left out (AC 8.3). */
+  /** EPIC-0007 Phase 1: built whether or not the verification exists (AC 4.1). */
+  hiring: HiringLinksPart
+  /** False: the posts and failures parts and the plain-text count are left out (AC 8.3). The shared record; Stack posts only. */
   verified: boolean
-  newPosts: readonly Readonly<{ title: string; kind: "post" | "article"; canonicalUrl: string; date: Date; dateKind: "posted" | "found"; matchedTechnologies: readonly string[] }>[]
+  newPosts: readonly SummaryPost[]
   newCount: number
-  failingFeeds: readonly Readonly<{ label: string | null; maskedUrl: string; reason: AlertFeedFailureReason }>[]
+  failingFeeds: readonly SummaryFailingFeed[]
+  /** EPIC-0007 Phase 3 (AC 9.1, 9.2, D14): the summary Candidate's own Hiring feed record exists. False leaves the Hiring posts part and count out. */
+  hiringVerified: boolean
+  /** Up to SUMMARY_POST_LIMIT, list order. [] when !hiringVerified. */
+  hiringNewPosts: readonly SummaryPost[]
+  hiringNewCount: number
+  /** created_at, id order; masked. [] when !hiringVerified. */
+  failingHiringFeeds: readonly SummaryFailingFeed[]
 }>
+
+type PostRow = { title: string; kind: "post" | "article"; canonical_url: string; published_at: Date | null; first_seen_at: Date; matched_technologies: string[] }
+
+function toSummaryPost(row: PostRow): SummaryPost {
+  return {
+    title: row.title,
+    kind: row.kind,
+    canonicalUrl: row.canonical_url,
+    date: row.published_at ?? row.first_seen_at,
+    dateKind: row.published_at ? "posted" : "found",
+    matchedTechnologies: row.matched_technologies,
+  }
+}
 
 /**
  * The daily summary's view of Stack posts (architecture "Daily summary
@@ -53,11 +121,16 @@ export class StackPostsSummaryReader {
   private async read(db: CandidateTx, candidateId: string, outboxId: string, claimedAt: Date): Promise<StackPostsSummary> {
     // SEC-E5F-04: bounds set first, so the window-lock wait below is bounded (the whole read is this one CandidateTx).
     await applyTransactionTimeouts(db, SUMMARY_READ_TIMEOUTS)
-    const criteria = await db.selectFrom("job_criteria").select(["frameworks", "technologies"]).where("candidate_id", "=", candidateId).executeTakeFirst()
+    const criteria = await db.selectFrom("job_criteria").select(["frameworks", "technologies", "target_role_families"]).where("candidate_id", "=", candidateId).executeTakeFirst()
     const groups = buildStackSearchGroups(criteria?.frameworks ?? [], criteria?.technologies ?? [])
-    // r5 K6: the shared installation record.
+    // EPIC-0007 Phase 1: same transaction, so the links reflect one consistent read (AC 3.8). An absent row uses the defaults.
+    const hiring = hiringLinksPart(storedTargets(criteria?.target_role_families), criteria?.frameworks ?? [], criteria?.technologies ?? [], await hiringHintsIn(db, candidateId))
+    // r5 K6: the shared installation record; Stack posts parts only (D15).
     const verified = (await db.selectFrom("alert_feed_verification").select("singleton").executeTakeFirst()) !== undefined
-    if (!verified) return { groups, verified, newPosts: [], newCount: 0, failingFeeds: [] }
+    // EPIC-0007 Phase 3 (D14): the summary Candidate's own Hiring record; Hiring posts part only.
+    const hiringVerified = (await db.selectFrom("hiring_feed_verification").select("candidate_id").where("candidate_id", "=", candidateId).executeTakeFirst()) !== undefined
+    const empty = { newPosts: [], newCount: 0, failingFeeds: [], hiringNewPosts: [], hiringNewCount: 0, failingHiringFeeds: [] }
+    if (!verified && !hiringVerified) return { groups, hiring, verified, hiringVerified, ...empty }
 
     const previous = await db
       .selectFrom("notification_outbox")
@@ -74,7 +147,33 @@ export class StackPostsSummaryReader {
     const lower = previous?.claimed_at ?? new Date(claimedAt.getTime() - DAY_MS)
 
     await sql`select pg_advisory_xact_lock(${SUMMARY_WINDOW_LOCK_KEY})`.execute(db)
-    const window = db.selectFrom("stack_post").where("candidate_id", "=", candidateId).where("first_seen_at", ">", lower).where("first_seen_at", "<=", claimedAt)
+    const stack = verified ? await this.windowRead(db, candidateId, "stack_post", "alert_feed", lower, claimedAt) : null
+    const hiringPart = hiringVerified ? await this.windowRead(db, candidateId, "hiring_post", "hiring_alert_feed", lower, claimedAt) : null
+
+    return {
+      groups,
+      hiring,
+      verified,
+      hiringVerified,
+      newCount: stack?.count ?? 0,
+      newPosts: stack?.posts ?? [],
+      failingFeeds: stack?.failing ?? [],
+      hiringNewCount: hiringPart?.count ?? 0,
+      hiringNewPosts: hiringPart?.posts ?? [],
+      failingHiringFeeds: hiringPart?.failing ?? [],
+    }
+  }
+
+  /** New posts in the window and failing feeds of one list. Runs under the exclusive window lock. */
+  private async windowRead(
+    db: CandidateTx,
+    candidateId: string,
+    posts: "stack_post" | "hiring_post",
+    feeds: "alert_feed" | "hiring_alert_feed",
+    lower: Date,
+    claimedAt: Date
+  ): Promise<Readonly<{ count: number; posts: SummaryPost[]; failing: SummaryFailingFeed[] }>> {
+    const window = db.selectFrom(posts).where("candidate_id", "=", candidateId).where("first_seen_at", ">", lower).where("first_seen_at", "<=", claimedAt)
     const { count } = await window.select((eb) => eb.fn.countAll<string>().as("count")).executeTakeFirstOrThrow()
     const rows = await window
       .select(["title", "kind", "canonical_url", "published_at", "first_seen_at", "matched_technologies"])
@@ -84,27 +183,17 @@ export class StackPostsSummaryReader {
       .limit(SUMMARY_POST_LIMIT)
       .execute()
     const failing = await db
-      .selectFrom("alert_feed")
+      .selectFrom(feeds)
       .select(["label", "url", "last_failure_reason"])
       .where("candidate_id", "=", candidateId)
       .where("last_failure_reason", "is not", null)
       .orderBy("created_at")
       .orderBy("id")
       .execute()
-
     return {
-      groups,
-      verified,
-      newCount: Number(count),
-      newPosts: rows.map((row) => ({
-        title: row.title,
-        kind: row.kind,
-        canonicalUrl: row.canonical_url,
-        date: row.published_at ?? row.first_seen_at,
-        dateKind: row.published_at ? "posted" : "found",
-        matchedTechnologies: row.matched_technologies,
-      })),
-      failingFeeds: failing.map((row) => ({ label: row.label, maskedUrl: maskAlertFeedUrl(row.url), reason: row.last_failure_reason! })),
+      count: Number(count),
+      posts: rows.map(toSummaryPost),
+      failing: failing.map((row) => ({ label: row.label, maskedUrl: maskAlertFeedUrl(row.url), reason: row.last_failure_reason! })),
     }
   }
 }
