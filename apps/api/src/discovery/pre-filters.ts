@@ -113,7 +113,8 @@ export type SharedPostingFacts = Readonly<{
 }>
 
 export type StartingState = Readonly<{
-  status: "checking" | "not_checked" | "skipped"
+  /** "waiting_to_be_checked" only from DiscoveryRepository.storeOnce (EPIC-0002 D13); `startingState` never returns it. */
+  status: "checking" | "waiting_to_be_checked" | "not_checked" | "skipped"
   skipReason: "not_software_role" | "unsupported_application_system" | null
   skipDetail: string | null
 }>

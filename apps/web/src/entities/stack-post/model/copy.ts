@@ -100,6 +100,8 @@ export const stackPostsCopy = {
   verifySubmit: "Save verification",
   saving: "Saving…",
   cancel: "Cancel",
+  /** The dialog header's close control (sr-only, "Close"). */
+  close: "Close",
   /** C-SP-VERIFY-SAVED. */
   verifySaved: "Verification saved.",
   /** C-SP-VERIFY-ERR-NET. */
@@ -138,6 +140,8 @@ export const stackPostsCopy = {
   feedErrNotFeed: "Not a feed. Google sent back a page, not a feed. Nothing was saved. Check the RSS link.",
   feedErrTooLarge: "Too large. The feed is over Eve's size limit. Nothing was saved.",
   feedErrTimeout: "Timed out. Google didn't answer in time. Nothing was saved. Try again.",
+  /** C-SP-FEED-ERR-OTHER-LIST (EPIC-0007 copy-deck r1, SA-3): `url/in_other_list` from the Stack posts endpoint. */
+  feedErrOtherList: "This feed is already a Hiring Alert feed. Remove it from the Hiring view to add it here.",
   /** C-SP-FEED-ERR-NET. */
   feedErrNet: "Couldn't add the Alert feed. Nothing was saved. Try again.",
   /** C-SP-FEED-ERR-BUSY (copy-deck r2): registration 503 `service_unavailable`. */

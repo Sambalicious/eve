@@ -74,6 +74,13 @@ export const CROSS_CANDIDATE_CASES: readonly RegistryCase[] = [
   { method: "PUT", path: "/v1/stack-posts/alert-feeds/verification", kind: "operator-only", proof: "a non-Operator gets 404 and nothing is written (r5 K6)", send: { verifiedOn: "2026-10-01", basis: "b" } },
   { method: "POST", path: "/v1/stack-posts/alert-feeds", kind: "own-scope", proof: "a URL A registered is accepted for B; B's limit counts B's feeds", named: true },
   { method: "DELETE", path: "/v1/stack-posts/alert-feeds/:id", kind: "foreign-id", resource: "alert-feed", status: 204, proof: "A's feed ID sent by B gets the same 204 as an unknown ID and A's feed stays (R5-2)", named: true },
+  // ── EPIC-0007 (merged first): Hiring search inputs (P1), Hiring feeds and posts (P3) ──
+  { method: "GET", path: "/v1/stack-posts/hiring-search-inputs", kind: "own-scope", proof: "reflects only the caller's own preferences: A has hints, B has none, so B gets []", named: true },
+  { method: "GET", path: "/v1/stack-posts/hiring-feeds", kind: "own-scope", proof: "lists only own feeds and own verification: B gets null and [] while A has both", named: true },
+  { method: "PUT", path: "/v1/stack-posts/hiring-feeds/verification", kind: "own-scope", proof: "writes only the caller's row; A's row, A's registration gate and A's reads are unchanged", named: true },
+  { method: "POST", path: "/v1/stack-posts/hiring-feeds", kind: "own-scope", proof: "A's record never lifts B's 409; A's URLs in either list never refuse B", named: true },
+  { method: "DELETE", path: "/v1/stack-posts/hiring-feeds/:id", kind: "foreign-id", resource: "alert-feed", status: 204, proof: "A's Hiring feed ID sent by B gets the same 204 as an unknown ID and A's feed stays", named: true },
+  { method: "GET", path: "/v1/stack-posts/hiring-posts", kind: "own-scope", proof: "B's page and totalCount count B's Hiring posts only", named: true },
   { method: "GET", path: "/v1/job-postings", kind: "own-scope", proof: "B's list holds B's postings only; A's nextCursor presented by B is 400", named: true },
   { method: "GET", path: "/v1/job-postings/:id", kind: "foreign-id", resource: "posting", proof: "A's posting ID that B does not hold is 404 for B", named: true },
   { method: "POST", path: "/v1/job-postings/links", kind: "own-scope", proof: "a link A holds, pasted by B, gives B their own row; A's row is unchanged", named: true },

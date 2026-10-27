@@ -110,7 +110,7 @@ describe("the disaster restore runbook brings the stack back (F-QA-01)", () => {
     inContainer(["pg_restore", "--no-owner", "--no-acl", "--exit-on-error", "-U", superuser, "-d", TARGET], dump)
     const before = await withDb(targetAdmin, (db) => foreignOwned(db, ROLES.owner.name))
     expect(before.some((object) => object.includes("pgboss.job"))).toBe(true)
-    // Run a2e: A2's binding schema (migration 0021) is restored as the superuser's too.
+    // Run a2e: A2's binding schema (migration 0022) is restored as the superuser's too.
     expect(before).toContain("schema tenant_binding")
 
     // Step 7: provision-roles, then migrate.
@@ -131,7 +131,7 @@ describe("the disaster restore runbook brings the stack back (F-QA-01)", () => {
     expect(grants.rows[0]?.n).toBeGreaterThan(0)
     const scoped = await withDb(urlFor(clusterUrl, ROLES.runtime, TARGET), (db) => sql<{ n: number }>`select count(*)::int as n from approved_answer`.execute(db))
     expect(scoped.rows[0]?.n).toBe(0)
-    // Migration 0021's binding privileges are back after the --no-acl restore: the runtime role binds, but never reads the table.
+    // Migration 0022's binding privileges are back after the --no-acl restore: the runtime role binds, but never reads the table.
     const binding = await withDb(targetAdmin, (db) =>
       sql<{ bind: boolean; schema: boolean; table: boolean }>`select has_function_privilege(${ROLES.runtime.name}, 'public.bind_candidate(uuid)', 'EXECUTE') as bind,
         has_schema_privilege(${ROLES.runtime.name}, 'tenant_binding', 'USAGE') as schema,
@@ -148,13 +148,13 @@ describe("the disaster restore runbook brings the stack back (F-QA-01)", () => {
 })
 
 /**
- * Run a2e repair wave 1 (F-DEV-01): on a database with 0021, backup.sh failed
+ * Run a2e repair wave 1 (F-DEV-01): on a database with 0022, backup.sh failed
  * (`reason=count`) because the backup role could not reach `tenant_binding`. This
  * runs backup.sh's own dump-and-count shell (scripts/backup/lib.sh) as the backup
- * role on a 0022 database with forced RLS, restores the dump as the runbook does,
+ * role on a 0023 database with forced RLS, restores the dump as the runbook does,
  * and checks the api's Candidate scopes still bind on the restored database.
  */
-describe("backup.sh's dump as the backup role on a 0022 database, then restore and migrate (F-DEV-01)", () => {
+describe("backup.sh's dump as the backup role on a 0023 database, then restore and migrate (F-DEV-01)", () => {
   const SECOND_TARGET = `${TARGET}_b`
   const LIB = fileURLToPath(new URL("../../../scripts/backup/lib.sh", import.meta.url))
   const shell = (name: string) => execFileSync("bash", ["-c", `source "$1"; printf '%s' "\${!2}"`, "_", LIB, name], { encoding: "utf8" })

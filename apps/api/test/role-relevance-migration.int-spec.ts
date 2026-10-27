@@ -15,9 +15,10 @@ import { migrationsFor } from "../src/db/migrations/index.js"
  * frozen copies.
  */
 const OWNER_SUB = "google-sub-ada-0020"
-const ALL = migrationsFor({ operatorGoogleSub: OWNER_SUB })
+/** Through 0020: this file tests 0020 and its `down`. Later migrations (EPIC-0007's 0021) are out of scope. */
+const ALL = Object.fromEntries(Object.entries(migrationsFor({ operatorGoogleSub: OWNER_SUB })).filter(([name]) => name < "0021"))
 const THROUGH_0019 = Object.fromEntries(Object.entries(ALL).filter(([name]) => name < "0020"))
-/** Run a2e: EPIC-0002 A2's 0021 and 0022 now follow 0020, so "latest" and one step down stop at 0020 here. */
+/** Run a2e: EPIC-0007's 0021 and EPIC-0002 A2's 0022 and 0023 now follow 0020, so "latest" and one step down stop at 0020 here. */
 const THROUGH_0020 = Object.fromEntries(Object.entries(ALL).filter(([name]) => name <= "0020-role-relevance"))
 
 type Db = Kysely<unknown>

@@ -91,7 +91,7 @@ describe("repair wave 2 (F-SEC-14): Kofi's scope leaves nothing on the pooled co
     expect(view).toMatchObject({ leak: "", timeout: before, prepared: 0, listening: 0, advisory: 0, temp: 0 })
   })
 
-  it("the runtime role cannot create a temporary table at all (migration 0021)", async () => {
+  it("the runtime role cannot create a temporary table at all (migration 0023)", async () => {
     await expect(asKofiUnchecked((trx) => kyselySql`create temp table kofi_tmp (x int)`.execute(trx))).rejects.toThrow(/permission denied to create temporary tables/)
     expect((await adaView()).temp).toBe(0)
   })

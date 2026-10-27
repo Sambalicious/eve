@@ -9,9 +9,10 @@ import { CANDIDATE_TABLES } from "../src/db/migrations/0016-multi-candidate.js"
 import { INSTALLATION_TABLES, MIXED_TABLES, RLS_TABLES as RLS_TABLES_0017 } from "../src/db/migrations/0017-row-level-security.js"
 import { OWNER_PREFERENCE_TABLES } from "../src/db/migrations/0018-owner-preferences.js"
 import { CANDIDATE_POSTING_TABLES } from "../src/db/migrations/0019-candidate-posting.js"
+import { HIRING_TABLES } from "../src/db/migrations/0021-hiring-posts.js"
 
 /** Every table with RLS: 0017's, plus the Candidate tables 0018 and 0019 create with their policy. */
-const RLS_TABLES: readonly string[] = [...RLS_TABLES_0017, ...OWNER_PREFERENCE_TABLES, ...CANDIDATE_POSTING_TABLES]
+const RLS_TABLES: readonly string[] = [...RLS_TABLES_0017, ...OWNER_PREFERENCE_TABLES, ...CANDIDATE_POSTING_TABLES, ...HIRING_TABLES]
 import type { Database } from "../src/db/schema.js"
 import { TenantDatabase } from "../src/db/tenant-database.js"
 import { Browser } from "./support/browser.js"
@@ -41,7 +42,7 @@ const BOOKKEEPING_TABLES = ["kysely_migration", "kysely_migration_lock"]
 
 /**
  * The only `security definer` functions allowed in the application schema (architecture r2: console, spend, dispatcher, email claim, deletion; none exist in A1).
- * A2 repair wave 3 (migration 0021): the Candidate binding's writer and reader, reviewed with F-SEC-10.
+ * A2 repair wave 3 (migration 0022): the Candidate binding's writer and reader, reviewed with F-SEC-10.
  */
 const ALLOWED_DEFINER_FUNCTIONS: readonly string[] = ["bind_candidate(uuid)", "bound_candidate()"]
 
@@ -198,7 +199,7 @@ describe("RLS catalog (architecture r2, catalog test)", () => {
       from pg_policy p join pg_class c on c.oid = p.polrelid where p.polname = c.relname || '_candidate'`.execute(database.db)
     expect(rows).toHaveLength(RLS_TABLES.length)
     for (const row of rows) {
-      // 0021: the transaction's Candidate binding AND the setting, so a changed setting cannot switch Candidates.
+      // 0022: the transaction's Candidate binding AND the setting, so a changed setting cannot switch Candidates.
       expect(row.using, row.table).toMatch(/candidate_id = \( SELECT bound_candidate\(\) AS bound_candidate\)\) AND \(candidate_id = \(?NULLIF\(current_setting\('eve\.candidate_id'::text, true\), ''::text\)\)?::uuid/)
       expect(row.check, row.table).toBe(row.using)
     }
@@ -206,7 +207,7 @@ describe("RLS catalog (architecture r2, catalog test)", () => {
 
   it("every application table is classified, so a new table cannot skip the decision", async () => {
     const { rows } = await sql<{ name: string }>`select tablename as name from pg_tables where schemaname = 'public' order by tablename`.execute(database.db)
-    const classified = [...CANDIDATE_TABLES, ...OWNER_PREFERENCE_TABLES, ...CANDIDATE_POSTING_TABLES, ...MIXED_TABLES, ...SHARED_TABLES, ...IDENTITY_TABLES, ...INSTALLATION_TABLES, ...BOOKKEEPING_TABLES].sort()
+    const classified = [...CANDIDATE_TABLES, ...OWNER_PREFERENCE_TABLES, ...CANDIDATE_POSTING_TABLES, ...HIRING_TABLES, ...MIXED_TABLES, ...SHARED_TABLES, ...IDENTITY_TABLES, ...INSTALLATION_TABLES, ...BOOKKEEPING_TABLES].sort()
     expect(rows.map((row) => row.name)).toEqual(classified)
   })
 

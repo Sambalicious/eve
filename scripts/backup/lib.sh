@@ -267,7 +267,7 @@ eve_retention() {
 # Lines "schema.table=rowcount" in C order, then a one-line summary on stderr.
 # Shared by the backup (inside a snapshot) and the restore checks, so the
 # digest of the same data is identical. Unlogged tables are left out, as their
-# rows are left out of the dump (EVE_DUMP_SH): the only one, migration 0021's
+# rows are left out of the dump (EVE_DUMP_SH): the only one, migration 0022's
 # tenant_binding.candidate_binding, holds per-transaction rows that mean nothing
 # after a restore (run a2e repair wave 1, F-DEV-01).
 EVE_COUNT_SQL="SELECT n.nspname || '.' || c.relname || '=' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', n.nspname, c.relname), false, true, '')))[1]::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND c.relpersistence = 'p' AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\\_toast%' AND n.nspname NOT LIKE 'pg\\_temp%' ORDER BY n.nspname COLLATE \"C\", c.relname COLLATE \"C\";"

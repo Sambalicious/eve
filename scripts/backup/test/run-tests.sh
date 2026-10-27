@@ -1719,7 +1719,7 @@ docker run --rm --network none -e MD="$MARK_DOCNAME" -e MP="$MARK_PROFILE" -e C1
   printf "{\"version\":1}" >/c/.storage-migrated
   chown -R 1000:1000 /c; find /c -type d -exec chmod 700 {} +; find /c -type f -exec chmod 600 {} +' >/dev/null
 CAND_FILES=7
-# Migration 0021 (run a2e repair wave 1, F-DEV-01): the owner-only binding schema with its
+# Migration 0022 (run a2e repair wave 1, F-DEV-01): the owner-only binding schema with its
 # unlogged table, as migrate grants it (backup role: USAGE and SELECT; nobody else).
 psql_owner >/dev/null <<SQL
 CREATE SCHEMA tenant_binding;

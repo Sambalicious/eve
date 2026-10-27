@@ -146,12 +146,13 @@ describe("the shared pre-filter skip (AC 5.17)", () => {
     await expectNoAiOrSpend()
   })
 
-  it("a stored posting the pre-filter passed is not pre-filtered again for a later Candidate, and goes on to evaluation", async () => {
+  it("a stored posting the pre-filter passed is not pre-filtered again for a later Candidate, and waits for evaluation (EPIC-0002 D13: not skipped)", async () => {
     const id = await storedPosting(SALES_URL, "sales-emea", "Senior Sales Engineer, EMEA", null)
     google.server.use(leverPosting("sales-emea", SALES_URL, "Senior Sales Engineer, EMEA"))
     const stored = await asCandidate(wanjiruId, () => app.get(DiscoveryPipeline).ingestPastedLink(SALES_URL))
-    expect(stored).toEqual({ id, created: true, evaluate: true })
-    expect(await stateOf(wanjiruId, id)).toEqual({ status: "checking", skip_reason: null, skip_detail: null })
+    // Wanjiru is an invitee: before EPIC-0002 slice D her row waits instead of being evaluated (EPIC-0007 P1-B-01).
+    expect(stored).toEqual({ id, created: true, evaluate: false })
+    expect(await stateOf(wanjiruId, id)).toEqual({ status: "waiting_to_be_checked", skip_reason: null, skip_detail: null })
     expect(preFilterSpy).not.toHaveBeenCalled()
   })
 

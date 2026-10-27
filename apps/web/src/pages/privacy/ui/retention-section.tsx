@@ -3,6 +3,7 @@ import type { ReactNode } from "react"
 import { Link } from "react-router-dom"
 
 import { fillCopy, linkNameSuffix, plural, retentionCopy as c, type RetentionFacts } from "@/entities/retention"
+import { hiringCopy } from "@/entities/stack-post"
 import { formatWatDate } from "@/shared/lib/format-wat"
 import { Alert, AlertTitle } from "@/shared/ui/alert"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
@@ -37,7 +38,13 @@ export function RetentionSection({
     <Section
       id="retention"
       title={c["privacy.retention.title"]}
-      description={<p className="text-pretty">{c["privacy.retention.rule"]}</p>}
+      description={
+        <>
+          <p className="text-pretty">{c["privacy.retention.rule"]}</p>
+          {/* EPIC-0007 C-DATA-1 (Phase 3): the posts retention sentence, both lists. */}
+          <p className="mt-1 text-pretty">{hiringCopy.dataRetentionPosts}</p>
+        </>
+      }
       layout="split"
       headingProps={{ id: "retention-heading", tabIndex: -1 }}
     >

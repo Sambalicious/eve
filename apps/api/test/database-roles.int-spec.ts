@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { createDatabase } from "../src/db/create-database.js"
 import { grantDatabaseAccess } from "../src/db/database-roles.js"
 import { migrateAndGrant } from "../src/db/migrate-and-grant.js"
-import { up as migration0022 } from "../src/db/migrations/0022-runtime-no-temporary.js"
+import { up as migration0023 } from "../src/db/migrations/0023-runtime-no-temporary.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 
 let database: TestDatabase
@@ -45,11 +45,11 @@ describe("least-privilege runtime role (SEC-001)", () => {
   })
 
   it("is refused COPY ... FROM PROGRAM", async () => {
-    // Run a2c repair wave 2 (migration 0022): the runtime role has no TEMPORARY, so the target is an application table it can write.
+    // Run a2c repair wave 2 (migration 0023): the runtime role has no TEMPORARY, so the target is an application table it can write.
     expect(await refusal(sql`copy dashboard_session (id_hash) from program 'id'`)).toMatch(/permission denied|must be superuser|pg_execute_server_program/)
   })
 
-  it("cannot create temporary tables (migration 0022)", async () => {
+  it("cannot create temporary tables (migration 0023)", async () => {
     expect(await refusal(sql`create temp table probe (line text)`)).toMatch(/permission denied to create temporary tables/)
   })
 
@@ -117,9 +117,9 @@ describe("least-privilege runtime role (SEC-001)", () => {
     expect(await migrateAndGrant(database.ownerUrl, database.roles.runtime.name)).toEqual([])
   })
 
-  // A restore with --no-acl drops 0021's privileges: PUBLIC executes bind_candidate again and
+  // A restore with --no-acl drops 0022's privileges: PUBLIC executes bind_candidate again and
   // the owner's default privileges give the runtime role DML on the binding table. `migrate` re-applies them.
-  it("migrate re-applies 0021's binding privileges after a restore loses them", async () => {
+  it("migrate re-applies 0022's binding privileges after a restore loses them", async () => {
     const owner = createDatabase(database.ownerUrl)
     const runtimeRole = sql.id(database.roles.runtime.name)
     try {
@@ -157,7 +157,7 @@ describe("least-privilege runtime role (SEC-001)", () => {
 })
 
 // F-QA-15: the template has already revoked TEMPORARY, so each case first grants it back as the superuser.
-describe("TEMPORARY on the database (migration 0022, F-QA-15)", () => {
+describe("TEMPORARY on the database (migration 0023, F-QA-15)", () => {
   const OTHER_ROLE = "pg_monitor"
 
   async function grantTemporary(admin: Kysely<unknown>, grantees: readonly string[]): Promise<void> {
@@ -175,19 +175,19 @@ describe("TEMPORARY on the database (migration 0022, F-QA-15)", () => {
     return result
   }
 
-  it("migration 0022 revokes TEMPORARY from PUBLIC and every role but the owner", async () => {
+  it("migration 0023 revokes TEMPORARY from PUBLIC and every role but the owner", async () => {
     const admin = createDatabase(database.adminUrl) as unknown as Kysely<unknown>
     const owner = createDatabase(database.ownerUrl) as unknown as Kysely<unknown>
     try {
       await grantTemporary(admin, ["public", database.roles.runtime.name, OTHER_ROLE])
       expect(await holders(admin)).toEqual({ ja_owner: true, ja_runtime: true, pg_monitor: true, public: true })
-      // 0022 records its marker as its last statement; the template already has it.
-      await sql`delete from migration_marker where name = '0022-runtime-no-temporary'`.execute(admin)
-      await owner.transaction().execute((trx) => migration0022(trx))
+      // 0023 records its marker as its last statement; the template already has it.
+      await sql`delete from migration_marker where name = '0023-runtime-no-temporary'`.execute(admin)
+      await owner.transaction().execute((trx) => migration0023(trx))
       expect(await holders(admin)).toEqual({ ja_owner: true, ja_runtime: false, pg_monitor: false, public: false })
     } finally {
       await sql`revoke temporary on database ${sql.id(database.roles.database)} from public, ${sql.id(database.roles.runtime.name)}, ${sql.id(OTHER_ROLE)}`.execute(admin)
-      await sql`insert into migration_marker (name) values ('0022-runtime-no-temporary') on conflict do nothing`.execute(admin)
+      await sql`insert into migration_marker (name) values ('0023-runtime-no-temporary') on conflict do nothing`.execute(admin)
       await owner.destroy()
       await admin.destroy()
     }

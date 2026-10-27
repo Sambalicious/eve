@@ -335,10 +335,10 @@ describe("the backup role cannot write", () => {
 
 /**
  * Run a2e repair wave 1 (F-DEV-01): pg_dump locks every table it dumps, including
- * 0021's `tenant_binding.candidate_binding`, so the backup role needs USAGE on the
- * schema and SELECT on its table. The runtime role keeps 0021's privileges: none.
+ * 0022's `tenant_binding.candidate_binding`, so the backup role needs USAGE on the
+ * schema and SELECT on its table. The runtime role keeps 0022's privileges: none.
  */
-describe("the backup role and the binding schema (migration 0021, F-DEV-01)", () => {
+describe("the backup role and the binding schema (migration 0022, F-DEV-01)", () => {
   async function bindingPrivileges(role: string): Promise<Record<string, boolean>> {
     const { rows } = await sql<Record<string, boolean>>`
       select has_schema_privilege(${role}, 'tenant_binding', 'USAGE') as usage,

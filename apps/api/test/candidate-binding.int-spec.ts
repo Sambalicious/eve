@@ -10,7 +10,7 @@ import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { insertSecondCandidate } from "./support/second-candidate.js"
 
 /**
- * EPIC-0002 A2 repair wave 3 (F-SEC-10), migration 0021-candidate-binding: the
+ * EPIC-0002 A2 repair wave 3 (F-SEC-10), migration 0022-candidate-binding: the
  * RLS policies read the Candidate from an owner-only binding of the current
  * transaction, which only `bind_candidate` writes and which refuses a second
  * Candidate. Code inside a Candidate transaction that changes
@@ -52,7 +52,7 @@ const asOperator = <T>(work: (tx: Transaction<Database>) => Promise<T>) =>
     return work(tx)
   })
 
-describe("0021-candidate-binding: the binding holds when the setting changes", () => {
+describe("0022-candidate-binding: the binding holds when the setting changes", () => {
   it("an honest scope sees its own rows", async () => {
     expect(await asOperator(values)).toEqual(["SECRET-k-binding-own"])
   })
@@ -84,7 +84,7 @@ describe("0021-candidate-binding: the binding holds when the setting changes", (
   })
 })
 
-describe("0021-candidate-binding: bind_candidate refuses a second Candidate", () => {
+describe("0022-candidate-binding: bind_candidate refuses a second Candidate", () => {
   it("binding another Candidate in the same transaction is refused", async () => {
     await expect(asOperator((tx) => bind(otherId).execute(tx))).rejects.toThrow(/bound to another Candidate/)
   })
@@ -119,7 +119,7 @@ describe("0021-candidate-binding: bind_candidate refuses a second Candidate", ()
   })
 })
 
-describe("0021-candidate-binding through TenantDatabase", () => {
+describe("0022-candidate-binding through TenantDatabase", () => {
   it("forCandidate binds the transaction: a second bind inside it is refused and no foreign row is returned", async () => {
     const tenant = new TenantDatabase(runtime)
     const seen: string[] = []

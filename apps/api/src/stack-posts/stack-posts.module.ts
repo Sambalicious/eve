@@ -2,6 +2,10 @@ import { Logger, Module } from "@nestjs/common"
 
 import { ALERT_FEED_HTTP } from "./alert-feed-http.provider.js"
 import { alertFeedTestOriginFromEnv, createAlertFeedHttp } from "./alert-feed-http.js"
+import { HiringPostsController } from "./hiring-posts.controller.js"
+import { HiringPostsReader } from "./hiring-posts-reader.js"
+import { HiringPostsRepository } from "./hiring-posts.repository.js"
+import { HiringPostsService } from "./hiring-posts.service.js"
 import { StackPostsReader } from "./stack-posts-reader.js"
 import { StackPostsSummaryReader } from "./stack-posts-summary.js"
 import { StackPostsController } from "./stack-posts.controller.js"
@@ -25,16 +29,16 @@ const alertFeedHttpProvider = {
   },
 }
 
-/** EPIC-0005, api process: the Stack posts routes. */
+/** EPIC-0005, api process: the Stack posts routes. EPIC-0007 Phase 3: the Hiring routes. */
 @Module({
-  controllers: [StackPostsController],
-  providers: [StackPostsRepository, StackPostsService, alertFeedHttpProvider],
+  controllers: [StackPostsController, HiringPostsController],
+  providers: [StackPostsRepository, StackPostsService, HiringPostsRepository, HiringPostsService, alertFeedHttpProvider],
 })
 export class StackPostsModule {}
 
-/** EPIC-0005, worker process: scheduled feed reads and the daily summary section. */
+/** EPIC-0005, worker process: scheduled feed reads and the daily summary section. EPIC-0007 Phase 3: the per-Candidate Hiring reader. */
 @Module({
-  providers: [StackPostsRepository, StackPostsReader, StackPostsSummaryReader, alertFeedHttpProvider],
-  exports: [StackPostsReader, StackPostsSummaryReader],
+  providers: [StackPostsRepository, StackPostsReader, StackPostsSummaryReader, HiringPostsRepository, HiringPostsReader, alertFeedHttpProvider],
+  exports: [StackPostsReader, StackPostsSummaryReader, HiringPostsReader],
 })
 export class StackPostsWorkerModule {}

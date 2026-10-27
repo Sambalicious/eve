@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react"
-import { http } from "msw"
+import { delay, http } from "msw"
 import { describe, expect, it } from "vitest"
 
 import { apiErrorResponse, blocked, server, submission } from "@/shared/testing"
@@ -203,6 +203,22 @@ describe("Blocked Applications (/blocked)", () => {
     await user.click(within(c).getByRole("button", { name: "Approve submission" }))
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Approve submission" }))
     await waitFor(() => expect(within(c).getByRole("alert")).toHaveTextContent("You declined this posting on 18 Oct 2026, so it can't be approved."))
+  })
+
+  it("C-BLOCK-12d stays on its card after the refusal, also when the decline date arrives late (QA-R1-01)", async () => {
+    const app = entry(blocked("same_company_review", "x"), { roleTitle: "Slow role" })
+    const { user, api } = openSubmission("/blocked", [app])
+    const c = await card("Slow role at Acme Payments")
+    // The current Submission (with the decline date) answers after any list refetch would.
+    server.use(
+      http.get(`/v1/applications/${app.app.id}/submission`, async () => {
+        await delay(200)
+      })
+    )
+    api.state.submissions[app.app.id] = { ...api.state.submissions[app.app.id], state: "declined", declinedReason: "first", declinedAt: "2026-10-18T10:00:00.000Z" }
+    await user.click(within(c).getByRole("button", { name: "Approve submission" }))
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Approve submission" }))
+    expect(await within(c).findByText("You declined this posting on 18 Oct 2026, so it can't be approved.")).toBeVisible()
   })
 
   it("a second decline keeps the first reason: C-BLOCK-12a with the first decline date", async () => {

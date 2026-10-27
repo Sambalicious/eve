@@ -26,12 +26,13 @@ import { migrationsFor } from "../src/db/migrations/index.js"
 const OWNER_SUB = "google-sub-qa-0001"
 /**
  * EPIC-0006 (architecture.r1 "Migration interplay"): this file proves EPIC-0002's chain (0016 to 0019,
- * and A2's 0021 and 0022), so it leaves out 0020-role-relevance, which reclassifies role families on
- * purpose; its own test is role-relevance-migration.int-spec.ts. Run a2e: before the renumber A2's
- * migrations were 0020 and 0021, so main's `name < "0020"` filter now names the one migration it skips.
+ * and A2's 0022 and 0023), so it leaves out 0020-role-relevance, which reclassifies role families on
+ * purpose; its own test is role-relevance-migration.int-spec.ts. It also leaves out EPIC-0007's
+ * 0021-hiring-posts (run a2i), which adds four new tables and is tested by the hiring specs.
+ * Before the renumbers (runs a2e and a2i) A2's migrations were 0020 and 0021.
  */
-const ROLE_RELEVANCE = "0020-role-relevance"
-const throughEpic0002 = (migrations: ReturnType<typeof migrationsFor>) => Object.fromEntries(Object.entries(migrations).filter(([name]) => name !== ROLE_RELEVANCE))
+const OTHER_EPICS = new Set(["0020-role-relevance", "0021-hiring-posts"])
+const throughEpic0002 = (migrations: ReturnType<typeof migrationsFor>) => Object.fromEntries(Object.entries(migrations).filter(([name]) => !OTHER_EPICS.has(name)))
 const ALL = throughEpic0002(migrationsFor({ operatorGoogleSub: OWNER_SUB }))
 const BEFORE = Object.fromEntries(Object.entries(ALL).filter(([name]) => name < "0016"))
 const FAMILIES = ["senior_frontend", "technical_lead", "fullstack", "product_engineering", "backend", "mobile", "devops_platform", "people_management", "other"] as const
@@ -137,9 +138,9 @@ afterAll(async () => {
 })
 
 describe("QA: slice 7 shared state through 0016-0019", () => {
-  it("lands at the latest migration, 0022-runtime-no-temporary (run a2c repair wave 2; 0021 before run a2e)", async () => {
+  it("lands at the latest migration, 0023-runtime-no-temporary (run a2c repair wave 2; 0021 before run a2e, 0022 before run a2i)", async () => {
     const { rows: applied } = await sql<{ name: string }>`select name from kysely_migration order by name desc limit 1`.execute(db)
-    expect(applied[0]?.name).toBe("0022-runtime-no-temporary")
+    expect(applied[0]?.name).toBe("0023-runtime-no-temporary")
   })
 
   it.each(["spend_month", "spend_entry", "control_state", "notification_sender_state", "alert_feed_verification"])("%s: rows byte-equal, no candidate_id column, no RLS (shared until slice D / r5 K6)", async (table) => {

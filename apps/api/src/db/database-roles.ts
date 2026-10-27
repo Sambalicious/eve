@@ -43,7 +43,7 @@ export async function grantDatabaseAccess(admin: AnyDatabase, roles: DatabaseRol
   await transferExistingObjects(admin, roles.owner.name)
   await sql`revoke create on schema public from public`.execute(admin)
   await sql`revoke all on database ${database} from public`.execute(admin)
-  // Run a2c repair wave 2 (F-SEC-14, migration 0022): no temporary tables, which would outlive a Candidate scope on its pooled connection.
+  // Run a2c repair wave 2 (F-SEC-14, migration 0023): no temporary tables, which would outlive a Candidate scope on its pooled connection.
   await sql`grant connect on database ${database} to ${runtime}`.execute(admin)
   await sql`revoke temporary on database ${database} from ${runtime}`.execute(admin)
   await sql`grant usage on schema public to ${runtime}`.execute(admin)
@@ -63,7 +63,7 @@ export async function grantDatabaseAccess(admin: AnyDatabase, roles: DatabaseRol
  * the disaster restore, which runs as the superuser, so partitions (pg-boss's
  * `job_common`, `queue_stats_*`) and types (`pgboss.job_state`) are included.
  * It is scoped to `public`, `pgboss` and `tenant_binding` (EPIC-0002 A2 migration
- * 0021's binding schema, run a2e: a restore as the superuser leaves it behind and
+ * 0022's binding schema, run a2e: a restore as the superuser leaves it behind and
  * migrate then fails on its ACL) on purpose: `REASSIGN OWNED BY <superuser>` would also try to move
  * objects that role owns in other databases and system catalogs. A fresh database
  * has nothing to transfer, so this is safe to run every time.
@@ -124,7 +124,7 @@ export async function grantRuntimeAccess(owner: AnyDatabase, runtimeRole: string
     await sql`grant execute on all functions in schema ${schema} to ${runtime}`.execute(owner)
   }
   await sql`revoke all on table public.kysely_migration, public.kysely_migration_lock from ${runtime}`.execute(owner)
-  // Migration 0022: re-applied on every migrate, as restoreCandidateBindingAcl is. PUBLIC too
+  // Migration 0023: re-applied on every migrate, as restoreCandidateBindingAcl is. PUBLIC too
   // (run a2d, F-QA-14): every role holds PUBLIC's privileges, and a new or restored database grants it TEMPORARY.
   const { rows: current } = await sql<{ name: string }>`select current_database() as name`.execute(owner)
   await sql`revoke temporary on database ${sql.id(current[0]!.name)} from public, ${runtime}`.execute(owner)
@@ -132,11 +132,11 @@ export async function grantRuntimeAccess(owner: AnyDatabase, runtimeRole: string
 }
 
 /**
- * Migration 0021 (F-SEC-10) sets these privileges once. A restore with
+ * Migration 0022 (F-SEC-10) sets these privileges once. A restore with
  * `--no-acl` loses them: the restored `bind_candidate` falls back to the
  * default PUBLIC execute, and the owner's default privileges grant the runtime
  * role DML on the restored binding table. Re-applied on every `migrate`, so
- * the documented restore (restore, then `migrate`) ends with 0021's privileges.
+ * the documented restore (restore, then `migrate`) ends with 0022's privileges.
  */
 async function restoreCandidateBindingAcl(owner: AnyDatabase, runtimeRole: string): Promise<void> {
   const { rows } = await sql<{ n: number }>`select 1 as n from pg_namespace where nspname = 'tenant_binding'`.execute(owner)
@@ -260,8 +260,8 @@ export async function grantBackupAccess(owner: AnyDatabase, roles: Readonly<{ ba
 
 /**
  * Run a2e repair wave 1 (F-DEV-01): pg_dump locks every table it dumps, so it
- * needs SELECT on 0021's binding table even though backup.sh leaves out its rows
- * (unlogged, per-transaction: `--no-unlogged-table-data`). Migration 0021 revokes
+ * needs SELECT on 0022's binding table even though backup.sh leaves out its rows
+ * (unlogged, per-transaction: `--no-unlogged-table-data`). Migration 0022 revokes
  * every grant on that table but the owner's, and restoreCandidateBindingAcl keeps
  * PUBLIC and the runtime role out, so this grant is explicit and re-applied on
  * every migrate. Read only: no CREATE on the schema, no write on the table.

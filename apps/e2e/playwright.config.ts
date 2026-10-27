@@ -1,0 +1,34 @@
+import { defineConfig, devices } from "@playwright/test"
+
+/**
+ * Real-stack E2E (qa.md tier 3): Vite dev server for apps/web, the built api
+ * from apps/api/dist, and an isolated Postgres in Docker. No MSW in the browser,
+ * no route interception, no canned first-party responses. The only doubles are
+ * declared in support/outbound-stub.mjs (ATS public APIs, all other outbound
+ * calls blocked) and the synthetic session in support/db.ts (Google OAuth is not
+ * exercised).
+ *
+ * `pnpm --filter @eve/e2e e2e` starts everything in global setup. To point the
+ * tests at a stack you started yourself, set E2E_BASE_URL, E2E_DATABASE_ADMIN_URL
+ * and E2E_OUTBOUND_LOG (see support/global-setup.ts).
+ */
+export const DEFAULT_WEB_PORT = 5199
+
+export default defineConfig({
+  testDir: "./tests",
+  globalSetup: "./support/global-setup.ts",
+  // One shared database and api: tests reset the postings they touch, so run serially.
+  workers: 1,
+  fullyParallel: false,
+  forbidOnly: Boolean(process.env.CI),
+  retries: 0,
+  timeout: 60_000,
+  expect: { timeout: 10_000 },
+  reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]],
+  use: {
+    baseURL: process.env.E2E_BASE_URL ?? `http://localhost:${DEFAULT_WEB_PORT}`,
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure",
+  },
+  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 900 } } }],
+})

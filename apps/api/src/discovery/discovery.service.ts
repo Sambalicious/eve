@@ -228,7 +228,9 @@ export class DiscoveryService {
 
   /**
    * AC 3.3: validated, stored once, then evaluated on demand. The evaluation
-   * runs after the response, so the dashboard shows "Checking" at once.
+   * runs after the response, so the dashboard shows "Checking" at once. A
+   * Candidate who may not have postings evaluated yet (EPIC-0002 D13) gets the
+   * row stored and returned as "waiting_to_be_checked", with no evaluation.
    */
   async pasteLink(rawUrl: string): Promise<PasteJobLinkResponse> {
     const check = checkPastedLink(rawUrl)

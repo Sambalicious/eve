@@ -13,7 +13,7 @@ declare const installationTx: unique symbol
 
 /**
  * A transaction bound to one Candidate: `eve.candidate_id` set and the
- * transaction recorded by `bind_candidate` (migration 0021), which the RLS
+ * transaction recorded by `bind_candidate` (migration 0022), which the RLS
  * policies read. Only `TenantDatabase` makes one.
  */
 export type CandidateTx = Transaction<Database> & { readonly [candidateTx]: true }
@@ -281,7 +281,7 @@ const raws = new WeakMap<object, Transaction<Database>>()
  * mechanism 3). Every transaction it opens sets its scope with
  * `set_config(..., true)`, which lasts until commit or rollback, so a pooled
  * connection never carries one Candidate's setting into another's work. A
- * Candidate scope also binds the transaction to its Candidate (migration 0021):
+ * Candidate scope also binds the transaction to its Candidate (migration 0022):
  * the policies read that binding, which no later setting change can move.
  */
 @Injectable()

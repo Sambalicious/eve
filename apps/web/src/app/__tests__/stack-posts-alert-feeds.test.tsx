@@ -96,6 +96,16 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
     expect(within(feeds).getByText("None added yet. Create an alert from a query in Search links.")).toBeVisible()
   })
 
+  it.each(["Record verification", "Update verification"] as const)(
+    "P3-B-1 EPIC-0005 F3 focus rule kept after the OverlayHeader swap: '%s' opens with focus on the date field",
+    async (button) => {
+      const { user } = openStackPosts(button === "Update verification" ? { stack: { verification: verifiedOn20Oct } } : {})
+      const { dialog, date } = await openDialog(user, button)
+      await waitFor(() => expect(date).toHaveFocus())
+      expect(within(dialog).getByRole("button", { name: "Close" })).not.toHaveFocus()
+    }
+  )
+
   it("@ac-3.4 update pre-fills the stored date and basis; no remove action exists", async () => {
     const { user, stack } = openStackPosts({ stack: { verification: { ...verifiedOn20Oct, verifiedOn: "2026-10-15" } } })
     const feeds = await loadedFeeds()
@@ -305,11 +315,13 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
       const formEl = dialog.querySelector("form")!
       expect(formEl).toHaveClass("flex", "flex-1", "min-h-0", "flex-col")
       const rows = Array.from(formEl.children)
-      expect(rows.map((el) => el.getAttribute("data-slot"))).toEqual(["dialog-header", "verify-dialog-body", "dialog-footer"])
+      // EPIC-0007 design-spec r2 OQ5: both lists use OverlayHeader (title and close on one row, divider).
+      expect(rows.map((el) => el.getAttribute("data-slot"))).toEqual(["overlay-header", "verify-dialog-body", "dialog-footer"])
       const [header, body, footer] = rows as HTMLElement[]
 
       expect(header).toHaveClass("flex-none")
       expect(within(header).getByRole("heading", { name: "Verify Google Alerts feeds" })).toBeInTheDocument()
+      expect(within(header).getByRole("button", { name: "Close" })).toBeInTheDocument()
       expect(body).toHaveClass("min-h-0", "flex-1", "overflow-y-auto", "overscroll-contain", "-mx-6", "px-6", "py-1")
       expect(body).not.toHaveAttribute("tabindex")
       expect(body).toContainElement(date)

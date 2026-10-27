@@ -38,12 +38,13 @@ export function useBlockedCard(row: SubmissionRow) {
       close()
       if (error.code !== "posting_declined") return false
       // Declined in another tab: this row predates it, so read the decline date from the current Submission (C-BLOCK-12d).
+      // The card stays with the refusal: refetching the list now would remove it, the posting being no longer held.
       setInline(submissionCopy.blocked.approveRefusedDeclined(submission.declinedAt))
       void queryClient
         .fetchQuery({ ...submissionQueryOptions(application.id), staleTime: 0 })
         .then((current) => current.declinedAt && setInline(submissionCopy.blocked.approveRefusedDeclined(current.declinedAt)))
         .catch(() => undefined)
-      return true
+      return "inline"
     },
   })
   const decline = useSubmissionAction({
