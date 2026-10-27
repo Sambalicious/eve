@@ -227,10 +227,18 @@ export type RegisterAlertFeedResponse = z.infer<typeof registerAlertFeedResponse
 export const stackPostKindSchema = z.enum(["post", "article"])
 export type StackPostKind = z.infer<typeof stackPostKindSchema>
 
+/**
+ * v1.20.1 (SEC-P3-01 / SEC-E7-05): every stored `canonicalUrl` starts with this
+ * prefix (the `stack_post` and `hiring_post` database checks use the same
+ * `like 'https://www.linkedin.com/%'`). Clients use the value as an `href`, so
+ * the schema refuses anything else, such as a `javascript:` URL.
+ */
+export const STACK_POST_CANONICAL_URL_PREFIX = "https://www.linkedin.com/"
+
 export const stackPostSchema = z
   .object({
     id: z.uuid(),
-    canonicalUrl: z.string(),
+    canonicalUrl: z.string().startsWith(STACK_POST_CANONICAL_URL_PREFIX),
     kind: stackPostKindSchema,
     title: z.string(),
     snippet: z.string(),
