@@ -325,3 +325,58 @@ describe("check-this-job.feature :269 and :284 (D11): before EPIC-0002 slice D t
     expect(JSON.stringify(adaResponse.body)).not.toContain(bolaId)
   })
 })
+
+/**
+ * SEC-P2-03 (security-review.md, threat model P2-2(b) and P2-1(d)): committed form
+ * of the Phase 2 Security scratch probes. A pasted loopback, cloud-metadata,
+ * redirecting or LinkedIn URL is stored as an unsupported pasted link and makes
+ * no request to that host (nor to any non-loopback host); a paste without the
+ * CSRF header is refused before anything is stored.
+ */
+describe("SEC-P2-03: pasted internal, redirecting and LinkedIn hosts make no outbound request", () => {
+  const SSRF_URLS = [
+    "http://127.0.0.1:5432/",
+    "http://localhost:5432/x",
+    "http://169.254.169.254/latest/meta-data/",
+    "https://redirect.example/job/1",
+    "https://www.linkedin.com/posts/x",
+    "https://uk.linkedin.com/jobs/view/1",
+  ] as const
+  const SUSPICIOUS = /^(127\.0\.0\.1:5432|localhost:5432|169\.254\.169\.254|redirect\.example|([a-z0-9-]+\.)*linkedin\.com)$/
+
+  it.each(SSRF_URLS)("%s → 201 pasted_link skipped as unsupported_application_system, no request to it", async (url) => {
+    const seen: string[] = []
+    const record = ({ request }: { request: Request }) => void seen.push(new URL(request.url).host)
+    google.server.events.on("request:start", record)
+    // Tripwires: if the api ever fetched these hosts, the handler would answer (and be recorded).
+    google.server.use(
+      http.all("http://127.0.0.1:5432/*", () => HttpResponse.text("postgres")),
+      http.all("http://localhost:5432/*", () => HttpResponse.text("postgres")),
+      http.all("http://169.254.169.254/*", () => HttpResponse.text("ami-id")),
+      http.all("https://redirect.example/*", () => HttpResponse.redirect(GREENHOUSE_URL, 302)),
+      http.all("https://*.linkedin.com/*", () => HttpResponse.text("linkedin")),
+      greenhousePosting(),
+    )
+    try {
+      const response = await paste(ada, url)
+      expect(response.status).toBe(201)
+      expect(pasteJobLinkResponseSchema.parse(response.body)).toMatchObject({ created: true, posting: { origin: "pasted_link", status: "skipped", skipReason: "unsupported_application_system" } })
+    } finally {
+      google.server.events.removeListener("request:start", record)
+    }
+    expect(seen.filter((host) => SUSPICIOUS.test(host))).toEqual([])
+    expect(outbound.urls).toEqual([])
+    expect(anthropic.requests).toHaveLength(0)
+  })
+
+  it("a paste with the session but no CSRF header → 403 csrf_invalid, nothing stored, no outbound request", async () => {
+    google.server.use(greenhousePosting())
+    const response = await new Browser(app, google).http().post("/v1/job-postings/links").set("cookie", ada.cookie).send({ url: GREENHOUSE_URL })
+    await app.get(DiscoveryService).settled()
+    expect(response.status).toBe(403)
+    expect(response.body).toMatchObject({ error: { code: "csrf_invalid" } })
+    expect(await database.db.selectFrom("job_posting").select("id").execute()).toEqual([])
+    expect(await database.db.selectFrom("candidate_posting").select("job_posting_id").execute()).toEqual([])
+    expect(outbound.urls).toEqual([])
+  })
+})
