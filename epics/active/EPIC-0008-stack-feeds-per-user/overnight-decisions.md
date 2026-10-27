@@ -41,3 +41,16 @@ Assumptions the Gherkin Spec Writer made without the owner. All **provisional**.
 | GH-4 | Does an unknown `candidateId` key in the save body refuse? | Yes, 400 `bad_request` (the request schema is strict, as today). Query parameters and headers are ignored. | Matches EPIC-0007 Hiring save scenarios and the existing strict schema. |
 | GH-5 | Revoked or deleting Candidates in the per-Candidate read | Skipped with no run row and no request, as the Hiring read does (AC 3.1). | AC 3.1. |
 | GH-6 | EPIC-0005 and EPIC-0007 scenarios that assert the shared record | Not edited; listed in `gherkin/README.md` as superseded, and QA rewrites the matching tests (AC 8.2). | Keeps completed epics' specs stable; one place lists the changes. |
+
+## Copywriter additions (2026-10-27 22:34 UTC, provisional)
+
+Added by the Copywriter while writing `copy-deck.md`. The owner was asleep. Each row is provisional.
+
+| ID | Question | Provisional decision | Why |
+|---|---|---|---|
+| OD-C1 | Reword the `409 alert_feeds_not_verified` message? | No. Keep "Record the permitted-use verification for Google Alerts feeds before registering a feed." | It names no one and neither list, so it already passes AC 7.1. The Hiring endpoint returns the same text, and EPIC-0007 tests assert it. A list-neutral alternative is in the deck if wanted later. |
+| OD-C2 | C-SP-PAUSED middle sentence | "Your changes here still save." instead of C-HP-PAUSED's "You can still add feeds." | On Stack posts the note also shows to a Candidate with no record, who can't add feeds but can record and remove. |
+| OD-C3 | Wording for an invitee with saved feeds and no record | "Your {n} saved feeds are kept, but Eve doesn't read them until you record that reading them is permitted. Search links still work.", with a singular form for n = 1. | "Kept" answers the data-loss worry; nothing explains the past, because nothing changed for them. |
+| OD-C4 | Remove dialog strings say "Eve stops reading" / "Eve still reads it" for feeds that were never read | Reuse unchanged; exact alternatives offered to the Designer. | Not an AC 7.1 issue; the removal outcome is the same. |
+| OD-C5 | Dialog help scope wording | "covers only your Stack posts Alert feeds" | Bounds the record to this list without naming the Hiring list (AC 6.2). |
+| OD-C6 | Update button accessible name | "Update permitted use for your Alert feeds" | Matches the dialog title; distinct from the Hiring name without naming Hiring. |
