@@ -301,7 +301,7 @@ Feature: Scheduled Stack posts reads run once per active Candidate on her own re
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   27  (27 automated, 0 @manual) — 5 are Scenario Outlines
+# Total scenarios:   28  (28 automated, 0 @manual) — 4 are Scenario Outlines
 # Path coverage:     happy, sad, boundary, permission, duplicate, empty-state, concurrent
 # Gaps:              None for AC 3.1-3.5. The duplicate-trigger scenario assumes the existing job lock; the
 #                    Architect confirms the guard (it is EPIC-0005 behaviour, unchanged).

@@ -180,7 +180,7 @@ Feature: The Stack posts parts of a daily summary follow the summary Candidate's
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   17  (17 automated, 0 @manual) — 4 are Scenario Outlines
+# Total scenarios:   16  (16 automated, 0 @manual) — 3 are Scenario Outlines
 # Path coverage:     happy, sad, boundary, permission, concurrent
 # Gaps:              None for AC 4.1-4.2. Recipients are unchanged (non-goal); invitee summaries are rendered
 #                    directly for the test, as in EPIC-0007.

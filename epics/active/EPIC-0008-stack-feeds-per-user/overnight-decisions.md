@@ -28,3 +28,16 @@ Added by the Product Designer while writing `design-spec.md`. The owner was asle
 | OD-D6 | Change C-SP-PAUSED? | Yes, to match C-HP-PAUSED ("after automation resumes"). | An invitee can't lift the global pause. |
 | OD-D7 | Reword the `alert_feeds_not_verified` server message? | Only in a list-neutral way, because the Hiring endpoint returns the same text; otherwise leave it as it is. | The PRD leaves Hiring unchanged. |
 | OD-D8 | Retire the EPIC-0005 verification row slots (C-SP-VERIFY-SOURCE, -NONE, -DONE, -WHY, -RECORD, -ACTION)? | Yes. | They're replaced by the Hiring pattern. "Same rule as every Job Source" implies a shared catalog owner. |
+
+## Gherkin pass (2026-10-27 22:45 UTC, provisional)
+
+Assumptions the Gherkin Spec Writer made without the owner. All **provisional**.
+
+| ID | Question | Provisional decision | Why |
+|---|---|---|---|
+| GH-1 | Which strings do scenarios quote before the EPIC-0008 Copywriter pass? | The built EPIC-0005 strings with their C-SP-* keys. Where the EPIC-0008 copy deck changes a string, the deck wins and the slot key stays the assertion. | The PRD expects small or no copy change; slot keys keep scenarios valid either way. |
+| GH-2 | Exact banned wording for AC 7.1 | Case-insensitive: "Operator", "the person who runs your Eve", "the person who runs Eve", "admin", "administrator", "shared record", "shared verification", "shared with Hiring", "on behalf of", and "confirm/approve/validate/enable" only where the subject is someone other than the Candidate. | Mirrors the EPIC-0007 Hiring banned list and AC 7.1's wording. |
+| GH-3 | Does the migration copy to an Operator whose identity state is not active? | Yes. OD-1 says "exactly one Candidate has role = 'operator'" and names no state; the reader's active check still decides reads. | Follows the PRD text literally; no read happens while not active. |
+| GH-4 | Does an unknown `candidateId` key in the save body refuse? | Yes, 400 `bad_request` (the request schema is strict, as today). Query parameters and headers are ignored. | Matches EPIC-0007 Hiring save scenarios and the existing strict schema. |
+| GH-5 | Revoked or deleting Candidates in the per-Candidate read | Skipped with no run row and no request, as the Hiring read does (AC 3.1). | AC 3.1. |
+| GH-6 | EPIC-0005 and EPIC-0007 scenarios that assert the shared record | Not edited; listed in `gherkin/README.md` as superseded, and QA rewrites the matching tests (AC 8.2). | Keeps completed epics' specs stable; one place lists the changes. |

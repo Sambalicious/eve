@@ -474,7 +474,7 @@ Feature: Each Candidate records and updates her own Stack posts permitted-use ch
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   44  (44 automated, 0 @manual) — 15 are Scenario Outlines
+# Total scenarios:   41  (41 automated, 0 @manual) — 12 are Scenario Outlines
 # Path coverage:     happy, sad, validation, boundary, permission, duplicate, empty-state, concurrent
 # Gaps:              None for AC 1.1-1.6 and 6.2. Full field-rule depth stays in EPIC-0005
 #                    alert-feed-verification.feature, which now runs per Candidate (see README).

@@ -233,7 +233,7 @@ Feature: Stack posts Alert feed registration is gated by the caller's own record
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   22  (22 automated, 0 @manual) — 5 are Scenario Outlines
+# Total scenarios:   21  (21 automated, 0 @manual) — 4 are Scenario Outlines
 # Path coverage:     happy, sad, validation, boundary, permission, duplicate, concurrent
 # Gaps:              None for AC 2.1-2.3.
 # ─────────────────────────────────────────────────────────────────────
