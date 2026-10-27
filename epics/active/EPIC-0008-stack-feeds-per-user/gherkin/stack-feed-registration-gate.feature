@@ -8,8 +8,9 @@
 #   session, CSRF, field errors, 409 alert_feeds_not_verified (now the caller's own Stack posts record), limit,
 #   duplicate, in_other_list, one fetch, then the locked insert that re-checks all four under the per-Candidate
 #   registration lock.
-# The 409 message is the built text "Record the permitted-use verification for Google Alerts feeds before
-#   registering a feed." The Copywriter pass (AC 7.1) may revise it; the code "alert_feeds_not_verified" and
+# The 409 message (C-SP-ERR-NOT-VERIFIED, server-owned, shared with the Hiring endpoint, OD-D7) is the built text
+#   "Record the permitted-use verification for Google Alerts feeds before registering a feed." The Copywriter may
+#   revise it only list-neutrally; the code "alert_feeds_not_verified" and
 #   status 409 stay the assertion.
 
 Feature: Stack posts Alert feed registration is gated by the caller's own record
@@ -49,7 +50,7 @@ Feature: Stack posts Alert feed registration is gated by the caller's own record
   Scenario: Recording her own check unlocks registration without a reload
     Given "bola@example.com" has no Stack posts record of her own
     And she is on the Stack posts page with the registration form unavailable
-    When she records her Stack posts check from "Record verification"
+    When she records her Stack posts check from "Record permitted use"
     Then the Alert feed registration form becomes available
     And focus moves to the Feed URL field
 
@@ -68,8 +69,8 @@ Feature: Stack posts Alert feed registration is gated by the caller's own record
     Given "bola@example.com" has no Stack posts record of her own
     When she opens the Stack posts page
     Then the Alert feed registration form is unavailable
-    And the "Alert feeds" section offers "Record verification"
-    And it explains that Eve reads no Alert feed until she records that reading them is permitted (C-SP-VERIFY-WHY)
+    And the "Alert feeds" section offers "Record permitted use"
+    And it explains that Eve reads her Alert feeds only after she records that reading them is permitted (C-SP-VERIFY-MISSING-BODY)
 
   @sad @ac-2.1
   Scenario: A registration refused for no own record from a stale page shows the API message and re-reads the list
@@ -79,7 +80,7 @@ Feature: Stack posts Alert feed registration is gated by the caller's own record
     When she activates "Add feed"
     Then the form shows "Record the permitted-use verification for Google Alerts feeds before registering a feed." (C-SP-ERR-API) and keeps SFEED_A
     And her Stack posts Alert feeds list is read again
-    And the section then shows "Not verified" and "Record verification" in place of the form
+    And the section then shows "You haven't recorded permitted use" and "Record permitted use" in place of the form
 
   @sad @ac-2.3 @ac-6.1
   Scenario Outline: No record other than her own enables her registration

@@ -45,8 +45,8 @@ Feature: Migrating the shared Stack posts record into the Operator's own record
     And exactly one Candidate, "ada@example.com", has role operator
     And the EPIC-0008 migration has run
     When "ada@example.com" opens the Stack posts page
-    Then the "Alert feeds" section shows "Verified" and "Verified 30 Sep 2026: Reviewed Google Alerts terms on 30 Sep."
-    And it shows the button "Update verification"
+    Then the "Alert feeds" section shows "Permitted use recorded 30 Sep 2026" (C-SP-VERIFY-RECORDED)
+    And it shows the button "Update"
     And the Alert feed registration form is available
 
   @happy @ac-5.3
@@ -84,7 +84,7 @@ Feature: Migrating the shared Stack posts record into the Operator's own record
     And exactly one Candidate, "ada@example.com", has role operator
     When the EPIC-0008 migration runs
     Then the per-Candidate Stack posts verification table is empty
-    And "ada@example.com" sees "Not verified" and "Record verification" in the Stack posts "Alert feeds" section
+    And "ada@example.com" sees "You haven't recorded permitted use" and "Record permitted use" in the Stack posts "Alert feeds" section
 
   @sad @ac-5.2
   Scenario Outline: With other than exactly one Operator the migration copies nothing
@@ -130,13 +130,54 @@ Feature: Migrating the shared Stack posts record into the Operator's own record
     And her Stack posts read run is recorded as skipped_unverified
 
   @happy @ac-5.4 @ac-7.2
-  Scenario: An invitee with legacy feeds sees them listed and the not-recorded state
-    Given "bola@example.com" registered SFEED_B labelled "Bola React" before EPIC-0008
+  Scenario: An invitee with legacy feeds sees the saved-feeds panel and a read-only feed list
+    Given "bola@example.com" registered SFEED_B labelled "Bola React" and SFEED_C labelled "Bola Go" before EPIC-0008
     And the EPIC-0008 migration has run
     When she opens the Stack posts page
-    Then the "Alert feeds" section shows "Not verified" and "Record verification"
-    And it lists "Bola React" with "222333"
-    And she can remove "Bola React"
+    Then the "Alert feeds" section shows C-SP-VERIFY-MISSING-TITLE, the body C-SP-VERIFY-MISSING-BODY-HASFEEDS filled with 2, and the filled button "Record permitted use"
+    And "Your feeds" lists "Bola React" with "222333" and "Bola Go" with "444555", each with a Remove button
+    And the section shows no Feed URL field, no "Add feed" button and no C-SP-FEEDS-CHANGE-HELP
+    And neither row shows the failing state
+
+  @happy @ac-5.4
+  Scenario Outline: The saved-feeds panel body counts her feeds, singular and plural
+    Given "bola@example.com" has no Stack posts record of her own and <n> Alert feeds registered before EPIC-0008
+    When she opens the Stack posts page
+    Then the panel body is C-SP-VERIFY-MISSING-BODY-HASFEEDS with {n} = <n>, worded correctly for <n>
+
+    Examples:
+      | n  |
+      | 1  |
+      | 2  |
+      | 10 |
+
+  @happy @ac-5.4
+  Scenario: Removing a legacy feed without a record works, and removing the last one switches the panel body
+    Given "bola@example.com" has no Stack posts record of her own and the single legacy Alert feed "Bola React"
+    When she removes "Bola React" and confirms
+    Then the toast C-SP-REMOVE-DONE is shown
+    And the "Your feeds" list is gone and the panel body is C-SP-VERIFY-MISSING-BODY
+    And focus moves to the "Record permitted use" button
+
+  @happy @ac-5.4
+  Scenario: After she records her check, the read-only list gains the form
+    Given "bola@example.com" has no Stack posts record of her own and the legacy Alert feed "Bola React"
+    When she records her own Stack posts check
+    Then the section shows "Permitted use recorded" with "Update", "Your feeds" with "Bola React", C-SP-FEEDS-CHANGE-HELP and the registration form
+    And focus moves to the Feed URL field
+
+  @happy @ac-5.4
+  Scenario: Legacy Stack posts without a record show a note above the list on every page
+    Given "bola@example.com" has no Stack posts record of her own and 60 Stack posts stored at registration before EPIC-0008
+    When she opens the Stack posts page and then page 2 of "Posts"
+    Then on each page a note C-SP-POSTS-UNVERIFIED-NOTE with the link "Go to Alert feeds" (C-SP-POSTS-EMPTY-UNVERIFIED-ACTION) is shown above the first row
+    And activating the link moves focus to the "Alert feeds" heading
+
+  @happy @ac-5.4
+  Scenario: With her own record the Posts note is not shown
+    Given "bola@example.com" has her own Stack posts record and 3 Stack posts
+    When she opens the Stack posts page
+    Then the "Posts" section shows no C-SP-POSTS-UNVERIFIED-NOTE
 
   @happy @ac-5.4
   Scenario: After the invitee records her own check, the next scheduled run reads her legacy feeds
@@ -195,7 +236,7 @@ Feature: Migrating the shared Stack posts record into the Operator's own record
     When the legacy shared row is deleted directly in the database
     And the 08:00 WAT run completes
     Then SFEED_A received exactly 1 request
-    And "ada@example.com" still sees "Verified 30 Sep 2026" in her Stack posts section
+    And "ada@example.com" still sees "Permitted use recorded 30 Sep 2026" in her Stack posts section
 
   # ── Down migration (AC 5.6) ─────────────────────────────────
 
@@ -283,7 +324,7 @@ Feature: Migrating the shared Stack posts record into the Operator's own record
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   28  (28 automated, 0 @manual) — 3 are Scenario Outlines
+# Total scenarios:   33  (33 automated, 0 @manual) — 4 are Scenario Outlines
 # Path coverage:     happy, sad, validation, permission, duplicate, concurrent
 # Gaps:              None for AC 5.1-5.7. The overlap scenario's exact guarantee depends on the Architect's deploy
 #                    order (migrate before the worker starts); flagged in the README.

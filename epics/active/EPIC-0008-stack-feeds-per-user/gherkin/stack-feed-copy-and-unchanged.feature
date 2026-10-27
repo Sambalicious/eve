@@ -3,13 +3,16 @@
 # Terms, people and copy rule: see stack-feed-own-record.feature header.
 # Banned wording on Stack posts surfaces (AC 7.1), matched case-insensitively (provisional GH-2):
 #   "Operator", "the person who runs your Eve", "the person who runs Eve", "admin", "administrator",
-#   "shared record", "shared verification", "shared with Hiring", "on behalf of", and any wording that someone else
+#   "shared record", "shared verification", "shared with Hiring", "on behalf of", "owner", "team", "installation",
+#   "Job Source" (C-SP-VERIFY-WHY's shared-catalog comparison, OD-D8), and any wording that someone else
 #   "confirms", "approves", "validates" or "enables" the Candidate's feeds. The words "confirm", "approve",
 #   "validate" and "enable" are banned only where their subject is a person other than the Candidate.
 # Stack posts surfaces: the Stack posts page (search links, Alert feeds, Posts), the verification dialog, every
 #   Stack posts toast and field or form error, the posts empty states, the 409 alert_feeds_not_verified message,
 #   and the Stack posts parts of the daily summary email (HTML and plain text).
-# The EPIC-0008 Copywriter deck decides the final strings; the not-recorded meaning (AC 7.2) is asserted by slot.
+# Slot keys follow ../design-spec.md. The EPIC-0008 Copywriter deck decides the final strings; the not-recorded
+#   meaning (AC 7.2) is asserted by slot. The design spec's own banned list (owner, team, shared, installation)
+#   is added to GH-2 below for the slots it names.
 
 Feature: Stack posts wording names no one else, and everything else is unchanged
   As a Candidate
@@ -30,14 +33,14 @@ Feature: Stack posts wording names no one else, and everything else is unchanged
     Examples:
       | candidate        | state                                                    | action                                                                   |
       | bola@example.com | has no Stack posts record of her own                     | opens the Stack posts page                                               |
-      | bola@example.com | has no Stack posts record of her own                     | opens the dialog from "Record verification"                              |
+      | bola@example.com | has no Stack posts record of her own                     | opens the dialog from "Record permitted use"                              |
       | bola@example.com | has no Stack posts record of her own                     | saves a dialog with the date 2026-10-25 and an empty basis               |
       | bola@example.com | has no Stack posts record of her own                     | saves her record and reads the success toast                             |
-      | bola@example.com | has her own Stack posts record                           | opens the Stack posts page and the dialog from "Update verification"     |
+      | bola@example.com | has her own Stack posts record                           | opens the Stack posts page and the dialog from "Update"     |
       | bola@example.com | has no Stack posts record of her own and no Stack posts  | reads the "Posts" section empty state                                    |
       | bola@example.com | has the Stack posts page open from stale data with no record | submits a feed registration and reads the refusal                    |
       | ada@example.com  | has no Stack posts record of her own                     | opens the Stack posts page                                               |
-      | ada@example.com  | has her own Stack posts record                           | opens the Stack posts page and the dialog from "Update verification"     |
+      | ada@example.com  | has her own Stack posts record                           | opens the Stack posts page and the dialog from "Update"     |
 
   @permission @ac-7.1
   Scenario: The 409 alert_feeds_not_verified message names no other person or shared record
@@ -78,23 +81,36 @@ Feature: Stack posts wording names no one else, and everything else is unchanged
   Scenario: The not-recorded state says she has not recorded her own check and offers the record action
     Given "bola@example.com" has no Stack posts record of her own
     When she opens the Stack posts page
-    Then the "Alert feeds" section shows the not-recorded badge (C-SP-VERIFY-NONE)
-    And its explanation (C-SP-VERIFY-WHY) addresses her as the one who records the check
-    And it offers the record action (C-SP-VERIFY-ACTION), enabled for her
+    Then the "Alert feeds" section shows the not-recorded title C-SP-VERIFY-MISSING-TITLE, which says she has not yet recorded her own permitted use
+    And its body C-SP-VERIFY-MISSING-BODY addresses her as the one who records the check
+    And it offers the filled record action C-SP-VERIFY-MISSING-ACTION "Record permitted use", enabled for her
     And the registration form is unavailable
+    And none of the retired slots C-SP-VERIFY-SOURCE, C-SP-VERIFY-NONE, C-SP-VERIFY-DONE, C-SP-VERIFY-WHY, C-SP-VERIFY-RECORD or C-SP-VERIFY-ACTION is shown
 
   @empty-state @ac-7.2
   Scenario: The Posts empty state before her own record points to her own record action
     Given "bola@example.com" has no Stack posts record of her own and no Stack posts
     When she opens the Stack posts page
     Then the "Posts" section shows the unverified empty state (C-SP-POSTS-EMPTY-UNVERIFIED-TITLE and -BODY)
-    And its link (C-SP-POSTS-EMPTY-UNVERIFIED-ACTION) leads to the record action in "Alert feeds"
+    And its title says the posts start after she records permitted use
+    And its body does not say "then add a feed"
+    And its link "Go to Alert feeds" (C-SP-POSTS-EMPTY-UNVERIFIED-ACTION) moves focus to the "Alert feeds" heading
+    And the page shows exactly one "Record permitted use" control
+
+  @permission @ac-7.1
+  Scenario: The global pause note does not tell an invitee to resume automation
+    Given the global pause is on
+    And "bola@example.com" has her own Stack posts record
+    When she opens the Stack posts page
+    Then the "Alert feeds" section shows the pause note C-SP-PAUSED
+    And it says reads restart at the next scheduled time after automation resumes
+    And it does not say "after you resume automation"
 
   @permission @ac-7.2
   Scenario: The Operator and an invited Candidate without a record see the same not-recorded text and action
     Given neither "ada@example.com" (Operator) nor "bola@example.com" (invited) has a Stack posts record of her own
     When each opens the Stack posts page
-    Then both see the same "Alert feeds" text and the same enabled "Record verification" action
+    Then both see the same "Alert feeds" text and the same enabled "Record permitted use" action
     And neither sees a disabled record action or a role-specific note
 
   # ── Outbound, AI and spend unchanged (AC 8.1) ───────────────
@@ -167,7 +183,7 @@ Feature: Stack posts wording names no one else, and everything else is unchanged
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   16  (16 automated, 0 @manual) — 3 are Scenario Outlines
+# Total scenarios:   17  (17 automated, 0 @manual) — 3 are Scenario Outlines
 # Path coverage:     happy, permission, empty-state
 # Gaps:              None for AC 7.1-7.3 and 8.1. Final strings are the Copywriter's; scenarios assert slots and
 #                    the banned list, not exact new text.

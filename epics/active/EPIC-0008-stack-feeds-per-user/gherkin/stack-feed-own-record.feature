@@ -15,10 +15,11 @@
 # Field rules are EPIC-0005's, unchanged (AC 1.2): EPIC-0005 alert-feed-verification.feature is the full depth
 #   reference (code points, control, C1, bidi and invisible characters, the 375px dialog). This file proves they
 #   hold for every Candidate and adds what is new: no role check, per-Candidate scope, separation from Hiring.
-# Copy: quoted text is the EPIC-0005 copy deck as built (apps/web stackPostsCopy) with its C-SP-* key. The
-#   EPIC-0008 Copywriter pass (AC 7.1) may revise C-SP-VERIFY-* and C-SP-POSTS-EMPTY-UNVERIFIED-* strings; where it
-#   does, the EPIC-0008 copy deck wins for the quoted text and the slot key stays the assertion (provisional, see
-#   overnight-decisions.md GH-1).
+# Copy: slot keys follow ../design-spec.md "Copy slots" (OD-D5, OD-D8). Quoted text for new or changed slots is the
+#   design spec's placeholder intent, mirrored from the built Hiring strings (for example "Record permitted use",
+#   "Permitted use recorded 21 Oct 2026", "Permitted use saved."). Reused slots quote the built EPIC-0005 text. The
+#   EPIC-0008 copy deck wins for the quoted text; the slot key stays the assertion (GH-1, provisional). Retired slots
+#   (C-SP-VERIFY-SOURCE, -NONE, -DONE, -WHY, -RECORD, -ACTION) are never shown.
 
 Feature: Each Candidate records and updates her own Stack posts permitted-use check
   As a Candidate, Operator or invitee
@@ -35,11 +36,11 @@ Feature: Each Candidate records and updates her own Stack posts permitted-use ch
     Given "<candidate>" has no Stack posts record of her own
     And today in WAT is 2026-10-28
     And "<candidate>" is on the Stack posts page
-    When she activates "Record verification" (C-SP-VERIFY-ACTION) in the "Alert feeds" section
-    And she enters the date 2026-10-27 and the basis "Read Google's Alerts RSS terms on 27 Oct." and activates "Save verification" (C-SP-VERIFY-SUBMIT)
+    When she activates "Record permitted use" (C-SP-VERIFY-MISSING-ACTION) in the "Alert feeds" section
+    And she enters the date 2026-10-27 and the basis "Read Google's Alerts RSS terms on 27 Oct." and activates "Save permitted use" (C-SP-VERIFY-SUBMIT)
     Then the save is accepted
-    And a success toast "Verification saved." (C-SP-VERIFY-SAVED) is shown
-    And the "Alert feeds" section shows the badge "Verified" (C-SP-VERIFY-DONE) and "Verified 27 Oct 2026: Read Google's Alerts RSS terms on 27 Oct." (C-SP-VERIFY-RECORD)
+    And a success toast "Permitted use saved." (C-SP-VERIFY-SAVED) is shown
+    And the "Alert feeds" section shows "Permitted use recorded 27 Oct 2026" (C-SP-VERIFY-RECORDED) and the button "Update" (C-SP-VERIFY-UPDATE)
     And the Alert feed registration form is available
 
     Examples:
@@ -48,15 +49,16 @@ Feature: Each Candidate records and updates her own Stack posts permitted-use ch
       | bola@example.com  |
 
   @happy @ac-1.1
-  Scenario: "Record verification" opens the EPIC-0005 dialog with an empty basis
+  Scenario: "Record permitted use" opens the EPIC-0005 dialog with an empty basis
     Given "bola@example.com" has no Stack posts record of her own
     And today in WAT is 2026-10-28
     And she is on the Stack posts page
-    When she activates "Record verification"
-    Then a dialog titled "Verify Google Alerts feeds" (C-SP-VERIFY-DIALOG-TITLE) opens
+    When she activates "Record permitted use"
+    Then a dialog titled "Permitted use for your Alert feeds" (C-SP-VERIFY-DIALOG-TITLE) opens
+    And it shows the help line C-SP-VERIFY-DIALOG-HELP as its description
     And "Verification date (Required)" holds 2026-10-28 and "Basis for permitted use (Required)" is empty
     And the basis counter shows "0 of 500" (C-SP-VERIFY-BASIS-COUNT)
-    And its submit button reads "Save verification"
+    And its submit button reads "Save permitted use"
     And it offers no action to delete or clear a record
 
   @happy @ac-1.3
@@ -68,29 +70,30 @@ Feature: Each Candidate records and updates her own Stack posts permitted-use ch
   # ── Happy path: update (AC 1.1, 1.3) ────────────────────────
 
   @happy @ac-1.1
-  Scenario: With her own record the section shows her date and basis and an update action
+  Scenario: With her own record the section shows her date and an Update button, and not the basis
     Given "bola@example.com" recorded her own Stack posts record dated 2026-10-21 with the basis "Read Google's terms on 21 Oct."
     When she opens the Stack posts page
-    Then the "Alert feeds" section shows "Verified 21 Oct 2026: Read Google's terms on 21 Oct." (C-SP-VERIFY-RECORD)
-    And it shows the button "Update verification" (C-SP-VERIFY-UPDATE)
-    And it shows no "Record verification" button
+    Then the "Alert feeds" section shows "Permitted use recorded 21 Oct 2026" (C-SP-VERIFY-RECORDED)
+    And it shows the button "Update" (C-SP-VERIFY-UPDATE) with the accessible name C-SP-VERIFY-UPDATE-SR
+    And the page text does not contain "Read Google's terms on 21 Oct."
+    And it shows no "Record permitted use" button
 
   @happy @ac-1.1
-  Scenario: "Update verification" opens the dialog pre-filled with her own record
+  Scenario: "Update" opens the dialog pre-filled with her own record
     Given "bola@example.com" recorded her own Stack posts record dated 2026-10-21 with the basis "Read Google's terms on 21 Oct."
     And she is on the Stack posts page
-    When she activates "Update verification"
-    Then a dialog titled "Verify Google Alerts feeds" opens
+    When she activates "Update"
+    Then a dialog titled "Permitted use for your Alert feeds" opens
     And it holds the date 2026-10-21 and the basis "Read Google's terms on 21 Oct."
 
   @happy @ac-1.3
-  Scenario Outline: A save from "Update verification" replaces her earlier record
+  Scenario Outline: A save from "Update" replaces her earlier record
     Given "<candidate>" recorded her own Stack posts record dated 2026-10-15 with the basis "Basis one."
     And today in WAT is 2026-10-28
     When she updates it to the date 2026-10-28 and the basis "Re-read the Alerts terms on 28 Oct."
-    Then a success toast "Verification saved." is shown
+    Then a success toast "Permitted use saved." is shown
     And she has exactly one Stack posts record, dated 2026-10-28 with the basis "Re-read the Alerts terms on 28 Oct."
-    And the section shows "Verified 28 Oct 2026: Re-read the Alerts terms on 28 Oct."
+    And the section shows "Permitted use recorded 28 Oct 2026"
 
     Examples:
       | candidate         |
@@ -109,7 +112,7 @@ Feature: Each Candidate records and updates her own Stack posts permitted-use ch
   @happy @ac-1.1
   Scenario: Cancel discards edits in the dialog
     Given "bola@example.com" recorded her own Stack posts record with the basis "Read terms."
-    And she has opened the dialog from "Update verification" and changed the basis to "Something else"
+    And she has opened the dialog from "Update" and changed the basis to "Something else"
     When she activates "Cancel"
     Then the dialog closes and no save is sent
     And her own Stack posts record still has the basis "Read terms."
@@ -128,7 +131,7 @@ Feature: Each Candidate records and updates her own Stack posts permitted-use ch
     And <other records>
     When she requests her Stack posts Alert feeds list
     Then its verification is null
-    And the "Alert feeds" section shows the badge "Not verified" (C-SP-VERIFY-NONE) and the button "Record verification"
+    And the "Alert feeds" section shows "You haven't recorded permitted use" (C-SP-VERIFY-MISSING-TITLE) and the button "Record permitted use" (C-SP-VERIFY-MISSING-ACTION)
     And the Alert feed registration form is unavailable
 
     Examples:
@@ -165,9 +168,9 @@ Feature: Each Candidate records and updates her own Stack posts permitted-use ch
   @permission @ac-1.4
   Scenario: An invited Candidate who saves a valid record is not told the record was not found
     Given "bola@example.com" has no Stack posts record of her own
-    And she has opened the dialog from "Record verification"
-    When she enters the date 2026-10-21 and the basis "Read terms." and activates "Save verification"
-    Then the dialog closes and "Verification saved." is shown
+    And she has opened the dialog from "Record permitted use"
+    When she enters the date 2026-10-21 and the basis "Read terms." and activates "Save permitted use"
+    Then the dialog closes and "Permitted use saved." is shown
     And the dialog shows no "not found" text and no API error
 
   @validation @ac-1.2 @ac-1.4
@@ -198,8 +201,8 @@ Feature: Each Candidate records and updates her own Stack posts permitted-use ch
   Scenario Outline: A refused field shows its error in the dialog, keeps the input and saves nothing
     Given "bola@example.com" has no Stack posts record of her own
     And today in WAT is 2026-10-24
-    And she has opened the dialog from "Record verification"
-    When she enters the date <date> and the basis <basis> and activates "Save verification"
+    And she has opened the dialog from "Record permitted use"
+    When she enters the date <date> and the basis <basis> and activates "Save permitted use"
     Then the <field> field shows <message>
     And the dialog still holds the date <date> and the basis <basis>
     And she has no Stack posts record
@@ -217,8 +220,8 @@ Feature: Each Candidate records and updates her own Stack posts permitted-use ch
   Scenario: Every field error is shown at once after one submit
     Given "bola@example.com" has no Stack posts record of her own
     And today in WAT is 2026-10-24
-    And she has opened the dialog from "Record verification"
-    When she enters the date 2026-10-25 and the basis "   " and activates "Save verification"
+    And she has opened the dialog from "Record permitted use"
+    When she enters the date 2026-10-25 and the basis "   " and activates "Save permitted use"
     Then the dialog shows "Enter today or an earlier date." and "Enter the basis for permitted use." together
     And both errors are shown without a second submit
 
@@ -283,7 +286,7 @@ Feature: Each Candidate records and updates her own Stack posts permitted-use ch
   @sad @ac-1.2
   Scenario Outline: A failed save shows the right message, keeps the input and changes nothing
     Given "bola@example.com" recorded her own Stack posts record with the basis "Read terms."
-    And she has changed the basis to "Read the terms again." in the dialog from "Update verification"
+    And she has changed the basis to "Read the terms again." in the dialog from "Update"
     When the save <outcome>
     Then the dialog shows <message>
     And the dialog still holds the basis "Read the terms again."
@@ -291,10 +294,10 @@ Feature: Each Candidate records and updates her own Stack posts permitted-use ch
 
     Examples:
       | outcome                                              | message                                                                        |
-      | fails because the network is unavailable             | "Couldn't save the verification. Nothing changed. Try again." (C-SP-VERIFY-ERR-NET) |
-      | answers 500 internal_error                           | "Couldn't save the verification. Nothing changed. Try again." (C-SP-VERIFY-ERR-NET) |
+      | fails because the network is unavailable             | "Couldn't save permitted use. Nothing changed. Try again." (C-SP-VERIFY-ERR-NET) |
+      | answers 500 internal_error                           | "Couldn't save permitted use. Nothing changed. Try again." (C-SP-VERIFY-ERR-NET) |
       | answers a 4xx with the message "Something is wrong." | "Something is wrong." verbatim (C-SP-ERR-API)                                  |
-      | answers a 4xx without a message                      | "Couldn't save the verification. Nothing changed. Try again." (C-SP-VERIFY-ERR-NET) |
+      | answers a 4xx without a message                      | "Couldn't save permitted use. Nothing changed. Try again." (C-SP-VERIFY-ERR-NET) |
 
   # ── Permission: session and CSRF (AC 1.3) ───────────────────
 
@@ -338,7 +341,7 @@ Feature: Each Candidate records and updates her own Stack posts permitted-use ch
   @boundary @ac-1.3
   Scenario: Her recorded Stack posts check cannot be deleted
     Given "bola@example.com" recorded her own Stack posts record dated 2026-10-21 with the basis "Read terms."
-    When she opens the Stack posts page and the dialog from "Update verification"
+    When she opens the Stack posts page and the dialog from "Update"
     Then neither offers an action to delete or clear the record
     And a client request to delete her record by any method is not served and leaves the record unchanged
     And a save with no date and no basis is refused with 400 "bad_request" and leaves the record unchanged
@@ -350,7 +353,7 @@ Feature: Each Candidate records and updates her own Stack posts permitted-use ch
     Given "bola@example.com" has no Stack posts record of her own
     And <pause>
     When she records her own Stack posts check
-    Then the save is accepted and "Verification saved." is shown
+    Then the save is accepted and "Permitted use saved." is shown
 
     Examples:
       | pause                                  |
@@ -390,7 +393,7 @@ Feature: Each Candidate records and updates her own Stack posts permitted-use ch
   Scenario: The success toast does not contain the basis
     Given "bola@example.com" has no Stack posts record of her own
     When she records her Stack posts check with the basis "Toast-marker-55e0"
-    Then the toast reads "Verification saved." and does not contain "Toast-marker-55e0"
+    Then the toast reads "Permitted use saved." and does not contain "Toast-marker-55e0"
 
   # ── Separate from the Hiring record (AC 6.2, OD-4) ──────────
 
@@ -414,7 +417,7 @@ Feature: Each Candidate records and updates her own Stack posts permitted-use ch
     Given "bola@example.com" has no Stack posts record and no Hiring record of her own
     When she records her own Hiring permitted use from the Hiring view
     Then she still has no Stack posts record
-    And the Stack posts "Alert feeds" section still shows "Not verified" and "Record verification"
+    And the Stack posts "Alert feeds" section still shows "You haven't recorded permitted use" and "Record permitted use"
     And her Stack posts Alert feed registration is still refused with "409 alert_feeds_not_verified"
 
   @happy @ac-6.2
@@ -432,10 +435,10 @@ Feature: Each Candidate records and updates her own Stack posts permitted-use ch
 
     Examples:
       | stack                                  | hiring                         | stack state                       | hiring state                                         |
-      | has her own Stack posts record         | has her own Hiring record      | "Verified" and the form           | "Permitted use recorded" and the form                |
-      | has her own Stack posts record         | has no Hiring record           | "Verified" and the form           | "You haven't recorded permitted use" and no form     |
-      | has no Stack posts record              | has her own Hiring record      | "Not verified" and no form        | "Permitted use recorded" and the form                |
-      | has no Stack posts record              | has no Hiring record           | "Not verified" and no form        | "You haven't recorded permitted use" and no form     |
+      | has her own Stack posts record         | has her own Hiring record      | "Permitted use recorded" and the form         | "Permitted use recorded" and the form                |
+      | has her own Stack posts record         | has no Hiring record           | "Permitted use recorded" and the form         | "You haven't recorded permitted use" and no form     |
+      | has no Stack posts record              | has her own Hiring record      | "You haven't recorded permitted use" and no form        | "Permitted use recorded" and the form                |
+      | has no Stack posts record              | has no Hiring record           | "You haven't recorded permitted use" and no form        | "You haven't recorded permitted use" and no form     |
 
   # ── Duplicate / idempotency ─────────────────────────────────
 
@@ -447,12 +450,12 @@ Feature: Each Candidate records and updates her own Stack posts permitted-use ch
     And its update time is 10:05 WAT
 
   @duplicate @ac-1.3
-  Scenario: Double-activating "Save verification" leaves one record
+  Scenario: Double-activating "Save permitted use" leaves one record
     Given "bola@example.com" has no Stack posts record of her own
     And she has filled the dialog with the date 2026-10-21 and the basis "Read terms."
-    When she activates "Save verification" twice in quick succession
+    When she activates "Save permitted use" twice in quick succession
     Then she has exactly one Stack posts record
-    And at most one "Verification saved." toast is shown
+    And at most one "Permitted use saved." toast is shown
 
   # ── Concurrent / race ───────────────────────────────────────
 
@@ -460,7 +463,7 @@ Feature: Each Candidate records and updates her own Stack posts permitted-use ch
   Scenario: When two saves of her record race, the last successful save wins with no conflict prompt
     Given "bola@example.com" has the Stack posts page open in tab A and tab B
     When she saves the basis "From tab A" in tab A and then the basis "From tab B" in tab B
-    Then both saves show "Verification saved."
+    Then both saves show "Permitted use saved."
     And she has exactly one Stack posts record, with the basis "From tab B"
     And neither tab shows a conflict prompt
 
