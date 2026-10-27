@@ -7,10 +7,11 @@ on:
   push:
     branches: [main]
 
-# A newer push to the same PR or branch cancels the run it supersedes.
+# A newer push to the same PR cancels the run it supersedes. Pushes to main queue
+# instead, so every commit on main gets a completed result (QA F-2).
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -71,3 +72,16 @@ jobs:
             apps/e2e/test-results/
           if-no-files-found: ignore
           retention-days: 14
+
+  # The checks job tests the api on the .nvmrc Node (24); production runs the
+  # apps/api/Dockerfile image on node:22. This job builds that image and boots it
+  # against a throwaway Postgres, so a change that breaks the shipped image fails CI (QA F-1).
+  api-image:
+    name: api image smoke (node:22)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: scripts/ci/api-image-smoke.sh
