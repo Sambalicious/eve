@@ -79,7 +79,17 @@ beforeAll(async () => {
     { id: randomUUID(), candidate_id: source.operatorId, answer_key: "k-op", answer_group: "custom", topic: null, skill: null, question: "q", value: "v", created_at: new Date(), updated_at: new Date() },
     { id: randomUUID(), candidate_id: other, answer_key: "k-other", answer_group: "custom", topic: null, skill: null, question: "q", value: "v", created_at: new Date(), updated_at: new Date() },
   ]).execute()
+  // EPIC-0007 (migration 0021-hiring-posts): one row per hiring table for each Candidate, so the dump and restore below carry forced-RLS rows of all four.
+  for (const candidate of [source.operatorId, other]) {
+    const feed = randomUUID()
+    await sql`insert into hiring_alert_feed (candidate_id, id, url, created_at) values (${candidate}::uuid, ${feed}::uuid, ${`https://www.google.com/alerts/feeds/1/${Math.floor(Math.random() * 1e9)}`}, now())`.execute(source.db)
+    await sql`insert into hiring_post (candidate_id, id, canonical_url, kind, source_feed_id, first_seen_at) values (${candidate}::uuid, ${randomUUID()}::uuid, ${`https://www.linkedin.com/posts/${candidate}`}, 'post', ${feed}::uuid, now())`.execute(source.db)
+    await sql`insert into hiring_post_run (candidate_id, id, started_at, outcome) values (${candidate}::uuid, ${randomUUID()}::uuid, now(), 'completed')`.execute(source.db)
+    await sql`insert into hiring_feed_verification (candidate_id, verified_on, verification_basis, updated_at) values (${candidate}::uuid, current_date, 'backup test', now())`.execute(source.db)
+  }
 })
+
+const HIRING_TABLES = ["hiring_alert_feed", "hiring_feed_verification", "hiring_post", "hiring_post_run"] as const
 
 afterAll(async () => {
   await source?.stop()
@@ -181,6 +191,7 @@ describe("backup.sh's dump as the backup role on a 0023 database, then restore a
     expect(list).toMatch(/TABLE tenant_binding candidate_binding/)
     expect(list).not.toMatch(/TABLE DATA tenant_binding candidate_binding/)
     expect(list).toMatch(/TABLE DATA public approved_answer/)
+    for (const table of HIRING_TABLES) expect(list).toMatch(new RegExp(`TABLE DATA public ${table} `))
 
     await sql`create database ${sql.id(SECOND_TARGET)}`.execute(cluster)
     const targetAdmin = urlFor(clusterUrl, undefined, SECOND_TARGET)
@@ -204,6 +215,20 @@ describe("backup.sh's dump as the backup role on a 0023 database, then restore a
       return tenant.forCandidate(source.operatorId, async (tx) => (await tx.selectFrom("approved_answer").select("answer_key").execute()).map((row) => row.answer_key))
     })
     expect(seen).toEqual(["k-op"])
+
+    // EPIC-0007's hiring tables: the backup role's dump carried both Candidates' rows, the restore keeps forced RLS, and a Candidate scope sees only its own.
+    const hiring = await withDb(urlFor(clusterUrl, BACKUP, SECOND_TARGET), async (db) => {
+      const out: Record<string, number> = {}
+      for (const table of HIRING_TABLES) out[table] = (await sql<{ n: number }>`select count(distinct candidate_id)::int as n from ${sql.table(table)}`.execute(db)).rows[0]!.n
+      return out
+    })
+    expect(hiring).toEqual(Object.fromEntries(HIRING_TABLES.map((table) => [table, 2])))
+    const forced = await withDb(targetAdmin, (db) =>
+      sql<{ name: string }>`select relname as name from pg_class where relname = any(${[...HIRING_TABLES]}) and relrowsecurity and relforcerowsecurity order by 1`.execute(db))
+    expect(forced.rows.map((row) => row.name)).toEqual([...HIRING_TABLES])
+    const ownPosts = await withDb(urlFor(clusterUrl, ROLES.runtime, SECOND_TARGET), (runtime) =>
+      new TenantDatabase(runtime).forCandidate(source.operatorId, async (tx) => (await tx.selectFrom("hiring_post").select("candidate_id").execute()).map((row) => row.candidate_id)))
+    expect(ownPosts).toEqual([source.operatorId])
 
     // The runtime role still neither reads nor writes the binding table; the backup role reads it again after migrate.
     await withDb(urlFor(clusterUrl, ROLES.runtime, SECOND_TARGET), async (runtime) => {
