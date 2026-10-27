@@ -1,5 +1,5 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process"
-import { mkdirSync, writeFileSync } from "node:fs"
+import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import net from "node:net"
 import path from "node:path"
 
@@ -16,7 +16,9 @@ import { ADA, BOLA, E2E_DIR, REPO_ROOT, STATE_FILE, type StackState } from "./st
  *   1. Postgres 17 in a throwaway Docker container (`docker run --rm`).
  *   2. Builds @eve/contracts and @eve/api, provisions the owner and runtime roles
  *      and runs every migration, binding the Operator to ADA.sub (migration 0016).
- *   3. Adds BOLA as an onboarded invited Candidate.
+ *   3. Adds BOLA as an onboarded invited Candidate, then runs storage:migrate
+ *      (EPIC-0002 A2) over empty pre-A2 flat directories so the per-Candidate
+ *      root gets its marker; the api refuses to start without it.
  *   4. Starts support/feed-stand-in.mjs (EPIC-0007 Phase 3: the loopback stand-in
  *      for Google Alerts feed URLs), then the built api with
  *      support/outbound-stub.mjs preloaded and ALERT_FEED_TEST_ORIGIN pointing
@@ -68,6 +70,25 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     })
     await seedIdentities(adminUrl)
 
+    // EPIC-0002 A2: files live under CANDIDATE_STORAGE_DIR/<candidate_id>/; the api
+    // refuses RESUME_STORAGE_DIR/DOCUMENT_STORAGE_DIR and refuses to start until
+    // storage:migrate has written its marker (docs/ops/deploy.md). Fresh root per run.
+    const storageDir = path.join(E2E_DIR, "test-results", "storage")
+    const candidateStorageDir = path.join(storageDir, "candidates")
+    rmSync(storageDir, { recursive: true, force: true })
+    for (const dir of ["old-resumes", "old-documents", "candidates"]) mkdirSync(path.join(storageDir, dir), { recursive: true })
+    execFileSync("node", ["dist/db/storage-migrate.cli.js"], {
+      cwd: apiDir,
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        DATABASE_URL: `postgres://${roles.owner[0]}:${roles.owner[1]}@127.0.0.1:${hostPort}/eve_e2e`,
+        OLD_RESUME_STORAGE_DIR: path.join(storageDir, "old-resumes"),
+        OLD_DOCUMENT_STORAGE_DIR: path.join(storageDir, "old-documents"),
+        CANDIDATE_STORAGE_DIR: candidateStorageDir,
+      },
+    })
+
     const apiPort = await freePort()
     const webPort = Number(process.env.E2E_WEB_PORT ?? DEFAULT_WEB_PORT)
     const baseUrl = `http://localhost:${webPort}`
@@ -99,8 +120,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
           ANTHROPIC_API_KEY: "",
           MASTRA_TELEMETRY_DISABLED: "1",
           ACCESS_REQUEST_SECRET: "e2e-access-request-secret-0000-SYNTHETIC",
-          RESUME_STORAGE_DIR: path.join(E2E_DIR, "test-results", "resumes"),
-          DOCUMENT_STORAGE_DIR: path.join(E2E_DIR, "test-results", "documents"),
+          CANDIDATE_STORAGE_DIR: candidateStorageDir,
           E2E_OUTBOUND_LOG: outboundLog,
           ALERT_FEED_TEST_ORIGIN: feedStandInOrigin,
           ALERT_FEED_TEST_ORIGIN_ENABLED: "1",
