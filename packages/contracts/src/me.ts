@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-/** EPIC-0002 A2 (contract v1.19.0): the session Candidate's own facts. */
+/** EPIC-0002 A2 (contract v1.21.0): the session Candidate's own facts. */
 export const ME_PATH = "/v1/me"
 
 /**

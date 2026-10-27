@@ -63,7 +63,7 @@ export const apiErrorCodeSchema = z.enum([
   "rate_limited_global",
   // v1.18.0: EPIC-0006 hidden postings
   "posting_hidden",
-  // v1.19.0: EPIC-0002 A2, a route behind ConvertedFeatureGuard before its converting slice
+  // v1.21.0: EPIC-0002 A2, a route behind ConvertedFeatureGuard before its converting slice
   "feature_not_yet_available",
 ])
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>
@@ -85,7 +85,7 @@ export type ResumeRefusalReason = z.infer<typeof resumeRefusalReasonSchema>
  * routes, with the `stackPostsFieldErrorSchema` shape.
  * `fields` (v1.16.0) is present only on `access_request_invalid` and lists field
  * codes, never submitted values.
- * `feature` (v1.19.0) is present only on `feature_not_yet_available` and names
+ * `feature` (v1.21.0) is present only on `feature_not_yet_available` and names
  * the unconverted feature the route belongs to.
  */
 export const apiErrorResponseSchema = z

@@ -48,7 +48,7 @@ const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   rate_limited_global: HttpStatus.TOO_MANY_REQUESTS,
   // v1.18.0 (EPIC-0006 AC-3.9)
   posting_hidden: HttpStatus.CONFLICT,
-  // v1.19.0 (EPIC-0002 A2): a route behind ConvertedFeatureGuard before its converting slice
+  // v1.21.0 (EPIC-0002 A2): a route behind ConvertedFeatureGuard before its converting slice
   feature_not_yet_available: HttpStatus.CONFLICT,
 }
 
@@ -101,7 +101,7 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   rate_limited_global: "Eve can't take more requests today. Try again tomorrow.",
   // v1.18.0: copy-deck.r1 row api.error.posting_hidden, byte for byte (straight apostrophe).
   posting_hidden: "This Job Posting is hidden from your board. Eve won't start a new Application or sample from it. Reload the page to see why.",
-  // v1.19.0 (EPIC-0002 A2): a route behind ConvertedFeatureGuard before its converting slice
+  // v1.21.0 (EPIC-0002 A2): a route behind ConvertedFeatureGuard before its converting slice
   feature_not_yet_available: "This feature isn't available for your account yet.",
 }
 
@@ -122,7 +122,7 @@ export class ApiException extends HttpException {
     readonly retryAfterSeconds?: number,
     /** Only on `bad_request` from the Job criteria PUT (contract v1.13.0) or a Stack posts route (v1.14.0). */
     readonly fieldErrors?: readonly ApiFieldError[],
-    /** Only on `feature_not_yet_available` (contract v1.19.0, EPIC-0002 A2). */
+    /** Only on `feature_not_yet_available` (contract v1.21.0, EPIC-0002 A2). */
     readonly feature?: ConvertedFeature
   ) {
     super(API_ERROR_MESSAGES[code], STATUS_BY_CODE[code])

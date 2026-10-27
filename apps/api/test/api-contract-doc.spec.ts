@@ -38,17 +38,21 @@ describe("api-contract.md error table", () => {
   })
 })
 
-// Run a2e (F-CR-03): EPIC-0006 took v1.18.0 on main, so EPIC-0002 A2's additions are v1.19.0.
+// Run a2e (F-CR-03): EPIC-0006 took v1.18.0 on main. Run a2i (F-CR-06, D19): EPIC-0007 took v1.19.0 and
+// v1.20.0, so EPIC-0002 A2's additions are v1.21.0.
 describe("api-contract.md EPIC-0002 A2 version", () => {
   const contract = readFileSync(CONTRACT, "utf8")
 
-  it("labels A2's GET /v1/me and feature_not_yet_available v1.19.0 and gives v1.18.0 to EPIC-0006", () => {
-    expect(contract).toMatch(/^Owner: Backend Engineer\. Version `v1\.19\.0` \(EPIC-0002 A2/m)
-    expect(contract).toMatch(/^### EPIC-0002 A2: who am I, and routes before conversion \(v1\.19\.0\)$/m)
-    expect(contract).toMatch(/^\| `feature_not_yet_available` \| 409 \| [^|]+\| v1\.19\.0 \(EPIC-0002 A2\)/m)
+  it("labels A2's GET /v1/me and feature_not_yet_available v1.21.0, v1.18.0 EPIC-0006 and v1.19.0/v1.20.0 EPIC-0007", () => {
+    expect(contract).toMatch(/^Owner: Backend Engineer\. Version `v1\.21\.0` \(EPIC-0002 A2/m)
+    expect(contract).toMatch(/^### EPIC-0002 A2: who am I, and routes before conversion \(v1\.21\.0\)$/m)
+    expect(contract).toMatch(/^\| `feature_not_yet_available` \| 409 \| [^|]+\| v1\.21\.0 \(EPIC-0002 A2\)/m)
     expect(contract).toMatch(/^\| v1\.18\.0 \| [0-9-]+ \| EPIC-0006 role relevance/m)
-    expect(contract).toMatch(/^\| v1\.19\.0 \| [0-9-]+ \| EPIC-0002 A2 /m)
-    expect(contract).not.toMatch(/^\| v1\.18\.0 \| [0-9-]+ \| EPIC-0002/m)
+    expect(contract).toMatch(/^\| v1\.19\.0 \| [0-9-]+ \| EPIC-0007 Phase 1 /m)
+    expect(contract).toMatch(/^\| v1\.20\.0 \| [0-9-]+ \| EPIC-0007 Phase 3 /m)
+    expect(contract).toMatch(/^\| v1\.21\.0 \| [0-9-]+ \| EPIC-0002 A2 /m)
+    expect(contract).not.toMatch(/^\| v1\.(18|19|20)\.0 \| [0-9-]+ \| EPIC-0002/m)
+    expect(contract).not.toMatch(/v1\.(18|19|20)\.0 \(EPIC-0002 A2/)
   })
 })
 
