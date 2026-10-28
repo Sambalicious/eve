@@ -69,6 +69,8 @@ const ERROR_MESSAGES = {
   posting_hidden:
     "This Job Posting is hidden from your board. Eve won't start a new Application or sample from it. Reload the page to see why.",
   feature_not_yet_available: "This feature isn't available for your account yet.",
+  preferences_stale: "Your preferences changed in another tab. Reload to see the latest.",
+  timezone_change_rate_limited: "You can change your time zone once a day.",
 } as const satisfies Record<ApiErrorCode, string>
 
 const ERROR_STATUS = {
@@ -118,6 +120,8 @@ const ERROR_STATUS = {
   rate_limited_global: 429,
   posting_hidden: 409,
   feature_not_yet_available: 409,
+  preferences_stale: 409,
+  timezone_change_rate_limited: 409,
 } as const satisfies Record<ApiErrorCode, number>
 
 /** The contract error envelope. `reason` is only valid with `resume_unreadable` (v1.3.0). */

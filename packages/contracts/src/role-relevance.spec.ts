@@ -64,7 +64,8 @@ describe("v1.18.0 shared schemas (AC-1.1, 1.2, 1.6, 2.1)", () => {
     const at = codes.indexOf("posting_hidden")
     expect(at).toBeGreaterThan(0)
     expect(codes[at - 1]).toBe("rate_limited_global")
-    expect(codes.slice(at + 1)).toEqual(["feature_not_yet_available"])
+    // v1.23.0: EPIC-0002 B1 appends two more after A2's code.
+    expect(codes.slice(at + 1)).toEqual(["feature_not_yet_available", "preferences_stale", "timezone_change_rate_limited"])
   })
 
   it("the families query accepts every one of the 13 keys", () => {

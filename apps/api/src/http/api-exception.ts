@@ -50,6 +50,8 @@ const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   posting_hidden: HttpStatus.CONFLICT,
   // v1.21.0 (EPIC-0002 A2): a route behind ConvertedFeatureGuard before its converting slice
   feature_not_yet_available: HttpStatus.CONFLICT,
+  preferences_stale: HttpStatus.CONFLICT,
+  timezone_change_rate_limited: HttpStatus.CONFLICT,
 }
 
 /** Message text for each error code. These strings are part of the API contract. */
@@ -103,6 +105,8 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   posting_hidden: "This Job Posting is hidden from your board. Eve won't start a new Application or sample from it. Reload the page to see why.",
   // v1.21.0 (EPIC-0002 A2): a route behind ConvertedFeatureGuard before its converting slice
   feature_not_yet_available: "This feature isn't available for your account yet.",
+  preferences_stale: "Your preferences changed in another tab. Reload to see the latest.",
+  timezone_change_rate_limited: "You can change your time zone once a day.",
 }
 
 /** An HTTP error carrying a contract error code. The filter renders it. */

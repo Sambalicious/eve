@@ -173,7 +173,7 @@ export const evaluationFailureLine: Record<EvaluationFailure, string> = {
  * threshold (C-JC-SKIP-WEAK); without numbers it falls back to C-SKIP-4.
  */
 export function skipLine(
-  posting: Pick<JobPosting, "skipReason" | "skipDetail" | "applicationSystem" | "coverage">
+  posting: Pick<JobPosting, "skipReason" | "skipDetail" | "applicationSystem" | "coverage"> & Partial<Pick<JobPosting, "roleFamily">>
 ): string | null {
   const { skipReason: reason, skipDetail: detail, applicationSystem: system, coverage } = posting
   switch (reason) {
@@ -193,6 +193,11 @@ export function skipLine(
       return jobPostingCopy.skip.technology
     case "not_software_role":
       return NOT_SOFTWARE_LINE
+    // Contract v1.23.0 (EPIC-0002 B1), copy-b1 keys 86 and 87 (`postings.list.skipExcludedFamily`, `postings.list.skipKeyword`).
+    case "excluded_role_family":
+      return `Skipped: ${posting.roleFamily ? roleFamilyLabel[posting.roleFamily] : "This"} is an excluded role family.`
+    case "keyword_mismatch":
+      return "Skipped: the title doesn't contain your saved keyword."
     case null:
       return null
   }
