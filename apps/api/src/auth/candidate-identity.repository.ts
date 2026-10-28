@@ -1,5 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common"
-import { type Kysely, sql } from "kysely"
+import { type Kysely } from "kysely"
+import { sql } from "../db/sql.js"
 
 import { DATABASE } from "../db/database.module.js"
 import type { Database } from "../db/schema.js"
@@ -28,5 +29,14 @@ export class CandidateIdentityRepository {
       update candidate set email = ${verifiedEmail}
       where id = ${candidateId} and email is null
         and not exists (select 1 from candidate other where lower(other.email) = lower(${verifiedEmail}))`.execute(this.db)
+  }
+
+  /** Identity facts of a signed-in Candidate (`/v1/me`, ConvertedFeatureGuard). Identity rows carry no RLS. */
+  async identity(candidateId: string): Promise<{ id: string; email: string | null; role: "operator" | "candidate" } | undefined> {
+    return this.db.selectFrom("candidate").select(["id", "email", "role"]).where("id", "=", candidateId).executeTakeFirst()
+  }
+
+  async isOperator(candidateId: string): Promise<boolean> {
+    return (await this.identity(candidateId))?.role === "operator"
   }
 }

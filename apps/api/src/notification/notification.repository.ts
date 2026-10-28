@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 
 import { Injectable } from "@nestjs/common"
-import { sql } from "kysely"
+import { sql } from "../db/sql.js"
 
 import type { CostPausePayload, NotificationError, NotificationKind } from "../db/schema.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"

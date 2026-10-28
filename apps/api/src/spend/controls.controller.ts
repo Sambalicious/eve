@@ -3,8 +3,10 @@ import { type Controls, type RaiseCeilingResponse, raiseCeilingRequestSchema, se
 
 import { parseRequest } from "../http/parse-body.js"
 import { ControlsService } from "./controls.service.js"
+import { ConvertedFeature } from "../auth/converted-feature.guard.js"
 
 /** Guarded by the global session and CSRF guard: only the signed-in Candidate. */
+@ConvertedFeature("spend")
 @Controller("v1/controls")
 export class ControlsController {
   constructor(private readonly service: ControlsService) {}

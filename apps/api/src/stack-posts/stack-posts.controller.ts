@@ -16,7 +16,7 @@ import { StackPostsService } from "./stack-posts.service.js"
 const uuid = z.uuid()
 
 /**
- * EPIC-0005 routes (contract v1.15.1) and EPIC-0007 Phase 1's hiring search inputs (v1.19.0). v1.21.0 (EPIC-0008):
+ * EPIC-0005 routes (contract v1.15.1) and EPIC-0007 Phase 1's hiring search inputs (v1.19.0). v1.22.0 (EPIC-0008):
  * every Candidate saves and reads their own Stack posts feed verification; no route checks a role. The global guard requires the
  * Candidate's session on every route and the CSRF header on PUT, POST and
  * DELETE. Responses are `no-store`: the registration response carries the

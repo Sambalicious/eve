@@ -30,11 +30,7 @@ import { FakeGoogle } from "./support/fake-google.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { insertSecondCandidate } from "./support/second-candidate.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
-import {
-  TEST_CLIENT_ID,
-  TEST_CLIENT_SECRET,
-  createTestApp,
-} from "./support/test-app.js"
+import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp, markStorageMigratedSync, candidateDir } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 
 /**
@@ -51,6 +47,8 @@ let app: INestApplication
 let owner: SignedInCandidate
 let otherId: string
 let storage: string
+/** EPIC-0002 A2: one documents directory per Candidate under this root. */
+const docs = (candidateId: string) => candidateDir(storage, candidateId, "documents")
 let workerDb: Kysely<Database>
 let runner: RetentionRunner
 const clock = new TestClock("2026-10-20T02:00:00.000Z")
@@ -114,8 +112,8 @@ async function application(
   const fileId = randomUUID()
   const files = [`${fileId}.pdf`, `${fileId}.docx`]
   for (const name of files) {
-    await writeFile(join(storage, name), "x")
-    await utimes(join(storage, name), OLD_FILE_TIME, OLD_FILE_TIME)
+    await writeFile(join(docs(candidateId), name), "x")
+    await utimes(join(docs(candidateId), name), OLD_FILE_TIME, OLD_FILE_TIME)
   }
   await database.db
     .insertInto("tailored_document")
@@ -180,14 +178,14 @@ const outcomes = async (id: string) =>
   ).n
 
 beforeAll(async () => {
-  storage = await mkdtemp(join(tmpdir(), "ja-retention-iso-"))
+  storage = markStorageMigratedSync(await mkdtemp(join(tmpdir(), "ja-retention-iso-")))
   database = await startMigratedDatabase()
   google = await FakeGoogle.create(TEST_CLIENT_ID, TEST_CLIENT_SECRET)
   google.listen()
   app = await createTestApp({
     databaseUrl: database.url,
     clock,
-    config: { documentStorageDir: storage },
+    config: { candidateStorageDir: storage },
   })
   app.get(DocumentSweep).onApplicationShutdown()
   owner = await signInCandidate(new Browser(app, google))
@@ -213,8 +211,7 @@ beforeEach(async () => {
     .updateTable("control_state")
     .set({ global_paused: false, cost_paused: false })
     .execute()
-  for (const name of await readdir(storage))
-    await rm(join(storage, name), { force: true })
+  for (const candidateId of [database.operatorId, otherId]) for (const name of await readdir(docs(candidateId))) await rm(join(docs(candidateId), name), { force: true })
   for (const candidateId of [database.operatorId, otherId])
     await firstRanOn(candidateId, "2026-06-01")
 })
@@ -370,8 +367,9 @@ describe("the api document sweep across Candidates", () => {
     clock.set(RUN)
     await runner.run()
     await app.get(DocumentSweep).sweep()
-    const left = await readdir(storage)
-    for (const file of others.files) expect(left).toContain(file)
-    for (const file of mine.files) expect(left).not.toContain(file)
+    const othersLeft = await readdir(docs(otherId))
+    const mineLeft = await readdir(docs(database.operatorId))
+    for (const file of others.files) expect(othersLeft).toContain(file)
+    for (const file of mine.files) expect(mineLeft).not.toContain(file)
   })
 })

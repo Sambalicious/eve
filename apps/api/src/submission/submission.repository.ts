@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 
 import { Injectable } from "@nestjs/common"
-import { sql } from "kysely"
+import { sql } from "../db/sql.js"
 
 import { CandidateScope } from "../db/candidate-scope.js"
 import type { BlockedReason, BlockedSubReason, EvidenceKind } from "../db/schema.js"

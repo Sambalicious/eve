@@ -43,7 +43,9 @@ export async function grantDatabaseAccess(admin: AnyDatabase, roles: DatabaseRol
   await transferExistingObjects(admin, roles.owner.name)
   await sql`revoke create on schema public from public`.execute(admin)
   await sql`revoke all on database ${database} from public`.execute(admin)
-  await sql`grant connect, temporary on database ${database} to ${runtime}`.execute(admin)
+  // Run a2c repair wave 2 (F-SEC-14, migration 0023): no temporary tables, which would outlive a Candidate scope on its pooled connection.
+  await sql`grant connect on database ${database} to ${runtime}`.execute(admin)
+  await sql`revoke temporary on database ${database} from ${runtime}`.execute(admin)
   await sql`grant usage on schema public to ${runtime}`.execute(admin)
 
   // Every table, sequence, and schema the owner creates later (migrations, pg-boss)
@@ -60,8 +62,9 @@ export async function grantDatabaseAccess(admin: AnyDatabase, roles: DatabaseRol
  * in the application schemas to the owner role. F-QA-01: the same is needed after
  * the disaster restore, which runs as the superuser, so partitions (pg-boss's
  * `job_common`, `queue_stats_*`) and types (`pgboss.job_state`) are included.
- * It is scoped to `public` and
- * `pgboss` on purpose: `REASSIGN OWNED BY <superuser>` would also try to move
+ * It is scoped to `public`, `pgboss` and `tenant_binding` (EPIC-0002 A2 migration
+ * 0022's binding schema, run a2e: a restore as the superuser leaves it behind and
+ * migrate then fails on its ACL) on purpose: `REASSIGN OWNED BY <superuser>` would also try to move
  * objects that role owns in other databases and system catalogs. A fresh database
  * has nothing to transfer, so this is safe to run every time.
  */
@@ -70,7 +73,7 @@ async function transferExistingObjects(admin: AnyDatabase, ownerName: string): P
   const relations = await sql<{ schema: string; name: string; kind: string }>`
     select n.nspname as schema, c.relname as name, c.relkind as kind
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
-    where n.nspname in ('public', 'pgboss') and c.relkind in ('r', 'p', 'v', 'm', 'S', 'f')
+    where n.nspname in ('public', 'pgboss', 'tenant_binding') and c.relkind in ('r', 'p', 'v', 'm', 'S', 'f')
       and pg_get_userbyid(c.relowner) <> ${ownerName}
       -- Extension members, and objects internal to another object, stay with their parent. A
       -- partitioned table has an internal dependency on itself, which must not exclude it.
@@ -88,7 +91,7 @@ async function transferExistingObjects(admin: AnyDatabase, ownerName: string): P
   const types = await sql<{ name: string }>`
     select t.oid::regtype::text as name
     from pg_type t join pg_namespace n on n.oid = t.typnamespace
-    where n.nspname in ('public', 'pgboss') and pg_get_userbyid(t.typowner) <> ${ownerName}
+    where n.nspname in ('public', 'pgboss', 'tenant_binding') and pg_get_userbyid(t.typowner) <> ${ownerName}
       and t.typtype in ('e', 'd', 'r', 'c')
       and (t.typrelid = 0 or (select c.relkind from pg_class c where c.oid = t.typrelid) = 'c')
       and not exists (select 1 from pg_depend d where d.classid = 'pg_type'::regclass and d.objid = t.oid and d.deptype in ('i', 'e'))`.execute(admin)
@@ -98,13 +101,13 @@ async function transferExistingObjects(admin: AnyDatabase, ownerName: string): P
   const functions = await sql<{ signature: string }>`
     select p.oid::regprocedure::text as signature
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('public', 'pgboss') and pg_get_userbyid(p.proowner) <> ${ownerName}
+    where n.nspname in ('public', 'pgboss', 'tenant_binding') and pg_get_userbyid(p.proowner) <> ${ownerName}
       and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')`.execute(admin)
   for (const fn of functions.rows) {
     await sql`alter routine ${sql.raw(fn.signature)} owner to ${owner}`.execute(admin)
   }
   const schemas = await sql<{ name: string }>`
-    select nspname as name from pg_namespace where nspname = 'pgboss' and pg_get_userbyid(nspowner) <> ${ownerName}`.execute(admin)
+    select nspname as name from pg_namespace where nspname in ('pgboss', 'tenant_binding') and pg_get_userbyid(nspowner) <> ${ownerName}`.execute(admin)
   for (const schema of schemas.rows) await sql`alter schema ${sql.id(schema.name)} owner to ${owner}`.execute(admin)
 }
 
@@ -121,6 +124,29 @@ export async function grantRuntimeAccess(owner: AnyDatabase, runtimeRole: string
     await sql`grant execute on all functions in schema ${schema} to ${runtime}`.execute(owner)
   }
   await sql`revoke all on table public.kysely_migration, public.kysely_migration_lock from ${runtime}`.execute(owner)
+  // Migration 0023: re-applied on every migrate, as restoreCandidateBindingAcl is. PUBLIC too
+  // (run a2d, F-QA-14): every role holds PUBLIC's privileges, and a new or restored database grants it TEMPORARY.
+  const { rows: current } = await sql<{ name: string }>`select current_database() as name`.execute(owner)
+  await sql`revoke temporary on database ${sql.id(current[0]!.name)} from public, ${runtime}`.execute(owner)
+  await restoreCandidateBindingAcl(owner, runtimeRole)
+}
+
+/**
+ * Migration 0022 (F-SEC-10) sets these privileges once. A restore with
+ * `--no-acl` loses them: the restored `bind_candidate` falls back to the
+ * default PUBLIC execute, and the owner's default privileges grant the runtime
+ * role DML on the restored binding table. Re-applied on every `migrate`, so
+ * the documented restore (restore, then `migrate`) ends with 0022's privileges.
+ */
+async function restoreCandidateBindingAcl(owner: AnyDatabase, runtimeRole: string): Promise<void> {
+  const { rows } = await sql<{ n: number }>`select 1 as n from pg_namespace where nspname = 'tenant_binding'`.execute(owner)
+  if (rows.length === 0) return
+  const runtime = sql.id(runtimeRole)
+  await sql`revoke all on schema tenant_binding from public, ${runtime}`.execute(owner)
+  await sql`revoke all on table tenant_binding.candidate_binding from public, ${runtime}`.execute(owner)
+  await sql`revoke all on function public.bind_candidate(uuid) from public`.execute(owner)
+  await sql`grant execute on function public.bind_candidate(uuid) to ${runtime}`.execute(owner)
+  await sql`grant execute on function public.bound_candidate() to public`.execute(owner)
 }
 
 /**
@@ -226,6 +252,25 @@ export async function grantBackupAccess(owner: AnyDatabase, roles: Readonly<{ ba
   }
   await sql`alter default privileges grant select on tables to ${backup}`.execute(owner)
   await sql`alter default privileges grant select on sequences to ${backup}`.execute(owner)
+  await grantBackupBindingRead(owner, backup)
+  // EPIC-0002 A2 runtime-no-temporary migration (run a2e): no TEMPORARY for the backup role either. grantRuntimeAccess
+  // has already revoked PUBLIC's; this removes a direct grant, so the role holds SELECT only.
+  await sql`revoke temporary on database ${sql.id(database.rows[0]!.name)} from ${backup}`.execute(owner)
+}
+
+/**
+ * Run a2e repair wave 1 (F-DEV-01): pg_dump locks every table it dumps, so it
+ * needs SELECT on 0022's binding table even though backup.sh leaves out its rows
+ * (unlogged, per-transaction: `--no-unlogged-table-data`). Migration 0022 revokes
+ * every grant on that table but the owner's, and restoreCandidateBindingAcl keeps
+ * PUBLIC and the runtime role out, so this grant is explicit and re-applied on
+ * every migrate. Read only: no CREATE on the schema, no write on the table.
+ */
+async function grantBackupBindingRead(owner: AnyDatabase, backup: ReturnType<typeof sql.id>): Promise<void> {
+  const { rows } = await sql<{ n: number }>`select 1 as n from pg_namespace where nspname = 'tenant_binding'`.execute(owner)
+  if (rows.length === 0) return
+  await sql`grant usage on schema tenant_binding to ${backup}`.execute(owner)
+  await sql`grant select on all tables in schema tenant_binding to ${backup}`.execute(owner)
 }
 
 async function ensureLoginRole(admin: AnyDatabase, name: string, password: string): Promise<void> {

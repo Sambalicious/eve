@@ -42,7 +42,7 @@ import { TestClock } from "./support/test-clock.js"
 
 /**
  * EPIC-0008 `PUT /v1/stack-posts/alert-feeds/verification` and `GET /v1/stack-posts/alert-feeds`
- * (api-contract.md v1.21.0; stack-feed-own-record.feature r1, backend and both scenarios;
+ * (api-contract.md v1.22.0; stack-feed-own-record.feature r1, backend and both scenarios;
  * stack-feed-isolation.feature save and list scenarios). Real api, real Postgres through
  * the runtime role (forced RLS), a local feed server for the one registration fetch.
  * Three signed-in Candidates: ada (the Operator), bola and chidi (invited). No request

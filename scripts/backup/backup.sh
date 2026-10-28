@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # Nightly and on-demand encrypted backup of Eve (docs/ops/backups.md, ADR 0004).
 #
-# Writes three age-encrypted files into BACKUP_DIR (default ~/eve-backups):
-#   eve-db-<UTC>.dump.age         pg_dump -Fc of POSTGRES_DB as DB_BACKUP_ROLE, the read-only
-#                                 role that bypasses row-level security (fix-backup-role)
-#   eve-documents-<UTC>.tar.age   tar of the document-data volume, mounted read-only
-#   eve-resumes-<UTC>.tar.age     tar of the resume-data volume, mounted read-only
+# Writes three or four age-encrypted files into BACKUP_DIR (default ~/eve-backups):
+#   eve-db-<UTC>.dump.age          pg_dump -Fc of POSTGRES_DB as DB_BACKUP_ROLE, the read-only
+#                                  role that bypasses row-level security (fix-backup-role)
+#   eve-candidates-<UTC>.tar.age   tar of the per-Candidate file root (EPIC-0002 A2,
+#                                  candidate-data volume), mounted read-only; only when
+#                                  that volume exists (it does not before the A2 deploy)
+#   eve-documents-<UTC>.tar.age    tar of the document-data volume, mounted read-only
+#   eve-resumes-<UTC>.tar.age      tar of the resume-data volume, mounted read-only
+# The flat document and resume volumes stay in every set: before storage:migrate
+# they hold every file, after it only the files no database row names (usually none).
 # The database is dumped first, then the volumes (B.3). Every stream goes
 # straight into `age -r BACKUP_AGE_RECIPIENT`; plaintext never touches the disk.
 # Each file is written as *.partial and renamed only after its pipeline succeeded.
@@ -28,7 +33,7 @@ while (($#)); do
     --nightly) MODE="nightly" ;;
     --on-demand) MODE="on-demand" ;;
     --env-file) ENV_FILE="${2:?--env-file needs a path}"; shift ;;
-    -h | --help) sed -n '2,16p' "$0"; exit 0 ;;
+    -h | --help) eve_print_help "$0"; exit 0 ;;
     *) echo "eve-backup: unknown argument (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -61,7 +66,8 @@ fail() {
 remove_helpers() {
   local ids
   ids="$(docker ps -aq --filter label=eve.backup.helper=1 --filter "label=eve.backup.dir=$DIR_KEY" 2>/dev/null || true)"
-  [[ -n "$ids" ]] && docker rm -f $ids >/dev/null 2>&1
+  # -v: also their anonymous volumes (F-QA-25).
+  [[ -n "$ids" ]] && docker rm -fv $ids >/dev/null 2>&1
   return 0
 }
 
@@ -96,6 +102,7 @@ RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-30}"
 PROJECT="${BACKUP_COMPOSE_PROJECT:-eve}"
 DOC_VOLUME="${BACKUP_DOCUMENT_VOLUME:-job-assistant_document-data}"
 RES_VOLUME="${BACKUP_RESUME_VOLUME:-job-assistant_resume-data}"
+CAND_VOLUME="${BACKUP_CANDIDATE_VOLUME:-job-assistant_candidate-data}"
 HELPER_IMAGE="${BACKUP_HELPER_IMAGE:-postgres:17-alpine}"
 
 # A failed config check logs to backup.log only when the folder already exists:
@@ -244,6 +251,9 @@ DB_BYTES="$(finish "$DB_PARTIAL" "$DB_FINAL")" || fail 1 empty-output
 log "step=db status=done seconds=$((SECONDS - t0)) bytes=$DB_BYTES tables=$TABLES rows=$ROWS counts=$DIGEST"
 
 # --- 2./3. volumes, after the dump (B.3) ---
+# F-QA-25: a tmpfs over every VOLUME path of the helper image, so no anonymous volume.
+HELPER_TMPFS=()
+while IFS= read -r a; do [[ -n "$a" ]] && HELPER_TMPFS+=("$a"); done < <(eve_tmpfs_args "$HELPER_IMAGE")
 # archive <step> <volume> <kind>: prints "<bytes> <files>".
 archive() {
   local step="$1" volume="$2" kind="$3" final partial out files bytes
@@ -255,7 +265,7 @@ archive() {
   # SEC-B-01: --log-driver none. Its stdout is the plaintext tar; with any log driver the
   # daemon would copy it to the Docker host disk (json-file) or ship it (journald, syslog).
   docker run --rm -i --log-driver none --label eve.backup.helper=1 --label "eve.backup.dir=$DIR_KEY" \
-    --network none --read-only --tmpfs /tmp --cap-drop ALL --cap-add DAC_READ_SEARCH \
+    --network none --read-only --tmpfs /tmp ${HELPER_TMPFS[@]+"${HELPER_TMPFS[@]}"} --cap-drop ALL --cap-add DAC_READ_SEARCH \
     --security-opt no-new-privileges:true -v "$volume:/src:ro" --entrypoint sh "$HELPER_IMAGE" -c "$EVE_ARCHIVE_SH" \
     2>"$WORK/$kind.err" </dev/null | ( set -o noclobber; age -r "$BACKUP_AGE_RECIPIENT" >"$partial" ) 2>"$WORK/age.err"
   local st=("${PIPESTATUS[@]}")
@@ -290,6 +300,17 @@ run_archive() {
   ARCHIVE_RESULT="$result"
 }
 
+# EPIC-0002 A2: the per-Candidate root, before the flat volumes so that a set with
+# a resumes file always has its candidates file too (retention counts on that).
+# Before the A2 deploy the volume does not exist and the step is skipped.
+CAND_FIELDS=""
+STEP="candidates"
+if docker volume inspect "$CAND_VOLUME" >/dev/null 2>&1; then
+  run_archive candidates "$CAND_VOLUME" candidates
+  CAND_FIELDS=" candidates_bytes=${ARCHIVE_RESULT% *} candidates_files=${ARCHIVE_RESULT#* }"
+else
+  log "step=candidates status=skipped reason=no-volume"
+fi
 run_archive documents "$DOC_VOLUME" documents
 DOC_BYTES="${ARCHIVE_RESULT% *}" DOC_FILES="${ARCHIVE_RESULT#* }"
 run_archive resumes "$RES_VOLUME" resumes
@@ -302,4 +323,4 @@ DELETED="$(eve_retention "$BACKUP_DIR" "$NOW_EPOCH" "$RETENTION_DAYS")" || fail 
 
 STEP="done"
 FINAL_LOGGED=1
-log "status=ok set=$TS db_bytes=$DB_BYTES documents_bytes=$DOC_BYTES resumes_bytes=$RES_BYTES documents_files=$DOC_FILES resumes_files=$RES_FILES tables=$TABLES rows=$ROWS counts=$DIGEST deleted=$DELETED seconds=$((SECONDS - STARTED))"
+log "status=ok set=$TS db_bytes=$DB_BYTES documents_bytes=$DOC_BYTES resumes_bytes=$RES_BYTES documents_files=$DOC_FILES resumes_files=$RES_FILES tables=$TABLES rows=$ROWS counts=$DIGEST${CAND_FIELDS} deleted=$DELETED seconds=$((SECONDS - STARTED))"

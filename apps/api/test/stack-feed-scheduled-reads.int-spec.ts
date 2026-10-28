@@ -38,10 +38,11 @@ import {
   stackPostCount,
   stackRuns,
 } from "./support/stack-feed-fixtures.js"
+import { migratedStorageRoot } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 
 /**
- * EPIC-0008 scheduled Stack posts reads per Candidate (api-contract.md v1.21.0 "Scheduled
+ * EPIC-0008 scheduled Stack posts reads per Candidate (api-contract.md v1.22.0 "Scheduled
  * Stack posts read, per Candidate"; architecture AR-6, AR-10, AR-11;
  * stack-feed-scheduled-reads.feature; stack-feed-isolation.feature:123, :134;
  * stack-feed-migration.feature:53, :104, :122, :183, :233, :319 (API half)). The real worker
@@ -96,7 +97,7 @@ beforeAll(async () => {
   bolaId = await insertCandidate(database.db, "bola@example.com")
   chidiId = await insertCandidate(database.db, "chidi@example.com")
   worker = await Test.createTestingModule({
-    imports: [WorkerModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), documentStorageDir: "/nonexistent-document-dir" })],
+    imports: [WorkerModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), candidateStorageDir: migratedStorageRoot() })],
   })
     .overrideProvider(WorkerHeartbeat)
     .useValue({ onApplicationBootstrap: () => undefined, onApplicationShutdown: () => undefined })

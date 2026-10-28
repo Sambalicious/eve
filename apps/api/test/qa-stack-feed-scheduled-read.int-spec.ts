@@ -43,7 +43,7 @@ import {
   stackRuns,
   until,
 } from "./support/qa-stack-feed.js"
-import { TEST_CLIENT_ID, TEST_CLIENT_SECRET } from "./support/test-app.js"
+import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, migratedStorageRoot } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 
 /**
@@ -137,7 +137,7 @@ beforeAll(async () => {
   chidiId = await insertInvitee(database.db, "chidi@example.com")
   http.inner = createAlertFeedHttp({ testOrigin: feeds.origin, timeoutMs: TIMEOUT_MS, sleep: async (ms) => void sleeps.push(ms) })
   worker = await Test.createTestingModule({
-    imports: [WorkerModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), documentStorageDir: "/nonexistent-document-dir" })],
+    imports: [WorkerModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), candidateStorageDir: migratedStorageRoot() })],
   })
     .overrideProvider(WorkerHeartbeat)
     .useValue({ onApplicationBootstrap: () => undefined, onApplicationShutdown: () => undefined })
@@ -594,7 +594,8 @@ describe("tenancy (scheduled:239, :249)", () => {
     await runtime.connect()
     try {
       await runtime.query("begin")
-      await runtime.query("select set_config('eve.candidate_id', $1, true)", [bolaId])
+      // EPIC-0002 A2 (0022-candidate-binding): a Candidate scope is the setting AND the transaction's binding.
+      await runtime.query("select set_config('eve.candidate_id', $1, true), public.bind_candidate($1::uuid)", [bolaId])
       expect((await runtime.query("select count(*)::int as n, count(*) filter (where candidate_id <> $1)::int as other from stack_post_run", [bolaId])).rows[0]).toEqual({ n: 1, other: 0 })
       await runtime.query("rollback")
     } finally {

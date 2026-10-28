@@ -12,6 +12,7 @@ import { DISCOVERY_CRON, DISCOVERY_DAILY_QUEUE, DiscoveryJobs, EVALUATE_POSTING_
 import { SUBMISSION_DAILY_QUEUE, SubmissionJobs } from "../src/worker/submission-jobs.js"
 import { WorkerHeartbeat } from "../src/worker/worker-heartbeat.js"
 import { WorkerModule } from "../src/worker/worker.module.js"
+import { migratedStorageRoot } from "./support/test-app.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { TestClock } from "./support/test-clock.js"
 import { insertPostingFor } from "./support/candidate-posting.js"
@@ -29,7 +30,7 @@ beforeAll(async () => {
   })
   database = await startMigratedDatabase()
   const moduleRef = await Test.createTestingModule({
-    imports: [WorkerModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), documentStorageDir: "/nonexistent-document-dir" })],
+    imports: [WorkerModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), candidateStorageDir: migratedStorageRoot() })],
   })
     .overrideProvider(WorkerHeartbeat)
     .useValue({ onApplicationBootstrap: () => undefined, onApplicationShutdown: () => undefined })

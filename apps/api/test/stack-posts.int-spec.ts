@@ -36,7 +36,7 @@ import { FakeFeedServer } from "./support/fake-feed-server.js"
 import { FakeGoogle } from "./support/fake-google.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
-import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
+import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp, migratedStorageRoot } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 
 /**
@@ -916,7 +916,7 @@ describe("worker wiring (AC 4.5, 4.7)", () => {
 
   beforeAll(async () => {
     worker = await Test.createTestingModule({
-      imports: [WorkerModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), documentStorageDir: "/nonexistent-document-dir" })],
+      imports: [WorkerModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), candidateStorageDir: migratedStorageRoot() })],
     })
       .overrideProvider(WorkerHeartbeat)
       .useValue({ onApplicationBootstrap: () => undefined, onApplicationShutdown: () => undefined })

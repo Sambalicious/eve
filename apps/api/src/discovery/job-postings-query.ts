@@ -1,5 +1,6 @@
 import type { PostingsTabValue, RoleFamilyValue } from "@eve/contracts"
-import { type Kysely, type RawBuilder, type Selectable, sql } from "kysely"
+import { type Kysely, type RawBuilder, type Selectable } from "kysely"
+import { sql } from "../db/sql.js"
 
 import type { CandidatePostingTable, Database, JobPostingTable } from "../db/schema.js"
 import type { PostingKey } from "./posting-cursor.js"

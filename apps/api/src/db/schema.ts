@@ -62,7 +62,7 @@ export interface ResumeUploadTable {
   media_type: string
   byte_size: number
   sha256: string
-  /** Server-generated file name inside RESUME_STORAGE_DIR; never derived from the upload. */
+  /** Server-generated file name inside the Candidate's `resumes` area (A2 CandidateFiles); never derived from the upload. */
   storage_name: string
   status: ResumeUploadStatus
   failure_reason: string | null
@@ -175,7 +175,7 @@ export interface JobCriteriaTable {
 }
 
 /**
- * Migration 0022 (EPIC-0008, AR-1): a Candidate's own Stack posts permitted-use record; one row at most.
+ * Migration 0024 (EPIC-0008, AR-1; 0022 in its contract, renumbered at merge): a Candidate's own Stack posts permitted-use record; one row at most.
  * Same columns as `hiring_feed_verification`. The legacy shared 0013 record table stays in the database
  * for rollback (AR-5) but is deliberately not in `Database`, so typed code cannot name it.
  */

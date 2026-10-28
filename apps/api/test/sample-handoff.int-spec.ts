@@ -20,7 +20,7 @@ import { FakeAtsForms, STANDARD_FORM } from "./support/fake-ats-form.js"
 import { FakeGoogle } from "./support/fake-google.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
-import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
+import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp, markStorageMigratedSync } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 import { insertPostingFor } from "./support/candidate-posting.js"
 
@@ -42,13 +42,14 @@ const APPLY_HOST = "boards.greenhouse.io"
 
 beforeAll(async () => {
   storage = await mkdtemp(join(tmpdir(), "ja-handoff-int-"))
+  markStorageMigratedSync(storage)
   database = await startMigratedDatabase()
   google = await FakeGoogle.create(TEST_CLIENT_ID, TEST_CLIENT_SECRET)
   google.listen()
-  api = await createTestApp({ databaseUrl: database.url, clock, config: { documentStorageDir: storage }, formSessions: unavailableFormSessions })
+  api = await createTestApp({ databaseUrl: database.url, clock, config: { candidateStorageDir: storage }, formSessions: unavailableFormSessions })
   candidate = await signInCandidate(new Browser(api, google))
   const moduleRef = await Test.createTestingModule({
-    imports: [WorkerModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), documentStorageDir: storage })],
+    imports: [WorkerModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), candidateStorageDir: storage })],
   })
     .overrideProvider(WorkerHeartbeat)
     .useValue({ onApplicationBootstrap: () => undefined, onApplicationShutdown: () => undefined })

@@ -5,7 +5,7 @@ import pg from "pg"
 import { stackState } from "./db.ts"
 
 /**
- * EPIC-0008 fixtures (api-contract.md v1.21.0 "Migration 0022"): the
+ * EPIC-0008 fixtures (api-contract.md v1.22.0 "Migration 0024"): the
  * per-Candidate table `alert_feed_candidate_verification`, the legacy EPIC-0005
  * row, Stack posts feeds and posts. Written as the bootstrap superuser (RLS does
  * not bind it), as the api's int-spec fixtures do. Never used for a write the

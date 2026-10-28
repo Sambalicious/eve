@@ -12,7 +12,7 @@ import { SFEED_A, SFEED_B, clearFeeds, insertCandidate, insertStackFeed, insertS
 
 /**
  * EPIC-0008 row-level security on `alert_feed_candidate_verification` (stack-feed-isolation.feature
- * :18, :25, :31, :45, :101, :107, :114; api-contract.md v1.21.0 "Tenancy and source guards").
+ * :18, :25, :31, :45, :101, :107, :114; api-contract.md v1.22.0 "Tenancy and source guards").
  * Statements run as the runtime role (the api and worker role), inside `TenantDatabase` scopes
  * or with no scope at all. Fixtures and assertions use the bootstrap superuser.
  */
@@ -85,7 +85,7 @@ describe("row-level security (ISO:18, :25, :31, :45)", () => {
 describe("coverage registries (ISO:101, :107)", () => {
   it("ISO:101 the RLS coverage test names STACK_FEED_VERIFICATION_TABLES (it fails the build if a candidate_id table is not covered)", () => {
     const source = readFileSync(new URL("./row-level-security.int-spec.ts", import.meta.url), "utf8")
-    expect(source).toMatch(/import \{ STACK_FEED_VERIFICATION_TABLES \} from "..\/src\/db\/migrations\/0022-alert-feed-candidate-verification.js"/)
+    expect(source).toMatch(/import \{ STACK_FEED_VERIFICATION_TABLES \} from "..\/src\/db\/migrations\/0024-alert-feed-candidate-verification.js"/)
     expect(source).toMatch(/\.\.\.HIRING_TABLES, \.\.\.STACK_FEED_VERIFICATION_TABLES\]/)
   })
 
@@ -94,7 +94,11 @@ describe("coverage registries (ISO:101, :107)", () => {
     const list = CROSS_CANDIDATE_CASES.find((entry) => entry.method === "GET" && entry.path === "/v1/stack-posts/alert-feeds")
     expect(save?.proof).toMatch(/another Candidate's row, their registration gate and their reads are unchanged/)
     expect(list?.proof).toMatch(/B's verification is null/)
-    expect(JSON.stringify(CROSS_CANDIDATE_CASES)).not.toMatch(/Operator only|r5 K6/)
+    // Merge with A2: the registry now lists every route, and A2's guarded submission routes say "Operator only before E";
+    // the claim checked here is that no Stack posts Alert feed entry is Operator-only.
+    const alertFeedEntries = CROSS_CANDIDATE_CASES.filter((entry) => entry.path.startsWith("/v1/stack-posts/alert-feeds"))
+    expect(alertFeedEntries).toHaveLength(4)
+    expect(JSON.stringify(alertFeedEntries)).not.toMatch(/Operator only|operator-only|r5 K6/)
   })
 })
 

@@ -1,10 +1,12 @@
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
+import { CandidateFiles, NotRegularFileError } from "../../files/candidate-files.js"
 import { BrowserUnavailableError } from "../form-session.js"
+import { storedDocument } from "../stored-document.js"
 import type { McpCaller, PlaywrightTool } from "./mcp-caller.js"
 import { OffOriginError, PlaywrightFormSessions } from "./playwright-form-session.js"
 
@@ -68,6 +70,16 @@ beforeEach(async () => {
 afterEach(async () => {
   for (const dir of [dirs.uploads, dirs.documents]) await rm(dir, { recursive: true, force: true })
 })
+
+const ADA = "00000000-0000-4000-8000-0000000000a1"
+const DOC_NAME = "1b4e28ba-2fa1-4d3b-a3f5-ef19b5a7633b.pdf"
+
+/** A Tailored Document stored the way the submission service reads it: through CandidateFiles. */
+async function storeDoc(content: string) {
+  const files = new CandidateFiles(dirs.documents)
+  await files.write(ADA, "documents", DOC_NAME, Buffer.from(content))
+  return storedDocument(files, ADA, DOC_NAME)
+}
 
 function factory(options: { connect?: () => Promise<McpCaller> } = {}) {
   return new PlaywrightFormSessions({
@@ -167,14 +179,14 @@ describe("PlaywrightFormSessions (ADR 0008 adapter)", () => {
   })
 
   it("uploads a copy of the document from the attempt's upload directory, keeping its file name", async () => {
-    const doc = join(dirs.documents, "abc.pdf")
-    await writeFile(doc, "%PDF-1.4")
+    const doc = await storeDoc("%PDF-1.4")
     const session = await factory().create("a1")
     await session.open("https://greenhouse.fixture.test/x")
     await session.attach("f1", doc)
-    expect(await readdir(join(dirs.uploads, "a1"))).toEqual(["abc.pdf"])
+    expect(await readdir(join(dirs.uploads, "a1"))).toEqual([DOC_NAME])
+    expect((await readFile(join(dirs.uploads, "a1", DOC_NAME))).toString()).toBe("%PDF-1.4")
     expect(mcp.calls.slice(-3).map((call) => call.tool)).toEqual(["browser_click", "browser_file_upload", "browser_evaluate"])
-    expect(mcp.calls).toContainEqual({ tool: "browser_file_upload", args: { paths: ["/home/node/uploads/a1/abc.pdf"] } })
+    expect(mcp.calls).toContainEqual({ tool: "browser_file_upload", args: { paths: [`/home/node/uploads/a1/${DOC_NAME}`] } })
     await session.close()
     await expect(readdir(join(dirs.uploads, "a1"))).rejects.toThrow()
   })
@@ -248,8 +260,7 @@ describe("PlaywrightFormSessions (ADR 0008 adapter)", () => {
   })
 
   it("only the allowed Playwright tools are ever called; never run_code_unsafe, press_key, type, navigate_back", async () => {
-    const doc = join(dirs.documents, "abc.pdf")
-    await writeFile(doc, "%PDF-1.4")
+    const doc = await storeDoc("%PDF-1.4")
     const session = await factory().create("a1")
     await session.open("https://greenhouse.fixture.test/x")
     await session.fill("f0", "Ada")
@@ -305,5 +316,62 @@ describe("field identity from READ_FORM (scope 05d, SEC-514)", () => {
     const control = (await (await factory().create("a1")).open("https://greenhouse.fixture.test/acme/jobs/1")).controls[0]
     expect(control).toMatchObject({ fieldName: "question_1", fieldId: "q1" })
     expect(control?.schemaQuestion).toBeUndefined()
+  })
+})
+
+/** F-SEC-03 recheck: attach used copyFile on the stored path, which followed a planted symlink out of the file root. */
+describe("attach never follows a symlink planted in the file root (F-SEC-03)", () => {
+  async function planted(where: "file" | "area" | "candidate") {
+    const outside = join(dirs.uploads, "..", `${DOC_NAME}.outside`)
+    const outsideDir = await mkdtemp(join(tmpdir(), "ja-outside-"))
+    await writeFile(outside, "HOST SECRET")
+    await writeFile(join(outsideDir, DOC_NAME), "HOST SECRET")
+    const files = new CandidateFiles(dirs.documents)
+    if (where === "file") {
+      await mkdir(join(dirs.documents, ADA, "documents"), { recursive: true })
+      await symlink(outside, join(dirs.documents, ADA, "documents", DOC_NAME))
+    } else if (where === "area") {
+      await mkdir(join(dirs.documents, ADA), { recursive: true })
+      await symlink(outsideDir, join(dirs.documents, ADA, "documents"))
+    } else {
+      await mkdir(join(outsideDir, "documents"), { recursive: true })
+      await writeFile(join(outsideDir, "documents", DOC_NAME), "HOST SECRET")
+      await symlink(outsideDir, join(dirs.documents, ADA))
+    }
+    return { doc: storedDocument(files, ADA, DOC_NAME), cleanup: () => Promise.all([rm(outside, { force: true }), rm(outsideDir, { recursive: true, force: true })]) }
+  }
+
+  it.each(["file", "area", "candidate"] as const)("a symlinked stored %s makes attach fail and copies and uploads nothing", async (where) => {
+    const { doc, cleanup } = await planted(where)
+    try {
+      const session = await factory().create("a1")
+      await session.open("https://greenhouse.fixture.test/x")
+      await expect(session.attach("f1", doc)).rejects.toBeInstanceOf(NotRegularFileError)
+      expect(await readdir(join(dirs.uploads, "a1")).catch(() => [])).toEqual([])
+      expect(mcp.tools()).not.toContain("browser_file_upload")
+      await session.close()
+    } finally {
+      await cleanup()
+    }
+  })
+
+  it("the same document attached to two fields is uploaded twice from one fresh copy", async () => {
+    mcp.page.controls.push({ ref: "f2", label: "Other documents", kind: "file", required: false })
+    const doc = await storeDoc("%PDF-1.4")
+    const session = await factory().create("a1")
+    await session.open("https://greenhouse.fixture.test/x")
+    await session.attach("f1", doc)
+    await session.attach("f2", doc)
+    expect(await readdir(join(dirs.uploads, "a1"))).toEqual([DOC_NAME])
+    expect(mcp.tools().filter((tool) => tool === "browser_file_upload")).toHaveLength(2)
+    await session.close()
+  })
+
+  it("a document name that is not a bare file name is refused before any I/O", async () => {
+    const session = await factory().create("a1")
+    await session.open("https://greenhouse.fixture.test/x")
+    await expect(session.attach("f1", { name: "../escape.pdf", read: async () => Buffer.from("x") })).rejects.toThrow(/document name/)
+    expect(await readdir(dirs.uploads)).toEqual([])
+    await session.close()
   })
 })

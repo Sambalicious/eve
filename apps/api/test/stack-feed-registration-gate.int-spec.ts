@@ -35,7 +35,7 @@ import { TestClock } from "./support/test-clock.js"
 
 /**
  * EPIC-0008 `POST /v1/stack-posts/alert-feeds` gated by the caller's own record
- * (api-contract.md v1.21.0 check order 1 to 9a; stack-feed-registration-gate.feature,
+ * (api-contract.md v1.22.0 check order 1 to 9a; stack-feed-registration-gate.feature,
  * backend and both scenarios; stack-feed-isolation.feature:123; stack-feed-migration.feature:193;
  * stack-feed-copy-and-unchanged.feature:46). Real api and Postgres (runtime role); the
  * production feed client behind a gate and a local feed server. Lock waits are observed

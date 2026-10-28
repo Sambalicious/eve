@@ -178,13 +178,15 @@ describe("scheduled Stack posts read per Candidate (EPIC-0008 AR-6, AR-10)", () 
 
   it("AR-11: the job registers one singleton, no-retry queue on the fixed cron and never sends to it", async () => {
     const calls: string[] = []
-    const boss = {
-      createQueue: async (name: string, options: unknown) => void calls.push(`create ${name} ${JSON.stringify(options)}`),
-      schedule: async (name: string, cron: string, _data: unknown, options: unknown) => void calls.push(`schedule ${name} ${cron} ${JSON.stringify(options)}`),
-      work: async (name: string, options: unknown) => void calls.push(`work ${name} ${JSON.stringify(options)}`),
-      send: async () => void calls.push("send"),
+    // Merge with A2: the job reaches pg-boss only through JobQueue's declared-queue methods (sharedQueue, workShared).
+    const queue = {
+      createQueue: async (q: { name: string }, options: unknown) => void calls.push(`create ${q.name} ${JSON.stringify(options)}`),
+      schedule: async (q: { name: string }, cron: string, options: unknown) => void calls.push(`schedule ${q.name} ${cron} ${JSON.stringify(options)}`),
+      workShared: async (q: { name: string }, options: unknown) => void calls.push(`work ${q.name} ${JSON.stringify(options)}`),
+      sendShared: async () => void calls.push("send"),
+      sendForCandidate: async () => void calls.push("send"),
     }
-    const job = new StackPostsJobs({ boss } as unknown as JobQueue, {} as StackPostsReader, {} as HiringPostsReader, {} as TenantDatabase, { now: () => new Date(START) })
+    const job = new StackPostsJobs(queue as unknown as JobQueue, {} as StackPostsReader, {} as HiringPostsReader, {} as TenantDatabase, { now: () => new Date(START) })
     await job.onApplicationBootstrap()
     expect(calls).toEqual([
       'create stack-posts.read {"policy":"singleton","retryLimit":0}',

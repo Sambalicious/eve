@@ -64,7 +64,7 @@ export class StackPostsService {
     @Inject(CLOCK) private readonly clock: Clock
   ) {}
 
-  /** v1.21.0: the caller's own record (or null) and feeds, from one `CandidateTx`. Feeds may be non-empty while the record is null (OD-7). */
+  /** v1.22.0: the caller's own record (or null) and feeds, from one `CandidateTx`. Feeds may be non-empty while the record is null (OD-7). */
   async feeds(): Promise<AlertFeedsResponse> {
     return toFeedsResponse(await this.repository.feedsWithVerification())
   }
@@ -83,7 +83,7 @@ export class StackPostsService {
   }
 
   /**
-   * v1.21.0 (EPIC-0008, AR-3): upsert of the caller's own record; any Candidate, no role check. A date after
+   * v1.22.0 (EPIC-0008, AR-3): upsert of the caller's own record; any Candidate, no role check. A date after
    * today in WAT is refused (also checked with the other field rules, CR-E5-01). The basis is never logged (BE-1).
    */
   async saveVerification(request: AlertFeedVerificationRequest): Promise<AlertFeedsResponse> {

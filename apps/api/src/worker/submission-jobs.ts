@@ -9,11 +9,19 @@ import { type SampleRunOutcome, SampleSubmissionRunner } from "../submission/sam
 import { SampleService } from "../submission/sample.service.js"
 import { SubmissionRepository } from "../submission/submission.repository.js"
 import { type DailyRunSummary, SubmissionService } from "../submission/submission.service.js"
-import { JobQueue } from "./job-queue.js"
+import { CandidateJobRunner } from "./candidate-job-runner.js"
+import { JobQueue, candidateQueue, sharedQueue } from "./job-queue.js"
 
 export const SUBMISSION_DAILY_QUEUE = "submission.daily"
 /** 09:00 every day, Africa/Lagos: after the 08:00 discovery run. Each attempt re-checks gate, pause and cap. */
 export const SUBMISSION_CRON = "0 9 * * *"
+const SUBMISSION_DAILY = sharedQueue(SUBMISSION_DAILY_QUEUE)
+/**
+ * EPIC-0002 A2 (architecture r3 "Fail closed before conversion"): the payload
+ * carries `candidateId`; one queued before it did is the Operator's; a
+ * non-Operator's job is refused until slice E converts submission.
+ */
+export const SAMPLE_SUBMISSION = candidateQueue<Omit<SampleSubmissionJob, "candidateId">>(SAMPLE_SUBMISSION_QUEUE, { legacyMissingIsOperator: true, operatorOnlyUntil: "submission" })
 
 /**
  * The submission job (architecture r1: queue concurrency 1, retries off). The
@@ -28,6 +36,7 @@ export class SubmissionJobs implements OnApplicationBootstrap {
 
   constructor(
     private readonly queue: JobQueue,
+    private readonly runner: CandidateJobRunner,
     private readonly submissions: SubmissionService,
     private readonly samples: SampleService,
     private readonly sampleRunner: SampleSubmissionRunner,
@@ -37,20 +46,20 @@ export class SubmissionJobs implements OnApplicationBootstrap {
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
-    const { boss } = this.queue
+    const { queue } = this
     // SEC-508: recovery runs here, in the worker, before this worker takes any job.
     await this.recoverInterrupted()
-    await boss.createQueue(SUBMISSION_DAILY_QUEUE, { policy: "singleton", retryLimit: 0 })
-    await boss.schedule(SUBMISSION_DAILY_QUEUE, SUBMISSION_CRON, null, { tz: "Africa/Lagos" })
-    await boss.work(SUBMISSION_DAILY_QUEUE, { batchSize: 1 }, async () => {
+    await queue.createQueue(SUBMISSION_DAILY, { policy: "singleton", retryLimit: 0 })
+    await queue.schedule(SUBMISSION_DAILY, SUBMISSION_CRON, { tz: "Africa/Lagos" })
+    await queue.workShared(SUBMISSION_DAILY, { batchSize: 1 }, async () => {
       await this.runSamples()
       await this.runSubmissions()
     })
     // F-QA5-01: approved samples, one at a time, each attempted once.
-    await boss.createQueue(SAMPLE_SUBMISSION_QUEUE, SAMPLE_SUBMISSION_QUEUE_OPTIONS)
+    await queue.createQueue(SAMPLE_SUBMISSION, SAMPLE_SUBMISSION_QUEUE_OPTIONS)
     await this.recoverLostSamples()
-    await boss.work<SampleSubmissionJob>(SAMPLE_SUBMISSION_QUEUE, { batchSize: 1, localConcurrency: 1, pollingIntervalSeconds: 1 }, async ([job]) => {
-      if (job) await this.submitSample(job.data.applicationId)
+    await this.runner.work(SAMPLE_SUBMISSION, { batchSize: 1, localConcurrency: 1, pollingIntervalSeconds: 1 }, async (_candidateId, data) => {
+      await this.runSample(data.applicationId)
     })
   }
 
@@ -75,9 +84,9 @@ export class SubmissionJobs implements OnApplicationBootstrap {
     return returned
   }
 
-  /** EPIC-0002 A1: Operator only until slice E; the sample runs in the Operator's scope. */
-  async submitSample(applicationId: string): Promise<SampleRunOutcome> {
-    const outcome = await this.tenant.asOperator(() => this.sampleRunner.run(applicationId))
+  /** Runs inside the job Candidate's scope (CandidateJobRunner): only the Operator's before slice E. */
+  private async runSample(applicationId: string): Promise<SampleRunOutcome> {
+    const outcome = await this.sampleRunner.run(applicationId)
     this.logger.log(`Sample ${applicationId}: ${outcome.result}${"refusal" in outcome ? ` (${outcome.refusal})` : ""}`)
     return outcome
   }

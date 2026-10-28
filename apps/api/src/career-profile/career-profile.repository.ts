@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common"
-import { type Selectable, sql } from "kysely"
+import { type Selectable } from "kysely"
+import { sql } from "../db/sql.js"
 
 import { CandidateScope } from "../db/candidate-scope.js"
 import type { CareerProfileVersionTable, ResumeUploadTable, StoredSection } from "../db/schema.js"

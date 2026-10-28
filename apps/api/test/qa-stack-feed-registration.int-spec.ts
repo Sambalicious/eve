@@ -48,7 +48,7 @@ import { TestClock } from "./support/test-clock.js"
  * stack-feed-registration-gate.feature r1 (AC 2.1 to 2.3, 6.1) and the 409 part
  * of stack-feed-copy-and-unchanged.feature: `POST /v1/stack-posts/alert-feeds`
  * gated by the caller's own `alert_feed_candidate_verification` row (contract
- * v1.21.0 check order steps 1 to 9a), and the AR-4 locking change: the
+ * v1.22.0 check order steps 1 to 9a), and the AR-4 locking change: the
  * registration takes only the per-Candidate advisory lock and a plain read of
  * the caller's own row, so it never waits on another Candidate or on a held
  * legacy row. `DELETE …/alert-feeds/{id}` without a record. The production

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 
 import { Injectable } from "@nestjs/common"
 import { HIRING_ALERT_FEED_LIMIT, STACK_POSTS_PAGE_SIZE } from "@eve/contracts"
-import { sql } from "kysely"
+import { sql } from "../db/sql.js"
 
 import type { AlertFeedFailureCode, Database } from "../db/schema.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto"
 
 import { Injectable } from "@nestjs/common"
-import { sql } from "kysely"
+import { sql } from "../db/sql.js"
 
 import { type HiddenReason, type PostingsTabValue, type RoleFamilyValue, type SeniorityFloor, roleFamilySchema } from "@eve/contracts"
 

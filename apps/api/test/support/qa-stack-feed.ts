@@ -10,7 +10,7 @@ import type { Database } from "../../src/db/schema.js"
  * (qa-stack-feed-*.int-spec.ts, run epic-0008, test authoring).
  *
  * Paths, codes, messages and the table name are retyped from
- * epics/active/EPIC-0008-stack-feeds-per-user/api-contract.md (v1.21.0), not
+ * epics/active/EPIC-0008-stack-feeds-per-user/api-contract.md (v1.22.0), not
  * imported from @eve/contracts or the app, so a wrong product constant fails
  * the tests instead of passing with them. The new table is not in the Kysely
  * `Database` type at authoring time, and the contract removes the legacy table
@@ -23,7 +23,7 @@ export const STACK_POSTS_PATH = "/v1/stack-posts"
 export const HIRING_FEEDS_PATH = "/v1/stack-posts/hiring-feeds"
 export const HIRING_VERIFICATION_PATH = "/v1/stack-posts/hiring-feeds/verification"
 
-/** api-contract.md "Migration 0022": the per-Candidate table and its marker. */
+/** api-contract.md "Migration 0024": the per-Candidate table and its marker. */
 export const OWN_TABLE = "alert_feed_candidate_verification"
 export const LEGACY_TABLE = "alert_feed_verification"
 export const MIGRATION_SUFFIX = "-alert-feed-candidate-verification"
@@ -180,7 +180,9 @@ export async function failInsertsFor(db: Db, table: "hiring_post_run" | "stack_p
 export async function asRuntime<T>(client: pg.Client, candidateId: string | null, work: (client: pg.Client) => Promise<T>): Promise<T> {
   await client.query("begin")
   try {
-    if (candidateId !== null) await client.query("select set_config('eve.candidate_id', $1, true)", [candidateId])
+    // EPIC-0002 A2 (migration 0022-candidate-binding): a Candidate scope is the setting AND the transaction's binding, as TenantDatabase sets both.
+    if (candidateId) await client.query("select set_config('eve.candidate_id', $1, true), public.bind_candidate($1::uuid)", [candidateId])
+    else if (candidateId !== null) await client.query("select set_config('eve.candidate_id', $1, true)", [candidateId])
     return await work(client)
   } finally {
     await client.query("rollback")

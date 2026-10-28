@@ -1,6 +1,8 @@
 # EPIC-0008 API contract handoff: Stack posts Alert feeds per Candidate
 
-Task: `contract`. Author: Backend Engineer session. Base: branch `feat/epic-0008-stack-feeds-per-user` at `8d01aba` (merge of `origin/main` `d5dbf1b`). Contract version: **v1.21.0**.
+> **r1 (merge of `origin/main` `a16ccdc`, 2026-10-28).** EPIC-0002 slice A2 (PR #51) merged first and took migrations `0022-candidate-binding` and `0023-runtime-no-temporary` and contract v1.21.0. Per D19 this contract is now **v1.22.0** (was v1.21.0) and its migration is **`0024-alert-feed-candidate-verification`** (was `0022-alert-feed-candidate-verification`); every number below is updated. Behaviour, endpoints, fields, codes and messages are unchanged. Under A2's binding migration the new table's `<table>_candidate` policy is the one A2 gives every Candidate table (bound Candidate AND `eve.candidate_id`), and the in-migration copy binds the transaction to the Operator before inserting. In A2's cross-Candidate registry, `PUT /v1/stack-posts/alert-feeds/verification` is `own-scope` (it was `operator-only`): owner decisions D12 and D15 supersede EPIC-0002 r5 K6 and D24 for this route.
+
+Task: `contract`. Author: Backend Engineer session. Base: branch `feat/epic-0008-stack-feeds-per-user` at `8d01aba` (merge of `origin/main` `d5dbf1b`). Contract version: **v1.22.0**.
 
 Inputs (sha256, first 12): `prd.md` `7647e1ba37a2`, `architecture.md` `369623bc8407` (binding), `design-spec.md` `40e20d82c301`, `copy-deck.md` `e70860e3957a`, `overnight-decisions.md` (OD-1 to OD-7, OD-D1 to OD-D8, GH-1 to GH-6, OD-C1 to OD-C6, AR-1 to AR-12, and BE-1 to BE-8 added by this pass), the seven `gherkin/*.feature` files (173 scenarios, hashes in `backend-spec.md`), and `packages/contracts/src/stack-posts.ts` at v1.20.1 (`d2a233bb9579`).
 
@@ -91,7 +93,7 @@ Path constant: `ALERT_FEEDS_PATH`.
   No record but feeds saved before EPIC-0008 (OD-7): `{ "verification": null, "feeds": [ …1 to 10 feeds… ], "limit": 10 }`.
 
 - **Fields:**
-  - `verification` (**v1.21.0**): the session Candidate's own `alert_feed_candidate_verification` row, mapped field by field: `verifiedOn` (calendar date), `verificationBasis` (the caller's own text, as stored, trimmed), `updatedAt` (ISO date-time). `null` when the caller has no row. Another Candidate's row, the caller's own Hiring record and the legacy `alert_feed_verification` row never affect it. After the migration the Operator's row holds the copied values (see Migration).
+  - `verification` (**v1.22.0**): the session Candidate's own `alert_feed_candidate_verification` row, mapped field by field: `verifiedOn` (calendar date), `verificationBasis` (the caller's own text, as stored, trimmed), `updatedAt` (ISO date-time). `null` when the caller has no row. Another Candidate's row, the caller's own Hiring record and the legacy `alert_feed_verification` row never affect it. After the migration the Operator's row holds the copied values (see Migration).
   - `feeds`: the session Candidate's `alert_feed` rows, ordered `created_at`, then `id`. Unlike the Hiring list, `feeds` **can be non-empty while `verification` is `null`**: an invitee who registered feeds before EPIC-0008 keeps them (OD-7). The web keys the not-recorded state on `verification === null` and the body variant on `feeds.length` (design S1 steps 4 and 5).
   - `limit`: always `10`.
   - No role field. The body holds exactly `verification`, `feeds` and `limit` (`canRecordVerification`, `role` and `isOperator` never appear; the schema is strict).
@@ -104,7 +106,7 @@ Path constant: `ALERT_FEEDS_PATH`.
 
 Path constant: `ALERT_FEED_VERIFICATION_PATH`.
 
-- **Auth required:** Candidate session and the CSRF header. **No role check (v1.21.0):** every Candidate, Operator or invitee, records and updates their own record. The route never answers `404 not_found` and never answers `403` for a role.
+- **Auth required:** Candidate session and the CSRF header. **No role check (v1.22.0):** every Candidate, Operator or invitee, records and updates their own record. The route never answers `404 not_found` and never answers `403` for a role.
 - **Path and query parameters:** none. The row is keyed by the session `candidate_id` only. A query parameter or header naming another Candidate (for example `?candidateId=` or `X-Candidate-Id`) is ignored: the save writes the caller's row and answers 200.
 - **Request body** (`alertFeedVerificationRequestSchema`, strict, unchanged):
 
@@ -157,7 +159,7 @@ Path constant: `ALERT_FEED_VERIFICATION_PATH`.
 
   Boundary examples (server clock): at `2026-10-24T22:59:00Z` today in WAT is `2026-10-24`, so `2026-10-25` is `future_date`; at `2026-10-24T23:00:00Z` today is `2026-10-25`, so `2026-10-25` is accepted. 500 × "a", 500 × "😀" and 500 × "a" padded with spaces are accepted. 501 × "a", or 499 × "a" followed by "🇳🇬" (2 code points), is `too_long`.
 
-- **Removed (v1.21.0):** `404 not_found` for a non-Operator, whether before validation or after it. The route has no role branch.
+- **Removed (v1.22.0):** `404 not_found` for a non-Operator, whether before validation or after it. The route has no role branch.
 - **Problem → copy (dialog, design S2):**
 
   | `field` / `problem` | Copy key |
@@ -204,12 +206,12 @@ Path constant: `ALERT_FEEDS_PATH`.
   | 1 | Session | 401 `unauthenticated` / `session_expired` |
   | 2 | CSRF | 403 `csrf_invalid` |
   | 3 | Body shape, URL format and label rules, all field errors at once | 400 `bad_request` with `fieldErrors` (`url/invalid_format`, `label/invalid_characters`, `label/too_long`, `label/invalid`), or plain 400 for a non-object body or unknown key |
-  | 4 | **(v1.21.0)** The caller has their own `alert_feed_candidate_verification` row | 409 `alert_feeds_not_verified` |
+  | 4 | **(v1.22.0)** The caller has their own `alert_feed_candidate_verification` row | 409 `alert_feeds_not_verified` |
   | 5 | The caller has fewer than 10 Stack posts Alert feeds | 400 `bad_request`, `url/limit_reached` |
   | 6 | The URL is not already one of the caller's Stack posts Alert feeds | 400 `bad_request`, `url/duplicate` |
   | 7 | The URL is not one of the caller's Hiring Alert feeds | 400 `bad_request`, `url/in_other_list` |
   | 8 | One `GET` of the URL (ADR 0012 client, no retry, no redirect followed, 10 s, 1 MiB) | 400 `bad_request`, `url/<reason>`: `not_reachable`, `unexpected_response`, `redirected`, `not_a_feed`, `too_large`, `timed_out` |
-  | 9 | One transaction under `REGISTER_FEED_TIMEOUTS` (3 s lock, 10 s statement): **(a)** `pg_advisory_xact_lock(FEED_REGISTRATION_LOCK_CLASS = 72_007_001, hashtext(candidate_id::text))`; **(b) (v1.21.0)** a plain read of the caller's own row in `alert_feed_candidate_verification` (no `FOR UPDATE`, no read of `alert_feed_verification`); **(c)** re-check 5, 6, 7 in that order; **(d)** insert the feed and its posts; **(e)** settle `first_seen_at` under the summary window lock | the same code as the failing re-check (409 `alert_feeds_not_verified`, or the 400 field problem) |
+  | 9 | One transaction under `REGISTER_FEED_TIMEOUTS` (3 s lock, 10 s statement): **(a)** `pg_advisory_xact_lock(FEED_REGISTRATION_LOCK_CLASS = 72_007_001, hashtext(candidate_id::text))`; **(b) (v1.22.0)** a plain read of the caller's own row in `alert_feed_candidate_verification` (no `FOR UPDATE`, no read of `alert_feed_verification`); **(c)** re-check 5, 6, 7 in that order; **(d)** insert the feed and its posts; **(e)** settle `first_seen_at` under the summary window lock | the same code as the failing re-check (409 `alert_feeds_not_verified`, or the 400 field problem) |
   | 9a | The transaction waited more than 3 s for a lock | 503 `service_unavailable`, header `Retry-After: 5`, nothing stored |
 
 - **Error bodies (exact):**
@@ -220,7 +222,7 @@ Path constant: `ALERT_FEEDS_PATH`.
   { "error": { "code": "service_unavailable", "message": "The service is unavailable. Try again shortly." } }
   ```
 
-- **Locking change (v1.21.0, AR-4).** Before: advisory lock, then `select … from alert_feed_verification for update` (installation-wide, so every registration in the installation serialised). After: advisory lock only, then a plain read of the caller's own row. Consequences:
+- **Locking change (v1.22.0, AR-4).** Before: advisory lock, then `select … from alert_feed_verification for update` (installation-wide, so every registration in the installation serialised). After: advisory lock only, then a plain read of the caller's own row. Consequences:
   - Lock order in every registration (Stack posts and Hiring): per-Candidate advisory lock, then the summary window lock. Fixed order, so no deadlock.
   - Registrations of different Candidates do not wait on each other, except on a `hashtext` collision, which delays but never changes a result.
   - A session holding a row lock on the legacy `alert_feed_verification` row does not delay registration.
@@ -292,14 +294,14 @@ Used by `GET alert-feeds`, the PUT read-back, the registration pre-check (step 4
 
 ---
 
-## Migration `0022-alert-feed-candidate-verification` (AR-1, AR-2)
+## Migration `0024-alert-feed-candidate-verification` (AR-1, AR-2)
 
-File: `apps/api/src/db/migrations/0022-alert-feed-candidate-verification.ts`. Pure SQL; imports nothing from the app except `recordSchemaMarker`. Number is next-free at merge; renumber per D19 if another migration lands first.
+File: `apps/api/src/db/migrations/0024-alert-feed-candidate-verification.ts`. Pure SQL; imports nothing from the app except `recordSchemaMarker`. Number is next-free at merge; renumber per D19 if another migration lands first.
 
 Exports:
 
 ```ts
-export const ALERT_FEED_CANDIDATE_VERIFICATION_MARKER = "0022-alert-feed-candidate-verification"
+export const ALERT_FEED_CANDIDATE_VERIFICATION_MARKER = "0024-alert-feed-candidate-verification"
 export const STACK_FEED_VERIFICATION_TABLES = ["alert_feed_candidate_verification"] as const
 ```
 
@@ -337,15 +339,15 @@ export const STACK_FEED_VERIFICATION_TABLES = ["alert_feed_candidate_verificatio
 
 `down` (development only): delete the marker row, then `drop table alert_feed_candidate_verification`. Never touches `alert_feed_verification`. Up, down, up copies the same row again.
 
-Registration: entry in `migrationsFor` (`apps/api/src/db/migrations/index.ts`) and its header comment; name appended to `SCHEMA_MARKERS` (`schema-markers.ts`), so api and worker refuse to start without it; last name and count bumped in `index.spec.ts` and `qa-migration-numbers.spec.ts` (0001 to 0022).
+Registration: entry in `migrationsFor` (`apps/api/src/db/migrations/index.ts`) and its header comment; name appended to `SCHEMA_MARKERS` (`schema-markers.ts`), so api and worker refuse to start without it; last name and count bumped in `index.spec.ts` and `qa-migration-numbers.spec.ts` (0001 to 0024).
 
-Unchanged by 0022: `alert_feed`, `stack_post`, `stack_post_run`, `alert_feed_verification` (rows and grants), and every EPIC-0007 table. It deletes nothing.
+Unchanged by 0024: `alert_feed`, `stack_post`, `stack_post_run`, `alert_feed_verification` (rows and grants), and every EPIC-0007 table. It deletes nothing.
 
 `schema.ts`: add `AlertFeedCandidateVerificationTable` and `alert_feed_candidate_verification` to `Database`; **remove** `alert_feed_verification` and `AlertFeedVerificationTable` from `Database`, so typed code cannot name the legacy table. Tests that seed or inspect it use raw `sql`.
 
 Grants: from `migrate-and-grant` (runtime role: select, insert, update, delete) and `grantBackupAccess` (backup role: select). The legacy table keeps its runtime grant for one release (AR-5, rollback path A).
 
-Deploy and rollback (DevOps): compose runs `migrate` to completion before `api` and `worker` start (`service_completed_successfully`), and both refuse to start without the 0022 marker. Never recreate `worker` with `--no-deps`. Rollback is path A: `delete from kysely_migration where name = '0022-alert-feed-candidate-verification'`, then start the previous image. The old code reads the untouched legacy row. `down` is not a production rollback.
+Deploy and rollback (DevOps): compose runs `migrate` to completion before `api` and `worker` start (`service_completed_successfully`), and both refuse to start without the 0024 marker. Never recreate `worker` with `--no-deps`. Rollback is path A: `delete from kysely_migration where name = '0024-alert-feed-candidate-verification'`, then start the previous image. The old code reads the untouched legacy row. `down` is not a production rollback.
 
 ---
 
@@ -354,7 +356,7 @@ Deploy and rollback (DevOps): compose runs `migrate` to completion before `api` 
 | Route | Who | CSRF | Cross-Candidate behaviour |
 |---|---|---|---|
 | `GET /v1/stack-posts/alert-feeds` | any Candidate | no | own feeds and own record only |
-| `PUT /v1/stack-posts/alert-feeds/verification` | any Candidate (v1.21.0; was Operator only) | yes | writes only the caller's row; no ID accepted |
+| `PUT /v1/stack-posts/alert-feeds/verification` | any Candidate (v1.22.0; was Operator only) | yes | writes only the caller's row; no ID accepted |
 | `POST /v1/stack-posts/alert-feeds` | any Candidate with their own record | yes | another's record never lifts the 409; another's URLs never refuse |
 | `DELETE /v1/stack-posts/alert-feeds/{id}` | any Candidate | yes | foreign id → `204`, row kept |
 | `GET /v1/stack-posts` | any Candidate | no | own posts only |
@@ -386,12 +388,12 @@ Replace three entries with these exact values. The other entries are unchanged.
 
 ## Contract version
 
-**v1.21.0.** Documentation only: no zod schema, constant or exported type changes in `@eve/contracts`. The version lives in doc comments of `packages/contracts/src/stack-posts.ts` (the package.json version is unused). Exact edits:
+**v1.22.0.** Documentation only: no zod schema, constant or exported type changes in `@eve/contracts`. The version lives in doc comments of `packages/contracts/src/stack-posts.ts` (the package.json version is unused). Exact edits:
 
-- File header: add `v1.21.0 (EPIC-0008): each Candidate has their own Stack posts Alert feed verification. The verification PUT has no role check and writes the caller's own record; GET alert-feeds returns it.`
-- The v1.20.0 block: replace `the shared EPIC-0005 record governs Stack posts only (D15)` with `v1.21.0: Stack posts also use a per-Candidate record (EPIC-0008); the two records are separate`.
-- On `ALERT_FEED_VERIFICATION_PATH`: `/** v1.21.0 (EPIC-0008): the session Candidate's own Stack posts feed verification. Any Candidate; no role check. */`
-- On `alertFeedsResponseSchema.verification`: `/** v1.21.0: the caller's own record, or null. Feeds may be non-empty while null (feeds saved before EPIC-0008). */`
+- File header: add `v1.22.0 (EPIC-0008): each Candidate has their own Stack posts Alert feed verification. The verification PUT has no role check and writes the caller's own record; GET alert-feeds returns it.`
+- The v1.20.0 block: replace `the shared EPIC-0005 record governs Stack posts only (D15)` with `v1.22.0: Stack posts also use a per-Candidate record (EPIC-0008); the two records are separate`.
+- On `ALERT_FEED_VERIFICATION_PATH`: `/** v1.22.0 (EPIC-0008): the session Candidate's own Stack posts feed verification. Any Candidate; no role check. */`
+- On `alertFeedsResponseSchema.verification`: `/** v1.22.0: the caller's own record, or null. Feeds may be non-empty while null (feeds saved before EPIC-0008). */`
 
 Additive and backward compatible for clients: the only removed response is `404` from the PUT, which the web never special-cased.
 
@@ -399,7 +401,7 @@ Additive and backward compatible for clients: the only removed response is `404`
 
 | Version | Date | Changes |
 |---|---|---|
-| v1.21.0 | at merge (written 2026-10-28) | `PUT /v1/stack-posts/alert-feeds/verification` opens to every Candidate for their own record (no `404`). `GET /v1/stack-posts/alert-feeds` `verification` is the caller's own record. `POST /v1/stack-posts/alert-feeds` gates on the caller's own record and drops the installation-wide row lock. Migration `0022-alert-feed-candidate-verification`. No schema, field, code or message change. |
+| v1.22.0 | at merge (written 2026-10-28) | `PUT /v1/stack-posts/alert-feeds/verification` opens to every Candidate for their own record (no `404`). `GET /v1/stack-posts/alert-feeds` `verification` is the caller's own record. `POST /v1/stack-posts/alert-feeds` gates on the caller's own record and drops the installation-wide row lock. Migration `0024-alert-feed-candidate-verification`. No schema, field, code or message change. |
 | v1.20.1 | EPIC-0007 hardening | `stackPostSchema.canonicalUrl` LinkedIn prefix (unchanged here). |
 
 ## Gherkin responsibility map
@@ -524,16 +526,16 @@ Additive and backward compatible for clients: the only removed response is `404`
 | `daily-summary-stack-gate:159` | permission ac-1.6 | No summary contains a permitted-use basis | Backend | basis never selected for summary |
 | `daily-summary-stack-gate:167` | boundary ac-4.1 | A record saved just before the summary is built gates that summary | Backend | row read inside summary CandidateTx |
 | `daily-summary-stack-gate:176` | concurrent ac-4.1 | A Stack post stored by her own read while her summary renders appears in exactly one summary | Backend | summary window lock unchanged |
-| `stack-feed-migration:21` | happy ac-5.2 | The legacy row is copied unchanged into the single Operator's own record | Backend | 0022 in-database copy to the one Operator |
-| `stack-feed-migration:30` | happy ac-5.2 | (Outline) No invited Candidate gets a copied record | Backend | 0022 copies to Operator only |
+| `stack-feed-migration:21` | happy ac-5.2 | The legacy row is copied unchanged into the single Operator's own record | Backend | 0024 in-database copy to the one Operator |
+| `stack-feed-migration:30` | happy ac-5.2 | (Outline) No invited Candidate gets a copied record | Backend | 0024 copies to Operator only |
 | `stack-feed-migration:43` | happy ac-5.3 | After the migration the Operator's section shows her original date and basis | Both | GET returns copied row; web recorded line 30 Sep 2026 |
 | `stack-feed-migration:53` | happy ac-5.3 | The Operator's live feeds are read at the next scheduled run with no action from her | Backend | reader finds copied row |
 | `stack-feed-migration:63` | happy ac-5.3 | The Operator can still register a new feed after the migration with no new record | Backend | POST gate finds copied row |
-| `stack-feed-migration:72` | happy ac-5.2 ac-5.3 | The Operator's copied record does not touch her Hiring record | Backend | 0022 touches no Hiring table |
-| `stack-feed-migration:82` | sad ac-5.2 ac-5.7 | With no legacy row the migration creates no record | Both | 0022 no copy without legacy row; web not-recorded panel |
-| `stack-feed-migration:90` | sad ac-5.2 | (Outline) With other than exactly one Operator the migration copies nothing | Backend | 0022 copies only when Operator count = 1 |
+| `stack-feed-migration:72` | happy ac-5.2 ac-5.3 | The Operator's copied record does not touch her Hiring record | Backend | 0024 touches no Hiring table |
+| `stack-feed-migration:82` | sad ac-5.2 ac-5.7 | With no legacy row the migration creates no record | Both | 0024 no copy without legacy row; web not-recorded panel |
+| `stack-feed-migration:90` | sad ac-5.2 | (Outline) With other than exactly one Operator the migration copies nothing | Backend | 0024 copies only when Operator count = 1 |
 | `stack-feed-migration:104` | sad ac-5.2 | Without a copied record the Operator records her check once, like everyone else | Backend | no later backfill; own record then read |
-| `stack-feed-migration:113` | sad ac-5.2 | An Operator whose identity state is not active still gets the copy | Backend | 0022 ignores Operator state |
+| `stack-feed-migration:113` | sad ac-5.2 | An Operator whose identity state is not active still gets the copy | Backend | 0024 ignores Operator state |
 | `stack-feed-migration:122` | happy ac-5.4 | An invitee's feeds registered before the migration are kept and are not read | Backend | legacy feeds kept; `skipped_unverified` |
 | `stack-feed-migration:133` | happy ac-5.4 ac-7.2 | An invitee with legacy feeds sees the saved-feeds panel and a read-only feed list | Both | GET returns feeds with `verification: null`; web read-only list |
 | `stack-feed-migration:143` | happy ac-5.4 | (Outline) The saved-feeds panel body counts her feeds, singular and plural | Frontend | C-SP-VERIFY-MISSING-BODY-HASFEEDS singular/plural |
@@ -543,19 +545,19 @@ Additive and backward compatible for clients: the only removed response is `404`
 | `stack-feed-migration:177` | happy ac-5.4 | With her own record the Posts note is not shown | Frontend | note hidden with record |
 | `stack-feed-migration:183` | happy ac-5.4 | After the invitee records her own check, the next scheduled run reads her legacy feeds | Backend | reader reads after own row exists |
 | `stack-feed-migration:193` | happy ac-5.4 | An invitee's legacy feeds count toward her limit of 10 | Backend | limit counts legacy feeds |
-| `stack-feed-migration:201` | happy ac-5.4 | The migration deletes no Alert feed, Stack post or read run | Backend | 0022 deletes nothing |
-| `stack-feed-migration:211` | happy ac-5.5 | The legacy shared row is left unchanged by the migration | Backend | 0022 never writes legacy table |
+| `stack-feed-migration:201` | happy ac-5.4 | The migration deletes no Alert feed, Stack post or read run | Backend | 0024 deletes nothing |
+| `stack-feed-migration:211` | happy ac-5.5 | The legacy shared row is left unchanged by the migration | Backend | 0024 never writes legacy table |
 | `stack-feed-migration:217` | happy ac-5.5 | No application request or job reads or writes the legacy shared record after EPIC-0008 | Backend | no app statement names legacy table (type + source guard) |
 | `stack-feed-migration:226` | happy ac-5.5 | A save of her own record never changes the legacy shared row | Backend | PUT writes new table only |
 | `stack-feed-migration:233` | happy ac-5.5 | Deleting the legacy shared row has no effect on any Candidate after EPIC-0008 | Both | legacy row irrelevant to reads and GET; web line unchanged |
-| `stack-feed-migration:244` | happy ac-5.6 | The down migration drops the new table and leaves the legacy row as it was | Backend | 0022 `down` drops new table only |
+| `stack-feed-migration:244` | happy ac-5.6 | The down migration drops the new table and leaves the legacy row as it was | Backend | 0024 `down` drops new table only |
 | `stack-feed-migration:252` | happy ac-5.6 | Up, down, up leaves the same copied record | Backend | up/down/up deterministic copy |
 | `stack-feed-migration:261` | validation ac-5.1 | (Outline) The per-Candidate table enforces the EPIC-0005 column rules | Backend | column checks, FK (see note N-2) |
 | `stack-feed-migration:276` | duplicate ac-5.1 | The table holds at most one row per Candidate | Backend | primary key `candidate_id` |
 | `stack-feed-migration:284` | happy ac-5.1 ac-6.3 | Deleting a Candidate deletes her Stack posts record | Backend | `on delete cascade` |
 | `stack-feed-migration:291` | permission ac-5.1 ac-6.1 | The per-Candidate table has forced row-level security with one Candidate policy | Backend | forced RLS, one policy, grants from migrate-and-grant |
-| `stack-feed-migration:301` | happy ac-5.7 | The migration runs in the normal deploy with no manual step | Backend | 0022 in `migrationsFor`; compose migrate-first (DevOps) |
-| `stack-feed-migration:309` | duplicate ac-5.7 | Running migrations again after EPIC-0008 changes nothing | Backend | Kysely runs 0022 once |
+| `stack-feed-migration:301` | happy ac-5.7 | The migration runs in the normal deploy with no manual step | Backend | 0024 in `migrationsFor`; compose migrate-first (DevOps) |
+| `stack-feed-migration:309` | duplicate ac-5.7 | Running migrations again after EPIC-0008 changes nothing | Backend | Kysely runs 0024 once |
 | `stack-feed-migration:319` | concurrent ac-5.3 | A scheduled run that starts while the deploy migrates reads the Operator either on the old rule or the new, never neither | Backend | migrate-first order + marker check + singleton queue (DevOps) |
 | `stack-feed-isolation:18` | permission ac-6.1 | A Candidate-scoped database session sees only her own Stack posts record | Backend | RLS policy |
 | `stack-feed-isolation:25` | permission ac-6.1 | A database session with no Candidate scope reads no Stack posts record | Backend | RLS with empty `eve.candidate_id` |
@@ -589,7 +591,7 @@ Additive and backward compatible for clients: the only removed response is `404`
 | `stack-feed-copy-and-unchanged:149` | happy ac-6.2 | Hiring Alert feed registration still follows only her own Hiring record | Backend | Hiring POST unchanged |
 | `stack-feed-copy-and-unchanged:156` | happy ac-6.2 | Hiring reads still follow only her own Hiring record | Backend | Hiring reader unchanged |
 | `stack-feed-copy-and-unchanged:163` | happy ac-6.2 | The Hiring permitted-use panel, save and response are unchanged | Both | Hiring PUT/GET unchanged; Hiring panel unchanged |
-| `stack-feed-copy-and-unchanged:171` | happy ac-6.2 | The EPIC-0008 migration changes no Hiring record, Hiring Alert feed or Hiring post | Backend | 0022 touches no Hiring table |
+| `stack-feed-copy-and-unchanged:171` | happy ac-6.2 | The EPIC-0008 migration changes no Hiring record, Hiring Alert feed or Hiring post | Backend | 0024 touches no Hiring table |
 | `stack-feed-copy-and-unchanged:178` | happy ac-6.2 | The EPIC-0007 Hiring suites pass unchanged except the shared-record scenarios EPIC-0008 supersedes | Both | EPIC-0007 suites pass except listed rewrites |
 
 Notes on the map:
@@ -608,4 +610,4 @@ Mode: `reporting_only`. Estimate: **Estimate unavailable** (no model pricing or 
 
 ## TL;DR for downstream agents
 
-v1.21.0 is a behaviour change with no schema change. `PUT /v1/stack-posts/alert-feeds/verification` keeps its strict body (`verifiedOn`, `verificationBasis`), its field errors and its `200 AlertFeedsResponse`, but has no role check: every Candidate upserts their own row in the new `alert_feed_candidate_verification` table, and the `404 not_found` is gone. `GET /v1/stack-posts/alert-feeds` returns `{ verification, feeds, limit: 10 }` with `verification` = the caller's own row or `null`; `feeds` can be non-empty while `verification` is `null` (legacy invitee feeds). Registration keeps its check order (session → CSRF → body → own record 409 `alert_feeds_not_verified` with the unchanged message → `limit_reached` → `duplicate` → `in_other_list` → one fetch → locked re-check), takes only the per-Candidate advisory lock and re-reads the caller's row with a plain read; the legacy row is never locked or read. The worker runs `StackPostsReader` once per active Candidate in their own scope, each in its own try/catch (`"not_active"`, `"failed"` entries), before the unchanged Hiring loop; only a whole-loop failure is rethrown. The summary's Stack posts parts use the summary Candidate's own row (`verified`, field name kept). Migration `0022` creates the table (forced RLS, policy copied from 0021) and copies the legacy row to the Operator only when exactly one Operator and the row exist; the legacy table stays, unread. Frontend: key the not-recorded panel on `verification === null` and its body on `feeds.length`; treat any 401 as sign-in; no 404 handling is needed. One Gherkin fix is open (G-1, `session_expired`). Full scenario-by-scenario map above; the backend-spec repeats it with test columns.
+v1.22.0 is a behaviour change with no schema change. `PUT /v1/stack-posts/alert-feeds/verification` keeps its strict body (`verifiedOn`, `verificationBasis`), its field errors and its `200 AlertFeedsResponse`, but has no role check: every Candidate upserts their own row in the new `alert_feed_candidate_verification` table, and the `404 not_found` is gone. `GET /v1/stack-posts/alert-feeds` returns `{ verification, feeds, limit: 10 }` with `verification` = the caller's own row or `null`; `feeds` can be non-empty while `verification` is `null` (legacy invitee feeds). Registration keeps its check order (session → CSRF → body → own record 409 `alert_feeds_not_verified` with the unchanged message → `limit_reached` → `duplicate` → `in_other_list` → one fetch → locked re-check), takes only the per-Candidate advisory lock and re-reads the caller's row with a plain read; the legacy row is never locked or read. The worker runs `StackPostsReader` once per active Candidate in their own scope, each in its own try/catch (`"not_active"`, `"failed"` entries), before the unchanged Hiring loop; only a whole-loop failure is rethrown. The summary's Stack posts parts use the summary Candidate's own row (`verified`, field name kept). Migration `0024` creates the table (forced RLS, policy copied from 0021) and copies the legacy row to the Operator only when exactly one Operator and the row exist; the legacy table stays, unread. Frontend: key the not-recorded panel on `verification === null` and its body on `feeds.length`; treat any 401 as sign-in; no 404 handling is needed. One Gherkin fix is open (G-1, `session_expired`). Full scenario-by-scenario map above; the backend-spec repeats it with test columns.

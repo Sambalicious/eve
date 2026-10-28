@@ -102,9 +102,9 @@ export class FakeAtsForms implements FormSessionFactory {
         if (spec.tamper && spec.tamper.ref === ref) values[ref] = spec.tamper.value
         await spec.onFill?.(ref)
       },
-      attach: async (ref, path) => {
-        values[ref] = path.split("/").pop() ?? ""
-        this.attached.push({ ref, path })
+      attach: async (ref, document) => {
+        values[ref] = document.name
+        this.attached.push({ ref, path: document.name })
         fills += 1
         await spec.onFill?.(ref)
       },

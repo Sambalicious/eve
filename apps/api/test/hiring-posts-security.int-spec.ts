@@ -148,7 +148,7 @@ describe("check 9 and P3-16: the migration (no backfill, cascade, down)", () => 
     url.pathname = `/${name}`
     const db = createDatabase(url.toString()) as unknown as Kysely<unknown>
     try {
-      // EPIC-0008: through 0021 only, so this still tests 0021 alone (0022 copies the shared row; its own test covers that).
+      // Run a2i (D19): EPIC-0002 A2's 0022 and 0023 follow 0021 now; this case tests 0021 and its `down`, so it stops at 0021 (EPIC-0008's 0024 copies the shared row; its own test covers that).
       const all = Object.fromEntries(Object.entries(migrationsFor({ operatorGoogleSub: undefined })).filter(([key]) => key <= "0021-hiring-posts"))
       const before = Object.fromEntries(Object.entries(all).filter(([key]) => key < "0021-hiring-posts"))
       expect((await new Migrator({ db, provider: { getMigrations: async () => before } }).migrateToLatest()).error).toBeUndefined()

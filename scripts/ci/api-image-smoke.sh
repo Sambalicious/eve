@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Builds the production api image (apps/api/Dockerfile, node:22) and smoke-tests it
-# against a throwaway postgres:17-alpine: provision roles, migrate, start the api,
-# expect GET /v1/health to return 200 with database "ok". CI tests the source on
-# the .nvmrc Node (24); this job proves the image that ships still runs on node:22.
+# against a throwaway postgres:17-alpine: provision roles, migrate, run storage-migrate
+# (EPIC-0002 A2: the api refuses to start without its marker), start the api, expect
+# GET /v1/health to return 200 with database "ok". CI tests the source on the .nvmrc
+# Node (24); this job proves the image that ships still runs on node:22.
 # Run from the repository root: scripts/ci/api-image-smoke.sh
 # All credentials below are synthetic and exist only for the life of the containers.
 set -euo pipefail
@@ -12,6 +13,10 @@ SUFFIX="$$"
 NET="eve-api-smoke-${SUFFIX}"
 PG="eve-api-smoke-pg-${SUFFIX}"
 API="eve-api-smoke-api-${SUFFIX}"
+# Throwaway named volume for /data/candidates: storage-migrate writes the marker the
+# api checks at boot, as in docker-compose.yml. A fresh volume inherits the image's
+# node:node 0700 directory.
+CANDIDATES="eve-api-smoke-candidates-${SUFFIX}"
 DB=eve_smoke
 OWNER=eve_owner
 OWNER_PW=smoke-owner-pw
@@ -25,7 +30,8 @@ cleanup() {
     echo "--- api container logs ---"
     docker logs "$API" 2>&1 | tail -n 100 || true
   fi
-  docker rm -f "$API" "$PG" >/dev/null 2>&1 || true
+  docker rm -f -v "$API" "$PG" >/dev/null 2>&1 || true
+  docker volume rm "$CANDIDATES" >/dev/null 2>&1 || true
   docker network rm "$NET" >/dev/null 2>&1 || true
   exit "$status"
 }
@@ -61,8 +67,13 @@ docker run --rm --network "$NET" \
   -e RUNTIME_DATABASE_ROLE="$RUNTIME" \
   "$TAG" node dist/db/migrate.cli.js
 
+echo "Moving stored files (storage:migrate)"
+docker run --rm --network "$NET" -v "${CANDIDATES}:/data/candidates" \
+  -e DATABASE_URL="postgres://${OWNER}:${OWNER_PW}@${PG}:5432/${DB}" \
+  "$TAG" node dist/db/storage-migrate.cli.js
+
 echo "Starting the api"
-docker run -d --name "$API" --network "$NET" -p 127.0.0.1::3000 \
+docker run -d --name "$API" --network "$NET" -p 127.0.0.1::3000 -v "${CANDIDATES}:/data/candidates" \
   -e DATABASE_URL="postgres://${RUNTIME}:${RUNTIME_PW}@${PG}:5432/${DB}" \
   -e PUBLIC_ORIGIN=http://localhost:5173 \
   -e GOOGLE_CLIENT_ID=smoke-client.apps.googleusercontent.com \

@@ -144,6 +144,8 @@ test.describe("Hiring view permission (Phase 2)", () => {
     await expect(page).toHaveURL(/\/sign-in\?/)
     const params = new URL(page.url()).searchParams
     expect(params.get("next")).toBe("/stack-posts?view=hiring")
-    // No reason=expired check: hiring-view.feature:120 does not require it, and it races under concurrent 401s (QA-A-01, pre-existing).
+    // dashboard.feature:129-135 and design-spec.r4.md:46 (FU-1, QA-A-01).
+    expect(params.get("reason")).toBe("expired")
+    await expect(page.getByRole("status").filter({ hasText: COPY.sessionEnded })).toBeVisible()
   })
 })

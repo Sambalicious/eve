@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 
 import { Injectable } from "@nestjs/common"
 import { ALERT_FEED_LIMIT, type HiringHintTerm, STACK_POSTS_PAGE_SIZE } from "@eve/contracts"
-import { sql } from "kysely"
+import { sql } from "../db/sql.js"
 
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import type { AlertFeedFailureCode, Database } from "../db/schema.js"
@@ -102,13 +102,13 @@ export class StackPostsRepository {
     return this.tenant.run((trx, candidateId) => ownStackRecordIn(trx, candidateId))
   }
 
-  /** Verification and feeds in one transaction (`GET alert-feeds` consistency, v1.21.0). */
+  /** Verification and feeds in one transaction (`GET alert-feeds` consistency, v1.22.0). */
   async feedsWithVerification(): Promise<Readonly<{ verification: VerificationRow | null; feeds: FeedRow[] }>> {
     return this.tenant.run(async (trx, candidateId) => ({ verification: await ownStackRecordIn(trx, candidateId), feeds: await feedsIn(trx, candidateId) }))
   }
 
   /**
-   * v1.21.0 (EPIC-0008, AR-3): upsert of the scope Candidate's own row; the
+   * v1.22.0 (EPIC-0008, AR-3): upsert of the scope Candidate's own row; the
    * last successful save wins (AC 1.3). Any Candidate; no role check. The id
    * comes from the scope only, `updated_at` is the server's clock, and the
    * saved record and feeds are read back in the same transaction.
@@ -170,7 +170,7 @@ export class StackPostsRepository {
   }
 
   /**
-   * Registration step 9 (api-contract.md v1.21.0): timeouts, then the
+   * Registration step 9 (api-contract.md v1.22.0): timeouts, then the
    * per-Candidate registration lock (the only lock before the summary window
    * lock, AR-4), then the re-checks in check order: own record, limit,
    * duplicate, in_other_list. The feed and its posts are written in one
@@ -318,7 +318,7 @@ export class StackPostsRepository {
   }
 }
 
-/** The caller's own Stack posts record, or null (v1.21.0). Always filters by candidate_id explicitly; RLS backs it up. */
+/** The caller's own Stack posts record, or null (v1.22.0). Always filters by candidate_id explicitly; RLS backs it up. */
 export async function ownStackRecordIn(trx: CandidateTx, candidateId: string): Promise<VerificationRow | null> {
   const row = await trx
     .selectFrom("alert_feed_candidate_verification")

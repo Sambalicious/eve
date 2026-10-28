@@ -241,8 +241,9 @@ describe("alert-feed-verification.feature @concurrent @ac-3.3 (first verificatio
     await tx.connect()
     try {
       await tx.query("begin")
-      // EPIC-0008: her own row under forced RLS, so the owner connection sets her scope for this transaction.
-      await tx.query("select set_config('eve.candidate_id', $1, true)", [database.operatorId])
+      // EPIC-0008: her own row under forced RLS, so the owner connection sets her scope for this transaction
+      // (the setting AND, under EPIC-0002 A2's 0022-candidate-binding, the transaction's binding).
+      await tx.query("select set_config('eve.candidate_id', $1, true), public.bind_candidate($1::uuid)", [database.operatorId])
       await tx.query("insert into alert_feed_candidate_verification (candidate_id, verified_on, verification_basis, updated_at) values ($1, '2026-10-20', 'In flight', now())", [database.operatorId])
       const response = await register(FEED_A)
       expect(response.status).toBe(409)
@@ -685,7 +686,7 @@ describe("posts-list.feature @concurrent @ac-7.1 (paging while retention deletes
     await tx.connect()
     try {
       await tx.query("begin")
-      await tx.query("select set_config('eve.candidate_id', $1, true)", [database.operatorId])
+      await tx.query("select set_config('eve.candidate_id', $1, true), public.bind_candidate($1::uuid)", [database.operatorId])
       const { rowCount } = await tx.query("delete from stack_post where candidate_id = $1 and id in (select id from stack_post where candidate_id = $1 order by first_seen_at asc, id asc limit 10)", [database.operatorId])
       expect(rowCount).toBe(10)
       const during = await page40()

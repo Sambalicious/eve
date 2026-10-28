@@ -33,7 +33,7 @@ import { TestClock } from "./support/test-clock.js"
 /**
  * EPIC-0008 daily summary Stack posts parts gated by the summary Candidate's own record
  * (daily-summary-stack-gate.feature; stack-feed-copy-and-unchanged.feature:54; api-contract.md
- * v1.21.0 "Daily summary"; architecture AR-7). The reader runs through the runtime role in the
+ * v1.22.0 "Daily summary"; architecture AR-7). The reader runs through the runtime role in the
  * summary Candidate's scope; sent emails go through the production sender to a fake SMTP server.
  * Synthetic data; nothing reaches a real mail server; no AI.
  */

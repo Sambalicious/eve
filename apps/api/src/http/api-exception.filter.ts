@@ -39,7 +39,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
     const request = host.switchToHttp().getRequest<FastifyRequest>()
     const { status, code } = isInvalidJsonOnAccessRequest(exception, request)
       ? { status: HttpStatus.BAD_REQUEST, code: "access_request_invalid" as const }
-      : this.classify(exception)
+      : this.classify(exception, request?.dashboardSession?.candidateId)
     if (code === "unauthenticated" || code === "session_expired") {
       reply.clearCookie(SESSION_COOKIE, clearCookieOptions)
     }
@@ -49,6 +49,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
     const reason = exception instanceof ApiException && code === "resume_unreadable" ? exception.reason : undefined
     const fields = code === "access_request_invalid" ? accessRequestFields(exception) : undefined
     const fieldErrors = exception instanceof ApiException && code === "bad_request" && exception.fieldErrors?.length ? [...exception.fieldErrors] : undefined
+    const feature = exception instanceof ApiException && code === "feature_not_yet_available" ? exception.feature : undefined
     const body: ApiErrorResponse = {
       error: {
         code,
@@ -56,12 +57,13 @@ export class ApiExceptionFilter implements ExceptionFilter {
         ...(reason ? { reason } : {}),
         ...(fields ? { fields } : {}),
         ...(fieldErrors ? { fieldErrors } : {}),
+        ...(feature ? { feature } : {}),
       },
     }
     reply.status(status).send(body)
   }
 
-  private classify(exception: unknown): { status: number; code: ApiErrorCode } {
+  private classify(exception: unknown, candidateId: string | undefined): { status: number; code: ApiErrorCode } {
     if (exception instanceof ApiException) {
       return { status: exception.getStatus(), code: exception.code }
     }
@@ -71,7 +73,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
       this.logger.debug?.(`Client error ${clientStatus}: ${clientCode}`)
       return { status: clientStatus, code: clientCode }
     }
-    this.logger.error(describeServerError(exception))
+    this.logger.error(withCandidate(describeServerError(exception), candidateId))
     return { status: HttpStatus.INTERNAL_SERVER_ERROR, code: "internal_error" }
   }
 }
@@ -118,4 +120,14 @@ function accessRequestFields(exception: unknown): AccessRequestFieldCode[] {
 export function describeServerError(exception: unknown): string {
   if (exception instanceof pg.DatabaseError) return `Database error ${exception.code ?? "unknown"}`
   return exception instanceof Error ? `${exception.name}: ${exception.message}` : "Unknown error"
+}
+
+/**
+ * EPIC-0002 A2 (architecture r4 line 338, SEC-803): a 500 on an authenticated
+ * request names the session's Candidate ID, so a query the api statement
+ * timeout stopped can be traced to its Candidate. The ID is the only addition;
+ * no request data is logged.
+ */
+export function withCandidate(line: string, candidateId: string | undefined): string {
+  return candidateId === undefined ? line : `${line} for Candidate ${candidateId}`
 }

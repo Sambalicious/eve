@@ -14,7 +14,7 @@ import { FakeGoogle } from "./support/fake-google.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { PNG_BYTES, buildDocx, buildPdf, buildPlainZip } from "./support/resume-fixtures.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
-import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
+import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp, markStorageMigratedSync } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 
 let database: TestDatabase
@@ -57,12 +57,13 @@ const faithfulExtraction = {
 
 beforeAll(async () => {
   storageDir = await mkdtemp(join(tmpdir(), "ja-resumes-"))
+  markStorageMigratedSync(join(storageDir, "candidates"))
   database = await startMigratedDatabase()
   google = await FakeGoogle.create(TEST_CLIENT_ID, TEST_CLIENT_SECRET)
   google.listen()
   anthropic = new FakeAnthropic(google.server)
   outbound = new OutboundRecorder(google.server)
-  app = await createTestApp({ databaseUrl: database.url, clock, config: { resumeStorageDir: join(storageDir, "resumes") } })
+  app = await createTestApp({ databaseUrl: database.url, clock, config: { candidateStorageDir: join(storageDir, "candidates") } })
   browser = new Browser(app, google)
   candidate = await signInCandidate(browser)
 })
@@ -238,10 +239,10 @@ describe("drafting from a resume (AC 1.1)", () => {
     const [row] = await database.db.selectFrom("resume_upload").selectAll().execute()
     expect(row?.original_filename).toBe("evil.pdf")
     expect(row?.storage_name).toMatch(/^[0-9a-f-]{36}\.pdf$/)
-    const files = await readdir(join(storageDir, "resumes"))
+    const files = await readdir(join(storageDir, "candidates", database.operatorId, "resumes"))
     expect(files).toContain(row?.storage_name)
     expect(files.every((name) => /^[0-9a-f-]{36}\.(pdf|docx)$/.test(name))).toBe(true)
-    expect((await stat(join(storageDir, "resumes", row!.storage_name))).mode & 0o777).toBe(0o600)
+    expect((await stat(join(storageDir, "candidates", database.operatorId, "resumes", row!.storage_name))).mode & 0o777).toBe(0o600)
   })
 })
 
@@ -511,7 +512,7 @@ describe("restart recovery", () => {
         finished_at: null,
       })
       .execute()
-    const restarted = await createTestApp({ databaseUrl: database.url, clock, config: { resumeStorageDir: join(storageDir, "resumes") } })
+    const restarted = await createTestApp({ databaseUrl: database.url, clock, config: { candidateStorageDir: join(storageDir, "candidates") } })
     await restarted.close()
     expect((await profile()).drafting).toMatchObject({ status: "failed", failureReason: "timed_out" })
   })
@@ -550,8 +551,9 @@ describe("resume storage unavailable (QA-F2)", () => {
   it("answers 503 resume_storage_unavailable, records storage_error, and never calls Anthropic", async () => {
     const readOnlyDir = join(storageDir, "read-only")
     await mkdir(readOnlyDir, { mode: 0o755 })
+    markStorageMigratedSync(readOnlyDir)
     await chmod(readOnlyDir, 0o555)
-    const unwritable = await createTestApp({ databaseUrl: database.url, clock, config: { resumeStorageDir: join(readOnlyDir, "resumes") } })
+    const unwritable = await createTestApp({ databaseUrl: database.url, clock, config: { candidateStorageDir: readOnlyDir } })
     try {
       const unwritableBrowser = new Browser(unwritable, google)
       const signedIn = await signInCandidate(unwritableBrowser)

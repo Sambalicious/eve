@@ -15,7 +15,7 @@ import { LEGACY_TABLE, OWN_TABLE, epic8MigrationName } from "./support/qa-stack-
  * QA-authored (EPIC-0008, run epic-0008, test authoring).
  * stack-feed-migration.feature r1, database side (AC 5.1, 5.2, 5.5, 5.6, 5.7):
  * migration NNNN-alert-feed-candidate-verification (api-contract.md "Migration
- * 0022"). Each case builds a fresh database, migrates to the migration before
+ * 0024"; 0022 before the merge renumber). Each case builds a fresh database, migrates to the migration before
  * EPIC-0008, shapes the Candidates and the legacy row, then runs the EPIC-0008
  * migration through Kysely's Migrator (superuser) or, for the deploy rows,
  * through the real `migrateAndGrant` as the owner role, so the copy runs under
@@ -49,7 +49,7 @@ afterAll(async () => {
 
 /** A fresh database migrated (as superuser) to the migration before EPIC-0008, with the Operator 0016 created. */
 async function beforeEpic8(): Promise<{ db: Db; operatorId: string }> {
-  expect(NAME, "a migration named NNNN-alert-feed-candidate-verification (api-contract.md Migration 0022)").toBeDefined()
+  expect(NAME, "a migration named NNNN-alert-feed-candidate-verification (api-contract.md Migration 0024)").toBeDefined()
   const name = `ja_qa8_${randomUUID().replaceAll("-", "").slice(0, 16)}`
   await sql`create database ${sql.id(name)}`.execute(cluster)
   const url = new URL(inject("postgresAdminUrl"))

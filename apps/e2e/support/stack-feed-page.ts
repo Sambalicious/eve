@@ -2,7 +2,7 @@ import { type Locator, type Page, type Response, expect } from "@playwright/test
 
 import { SP8 } from "./stack-feed-copy.ts"
 
-/** api-contract.md v1.21.0 paths, retyped so a wrong product path fails. */
+/** api-contract.md v1.22.0 paths, retyped so a wrong product path fails. */
 export const ALERT_FEEDS_PATH = "/v1/stack-posts/alert-feeds"
 export const ALERT_FEED_VERIFICATION_PATH = "/v1/stack-posts/alert-feeds/verification"
 

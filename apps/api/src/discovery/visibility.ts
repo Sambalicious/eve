@@ -1,6 +1,7 @@
 import { type HiddenReason, type RoleFamilyValue, type SeniorityFloor, roleFamilySchema } from "@eve/contracts"
-import { type RawBuilder, sql } from "kysely"
+import type { RawBuilder } from "kysely"
 
+import { sql } from "../db/sql.js"
 import type { CandidateTx } from "../db/tenant-database.js"
 
 /**

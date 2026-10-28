@@ -10,7 +10,7 @@ import { INSTALLATION_TABLES, MIXED_TABLES, RLS_TABLES as RLS_TABLES_0017 } from
 import { OWNER_PREFERENCE_TABLES } from "../src/db/migrations/0018-owner-preferences.js"
 import { CANDIDATE_POSTING_TABLES } from "../src/db/migrations/0019-candidate-posting.js"
 import { HIRING_TABLES } from "../src/db/migrations/0021-hiring-posts.js"
-import { STACK_FEED_VERIFICATION_TABLES } from "../src/db/migrations/0022-alert-feed-candidate-verification.js"
+import { STACK_FEED_VERIFICATION_TABLES } from "../src/db/migrations/0024-alert-feed-candidate-verification.js"
 
 /** Every table with RLS: 0017's, plus the Candidate tables 0018, 0019, 0021 and 0022 create with their policy. */
 const RLS_TABLES: readonly string[] = [...RLS_TABLES_0017, ...OWNER_PREFERENCE_TABLES, ...CANDIDATE_POSTING_TABLES, ...HIRING_TABLES, ...STACK_FEED_VERIFICATION_TABLES]
@@ -41,8 +41,11 @@ const SHARED_TABLES = [
 const IDENTITY_TABLES = ["candidate", "dashboard_session", "sign_in_attempt", "migration_marker"]
 const BOOKKEEPING_TABLES = ["kysely_migration", "kysely_migration_lock"]
 
-/** The only `security definer` functions allowed in the application schema (architecture r2: console, spend, dispatcher, email claim, deletion; none exist in A1). */
-const ALLOWED_DEFINER_FUNCTIONS: readonly string[] = []
+/**
+ * The only `security definer` functions allowed in the application schema (architecture r2: console, spend, dispatcher, email claim, deletion; none exist in A1).
+ * A2 repair wave 3 (migration 0022): the Candidate binding's writer and reader, reviewed with F-SEC-10.
+ */
+const ALLOWED_DEFINER_FUNCTIONS: readonly string[] = ["bind_candidate(uuid)", "bound_candidate()"]
 
 /**
  * A handler that forgets the Candidate predicate on purpose: it reads an
@@ -191,13 +194,14 @@ describe("RLS catalog (architecture r2, catalog test)", () => {
     }
   })
 
-  it("every Candidate table's policy keys on the transaction-local eve.candidate_id", async () => {
+  it("every Candidate table's policy keys on the transaction's Candidate binding and eve.candidate_id", async () => {
     const { rows } = await sql<{ table: string; using: string; check: string }>`
       select c.relname as table, pg_get_expr(p.polqual, p.polrelid) as using, pg_get_expr(p.polwithcheck, p.polrelid) as check
       from pg_policy p join pg_class c on c.oid = p.polrelid where p.polname = c.relname || '_candidate'`.execute(database.db)
     expect(rows).toHaveLength(RLS_TABLES.length)
     for (const row of rows) {
-      expect(row.using, row.table).toMatch(/candidate_id = \(?NULLIF\(current_setting\('eve\.candidate_id'::text, true\), ''::text\)\)?::uuid/)
+      // 0022: the transaction's Candidate binding AND the setting, so a changed setting cannot switch Candidates.
+      expect(row.using, row.table).toMatch(/candidate_id = \( SELECT bound_candidate\(\) AS bound_candidate\)\) AND \(candidate_id = \(?NULLIF\(current_setting\('eve\.candidate_id'::text, true\), ''::text\)\)?::uuid/)
       expect(row.check, row.table).toBe(row.using)
     }
   })

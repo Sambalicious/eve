@@ -77,7 +77,9 @@ afterAll(async () => {
 async function asRuntime<T>(candidateId: string | null, work: (client: pg.Client) => Promise<T>): Promise<T> {
   await runtime.query("begin")
   try {
-    if (candidateId !== null) await runtime.query("select set_config('eve.candidate_id', $1, true)", [candidateId])
+    // EPIC-0002 A2 (migration 0022-candidate-binding): a Candidate scope is the setting AND the transaction's binding, as TenantDatabase sets both.
+    if (candidateId) await runtime.query("select set_config('eve.candidate_id', $1, true), public.bind_candidate($1::uuid)", [candidateId])
+    else if (candidateId !== null) await runtime.query("select set_config('eve.candidate_id', $1, true)", [candidateId])
     return await work(runtime)
   } finally {
     await runtime.query("rollback")
@@ -314,9 +316,9 @@ describe("daily summary reader: each Candidate's own gate and rows (DSH:222 to :
 
 describe("migration NNNN-hiring-posts: no backfill (HAF:717; D16)", () => {
   const OWNER_SUB = "google-sub-ada-hiring-p3"
-  // EPIC-0008 (architecture "Tests to change"): through 0021 only, so this still tests 0021 alone; 0022 copies the shared row
-  // into the Operator's Stack posts record (stack-feed-migration tests), never into a Hiring record.
-  const ALL = Object.fromEntries(Object.entries(migrationsFor({ operatorGoogleSub: OWNER_SUB })).filter(([name]) => name <= "0021-hiring-posts"))
+  // EPIC-0008 (merge with A2): the whole chain runs, so 0024 is checked too: it copies the shared row into the Operator's
+  // Stack posts record (stack-feed-migration tests), never into a Hiring record.
+  const ALL = migrationsFor({ operatorGoogleSub: OWNER_SUB })
   const hiringName = Object.keys(ALL).find((name) => name.endsWith("-hiring-posts"))
   type Db = Kysely<unknown>
   let cluster: Db
@@ -334,9 +336,10 @@ describe("migration NNNN-hiring-posts: no backfill (HAF:717; D16)", () => {
     await cluster?.destroy()
   })
 
-  it("the Phase 3 migration exists, is the last one, and copies the Operator's shared record into no Hiring record", async () => {
+  it("the Phase 3 migration exists, is followed only by A2's 0022 and 0023 and EPIC-0008's 0024, and copies the Operator's shared record into no Hiring record", async () => {
     expect(hiringName, "a migration named NNNN-hiring-posts (api-contract.r1 Migration)").toBeDefined()
-    expect(Object.keys(ALL).sort().at(-1)).toBe(hiringName)
+    // Run a2i (D19, later-merging branch renumbers): EPIC-0002 A2's two migrations follow it, then EPIC-0008's 0024.
+    expect(Object.keys(ALL).sort().filter((n) => n > hiringName!)).toEqual(["0022-candidate-binding", "0023-runtime-no-temporary", "0024-alert-feed-candidate-verification"])
     const name = `ja_hp_mig_${randomUUID().replaceAll("-", "").slice(0, 16)}`
     await sql`create database ${sql.id(name)}`.execute(cluster)
     const url = new URL(inject("postgresAdminUrl"))

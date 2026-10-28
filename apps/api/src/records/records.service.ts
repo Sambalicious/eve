@@ -2,13 +2,12 @@ import { randomUUID } from "node:crypto"
 
 import { Inject, Injectable, Logger } from "@nestjs/common"
 import type { MinimalRecordsResponse, Outcome, OutcomeTypeValue, OutcomesResponse } from "@eve/contracts"
-import { type Selectable, sql } from "kysely"
+import { type Selectable } from "kysely"
 
-import { APP_CONFIG } from "../config/config.module.js"
-import type { AppConfig } from "../config/env.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import type { OutcomeTable } from "../db/schema.js"
-import { removeDocumentFile } from "../documents/document-storage.js"
+import { CandidateScope } from "../db/candidate-scope.js"
+import { CandidateFiles } from "../files/candidate-files.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { deleteDetailsLocked, isBusy } from "./details-deletion.js"
@@ -35,7 +34,7 @@ export class RecordsService {
 
   constructor(
     private readonly tenant: TenantDatabase,
-    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly files: CandidateFiles,
     @Inject(CLOCK) private readonly clock: Clock
   ) {}
 
@@ -137,14 +136,15 @@ export class RecordsService {
       // This Candidate's posting row would otherwise find the requisition already stored and never offer it again.
       // Their Eligibility and Match evidence go with it (foreign keys to candidate_posting, cascade).
       await trx.deleteFrom("candidate_posting").where("candidate_id", "=", candidateId).where("job_posting_id", "=", row.job_posting_id).execute()
-      await deleteUnheldPosting(trx, row.job_posting_id)
+      await deleteUnheldPosting(this.tenant, trx, row.job_posting_id)
     })
   }
 
   private async removeDocumentFiles(names: readonly string[]): Promise<void> {
+    const candidateId = CandidateScope.require()
     await Promise.all(
       names.map((name) =>
-        removeDocumentFile(this.config.documentStorageDir, name).catch((error: unknown) => {
+        this.files.remove(candidateId, "documents", name).catch((error: unknown) => {
           this.logger.warn(`Could not remove a document file: ${error instanceof Error ? error.name : "unknown"}`)
         })
       )
@@ -157,17 +157,10 @@ export class RecordsService {
  * architecture r4 C24). RLS hides other Candidates' rows, so this cannot check
  * for them; the foreign keys can (`candidate_posting` and `application` both
  * restrict, and foreign key checks ignore RLS). A refused delete is rolled back
- * to a savepoint and the posting stays.
+ * to a savepoint (TenantDatabase.savepoint, run a2c) and the posting stays.
  */
-async function deleteUnheldPosting(tx: CandidateTx, jobPostingId: string): Promise<void> {
-  await sql`savepoint shared_posting_cleanup`.execute(tx)
-  try {
-    await tx.deleteFrom("job_posting").where("id", "=", jobPostingId).execute()
-    await sql`release savepoint shared_posting_cleanup`.execute(tx)
-  } catch (error) {
-    if (!isForeignKeyViolation(error)) throw error
-    await sql`rollback to savepoint shared_posting_cleanup`.execute(tx)
-  }
+async function deleteUnheldPosting(tenant: TenantDatabase, tx: CandidateTx, jobPostingId: string): Promise<void> {
+  await tenant.savepoint(tx, () => tx.deleteFrom("job_posting").where("id", "=", jobPostingId).execute(), isForeignKeyViolation)
 }
 
 /** Postgres `foreign_key_violation` (23503). */

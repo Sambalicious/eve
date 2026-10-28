@@ -78,7 +78,7 @@ describe("Hiring posts stay separate and per Candidate (EPIC-0007 Phase 3; OUT:1
 })
 
 /**
- * EPIC-0008 (api-contract.md v1.21.0 "Tenancy and source guards", AR-3, AR-5;
+ * EPIC-0008 (api-contract.md v1.22.0 "Tenancy and source guards", AR-3, AR-5;
  * stack-feed-migration.feature:217 "No application request or job reads or
  * writes the legacy shared record"). The Stack posts record is per Candidate
  * and no Stack posts code asks for a role.

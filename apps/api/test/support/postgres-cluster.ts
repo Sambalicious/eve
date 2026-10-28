@@ -7,6 +7,13 @@ import { migrateAndGrant } from "../../src/db/migrate-and-grant.js"
 
 export const POSTGRES_IMAGE = "postgres:17-alpine"
 
+/**
+ * F-QA-13: about 13 test files run at once, each with pools of up to 10
+ * connections (create-database.ts), which passed the image default of 100.
+ * Test cluster only; the product pool size is unchanged.
+ */
+const TEST_POSTGRES_MAX_CONNECTIONS = 300
+
 /** Migrated once per run; every test file's database is a copy of it. */
 export const TEMPLATE_DATABASE = "ja_template"
 
@@ -41,7 +48,10 @@ export function urlFor(baseUrl: string, role: { name: string; password: string }
  * (roles, migrations and pg-boss schema as the owner, runtime grants).
  */
 export async function startCluster(): Promise<{ container: StartedPostgreSqlContainer; adminUrl: string }> {
-  const container = await new PostgreSqlContainer(POSTGRES_IMAGE).withDatabase("postgres").start()
+  const container = await new PostgreSqlContainer(POSTGRES_IMAGE)
+    .withDatabase("postgres")
+    .withCommand(["postgres", "-c", `max_connections=${TEST_POSTGRES_MAX_CONNECTIONS}`])
+    .start()
   const adminUrl = container.getConnectionUri()
   const admin = createDatabase(adminUrl)
   try {

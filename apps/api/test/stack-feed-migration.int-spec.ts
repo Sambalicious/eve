@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest"
 import { createDatabase } from "../src/db/create-database.js"
 import { grantDatabaseAccess } from "../src/db/database-roles.js"
 import { migrateAndGrant } from "../src/db/migrate-and-grant.js"
-import { ALERT_FEED_CANDIDATE_VERIFICATION_MARKER, STACK_FEED_VERIFICATION_TABLES } from "../src/db/migrations/0022-alert-feed-candidate-verification.js"
+import { ALERT_FEED_CANDIDATE_VERIFICATION_MARKER, STACK_FEED_VERIFICATION_TABLES } from "../src/db/migrations/0024-alert-feed-candidate-verification.js"
 import { migrationsFor } from "../src/db/migrations/index.js"
 import { SCHEMA_MARKERS } from "../src/db/migrations/schema-markers.js"
 import { CandidateScope } from "../src/db/candidate-scope.js"
@@ -17,16 +17,17 @@ import { rolesFor, urlFor } from "./support/postgres-cluster.js"
 import { LEGACY_ROW } from "./support/stack-feed-fixtures.js"
 
 /**
- * EPIC-0008 migration 0022-alert-feed-candidate-verification (stack-feed-migration.feature
- * AC 5.1 to 5.7; stack-feed-copy-and-unchanged.feature:171; api-contract.md v1.21.0
- * "Migration"). Each case builds its own database at 0021, provisioned like
- * production (owner and runtime roles, `grantDatabaseAccess`), and runs 0022 as
+ * EPIC-0008 migration 0024-alert-feed-candidate-verification (stack-feed-migration.feature
+ * AC 5.1 to 5.7; stack-feed-copy-and-unchanged.feature:171; api-contract.md v1.22.0
+ * "Migration"; numbered 0022 there, renumbered 0024 after EPIC-0002 A2's 0022
+ * and 0023 merged first). Each case builds its own database at 0023, provisioned like
+ * production (owner and runtime roles, `grantDatabaseAccess`), and runs 0024 as
  * the migration owner role, which FORCE RLS binds: so the copy's `set_config`
  * is exercised for real. Seeds and assertions use the bootstrap superuser.
  */
 const OWNER_SUB = "google-sub-ada-0022"
 const ALL = migrationsFor({ operatorGoogleSub: OWNER_SUB })
-const THROUGH_0021 = Object.fromEntries(Object.entries(ALL).filter(([name]) => name <= "0021-hiring-posts"))
+const THROUGH_0023 = Object.fromEntries(Object.entries(ALL).filter(([name]) => name <= "0023-runtime-no-temporary"))
 const TABLE = STACK_FEED_VERIFICATION_TABLES[0]
 
 type Db = Kysely<unknown>
@@ -46,8 +47,8 @@ afterAll(async () => {
   await cluster.destroy()
 })
 
-/** A database at 0021, migrated by the owner role, with the Operator 0016 created. */
-async function databaseAt0021(): Promise<Fresh> {
+/** A database at 0023 (the migration before EPIC-0008), migrated by the owner role, with the Operator 0016 created. */
+async function databaseAt0023(): Promise<Fresh> {
   const name = `ja_e8_mig_${randomUUID().replaceAll("-", "").slice(0, 16)}`
   await sql`create database ${sql.id(name)}`.execute(cluster)
   const clusterUrl = inject("postgresAdminUrl")
@@ -57,7 +58,7 @@ async function databaseAt0021(): Promise<Fresh> {
   const ownerUrl = urlFor(clusterUrl, roles.owner, name)
   const owner = createDatabase(ownerUrl) as unknown as Db
   opened.push({ name, dbs: [admin, owner] })
-  const { error } = await new Migrator({ db: owner, provider: { getMigrations: async () => THROUGH_0021 } }).migrateToLatest()
+  const { error } = await new Migrator({ db: owner, provider: { getMigrations: async () => THROUGH_0023 } }).migrateToLatest()
   if (error) throw error
   const operatorId = (await sql<{ id: string }>`select id::text as id from candidate where role = 'operator'`.execute(admin)).rows[0]!.id
   return { admin, owner, ownerUrl, runtimeRole: roles.runtime.name, runtimePassword: roles.runtime.password, operatorId }
@@ -65,10 +66,10 @@ async function databaseAt0021(): Promise<Fresh> {
 
 const migrator = (db: Db) => new Migrator({ db, provider: { getMigrations: async () => ALL } })
 
-async function migrate0022(fresh: Fresh): Promise<void> {
+async function migrate0024(fresh: Fresh): Promise<void> {
   const { error, results } = await migrator(fresh.owner).migrateToLatest()
   expect(error).toBeUndefined()
-  expect(results?.map((result) => result.migrationName)).toEqual(["0022-alert-feed-candidate-verification"])
+  expect(results?.map((result) => result.migrationName)).toEqual(["0024-alert-feed-candidate-verification"])
 }
 
 async function seedLegacy(admin: Db): Promise<void> {
@@ -88,12 +89,12 @@ const tableExists = async (admin: Db, table: string) => (await sql<{ n: number }
 
 describe("the copy into the single Operator's own record (AC 5.2, 5.3)", () => {
   it("MIG:21 the legacy row is copied byte-for-byte into the Operator's row; the table holds exactly one row", async () => {
-    const fresh = await databaseAt0021()
+    const fresh = await databaseAt0023()
     await seedLegacy(fresh.admin)
     await invitee(fresh.admin, "bola@example.com")
     await invitee(fresh.admin, "chidi@example.com")
     const before = await legacy(fresh.admin)
-    await migrate0022(fresh)
+    await migrate0024(fresh)
     expect(await rows(fresh.admin)).toEqual([{ candidate_id: fresh.operatorId, verified_on: "2026-09-30", verification_basis: LEGACY_ROW.verification_basis, updated_at: before[0]!.updated_at }])
     // MIG:211 the legacy row is unchanged.
     expect(await legacy(fresh.admin)).toEqual(before)
@@ -103,24 +104,24 @@ describe("the copy into the single Operator's own record (AC 5.2, 5.3)", () => {
     ["bola@example.com", "active"],
     ["chidi@example.com", "revoked"],
   ])("MIG:30 %s (%s) gets no copied record", async (email, state) => {
-    const fresh = await databaseAt0021()
+    const fresh = await databaseAt0023()
     await seedLegacy(fresh.admin)
     const id = await invitee(fresh.admin, email, state)
-    await migrate0022(fresh)
+    await migrate0024(fresh)
     expect((await rows(fresh.admin)).map((row) => row.candidate_id)).toEqual([fresh.operatorId])
     expect((await rows(fresh.admin)).find((row) => row.candidate_id === id)).toBeUndefined()
   })
 
   it("MIG:113 an Operator whose identity state is revoked still gets the copy (GH-3)", async () => {
-    const fresh = await databaseAt0021()
+    const fresh = await databaseAt0023()
     await seedLegacy(fresh.admin)
     await sql`update candidate set state = 'revoked' where id = ${fresh.operatorId}::uuid`.execute(fresh.admin)
-    await migrate0022(fresh)
+    await migrate0024(fresh)
     expect((await rows(fresh.admin)).map((row) => [row.candidate_id, row.verified_on])).toEqual([[fresh.operatorId, "2026-09-30"]])
   })
 
   it("MIG:72, COPY:171 the migration changes no Hiring record, Hiring Alert feed, Hiring read run or Hiring post", async () => {
-    const fresh = await databaseAt0021()
+    const fresh = await databaseAt0023()
     await seedLegacy(fresh.admin)
     const bola = await invitee(fresh.admin, "bola@example.com")
     const ada = fresh.operatorId
@@ -143,7 +144,7 @@ describe("the copy into the single Operator's own record (AC 5.2, 5.3)", () => {
         )
       )
     const before = await snapshot()
-    await migrate0022(fresh)
+    await migrate0024(fresh)
     expect(await snapshot()).toEqual(before)
     expect((await sql<{ n: number }>`select count(*)::int as n from hiring_feed_verification where candidate_id = ${ada}::uuid`.execute(fresh.admin)).rows[0]!.n).toBe(1)
   })
@@ -151,8 +152,8 @@ describe("the copy into the single Operator's own record (AC 5.2, 5.3)", () => {
 
 describe("nothing to copy (AC 5.2, 5.7)", () => {
   it("MIG:82 with no legacy row the table is empty and the migration succeeds", async () => {
-    const fresh = await databaseAt0021()
-    await migrate0022(fresh)
+    const fresh = await databaseAt0023()
+    await migrate0024(fresh)
     expect(await rows(fresh.admin)).toEqual([])
     expect((await sql<{ name: string }>`select name from migration_marker where name = ${ALERT_FEED_CANDIDATE_VERIFICATION_MARKER}`.execute(fresh.admin)).rows).toHaveLength(1)
   })
@@ -169,16 +170,16 @@ describe("nothing to copy (AC 5.2, 5.7)", () => {
     ],
     ["no Candidate exists", async (fresh: Fresh) => void (await sql`delete from candidate`.execute(fresh.admin))],
   ])("MIG:90 %s: nothing is copied and the migration completes", async (_name, arrange) => {
-    const fresh = await databaseAt0021()
+    const fresh = await databaseAt0023()
     await seedLegacy(fresh.admin)
     await arrange(fresh)
-    await migrate0022(fresh)
+    await migrate0024(fresh)
     expect(await rows(fresh.admin)).toEqual([])
     expect(await legacy(fresh.admin)).toHaveLength(1)
   })
 
   it("MIG:201 the migration deletes no Alert feed, Stack post or read run", async () => {
-    const fresh = await databaseAt0021()
+    const fresh = await databaseAt0023()
     const ada = fresh.operatorId
     const bola = await invitee(fresh.admin, "bola@example.com")
     for (const [who, feeds, posts] of [
@@ -196,7 +197,7 @@ describe("nothing to copy (AC 5.2, 5.7)", () => {
     const snapshot = async () =>
       Object.fromEntries(await Promise.all(["alert_feed", "stack_post", "stack_post_run"].map(async (table) => [table, (await sql`select * from ${sql.table(table)} order by 1, 2`.execute(fresh.admin)).rows])))
     const before = await snapshot()
-    await migrate0022(fresh)
+    await migrate0024(fresh)
     expect(await snapshot()).toEqual(before)
     expect((before.alert_feed as unknown[]).length).toBe(5)
     expect((before.stack_post as unknown[]).length).toBe(45)
@@ -205,15 +206,15 @@ describe("nothing to copy (AC 5.2, 5.7)", () => {
 
 describe("down migration (AC 5.6, development only)", () => {
   it("MIG:244 down drops the new table and the marker and leaves the legacy row as it was", async () => {
-    const fresh = await databaseAt0021()
+    const fresh = await databaseAt0023()
     await seedLegacy(fresh.admin)
     const bola = await invitee(fresh.admin, "bola@example.com")
-    await migrate0022(fresh)
+    await migrate0024(fresh)
     await sql`insert into ${sql.table(TABLE)} (candidate_id, verified_on, verification_basis, updated_at) values (${bola}::uuid, '2026-10-21', 'Bola', now())`.execute(fresh.admin)
     const before = await legacy(fresh.admin)
     const down = await migrator(fresh.owner).migrateDown()
     expect(down.error).toBeUndefined()
-    expect(down.results?.map((result) => result.migrationName)).toEqual(["0022-alert-feed-candidate-verification"])
+    expect(down.results?.map((result) => result.migrationName)).toEqual(["0024-alert-feed-candidate-verification"])
     expect(await tableExists(fresh.admin, TABLE)).toBe(false)
     expect(await tableExists(fresh.admin, "alert_feed_verification")).toBe(true)
     expect(await legacy(fresh.admin)).toEqual(before)
@@ -221,23 +222,23 @@ describe("down migration (AC 5.6, development only)", () => {
   })
 
   it("MIG:252 up, down, up leaves the same copied record", async () => {
-    const fresh = await databaseAt0021()
+    const fresh = await databaseAt0023()
     await seedLegacy(fresh.admin)
-    await migrate0022(fresh)
+    await migrate0024(fresh)
     const first = await rows(fresh.admin)
     expect((await migrator(fresh.owner).migrateDown()).error).toBeUndefined()
-    await migrate0022(fresh)
+    await migrate0024(fresh)
     expect(await rows(fresh.admin)).toEqual(first)
     expect(first.map((row) => row.candidate_id)).toEqual([fresh.operatorId])
   })
 })
 
 describe("the normal deploy (AC 5.7)", () => {
-  it("MIG:301 migrate-and-grant applies 0022 with no manual step, copies the Operator's record and grants the runtime role", async () => {
-    const fresh = await databaseAt0021()
+  it("MIG:301 migrate-and-grant applies 0024 with no manual step, copies the Operator's record and grants the runtime role", async () => {
+    const fresh = await databaseAt0023()
     await seedLegacy(fresh.admin)
     const applied = await migrateAndGrant(fresh.ownerUrl, fresh.runtimeRole, { operatorGoogleSub: OWNER_SUB })
-    expect(applied).toEqual(["0022-alert-feed-candidate-verification"])
+    expect(applied).toEqual(["0024-alert-feed-candidate-verification"])
     expect((await rows(fresh.admin)).map((row) => row.candidate_id)).toEqual([fresh.operatorId])
     const grants = await sql<{ privilege_type: string }>`
       select privilege_type from information_schema.role_table_grants where table_name = ${TABLE} and grantee = ${fresh.runtimeRole} order by privilege_type`.execute(fresh.admin)
@@ -256,7 +257,7 @@ describe("the normal deploy (AC 5.7)", () => {
   })
 
   it("MIG:309 running migrations again changes nothing: the Operator's later update stays and no one else gets a row", async () => {
-    const fresh = await databaseAt0021()
+    const fresh = await databaseAt0023()
     await seedLegacy(fresh.admin)
     await invitee(fresh.admin, "bola@example.com")
     await migrateAndGrant(fresh.ownerUrl, fresh.runtimeRole, { operatorGoogleSub: OWNER_SUB })
@@ -265,16 +266,16 @@ describe("the normal deploy (AC 5.7)", () => {
     expect((await rows(fresh.admin)).map((row) => [row.candidate_id, row.verified_on])).toEqual([[fresh.operatorId, "2026-10-28"]])
   })
 
-  it("the 0022 marker is one the api and worker require at start-up", () => {
-    expect(ALERT_FEED_CANDIDATE_VERIFICATION_MARKER).toBe("0022-alert-feed-candidate-verification")
+  it("the 0024 marker is one the api and worker require at start-up", () => {
+    expect(ALERT_FEED_CANDIDATE_VERIFICATION_MARKER).toBe("0024-alert-feed-candidate-verification")
     expect(SCHEMA_MARKERS.at(-1)).toBe(ALERT_FEED_CANDIDATE_VERIFICATION_MARKER)
   })
 })
 
 describe("the table (AC 5.1, 6.1)", () => {
   it("MIG:291 forced RLS with exactly one policy whose condition equals stack_post's and hiring_feed_verification's", async () => {
-    const fresh = await databaseAt0021()
-    await migrate0022(fresh)
+    const fresh = await databaseAt0023()
+    await migrate0024(fresh)
     const security = await sql<{ enabled: boolean; forced: boolean }>`select relrowsecurity as enabled, relforcerowsecurity as forced from pg_class where relname = ${TABLE}`.execute(fresh.admin)
     expect(security.rows).toEqual([{ enabled: true, forced: true }])
     const policies = await sql<{ table: string; name: string; cmd: string; using: string; check: string }>`
@@ -289,8 +290,8 @@ describe("the table (AC 5.1, 6.1)", () => {
   })
 
   it("has the hiring_feed_verification columns, types and checks; candidate_id is the primary key with cascade", async () => {
-    const fresh = await databaseAt0021()
-    await migrate0022(fresh)
+    const fresh = await databaseAt0023()
+    await migrate0024(fresh)
     const columns = async (table: string) =>
       (await sql<{ column_name: string; data_type: string; is_nullable: string; column_default: string | null }>`
         select column_name, data_type, is_nullable, column_default from information_schema.columns where table_name = ${table} order by ordinal_position`.execute(fresh.admin)).rows

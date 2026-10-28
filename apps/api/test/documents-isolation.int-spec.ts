@@ -13,7 +13,7 @@ import { FakeGoogle } from "./support/fake-google.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { insertSecondCandidate } from "./support/second-candidate.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
-import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
+import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp, markStorageMigratedSync, candidateDir } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 import { insertPostingFor } from "./support/candidate-posting.js"
 
@@ -39,7 +39,7 @@ beforeAll(async () => {
   database = await startMigratedDatabase()
   google = await FakeGoogle.create(TEST_CLIENT_ID, TEST_CLIENT_SECRET)
   google.listen()
-  app = await createTestApp({ databaseUrl: database.url, clock, config: { documentStorageDir: storage } })
+  app = await createTestApp({ databaseUrl: database.url, clock, config: { candidateStorageDir: markStorageMigratedSync(storage) } })
   owner = await signInCandidate(new Browser(app, google))
   otherId = await insertSecondCandidate(database.db)
 })
@@ -54,8 +54,8 @@ beforeEach(async () => {
     .execute()
   for (const kind of ["resume", "cover_letter"] as const) {
     const fileId = randomUUID()
-    await writeFile(join(storage, `${fileId}.pdf`), "OTHER-PDF")
-    await writeFile(join(storage, `${fileId}.docx`), "OTHER-DOCX")
+    await writeFile(join(candidateDir(storage, otherId, "documents"), `${fileId}.pdf`), "OTHER-PDF")
+    await writeFile(join(candidateDir(storage, otherId, "documents"), `${fileId}.docx`), "OTHER-DOCX")
     await database.db
       .insertInto("tailored_document")
       .values({ id: randomUUID(), candidate_id: otherId, application_id: OTHER_APPLICATION_ID, kind, career_profile_version: 1, content: "{}", pdf_storage_name: `${fileId}.pdf`, docx_storage_name: `${fileId}.docx`, pdf_sha256: "x", docx_sha256: "x", created_at: new Date() })
