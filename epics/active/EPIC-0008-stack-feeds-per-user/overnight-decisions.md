@@ -54,3 +54,20 @@ Added by the Copywriter while writing `copy-deck.md`. The owner was asleep. Each
 | OD-C4 | Remove dialog strings say "Eve stops reading" / "Eve still reads it" for feeds that were never read | Reuse unchanged; exact alternatives offered to the Designer. | Not an AC 7.1 issue; the removal outcome is the same. |
 | OD-C5 | Dialog help scope wording | "covers only your Stack posts Alert feeds" | Bounds the record to this list without naming the Hiring list (AC 6.2). |
 | OD-C6 | Update button accessible name | "Update permitted use for your Alert feeds" | Matches the dialog title; distinct from the Hiring name without naming Hiring. |
+
+## Architect additions (2026-10-27 23:00 UTC, provisional)
+
+Decisions the Architect made without the owner (`architecture.md`). All **provisional**.
+
+| ID | Question | Provisional decision | Why |
+|---|---|---|---|
+| AR-1 | Table name | `alert_feed_candidate_verification`, same columns, checks and policy as `hiring_feed_verification`. | PRD recommendation; sits next to `alert_feed`; mirrors the live Hiring table. |
+| AR-2 | Migration number and copy mechanics | `0022-alert-feed-candidate-verification` (next free at merge; renumber per D19 if another lands first). Copy runs in-database (`insert … select`) under `set_config('eve.candidate_id', operator, true)`, only when exactly one Operator and exactly one shared row exist; Operator state is not checked (GH-3). | Byte-identical values; FORCE RLS binds the owner role (0018 pattern). |
+| AR-3 | Role checks on the Stack posts PUT | Remove all three `isOperator` checks (controller, service, repository) and `StackPostsRepository.isOperator`. No `content-type` check added. | D12/D15; no contract tightening in this epic. |
+| AR-4 | Registration lock | Keep only the per-Candidate advisory lock; drop `alert_feed_verification FOR UPDATE`; re-check the caller's own row with a plain read. | Same as Hiring; no route deletes a record, so a plain read is enough; different Candidates stop serialising. |
+| AR-5 | Legacy shared table | Keep table and runtime grant unchanged for one release; remove it from the Kysely `Database` type; source-scan guard forbids naming it outside migrations. | Rollback path A needs the old code to read and write it; migrate-and-grant re-grants every table each run, so a revoke would not stick. |
+| AR-6 | Scheduled read order | Stack posts loop over every active Candidate, then the Hiring loop (OD-6 default, no interleave). Singleton queue stays the duplicate guard. | Mirrors the existing Hiring loop; Gherkin asserts counts and isolation only. |
+| AR-7 | Summary gate | Summary Candidate's own Stack posts row, same `CandidateTx`; the `verified` field name kept so email code is unchanged. | AC 4; smallest change. |
+| AR-8 | Rollback | Path A: delete the 0022 `kysely_migration` row, start the previous image; shared row untouched so the Operator keeps being read. `down` is development only. | Matches earlier epics' DevOps practice. |
+| AR-9 | Contract version | v1.21.0, documentation-only (no schema change). | The behaviour of a documented route changes. |
+| AR-10 | Job failure semantics | A per-Candidate Stack posts failure is logged and recorded as `"failed"` in the run result, not rethrown; only a whole-loop failure (e.g. the Candidate list query) is rethrown after the Hiring loop. `runScheduled` returns `{ stack: StackRunEntry[], hiring: HiringRunEntry[] }`. | One Candidate's error must not mark every run failed; matches the Hiring loop. EPIC-0007 HAF:783/788 tests change accordingly. |
