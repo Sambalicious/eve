@@ -89,9 +89,48 @@ Carried strings are byte-equal to the built `C-JC-*` text unless the Notes say "
 | `C-SP-VERIFY-RECORD-INVITEE` | Verification row text | Invitee, verified | Verified {date} | 1 + date / 20 (4 words + date) | :820 by key "with the date only" | New. `{date}` via the built `formatWatDate`. No basis, no colon (D24). The API sends a null basis (:799) |
 | `C-SP-POSTS-EMPTY-UNVERIFIED-BODY-INVITEE` | Posts empty state body | Invitee, not verified | Posts start once Eve can read Alert feeds. Nothing is needed from you. Search links work now. | 17 / 93 (18 words) | none | New. Title stays `C-SP-POSTS-EMPTY-UNVERIFIED-TITLE` "Posts start after verification". No action link |
 
+#### B1 interim (slice B1 only; B2 reverses)
+
+Slice B1 ships Job Preferences in the rules before the fold (architecture.r6.md "Slice split", lines 25 to 28). Job criteria keeps its own Settings section and its own save until B2, and a B1 save re-decides only the keyword and family steps. The rows below make the copy state what B1 does. B2 restores the r6 text, so the r6 end state above is unchanged.
+
+Changed for B1:
+
+| Key (slot ID) | Screen/Component | State | B1 copy | Words / chars (limit) | B2 action | Reason |
+|---|---|---|---|---|---|---|
+| `prefs.save.help` | Line above the primary | Always, Settings and wizard | Saving re-checks the jobs Eve already found against your saved keyword and role families. It sends no applications. | 18 / 115 (25 words, design-spec.r6.md:329) | B1 only; B2 restores the r6 text | The r6 text says "One save covers every section" and names job criteria. In B1 neither is true: Job criteria has its own save, and the B1 save re-decides steps 2 and 3 only (architecture.r6.md:25, :162) |
+| `C-PREF-APPLIES` | Line under save (r4) | After a save | Retired in B1. Settings shows `prefs.save.applies` and `prefs.save.appliesLater` from B1 | n/a | Stays retired | "Changes apply to the next check" is false once a B1 save skips by keyword and family at once (R6-3, R6-AC10 [B1, B2]). The two r6 lines already describe B1: keyword and family settle now, Eligibility waits |
+| `C-JC-EMPTY-BODY` | Ranked empty state | AC 6.3 holds | Skipped ones are on the Skipped by rules tab, each with its reason. Nothing was deleted. | 16 / 88 (18 words) | Unchanged in B2 (text above is the r6 text, moved earlier) | B1 renames the tab to "Skipped by rules" (`postings.tabs.skipped`, D17), so the built text would name a tab that no longer exists |
+
+`prefs.save.applies` in B1: its text ("Eve re-checked the jobs it already found. Jobs your changes let back in wait for their next check.") is true in B1 as written, because a B1 save re-checks keyword and family and returns un-skipped postings to waiting. It ships unchanged.
+
+New keys for strings the design spec already words (B1 and later, kept by B2):
+
+| Key (slot ID) | Screen/Component | State | Copy | Words / chars | Spec source | Notes |
+|---|---|---|---|---|---|---|
+| `prefs.settings.title` | Settings section heading (h2, `#preferences`) | Always, Settings | Job preferences | 2 / 15 | design-spec.r4.md:160; design-spec.r6.md:53, :199, :253 | Same words as `C-WIZ-S3-T` title |
+| `prefs.section.locationHours` | Form section heading | Always | Location and hours | 3 / 18 | design-spec.r4.md:807; design-spec.r6.md:250 | |
+| `prefs.section.workArrangement` | Form section heading | Always | Work arrangement | 2 / 16 | design-spec.r4.md:807; design-spec.r6.md:250 | Same words as the `C-PREF-5` label |
+| `prefs.section.exclusions` | Form section heading | Always | Exclusions | 1 / 10 | design-spec.r4.md:807; design-spec.r6.md:250 | |
+| `prefs.section.pay` | Form section heading | Always | Pay | 1 / 3 | design-spec.r4.md:807; design-spec.r6.md:250 | |
+| `prefs.section.seniorityEmployment` | Form section heading | Always | Seniority and employment | 3 / 24 | design-spec.r4.md:807; design-spec.r6.md:250 | |
+| `prefs.section.dailyCap` | Form section heading | Always | Daily cap | 2 / 9 | design-spec.r4.md:807; design-spec.r6.md:250 | |
+| `prefs.section.documentEmphasis` | Form section heading | Always | Document emphasis | 2 / 17 | design-spec.r4.md:807; design-spec.r6.md:250 | "Role families" is `prefs.families.title`; "Job criteria" is `prefs.criteria.title` (B2) |
+| `prefs.save.primary.settings` | Form primary | Settings | Save preferences | 2 / 16 | design-spec.r4.md:160, :600, :807 | Disabled until a field changes (r4 F4 step 1). Busy label `prefs.save.saving` |
+| `prefs.save.primary.wizard` | Form primary | Wizard step 3 | Save and continue | 3 / 17 | design-spec.r4.md:145 (F3 table), :600, :807 | |
+| `prefs.pay.period.month` | Pay period toggle option | Always | Month | 1 / 5 | design-spec.r4.md:809 | |
+| `prefs.pay.period.year` | Pay period toggle option | Always | Year | 1 / 4 | design-spec.r4.md:809 | |
+| `prefs.pay.suffix.gross` | Pay floor suffix label | Always | gross | 1 / 5 | design-spec.r4.md:809 | Lowercase, as the spec writes it; matches "(gross)" in `C-PREF-9` |
+| `prefs.pay.suffix.net` | Preferred pay suffix label | Always | net | 1 / 3 | design-spec.r4.md:809 | Matches "(net)" in `C-PREF-10` |
+| `prefs.cap.optionSr` | Daily cap radio accessible name | Always | {n} per day | 3 / 9 at "5 per day" | design-spec.r4.md:1388 | `{n}` is 1 to 5. Visible segment shows the digit only |
+| `prefs.themes.count` | Theme input counter | Always | {n}/60 | 5 chars at "60/60" | design-spec.r4.md:819 | Visual counter; the 60-character error is `C-PREF-15` |
+
+Word limits: the design spec gives no word budget for these labels beyond its own wording, which is used verbatim. The one slotted string, `prefs.save.help`, is 18 of 25 words.
+
 #### Counts
 
 Design-spec r6 copy slots: 39 (including `prefs.save.appliesLater`, which the design now lists). Filled: 39. Keys in this addendum: 39. PENDING: 0. Proposals for the owner: 0 (D30 adopted the `C-PREF-CONFLICT` sentence).
+
+B1 interim: 1 key with B1-only text (`prefs.save.help`, B2 restores r6), 1 key retired from B1 (`C-PREF-APPLIES`), 1 key moved to B1 (`C-JC-EMPTY-BODY`, r6 text), and 16 new keys for spec-worded strings. Keys in this addendum including the interim section: 55 (39 + 16 new).
 
 Carried byte-equal: 24 group and save keys (`C-JC-*` under `prefs.criteria.*` and `prefs.save.*`), plus `C-PREF-SUM`. Changed: `prefs.criteria.help`, `prefs.criteria.frameworks.help`, `C-JC-EMPTY-BODY`, `C-PREF-CONFLICT` (D30). New: `prefs.save.help`, `prefs.save.applies`, `prefs.save.appliesLater`, `prefs.save.error.network`, `prefs.save.error.rateLimited`, three invitee keys.
 
@@ -141,10 +180,10 @@ Every other `C-JC-*` key the group uses lives on under its `prefs.criteria.*` ke
 
 - None open. The three Conflicts above are resolved.
 - D24 is already met: the API returns a null basis to non-Operators (job-criteria-in-preferences.feature:796), and no invitee string names a person or shows the basis.
-- Note for Frontend and QA, not a blocker: built tests assert retired or changed text and must change in slice B2: `job-criteria-postings.test.tsx:150` (old `C-JC-EMPTY-BODY`), `job-criteria-settings.test.tsx` and `use-save-job-criteria.test.ts` (old save error and "Reload job criteria"). Slice C: `stack-posts-alert-feeds.test.tsx:64` keeps the Operator body; add the invitee variant.
+- Note for Frontend and QA, not a blocker. Must change in slice B1 (tab rename and `C-JC-EMPTY-BODY`): `apps/web/src/entities/job-posting/model/copy.ts:6` (tabs), `:92` (`postings.rankedEmpty.text`), `:111` (`emptyBody`); tests asserting "Skipped and excluded" or the old body: `job-criteria-postings.test.tsx:51-55, 79, 150, 235, 308, 605`, `job-postings.test.tsx:42, 62`, `postings-paging-filter.test.tsx:412`, `check-again.test.tsx:235, 238`, `job-criteria-settings.test.tsx:288`, `role-relevance-board.test.tsx:148`, `role-relevance-board.epic-0006.test.tsx:33, 196` (all under `apps/web/src/app/__tests__/`). Must change in slice B2: `job-criteria-settings.test.tsx` and `use-save-job-criteria.test.ts` (old save error and "Reload job criteria"), and any B1 test asserting the B1 `prefs.save.help` text. Slice C: `stack-posts-alert-feeds.test.tsx:64` keeps the Operator body; add the invitee variant.
 
 ### TL;DR for downstream agents
 
-Frontend: the deck is `copy-deck.r6.md`, an addendum to `copy-deck.r4.md`; keys are authoritative. The Job criteria group reuses the built `C-JC-*` strings byte-equal under `prefs.criteria.*`, except two help lines that now say what each rule reads: the group help ends "The keyword above checks only the job title.", and the Frameworks help says entries count "anywhere in the posting, not just the title." The save footer gets `prefs.save.help` above the primary and, after a Settings save, two lines under it (`prefs.save.applies` with the timestamp, then `prefs.save.appliesLater`). New alerts: `prefs.save.error.network` (with "Try again") and `prefs.save.error.rateLimited` (no button). `C-JC-EMPTY-BODY` now names "Skipped by rules". Invitees on Stack posts get a no-button line, a date-only verified line, and a link-free empty body. Nine keys retire with the old section, including `C-PREF-APPLIES`. Nothing pending. The counter keeps "{n} of 20" (8-char budget). `C-PREF-CONFLICT` now reads "Your preferences changed in another tab. Reload to see the latest. Your edits here aren't saved." (D30, built in slice B1); the button stays "Reload preferences".
+Frontend: the deck is `copy-deck.r6.md`, an addendum to `copy-deck.r4.md`; keys are authoritative. The Job criteria group reuses the built `C-JC-*` strings byte-equal under `prefs.criteria.*`, except two help lines that now say what each rule reads: the group help ends "The keyword above checks only the job title.", and the Frameworks help says entries count "anywhere in the posting, not just the title." The save footer gets `prefs.save.help` above the primary and, after a Settings save, two lines under it (`prefs.save.applies` with the timestamp, then `prefs.save.appliesLater`). New alerts: `prefs.save.error.network` (with "Try again") and `prefs.save.error.rateLimited` (no button). `C-JC-EMPTY-BODY` now names "Skipped by rules". Invitees on Stack posts get a no-button line, a date-only verified line, and a link-free empty body. Nine keys retire with the old section, including `C-PREF-APPLIES`. Nothing pending. The counter keeps "{n} of 20" (8-char budget). `C-PREF-CONFLICT` now reads "Your preferences changed in another tab. Reload to see the latest. Your edits here aren't saved." (D30, built in slice B1); the button stays "Reload preferences". Slice B1 builds from the "B1 interim" section: `prefs.save.help` uses a B1-only text without job criteria (B2 restores the r6 text), `C-PREF-APPLIES` retires in B1, the r6 `C-JC-EMPTY-BODY` ships in B1 with the tab rename, and 16 new keys cover section headings, the Settings heading, both primaries, pay period and suffix, the daily cap radio names and the theme counter, worded as the design spec words them.
 
 Gherkin: apart from `C-PREF-CONFLICT` (below), no scenario quotes a changed string; job-criteria-in-preferences.feature references copy by key, and its three quoted labels are unchanged. `C-PREF-CONFLICT` changed under D30; job-preferences.feature:668 and onboarding-wizard.feature:773 quote the new text (Gherkin commit `1687917`). No other quoted string changed.
