@@ -274,10 +274,63 @@ test.describe("Registration is gated by her own record (registration-gate:27 to 
     // The record disappears behind the open page (stale data); the form is still on screen.
     await resetEpic8()
     await onFeed(SFEED_A, { kind: "body", body: twoPostFeed() })
+    // QG-10: the 409 triggers a list refetch that swaps the form for the not-recorded panel ~40 ms later,
+    // removing the message. Record the first moment the message is in the section, synchronously in the
+    // page, before the request is made, so the transient state is observed without depending on timing.
+    await page.evaluate(
+      ({ sectionTitle, message, urlLabel }) => {
+        type Seen = { urlValue: string | null; text: string }
+        const w = window as unknown as { __e813Seen: Seen | null }
+        w.__e813Seen = null
+        const section = (): Element | undefined =>
+          Array.from(document.querySelectorAll("[aria-labelledby]")).find((el) =>
+            (el.getAttribute("aria-labelledby") ?? "").split(/\s+/).some((id) => document.getElementById(id)?.textContent?.trim() === sectionTitle),
+          )
+        const check = (): void => {
+          const root = section()
+          if (w.__e813Seen || !root) return
+          const hit = Array.from(root.querySelectorAll("*")).some((el) => el.textContent?.trim() === message)
+          if (!hit) return
+          const input = Array.from(root.querySelectorAll("input")).find((el) => el.labels && Array.from(el.labels).some((l) => l.textContent?.trim() === urlLabel))
+          const parts: string[] = [root.textContent ?? ""]
+          for (const node of [root, ...Array.from(root.querySelectorAll("*"))]) {
+            for (const attr of ["aria-label", "title", "placeholder", "alt"]) {
+              const value = node.getAttribute(attr)
+              if (value) parts.push(value)
+            }
+            for (const attr of ["aria-labelledby", "aria-describedby"]) {
+              for (const id of (node.getAttribute(attr) ?? "").split(/\s+/).filter(Boolean)) parts.push(document.getElementById(id)?.textContent ?? "")
+            }
+          }
+          w.__e813Seen = { urlValue: input ? input.value : null, text: parts.join("\n") }
+        }
+        new MutationObserver(check).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true })
+      },
+      { sectionTitle: SP8.feedsSectionTitle, message: SP8.notVerifiedMessage, urlLabel: SP8.feedUrlLabel },
+    )
+    // Count list reads made after the refused POST was sent (the second GET of the list).
+    let posted = false
+    const listReads: string[] = []
+    page.on("request", (r) => {
+      if (new URL(r.url()).pathname !== ALERT_FEEDS_PATH) return
+      if (r.method() === "POST") posted = true
+      else if (r.method() === "GET" && posted) listReads.push(r.url())
+    })
     const response = await stack.registerFeed(SFEED_A)
     expect(response.status()).toBe(409)
     expect(await response.json()).toEqual({ error: { code: "alert_feeds_not_verified", message: SP8.notVerifiedMessage } })
-    await expect(stack.feedsSection().getByText(SP8.notVerifiedMessage, { exact: true })).toBeVisible()
+    // The form showed the 409 message (C-SP-ERR-API) and kept SFEED_A (registration-gate:76-79).
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __e813Seen: unknown }).__e813Seen)).not.toBeNull()
+    const seen = (await page.evaluate(() => (window as unknown as { __e813Seen: { urlValue: string | null; text: string } }).__e813Seen))!
+    expect(seen.urlValue).toBe(SFEED_A)
+    expect(seen.text).toContain(SP8.notVerifiedMessage)
+    expect(bannedIn(seen.text)).toEqual([])
+    // Her list is read again, then the not-recorded panel replaces the form (registration-gate:80-83).
+    await expect.poll(() => listReads.length).toBeGreaterThanOrEqual(1)
+    await expect(stack.feedsSection().getByRole("heading", { name: SP8.verifyMissingTitle, exact: true })).toBeVisible()
+    await expect(stack.recordButton()).toBeVisible()
+    await expect(stack.feedUrlField()).toHaveCount(0)
+    await expect(stack.addFeedButton()).toHaveCount(0)
     expect(bannedIn(await stack.surfaceText(stack.feedsSection()))).toEqual([])
     expect(await feedRequests(SFEED_A)).toHaveLength(0)
     expect(await stackFeedUrls(BOLA.email)).toEqual([])
