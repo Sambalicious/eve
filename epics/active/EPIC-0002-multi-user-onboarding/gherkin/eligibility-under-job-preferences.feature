@@ -664,6 +664,35 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
     When every label is classified for Ada by the converted classifier
     Then every answer equals the recorded answer
 
+  @happy @ac-5.18 @slice-B1
+  Scenario: The Operator's work answers come from her Job Preferences, not the old free-text setting
+    Given Ada's Job Preferences hold home country "Nigeria", work authorization "Nigeria, United Kingdom" and sponsorship need "yes"
+    And Ada's stored free-text work authorization is still "none outside Nigeria"
+    And Ada's Application form for a role in "Germany" asks "Are you authorized to work in the United Kingdom?" as a Greenhouse schema question
+    When the form is filled for Ada
+    Then the answer to "Are you authorized to work in the United Kingdom?" is "Yes"
+    And the free-text work authorization is not read
+
+  @happy @ac-5.18 @slice-B1
+  Scenario Outline: The Operator's sponsorship answer follows the role's location and her Job Preferences
+    Given Ada's Job Preferences hold home country "Nigeria", work authorization "Nigeria" and sponsorship need "yes"
+    And Ada's Application form for a role in "<destination>" asks "Will you now or in the future require visa sponsorship?" as a Greenhouse schema question
+    When the form is filled for Ada
+    Then the answer given is "<answer>"
+
+    Examples:
+      | destination | answer |
+      | Germany     | Yes    |
+      | Nigeria     | No     |
+
+  @sad @ac-5.19 @slice-B1
+  Scenario: A label naming a country Ada added to her work authorization plus another place still blocks
+    Given Ada's Job Preferences hold home country "Nigeria" and work authorization "Nigeria, United Kingdom"
+    And Ada's Application form asks "Are you authorized to work in the United Kingdom and Ireland?" as a Greenhouse schema question
+    When the form is filled for Ada
+    Then the Application becomes a Blocked Application for manual completion
+    And no answer is entered for that question
+
   @concurrent @ac-5.18 @ac-6.3 @slice-E @r2
   Scenario: Forms filled for two Candidates at once use each Candidate's own countries
     Given Kofi (home Ghana) and Wanjiru (home Kenya) each have a form asking "Are you authorized to work in Kenya?"
