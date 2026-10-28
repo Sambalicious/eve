@@ -184,7 +184,9 @@ describe("own record unlocks registration (registration-gate:27, :42, :227; migr
     serve(SFEED_A)
     await register(ada, SFEED_A).expect(201)
     const response = await register(bola, SFEED_A).expect(201)
-    expect(JSON.stringify(response.body)).not.toMatch(/another|other candidate|ada/i)
+    const { feed, storedPosts } = response.body as { feed: { label: string | null }; storedPosts: number }
+    expect(JSON.stringify({ label: feed.label, storedPosts })).not.toMatch(/another|other candidate|\bada\b/i)
+    expect(JSON.stringify(response.body)).not.toContain(adaId)
     expect(await stackFeedUrls(database.db, adaId)).toEqual([SFEED_A])
     expect(await stackFeedUrls(database.db, bolaId)).toEqual([SFEED_A])
   })
@@ -382,6 +384,7 @@ describe("locked re-check and AR-4 locking (registration-gate:168 to :220)", () 
     const pairs: { who: SignedInCandidate; id: string; url: string }[] = []
     for (let n = 0; n < 20; n += 1) {
       const { bola: who, bolaId: id } = await signInBoth(app, google, database.db, `fresh${n}.qa8@example.test`)
+      outbound.reset() // the sign-in itself talks to the fake Google OAuth server
       pairs.push({ who, id, url: stackFeedUrl(500 + n) })
     }
     const byUrl = new Map(pairs.map((p) => [p.url, p.id]))

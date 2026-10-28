@@ -298,6 +298,7 @@ describe("session, CSRF and revocation (own-record:305, :318, :326, :334)", () =
 
   it("own-record:318 an expired session (14 days idle): 401 session_expired; nothing recorded", async () => {
     const { bola: idle } = await signInBoth(app, google, database.db, "idle.qa8@example.test")
+    outbound.reset() // the sign-in itself talks to the fake Google OAuth server
     clock.set("2026-11-07T09:00:00.000Z")
     const response = await save(idle, VALID).expect(401)
     expect((response.body as ApiError).error).toEqual(SESSION_EXPIRED)
@@ -306,6 +307,7 @@ describe("session, CSRF and revocation (own-record:305, :318, :326, :334)", () =
 
   it("own-record:326 (contract N-1) a revoked Candidate's sessions are gone: 401; nothing recorded", async () => {
     const { bola: revoked, bolaId: revokedId } = await signInBoth(app, google, database.db, "revoked.qa8@example.test")
+    outbound.reset() // the sign-in itself talks to the fake Google OAuth server
     await database.db.updateTable("candidate").set({ state: "revoked" } as never).where("id", "=", revokedId).execute()
     await sql`delete from dashboard_session where candidate_id = ${revokedId}::uuid`.execute(database.db)
     expect((await save(revoked, VALID)).status).toBe(401)
@@ -546,6 +548,7 @@ describe("forced row-level security on the per-Candidate table (isolation:18 to 
 
   it("migration:284, isolation:114 deleting a Candidate deletes her Stack posts record (cascade); others stay", async () => {
     const { bolaId: goneId } = await signInBoth(app, google, database.db, "gone.qa8@example.test")
+    outbound.reset() // the sign-in itself talks to the fake Google OAuth server
     await setOwnStack(database.db, goneId)
     await setOwnStack(database.db, adaId)
     await sql`delete from candidate where id = ${goneId}::uuid`.execute(database.db)

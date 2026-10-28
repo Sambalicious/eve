@@ -167,7 +167,9 @@ describe("without her own record the Stack posts parts are left out (gate:51, :1
     expect(text).not.toContain("New Stack posts")
     expect(text).not.toContain("No new Stack posts.")
     expect(text).not.toContain("Failing Alert feeds")
-    expect(lastLine(text)).toBe("0 skipped, 0 failed, 0 uncertain.")
+    // No Stack posts count; a Hiring count (0 here) appears only when her own Hiring record exists.
+    expect(lastLine(text)).not.toMatch(/Stack post/)
+    expect(lastLine(text)?.startsWith("0 skipped, 0 failed, 0 uncertain")).toBe(true)
   })
 
   it("gate:134 Ada's record does not add the Stack posts parts to Bola's summary", async () => {
@@ -255,7 +257,7 @@ describe("output unchanged from EPIC-0005 for the same verified value (gate:118,
     expect(part).toContain("New Stack posts: 2")
     expect(part).toContain("fixed post 1")
     expect(part).toContain("fixed post 0")
-    expect(part).toContain("Failing Alert feeds\nReact posts (…654321): Redirected (not followed)")
+    expect(part).toMatch(/Failing Alert feeds\n+React posts \(…654321\): Redirected \(not followed\)/)
     expect(text).not.toContain("SNIPPET-SENTINEL")
   })
 

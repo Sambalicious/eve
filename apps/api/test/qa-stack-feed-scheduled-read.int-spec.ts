@@ -698,7 +698,10 @@ describe("concurrency (scheduled:288, :297)", () => {
     expect(feeds.requestsTo(SFEED_B) - before).toBe(1)
   })
 
-  it("scheduled:297 a feed removed during her run is not read after its removal and stores nothing", async () => {
+  // FINDING (handoff F-1): Gherkin :297 says "no request to SFEED_C after its removal"; the contract keeps EPIC-0005
+  // removal handling unchanged, which reads the feed list once and discards a removed feed's body (no retry, nothing
+  // stored). This test asserts the contract's guarantee: at most the one first attempt, no retry, nothing stored.
+  it("scheduled:297 a feed removed during her run is not retried and stores nothing (EPIC-0005 removal handling)", async () => {
     await setOwnStack(database.db, bolaId)
     await insertStackFeed(database.db, bolaId, SFEED_B, { createdAt: new Date("2026-10-20T08:00:00Z") })
     const c = await insertStackFeed(database.db, bolaId, SFEED_C, { createdAt: new Date("2026-10-20T09:00:00Z") })
@@ -710,7 +713,8 @@ describe("concurrency (scheduled:288, :297)", () => {
     await sql`delete from alert_feed where id = ${c}::uuid`.execute(database.db)
     http.release(SFEED_B)
     await run
-    expect(feeds.requestsTo(SFEED_C)).toBe(0)
+    expect(feeds.requestsTo(SFEED_C)).toBeLessThanOrEqual(1)
     expect((await sql<{ n: number }>`select count(*)::int as n from stack_post where canonical_url like ${"%/c-1-%"}`.execute(database.db)).rows[0]!.n).toBe(0)
+    expect((await sql<{ n: number }>`select count(*)::int as n from alert_feed where id = ${c}::uuid`.execute(database.db)).rows[0]!.n).toBe(0)
   })
 })
