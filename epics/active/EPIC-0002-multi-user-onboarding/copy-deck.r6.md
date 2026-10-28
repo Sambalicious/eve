@@ -89,6 +89,60 @@ Carried strings are byte-equal to the built `C-JC-*` text unless the Notes say "
 | `C-SP-VERIFY-RECORD-INVITEE` | Verification row text | Invitee, verified | Verified {date} | 1 + date / 20 (4 words + date) | :820 by key "with the date only" | New. `{date}` via the built `formatWatDate`. No basis, no colon (D24). The API sends a null basis (:799) |
 | `C-SP-POSTS-EMPTY-UNVERIFIED-BODY-INVITEE` | Posts empty state body | Invitee, not verified | Posts start once Eve can read Alert feeds. Nothing is needed from you. Search links work now. | 17 / 93 (18 words) | none | New. Title stays `C-SP-POSTS-EMPTY-UNVERIFIED-TITLE` "Posts start after verification". No action link |
 
+#### Names in the Job Preferences form (permanent from slice B1; B2 keeps them)
+
+Decided for B1-CW-1 and B1-CW-2 (`.runs/epic-0002-b1/reports/frontend-spec.md`). These are fixed lists, so the deck pins every value. Frontend renders exactly these strings and does not read display names from the browser at run time: `Intl.DisplayNames` output depends on the browser's CLDR version (CLDR 48 says "Türkiye"; older data says "Turkey"), and tests must not change with the browser.
+
+**Country names (`prefs.country.name.{code}`).** The 28 codes in `SUPPORTED_COUNTRIES` (`packages/contracts/src/preferences.ts`). Text equals the CLDR 48 English short name, except `TR`. The api's place list, the migrated owner preferences, and the Gherkin all say "Turkey" (`apps/api/src/discovery/rules/locations.ts:2,7`; migration-and-operator-bootstrap.feature:513; eligibility-under-job-preferences.feature:113), so the form says "Turkey" too. Options sort by name in English. Chip remove names use the same text (`Remove {country}`).
+
+| Code | Name | Code | Name | Code | Name | Code | Name |
+|---|---|---|---|---|---|---|---|
+| AE | United Arab Emirates | CA | Canada | CH | Switzerland | DE | Germany |
+| DK | Denmark | EG | Egypt | ES | Spain | FR | France |
+| GB | United Kingdom | GH | Ghana | IE | Ireland | JO | Jordan |
+| KE | Kenya | LB | Lebanon | NG | Nigeria | NL | Netherlands |
+| NO | Norway | OM | Oman | PL | Poland | PT | Portugal |
+| QA | Qatar | SA | Saudi Arabia | SE | Sweden | SG | Singapore |
+| TH | Thailand | TR | Turkey | US | United States | ZA | South Africa |
+
+**Currency names (`prefs.currency.name.{code}`).** The 20 codes in `PAY_CURRENCIES`, in that order (USD, EUR, then by code). Each option renders as "{code}, {name}" (design-spec.r4.md F4 step 10; job-preferences.feature:312 "EUR, Euro"). Names equal CLDR 48 English.
+
+| Code | Name | Code | Name | Code | Name | Code | Name |
+|---|---|---|---|---|---|---|---|
+| USD | US Dollar | EUR | Euro | AUD | Australian Dollar | BRL | Brazilian Real |
+| CAD | Canadian Dollar | CHF | Swiss Franc | CZK | Czech Koruna | DKK | Danish Krone |
+| GBP | British Pound | ILS | Israeli New Shekel | INR | Indian Rupee | JPY | Japanese Yen |
+| MXN | Mexican Peso | NOK | Norwegian Krone | NZD | New Zealand Dollar | PLN | Polish Zloty |
+| SEK | Swedish Krona | SGD | Singapore Dollar | TRY | Turkish Lira | ZAR | South African Rand |
+
+**Region labels (`prefs.region.{key}`).** The 12 keys in `regionKeySchema`. Each label is the first name the PRD's region table gives that region (`prd.r4.md:204-213`: "EU / European Union" gives EU, "APAC / Asia-Pacific" gives APAC, "US / USA / United States" gives US). They fill `{region list}` in `C-PREF-REGIONS`, joined with ", " in the order the API sends `matchedRegions`. The design spec's example "Africa, EMEA" (design-spec.r4.md:939) matches.
+
+| Key | Label | Key | Label | Key | Label | Key | Label |
+|---|---|---|---|---|---|---|---|
+| `africa` | Africa | `emea` | EMEA | `europe` | Europe | `eu` | EU |
+| `middle_east` | Middle East | `north_america` | North America | `americas` | Americas | `latam` | LATAM |
+| `apac` | APAC | `asia` | Asia | `uk` | UK | `us` | US |
+
+**Role family labels (`postings.family.{key}`).** EPIC-0006 `copy-deck.r1.md:75-87` and the built `roleFamilyLabel` (`apps/web/src/entities/job-posting/model/copy.ts:136-150`) win over the nine labels in `copy-deck.r4.md` (glossary line 33) and the slice 8 deck. EPIC-0006 renamed two families on purpose ("Was "DevOps and platform"", "Was "People management""), and no r6 document changes them back. The tier control lists all 13 families in this order, which is the `roleFamilySchema` order:
+
+| Key | Label |
+|---|---|
+| `senior_frontend` | Frontend |
+| `technical_lead` | Hands-on technical lead |
+| `fullstack` | Fullstack |
+| `product_engineering` | Product engineering |
+| `software_engineering` | Software engineering |
+| `backend` | Backend |
+| `mobile` | Mobile |
+| `platform_engineering` | Platform engineering |
+| `devops_platform` | DevOps and SRE |
+| `people_management` | Engineering management |
+| `data_ml` | Data and ML |
+| `solutions_customer` | Solutions and customer engineering |
+| `other` | Other |
+
+`senior_frontend` keeps "Frontend" (D16), which both decks already say. The r4 glossary row "Family labels" is superseded by this table. `C-PREF-11` and `prefs.families.help` are unchanged.
+
 #### B1 interim (slice B1 only; B2 reverses)
 
 Slice B1 ships Job Preferences in the rules before the fold (architecture.r6.md "Slice split", lines 25 to 28). Job criteria keeps its own Settings section and its own save until B2, and a B1 save re-decides only the keyword and family steps. The rows below make the copy state what B1 does. B2 restores the r6 text, so the r6 end state above is unchanged.
@@ -130,7 +184,7 @@ Word limits: the design spec gives no word budget for these labels beyond its ow
 
 Design-spec r6 copy slots: 39 (including `prefs.save.appliesLater`, which the design now lists). Filled: 39. Keys in this addendum: 39. PENDING: 0. Proposals for the owner: 0 (D30 adopted the `C-PREF-CONFLICT` sentence).
 
-B1 interim: 1 key with B1-only text (`prefs.save.help`, B2 restores r6), 1 key retired from B1 (`C-PREF-APPLIES`), 1 key moved to B1 (`C-JC-EMPTY-BODY`, r6 text), and 16 new keys for spec-worded strings. Keys in this addendum including the interim section: 55 (39 + 16 new).
+B1 interim: 1 key with B1-only text (`prefs.save.help`, B2 restores r6), 1 key retired from B1 (`C-PREF-APPLIES`), 1 key moved to B1 (`C-JC-EMPTY-BODY`, r6 text), and 16 new keys for spec-worded strings. Keys in this addendum including the interim section: 55 (39 + 16 new). Names section (B1-CW-1, B1-CW-2): 4 key groups, `prefs.country.name.*` (28), `prefs.currency.name.*` (20), `prefs.region.*` (12) and `postings.family.*` (13, carried from EPIC-0006 r1; 4 of them new to this epic's decks).
 
 Carried byte-equal: 24 group and save keys (`C-JC-*` under `prefs.criteria.*` and `prefs.save.*`), plus `C-PREF-SUM`. Changed: `prefs.criteria.help`, `prefs.criteria.frameworks.help`, `C-JC-EMPTY-BODY`, `C-PREF-CONFLICT` (D30). New: `prefs.save.help`, `prefs.save.applies`, `prefs.save.appliesLater`, `prefs.save.error.network`, `prefs.save.error.rateLimited`, three invitee keys.
 
@@ -184,6 +238,6 @@ Every other `C-JC-*` key the group uses lives on under its `prefs.criteria.*` ke
 
 ### TL;DR for downstream agents
 
-Frontend: the deck is `copy-deck.r6.md`, an addendum to `copy-deck.r4.md`; keys are authoritative. The Job criteria group reuses the built `C-JC-*` strings byte-equal under `prefs.criteria.*`, except two help lines that now say what each rule reads: the group help ends "The keyword above checks only the job title.", and the Frameworks help says entries count "anywhere in the posting, not just the title." The save footer gets `prefs.save.help` above the primary and, after a Settings save, two lines under it (`prefs.save.applies` with the timestamp, then `prefs.save.appliesLater`). New alerts: `prefs.save.error.network` (with "Try again") and `prefs.save.error.rateLimited` (no button). `C-JC-EMPTY-BODY` now names "Skipped by rules". Invitees on Stack posts get a no-button line, a date-only verified line, and a link-free empty body. Nine keys retire with the old section, including `C-PREF-APPLIES`. Nothing pending. The counter keeps "{n} of 20" (8-char budget). `C-PREF-CONFLICT` now reads "Your preferences changed in another tab. Reload to see the latest. Your edits here aren't saved." (D30, built in slice B1); the button stays "Reload preferences". Slice B1 builds from the "B1 interim" section: `prefs.save.help` uses a B1-only text without job criteria (B2 restores the r6 text), `C-PREF-APPLIES` retires in B1, the r6 `C-JC-EMPTY-BODY` ships in B1 with the tab rename, and 16 new keys cover section headings, the Settings heading, both primaries, pay period and suffix, the daily cap radio names and the theme counter, worded as the design spec words them.
+Frontend: the deck is `copy-deck.r6.md`, an addendum to `copy-deck.r4.md`; keys are authoritative. The Job criteria group reuses the built `C-JC-*` strings byte-equal under `prefs.criteria.*`, except two help lines that now say what each rule reads: the group help ends "The keyword above checks only the job title.", and the Frameworks help says entries count "anywhere in the posting, not just the title." The save footer gets `prefs.save.help` above the primary and, after a Settings save, two lines under it (`prefs.save.applies` with the timestamp, then `prefs.save.appliesLater`). New alerts: `prefs.save.error.network` (with "Try again") and `prefs.save.error.rateLimited` (no button). `C-JC-EMPTY-BODY` now names "Skipped by rules". Invitees on Stack posts get a no-button line, a date-only verified line, and a link-free empty body. Nine keys retire with the old section, including `C-PREF-APPLIES`. Nothing pending. The counter keeps "{n} of 20" (8-char budget). `C-PREF-CONFLICT` now reads "Your preferences changed in another tab. Reload to see the latest. Your edits here aren't saved." (D30, built in slice B1); the button stays "Reload preferences". Slice B1 builds from the "B1 interim" section: `prefs.save.help` uses a B1-only text without job criteria (B2 restores the r6 text), `C-PREF-APPLIES` retires in B1, the r6 `C-JC-EMPTY-BODY` ships in B1 with the tab rename, and 16 new keys cover section headings, the Settings heading, both primaries, pay period and suffix, the daily cap radio names and the theme counter, worded as the design spec words them. Country, currency and region names, and the 13 role family labels, are pinned in "Names in the Job Preferences form": build from those tables, not from `Intl.DisplayNames`; `TR` is "Turkey"; the families use the built EPIC-0006 labels ("DevOps and SRE", "Engineering management").
 
 Gherkin: apart from `C-PREF-CONFLICT` (below), no scenario quotes a changed string; job-criteria-in-preferences.feature references copy by key, and its three quoted labels are unchanged. `C-PREF-CONFLICT` changed under D30; job-preferences.feature:668 and onboarding-wizard.feature:773 quote the new text (Gherkin commit `1687917`). No other quoted string changed.
