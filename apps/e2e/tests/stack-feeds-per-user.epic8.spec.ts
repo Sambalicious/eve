@@ -577,7 +577,7 @@ test.describe("Hiring view unaffected (own-record:401 to :442; copy-and-unchange
     await hiring.verifyMissingButton().click()
     const response = await hiring.saveVerification(watDay(), "Hiring basis")
     expect(response.status()).toBe(200)
-    expect(Object.keys(await response.json()).sort()).toEqual(["feeds", "limit", "verification"])
+    expect(Object.keys(await response.json()).sort()).toEqual(["feeds", "globalPaused", "limit", "verification"]) // r2 OWN-1
     await expect(hiring.toasts().getByText(P3.verifySaved, { exact: true })).toBeVisible()
     await expect(hiring.feedsSection().getByText(new RegExp(`^${P3.verifyDone("")}`))).toBeVisible()
     expect(await ownStackRecord(BOLA.email)).toBeNull()
