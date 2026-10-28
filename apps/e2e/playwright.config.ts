@@ -10,7 +10,8 @@ import { defineConfig, devices } from "@playwright/test"
  *
  * `pnpm --filter @eve/e2e e2e` starts everything in global setup. To point the
  * tests at a stack you started yourself, set E2E_BASE_URL, E2E_DATABASE_ADMIN_URL
- * and E2E_OUTBOUND_LOG (see support/global-setup.ts).
+ * and E2E_OUTBOUND_LOG (see support/global-setup.ts). The admin URL must point at
+ * a loopback database named *e2e* unless E2E_ALLOW_REMOTE_DB=1 (SEC-P2-01).
  */
 export const DEFAULT_WEB_PORT = 5199
 

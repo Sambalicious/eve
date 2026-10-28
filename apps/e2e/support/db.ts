@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs"
 import type { BrowserContext } from "@playwright/test"
 import pg from "pg"
 
+import { assertDisposableAdminUrl } from "./database-locality.ts"
 import { STATE_FILE, type StackState } from "./stack.ts"
 
 /** apps/api/src/auth/cookies.ts SESSION_COOKIE. */
@@ -14,7 +15,10 @@ export const CSRF_HEADER = "x-csrf-token"
 export const JOB_POSTING_LINKS_PATH = "/v1/job-postings/links"
 
 export function stackState(): StackState {
-  return JSON.parse(readFileSync(STATE_FILE, "utf8")) as StackState
+  const state = JSON.parse(readFileSync(STATE_FILE, "utf8")) as StackState
+  // SEC-P2-01: every fixture reads the admin URL through here, so check it here too.
+  assertDisposableAdminUrl(state.adminUrl)
+  return state
 }
 
 async function withDb<T>(work: (client: pg.Client) => Promise<T>): Promise<T> {

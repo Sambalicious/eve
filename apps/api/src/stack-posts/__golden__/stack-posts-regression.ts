@@ -71,6 +71,11 @@ function sectionFor(posts: readonly CandidateStackPost[], groups: StackPostsSect
     newPosts: verified ? newPosts : [],
     newCount: verified ? newPosts.length : 0,
     failingFeeds: verified ? [{ label: null, maskedUrl: maskAlertFeedUrl(FAILING_FEED), reason: "timed_out" }] : [],
+    // EPIC-0007 Phase 3 (CR-P3-02): no Hiring record, so no Hiring part; the recorded EPIC-0005 output is unchanged.
+    hiringVerified: false,
+    hiringNewPosts: [],
+    hiringNewCount: 0,
+    failingHiringFeeds: [],
   }
 }
 

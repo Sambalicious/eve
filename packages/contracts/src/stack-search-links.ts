@@ -168,9 +168,14 @@ export type HiringSearchGroup = Readonly<{
  * SEC-E7-04 / threat model P1-2: the builder does not trust upstream validation.
  * Every `"` is removed from a term before quoting, and a term left blank is
  * dropped, so no term can close its quoted phrase and add search operators.
+ * SEC-P1-02: control characters (`\p{Cc}`: C0, DEL, C1) and the line and
+ * paragraph separators U+2028/U+2029 are removed too, so a term cannot break
+ * a line in the label, the expressions or the plain-text email.
  */
+const STRIPPED_FROM_TERMS = /["\p{Cc}\u2028\u2029]/gu
+
 function unquoted(terms: readonly string[]): string[] {
-  return terms.map((term) => term.replace(/"/g, "")).filter((term) => term.trim() !== "")
+  return terms.map((term) => term.replace(STRIPPED_FROM_TERMS, "")).filter((term) => term.trim() !== "")
 }
 
 /** `("a" OR "b")`, or null for an empty list (the clause is left out). */
