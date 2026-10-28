@@ -125,6 +125,80 @@ Why this order has no cycle:
 
 B2 removes step 2, the Job criteria save, its route and every `job_criteria` lock. The order becomes the five steps listed at the top of this section.
 
+Job criteria save rule (B1 only). The lock order alone stops the overwrite. It does not stop a criteria save from ranking a row that fails the current keyword or family rule, for example a row decided before B1 deployed. So `JobCriteriaRepository.saveAndRedecide` changes as follows:
+
+1. Call `sharePreferences(trx)`, then lock `job_criteria` FOR UPDATE. Parse the current preferences with `preferencesValuesSchema`. If the parse fails, refuse the save and write nothing (fail closed, TM-B1-14).
+2. Rows already skipped as `keyword_mismatch` or `excluded_role_family` are never re-decided, written or restamped by this save. They stay skipped with the same reason. Only the preferences save returns them to waiting. The criteria save never sends a row to `waiting_to_be_checked`.
+3. Rows that `isRedecidable` selects (ranked, `weak_core_match`, `technology_mismatch`) run R6-2 step 2 and then step 3 under the current preferences before steps 7 and 8, as the preferences save does. A row whose family is `excluded` becomes `skipped` / `excluded_role_family`. Otherwise a row that fails `keywordRule` becomes `skipped` / `keyword_mismatch`. Only rows that pass both go on to `decideJobCriteria`. Each row this step re-skips also gets `candidate_posting.preferences_version` set to the current version. The save never writes `ranked` for a row that fails step 2 or step 3.
+4. Eligibility (status `excluded`) and every pre-filter skip are not re-decided, as built. `isRedecidable` already leaves them out.
+5. Add a guard to the `candidate_posting` update: `and cp.status = c.old_status and cp.skip_reason is not distinct from c.old_reason`. With the lock order this never matches zero rows. If it does, that shows a lock-order bug. The save then throws `job_criteria_save_conflict` and rolls back. It never writes over a newer decision.
+6. Steps 2 and 3 use the same pure functions as `redecideForSave` (`apps/api/src/preferences/redecide.ts`). There is one implementation and no copy.
+
+Race tests, B1 (`apps/api/test/preferences-criteria-race.int-spec.ts`):
+
+- (a) Hold a preferences save open after its posting update. It sets keyword "react", so X "Senior Vue Engineer" (stored 7 of 10, `weak_core_match`) moves to `keyword_mismatch`. Start a criteria save that lowers the minimum to 60, which on its own would rank X. Release. X ends `skipped` / `keyword_mismatch`. The criteria save waited on `job_preferences`.
+- (b) The reverse order: the criteria save holds first, then the preferences save runs. Same final state.
+- (c) Family variant: "mobile" set to `excluded`. X ends `excluded_role_family`.
+- (d) 50 random interleavings of both saves over 200 overlapping postings. No 40P01, no 500, and every posting's final state equals running the two saves one after the other in commit order.
+- (e) Pre-B1 stale row: X is `weak_core_match` with a saved keyword it fails, and no preferences save runs. A criteria save that would rank X writes `keyword_mismatch` instead.
+- (f) A source test: every `job_criteria` lock follows `sharePreferences`.
+
+BLOCKER[gherkin] (open). No scenario covers a Job criteria save racing a preferences save. The only concurrent save scenario, `job-criteria-in-preferences.feature:841`, covers two first saves. Add the following to `job-criteria-in-preferences.feature` under "Re-decision at save":
+
+```gherkin
+  @concurrent @r6 @ac-R6-10 @slice-B1
+  Scenario Outline: A Job criteria save at the same time as a preferences save never ranks a posting the preferences skip
+    Given "<posting>" classified "<family>" is skipped for Kofi as "weak_core_match" with stored core Match 7 of 10
+    And Kofi's minimum core Match is 80
+    When Kofi saves <preferences change> in Job Preferences and minimum core Match 60 in Job criteria at the same time
+    Then both saves are applied
+    And "<posting>" is skipped for Kofi as "<reason>"
+    And neither save fails with a server error
+
+    Examples:
+      | posting                 | family   | preferences change                    | reason               |
+      | Senior Vue Engineer     | senior_frontend | the title keyword "react"             | keyword_mismatch     |
+      | Senior Android Engineer | mobile          | tiers with "mobile" set to "excluded" | excluded_role_family |
+
+  @happy @r6 @ac-R6-10 @slice-B1
+  Scenario: A Job criteria save never ranks a posting that fails the saved keyword
+    Given Kofi's saved title keyword is "react"
+    And "Senior Vue Engineer" is skipped for Kofi as "weak_core_match" with stored core Match 7 of 10
+    When Kofi saves minimum core Match 60 in Job criteria
+    Then "Senior Vue Engineer" is skipped for Kofi as "keyword_mismatch"
+    And it is not "waiting_to_be_checked"
+```
+
+#### B1 amendment (threat model F-TM-04): migration 0025, 2026-10-28
+
+Note for the backend engineer, who owns the contract and the migration. Update the "Owner migration value shape" section of `api-contract-b1.md` to match.
+
+Facts checked at `cd108b0`:
+
+- `ownerValues` (`0018-owner-preferences.ts:32-56`) stores `excludedRoleFamilies: []`. That key is not in the strict 17-key `preferencesValuesSchema` (`packages/contracts/src/preferences.ts:179-207`).
+- `preferredPay.currency` comes from `preferred_net_pay.currency` (`:104`). That column is checked only against `^[A-Z]{3}$` (`0002-career-profile.ts:110`), not against `PAY_CURRENCIES` (20 codes). The amount is `numeric(12,2)`, which allows 10 integer digits. The schema allows 9.
+- `timeZone` and `latestWorkHour` come from `evaluation_setting` (`:102-103`). `hours_time_zone` has no CHECK (`0004-discovery.ts:28`). `hours_cutoff` allows `00:00` to `00:59`. `isLatestWorkHour` refuses those (`preferences.ts:125-127`, hours 01 to 23 only).
+
+Decision. Migration 0025 rewrites the Operator's current value to version 2. It is pure SQL, with no app imports, and runs in the migrator's one transaction.
+
+1. Rewrite. Set `seniorityLevels` to `["junior","mid","senior","staff","principal"]`. Add `software_engineering`, `platform_engineering`, `data_ml` and `solutions_customer` at tier 3. Remove `excludedRoleFamilies`. Keep every other key byte-equal, including `timeZone`, `latestWorkHour`, both pay objects and `titleKeyword`. A byte-equal time zone means v2 does not count as a D41 change.
+2. Preflight on the rewritten value, before any write. Refuse unless all of these hold:
+   - The key set is exactly the 17 v1.23.0 keys.
+   - `roleFamilyTiers` holds exactly the 13 catalog keys, each 1, 2, 3 or `"excluded"`, and at least one is not `"excluded"`.
+   - Both `payFloor.currency` and `preferredPay.currency` are in the 20 codes, frozen as a literal list in the migration.
+   - Both amounts match `^\d{1,9}\.\d{2}$`.
+   - `latestWorkHour` matches `^(0[1-9]|1\d|2[0-3]):[0-5]\d$`.
+   - `timeZone` is `UTC` or in a frozen literal list of zone names. Copy that list from `Intl.supportedValuesOf("timeZone")` on the repo's pinned Node when you write the migration. Do not use `pg_timezone_names`, which differs from ICU.
+3. Fail closed. A refusal throws `owner_preferences_migration_refused: <field>`. The message names the field, never the value. Nothing is written, and the schema stays at 0024. The Operator fixes the source row (`preferred_net_pay` or `evaluation_setting`) and runs it again. The migration never coerces a value, for example by mapping NGN to USD or `00:30` to `01:00`. Coercion would change a verdict without notice.
+4. Write. Insert `job_preferences_version` v2, then update `job_preferences` to v2. Leave v1 untouched. Set `eve.candidate_id` to the Operator only, and reset it to `''` before the marker, as `0018` does. Add `candidate_posting.preferences_version integer not null default 0`. Write nothing else: no other Candidate, no posting status, no Application, outbox row or spend row.
+5. Tests, extending TM-B1-15:
+   - After 0025, v2 parses with `preferencesValuesSchema`.
+   - The only diffs from v1 are the two changed keys and the removed key.
+   - One refusal case each for currency `NGN`, amount `1234567890.00`, latest hour `00:30`, an unknown zone `Mars/Base`, and a leftover extra key. Each leaves the schema at 0024 and writes no row.
+   - A test that the frozen currency list equals `PAY_CURRENCIES`. When the contract adds a currency, a later migration copies the list. 0025 stays frozen.
+
+F-TM-01, F-TM-02 and F-TM-05 stay with the implementer, as the threat model assigns them.
+
 ### API contract (B1 and B2)
 
 Contract version: one minor bump per slice, numbered from `main` at merge time, like migrations. Today that makes B1 v1.18.0 and B2 v1.19.0. The r4 text "expected v1.13" is stale. `@eve/contracts` is internal, and the API and the web ship in one deploy, so removed schemas are deleted, not deprecated.
@@ -227,6 +301,8 @@ Mode `reporting_only`. Estimate unavailable: no model or pricing assumptions wer
 - RESOLVED: BLOCKER[product-manager], by `prd.r6.md:85` (R6-AC4 now `[B1, B2]` with the split sentence). Original ask: R6-AC4 becomes [B1, B2]: B1 owns the evaluator re-decision of the keyword and family (AC 5.10 widening), B2 owns the stamp mapping and the single-version check (see Evaluator).
 - RESOLVED: BLOCKER[gherkin-spec-writer], by the r6 Gherkin: every r6 scenario carries `@slice-B1`, `@slice-B2`, `@slice-C` or `@slice-G`; `job-postings-per-candidate.feature:1032` and `job-criteria-in-preferences.feature:622` are `@slice-B1`; fold preflight refusal at `job-criteria-in-preferences.feature:140`; null `verificationBasis` for a non-Operator at `job-criteria-in-preferences.feature:797` (`@slice-C`). Original ask: tag the r6 scenarios `@slice-B1` or `@slice-B2` per the rows above; retag `job-postings-per-candidate.feature:1032` and `job-criteria-in-preferences.feature:622` from `@slice-B2` to `@slice-B1`; add the fold preflight refusal and the null `verificationBasis` for an invitee (`@slice-C`).
 - BLOCKER[devops] (open): a verified Postgres backup before the B2 deploy.
+- RESOLVED: BLOCKER[architect] from the B1 threat model (F-TM-03, TM-B1-05), by the "B1 amendment (threat model F-TM-03)" under "Lock order and SEC-014". F-TM-04 is decided in the "B1 amendment (threat model F-TM-04)".
+- BLOCKER[gherkin] (open): add the two `@slice-B1` save-race scenarios given in the F-TM-03 amendment to `job-criteria-in-preferences.feature`.
 
 ### TL;DR for downstream agents
 
