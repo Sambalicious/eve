@@ -38,6 +38,8 @@ export interface PreferencesApiState {
   attempts: number
   /** Forces the next PUT to fail this way, once. */
   nextSave: "internal_error" | "network" | "too_many_requests" | "csrf_invalid" | null
+  /** Designer preview: another tab saves before every PUT, so each save is stale until reload. */
+  staleEverySave?: boolean
   /** Fixed clock for D41 and `savedAt`. */
   now: () => Date
 }
@@ -135,6 +137,7 @@ export function createPreferencesApi(initial: Partial<PreferencesApiState> = {})
           ? apiErrorResponse("bad_request")
           : errorBody(400, { code: "bad_request", message: "The request is not valid.", fieldErrors: [...parsed.fieldErrors] })
       }
+      if (state.staleEverySave && state.record) state.record = { ...state.record, version: state.record.version + 1 }
       const current = state.record
       if (parsed.baseVersion !== (current?.version ?? null)) {
         return errorBody(409, {

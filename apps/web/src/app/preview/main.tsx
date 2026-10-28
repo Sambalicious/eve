@@ -17,6 +17,7 @@ import { createHiringSearchInputsApi, OPERATOR_PREFERENCES } from "@/shared/test
 import { createStackPostsApi } from "@/shared/testing/stack-posts-api"
 import { freshNotificationHandlers } from "@/shared/testing/notifications-api"
 import { createSubmissionApi } from "@/shared/testing/submission-api"
+import { createPreferencesApi } from "@/shared/testing/preferences-api"
 import { previewCareer, scenarios, type ScenarioName } from "./scenarios"
 
 const SCENARIO_KEY = "eve-preview-scenario"
@@ -44,7 +45,8 @@ async function start() {
     ...createSubmissionApi(documents).handlers,
     ...createStackPostsApi("stack" in scenario ? scenario.stack : {}).handlers,
     ...createHiringSearchInputsApi({ preferences: OPERATOR_PREFERENCES }).handlers,
-    ...freshNotificationHandlers
+    ...freshNotificationHandlers,
+    ...createPreferencesApi({ now: () => new Date(), ...("preferences" in scenario ? scenario.preferences : {}) }).handlers
   )
   await worker.start({ quiet: true })
   // Drop the scenario parameter so the app sees its own URL; the choice stays in sessionStorage for reloads.
