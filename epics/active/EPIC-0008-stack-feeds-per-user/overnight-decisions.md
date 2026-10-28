@@ -101,3 +101,15 @@ Decisions the Backend Engineer made in implementation mode without the owner. Al
 | BE-12 | EPIC-0002 Candidate deletion (`stack-feed-isolation:114`, `stack-feed-migration:284`) | No deletion service exists yet on `origin/main`; tests prove the `on delete cascade` the deletion relies on by deleting the `candidate` row. | Schema behaviour is what the scenario needs; the service is EPIC-0002 slice F. |
 | BE-13 | 0021-only historical migration tests (`hiring-posts-security` P3-17 and `qa-hiring-isolation` 0021 copy test) | Scoped to migrations `<= 0021-hiring-posts`, like the existing 0020 test; they still prove 0021 alone. | Running 0022 there would copy the shared row into a new table those tests do not assert on. |
 | BE-14 | `api-contract.md` map row `stack-feed-own-record:342` | Corrected to the contract's own "Record cannot be deleted" table (DELETE 400, POST/PATCH 404, PUT missing/null 400). | Gherkin r1 README noted the mismatch; the orchestrator asked for this one fix. |
+
+## Frontend decisions (2026-10-28 03:50 UTC, provisional)
+
+Made by the Frontend Engineer on `feat/epic-0008-fe` without the owner. All **provisional**.
+
+| ID | Question | Provisional decision | Why |
+|---|---|---|---|
+| FE-1 | Where the shared dialog focus logic lives | Extracted the EPIC-0007 Hiring open state and first-record pending-focus logic into `features/manage-alert-feeds/model/use-permitted-use-dialog.ts`; both sections use it. Hiring behaviour is unchanged and its suite passes. | The task says reuse the built Hiring pending-focus logic (P3-G-06); one copy keeps both views in step. |
+| FE-2 | Focus after removing the last saved feed in the read-only variant | The section watches the saved-feed count while `verification === null` and focuses the Record button when it drops to 0. `FeedsList` and its confirm dialog unmount with the last feed, so they can't move focus there. | Design-spec component inventory and SFM:155: "focus goes to the Record button". |
+| FE-3 | Stale `409 alert_feeds_not_verified` on Stack posts registration | The feeds list now refetches for both lists (was Hiring only), so the panel replaces the form. | Design-spec S2 step 9; SFRG:76. |
+| FE-4 | Posts note placement | `SectionNote` above the first row inside `#posts` on every page, with the ghost link "Go to Alert feeds" that scrolls to and focuses the heading. It shows only when `verification === null` and the page has rows. | Design-spec S3 step 2, B2 wireframe; SFM:170. |
+| FE-5 | EPIC-0005/0007 tests that asserted retired Stack posts strings | Rewrote only the assertions the EPIC-0008 specs change: the not-recorded panel and Posts empty state copy, the recorded line (date only), focus after a first record (Feed URL, not Update), the dialog strings, the pause note, and HAF:697's Stack posts side. Each rewritten assertion has an `EPIC-0008 rewrite` comment that cites its scenario. | Role rule: change existing tests only where the approved specs require it. |

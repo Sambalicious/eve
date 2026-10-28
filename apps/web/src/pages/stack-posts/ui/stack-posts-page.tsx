@@ -54,7 +54,7 @@ import {
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { useScrollToHash } from "@/shared/lib/use-scroll-to-hash"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
-import { QuietEmpty, Section, SectionStack } from "@/shared/ui/section"
+import { QuietEmpty, Section, SectionNote, SectionStack } from "@/shared/ui/section"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs"
 
 type View = "stack" | "hiring"
@@ -380,6 +380,7 @@ function StackPostsView() {
           <StackPostPagination page={current} totalPages={totalPages} />
         )}
         empty={feeds.data && <PostsEmptyState feeds={feeds.data} />}
+        note={feeds.data && feeds.data.verification === null && <PostsUnverifiedNote />}
       />
     </SectionStack>
   )
@@ -429,6 +430,7 @@ function PostsSection({
   list,
   pagination,
   empty,
+  note,
 }: {
   id: string
   title: string
@@ -441,6 +443,8 @@ function PostsSection({
   list: (items: StackPostsPage["items"]) => ReactNode
   pagination: (page: number, totalPages: number) => ReactNode
   empty: ReactNode
+  /** Shown above the first row on every page while posts exist (EPIC-0008 C-SP-POSTS-UNVERIFIED-NOTE). */
+  note?: ReactNode
 }) {
   const headingRef = useRef<HTMLHeadingElement>(null)
   const shownPage = useRef(page)
@@ -469,6 +473,7 @@ function PostsSection({
       ) : hasPosts ? (
         posts.items.length > 0 && (
           <>
+            {note}
             {/* Keyed by page so a page change closes any open row panel. */}
             <div key={posts.page}>{list(posts.items)}</div>
             {posts.totalPages > 1 && pagination(posts.page, posts.totalPages)}
@@ -481,7 +486,24 @@ function PostsSection({
   )
 }
 
-/** Exactly one empty state, in the design's order: not verified, no feeds, waiting (design-spec F6 step 4). */
+/**
+ * Above the Stack posts rows while the session Candidate has no record of her
+ * own (EPIC-0008 design-spec S3 step 2): the list will not grow until she
+ * records, so say so and link to Alert feeds.
+ */
+function PostsUnverifiedNote() {
+  return (
+    <SectionNote className="mb-3 flex flex-col items-start gap-1.5 text-[0.8125rem] sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-3">
+      <p className="flex items-start gap-2">
+        <ShieldQuestionMark aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+        {c.postsUnverifiedNote}
+      </p>
+      <SectionLink target={ALERT_FEEDS_SECTION_ID}>{c.postsEmptyUnverifiedAction}</SectionLink>
+    </SectionNote>
+  )
+}
+
+/** Exactly one empty state, in the design's order: not recorded, no feeds, waiting (EPIC-0008 design-spec S3 step 3). */
 function PostsEmptyState({ feeds }: { feeds: AlertFeeds }) {
   if (!feeds.verification) {
     return (
