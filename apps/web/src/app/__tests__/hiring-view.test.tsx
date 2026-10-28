@@ -815,3 +815,45 @@ describe("Hiring view with Phase 3 (hiring-view.feature r5, outbound-and-separat
     expect(stack.requests.map((r) => r.path.split("?")[0]).sort()).toEqual(["/v1/stack-posts/hiring-feeds", "/v1/stack-posts/hiring-posts"])
   })
 })
+
+/**
+ * SEC-P2-03 (security-review.md appendix, threat model P2-4(b) and P2-5(c)):
+ * committed form of the Phase 2 Security scratch probe. A hostile posting
+ * returned by the paste renders no `javascript:` link, every link in the Check
+ * this job region goes to `/postings/`, and HTML in the title and skip detail
+ * never becomes markup.
+ */
+describe("SEC-P2-03: hostile posting fields in the Check this job result", () => {
+  it("renders no javascript: href, only /postings/ links in the region, and no injected img or svg", async () => {
+    const { user } = openHiring({
+      discovery: {
+        nextPasted: () =>
+          rankedPosting({
+            applicationUrl: "javascript:alert(1)",
+            applyUrl: "javascript:alert(2)",
+            title: "<img src=x onerror=alert(1)>",
+            company: '"><svg onload=alert(3)>',
+            skipDetail: '"><svg onload=alert(4)>',
+            status: "skipped",
+            skipReason: "unsupported_application_system",
+            rank: null,
+            origin: "pasted_link",
+          }),
+      },
+    })
+    await user.type(await applicationLink(), GREENHOUSE)
+    await user.click(checkLink())
+    const region = await checkRegion()
+    const result = await within(region).findByRole("status")
+    expect(result).toHaveTextContent("Job Posting saved.")
+
+    const hrefs = [...document.querySelectorAll("a")].map((a) => a.getAttribute("href") ?? "")
+    expect(hrefs.filter((href) => /^\s*javascript:/i.test(href))).toEqual([])
+    const regionLinks = [...region.querySelectorAll("a")]
+    expect(regionLinks.length).toBeGreaterThan(0)
+    expect(regionLinks.every((a) => a.getAttribute("href")?.startsWith("/postings/"))).toBe(true)
+    expect(document.querySelector("img[src=x]")).toBeNull()
+    expect(document.querySelector("svg[onload]")).toBeNull()
+    expect(document.body.innerHTML).not.toContain("<img src=x")
+  })
+})

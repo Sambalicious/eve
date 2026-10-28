@@ -7,11 +7,16 @@ import {
   alertFeedVerificationRequestSchema,
   codePointLength,
   hasDisallowedControlCharacters,
+  hiringPostsResponseSchema,
   isAlertFeedUrl,
   isCalendarDate,
   maskAlertFeedUrl,
   registerAlertFeedRequestSchema,
+  STACK_POST_CANONICAL_URL_PREFIX,
+  STACK_POSTS_PAGE_SIZE,
+  stackPostSchema,
   stackPostsFieldProblemSchema,
+  stackPostsResponseSchema,
 } from "./stack-posts.js"
 import { buildStackSearchGroups } from "./stack-search-links.js"
 
@@ -331,5 +336,51 @@ describe("label and basis rules in the request schemas (v1.15.1)", () => {
     expect(
       apiErrorResponseSchema.safeParse({ error: { code: "bad_request", message: "x", fieldErrors: [{ field: "label", position: null, problem: "invalid_characters" }] } }).success
     ).toBe(true)
+  })
+})
+
+describe("canonicalUrl is a LinkedIn https URL (v1.20.1, SEC-P3-01 / SEC-E7-05)", () => {
+  const item = (canonicalUrl: string) => ({
+    id: "a0000000-0000-4000-8000-000000000001",
+    canonicalUrl,
+    kind: "post",
+    title: "T",
+    snippet: "S",
+    date: "2026-10-24T08:00:00.000Z",
+    dateKind: "posted",
+    matchedTechnologies: [],
+    source: null,
+    firstSeenAt: "2026-10-24T08:00:00.000Z",
+  })
+  const page = (canonicalUrl: string) => ({ items: [item(canonicalUrl)], page: 1, pageSize: STACK_POSTS_PAGE_SIZE, totalCount: 1, totalPages: 1 })
+
+  it.each(["https://www.linkedin.com/posts/ada-obi_react-activity-1-abcd", "https://www.linkedin.com/pulse/why-we-moved-ada-obi", "https://www.linkedin.com/"])(
+    "accepts %s (every value the database check allows)",
+    (url) => {
+      expect(stackPostSchema.safeParse(item(url)).success).toBe(true)
+      expect(stackPostsResponseSchema.safeParse(page(url)).success).toBe(true)
+      expect(hiringPostsResponseSchema.safeParse(page(url)).success).toBe(true)
+    },
+  )
+
+  it.each([
+    "javascript:alert(1)",
+    "JAVASCRIPT:alert(1)//https://www.linkedin.com/",
+    "data:text/html,<script>alert(1)</script>",
+    "http://www.linkedin.com/posts/x",
+    "https://www.linkedin.com.evil.example/posts/x",
+    "https://evil.example/https://www.linkedin.com/",
+    "https://linkedin.com/posts/x",
+    "https://www.linkedin.com",
+    " https://www.linkedin.com/posts/x",
+    "",
+  ])("refuses %j", (url) => {
+    expect(stackPostSchema.safeParse(item(url)).success).toBe(false)
+    expect(stackPostsResponseSchema.safeParse(page(url)).success).toBe(false)
+    expect(hiringPostsResponseSchema.safeParse(page(url)).success).toBe(false)
+  })
+
+  it("exports the prefix the database checks use", () => {
+    expect(STACK_POST_CANONICAL_URL_PREFIX).toBe("https://www.linkedin.com/")
   })
 })

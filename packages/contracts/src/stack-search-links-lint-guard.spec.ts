@@ -37,6 +37,16 @@ describe("stack-search-links.ts outbound guard (P1-3)", { timeout: 30_000 }, () 
     expect(await guardRules(code)).toContain(rule)
   })
 
+  // SEC-P1-01: member access on a global object bypasses no-restricted-globals.
+  it.each(
+    ["globalThis", "window", "self"].flatMap((object) =>
+      ["fetch", "XMLHttpRequest", "WebSocket", "EventSource"].map((property) => [`${object}.${property}`, object, property]),
+    ),
+  )("refuses %s", async (_name, object, property) => {
+    const code = `export const run = () => ${object}.${property}("https://www.linkedin.com/")`
+    expect(await guardRules(code)).toContain("no-restricted-properties")
+  })
+
   it("the committed builder lints clean", async () => {
     const [result] = await eslint.lintText(readFileSync(BUILDER, "utf8"), { filePath: BUILDER })
     expect(result!.messages.filter((message) => message.severity === 2)).toEqual([])

@@ -1,7 +1,7 @@
 # One image, two processes (ADR 0004). Build from the repository root:
 #   docker build -f apps/api/Dockerfile .
 # Run with command ["node", "dist/main.api.js"] or ["node", "dist/main.worker.js"].
-# node:22 tracks the latest 22.x, which satisfies engines ">=22.13" (CR2-04).
+# node:22 tracks the latest 22.x, which satisfies engines ">=22.15" (CR2-04; module.registerHooks).
 FROM node:22-bookworm-slim AS base
 RUN npm install --global pnpm@10.14.0
 WORKDIR /repo
