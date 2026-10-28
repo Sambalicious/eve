@@ -10,6 +10,8 @@ import { applyTransactionTimeouts } from "../db/transaction-timeouts.js"
 import type { CandidateStackPost, MatchCriteria } from "./stack-post-builder.js"
 import {
   type FeedRow,
+  type FeedsState,
+  globalPausedIn,
   REGISTER_FEED_TIMEOUTS,
   RETENTION_DAYS,
   RETENTION_MAX_POSTS,
@@ -46,8 +48,12 @@ export class HiringPostsRepository {
   }
 
   /** Verification and feeds in one transaction (`GET hiring-feeds` consistency). */
-  async feedsWithVerification(): Promise<Readonly<{ verification: VerificationRow | null; feeds: FeedRow[] }>> {
-    return this.tenant.run(async (trx, candidateId) => ({ verification: await ownHiringRecordIn(trx, candidateId), feeds: await feedsIn(trx, candidateId) }))
+  async feedsWithVerification(): Promise<FeedsState> {
+    return this.tenant.run(async (trx, candidateId) => ({
+      verification: await ownHiringRecordIn(trx, candidateId),
+      feeds: await feedsIn(trx, candidateId),
+      globalPaused: await globalPausedIn(trx),
+    }))
   }
 
   /**
@@ -56,14 +62,14 @@ export class HiringPostsRepository {
    * the server's clock, and the saved record and feeds are read back in the
    * same transaction.
    */
-  async saveVerification(verifiedOn: string, basis: string, at: Date): Promise<Readonly<{ verification: VerificationRow | null; feeds: FeedRow[] }>> {
+  async saveVerification(verifiedOn: string, basis: string, at: Date): Promise<FeedsState> {
     return this.tenant.run(async (trx, candidateId) => {
       await trx
         .insertInto("hiring_feed_verification")
         .values({ candidate_id: candidateId, verified_on: verifiedOn, verification_basis: basis, updated_at: at })
         .onConflict((oc) => oc.column("candidate_id").doUpdateSet({ verified_on: verifiedOn, verification_basis: basis, updated_at: at }))
         .execute()
-      return { verification: await ownHiringRecordIn(trx, candidateId), feeds: await feedsIn(trx, candidateId) }
+      return { verification: await ownHiringRecordIn(trx, candidateId), feeds: await feedsIn(trx, candidateId), globalPaused: await globalPausedIn(trx) }
     })
   }
 
@@ -99,8 +105,7 @@ export class HiringPostsRepository {
   }
 
   async globalPaused(): Promise<boolean> {
-    const row = await this.tenant.run((trx) => trx.selectFrom("control_state").select("global_paused").executeTakeFirst())
-    return row?.global_paused ?? false
+    return this.tenant.run((trx) => globalPausedIn(trx))
   }
 
   /**

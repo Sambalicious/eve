@@ -165,7 +165,7 @@ describe("cross-Candidate cases (B never reads or changes A's rows)", () => {
   it("GET alert feeds: B sees B's feeds only; B's verification is null while A has a record", async () => {
     await database.db.insertInto("alert_feed_candidate_verification").values({ candidate_id: database.operatorId, verified_on: "2026-10-19", verification_basis: "OWNER-STACK-BASIS", updated_at: clock.now() }).execute()
     const theirs = alertFeedsResponseSchema.parse(await asOther(() => app.get(StackPostsService).feeds()))
-    expect(theirs).toEqual({ verification: null, feeds: [], limit: 10 })
+    expect(theirs).toEqual({ verification: null, feeds: [], limit: 10, globalPaused: false })
     expect(JSON.stringify(theirs)).not.toMatch(/OWNER-LABEL|OWNER-STACK-BASIS/)
     expect(alertFeedsResponseSchema.parse((await owner.get(ALERT_FEEDS_PATH).expect(200)).body).verification).toMatchObject({ verifiedOn: "2026-10-19", verificationBasis: "OWNER-STACK-BASIS" })
   })
@@ -209,7 +209,7 @@ describe("cross-Candidate cases (B never reads or changes A's rows)", () => {
 
   it("GET hiring feeds: lists only own feeds and own verification: B gets null and [] while A has both", async () => {
     const theirs = hiringAlertFeedsResponseSchema.parse(await asOther(() => app.get(HiringPostsService).feeds()))
-    expect(theirs).toEqual({ verification: null, feeds: [], limit: 10 })
+    expect(theirs).toEqual({ verification: null, feeds: [], limit: 10, globalPaused: false })
     const mine = hiringAlertFeedsResponseSchema.parse((await owner.get(HIRING_ALERT_FEEDS_PATH).expect(200)).body)
     expect(mine.verification).toMatchObject({ verifiedOn: "2026-10-19", verificationBasis: "OWNER-BASIS-MARKER" })
     expect(mine.feeds.map((feed) => feed.id)).toEqual([OWNER_HIRING_FEED])
