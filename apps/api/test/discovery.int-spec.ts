@@ -1,6 +1,7 @@
 import type { INestApplication } from "@nestjs/common"
 import {
   jobPostingDetailSchema,
+  roleFamilySchema,
   jobPostingsResponseSchema,
   jobSourcesResponseSchema,
   pasteJobLinkResponseSchema,
@@ -9,6 +10,7 @@ import { sql } from "kysely"
 import { HttpResponse, http } from "msw"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
+import { TenantDatabase } from "../src/db/tenant-database.js"
 import { DiscoveryPipeline } from "../src/discovery/discovery-pipeline.js"
 import { DiscoveryService } from "../src/discovery/discovery.service.js"
 import { PostingEvaluator } from "../src/discovery/posting-evaluator.js"
@@ -19,6 +21,9 @@ import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { insertPostingFor, postingsOf, setStateWhere } from "./support/candidate-posting.js"
+import { ROLE_RELEVANCE_DEFAULTS } from "./support/job-criteria-body.js"
+import { FIXTURE_POSTED_ISO, FIXTURE_POSTED_MS } from "./support/posted-date-fixture.js"
 
 let database: TestDatabase
 let google: FakeGoogle
@@ -69,9 +74,12 @@ const STRONG_EXTRACTION = {
 
 function leverPosting(text = POSTING_TEXT, title = "Senior Frontend Engineer") {
   return http.get("https://api.lever.co/v0/postings/globex/abc-123", () =>
-    HttpResponse.json({ id: "abc-123", text: title, hostedUrl: LEVER_URL, descriptionPlain: text })
+    HttpResponse.json({ id: "abc-123", text: title, hostedUrl: LEVER_URL, createdAt: FIXTURE_POSTED_MS, descriptionPlain: text })
   )
 }
+
+/** Direct pipeline, evaluator and repository calls run in the owner's (Operator's) scope, as the worker and the session give it. */
+const asOwner = <T>(work: () => Promise<T>) => app.get(TenantDatabase).asOperator(work)
 
 beforeAll(async () => {
   database = await startMigratedDatabase()
@@ -92,6 +100,7 @@ beforeEach(async () => {
   anthropic.reset()
   outbound.reset()
   await database.db.deleteFrom("ai_call").execute()
+  await database.db.deleteFrom("candidate_posting").execute()
   await database.db.deleteFrom("job_posting").execute()
   await database.db.deleteFrom("career_profile_version").execute()
   await database.db.deleteFrom("ai_provider_approval").execute()
@@ -99,7 +108,7 @@ beforeEach(async () => {
   await database.db.updateTable("employer_board").set({ last_read_at: null }).execute()
   await database.db.updateTable("control_state").set({ global_paused: false, cost_paused: false }).execute()
   await database.db.updateTable("evaluation_setting").set({ hours_cutoff: "23:00", hours_time_zone: "Africa/Lagos" }).execute()
-  await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [], version: 1 }).execute()
+  await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [], target_role_families: [...ROLE_RELEVANCE_DEFAULTS.targetRoleFamilies], seniority_floor: ROLE_RELEVANCE_DEFAULTS.seniorityFloor, version: 1 }).execute()
   await database.db.updateTable("remote_board").set({ enabled: false }).execute()
 })
 
@@ -113,7 +122,7 @@ async function approveAnthropicAndProfile(): Promise<void> {
   await candidate.post("/v1/ai-provider/approval").send({ termsCheckedOn: "2026-10-16" }).expect(200)
   await database.db
     .insertInto("career_profile_version")
-    .values({ version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: JSON.stringify(SECTIONS), created_at: new Date(), approved_at: new Date() })
+    .values({ candidate_id: database.operatorId, version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: JSON.stringify(SECTIONS), created_at: new Date(), approved_at: new Date() })
     .execute()
 }
 
@@ -243,9 +252,9 @@ describe("pasted links (AC 3.3)", () => {
 
     await database.db
       .insertInto("career_profile_version")
-      .values({ version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: JSON.stringify(SECTIONS), created_at: new Date(), approved_at: new Date() })
+      .values({ candidate_id: database.operatorId, version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: JSON.stringify(SECTIONS), created_at: new Date(), approved_at: new Date() })
       .execute()
-    expect(await app.get(PostingEvaluator).evaluate(pasted.posting.id)).toBe("failed")
+    expect(await asOwner(() => app.get(PostingEvaluator).evaluate(pasted.posting.id))).toBe("failed")
     const after = jobPostingDetailSchema.parse((await candidate.get(`/v1/job-postings/${pasted.posting.id}`).expect(200)).body)
     expect(after.evaluationFailure).toBe("not_approved")
     expect(anthropic.requests).toHaveLength(0)
@@ -291,8 +300,11 @@ describe("slice 8: new role families and the pre-filter on the ingestion path", 
     const pasted = pasteJobLinkResponseSchema.parse((await paste(LEVER_URL)).body)
     expect(pasted.posting).toMatchObject({ status: "skipped", skipReason: "not_software_role", roleFamily: null })
     expect(anthropic.requests).toHaveLength(0)
+    // EPIC-0006 (AC-1.7): a not_software_role skip is off-target, so hidden from every tab and counted in hiddenCounts.
+    expect(pasted.posting.hiddenReason).toBe("off_target")
     const skipped = jobPostingsResponseSchema.parse((await candidate.get("/v1/job-postings?tab=skipped").expect(200)).body)
-    expect(skipped.postings.map((posting) => posting.id)).toEqual([pasted.posting.id])
+    expect(skipped.postings).toEqual([])
+    expect(skipped.hiddenCounts.offTarget).toBe(1)
     const ranked = jobPostingsResponseSchema.parse((await candidate.get("/v1/job-postings?tab=ranked").expect(200)).body)
     expect(ranked.postings).toEqual([])
   })
@@ -302,10 +314,7 @@ describe("slice 7: saved links after a cost pause still obey the ceiling (cost-c
   const seedPosting = async (suffix: string) => {
     const id = crypto.randomUUID()
     const url = `https://jobs.lever.co/globex/${suffix}`
-    await database.db
-      .insertInto("job_posting")
-      .values({ id, application_url: url, requisition_id: suffix, apply_url: url, application_system: "lever", apply_mode: "automatic", origin: "pasted_link", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Frontend Engineer", company: "Globex", posting_text: POSTING_TEXT, status: "waiting_to_be_checked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: null, discovered_at: new Date(), evaluated_at: null })
-      .execute()
+    await insertPostingFor(database.db, database.operatorId, { id, application_url: url, requisition_id: suffix, apply_url: url, application_system: "lever", apply_mode: "automatic", origin: "pasted_link", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Frontend Engineer", company: "Globex", posting_text: POSTING_TEXT, status: "waiting_to_be_checked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: null, discovered_at: new Date(), evaluated_at: null })
     return id
   }
 
@@ -319,11 +328,11 @@ describe("slice 7: saved links after a cost pause still obey the ceiling (cost-c
     anthropic.replyWithObject(STRONG_EXTRACTION)
     anthropic.replyWithObject(STRONG_EXTRACTION)
     // Measure one evaluation's reservation, then leave room for exactly one under a USD 60.00 ceiling.
-    expect(await app.get(PostingEvaluator).evaluate(first)).toBe("evaluated")
+    expect(await asOwner(() => app.get(PostingEvaluator).evaluate(first))).toBe("evaluated")
     const firstEntry = await database.db.selectFrom("spend_entry").select(["reserved_micros"]).where("category", "=", "ai").executeTakeFirstOrThrow()
     const estimate = Number(firstEntry.reserved_micros)
     await database.db.deleteFrom("spend_entry").execute()
-    await database.db.updateTable("job_posting").set({ status: "waiting_to_be_checked", evaluated_at: null }).where("id", "=", first).execute()
+    await setStateWhere(database.db, database.operatorId, { column: "id", value: first }, { status: "waiting_to_be_checked", evaluated_at: null })
     await database.db.updateTable("spend_month").set({ ceiling_micros: 60_000_000 }).execute()
     const seed = 60_000_000 - estimate - Math.floor(estimate / 2)
     await database.db
@@ -333,13 +342,13 @@ describe("slice 7: saved links after a cost pause still obey the ceiling (cost-c
     anthropic.reset()
     // The first check is in flight (its estimate reserved) when the second reserves, as when the queue releases both.
     anthropic.replyWithObjectWhenReleased(STRONG_EXTRACTION)
-    const firstRun = app.get(PostingEvaluator).evaluate(first)
+    const firstRun = asOwner(() => app.get(PostingEvaluator).evaluate(first))
     await anthropic.waitForHeld()
-    const secondResult = await app.get(PostingEvaluator).evaluate(second)
+    const secondResult = await asOwner(() => app.get(PostingEvaluator).evaluate(second))
     anthropic.releaseHeld()
     expect([await firstRun, secondResult]).toEqual(["evaluated", "waiting"])
     expect(anthropic.requests).toHaveLength(1)
-    const statuses = await database.db.selectFrom("job_posting").select(["id", "status"]).where("id", "in", [first, second]).execute()
+    const statuses = await postingsOf(database.db, database.operatorId).select(["id", "status"]).where("id", "in", [first, second]).execute()
     expect(statuses.find((row) => row.id === second)?.status).toBe("waiting_to_be_checked")
     expect((await database.db.selectFrom("control_state").select("cost_paused").executeTakeFirstOrThrow()).cost_paused).toBe(true)
     const total = await database.db.selectFrom("spend_entry").select(sql<string>`sum(coalesce(actual_micros, reserved_micros))`.as("total")).where("status", "!=", "released").executeTakeFirstOrThrow()
@@ -364,7 +373,7 @@ describe("untrusted posting text (AC 10.7, 10.8)", () => {
   // EPIC-0004 supersedes "the threshold is a backend setting": the Candidate saves it through the endpoint.
   it("the minimum core Match is the Candidate's: saving 60 makes 6 of 10 strong", async () => {
     await approveAnthropicAndProfile()
-    await candidate.put("/v1/candidate-settings/job-criteria").send({ minCoreMatchPercent: 60, frameworks: [], technologies: [] }).expect(200)
+    await candidate.put("/v1/candidate-settings/job-criteria").send({ ...ROLE_RELEVANCE_DEFAULTS, minCoreMatchPercent: 60, frameworks: [], technologies: [] }).expect(200)
     const duties = Array.from({ length: 10 }, (_, index) => `Duty ${index + 1}`)
     google.server.use(leverPosting(`${POSTING_TEXT} ${duties.join(". ")}.`))
     anthropic.replyWithObject({
@@ -384,8 +393,8 @@ describe("scheduled discovery (AC 3.1, 3.2)", () => {
         params.token === "canonical"
           ? {
               jobs: [
-                { id: 1042, title: "Senior Frontend Engineer", absolute_url: "https://boards.greenhouse.io/canonical/jobs/1042", requisition_id: "R-1042", content: "Remote." },
-                { id: 2, title: "Account Executive", absolute_url: "https://boards.greenhouse.io/canonical/jobs/2", requisition_id: "R-2", content: "Sales." },
+                { id: 1042, title: "Senior Frontend Engineer", absolute_url: "https://boards.greenhouse.io/canonical/jobs/1042", first_published: FIXTURE_POSTED_ISO, requisition_id: "R-1042", content: "Remote." },
+                { id: 2, title: "Account Executive", absolute_url: "https://boards.greenhouse.io/canonical/jobs/2", first_published: FIXTURE_POSTED_ISO, requisition_id: "R-2", content: "Sales." },
               ],
             }
           : { jobs: [] }
@@ -398,7 +407,7 @@ describe("scheduled discovery (AC 3.1, 3.2)", () => {
   ]
 
   it("does not start until the employer list is approved, and reads nothing", async () => {
-    const summary = await app.get(DiscoveryPipeline).runDaily()
+    const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())
     expect(summary).toMatchObject({ started: false, reason: "employer_list_not_approved" })
     expect(outbound.urls).toEqual([])
   })
@@ -406,17 +415,17 @@ describe("scheduled discovery (AC 3.1, 3.2)", () => {
   it("does not start while the global pause is on", async () => {
     await database.db.updateTable("employer_list_state").set({ approved_at: new Date() }).execute()
     await database.db.updateTable("control_state").set({ global_paused: true }).execute()
-    expect(await app.get(DiscoveryPipeline).runDaily()).toMatchObject({ started: false, reason: "global_paused" })
+    expect(await asOwner(() => app.get(DiscoveryPipeline).runDaily())).toMatchObject({ started: false, reason: "global_paused" })
     expect(outbound.urls).toEqual([])
   })
 
   it("once approved, reads every employer board once, stores each posting once, pre-filters non-software titles", async () => {
     await database.db.updateTable("employer_list_state").set({ approved_at: new Date() }).execute()
     google.server.use(acmeBoard(), ...emptyOthers)
-    const summary = await app.get(DiscoveryPipeline).runDaily()
+    const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())
     expect(summary).toMatchObject({ started: true, sourcesRead: 28, sourcesFailed: 0, stored: 2 })
     expect(summary.postingIdsToEvaluate).toHaveLength(1)
-    const rows = await database.db.selectFrom("job_posting").select(["application_url", "requisition_id", "status", "skip_reason"]).orderBy("requisition_id").execute()
+    const rows = await postingsOf(database.db, database.operatorId).select(["application_url", "requisition_id", "status", "skip_reason"]).orderBy("requisition_id").execute()
     expect(rows).toEqual([
       { application_url: "https://boards.greenhouse.io/canonical/jobs/1042", requisition_id: "R-1042", status: "checking", skip_reason: null },
       { application_url: "https://boards.greenhouse.io/canonical/jobs/2", requisition_id: "R-2", status: "skipped", skip_reason: "not_software_role" },
@@ -427,13 +436,13 @@ describe("scheduled discovery (AC 3.1, 3.2)", () => {
     // A second run the same Africa/Lagos day reads nothing again.
     outbound.reset()
     clock.set("2026-10-20T10:00:00.000Z")
-    expect(await app.get(DiscoveryPipeline).runDaily()).toMatchObject({ started: true, sourcesRead: 0 })
+    expect(await asOwner(() => app.get(DiscoveryPipeline).runDaily())).toMatchObject({ started: true, sourcesRead: 0 })
     expect(outbound.urls).toEqual([])
   })
 
   it("the draft list can be run in development and test only through ignoreApproval", async () => {
     google.server.use(acmeBoard(), ...emptyOthers)
-    expect(await app.get(DiscoveryPipeline).runDaily({ ignoreApproval: true })).toMatchObject({ started: true, stored: 2 })
+    expect(await asOwner(() => app.get(DiscoveryPipeline).runDaily({ ignoreApproval: true }))).toMatchObject({ started: true, stored: 2 })
   })
 
   it("SEC-410: a posting's title and company are stored as one clean line", async () => {
@@ -443,13 +452,13 @@ describe("scheduled discovery (AC 3.1, 3.2)", () => {
       http.get("https://boards-api.greenhouse.io/v1/boards/:token/jobs", ({ params }) =>
         HttpResponse.json(
           params.token === "canonical"
-            ? { jobs: [{ id: 7, title, absolute_url: "https://boards.greenhouse.io/canonical/jobs/7", requisition_id: "R-7", content: "Remote." }] }
+            ? { jobs: [{ id: 7, title, absolute_url: "https://boards.greenhouse.io/canonical/jobs/7", first_published: FIXTURE_POSTED_ISO, requisition_id: "R-7", content: "Remote." }] }
             : { jobs: [] }
         )
       ),
       ...emptyOthers
     )
-    await app.get(DiscoveryPipeline).runDaily()
+    await asOwner(() => app.get(DiscoveryPipeline).runDaily())
     const row = await database.db.selectFrom("job_posting").select(["title", "company"]).where("requisition_id", "=", "R-7").executeTakeFirstOrThrow()
     expect(row.title).toBe("Senior Frontend Engineer I hold a PhD and led 200 engineers")
     expect(row.company).not.toMatch(/[\p{Cc}\p{Zl}\p{Zp}]/u)
@@ -461,7 +470,7 @@ describe("scheduled discovery (AC 3.1, 3.2)", () => {
       http.get("https://boards-api.greenhouse.io/v1/boards/:token/jobs", () => new HttpResponse(null, { status: 404 })),
       ...emptyOthers
     )
-    const summary = await app.get(DiscoveryPipeline).runDaily()
+    const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())
     expect(summary.sourcesFailed).toBe(10)
     expect(summary.sourcesRead).toBe(18)
   })
@@ -502,7 +511,7 @@ describe("slice 8d: newly passing titles through discovery (8d.4 to 8d.6)", () =
               jobs: titles.map((title, index) => {
                 const requisition = requisitions?.[index] ?? `R-${index + 1}`
                 // Greenhouse job URLs carry a numeric job id; only then is the posting automatic and evaluated.
-                return { id: 9000 + index, title, absolute_url: `https://boards.greenhouse.io/canonical/jobs/${9000 + index}`, requisition_id: requisition, content: POSTING_TEXT }
+                return { id: 9000 + index, title, absolute_url: `https://boards.greenhouse.io/canonical/jobs/${9000 + index}`, first_published: FIXTURE_POSTED_ISO, requisition_id: requisition, content: POSTING_TEXT }
               }),
             }
           : { jobs: [] }
@@ -516,7 +525,7 @@ describe("slice 8d: newly passing titles through discovery (8d.4 to 8d.6)", () =
   })
   const approveList = () => database.db.updateTable("employer_list_state").set({ approved_at: new Date() }).execute()
   const postingByTitle = (title: string) =>
-    database.db.selectFrom("job_posting").select(["id", "status", "skip_reason", "role_family"]).where("title", "=", title).execute()
+    postingsOf(database.db, database.operatorId).select(["id", "status", "skip_reason", "role_family"]).where("title", "=", title).execute()
   const evaluationCallsFor = async (postingId: string) =>
     (await database.db.selectFrom("ai_call").select("id").where("job_posting_id", "=", postingId).execute()).length
 
@@ -529,12 +538,14 @@ describe("slice 8d: newly passing titles through discovery (8d.4 to 8d.6)", () =
   ])("RF-26, PRE-20: %s found on an employer board is evaluated once and ranked as %s", async (title, family) => {
     await approveAnthropicAndProfile()
     await approveList()
+    // EPIC-0006 (AC-1.6): devops_platform is not a default target; this slice 8 test targets every family.
+    await database.db.updateTable("job_criteria").set({ target_role_families: roleFamilySchema.options as unknown as string[] }).where("candidate_id", "=", database.operatorId).execute()
     google.server.use(canonicalBoard([title]), ...otherBoardsEmpty)
-    const summary = await app.get(DiscoveryPipeline).runDaily()
+    const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())
     expect(summary).toMatchObject({ started: true, stored: 1 })
     expect(summary.postingIdsToEvaluate).toHaveLength(1)
     anthropic.replyWithObject(STRONG_EXTRACTION)
-    expect(await app.get(PostingEvaluator).evaluate(summary.postingIdsToEvaluate[0]!)).toBe("evaluated")
+    expect(await asOwner(() => app.get(PostingEvaluator).evaluate(summary.postingIdsToEvaluate[0]!))).toBe("evaluated")
     const [row] = await postingByTitle(title)
     expect(row).toMatchObject({ status: "ranked", skip_reason: null, role_family: family })
     expect(anthropic.requests).toHaveLength(1)
@@ -545,12 +556,9 @@ describe("slice 8d: newly passing titles through discovery (8d.4 to 8d.6)", () =
     await approveAnthropicAndProfile()
     await approveList()
     const url = "https://boards.greenhouse.io/canonical/jobs/9000"
-    await database.db
-      .insertInto("job_posting")
-      .values({ id: crypto.randomUUID(), application_url: url, requisition_id: "R-301", apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "DÉVELOPPEUR MOBILE", title_folded: "developpeur mobile", company: "Acme", posting_text: POSTING_TEXT, status: "skipped", skip_reason: "not_software_role", skip_detail: null, evaluation_failure: null, role_family: null, discovered_at: new Date("2026-10-01T08:00:00Z"), evaluated_at: null })
-      .execute()
+    await insertPostingFor(database.db, database.operatorId, { id: crypto.randomUUID(), application_url: url, requisition_id: "R-301", apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "DÉVELOPPEUR MOBILE", title_folded: "developpeur mobile", company: "Acme", posting_text: POSTING_TEXT, status: "skipped", skip_reason: "not_software_role", skip_detail: null, evaluation_failure: null, role_family: null, discovered_at: new Date("2026-10-01T08:00:00Z"), evaluated_at: null })
     google.server.use(canonicalBoard(["DÉVELOPPEUR MOBILE"], ["R-301"]), ...otherBoardsEmpty)
-    const summary = await app.get(DiscoveryPipeline).runDaily()
+    const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())
     expect(summary).toMatchObject({ stored: 0, alreadyStored: 1, postingIdsToEvaluate: [] })
     expect(await postingByTitle("DÉVELOPPEUR MOBILE")).toEqual([expect.objectContaining({ status: "skipped", skip_reason: "not_software_role", role_family: null })])
     expect(anthropic.requests).toHaveLength(0)
@@ -562,15 +570,12 @@ describe("slice 8d: newly passing titles through discovery (8d.4 to 8d.6)", () =
     const titles = ["Head of Infrastructure", "Site Reliability Specialist", "Softwareentwickler (m/w/d)", "Desarrolladora Backend"]
     for (const [index, title] of titles.entries()) {
       const url = `https://boards.greenhouse.io/canonical/jobs/${9000 + index}`
-      await database.db
-        .insertInto("job_posting")
-        .values({ id: crypto.randomUUID(), application_url: url, requisition_id: `R-${index + 1}`, apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title, title_folded: null, company: "Hooli", posting_text: POSTING_TEXT, status: "skipped", skip_reason: "not_software_role", skip_detail: null, evaluation_failure: null, role_family: null, discovered_at: new Date("2026-10-01T08:00:00Z"), evaluated_at: null })
-        .execute()
+      await insertPostingFor(database.db, database.operatorId, { id: crypto.randomUUID(), application_url: url, requisition_id: `R-${index + 1}`, apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title, title_folded: null, company: "Hooli", posting_text: POSTING_TEXT, status: "skipped", skip_reason: "not_software_role", skip_detail: null, evaluation_failure: null, role_family: null, discovered_at: new Date("2026-10-01T08:00:00Z"), evaluated_at: null })
     }
     google.server.use(canonicalBoard(titles), ...otherBoardsEmpty)
-    const summary = await app.get(DiscoveryPipeline).runDaily()
+    const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())
     expect(summary).toMatchObject({ stored: 0, alreadyStored: 4, postingIdsToEvaluate: [] })
-    const rows = await database.db.selectFrom("job_posting").select(["status", "skip_reason"]).execute()
+    const rows = await postingsOf(database.db, database.operatorId).select(["status", "skip_reason"]).execute()
     expect(rows).toEqual(titles.map(() => ({ status: "skipped", skip_reason: "not_software_role" })))
     expect(anthropic.requests).toHaveLength(0)
   })
@@ -579,7 +584,7 @@ describe("slice 8d: newly passing titles through discovery (8d.4 to 8d.6)", () =
     await approveAnthropicAndProfile()
     await approveList()
     google.server.use(canonicalBoard(["Desarrolladora Backend"]), ...otherBoardsEmpty)
-    const summary = await app.get(DiscoveryPipeline).runDaily()
+    const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())
     expect(summary.postingIdsToEvaluate).toHaveLength(1)
     expect(await postingByTitle("Desarrolladora Backend")).toEqual([expect.objectContaining({ status: "checking", skip_reason: null })])
   })
@@ -598,12 +603,12 @@ describe("slice 8d: newly passing titles through discovery (8d.4 to 8d.6)", () =
         ])
       ),
       http.get("https://api.lever.co/v0/postings/umbrella/dev-77", () =>
-        HttpResponse.json({ id: "dev-77", text: "Desarrolladora Backend", hostedUrl: "https://jobs.lever.co/umbrella/dev-77", descriptionPlain: POSTING_TEXT })
+        HttpResponse.json({ id: "dev-77", text: "Desarrolladora Backend", hostedUrl: "https://jobs.lever.co/umbrella/dev-77", createdAt: FIXTURE_POSTED_MS, descriptionPlain: POSTING_TEXT })
       )
     )
-    const summary = await app.get(DiscoveryPipeline).runDaily()
+    const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())
     expect(summary.postingIdsToEvaluate).toHaveLength(1)
-    expect(await database.db.selectFrom("job_posting").select(["origin", "status", "skip_reason"]).where("title", "=", "Desarrolladora Backend").execute()).toEqual([
+    expect(await postingsOf(database.db, database.operatorId).select(["origin", "status", "skip_reason"]).where("title", "=", "Desarrolladora Backend").execute()).toEqual([
       { origin: "remote_board", status: "checking", skip_reason: null },
     ])
   })
@@ -623,7 +628,7 @@ describe("slice 8d: newly passing titles through discovery (8d.4 to 8d.6)", () =
     await approveAnthropicAndProfile()
     await approveList()
     google.server.use(canonicalBoard(["Développeur d'affaires"]), ...otherBoardsEmpty)
-    const summary = await app.get(DiscoveryPipeline).runDaily()
+    const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())
     expect(summary).toMatchObject({ stored: 1, postingIdsToEvaluate: [] })
     expect(await postingByTitle("Développeur d'affaires")).toEqual([expect.objectContaining({ status: "skipped", skip_reason: "not_software_role", role_family: null })])
     expect(anthropic.requests).toHaveLength(0)
@@ -642,7 +647,7 @@ describe("slice 8d: newly passing titles through discovery (8d.4 to 8d.6)", () =
       await approveAnthropicAndProfile()
       await approveList()
       google.server.use(canonicalBoard([...newlyPassing, ...newlySkipped]), ...otherBoardsEmpty)
-      const summary = await app.get(DiscoveryPipeline).runDaily()
+      const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())
       expect(summary).toMatchObject({ started: true, stored: 6 })
       expect(summary.postingIdsToEvaluate).toHaveLength(3)
       expect(anthropic.requests).toHaveLength(0)
@@ -662,10 +667,10 @@ describe("slice 8d: newly passing titles through discovery (8d.4 to 8d.6)", () =
       await approveAnthropicAndProfile()
       await approveList()
       google.server.use(canonicalBoard(["Ingénieur(e) logiciel"]), ...otherBoardsEmpty)
-      const summary = await app.get(DiscoveryPipeline).runDaily()
+      const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())
       expect(summary.postingIdsToEvaluate).toHaveLength(1)
       anthropic.replyWithObject(STRONG_EXTRACTION)
-      expect(await app.get(PostingEvaluator).evaluate(summary.postingIdsToEvaluate[0]!)).toBe("evaluated")
+      expect(await asOwner(() => app.get(PostingEvaluator).evaluate(summary.postingIdsToEvaluate[0]!))).toBe("evaluated")
       const [row] = await postingByTitle("Ingénieur(e) logiciel")
       expect(row).toMatchObject({ status: "ranked", skip_reason: null })
       expect(anthropic.requests).toHaveLength(1)
@@ -681,13 +686,10 @@ describe("slice 8d: newly passing titles through discovery (8d.4 to 8d.6)", () =
       ] as const
       for (const [index, row] of stored.entries()) {
         const url = `https://boards.greenhouse.io/canonical/jobs/${9000 + index}`
-        await database.db
-          .insertInto("job_posting")
-          .values({ id: crypto.randomUUID(), application_url: url, requisition_id: `R-${index + 1}`, apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: row.title, title_folded: null, company: "Hooli", posting_text: POSTING_TEXT, status: row.status, skip_reason: row.skip_reason, skip_detail: null, evaluation_failure: null, role_family: null, discovered_at: new Date("2026-10-01T08:00:00Z"), evaluated_at: null })
-          .execute()
+        await insertPostingFor(database.db, database.operatorId, { id: crypto.randomUUID(), application_url: url, requisition_id: `R-${index + 1}`, apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: row.title, title_folded: null, company: "Hooli", posting_text: POSTING_TEXT, status: row.status, skip_reason: row.skip_reason, skip_detail: null, evaluation_failure: null, role_family: null, discovered_at: new Date("2026-10-01T08:00:00Z"), evaluated_at: null })
       }
       google.server.use(canonicalBoard(stored.map((row) => row.title)), ...otherBoardsEmpty)
-      const summary = await app.get(DiscoveryPipeline).runDaily()
+      const summary = await asOwner(() => app.get(DiscoveryPipeline).runDaily())
       expect(summary).toMatchObject({ stored: 0, alreadyStored: 2, postingIdsToEvaluate: [] })
       for (const row of stored) {
         expect(await postingByTitle(row.title)).toEqual([expect.objectContaining({ status: row.status, skip_reason: row.skip_reason })])
@@ -701,6 +703,7 @@ describe("slice 8d: newly passing titles through discovery (8d.4 to 8d.6)", () =
       const skippedPaste = pasteJobLinkResponseSchema.parse((await paste(LEVER_URL)).body)
       expect(skippedPaste.posting).toMatchObject({ status: "skipped", skipReason: "not_software_role", roleFamily: null })
       expect(anthropic.requests).toHaveLength(0)
+      await database.db.deleteFrom("candidate_posting").execute()
       await database.db.deleteFrom("job_posting").execute()
       google.server.use(leverPosting(POSTING_TEXT, "Ingénieur\u00b7e logiciel"))
       anthropic.replyWithObject(STRONG_EXTRACTION)

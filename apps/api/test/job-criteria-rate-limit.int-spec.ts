@@ -11,6 +11,8 @@ import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { insertPostingFor, postingsOf } from "./support/candidate-posting.js"
+import { ROLE_RELEVANCE_DEFAULTS } from "./support/job-criteria-body.js"
 
 /**
  * SEC-006 (EPIC-0004 security review): `PUT /v1/candidate-settings/job-criteria`
@@ -43,8 +45,8 @@ beforeAll(async () => {
 beforeEach(async () => {
   clock.set(T0)
   app.get(JobCriteriaSaveLimiter).reset()
-  await database.db.deleteFrom("job_posting").execute()
-  await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [], version: 1 }).execute()
+  for (const table of ["match_evidence", "eligibility_result", "candidate_posting", "job_posting"] as const) await database.db.deleteFrom(table).execute()
+  await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [], target_role_families: [...ROLE_RELEVANCE_DEFAULTS.targetRoleFamilies], seniority_floor: ROLE_RELEVANCE_DEFAULTS.seniorityFloor, version: 1 }).execute()
 })
 
 afterAll(async () => {
@@ -54,7 +56,7 @@ afterAll(async () => {
 })
 
 function saveAs(who: SignedInCandidate, minCoreMatchPercent = 75) {
-  return who.put(JOB_CRITERIA_PATH).send({ minCoreMatchPercent, frameworks: [], technologies: [] })
+  return who.put(JOB_CRITERIA_PATH).send({ ...ROLE_RELEVANCE_DEFAULTS, minCoreMatchPercent, frameworks: [], technologies: [] })
 }
 
 async function saveTimes(who: SignedInCandidate, times: number) {
@@ -69,9 +71,7 @@ async function storedCriteria() {
 async function rankedPosting(): Promise<string> {
   const id = randomUUID()
   const url = `https://boards.greenhouse.io/globex/jobs/${id}`
-  await database.db
-    .insertInto("job_posting")
-    .values({
+  await insertPostingFor(database.db, database.operatorId, {
       id,
       application_url: url,
       requisition_id: id.slice(0, 8),
@@ -95,10 +95,10 @@ async function rankedPosting(): Promise<string> {
       evaluated_at: clock.now(),
       technologies: null,
     })
-    .execute()
   await database.db
     .insertInto("match_evidence")
     .values({
+      candidate_id: database.operatorId,
       job_posting_id: id,
       career_profile_version: 1,
       verdict: "strong",
@@ -128,7 +128,7 @@ describe("PUT /v1/candidate-settings/job-criteria rate limit (SEC-006)", () => {
     expect(refused.headers["content-type"]).toMatch(/^application\/json/)
 
     expect(await storedCriteria()).toEqual({ min_core_match_percent: 75, version: 1 + LIMIT })
-    const after = await database.db.selectFrom("job_posting").select("status").where("id", "=", posting).executeTakeFirstOrThrow()
+    const after = await postingsOf(database.db, database.operatorId).select("status").where("id", "=", posting).executeTakeFirstOrThrow()
     expect(after.status).toBe("ranked")
   })
 
@@ -174,9 +174,9 @@ describe("PUT /v1/candidate-settings/job-criteria rate limit (SEC-006)", () => {
 
   it("refusals for a missing session or CSRF token come first and do not use up the session's saves", async () => {
     for (let index = 0; index < LIMIT + 2; index += 1) {
-      await browser.http().put(JOB_CRITERIA_PATH).send({ minCoreMatchPercent: 60, frameworks: [], technologies: [] }).expect(401)
-      await browser.http().put(JOB_CRITERIA_PATH).set("cookie", candidate.cookie).send({ minCoreMatchPercent: 60, frameworks: [], technologies: [] }).expect(403)
-      await browser.http().put(JOB_CRITERIA_PATH).set("cookie", candidate.cookie).set(CSRF_HEADER, "wrong").send({ minCoreMatchPercent: 60, frameworks: [], technologies: [] }).expect(403)
+      await browser.http().put(JOB_CRITERIA_PATH).send({ ...ROLE_RELEVANCE_DEFAULTS, minCoreMatchPercent: 60, frameworks: [], technologies: [] }).expect(401)
+      await browser.http().put(JOB_CRITERIA_PATH).set("cookie", candidate.cookie).send({ ...ROLE_RELEVANCE_DEFAULTS, minCoreMatchPercent: 60, frameworks: [], technologies: [] }).expect(403)
+      await browser.http().put(JOB_CRITERIA_PATH).set("cookie", candidate.cookie).set(CSRF_HEADER, "wrong").send({ ...ROLE_RELEVANCE_DEFAULTS, minCoreMatchPercent: 60, frameworks: [], technologies: [] }).expect(403)
     }
     await saveTimes(candidate, LIMIT)
   })

@@ -22,10 +22,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { SubmissionRepository } from "../src/submission/submission.repository.js"
 import { Browser } from "./support/browser.js"
 import { FakeGoogle } from "./support/fake-google.js"
+import { asOperator } from "./support/operator-scope.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
-import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
+import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp, markStorageMigratedSync, candidateDir } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { insertCandidatePosting, insertPostingFor } from "./support/candidate-posting.js"
+import { insertSecondCandidate } from "./support/second-candidate.js"
 
 /**
  * Manual Outcomes (outcome-tracking.feature @r5, dashboard.feature) and deleting
@@ -46,14 +49,11 @@ async function application(seed: Seed = {}): Promise<{ id: string; files: string
   const postingId = randomUUID()
   const requisition = seed.requisition ?? `R-${postingId.slice(0, 6)}`
   const url = seed.url ?? `https://boards.greenhouse.io/acme/jobs/${requisition}`
-  await database.db
-    .insertInto("job_posting")
-    .values({ id: postingId, application_url: url, requisition_id: requisition, apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Frontend Engineer", company: seed.company ?? "Acme Payments", status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: new Date("2026-10-01"), evaluated_at: new Date("2026-10-01") })
-    .execute()
+  await insertPostingFor(database.db, database.operatorId, { id: postingId, application_url: url, requisition_id: requisition, apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Frontend Engineer", company: seed.company ?? "Acme Payments", status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: new Date("2026-10-01"), evaluated_at: new Date("2026-10-01") })
   const id = randomUUID()
   await database.db
     .insertInto("application")
-    .values({ id, job_posting_id: postingId, application_url: url, requisition_id: requisition, company: seed.company ?? "Acme Payments", role_title: "Senior Frontend Engineer", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date("2026-10-01T10:00:00Z"), updated_at: new Date("2026-10-01T10:00:00Z") })
+    .values({ candidate_id: database.operatorId, id, job_posting_id: postingId, application_url: url, requisition_id: requisition, company: seed.company ?? "Acme Payments", role_title: "Senior Frontend Engineer", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date("2026-10-01T10:00:00Z"), updated_at: new Date("2026-10-01T10:00:00Z") })
     .execute()
   if (seed.submissionState !== undefined && seed.submissionState !== null) {
     await database.db
@@ -67,16 +67,16 @@ async function application(seed: Seed = {}): Promise<{ id: string; files: string
     const fileId = randomUUID()
     const pdf = `${fileId}.pdf`
     const docx = `${fileId}.docx`
-    await writeFile(join(storage, pdf), "pdf")
-    await writeFile(join(storage, docx), "docx")
+    await writeFile(join(candidateDir(storage, database.operatorId, "documents"), pdf), "pdf")
+    await writeFile(join(candidateDir(storage, database.operatorId, "documents"), docx), "docx")
     files.push(pdf, docx)
     await database.db
       .insertInto("tailored_document")
-      .values({ id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: "{}", pdf_storage_name: pdf, docx_storage_name: docx, pdf_sha256: "x", docx_sha256: "x", created_at: new Date() })
+      .values({ candidate_id: database.operatorId, id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: "{}", pdf_storage_name: pdf, docx_storage_name: docx, pdf_sha256: "x", docx_sha256: "x", created_at: new Date() })
       .execute()
   }
-  await database.db.insertInto("application_form_read").values({ application_id: id, host: "boards.greenhouse.io", controls: JSON.stringify([{ ref: "e1", label: "Email", kind: "text", required: true }]), read_at: new Date() }).execute()
-  await database.db.insertInto("submission_event").values({ id: randomUUID(), application_id: id, kind: "evidence_pre_submit", detail: "a1-pre_submit.yml,a1-pre_submit.png", created_at: new Date() }).execute()
+  await database.db.insertInto("application_form_read").values({ candidate_id: database.operatorId, application_id: id, host: "boards.greenhouse.io", controls: JSON.stringify([{ ref: "e1", label: "Email", kind: "text", required: true }]), read_at: new Date() }).execute()
+  await database.db.insertInto("submission_event").values({ candidate_id: database.operatorId, id: randomUUID(), application_id: id, kind: "evidence_pre_submit", detail: "a1-pre_submit.yml,a1-pre_submit.png", created_at: new Date() }).execute()
   return { id, files }
 }
 
@@ -85,17 +85,18 @@ const deleteDetails = (applicationIds: string[]) => candidate.post(DELETE_DETAIL
 
 beforeAll(async () => {
   storage = await mkdtemp(join(tmpdir(), "ja-records-int-"))
+  markStorageMigratedSync(storage)
   database = await startMigratedDatabase()
   google = await FakeGoogle.create(TEST_CLIENT_ID, TEST_CLIENT_SECRET)
   google.listen()
-  app = await createTestApp({ databaseUrl: database.url, clock, config: { documentStorageDir: storage } })
+  app = await createTestApp({ databaseUrl: database.url, clock, config: { candidateStorageDir: storage } })
   anonymous = new Browser(app, google)
   candidate = await signInCandidate(new Browser(app, google))
 })
 
 beforeEach(async () => {
   clock.set("2026-10-16T09:00:00.000Z")
-  for (const table of ["outcome", "notification_outbox", "submission_event", "application_form_read", "tailored_document", "application", "job_posting"] as const) await database.db.deleteFrom(table).execute()
+  for (const table of ["outcome", "notification_outbox", "submission_event", "application_form_read", "tailored_document", "application", "candidate_posting", "job_posting"] as const) await database.db.deleteFrom(table).execute()
 })
 
 afterAll(async () => {
@@ -129,7 +130,7 @@ describe("manual Outcomes (outcome-tracking.feature @r5, AC 8.1 to 8.3)", () => 
     const { id } = await application()
     const excerpt = "Thanks for applying to Acme Payments. We received your application for Senior Frontend Engineer."
     const outcomeId = randomUUID()
-    await database.db.insertInto("outcome").values({ id: outcomeId, application_id: id, type: "confirmation", excerpt, created_at: new Date(), updated_at: new Date() }).execute()
+    await database.db.insertInto("outcome").values({ candidate_id: database.operatorId, id: outcomeId, application_id: id, type: "confirmation", excerpt, created_at: new Date(), updated_at: new Date() }).execute()
     const edited = outcomeSchema.parse((await candidate.patch(outcomePath(outcomeId)).send({ type: "rejection" }).expect(200)).body)
     expect(edited).toMatchObject({ type: "rejection", excerpt })
   })
@@ -157,7 +158,7 @@ describe("deleting detailed records (data-retention-and-privacy.feature AC 10.3,
     const { id, files } = await application({ requisition: "R-1042", submissionState: "confirmed" })
     await record(id, "rejection").expect(201)
     expect(deleteDetailsResponseSchema.parse((await deleteDetails([id]).expect(200)).body)).toEqual({ deletedCount: 1 })
-    const remaining = await readdir(storage)
+    const remaining = await readdir(candidateDir(storage, database.operatorId, "documents"))
     for (const file of files) expect(remaining).not.toContain(file)
     expect(await database.db.selectFrom("tailored_document").select("id").where("application_id", "=", id).execute()).toEqual([])
     expect(await database.db.selectFrom("application_form_read").select("application_id").where("application_id", "=", id).execute()).toEqual([])
@@ -176,9 +177,9 @@ describe("deleting detailed records (data-retention-and-privacy.feature AC 10.3,
     await record(id, "rejection").expect(201)
     await deleteDetails([id]).expect(200)
     const records = minimalRecordsResponseSchema.parse((await candidate.get(MINIMAL_RECORDS_PATH).expect(200)).body).records
-    expect(records).toEqual([{ applicationId: id, company: "Acme Payments", applicationUrl: url, requisitionId: "R-1042", createdAt: "2026-10-01T10:00:00.000Z", detailsDeletedAt: "2026-10-16T09:00:00.000Z", finalStatus: "rejection" }])
+    expect(records).toEqual([{ applicationId: id, company: "Acme Payments", applicationUrl: url, requisitionId: "R-1042", createdAt: "2026-10-01T10:00:00.000Z", detailsDeletedAt: "2026-10-16T09:00:00.000Z", finalStatus: "rejection", deletedBy: "candidate" }])
     const row = await database.db.selectFrom("application").selectAll().where("id", "=", id).executeTakeFirstOrThrow()
-    expect(row).toMatchObject({ role_title: null, evidence_text: null, blocked_detail: null, blocked_question: null })
+    expect(row).toMatchObject({ role_title: null, evidence_text: null, blocked_detail: null, blocked_question: null, details_deleted_by: "candidate" })
   })
 
   it("deletes in bulk and reports the count for C-DATA-4", async () => {
@@ -204,7 +205,7 @@ describe("deleting detailed records (data-retention-and-privacy.feature AC 10.3,
     const second = await candidate.post("/v1/applications").send({ jobPostingId: posting.job_posting_id }).expect(200)
     expect(second.body).toMatchObject({ created: false, application: { id } })
     await database.db.updateTable("application").set({ submission_state: "queued", submission_kind: "automatic" }).where("id", "=", id).execute()
-    expect(await app.get(SubmissionRepository).claim(id, "automatic", "2026-10-16", clock.now())).toEqual({ refused: "not_claimable" })
+    expect(await asOperator(app, app.get(SubmissionRepository)).claim(id, "automatic", "2026-10-16", clock.now())).toEqual({ refused: "not_claimable" })
     await candidate.post(applicationOutcomesPath(id)).send({ type: "rejection" }).expect(409)
     await candidate.post(`/v1/applications/${id}/documents/generate`).expect(409)
   })
@@ -217,6 +218,28 @@ describe("deleting detailed records (data-retention-and-privacy.feature AC 10.3,
     expect(minimalRecordsResponseSchema.parse((await candidate.get(MINIMAL_RECORDS_PATH).expect(200)).body).records).toEqual([])
     expect(await database.db.selectFrom("application").select("id").where("application_url", "=", url).execute()).toEqual([])
     expect(await database.db.selectFrom("job_posting").select("id").where("application_url", "=", url).execute()).toEqual([])
+  })
+
+  it("repair wave 1 (F-QA-11): clearing deletes an unheld posting, and the scope still commits", async () => {
+    const { id } = await application({ requisition: "R-2001" })
+    await deleteDetails([id]).expect(200)
+    const { job_posting_id: postingId } = await database.db.selectFrom("application").select("job_posting_id").where("id", "=", id).executeTakeFirstOrThrow()
+    await candidate.delete(minimalRecordPath(id)).expect(204)
+    expect(await database.db.selectFrom("job_posting").select("id").where("id", "=", postingId).execute()).toEqual([])
+    expect(await database.db.selectFrom("candidate_posting").select("candidate_id").where("job_posting_id", "=", postingId).execute()).toEqual([])
+  })
+
+  it("repair wave 1 (F-QA-11): a posting another Candidate holds stays; its foreign-key refusal rolls back to the savepoint and the clear still succeeds", async () => {
+    const otherId = await insertSecondCandidate(database.db)
+    const { id } = await application({ requisition: "R-2002" })
+    await deleteDetails([id]).expect(200)
+    const { job_posting_id: postingId } = await database.db.selectFrom("application").select("job_posting_id").where("id", "=", id).executeTakeFirstOrThrow()
+    await insertCandidatePosting(database.db, otherId, postingId, { status: "ranked" })
+    // Without the savepoint the refused delete aborts the transaction and the request answers 500.
+    await candidate.delete(minimalRecordPath(id)).expect(204)
+    expect(await database.db.selectFrom("application").select("id").where("id", "=", id).execute()).toEqual([])
+    expect(await database.db.selectFrom("job_posting").select("id").where("id", "=", postingId).execute()).toEqual([{ id: postingId }])
+    expect(await database.db.selectFrom("candidate_posting").select("candidate_id").where("job_posting_id", "=", postingId).execute()).toEqual([{ candidate_id: otherId }])
   })
 
   it("only a minimal record can be cleared", async () => {
@@ -246,9 +269,9 @@ describe("deleting detailed records (data-retention-and-privacy.feature AC 10.3,
     expect(await database.db.selectFrom("tailored_document").select("id").where("application_id", "=", id).execute()).toHaveLength(2)
   })
 
-  it("records are kept until the Candidate deletes them, however old (@r5)", async () => {
+  it("the api itself deletes nothing on its own, however old the record (retired @r5; automatic expiry is the worker's retention.daily)", async () => {
     const { id } = await application({ requisition: "R-1042" })
-    // No expiry job exists in the MVP: a year later nothing has touched the row or its documents.
+    // Automatic expiry runs only in the worker (retention.int-spec.ts); no api request or timer deletes records.
     clock.set("2027-10-21T09:00:00.000Z")
     const row = await database.db.selectFrom("application").select(["details_deleted_at", "role_title"]).where("id", "=", id).executeTakeFirstOrThrow()
     expect(row).toEqual({ details_deleted_at: null, role_title: "Senior Frontend Engineer" })

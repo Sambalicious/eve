@@ -11,7 +11,7 @@ import {
   htmlToText,
   onlyWebUrls,
 } from "./discovered-posting.js"
-import { joinText, payFrom, readEmployerBoard } from "./ats-readers.js"
+import { greenhouseDates, joinText, leverDates, payFrom, readEmployerBoard } from "./ats-readers.js"
 
 /**
  * Resolves a Greenhouse, Lever or Ashby posting URL through that system's public
@@ -56,6 +56,8 @@ const greenhouseJobSchema = z.object({
   pay_input_ranges: z
     .array(z.object({ min_cents: z.number(), max_cents: z.number(), currency_type: z.string() }))
     .nullish(),
+  first_published: z.unknown().optional(),
+  updated_at: z.unknown().optional(),
 })
 
 async function greenhouseJob(http: BoardHttp, locator: AtsLocator): Promise<DiscoveredPosting> {
@@ -80,6 +82,7 @@ async function greenhouseJob(http: BoardHttp, locator: AtsLocator): Promise<Disc
     },
     attribution: null,
     manualOnly: false,
+    postedDate: greenhouseDates(job),
   }
 }
 
@@ -94,6 +97,7 @@ const leverJobSchema = z.object({
   lists: z.array(z.object({ text: z.string(), content: z.string() })).nullish(),
   categories: z.object({ location: z.string().nullish(), commitment: z.string().nullish() }).nullish(),
   salaryRange: z.object({ currency: z.string(), interval: z.string(), min: z.number(), max: z.number() }).nullish(),
+  createdAt: z.unknown().optional(),
 })
 
 async function leverJob(http: BoardHttp, locator: AtsLocator): Promise<DiscoveredPosting> {
@@ -118,6 +122,7 @@ async function leverJob(http: BoardHttp, locator: AtsLocator): Promise<Discovere
     },
     attribution: null,
     manualOnly: false,
+    postedDate: leverDates(job),
   }
 }
 

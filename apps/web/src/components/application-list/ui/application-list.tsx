@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react"
 import { Link } from "react-router-dom"
 
 import { applicationName, ApplicationStatusBadge, type Application } from "@/entities/application"
+import { fillCopy, retentionCopy } from "@/entities/retention"
 import { DeleteSelectedRecords } from "@/features/delete-detailed-records"
 import { formatWatDate } from "@/shared/lib/format-wat"
 import { Button } from "@/shared/ui/button"
@@ -20,6 +21,8 @@ const SELECT_ALL = "Select all on this page"
  * "Select all on this page" never passes the server's 100-ID limit (CR7-01).
  * Pages are cut on the client from the full list: the list API has no
  * pagination (OPEN[backend-engineer]). Changing page clears the selection.
+ * "Expires" (C-RET-13s) follows "Created"; below 768px the row's details line
+ * adds "Expires {date}" (C-RET-14s, E5.7). Rows keep the order they are given.
  */
 export function ApplicationList({ applications: all }: { applications: readonly Application[] }) {
   const { page, pageCount, pageItems: applications, goTo } = usePagination(all)
@@ -55,6 +58,7 @@ export function ApplicationList({ applications: all }: { applications: readonly 
               <TableHead>Requisition ID</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Created</TableHead>
+              <TableHead>{retentionCopy["applications.columns.expires"]}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -71,6 +75,7 @@ export function ApplicationList({ applications: all }: { applications: readonly 
                 <TableCell className="font-mono text-[13px] [overflow-wrap:anywhere] whitespace-normal">{app.requisitionId}</TableCell>
                 <TableCell><ApplicationStatusBadge state={app.state} /></TableCell>
                 <TableCell><time dateTime={app.createdAt}>{formatWatDate(app.createdAt)}</time></TableCell>
+                <TableCell className="whitespace-nowrap tabular-nums"><ExpiresCell expiresOn={app.expiresOn} /></TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -86,6 +91,17 @@ export function ApplicationList({ applications: all }: { applications: readonly 
               </Link>
               <span className="font-mono text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{app.requisitionId}</span>
               <ApplicationStatusBadge state={app.state} />
+              <span className="text-muted-foreground">
+                Created <time dateTime={app.createdAt}>{formatWatDate(app.createdAt)}</time>
+                {app.expiresOn && (
+                  <>
+                    {" · "}
+                    <time dateTime={app.expiresOn} className="tabular-nums">
+                      {fillCopy(retentionCopy["applications.row.expires"], { date: formatWatDate(app.expiresOn) })}
+                    </time>
+                  </>
+                )}
+              </span>
             </div>
           </li>
         ))}
@@ -93,6 +109,20 @@ export function ApplicationList({ applications: all }: { applications: readonly 
       {pageCount > 1 && <PageControls page={page} pageCount={pageCount} onChange={changePage} />}
     </div>
   )
+}
+
+/** C-RET-14, or "—" with sr-only "No expiry date" (proposed C-RET-A3) when the date is missing. */
+function ExpiresCell({ expiresOn }: { expiresOn: string | null | undefined }) {
+  if (!expiresOn) {
+    const none = retentionCopy["applications.row.expires.none"]
+    return (
+      <>
+        <span aria-hidden="true">{none.visible}</span>
+        <span className="sr-only">{none.srOnly}</span>
+      </>
+    )
+  }
+  return <time dateTime={expiresOn}>{fillCopy(retentionCopy["application.expiry.value"], { date: formatWatDate(expiresOn) })}</time>
 }
 
 function PageControls({ page, pageCount, onChange }: { page: number; pageCount: number; onChange: (page: number) => void }) {

@@ -1,13 +1,9 @@
-import { Inject, Injectable } from "@nestjs/common"
+import { Injectable } from "@nestjs/common"
 import type { NotificationEmailType, NotificationStatus } from "@eve/contracts"
-import type { Kysely } from "kysely"
 
-import { DATABASE } from "../db/database.module.js"
-import type { Database, NotificationKind } from "../db/schema.js"
+import type { NotificationKind } from "../db/schema.js"
+import { AccessRequestOutboxRepository } from "./access-request-outbox.repository.js"
 import { NotificationRepository } from "./notification.repository.js"
-
-/** EPIC-0003 kinds: reported in `accessRequests`, never in `pendingCount` or `latestFailure`. */
-const ACCESS_REQUEST_KINDS = ["access_request", "access_request_cap"] as const satisfies readonly NotificationKind[]
 
 type CandidateEmailKind = Extract<NotificationKind, "confirmed" | "blocked" | "daily_summary">
 const EMAIL_TYPE: Readonly<Record<CandidateEmailKind, NotificationEmailType>> = {
@@ -21,40 +17,33 @@ const EMAIL_TYPE: Readonly<Record<CandidateEmailKind, NotificationEmailType>> = 
 export class NotificationStatusService {
   constructor(
     private readonly repository: NotificationRepository,
-    @Inject(DATABASE) private readonly db: Kysely<Database>
+    private readonly installation: AccessRequestOutboxRepository
   ) {}
 
+  /**
+   * The session Candidate's outbox only; the sender flag is the shared singleton. EPIC-0003's
+   * access-request rows are installation data (C36), so they never reach `pendingCount` or
+   * `latestFailure`; their counts are read in the installation scope for the Operator only.
+   */
   async status(): Promise<NotificationStatus> {
-    const [sender, pending, failure, costPause, access] = await Promise.all([
-      this.db.selectFrom("notification_sender_state").select("configured").executeTakeFirst(),
-      this.db
-        .selectFrom("notification_outbox")
-        .select((eb) => eb.fn.countAll<string>().as("count"))
-        .where("status", "in", ["pending", "sending"])
-        .where("kind", "not in", ACCESS_REQUEST_KINDS)
-        .executeTakeFirstOrThrow(),
+    const [senderConfigured, pendingCount, failure, costPause, isOperator] = await Promise.all([
+      this.repository.senderConfigured(),
+      this.repository.pendingCount(),
       this.repository.latestFailure(["confirmed", "blocked", "daily_summary"]),
       this.repository.latestFailure(["cost_pause"]),
-      this.db
-        .selectFrom("notification_outbox")
-        .select((eb) => [
-          eb.fn.countAll<string>().filterWhere((w) => w.and([w("kind", "=", "access_request"), w("status", "in", ["pending", "sending"])])).as("waiting"),
-          eb.fn.countAll<string>().filterWhere("status", "=", "failed").as("failed"),
-        ])
-        .where("kind", "in", ACCESS_REQUEST_KINDS)
-        .executeTakeFirstOrThrow(),
+      this.repository.isOperator(),
     ])
-    const senderConfigured = sender?.configured ?? false
+    const access = isOperator ? await this.installation.counts() : null
     return {
       senderConfigured,
-      pendingCount: Number(pending.count),
+      pendingCount,
       latestFailure:
         failure && isCandidateEmailKind(failure.kind)
-          ? { failedAt: failure.last_failed_at.toISOString(), emailType: EMAIL_TYPE[failure.kind], applicationId: failure.application_id, watDay: failure.wat_day }
+          ? { failedAt: failure.last_failed_at.toISOString(), emailType: EMAIL_TYPE[failure.kind], applicationId: failure.application_id, watDay: failure.local_day }
           : null,
       costPauseEmailFailedAt: costPause ? costPause.last_failed_at.toISOString() : null,
-      // EPIC-0003 (7.11): counts only. Visible to every signed-in session until EPIC-0002 adds the Operator role (OQ7).
-      accessRequests: { waiting: senderConfigured ? 0 : Number(access.waiting), failed: Number(access.failed) },
+      // EPIC-0003 (7.11): counts only, and (C36, architecture r4 "Home alert") only for the Operator; omitted otherwise.
+      ...(access ? { accessRequests: { waiting: senderConfigured ? 0 : access.waiting, failed: access.failed } } : {}),
     }
   }
 }

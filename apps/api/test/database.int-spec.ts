@@ -48,7 +48,7 @@ describe("concurrency", () => {
   it("concurrent sign-ins each get their own session and none collide", async () => {
     await sql`truncate dashboard_session`.execute(database.db)
     const service = new SessionService(new SessionRepository(database.db), new TestClock(new Date()))
-    const ids = await Promise.all(Array.from({ length: 20 }, () => service.start("sub-1")))
+    const ids = await Promise.all(Array.from({ length: 20 }, () => service.start(database.operatorId, "sub-1")))
     expect(new Set(ids).size).toBe(20)
     const rows = await database.db.selectFrom("dashboard_session").select("id_hash").execute()
     expect(rows).toHaveLength(20)
@@ -58,7 +58,7 @@ describe("concurrency", () => {
     await sql`truncate dashboard_session`.execute(database.db)
     const clock = new TestClock("2026-10-01T08:00:00Z")
     const service = new SessionService(new SessionRepository(database.db), clock)
-    const id = await service.start("sub-1")
+    const id = await service.start(database.operatorId, "sub-1")
     clock.set("2026-10-15T08:00:01Z")
 
     const results = await Promise.all(Array.from({ length: 10 }, () => service.resume(id)))
@@ -71,7 +71,7 @@ describe("concurrency", () => {
     await sql`truncate dashboard_session`.execute(database.db)
     const clock = new TestClock("2026-10-01T08:00:00Z")
     const service = new SessionService(new SessionRepository(database.db), clock)
-    const id = await service.start("sub-1")
+    const id = await service.start(database.operatorId, "sub-1")
     clock.set("2026-10-10T08:00:00Z")
 
     const results = await Promise.all(Array.from({ length: 10 }, () => service.resume(id)))
@@ -108,7 +108,7 @@ describe("migrate CLI", () => {
     url.pathname = `/${target}`
     const targetDb = createDatabase(url.toString())
     try {
-      expect(await migrateToLatest(targetDb)).toEqual(["0001-dashboard-auth", "0002-career-profile", "0003-salary-amount-max", "0004-discovery", "0005-applications-documents", "0006-submission", "0007-submission-review", "0008-submission-repair", "0009-notification-sender", "0010-cost-ceiling", "0011-postings-paging-filter", "0012-job-criteria", "0013-stack-posts", "0014-access-request", "0015-apply-anyway"])
+      expect(await migrateToLatest(targetDb)).toEqual(["0001-dashboard-auth", "0002-career-profile", "0003-salary-amount-max", "0004-discovery", "0005-applications-documents", "0006-submission", "0007-submission-review", "0008-submission-repair", "0009-notification-sender", "0010-cost-ceiling", "0011-postings-paging-filter", "0012-job-criteria", "0013-stack-posts", "0014-access-request", "0015-retention", "0016-multi-candidate", "0017-row-level-security", "0018-owner-preferences", "0019-candidate-posting", "0020-role-relevance", "0021-hiring-posts", "0022-candidate-binding", "0023-runtime-no-temporary", "0024-alert-feed-candidate-verification", "0025-apply-anyway"])
     } finally {
       await targetDb.destroy()
       await sql`drop database ${sql.id(target)}`.execute(admin)

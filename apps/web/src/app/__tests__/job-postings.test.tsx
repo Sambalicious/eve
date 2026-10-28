@@ -27,7 +27,7 @@ describe("Job Postings list (F4)", () => {
     expect(screen.getByRole("tab", { name: "Ranked" })).toHaveAttribute("aria-selected", "true")
     const rows = within(await table()).getAllByRole("row").slice(1)
     expect(rows[0]).toHaveTextContent("1Senior Frontend Engineer at Acme")
-    expect(rows[0]).toHaveTextContent("Senior frontend")
+    expect(rows[0]).toHaveTextContent("Frontend")
     expect(rows[0]).toHaveTextContent("All rules met")
     expect(rows[0]).toHaveTextContent("Greenhouse")
     expect(rows[1]).toHaveTextContent("2Fullstack Engineer at Initech")
@@ -121,11 +121,11 @@ describe("Job Postings list (F4)", () => {
     expect(await screen.findByRole("heading", { name: "Nothing eligible right now" })).toBeVisible()
   })
 
-  it("says how many saved links aren't checked yet, with See them (C-LINK-11)", async () => {
+  it("says how many postings wait for the cost pause, with See them (EPIC-0006 postings.waitingNotice.text)", async () => {
     const { user, currentPath } = openDiscovery("/postings", { waitingToBeCheckedCount: 2 })
 
     expect(
-      await screen.findByText(/2 saved link\(s\) aren't checked yet\. They're checked when the cost pause ends, then ranked with the rest\./)
+      await screen.findByText("2 postings are waiting to be checked. Eve checks them when the cost pause ends, then ranks them with the rest.", { exact: false })
     ).toBeVisible()
     await user.click(screen.getByRole("link", { name: "See them" }))
     expect(currentPath()).toBe("/postings?tab=all")

@@ -22,6 +22,7 @@ import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_ACCESS_REQUEST_SECRET, TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { insertPostingFor } from "./support/candidate-posting.js"
 
 /**
  * Slice 8d (8d.9 to 8d.12, D8d-4, SEC-803; PF-75 to PF-79): `statement_timeout`
@@ -79,7 +80,7 @@ describe("each process's pool has its own statement timeout (PF-75, 8d.9, 8d.11)
   it("the api config sets 5,000 ms and the worker 60,000 ms", () => {
     expect(API_STATEMENT_TIMEOUT_MS).toBe(5_000)
     expect(WORKER_STATEMENT_TIMEOUT_MS).toBe(60_000)
-    const env = { DATABASE_URL: database.url, PUBLIC_ORIGIN: "https://x.test", GOOGLE_CLIENT_ID: "c", GOOGLE_CLIENT_SECRET: "s", CANDIDATE_GOOGLE_SUB: "1", ACCESS_REQUEST_SECRET: TEST_ACCESS_REQUEST_SECRET }
+    const env = { DATABASE_URL: database.url, PUBLIC_ORIGIN: "https://x.test", GOOGLE_CLIENT_ID: "c", GOOGLE_CLIENT_SECRET: "s", ACCESS_REQUEST_SECRET: TEST_ACCESS_REQUEST_SECRET }
     expect(parseConfig(env).statementTimeoutMs).toBe(5_000)
     expect(workerAppConfig(parseWorkerConfig({ DATABASE_URL: database.url })).statementTimeoutMs).toBe(60_000)
   })
@@ -214,20 +215,18 @@ describe("CR8D-06: a failed timeout reset never returns a lock-holding, no-timeo
 
 describe("a list request cancelled by the timeout (PF-79, 8d.12)", () => {
   it("returns the generic error envelope, logs code 57014 without the SQL or parameters, and the api keeps serving", async () => {
-    await database.db.deleteFrom("job_posting").execute()
+    await database.db.deleteFrom("candidate_posting").execute()
+  await database.db.deleteFrom("job_posting").execute()
     for (let index = 0; index < 30; index++) {
       const id = crypto.randomUUID()
       const url = `https://boards.greenhouse.io/acme/jobs/${id}`
-      await database.db
-        .insertInto("job_posting")
-        .values({ id, application_url: url, requisition_id: id, apply_url: url, application_system: "Greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Frontend Engineer", title_folded: "senior frontend engineer", company: "Acme", posting_text: "Remote.", status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: new Date(Date.UTC(2026, 9, 1, 8, index)), evaluated_at: null })
-        .execute()
+      await insertPostingFor(database.db, database.operatorId, { id, application_url: url, requisition_id: id, apply_url: url, application_system: "Greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Frontend Engineer", title_folded: "senior frontend engineer", company: "Acme", posting_text: "Remote.", status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: new Date(Date.UTC(2026, 9, 1, 8, index)), evaluated_at: null })
     }
     const repository = app.get(DiscoveryRepository)
     const SECRET_PARAMETER = "sleep-param-sentinel-8d12"
-    vi.spyOn(repository, "readPage").mockImplementationOnce(async () => {
+    vi.spyOn(repository, "listPage").mockImplementationOnce(async () => {
       await sql`select pg_sleep(6), ${SECRET_PARAMETER}::text as marker`.execute(apiDb())
-      return []
+      throw new Error("unreachable: the statement timeout fires first")
     })
     const errors = vi.spyOn(Logger.prototype, "error")
     try {
@@ -237,7 +236,8 @@ describe("a list request cancelled by the timeout (PF-79, 8d.12)", () => {
       expect(response.status).toBe(500)
       expect(response.body).toEqual({ error: { code: "internal_error", message: "Something went wrong." } })
       const logged = errors.mock.calls.map((call) => String(call[0]))
-      expect(logged).toContain("Database error 57014")
+      // A2 (job-postings-per-candidate.feature:255): the line names the requesting Candidate, nothing of the posting.
+      expect(logged).toContain(`Database error 57014 for Candidate ${database.operatorId}`)
       for (const line of logged) {
         expect(line).not.toMatch(/pg_sleep|select|sentinel/i)
       }
@@ -249,5 +249,23 @@ describe("a list request cancelled by the timeout (PF-79, 8d.12)", () => {
     const next = jobPostingsResponseSchema.parse((await candidate.get("/v1/job-postings?tab=ranked").expect(200)).body)
     expect(Date.now() - started).toBeLessThan(1_000)
     expect(next.postings).toHaveLength(25)
+  })
+})
+
+describe("A2 boundary: a list request that finishes inside the timeout (job-postings-per-candidate.feature:264)", () => {
+  it("a 4 s query under the 5 s api timeout returns 200", async () => {
+    const repository = app.get(DiscoveryRepository)
+    const original = repository.listPage.bind(repository)
+    vi.spyOn(repository, "listPage").mockImplementationOnce(async (...args: Parameters<typeof repository.listPage>) => {
+      await sql`select pg_sleep(4)`.execute(apiDb())
+      return original(...args)
+    })
+    try {
+      const response = await candidate.get("/v1/job-postings?tab=ranked")
+      expect(response.status).toBe(200)
+      jobPostingsResponseSchema.parse(response.body)
+    } finally {
+      vi.restoreAllMocks()
+    }
   })
 })

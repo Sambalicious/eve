@@ -151,3 +151,34 @@ describe("401 from an API call", () => {
     expect(screen.getByRole("heading", { name: "Home" })).toBeVisible()
   })
 })
+
+describe("401 while the sign-in page is already showing (QA-FU1-01)", () => {
+  it("a late 401 does not cancel the sign-in page's session check, so the page leaves its skeleton", async () => {
+    let releaseSession: () => void = () => undefined
+    const sessionHeld = new Promise<void>((release) => {
+      releaseSession = release
+    })
+    server.use(
+      http.get("/v1/session", async () => {
+        await sessionHeld
+        return apiErrorResponse("unauthenticated")
+      }),
+      http.get("/v1/probe", () => apiErrorResponse("unauthenticated"))
+    )
+    const { app, currentPath } = renderApp("/sign-in?next=%2Fdashboard&reason=expired")
+    await waitFor(() =>
+      expect(app.queryClient.getQueryState(sessionQueryKey)?.fetchStatus).toBe("fetching")
+    )
+
+    // A query that was still mounted on the page before reports its 401 now.
+    await app.queryClient.prefetchQuery({ queryKey: ["probe"], queryFn: () => apiRequest("/v1/probe") })
+    releaseSession()
+
+    // Released, the check settles at once; 2 s keeps a hang an assertion failure.
+    expect(
+      await screen.findByRole("button", { name: "Sign in with Google" }, { timeout: 2000 })
+    ).toBeVisible()
+    expect(screen.getByRole("status")).toHaveTextContent(SESSION_ENDED)
+    expect(currentPath()).toBe(signInPath("/dashboard", "expired"))
+  })
+})

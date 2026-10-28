@@ -55,7 +55,15 @@ export function usePostingsView({
     ? formatCountLine({ total: latest.totalCount, loaded: rows.length, hasMore, filtered: isFiltered })
     : null
 
-  const needsAnyCheck = !isFiltered && tab === "ranked" && !!latest && rows.length === 0 && !isPlaceholder
+  // "Does any visible posting exist on any tab?" decides first run, Ranked empty and (v1.18.0) all hidden.
+  // On All, the unfiltered page answers it; elsewhere a one-row All read does.
+  const needsAnyCheck =
+    !isFiltered &&
+    tab !== "all" &&
+    !!latest &&
+    rows.length === 0 &&
+    !isPlaceholder &&
+    (tab === "ranked" || latest.hiddenCounts.total > 0)
   const any = useQuery({ ...anyJobPostingQueryOptions(), enabled: needsAnyCheck })
 
   // What a settled view shows (design-spec r2 B2), or undefined while it isn't settled: a
@@ -136,6 +144,8 @@ export function usePostingsView({
   return {
     tab,
     filter,
+    /** The Posting filter panel's families: the Candidate's targets once the first page answers, else none. */
+    targetRoleFamilies: pages[0]?.targetRoleFamilies ?? [],
     setTab,
     setFilter,
     clearFilters,
@@ -160,16 +170,18 @@ export function usePostingsView({
       onPress: () => void loadMore(),
     },
     status: message,
+    announce,
   }
 }
 
 /** What the tab section shows once a view has settled: the list or one of the B2 empty states. */
-export type PostingsContent = "list" | "filterEmpty" | "criteriaEmpty" | "firstRun" | "rankedEmpty"
+export type PostingsContent = "list" | "filterEmpty" | "allHidden" | "criteriaEmpty" | "firstRun" | "rankedEmpty"
 
 /**
- * design-spec r2 B2 precedence for a settled page (the load error is handled before this):
- * filter-empty, rows, criteria empty state (Ranked, no selection), then the built empty
- * state. Undefined while unsettled.
+ * EPIC-0006 design-spec.r1 B4 precedence for a settled page (the load error is handled
+ * before this): filter-empty, rows, all hidden (no visible posting on any tab while some
+ * are hidden), criteria empty state (Ranked), then the built empty state. Undefined while
+ * unsettled.
  */
 export function settledContent(view: {
   latest: JobPostingPage | undefined
@@ -184,6 +196,13 @@ export function settledContent(view: {
   if (!latest || isPlaceholder) return undefined
   if (isFiltered && latest.totalCount === 0) return "filterEmpty"
   if (rows > 0) return "list"
+  const anyHidden = latest.hiddenCounts.total > 0
+  // Unfiltered All with no rows: no visible posting exists anywhere.
+  if (tab === "all") return anyHidden ? "allHidden" : "firstRun"
+  if (anyHidden) {
+    if (view.anyPending) return undefined
+    if (view.anyExists === false) return "allHidden"
+  }
   if (tab !== "ranked") return "firstRun"
   if (!isFiltered && latest.criteriaEmptyState) return "criteriaEmpty"
   if (view.anyPending) return undefined

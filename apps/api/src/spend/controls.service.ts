@@ -1,9 +1,8 @@
 import { Inject, Injectable } from "@nestjs/common"
 import type { Controls, CostActionValue, RaiseCeilingResponse } from "@eve/contracts"
-import { type Kysely, sql } from "kysely"
+import { sql } from "../db/sql.js"
 
-import { DATABASE } from "../db/database.module.js"
-import type { Database } from "../db/schema.js"
+import { TenantDatabase } from "../db/tenant-database.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { ceilingRefusalMessage, checkNewCeiling } from "./ceiling-rules.js"
@@ -15,11 +14,13 @@ import { MAX_CEILING_MICROS, type SpendConfig, firstOfNextMonth, formatUsd, star
  * The dashboard's pause and cost controls (AC 10.1, 10.2; design-spec r4 F10).
  * The global pause is the Candidate's; the cost pause is the backend's and is
  * never changed by the global pause control.
+ * EPIC-0002 A1: `control_state` is shared (the global pause and global cost
+ * pause), read and written in `forShared` transactions.
  */
 @Injectable()
 export class ControlsService {
   constructor(
-    @Inject(DATABASE) private readonly db: Kysely<Database>,
+    private readonly tenant: TenantDatabase,
     private readonly ledger: SpendLedger,
     @Inject(SPEND_CONFIG) private readonly spend: SpendConfig,
     @Inject(CLOCK) private readonly clock: Clock
@@ -27,10 +28,12 @@ export class ControlsService {
 
   async controls(): Promise<Controls> {
     const month = await this.ledger.month()
-    const control = await this.db
-      .selectFrom("control_state")
-      .select(["global_paused", "global_paused_at", "cost_paused", "cost_paused_at", "cost_pause_action", "cost_pause_estimate_micros", sql<string | null>`cost_paused_month::text`.as("cost_paused_month")])
-      .executeTakeFirstOrThrow()
+    const control = await this.tenant.forShared((tx) =>
+      tx
+        .selectFrom("control_state")
+        .select(["global_paused", "global_paused_at", "cost_paused", "cost_paused_at", "cost_pause_action", "cost_pause_estimate_micros", sql<string | null>`cost_paused_month::text`.as("cost_paused_month")])
+        .executeTakeFirstOrThrow()
+    )
     const costPause =
       control.cost_paused && control.cost_paused_at !== null && control.cost_paused_month !== null
         ? {
@@ -66,10 +69,12 @@ export class ControlsService {
    */
   async setGlobalPause(paused: boolean): Promise<Controls> {
     const now = this.clock.now()
-    await this.db
-      .updateTable("control_state")
-      .set(paused ? { global_paused: true, global_paused_at: sql`case when global_paused then global_paused_at else ${now}::timestamptz end` } : { global_paused: false, global_paused_at: null })
-      .execute()
+    await this.tenant.forShared((tx) =>
+      tx
+        .updateTable("control_state")
+        .set(paused ? { global_paused: true, global_paused_at: sql`case when global_paused then global_paused_at else ${now}::timestamptz end` } : { global_paused: false, global_paused_at: null })
+        .execute()
+    )
     return this.controls()
   }
 

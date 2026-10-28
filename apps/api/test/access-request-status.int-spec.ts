@@ -45,8 +45,8 @@ async function configured(value: boolean) {
 async function windowRow(status: "pending" | "sending" | "sent" | "failed", email = `v${randomUUID().slice(0, 6)}@example.com`) {
   const id = randomUUID()
   await sql`insert into access_request (id, email, email_key, note, created_at, ip_hash, window_id) values (${id}, ${email}, ${email}, 'secret note', now(), null, ${id})`.execute(database.db)
-  await sql`insert into notification_outbox (id, application_id, kind, created_at, status, access_request_window_id, last_failed_at)
-    values (${randomUUID()}, null, 'access_request', now(), ${status}, ${id}, ${status === "failed" ? new Date() : null})`.execute(database.db)
+  await sql`insert into notification_outbox (candidate_id, id, application_id, kind, created_at, status, access_request_window_id, last_failed_at)
+    values (null, ${randomUUID()}, null, 'access_request', now(), ${status}, ${id}, ${status === "failed" ? new Date() : null})`.execute(database.db)
 }
 
 async function status() {
@@ -74,7 +74,7 @@ describe("accessRequests in the notification status", () => {
   it("counts failed access-request and cap emails, never as C-NOTIFY-1", async () => {
     await configured(true)
     await windowRow("failed")
-    await sql`insert into notification_outbox (id, application_id, kind, created_at, wat_day, status, last_failed_at) values (${randomUUID()}, null, 'access_request_cap', now(), '2026-10-21', 'failed', now())`.execute(database.db)
+    await sql`insert into notification_outbox (candidate_id, id, application_id, kind, created_at, local_day, status, last_failed_at) values (null, ${randomUUID()}, null, 'access_request_cap', now(), '2026-10-21', 'failed', now())`.execute(database.db)
     const body = await status()
     expect(body.accessRequests).toEqual({ waiting: 0, failed: 2 })
     expect(body.latestFailure).toBeNull()

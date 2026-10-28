@@ -14,13 +14,20 @@ import * as postingsPagingFilter from "./0011-postings-paging-filter.js"
 import * as jobCriteria from "./0012-job-criteria.js"
 import * as stackPosts from "./0013-stack-posts.js"
 import * as accessRequest from "./0014-access-request.js"
-import * as applyAnyway from "./0015-apply-anyway.js"
+import * as retention from "./0015-retention.js"
+import { type MultiCandidateContext, multiCandidateMigration } from "./0016-multi-candidate.js"
+import * as rowLevelSecurity from "./0017-row-level-security.js"
+import * as ownerPreferences from "./0018-owner-preferences.js"
+import * as candidatePosting from "./0019-candidate-posting.js"
+import * as roleRelevance from "./0020-role-relevance.js"
+import * as hiringPosts from "./0021-hiring-posts.js"
+import * as candidateBinding from "./0022-candidate-binding.js"
+import * as runtimeNoTemporary from "./0023-runtime-no-temporary.js"
+import * as alertFeedCandidateVerification from "./0024-alert-feed-candidate-verification.js"
+import * as applyAnyway from "./0025-apply-anyway.js"
 
-/**
- * Every migration, in order. Listing them statically keeps the compiled
- * output free of filesystem lookups. Never rename or reorder an entry.
- */
-export const migrations: Record<string, Migration> = {
+/** Migrations that need nothing from the environment. */
+const STATIC_MIGRATIONS: Record<string, Migration> = {
   "0001-dashboard-auth": dashboardAuth,
   "0002-career-profile": careerProfile,
   "0003-salary-amount-max": salaryAmountMax,
@@ -35,5 +42,27 @@ export const migrations: Record<string, Migration> = {
   "0012-job-criteria": jobCriteria,
   "0013-stack-posts": stackPosts,
   "0014-access-request": accessRequest,
-  "0015-apply-anyway": applyAnyway,
+  "0015-retention": retention,
 }
+
+/**
+ * Every migration, in order. Listing them statically keeps the compiled
+ * output free of filesystem lookups. Never rename or reorder an entry.
+ * 0012 is EPIC-0004 (job criteria); 0013 is EPIC-0005 (stack posts); 0014 is
+ * EPIC-0003 (access requests, merged first); 0015 is EPIC-0001 slice 9
+ * (12-month expiry, merged first); EPIC-0002 A1 is 0016 to 0019; EPIC-0006 is
+ * 0020 (merged first); EPIC-0007 Phase 3 is 0021 (merged first); EPIC-0002 A2
+ * is 0022 (Candidate binding, repair wave 3) and 0023 (no temporary tables,
+ * run a2c repair wave 2), renumbered in runs a2e and a2i. EPIC-0008
+ * (per-Candidate Stack posts feed verification) is 0024, renumbered from 0022
+ * when it merged after A2. Apply anyway (`application.candidate_override_at`)
+ * is 0025, renumbered from 0015 when it merged after EPIC-0008.
+ * D19 (r5-addendum): no number is reserved, merge order decides, and a
+ * migration that has run on production is never renamed.
+ */
+export function migrationsFor(context: MultiCandidateContext): Record<string, Migration> {
+  return { ...STATIC_MIGRATIONS, "0016-multi-candidate": multiCandidateMigration(context), "0017-row-level-security": rowLevelSecurity, "0018-owner-preferences": ownerPreferences, "0019-candidate-posting": candidatePosting, "0020-role-relevance": roleRelevance, "0021-hiring-posts": hiringPosts, "0022-candidate-binding": candidateBinding, "0023-runtime-no-temporary": runtimeNoTemporary, "0024-alert-feed-candidate-verification": alertFeedCandidateVerification, "0025-apply-anyway": applyAnyway }
+}
+
+/** With no bound owner `sub`: enough for an empty database (a fresh install or a test template). */
+export const migrations: Record<string, Migration> = migrationsFor({ operatorGoogleSub: undefined })

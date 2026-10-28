@@ -1,7 +1,6 @@
-import { mkdir, writeFile } from "node:fs/promises"
-import { join, resolve, sep } from "node:path"
-
 import type { ResumeMediaType } from "@eve/contracts"
+
+import type { CandidateFiles } from "../files/candidate-files.js"
 
 const EXTENSION: Record<ResumeMediaType, string> = {
   "application/pdf": "pdf",
@@ -9,17 +8,14 @@ const EXTENSION: Record<ResumeMediaType, string> = {
 }
 
 /**
- * Writes an uploaded resume under `directory` with a name the server chooses
- * (`<uuid>.pdf|docx`). The uploaded file name never becomes part of a path.
- * Directory 0700, file 0600, created exclusively so nothing is overwritten.
+ * Writes an uploaded resume under the Candidate's `resumes` area with a name the
+ * server chooses (`<uuid>.pdf|docx`). The uploaded file name never becomes part
+ * of a path. EPIC-0002 A2: through CandidateFiles (0700 directories, 0600 file,
+ * created exclusively).
  */
-export async function storeResume(directory: string, id: string, mediaType: ResumeMediaType, bytes: Buffer): Promise<string> {
-  const root = resolve(directory)
-  await mkdir(root, { recursive: true, mode: 0o700 })
+export async function storeResume(files: CandidateFiles, candidateId: string, id: string, mediaType: ResumeMediaType, bytes: Buffer): Promise<string> {
   const storageName = `${id}.${EXTENSION[mediaType]}`
-  const target = resolve(join(root, storageName))
-  if (!target.startsWith(root + sep)) throw new Error("Resume path escaped the storage directory")
-  await writeFile(target, bytes, { flag: "wx", mode: 0o600 })
+  await files.write(candidateId, "resumes", storageName, bytes)
   return storageName
 }
 

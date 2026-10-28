@@ -7,7 +7,6 @@ const validEnv = {
   PUBLIC_ORIGIN: "https://jobs.example.com/",
   GOOGLE_CLIENT_ID: "client-id",
   GOOGLE_CLIENT_SECRET: "client-secret-value",
-  CANDIDATE_GOOGLE_SUB: "100000000000000000001",
   ACCESS_REQUEST_SECRET: "a".repeat(32),
 }
 
@@ -16,7 +15,26 @@ describe("parseConfig", () => {
     const config = parseConfig(validEnv)
     expect(config.publicOrigin).toBe("https://jobs.example.com")
     expect(config.port).toBe(3000)
-    expect(config.candidateGoogleSub).toBe("100000000000000000001")
+    expect(config).not.toHaveProperty("candidateGoogleSub")
+  })
+
+  // EPIC-0002 A1 (architecture r2 "CANDIDATE_GOOGLE_SUB retirement"): the api boots
+  // only after the multi-candidate marker exists, and then the key must be gone.
+  it("refuses CANDIDATE_GOOGLE_SUB, which is retired after the multi-candidate migration", () => {
+    expect(() => parseConfig({ ...validEnv, CANDIDATE_GOOGLE_SUB: "100000000000000000001" })).toThrow(
+      "CANDIDATE_GOOGLE_SUB must be removed after the multi-candidate migration"
+    )
+    try {
+      parseConfig({ ...validEnv, CANDIDATE_GOOGLE_SUB: "100000000000000000001" })
+    } catch (error) {
+      expect(error).toBeInstanceOf(InvalidConfigError)
+      expect((error as InvalidConfigError).invalidKeys).toEqual(["CANDIDATE_GOOGLE_SUB"])
+      expect(String((error as Error).message)).not.toContain("100000000000000000001")
+    }
+  })
+
+  it("treats a blank CANDIDATE_GOOGLE_SUB (compose `${X:-}`) as unset", () => {
+    expect(() => parseConfig({ ...validEnv, CANDIDATE_GOOGLE_SUB: "  " })).not.toThrow()
   })
 
   it("names every missing key", () => {
@@ -30,7 +48,6 @@ describe("parseConfig", () => {
           "PUBLIC_ORIGIN",
           "GOOGLE_CLIENT_ID",
           "GOOGLE_CLIENT_SECRET",
-          "CANDIDATE_GOOGLE_SUB",
           "ACCESS_REQUEST_SECRET",
         ])
       )
@@ -125,5 +142,26 @@ describe("parseConfig", () => {
       const config = parseConfig({ ...validEnv, NOTIFY_TO: "operator@eve.example" })
       expect(JSON.stringify(config)).not.toContain("operator@eve.example")
     })
+  })
+})
+
+// EPIC-0002 A2 (architecture r4 line 527, 575, 691): the flat storage keys are read only by storage:migrate.
+describe("retired storage keys (A2 env removals)", () => {
+  it.each(["RESUME_STORAGE_DIR", "DOCUMENT_STORAGE_DIR"])("refuses %s with fixed text that never echoes the value", (key) => {
+    let error: unknown
+    try {
+      parseConfig({ ...validEnv, [key]: "/data/secret-path" })
+    } catch (caught) {
+      error = caught
+    }
+    expect(error).toBeInstanceOf(InvalidConfigError)
+    expect((error as InvalidConfigError).invalidKeys).toEqual([key])
+    expect((error as Error).message).toContain(`${key} must be removed after storage:migrate`)
+    expect((error as Error).message).not.toContain("/data/secret-path")
+  })
+
+  it("a blank value counts as unset, and CANDIDATE_STORAGE_DIR defaults to /data/candidates", () => {
+    expect(parseConfig({ ...validEnv, RESUME_STORAGE_DIR: "", DOCUMENT_STORAGE_DIR: " " }).candidateStorageDir).toBe("/data/candidates")
+    expect(parseConfig({ ...validEnv, CANDIDATE_STORAGE_DIR: "/srv/candidates" }).candidateStorageDir).toBe("/srv/candidates")
   })
 })

@@ -1,6 +1,9 @@
 import type { INestApplication, Type } from "@nestjs/common"
 import type { NestFastifyApplication } from "@nestjs/platform-fastify"
 import { Test } from "@nestjs/testing"
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 
 import { AppModule } from "../../src/app.module.js"
 import { EXTRACTION_CHILD } from "../../src/career-profile/resume-text.js"
@@ -8,19 +11,21 @@ import { TEST_EXTRACTION_CHILD } from "./extraction-child.js"
 import { accessRequestKeys } from "../../src/access-request/access-request-keys.js"
 import { type AccessRequestConfig, type AppConfig, anthropicConfig } from "../../src/config/env.js"
 import { API_STATEMENT_TIMEOUT_MS } from "../../src/db/create-database.js"
+import { STORAGE_MIGRATED_MARKER } from "../../src/files/candidate-files.js"
 import { configureHttpApp, createFastifyAdapter } from "../../src/http/create-http-app.js"
 import { CLOCK } from "../../src/shared/clock.js"
 import { ALERT_FEED_HTTP } from "../../src/stack-posts/alert-feed-http.provider.js"
 import type { AlertFeedHttp } from "../../src/stack-posts/alert-feed-http.js"
 import { FORM_SESSION_FACTORY, type FormSessionFactory, unavailableFormSessions } from "../../src/submission/form-session.js"
 import { QUESTION_SCHEMAS, type QuestionSchemaSource, noQuestionSchemas } from "../../src/submission/question-schema.js"
+import { TEMPLATE_OPERATOR_SUB } from "./postgres-cluster.js"
 import type { TestClock } from "./test-clock.js"
 
 export const TEST_CLIENT_ID = "test-client.apps.googleusercontent.com"
 export const TEST_CLIENT_SECRET = "test-client-secret"
 export const PUBLIC_ORIGIN = "https://dashboard.test"
-/** Google `sub` of "ada.okafor@gmail.com", bound to the Candidate at installation. */
-export const CANDIDATE_SUB = "100000000000000000001"
+/** Google `sub` of "ada.okafor@gmail.com", bound to the Operator row by migration 0016 (test template). */
+export const CANDIDATE_SUB = TEMPLATE_OPERATOR_SUB
 export const CANDIDATE_EMAIL = "ada.okafor@gmail.com"
 export const OTHER_SUB = "100000000000000000999"
 export const OTHER_EMAIL = "someone.else@gmail.com"
@@ -41,7 +46,31 @@ export function testAccessRequestConfig(overrides: Partial<Omit<AccessRequestCon
   }
 }
 
-type ConfigOverrides = Partial<Pick<AppConfig, "anthropic" | "resumeStorageDir" | "documentStorageDir" | "formAgentEnabled" | "accessRequest">>
+type ConfigOverrides = Partial<Pick<AppConfig, "anthropic" | "candidateStorageDir" | "formAgentEnabled" | "statementTimeoutMs" | "accessRequest">>
+
+/**
+ * EPIC-0002 A2: a fresh per-Candidate file root under the OS temp directory,
+ * already marked as migrated (boot refuses an unmigrated root). The default for
+ * every test app that does not pass its own `candidateStorageDir`.
+ */
+export function migratedStorageRoot(prefix = "ja-files-"): string {
+  return markStorageMigratedSync(mkdtempSync(join(tmpdir(), prefix)))
+}
+
+/** Marks an existing test root as migrated (writes the storage:migrate marker) and returns it. */
+export function markStorageMigratedSync(root: string): string {
+  mkdirSync(root, { recursive: true, mode: 0o700 })
+  writeFileSync(join(root, STORAGE_MIGRATED_MARKER), JSON.stringify({ version: 1, files: 0, completedAt: new Date(0).toISOString() }), { mode: 0o600 })
+  return root
+}
+
+/** `<root>/<candidateId>/<area>`, created (0700): where CandidateFiles keeps that Candidate's files. */
+export function candidateDir(root: string, candidateId: string, area: "resumes" | "documents"): string {
+  const directory = join(root, candidateId, area)
+  mkdirSync(join(root, candidateId), { recursive: true, mode: 0o700 })
+  mkdirSync(directory, { recursive: true, mode: 0o700 })
+  return directory
+}
 
 export function testConfig(
   databaseUrl: string,
@@ -49,8 +78,7 @@ export function testConfig(
 ): AppConfig {
   return {
     anthropic: anthropicConfig(TEST_ANTHROPIC_KEY, TEST_ANTHROPIC_MODEL),
-    resumeStorageDir: overrides.resumeStorageDir ?? "/nonexistent-resume-dir",
-    documentStorageDir: overrides.documentStorageDir ?? "/nonexistent-document-dir",
+    candidateStorageDir: overrides.candidateStorageDir ?? migratedStorageRoot(),
     // Off by default, as in compose; agent tests turn it on explicitly.
     formAgentEnabled: false,
     accessRequest: testAccessRequestConfig(),
@@ -62,9 +90,9 @@ export function testConfig(
     publicOrigin: PUBLIC_ORIGIN,
     googleClientId: TEST_CLIENT_ID,
     googleClientSecret: TEST_CLIENT_SECRET,
-    candidateGoogleSub: CANDIDATE_SUB,
     // Slice 8d (8d.9): the api's real value, so every api integration test runs under the 5 s timeout.
-    statementTimeoutMs: API_STATEMENT_TIMEOUT_MS,
+    // A test of worker-side code may pass the worker's value.
+    statementTimeoutMs: overrides.statementTimeoutMs ?? API_STATEMENT_TIMEOUT_MS,
   }
 }
 
@@ -84,8 +112,10 @@ export async function createTestApp(options: {
   /** EPIC-0005: the Alert feed client, pointed at a local feed server. Defaults to the production client. */
   alertFeedHttp?: AlertFeedHttp
 }): Promise<INestApplication> {
+  // One config (and so one file root) for the module and the HTTP adapter.
+  const config = testConfig(options.databaseUrl, options.config)
   const builder = Test.createTestingModule({
-    imports: [AppModule.forRoot(testConfig(options.databaseUrl, options.config))],
+    imports: [AppModule.forRoot(config)],
     controllers: options.extraControllers ?? [],
   })
     .overrideProvider(CLOCK)
@@ -98,7 +128,6 @@ export async function createTestApp(options: {
     .useValue(options.questionSchemas ?? noQuestionSchemas)
   if (options.alertFeedHttp) builder.overrideProvider(ALERT_FEED_HTTP).useValue(options.alertFeedHttp)
   const moduleRef = await builder.compile()
-  const config = testConfig(options.databaseUrl, options.config)
   const app = moduleRef.createNestApplication<NestFastifyApplication>(createFastifyAdapter(config))
   await configureHttpApp(app, config)
   await app.init()

@@ -6,6 +6,7 @@ import type { JobCriteriaResponse } from "@eve/contracts"
 import {
   controls,
   createCareerSetupApi,
+  defaultJobCriteria,
   createControlsApi,
   createStackPostsApi,
   server,
@@ -29,10 +30,11 @@ export function openStackPosts(
   } = {}
 ) {
   const career = createCareerSetupApi({
-    jobCriteria: { minCoreMatchPercent: 70, frameworks: [], technologies: [], version: 1, ...options.criteria },
+    jobCriteria: { ...defaultJobCriteria(), version: 1, ...options.criteria },
   })
-  const stack = createStackPostsApi(options.stack)
   const controlsApi = createControlsApi({ controls: controls({ globalPaused: options.globalPaused ?? false }), ...options.controls })
+  // OWN-1: the feeds responses carry the same global pause flag as the controls fake.
+  const stack = createStackPostsApi({ globalPaused: controlsApi.state.controls.globalPaused, ...options.stack })
   server.use(signedInSession, ...career.handlers, ...controlsApi.handlers, ...stack.handlers)
   const user = userEvent.setup({ delay: null })
   return { ...renderApp(options.path ?? "/stack-posts"), career, stack, user }
@@ -44,10 +46,14 @@ export async function feedsRegion() {
   return region("Alert feeds")
 }
 
-/** The Alert feeds region once its data has loaded (the verification row is shown). */
+/** The Alert feeds region once its data has loaded (the not-recorded panel or the recorded line is shown). */
 export async function loadedFeeds() {
   const feeds = await feedsRegion()
-  await within(feeds).findByText("Google Alerts feeds")
+  await waitFor(() =>
+    expect(
+      within(feeds).queryByText("You haven't recorded permitted use") ?? within(feeds).queryByText(/^Permitted use recorded/)
+    ).not.toBeNull()
+  )
   return feeds
 }
 

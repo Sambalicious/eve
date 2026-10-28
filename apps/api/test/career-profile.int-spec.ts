@@ -7,13 +7,14 @@ import { careerProfileResponseSchema } from "@eve/contracts"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { CareerProfileService } from "../src/career-profile/career-profile.service.js"
+import { TenantDatabase } from "../src/db/tenant-database.js"
 import { Browser } from "./support/browser.js"
 import { FakeAnthropic, OutboundRecorder } from "./support/fake-anthropic.js"
 import { FakeGoogle } from "./support/fake-google.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { PNG_BYTES, buildDocx, buildPdf, buildPlainZip } from "./support/resume-fixtures.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
-import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
+import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp, markStorageMigratedSync } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 
 let database: TestDatabase
@@ -56,12 +57,13 @@ const faithfulExtraction = {
 
 beforeAll(async () => {
   storageDir = await mkdtemp(join(tmpdir(), "ja-resumes-"))
+  markStorageMigratedSync(join(storageDir, "candidates"))
   database = await startMigratedDatabase()
   google = await FakeGoogle.create(TEST_CLIENT_ID, TEST_CLIENT_SECRET)
   google.listen()
   anthropic = new FakeAnthropic(google.server)
   outbound = new OutboundRecorder(google.server)
-  app = await createTestApp({ databaseUrl: database.url, clock, config: { resumeStorageDir: join(storageDir, "resumes") } })
+  app = await createTestApp({ databaseUrl: database.url, clock, config: { candidateStorageDir: join(storageDir, "candidates") } })
   browser = new Browser(app, google)
   candidate = await signInCandidate(browser)
 })
@@ -104,6 +106,9 @@ async function draftFromResume(extraction: unknown = faithfulExtraction, bytes =
   await app.get(CareerProfileService).settled()
   return accepted
 }
+
+/** The version in use, read in the owner's (Operator's) scope as a session would. */
+const versionInUse = () => app.get(TenantDatabase).asOperator(() => app.get(CareerProfileService).versionInUse())
 
 function approve(version: number) {
   return candidate.post("/v1/career-profile/draft/approve").send({ version })
@@ -234,10 +239,10 @@ describe("drafting from a resume (AC 1.1)", () => {
     const [row] = await database.db.selectFrom("resume_upload").selectAll().execute()
     expect(row?.original_filename).toBe("evil.pdf")
     expect(row?.storage_name).toMatch(/^[0-9a-f-]{36}\.pdf$/)
-    const files = await readdir(join(storageDir, "resumes"))
+    const files = await readdir(join(storageDir, "candidates", database.operatorId, "resumes"))
     expect(files).toContain(row?.storage_name)
     expect(files.every((name) => /^[0-9a-f-]{36}\.(pdf|docx)$/.test(name))).toBe(true)
-    expect((await stat(join(storageDir, "resumes", row!.storage_name))).mode & 0o777).toBe(0o600)
+    expect((await stat(join(storageDir, "candidates", database.operatorId, "resumes", row!.storage_name))).mode & 0o777).toBe(0o600)
   })
 })
 
@@ -306,7 +311,7 @@ describe("drafting finishes after a draft appeared (CR2-06)", () => {
     clock.set(new Date(uploadStartedAt.getTime() + 60_000))
     await database.db
       .insertInto("career_profile_version")
-      .values({ version: 1, status: "draft", source: "edit", resume_upload_id: null, sections: JSON.stringify([]), created_at: clock.now(), approved_at: null })
+      .values({ candidate_id: database.operatorId, version: 1, status: "draft", source: "edit", resume_upload_id: null, sections: JSON.stringify([]), created_at: clock.now(), approved_at: null })
       .execute()
     anthropic.releaseHeld()
     await app.get(CareerProfileService).settled()
@@ -333,13 +338,13 @@ describe("versions (AC 1.1, r2)", () => {
     const response = await approve(1).expect(200)
     expect(response.body.inUse).toMatchObject({ version: 1, status: "approved", approvedAt: "2026-10-16T12:00:00.000Z" })
     expect(response.body.draft).toBeNull()
-    expect((await app.get(CareerProfileService).versionInUse())?.version).toBe(1)
+    expect((await versionInUse())?.version).toBe(1)
   })
 
   it("a draft has no effect: with no approved version nothing is in use", async () => {
     await approveAnthropic()
     await draftFromResume()
-    expect(await app.get(CareerProfileService).versionInUse()).toBeUndefined()
+    expect(await versionInUse()).toBeUndefined()
   })
 
   it("editing an approved profile creates draft version 2 and version 1 stays in use", async () => {
@@ -348,7 +353,7 @@ describe("versions (AC 1.1, r2)", () => {
     expect(saved.body).toMatchObject({ version: 2, status: "draft", source: "edit" })
     const edited = saved.body.sections[0].facts[0]
     expect(edited).toMatchObject({ text: "Led a team of 5 frontend engineers at Brightwave Ltd, 2021-2024", sourceQuote: null })
-    const inUse = await app.get(CareerProfileService).versionInUse()
+    const inUse = await versionInUse()
     expect(inUse?.version).toBe(1)
     expect(JSON.stringify(inUse)).not.toContain("team of 5")
   })
@@ -494,7 +499,7 @@ describe("restart recovery", () => {
   it("marks a drafting upload left by a previous process as failed on boot", async () => {
     await database.db
       .insertInto("resume_upload")
-      .values({
+      .values({ candidate_id: database.operatorId,
         id: "11111111-1111-4111-8111-111111111111",
         original_filename: "ada.pdf",
         media_type: PDF_TYPE,
@@ -507,7 +512,7 @@ describe("restart recovery", () => {
         finished_at: null,
       })
       .execute()
-    const restarted = await createTestApp({ databaseUrl: database.url, clock, config: { resumeStorageDir: join(storageDir, "resumes") } })
+    const restarted = await createTestApp({ databaseUrl: database.url, clock, config: { candidateStorageDir: join(storageDir, "candidates") } })
     await restarted.close()
     expect((await profile()).drafting).toMatchObject({ status: "failed", failureReason: "timed_out" })
   })
@@ -546,8 +551,9 @@ describe("resume storage unavailable (QA-F2)", () => {
   it("answers 503 resume_storage_unavailable, records storage_error, and never calls Anthropic", async () => {
     const readOnlyDir = join(storageDir, "read-only")
     await mkdir(readOnlyDir, { mode: 0o755 })
+    markStorageMigratedSync(readOnlyDir)
     await chmod(readOnlyDir, 0o555)
-    const unwritable = await createTestApp({ databaseUrl: database.url, clock, config: { resumeStorageDir: join(readOnlyDir, "resumes") } })
+    const unwritable = await createTestApp({ databaseUrl: database.url, clock, config: { candidateStorageDir: readOnlyDir } })
     try {
       const unwritableBrowser = new Browser(unwritable, google)
       const signedIn = await signInCandidate(unwritableBrowser)

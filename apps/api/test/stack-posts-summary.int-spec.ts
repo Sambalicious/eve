@@ -17,6 +17,8 @@ import { NotificationSender } from "../src/notification/notification-sender.js"
 import { NotificationWorkerModule } from "../src/notification/notification.module.js"
 import { CLOCK } from "../src/shared/clock.js"
 import { StackPostsSummaryReader } from "../src/stack-posts/stack-posts-summary.js"
+import { TenantDatabase } from "../src/db/tenant-database.js"
+import { asOperatorWith } from "./support/operator-scope.js"
 import { SUMMARY_WINDOW_LOCK_KEY } from "../src/stack-posts/stack-posts.repository.js"
 import { FakeSmtp, plainText as plainTextLatin1 } from "./support/fake-smtp.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
@@ -50,7 +52,7 @@ const decodedRaw = (raw: string) =>
 beforeAll(async () => {
   database = await startMigratedDatabase()
   runtime = createDatabase(database.url)
-  reader = new StackPostsSummaryReader(runtime)
+  reader = asOperatorWith(new TenantDatabase(runtime), new StackPostsSummaryReader(new TenantDatabase(runtime)))
   smtp = new FakeSmtp(SENDER, APP_PASSWORD)
   await smtp.start()
   config = mailerConfig({ user: SENDER, to: SENDER, dashboardOrigin: PUBLIC_ORIGIN, transport: { host: "127.0.0.1", port: smtp.port, secure: false, ignoreTLS: true }, appPassword: APP_PASSWORD })
@@ -74,10 +76,11 @@ beforeAll(async () => {
 beforeEach(async () => {
   clock.set("2026-10-21T20:00:00.000Z")
   smtp.reset()
-  for (const table of ["notification_outbox", "stack_post", "alert_feed", "alert_feed_verification", "ai_call", "spend_entry"] as const) {
+  for (const table of ["notification_outbox", "stack_post", "alert_feed", "alert_feed_candidate_verification", "ai_call", "spend_entry"] as const) {
     await database.db.deleteFrom(table).execute()
   }
-  await database.db.insertInto("alert_feed_verification").values({ verified_on: "2026-10-20", verification_basis: "Reviewed terms.", updated_at: clock.now() }).execute()
+  // EPIC-0008: the summary Candidate's (the Operator's) own Stack posts record.
+  await database.db.insertInto("alert_feed_candidate_verification").values({ candidate_id: database.operatorId, verified_on: "2026-10-20", verification_basis: "Reviewed terms.", updated_at: clock.now() }).execute()
   await database.db.updateTable("job_criteria").set({ frameworks: ["React"], technologies: ["TypeScript"] }).execute()
 })
 
@@ -92,6 +95,7 @@ async function post(title: string, firstSeen: string, options: { published?: str
   await database.db
     .insertInto("stack_post")
     .values({
+      candidate_id: database.operatorId,
       id: randomUUID(),
       canonical_url: `https://www.linkedin.com/posts/${title.toLowerCase().replace(/\W+/g, "-")}-${randomUUID().slice(0, 6)}`,
       kind: "post",
@@ -111,7 +115,7 @@ async function summaryRow(at: string, status: "sent" | "failed" | "skipped" | "s
   const day = new Date(new Date(at).getTime() + 3_600_000).toISOString().slice(0, 10)
   await database.db
     .insertInto("notification_outbox")
-    .values({ id, application_id: null, kind: "daily_summary", wat_day: day, created_at: new Date(at), sent_at: status === "sent" ? new Date(at) : null })
+    .values({ candidate_id: database.operatorId, id, application_id: null, kind: "daily_summary", local_day: day, created_at: new Date(at), sent_at: status === "sent" ? new Date(at) : null })
     .execute()
   await sql`update notification_outbox set status = ${status}, claimed_at = ${new Date(at)} where id = ${id}`.execute(database.db)
   return id
@@ -187,7 +191,7 @@ describe("which posts are new (daily-summary-new-posts.feature, D-E5-3)", () => 
   })
 
   it("without a verification, posts and failures are left out", async () => {
-    await database.db.deleteFrom("alert_feed_verification").execute()
+    await database.db.deleteFrom("alert_feed_candidate_verification").execute()
     await post("This morning", "2026-10-21T07:00:00Z")
     const id = await summaryRow("2026-10-21T20:00:00Z", "sending")
     expect(await reader.summary(id, new Date("2026-10-21T20:00:00Z"))).toMatchObject({ verified: false, newPosts: [], newCount: 0, failingFeeds: [] })
@@ -199,13 +203,13 @@ describe("the rendered email (daily-summary.feature)", () => {
     const feedId = randomUUID()
     await database.db
       .insertInto("alert_feed")
-      .values({ id: feedId, url: FEED_URL, label: "React posts", created_at: clock.now(), last_read_at: null, last_failure_reason: "redirected", last_failed_at: clock.now() })
+      .values({ candidate_id: database.operatorId, id: feedId, url: FEED_URL, label: "React posts", created_at: clock.now(), last_read_at: null, last_failure_reason: "redirected", last_failed_at: clock.now() })
       .execute()
     await post("Hooks in practice", "2026-10-21T10:00:00Z", { published: "2026-10-21T09:00:00Z", feedId })
     await post("From a removed feed", "2026-10-21T11:00:00Z")
-    await database.db.insertInto("notification_outbox").values({ id: randomUUID(), application_id: null, kind: "daily_summary", wat_day: "2026-10-21", created_at: clock.now(), sent_at: null }).execute()
+    await database.db.insertInto("notification_outbox").values({ candidate_id: database.operatorId, id: randomUUID(), application_id: null, kind: "daily_summary", local_day: "2026-10-21", created_at: clock.now(), sent_at: null }).execute()
 
-    expect(await sender.get(NotificationSender).sendDue()).toMatchObject({ sent: 1 })
+    expect(await sender.get(TenantDatabase).asOperator(() => sender.get(NotificationSender).sendDue())).toMatchObject({ sent: 1 })
     expect(smtp.received).toHaveLength(1)
     const raw = smtp.received[0]!.raw
     const text = plainText(raw)
@@ -232,9 +236,30 @@ describe("the rendered email (daily-summary.feature)", () => {
     // The next summary counts from this one's claim time: the same posts are not new again.
     clock.set("2026-10-22T20:00:00.000Z")
     smtp.reset()
-    await database.db.insertInto("notification_outbox").values({ id: randomUUID(), application_id: null, kind: "daily_summary", wat_day: "2026-10-22", created_at: clock.now(), sent_at: null }).execute()
-    await sender.get(NotificationSender).sendDue()
+    await database.db.insertInto("notification_outbox").values({ candidate_id: database.operatorId, id: randomUUID(), application_id: null, kind: "daily_summary", local_day: "2026-10-22", created_at: clock.now(), sent_at: null }).execute()
+    await sender.get(TenantDatabase).asOperator(() => sender.get(NotificationSender).sendDue())
     expect(plainText(smtp.received[0]!.raw)).toContain("No new Stack posts.")
+  })
+})
+
+describe("EPIC-0007 Phase 1: the sent summary's hiring links part (daily-summary-hiring.feature @phase1 @ac-4.1)", () => {
+  it("follows the Stack posts search links, names Frontend, carries one LinkedIn and one Google link, and links to the Hiring view", async () => {
+    await database.db.updateTable("job_criteria").set({ target_role_families: ["senior_frontend", "backend"] }).where("candidate_id", "=", database.operatorId).execute()
+    await database.db.insertInto("notification_outbox").values({ candidate_id: database.operatorId, id: randomUUID(), application_id: null, kind: "daily_summary", local_day: "2026-10-21", created_at: clock.now(), sent_at: null }).execute()
+    expect(await sender.get(TenantDatabase).asOperator(() => sender.get(NotificationSender).sendDue())).toMatchObject({ sent: 1 })
+    const raw = decodedRaw(smtp.received[0]!.raw)
+    const text = plainText(smtp.received[0]!.raw).replace(/\r\n/g, "\n")
+    expect(text.indexOf("Google articles: ")).toBeLessThan(text.indexOf("Hiring search links"))
+    expect(text).toContain("Past-week search hints for Frontend roles. Some results won't fit, and Eve can't check pay, hours or sponsorship from them.")
+    const hiringText = text.slice(text.indexOf("Hiring search links"))
+    expect(hiringText).toContain("React, TypeScript\nLinkedIn posts: https://www.linkedin.com/search/results/content/?keywords=")
+    expect(hiringText.match(/^LinkedIn posts: /gm)).toHaveLength(1)
+    expect(hiringText.match(/^Google posts: /gm)).toHaveLength(1)
+    expect(text).toContain(`Searches for your other role families: ${PUBLIC_ORIGIN}/stack-posts?view=hiring`)
+    expect(raw).toMatch(/<a href="https:\/\/www\.google\.com\/search\?q=site%3Alinkedin\.com%2Fposts[^"]*" target="_blank" rel="noopener noreferrer"/)
+    expect(text).not.toContain("site:linkedin.com/posts (")
+    expect(await database.db.selectFrom("ai_call").select("id").execute()).toEqual([])
+    expect(await database.db.selectFrom("spend_entry").select("id").execute()).toEqual([])
   })
 })
 
@@ -250,14 +275,16 @@ describe("daily-summary.feature @sad @ac-8.2 (a summary read that times out on t
     }
   }
 
+  const sendAsOperator = () => sender.get(TenantDatabase).asOperator(() => sender.get(NotificationSender).sendDue())
+
   it("is recorded as attempt 1 with last error unknown, retried 1 minute later, no email, boundary unchanged; the retry lists the post once", async () => {
     await summaryRow("2026-10-20T20:00:00Z", "sent")
     await post("Waiting post", "2026-10-21T19:00:00Z")
     const id = randomUUID()
-    await database.db.insertInto("notification_outbox").values({ id, application_id: null, kind: "daily_summary", wat_day: "2026-10-21", created_at: clock.now(), sent_at: null }).execute()
+    await database.db.insertInto("notification_outbox").values({ candidate_id: database.operatorId, id, application_id: null, kind: "daily_summary", local_day: "2026-10-21", created_at: clock.now(), sent_at: null }).execute()
 
     const started = Date.now()
-    const result = await withWindowLockHeld(() => sender.get(NotificationSender).sendDue())
+    const result = await withWindowLockHeld(() => sendAsOperator())
     const ms = Date.now() - started
     expect(result).toMatchObject({ sent: 0, retrying: 1, failed: 0 })
     // The 5 s lock bound fires, not the worker pool's 60 s statement bound (which took about 62 s before r4).
@@ -270,20 +297,20 @@ describe("daily-summary.feature @sad @ac-8.2 (a summary read that times out on t
 
     // The failed claim moved no boundary: the retry still lists the post first seen before it.
     clock.set("2026-10-21T20:01:00.000Z")
-    expect(await sender.get(NotificationSender).sendDue()).toMatchObject({ sent: 1 })
+    expect(await sendAsOperator()).toMatchObject({ sent: 1 })
     expect(plainText(smtp.received[0]!.raw)).toContain("Waiting post")
 
     clock.set("2026-10-22T20:00:00.000Z")
     smtp.reset()
-    await database.db.insertInto("notification_outbox").values({ id: randomUUID(), application_id: null, kind: "daily_summary", wat_day: "2026-10-22", created_at: clock.now(), sent_at: null }).execute()
-    expect(await sender.get(NotificationSender).sendDue()).toMatchObject({ sent: 1 })
+    await database.db.insertInto("notification_outbox").values({ candidate_id: database.operatorId, id: randomUUID(), application_id: null, kind: "daily_summary", local_day: "2026-10-22", created_at: clock.now(), sent_at: null }).execute()
+    expect(await sendAsOperator()).toMatchObject({ sent: 1 })
     expect(plainText(smtp.received[0]!.raw)).not.toContain("Waiting post")
   })
 })
 
 describe("migration chain (D-E5-9)", () => {
   it("0013-stack-posts applies after 0011-postings-paging-filter and 0012-job-criteria on an empty database, and rolls back cleanly", async () => {
-    // Scoped to the image that shipped 0013 as its latest migration; EPIC-0003's 0014-access-request is out of scope.
+    // Scoped to the image that shipped 0013 as its latest migration; later migrations (0014-access-request, 0015-retention) are out of scope.
     const through0013 = Object.fromEntries(Object.entries(migrations).filter(([migrationName]) => migrationName < "0014"))
     expect(Object.keys(through0013).slice(-3)).toEqual(["0011-postings-paging-filter", "0012-job-criteria", "0013-stack-posts"])
     const admin = createDatabase(inject("postgresAdminUrl")) as unknown as Kysely<unknown>
@@ -314,8 +341,11 @@ describe("migration chain (D-E5-9)", () => {
   })
 
   it("the runtime role can read and write the four tables but not alter them", async () => {
-    await runtime.insertInto("stack_post_run").values({ id: randomUUID(), started_at: new Date(), finished_at: null, outcome: "running" }).execute()
+    // EPIC-0002 A1: the tables are Candidate data under forced RLS, so the write runs in the Operator's scope.
+    await new TenantDatabase(runtime).forCandidate(database.operatorId, async (tx) => {
+      await tx.insertInto("stack_post_run").values({ candidate_id: database.operatorId, id: randomUUID(), started_at: new Date(), finished_at: null, outcome: "running" }).execute()
+      await tx.deleteFrom("stack_post_run").where("candidate_id", "=", database.operatorId).execute()
+    })
     await expect(sql`alter table stack_post add column x int`.execute(runtime)).rejects.toThrow()
-    await runtime.deleteFrom("stack_post_run").execute()
   })
 })

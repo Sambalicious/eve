@@ -1,15 +1,16 @@
 import { randomUUID } from "node:crypto"
 
-import { Inject, Injectable } from "@nestjs/common"
-import { type Kysely, type Transaction, sql } from "kysely"
+import { Injectable } from "@nestjs/common"
+import { sql } from "../db/sql.js"
 
-import { API_STATEMENT_TIMEOUT_MS } from "../db/create-database.js"
-import { DATABASE } from "../db/database.module.js"
-import type { AccessRequestDropReason, AccessRequestStatus, Database } from "../db/schema.js"
+import type { AccessRequestDropReason, AccessRequestStatus } from "../db/schema.js"
+import { API_STATEMENT_TIMEOUT_MS } from "../db/statement-timeouts.js"
+import { type InstallationTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import { decideGlobal, decidePerIp, utcDayStart } from "./rate-limit.js"
 
 const DAY_MS = 24 * 3_600_000
+type Tx = InstallationTx
 /** One installation-wide lock: every count, insert and outbox write happens after it. */
 const LOCK_NAME = "eve.access_request"
 /** 2 s advisory-lock wait (architecture.r1), strictly under the api's statement timeout (QA-G5-2). */
@@ -41,10 +42,14 @@ export type SubmissionOutcome =
  */
 @Injectable()
 export class AccessRequestRepository {
-  constructor(@Inject(DATABASE) private readonly db: Kysely<Database>) {}
+  constructor(private readonly tenant: TenantDatabase) {}
 
+  /**
+   * C36 (architecture r4 Tenancy 2a): requests, drops and their outbox rows are installation data,
+   * read and written only in `forInstallation`; the outbox rows carry no Candidate ID.
+   */
   async submit(input: SubmissionInput): Promise<SubmissionOutcome> {
-    return this.db.transaction().execute(async (trx) => {
+    return this.tenant.forInstallation(async (trx) => {
       await applyTransactionTimeouts(trx, SUBMIT_TIMEOUTS)
       await sql`select pg_advisory_xact_lock(hashtext(${LOCK_NAME}))`.execute(trx)
 
@@ -67,7 +72,7 @@ export class AccessRequestRepository {
     })
   }
 
-  private async accept(trx: Transaction<Database>, input: SubmissionInput): Promise<SubmissionOutcome> {
+  private async accept(trx: Tx, input: SubmissionInput): Promise<SubmissionOutcome> {
     const id = randomUUID()
     const window = await trx
       .selectFrom("access_request")
@@ -87,19 +92,19 @@ export class AccessRequestRepository {
     if (!window) {
       await trx
         .insertInto("notification_outbox")
-        .values({ id: randomUUID(), application_id: null, kind: "access_request", created_at: input.now, sent_at: null, access_request_window_id: id })
+        .values({ id: randomUUID(), candidate_id: null, application_id: null, kind: "access_request", created_at: input.now, sent_at: null, access_request_window_id: id })
         .execute()
     }
     return { kind: "accepted", windowId, newWindow: !window }
   }
 
   /** A joining request mirrors the window's finished email; otherwise it waits with it. */
-  private async windowStatus(trx: Transaction<Database>, windowId: string): Promise<AccessRequestStatus> {
+  private async windowStatus(trx: Tx, windowId: string): Promise<AccessRequestStatus> {
     const outbox = await trx.selectFrom("notification_outbox").select("status").where("kind", "=", "access_request").where("access_request_window_id", "=", windowId).executeTakeFirst()
     return outbox?.status === "sent" || outbox?.status === "failed" ? outbox.status : "waiting"
   }
 
-  private async ipEntries(trx: Transaction<Database>, ipHash: string, now: Date): Promise<Date[]> {
+  private async ipEntries(trx: Tx, ipHash: string, now: Date): Promise<Date[]> {
     const since = new Date(now.getTime() - DAY_MS)
     const rows = await trx
       .selectFrom("access_request")
@@ -111,7 +116,7 @@ export class AccessRequestRepository {
     return rows.map((row) => row.created_at)
   }
 
-  private async acceptedToday(trx: Transaction<Database>, now: Date): Promise<number> {
+  private async acceptedToday(trx: Tx, now: Date): Promise<number> {
     const row = await trx
       .selectFrom("access_request")
       .select((eb) => eb.fn.countAll<string>().as("count"))
@@ -121,11 +126,11 @@ export class AccessRequestRepository {
   }
 
   /** The first refusal of a UTC day enqueues one cap alert; later ones do nothing. */
-  private async enqueueCapAlert(trx: Transaction<Database>, now: Date): Promise<void> {
+  private async enqueueCapAlert(trx: Tx, now: Date): Promise<void> {
     await trx
       .insertInto("notification_outbox")
-      .values({ id: randomUUID(), application_id: null, kind: "access_request_cap", created_at: now, sent_at: null, wat_day: utcDayStart(now).toISOString().slice(0, 10) })
-      .onConflict((oc) => oc.column("wat_day").where("kind", "=", "access_request_cap").doNothing())
+      .values({ id: randomUUID(), candidate_id: null, application_id: null, kind: "access_request_cap", created_at: now, sent_at: null, local_day: utcDayStart(now).toISOString().slice(0, 10) })
+      .onConflict((oc) => oc.column("local_day").where("kind", "=", "access_request_cap").doNothing())
       .execute()
   }
 }

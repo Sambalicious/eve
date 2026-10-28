@@ -12,16 +12,19 @@ export {
   BRIGHTWAVE_FACT,
   brightwaveSection,
   createCareerSetupApi,
+  defaultJobCriteria,
   version,
   type CareerSetupApi,
   type CareerSetupState,
 } from "./career-setup-api"
 export {
   createDiscoveryApi,
+  dated,
   draftSources,
   postingId,
   rankedPosting,
   strongMatch,
+  UNDATED,
   type DiscoveryApi,
   type DiscoveryState,
 } from "./discovery-api"
@@ -46,12 +49,16 @@ export {
   type SubmissionApiState,
 } from "./submission-api"
 export { freshNotificationHandlers, notificationFailure, notificationStatusHandler } from "./notifications-api"
-export { controls, costPause, createControlsApi, type ControlsApi, type ControlsApiState } from "./controls-api"
+export { controls, costPause, createControlsApi, retention, type ControlsApi, type ControlsApiState } from "./controls-api"
 export { createAccessRequestApi, TEST_PROOF, type AccessRequestApi } from "./access-request-api"
 export {
   createStackPostsApi,
   FEED_A,
   FEED_B,
+  HFEED_A,
+  HFEED_B,
+  ownRecord21Oct,
+  SFEED_A,
   storedFeed,
   storedPost,
   verifiedOn20Oct,
@@ -60,3 +67,9 @@ export {
   type StoredFeed,
   type StoredPost,
 } from "./stack-posts-api"
+export {
+  createHiringSearchInputsApi,
+  OPERATOR_PREFERENCES,
+  type HiringSearchInputsApi,
+  type HiringSearchInputsApiState,
+} from "./hiring-search-inputs-api"

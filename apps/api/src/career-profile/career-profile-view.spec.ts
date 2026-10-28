@@ -9,6 +9,7 @@ const EARLIER = new Date("2026-10-16T11:59:00.000Z")
 
 function upload(status: ResumeUploadRow["status"], failureReason: string | null): ResumeUploadRow {
   return {
+    candidate_id: "c1",
     id: "u1",
     original_filename: "ada.pdf",
     media_type: "application/pdf",
@@ -23,7 +24,7 @@ function upload(status: ResumeUploadRow["status"], failureReason: string | null)
 }
 
 function draftCreatedAt(createdAt: Date): VersionRow {
-  return { version: 1, status: "draft", source: "edit", resume_upload_id: null, sections: [], rejected_fact_count: 0, created_at: createdAt, approved_at: null }
+  return { candidate_id: "c1", version: 1, status: "draft", source: "edit", resume_upload_id: null, sections: [], rejected_fact_count: 0, created_at: createdAt, approved_at: null }
 }
 
 // QA-2B-01: which failed attempt GET /v1/career-profile reports.

@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { type AnthropicConfig, anthropicConfig, optionalApiKeySchema } from "../config/env.js"
+import { type AnthropicConfig, RETIRED_STORAGE_KEYS, anthropicConfig, invalidKeysMessage, optionalApiKeySchema, retiredSubSchema } from "../config/env.js"
 import { type MailerConfig, parseMailerEnv } from "../notification/mailer-config.js"
 import { type SpendConfig, parseSpendEnv } from "../spend/spend-math.js"
 
@@ -9,8 +9,8 @@ const workerEnvSchema = z.object({
   /** Slice 3: posting evaluation goes through ModelGateway in the worker. Optional, as in the api. */
   ANTHROPIC_API_KEY: optionalApiKeySchema,
   ANTHROPIC_MODEL: z.string().trim().min(1).default("claude-haiku-5-5"),
-  /** Slice 5: the submission service reads Tailored Document files to upload them. */
-  DOCUMENT_STORAGE_DIR: z.string().trim().min(1).default("/data/documents"),
+  /** Slice 5: the submission service reads Tailored Document files to upload them. A2: the per-Candidate root, mounted read-only. */
+  CANDIDATE_STORAGE_DIR: z.string().trim().min(1).default("/data/candidates"),
   /** ADR 0008: the Playwright MCP browser is off unless this is exactly "1". */
   SUBMISSION_BROWSER_ENABLED: z.string().optional(),
   SUBMISSION_BROWSER_MCP_URL: z.url({ protocol: /^https?$/ }).default("http://browser:8931/mcp"),
@@ -23,6 +23,12 @@ const workerEnvSchema = z.object({
   SUBMISSION_REVIEWED_HOSTS_FILE: z.string().trim().min(1).optional(),
   /** Slice 6: the daily summary job is off unless this is exactly "1". */
   NOTIFY_DAILY_SUMMARY_ENABLED: z.string().optional(),
+  /** Retired (EPIC-0002 A1): the worker refuses a leftover value exactly as the api does. */
+  CANDIDATE_GOOGLE_SUB: retiredSubSchema,
+  /** Retired (EPIC-0002 A2): read only by storage:migrate. */
+  ...RETIRED_STORAGE_KEYS,
+  /** Automatic expiry (E3.8): exactly "1" unschedules retention.daily. Any other value, or none, schedules it. */
+  RETENTION_JOB_DISABLED: z.string().optional(),
 })
 
 export type BrowserConfig = Readonly<{
@@ -36,7 +42,8 @@ export type BrowserConfig = Readonly<{
 export type WorkerConfig = Readonly<{
   databaseUrl: string
   anthropic: AnthropicConfig
-  documentStorageDir: string
+  /** EPIC-0002 A2: CandidateFiles root (read-only in the worker). */
+  candidateStorageDir: string
   /** Off unless SUBMISSION_FORM_AGENT_ENABLED=1. */
   formAgentEnabled?: boolean
   /** Null: no browser, so the worker cannot submit (the default). */
@@ -49,14 +56,15 @@ export type WorkerConfig = Readonly<{
   dailySummaryEnabled?: boolean
   /** Slice 7: ceiling, prices and caps (`SPEND_*`). Defaults when absent. */
   spend?: SpendConfig
+  /** Automatic expiry: true only when RETENTION_JOB_DISABLED=1 (E3.8). */
+  retentionJobDisabled?: boolean
 }>
 
 /** The worker needs the database and the Anthropic settings; it must not require dashboard OAuth secrets. */
 export function parseWorkerConfig(env: Readonly<Record<string, string | undefined>>): WorkerConfig {
   const result = workerEnvSchema.safeParse(env)
   if (!result.success) {
-    const keys = [...new Set(result.error.issues.map((issue) => issue.path.join(".")))]
-    throw new Error(`Invalid or missing environment variables: ${keys.join(", ")}`)
+    throw new Error(invalidKeysMessage(result.error.issues).message)
   }
   const mailer = parseMailerEnv(env)
   const spend = parseSpendEnv(env)
@@ -66,8 +74,9 @@ export function parseWorkerConfig(env: Readonly<Record<string, string | undefine
     mailer: mailer.config,
     mailerMissing: mailer.missing,
     dailySummaryEnabled: result.data.NOTIFY_DAILY_SUMMARY_ENABLED === "1",
+    retentionJobDisabled: result.data.RETENTION_JOB_DISABLED === "1",
     anthropic: anthropicConfig(result.data.ANTHROPIC_API_KEY, result.data.ANTHROPIC_MODEL),
-    documentStorageDir: result.data.DOCUMENT_STORAGE_DIR,
+    candidateStorageDir: result.data.CANDIDATE_STORAGE_DIR,
     formAgentEnabled: result.data.SUBMISSION_FORM_AGENT_ENABLED === "1",
     browser:
       result.data.SUBMISSION_BROWSER_ENABLED === "1"

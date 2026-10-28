@@ -7,6 +7,7 @@ import {
   stackPostsResponseSchema,
   type AlertFeed as AlertFeedDto,
   type AlertFeedsResponse,
+  type StackPostsResponse,
 } from "@eve/contracts"
 
 import { apiRequest } from "@/shared/api"
@@ -46,7 +47,11 @@ export async function removeAlertFeed(id: string, csrfToken: string): Promise<vo
 
 /** `GET ?page=n`. The caller passes a normalised page (1 or more). */
 export async function fetchStackPosts(page: number): Promise<StackPostsPage> {
-  const body = stackPostsResponseSchema.parse(await (await apiRequest(`${STACK_POSTS_PATH}?page=${page}`)).json())
+  return toStackPostsPage(stackPostsResponseSchema.parse(await (await apiRequest(`${STACK_POSTS_PATH}?page=${page}`)).json()))
+}
+
+/** One page of posts as the UI uses it. Hiring posts have the same shape (api-contract.r1.md). */
+export function toStackPostsPage(body: StackPostsResponse): StackPostsPage {
   return {
     items: body.items.map((item) => ({
       id: item.id,
@@ -73,11 +78,12 @@ function toAlertFeeds(body: AlertFeedsResponse): AlertFeeds {
     },
     feeds: body.feeds.map(toAlertFeed),
     limit: body.limit,
+    globalPaused: body.globalPaused,
   }
 }
 
 /** Picks only the row fields; a `url` on the registration DTO is never copied. */
-function toAlertFeed(feed: AlertFeedDto): AlertFeed {
+export function toAlertFeed(feed: AlertFeedDto): AlertFeed {
   return {
     id: feed.id,
     label: feed.label,

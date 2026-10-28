@@ -1,3 +1,7 @@
+# Revision r6 (2026-10-23): prd.r6.md D20. From slice B2 the record also holds minimum core Match, Frameworks
+#   and Technologies, saved with the rest (one version, baseVersion, 409 preferences_stale); the save limit is
+#   10 a minute per session from B1. Those scenarios are in job-criteria-in-preferences.feature; scenarios
+#   changed here are tagged @r6.
 # Revision r4 (2026-10-21)
 # Revision r3 (2026-10-21)
 # Revision r2 (2026-10-21)
@@ -38,10 +42,11 @@ Feature: Job Preferences
 
   # ── Happy path ──────────────────────────────────────────────
 
-  @happy @ac-4.1
+  @happy @ac-4.1 @r6 @ac-R6-1 @slice-B2
   Scenario: Each Candidate has exactly one Job Preferences record
     When Kofi saves Job Preferences in onboarding step 3
     Then Kofi has exactly one Job Preferences record
+    And that record holds his minimum core Match, Frameworks and Technologies
 
   @happy @ac-4.1
   Scenario: Kofi views and edits his Job Preferences in Settings
@@ -195,6 +200,15 @@ Feature: Job Preferences
     When Kofi saves the title keyword "react" in Settings
     Then Kofi's Job Preferences hold the title keyword "react" in a new preferences version
     And the keyword field is labelled by copy slot prefs.keyword.label
+
+  @happy @ac-4.23 @r6 @ac-R6-10 @slice-B1
+  Scenario: A save re-decides stored postings for keyword and families but not for Eligibility fields
+    Given "Senior Vue Engineer" is ranked for Kofi with industry "met"
+    And "Betway React Engineer" is ranked for Kofi with industry "met"
+    When Kofi saves the title keyword "react" and adds "betting" to his excluded industries in one save
+    Then "Senior Vue Engineer" is skipped for Kofi as "keyword_mismatch" in the same save
+    And "Betway React Engineer" passes the keyword because its title contains "React"
+    And "Betway React Engineer" is still ranked with industry "met" until its next evaluation or queued re-check
 
   # ── Sad path ────────────────────────────────────────────────
 

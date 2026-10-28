@@ -31,7 +31,8 @@ services:
       timeout: 3s
       retries: 20
 
-  # SEC-001: the image's superuser is used only here, to create the owner and runtime roles.
+  # SEC-001: the image's superuser is used only here, to create the owner and runtime roles,
+  # and the read-only backup role (BYPASSRLS, which only a superuser can set; docs/ops/backups.md).
   provision-roles:
     <<: *api-image
     command: ["node", "dist/db/provision-roles.cli.js"]
@@ -42,6 +43,10 @@ services:
       DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD:?set in .env}
       DB_RUNTIME_ROLE: ${DB_RUNTIME_ROLE:?set in .env}
       DB_RUNTIME_PASSWORD: ${DB_RUNTIME_PASSWORD:?set in .env}
+      # Optional here so the stack still starts without it; scripts/backup/backup.sh refuses to run until both are set.
+      # No default password: with DB_BACKUP_PASSWORD empty the role is created NOLOGIN.
+      DB_BACKUP_ROLE: ${DB_BACKUP_ROLE:-}
+      DB_BACKUP_PASSWORD: ${DB_BACKUP_PASSWORD:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -54,6 +59,11 @@ services:
     environment:
       DATABASE_URL: ${MIGRATION_DATABASE_URL:?set in .env}
       RUNTIME_DATABASE_ROLE: ${DB_RUNTIME_ROLE:?set in .env}
+      # Read-only backup role: SELECT on every table and sequence, now and later. The name only, never the password.
+      DB_BACKUP_ROLE: ${DB_BACKUP_ROLE:-}
+      # EPIC-0002 multi-candidate migration (0016-multi-candidate) binds the existing data to this owner, once; empty is fine on a fresh install.
+      # Remove it from .env after that run; rebind later with `operator:rebind-sub` on the host.
+      CANDIDATE_GOOGLE_SUB: ${CANDIDATE_GOOGLE_SUB:-}
     depends_on:
       provision-roles:
         condition: service_completed_successfully
@@ -68,13 +78,15 @@ services:
       PORT: ${PORT:-3000}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?set in .env}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?set in .env}
-      CANDIDATE_GOOGLE_SUB: ${CANDIDATE_GOOGLE_SUB:?set in .env}
+      # CANDIDATE_GOOGLE_SUB is retired (EPIC-0002 A1): the api refuses to start if it is set.
       # Read from the environment only; never stored in the database or shown in the dashboard.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-haiku-5-5}
       MASTRA_TELEMETRY_DISABLED: "1"
-      RESUME_STORAGE_DIR: /data/resumes
-      DOCUMENT_STORAGE_DIR: /data/documents
+      # EPIC-0002 A2: per-Candidate files, <root>/<candidate_id>/{resumes,documents,exports}.
+      # RESUME_STORAGE_DIR and DOCUMENT_STORAGE_DIR are retired: the api refuses to start if either is set.
+      # The api also refuses to start until storage-migrate has written its marker in this root.
+      CANDIDATE_STORAGE_DIR: /data/candidates
       # SEC-515 repair wave 3: the form agent is off unless exactly "1".
       SUBMISSION_FORM_AGENT_ENABLED: ${SUBMISSION_FORM_AGENT_ENABLED:-0}
       # EPIC-0003 public request access. The api never gets NOTIFY_TO or GMAIL_SMTP_*.
@@ -85,9 +97,9 @@ services:
       ACCESS_REQUEST_LIMIT_IP_DAY: ${ACCESS_REQUEST_LIMIT_IP_DAY:-10}
       ACCESS_REQUEST_LIMIT_GLOBAL_DAY: ${ACCESS_REQUEST_LIMIT_GLOBAL_DAY:-50}
     volumes:
-      - resume-data:/data/resumes
-      # Tailored Documents (F-QA4-01); the image creates the directory node:node 0700.
-      - document-data:/data/documents
+      # Resumes, Tailored Documents and exports, read-write (the api is the only writer);
+      # the image creates the directory node:node 0700.
+      - candidate-data:/data/candidates
     ports:
       - "127.0.0.1:${API_HOST_PORT:-3000}:3000"
     depends_on:
@@ -110,7 +122,13 @@ services:
     command: ["node", "dist/main.worker.js"]
     environment:
       DATABASE_URL: ${DATABASE_URL:?set in .env}
-      DOCUMENT_STORAGE_DIR: /data/documents
+      # EPIC-0002 A2: same root as the api, mounted read-only here. DOCUMENT_STORAGE_DIR is retired.
+      CANDIDATE_STORAGE_DIR: /data/candidates
+      # EPIC-0006 AC-7.2: the worker evaluates Job Postings, so it needs the same key and model as the api,
+      # from the same sources and defaults. Env only (ADR 0006): never stored, logged or returned.
+      # Empty key: evaluations fail as not_configured with no spend.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-haiku-5-5}
       # ADR 0008: off unless exactly "1".
       SUBMISSION_BROWSER_ENABLED: ${SUBMISSION_BROWSER_ENABLED:-0}
       # SEC-515 repair wave 3: off unless exactly "1"; leftover required fields then block as Missing Approved Answer.
@@ -128,9 +146,12 @@ services:
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
       # The daily summary job is off unless exactly "1".
       NOTIFY_DAILY_SUMMARY_ENABLED: ${NOTIFY_DAILY_SUMMARY_ENABLED:-0}
+      # Automatic 12-month expiry (retention.daily, 03:00 WAT) is irreversible. Exactly "1" unschedules it.
+      # Shipped as 1 until database backups (ops/db-backups) are confirmed; set 0 to enable.
+      RETENTION_JOB_DISABLED: ${RETENTION_JOB_DISABLED:-1}
     volumes:
-      # Tailored Documents to upload (read-only here; the api writes them).
-      - document-data:/data/documents:ro
+      # Per-Candidate files (read-only here; the api writes them, and the api's hourly sweep removes released files).
+      - candidate-data:/data/candidates:ro
       # Per-attempt copies the browser uploads from (mounted read-only in browser).
       - submission-uploads:/data/uploads
       # The egress proxy's per-attempt allowlist (read-only in egress).
@@ -147,6 +168,31 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
+
+  # EPIC-0002 A2, one-shot and never part of a plain `up` (profile). Moves every
+  # resume and Tailored Document from the flat pre-A2 volumes into the per-Candidate
+  # layout, checks each copy's SHA-256 against its row, deletes the originals only
+  # after every check passed, then writes the marker the api and worker need to start.
+  # Owner role (it reads every Candidate's rows) and read-write on all three volumes.
+  # Exit 1 on any problem, deleting nothing. Idempotent. Take the on-demand backup
+  # first: docs/ops/deploy.md ("A2 deploy").
+  storage-migrate:
+    <<: *api-image
+    command: ["node", "dist/db/storage-migrate.cli.js"]
+    profiles: [storage-migrate]
+    environment:
+      DATABASE_URL: ${MIGRATION_DATABASE_URL:?set in .env}
+      OLD_RESUME_STORAGE_DIR: /data/resumes
+      OLD_DOCUMENT_STORAGE_DIR: /data/documents
+      CANDIDATE_STORAGE_DIR: /data/candidates
+    volumes:
+      - resume-data:/data/resumes
+      - document-data:/data/documents
+      - candidate-data:/data/candidates
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
 
   # Creates the upload and allowlist volumes from the image's node-owned 0755
   # directories before browser or egress mount them (otherwise the first mount
@@ -237,6 +283,8 @@ networks:
 
 # Volume names are pinned to the pre-rename project name so existing data
 # (database, resumes, documents) survives the job-assistant -> eve rename.
+# resume-data and document-data hold the pre-A2 flat files; after A2 only
+# storage-migrate and the backups mount them. candidate-data is the A2 root.
 volumes:
   postgres-data:
     name: job-assistant_postgres-data
@@ -244,6 +292,8 @@ volumes:
     name: job-assistant_resume-data
   document-data:
     name: job-assistant_document-data
+  candidate-data:
+    name: job-assistant_candidate-data
   # Slice 5 volumes are not pinned: they hold per-attempt copies and the egress
   # allowlist, which the worker rewrites, so nothing needs to survive the rename.
   submission-uploads:

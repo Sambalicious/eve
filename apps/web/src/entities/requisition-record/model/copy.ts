@@ -1,8 +1,9 @@
-/** Retention and deletion copy from design-spec.r4.md (F10, C-DATA-*, C-CONFIRM-11 to 13, C-EMPTY-6). Exact strings. */
+/**
+ * Deletion copy from design-spec.r4.md (F10, C-DATA-2 to 6, C-CONFIRM-11 to 13,
+ * C-EMPTY-6). Exact strings. C-DATA-1 is retired by slice 9: the Retention
+ * section uses C-RET-1 from `@/entities/retention`.
+ */
 export const recordCopy = {
-  /** C-DATA-1. */
-  retentionHeading: "Retention",
-  retention: "Application records, documents, answers and Outcomes stay until you delete them. Nothing is deleted automatically.",
   recordsHeading: "Minimal requisition records",
   /** C-DATA-2. */
   recordsHelp:

@@ -1,0 +1,293 @@
+import type { JobPostingDetail } from "@eve/contracts"
+
+import { approvedState, defaultJobCriteria, type CareerSetupState } from "@/shared/testing/career-setup-api"
+import { dated, rankedPosting, strongMatch, UNDATED, type DiscoveryState } from "@/shared/testing/discovery-api"
+import { FEED_A, FEED_B, HFEED_A, HFEED_B, storedFeed, storedPost, verifiedOn20Oct, type StackPostsApiState } from "@/shared/testing/stack-posts-api"
+
+/**
+ * Designer-preview scenarios for EPIC-0006 (dev only, never in a build). Each
+ * seeds the contract fakes; open `/<route>?scenario=<name>` on the preview server
+ * (`EVE_PREVIEW=1 vite`) or the links in `frontend-spec.md`.
+ */
+export interface PreviewScenario {
+  readonly description: string
+  readonly discovery: Partial<DiscoveryState>
+  readonly career?: Partial<CareerSetupState>
+  /** EPIC-0007 Phase 3: Stack posts and Hiring feeds, record and posts. */
+  readonly stack?: Partial<StackPostsApiState>
+}
+
+/** The stored, hidden link the `paste-hidden` scenario answers as "already have". */
+export const PASTE_KNOWN_URL = "https://jobs.lever.co/hooli/junior-fe"
+
+/** Fixed ids so frontend-spec.md can link to each hidden detail page. */
+export const previewIds = {
+  hiddenOff: "60000000-0000-4000-8000-000000000001",
+  hiddenEntry: "60000000-0000-4000-8000-000000000002",
+  hiddenUndated: "60000000-0000-4000-8000-000000000003",
+  hiddenOld: "60000000-0000-4000-8000-000000000004",
+  visible: "60000000-0000-4000-8000-000000000005",
+  notChecked: "60000000-0000-4000-8000-000000000006",
+} as const
+
+function board(): JobPostingDetail[] {
+  const visible = rankedPosting({
+    id: previewIds.visible,
+    title: "Senior Frontend Engineer",
+    company: "Globex",
+    rank: 1,
+    match: strongMatch(),
+    attribution: { name: "Himalayas", url: "https://himalayas.app" },
+    ...dated(45),
+  })
+  return [
+    visible,
+    rankedPosting({ title: "Staff Engineer", company: "Initech", rank: 2, roleFamily: "software_engineering", ...dated(38, "updated") }),
+    rankedPosting({ title: "Hands-on Tech Lead", company: "Hooli", rank: 3, roleFamily: "technical_lead", attribution: { name: "We Work Remotely", url: "https://weworkremotely.com" }, ...dated(60, "updated") }),
+    rankedPosting({ title: "Product Engineer", company: "Contoso", rank: 4, roleFamily: "product_engineering", ...dated(3) }),
+    rankedPosting({ title: "Backend Engineer", company: "Umbrella", status: "skipped", rank: null, roleFamily: "backend", skipReason: "weak_core_match", match: { ...strongMatch(), verdict: "weak", weakReason: "coverage_below_threshold", coveredCount: 6, totalCount: 10 }, ...dated(12) }),
+    rankedPosting({ id: previewIds.notChecked, title: "Platform Engineer", company: "Acme", status: "not_checked", rank: null, roleFamily: "platform_engineering", eligibility: null, ...dated(33) }),
+    rankedPosting({ title: "Senior Fullstack Engineer", company: "Lumon", status: "evaluation_failed", rank: null, roleFamily: "fullstack", evaluationFailure: "provider_error", eligibility: null, ...dated(9) }),
+    rankedPosting({ title: "iOS Engineer", company: "Pied Piper", status: "evaluation_failed", rank: null, roleFamily: "mobile", evaluationFailure: "not_configured", eligibility: null, ...dated(20) }),
+    rankedPosting({ title: "Engineering Manager", company: "Vandelay", status: "evaluation_failed", rank: null, roleFamily: "people_management", evaluationFailure: "no_career_profile", eligibility: null, ...dated(2) }),
+  ]
+}
+
+function hiddenOnes(): JobPostingDetail[] {
+  const off = rankedPosting({ id: previewIds.hiddenOff, title: "Senior Data Engineer", company: "Initech", roleFamily: "data_ml", hiddenReason: "off_target", ...dated(4) })
+  const entry = rankedPosting({ id: previewIds.hiddenEntry, title: "Junior Frontend Developer", company: "Hooli", hiddenReason: "below_seniority_floor", ...dated(4) })
+  const undated = rankedPosting({ id: previewIds.hiddenUndated, title: "Senior Frontend Engineer", company: "Contoso", hiddenReason: "undated", ...UNDATED })
+  const old = rankedPosting({
+    id: previewIds.hiddenOld,
+    title: "Solutions Architect",
+    company: "Acme",
+    roleFamily: "solutions_customer",
+    status: "evaluation_failed",
+    evaluationFailure: "not_configured",
+    eligibility: null,
+    hiddenReason: "older_than_60_days",
+    ...dated(84),
+  })
+  return [off, entry, undated, old]
+}
+
+const hiringFeedA = storedFeed({ url: HFEED_A, label: "Frontend hiring" })
+const hiringFeedB = storedFeed({ url: HFEED_B, label: null })
+const hiringRecord = { verifiedOn: "2026-10-21", verificationBasis: "Read Google's terms for Alerts RSS on 21 Oct.", updatedAt: "2026-10-21T10:15:00.000Z" }
+function hiringPosts(n: number) {
+  return Array.from({ length: n }, (_, i) =>
+    storedPost({
+      feedId: i % 7 === 6 ? null : i % 2 ? hiringFeedB.id : hiringFeedA.id,
+      title: i === 0 ? "We're hiring a Senior Frontend Engineer to lead our design system work across web and mobile (remote, EMEA)" : `We're hiring: frontend engineer ${i + 1}`,
+      canonicalUrl: `https://www.linkedin.com/posts/acme_hiring-activity-72500000000000000${String(i).padStart(2, "0")}`,
+      kind: i % 5 === 4 ? "article" : "post",
+      snippet: "Join our team building the web app. React, TypeScript and a design system used by millions. Apply on our careers page.",
+      // Row 1 is the design-review worst case: a 2-line title with 6 technologies (4 chips + "+2").
+      matchedTechnologies:
+        i === 0 ? ["React", "TypeScript", "Next.js", "GraphQL", "Playwright", "AWS"] : i % 3 === 0 ? [] : ["React", "TypeScript"],
+      date: new Date(Date.UTC(2026, 9, 24, 8, 30) - i * 3_600_000).toISOString(),
+    })
+  )
+}
+
+/** Stack posts rows for the shared row meta (design-review phase 3 B-2): long title with 6 technologies, no technology, 2 technologies. */
+function stackRowCases() {
+  const feedId = storedFeed().id
+  return [
+    { title: "Shipping a design system across web and mobile with React Server Components", tech: ["React", "TypeScript", "Next.js", "GraphQL", "Playwright", "AWS"] },
+    { title: "Notes on our migration", tech: [] },
+    { title: "Why we moved to TypeScript", tech: ["React", "TypeScript"] },
+  ].map(({ title, tech }, i) =>
+    storedPost({
+      feedId,
+      title,
+      canonicalUrl: `https://www.linkedin.com/posts/ada-obi_stack-activity-${i}-abcd`,
+      snippet: "How we rebuilt our component library and what we learned about React, TypeScript and design tokens.",
+      matchedTechnologies: tech,
+      date: new Date(Date.UTC(2026, 9, 24, 8, 30) - i * 3_600_000).toISOString(),
+    })
+  )
+}
+
+/**
+ * The seven rows of design-review-phase3 "r1 re-check" (A to G), for re-measuring the Hiring
+ * row budget (D8, design-spec r3 B-3) and the Stack posts rows. The long label is 60 characters
+ * (ALERT_FEED_LABEL_MAX).
+ */
+const LONG_LABEL = "Frontend hiring in Lagos, Nairobi and Berlin (remote EMEA ok"
+function rowCases(list: "hiring" | "stack") {
+  const short = storedFeed({ url: list === "hiring" ? HFEED_A : FEED_A, label: list === "hiring" ? "Frontend hiring" : "React posts" })
+  const long = storedFeed({ url: list === "hiring" ? HFEED_B : FEED_B, label: LONG_LABEL })
+  const twoLine = "We're hiring a Senior Frontend Engineer to lead our design system work across web and mobile (remote, EMEA)"
+  const six = ["React", "TypeScript", "Next.js", "GraphQL", "Playwright", "AWS"]
+  const rows = [
+    { title: "A Frontend Engineer (React)", tech: [], feed: short },
+    { title: `B ${twoLine}`, tech: six, feed: short },
+    { title: "C Frontend Engineer (React)", tech: ["React", "TypeScript"], feed: long },
+    { title: `D ${twoLine}`, tech: [], feed: long, kind: "article" as const },
+    { title: `E ${twoLine}`, tech: six, feed: long, kind: "article" as const },
+    { title: "", tech: ["React", "TypeScript"], feed: null },
+    { title: "G", tech: ["React", "TypeScript"], feed: short },
+  ]
+  const posts = rows.map(({ title, tech, feed, kind }, i) =>
+    storedPost({
+      feedId: feed?.id ?? null,
+      title,
+      kind: kind ?? "post",
+      canonicalUrl: `https://www.linkedin.com/posts/acme_${list}-activity-72500000000000001${i}`,
+      snippet: "Join our team building the web app. React, TypeScript and a design system used by millions. Apply on our careers page.",
+      matchedTechnologies: tech,
+      date: new Date(Date.UTC(2026, 9, 24, 8, 30) - i * 3_600_000).toISOString(),
+    })
+  )
+  return { feeds: [short, long], posts }
+}
+const stackRows = rowCases("stack")
+const hiringRows = rowCases("hiring")
+
+export const scenarios = {
+  board: {
+    description: "Operator board: rows aged 31-60, Not checked yet, failure lines, hidden line (1,293), Check again (4) queues checks",
+    discovery: {
+      postings: [...board(), ...hiddenOnes()],
+      extraHiddenCounts: { offTarget: 1246, belowSeniorityFloor: 11, olderThan60Days: 33 },
+      waitingToBeCheckedCount: 0,
+    },
+  },
+  invitee: {
+    description: "Non-Operator: Check again moves to waiting (waiting toast); Ranked shows the invitee waiting notice",
+    discovery: {
+      postings: [...board(), ...hiddenOnes()],
+      waitingToBeCheckedCount: 2,
+      waitingReason: "checks_not_enabled",
+      checkAgainMovesTo: "waiting_to_be_checked",
+    },
+  },
+  "cost-pause": {
+    description: "Operator during the cost pause: Ranked waiting notice (cost_pause text)",
+    discovery: { postings: board(), waitingToBeCheckedCount: 3, waitingReason: "cost_pause" },
+  },
+  "nothing-new": {
+    description: "Check again finds nothing left to claim (another tab claimed it): nothing-new info toast",
+    discovery: { postings: board(), nextCheckAgain: "nothing_left" },
+  },
+  "check-again-error": {
+    description: "Check again answers 500: inline error in the dialog; confirm again succeeds",
+    discovery: { postings: board(), nextCheckAgain: "internal_error" },
+  },
+  "check-again-csrf": {
+    description: "Check again answers 403 csrf_invalid: the API message verbatim in the dialog",
+    discovery: { postings: board(), nextCheckAgain: "csrf_invalid" },
+  },
+  "all-hidden-undated": {
+    description: "Tonight after the migration: every posting undated (2,222) -> all-hidden, bodyUndated",
+    discovery: { postings: [hiddenOnes()[2]], extraHiddenCounts: { undated: 2221 } },
+  },
+  "all-hidden-settings": {
+    description: "Every posting off-target -> all-hidden, settings body",
+    discovery: { postings: [hiddenOnes()[0]], extraHiddenCounts: { offTarget: 9 } },
+  },
+  "worst-case": {
+    description: "Worst case: 4-digit counts on all four reasons, 10,000 recheckable, long names",
+    discovery: {
+      postings: [
+        rankedPosting({
+          title: "Principal Staff Software Engineer, Developer Platform and Internal Tooling (Remote, EMEA)",
+          company: "Solutions and Customer Engineering International Holdings",
+          rank: 1,
+          attribution: { name: "We Work Remotely", url: "https://weworkremotely.com" },
+          ...dated(60, "updated"),
+        }),
+        ...Array.from({ length: 3 }, () => rankedPosting({ status: "evaluation_failed", rank: null, evaluationFailure: "not_configured", eligibility: null })),
+      ],
+      extraHiddenCounts: { offTarget: 9999, belowSeniorityFloor: 1234, undated: 2222, olderThan60Days: 5678 },
+    },
+  },
+  "paste-hidden": {
+    description:
+      "Paste result for hidden links (B7): paste any new URL -> 'Saved, but hidden: no posted date.'; paste " +
+      "https://jobs.lever.co/hooli/junior-fe -> 'You already have this Job Posting. It's hidden: entry-level role.'",
+    discovery: {
+      postings: [
+        ...board(),
+        rankedPosting({
+          id: previewIds.hiddenEntry,
+          title: "Junior Frontend Developer",
+          company: "Hooli",
+          applicationUrl: PASTE_KNOWN_URL,
+          applyUrl: PASTE_KNOWN_URL,
+          hiddenReason: "below_seniority_floor",
+          ...dated(4),
+        }),
+      ],
+      nextPasted: (url: string) =>
+        rankedPosting({
+          applicationUrl: url,
+          applyUrl: url,
+          title: "Senior Frontend Engineer",
+          company: "Globex",
+          status: "not_checked",
+          rank: null,
+          eligibility: null,
+          match: null,
+          hiddenReason: "undated",
+          ...UNDATED,
+        }),
+    },
+  },
+  empty: {
+    description: "First run: no postings, no hidden line",
+    discovery: { postings: [] },
+  },
+  "hiring-no-record": {
+    description: "EPIC-0007 Phase 3: no own permitted-use record (Hiring view not-recorded panel and posts empty state); open /stack-posts?view=hiring",
+    discovery: { postings: board() },
+    stack: { verification: verifiedOn20Oct, feeds: [storedFeed({ url: FEED_A })] },
+  },
+  "hiring-no-feeds": {
+    description: "EPIC-0007 Phase 3: own record, no feeds (recorded line, form, 'No Hiring Alert feeds yet')",
+    discovery: { postings: board() },
+    stack: { hiringVerification: hiringRecord },
+  },
+  "hiring-posts": {
+    description:
+      "EPIC-0007 Phase 3: own record, 2 feeds (one unlabelled), 120 Hiring posts over 3 pages (long title, removed-feed rows, no-tech rows); " +
+      `Stack posts has ${FEED_A.slice(-6)} so registering it in Hiring shows C-HP-FEED-ERR-OTHER-LIST`,
+    discovery: { postings: board() },
+    stack: {
+      verification: verifiedOn20Oct,
+      feeds: [storedFeed({ url: FEED_A, label: "React posts" })],
+      posts: stackRowCases(),
+      hiringVerification: hiringRecord,
+      hiringFeeds: [hiringFeedA, hiringFeedB],
+      hiringPosts: hiringPosts(120),
+    },
+  },
+
+  "hiring-rows": {
+    description: "EPIC-0007 Phase 3 row budget: the design-review rows A to G (long 60-character source label in C, D, E) in both lists",
+    discovery: { postings: board() },
+    stack: {
+      verification: verifiedOn20Oct,
+      feeds: stackRows.feeds,
+      posts: stackRows.posts,
+      hiringVerification: hiringRecord,
+      hiringFeeds: hiringRows.feeds,
+      hiringPosts: hiringRows.posts,
+    },
+  },
+
+} satisfies Record<string, PreviewScenario>
+
+export type ScenarioName = keyof typeof scenarios
+
+/** Approved provider plus Job criteria that fill the Stack posts and Hiring search links (EPIC-0007 Phase 1 preview). */
+export const previewCareer: Partial<CareerSetupState> = {
+  ...approvedState(),
+  jobCriteria: {
+    ...defaultJobCriteria(),
+    frameworks: ["React", "Next.js", "NestJS"],
+    technologies: ["TypeScript", "Playwright", "AWS"],
+    version: 1,
+  },
+}

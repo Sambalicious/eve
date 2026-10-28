@@ -8,21 +8,25 @@ import pg from "pg"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { createDatabase } from "../src/db/create-database.js"
+import { TenantDatabase } from "../src/db/tenant-database.js"
 import type { Database } from "../src/db/schema.js"
 import { DiscoveryPipeline } from "../src/discovery/discovery-pipeline.js"
 import { type AlertFeedGetOptions, type AlertFeedHttp, createAlertFeedHttp } from "../src/stack-posts/alert-feed-http.js"
 import { StackPostsSummaryReader } from "../src/stack-posts/stack-posts-summary.js"
 import { StackPostsReader } from "../src/stack-posts/stack-posts-reader.js"
-import { SUMMARY_WINDOW_LOCK_KEY, StackPostsRepository } from "../src/stack-posts/stack-posts.repository.js"
+import { FEED_REGISTRATION_LOCK_CLASS, SUMMARY_WINDOW_LOCK_KEY, StackPostsRepository } from "../src/stack-posts/stack-posts.repository.js"
 import { FEED_A, FEED_B, atomFeed, googleRedirect } from "./support/alert-feed-fixtures.js"
 import { Browser } from "./support/browser.js"
 import { OutboundRecorder } from "./support/fake-anthropic.js"
 import { FakeFeedServer } from "./support/fake-feed-server.js"
 import { FakeGoogle } from "./support/fake-google.js"
+import { postingsOf } from "./support/candidate-posting.js"
+import { asOperatorWith } from "./support/operator-scope.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { FIXTURE_POSTED_ISO } from "./support/posted-date-fixture.js"
 
 /**
  * QA (run epic-0005-f, D-E5-16): the nine EPIC-0005 `@manual` race scenarios
@@ -47,6 +51,7 @@ const capture: LoggerService = { log: line, warn: line, error: line, debug: line
 
 let database: TestDatabase
 let runtime: Kysely<Database>
+let tenant: TenantDatabase
 let google: FakeGoogle
 let outbound: OutboundRecorder
 let feeds: FakeFeedServer
@@ -103,7 +108,8 @@ class GatedFeedHttp implements AlertFeedHttp {
   }
 
   async get(url: string, options: AlertFeedGetOptions): Promise<string | null> {
-    const verified = (await database.db.selectFrom("alert_feed_verification").select("singleton").executeTakeFirst()) !== undefined
+    // EPIC-0008: the Operator's own Stack posts record (the signed-in candidate is the Operator).
+    const verified = (await database.db.selectFrom("alert_feed_candidate_verification").select("candidate_id").where("candidate_id", "=", database.operatorId).executeTakeFirst()) !== undefined
     this.seen.push({ url, verified })
     const gate = this.gates.get(url)
     if (gate) {
@@ -173,7 +179,8 @@ beforeAll(async () => {
   app = await createTestApp({ databaseUrl: database.url, clock, alertFeedHttp: gated })
   Logger.overrideLogger(capture)
   candidate = await signInCandidate(new Browser(app, google))
-  reader = new StackPostsReader(new StackPostsRepository(runtime), gated, clock)
+  tenant = new TenantDatabase(runtime)
+  reader = asOperatorWith(tenant, new StackPostsReader(new StackPostsRepository(tenant), gated, clock))
 })
 
 beforeEach(async () => {
@@ -185,7 +192,7 @@ beforeEach(async () => {
   logs.length = 0
   Logger.overrideLogger(capture)
   await dropPark()
-  for (const table of ["stack_post", "stack_post_run", "alert_feed", "alert_feed_verification", "notification_outbox", "job_posting"] as const) {
+  for (const table of ["stack_post", "stack_post_run", "alert_feed", "alert_feed_candidate_verification", "notification_outbox", "candidate_posting", "job_posting"] as const) {
     await database.db.deleteFrom(table).execute()
   }
   await database.db.updateTable("control_state").set({ global_paused: false, cost_paused: false }).execute()
@@ -234,7 +241,10 @@ describe("alert-feed-verification.feature @concurrent @ac-3.3 (first verificatio
     await tx.connect()
     try {
       await tx.query("begin")
-      await tx.query("insert into alert_feed_verification (verified_on, verification_basis, updated_at) values ('2026-10-20', 'In flight', now())")
+      // EPIC-0008: her own row under forced RLS, so the owner connection sets her scope for this transaction
+      // (the setting AND, under EPIC-0002 A2's 0022-candidate-binding, the transaction's binding).
+      await tx.query("select set_config('eve.candidate_id', $1, true), public.bind_candidate($1::uuid)", [database.operatorId])
+      await tx.query("insert into alert_feed_candidate_verification (candidate_id, verified_on, verification_basis, updated_at) values ($1, '2026-10-20', 'In flight', now())", [database.operatorId])
       const response = await register(FEED_A)
       expect(response.status).toBe(409)
       expect(apiErrorResponseSchema.parse(response.body).error.code).toBe("alert_feeds_not_verified")
@@ -258,7 +268,7 @@ describe("alert-feed-verification.feature @concurrent @ac-3.3 (first verificatio
     const outcomes = new Set<string>()
     for (let round = 0; round < 20; round += 1) {
       await database.db.deleteFrom("alert_feed").execute()
-      await database.db.deleteFrom("alert_feed_verification").execute()
+      await database.db.deleteFrom("alert_feed_candidate_verification").execute()
       gated.seen.length = 0
       feeds.on(FEED_A, { kind: "body", body: atomFeed([]) })
       const [saved, registration] = await Promise.all([verify(), register(FEED_A)])
@@ -275,7 +285,7 @@ describe("alert-feed-verification.feature @concurrent @ac-3.3 (first verificatio
         expect(rows).toHaveLength(1)
         expect(gated.seen).toEqual([{ url: FEED_A, verified: true }])
       }
-      expect(await database.db.selectFrom("alert_feed_verification").selectAll().execute()).toHaveLength(1)
+      expect(await database.db.selectFrom("alert_feed_candidate_verification").selectAll().execute()).toHaveLength(1)
     }
     expect(outcomes.size).toBeGreaterThan(0)
   })
@@ -479,14 +489,14 @@ describe("stack-post-ingestion.feature @concurrent @ac-5.3 (registration fetch a
 })
 
 describe("daily-summary.feature @concurrent @ac-8.2 (a post stored while the summary renders)", () => {
-  const summaries = () => new StackPostsSummaryReader(runtime)
+  const summaries = () => asOperatorWith(tenant, new StackPostsSummaryReader(tenant))
 
   async function outboxRow(at: Date, status: "sent" | "sending"): Promise<string> {
     const id = randomUUID()
     const day = new Date(at.getTime() + 3_600_000).toISOString().slice(0, 10)
     await database.db
       .insertInto("notification_outbox")
-      .values({ id, application_id: null, kind: "daily_summary", wat_day: day, created_at: at, sent_at: status === "sent" ? at : null })
+      .values({ candidate_id: database.operatorId, id, application_id: null, kind: "daily_summary", local_day: day, created_at: at, sent_at: status === "sent" ? at : null })
       .execute()
     await sql`update notification_outbox set status = ${status}, claimed_at = ${at} where id = ${id}`.execute(database.db)
     return id
@@ -590,8 +600,8 @@ describe("outbound-and-separation.feature @concurrent @ac-9.1 (a feed read durin
         params.token === "canonical"
           ? {
               jobs: [
-                { id: 1042, title: "Senior Frontend Engineer", absolute_url: "https://boards.greenhouse.io/canonical/jobs/1042", requisition_id: "R-1042", content: "Remote. React." },
-                { id: 2, title: "Account Executive", absolute_url: "https://boards.greenhouse.io/canonical/jobs/2", requisition_id: "R-2", content: "Sales." },
+                { id: 1042, title: "Senior Frontend Engineer", absolute_url: "https://boards.greenhouse.io/canonical/jobs/1042", first_published: FIXTURE_POSTED_ISO, requisition_id: "R-1042", content: "Remote. React." },
+                { id: 2, title: "Account Executive", absolute_url: "https://boards.greenhouse.io/canonical/jobs/2", first_published: FIXTURE_POSTED_ISO, requisition_id: "R-2", content: "Sales." },
               ],
             }
           : { jobs: [] }
@@ -602,10 +612,11 @@ describe("outbound-and-separation.feature @concurrent @ac-9.1 (a feed read durin
     http.get("https://api.lever.co/v0/postings/:token", () => HttpResponse.json([])),
   ]
   const postings = async () =>
-    (await database.db.selectFrom("job_posting").select(["application_url", "requisition_id", "title", "company", "status", "skip_reason", "role_family"]).orderBy("application_url").execute())
+    (await postingsOf(database.db, database.operatorId).select(["application_url", "requisition_id", "title", "company", "status", "skip_reason", "role_family"]).orderBy("application_url").execute())
   const posts = async () => (await database.db.selectFrom("stack_post").select(["canonical_url", "title", "snippet", "matched_technologies", "kind"]).orderBy("canonical_url").execute())
 
   async function resetBoth(): Promise<void> {
+    await database.db.deleteFrom("candidate_posting").execute()
     await database.db.deleteFrom("job_posting").execute()
     await database.db.deleteFrom("stack_post").execute()
     await database.db.updateTable("employer_board").set({ last_read_at: null }).execute()
@@ -621,7 +632,8 @@ describe("outbound-and-separation.feature @concurrent @ac-9.1 (a feed read durin
     ])
     feeds.on(FEED_A, { kind: "body", body: feedBody })
     google.server.use(board(), ...others)
-    const pipeline = app.get(DiscoveryPipeline)
+    // EPIC-0002 A1: the worker runs discovery in the Operator's scope.
+    const pipeline = asOperatorWith(tenant, app.get(DiscoveryPipeline))
 
     await resetBoth()
     const soloDiscovery = await pipeline.runDaily()
@@ -652,6 +664,7 @@ describe("outbound-and-separation.feature @concurrent @ac-9.1 (a feed read durin
 describe("posts-list.feature @concurrent @ac-7.1 (paging while retention deletes)", () => {
   async function seed(count: number): Promise<void> {
     const rows = Array.from({ length: count }, (_, i) => ({
+      candidate_id: database.operatorId,
       id: randomUUID(),
       canonical_url: `https://www.linkedin.com/posts/page-${i}-${randomUUID().slice(0, 8)}`,
       kind: "post" as const,
@@ -673,7 +686,8 @@ describe("posts-list.feature @concurrent @ac-7.1 (paging while retention deletes
     await tx.connect()
     try {
       await tx.query("begin")
-      const { rowCount } = await tx.query("delete from stack_post where id in (select id from stack_post order by first_seen_at asc, id asc limit 10)")
+      await tx.query("select set_config('eve.candidate_id', $1, true), public.bind_candidate($1::uuid)", [database.operatorId])
+      const { rowCount } = await tx.query("delete from stack_post where candidate_id = $1 and id in (select id from stack_post where candidate_id = $1 order by first_seen_at asc, id asc limit 10)", [database.operatorId])
       expect(rowCount).toBe(10)
       const during = await page40()
       expect(during.totalCount).toBe(2010)
@@ -694,7 +708,7 @@ describe("posts-list.feature @concurrent @ac-7.1 (paging while retention deletes
     await seed(2010)
     clock.set("2026-10-21T09:00:00.000Z")
     const pages = Array.from({ length: 20 }, () => page40())
-    const retention = new StackPostsRepository(runtime).applyRetention(clock.now())
+    const retention = asOperatorWith(tenant, new StackPostsRepository(tenant)).applyRetention(clock.now())
     const [deleted, ...served] = await Promise.all([retention, ...pages])
     expect(deleted).toBe(10)
     for (const page of served) {
@@ -723,14 +737,19 @@ describe("alert-feeds.feature @sad @ac-4.4 (a registration whose lock wait times
   }
 
   const holdWindowLock = async (client: pg.Client): Promise<void> => void (await client.query("select pg_advisory_lock($1)", [SUMMARY_WINDOW_LOCK_KEY]))
-  const holdVerificationRow = async (client: pg.Client): Promise<void> => {
+  // EPIC-0008 (AR-4): the per-Candidate registration lock replaces the shared verification row lock.
+  const holdRegistrationLock = async (client: pg.Client): Promise<void> => {
+    await client.query("begin")
+    await client.query("select pg_advisory_xact_lock($1::int, hashtext($2::text))", [FEED_REGISTRATION_LOCK_CLASS, database.operatorId])
+  }
+  const holdLegacyRow = async (client: pg.Client): Promise<void> => {
     await client.query("begin")
     await client.query("select singleton from alert_feed_verification for update")
   }
 
   it.each([
     ["another session holds the daily summary's window lock", holdWindowLock],
-    ["another session holds the Alert feed verification row for update", holdVerificationRow],
+    ["another session holds her per-Candidate registration lock", holdRegistrationLock],
   ] as const)("%s: 503 service_unavailable with Retry-After 5 after the 3 s lock bound, nothing stored, one fetch", async (_name, hold) => {
     await verify().expect(200)
     feeds.on(FEED_A, { kind: "body", body: entryFeed() })
@@ -747,6 +766,17 @@ describe("alert-feeds.feature @sad @ac-4.4 (a registration whose lock wait times
     expect(await feedRows()).toEqual([])
     expect(await database.db.selectFrom("stack_post").select("id").execute()).toEqual([])
     expect(feeds.requestsTo(FEED_A)).toBe(1)
+  })
+
+  it("SRG:193 another session holding the legacy shared row for update does not delay registration (EPIC-0008 AR-4)", async () => {
+    await sql`insert into alert_feed_verification (verified_on, verification_basis, updated_at) values ('2026-09-30', 'Legacy.', now()) on conflict (singleton) do nothing`.execute(database.db)
+    await verify().expect(200)
+    feeds.on(FEED_A, { kind: "body", body: entryFeed() })
+    const result = await registerWhile(holdLegacyRow)
+    expect(result.status).toBe(201)
+    expect(result.ms).toBeLessThan(2_900)
+    expect((await feedRows()).map((row) => row.url)).toEqual([FEED_A])
+    await sql`delete from alert_feed_verification`.execute(database.db)
   })
 
   it("retrying after the lock is free registers the feed once", async () => {

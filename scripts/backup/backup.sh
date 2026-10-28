@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 # Nightly and on-demand encrypted backup of Eve (docs/ops/backups.md, ADR 0004).
 #
-# Writes three age-encrypted files into BACKUP_DIR (default ~/eve-backups):
-#   eve-db-<UTC>.dump.age         pg_dump -Fc of POSTGRES_DB as DB_OWNER_ROLE (SEC-001)
-#   eve-documents-<UTC>.tar.age   tar of the document-data volume, mounted read-only
-#   eve-resumes-<UTC>.tar.age     tar of the resume-data volume, mounted read-only
+# Writes three or four age-encrypted files into BACKUP_DIR (default ~/eve-backups):
+#   eve-db-<UTC>.dump.age          pg_dump -Fc of POSTGRES_DB as DB_BACKUP_ROLE, the read-only
+#                                  role that bypasses row-level security (fix-backup-role)
+#   eve-candidates-<UTC>.tar.age   tar of the per-Candidate file root (EPIC-0002 A2,
+#                                  candidate-data volume), mounted read-only; only when
+#                                  that volume exists (it does not before the A2 deploy)
+#   eve-documents-<UTC>.tar.age    tar of the document-data volume, mounted read-only
+#   eve-resumes-<UTC>.tar.age      tar of the resume-data volume, mounted read-only
+# The flat document and resume volumes stay in every set: before storage:migrate
+# they hold every file, after it only the files no database row names (usually none).
 # The database is dumped first, then the volumes (B.3). Every stream goes
 # straight into `age -r BACKUP_AGE_RECIPIENT`; plaintext never touches the disk.
 # Each file is written as *.partial and renamed only after its pipeline succeeded.
@@ -27,7 +33,7 @@ while (($#)); do
     --nightly) MODE="nightly" ;;
     --on-demand) MODE="on-demand" ;;
     --env-file) ENV_FILE="${2:?--env-file needs a path}"; shift ;;
-    -h | --help) sed -n '2,15p' "$0"; exit 0 ;;
+    -h | --help) eve_print_help "$0"; exit 0 ;;
     *) echo "eve-backup: unknown argument (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -60,7 +66,8 @@ fail() {
 remove_helpers() {
   local ids
   ids="$(docker ps -aq --filter label=eve.backup.helper=1 --filter "label=eve.backup.dir=$DIR_KEY" 2>/dev/null || true)"
-  [[ -n "$ids" ]] && docker rm -f $ids >/dev/null 2>&1
+  # -v: also their anonymous volumes (F-QA-25).
+  [[ -n "$ids" ]] && docker rm -fv $ids >/dev/null 2>&1
   return 0
 }
 
@@ -85,14 +92,17 @@ trap 'exit 130' INT TERM HUP
 
 # --- config (nothing is written and nothing is contacted before this passes) ---
 eve_load_env "$ENV_FILE"
-# SEC-B-03: the owner password stays a shell variable, even if it came from the environment.
-export -n DB_OWNER_PASSWORD 2>/dev/null || true
+# SEC-B-03: passwords stay shell variables, even if they came from the environment.
+# The backup never uses the owner's password: since 0017 the owner is bound by RLS.
+export -n DB_BACKUP_PASSWORD 2>/dev/null || true
+unset DB_OWNER_PASSWORD
 BACKUP_DIR="$(eve_expand_home "${BACKUP_DIR:-~/eve-backups}")"
 [[ -z "${BACKUP_DIR// /}" ]] && BACKUP_DIR="$HOME/eve-backups"
 RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-30}"
 PROJECT="${BACKUP_COMPOSE_PROJECT:-eve}"
 DOC_VOLUME="${BACKUP_DOCUMENT_VOLUME:-job-assistant_document-data}"
 RES_VOLUME="${BACKUP_RESUME_VOLUME:-job-assistant_resume-data}"
+CAND_VOLUME="${BACKUP_CANDIDATE_VOLUME:-job-assistant_candidate-data}"
 HELPER_IMAGE="${BACKUP_HELPER_IMAGE:-postgres:17-alpine}"
 
 # A failed config check logs to backup.log only when the folder already exists:
@@ -107,7 +117,13 @@ eve_check_recipient "$BACKUP_AGE_RECIPIENT" || fail 2 bad-recipient
 [[ "$RETENTION_DAYS" =~ ^[0-9]{1,3}$ ]] && ((10#$RETENTION_DAYS >= 1 && 10#$RETENTION_DAYS <= 30)) || fail 2 bad-retention
 RETENTION_DAYS=$((10#$RETENTION_DAYS))
 [[ -n "${POSTGRES_DB:-}" ]] || fail 2 no-database
-[[ -n "${DB_OWNER_ROLE:-}" ]] || fail 2 no-owner-role
+if [[ -z "${DB_BACKUP_ROLE:-}" || -z "${DB_BACKUP_PASSWORD:-}" ]]; then
+  # Names of the keys only, never a value.
+  echo "eve-backup: set DB_BACKUP_ROLE and DB_BACKUP_PASSWORD in .env, then run provision-roles and migrate (docs/ops/backups.md, 'Backup role')" >&2
+  [[ -z "${DB_BACKUP_ROLE:-}" ]] && fail 2 no-backup-role
+  fail 2 no-backup-password
+fi
+[[ "$DB_BACKUP_ROLE" =~ ^[a-z_][a-z0-9_]{0,62}$ ]] || fail 2 bad-backup-role
 command -v docker >/dev/null 2>&1 || fail 2 no-docker
 
 # --- folder, log, lock ---
@@ -213,14 +229,16 @@ PG="$(eve_pg_container "$PROJECT")" || fail 1 no-postgres
 DB_FINAL="$BACKUP_DIR/eve-db-$TS.dump.age"
 DB_PARTIAL="$DB_FINAL.partial"
 RUN_PARTIALS+=("$DB_PARTIAL")
-export EVE_DB_NAME="$POSTGRES_DB" EVE_DB_USER="$DB_OWNER_ROLE" EVE_COUNT_SQL EVE_COUNT_SH
+export EVE_DB_NAME="$POSTGRES_DB" EVE_DB_USER="$DB_BACKUP_ROLE" EVE_COUNT_SQL EVE_COUNT_SH
 set +e
 # SEC-B-03: PGPASSWORD is set for this docker exec only (not exported, so age never sees it).
-PGPASSWORD="${DB_OWNER_PASSWORD:-}" docker exec -i -e PGPASSWORD -e EVE_DB_NAME -e EVE_DB_USER -e EVE_COUNT_SQL -e EVE_COUNT_SH "$PG" sh -c "$EVE_DUMP_SH" 2>"$WORK/db.err" |
+PGPASSWORD="$DB_BACKUP_PASSWORD" docker exec -i -e PGPASSWORD -e EVE_DB_NAME -e EVE_DB_USER -e EVE_COUNT_SQL -e EVE_COUNT_SH "$PG" sh -c "$EVE_DUMP_SH" 2>"$WORK/db.err" |
   ( set -o noclobber; age -r "$BACKUP_AGE_RECIPIENT" >"$DB_PARTIAL" ) 2>"$WORK/age.err"
 status=("${PIPESTATUS[@]}")
 set -e
 if ((status[0] != 0)); then
+  # The role is bound by row-level security (not BYPASSRLS, or not the backup role).
+  if grep -q 'row-level security' "$WORK/db.err"; then fail 1 rls-hides-rows; fi
   if grep -q '^EVEFAIL connect' "$WORK/db.err"; then fail 1 connect; fi
   if grep -q '^EVEFAIL count' "$WORK/db.err"; then fail 1 count; fi
   fail 1 pg_dump
@@ -233,6 +251,9 @@ DB_BYTES="$(finish "$DB_PARTIAL" "$DB_FINAL")" || fail 1 empty-output
 log "step=db status=done seconds=$((SECONDS - t0)) bytes=$DB_BYTES tables=$TABLES rows=$ROWS counts=$DIGEST"
 
 # --- 2./3. volumes, after the dump (B.3) ---
+# F-QA-25: a tmpfs over every VOLUME path of the helper image, so no anonymous volume.
+HELPER_TMPFS=()
+while IFS= read -r a; do [[ -n "$a" ]] && HELPER_TMPFS+=("$a"); done < <(eve_tmpfs_args "$HELPER_IMAGE")
 # archive <step> <volume> <kind>: prints "<bytes> <files>".
 archive() {
   local step="$1" volume="$2" kind="$3" final partial out files bytes
@@ -244,7 +265,7 @@ archive() {
   # SEC-B-01: --log-driver none. Its stdout is the plaintext tar; with any log driver the
   # daemon would copy it to the Docker host disk (json-file) or ship it (journald, syslog).
   docker run --rm -i --log-driver none --label eve.backup.helper=1 --label "eve.backup.dir=$DIR_KEY" \
-    --network none --read-only --tmpfs /tmp --cap-drop ALL --cap-add DAC_READ_SEARCH \
+    --network none --read-only --tmpfs /tmp ${HELPER_TMPFS[@]+"${HELPER_TMPFS[@]}"} --cap-drop ALL --cap-add DAC_READ_SEARCH \
     --security-opt no-new-privileges:true -v "$volume:/src:ro" --entrypoint sh "$HELPER_IMAGE" -c "$EVE_ARCHIVE_SH" \
     2>"$WORK/$kind.err" </dev/null | ( set -o noclobber; age -r "$BACKUP_AGE_RECIPIENT" >"$partial" ) 2>"$WORK/age.err"
   local st=("${PIPESTATUS[@]}")
@@ -279,6 +300,17 @@ run_archive() {
   ARCHIVE_RESULT="$result"
 }
 
+# EPIC-0002 A2: the per-Candidate root, before the flat volumes so that a set with
+# a resumes file always has its candidates file too (retention counts on that).
+# Before the A2 deploy the volume does not exist and the step is skipped.
+CAND_FIELDS=""
+STEP="candidates"
+if docker volume inspect "$CAND_VOLUME" >/dev/null 2>&1; then
+  run_archive candidates "$CAND_VOLUME" candidates
+  CAND_FIELDS=" candidates_bytes=${ARCHIVE_RESULT% *} candidates_files=${ARCHIVE_RESULT#* }"
+else
+  log "step=candidates status=skipped reason=no-volume"
+fi
 run_archive documents "$DOC_VOLUME" documents
 DOC_BYTES="${ARCHIVE_RESULT% *}" DOC_FILES="${ARCHIVE_RESULT#* }"
 run_archive resumes "$RES_VOLUME" resumes
@@ -291,4 +323,4 @@ DELETED="$(eve_retention "$BACKUP_DIR" "$NOW_EPOCH" "$RETENTION_DAYS")" || fail 
 
 STEP="done"
 FINAL_LOGGED=1
-log "status=ok set=$TS db_bytes=$DB_BYTES documents_bytes=$DOC_BYTES resumes_bytes=$RES_BYTES documents_files=$DOC_FILES resumes_files=$RES_FILES tables=$TABLES rows=$ROWS counts=$DIGEST deleted=$DELETED seconds=$((SECONDS - STARTED))"
+log "status=ok set=$TS db_bytes=$DB_BYTES documents_bytes=$DOC_BYTES resumes_bytes=$RES_BYTES documents_files=$DOC_FILES resumes_files=$RES_FILES tables=$TABLES rows=$ROWS counts=$DIGEST${CAND_FIELDS} deleted=$DELETED seconds=$((SECONDS - STARTED))"

@@ -1,10 +1,12 @@
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Put, Query, Res } from "@nestjs/common"
 import {
+  type CheckAgainResponse,
   type EligibilitySettings,
   type JobPostingDetail,
   type JobPostingsResponse,
   type JobSourcesResponse,
   type PasteJobLinkResponse,
+  checkAgainRequestSchema,
   eligibilitySettingsSchema,
   jobPostingsQuerySchema,
   pasteJobLinkRequestSchema,
@@ -18,6 +20,7 @@ import { z } from "zod"
 import { ApiException } from "../http/api-exception.js"
 import { parseRequest } from "../http/parse-body.js"
 import { DiscoveryService } from "./discovery.service.js"
+import { OperatorOnly } from "../auth/operator-only.guard.js"
 
 /** Every route is guarded by the global session and CSRF guard (Candidate only). */
 @Controller("v1/job-sources")
@@ -30,6 +33,7 @@ export class JobSourcesController {
     return this.service.jobSources()
   }
 
+  @OperatorOnly()
   @Post("employer-list/approve")
   @HttpCode(200)
   @Header("cache-control", "no-store")
@@ -37,12 +41,14 @@ export class JobSourcesController {
     return this.service.approveEmployerList()
   }
 
+  @OperatorOnly()
   @Put("remote-boards/:key/verification")
   @Header("cache-control", "no-store")
   verify(@Param("key") key: string, @Body() body: unknown): Promise<JobSourcesResponse> {
     return this.service.verifyRemoteBoard(boardKey(key), parseRequest(verifyJobSourceRequestSchema, body))
   }
 
+  @OperatorOnly()
   @Put("remote-boards/:key/enabled")
   @Header("cache-control", "no-store")
   setEnabled(@Param("key") key: string, @Body() body: unknown): Promise<JobSourcesResponse> {
@@ -58,6 +64,20 @@ export class JobPostingsController {
   @Header("cache-control", "no-store")
   list(@Query() query: unknown): Promise<JobPostingsResponse> {
     return this.service.listPostings(parseRequest(jobPostingsQuerySchema, query))
+  }
+
+  /**
+   * EPIC-0006 (v1.18.0): re-queue the session Candidate's visible failed and
+   * not-checked postings. Session and CSRF (global guard). Body absent or
+   * exactly `{}`; any key is a plain 400 and nothing is claimed.
+   */
+  @Post("check-again")
+  @HttpCode(200)
+  @Header("cache-control", "no-store")
+  checkAgain(@Body() body: unknown): Promise<CheckAgainResponse> {
+    // `null`, `[]` and `"x"` are bodies and are refused; only an absent body counts as `{}`.
+    parseRequest(checkAgainRequestSchema, body === undefined ? {} : body)
+    return this.service.checkAgain()
   }
 
   @Get(":id")
@@ -87,6 +107,8 @@ export class EligibilitySettingsController {
     return this.service.eligibilitySettings()
   }
 
+  /** EPIC-0002 A2: a shared singleton until slice B moves it into Job Preferences; the Operator's only. */
+  @OperatorOnly()
   @Put()
   @Header("cache-control", "no-store")
   update(@Body() body: unknown): Promise<EligibilitySettings> {

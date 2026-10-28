@@ -6,6 +6,7 @@ import { type BoardHttp, BoardReadError } from "./board-http.js"
 import { lookUpAtsPosting, findAtsUrl } from "./ats-lookup.js"
 import { payFrom } from "./ats-readers.js"
 import { type DiscoveredPosting, EMPTY_STRUCTURED, decodeEntities, employmentTypeFrom, htmlToText, onlyWebUrls } from "./discovered-posting.js"
+import { epochCandidate, isoCandidate, rfc822Candidate } from "./posted-date.js"
 
 /**
  * Remote-board adapters (scope "Orchestrator decisions", 2026-10-19). Each reads
@@ -49,6 +50,8 @@ const himalayasSchema = z.object({
       employmentType: z.string().nullish(),
       description: z.string().nullish(),
       excerpt: z.string().nullish(),
+      // AC-5.2: epoch seconds. `expiryDate` is ignored.
+      pubDate: z.unknown().optional(),
     })
   ),
 })
@@ -75,6 +78,7 @@ async function readHimalayas(http: BoardHttp): Promise<DiscoveredPosting[]> {
     },
     attribution: { name: "Himalayas", url: job.applicationLink },
     manualOnly: true,
+    postedDate: [epochCandidate(job.pubDate, "seconds", "published")],
   }))
 }
 
@@ -89,6 +93,9 @@ const remoteOkJobSchema = z.object({
   salary_min: z.number().nullish(),
   salary_max: z.number().nullish(),
   description: z.string().nullish(),
+  // AC-5.2: `date` (ISO-8601) first, then `epoch` (seconds).
+  date: z.unknown().optional(),
+  epoch: z.unknown().optional(),
 })
 
 async function readRemoteOk(http: BoardHttp): Promise<DiscoveredPosting[]> {
@@ -116,6 +123,7 @@ async function readRemoteOk(http: BoardHttp): Promise<DiscoveredPosting[]> {
       },
       attribution: { name: "Remote OK", url: job.data.url },
       manualOnly: false,
+      postedDate: [isoCandidate(job.data.date, "published"), epochCandidate(job.data.epoch, "seconds", "published")],
     })
   }
   return postings
@@ -144,6 +152,7 @@ async function readWeWorkRemotely(http: BoardHttp): Promise<DiscoveredPosting[]>
         },
         attribution: { name: "We Work Remotely", url: link },
         manualOnly: false,
+        postedDate: [rfc822Candidate(item.pubDate, "published")],
       },
     ]
   })
@@ -159,6 +168,8 @@ const remotiveSchema = z.object({
       candidate_required_location: z.string().nullish(),
       job_type: z.string().nullish(),
       description: z.string().nullish(),
+      // AC-5.2: ISO-8601 with no offset, read as UTC.
+      publication_date: z.unknown().optional(),
     })
   ),
 })
@@ -178,6 +189,7 @@ async function readRemotive(http: BoardHttp): Promise<DiscoveredPosting[]> {
     structured: { ...EMPTY_STRUCTURED, workplace: "remote", employmentType: employmentTypeFrom(job.job_type) },
     attribution: { name: "Remotive", url: job.url },
     manualOnly: false,
+    postedDate: [isoCandidate(job.publication_date, "published")],
   }))
 }
 
@@ -193,10 +205,11 @@ export async function resolveThroughAts(http: BoardHttp, posting: DiscoveredPost
   if (!atsUrl || !locateAts(atsUrl)) return posting
   const resolved = await lookUpAtsPosting(http, atsUrl).catch(() => null)
   if (!resolved) return posting
-  return { ...resolved, attribution: posting.attribution }
+  // AC-5.2: the board's date when it has a valid one, else the ATS posting's fields (bounded in that order by the pipeline).
+  return { ...resolved, attribution: posting.attribution, postedDate: [...posting.postedDate, ...resolved.postedDate] }
 }
 
-type RssItem = { title?: string; link?: string; guid?: string; description?: string; region?: string; type?: string }
+type RssItem = { title?: string; link?: string; guid?: string; description?: string; region?: string; type?: string; pubDate?: string }
 
 /** A minimal RSS 2.0 item reader for the WWR feed. Values are untrusted text. */
 export function rssItems(xml: string): RssItem[] {
@@ -209,7 +222,7 @@ export function rssItems(xml: string): RssItem[] {
       const value = (found[1] ?? "").replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, "$1").trim()
       return decodeEntities(value)
     }
-    items.push({ title: field("title"), link: field("link"), guid: field("guid"), description: field("description"), region: field("region"), type: field("type") })
+    items.push({ title: field("title"), link: field("link"), guid: field("guid"), description: field("description"), region: field("region"), type: field("type"), pubDate: field("pubDate") })
   }
   return items
 }

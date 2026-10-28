@@ -4,6 +4,8 @@ import { fetchFormAnswers, fetchSamples, fetchSubmission, fetchSubmissionList, f
 import { isSampleSubmitting, type SampleState, type SubmissionListView } from "./submission"
 
 export const submissionQueryKey = ["submission"] as const
+/** Prefix of every Submission list query (`submissionListQueryOptions`). CR-03: match lists by this, not by key shape. */
+export const submissionListQueryKey = [...submissionQueryKey, "list"] as const
 
 /** While a submission runs, poll its state (design-spec Real-time updates; F2 contract gap: poll until final). */
 export const SUBMITTING_POLL_MS = 5_000
@@ -26,7 +28,7 @@ export function submissionQueryOptions(id: string) {
 }
 
 export function submissionListQueryOptions(view: SubmissionListView) {
-  return queryOptions({ queryKey: [...submissionQueryKey, "list", view], queryFn: () => fetchSubmissionList(view) })
+  return queryOptions({ queryKey: [...submissionListQueryKey, view], queryFn: () => fetchSubmissionList(view) })
 }
 
 /** One Activation Gate tab (`GET /v1/samples?state=…`). */

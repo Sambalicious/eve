@@ -59,7 +59,6 @@ export const postingsCopy = {
   },
   // Existing r4 slots this page renders.
   loadError: { alert: "Couldn't load this page.", retry: "Try again" },
-  waitingNotice: { text: jobPostingCopy.waitingNotice, link: jobPostingCopy.seeThem },
   firstRun: jobPostingCopy.emptyFirstRun,
   rankedEmpty: jobPostingCopy.emptyRanked,
   list: { familyColumn: jobPostingCopy.roleFamilyLabel },

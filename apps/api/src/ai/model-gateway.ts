@@ -5,10 +5,8 @@ import type { z } from "zod"
 
 import { APP_CONFIG } from "../config/config.module.js"
 import type { SharedRuntimeConfig } from "../config/env.js"
-import type { Kysely } from "kysely"
 
-import { DATABASE } from "../db/database.module.js"
-import type { Database } from "../db/schema.js"
+import { TenantDatabase } from "../db/tenant-database.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { SPEND_CONFIG } from "../spend/spend-config.js"
 import { type CostAction, SpendLedger } from "../spend/spend-ledger.js"
@@ -71,7 +69,7 @@ export class ModelGateway {
     @Inject(CLOCK) private readonly clock: Clock,
     private readonly ledger: SpendLedger,
     @Inject(SPEND_CONFIG) private readonly spend: SpendConfig,
-    @Inject(DATABASE) private readonly db: Kysely<Database>
+    private readonly tenant: TenantDatabase
   ) {}
 
   async generateObject<Schema extends z.ZodType>(
@@ -150,7 +148,8 @@ export class ModelGateway {
     const promise = new Promise<void>((resolve) => {
       const check = async () => {
         if (stopped) return
-        const control = await this.db.selectFrom("control_state").select("global_paused").executeTakeFirst().catch(() => undefined)
+        // control_state is shared: a shared transaction, no Candidate setting.
+        const control = await this.tenant.forShared((tx) => tx.selectFrom("control_state").select("global_paused").executeTakeFirst()).catch(() => undefined)
         if (control?.global_paused === true) return resolve()
         if (!stopped) timer = setTimeout(() => void check(), PAUSE_POLL_MS)
       }

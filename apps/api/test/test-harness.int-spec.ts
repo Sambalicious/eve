@@ -10,7 +10,7 @@ describe("test database harness", () => {
     const [a, b] = await Promise.all([startMigratedDatabase(), startMigratedDatabase()])
     try {
       expect(a.roles.database).not.toBe(b.roles.database)
-      await a.db.insertInto("candidate_setting").values({ work_authorization: "x" }).onConflict((oc) => oc.column("singleton").doUpdateSet({ work_authorization: "only-in-a" })).execute()
+      await a.db.insertInto("candidate_setting").values({ candidate_id: a.operatorId, work_authorization: "x" }).onConflict((oc) => oc.column("candidate_id").doUpdateSet({ work_authorization: "only-in-a" })).execute()
       const inB = await b.db.selectFrom("candidate_setting").select("work_authorization").executeTakeFirstOrThrow()
       expect(inB.work_authorization).toBe("none outside Nigeria")
       const runtime = createDatabase(a.url)
@@ -22,6 +22,16 @@ describe("test database harness", () => {
       }
     } finally {
       await Promise.all([a.stop(), b.stop()])
+    }
+  })
+
+  it("runs a cluster with room for every parallel file's pools (F-QA-13)", async () => {
+    const database = await startMigratedDatabase()
+    try {
+      const { rows } = await sql<{ max_connections: string }>`show max_connections`.execute(database.db)
+      expect(Number(rows[0]!.max_connections)).toBeGreaterThanOrEqual(300)
+    } finally {
+      await database.stop()
     }
   })
 

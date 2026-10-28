@@ -2,17 +2,26 @@ import { Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs
 
 import type { PrepareSamplesResult } from "@eve/contracts"
 
+import { TenantDatabase } from "../db/tenant-database.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { SAMPLE_SUBMISSION_QUEUE, SAMPLE_SUBMISSION_QUEUE_OPTIONS, type SampleSubmissionJob } from "../submission/sample-submission-queue.js"
 import { type SampleRunOutcome, SampleSubmissionRunner } from "../submission/sample-submission-runner.js"
 import { SampleService } from "../submission/sample.service.js"
 import { SubmissionRepository } from "../submission/submission.repository.js"
 import { type DailyRunSummary, SubmissionService } from "../submission/submission.service.js"
-import { JobQueue } from "./job-queue.js"
+import { CandidateJobRunner } from "./candidate-job-runner.js"
+import { JobQueue, candidateQueue, sharedQueue } from "./job-queue.js"
 
 export const SUBMISSION_DAILY_QUEUE = "submission.daily"
 /** 09:00 every day, Africa/Lagos: after the 08:00 discovery run. Each attempt re-checks gate, pause and cap. */
 export const SUBMISSION_CRON = "0 9 * * *"
+const SUBMISSION_DAILY = sharedQueue(SUBMISSION_DAILY_QUEUE)
+/**
+ * EPIC-0002 A2 (architecture r3 "Fail closed before conversion"): the payload
+ * carries `candidateId`; one queued before it did is the Operator's; a
+ * non-Operator's job is refused until slice E converts submission.
+ */
+export const SAMPLE_SUBMISSION = candidateQueue<Omit<SampleSubmissionJob, "candidateId">>(SAMPLE_SUBMISSION_QUEUE, { legacyMissingIsOperator: true, operatorOnlyUntil: "submission" })
 
 /**
  * The submission job (architecture r1: queue concurrency 1, retries off). The
@@ -27,28 +36,30 @@ export class SubmissionJobs implements OnApplicationBootstrap {
 
   constructor(
     private readonly queue: JobQueue,
+    private readonly runner: CandidateJobRunner,
     private readonly submissions: SubmissionService,
     private readonly samples: SampleService,
     private readonly sampleRunner: SampleSubmissionRunner,
     private readonly repository: SubmissionRepository,
-    @Inject(CLOCK) private readonly clock: Clock
+    @Inject(CLOCK) private readonly clock: Clock,
+    private readonly tenant: TenantDatabase
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
-    const { boss } = this.queue
+    const { queue } = this
     // SEC-508: recovery runs here, in the worker, before this worker takes any job.
     await this.recoverInterrupted()
-    await boss.createQueue(SUBMISSION_DAILY_QUEUE, { policy: "singleton", retryLimit: 0 })
-    await boss.schedule(SUBMISSION_DAILY_QUEUE, SUBMISSION_CRON, null, { tz: "Africa/Lagos" })
-    await boss.work(SUBMISSION_DAILY_QUEUE, { batchSize: 1 }, async () => {
+    await queue.createQueue(SUBMISSION_DAILY, { policy: "singleton", retryLimit: 0 })
+    await queue.schedule(SUBMISSION_DAILY, SUBMISSION_CRON, { tz: "Africa/Lagos" })
+    await queue.workShared(SUBMISSION_DAILY, { batchSize: 1 }, async () => {
       await this.runSamples()
       await this.runSubmissions()
     })
     // F-QA5-01: approved samples, one at a time, each attempted once.
-    await boss.createQueue(SAMPLE_SUBMISSION_QUEUE, SAMPLE_SUBMISSION_QUEUE_OPTIONS)
+    await queue.createQueue(SAMPLE_SUBMISSION, SAMPLE_SUBMISSION_QUEUE_OPTIONS)
     await this.recoverLostSamples()
-    await boss.work<SampleSubmissionJob>(SAMPLE_SUBMISSION_QUEUE, { batchSize: 1, localConcurrency: 1, pollingIntervalSeconds: 1 }, async ([job]) => {
-      if (job) await this.submitSample(job.data.applicationId)
+    await this.runner.work(SAMPLE_SUBMISSION, { batchSize: 1, localConcurrency: 1, pollingIntervalSeconds: 1 }, async (_candidateId, data) => {
+      await this.runSample(data.applicationId)
     })
   }
 
@@ -65,14 +76,16 @@ export class SubmissionJobs implements OnApplicationBootstrap {
     }
   }
 
-  /** Worker start: an approved sample whose job is gone (stopped before the claim) goes back to review. */
+  /** Worker start: an approved sample whose job is gone (stopped before the claim) goes back to review, per Candidate. */
   async recoverLostSamples(): Promise<number> {
-    const returned = await this.repository.returnLostSamplesToReview(SAMPLE_SUBMISSION_QUEUE, this.clock.now())
+    const counts = await this.tenant.eachCandidate(() => this.repository.returnLostSamplesToReview(SAMPLE_SUBMISSION_QUEUE, this.clock.now()))
+    const returned = counts.reduce((sum, count) => sum + count, 0)
     if (returned > 0) this.logger.warn(`Returned ${returned} approved sample(s) with no job to review`)
     return returned
   }
 
-  async submitSample(applicationId: string): Promise<SampleRunOutcome> {
+  /** Runs inside the job Candidate's scope (CandidateJobRunner): only the Operator's before slice E. */
+  private async runSample(applicationId: string): Promise<SampleRunOutcome> {
     const outcome = await this.sampleRunner.run(applicationId)
     this.logger.log(`Sample ${applicationId}: ${outcome.result}${"refusal" in outcome ? ` (${outcome.refusal})` : ""}`)
     return outcome
@@ -85,6 +98,10 @@ export class SubmissionJobs implements OnApplicationBootstrap {
    * approved Career Profile; without a browser the forms stay unread.
    */
   async runSamples(): Promise<{ prepared: PrepareSamplesResult; formsRead: number }> {
+    return this.tenant.asOperator(() => this.prepareSamples())
+  }
+
+  private async prepareSamples(): Promise<{ prepared: PrepareSamplesResult; formsRead: number }> {
     const prepared = await this.samples.prepare()
     let formsRead = 0
     for (const id of await this.samples.awaitingWithoutFormRead()) {
@@ -96,8 +113,9 @@ export class SubmissionJobs implements OnApplicationBootstrap {
     return { prepared, formsRead }
   }
 
+  /** EPIC-0002 A1: Operator only until slice E (architecture r2, Worker job scoping). */
   async runSubmissions(): Promise<DailyRunSummary> {
-    const summary = await this.submissions.runDaily()
+    const summary = await this.tenant.asOperator(() => this.submissions.runDaily())
     this.logger.log(`Submission run: ${summary.submitted} submitted, ${summary.carriedOver} carried over, stopped by ${summary.stoppedBy ?? "nothing"}`)
     return summary
   }

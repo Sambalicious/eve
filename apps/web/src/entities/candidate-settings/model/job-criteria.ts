@@ -1,3 +1,9 @@
+import type { RoleFamilyValue, SeniorityFloor } from "@eve/contracts"
+
+export type { SeniorityFloor }
+/** One of the 13 role family keys (contract v1.18.0). */
+export type TargetRoleFamily = RoleFamilyValue
+
 /**
  * The Candidate's Job criteria (EPIC-0004, contract v1.13.0): the minimum core
  * Match and the two technology lists Eve applies when it decides a posting.
@@ -8,6 +14,10 @@ export interface JobCriteria {
   /** Trimmed, as typed, in the order saved. */
   readonly frameworks: readonly string[]
   readonly technologies: readonly string[]
+  /** v1.18.0: 1 to 13 families, catalog order. Postings in other families are hidden. */
+  readonly targetRoleFamilies: readonly TargetRoleFamily[]
+  /** v1.18.0: `hide_entry_level` hides intern, junior, graduate and entry-level titles. */
+  readonly seniorityFloor: SeniorityFloor
   /** Read-only; increments on every successful save. */
   readonly version: number
 }

@@ -3,12 +3,15 @@ import { randomUUID } from "node:crypto"
 import { sql } from "kysely"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
+import { createDatabase } from "../src/db/create-database.js"
+import { TenantDatabase } from "../src/db/tenant-database.js"
 import { AccessRequestRetention } from "../src/worker/access-request-jobs.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 
 /** architecture.r1 7.12 and request-access.feature retention scenarios. */
 let database: TestDatabase
 let retention: AccessRequestRetention
+let runtime: ReturnType<typeof createDatabase>
 const NOW = new Date("2026-10-21T03:30:00.000Z")
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
@@ -16,7 +19,8 @@ const ago = (ms: number) => new Date(NOW.getTime() - ms)
 
 beforeAll(async () => {
   database = await startMigratedDatabase()
-  retention = new AccessRequestRetention(database.db)
+  runtime = createDatabase(database.url)
+  retention = new AccessRequestRetention(new TenantDatabase(runtime))
 })
 
 beforeEach(async () => {
@@ -24,6 +28,7 @@ beforeEach(async () => {
 })
 
 afterAll(async () => {
+  await runtime?.destroy()
   await database.stop()
 })
 
@@ -33,8 +38,8 @@ async function request(createdAt: Date, options: { windowId?: string; outbox?: "
   await sql`insert into access_request (id, email, email_key, note, created_at, ip_hash, window_id)
     values (${id}, 'ada@example.com', 'ada@example.com', 'hi', ${createdAt}, ${"a".repeat(64)}, ${windowId})`.execute(database.db)
   if (options.outbox !== null && windowId === id) {
-    await sql`insert into notification_outbox (id, application_id, kind, created_at, status, access_request_window_id)
-      values (${randomUUID()}, null, 'access_request', ${createdAt}, ${options.outbox ?? "pending"}, ${id})`.execute(database.db)
+    await sql`insert into notification_outbox (candidate_id, id, application_id, kind, created_at, status, access_request_window_id)
+      values (null, ${randomUUID()}, null, 'access_request', ${createdAt}, ${options.outbox ?? "pending"}, ${id})`.execute(database.db)
   }
   return id
 }
@@ -100,12 +105,12 @@ describe("90-day retention", () => {
   })
 
   it("deletes cap alerts older than 90 days and keeps other kinds", async () => {
-    await sql`insert into notification_outbox (id, application_id, kind, created_at, wat_day, status) values
-      (${randomUUID()}, null, 'access_request_cap', ${ago(91 * DAY)}, '2026-07-21', 'sent'),
-      (${randomUUID()}, null, 'access_request_cap', ${ago(10 * DAY)}, '2026-10-11', 'sent'),
-      (${randomUUID()}, null, 'daily_summary', ${ago(200 * DAY)}, '2026-04-01', 'sent')`.execute(database.db)
+    await sql`insert into notification_outbox (candidate_id, id, application_id, kind, created_at, local_day, status) values
+      (null, ${randomUUID()}, null, 'access_request_cap', ${ago(91 * DAY)}, '2026-07-21', 'sent'),
+      (null, ${randomUUID()}, null, 'access_request_cap', ${ago(10 * DAY)}, '2026-10-11', 'sent'),
+      (${database.operatorId}, ${randomUUID()}, null, 'daily_summary', ${ago(200 * DAY)}, '2026-04-01', 'sent')`.execute(database.db)
     await retention.deleteExpired(NOW)
-    const kinds = await database.db.selectFrom("notification_outbox").select(["kind", sql<string>`wat_day::text`.as("day")]).orderBy("created_at").execute()
+    const kinds = await database.db.selectFrom("notification_outbox").select(["kind", sql<string>`local_day::text`.as("day")]).orderBy("created_at").execute()
     expect(kinds).toEqual([{ kind: "daily_summary", day: "2026-04-01" }, { kind: "access_request_cap", day: "2026-10-11" }])
   })
 })

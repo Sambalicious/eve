@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto"
 
 import { type INestApplication, Logger } from "@nestjs/common"
 import { type JobPostingsResponse, jobPostingSummarySchema, jobPostingsResponseSchema, keywordFoldsToEmpty } from "@eve/contracts"
+import { roleFamilySchema as ROLE_FAMILIES_V18 } from "@eve/contracts"
 import { sql } from "kysely"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { reclassifyOtherPostings } from "../src/db/migrations/0011-postings-paging-filter.js"
+import { TenantDatabase } from "../src/db/tenant-database.js"
 import { DiscoveryRepository } from "../src/discovery/discovery.repository.js"
-import { PostingCursorCodec } from "../src/discovery/posting-cursor.js"
+import { PostingCursorCodec, TIER_HASH } from "../src/discovery/posting-cursor.js"
 import { type RoleFamily, rankPostings } from "../src/discovery/rules/ranking.js"
 import { foldForKeywords } from "../src/discovery/rules/rule-result.js"
 import { EMPTY_STRUCTURED } from "../src/discovery/sources/discovered-posting.js"
@@ -17,6 +19,7 @@ import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { holdAllPostings, insertPostingFor, postingsOf, setStateWhere, targetEveryFamily, everyFamilyContext, visibleFilter } from "./support/candidate-posting.js"
 
 /**
  * Slice 8: GET /v1/job-postings paging, the Posting filter, global ranks and
@@ -54,9 +57,7 @@ async function seed(input: Seed = {}): Promise<string> {
   const url = `https://boards.greenhouse.io/acme/jobs/${id}`
   const status = input.status ?? "ranked"
   const title = input.title === undefined ? `Senior Frontend Engineer ${sequence}` : input.title
-  await database.db
-    .insertInto("job_posting")
-    .values({
+  await insertPostingFor(database.db, database.operatorId, {
       id,
       application_url: url,
       requisition_id: id,
@@ -76,16 +77,19 @@ async function seed(input: Seed = {}): Promise<string> {
       skip_reason: input.skipReason ?? (status === "skipped" ? "weak_core_match" : status === "excluded" ? "violated_rule" : null),
       skip_detail: null,
       evaluation_failure: status === "evaluation_failed" ? "provider_error" : null,
-      role_family: input.family === undefined ? (status === "ranked" || status === "skipped" || status === "excluded" ? "senior_frontend" : null) : input.family,
+      // EPIC-0006 (AC-1.8): a titled posting has its store-time family whatever its status, so an unevaluated row is
+      // no longer family-null (that would be off-target, AC-1.7). Untitled rows stay null; a test's explicit family wins.
+      role_family: input.family === undefined ? (title === null || title.trim() === "" ? null : "senior_frontend") : input.family,
       discovered_at: input.discoveredAt ?? new Date(BASE + sequence * 60_000),
       evaluated_at: null,
-    })
-    .execute()
+    },
+    // The slice 8 family tests name every family, null included (0011 reclassification inputs).
+    { keepFamily: true })
   if (input.total !== undefined || status === "ranked") {
     const total = input.total ?? 10
     await database.db
       .insertInto("match_evidence")
-      .values({ job_posting_id: id, career_profile_version: 1, verdict: "strong", weak_reason: null, covered_count: input.covered ?? total, total_count: total, threshold: "0.700", items: "[]", evaluated_at: new Date(BASE), criteria_version: 1 })
+      .values({ candidate_id: database.operatorId, job_posting_id: id, career_profile_version: 1, verdict: "strong", weak_reason: null, covered_count: input.covered ?? total, total_count: total, threshold: "0.700", items: "[]", evaluated_at: new Date(BASE), criteria_version: 1 })
       .execute()
   }
   return id
@@ -108,14 +112,14 @@ const ids = (pages: JobPostingsResponse[]) => pages.flatMap((page) => page.posti
 
 /** The rankPostings order over the stored ranked rows: the reference for every SQL order test. */
 async function referenceRankedOrder(): Promise<string[]> {
-  const rows = await database.db
-    .selectFrom("job_posting")
+  const rows = await postingsOf(database.db, database.operatorId)
     .leftJoin("match_evidence", "match_evidence.job_posting_id", "job_posting.id")
-    .select(["job_posting.id", "job_posting.role_family", "job_posting.discovered_at", "job_posting.origin", "match_evidence.covered_count", "match_evidence.total_count"])
+    .select(["job_posting.id", "job_posting.role_family", "job_posting.discovered_at", "job_posting.origin", "match_evidence.covered_count", "match_evidence.total_count", "job_posting.title_folded", "job_posting.prefilter_skip", "job_posting.seniority_marker", "job_posting.posted_at"])
     .where("job_posting.status", "=", "ranked")
     .execute()
+  // EPIC-0006: the list holds visible rows only.
   return rankPostings(
-    rows.map((row) => ({
+    rows.filter(visibleFilter(everyFamilyContext(clock.now()))).map((row) => ({
       id: row.id,
       family: (row.role_family ?? "other") as RoleFamily,
       coverage: row.total_count ? (row.covered_count ?? 0) / row.total_count : 0,
@@ -126,9 +130,9 @@ async function referenceRankedOrder(): Promise<string[]> {
 }
 
 async function referenceNewestOrder(statuses: Status[] | null): Promise<string[]> {
-  let query = database.db.selectFrom("job_posting").select(["id", sql<string>`(extract(epoch from discovered_at) * 1000000)::bigint::text`.as("us")])
+  let query = postingsOf(database.db, database.operatorId).select(["id", sql<string>`(extract(epoch from discovered_at) * 1000000)::bigint::text`.as("us"), "title_folded", "prefilter_skip", "role_family", "seniority_marker", "posted_at"])
   if (statuses) query = query.where("status", "in", statuses)
-  const rows = await query.execute()
+  const rows = (await query.execute()).filter(visibleFilter(everyFamilyContext(clock.now())))
   return rows.sort((a, b) => (BigInt(b.us) > BigInt(a.us) ? 1 : BigInt(b.us) < BigInt(a.us) ? -1 : a.id.localeCompare(b.id))).map((row) => row.id)
 }
 
@@ -165,6 +169,9 @@ async function seedMixed(count: number, seedValue = 1): Promise<void> {
   }
 }
 
+/** Direct pipeline, evaluator and repository calls run in the owner's (Operator's) scope, as the worker and the session give it. */
+const asOwner = <T>(work: () => Promise<T>) => app.get(TenantDatabase).asOperator(work)
+
 beforeAll(async () => {
   database = await startMigratedDatabase()
   google = await FakeGoogle.create(TEST_CLIENT_ID, TEST_CLIENT_SECRET)
@@ -175,8 +182,11 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
+  await database.db.deleteFrom("candidate_posting").execute()
   await database.db.deleteFrom("job_posting").execute()
   sequence = 0
+  // EPIC-0006: this spec is about order and tenancy, not visibility; every family is a target (support/candidate-posting.ts).
+  await targetEveryFamily(database.db, database.operatorId)
 })
 
 afterAll(async () => {
@@ -208,9 +218,11 @@ describe("paging (8P.1 to 8P.6)", () => {
   })
 
   it("PF-06: totalCount is exact and uncapped (1,204)", async () => {
-    await sql`insert into job_posting (id, application_url, requisition_id, apply_url, application_system, apply_mode, origin, title, company, structured, status, discovered_at)
-      select gen_random_uuid(), 'https://x.test/' || g, g::text, 'https://x.test/' || g, 'Greenhouse', 'automatic', 'employer_board', 'Engineer', 'Co', '{}', 'skipped', now() - g * interval '1 second'
+    // EPIC-0006: untitled and dated, so every row is visible.
+    await sql`insert into job_posting (id, application_url, requisition_id, apply_url, application_system, apply_mode, origin, title, company, structured, status, discovered_at, posted_at, posted_date_kind)
+      select gen_random_uuid(), 'https://x.test/' || g, g::text, 'https://x.test/' || g, 'Greenhouse', 'automatic', 'employer_board', null, 'Co', '{}', 'skipped', now() - g * interval '1 second', ${clock.now()}::timestamptz, 'published'
       from generate_series(1, 1204) g`.execute(database.db)
+    await holdAllPostings(database.db, database.operatorId)
     expect((await list("tab=all")).totalCount).toBe(1204)
   })
 
@@ -258,7 +270,8 @@ describe("paging (8P.1 to 8P.6)", () => {
 
   it("SQL Ranked order equals rankPostings on randomised data (ties, zero totals, null family, sub-millisecond times), and global ranks match", async () => {
     for (const seedValue of [3, 11, 29]) {
-      await database.db.deleteFrom("job_posting").execute()
+      await database.db.deleteFrom("candidate_posting").execute()
+  await database.db.deleteFrom("job_posting").execute()
       await seedMixed(150, seedValue)
       const reference = await referenceRankedOrder()
       const pages = await follow("tab=ranked&limit=7")
@@ -349,9 +362,11 @@ describe("changing data between pages (8P.7, 8P.8)", () => {
     for (let index = 0; index < 30; index++) created.push(await seed({ status: "skipped" }))
     // The 27th newest is index 3 (30 - 27).
     const target = created[3]!
-    await database.db.updateTable("job_posting").set({ status: "checking", title: "Frontend Engineer at Umbrella", title_folded: foldForKeywords("Frontend Engineer at Umbrella") }).where("id", "=", target).execute()
+    await database.db.updateTable("job_posting").set({ title: "Frontend Engineer at Umbrella", title_folded: foldForKeywords("Frontend Engineer at Umbrella") }).where("id", "=", target).execute()
+    await setStateWhere(database.db, database.operatorId, { column: "id", value: target }, { status: "checking" })
     const first = await list("tab=all&limit=25")
-    await database.db.updateTable("job_posting").set({ status: "ranked", role_family: "senior_frontend" }).where("id", "=", target).execute()
+    await database.db.updateTable("job_posting").set({ role_family: "senior_frontend" }).where("id", "=", target).execute()
+    await setStateWhere(database.db, database.operatorId, { column: "id", value: target }, { status: "ranked" })
     const second = await list(`tab=all&limit=25&cursor=${encodeURIComponent(first.nextCursor!)}`)
     expect(second.postings).toHaveLength(5)
     expect(second.postings[1]?.id).toBe(target)
@@ -372,7 +387,7 @@ describe("changing data between pages (8P.7, 8P.8)", () => {
   it("PF-20: a posting leaving the tab is not returned by later pages", async () => {
     await ranked30()
     const first = await list("tab=ranked&limit=25")
-    await database.db.updateTable("job_posting").set({ status: "skipped" }).where("title", "=", "R28").execute()
+    await setStateWhere(database.db, database.operatorId, { column: "title", value: "R28" }, { status: "skipped" })
     const second = await list(`tab=ranked&limit=25&cursor=${encodeURIComponent(first.nextCursor!)}`)
     expect(titles(second)).toEqual(["R26", "R27", "R29", "R30"])
   })
@@ -400,7 +415,7 @@ describe("changing data between pages (8P.7, 8P.8)", () => {
   it("PF-23: a ranked posting leaving before the cursor shifts later ranks down by one", async () => {
     await ranked30()
     const first = await list("tab=ranked&limit=25")
-    await database.db.updateTable("job_posting").set({ status: "skipped" }).where("title", "=", "R02").execute()
+    await setStateWhere(database.db, database.operatorId, { column: "title", value: "R02" }, { status: "skipped" })
     const second = await list(`tab=ranked&limit=25&cursor=${encodeURIComponent(first.nextCursor!)}`)
     expect(titles(second)).toEqual(["R26", "R27", "R28", "R29", "R30"])
     expect(second.postings.map((posting) => posting.rank)).toEqual([25, 26, 27, 28, 29])
@@ -480,7 +495,7 @@ describe("cursor binding and tampering (8P.9, 8P.10)", () => {
     for (let index = 0; index < 40; index++) await seed({ status: "skipped" })
     const issued = (await list("tab=ranked&limit=25")).nextCursor!
     const [payload] = issued.split(".") as [string, string]
-    const forged = (k: unknown[]) => `${Buffer.from(JSON.stringify({ v: 1, b: JSON.parse(Buffer.from(payload, "base64url").toString()).b, k })).toString("base64url")}.${"A".repeat(43)}`
+    const forged = (k: unknown[]) => `${Buffer.from(JSON.stringify({ v: 2, b: JSON.parse(Buffer.from(payload, "base64url").toString()).b, k })).toString("base64url")}.${"A".repeat(43)}`
     const flip = (text: string, index: number) => text.slice(0, index) + (text[index] === "A" ? "B" : "A") + text.slice(index + 1)
     const bad = [
       "not-a-cursor",
@@ -639,7 +654,18 @@ describe("waitingToBeCheckedCount and summary shape (8P.11, 8P.13)", () => {
   })
 
   it.each(["ranked", "skipped", "all"])("PF-64: tab %s with no postings is an empty last page", async (tab) => {
-    expect(await list(`tab=${tab}`)).toEqual({ postings: [], nextCursor: null, totalCount: 0, waitingToBeCheckedCount: 0, criteriaEmptyState: false })
+    // v1.18.0 adds hiddenCounts, recheckableCount, targetRoleFamilies and waitingReason.
+    expect(await list(`tab=${tab}`)).toEqual({
+      postings: [],
+      nextCursor: null,
+      totalCount: 0,
+      waitingToBeCheckedCount: 0,
+      criteriaEmptyState: false,
+      hiddenCounts: { offTarget: 0, belowSeniorityFloor: 0, undated: 0, olderThan60Days: 0, total: 0 },
+      recheckableCount: 0,
+      targetRoleFamilies: [...ROLE_FAMILIES_V18.options],
+      waitingReason: null,
+    })
   })
 })
 
@@ -657,23 +683,28 @@ describe("Posting filter (8F)", () => {
 
   it("PF-38, PF-44: without a family filter null-family postings are listed; with one they never match", async () => {
     await seed({ title: "P1", family: "backend" })
-    await seed({ title: "Sales Engineer", status: "skipped", family: null })
+    await seed({ title: "Sales Engineer", status: "skipped", skipReason: "not_software_role", family: null })
     await seed({ title: null, status: "waiting_to_be_checked" })
     for (const status of ["checking", "evaluation_failed"] as const) await seed({ title: "Frontend Engineer at Acme", status, family: null })
-    expect((await list("tab=all")).totalCount).toBe(5)
+    // EPIC-0006 (AC-1.7): a titled row with no family (here the pre-filtered Sales Engineer and two family-null
+    // fixtures) is off-target and hidden. The untitled row is the null-family posting the list still shows.
+    const all = await list("tab=all")
+    expect(all.totalCount).toBe(2)
+    expect(all.hiddenCounts.offTarget).toBe(3)
     expect(await list("tab=all&families=other")).toMatchObject({ postings: [], totalCount: 0 })
   })
 
   it("PF-39, PF-43: each of the nine families filters to its one posting; all nine together match every classified posting", async () => {
     for (const family of FAMILIES) await seed({ title: `${family} role`, family })
-    await seed({ title: "Checking", status: "checking", family: null })
+    // EPIC-0006: untitled, so a family-null row is not off-target (AC-1.7) and still matches no family filter.
+    await seed({ title: null, status: "checking", family: null })
     for (const family of FAMILIES) {
       const page = await list(`tab=all&families=${family}`)
       expect(page.postings.map((posting) => posting.roleFamily)).toEqual([family])
     }
     const all = await list(`tab=all&families=${FAMILIES.join(",")}`)
     expect(all.totalCount).toBe(9)
-    expect(all.postings.map((posting) => posting.title)).not.toContain("Checking")
+    expect(all.postings.map((posting) => posting.title)).not.toContain(null)
   })
 
   it("PF-41, PF-42: a repeated family counts once; an empty families value is no filter", async () => {
@@ -745,6 +776,7 @@ describe("Posting filter (8F)", () => {
       select gen_random_uuid(), 'https://x.test/' || g, g::text, 'https://x.test/' || g, 'Greenhouse', 'automatic', 'employer_board',
         'Senior Engineer ' || g, 'senior engineer ' || g, 'Co', '{}', 'skipped', now() - g * interval '1 second'
       from generate_series(1, 2000) g`.execute(database.db)
+    await holdAllPostings(database.db, database.operatorId)
     const timed = async (keyword: string) => {
       const samples: number[] = []
       for (let run = 0; run < 5; run++) {
@@ -929,7 +961,7 @@ describe("reclassification of stored postings (8M) and new postings (8R)", () =>
   })
 
   it("stored postings get title_folded at ingestion", async () => {
-    const stored = await app.get(DiscoveryRepository).storeOnce({
+    const stored = await asOwner(() => app.get(DiscoveryRepository).storeOnce({
       applicationUrl: "https://jobs.lever.co/globex/x1",
       requisitionId: "x1",
       applyUrl: "https://jobs.lever.co/globex/x1",
@@ -943,11 +975,10 @@ describe("reclassification of stored postings (8M) and new postings (8R)", () =>
       company: "Globex",
       postingText: "",
       structured: EMPTY_STRUCTURED,
-      status: "checking",
-      skipReason: null,
-      skipDetail: null,
       discoveredAt: new Date(),
-    })
+      postedAt: null,
+      postedDateKind: null,
+    }, () => ({ pass: true })))
     const row = await database.db.selectFrom("job_posting").select("title_folded").where("id", "=", stored.id).executeTakeFirstOrThrow()
     expect(row.title_folded).toBe("developpeur frontend")
   })
@@ -963,7 +994,7 @@ describe("slice 8d: out-of-range cursor timestamps (8d.7, 8d.8)", () => {
   const codec = new PostingCursorCodec(TEST_CLIENT_SECRET)
   const cursorFor = (tab: "ranked" | "all" | "skipped", micros: string) =>
     codec.encode(
-      { tab, families: [], foldedKeyword: null },
+      { tab, families: [], foldedKeyword: null, candidateId: database.operatorId, tierHash: TIER_HASH },
       tab === "ranked"
         ? { kind: "ranked", tier: 0, covered: 0, total: 0, fromEmployerBoard: false, discoveredUs: micros, id: "00000000-0000-4000-8000-000000000000" }
         : { kind: "newest", discoveredUs: micros, id: "00000000-0000-4000-8000-000000000000" }
@@ -979,15 +1010,19 @@ describe("slice 8d: out-of-range cursor timestamps (8d.7, 8d.8)", () => {
     ["ranked", "-9223372036854775808"],
     ["ranked", "253402300800000000"],
     ["ranked", "-62135596800000001"],
+    ["ranked", "-1"],
+    ["ranked", "7258118400000001"],
     ["all", "9223372036854775807"],
     ["all", "9999999999999999999"],
     ["skipped", "-9223372036854775808"],
     ["all", "253402300800000000"],
     ["skipped", "-62135596800000001"],
+    ["all", "-1"],
+    ["skipped", "7258118400000001"],
   ] as const)("PF-66: tab %s with micros %s is 400, never 500, and runs no page query", async (tab, micros) => {
     await seedForty()
     const repository = app.get(DiscoveryRepository)
-    const readPage = vi.spyOn(repository, "readPage")
+    const readPage = vi.spyOn(repository, "listPage")
     try {
       const response = await candidate.get(`/v1/job-postings?tab=${tab}&cursor=${encodeURIComponent(cursorFor(tab, micros))}`)
       expect(response.status).toBe(400)
@@ -1014,7 +1049,7 @@ describe("slice 8d: out-of-range cursor timestamps (8d.7, 8d.8)", () => {
   ] as const)("PF-66 r2 (CR8D-01): tab %s with non-numeric micros %j is 400, runs no page query, and logs nothing about it", async (tab, micros) => {
     await seedForty()
     const repository = app.get(DiscoveryRepository)
-    const readPage = vi.spyOn(repository, "readPage")
+    const readPage = vi.spyOn(repository, "listPage")
     const logged: string[] = []
     const capture = (...args: unknown[]) => {
       logged.push(args.map(String).join(" "))
@@ -1034,14 +1069,14 @@ describe("slice 8d: out-of-range cursor timestamps (8d.7, 8d.8)", () => {
   })
 
   it.each([
-    ["ranked", "253402300799999999", 40],
-    ["ranked", "253402300799999998", 40],
-    ["ranked", "-62135596800000000", 40],
-    ["ranked", "-62135596799999999", 40],
-    ["all", "253402300799999999", 60],
-    ["all", "253402300799999998", 60],
-    ["skipped", "-62135596800000000", 20],
-    ["skipped", "-62135596799999999", 20],
+    ["ranked", "7258118400000000", 40],
+    ["ranked", "7258118399999999", 40],
+    ["ranked", "0", 40],
+    ["ranked", "1", 40],
+    ["all", "7258118400000000", 60],
+    ["all", "7258118399999999", 60],
+    ["skipped", "0", 20],
+    ["skipped", "1", 20],
   ] as const)("PF-67: tab %s with micros %s succeeds with totalCount %i", async (tab, micros, total) => {
     await seedForty()
     const page = await list(`tab=${tab}&cursor=${encodeURIComponent(cursorFor(tab, micros))}`)

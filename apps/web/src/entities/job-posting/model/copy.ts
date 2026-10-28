@@ -99,10 +99,6 @@ export const jobPostingCopy = {
   },
   /** C-ERR-4. */
   pollTimedOut: "This is taking longer than usual. Refresh later to see the result.",
-  /** C-LINK-11 (count form) and its link. */
-  waitingNotice: (q: number) =>
-    `${q} saved link(s) aren't checked yet. They're checked when the cost pause ends, then ranked with the rest.`,
-  seeThem: "See them",
   /** EPIC-0004 copy deck (copy-deck.md). Fixed strings are byte-exact. */
   criteria: {
     /** C-JC-ROW-NOTCHECKED and C-JC-TECH-NOTCHECKED. */
@@ -136,20 +132,20 @@ export const jobPostingCopy = {
   },
 } as const
 
-/**
- * Role family labels from F4 and match-and-ranking.feature ("senior frontend",
- * "hands-on technical lead", "fullstack", "product engineering").
- * OPEN[designer] FE3-2: no copy for people_management and other.
- */
+/** EPIC-0006 copy deck `family.*` (AC-1.2): one label per family, the same on every surface. */
 export const roleFamilyLabel: Record<RoleFamily, string> = {
-  senior_frontend: "Senior frontend",
+  senior_frontend: "Frontend",
   technical_lead: "Hands-on technical lead",
   fullstack: "Fullstack",
   product_engineering: "Product engineering",
+  software_engineering: "Software engineering",
   backend: "Backend",
   mobile: "Mobile",
-  devops_platform: "DevOps and platform",
-  people_management: "People management",
+  platform_engineering: "Platform engineering",
+  devops_platform: "DevOps and SRE",
+  people_management: "Engineering management",
+  data_ml: "Data and ML",
+  solutions_customer: "Solutions and customer engineering",
   other: "Other",
 }
 
@@ -160,17 +156,14 @@ export const employmentTypeLabel: Record<EmploymentType, string> = {
   contract: "Independent contractor",
 }
 
-/**
- * OPEN[designer] FE3-3: the catalogue has no copy for evaluation failures.
- * These lines say what happened and what to do, in the catalogue's tone.
- */
+/** EPIC-0006 copy deck `posting.failure.*` (AC-7.7): retryable kinds name Check again, never "paste the link again". */
 export const evaluationFailureLine: Record<EvaluationFailure, string> = {
   not_approved: "Not checked: Anthropic isn't approved yet.",
-  not_configured: "Not checked: the Anthropic API key isn't configured on the server.",
-  provider_error: "Not checked: Anthropic didn't answer. Paste the link again later.",
-  invalid_output: "Not checked: the AI answer couldn't be used. Paste the link again later.",
-  timed_out: "Not checked: the check took too long. Paste the link again later.",
-  no_career_profile: "Not checked: approve your Career Profile first.",
+  not_configured: "Not checked: the Anthropic API key isn't set on the server. Set it there, then use Check again.",
+  provider_error: "Not checked: Anthropic didn't answer. Use Check again on Job Postings to retry.",
+  invalid_output: "Not checked: the AI answer couldn't be used. Use Check again on Job Postings to retry.",
+  timed_out: "Not checked: the check took too long. Use Check again on Job Postings to retry.",
+  no_career_profile: "Not checked: the Career Profile isn't approved. Approve it, then use Check again.",
   posting_unavailable: "Not checked: the posting couldn't be read.",
 }
 

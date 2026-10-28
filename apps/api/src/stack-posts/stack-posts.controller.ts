@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put, Query } from "@nestjs/common"
 import {
   type AlertFeedsResponse,
+  type HiringSearchInputsResponse,
   type RegisterAlertFeedResponse,
   type StackPostsResponse,
   alertFeedVerificationRequestSchema,
@@ -15,7 +16,8 @@ import { StackPostsService } from "./stack-posts.service.js"
 const uuid = z.uuid()
 
 /**
- * EPIC-0005 routes (contract v1.15.1). The global guard requires the
+ * EPIC-0005 routes (contract v1.15.1) and EPIC-0007 Phase 1's hiring search inputs (v1.19.0). v1.22.0 (EPIC-0008):
+ * every Candidate saves and reads their own Stack posts feed verification; no route checks a role. The global guard requires the
  * Candidate's session on every route and the CSRF header on PUT, POST and
  * DELETE. Responses are `no-store`: the registration response carries the
  * full feed URL once (D-E5-5).
@@ -32,6 +34,13 @@ export class StackPostsController {
     return this.service.posts(parsed)
   }
 
+  /** v1.19.0: `{ hintTerms }` from the session Candidate's Job Preferences. Session only (safe method); no parameters. */
+  @Get("hiring-search-inputs")
+  @Header("cache-control", "no-store")
+  hiringSearchInputs(): Promise<HiringSearchInputsResponse> {
+    return this.service.hiringSearchInputs()
+  }
+
   @Get("alert-feeds")
   @Header("cache-control", "no-store")
   feeds(): Promise<AlertFeedsResponse> {
@@ -40,7 +49,7 @@ export class StackPostsController {
 
   @Put("alert-feeds/verification")
   @Header("cache-control", "no-store")
-  saveVerification(@Body() body: unknown): Promise<AlertFeedsResponse> {
+  async saveVerification(@Body() body: unknown): Promise<AlertFeedsResponse> {
     // CR-E5-01: the future-date rule sits with the other field rules, so one 400 lists every bad field.
     const fieldErrors = verificationFieldErrors(body, this.service.today())
     const parsed = alertFeedVerificationRequestSchema.safeParse(body)

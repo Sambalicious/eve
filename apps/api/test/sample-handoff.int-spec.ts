@@ -20,8 +20,9 @@ import { FakeAtsForms, STANDARD_FORM } from "./support/fake-ats-form.js"
 import { FakeGoogle } from "./support/fake-google.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
-import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
+import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp, markStorageMigratedSync } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { insertPostingFor } from "./support/candidate-posting.js"
 
 /**
  * F-QA5-01: the deployed wiring. The api has no browser (`unavailableFormSessions`,
@@ -41,13 +42,14 @@ const APPLY_HOST = "boards.greenhouse.io"
 
 beforeAll(async () => {
   storage = await mkdtemp(join(tmpdir(), "ja-handoff-int-"))
+  markStorageMigratedSync(storage)
   database = await startMigratedDatabase()
   google = await FakeGoogle.create(TEST_CLIENT_ID, TEST_CLIENT_SECRET)
   google.listen()
-  api = await createTestApp({ databaseUrl: database.url, clock, config: { documentStorageDir: storage }, formSessions: unavailableFormSessions })
+  api = await createTestApp({ databaseUrl: database.url, clock, config: { candidateStorageDir: storage }, formSessions: unavailableFormSessions })
   candidate = await signInCandidate(new Browser(api, google))
   const moduleRef = await Test.createTestingModule({
-    imports: [WorkerModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), documentStorageDir: storage })],
+    imports: [WorkerModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), candidateStorageDir: storage })],
   })
     .overrideProvider(WorkerHeartbeat)
     .useValue({ onApplicationBootstrap: () => undefined, onApplicationShutdown: () => undefined })
@@ -63,7 +65,7 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
-  for (const table of ["notification_outbox", "submission_event", "tailored_document", "application", "job_posting", "career_profile_version"] as const) {
+  for (const table of ["notification_outbox", "submission_event", "tailored_document", "application", "candidate_posting", "job_posting", "career_profile_version"] as const) {
     await database.db.deleteFrom(table).execute()
   }
   await database.db.updateTable("activation_state").set({ gate_passed_at: null, automatic_enabled: false, existing_applications_completed_at: null }).execute()
@@ -84,18 +86,15 @@ async function sample(company: string): Promise<string> {
   const postingId = randomUUID()
   const id = randomUUID()
   const url = `https://${APPLY_HOST}/${company.toLowerCase().replace(/\W+/g, "")}/jobs/R-${id.slice(0, 6)}`
-  await database.db
-    .insertInto("job_posting")
-    .values({ id: postingId, application_url: url, requisition_id: `R-${id.slice(0, 6)}`, apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Frontend Engineer", company, posting_text: "Remote, open to candidates in Nigeria.", status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: new Date(), evaluated_at: new Date() })
-    .execute()
+  await insertPostingFor(database.db, database.operatorId, { id: postingId, application_url: url, requisition_id: `R-${id.slice(0, 6)}`, apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Frontend Engineer", company, posting_text: "Remote, open to candidates in Nigeria.", status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: new Date(), evaluated_at: new Date() })
   await database.db
     .insertInto("application")
-    .values({ id, job_posting_id: postingId, application_url: url, requisition_id: `R-${id.slice(0, 6)}`, company, role_title: "Senior Frontend Engineer", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date(), updated_at: new Date() })
+    .values({ candidate_id: database.operatorId, id, job_posting_id: postingId, application_url: url, requisition_id: `R-${id.slice(0, 6)}`, company, role_title: "Senior Frontend Engineer", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date(), updated_at: new Date() })
     .execute()
   for (const kind of ["resume", "cover_letter"] as const) {
     await database.db
       .insertInto("tailored_document")
-      .values({ id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: "{}", pdf_storage_name: `${randomUUID()}.pdf`, docx_storage_name: `${randomUUID()}.docx`, pdf_sha256: "x", docx_sha256: "x", created_at: new Date() })
+      .values({ candidate_id: database.operatorId, id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: "{}", pdf_storage_name: `${randomUUID()}.pdf`, docx_storage_name: `${randomUUID()}.docx`, pdf_sha256: "x", docx_sha256: "x", created_at: new Date() })
       .execute()
   }
   await candidate.post(`/v1/applications/${id}/sample`).expect(200)
@@ -118,7 +117,7 @@ async function settled(id: string, timeoutMs = 30_000) {
 
 describe("sample approval hands off to the worker (F-QA5-01, activation-gate.feature AC 2.2, 2.4)", () => {
   it("the api answers pending and opens no page; the worker job submits; the gate passes at the fifth", async () => {
-    await database.db.insertInto("career_profile_version").values({ version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: "[]", created_at: new Date(), approved_at: new Date() }).execute()
+    await database.db.insertInto("career_profile_version").values({ candidate_id: database.operatorId, version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: "[]", created_at: new Date(), approved_at: new Date() }).execute()
     await candidate.post("/v1/existing-applications/complete").expect(200)
     for (let index = 0; index < 5; index += 1) {
       const id = await sample(`Handoff ${index}`)

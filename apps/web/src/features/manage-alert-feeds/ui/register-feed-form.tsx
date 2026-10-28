@@ -7,6 +7,7 @@ import { Button } from "@/shared/ui/button"
 import { ButtonSpinner } from "@/shared/ui/button-spinner"
 import { FieldDescription, FieldError, FieldLabel } from "@/shared/ui/field"
 import { Input } from "@/shared/ui/input"
+import { FEED_LIST_COPY, type FeedList } from "../model/feed-list"
 import { useRegisterFeed } from "../model/use-alert-feed-writes"
 import { checkFeedForm } from "../model/validation"
 import { feedFieldMessages, type FeedFieldMessages } from "../model/write-failure"
@@ -23,11 +24,15 @@ export interface RegisterFeedFormHandle {
  * so the limit line is reachable. On success the inputs clear, so the full URL
  * leaves the page (D-E5-5); on any refusal the typed values stay. A busy 503
  * (v1.15.2) shows C-SP-FEED-ERR-BUSY and is never retried by the page.
+ * `list` (EPIC-0007 design-spec r2 H6 steps 7 to 9) picks the endpoint, the
+ * URL helper, the limit, other-list and network lines, and the submit weight:
+ * outline in the Hiring view, where Check this job holds the filled button (D9).
  */
-export const RegisterFeedForm = forwardRef<RegisterFeedFormHandle, { feedCount: number }>(function RegisterFeedForm(
-  { feedCount },
+export const RegisterFeedForm = forwardRef<RegisterFeedFormHandle, { feedCount: number; list?: FeedList }>(function RegisterFeedForm(
+  { feedCount, list = "stack" },
   ref
 ) {
+  const copy = FEED_LIST_COPY[list]
   const id = useId()
   const urlRef = useRef<HTMLInputElement>(null)
   const labelRef = useRef<HTMLInputElement>(null)
@@ -37,7 +42,7 @@ export const RegisterFeedForm = forwardRef<RegisterFeedFormHandle, { feedCount: 
   const [errors, setErrors] = useState<FeedFieldMessages>({})
   const [checking, setChecking] = useState(false)
   const [alert, setAlert] = useState<string | null>(null)
-  const { register, isRegistering } = useRegisterFeed()
+  const { register, isRegistering } = useRegisterFeed(list)
   useImperativeHandle(ref, () => ({ focusUrl: () => urlRef.current?.focus(), urlInput: () => urlRef.current }))
 
   const focusFirst = (next: FeedFieldMessages) => {
@@ -46,13 +51,13 @@ export const RegisterFeedForm = forwardRef<RegisterFeedFormHandle, { feedCount: 
   }
 
   const recheck = (next: { url: string; label: string }) => {
-    if (checking) setErrors(checkFeedForm(next, feedCount))
+    if (checking) setErrors(checkFeedForm(next, feedCount, list))
   }
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (isRegistering) return
-    const next = checkFeedForm({ url, label }, feedCount)
+    const next = checkFeedForm({ url, label }, feedCount, list)
     setErrors(next)
     setAlert(null)
     if (next.url || next.label) {
@@ -72,11 +77,11 @@ export const RegisterFeedForm = forwardRef<RegisterFeedFormHandle, { feedCount: 
         onFailed: (failure) => {
           if (failure.kind === "signed_out") return
           if (failure.kind === "fields") {
-            const mapped = feedFieldMessages(failure.fieldErrors)
+            const mapped = feedFieldMessages(failure.fieldErrors, list)
             setErrors(mapped)
             return requestAnimationFrame(() => focusFirst(mapped))
           }
-          setAlert(failure.kind === "message" ? failure.message : failure.kind === "busy" ? c.feedErrBusy : c.feedErrNet)
+          setAlert(failure.kind === "message" ? failure.message : failure.kind === "busy" ? c.feedErrBusy : copy.errNet)
           requestAnimationFrame(() => alertRef.current?.focus())
         },
       }
@@ -112,7 +117,7 @@ export const RegisterFeedForm = forwardRef<RegisterFeedFormHandle, { feedCount: 
               {errors.url}
             </FieldError>
           )}
-          <FieldDescription id={`${id}-url-help`}>{c.feedUrlHelp}</FieldDescription>
+          <FieldDescription id={`${id}-url-help`}>{copy.urlHelp}</FieldDescription>
         </div>
         <div className="flex min-w-0 flex-col gap-1.5 lg:flex-1">
           <FieldLabel htmlFor={`${id}-label`}>
@@ -138,7 +143,10 @@ export const RegisterFeedForm = forwardRef<RegisterFeedFormHandle, { feedCount: 
           )}
           <FieldDescription id={`${id}-label-help`}>{c.feedLabelHelp}</FieldDescription>
         </div>
-        <Button type="submit" className="w-full sm:w-auto lg:mt-[1.375rem]" aria-busy={isRegistering || undefined}>
+        <Button
+          type="submit"
+          variant={list === "hiring" ? "outline" : "default"}
+          className="w-full sm:w-auto lg:mt-[1.375rem]" aria-busy={isRegistering || undefined}>
           {isRegistering && <ButtonSpinner />}
           {isRegistering ? c.feedChecking : c.feedAdd}
         </Button>

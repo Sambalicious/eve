@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { AccessRequestRepository, type SubmissionInput } from "../src/access-request/access-request.repository.js"
 import { createDatabase } from "../src/db/create-database.js"
+import { TenantDatabase } from "../src/db/tenant-database.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 
 /**
@@ -56,8 +57,8 @@ describe("concurrency", () => {
       await database.db.deleteFrom("access_request").where("email", "like", "racer%").execute()
       await database.db.deleteFrom("notification_outbox").execute()
       const outcomes = await Promise.all([
-        new AccessRequestRepository(first).submit(input({ email: "racer1@example.com", emailKey: "racer1@example.com" })),
-        new AccessRequestRepository(second).submit(input({ email: "racer2@example.com", emailKey: "racer2@example.com" })),
+        new AccessRequestRepository(new TenantDatabase(first)).submit(input({ email: "racer1@example.com", emailKey: "racer1@example.com" })),
+        new AccessRequestRepository(new TenantDatabase(second)).submit(input({ email: "racer2@example.com", emailKey: "racer2@example.com" })),
       ])
       expect(outcomes.map((o) => o.kind).sort()).toEqual(["accepted", "rate_limited_global"])
       const { rows } = await sql<{ n: number }>`select count(*)::int as n from access_request`.execute(database.db)
@@ -69,8 +70,8 @@ describe("concurrency", () => {
     for (let round = 0; round < 5; round++) {
       await database.truncateAll()
       const outcomes = await Promise.all([
-        new AccessRequestRepository(first).submit(input({ note: "one" })),
-        new AccessRequestRepository(second).submit(input({ email: "Ada@example.com", note: "two" })),
+        new AccessRequestRepository(new TenantDatabase(first)).submit(input({ note: "one" })),
+        new AccessRequestRepository(new TenantDatabase(second)).submit(input({ email: "Ada@example.com", note: "two" })),
       ])
       expect(outcomes.map((o) => o.kind)).toEqual(["accepted", "accepted"])
       const rows = await database.db.selectFrom("access_request").select(["id", "window_id"]).execute()
@@ -86,7 +87,7 @@ describe("concurrency", () => {
     await sql`create function fail_access_outbox() returns trigger language plpgsql as $$ begin raise exception 'outbox down'; end $$`.execute(database.db)
     await sql`create trigger fail_access_outbox before insert on notification_outbox for each row when (new.kind = 'access_request') execute function fail_access_outbox()`.execute(database.db)
     try {
-      await expect(new AccessRequestRepository(first).submit(input({}))).rejects.toThrow(/outbox down/)
+      await expect(new AccessRequestRepository(new TenantDatabase(first)).submit(input({}))).rejects.toThrow(/outbox down/)
       const { rows } = await sql<{ n: number }>`select count(*)::int as n from access_request`.execute(database.db)
       expect(rows[0]!.n).toBe(0)
     } finally {
@@ -99,7 +100,7 @@ describe("concurrency", () => {
     await database.db.transaction().execute(async (trx) => {
       await sql`select pg_advisory_xact_lock(hashtext('eve.access_request'))`.execute(trx)
       const started = Date.now()
-      await expect(new AccessRequestRepository(first).submit(input({}))).rejects.toMatchObject({ code: "55P03" })
+      await expect(new AccessRequestRepository(new TenantDatabase(first)).submit(input({}))).rejects.toMatchObject({ code: "55P03" })
       expect(Date.now() - started).toBeLessThan(5_000)
     })
   })

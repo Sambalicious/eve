@@ -4,6 +4,7 @@ import {
   type AlertFeed,
   type AlertFeedVerificationRequest,
   type AlertFeedsResponse,
+  type HiringSearchInputsResponse,
   type RegisterAlertFeedRequest,
   type RegisterAlertFeedResponse,
   STACK_POSTS_PAGE_SIZE,
@@ -12,6 +13,7 @@ import {
   maskAlertFeedUrl,
 } from "@eve/contracts"
 
+import { CandidateScope } from "../db/candidate-scope.js"
 import { isLockTimeout } from "../db/transaction-timeouts.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
@@ -20,7 +22,7 @@ import { ALERT_FEED_HTTP } from "./alert-feed-http.provider.js"
 import { AlertFeedError, type AlertFeedHttp } from "./alert-feed-http.js"
 import { NotAFeedError, parseAlertFeed } from "./alert-feed-parser.js"
 import { toStackPosts } from "./stack-post-builder.js"
-import { type FeedRow, StackPostsRepository, type VerificationRow } from "./stack-posts.repository.js"
+import { type FeedRow, type FeedsState, StackPostsRepository, type VerificationRow } from "./stack-posts.repository.js"
 
 /** Contract v1.15.2: Retry-After on a registration lock timeout; 3 s of lock wait plus margin. */
 export const REGISTRATION_RETRY_AFTER_SECONDS = 5
@@ -43,6 +45,11 @@ function toVerification(row: VerificationRow | null): AlertFeedsResponse["verifi
   return row ? { verifiedOn: row.verifiedOn, verificationBasis: row.verificationBasis, updatedAt: row.updatedAt.toISOString() } : null
 }
 
+/** OWN-1: `globalPaused` is the flag only, so invitees see the pause note without `GET /v1/controls`. */
+function toFeedsResponse(read: FeedsState): AlertFeedsResponse {
+  return { verification: toVerification(read.verification), feeds: read.feeds.map(toAlertFeed), limit: ALERT_FEED_LIMIT, globalPaused: read.globalPaused }
+}
+
 /**
  * Stack posts API (architecture "API sketch", "Registration flow"). Business
  * rules live here; data access in the repository; the only outbound call is
@@ -58,9 +65,17 @@ export class StackPostsService {
     @Inject(CLOCK) private readonly clock: Clock
   ) {}
 
+  /** v1.22.0: the caller's own record (or null) and feeds, from one `CandidateTx`. Feeds may be non-empty while the record is null (OD-7). */
   async feeds(): Promise<AlertFeedsResponse> {
-    const [verification, feeds] = await Promise.all([this.repository.verification(), this.repository.feeds()])
-    return { verification: toVerification(verification), feeds: feeds.map(toAlertFeed), limit: ALERT_FEED_LIMIT }
+    return toFeedsResponse(await this.repository.feedsWithVerification())
+  }
+
+  /**
+   * EPIC-0007 Phase 1: hint terms for the Hiring view. Not gated by the
+   * verification or either pause; no outbound request, no AI, no write.
+   */
+  async hiringSearchInputs(): Promise<HiringSearchInputsResponse> {
+    return { hintTerms: await this.repository.hiringHints() }
   }
 
   /** Today in WAT, the latest date a verification may carry (AC 3.2). */
@@ -68,22 +83,28 @@ export class StackPostsService {
     return watDay(this.clock.now())
   }
 
-  /** AC 3.1-3.4: upsert; a date after today in WAT is refused (also checked with the other field rules, CR-E5-01). */
+  /**
+   * v1.22.0 (EPIC-0008, AR-3): upsert of the caller's own record; any Candidate, no role check. A date after
+   * today in WAT is refused (also checked with the other field rules, CR-E5-01). The basis is never logged (BE-1).
+   */
   async saveVerification(request: AlertFeedVerificationRequest): Promise<AlertFeedsResponse> {
     if (request.verifiedOn > this.today()) throw fieldError("verifiedOn", "future_date")
-    await this.repository.saveVerification(request.verifiedOn, request.verificationBasis, this.clock.now())
-    return this.feeds()
+    const saved = await this.repository.saveVerification(request.verifiedOn, request.verificationBasis, this.clock.now())
+    this.logger.log(`Stack posts feed verification saved for Candidate ${CandidateScope.require()}`)
+    return toFeedsResponse(saved)
   }
 
   /**
    * Binding check order: (body already validated) verification → 409, limit,
-   * duplicate, one fetch, then a locked insert that re-checks all three.
+   * duplicate, (EPIC-0007 Phase 3) in_other_list, one fetch, then a locked
+   * insert that re-checks all four.
    * Allowed during the global pause (AC 6.6).
    */
   async register(request: RegisterAlertFeedRequest): Promise<RegisterAlertFeedResponse> {
     if (!(await this.repository.verification())) throw new ApiException("alert_feeds_not_verified")
     if ((await this.repository.feedCount()) >= ALERT_FEED_LIMIT) throw fieldError("url", "limit_reached")
     if (await this.repository.feedUrlExists(request.url)) throw fieldError("url", "duplicate")
+    if (await this.repository.feedUrlInHiringList(request.url)) throw fieldError("url", "in_other_list")
 
     let body: string | null
     try {

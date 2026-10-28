@@ -1,7 +1,7 @@
-import { stackPostsFieldErrorSchema, type StackPostsFieldError } from "@eve/contracts"
-
 import { stackPostsCopy as c } from "@/entities/stack-post"
 import { ApiError, isUnauthorizedError } from "@/shared/api"
+import { stackPostsFieldErrorSchema, type StackPostsFieldError } from "@/shared/lib/hiring-contracts"
+import { FEED_LIST_COPY, type FeedList } from "./feed-list"
 
 /** Why a write on the Stack posts page failed, in the terms the page shows (design-spec r1, Error routing). */
 export type WriteFailure =
@@ -39,7 +39,6 @@ export function toWriteFailure(error: unknown): WriteFailure {
 const URL_MESSAGES: Partial<Record<StackPostsFieldError["problem"], string>> = {
   invalid_format: c.feedUrlErrFormat,
   duplicate: c.feedUrlErrDup,
-  limit_reached: c.feedErrLimit,
   not_reachable: c.feedErrUnreachable,
   unexpected_response: c.feedErrUnexpected,
   redirected: c.feedErrRedirect,
@@ -51,11 +50,20 @@ const URL_MESSAGES: Partial<Record<StackPostsFieldError["problem"], string>> = {
 export type FeedFieldMessages = { url?: string; label?: string }
 export type VerificationFieldMessages = { date?: string; basis?: string }
 
-/** Registration field errors to copy deck lines (api-contract v1.15.1, Mapping to copy). The first per field wins. */
-export function feedFieldMessages(fieldErrors: readonly StackPostsFieldError[]): FeedFieldMessages {
+/**
+ * Registration field errors to copy deck lines (api-contract v1.15.1, Mapping to copy; EPIC-0007
+ * api-contract.r1 "Problem → copy"). The first per field wins. `limit_reached` and `in_other_list`
+ * name the list whose endpoint answered (design-spec r2 H6a step 3).
+ */
+export function feedFieldMessages(fieldErrors: readonly StackPostsFieldError[], list: FeedList = "stack"): FeedFieldMessages {
+  const copy = FEED_LIST_COPY[list]
+  const listMessages: Partial<Record<StackPostsFieldError["problem"], string>> = {
+    limit_reached: copy.errLimit,
+    in_other_list: copy.errOtherList,
+  }
   const messages: FeedFieldMessages = {}
   for (const { field, problem } of fieldErrors) {
-    if (field === "url") messages.url ??= URL_MESSAGES[problem] ?? c.feedUrlErrFormat
+    if (field === "url") messages.url ??= listMessages[problem] ?? URL_MESSAGES[problem] ?? c.feedUrlErrFormat
     if (field === "label") messages.label ??= problem === "invalid_characters" ? c.feedLabelErrChars : c.feedLabelErrLong
   }
   return messages

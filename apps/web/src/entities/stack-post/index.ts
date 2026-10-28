@@ -9,6 +9,26 @@ export type {
   StackPostsPage,
 } from "./model/stack-post"
 export { stackPostsCopy } from "./model/copy"
+export { hiringCopy } from "./model/hiring-copy"
 export { readPageParam } from "./model/page-param"
-export { alertFeedsQueryKey, alertFeedsQueryOptions, stackPostsQueryKey, stackPostsQueryOptions } from "./model/stack-post-query"
-export { registerAlertFeed, removeAlertFeed, saveAlertFeedVerification } from "./api/stack-post-repository"
+export {
+  alertFeedsQueryKey,
+  alertFeedsQueryOptions,
+  hiringAlertFeedsQueryKey,
+  hiringAlertFeedsQueryOptions,
+  hiringPostsQueryKey,
+  hiringPostsQueryOptions,
+  stackPostsQueryKey,
+  stackPostsQueryOptions,
+} from "./model/stack-post-query"
+export { hiringHintTermsQueryKey, hiringHintTermsQueryOptions } from "./model/hiring-search-inputs-query"
+export {
+  registerAlertFeed,
+  removeAlertFeed,
+  saveAlertFeedVerification,
+} from "./api/stack-post-repository"
+export {
+  registerHiringAlertFeed,
+  removeHiringAlertFeed,
+  saveHiringFeedVerification,
+} from "./api/hiring-repository"

@@ -1,10 +1,9 @@
-import { join } from "node:path"
 
 import { Inject, Injectable, Logger } from "@nestjs/common"
 
-import { APP_CONFIG } from "../config/config.module.js"
-import type { AppConfig } from "../config/env.js"
 import type { BlockedReason, BlockedSubReason } from "../db/schema.js"
+import { CandidateScope } from "../db/candidate-scope.js"
+import { TenantDatabase } from "../db/tenant-database.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { isLockTimeout } from "../discovery/discovery.repository.js"
 import { SPEND_CONFIG } from "../spend/spend-config.js"
@@ -19,6 +18,8 @@ import { captchaVisible, detectPageBlock, judgeResult } from "./page-rules.js"
 import { QUESTION_SCHEMAS, type QuestionSchemaSource, attachSchema } from "./question-schema.js"
 import { type ClaimRefusal, DAILY_CAP, SubmissionRepository, isSubmittableStatus } from "./submission.repository.js"
 import { nextWatDay, watDay } from "./wat-day.js"
+import { CandidateFiles } from "../files/candidate-files.js"
+import { type StoredDocument, storedDocument } from "./stored-document.js"
 
 export type DailyRunSummary = Readonly<{
   submitted: number
@@ -82,12 +83,13 @@ export class SubmissionService {
     private readonly repository: SubmissionRepository,
     @Inject(FORM_SESSION_FACTORY) private readonly sessions: FormSessionFactory,
     private readonly formAgent: FormAgentRunner,
-    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly files: CandidateFiles,
     @Inject(CLOCK) private readonly clock: Clock,
     private readonly mutex: BrowserMutex,
     @Inject(QUESTION_SCHEMAS) private readonly schemas: QuestionSchemaSource,
     private readonly ledger: SpendLedger,
-    @Inject(SPEND_CONFIG) private readonly spend: SpendConfig
+    @Inject(SPEND_CONFIG) private readonly spend: SpendConfig,
+    private readonly tenant: TenantDatabase
   ) {}
 
   /**
@@ -96,9 +98,14 @@ export class SubmissionService {
    * runs only while no browser session holds the browser lease, so a live
    * attempt in this or another worker process is never touched. The api
    * process never calls it.
+   * EPIC-0002 A1: system work; each Candidate's rows are recovered in that
+   * Candidate's scope, all under the one browser lease.
    */
   async recoverInterrupted(): Promise<number | "lease_held"> {
-    return this.mutex.ifFree(() => this.repository.recoverInterrupted(this.clock.now()))
+    return this.mutex.ifFree(async () => {
+      const counts = await this.tenant.eachCandidate(() => this.repository.recoverInterrupted(this.clock.now()))
+      return counts.reduce((sum, count) => sum + count, 0)
+    })
   }
 
   /**
@@ -131,12 +138,15 @@ export class SubmissionService {
   private async carryOver(ids: readonly string[]): Promise<void> {
     if (ids.length === 0) return
     const now = this.clock.now()
-    await this.repository.database
-      .updateTable("application")
-      .set({ queued_for_wat_day: nextWatDay(watDay(now)), updated_at: now })
-      .where("id", "in", ids)
-      .where("submission_state", "=", "queued")
-      .execute()
+    await this.repository.run((tx, candidateId) =>
+      tx
+        .updateTable("application")
+        .set({ queued_for_local_day: nextWatDay(watDay(now)), updated_at: now })
+        .where("candidate_id", "=", candidateId)
+        .where("id", "in", ids)
+        .where("submission_state", "=", "queued")
+        .execute()
+    )
   }
 
   /**
@@ -222,7 +232,7 @@ export class SubmissionService {
       if ("refused" in claim) return await this.refuse(applicationId, kind, claim.refused, company)
       attemptId = claim.attemptId
 
-      const files = await this.documentPaths(applicationId)
+      const files = await this.storedDocuments(applicationId)
       for (const answer of plan.answers) {
         await this.fillOne(session, answer, files)
         await this.checkpoint(session, applicationHost)
@@ -394,24 +404,29 @@ export class SubmissionService {
       return { result: "blocked" }
     }
     if (refusal === "cap_reached" && kind === "automatic") {
-      await this.repository.database
-        .updateTable("application")
-        .set({ queued_for_wat_day: nextWatDay(watDay(now)), updated_at: now })
-        .where("id", "=", applicationId)
-        .execute()
+      await this.repository.run((tx, candidateId) =>
+        tx
+          .updateTable("application")
+          .set({ queued_for_local_day: nextWatDay(watDay(now)), updated_at: now })
+          .where("candidate_id", "=", candidateId)
+          .where("id", "=", applicationId)
+          .execute()
+      )
     }
     if (refusal === "duplicate" && kind === "sample") {
-      await this.repository.database.updateTable("application").set({ submission_state: "not_submitted", updated_at: now }).where("id", "=", applicationId).execute()
+      await this.repository.run((tx, candidateId) =>
+        tx.updateTable("application").set({ submission_state: "not_submitted", updated_at: now }).where("candidate_id", "=", candidateId).where("id", "=", applicationId).execute()
+      )
     }
     await this.repository.logEvent(applicationId, `claim_refused_${refusal}`, null, now)
     return { result: "refused", refusal }
   }
 
-  private async fillOne(session: FormSession, answer: FieldAnswer, files: Readonly<Record<"resume" | "cover_letter", string | null>>): Promise<void> {
+  private async fillOne(session: FormSession, answer: FieldAnswer, files: Readonly<Record<"resume" | "cover_letter", StoredDocument | null>>): Promise<void> {
     if (answer.kind === "value") return session.fill(answer.ref, answer.value)
-    const path = files[answer.document]
-    if (path === null) throw new IncompleteError(null, INCOMPLETE_DETAIL.mismatch(null))
-    return session.attach(answer.ref, path)
+    const document = files[answer.document]
+    if (document === null) throw new IncompleteError(null, INCOMPLETE_DETAIL.mismatch(null))
+    return session.attach(answer.ref, document)
   }
 
   /** After every browser call before the click: still on the application host, and not paused. */
@@ -437,14 +452,14 @@ export class SubmissionService {
     session: FormSession,
     host: string,
     answers: readonly FieldAnswer[],
-    files: Readonly<Record<"resume" | "cover_letter", string | null>>,
+    files: Readonly<Record<"resume" | "cover_letter", StoredDocument | null>>,
     work: Readonly<{ fields: readonly FormField[]; schema: readonly SchemaQuestion[] | null; sources: AnswerSources }>
   ): Promise<string> {
     const { form, values } = await session.readValues()
     if (form.host !== host) throw new IncompleteError("redirect", INCOMPLETE_DETAIL.redirect(form.host))
     if (form.guardTripped) throw new IncompleteError("submit_attempt", INCOMPLETE_DETAIL.submitAttempt)
     this.verifyWorkFields(form.controls, answers, work)
-    const expected = new Map(answers.map((answer) => [answer.ref, answer.kind === "value" ? answer.value : baseName(files[answer.document] ?? "")]))
+    const expected = new Map(answers.map((answer) => [answer.ref, answer.kind === "value" ? answer.value : files[answer.document]?.name ?? ""]))
     for (const control of form.controls) {
       const actual = values[control.ref] ?? ""
       const want = expected.get(control.ref)
@@ -477,22 +492,19 @@ export class SubmissionService {
     }
   }
 
-  private async documentPaths(applicationId: string): Promise<Record<"resume" | "cover_letter", string | null>> {
+  /** F-SEC-03: handles that read through CandidateFiles, not paths a session could copy. */
+  private async storedDocuments(applicationId: string): Promise<Record<"resume" | "cover_letter", StoredDocument | null>> {
     const rows = await this.repository.findDocuments(applicationId)
-    const path = (kind: "resume" | "cover_letter") => {
+    const document = (kind: "resume" | "cover_letter") => {
       const name = rows.find((row) => row.kind === kind)?.pdf_storage_name
-      return name ? join(this.config.documentStorageDir, name) : null
+      return name ? storedDocument(this.files, CandidateScope.require(), name) : null
     }
-    return { resume: path("resume"), cover_letter: path("cover_letter") }
+    return { resume: document("resume"), cover_letter: document("cover_letter") }
   }
 
   private answerSources(): Promise<AnswerSources> {
     return this.repository.loadAnswerSources()
   }
-}
-
-function baseName(path: string): string {
-  return path.split(/[\\/]/).pop() ?? ""
 }
 
 export type { FormRead }

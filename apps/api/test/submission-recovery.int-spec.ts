@@ -19,8 +19,9 @@ import { WorkerModule } from "../src/worker/worker.module.js"
 import { QUESTION_SCHEMAS } from "../src/submission/question-schema.js"
 import { FakeAtsForms, STANDARD_FORM } from "./support/fake-ats-form.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
-import { createTestApp } from "./support/test-app.js"
+import { createTestApp, markStorageMigratedSync } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
+import { insertPostingFor } from "./support/candidate-posting.js"
 
 /**
  * SEC-508: ADR 0005 crash recovery runs only in the worker, and only for
@@ -34,11 +35,12 @@ const forms = new FakeAtsForms()
 
 beforeAll(async () => {
   storage = await mkdtemp(join(tmpdir(), "ja-recovery-int-"))
+  markStorageMigratedSync(storage)
   database = await startMigratedDatabase()
 })
 
 beforeEach(async () => {
-  for (const table of ["notification_outbox", "submission_event", "application", "job_posting"] as const) await database.db.deleteFrom(table).execute()
+  for (const table of ["notification_outbox", "submission_event", "application", "candidate_posting", "job_posting"] as const) await database.db.deleteFrom(table).execute()
   forms.use({ host: "boards.greenhouse.io", controls: STANDARD_FORM })
 })
 
@@ -51,13 +53,10 @@ async function inFlight(state: "submit_claimed" | "submitting"): Promise<string>
   const postingId = randomUUID()
   const id = randomUUID()
   const url = `https://boards.greenhouse.io/co/jobs/${id.slice(0, 6)}`
-  await database.db
-    .insertInto("job_posting")
-    .values({ id: postingId, application_url: url, requisition_id: id.slice(0, 6), apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Frontend Engineer", company: `Co ${id.slice(0, 4)}`, posting_text: "Remote.", status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: new Date(), evaluated_at: new Date() })
-    .execute()
+  await insertPostingFor(database.db, database.operatorId, { id: postingId, application_url: url, requisition_id: id.slice(0, 6), apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Frontend Engineer", company: `Co ${id.slice(0, 4)}`, posting_text: "Remote.", status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: new Date(), evaluated_at: new Date() })
   await database.db
     .insertInto("application")
-    .values({ id, job_posting_id: postingId, application_url: url, requisition_id: id.slice(0, 6), company: `Co ${id.slice(0, 4)}`, role_title: "Senior Frontend Engineer", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date(), updated_at: new Date(), submission_state: state, submission_kind: "automatic", attempt_id: randomUUID(), submit_clicked_at: state === "submitting" ? new Date() : null })
+    .values({ candidate_id: database.operatorId, id, job_posting_id: postingId, application_url: url, requisition_id: id.slice(0, 6), company: `Co ${id.slice(0, 4)}`, role_title: "Senior Frontend Engineer", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date(), updated_at: new Date(), submission_state: state, submission_kind: "automatic", attempt_id: randomUUID(), submit_clicked_at: state === "submitting" ? new Date() : null })
     .execute()
   return id
 }
@@ -67,7 +66,7 @@ const states = async (ids: readonly string[]) =>
 
 async function bootWorker(): Promise<INestApplicationContext> {
   const moduleRef = await Test.createTestingModule({
-    imports: [WorkerModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), documentStorageDir: storage })],
+    imports: [WorkerModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), candidateStorageDir: storage })],
   })
     .overrideProvider(WorkerHeartbeat)
     .useValue({ onApplicationBootstrap: () => undefined, onApplicationShutdown: () => undefined })
@@ -87,7 +86,7 @@ describe("crash recovery runs only in the worker (SEC-508, ADR 0005)", () => {
     const ids = [await inFlight("submit_claimed"), await inFlight("submitting")]
     let api: INestApplication | undefined
     try {
-      api = await createTestApp({ databaseUrl: database.url, clock, config: { documentStorageDir: storage } })
+      api = await createTestApp({ databaseUrl: database.url, clock, config: { candidateStorageDir: storage } })
       expect(await states(ids)).toEqual(expectedStates(ids))
     } finally {
       await api?.close()

@@ -4,6 +4,7 @@ import { sql } from "kysely"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { SalaryService } from "../src/answers/salary.service.js"
+import { TenantDatabase } from "../src/db/tenant-database.js"
 import { Browser } from "./support/browser.js"
 import { FakeGoogle } from "./support/fake-google.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
@@ -168,9 +169,11 @@ describe("salary answers (AC 1.4)", () => {
 
   it("the gross value used for forms never returns the net preference, even with no gross policy", async () => {
     await candidate.put("/v1/salary/preferred-net-pay").send({ amount: 5000 }).expect(200)
-    expect(await app.get(SalaryService).grossSalaryPolicyForForms()).toBeNull()
+    // Outside a request, the form path runs in the Operator's scope (worker, A1).
+    const tenant = app.get(TenantDatabase)
+    expect(await tenant.asOperator(() => app.get(SalaryService).grossSalaryPolicyForForms())).toBeNull()
     await candidate.put("/v1/salary/gross-salary-policy").send({ amount: 48000, period: "year" }).expect(200)
-    expect((await app.get(SalaryService).grossSalaryPolicyForForms())?.display).toBe("USD 48,000 per year")
+    expect((await tenant.asOperator(() => app.get(SalaryService).grossSalaryPolicyForForms()))?.display).toBe("USD 48,000 per year")
   })
 
   it("the net preference cannot be sent as a gross figure: a month_net period is refused", async () => {
@@ -181,7 +184,7 @@ describe("salary answers (AC 1.4)", () => {
 
   it("the database refuses a net period in a gross row", async () => {
     await expect(
-      sql`insert into gross_salary_answer (kind, amount, currency, period, updated_at) values ('gross_salary_policy', 5000, 'USD', 'month_net', now())`.execute(database.db)
+      sql`insert into gross_salary_answer (candidate_id, kind, amount, currency, period, updated_at) values (${database.operatorId}, 'gross_salary_policy', 5000, 'USD', 'month_net', now())`.execute(database.db)
     ).rejects.toThrow(/check/)
   })
 
@@ -246,10 +249,10 @@ describe("salary amounts with at most 2 decimals (@r4)", () => {
   it("the database refuses an amount not above zero or over the maximum, whatever the caller", async () => {
     const now = new Date()
     await expect(
-      database.db.insertInto("preferred_net_pay").values({ amount: "0.00", currency: "USD", updated_at: now }).execute()
+      database.db.insertInto("preferred_net_pay").values({ candidate_id: database.operatorId, amount: "0.00", currency: "USD", updated_at: now }).execute()
     ).rejects.toThrow(/check/)
     await expect(
-      database.db.insertInto("gross_salary_answer").values({ kind: "current_salary", amount: "100000000.01", currency: "USD", period: "year", updated_at: now }).execute()
+      database.db.insertInto("gross_salary_answer").values({ candidate_id: database.operatorId, kind: "current_salary", amount: "100000000.01", currency: "USD", period: "year", updated_at: now }).execute()
     ).rejects.toThrow(/check/)
   })
 })

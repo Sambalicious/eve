@@ -229,7 +229,21 @@ export function RecordsTableSkeleton() {
   )
 }
 
-/** Applications: "Select all on this page", then the table (checkbox, name, requisition ID, status, created). */
+/** Retention facts while `GET /v1/retention` loads: two rows as tall as the loaded `dt`/`dd` rows. */
+export function RetentionFactsSkeleton() {
+  return (
+    <div className="flex flex-col divide-y" aria-hidden="true">
+      {["w-40", "w-56"].map((width) => (
+        <div key={width} className="flex flex-col gap-0.5 py-3 first:pt-0">
+          <SkeletonText className="text-[0.78125rem]" widths={["w-32"]} />
+          <SkeletonText className="text-sm" widths={[width]} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** Applications: "Select all on this page", then the table (checkbox, name, requisition ID, status, created, expires). */
 export function ApplicationsListSkeleton() {
   return (
     <div className="flex flex-col gap-3" aria-hidden="true">
@@ -244,6 +258,7 @@ export function ApplicationsListSkeleton() {
           <SkeletonText className="w-28 text-[0.78125rem]" widths={["w-24"]} />
           <SkeletonText className="w-32 text-[0.78125rem]" widths={["w-12"]} />
           <SkeletonText className="w-24 text-[0.78125rem]" widths={["w-14"]} />
+          <SkeletonText className="w-24 text-[0.78125rem]" widths={["w-14"]} />
         </div>
         {Array.from({ length: 5 }, (_, i) => (
           <div key={i} className="flex items-start gap-3 border-b py-3 last:border-0 md:items-center md:gap-6">
@@ -256,6 +271,8 @@ export function ApplicationsListSkeleton() {
               <div className="md:w-32">
                 <SkeletonBadge className="w-28" />
               </div>
+              <SkeletonText className="text-sm md:hidden" widths={["w-56 max-w-full"]} />
+              <SkeletonText className="hidden w-24 md:flex" widths={["w-20"]} />
               <SkeletonText className="hidden w-24 md:flex" widths={["w-20"]} />
             </div>
           </div>

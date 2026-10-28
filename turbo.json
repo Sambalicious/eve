@@ -10,7 +10,12 @@
     },
     "lint": {},
     "test": {
-      "dependsOn": ["^build"]
+      "dependsOn": ["^build"],
+      "passThroughEnv": ["CI", "DOCKER_HOST", "TESTCONTAINERS_*"]
+    },
+    "e2e": {
+      "cache": false,
+      "passThroughEnv": ["CI", "DOCKER_HOST", "E2E_*", "PLAYWRIGHT_*"]
     },
     "dev": {
       "cache": false,

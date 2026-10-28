@@ -1,12 +1,15 @@
-import { Inject, Injectable } from "@nestjs/common"
+import { Injectable } from "@nestjs/common"
 import type { SampleStateValue } from "@eve/contracts"
-import { type Kysely, type Transaction, sql } from "kysely"
+import { sql } from "../db/sql.js"
 
-import { DATABASE } from "../db/database.module.js"
-import type { Database } from "../db/schema.js"
+import { CandidateScope } from "../db/candidate-scope.js"
+import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
+import { type VisibilityContext, visibilityContext, visibleSql } from "../discovery/visibility.js"
 
-type Db = Kysely<Database> | Transaction<Database>
+type Db = CandidateTx
+
+const cid = (): string => CandidateScope.require()
 
 /**
  * Bounds a preparation's lock waits (the activation row, then the Job criteria
@@ -16,31 +19,41 @@ type Db = Kysely<Database> | Transaction<Database>
  */
 export const PREPARE_TIMEOUTS = transactionTimeouts(5_000, 10_000)
 
-/** Queries for Activation Gate samples and the dashboard counts (FE5-B1). Each list is one query. */
+/**
+ * Queries for Activation Gate samples and the dashboard counts (FE5-B1). Each list is one query.
+ * EPIC-0002 A1: the scope's Candidate's rows only; Candidate tables joined on
+ * `candidate_id` too. `job_posting` is shared facts; status and discovery
+ * time come from the Candidate's `candidate_posting` row (item 6).
+ */
 @Injectable()
 export class SampleRepository {
-  constructor(@Inject(DATABASE) private readonly db: Kysely<Database>) {}
+  constructor(private readonly tenant: TenantDatabase) {}
 
-  /** A preparation transaction, with PREPARE_TIMEOUTS set before any locking statement. */
-  transaction<T>(work: (trx: Transaction<Database>) => Promise<T>): Promise<T> {
-    return this.db.transaction().execute(async (trx) => {
+  /** A preparation transaction in the scope's Candidate's CandidateTx, with PREPARE_TIMEOUTS set before any locking statement. */
+  transaction<T>(work: (trx: CandidateTx) => Promise<T>): Promise<T> {
+    return this.tenant.run(async (trx) => {
       await applyTransactionTimeouts(trx, PREPARE_TIMEOUTS)
       return work(trx)
     })
   }
 
-  /** Serialises preparations: the singleton activation row is the lock (released at commit). */
-  lockActivation(trx: Transaction<Database>) {
-    return trx.selectFrom("activation_state").selectAll().forUpdate().executeTakeFirstOrThrow()
+  /** Serialises the Candidate's preparations: their activation row is the lock (released at commit). */
+  lockActivation(trx: CandidateTx) {
+    return trx.selectFrom("activation_state").selectAll().where("candidate_id", "=", cid()).forUpdate().executeTakeFirstOrThrow()
   }
 
   /**
-   * The Job criteria row FOR SHARE (SEC-002), taken after the activation lock.
+   * The scope's Candidate's Job criteria row FOR SHARE (SEC-002), taken after the activation lock.
    * A save holds it FOR UPDATE while it re-decides postings, so candidates read
    * after this see only committed statuses, and a later save waits for commit.
    */
-  async shareCriteria(trx: Transaction<Database>): Promise<void> {
-    await trx.selectFrom("job_criteria").select("version").forShare().executeTakeFirstOrThrow()
+  async shareCriteria(trx: CandidateTx): Promise<void> {
+    await trx.selectFrom("job_criteria").select("version").where("candidate_id", "=", cid()).forShare().executeTakeFirstOrThrow()
+  }
+
+  /** EPIC-0006: the scope Candidate's visibility context from the criteria row this transaction holds FOR SHARE. */
+  visibilityContext(trx: CandidateTx, now: Date): Promise<VisibilityContext> {
+    return visibilityContext(trx, cid(), now, "share")
   }
 
   readControl(db: Db) {
@@ -48,7 +61,7 @@ export class SampleRepository {
   }
 
   async hasApprovedProfile(db: Db): Promise<boolean> {
-    return (await db.selectFrom("career_profile_version").select("version").where("status", "=", "approved").executeTakeFirst()) !== undefined
+    return (await db.selectFrom("career_profile_version").select("version").where("candidate_id", "=", cid()).where("status", "=", "approved").executeTakeFirst()) !== undefined
   }
 
   /** Samples that count, plus those awaiting review or approved and still in flight (they may count). */
@@ -56,6 +69,7 @@ export class SampleRepository {
     const row = await db
       .selectFrom("application")
       .select((eb) => eb.fn.countAll<string>().as("count"))
+      .where("candidate_id", "=", cid())
       .where((eb) =>
         eb.or([
           eb("sample_counts", "=", true),
@@ -72,28 +86,34 @@ export class SampleRepository {
    * Sample candidates (AC 2.1, design F2): documents ready, not yet in
    * submission or sampling, an automatic posting that is ranked, eligible and a
    * strong Match, not a recorded existing application, and no other active or
-   * sampled Application at the same company.
+   * sampled Application at the same company. EPIC-0006 (AC-3.9): and visible
+   * for the scope Candidate under `ctx` (read from the criteria row this
+   * transaction holds FOR SHARE).
    */
-  candidates(db: Db) {
+  candidates(db: Db, ctx: VisibilityContext) {
+    const candidateId = cid()
     return db
       .selectFrom("application")
       .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
-      .innerJoin("eligibility_result", "eligibility_result.job_posting_id", "job_posting.id")
-      .innerJoin("match_evidence", "match_evidence.job_posting_id", "job_posting.id")
+      .innerJoin("candidate_posting", (join) => join.onRef("candidate_posting.job_posting_id", "=", "job_posting.id").on("candidate_posting.candidate_id", "=", candidateId))
+      .innerJoin("eligibility_result", (join) => join.onRef("eligibility_result.job_posting_id", "=", "job_posting.id").on("eligibility_result.candidate_id", "=", candidateId))
+      .innerJoin("match_evidence", (join) => join.onRef("match_evidence.job_posting_id", "=", "job_posting.id").on("match_evidence.candidate_id", "=", candidateId))
       .select([
         "application.id",
         "application.company",
         "job_posting.id as job_posting_id",
         "job_posting.role_family",
-        "job_posting.discovered_at",
-        "job_posting.origin",
+        "candidate_posting.discovered_at",
+        "candidate_posting.origin",
         "match_evidence.covered_count",
         "match_evidence.total_count",
       ])
+      .where("application.candidate_id", "=", candidateId)
       .where("application.state", "=", "documents_ready")
       .where("application.submission_state", "is", null)
       .where("application.sample_state", "is", null)
-      .where("job_posting.status", "=", "ranked")
+      .where("candidate_posting.status", "=", "ranked")
+      .where(visibleSql("job_posting", ctx))
       .where("job_posting.apply_mode", "=", "automatic")
       .where("eligibility_result.eligible", "=", true)
       .where("match_evidence.verdict", "=", "strong")
@@ -102,6 +122,7 @@ export class SampleRepository {
           exists(
             selectFrom("existing_application as e")
               .select("e.id")
+              .where("e.candidate_id", "=", candidateId)
               .whereRef("e.application_url", "=", "application.application_url")
               .where(sql<boolean>`(e.requisition_id = application.requisition_id or e.requisition_id is null)`)
           )
@@ -112,6 +133,7 @@ export class SampleRepository {
           exists(
             selectFrom("application as other")
               .select("other.id")
+              .where("other.candidate_id", "=", candidateId)
               .whereRef("other.id", "!=", "application.id")
               .where(sql<boolean>`lower(other.company) = lower(application.company)`)
               .where((eb) =>
@@ -127,11 +149,12 @@ export class SampleRepository {
       .execute()
   }
 
-  async markAwaiting(trx: Transaction<Database>, ids: readonly string[], at: Date): Promise<void> {
+  async markAwaiting(trx: CandidateTx, ids: readonly string[], at: Date): Promise<void> {
     if (ids.length === 0) return
     await trx
       .updateTable("application")
       .set({ sample_state: "awaiting_review", updated_at: at })
+      .where("candidate_id", "=", cid())
       .where("id", "in", ids)
       .where("sample_state", "is", null)
       .where("submission_state", "is", null)
@@ -140,61 +163,72 @@ export class SampleRepository {
 
   /** Samples in one state with what each row shows (newest change first, at most 500). */
   listByState(state: SampleStateValue) {
-    return this.db
-      .selectFrom("application")
-      .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
-      .leftJoin("match_evidence", "match_evidence.job_posting_id", "job_posting.id")
-      .leftJoin("eligibility_result", "eligibility_result.job_posting_id", "job_posting.id")
-      .selectAll("application")
-      .select((eb) => [
-        eb.cast<string | null>("application.submitted_wat_day", "text").as("submitted_wat_day"),
-        eb.cast<string | null>("application.queued_for_wat_day", "text").as("queued_for_wat_day"),
-        "job_posting.application_system",
-        "match_evidence.covered_count",
-        "match_evidence.total_count",
-        "eligibility_result.rules",
-      ])
-      .where("application.sample_state", "=", state)
-      .orderBy("application.updated_at", "desc")
-      .orderBy("application.id")
-      .limit(500)
-      .execute()
+    return this.tenant.run((tx, candidateId) =>
+      tx
+        .selectFrom("application")
+        .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
+        .leftJoin("match_evidence", (join) => join.onRef("match_evidence.job_posting_id", "=", "job_posting.id").on("match_evidence.candidate_id", "=", candidateId))
+        .leftJoin("eligibility_result", (join) => join.onRef("eligibility_result.job_posting_id", "=", "job_posting.id").on("eligibility_result.candidate_id", "=", candidateId))
+        .selectAll("application")
+        .select((eb) => [
+          eb.cast<string | null>("application.submitted_local_day", "text").as("submitted_local_day"),
+          eb.cast<string | null>("application.queued_for_local_day", "text").as("queued_for_local_day"),
+          "job_posting.application_system",
+          "match_evidence.covered_count",
+          "match_evidence.total_count",
+          "eligibility_result.rules",
+        ])
+        .where("application.candidate_id", "=", candidateId)
+        .where("application.sample_state", "=", state)
+        .orderBy("application.updated_at", "desc")
+        .orderBy("application.id")
+        .limit(500)
+        .execute()
+    )
   }
 
   /** Home's Needs you list and the sidebar badges, in one query. */
   summary() {
-    return this.db
-      .selectFrom("application")
-      .select((eb) => [
-        eb.fn.countAll<string>().filterWhere("sample_state", "=", "awaiting_review").as("awaiting"),
-        eb.fn.countAll<string>().filterWhere("sample_state", "=", "approved").as("approved"),
-        eb.fn.countAll<string>().filterWhere("sample_state", "=", "rejected").as("rejected"),
-        eb.fn.countAll<string>().filterWhere((w) => w.and([w("submission_state", "=", "blocked"), w("blocked_reason", "!=", "same_company_review")])).as("blocked"),
-        eb.fn.countAll<string>().filterWhere((w) => w.and([w("submission_state", "=", "blocked"), w("blocked_reason", "=", "same_company_review")])).as("held"),
-        eb.fn.countAll<string>().filterWhere("submission_state", "=", "uncertain").as("uncertain"),
-      ])
-      .executeTakeFirstOrThrow()
+    return this.tenant.run((tx, candidateId) =>
+      tx
+        .selectFrom("application")
+        .select((eb) => [
+          eb.fn.countAll<string>().filterWhere("sample_state", "=", "awaiting_review").as("awaiting"),
+          eb.fn.countAll<string>().filterWhere("sample_state", "=", "approved").as("approved"),
+          eb.fn.countAll<string>().filterWhere("sample_state", "=", "rejected").as("rejected"),
+          eb.fn.countAll<string>().filterWhere((w) => w.and([w("submission_state", "=", "blocked"), w("blocked_reason", "!=", "same_company_review")])).as("blocked"),
+          eb.fn.countAll<string>().filterWhere((w) => w.and([w("submission_state", "=", "blocked"), w("blocked_reason", "=", "same_company_review")])).as("held"),
+          eb.fn.countAll<string>().filterWhere("submission_state", "=", "uncertain").as("uncertain"),
+        ])
+        .where("candidate_id", "=", candidateId)
+        .executeTakeFirstOrThrow()
+    )
   }
 
   findFormRead(applicationId: string) {
-    return this.db.selectFrom("application_form_read").selectAll().where("application_id", "=", applicationId).executeTakeFirst()
+    return this.tenant.run((tx, candidateId) =>
+      tx.selectFrom("application_form_read").selectAll().where("candidate_id", "=", candidateId).where("application_id", "=", applicationId).executeTakeFirst()
+    )
   }
 
   /** Samples awaiting review whose form has not been read yet (the worker reads them so the review can list every answer). */
   async awaitingWithoutFormRead(): Promise<string[]> {
-    const rows = await this.db
-      .selectFrom("application")
-      .leftJoin("application_form_read", "application_form_read.application_id", "application.id")
-      .select("application.id")
-      .where("application.sample_state", "=", "awaiting_review")
-      .where("application_form_read.application_id", "is", null)
-      .orderBy("application.id")
-      .limit(5)
-      .execute()
+    const rows = await this.tenant.run((tx, candidateId) =>
+      tx
+        .selectFrom("application")
+        .leftJoin("application_form_read", "application_form_read.application_id", "application.id")
+        .select("application.id")
+        .where("application.candidate_id", "=", candidateId)
+        .where("application.sample_state", "=", "awaiting_review")
+        .where("application_form_read.application_id", "is", null)
+        .orderBy("application.id")
+        .limit(5)
+        .execute()
+    )
     return rows.map((row) => row.id)
   }
 
   applicationExists(applicationId: string) {
-    return this.db.selectFrom("application").select("id").where("id", "=", applicationId).executeTakeFirst()
+    return this.tenant.run((tx, candidateId) => tx.selectFrom("application").select("id").where("candidate_id", "=", candidateId).where("id", "=", applicationId).executeTakeFirst())
   }
 }

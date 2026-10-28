@@ -1,9 +1,8 @@
 import { createHash, randomUUID } from "node:crypto"
-import { readdir } from "node:fs/promises"
-import { resolve } from "node:path"
 
 import { Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common"
 import type {
+  ApplicationsRetentionFilter,
   ApplicationDetail,
   ApplicationSummary,
   ApplicationsResponse,
@@ -18,9 +17,10 @@ import { documentDownloadPath } from "@eve/contracts"
 import type { Selectable } from "kysely"
 
 import { ModelGateway } from "../ai/model-gateway.js"
-import { APP_CONFIG } from "../config/config.module.js"
-import type { AppConfig } from "../config/env.js"
 import type { ApplicationTable, StoredSection, TailoredDocumentTable } from "../db/schema.js"
+import { TenantDatabase } from "../db/tenant-database.js"
+import { type LocalDate, watDate } from "../records/expiry-date.js"
+import { expiresOn, matchesRetentionFilter, readGraceEnd } from "../records/retention-view.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { validateDocument } from "./document-claims.js"
@@ -37,7 +37,9 @@ import {
   withoutContactFacts,
 } from "./document-generation.js"
 import { type ContactHeader, type DocumentContent, type DocumentKind, plainTextOf } from "./document-model.js"
-import { STORAGE_NAME, readDocumentFile, removeDocumentFile, storeDocumentFile } from "./document-storage.js"
+import { STORAGE_NAME } from "./document-storage.js"
+import { CandidateFiles } from "../files/candidate-files.js"
+import { CandidateScope } from "../db/candidate-scope.js"
 import { DocumentsRepository, type StoredDocument } from "./documents.repository.js"
 import { renderDocx, renderPdf, verifyPdfText, wordIntegrity } from "./render.js"
 
@@ -51,20 +53,24 @@ export class DocumentsService implements OnApplicationBootstrap {
   constructor(
     private readonly repository: DocumentsRepository,
     private readonly gateway: ModelGateway,
-    @Inject(APP_CONFIG) private readonly config: AppConfig,
-    @Inject(CLOCK) private readonly clock: Clock
+    private readonly files: CandidateFiles,
+    @Inject(CLOCK) private readonly clock: Clock,
+    private readonly tenant: TenantDatabase
   ) {}
 
   /**
    * F-QA4-02: one api process runs every generation, so at startup nothing can
    * be generating. Rows left in "generating" by a restart become retryable.
    * If the api ever runs as several replicas, move generation to a pg-boss job.
+   * EPIC-0002 A1: system work, so it reads Candidate IDs from the identity
+   * table and resets each Candidate's rows in that Candidate's scope.
    */
   async onApplicationBootstrap(): Promise<void> {
     // The api must still boot (and /v1/health answer 503) when the database is down, so a failed reset is
     // only logged. Retry is then refused for those rows until the next restart with a reachable database.
     try {
-      const reset = await this.repository.resetInterrupted(this.clock.now())
+      const resets = await this.tenant.eachCandidate(() => this.repository.resetInterrupted(this.clock.now()))
+      const reset = resets.reduce((sum, count) => sum + count, 0)
       if (reset > 0) this.logger.warn(`Reset ${reset} Application(s) interrupted while generating documents`)
       const swept = await this.sweepOrphans()
       if (swept > 0) this.logger.warn(`Removed ${swept} Tailored Document file(s) with no record`)
@@ -77,14 +83,27 @@ export class DocumentsService implements OnApplicationBootstrap {
   async createApplication(jobPostingId: string): Promise<CreateApplicationResponse> {
     const result = await this.repository.createIfRanked(jobPostingId, this.clock.now())
     if (result.outcome === "not_found") throw new ApiException("not_found")
+    if (result.outcome === "hidden") throw new ApiException("posting_hidden")
     if (result.outcome === "not_eligible") throw new ApiException("application_not_eligible")
     const row = await this.repository.findApplication(result.id)
     if (!row) throw new ApiException("internal_error")
-    return { created: result.created, application: summaryOf(row) }
+    return { created: result.created, application: summaryOf(row, await this.graceEnd()) }
   }
 
-  async list(): Promise<ApplicationsResponse> {
-    return { applications: (await this.repository.listApplications()).map(summaryOf) }
+  /**
+   * E5.7: `retention` narrows the list to exactly the Applications counted in
+   * `GET /v1/retention` (`due`: dueNext30Days, `waiting`: waitingForDecision),
+   * earliest expiry first. Without it the list is unchanged (newest first, 500).
+   */
+  async list(retention: ApplicationsRetentionFilter | null = null): Promise<ApplicationsResponse> {
+    const graceEnd = await this.graceEnd()
+    if (retention === null) return { applications: (await this.repository.listApplications()).map((row) => summaryOf(row, graceEnd)) }
+    const today = watDate(this.clock.now())
+    const rows = (await this.repository.listLiveApplications())
+      .filter((row) => matchesRetentionFilter(row, retention, today, graceEnd))
+      .map((row) => ({ row, expiry: expiresOn(row, graceEnd)! }))
+      .sort((a, b) => (a.expiry < b.expiry ? -1 : a.expiry > b.expiry ? 1 : a.row.created_at.getTime() - b.row.created_at.getTime() || (a.row.id < b.row.id ? -1 : 1)))
+    return { applications: rows.slice(0, 500).map(({ row }) => summaryOf(row, graceEnd)) }
   }
 
   async detail(id: string): Promise<ApplicationDetail> {
@@ -92,7 +111,7 @@ export class DocumentsService implements OnApplicationBootstrap {
     if (!row) throw new ApiException("not_found")
     const documents = await this.repository.listDocuments([id])
     const contact = await this.contactHeader()
-    return { ...summaryOf(row), documents: sortKinds(documents).map((document) => documentView(document, contact)) }
+    return { ...summaryOf(row, await this.graceEnd()), documents: sortKinds(documents).map((document) => documentView(document, contact)) }
   }
 
   async documentsList(): Promise<DocumentsListResponse> {
@@ -134,7 +153,7 @@ export class DocumentsService implements OnApplicationBootstrap {
     const contact = await this.repository.readContact()
     if (contact.full_name.trim() === "") throw new ApiException("contact_details_missing")
     if (!(await this.repository.startGenerating(id, this.clock.now()))) {
-      return summaryOf(row)
+      return summaryOf(row, await this.graceEnd())
     }
     const task = this.generate(id)
       .catch((error: unknown) => {
@@ -144,7 +163,7 @@ export class DocumentsService implements OnApplicationBootstrap {
       .finally(() => this.inFlight.delete(task))
     this.inFlight.add(task)
     const started = await this.repository.findApplication(id)
-    return summaryOf(started ?? row)
+    return summaryOf(started ?? row, await this.graceEnd())
   }
 
   /** Waits for generations started by this process. Used by tests. */
@@ -212,12 +231,13 @@ export class DocumentsService implements OnApplicationBootstrap {
       }
       const docx = await renderDocx(content, contact)
       const fileId = randomUUID()
+      const candidateId = CandidateScope.require()
       try {
         stored.push({
           kind,
           content,
-          pdfStorageName: await storeDocumentFile(this.config.documentStorageDir, fileId, "pdf", pdf),
-          docxStorageName: await storeDocumentFile(this.config.documentStorageDir, fileId, "docx", docx),
+          pdfStorageName: await this.storeFile(candidateId, `${fileId}.pdf`, pdf),
+          docxStorageName: await this.storeFile(candidateId, `${fileId}.docx`, docx),
           pdfSha256: sha256(pdf),
           docxSha256: sha256(docx),
         })
@@ -248,21 +268,26 @@ export class DocumentsService implements OnApplicationBootstrap {
    * files written by a generation a restart cut off. Other files are left alone.
    */
   private async sweepOrphans(): Promise<number> {
-    const root = resolve(this.config.documentStorageDir)
-    let names: string[]
-    try {
-      names = await readdir(root)
-    } catch {
-      return 0
-    }
-    const referenced = await this.repository.referencedStorageNames()
-    const orphans = names.filter((name) => STORAGE_NAME.test(name) && !referenced.has(name))
-    await this.removeFiles(orphans)
-    return orphans.length
+    // EPIC-0002 A2: one directory per Candidate, compared with that Candidate's own rows.
+    const counts = await this.tenant.eachCandidate(async (candidateId) => {
+      const names = await this.files.list(candidateId, "documents").catch(() => [] as string[])
+      const referenced = await this.repository.referencedStorageNames()
+      const orphans = names.filter((name) => STORAGE_NAME.test(name) && !referenced.has(name))
+      await this.removeFiles(orphans)
+      return orphans.length
+    })
+    return counts.reduce((sum, count) => sum + count, 0)
   }
 
+  private async storeFile(candidateId: string, name: string, bytes: Buffer): Promise<string> {
+    await this.files.write(candidateId, "documents", name, bytes)
+    return name
+  }
+
+  /** Removes the scope Candidate's document files by the names the server chose. */
   private async removeFiles(names: readonly string[]): Promise<void> {
-    await Promise.all(names.map((name) => removeDocumentFile(this.config.documentStorageDir, name).catch(() => undefined)))
+    const candidateId = CandidateScope.require()
+    await Promise.all(names.map((name) => this.files.remove(candidateId, "documents", name).catch(() => undefined)))
   }
 
   async download(id: string, kind: DocumentKindValue, format: DocumentFormatValue): Promise<{ bytes: Buffer; filename: string }> {
@@ -270,7 +295,7 @@ export class DocumentsService implements OnApplicationBootstrap {
     if (!application || application.state !== "documents_ready") throw new ApiException("document_not_available")
     const document = await this.repository.findDocument(id, kind)
     if (!document) throw new ApiException("document_not_available")
-    const bytes = await readDocumentFile(this.config.documentStorageDir, format === "pdf" ? document.pdf_storage_name : document.docx_storage_name)
+    const bytes = await this.files.read(CandidateScope.require(), "documents", format === "pdf" ? document.pdf_storage_name : document.docx_storage_name)
     return { bytes, filename: downloadName(application, kind, format) }
   }
 
@@ -282,6 +307,12 @@ export class DocumentsService implements OnApplicationBootstrap {
   async updateContact(contact: CandidateContact): Promise<CandidateContact> {
     await this.repository.updateContact(contact.fullName, contact.lines, this.clock.now())
     return this.contact()
+  }
+
+  /** The scope's Candidate's launch grace end (E4.6), read in their transaction. */
+  private graceEnd(): Promise<LocalDate> {
+    const now = this.clock.now()
+    return this.tenant.run((tx, candidateId) => readGraceEnd(tx, candidateId, now))
   }
 
   private async contactHeader(): Promise<ContactHeader> {
@@ -296,7 +327,8 @@ function factsOf(section: StoredSection): Array<[string, string]> {
   return section.facts.map((fact) => [fact.id, heading === "" ? fact.text : `${fact.text}. ${heading}`])
 }
 
-export function summaryOf(row: Selectable<ApplicationTable>): ApplicationSummary {
+/** `graceEnd`: the launch grace end from `readGraceEnd` (E4.6), so `expiresOn` matches the job's date. */
+export function summaryOf(row: Selectable<ApplicationTable>, graceEnd: LocalDate): ApplicationSummary {
   return {
     id: row.id,
     jobPostingId: row.job_posting_id,
@@ -313,6 +345,7 @@ export function summaryOf(row: Selectable<ApplicationTable>): ApplicationSummary
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
     detailsDeletedAt: row.details_deleted_at?.toISOString() ?? null,
+    expiresOn: expiresOn(row, graceEnd),
   }
 }
 

@@ -7,13 +7,13 @@ import type {
   ResumeMediaType,
   SaveCareerProfileDraftRequest,
 } from "@eve/contracts"
-import type { Transaction } from "kysely"
 
 import { ModelGateway } from "../ai/model-gateway.js"
 import { AiProviderRepository } from "../ai/ai-provider.repository.js"
 import { APP_CONFIG } from "../config/config.module.js"
 import type { AppConfig } from "../config/env.js"
-import type { Database, StoredSection } from "../db/schema.js"
+import type { StoredSection } from "../db/schema.js"
+import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { EXTRACTION_SYSTEM_PROMPT, buildVerifiedSections, extractedProfileSchema } from "./career-profile-draft.js"
@@ -21,6 +21,8 @@ import { toProfileResponse, toVersion } from "./career-profile-view.js"
 import { CareerProfileRepository, type VersionRow } from "./career-profile.repository.js"
 import { applyDraftEdits } from "./draft-edits.js"
 import { storeResume } from "./resume-storage.js"
+import { CandidateFiles } from "../files/candidate-files.js"
+import { CandidateScope } from "../db/candidate-scope.js"
 import { normaliseForQuote } from "./source-quote.js"
 
 /**
@@ -44,20 +46,26 @@ export class CareerProfileService implements OnApplicationBootstrap, OnApplicati
     private readonly approvals: AiProviderRepository,
     private readonly gateway: ModelGateway,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
-    @Inject(CLOCK) private readonly clock: Clock
+    private readonly files: CandidateFiles,
+    @Inject(CLOCK) private readonly clock: Clock,
+    private readonly tenant: TenantDatabase
   ) {}
 
   /**
    * A drafting run cut off by a restart can never finish; show it as failed.
    * Best effort: an unreachable database must not stop the api from booting
    * (health then reports 503), so a failure here is logged and skipped.
+   * EPIC-0002 A1: only the Operator can draft until invites (slice C), so the
+   * recovery runs in the Operator's scope.
    */
   async onApplicationBootstrap(): Promise<void> {
     try {
-      const latest = await this.repository.latestUpload()
-      if (latest?.status === "drafting" && this.inFlight.size === 0) {
-        await this.repository.finishUpload(latest.id, { status: "failed", reason: "timed_out" }, this.clock.now())
-      }
+      await this.tenant.asOperator(async () => {
+        const latest = await this.repository.latestUpload()
+        if (latest?.status === "drafting" && this.inFlight.size === 0) {
+          await this.repository.finishUpload(latest.id, { status: "failed", reason: "timed_out" }, this.clock.now())
+        }
+      })
     } catch (error) {
       this.logger.warn(`Skipped interrupted-drafting recovery: ${error instanceof Error ? error.name : "unknown"}`)
     }
@@ -109,7 +117,7 @@ export class CareerProfileService implements OnApplicationBootstrap, OnApplicati
     })
     if (!started) throw new ApiException("resume_drafting_in_progress")
     try {
-      await storeResume(this.config.resumeStorageDir, id, resume.mediaType, resume.bytes)
+      await storeResume(this.files, CandidateScope.require(), id, resume.mediaType, resume.bytes)
     } catch (error) {
       // A server fault (QA-F2: unwritable volume), not an AI provider failure. Only the
       // errno code is logged: the path and message could carry the uploaded name.
@@ -169,7 +177,7 @@ export class CareerProfileService implements OnApplicationBootstrap, OnApplicati
     return row ? toVersion(row) : undefined
   }
 
-  private async currentDraft(trx: Transaction<Database>, version: number): Promise<VersionRow> {
+  private async currentDraft(trx: CandidateTx, version: number): Promise<VersionRow> {
     const draft = await this.repository.findDraft(trx)
     if (!draft || draft.version !== version) throw new ApiException("not_found")
     return draft
