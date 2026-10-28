@@ -4,13 +4,22 @@ import { Inject, Injectable } from "@nestjs/common"
 import { type Kysely, type Transaction, sql } from "kysely"
 
 import { DATABASE } from "../db/database.module.js"
-import type { BlockedReason, BlockedSubReason, Database, EvidenceKind } from "../db/schema.js"
+import type { BlockedReason, BlockedSubReason, Database, EvidenceKind, JobPostingStatus } from "../db/schema.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import { normaliseApplicationUrl } from "../discovery/application-url.js"
 import type { AnswerSources } from "./answer-assignment.js"
 import type { FormControl } from "./form-session.js"
 
 export const DAILY_CAP = 5
+
+/**
+ * A queued automatic Application's posting status still allows the submission:
+ * ranked, or skipped or excluded when the Candidate chose "apply anyway".
+ */
+export function isSubmittableStatus(status: JobPostingStatus, candidateOverrideAt: Date | null): boolean {
+  if (status === "ranked") return true
+  return candidateOverrideAt !== null && (status === "skipped" || status === "excluded")
+}
 
 /** States in which an Application is "active" for the same-company rule (AC 6.6). */
 export const ACTIVE_STATES = ["queued", "submit_claimed", "submitting", "confirmed", "uncertain", "blocked"] as const
@@ -44,7 +53,7 @@ export class SubmissionRepository {
     return this.db
       .selectFrom("application")
       .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
-      .select(["job_posting.id", "job_posting.apply_url", "job_posting.application_url", "job_posting.status", "job_posting.apply_mode", "job_posting.application_system"])
+      .select(["job_posting.id", "job_posting.apply_url", "job_posting.application_url", "job_posting.status", "job_posting.apply_mode", "job_posting.application_system", "application.candidate_override_at"])
       .where("application.id", "=", applicationId)
       .executeTakeFirst()
   }
@@ -289,15 +298,21 @@ export class SubmissionRepository {
     return true
   }
 
-  /** The Application's posting is ranked. A missing posting reads as not ranked (fail-closed). Call under the criteria share lock. */
+  /**
+   * The Application's posting may still be submitted: ranked, or skipped or
+   * excluded when the Candidate chose "apply anyway" (`candidate_override_at`).
+   * A missing posting reads as not submittable (fail-closed). Call under the
+   * criteria share lock.
+   */
   private async isRanked(trx: Transaction<Database>, applicationId: string): Promise<boolean> {
-    const posting = await trx
+    const row = await trx
       .selectFrom("application")
       .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
-      .select("job_posting.status")
+      .select(["job_posting.status", "application.candidate_override_at"])
       .where("application.id", "=", applicationId)
       .executeTakeFirst()
-    return posting?.status === "ranked"
+    if (!row) return false
+    return isSubmittableStatus(row.status, row.candidate_override_at)
   }
 
   /** Nothing was sent for an approved sample: it waits for the Candidate's review again (C-SAMPLE-13). */

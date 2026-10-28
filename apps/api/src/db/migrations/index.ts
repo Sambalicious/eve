@@ -14,6 +14,7 @@ import * as postingsPagingFilter from "./0011-postings-paging-filter.js"
 import * as jobCriteria from "./0012-job-criteria.js"
 import * as stackPosts from "./0013-stack-posts.js"
 import * as accessRequest from "./0014-access-request.js"
+import * as applyAnyway from "./0015-apply-anyway.js"
 
 /**
  * Every migration, in order. Listing them statically keeps the compiled
@@ -34,4 +35,5 @@ export const migrations: Record<string, Migration> = {
   "0012-job-criteria": jobCriteria,
   "0013-stack-posts": stackPosts,
   "0014-access-request": accessRequest,
+  "0015-apply-anyway": applyAnyway,
 }

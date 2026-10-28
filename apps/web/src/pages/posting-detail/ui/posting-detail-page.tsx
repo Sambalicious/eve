@@ -117,12 +117,13 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
               <EmployerPageLink href={posting.applyUrl} />
             </div>
           </div>
-          {posting.status === "ranked" && (
+          {(posting.status === "ranked" || posting.status === "skipped" || posting.status === "excluded") && (
             <div className="w-full sm:w-auto">
               <PrepareDocumentsButton
                 jobPostingId={posting.id}
                 role={posting.title}
                 company={posting.company}
+                anyway={posting.status !== "ranked"}
               />
             </div>
           )}

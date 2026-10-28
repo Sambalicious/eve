@@ -17,7 +17,7 @@ import { FORM_SESSION_FACTORY, type EvidenceStage, type FormRead, type FormSessi
 import { rankApplications } from "./rank-applications.js"
 import { captchaVisible, detectPageBlock, judgeResult } from "./page-rules.js"
 import { QUESTION_SCHEMAS, type QuestionSchemaSource, attachSchema } from "./question-schema.js"
-import { type ClaimRefusal, DAILY_CAP, SubmissionRepository } from "./submission.repository.js"
+import { type ClaimRefusal, DAILY_CAP, SubmissionRepository, isSubmittableStatus } from "./submission.repository.js"
 import { nextWatDay, watDay } from "./wat-day.js"
 
 export type DailyRunSummary = Readonly<{
@@ -157,10 +157,11 @@ export class SubmissionService {
     const app = await this.repository.findApplication(applicationId)
     const posting = await this.repository.findPostingForApplication(applicationId)
     if (!app || !posting || app.state !== "documents_ready" || posting.apply_mode !== "automatic") return { result: "refused", refusal: "not_ready" }
-    if (kind === "automatic" && posting.status !== "ranked" && app.submission_state === "queued") {
+    if (kind === "automatic" && !isSubmittableStatus(posting.status, posting.candidate_override_at) && app.submission_state === "queued") {
       // AC 6.2 (EPIC-0004 prd.r2 AC 4.6, 5.6): a status check, not an evaluation. It makes no model call and
       // reads the stored status, which every Job criteria save has already re-decided. A queued posting no longer
-      // ranked (closed, excluded, or skipped by the criteria) is dropped.
+      // ranked (closed, excluded, or skipped by the criteria) is dropped, unless the Candidate chose "apply anyway"
+      // for it, which keeps skipped and excluded postings submittable.
       await this.repository.dropQueued(applicationId, now)
       return { result: "refused", refusal: "posting_closed" }
     }

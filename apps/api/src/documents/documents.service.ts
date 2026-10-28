@@ -73,7 +73,7 @@ export class DocumentsService implements OnApplicationBootstrap {
     }
   }
 
-  /** Scope item 1: only a ranked (eligible, strong-Match) Job Posting becomes an Application, once per requisition. */
+  /** Scope item 1: a ranked Job Posting becomes an Application, once per requisition. Apply anyway: skipped and excluded postings too. */
   async createApplication(jobPostingId: string): Promise<CreateApplicationResponse> {
     const result = await this.repository.createIfRanked(jobPostingId, this.clock.now())
     if (result.outcome === "not_found") throw new ApiException("not_found")

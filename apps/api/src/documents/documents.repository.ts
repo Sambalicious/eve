@@ -4,7 +4,7 @@ import { Inject, Injectable } from "@nestjs/common"
 import { type Kysely, type Transaction, sql } from "kysely"
 
 import { DATABASE } from "../db/database.module.js"
-import type { ApplicationState, Database } from "../db/schema.js"
+import type { ApplicationState, Database, JobPostingStatus } from "../db/schema.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import type { DocumentContent, DocumentKind } from "./document-model.js"
 
@@ -24,6 +24,13 @@ export type StoredDocument = Readonly<{
  * A save holds the criteria row well under a second.
  */
 export const CREATE_TIMEOUTS = transactionTimeouts(5_000, 10_000)
+
+/** Statuses a Candidate can turn into an Application: ranked, or skipped/excluded with "apply anyway". */
+export const APPLICABLE_STATUSES = ["ranked", "skipped", "excluded"] as const satisfies readonly JobPostingStatus[]
+
+export function isApplicableStatus(status: JobPostingStatus): boolean {
+  return (APPLICABLE_STATUSES as readonly JobPostingStatus[]).includes(status)
+}
 
 export type CreateOutcome = Readonly<{ outcome: "not_found" } | { outcome: "not_eligible" } | { outcome: "ok"; id: string; created: boolean }>
 
@@ -45,6 +52,10 @@ export class DocumentsRepository {
    * the evaluator (FOR SHARE) use, so a save that is re-deciding this posting
    * finishes first and a save that starts later waits for this commit. The
    * posting is read after the lock, so it shows the committed decision.
+   *
+   * Apply anyway: a skipped or excluded posting also becomes an Application,
+   * marked with `candidate_override_at` so submission does not drop it. A
+   * posting still being checked, or whose evaluation failed, is refused.
    */
   async createIfRanked(postingId: string, at: Date): Promise<CreateOutcome> {
     return this.db.transaction().execute(async (trx) => {
@@ -52,7 +63,7 @@ export class DocumentsRepository {
       await trx.selectFrom("job_criteria").select("version").forShare().executeTakeFirstOrThrow()
       const posting = await trx.selectFrom("job_posting").select(["id", "status"]).where("id", "=", postingId).executeTakeFirst()
       if (!posting) return { outcome: "not_found" } as const
-      if (posting.status !== "ranked") return { outcome: "not_eligible" } as const
+      if (!isApplicableStatus(posting.status)) return { outcome: "not_eligible" } as const
       const result = await this.insertOnce(trx, postingId, at)
       return result ? ({ outcome: "ok", ...result } as const) : ({ outcome: "not_eligible" } as const)
     })
@@ -60,18 +71,21 @@ export class DocumentsRepository {
 
   /**
    * One Application per requisition key (CONTEXT: never apply twice). The
-   * insert copies the posting only while it is ranked (SEC-003). A concurrent
+   * insert copies the posting only while it is ranked, skipped or excluded
+   * (SEC-003); a non-ranked posting sets `candidate_override_at`. A concurrent
    * create of the same key loses on the unique index and reads the winner.
-   * Undefined when the posting is not ranked and no Application exists.
+   * Undefined when the posting can't be applied to and no Application exists.
    */
   async insertOnce(trx: Transaction<Database>, postingId: string, at: Date): Promise<{ id: string; created: boolean } | undefined> {
     const { rows } = await sql<{ id: string }>`
       insert into application (id, job_posting_id, application_url, requisition_id, company, role_title, state,
-                               career_profile_version, blocked_document, blocked_claim, failure, created_at, updated_at)
+                               career_profile_version, blocked_document, blocked_claim, failure, created_at, updated_at,
+                               candidate_override_at)
       select ${randomUUID()}::uuid, p.id, p.application_url, p.requisition_id, p.company, p.title, 'prepared',
-             null, null, null, null, ${at}, ${at}
+             null, null, null, null, ${at}, ${at},
+             case when p.status = 'ranked' then null else ${at}::timestamptz end
       from job_posting p
-      where p.id = ${postingId} and p.status = 'ranked'
+      where p.id = ${postingId} and p.status in ('ranked', 'skipped', 'excluded')
       on conflict (application_url, requisition_id) do nothing
       returning id`.execute(trx)
     if (rows[0]) return { id: rows[0].id, created: true }

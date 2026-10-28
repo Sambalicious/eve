@@ -354,11 +354,26 @@ describe("Prepare documents from a ranked posting", () => {
     expect(api.state.applications).toHaveLength(1)
   })
 
-  it("is offered only on ranked postings", async () => {
-    const posting = rankedPosting({ status: "skipped", rank: null, skipReason: "weak_core_match" })
+  it.each([
+    ["skipped", { status: "skipped", rank: null, skipReason: "weak_core_match" }],
+    ["excluded", { status: "excluded", rank: null }],
+  ] as const)("is offered as 'Prepare documents anyway' on a %s posting and creates the Application", async (_label, overrides) => {
+    const posting = rankedPosting(overrides)
+    const { user, api, currentPath } = openDocuments(`/postings/${posting.id}`, { rankedPostingIds: [posting.id] }, { discovery: { postings: [posting] } })
+
+    const prepare = await screen.findByRole("button", { name: "Prepare documents anyway for Senior Frontend Engineer at Acme Payments" })
+    expect(prepare).toHaveTextContent("Prepare documents anyway")
+    await user.click(prepare)
+
+    expect(await screen.findByRole("button", { name: "Generate documents" })).toBeVisible()
+    expect(currentPath()).toBe(`/applications/${api.state.applications[0].id}`)
+  })
+
+  it.each(["checking", "evaluation_failed"] as const)("is not offered on a %s posting", async (status) => {
+    const posting = rankedPosting({ status, rank: null })
     openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
 
-    await screen.findByText("Skipped: core Match isn't strong enough.")
+    await screen.findByRole("heading", { level: 1 })
     expect(screen.queryByRole("button", { name: /^Prepare documents/ })).not.toBeInTheDocument()
   })
 
@@ -367,6 +382,6 @@ describe("Prepare documents from a ranked posting", () => {
     const { user } = openDocuments(`/postings/${posting.id}`, { rankedPostingIds: [] }, { discovery: { postings: [posting] } })
 
     await user.click(await screen.findByRole("button", { name: /^Prepare documents/ }))
-    expect(await findToast("Only a ranked Job Posting with a strong Match can become an Application.")).toBeInTheDocument()
+    expect(await findToast("This Job Posting is still being checked or couldn't be checked, so it can't become an Application yet.")).toBeInTheDocument()
   })
 })

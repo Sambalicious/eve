@@ -354,6 +354,8 @@ export interface ApplicationTable {
   // Migration 0010 (slice 7, AC 10.3).
   details_deleted_at: Generated<Date | null>
   final_status: Generated<string | null>
+  // Migration 0015: created from a skipped or excluded posting ("apply anyway").
+  candidate_override_at: Generated<Date | null>
 }
 
 export interface ApplicationFormReadTable {

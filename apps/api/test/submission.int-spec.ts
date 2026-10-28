@@ -567,6 +567,24 @@ describe("daily cap, duplicates and same company (daily-cap-and-duplicates.featu
     expect((await row(id)).submission_state).toBe("not_submitted")
   })
 
+  it.each(["excluded", "skipped"] as const)("apply anyway: a queued Candidate override on a %s posting is submitted, not dropped", async (status) => {
+    await passGate()
+    const { id } = await queued("Override Co")
+    await database.db.updateTable("job_posting").set({ status }).where("company", "=", "Override Co").execute()
+    await database.db.updateTable("application").set({ candidate_override_at: new Date() }).where("id", "=", id).execute()
+    expect(await service().submit(id, "automatic")).toEqual({ result: "confirmed" })
+    expect((await row(id)).submission_state).toBe("confirmed")
+  })
+
+  it("a Candidate override is still dropped when its posting can no longer be checked", async () => {
+    await passGate()
+    const { id } = await queued("Override Failed Co")
+    await database.db.updateTable("job_posting").set({ status: "evaluation_failed" }).where("company", "=", "Override Failed Co").execute()
+    await database.db.updateTable("application").set({ candidate_override_at: new Date() }).where("id", "=", id).execute()
+    expect(await service().submit(id, "automatic")).toEqual({ result: "refused", refusal: "posting_closed" })
+    expect(forms.opened).toBe(0)
+  })
+
   it("a requisition recorded as an existing application is refused", async () => {
     await passGate()
     const { id, url, requisition } = await queued()

@@ -713,7 +713,7 @@ describe("SEC-003: a criteria save and creating an Application (AC 5.8)", () => 
     return { pid, commit: async () => (commit(), await done) }
   }
 
-  it("a create that starts while a save is skipping the posting waits for it and is refused", async () => {
+  it("a create that starts while a save is skipping the posting waits for it and becomes an apply-anyway override", async () => {
     const postingId = await seed({ covered: 7 })
     const held = await holdSaveThatSkips(postingId)
     let settled = false
@@ -729,9 +729,11 @@ describe("SEC-003: a criteria save and creating an Application (AC 5.8)", () => 
     }
     const response = await request
     expect(settledWhileHeld).toBe(false)
-    expect(response.status).toBe(409)
-    expect(apiErrorResponseSchema.parse(response.body).error.code).toBe("application_not_eligible")
-    expect(await applications(postingId)).toEqual([])
+    expect(response.status).toBe(201)
+    // It read the committed skip, so the Application is marked as the Candidate's override.
+    const rows = await database.db.selectFrom("application").select("candidate_override_at").where("job_posting_id", "=", postingId).execute()
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.candidate_override_at).not.toBeNull()
   })
 
   it("a save that starts while a create is inside its transaction waits for it; the Application stays (AC 5.8)", async () => {
@@ -800,14 +802,22 @@ describe("SEC-003: a criteria save and creating an Application (AC 5.8)", () => 
     expect(await applications(postingId)).toEqual([])
   }, 40_000)
 
-  describe("insertOnce copies only a ranked posting (QA-G6-2)", () => {
+  describe("insertOnce copies only a ranked, skipped or excluded posting (QA-G6-2, apply anyway)", () => {
     const insertOnce = (postingId: string) =>
       database.db.transaction().execute((trx) => app.get(DocumentsRepository).insertOnce(trx, postingId, clock.now()))
 
-    it("a skipped posting with no Application gives undefined and inserts no row", async () => {
-      const postingId = await seed({ status: "skipped", skipReason: "weak_core_match", covered: 3 })
+    it("a checking posting with no Application gives undefined and inserts no row", async () => {
+      const postingId = await seed({ status: "checking", covered: 3 })
       expect(await insertOnce(postingId)).toBeUndefined()
       expect(await applications(postingId)).toEqual([])
+    })
+
+    it("a skipped posting with no Application is inserted as an apply-anyway override", async () => {
+      const postingId = await seed({ status: "skipped", skipReason: "weak_core_match", covered: 3 })
+      expect(await insertOnce(postingId)).toMatchObject({ created: true })
+      const rows = await database.db.selectFrom("application").select("candidate_override_at").where("job_posting_id", "=", postingId).execute()
+      expect(rows).toHaveLength(1)
+      expect(rows[0]?.candidate_override_at).not.toBeNull()
     })
 
     it("a skipped posting that already has an Application gives that Application with created: false", async () => {
@@ -820,15 +830,15 @@ describe("SEC-003: a criteria save and creating an Application (AC 5.8)", () => 
     })
   })
 
-  it("interleaved real saves and creates never deadlock and never create on a posting the save already skipped", async () => {
+  it("interleaved real saves and creates never deadlock, and a create after the skip is marked as an override", async () => {
     for (let round = 0; round < 10; round += 1) {
       await database.db.deleteFrom("application").execute()
       await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [] }).execute()
       const postingId = await seed({ covered: 7 })
       const [saved, created] = await Promise.all([save({ minCoreMatchPercent: 80 }), create(postingId)])
       expect(saved.status).toBe(200)
-      expect([201, 409]).toContain(created.status)
-      expect(await applications(postingId)).toHaveLength(created.status === 201 ? 1 : 0)
+      expect(created.status).toBe(201)
+      expect(await applications(postingId)).toHaveLength(1)
       expect((await posting(postingId)).skip_reason).toBe("weak_core_match")
     }
   })
