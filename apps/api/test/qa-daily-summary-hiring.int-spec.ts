@@ -85,7 +85,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   clock.set("2026-10-25T20:00:00.000Z")
   smtp.reset()
-  for (const table of ["notification_outbox", "stack_post", "alert_feed", "alert_feed_verification", "ai_call", "spend_entry"] as const) await database.db.deleteFrom(table).execute()
+  for (const table of ["notification_outbox", "stack_post", "alert_feed", "alert_feed_candidate_verification", "ai_call", "spend_entry"] as const) await database.db.deleteFrom(table).execute()
   await sql`update job_preferences set values = ${JSON.stringify(operatorPrefs)}::jsonb where candidate_id = ${database.operatorId}::uuid`.execute(database.db)
   await database.db.deleteFrom("job_preferences").where("candidate_id", "=", otherId).execute()
 })

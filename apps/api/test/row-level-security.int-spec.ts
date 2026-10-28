@@ -10,9 +10,10 @@ import { INSTALLATION_TABLES, MIXED_TABLES, RLS_TABLES as RLS_TABLES_0017 } from
 import { OWNER_PREFERENCE_TABLES } from "../src/db/migrations/0018-owner-preferences.js"
 import { CANDIDATE_POSTING_TABLES } from "../src/db/migrations/0019-candidate-posting.js"
 import { HIRING_TABLES } from "../src/db/migrations/0021-hiring-posts.js"
+import { STACK_FEED_VERIFICATION_TABLES } from "../src/db/migrations/0022-alert-feed-candidate-verification.js"
 
-/** Every table with RLS: 0017's, plus the Candidate tables 0018 and 0019 create with their policy. */
-const RLS_TABLES: readonly string[] = [...RLS_TABLES_0017, ...OWNER_PREFERENCE_TABLES, ...CANDIDATE_POSTING_TABLES, ...HIRING_TABLES]
+/** Every table with RLS: 0017's, plus the Candidate tables 0018, 0019, 0021 and 0022 create with their policy. */
+const RLS_TABLES: readonly string[] = [...RLS_TABLES_0017, ...OWNER_PREFERENCE_TABLES, ...CANDIDATE_POSTING_TABLES, ...HIRING_TABLES, ...STACK_FEED_VERIFICATION_TABLES]
 import type { Database } from "../src/db/schema.js"
 import { TenantDatabase } from "../src/db/tenant-database.js"
 import { Browser } from "./support/browser.js"
@@ -34,7 +35,7 @@ import { insertPostingFor } from "./support/candidate-posting.js"
 const SHARED_TABLES = [
   "job_posting", "employer_board", "remote_board", "employer_list_state", "evaluation_setting", "control_state",
   "notification_sender_state", "ai_provider_approval", "spend_month", "spend_entry", "ai_terms_record",
-  // r5 K6: one installation record, written only by the Operator.
+  // Legacy, unread since EPIC-0008, dropped later (kept for rollback path A, AR-5).
   "alert_feed_verification",
 ]
 const IDENTITY_TABLES = ["candidate", "dashboard_session", "sign_in_attempt", "migration_marker"]
@@ -203,7 +204,7 @@ describe("RLS catalog (architecture r2, catalog test)", () => {
 
   it("every application table is classified, so a new table cannot skip the decision", async () => {
     const { rows } = await sql<{ name: string }>`select tablename as name from pg_tables where schemaname = 'public' order by tablename`.execute(database.db)
-    const classified = [...CANDIDATE_TABLES, ...OWNER_PREFERENCE_TABLES, ...CANDIDATE_POSTING_TABLES, ...HIRING_TABLES, ...MIXED_TABLES, ...SHARED_TABLES, ...IDENTITY_TABLES, ...INSTALLATION_TABLES, ...BOOKKEEPING_TABLES].sort()
+    const classified = [...CANDIDATE_TABLES, ...OWNER_PREFERENCE_TABLES, ...CANDIDATE_POSTING_TABLES, ...HIRING_TABLES, ...STACK_FEED_VERIFICATION_TABLES, ...MIXED_TABLES, ...SHARED_TABLES, ...IDENTITY_TABLES, ...INSTALLATION_TABLES, ...BOOKKEEPING_TABLES].sort()
     expect(rows.map((row) => row.name)).toEqual(classified)
   })
 

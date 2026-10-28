@@ -18,7 +18,7 @@ import { atomFeed } from "./support/alert-feed-fixtures.js"
 import { Browser } from "./support/browser.js"
 import { FakeFeedServer } from "./support/fake-feed-server.js"
 import { FakeGoogle } from "./support/fake-google.js"
-import { HFEED_A, HFEED_B, HIRING_AND_STACK_TABLES, hiringFeedUrl, insertHiringFeed, insertHiringPosts, recordOwn, recordShared, signInBola } from "./support/hiring-fixtures.js"
+import { HFEED_A, HFEED_B, HIRING_AND_STACK_TABLES, hiringFeedUrl, insertHiringFeed, insertHiringPosts, recordOwn, recordOwnStack, signInBola } from "./support/hiring-fixtures.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
@@ -148,7 +148,8 @@ describe("check 9 and P3-16: the migration (no backfill, cascade, down)", () => 
     url.pathname = `/${name}`
     const db = createDatabase(url.toString()) as unknown as Kysely<unknown>
     try {
-      const all = migrationsFor({ operatorGoogleSub: undefined })
+      // EPIC-0008: through 0021 only, so this still tests 0021 alone (0022 copies the shared row; its own test covers that).
+      const all = Object.fromEntries(Object.entries(migrationsFor({ operatorGoogleSub: undefined })).filter(([key]) => key <= "0021-hiring-posts"))
       const before = Object.fromEntries(Object.entries(all).filter(([key]) => key < "0021-hiring-posts"))
       expect((await new Migrator({ db, provider: { getMigrations: async () => before } }).migrateToLatest()).error).toBeUndefined()
       await sql`insert into alert_feed_verification (verified_on, verification_basis, updated_at) values ('2026-09-30', 'Shared before Phase 3', now())`.execute(db)
@@ -192,7 +193,7 @@ describe("check 8: the per-Candidate transaction advisory lock (P3-4)", () => {
 
   it("HAF:180, HAF:191, P3-4b one URL sent to both lists at once, 50 rounds: exactly one list each time, the other in_other_list, no 500", async () => {
     await recordOwn(database.db, ADA())
-    await recordShared(database.db)
+    await recordOwnStack(database.db, ADA())
     feeds.on(HFEED_A, { kind: "body", body: atomFeed([]) })
     for (let round = 0; round < 50; round++) {
       const [stack, hiring] = await Promise.all([ada.post(ALERT_FEEDS_PATH).send({ url: HFEED_A, label: null }), ada.post(HIRING_ALERT_FEEDS_PATH).send({ url: HFEED_A, label: null })])
@@ -215,7 +216,7 @@ describe("check 8: the per-Candidate transaction advisory lock (P3-4)", () => {
 
   it("P3-4b with a barrier: both requests pass the pre-checks while the lock is held, then exactly one wins", async () => {
     await recordOwn(database.db, ADA())
-    await recordShared(database.db)
+    await recordOwnStack(database.db, ADA())
     feeds.on(HFEED_A, { kind: "body", body: atomFeed([]) })
     const client = new pg.Client({ connectionString: database.adminUrl })
     await client.connect()
