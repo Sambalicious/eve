@@ -33,7 +33,9 @@ import {
   insertHiringPosts,
   insertStackFeed,
   recordOwn,
-  recordShared,
+  recordLegacyShared,
+  recordOwnStack,
+  clearLegacyShared,
 } from "./support/hiring-fixtures.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { migratedStorageRoot } from "./support/test-app.js"
@@ -103,6 +105,7 @@ beforeEach(async () => {
   throwFor = null
   Logger.overrideLogger(capture)
   for (const table of [...HIRING_AND_STACK_TABLES, "ai_call", "spend_entry"] as const) await database.db.deleteFrom(table).execute()
+  await clearLegacyShared(database.db)
   await database.db.updateTable("control_state").set({ global_paused: false, cost_paused: false }).execute()
   await database.db.updateTable("candidate").set({ state: "active" }).where("id", "in", [bolaId, chidiId]).execute()
   await database.db.updateTable("job_criteria").set({ frameworks: ["React"], technologies: ["TypeScript"] }).execute()
@@ -130,7 +133,7 @@ const serve = (url: string, targets: readonly string[]) => feeds.on(url, { kind:
 
 describe("per-Candidate gate (AC 6.3; HAF:751 to :797; threat model P3-5, P3-14)", () => {
   it("HAF:751 nobody has her own record: nothing read even with the shared record; each Candidate's run is skipped_unverified", async () => {
-    await recordShared(database.db)
+    await recordLegacyShared(database.db)
     await insertHiringFeed(database.db, ADA(), HFEED_A)
     await insertHiringFeed(database.db, bolaId, HFEED_B)
     serve(HFEED_A, [POST_1])
@@ -241,8 +244,8 @@ describe("per-Candidate gate (AC 6.3; HAF:751 to :797; threat model P3-5, P3-14)
   it.each([
     ["the Stack posts read", "stack"],
     ["ada's Hiring read", "hiring"],
-  ] as const)("HAF:788 a failure in %s does not stop the other list's reads", async (_name, failing) => {
-    await recordShared(database.db)
+  ] as const)("HAF:788 (EPIC-0008 AR-10) a failure in %s does not stop the other list's reads, and the run resolves", async (_name, failing) => {
+    await recordOwnStack(database.db, ADA())
     await recordOwn(database.db, ADA())
     await recordOwn(database.db, bolaId)
     await insertStackFeed(database.db, ADA(), SFEED_A)
@@ -255,17 +258,23 @@ describe("per-Candidate gate (AC 6.3; HAF:751 to :797; threat model P3-5, P3-14)
     const hiring = worker.get(HiringPostsReader)
     const stackOriginal = stack.runRead.bind(stack)
     const hiringOriginal = hiring.runRead.bind(hiring)
-    if (failing === "stack") stack.runRead = () => Promise.reject(new Error("stack boom"))
+    // EPIC-0008: the Stack posts read is per Candidate, so "the Stack posts read" fails for ada only and no longer rejects the run.
+    if (failing === "stack") stack.runRead = async () => (currentScope() === ADA() ? Promise.reject(new Error("stack boom")) : stackOriginal())
     else hiring.runRead = async () => (currentScope() === ADA() ? Promise.reject(new Error("hiring boom")) : hiringOriginal())
+    let result
     try {
-      if (failing === "stack") await expect(jobs.runScheduled()).rejects.toThrow("stack boom")
-      else await jobs.runScheduled()
+      result = await jobs.runScheduled()
     } finally {
       stack.runRead = stackOriginal
       hiring.runRead = hiringOriginal
     }
-    if (failing === "stack") expect([feeds.requestsTo(HFEED_A), feeds.requestsTo(HFEED_B)]).toEqual([1, 1])
-    else expect([feeds.requestsTo(SFEED_A), feeds.requestsTo(HFEED_B)]).toEqual([1, 1])
+    if (failing === "stack") {
+      expect(result.stack.find((entry) => entry.candidateId === ADA())?.result).toBe("failed")
+      expect([feeds.requestsTo(HFEED_A), feeds.requestsTo(HFEED_B)]).toEqual([1, 1])
+    } else {
+      expect(result.hiring.find((entry) => entry.candidateId === ADA())?.result).toBe("failed")
+      expect([feeds.requestsTo(SFEED_A), feeds.requestsTo(HFEED_B)]).toEqual([1, 1])
+    }
   })
 })
 
@@ -275,7 +284,7 @@ describe("reading (AC 6.4, 7.1, 7.2)", () => {
   })
 
   it("HAF:888 Stack and Hiring feeds on the same run, no double reads; items become their own kind only", async () => {
-    await recordShared(database.db)
+    await recordOwnStack(database.db, ADA())
     await insertStackFeed(database.db, ADA(), SFEED_A)
     await insertHiringFeed(database.db, ADA(), HFEED_A)
     serve(SFEED_A, [POST_2])
@@ -530,7 +539,7 @@ describe("retention (AC 7.3; threat model P3-9)", () => {
   })
 
   it("HP:191, HP:198 Hiring retention never deletes Stack posts and Stack retention never deletes Hiring posts", async () => {
-    await recordShared(database.db)
+    await recordOwnStack(database.db, ADA())
     await insertHiringPosts(database.db, ADA(), Array.from({ length: 2001 }, (_, i) => ({ firstSeenAt: new Date(daysAgo(5).getTime() + i * 1000) })))
     const stackRows = Array.from({ length: 2001 }, (_, i) => ({ candidate_id: ADA(), id: randomUUID(), canonical_url: `https://www.linkedin.com/posts/s-${i}`, kind: "post" as const, title: "", snippet: "", published_at: null, matched_technologies: [], source_feed_id: null, first_seen_at: new Date(daysAgo(10).getTime() + i * 1000) }))
     for (let i = 0; i < stackRows.length; i += 500) await database.db.insertInto("stack_post").values(stackRows.slice(i, i + 500)).execute()

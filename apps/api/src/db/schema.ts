@@ -174,14 +174,17 @@ export interface JobCriteriaTable {
   seniority_floor: ColumnType<"all_levels" | "hide_entry_level", "all_levels" | "hide_entry_level" | undefined, "all_levels" | "hide_entry_level">
 }
 
-/** Migration 0013 (EPIC-0005): the Alert feed permitted-use verification, one row or none per Candidate (0016). */
-/** r5 K6: the installation's one permitted-use record (shared, no RLS). Written only by the Operator. */
-export interface AlertFeedVerificationTable {
-  singleton: Generated<boolean>
+/**
+ * Migration 0024 (EPIC-0008, AR-1; 0022 in its contract, renumbered at merge): a Candidate's own Stack posts permitted-use record; one row at most.
+ * Same columns as `hiring_feed_verification`. The legacy shared 0013 record table stays in the database
+ * for rollback (AR-5) but is deliberately not in `Database`, so typed code cannot name it.
+ */
+export interface AlertFeedCandidateVerificationTable {
+  candidate_id: string
   /** `date`, read as text. */
   verified_on: ColumnType<string, string, string>
   verification_basis: string
-  updated_at: Generated<Date>
+  updated_at: Date
 }
 
 export type AlertFeedFailureCode = "not_reachable" | "unexpected_response" | "redirected" | "not_a_feed" | "too_large" | "timed_out"
@@ -762,7 +765,7 @@ export interface Database {
   spend_month: SpendMonthTable
   spend_entry: SpendEntryTable
   outcome: OutcomeTable
-  alert_feed_verification: AlertFeedVerificationTable
+  alert_feed_candidate_verification: AlertFeedCandidateVerificationTable
   alert_feed: AlertFeedTable
   stack_post: StackPostTable
   stack_post_run: StackPostRunTable

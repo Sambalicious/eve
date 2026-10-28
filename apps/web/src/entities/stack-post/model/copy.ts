@@ -64,23 +64,30 @@ export const stackPostsCopy = {
   feedsSectionTitle: "Alert feeds",
   /** C-SP-FEEDS-DESC. */
   feedsDesc: "Eve reads your Google Alerts feeds at 02:00, 08:00, 14:00 and 20:00 WAT. It never opens LinkedIn.",
-  /** C-SP-PAUSED. */
-  paused: "Scheduled reads are paused. You can still add feeds. Reads restart at the next scheduled time after you resume automation.",
-  /** C-SP-VERIFY-SOURCE. */
-  verifySource: "Google Alerts feeds",
-  /** C-SP-VERIFY-NONE, C-SP-VERIFY-DONE (built). */
-  notVerified: "Not verified",
-  verifiedBadge: "Verified",
-  /** C-SP-VERIFY-WHY. */
-  verifyWhy:
-    "Eve reads no Alert feed until you record that reading them is permitted, the same rule as every Job Source. Search links work without it.",
-  /** C-SP-VERIFY-RECORD (built C-SRC-2). */
-  verifyRecord: (verifiedOn: string, basis: string) => `Verified ${formatWatDate(verifiedOn)}: ${basis}`,
-  /** C-SP-VERIFY-ACTION, C-SP-VERIFY-UPDATE. */
-  verifyAction: "Record verification",
-  verifyUpdate: "Update verification",
-  /** C-SP-VERIFY-DIALOG-TITLE. */
-  verifyDialogTitle: "Verify Google Alerts feeds",
+  /** C-SP-PAUSED (EPIC-0008 copy deck: an invitee can't lift the global pause, so it never says "you resume"). */
+  paused: "Scheduled reads are paused. Your changes here still save. Reads restart at the next scheduled time after automation resumes.",
+  /**
+   * EPIC-0008 copy deck: the session Candidate's own permitted-use record. Nothing is chosen by
+   * role and no string names another person, a shared record or the Hiring list (AC 7.1).
+   * C-SP-VERIFY-MISSING-TITLE, -BODY (0 feeds), -BODY-HASFEEDS (1 to 10 feeds), -ACTION.
+   */
+  verifyMissingTitle: "You haven't recorded permitted use",
+  verifyMissingBody:
+    "Eve reads your Alert feeds only after you record that reading them is permitted. Then you can add feeds. Search links still work.",
+  verifyMissingBodyHasFeeds: (n: number) =>
+    n === 1
+      ? "Your 1 saved feed is kept, but Eve doesn't read it until you record that reading it is permitted. Search links still work."
+      : `Your ${n} saved feeds are kept, but Eve doesn't read them until you record that reading them is permitted. Search links still work.`,
+  verifyMissingAction: "Record permitted use",
+  /** C-SP-VERIFY-RECORDED: the date only, never the basis (AC 1.6). */
+  verifyRecorded: (verifiedOn: string) => `Permitted use recorded ${formatWatDate(verifiedOn)}`,
+  /** C-SP-VERIFY-UPDATE, C-SP-VERIFY-UPDATE-SR. */
+  verifyUpdate: "Update",
+  verifyUpdateSr: "Update permitted use for your Alert feeds",
+  /** C-SP-VERIFY-DIALOG-TITLE, C-SP-VERIFY-DIALOG-HELP. */
+  verifyDialogTitle: "Permitted use for your Alert feeds",
+  verifyDialogHelp:
+    "This record is yours and covers only your Stack posts Alert feeds. Eve reads them only after it's saved. Only you see the basis.",
   /** C-SP-VERIFY-DATE-LABEL, C-SP-VERIFY-BASIS-LABEL (built strings, repeated: entities cannot import another entity), plus the built "(Required)" marker. */
   verifyDateLabel: "Verification date",
   verifyBasisLabel: "Basis for permitted use",
@@ -97,15 +104,15 @@ export const stackPostsCopy = {
   /** C-SP-VERIFY-BASIS-ERR-CHARS (copy deck r1). */
   verifyBasisErrChars: "The basis has hidden characters Eve can't save. Type it again or paste it as plain text.",
   /** C-SP-VERIFY-SUBMIT, C-SP-SAVING, C-SP-CANCEL. */
-  verifySubmit: "Save verification",
+  verifySubmit: "Save permitted use",
   saving: "Saving…",
   cancel: "Cancel",
   /** The dialog header's close control (sr-only, "Close"). */
   close: "Close",
   /** C-SP-VERIFY-SAVED. */
-  verifySaved: "Verification saved.",
+  verifySaved: "Permitted use saved.",
   /** C-SP-VERIFY-ERR-NET. */
-  verifyErrNet: "Couldn't save the verification. Nothing changed. Try again.",
+  verifyErrNet: "Couldn't save permitted use. Nothing changed. Try again.",
 
   // Alert feeds: list, form and removal
   /** C-SP-FEEDS-TITLE, C-SP-FEEDS-COUNT. */
@@ -194,9 +201,11 @@ export const stackPostsCopy = {
   pageNext: "Next",
   pageStatus: (page: number, pages: number) => `Page ${page} of ${pages}`,
   pageNavSr: "Posts pages",
+  /** C-SP-POSTS-UNVERIFIED-NOTE: above the rows while there is no record and at least 1 post (EPIC-0008). */
+  postsUnverifiedNote: "No new posts until you record permitted use. These posts stay until they age out.",
   /** C-SP-POSTS-EMPTY-*. */
-  postsEmptyUnverifiedTitle: "Posts start after verification",
-  postsEmptyUnverifiedBody: "Record permitted use under Alert feeds, then add a feed.",
+  postsEmptyUnverifiedTitle: "Posts start after you record permitted use",
+  postsEmptyUnverifiedBody: "Eve reads no Alert feed until then. Search links still work.",
   postsEmptyUnverifiedAction: "Go to Alert feeds",
   postsEmptyNoFeedsTitle: "No Alert feeds yet",
   postsEmptyNoFeedsBody: "Create an alert from a query in Search links, then add its feed URL under Alert feeds.",

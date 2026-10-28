@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import type { INestApplication } from "@nestjs/common"
+import { sql } from "kysely"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { SESSION_COOKIE } from "../src/auth/cookies.js"
@@ -66,14 +67,19 @@ const OPERATOR_TABLES = [
   "career_profile_version", "candidate_posting", "match_evidence", "alert_feed", "existing_application", "activation_state", "ai_terms_approval", "job_criteria",
   // F-SEC-40: EPIC-0007's four Candidate tables (0021-hiring-posts HIRING_TABLES).
   "hiring_alert_feed", "hiring_post", "hiring_post_run", "hiring_feed_verification",
+  // EPIC-0008: A's own Stack posts verification (0024), sentinel-marked.
+  "alert_feed_candidate_verification",
 ] as const
-const SHARED_TABLES = ["employer_list_state", "remote_board", "evaluation_setting", "alert_feed_verification", "control_state", "spend_month", "ai_provider_approval"] as const
+const SHARED_TABLES = ["employer_list_state", "remote_board", "evaluation_setting", "control_state", "spend_month", "ai_provider_approval"] as const
+/** EPIC-0008 (AR-5): the legacy shared Stack posts record stays for rollback but is not in `Database`; read raw, it must never change. */
+const LEGACY_SHARED_TABLES = ["alert_feed_verification"] as const
 
 /** Ada's rows and the shared singletons, as JSON, for the "nothing of A's changed" check. */
 async function snapshotOfA(): Promise<string> {
   const rows: Record<string, unknown> = {}
   for (const table of OPERATOR_TABLES) rows[table] = await database.db.selectFrom(table).selectAll().where("candidate_id", "=", database.operatorId).execute()
   for (const table of SHARED_TABLES) rows[table] = await database.db.selectFrom(table).selectAll().execute()
+  for (const table of LEGACY_SHARED_TABLES) rows[table] = (await sql`select * from ${sql.table(table)}`.execute(database.db)).rows
   return JSON.stringify(rows, (_key, value: unknown) => (typeof value === "bigint" ? value.toString() : value))
 }
 
@@ -100,6 +106,8 @@ async function seedOperatorRows(): Promise<void> {
   for (const version of [1, 7]) {
     await database.db.insertInto("career_profile_version").values({ candidate_id: op, version, status: version === 1 ? "approved" : "draft", source: "edit", resume_upload_id: null, sections: JSON.stringify([{ id: "s1", kind: "summary", title: SENTINEL, facts: [{ id: "f1", text: SENTINEL }] }]), created_at: at, approved_at: version === 1 ? at : null }).execute()
   }
+  // EPIC-0008: A's own Stack posts record, sentinel-marked, so B's GET and PUT are checked over HTTP.
+  await database.db.insertInto("alert_feed_candidate_verification").values({ candidate_id: op, verified_on: "2026-10-01", verification_basis: `${SENTINEL} stack basis`, updated_at: at }).execute()
   await database.db.insertInto("alert_feed").values({ candidate_id: op, id: A["alert-feed"], url: "https://www.google.com/alerts/feeds/11111111111111111111/3333333333333333333", label: SENTINEL, created_at: at, last_read_at: at, last_failure_reason: null, last_failed_at: null }).execute()
   // F-SEC-40: A's Hiring record, feed, post and run, sentinel-marked, so B's hiring calls are checked over HTTP.
   await database.db.insertInto("hiring_feed_verification").values({ candidate_id: op, verified_on: "2026-10-01", verification_basis: `${SENTINEL} basis`, updated_at: at }).execute()

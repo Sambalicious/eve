@@ -185,7 +185,8 @@ describe("read-only, no outbound, no AI, no spend (AC 3.9, 10.2)", () => {
   })
 
   it("is answered without an Alert feed verification", async () => {
-    await database.db.deleteFrom("alert_feed_verification").execute()
+    await database.db.deleteFrom("alert_feed_candidate_verification").execute()
+    await sql`delete from alert_feed_verification`.execute(database.db)
     expect(await hints(ada)).toHaveLength(3)
   })
 })

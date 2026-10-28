@@ -76,3 +76,38 @@ describe("Hiring posts stay separate and per Candidate (EPIC-0007 Phase 3; OUT:1
     expect(writers.map((path) => relative(SRC, path))).toEqual(["stack-posts/hiring-posts.repository.ts"])
   })
 })
+
+/**
+ * EPIC-0008 (api-contract.md v1.22.0 "Tenancy and source guards", AR-3, AR-5;
+ * stack-feed-migration.feature:217 "No application request or job reads or
+ * writes the legacy shared record"). The Stack posts record is per Candidate
+ * and no Stack posts code asks for a role.
+ */
+describe("Stack posts feed verification is per Candidate (EPIC-0008)", () => {
+  const appSources = sources(SRC).filter((path) => !path.includes(join("db", "migrations")))
+
+  it("(a) no file under src/ outside db/migrations names the legacy shared table", () => {
+    const offenders = appSources.filter((path) => readFileSync(path, "utf8").includes("alert_feed_verification"))
+    expect(offenders.map((path) => relative(SRC, path))).toEqual([])
+  })
+
+  it("(b) no stack-posts source file names isOperator", () => {
+    const offenders = sources(join(SRC, "stack-posts")).filter((path) => readFileSync(path, "utf8").includes("isOperator"))
+    expect(offenders.map((path) => relative(SRC, path))).toEqual([])
+  })
+
+  it("(c) only the schema, the repository and the summary name alert_feed_candidate_verification, and only the repository writes it", () => {
+    const files = appSources.filter((path) => readFileSync(path, "utf8").includes("alert_feed_candidate_verification"))
+    expect(files.map((path) => relative(SRC, path)).sort()).toEqual(["db/schema.ts", "stack-posts/stack-posts-summary.ts", "stack-posts/stack-posts.repository.ts"])
+    const writers = files.filter((path) =>
+      /insertInto\("alert_feed_candidate_verification"\)|updateTable\("alert_feed_candidate_verification"\)|deleteFrom\("alert_feed_candidate_verification"\)/.test(readFileSync(path, "utf8"))
+    )
+    expect(writers.map((path) => relative(SRC, path))).toEqual(["stack-posts/stack-posts.repository.ts"])
+  })
+
+  it("(d) the Hiring files name neither Stack posts verification table", () => {
+    const hiring = sources(join(SRC, "stack-posts")).filter((path) => /[\\/]hiring-posts[^/\\]*\.ts$/.test(path))
+    expect(hiring).toHaveLength(4)
+    for (const path of hiring) expect(readFileSync(path, "utf8")).not.toMatch(/alert_feed_verification|alert_feed_candidate_verification/)
+  })
+})

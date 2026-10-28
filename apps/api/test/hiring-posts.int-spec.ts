@@ -36,7 +36,10 @@ import {
   insertHiringPosts,
   insertStackFeed,
   recordOwn,
-  recordShared,
+  recordLegacyShared,
+  recordOwnStack,
+  legacySharedRows,
+  clearLegacyShared,
   signInBola,
 } from "./support/hiring-fixtures.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
@@ -85,6 +88,7 @@ beforeEach(async () => {
   logs.length = 0
   Logger.overrideLogger(capture)
   for (const table of [...HIRING_AND_STACK_TABLES, "ai_call", "spend_entry"] as const) await database.db.deleteFrom(table).execute()
+  await clearLegacyShared(database.db)
   await database.db.updateTable("control_state").set({ global_paused: false, cost_paused: false }).execute()
   await database.db.updateTable("job_criteria").set({ frameworks: ["React"], technologies: ["TypeScript"] }).execute()
 })
@@ -127,7 +131,7 @@ describe("GET hiring-feeds (HAF:319, HAF:346, HAF:357)", () => {
     ["bola (invited)", true],
     ["bola (invited)", false],
   ])("HAF:319 %s with no own record and the shared record %s gets verification null and no feeds", async (who, shared) => {
-    if (shared) await recordShared(database.db)
+    if (shared) await recordLegacyShared(database.db)
     const response = await hiringFeeds(who.startsWith("ada") ? ada : bola).expect(200)
     expect(response.headers["cache-control"]).toBe("no-store")
     expect(hiringAlertFeedsResponseSchema.parse(response.body)).toEqual({ verification: null, feeds: [], limit: 10 })
@@ -386,7 +390,7 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
 
   it("HAF:62, HAF:71 the lists are separate: a Hiring feed is not in alert-feeds, a Stack feed is not in hiring-feeds", async () => {
     await recordOwn(database.db, ADA())
-    await recordShared(database.db)
+    await recordOwnStack(database.db, ADA())
     await insertHiringFeed(database.db, ADA(), HFEED_A, { label: "Frontend hiring" })
     await insertStackFeed(database.db, ADA(), SFEED_A, { label: "React posts" })
     const stack = alertFeedsResponseSchema.parse((await ada.get(ALERT_FEEDS_PATH).expect(200)).body)
@@ -405,12 +409,12 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
   })
 
   it("HAF:678 the shared EPIC-0005 record enables Hiring feeds for neither the Operator nor the invitee", async () => {
-    await recordShared(database.db)
+    await recordLegacyShared(database.db)
     for (const who of [ada, bola]) expect((await registerHiring(who, HFEED_A).expect(409)).body).toEqual(NOT_VERIFIED)
     expect(feeds.requests).toEqual([])
   })
 
-  it("HAF:686 a missing shared record does not block her own Hiring feeds; Stack posts still 409", async () => {
+  it("HAF:686 a missing shared record does not block her own Hiring feeds; Stack posts still 409 (no Stack posts record of her own)", async () => {
     await recordOwn(database.db, bolaId)
     feeds.on(HFEED_A, { kind: "body", body: atomFeed([]) })
     await registerHiring(bola, HFEED_A).expect(201)
@@ -418,24 +422,29 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
     expect(feeds.requestsTo(SFEED_A)).toBe(0)
   })
 
-  it("HAF:697, P3-17c recording her own Hiring record leaves the shared record absent and her Stack posts registration still 409", async () => {
+  it("HAF:697, P3-17c recording her own Hiring record creates no Stack posts record and her Stack posts registration is still 409", async () => {
+    // EPIC-0008: the Stack posts gate is her own Stack posts record; the legacy shared row stays absent too.
     await save(ada, { verifiedOn: "2026-10-21", verificationBasis: "Ada's own." }).expect(200)
-    expect(await database.db.selectFrom("alert_feed_verification").selectAll().execute()).toEqual([])
+    expect(await database.db.selectFrom("alert_feed_candidate_verification").selectAll().execute()).toEqual([])
+    expect(await legacySharedRows(database.db)).toEqual([])
     expect(alertFeedsResponseSchema.parse((await ada.get(ALERT_FEEDS_PATH).expect(200)).body).verification).toBeNull()
     expect((await registerStack(ada, SFEED_A).expect(409)).body).toEqual(NOT_VERIFIED)
   })
 
-  it("HAF:706, P3-17a the shared EPIC-0005 write stays Operator-only: an invitee gets 404 and nothing changes", async () => {
+  // EPIC-0008 supersedes HAF:706 and HAF:715 (gherkin/README.md): the Stack posts save is per Candidate, with no role check.
+  it("HAF:706 (superseded by EPIC-0008 SOR:162) an invitee's Stack posts save is 200, writes only her own Stack posts row and leaves her Hiring record", async () => {
     await recordOwn(database.db, bolaId, "Bola's own", "2026-10-21")
-    const response = await bola.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-21", verificationBasis: "Invitee." }).expect(404)
-    expect(response.body.error.code).toBe("not_found")
-    expect(await database.db.selectFrom("alert_feed_verification").selectAll().execute()).toEqual([])
-    expect((await ownRows()).map((row) => row.verified_on)).toEqual(["2026-10-21"])
+    const response = await bola.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-21", verificationBasis: "Invitee." }).expect(200)
+    expect(alertFeedsResponseSchema.parse(response.body).verification).toMatchObject({ verifiedOn: "2026-10-21", verificationBasis: "Invitee." })
+    expect(await database.db.selectFrom("alert_feed_candidate_verification").select(["candidate_id", "verification_basis"]).execute()).toEqual([{ candidate_id: bolaId, verification_basis: "Invitee." }])
+    expect(await legacySharedRows(database.db)).toEqual([])
+    expect((await ownRows()).map((row) => [row.candidate_id, row.verified_on, row.verification_basis])).toEqual([[bolaId, "2026-10-21", "Bola's own"]])
   })
 
-  it("HAF:715 the Operator's EPIC-0005 write is unchanged and creates no Hiring record", async () => {
-    await ada.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-21", verificationBasis: "Shared." }).expect(200)
-    expect(await database.db.selectFrom("alert_feed_verification").select("verification_basis").execute()).toEqual([{ verification_basis: "Shared." }])
+  it("HAF:715 (superseded by EPIC-0008 SOR:401) the Operator's Stack posts save writes her own Stack posts row and creates no Hiring record", async () => {
+    await ada.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-21", verificationBasis: "Ada Stack." }).expect(200)
+    expect(await database.db.selectFrom("alert_feed_candidate_verification").select(["candidate_id", "verification_basis"]).execute()).toEqual([{ candidate_id: ADA(), verification_basis: "Ada Stack." }])
+    expect(await legacySharedRows(database.db)).toEqual([])
     expect(await ownRows()).toEqual([])
   })
 
@@ -455,8 +464,8 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
   })
 
   describe("HAF:203 the first refusal in check order wins, with no request", () => {
-    it("no own record, the shared record, 10 feeds including HFEED_A: 409", async () => {
-      await recordShared(database.db)
+    it("no own record, her own Stack posts record, 10 feeds including HFEED_A: 409", async () => {
+      await recordOwnStack(database.db, ADA())
       for (let n = 0; n < 9; n++) await insertHiringFeed(database.db, ADA(), hiringFeedUrl(n))
       await insertHiringFeed(database.db, ADA(), HFEED_A)
       expect((await registerHiring(ada, HFEED_A).expect(409)).body).toEqual(NOT_VERIFIED)
@@ -495,25 +504,25 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
   })
 
   describe("HAF:241 the Stack posts route keeps its order with in_other_list after duplicate", () => {
-    it("no shared record, her own Hiring record, HFEED_A in her Hiring list: 409 (her own record does not lift it)", async () => {
+    it("no Stack posts record of her own, her own Hiring record, HFEED_A in her Hiring list: 409 (her Hiring record does not lift it)", async () => {
       await recordOwn(database.db, ADA())
       await insertHiringFeed(database.db, ADA(), HFEED_A)
       expect((await registerStack(ada, HFEED_A).expect(409)).body).toEqual(NOT_VERIFIED)
     })
-    it("shared record, 10 Stack feeds, HFEED_A a Hiring feed: limit_reached", async () => {
-      await recordShared(database.db)
+    it("own Stack posts record, 10 Stack feeds, HFEED_A a Hiring feed: limit_reached", async () => {
+      await recordOwnStack(database.db, ADA())
       for (let n = 0; n < 10; n++) await insertStackFeed(database.db, ADA(), hiringFeedUrl(n))
       await insertHiringFeed(database.db, ADA(), HFEED_A)
       expect(fieldErrors((await registerStack(ada, HFEED_A).expect(400)).body)).toEqual([{ field: "url", position: null, problem: "limit_reached" }])
     })
-    it("shared record, SFEED_A in both lists (fixture): duplicate", async () => {
-      await recordShared(database.db)
+    it("own Stack posts record, SFEED_A in both lists (fixture): duplicate", async () => {
+      await recordOwnStack(database.db, ADA())
       await insertStackFeed(database.db, ADA(), SFEED_A)
       await insertHiringFeed(database.db, ADA(), SFEED_A)
       expect(fieldErrors((await registerStack(ada, SFEED_A).expect(400)).body)).toEqual([{ field: "url", position: null, problem: "duplicate" }])
     })
-    it("HAF:110, HAF:133 shared record, HFEED_A a Hiring feed (sent with spaces), would time out: in_other_list", async () => {
-      await recordShared(database.db)
+    it("HAF:110, HAF:133 own Stack posts record, HFEED_A a Hiring feed (sent with spaces), would time out: in_other_list", async () => {
+      await recordOwnStack(database.db, ADA())
       await insertHiringFeed(database.db, ADA(), HFEED_A)
       feeds.on(HFEED_A, { kind: "hang" })
       expect(fieldErrors((await registerStack(ada, `  ${HFEED_A}  `).expect(400)).body)).toEqual([{ field: "url", position: null, problem: "in_other_list" }])
@@ -533,7 +542,7 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
   })
 
   it("HAF:142 a Stack posts registration in no other list behaves as in EPIC-0005", async () => {
-    await recordShared(database.db)
+    await recordOwnStack(database.db, ADA())
     feeds.on(SFEED_A, { kind: "body", body: atomFeed([]) })
     await registerStack(ada, SFEED_A, "React posts").expect(201)
     expect(await stackFeedRows(ADA())).toEqual([{ url: SFEED_A }])
@@ -575,7 +584,7 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
   })
 
   it("HAF:284 10 Hiring feeds do not block a 10th Stack feed", async () => {
-    await recordShared(database.db)
+    await recordOwnStack(database.db, ADA())
     for (let n = 0; n < 10; n++) await insertHiringFeed(database.db, ADA(), hiringFeedUrl(n))
     for (let n = 0; n < 9; n++) await insertStackFeed(database.db, ADA(), hiringFeedUrl(100 + n))
     feeds.on(SFEED_A, { kind: "body", body: atomFeed([]) })
@@ -664,7 +673,7 @@ describe("POST hiring-feeds: registration (AC 6.1 to 6.4)", () => {
 describe("DELETE hiring-feeds/:id (HAF:916, HAF:925, HAF:1006)", () => {
   it("HAF:916 removes the feed, keeps its posts with source null; the URL can then go in either list", async () => {
     await recordOwn(database.db, ADA())
-    await recordShared(database.db)
+    await recordOwnStack(database.db, ADA())
     const id = await insertHiringFeed(database.db, ADA(), HFEED_A, { label: "Frontend hiring" })
     await insertHiringPosts(database.db, ADA(), [{ feedId: id }, { feedId: id }, { feedId: id }])
     const response = await ada.delete(`${HIRING_ALERT_FEEDS_PATH}/${id}`).expect(204)

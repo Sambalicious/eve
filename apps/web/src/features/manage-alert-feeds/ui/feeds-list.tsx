@@ -17,15 +17,22 @@ import { RegisterFeedForm, type RegisterFeedFormHandle } from "./register-feed-f
  * to 11): count, change help, rows or the none line, the registration form and
  * the remove confirmation. `list` picks copy and endpoints; `formRef` lets the
  * section focus Feed URL after a first permitted-use save.
+ *
+ * `canAdd={false}` is the EPIC-0008 read-only variant (design-spec S1 step 5):
+ * saved feeds of a Candidate with no Stack posts record, Remove only, with no
+ * change help and no form. The section unmounts it after the last removal and
+ * moves focus to the Record button.
  */
 export function FeedsList({
   feeds,
   list = "stack",
   formRef: outerFormRef,
+  canAdd = true,
 }: {
   feeds: readonly AlertFeed[]
   list?: FeedList
   formRef?: RefObject<RegisterFeedFormHandle | null>
+  canAdd?: boolean
 }) {
   const copy = FEED_LIST_COPY[list]
   const [removing, setRemoving] = useState<AlertFeed | null>(null)
@@ -80,10 +87,12 @@ export function FeedsList({
       </div>
       {rows.length > 0 ? (
         <>
-          <p className="mt-1 flex items-start gap-1.5 text-[0.8125rem] text-muted-foreground">
-            <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-            {c.feedsChangeHelp}
-          </p>
+          {canAdd && (
+            <p className="mt-1 flex items-start gap-1.5 text-[0.8125rem] text-muted-foreground">
+              <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+              {c.feedsChangeHelp}
+            </p>
+          )}
           <ul aria-label={c.feedsTitle} className="mt-2 flex flex-col divide-y border-y">
             {rows.map(({ item: feed, phase }) => (
               <FeedRow
@@ -107,7 +116,7 @@ export function FeedsList({
       ) : (
         <p className="mt-2 text-[0.8125rem] text-muted-foreground">{copy.feedsNone}</p>
       )}
-      <RegisterFeedForm ref={formRef} feedCount={feeds.length} list={list} />
+      {canAdd && <RegisterFeedForm ref={formRef} feedCount={feeds.length} list={list} />}
       <ConfirmDialog
         open={removing !== null}
         onOpenChange={(open) => !open && close()}

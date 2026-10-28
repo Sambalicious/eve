@@ -26,9 +26,9 @@ import { verificationFieldMessages, type VerificationFieldMessages } from "../mo
  * viewport height minus 32px. The title and the actions are pinned; the fields
  * scroll between them, and the basis grows to 192px before it scrolls inside.
  *
- * EPIC-0007 design-spec r2 H6b: `list` picks the copy and the save mutation
- * only. `"stack"` saves the shared EPIC-0005 record; `"hiring"` saves the
- * session Candidate's own permitted-use record and adds a help line as the
+ * EPIC-0007 design-spec r2 H6b, EPIC-0008 design-spec S2: `list` picks the copy
+ * and the save mutation only. Both lists save the session Candidate's own
+ * permitted-use record for that list, and both show a help line as the
  * dialog's description. Both lists use `OverlayHeader` (title and close on one
  * row, divider), so the corner close moves into the header row (OQ5).
  * `onClose(saved)` tells the opener whether a save closed it.
@@ -120,7 +120,7 @@ function VerifyForm({
         data-slot="verify-dialog-body"
         className="-mx-6 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-6 py-1"
       >
-        {copy.verifyDialogHelp && <DialogDescription className="text-pretty">{copy.verifyDialogHelp}</DialogDescription>}
+        <DialogDescription className="text-pretty">{copy.verifyDialogHelp}</DialogDescription>
         <div className="flex flex-col gap-1.5">
           <FieldLabel htmlFor={`${id}-date`}>
             {c.verifyDateLabel} <span className="text-muted-foreground">{c.required}</span>

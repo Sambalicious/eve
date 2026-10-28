@@ -26,7 +26,7 @@ import {
   insertHiringFeed,
   insertHiringPosts,
   setHiringVerification,
-  setSharedVerification,
+  setOwnStackVerification,
   signInBoth,
 } from "./support/qa-hiring-feeds.js"
 import type { SignedInCandidate } from "./support/signed-in.js"
@@ -292,14 +292,14 @@ describe("daily summary reader: each Candidate's own gate and rows (DSH:222 to :
     expect(await summaryFor(database.operatorId)).toMatchObject({ hiringVerified: true, hiringNewCount: 3 })
   })
 
-  it.each([true, false])("DSH:222 shared record %s and no own record: Hiring part left out; Stack posts gate follows the shared record", async (shared) => {
-    await setSharedVerification(database.db, shared)
+  it.each([true, false])("DSH:222 own Stack posts record %s and no own Hiring record: Hiring part left out; Stack posts gate follows her own Stack posts record (EPIC-0008)", async (shared) => {
+    await setOwnStackVerification(database.db, database.operatorId, shared)
     await insertHiringFeed(database.db, database.operatorId, HFEED_A, { failing: "timed_out" })
     await insertHiringPosts(database.db, database.operatorId, 2, { firstSeen: inWindow })
     expect(await summaryFor(database.operatorId)).toMatchObject({ verified: shared, hiringVerified: false, hiringNewPosts: [], hiringNewCount: 0, failingHiringFeeds: [] })
   })
 
-  it("DSH:238 own record and no shared record: Hiring part present, Stack posts parts gated off", async () => {
+  it("DSH:238 own Hiring record and no Stack posts record of her own: Hiring part present, Stack posts parts gated off", async () => {
     await setHiringVerification(database.db, bolaId)
     await insertHiringPosts(database.db, bolaId, 2, { firstSeen: inWindow })
     expect(await summaryFor(bolaId)).toMatchObject({ verified: false, hiringVerified: true, hiringNewCount: 2 })
@@ -316,6 +316,8 @@ describe("daily summary reader: each Candidate's own gate and rows (DSH:222 to :
 
 describe("migration NNNN-hiring-posts: no backfill (HAF:717; D16)", () => {
   const OWNER_SUB = "google-sub-ada-hiring-p3"
+  // EPIC-0008 (merge with A2): the whole chain runs, so 0024 is checked too: it copies the shared row into the Operator's
+  // Stack posts record (stack-feed-migration tests), never into a Hiring record.
   const ALL = migrationsFor({ operatorGoogleSub: OWNER_SUB })
   const hiringName = Object.keys(ALL).find((name) => name.endsWith("-hiring-posts"))
   type Db = Kysely<unknown>
@@ -334,10 +336,10 @@ describe("migration NNNN-hiring-posts: no backfill (HAF:717; D16)", () => {
     await cluster?.destroy()
   })
 
-  it("the Phase 3 migration exists, is followed only by A2's 0022 and 0023, and copies the Operator's shared record into no Hiring record", async () => {
+  it("the Phase 3 migration exists, is followed only by A2's 0022 and 0023 and EPIC-0008's 0024, and copies the Operator's shared record into no Hiring record", async () => {
     expect(hiringName, "a migration named NNNN-hiring-posts (api-contract.r1 Migration)").toBeDefined()
-    // Run a2i (D19, later-merging branch renumbers): only EPIC-0002 A2's two migrations follow it.
-    expect(Object.keys(ALL).sort().filter((n) => n > hiringName!)).toEqual(["0022-candidate-binding", "0023-runtime-no-temporary"])
+    // Run a2i (D19, later-merging branch renumbers): EPIC-0002 A2's two migrations follow it, then EPIC-0008's 0024.
+    expect(Object.keys(ALL).sort().filter((n) => n > hiringName!)).toEqual(["0022-candidate-binding", "0023-runtime-no-temporary", "0024-alert-feed-candidate-verification"])
     const name = `ja_hp_mig_${randomUUID().replaceAll("-", "").slice(0, 16)}`
     await sql`create database ${sql.id(name)}`.execute(cluster)
     const url = new URL(inject("postgresAdminUrl"))

@@ -32,7 +32,7 @@ const candidateId = (client: pg.Client, email: string) =>
 /** Empties every Phase 3 row and the EPIC-0005 feed rows, so each test starts from nothing recorded. */
 export async function resetPhase3(): Promise<void> {
   await withDb(async (client) => {
-    for (const table of ["hiring_post", "hiring_post_run", "hiring_alert_feed", "hiring_feed_verification", "stack_post", "stack_post_run", "alert_feed", "alert_feed_verification"]) {
+    for (const table of ["hiring_post", "hiring_post_run", "hiring_alert_feed", "hiring_feed_verification", "stack_post", "stack_post_run", "alert_feed", "alert_feed_candidate_verification", "alert_feed_verification"]) {
       await client.query(`delete from ${pg.escapeIdentifier(table)}`)
     }
   })
