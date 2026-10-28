@@ -36,6 +36,7 @@ import {
   recordShared,
 } from "./support/hiring-fixtures.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
+import { migratedStorageRoot } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 
 /**
@@ -80,7 +81,7 @@ beforeAll(async () => {
   chidiId = (await database.db.insertInto("candidate").values({ email: "chidi@example.test", google_sub: "sub-chidi", role: "candidate" } as never).returning("id").executeTakeFirstOrThrow()).id
   for (const id of [bolaId, chidiId]) await database.db.insertInto("job_criteria").values({ candidate_id: id, min_core_match_percent: 70 }).onConflict((oc) => oc.column("candidate_id").doNothing()).execute()
   worker = await Test.createTestingModule({
-    imports: [WorkerModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), documentStorageDir: "/nonexistent-document-dir" })],
+    imports: [WorkerModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), candidateStorageDir: migratedStorageRoot() })],
   })
     .overrideProvider(WorkerHeartbeat)
     .useValue({ onApplicationBootstrap: () => undefined, onApplicationShutdown: () => undefined })

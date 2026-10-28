@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common"
 
 import { RetentionRunner } from "../records/retention-runner.js"
-import { JobQueue, WORKER_CONFIG } from "./job-queue.js"
+import { JobQueue, WORKER_CONFIG, sharedQueue } from "./job-queue.js"
 import type { WorkerConfig } from "./worker.config.js"
 
 export const RETENTION_DAILY_QUEUE = "retention.daily"
@@ -26,15 +26,15 @@ export class RetentionJobs implements OnApplicationBootstrap {
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
-    const { boss } = this.queue
-    await boss.createQueue(RETENTION_DAILY_QUEUE, { policy: "singleton", retryLimit: 0 })
+    const queue = sharedQueue(RETENTION_DAILY_QUEUE)
+    await this.queue.createQueue(queue, { policy: "singleton", retryLimit: 0 })
     if (this.config.retentionJobDisabled === true) {
-      await boss.unschedule(RETENTION_DAILY_QUEUE)
+      await this.queue.unschedule(queue)
       this.logger.warn("Automatic expiry off: RETENTION_JOB_DISABLED=1")
       return
     }
-    await boss.schedule(RETENTION_DAILY_QUEUE, RETENTION_CRON, null, { tz: RETENTION_TIME_ZONE })
-    await boss.work(RETENTION_DAILY_QUEUE, { batchSize: 1 }, async () => {
+    await this.queue.schedule(queue, RETENTION_CRON, { tz: RETENTION_TIME_ZONE })
+    await this.queue.workShared(queue, { batchSize: 1 }, async () => {
       await this.runner.run()
     })
   }

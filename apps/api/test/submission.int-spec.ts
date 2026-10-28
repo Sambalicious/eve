@@ -40,7 +40,7 @@ import { asOperator } from "./support/operator-scope.js"
 import { backendPid, untilLockWait } from "./support/lock-wait.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
-import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
+import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp, markStorageMigratedSync } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 import { insertPostingFor, postingsOf, setStateWhere } from "./support/candidate-posting.js"
 import { ROLE_RELEVANCE_DEFAULTS } from "./support/job-criteria-body.js"
@@ -66,12 +66,13 @@ const APPLY_HOST = "boards.greenhouse.io"
 
 beforeAll(async () => {
   storage = await mkdtemp(join(tmpdir(), "ja-sub-int-"))
+  markStorageMigratedSync(storage)
   database = await startMigratedDatabase()
   google = await FakeGoogle.create(TEST_CLIENT_ID, TEST_CLIENT_SECRET)
   anthropic = new FakeAnthropic(google.server)
   google.listen()
-  app = await createTestApp({ databaseUrl: database.url, clock, config: { documentStorageDir: storage }, formSessions: forms, questionSchemas: forms.questionSchemas })
-  agentApp = await createTestApp({ databaseUrl: database.url, clock, config: { documentStorageDir: storage, formAgentEnabled: true }, formSessions: forms, questionSchemas: forms.questionSchemas })
+  app = await createTestApp({ databaseUrl: database.url, clock, config: { candidateStorageDir: storage }, formSessions: forms, questionSchemas: forms.questionSchemas })
+  agentApp = await createTestApp({ databaseUrl: database.url, clock, config: { candidateStorageDir: storage, formAgentEnabled: true }, formSessions: forms, questionSchemas: forms.questionSchemas })
   browser = new Browser(app, google)
   candidate = await signInCandidate(browser)
 })

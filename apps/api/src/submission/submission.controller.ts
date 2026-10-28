@@ -16,36 +16,42 @@ import { z } from "zod"
 import { ApiException } from "../http/api-exception.js"
 import { parseRequest } from "../http/parse-body.js"
 import { SubmissionStateService } from "./submission-state.service.js"
+import { ConvertedFeature } from "../auth/converted-feature.guard.js"
 
 /** Every route is guarded by the global session and CSRF guard (single Candidate: being signed in is ownership). */
 @Controller("v1")
 export class SubmissionController {
   constructor(private readonly service: SubmissionStateService) {}
 
+  @ConvertedFeature("submission")
   @Get("submission/status")
   @Header("cache-control", "no-store")
   status(): Promise<SubmissionStatus> {
     return this.service.status()
   }
 
+  @ConvertedFeature("submission")
   @Put("submission/automatic")
   @Header("cache-control", "no-store")
   setAutomatic(@Body() body: unknown): Promise<SubmissionStatus> {
     return this.service.setAutomatic(parseRequest(setAutomaticRequestSchema, body).enabled)
   }
 
+  @ConvertedFeature("submission")
   @Get("submissions")
   @Header("cache-control", "no-store")
   list(@Query("view") view: unknown): Promise<SubmissionListResponse> {
     return this.service.list(parseRequest(submissionListViewSchema, view))
   }
 
+  @ConvertedFeature("submission")
   @Get("applications/:id/submission")
   @Header("cache-control", "no-store")
   submission(@Param("id") id: string): Promise<Submission> {
     return this.service.submission(uuid(id))
   }
 
+  @ConvertedFeature("submission")
   @Post("applications/:id/sample")
   @HttpCode(200)
   @Header("cache-control", "no-store")
@@ -53,6 +59,7 @@ export class SubmissionController {
     return this.service.makeSample(uuid(id))
   }
 
+  @ConvertedFeature("submission")
   @Post("applications/:id/sample/approve")
   @HttpCode(200)
   @Header("cache-control", "no-store")
@@ -60,6 +67,7 @@ export class SubmissionController {
     return this.service.approveSample(uuid(id))
   }
 
+  @ConvertedFeature("submission")
   @Post("applications/:id/sample/reject")
   @HttpCode(200)
   @Header("cache-control", "no-store")
@@ -67,6 +75,7 @@ export class SubmissionController {
     return this.service.rejectSample(uuid(id), parseRequest(reasonRequestSchema, body).reason)
   }
 
+  @ConvertedFeature("submission")
   @Post("applications/:id/queue")
   @HttpCode(200)
   @Header("cache-control", "no-store")
@@ -74,6 +83,7 @@ export class SubmissionController {
     return this.service.queue(uuid(id))
   }
 
+  @ConvertedFeature("submission")
   @Post("applications/:id/mark-confirmed")
   @HttpCode(200)
   @Header("cache-control", "no-store")
@@ -81,6 +91,7 @@ export class SubmissionController {
     return this.service.markConfirmed(uuid(id))
   }
 
+  @ConvertedFeature("submission")
   @Post("applications/:id/mark-not-submitted")
   @HttpCode(200)
   @Header("cache-control", "no-store")
@@ -88,6 +99,7 @@ export class SubmissionController {
     return this.service.markNotSubmitted(uuid(id))
   }
 
+  @ConvertedFeature("submission")
   @Post("applications/:id/manual-complete")
   @HttpCode(200)
   @Header("cache-control", "no-store")
@@ -95,6 +107,7 @@ export class SubmissionController {
     return this.service.manualComplete(uuid(id))
   }
 
+  @ConvertedFeature("submission")
   @Post("applications/:id/same-company/approve")
   @HttpCode(200)
   @Header("cache-control", "no-store")
@@ -102,6 +115,7 @@ export class SubmissionController {
     return this.service.approveSameCompany(uuid(id))
   }
 
+  @ConvertedFeature("submission")
   @Post("applications/:id/same-company/decline")
   @HttpCode(200)
   @Header("cache-control", "no-store")

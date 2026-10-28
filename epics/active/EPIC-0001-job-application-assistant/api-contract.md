@@ -1,6 +1,6 @@
 # EPIC-0001 API contract handoff, slices 1 to 4
 
-Owner: Backend Engineer. Version `v1.17.0` (slice 9 automatic 12-month expiry on v1.16.0 EPIC-0003 public request-access endpoint, on v1.15.2: the EPIC-0005 follow-ups batch 2 patch, v1.15.1 EPIC-0005 follow-ups patch, v1.15.0 EPIC-0004 SEC-006 save limit, v1.14.0 EPIC-0005 Stack posts and v1.13.1: slice 8d, the v1.13.0 Job criteria and slice 8 content; includes the `v1.5.1` package rename to `@eve/*`). Source of truth for types and schemas: `packages/contracts` (`@eve/contracts`). Import constants and schemas from that package; do not retype them.
+Owner: Backend Engineer. Version `v1.21.0` (EPIC-0002 A2 `GET /v1/me` and `feature_not_yet_available` on v1.20.0 and v1.19.0, which are EPIC-0007 Phases 3 and 1 and are documented in `epics/active/EPIC-0007-hiring-posts/api-contract.r1.md`, on v1.18.0, which is EPIC-0006 role relevance and is documented in `epics/active/EPIC-0006-role-relevance-filter/api-contract.r1.md`; v1.17.0 slice 9 automatic 12-month expiry on v1.16.0 EPIC-0003 public request-access endpoint, on v1.15.2: the EPIC-0005 follow-ups batch 2 patch, v1.15.1 EPIC-0005 follow-ups patch, v1.15.0 EPIC-0004 SEC-006 save limit, v1.14.0 EPIC-0005 Stack posts and v1.13.1: slice 8d, the v1.13.0 Job criteria and slice 8 content; includes the `v1.5.1` package rename to `@eve/*`). Source of truth for types and schemas: `packages/contracts` (`@eve/contracts`). Import constants and schemas from that package; do not retype them.
 
 Scope: slice 1 (health, Google sign-in, session, logout, global auth rule), slice 2 (AI provider approval, Career Profile, Approved Answers, salary answers, work authorization), slice 3 (Job Sources, the employer list, discovery, pasted links, Eligibility, Match and ranking) and slice 4 (Applications in the prepared state, Tailored Documents, contact details). Every /v1 endpoint follows the rules in "Authentication" and "Error format".
 
@@ -116,6 +116,7 @@ No other error code carries `reason`.
 | `access_request_invalid` | 400 | `Check the highlighted fields.` | v1.16.0: `POST /v1/public/access-requests` body that fails validation, has an unknown key, is not valid JSON, or is over 4096 bytes. Carries `fields`. Nothing is stored or counted. |
 | `rate_limited_ip` | 429 | `Too many requests from this network. Try again later.` | v1.16.0: per-IP limit (3 per rolling hour, 10 per rolling 24 hours, deploy settings). Sends `Retry-After` in seconds. |
 | `rate_limited_global` | 429 | `Eve can't take more requests today. Try again tomorrow.` | v1.16.0: 50 accepted requests this UTC day (deploy setting). `Retry-After` is the seconds to 00:00 UTC. |
+| `feature_not_yet_available` | 409 | `This feature isn't available for your account yet.` | v1.21.0 (EPIC-0002 A2): a Candidate who is not the Operator calls a route of an EPIC-0001 feature EPIC-0002 has not converted yet. Carries `feature`: `submission`, `notifications` or `spend`. The handler does not run, so nothing is read or written. |
 
 Client errors (4xx) are logged at debug level only, never as errors (CR-05, SEC-006).
 
@@ -221,7 +222,7 @@ Both 401 responses also send `Set-Cookie: __Host-ja_session=; ...` to clear the 
 - **Auth required:** yes, plus `x-csrf-token`. Constant: `AI_PROVIDER_APPROVAL_PATH`.
 - **Request body:** `approveAiProviderRequestSchema`: `{ "termsCheckedOn": "2026-10-16" }`. Any other date or any extra key is `400 bad_request` (a stale dashboard cannot approve terms it did not show).
 - **Success response:** `200`, same body as `GET /v1/ai-provider` with `approval` set. Approving again keeps the first record.
-- **Error responses:** `400`, `401`, `403`.
+- **Error responses:** `400`, `401`, `403`, and (v1.21.0, EPIC-0002 A2) `404 not_found` for anyone but the Operator: the approval is installation-wide, so nothing is recorded. Slice C replaces it with a per-Candidate approval.
 - **Notes:** send it only after the `C-CONFIRM-15` dialog is confirmed. Cancelling sends nothing, so nothing is recorded.
 
 ### `GET /v1/career-profile`
@@ -825,6 +826,21 @@ All changes are additive. No new `ApiErrorCode`. Every date below is a WAT (Afri
 - Operator switch, not API: the worker env `RETENTION_JOB_DISABLED=1` unschedules the job; `docker-compose.yml` and `.env.example` ship it as `1` until database backups are confirmed. The API responses above are the same either way (`lastRun` stays null until a run happens).
 - Migration `0015-retention`: adds `application.details_deleted_by` and the `retention_run` table. No change to existing rows' API output except `deletedBy` defaulting to `candidate`.
 
+### EPIC-0002 A2: who am I, and routes before conversion (v1.21.0)
+
+**`GET /v1/me`** (`ME_PATH`, `meResponseSchema`)
+- **Auth required:** yes (session). `cache-control: no-store`.
+- **Success response:** `200` `{ candidateId: uuid, email: string | null, isOperator: boolean, capabilities: { submission, notifications, spend } }`, each capability `"available" | "not_yet"`, computed as `isOperator || CONVERTED[feature]`. In A2 every feature is unconverted, so the Operator reads `available` and every other Candidate `not_yet`. `email` is null for the Operator until the first sign-in after migration records it. Later slices add onboarding, consent, AI terms and preferences fields; ignore unknown keys.
+- **Error responses:** `401 unauthenticated` / `401 session_expired`.
+
+**Routes behind `ConvertedFeatureGuard`.** For a Candidate who is not the Operator these answer `409 feature_not_yet_available` with `error.feature` before the handler runs; the Operator is unaffected.
+- `submission`: `GET /v1/submission/status`, `PUT /v1/submission/automatic`, `GET /v1/submissions`, `GET /v1/submissions/summary`, `GET /v1/samples`, `POST /v1/samples/prepare`, `GET /v1/applications/{id}/submission`, `GET /v1/applications/{id}/form-answers`, and `POST /v1/applications/{id}/{sample,sample/approve,sample/reject,queue,mark-confirmed,mark-not-submitted,manual-complete,same-company/approve,same-company/decline}`.
+- `notifications`: `GET /v1/notifications/status`.
+- `spend`: `GET /v1/controls`, `PUT /v1/controls/global-pause`, `PUT /v1/controls/ceiling`.
+- Not guarded: `/v1/existing-applications` (all three) and the slice 7 records routes.
+
+**Operator-only shared catalog writes (A2).** These five writes change installation-wide rows (D27): `POST /v1/job-sources/employer-list/approve`, `PUT /v1/job-sources/remote-boards/{key}/verification`, `PUT /v1/job-sources/remote-boards/{key}/enabled`, `PUT /v1/eligibility-settings` and `POST /v1/ai-provider/approval`. Anyone but the Operator gets `404 not_found` and nothing changes, as with `PUT /v1/stack-posts/alert-feeds/verification`. The `GET`s stay open to every Candidate.
+
 ## Sign-in page query contract
 
 The backend sends the browser to `/sign-in` with these parameters (schema `signInPageQuerySchema`). The web app adds `reason=expired` itself.
@@ -881,3 +897,7 @@ This closes the two contract gaps in `design-spec.r1.md` F0: the start URL and h
 | v1.15.2 | 2026-10-23 | EPIC-0005 follow-ups batch 2 (patch, run epic-0005-g). Stack posts `invalid_characters` on `label` and `verificationBasis` also covers C1 controls (U+0080 to U+009F), bidi controls (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), U+200B, U+2060 and U+FEFF; ZWNJ, ZWJ and U+00A0 stay allowed, and a value v1.15.1 stored is now a 400 field error. `POST /v1/stack-posts/alert-feeds` may answer `503 service_unavailable` with `Retry-After: 5` when a database lock wait times out; nothing is stored and the same request may be retried. No new error code, field problem, route, response shape or migration. Full handoff: `epics/active/EPIC-0005-stack-posts-watch/api-contract.md`. |
 | v1.16.0 | 2026-10-22 | EPIC-0003 slice A (numbered v1.12.0 on its branch, then v1.13.0 after slice 8, v1.14.0 after EPIC-0004, and v1.16.0 on merge after EPIC-0005, SEC-006, the EPIC-0005 follow-ups v1.15.1 and follow-ups batch 2 v1.15.2). Migration `0014-access-request` (was `0012-access-request`, then `0013-access-request`). Added `GET /v1/public/access-requests/proof` and `POST /v1/public/access-requests` (`access-request.ts`: paths, limits, `accessRequestProofSchema`, `accessRequestBodySchema`, `accessRequestAcceptedSchema`, `accessRequestFieldCodeSchema`, `normalizeAccessRequest`, `countCodePoints`, `trimAccessRequestEmail`). New error codes `origin_forbidden` (403), `access_request_invalid` (400), `rate_limited_ip` and `rate_limited_global` (429); the error envelope gains optional `fields`, present only with `access_request_invalid`. `NotificationStatus` gains optional `accessRequests`. `@Public()` now applies to safe methods only. Additive, but exhaustive maps over `ApiErrorCode` must add the four codes. |
 | v1.17.0 | 2026-10-23 | Slice 9, automatic 12-month expiry (developed as v1.16.0 in parallel with EPIC-0003; renumbered at the merge). Added `GET /v1/retention` (`RETENTION_PATH`, `retentionResponseSchema`), `ApplicationSummary.expiresOn` (WAT date or null), `GET /v1/applications?retention=due\|waiting` (`applicationsRetentionFilterSchema`; unknown values ignored), `MinimalRecord.deletedBy` (`candidate`\|`expiry`). Worker job `retention.daily`, api orphan-file sweep, daily summary line, migration `0015-retention` (developed as `0014-retention`). No new `ApiErrorCode`. |
+| v1.18.0 | 2026-10-25 | EPIC-0006 role relevance (merged first). Documented in `epics/active/EPIC-0006-role-relevance-filter/api-contract.r1.md`, including `posting_hidden` (409) and `POST /v1/job-postings/check-again`. |
+| v1.19.0 | 2026-10-27 | EPIC-0007 Phase 1 hiring search links (merged first). Documented in `epics/active/EPIC-0007-hiring-posts/api-contract.r1.md`, including `GET /v1/stack-posts/hiring-search-inputs`. |
+| v1.20.0 | 2026-10-27 | EPIC-0007 Phase 3 Hiring Alert feeds and Hiring posts (merged first). Documented in `epics/active/EPIC-0007-hiring-posts/api-contract.r1.md`, including the `hiring-feeds` and `hiring-posts` routes and the `in_other_list` field problem. |
+| v1.21.0 | 2026-10-27 | EPIC-0002 A2 (developed as v1.18.0 in parallel with EPIC-0006, renumbered to v1.19.0 at that merge in run a2e, then to v1.21.0 after EPIC-0007's v1.19.0 and v1.20.0 in run a2i, D19). Added `GET /v1/me` (`me.ts`: `ME_PATH`, `meResponseSchema`, `convertedFeatureSchema`, `capabilitySchema`). New error code `feature_not_yet_available` (409); the error envelope gains optional `feature`, present only with that code. The guarded route list is in "EPIC-0002 A2" above. The five shared writes (job sources, eligibility settings, AI provider approval) are Operator-only: 404 for anyone else. A 500 on an authenticated request is logged with the Candidate ID. Additive, but exhaustive maps over `ApiErrorCode` must add the code. |

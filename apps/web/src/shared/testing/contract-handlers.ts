@@ -68,6 +68,7 @@ const ERROR_MESSAGES = {
   rate_limited_global: "Eve can't take more requests today. Try again tomorrow.",
   posting_hidden:
     "This Job Posting is hidden from your board. Eve won't start a new Application or sample from it. Reload the page to see why.",
+  feature_not_yet_available: "This feature isn't available for your account yet.",
 } as const satisfies Record<ApiErrorCode, string>
 
 const ERROR_STATUS = {
@@ -116,6 +117,7 @@ const ERROR_STATUS = {
   rate_limited_ip: 429,
   rate_limited_global: 429,
   posting_hidden: 409,
+  feature_not_yet_available: 409,
 } as const satisfies Record<ApiErrorCode, number>
 
 /** The contract error envelope. `reason` is only valid with `resume_unreadable` (v1.3.0). */

@@ -8,6 +8,7 @@ import { CLOCK } from "../src/shared/clock.js"
 import { RETENTION_CRON, RETENTION_DAILY_QUEUE } from "../src/worker/retention-jobs.js"
 import { WorkerHeartbeat } from "../src/worker/worker-heartbeat.js"
 import { WorkerModule } from "../src/worker/worker.module.js"
+import { migratedStorageRoot } from "./support/test-app.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { TestClock } from "./support/test-clock.js"
 
@@ -22,7 +23,7 @@ const clock = new TestClock("2026-10-19T12:00:00.000Z")
 
 async function boot(retentionJobDisabled: boolean): Promise<void> {
   const moduleRef = await Test.createTestingModule({
-    imports: [WorkerModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), documentStorageDir: "/nonexistent-document-dir", retentionJobDisabled })],
+    imports: [WorkerModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), candidateStorageDir: migratedStorageRoot(), retentionJobDisabled })],
   })
     .overrideProvider(WorkerHeartbeat)
     .useValue({ onApplicationBootstrap: () => undefined, onApplicationShutdown: () => undefined })

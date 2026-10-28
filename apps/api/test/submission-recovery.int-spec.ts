@@ -19,7 +19,7 @@ import { WorkerModule } from "../src/worker/worker.module.js"
 import { QUESTION_SCHEMAS } from "../src/submission/question-schema.js"
 import { FakeAtsForms, STANDARD_FORM } from "./support/fake-ats-form.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
-import { createTestApp } from "./support/test-app.js"
+import { createTestApp, markStorageMigratedSync } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 import { insertPostingFor } from "./support/candidate-posting.js"
 
@@ -35,6 +35,7 @@ const forms = new FakeAtsForms()
 
 beforeAll(async () => {
   storage = await mkdtemp(join(tmpdir(), "ja-recovery-int-"))
+  markStorageMigratedSync(storage)
   database = await startMigratedDatabase()
 })
 
@@ -65,7 +66,7 @@ const states = async (ids: readonly string[]) =>
 
 async function bootWorker(): Promise<INestApplicationContext> {
   const moduleRef = await Test.createTestingModule({
-    imports: [WorkerModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), documentStorageDir: storage })],
+    imports: [WorkerModule.forRoot({ databaseUrl: database.url, anthropic: anthropicConfig(undefined, "claude-haiku-5-5"), candidateStorageDir: storage })],
   })
     .overrideProvider(WorkerHeartbeat)
     .useValue({ onApplicationBootstrap: () => undefined, onApplicationShutdown: () => undefined })
@@ -85,7 +86,7 @@ describe("crash recovery runs only in the worker (SEC-508, ADR 0005)", () => {
     const ids = [await inFlight("submit_claimed"), await inFlight("submitting")]
     let api: INestApplication | undefined
     try {
-      api = await createTestApp({ databaseUrl: database.url, clock, config: { documentStorageDir: storage } })
+      api = await createTestApp({ databaseUrl: database.url, clock, config: { candidateStorageDir: storage } })
       expect(await states(ids)).toEqual(expectedStates(ids))
     } finally {
       await api?.close()

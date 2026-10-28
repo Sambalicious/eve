@@ -148,7 +148,8 @@ describe("check 9 and P3-16: the migration (no backfill, cascade, down)", () => 
     url.pathname = `/${name}`
     const db = createDatabase(url.toString()) as unknown as Kysely<unknown>
     try {
-      const all = migrationsFor({ operatorGoogleSub: undefined })
+      // Run a2i (D19): EPIC-0002 A2's 0022 and 0023 follow 0021 now; this case tests 0021 and its `down`, so it stops at 0021.
+      const all = Object.fromEntries(Object.entries(migrationsFor({ operatorGoogleSub: undefined })).filter(([key]) => key <= "0021-hiring-posts"))
       const before = Object.fromEntries(Object.entries(all).filter(([key]) => key < "0021-hiring-posts"))
       expect((await new Migrator({ db, provider: { getMigrations: async () => before } }).migrateToLatest()).error).toBeUndefined()
       await sql`insert into alert_feed_verification (verified_on, verification_basis, updated_at) values ('2026-09-30', 'Shared before Phase 3', now())`.execute(db)

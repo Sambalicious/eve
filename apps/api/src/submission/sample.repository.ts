@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common"
 import type { SampleStateValue } from "@eve/contracts"
-import { sql } from "kysely"
+import { sql } from "../db/sql.js"
 
 import { CandidateScope } from "../db/candidate-scope.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"

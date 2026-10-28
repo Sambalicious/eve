@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 
 import { Injectable } from "@nestjs/common"
-import { sql } from "kysely"
+import { sql } from "../db/sql.js"
 
 import type { AccessRequestDropReason, AccessRequestStatus } from "../db/schema.js"
 import { API_STATEMENT_TIMEOUT_MS } from "../db/statement-timeouts.js"

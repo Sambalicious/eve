@@ -4,6 +4,7 @@ import { PgBoss, fromKysely } from "pg-boss"
 
 import { APP_CONFIG } from "../config/config.module.js"
 import type { SharedRuntimeConfig } from "../config/env.js"
+import { CandidateScope } from "../db/candidate-scope.js"
 import type { Database } from "../db/schema.js"
 
 /**
@@ -12,6 +13,10 @@ import type { Database } from "../db/schema.js"
  * schedules, no migrations: the runtime role has no DDL rights). Jobs are
  * inserted in the caller's transaction, so a Check again claim and its jobs
  * commit or roll back together. The queue name and options are the worker's.
+ *
+ * EPIC-0002 A2: a job names the scope Candidate only (as SampleSubmissionQueue
+ * does); the worker's CandidateJobRunner checks that Candidate again before
+ * the handler runs.
  */
 export const EVALUATE_POSTING_QUEUE = "evaluate.posting"
 export const EVALUATE_POSTING_QUEUE_OPTIONS = { policy: "standard", retryLimit: 2, retryDelay: 60, retryBackoff: true } as const
@@ -35,6 +40,7 @@ export class EvaluationQueue implements OnApplicationShutdown {
 
   /** One job `{ postingId, candidateId }` per id, written in `trx`. Job data carries ids only. */
   async enqueue(trx: Transaction<Database>, candidateId: string, postingIds: readonly string[]): Promise<void> {
+    if (candidateId !== CandidateScope.require()) throw new Error("Refused an evaluate.posting job: it may name only the scope Candidate")
     if (postingIds.length === 0) return
     await this.start()
     await this.boss.insert(

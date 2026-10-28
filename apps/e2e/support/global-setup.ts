@@ -1,5 +1,5 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process"
-import { mkdirSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs"
 import net from "node:net"
 import path from "node:path"
 
@@ -18,14 +18,17 @@ import { ADA, BOLA, E2E_DIR, REPO_ROOT, STATE_FILE, type StackState } from "./st
  *   1. Postgres 17 in a throwaway Docker container (`docker run --rm`).
  *   2. Builds @eve/contracts and @eve/api, provisions the owner and runtime roles
  *      and runs every migration, binding the Operator to ADA.sub (migration 0016).
- *   3. Adds BOLA as an onboarded invited Candidate.
+ *   3. Adds BOLA as an onboarded invited Candidate, then runs storage:migrate
+ *      (EPIC-0002 A2) over empty pre-A2 flat directories so the per-Candidate
+ *      root gets its marker; the api refuses to start without it.
  *   4. Starts support/feed-stand-in.mjs (EPIC-0007 Phase 3: the loopback stand-in
  *      for Google Alerts feed URLs), then the built api with
  *      support/outbound-stub.mjs preloaded and ALERT_FEED_TEST_ORIGIN pointing
  *      at the stand-in.
  *   5. Starts the Vite dev server for apps/web, proxying /v1 to that api.
  *
- * Returns a teardown that stops both processes and the container.
+ * Returns a teardown that stops the processes and removes the container with its
+ * anonymous volume.
  */
 export default async function globalSetup(): Promise<() => Promise<void>> {
   mkdirSync(path.dirname(STATE_FILE), { recursive: true })
@@ -42,7 +45,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   let containerId: string | null = null
   const teardown = async () => {
     for (const child of children) if (child.exitCode === null) child.kill("SIGTERM")
-    if (containerId) execFileSync("docker", ["rm", "-f", containerId], { stdio: "ignore" })
+    // -v: `docker rm -f` bypasses --rm's cleanup, so remove the anonymous PGDATA volume too.
+    if (containerId) execFileSync("docker", ["rm", "-f", "-v", containerId], { stdio: "ignore" })
   }
 
   try {
@@ -70,6 +74,26 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       env: { ...process.env, DATABASE_URL: `postgres://${roles.owner[0]}:${roles.owner[1]}@127.0.0.1:${hostPort}/eve_e2e`, RUNTIME_DATABASE_ROLE: roles.runtime[0], CANDIDATE_GOOGLE_SUB: ADA.sub },
     })
     await seedIdentities(adminUrl)
+
+    // EPIC-0002 A2: files live under CANDIDATE_STORAGE_DIR/<candidate_id>/; the api
+    // refuses RESUME_STORAGE_DIR/DOCUMENT_STORAGE_DIR and refuses to start until
+    // storage:migrate has written its marker (docs/ops/deploy.md). Fresh root per run.
+    const storageDir = path.join(E2E_DIR, "test-results", "storage")
+    const candidateStorageDir = path.join(storageDir, "candidates")
+    rmSync(storageDir, { recursive: true, force: true })
+    // F-SEC-41: owner-only, like the layout CandidateFiles creates in production.
+    for (const dir of [storageDir, ...["old-resumes", "old-documents", "candidates"].map((name) => path.join(storageDir, name))]) makeOwnerOnlyDir(dir)
+    execFileSync("node", ["dist/db/storage-migrate.cli.js"], {
+      cwd: apiDir,
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        DATABASE_URL: `postgres://${roles.owner[0]}:${roles.owner[1]}@127.0.0.1:${hostPort}/eve_e2e`,
+        OLD_RESUME_STORAGE_DIR: path.join(storageDir, "old-resumes"),
+        OLD_DOCUMENT_STORAGE_DIR: path.join(storageDir, "old-documents"),
+        CANDIDATE_STORAGE_DIR: candidateStorageDir,
+      },
+    })
 
     const apiPort = await freePort()
     const webPort = Number(process.env.E2E_WEB_PORT ?? DEFAULT_WEB_PORT)
@@ -102,8 +126,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
           ANTHROPIC_API_KEY: "",
           MASTRA_TELEMETRY_DISABLED: "1",
           ACCESS_REQUEST_SECRET: "e2e-access-request-secret-0000-SYNTHETIC",
-          RESUME_STORAGE_DIR: path.join(E2E_DIR, "test-results", "resumes"),
-          DOCUMENT_STORAGE_DIR: path.join(E2E_DIR, "test-results", "documents"),
+          CANDIDATE_STORAGE_DIR: candidateStorageDir,
           E2E_OUTBOUND_LOG: outboundLog,
           ALERT_FEED_TEST_ORIGIN: feedStandInOrigin,
           ALERT_FEED_TEST_ORIGIN_ENABLED: "1",
@@ -148,6 +171,14 @@ async function seedIdentities(adminUrl: string): Promise<void> {
   } finally {
     await client.end()
   }
+}
+
+/** mkdir with mode 0700, then chmod (the umask can only narrow the mkdir mode) and check it. */
+function makeOwnerOnlyDir(dir: string): void {
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  chmodSync(dir, 0o700)
+  const mode = statSync(dir).mode & 0o777
+  if (mode !== 0o700) throw new Error(`${dir} has mode ${mode.toString(8)}, expected 700`)
 }
 
 function writeState(state: StackState): void {

@@ -1,5 +1,5 @@
 import type { ApplicationsRetentionFilter } from "@eve/contracts"
-import { sql } from "kysely"
+import { sql } from "../db/sql.js"
 
 import type { CandidateTx } from "../db/tenant-database.js"
 import { PENDING_DECISION, PENDING_SAMPLE, isBusy } from "./details-deletion.js"

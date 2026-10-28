@@ -236,7 +236,8 @@ describe("a list request cancelled by the timeout (PF-79, 8d.12)", () => {
       expect(response.status).toBe(500)
       expect(response.body).toEqual({ error: { code: "internal_error", message: "Something went wrong." } })
       const logged = errors.mock.calls.map((call) => String(call[0]))
-      expect(logged).toContain("Database error 57014")
+      // A2 (job-postings-per-candidate.feature:255): the line names the requesting Candidate, nothing of the posting.
+      expect(logged).toContain(`Database error 57014 for Candidate ${database.operatorId}`)
       for (const line of logged) {
         expect(line).not.toMatch(/pg_sleep|select|sentinel/i)
       }
@@ -248,5 +249,23 @@ describe("a list request cancelled by the timeout (PF-79, 8d.12)", () => {
     const next = jobPostingsResponseSchema.parse((await candidate.get("/v1/job-postings?tab=ranked").expect(200)).body)
     expect(Date.now() - started).toBeLessThan(1_000)
     expect(next.postings).toHaveLength(25)
+  })
+})
+
+describe("A2 boundary: a list request that finishes inside the timeout (job-postings-per-candidate.feature:264)", () => {
+  it("a 4 s query under the 5 s api timeout returns 200", async () => {
+    const repository = app.get(DiscoveryRepository)
+    const original = repository.listPage.bind(repository)
+    vi.spyOn(repository, "listPage").mockImplementationOnce(async (...args: Parameters<typeof repository.listPage>) => {
+      await sql`select pg_sleep(4)`.execute(apiDb())
+      return original(...args)
+    })
+    try {
+      const response = await candidate.get("/v1/job-postings?tab=ranked")
+      expect(response.status).toBe(200)
+      jobPostingsResponseSchema.parse(response.body)
+    } finally {
+      vi.restoreAllMocks()
+    }
   })
 })

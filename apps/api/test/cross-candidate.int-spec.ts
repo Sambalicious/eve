@@ -1,7 +1,4 @@
 import type { INestApplication } from "@nestjs/common"
-import { RequestMethod } from "@nestjs/common"
-import { METHOD_METADATA, PATH_METADATA } from "@nestjs/common/constants.js"
-import { DiscoveryService, MetadataScanner, ModulesContainer } from "@nestjs/core"
 import {
   HIRING_ALERT_FEEDS_PATH,
   HIRING_FEED_VERIFICATION_PATH,
@@ -34,14 +31,17 @@ import { insertSecondCandidate } from "./support/second-candidate.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
-import { COVERED_PREFIXES, CROSS_CANDIDATE_CASES } from "./cross-candidate.cases.js"
+import { CROSS_CANDIDATE_CASES, PUBLIC_ROUTES, SLICE_7_ROUTES } from "./cross-candidate.cases.js"
+import { GUARDED_ROUTES } from "./converted-feature.cases.js"
+import { routeTable } from "./support/route-table.js"
 import { ROLE_RELEVANCE_DEFAULTS } from "./support/job-criteria-body.js"
 
 /**
  * EPIC-0002 cross-Candidate 404 registry (architecture r4; r5-addendum "Routes
  * added to the 404 registry"). Part 1 enumerates the api's routes from Nest's
- * controller metadata and requires a registry entry for every route under
- * COVERED_PREFIXES. Part 2 runs each entry's case with two Candidates: the
+ * controller metadata and requires a registry entry for every authenticated
+ * route (A2), the guard pairing and the public-list complement. The generic
+ * cases for every entry run in cross-candidate-registry.int-spec.ts. Part 2 runs each entry's case with two Candidates: the
  * signed-in owner (A, the Operator) and a synthetic invitee (B), whose calls
  * run in B's own scope through the same service and controller code.
  */
@@ -57,36 +57,6 @@ const OWNER_POSTING = "00000000-0000-4000-8000-0000000000e2"
 const OWNER_HIRING_FEED = "00000000-0000-4000-8000-0000000000e3"
 const OWNER_HIRING_FEED_URL = "https://www.google.com/alerts/feeds/33333333333333333333/4444444444444444444"
 const asOther = <T>(work: () => Promise<T>) => CandidateScope.run(otherId, work)
-
-const METHODS: Readonly<Partial<Record<RequestMethod, string>>> = {
-  [RequestMethod.GET]: "GET",
-  [RequestMethod.POST]: "POST",
-  [RequestMethod.PUT]: "PUT",
-  [RequestMethod.DELETE]: "DELETE",
-  [RequestMethod.PATCH]: "PATCH",
-}
-
-/** Every route Nest maps, as "METHOD /path" with `:param` segments, read from controller metadata. */
-async function routeTable(): Promise<string[]> {
-  const discovery = new DiscoveryService(app.get(ModulesContainer))
-  const scanner = new MetadataScanner()
-  const routes: string[] = []
-  for (const wrapper of discovery.getControllers()) {
-    const instance = wrapper.instance as object | undefined
-    if (!instance || !wrapper.metatype) continue
-    const base = String(Reflect.getMetadata(PATH_METADATA, wrapper.metatype) ?? "")
-    const prototype = Object.getPrototypeOf(instance) as object
-    for (const name of scanner.getAllMethodNames(prototype)) {
-      const handler = (prototype as Record<string, unknown>)[name] as object
-      const path = Reflect.getMetadata(PATH_METADATA, handler) as string | undefined
-      const method = Reflect.getMetadata(METHOD_METADATA, handler) as RequestMethod | undefined
-      if (path === undefined || method === undefined) continue
-      const full = `/${[base, path].map((part) => part.replace(/^\/+|\/+$/g, "")).filter(Boolean).join("/")}`
-      routes.push(`${METHODS[method] ?? String(method)} ${full}`)
-    }
-  }
-  return routes.sort()
-}
 
 beforeAll(async () => {
   database = await startMigratedDatabase()
@@ -131,12 +101,37 @@ afterAll(async () => {
   await database?.stop()
 })
 
-describe("the registry covers every route of the covered prefixes", () => {
-  it("each mapped route under COVERED_PREFIXES has exactly one case, and every case names a mapped route", async () => {
-    const covered = (await routeTable()).filter((route) => COVERED_PREFIXES.some((prefix) => route.split(" ")[1]!.startsWith(prefix)))
-    const registered = CROSS_CANDIDATE_CASES.map((entry) => `${entry.method} ${entry.path}`).sort()
-    expect(new Set(registered).size).toBe(registered.length)
-    expect(covered).toEqual(registered)
+const registered = () => CROSS_CANDIDATE_CASES.map((entry) => `${entry.method} ${entry.path}`)
+
+describe("the registry covers every authenticated route (A2; data-isolation.feature:282, :290, :813)", () => {
+  it("each authenticated route in Nest's route table has exactly one case, and every case names a mapped route", () => {
+    const authenticated = routeTable(app).filter((route) => !route.isPublic).map((route) => route.route)
+    expect(new Set(registered()).size).toBe(registered().length)
+    expect(authenticated).toEqual([...registered()].sort((a, b) => a.localeCompare(b)))
+  })
+
+  it("every route is in the public list or the registry, never both", () => {
+    const table = routeTable(app)
+    expect(table.filter((route) => route.isPublic).map((route) => route.route)).toEqual([...PUBLIC_ROUTES].sort((a, b) => a.localeCompare(b)))
+    for (const route of table) expect([PUBLIC_ROUTES.includes(route.route), registered().includes(route.route)].filter(Boolean)).toHaveLength(1)
+  })
+
+  it("names the 9 slice 7 routes (gap G6)", () => {
+    for (const route of SLICE_7_ROUTES) expect(registered()).toContain(route)
+  })
+
+  it("a route behind ConvertedFeatureGuard is marked guarded and has its 409 case with the same feature (gap G5)", () => {
+    const decorated = routeTable(app).filter((route) => route.feature !== undefined).map((route) => `${route.route} ${route.feature}`).sort()
+    const second = GUARDED_ROUTES.map((route) => `${route.method} ${route.path} ${route.feature}`).sort()
+    const marked = CROSS_CANDIDATE_CASES.filter((entry) => entry.guarded).map((entry) => `${entry.method} ${entry.path}`).sort()
+    expect(second).toEqual(decorated)
+    expect(marked).toEqual(decorated.map((line) => line.split(" ").slice(0, 2).join(" ")))
+  })
+
+  it("a route behind @OperatorOnly() is registered as operator-only", () => {
+    const operatorOnly = routeTable(app).filter((route) => route.operatorOnly).map((route) => route.route)
+    expect(operatorOnly.length).toBeGreaterThan(0)
+    for (const route of operatorOnly) expect(CROSS_CANDIDATE_CASES.find((entry) => `${entry.method} ${entry.path}` === route)?.kind).toBe("operator-only")
   })
 })
 

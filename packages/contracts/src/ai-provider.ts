@@ -54,7 +54,10 @@ export const aiProviderResponseSchema = z
   .strict()
 export type AiProviderResponse = z.infer<typeof aiProviderResponseSchema>
 
-/** `POST /v1/ai-provider/approval`: names the terms version the Candidate saw. */
+/**
+ * `POST /v1/ai-provider/approval`: names the terms version the Operator saw.
+ * Operator only (EPIC-0002 A2): any other Candidate gets 404 `not_found`.
+ */
 export const approveAiProviderRequestSchema = z
   .object({ termsCheckedOn: z.literal(ANTHROPIC_TERMS.checkedOn) })
   .strict()

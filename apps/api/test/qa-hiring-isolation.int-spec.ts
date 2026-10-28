@@ -77,7 +77,9 @@ afterAll(async () => {
 async function asRuntime<T>(candidateId: string | null, work: (client: pg.Client) => Promise<T>): Promise<T> {
   await runtime.query("begin")
   try {
-    if (candidateId !== null) await runtime.query("select set_config('eve.candidate_id', $1, true)", [candidateId])
+    // EPIC-0002 A2 (migration 0022-candidate-binding): a Candidate scope is the setting AND the transaction's binding, as TenantDatabase sets both.
+    if (candidateId) await runtime.query("select set_config('eve.candidate_id', $1, true), public.bind_candidate($1::uuid)", [candidateId])
+    else if (candidateId !== null) await runtime.query("select set_config('eve.candidate_id', $1, true)", [candidateId])
     return await work(runtime)
   } finally {
     await runtime.query("rollback")
@@ -332,9 +334,10 @@ describe("migration NNNN-hiring-posts: no backfill (HAF:717; D16)", () => {
     await cluster?.destroy()
   })
 
-  it("the Phase 3 migration exists, is the last one, and copies the Operator's shared record into no Hiring record", async () => {
+  it("the Phase 3 migration exists, is followed only by A2's 0022 and 0023, and copies the Operator's shared record into no Hiring record", async () => {
     expect(hiringName, "a migration named NNNN-hiring-posts (api-contract.r1 Migration)").toBeDefined()
-    expect(Object.keys(ALL).sort().at(-1)).toBe(hiringName)
+    // Run a2i (D19, later-merging branch renumbers): only EPIC-0002 A2's two migrations follow it.
+    expect(Object.keys(ALL).sort().filter((n) => n > hiringName!)).toEqual(["0022-candidate-binding", "0023-runtime-no-temporary"])
     const name = `ja_hp_mig_${randomUUID().replaceAll("-", "").slice(0, 16)}`
     await sql`create database ${sql.id(name)}`.execute(cluster)
     const url = new URL(inject("postgresAdminUrl"))

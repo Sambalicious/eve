@@ -3,6 +3,7 @@ import { Kysely, PostgresDialect } from "kysely"
 import pg from "pg"
 
 import type { Database } from "./schema.js"
+import { extendedProtocolForScopes } from "./scoped-checkout.js"
 
 const logger = new Logger("DatabasePool")
 
@@ -60,5 +61,6 @@ export function createDatabase(connectionString: string, options: DatabaseOption
       logger.warn(`Database connection closed while in use: ${error.code ?? error.name}`)
     })
   })
-  return new Kysely<Database>({ dialect: new PostgresDialect({ pool }) })
+  // Run a2c: a TenantDatabase scope's connection sends every statement through the extended protocol (scoped-checkout.ts).
+  return new Kysely<Database>({ dialect: new PostgresDialect({ pool: extendedProtocolForScopes(pool) }) })
 }

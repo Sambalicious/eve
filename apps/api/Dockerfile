@@ -23,13 +23,14 @@ WORKDIR /app
 COPY --from=build --chown=node:node /out/node_modules ./node_modules
 COPY --from=build --chown=node:node /out/package.json ./package.json
 COPY --from=build --chown=node:node /repo/apps/api/dist ./dist
-# Resume storage (RESUME_STORAGE_DIR). Created here, owned by the runtime user and
-# owner-only, so a fresh named volume mounted on it inherits node:node 0700 (QA-F2:
-# without it Docker created the volume root:root 755 and every upload failed EACCES).
-RUN mkdir -p /data/resumes && chown node:node /data/resumes && chmod 0700 /data/resumes
-# Tailored Document storage (DOCUMENT_STORAGE_DIR), same rules as resumes (F-QA4-01:
-# without it /data is root-owned and every generation failed EACCES).
-RUN mkdir -p /data/documents && chown node:node /data/documents && chmod 0700 /data/documents
+# Per-Candidate file root (CANDIDATE_STORAGE_DIR, EPIC-0002 A2):
+# <root>/<candidate_id>/{resumes,documents,exports}. Created here, owned by the runtime
+# user and owner-only, so a fresh named volume mounted on it inherits node:node 0700
+# (QA-F2, F-QA4-01: without it Docker created the volume root:root 755 and every write
+# failed EACCES). The pre-A2 /data/resumes and /data/documents are no longer created:
+# only the storage-migrate one-shot mounts them, and those volumes already exist with
+# node:node 0700 from earlier images (on a fresh install they hold nothing to move).
+RUN mkdir -p /data/candidates && chown node:node /data/candidates && chmod 0700 /data/candidates
 # Slice 5 (ADR 0008): per-attempt upload copies and the egress allowlist, written by
 # the worker. 0755 so the browser (uid 1000) and Squid (proxy) can read what the
 # worker writes; the files themselves keep the documents' owner-only mode.

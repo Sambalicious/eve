@@ -6,7 +6,7 @@ import { AccessRequestOutboxRepository } from "../notification/access-request-ou
 import { NotificationRepository } from "../notification/notification.repository.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { watDay } from "../submission/wat-day.js"
-import { JobQueue, WORKER_CONFIG } from "./job-queue.js"
+import { JobQueue, WORKER_CONFIG, sharedQueue } from "./job-queue.js"
 import type { WorkerConfig } from "./worker.config.js"
 
 export const NOTIFICATION_SEND_QUEUE = "notification.send"
@@ -54,20 +54,21 @@ export class NotificationJobs implements OnApplicationBootstrap {
     if (interrupted > 0) this.logger.warn(`Marked ${interrupted} interrupted notification(s) failed; they are not resent`)
     if (!this.sender.configured) this.logger.warn(`Notifications off: Gmail SMTP not configured${(this.config.mailerMissing ?? []).length > 0 ? ` (check ${(this.config.mailerMissing ?? []).join(", ")})` : ""}`)
 
-    const { boss } = this.queue
-    await boss.createQueue(NOTIFICATION_SEND_QUEUE, { policy: "singleton", retryLimit: 0 })
-    await boss.schedule(NOTIFICATION_SEND_QUEUE, NOTIFICATION_SEND_CRON, null, { tz: "Africa/Lagos" })
-    await boss.work(NOTIFICATION_SEND_QUEUE, { batchSize: 1 }, async () => {
+    const send = sharedQueue(NOTIFICATION_SEND_QUEUE)
+    const summary = sharedQueue(DAILY_SUMMARY_QUEUE)
+    await this.queue.createQueue(send, { policy: "singleton", retryLimit: 0 })
+    await this.queue.schedule(send, NOTIFICATION_SEND_CRON, { tz: "Africa/Lagos" })
+    await this.queue.workShared(send, { batchSize: 1 }, async () => {
       await this.sendDue()
     })
-    await boss.createQueue(DAILY_SUMMARY_QUEUE, { policy: "singleton", retryLimit: 0 })
+    await this.queue.createQueue(summary, { policy: "singleton", retryLimit: 0 })
     if (this.config.dailySummaryEnabled) {
-      await boss.schedule(DAILY_SUMMARY_QUEUE, DAILY_SUMMARY_CRON, null, { tz: "Africa/Lagos" })
-      await boss.work(DAILY_SUMMARY_QUEUE, { batchSize: 1 }, async () => {
+      await this.queue.schedule(summary, DAILY_SUMMARY_CRON, { tz: "Africa/Lagos" })
+      await this.queue.workShared(summary, { batchSize: 1 }, async () => {
         await this.enqueueDailySummary()
       })
     } else {
-      await boss.unschedule(DAILY_SUMMARY_QUEUE)
+      await this.queue.unschedule(summary)
     }
   }
 

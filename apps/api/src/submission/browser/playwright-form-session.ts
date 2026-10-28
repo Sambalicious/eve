@@ -1,5 +1,7 @@
-import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { basename, join } from "node:path"
+
+import type { StoredDocument } from "../stored-document.js"
 
 import { BrowserUnavailableError, type EvidenceStage, type FormControl, type FormRead, type FormSession, type FormSessionFactory, OffOriginError, type PageAfterSubmit } from "../form-session.js"
 import type { LabelCheck } from "../answer-assignment.js"
@@ -102,12 +104,18 @@ class PlaywrightFormSession implements FormSession {
     await this.checkHost()
   }
 
-  async attach(ref: string, filePath: string): Promise<void> {
+  async attach(ref: string, document: StoredDocument): Promise<void> {
     const control = this.control(ref)
     if (control.kind !== "file") throw new Error("Not a file input")
-    const name = basename(filePath)
+    const name = document.name
+    if (basename(name) !== name || name.startsWith(".")) throw new Error("Invalid document name")
+    // F-SEC-03: the bytes come through CandidateFiles.read (O_NOFOLLOW, real directories), never copyFile on a path.
+    const bytes = await document.read()
     await mkdir(this.uploadDir, { recursive: true, mode: 0o755 })
-    await copyFile(filePath, join(this.uploadDir, name))
+    // The same document may go to two fields: rm unlinks an earlier copy (never a link target), then wx writes fresh.
+    const target = join(this.uploadDir, name)
+    await rm(target, { force: true })
+    await writeFile(target, bytes, { flag: "wx", mode: 0o644 })
     // Clicking a file input opens the chooser modal; browser_file_upload answers it.
     await this.mcp.call("browser_click", { target: refSelector(ref), element: control.label })
     await this.mcp.call("browser_file_upload", { paths: [`${this.options.uploadDirInBrowser}/${this.attemptId}/${name}`] })

@@ -3,7 +3,7 @@ import { type Kysely, sql } from "kysely"
 import { type MockInstance, afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 
 import { createDatabase } from "../src/db/create-database.js"
-import { JobQueue } from "../src/worker/job-queue.js"
+import { JobQueue, sharedQueue } from "../src/worker/job-queue.js"
 import { Browser } from "./support/browser.js"
 import { FakeGoogle } from "./support/fake-google.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
@@ -125,7 +125,8 @@ describe("losing database connections", () => {
     const queue = new JobQueue({ databaseUrl: database.url })
     await queue.onApplicationBootstrap()
     try {
-      await queue.boss.createQueue("connection-loss-probe")
+      const probe = sharedQueue("connection-loss-probe")
+      await queue.createQueue(probe)
       const errors = vi.spyOn(Logger.prototype, "error")
       try {
         let ended = 0
@@ -139,9 +140,10 @@ describe("losing database connections", () => {
       } finally {
         errors.mockRestore()
       }
-      const id = await queue.boss.send("connection-loss-probe", {})
-      const [job] = await queue.boss.fetch("connection-loss-probe")
-      expect(job?.id).toBe(id)
+      // F-SEC-02: pg-boss is private to JobQueue, so the probe goes through its public send and work.
+      const received = new Promise<string>((resolve) => void queue.workShared(probe, { pollingIntervalSeconds: 0.5 }, async ([job]) => resolve(job!.id)))
+      const id = await queue.sendShared(probe, {})
+      expect(await received).toBe(id)
     } finally {
       await queue.onApplicationShutdown()
     }

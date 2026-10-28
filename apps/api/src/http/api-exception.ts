@@ -1,5 +1,5 @@
 import { HttpException, HttpStatus } from "@nestjs/common"
-import type { AccessRequestFieldCode, ApiErrorCode, ApiFieldError, ResumeRefusalReason } from "@eve/contracts"
+import type { AccessRequestFieldCode, ApiErrorCode, ApiFieldError, ConvertedFeature, ResumeRefusalReason } from "@eve/contracts"
 
 const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   unauthenticated: HttpStatus.UNAUTHORIZED,
@@ -48,6 +48,8 @@ const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   rate_limited_global: HttpStatus.TOO_MANY_REQUESTS,
   // v1.18.0 (EPIC-0006 AC-3.9)
   posting_hidden: HttpStatus.CONFLICT,
+  // v1.21.0 (EPIC-0002 A2): a route behind ConvertedFeatureGuard before its converting slice
+  feature_not_yet_available: HttpStatus.CONFLICT,
 }
 
 /** Message text for each error code. These strings are part of the API contract. */
@@ -99,6 +101,8 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   rate_limited_global: "Eve can't take more requests today. Try again tomorrow.",
   // v1.18.0: copy-deck.r1 row api.error.posting_hidden, byte for byte (straight apostrophe).
   posting_hidden: "This Job Posting is hidden from your board. Eve won't start a new Application or sample from it. Reload the page to see why.",
+  // v1.21.0 (EPIC-0002 A2): a route behind ConvertedFeatureGuard before its converting slice
+  feature_not_yet_available: "This feature isn't available for your account yet.",
 }
 
 /** An HTTP error carrying a contract error code. The filter renders it. */
@@ -117,7 +121,9 @@ export class ApiException extends HttpException {
      */
     readonly retryAfterSeconds?: number,
     /** Only on `bad_request` from the Job criteria PUT (contract v1.13.0) or a Stack posts route (v1.14.0). */
-    readonly fieldErrors?: readonly ApiFieldError[]
+    readonly fieldErrors?: readonly ApiFieldError[],
+    /** Only on `feature_not_yet_available` (contract v1.21.0, EPIC-0002 A2). */
+    readonly feature?: ConvertedFeature
   ) {
     super(API_ERROR_MESSAGES[code], STATUS_BY_CODE[code])
   }
@@ -128,6 +134,11 @@ export class ApiException extends HttpException {
 
   static rateLimited(code: "rate_limited_ip" | "rate_limited_global", retryAfterSeconds: number): ApiException {
     return new ApiException(code, undefined, undefined, retryAfterSeconds)
+  }
+
+  /** EPIC-0002 A2: a guarded route before its feature's converting slice. */
+  static featureNotYetAvailable(feature: ConvertedFeature): ApiException {
+    return new ApiException("feature_not_yet_available", undefined, undefined, undefined, undefined, feature)
   }
 
   static tooManyRequests(retryAfterSeconds: number): ApiException {

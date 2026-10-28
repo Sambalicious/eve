@@ -14,7 +14,7 @@ import { flateBombPdf, manyPagesPdf, textPdf } from "./support/hostile-resumes.j
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { buildDocx, buildPdf, buildRawDocx } from "./support/resume-fixtures.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
-import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
+import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp, markStorageMigratedSync } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 
 const PDF = "application/pdf"
@@ -37,7 +37,7 @@ beforeAll(async () => {
   google.listen()
   anthropic = new FakeAnthropic(google.server)
   outbound = new OutboundRecorder(google.server)
-  app = await createTestApp({ databaseUrl: database.url, clock: new TestClock(new Date()), config: { resumeStorageDir: join(storageDir, "resumes") } })
+  app = await createTestApp({ databaseUrl: database.url, clock: new TestClock(new Date()), config: { candidateStorageDir: markStorageMigratedSync(storageDir) } })
   browser = new Browser(app, google)
   candidate = await signInCandidate(browser)
   await candidate.post("/v1/ai-provider/approval").send({ termsCheckedOn: "2026-10-16" }).expect(200)

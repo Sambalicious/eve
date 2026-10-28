@@ -1,5 +1,7 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, rm, writeFile } from "node:fs/promises"
 import { join, resolve, sep } from "node:path"
+
+import { readRegularFile } from "../files/candidate-files.js"
 
 export type DocumentFormat = "pdf" | "docx"
 
@@ -18,9 +20,9 @@ export async function storeDocumentFile(directory: string, id: string, format: D
   return name
 }
 
-/** Reads a stored document by the name the server chose. Any other name is refused. */
+/** Reads a stored document by the name the server chose. Any other name is refused, and a symlink is never followed (F-SEC-03). */
 export async function readDocumentFile(directory: string, name: string): Promise<Buffer> {
-  return readFile(pathOf(directory, name))
+  return readRegularFile(pathOf(directory, name))
 }
 
 /** Removes a stored document by the name the server chose (SEC-705: same name and root checks as reads). A missing file is fine. */

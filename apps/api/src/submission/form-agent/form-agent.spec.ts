@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest"
 import type { AnswerSources } from "../answer-assignment.js"
 import type { FormControl, FormRead, FormSession } from "../form-session.js"
 import { FORM_AGENT_LIMITS, FORM_AGENT_TOOLS, type AgentStep, type FormAgentModel, runFormAgent } from "./form-agent.js"
+import type { StoredDocument } from "../stored-document.js"
+
+const RESUME: StoredDocument = { name: "1b4e28ba-2fa1-4d3b-a3f5-ef19b5a7633b.pdf", read: async () => Buffer.from("%PDF-1.4") }
 
 const SOURCES: AnswerSources = {
   fullName: "Ada Okafor",
@@ -38,8 +41,8 @@ class RecordingSession implements FormSession {
   async fill(ref: string, value: string) {
     this.calls.push(`fill:${ref}=${value}`)
   }
-  async attach(ref: string, path: string) {
-    this.calls.push(`attach:${ref}=${path}`)
+  async attach(ref: string, document: StoredDocument) {
+    this.calls.push(`attach:${ref}=${document.name}`)
   }
   async readValues() {
     return { form: this.read(), values: {} }
@@ -69,7 +72,7 @@ class ScriptedModel implements FormAgentModel {
 
 const leftovers = (...controls: FormControl[]) => controls.map((field) => ({ field, block: { reason: "missing_approved_answer" as const, detail: `The form asks "${field.label}"`, field: field.label } }))
 const run = (session: FormSession, model: FormAgentModel, ...controls: FormControl[]) =>
-  runFormAgent({ session, model, sources: SOURCES, leftovers: leftovers(...controls), documents: { resume: "/d/r.pdf", cover_letter: null }, isPaused: async () => false, pageText: session instanceof RecordingSession ? session.pageText : "" })
+  runFormAgent({ session, model, sources: SOURCES, leftovers: leftovers(...controls), documents: { resume: RESUME, cover_letter: null }, isPaused: async () => false, pageText: session instanceof RecordingSession ? session.pageText : "" })
 
 describe("form agent tools (submission.feature @ac-10.7)", () => {
   it("exposes exactly the seven wrapper tools and no Playwright MCP tool", () => {
@@ -146,7 +149,7 @@ describe("runFormAgent", () => {
     // A custom widget that echoes the chosen value as text after the backend's fill.
     const session = new RecordingSession([WHY], "Apply. Selected: ada@example.com +234 803 555 0142")
     const model = new ScriptedModel([{ tool: "finish" }])
-    await runFormAgent({ session, model, sources: SOURCES, leftovers: leftovers(WHY), documents: { resume: "/d/r.pdf", cover_letter: null }, isPaused: async () => false, pageText: "Apply for Senior Frontend Engineer" })
+    await runFormAgent({ session, model, sources: SOURCES, leftovers: leftovers(WHY), documents: { resume: RESUME, cover_letter: null }, isPaused: async () => false, pageText: "Apply for Senior Frontend Engineer" })
     expect(model.prompts[0]).toMatch(/<page_text>\nApply for Senior Frontend Engineer\n<\/page_text>/)
     expect(model.prompts.join("\n")).not.toContain("ada@example.com")
   })
@@ -156,7 +159,7 @@ describe("runFormAgent", () => {
     const session = new RecordingSession([file])
     const model = new ScriptedModel([{ tool: "attach_document", field: "f9", kind: "cover_letter" }, { tool: "attach_document", field: "f9", kind: "resume" }, { tool: "finish" }])
     const result = await run(session, model, file)
-    expect(session.calls).toEqual(["attach:f9=/d/r.pdf"])
+    expect(session.calls).toEqual([`attach:f9=${RESUME.name}`])
     expect(result.assigned).toEqual([{ ref: "f9", kind: "document", document: "resume" }])
   })
 

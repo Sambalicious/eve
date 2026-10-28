@@ -37,7 +37,7 @@ tables by hand.
 | `golden-capture.feature` | 0 | 32 | 0 | 0 | 0 | 32 | @slice-A0 30, @slice-D 1 |
 | `invitee-end-to-end.feature` | 41 | 41 | 0 | 0 | 0 | 0 | @slice-D 2, @slice-E 14, @slice-F 3 |
 | `invites-and-sign-in.feature` | 74 | 74 | 1 | 0 | 0 | 0 | @slice-E 2 |
-| `job-postings-per-candidate.feature` | 0 | 107 | 1 | 0 | 0 | 107 | @slice-A1 19, @slice-A2 5, @slice-B 83, @slice-E 3 |
+| `job-postings-per-candidate.feature` | 0 | 107 | 0 | 0 | 0 | 107 | @slice-A1 19, @slice-A2 5, @slice-B 83, @slice-E 3 |
 | `job-preferences.feature` | 73 | 75 | 1 | 0 | 0 | 5 | @slice-B 1, @slice-E 8 |
 | `migration-and-operator-bootstrap.feature` | 22 | 107 | 3 | 49 | 28 | 14 | @slice-E 1, @until-slice-D 4 |
 | `notification-emails-per-candidate.feature` | 45 | 92 | 1 | 36 | 4 | 7 | @slice-B 1, @slice-D 9, @slice-E 19, @slice-F 77, @until-slice-F 3 |
@@ -45,7 +45,7 @@ tables by hand.
 | `operator-console-and-privacy.feature` | 53 | 72 | 1 | 4 | 1 | 15 | @slice-D 14, @slice-E 2, @until-slice-C 1 |
 | `pauses-caps-and-activation-gate.feature` | 73 | 104 | 2 | 26 | 7 | 0 | @slice-D 31, @slice-E 56, @slice-F 9, @until-slice-D 1, @until-slice-E 4 |
 | `spend-ceilings.feature` | 58 | 104 | 1 | 0 | 46 | 0 | @slice-D 79, @slice-E 6, @slice-F 5, @until-slice-D 9 |
-| **Total** | **718** | **1164** | **16** | **148** | **117** | **196** | |
+| **Total** | **718** | **1164** | **15** | **148** | **117** | **196** | |
 
 Scenario counts are `Scenario` plus `Scenario Outline` blocks; Outline rows are not counted separately. Slice tag counts
 are scenario-level; tags on Examples blocks are not counted. The r2 pass ended at 868 scenarios and r3 at 975.

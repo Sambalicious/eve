@@ -683,7 +683,7 @@ describe("posts-list.feature @concurrent @ac-7.1 (paging while retention deletes
     await tx.connect()
     try {
       await tx.query("begin")
-      await tx.query("select set_config('eve.candidate_id', $1, true)", [database.operatorId])
+      await tx.query("select set_config('eve.candidate_id', $1, true), public.bind_candidate($1::uuid)", [database.operatorId])
       const { rowCount } = await tx.query("delete from stack_post where candidate_id = $1 and id in (select id from stack_post where candidate_id = $1 order by first_seen_at asc, id asc limit 10)", [database.operatorId])
       expect(rowCount).toBe(10)
       const during = await page40()

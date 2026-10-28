@@ -1,7 +1,7 @@
 import type { ArgumentsHost } from "@nestjs/common"
 import { describe, expect, it, vi } from "vitest"
 
-import { ApiExceptionFilter } from "./api-exception.filter.js"
+import { ApiExceptionFilter, withCandidate } from "./api-exception.filter.js"
 import { ApiException } from "./api-exception.js"
 
 function fakeReply() {
@@ -45,5 +45,12 @@ describe("ApiExceptionFilter and too_many_requests (SEC-006, contract v1.15.0)",
     const reply = fakeReply()
     new ApiExceptionFilter().catch(new ApiException("bad_request"), hostFor(reply))
     expect(reply.header).not.toHaveBeenCalled()
+  })
+})
+
+describe("withCandidate (EPIC-0002 A2, SEC-803)", () => {
+  it("adds the session's Candidate ID to a 500 log line, and nothing without a session", () => {
+    expect(withCandidate("Database error 57014", "00000000-0000-4000-8000-000000000001")).toBe("Database error 57014 for Candidate 00000000-0000-4000-8000-000000000001")
+    expect(withCandidate("Database error 57014", undefined)).toBe("Database error 57014")
   })
 })
