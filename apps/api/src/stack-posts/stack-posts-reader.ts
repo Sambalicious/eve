@@ -51,6 +51,8 @@ export class StackPostsReader {
     for (const feed of feeds) {
       const name = `Alert feed ${feed.id} (${maskAlertFeedUrl(feed.url)})`
       try {
+        // EPIC-0008 SFS:296: a feed removed while an earlier feed of hers was being read gets no request.
+        if (!(await this.repository.feedExists(feed.id))) continue
         const body = await this.http.get(feed.url, { retries: true, stillWanted: () => this.repository.feedExists(feed.id) })
         if (body === null) continue
         const stored = await this.repository.recordRead(feed.id, this.buildPosts(feed.id, body, criteria), this.clock.now())
