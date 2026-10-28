@@ -1,5 +1,5 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process"
-import { mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs"
 import net from "node:net"
 import path from "node:path"
 
@@ -76,7 +76,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     const storageDir = path.join(E2E_DIR, "test-results", "storage")
     const candidateStorageDir = path.join(storageDir, "candidates")
     rmSync(storageDir, { recursive: true, force: true })
-    for (const dir of ["old-resumes", "old-documents", "candidates"]) mkdirSync(path.join(storageDir, dir), { recursive: true })
+    // F-SEC-41: owner-only, like the layout CandidateFiles creates in production.
+    for (const dir of [storageDir, ...["old-resumes", "old-documents", "candidates"].map((name) => path.join(storageDir, name))]) makeOwnerOnlyDir(dir)
     execFileSync("node", ["dist/db/storage-migrate.cli.js"], {
       cwd: apiDir,
       stdio: "inherit",
@@ -165,6 +166,14 @@ async function seedIdentities(adminUrl: string): Promise<void> {
   } finally {
     await client.end()
   }
+}
+
+/** mkdir with mode 0700, then chmod (the umask can only narrow the mkdir mode) and check it. */
+function makeOwnerOnlyDir(dir: string): void {
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  chmodSync(dir, 0o700)
+  const mode = statSync(dir).mode & 0o777
+  if (mode !== 0o700) throw new Error(`${dir} has mode ${mode.toString(8)}, expected 700`)
 }
 
 function writeState(state: StackState): void {
