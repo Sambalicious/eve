@@ -149,8 +149,8 @@ export const CROSS_CANDIDATE_CASES: readonly RegistryCase[] = [
   { method: "POST", path: "/v1/job-sources/employer-list/approve", kind: "operator-only", proof: "a non-Operator gets 404; the installation approval is unchanged" },
   { method: "PUT", path: "/v1/job-sources/remote-boards/:key/verification", kind: "operator-only", proof: "a non-Operator gets 404; the board's verification is unchanged", send: { verifiedOn: "2026-10-01", basis: "B" } },
   { method: "PUT", path: "/v1/job-sources/remote-boards/:key/enabled", kind: "operator-only", proof: "a non-Operator gets 404; the board stays as the Operator set it", send: { enabled: false } },
+  // v1.23.0 (EPIC-0002 B1): the PUT is removed (404 for everyone, cross-candidate-registry.int-spec.ts); the GET stays, read by no rule.
   { method: "GET", path: "/v1/eligibility-settings", kind: "own-scope", proof: "the installation singleton; no Candidate rows" },
-  { method: "PUT", path: "/v1/eligibility-settings", kind: "operator-only", proof: "a non-Operator gets 404; the singleton is unchanged (slice B moves it into preferences)", send: { hoursCutoff: "18:00", hoursTimeZone: "UTC" } },
 
   // ── Slice 4: Applications and Tailored Documents ────────────────────
   { method: "GET", path: "/v1/applications", kind: "own-scope", proof: "B's Applications; none of A's" },

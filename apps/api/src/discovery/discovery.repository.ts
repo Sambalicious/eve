@@ -554,10 +554,6 @@ export class DiscoveryRepository {
     return { hoursCutoff: row.hours_cutoff, hoursTimeZone: row.hours_time_zone }
   }
 
-  async updateHours(hoursCutoff: string, hoursTimeZone: string, at: Date): Promise<void> {
-    await this.tenant.run((tx) => tx.updateTable("evaluation_setting").set({ hours_cutoff: hoursCutoff, hours_time_zone: hoursTimeZone, updated_at: at }).execute())
-  }
-
   readEmployerListState() {
     return this.tenant.run((tx) => tx.selectFrom("employer_list_state").selectAll().executeTakeFirstOrThrow())
   }

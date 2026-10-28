@@ -269,12 +269,6 @@ export class DiscoveryService {
     return { hoursCutoff: settings.hoursCutoff, hoursTimeZone: settings.hoursTimeZone }
   }
 
-  async updateEligibilitySettings(request: EligibilitySettings): Promise<EligibilitySettings> {
-    if (!isTimeZone(request.hoursTimeZone)) throw new ApiException("bad_request")
-    await this.repository.updateHours(request.hoursCutoff, request.hoursTimeZone, this.clock.now())
-    return this.eligibilitySettings()
-  }
-
   /** Summaries of single postings (detail, pasted link); the rank comes from the same SQL order as the list. */
   private async summaries(rows: readonly DetailRow[], criteria: StoredJobCriteria): Promise<JobPostingSummary[]> {
     const ids = rows.map((row) => row.id)
@@ -373,15 +367,6 @@ function dateOnly(value: Date | string | null): string | null {
   if (value === null) return null
   if (typeof value === "string") return value.slice(0, 10)
   return value.toISOString().slice(0, 10)
-}
-
-function isTimeZone(zone: string): boolean {
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: zone })
-    return true
-  } catch {
-    return false
-  }
 }
 
 /** AC 6.3: "differ from the defaults (70%, empty lists)". */

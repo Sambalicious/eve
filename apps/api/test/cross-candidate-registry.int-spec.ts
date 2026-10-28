@@ -236,8 +236,17 @@ describe("operator only: B gets 404 and nothing is written; the Operator is not 
   })
 
   it("the Operator still reaches the shared catalog writes", async () => {
-    await ada.put("/v1/eligibility-settings").send({ hoursCutoff: "18:00", hoursTimeZone: "Africa/Lagos" }).expect(200)
     await ada.post("/v1/job-sources/employer-list/approve").expect(200)
+  })
+
+  it("v1.23.0: PUT /v1/eligibility-settings is removed: 404 for the Operator and for B, and the installation row is unchanged", async () => {
+    const before = await snapshotOfA()
+    for (const who of [ada, kofi]) {
+      const response = await who.put("/v1/eligibility-settings").send({ hoursCutoff: "18:00", hoursTimeZone: "Africa/Lagos" })
+      expect(response.status).toBe(404)
+      expect(response.body).toEqual({ error: { code: "not_found", message: "Not found." } })
+    }
+    expect(await snapshotOfA()).toBe(before)
   })
 })
 
