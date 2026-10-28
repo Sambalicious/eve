@@ -27,7 +27,7 @@ const admin = () => createDatabase(inject("postgresAdminUrl")) as unknown as Kys
  * EPIC-0008's 0024-alert-feed-candidate-verification (merged after A2), tested by the stack-feed specs.
  * Before the renumbers (runs a2e and a2i) A2's migrations were 0020 and 0021.
  */
-const OTHER_EPICS = new Set(["0020-role-relevance", "0021-hiring-posts", "0024-alert-feed-candidate-verification"])
+const OTHER_EPICS = new Set(["0020-role-relevance", "0021-hiring-posts", "0024-alert-feed-candidate-verification", "0025-apply-anyway"])
 const throughEpic0002 = (migrations: ReturnType<typeof migrationsFor>) => Object.fromEntries(Object.entries(migrations).filter(([name]) => !OTHER_EPICS.has(name)))
 const ALL = throughEpic0002(migrationsFor({ operatorGoogleSub: OWNER_SUB }))
 const BEFORE = Object.fromEntries(Object.entries(ALL).filter(([name]) => name < "0016"))
