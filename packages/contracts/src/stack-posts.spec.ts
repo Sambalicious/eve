@@ -4,6 +4,7 @@ import { apiErrorResponseSchema } from "./errors.js"
 import {
   ALERT_FEED_FAILURE_PHRASES,
   alertFeedFailurePhrase,
+  alertFeedsResponseSchema,
   alertFeedVerificationRequestSchema,
   codePointLength,
   hasDisallowedControlCharacters,
@@ -115,6 +116,21 @@ describe("verification request (AC 3.1, 3.2)", () => {
   it("refuses a body that would clear the verification", () => {
     expect(alertFeedVerificationRequestSchema.safeParse({}).success).toBe(false)
     expect(alertFeedVerificationRequestSchema.safeParse({ verifiedOn: null, verificationBasis: null }).success).toBe(false)
+  })
+})
+
+describe("alert feeds response globalPaused (v1.22.0, OWN-1)", () => {
+  const base = { verification: null, feeds: [], limit: 10 }
+
+  it.each([true, false])("accepts globalPaused %s", (globalPaused) => {
+    expect(alertFeedsResponseSchema.safeParse({ ...base, globalPaused }).success).toBe(true)
+  })
+
+  it("requires a boolean globalPaused and refuses spend data (strict)", () => {
+    expect(alertFeedsResponseSchema.safeParse(base).success).toBe(false)
+    expect(alertFeedsResponseSchema.safeParse({ ...base, globalPaused: null }).success).toBe(false)
+    expect(alertFeedsResponseSchema.safeParse({ ...base, globalPaused: false, spend: { spent: "$0.00" } }).success).toBe(false)
+    expect(alertFeedsResponseSchema.safeParse({ ...base, globalPaused: false, globalPausedAt: null }).success).toBe(false)
   })
 })
 

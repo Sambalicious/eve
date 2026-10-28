@@ -23,11 +23,9 @@ export const HIRING_ALERT_FEEDS_SECTION_ID = "hiring-alert-feeds"
  */
 export function HiringAlertFeedsSection({
   data,
-  globalPaused,
   content,
 }: {
   data: AlertFeeds | undefined
-  globalPaused: boolean
   content: ReactNode
 }) {
   return (
@@ -37,17 +35,17 @@ export function HiringAlertFeedsSection({
       description={<p>{h.feedsDesc}</p>}
       headingProps={{ tabIndex: -1 }}
     >
-      {data ? <HiringFeedsBody data={data} globalPaused={globalPaused} /> : content}
+      {data ? <HiringFeedsBody data={data} /> : content}
     </Section>
   )
 }
 
-function HiringFeedsBody({ data, globalPaused }: { data: AlertFeeds; globalPaused: boolean }) {
+function HiringFeedsBody({ data }: { data: AlertFeeds }) {
   const { dialog, open, close, recordRef, updateRef, formRef } = usePermittedUseDialog(data.verification !== null)
 
   return (
     <div className="flex flex-col gap-4">
-      {globalPaused && (
+      {data.globalPaused && (
         <SectionNote className="flex items-start gap-2 text-[0.8125rem]">
           <CirclePause aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           <p>{h.paused}</p>

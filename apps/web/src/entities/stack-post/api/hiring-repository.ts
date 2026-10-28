@@ -61,5 +61,6 @@ function toHiringFeeds(body: HiringAlertFeedsResponse): AlertFeeds {
     verification: body.verification && { verifiedOn: body.verification.verifiedOn, basis: body.verification.verificationBasis },
     feeds: body.feeds.map(toAlertFeed),
     limit: body.limit,
+    globalPaused: body.globalPaused,
   }
 }

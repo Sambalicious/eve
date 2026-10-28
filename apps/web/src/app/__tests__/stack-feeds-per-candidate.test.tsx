@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react"
 import { defaultScheduler, notifyManager } from "@tanstack/react-query"
 import { http, HttpResponse } from "msw"
 import { describe, expect, it } from "vitest"
-import { ALERT_FEED_VERIFICATION_PATH, ALERT_FEEDS_PATH, STACK_POSTS_PATH, type ApiErrorResponse } from "@eve/contracts"
+import { ALERT_FEED_VERIFICATION_PATH, ALERT_FEEDS_PATH, CONTROLS_PATH, STACK_POSTS_PATH, type ApiErrorResponse } from "@eve/contracts"
 
 import { stackPostsCopy } from "@/entities/stack-post"
 import { HIRING_FEED_VERIFICATION_PATH } from "@/shared/lib/hiring-contracts"
@@ -690,5 +690,76 @@ describe("Each list follows only its own record (SFOR:401, :409, :416, :430)", (
     await loadedPosts()
     expect(stack.requests.map((r) => r.path).filter((p) => p.includes("hiring"))).toEqual([])
     expect(stack.requestsTo("GET", STACK_POSTS_PATH).length).toBeGreaterThan(0)
+  })
+})
+
+/**
+ * OWN-1 (contract v1.22.0): both pause notes read `globalPaused` from their own
+ * feeds response. `GET /v1/controls` sits behind the `spend` feature, so an
+ * invitee gets 409 `feature_not_yet_available` from it until slice D.
+ */
+describe("OWN-1: the pause notes read globalPaused from the feeds responses", () => {
+  const HIRING_PAUSED =
+    "Scheduled reads are paused. You can still add feeds. Reads restart at the next scheduled time after automation resumes."
+  const inviteeControls = () =>
+    http.get(CONTROLS_PATH, () => {
+      const body: ApiErrorResponse = { error: { code: "feature_not_yet_available", message: "This feature isn't available for your account yet.", feature: "spend" } }
+      return HttpResponse.json(body, { status: 409 })
+    })
+  const hiringRegion = async () => {
+    const region = await screen.findByRole("region", { name: "Hiring Alert feeds" })
+    await waitFor(() => expect(within(region).queryByText(/Permitted use recorded/) ?? within(region).queryByText(/^You haven't recorded/)).not.toBeNull())
+    return region
+  }
+
+  it.each([
+    ["the Operator (GET /v1/controls 200, paused)", false],
+    ["an invitee (GET /v1/controls 409)", true],
+  ])("Alert feeds: %s sees the pause note", async (_, invitee) => {
+    openStackPosts({ globalPaused: true, stack: { verification: bola21Oct } })
+    if (invitee) server.use(inviteeControls())
+    const feeds = await loadedFeeds()
+    expect(await within(feeds).findByText(PAUSED)).toBeVisible()
+  })
+
+  it.each([
+    ["the Operator (GET /v1/controls 200, paused)", false],
+    ["an invitee (GET /v1/controls 409)", true],
+  ])("Hiring Alert feeds: %s sees the pause note", async (_, invitee) => {
+    openHiring({ controls: { globalPaused: true }, stack: { hiringVerification: ownRecord21Oct } })
+    if (invitee) server.use(inviteeControls())
+    const region = await hiringRegion()
+    expect(await within(region).findByText(HIRING_PAUSED)).toBeVisible()
+  })
+
+  it("an invitee sees the Alert feeds note in the not-recorded state too", async () => {
+    openStackPosts({ globalPaused: true })
+    server.use(inviteeControls())
+    expect(await within(await loadedFeeds()).findByText(PAUSED)).toBeVisible()
+  })
+
+  it("the note follows the feeds response, not GET /v1/controls", async () => {
+    openStackPosts({ globalPaused: true, stack: { verification: bola21Oct, globalPaused: false } })
+    const feeds = await loadedFeeds()
+    expect(within(feeds).queryByText(PAUSED)).not.toBeInTheDocument()
+  })
+
+  it("an invitee sees no note when the feeds response says not paused", async () => {
+    openHiring({ stack: { hiringVerification: ownRecord21Oct } })
+    server.use(inviteeControls())
+    const region = await hiringRegion()
+    expect(within(region).queryByText(HIRING_PAUSED)).not.toBeInTheDocument()
+  })
+
+  it("the verification PUT response carries the flag: an invitee recording during the pause keeps the note", async () => {
+    const { user } = openStackPosts({ globalPaused: true })
+    server.use(inviteeControls())
+    const { basis, save } = await openDialog(user, RECORD)
+    await user.type(basis, "Read terms.")
+    await save()
+    expect(await findToast(SAVED)).toBeInTheDocument()
+    const feeds = await loadedFeeds()
+    await within(feeds).findByText(/^Permitted use recorded/)
+    expect(within(feeds).getByText(PAUSED)).toBeVisible()
   })
 })

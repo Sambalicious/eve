@@ -27,12 +27,10 @@ export const ALERT_FEEDS_SECTION_ID = "alert-feeds"
  */
 export function AlertFeedsSection({
   data,
-  globalPaused,
   content,
   headingRef,
 }: {
   data: AlertFeeds | undefined
-  globalPaused: boolean
   content?: React.ReactNode
   headingRef?: Ref<HTMLHeadingElement>
 }) {
@@ -43,12 +41,12 @@ export function AlertFeedsSection({
       description={c.feedsDesc}
       headingProps={{ tabIndex: -1, ref: headingRef }}
     >
-      {data ? <AlertFeedsBody data={data} globalPaused={globalPaused} /> : content}
+      {data ? <AlertFeedsBody data={data} /> : content}
     </Section>
   )
 }
 
-function AlertFeedsBody({ data, globalPaused }: { data: AlertFeeds; globalPaused: boolean }) {
+function AlertFeedsBody({ data }: { data: AlertFeeds }) {
   const { dialog, open, close, recordRef, updateRef, formRef } = usePermittedUseDialog(data.verification !== null)
   const savedFeedCount = data.verification === null ? data.feeds.length : null
   const previousSavedFeedCount = useRef(savedFeedCount)
@@ -66,7 +64,7 @@ function AlertFeedsBody({ data, globalPaused }: { data: AlertFeeds; globalPaused
 
   return (
     <div className="flex flex-col gap-4">
-      {globalPaused && (
+      {data.globalPaused && (
         <SectionNote className="flex items-start gap-2 text-[0.8125rem]">
           <CirclePause aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           <p>{c.paused}</p>

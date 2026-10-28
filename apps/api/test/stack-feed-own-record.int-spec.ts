@@ -7,6 +7,7 @@ import {
   STACK_POSTS_PATH,
   alertFeedsResponseSchema,
   apiErrorResponseSchema,
+  hiringAlertFeedsResponseSchema,
 } from "@eve/contracts"
 import { sql } from "kysely"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
@@ -116,6 +117,7 @@ describe("record and update (SOR:35, :65, :90, :104, :123, :146)", () => {
       verification: { verifiedOn: "2026-10-27", verificationBasis: "Read Google's Alerts RSS terms on 27 Oct.", updatedAt: "2026-10-28T09:00:00.000Z" },
       feeds: [],
       limit: 10,
+      globalPaused: false, // r2 OWN-1
     })
     expect((await ownStackRows(database.db)).map((row) => row.candidate_id)).toEqual([id()])
     feeds.on(SFEED_A, { kind: "body", body: atomFeed([]) })
@@ -157,7 +159,7 @@ describe("record and update (SOR:35, :65, :90, :104, :123, :146)", () => {
   it("SOR:146 the list holds exactly verification, feeds and limit, for the Operator and an invitee", async () => {
     for (const who of [ada, bola]) {
       const body = (await list(who).expect(200)).body as Record<string, unknown>
-      expect(Object.keys(body).sort()).toEqual(["feeds", "limit", "verification"])
+      expect(Object.keys(body).sort()).toEqual(["feeds", "globalPaused", "limit", "verification"]) // r2 OWN-1
       expect(JSON.stringify(body)).not.toMatch(/canRecordVerification|"role"|isOperator/)
     }
   })
@@ -185,7 +187,7 @@ describe("the list returns her own record only (SOR:129, :153; ISO:76)", () => {
   it("ISO:76 bola's list reveals nothing about ada's record", async () => {
     await recordStack(database.db, ADA(), { basis: "ADA-BASIS-MARKER" })
     const body = (await list(bola).expect(200)).body
-    expect(body).toEqual({ verification: null, feeds: [], limit: 10 })
+    expect(body).toEqual({ verification: null, feeds: [], limit: 10, globalPaused: false })
     expect(JSON.stringify(body)).not.toContain("ADA-BASIS-MARKER")
   })
 
@@ -372,6 +374,45 @@ describe("pauses, outbound, AI, spend and logs (SOR:352, :364, :375, :384)", () 
     await database.db.updateTable("control_state").set(pause).execute()
     await save(bola, { verifiedOn: "2026-10-21", verificationBasis: "Read terms." }).expect(200)
     expect(await ownStackRow(database.db, bolaId)).toBeDefined()
+  })
+
+  describe("OWN-1: globalPaused on both feeds responses", () => {
+    afterEach(async () => {
+      await database.db.updateTable("control_state").set({ global_paused: false, cost_paused: false }).execute()
+    })
+
+    const stackOf = async (who: SignedInCandidate) => alertFeedsResponseSchema.parse((await list(who).expect(200)).body)
+    const hiringOf = async (who: SignedInCandidate) => hiringAlertFeedsResponseSchema.parse((await who.get(HIRING_ALERT_FEEDS_PATH).expect(200)).body)
+
+    it("an invitee, refused GET /v1/controls (409), sees globalPaused true on both feeds responses during the global pause", async () => {
+      await bola.get("/v1/controls").expect(409)
+      await database.db.updateTable("control_state").set({ global_paused: true }).execute()
+      for (const who of [bola, ada]) {
+        expect((await stackOf(who)).globalPaused).toBe(true)
+        expect((await hiringOf(who)).globalPaused).toBe(true)
+      }
+      expect((await ada.get("/v1/controls").expect(200)).body.globalPaused).toBe(true)
+    })
+
+    it("the verification PUT responses carry it too, and the cost-ceiling pause never sets it (both responses served)", async () => {
+      await database.db.updateTable("control_state").set({ cost_paused: true }).execute()
+      expect((await stackOf(bola)).globalPaused).toBe(false)
+      expect((await hiringOf(bola)).globalPaused).toBe(false)
+      await database.db.updateTable("control_state").set({ global_paused: true }).execute()
+      const stackSaved = alertFeedsResponseSchema.parse((await save(bola, { verifiedOn: "2026-10-21", verificationBasis: "Read terms." }).expect(200)).body)
+      const hiringSaved = hiringAlertFeedsResponseSchema.parse((await bola.put(HIRING_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-21", verificationBasis: "Read terms." }).expect(200)).body)
+      expect(stackSaved.globalPaused).toBe(true)
+      expect(hiringSaved.globalPaused).toBe(true)
+    })
+
+    it("is false when not paused, and the body has no pause time or spend data", async () => {
+      const stack = (await list(bola).expect(200)).body as Record<string, unknown>
+      const hiring = (await bola.get(HIRING_ALERT_FEEDS_PATH).expect(200)).body as Record<string, unknown>
+      for (const body of [stack, hiring]) {
+        expect(body.globalPaused).toBe(false)
+        expect(Object.keys(body).sort()).toEqual(["feeds", "globalPaused", "limit", "verification"])
+      }
+    })
   })
 
   it("SOR:364 recording and updating make no outbound request, call no AI and record no spend", async () => {

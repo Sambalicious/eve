@@ -32,8 +32,9 @@ export function openStackPosts(
   const career = createCareerSetupApi({
     jobCriteria: { ...defaultJobCriteria(), version: 1, ...options.criteria },
   })
-  const stack = createStackPostsApi(options.stack)
   const controlsApi = createControlsApi({ controls: controls({ globalPaused: options.globalPaused ?? false }), ...options.controls })
+  // OWN-1: the feeds responses carry the same global pause flag as the controls fake.
+  const stack = createStackPostsApi({ globalPaused: controlsApi.state.controls.globalPaused, ...options.stack })
   server.use(signedInSession, ...career.handlers, ...controlsApi.handlers, ...stack.handlers)
   const user = userEvent.setup({ delay: null })
   return { ...renderApp(options.path ?? "/stack-posts"), career, stack, user }
