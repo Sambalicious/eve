@@ -1,6 +1,6 @@
 # EPIC-0001 API contract handoff, slices 1 to 4
 
-Owner: Backend Engineer. Version `v1.21.0` (EPIC-0002 A2 `GET /v1/me` and `feature_not_yet_available` on v1.20.0 and v1.19.0, which are EPIC-0007 Phases 3 and 1 and are documented in `epics/active/EPIC-0007-hiring-posts/api-contract.r1.md`, on v1.18.0, which is EPIC-0006 role relevance and is documented in `epics/active/EPIC-0006-role-relevance-filter/api-contract.r1.md`; v1.17.0 slice 9 automatic 12-month expiry on v1.16.0 EPIC-0003 public request-access endpoint, on v1.15.2: the EPIC-0005 follow-ups batch 2 patch, v1.15.1 EPIC-0005 follow-ups patch, v1.15.0 EPIC-0004 SEC-006 save limit, v1.14.0 EPIC-0005 Stack posts and v1.13.1: slice 8d, the v1.13.0 Job criteria and slice 8 content; includes the `v1.5.1` package rename to `@eve/*`). Source of truth for types and schemas: `packages/contracts` (`@eve/contracts`). Import constants and schemas from that package; do not retype them.
+Owner: Backend Engineer. Version `v1.23.0` (EPIC-0002 B1 Job Preferences on v1.22.0, which is EPIC-0008 Stack posts feeds per Candidate and is documented in `epics/active/EPIC-0008-stack-feeds-per-user/api-contract.md`, on v1.21.0: EPIC-0002 A2 `GET /v1/me` and `feature_not_yet_available` on v1.20.0 and v1.19.0, which are EPIC-0007 Phases 3 and 1 and are documented in `epics/active/EPIC-0007-hiring-posts/api-contract.r1.md`, on v1.18.0, which is EPIC-0006 role relevance and is documented in `epics/active/EPIC-0006-role-relevance-filter/api-contract.r1.md`; v1.17.0 slice 9 automatic 12-month expiry on v1.16.0 EPIC-0003 public request-access endpoint, on v1.15.2: the EPIC-0005 follow-ups batch 2 patch, v1.15.1 EPIC-0005 follow-ups patch, v1.15.0 EPIC-0004 SEC-006 save limit, v1.14.0 EPIC-0005 Stack posts and v1.13.1: slice 8d, the v1.13.0 Job criteria and slice 8 content; includes the `v1.5.1` package rename to `@eve/*`). Source of truth for types and schemas: `packages/contracts` (`@eve/contracts`). Import constants and schemas from that package; do not retype them.
 
 Scope: slice 1 (health, Google sign-in, session, logout, global auth rule), slice 2 (AI provider approval, Career Profile, Approved Answers, salary answers, work authorization), slice 3 (Job Sources, the employer list, discovery, pasted links, Eligibility, Match and ranking) and slice 4 (Applications in the prepared state, Tailored Documents, contact details). Every /v1 endpoint follows the rules in "Authentication" and "Error format".
 
@@ -111,12 +111,14 @@ No other error code carries `reason`.
 | `posting_declined` | 409 | `You declined this posting, so it can't be approved.` | v1.6.0: same-company approve after a decline (`C-BLOCK-12d`, which adds the date from `declinedReason`'s Application). |
 | `gate_passed` | 409 | `The Activation Gate has already passed, so no more samples are needed.` | v1.9.0 (SEC-507, F-QA5B-01): `POST /v1/applications/{id}/sample` after the Activation Gate passed. An Application that is already a sample answers `200` as before. |
 | `alert_feeds_not_verified` | 409 | `Record the permitted-use verification for Google Alerts feeds before registering a feed.` | v1.14.0, EPIC-0005: registering an Alert feed before the Alert feed verification is recorded. No feed is fetched or stored. |
-| `too_many_requests` | 429 | `Too many requests. Wait a minute, then try again.` | v1.15.0 (SEC-006, EPIC-0004): more than 10 `PUT /v1/candidate-settings/job-criteria` attempts in 60 s from one session. Sent with `Retry-After: <seconds>` (1 to 60). Nothing is stored or re-decided. No other route is limited. |
+| `too_many_requests` | 429 | `Too many requests. Wait a minute, then try again.` | v1.15.0 (SEC-006, EPIC-0004): more than 10 `PUT /v1/candidate-settings/job-criteria` attempts in 60 s from one session. v1.23.0 (EPIC-0002 B1): also more than 10 `PUT /v1/me/preferences` attempts in 60 s from one session, on a separate counter. Sent with `Retry-After: <seconds>` (1 to 60). Nothing is stored or re-decided. No other route is limited. |
 | `origin_forbidden` | 403 | `This request must come from the Eve page.` | v1.16.0: `POST /v1/public/access-requests` whose `Origin` is missing, `null` or not exactly `PUBLIC_ORIGIN`. Nothing is stored or counted. |
 | `access_request_invalid` | 400 | `Check the highlighted fields.` | v1.16.0: `POST /v1/public/access-requests` body that fails validation, has an unknown key, is not valid JSON, or is over 4096 bytes. Carries `fields`. Nothing is stored or counted. |
 | `rate_limited_ip` | 429 | `Too many requests from this network. Try again later.` | v1.16.0: per-IP limit (3 per rolling hour, 10 per rolling 24 hours, deploy settings). Sends `Retry-After` in seconds. |
 | `rate_limited_global` | 429 | `Eve can't take more requests today. Try again tomorrow.` | v1.16.0: 50 accepted requests this UTC day (deploy setting). `Retry-After` is the seconds to 00:00 UTC. |
 | `feature_not_yet_available` | 409 | `This feature isn't available for your account yet.` | v1.21.0 (EPIC-0002 A2): a Candidate who is not the Operator calls a route of an EPIC-0001 feature EPIC-0002 has not converted yet. Carries `feature`: `submission`, `notifications` or `spend`. The handler does not run, so nothing is read or written. |
+| `preferences_stale` | 409 | `Your preferences changed in another tab. Reload to see the latest.` | v1.23.0 (EPIC-0002 B1): `PUT /v1/me/preferences` whose `baseVersion` is not the current version (including a number with no record, `null` with a record, and the loser of two first saves). Carries `currentVersion` (int, or null with no record). Nothing written or re-decided. Dashboard copy `C-PREF-CONFLICT`. |
+| `timezone_change_rate_limited` | 409 | `You can change your time zone once a day.` | v1.23.0 (EPIC-0002 B1, D41): a save that changes the time zone within 24 hours of the last time zone change. The first time zone set is free. Carries `timeZoneLockedUntil`. The whole save is refused. |
 
 Client errors (4xx) are logged at debug level only, never as errors (CR-05, SEC-006).
 
@@ -532,6 +534,8 @@ The classifier keeps its first five rules and their order; `mobile`, `backend` a
 
 #### `GET /v1/eligibility-settings` and `PUT /v1/eligibility-settings`
 
+> v1.23.0 (EPIC-0002 B1): the `PUT` is removed (`404 not_found` for everyone) and the `GET` stays. See "EPIC-0002 B1" below.
+
 - **Auth required:** yes (PUT needs `x-csrf-token`).
 - **GET:** `200`, `{ "hoursCutoff": "23:00", "hoursTimeZone": "Africa/Lagos" }`.
 - **PUT body:** the same shape, strict. `hoursCutoff` is `HH:MM` 24-hour; `hoursTimeZone` is an IANA zone. `200` with the stored values. Applies to evaluations after the change (AC 4.6).
@@ -839,7 +843,133 @@ All changes are additive. No new `ApiErrorCode`. Every date below is a WAT (Afri
 - `spend`: `GET /v1/controls`, `PUT /v1/controls/global-pause`, `PUT /v1/controls/ceiling`.
 - Not guarded: `/v1/existing-applications` (all three) and the slice 7 records routes.
 
-**Operator-only shared catalog writes (A2).** These five writes change installation-wide rows (D27): `POST /v1/job-sources/employer-list/approve`, `PUT /v1/job-sources/remote-boards/{key}/verification`, `PUT /v1/job-sources/remote-boards/{key}/enabled`, `PUT /v1/eligibility-settings` and `POST /v1/ai-provider/approval`. Anyone but the Operator gets `404 not_found` and nothing changes. (`PUT /v1/stack-posts/alert-feeds/verification` was Operator-only too until EPIC-0008, v1.22.0: it now writes each Candidate's own record and has no role check.) The `GET`s stay open to every Candidate.
+**Operator-only shared catalog writes (A2).** These four writes change installation-wide rows (D27): `POST /v1/job-sources/employer-list/approve`, `PUT /v1/job-sources/remote-boards/{key}/verification`, `PUT /v1/job-sources/remote-boards/{key}/enabled` and `POST /v1/ai-provider/approval`. Anyone but the Operator gets `404 not_found` and nothing changes. (`PUT /v1/eligibility-settings` was the fifth until EPIC-0002 B1, v1.23.0, which removed it: its fields moved to `PUT /v1/me/preferences`.) (`PUT /v1/stack-posts/alert-feeds/verification` was Operator-only too until EPIC-0008, v1.22.0: it now writes each Candidate's own record and has no role check.) The `GET`s stay open to every Candidate.
+
+### EPIC-0002 B1: Job Preferences in the rules (v1.23.0)
+
+Developed as v1.23.0 on `main` at `441ddb0` (EPIC-0008 took v1.22.0; D19). Migration `0025` adds `candidate_posting.preferences_version` (integer, not null, default 0). Schemas: `packages/contracts/src/preferences.ts` (paths, limits, catalogs, `preferencesResponseSchema`, `parsePreferencesRequest`, field errors, `preferencesVersionsResponseSchema`), plus `discovery.ts` (skip reasons, tabs) and `errors.ts` (two codes, envelope fields). B1 has no Job criteria field: `minCoreMatchPercent`, `frameworks` and `technologies` stay on `GET`/`PUT /v1/candidate-settings/job-criteria` until B2. Nothing in B1 reads or writes `job_criteria`, and B1 does not touch the EPIC-0008 Stack posts feed verification or its route.
+
+Every route below acts on the session Candidate only. None takes a Candidate ID. None is behind `ConvertedFeatureGuard`, so every Candidate can use them. The Operator gets no other Candidate's preferences through any route (`404 not_found` for the unknown path, as for any ID-bearing variant).
+
+**`GET /v1/me/preferences`** (`ME_PREFERENCES_PATH`, `preferencesResponseSchema`)
+- **Auth required:** yes (session). `cache-control: no-store`.
+- **Success, record exists:** `200` `{ version: int ≥ 1, savedAt: ISO datetime, timeZoneLockedUntil: ISO datetime | null, matchedRegions: RegionKey[], values: PreferencesValues }`.
+- **Success, no record** (an invitee before wizard step 3): `200` `{ version: null, savedAt: null, timeZoneLockedUntil: null, matchedRegions: [], values: STEP3_DEFAULTS }`. The read writes nothing. `STEP3_DEFAULTS`: `homeCountry: null`, `timeZone: null`, `latestWorkHour: "23:00"`, `workAuthorizedCountries: []`, `remoteAccepted: true`, `relocationAccepted: true`, `sponsorshipNeededForRelocation: true`, `excludedRelocationCountries: []`, `excludedIndustries: []`, `payFloor: null`, `preferredPay: null`, `roleFamilyTiers: DEFAULT_ROLE_FAMILY_TIERS`, `titleKeyword: null`, `seniorityLevels` all five, `employmentTypes` all three, `dailyCap: 5`, `emphasisThemes: []`. The client reads these from the response and never hard-codes them. The home country's time zone default is `SUPPORTED_COUNTRIES[code]`; the latest work hour default is `23:00` for every country.
+- **`PreferencesValues`** (strict, every key always present):
+
+  | Field | Type | Stored form |
+  |---|---|---|
+  | `homeCountry` | `CountryCode` (ISO alpha-2 key of `SUPPORTED_COUNTRIES`, 28 codes) | |
+  | `timeZone` | IANA name | exact case |
+  | `latestWorkHour` | `"HH:MM"`, 01:00 to 23:59 | |
+  | `workAuthorizedCountries` | `CountryCode[]`, ≥ 1 | home country first, then saved order, no duplicates |
+  | `remoteAccepted`, `relocationAccepted` | boolean | at least one true |
+  | `sponsorshipNeededForRelocation` | boolean | |
+  | `excludedRelocationCountries` | `CountryCode[]` | saved order, no duplicates, never the home country |
+  | `excludedIndustries` | `IndustryKey[]` (`adult_content`, `video_games_and_gaming_platforms`, `gambling`, `betting`, `crypto_and_web3`, `weapons_and_defense`, `tobacco_and_vaping`) | catalog order |
+  | `payFloor` | `{ amount: "2000.00", currency: PayCurrency, period: "month" \| "year", basis: "gross" }` | 2-decimal string |
+  | `preferredPay` | same with `basis: "net"` | 2-decimal string, never in a gross field |
+  | `roleFamilyTiers` | `Record<RoleFamilyValue, 1 \| 2 \| 3 \| "excluded">` over all 13 `roleFamilySchema` keys | key `senior_frontend` is unchanged (label "Frontend" is web copy, D16) |
+  | `titleKeyword` | string (1 to 100 UTF-16 units) or null | trimmed display form; null = no keyword rule |
+  | `seniorityLevels` | `("junior" \| "mid" \| "senior" \| "staff" \| "principal")[]`, ≥ 1 | catalog order |
+  | `employmentTypes` | `("direct" \| "employer_of_record" \| "contract")[]`, ≥ 1 | catalog order |
+  | `dailyCap` | int 1 to 5 | |
+  | `emphasisThemes` | string[], ≤ 3, each 1 to 60 code points | trimmed, saved order |
+
+  `PayCurrency` is `PAY_CURRENCIES`: exactly the 20 codes of `apps/api/src/discovery/fx-rates.ts`, USD, EUR, then by code. `matchedRegions` lists region keys from the api's region table (`africa`, `emea`, `europe`, `eu`, `middle_east`, `north_america`, `americas`, `latam`, `apac`, `asia`, `uk`, `us`) that include the home country or a work-authorized country, in table order. It is for the `C-PREF-REGIONS` note only. `timeZoneLockedUntil` is defined under D41 below.
+- **Error responses:** `401 unauthenticated`, `401 session_expired`.
+
+**`PUT /v1/me/preferences`** (`ME_PREFERENCES_PATH`)
+- **Auth required:** yes, plus `x-csrf-token`.
+- **Request body** (strict): `{ baseVersion: int ≥ 1 | null, values: { …every PreferencesValues key… } }`. `values` must hold exactly the 17 keys above, no more and no fewer. Pay amounts may be sent as a number or a decimal string; both are stored as 2-decimal strings. `baseVersion` is required and nullable: `null` only for the first save, which creates version 1. A missing `baseVersion` is `400 bad_request`, never read as `null`. The request parser is `parsePreferencesRequest` in `@eve/contracts`; the api and the web MSW fake call this one function.
+- **Validation and normalisation** (any error refuses the whole save, nothing written, version unchanged):
+
+  | `field` | `problem` | When (Gherkin) |
+  |---|---|---|
+  | `homeCountry` | `invalid` / `unsupported_country` | missing or empty / a code outside `SUPPORTED_COUNTRIES` |
+  | `timeZone` | `invalid` | not exactly an ICU-listed IANA name or `UTC` ("WAT", "GMT+1", "africa/nairobi", "Africa/Wakanda", "") |
+  | `latestWorkHour` | `invalid` | not `HH:MM` from 01:00 to 23:59 ("00:00", "24:00", "23:60", "18:30:30", "7pm", "9:5", "") |
+  | `workAuthorizedCountries` | `invalid`, `unsupported_country` (with `position`), `home_country_missing` | not a list / bad entry / home country not in the list. A repeated home country is stored once. |
+  | `workArrangement` | `invalid` / `none_selected` | either flag not boolean / both false |
+  | `sponsorshipNeededForRelocation` | `invalid` | not boolean |
+  | `excludedRelocationCountries` | `invalid`, `unsupported_country` (position), `home_country_excluded` (position) | |
+  | `excludedIndustries` | `invalid`, `unknown_entry` (position) | a key outside the catalog ("fast food", "Crypto") |
+  | `payFloorAmount`, `preferredPayAmount` | `invalid` | not > 0, more than 2 decimals, over 100,000,000, not a number, or a malformed pay object (wrong `basis`, extra key) |
+  | `payFloorCurrency`, `preferredPayCurrency` | `invalid` | not in `PAY_CURRENCIES` (NGN, KES, GHS, EGP, AED, SAR, XYZ, "") |
+  | `payFloorPeriod`, `preferredPayPeriod` | `invalid` | not `month` or `year` |
+  | `roleFamilyTiers` | `invalid` / `no_family_tiered` | a missing, extra or unknown key (including `frontend`) or a tier not 1, 2, 3 or `excluded` / every family `excluded` |
+  | `titleKeyword` | `invalid` / `control_characters` / `too_long` | not a string or null / a C0 control other than whitespace or DEL / over 100 UTF-16 units after trimming. Blank, or a value that folds to empty (`keywordFoldsToEmpty`), is stored as `null` and is not an error. |
+  | `seniorityLevels`, `employmentTypes` | `invalid`, `unknown_entry` (position), `none_selected` | |
+  | `dailyCap` | `invalid` | not an integer 1 to 5 |
+  | `emphasisThemes` | `invalid`, `too_many_entries`, `entry_empty` / `entry_too_long` / `control_characters` (position) | more than 3 / blank / over 60 code points |
+
+  Field errors come in the table's field order, at most one per field and position, and never echo a value. A body that is not an object, an unknown key at either level (e.g. `candidateId`, `minCoreMatchPercent`), or a missing or bad `baseVersion` is `400 bad_request` without `fieldErrors`.
+- **Order of checks:** session, CSRF, save limit, body shape, field validation, then in the transaction: version check, time zone limit (D41), write, re-decision.
+- **Success:** `200`, the record body (same shape as `GET` with a record), `version` = previous + 1 (1 for the first save). No other response field: the save returns no counts of re-decided postings (design spec r6: "No counts").
+- **Side effects** (one transaction under `job_preferences` FOR UPDATE, lock wait 3 s, statement 10 s; architecture.r6 "Save and re-decision" steps 1 to 5):
+  1. Inserts `job_preferences_version` V and updates `job_preferences` to V. The previous versions stay (audit, D40).
+  2. Re-decides this Candidate's `candidate_posting` rows whose status is `ranked`, `skipped` or `excluded`, except pre-filter skips (`job_posting.prefilter_skip` set) and `unsupported_application_system`. Rows `waiting_to_be_checked`, `checking`, `evaluation_failed` and `not_checked` are not read.
+     - A posting whose stored `role_family` is now `excluded` becomes `skipped` / `excluded_role_family`. Otherwise, a posting whose stored `title_folded` is null or lacks the folded keyword becomes `skipped` / `keyword_mismatch`. This applies to any of the three statuses, `excluded` included.
+     - A posting that was `excluded_role_family` or `keyword_mismatch` and now passes both becomes `waiting_to_be_checked` with no reason. The next release evaluates it under the new version.
+     - Every other posting keeps its status. Eligibility fields (pay floor, industries, countries, hours, seniority, employment type, arrangement, sponsorship) re-decide nothing stored (D21, r4 AC 4.23): they apply from each posting's next evaluation and at the queued re-check before submission.
+     - Only changed rows are written, with `skip_detail = null` and `preferences_version = V`.
+  3. No AI call, no fetch, no spend entry, no Application row, no email. Queued Applications are dropped later, at claim time, not by the save (see "Queued Applications" below).
+  4. Any failure rolls back the version, the record and every posting (R6-AC11). A Candidate B save re-decides only B's rows; A's record, version, postings and Applications are byte-equal afterwards (R6-AC12).
+- **Error responses:**
+
+  | Status | Code | When | Extra fields |
+  |---|---|---|---|
+  | 400 | `bad_request` + `fieldErrors` | Field validation above | `fieldErrors: PreferencesFieldError[]` |
+  | 400 | `bad_request` | Body shape, unknown key, missing or bad `baseVersion`, malformed JSON | |
+  | 401 | `unauthenticated` / `session_expired` | | |
+  | 403 | `csrf_invalid` | | |
+  | 409 | `preferences_stale` | `baseVersion` ≠ the current version; a number with no record; `null` with a record; or the loser of two first saves (primary-key race). Nothing written or re-decided. | `currentVersion: int \| null` (null when no record exists) |
+  | 409 | `timezone_change_rate_limited` | D41 below. Nothing written or re-decided. | `timeZoneLockedUntil: ISO datetime` |
+  | 413 | `payload_too_large` | Body over 1 MiB | |
+  | 429 | `too_many_requests` | `PreferencesSaveLimiter` below. Header `Retry-After: <1..60>`. | |
+  | 500 | `internal_error` | Rolled back; also a lock wait over 3 s. | |
+
+**`PreferencesSaveLimiter`** (R6-AC6). `PUT /v1/me/preferences` allows 10 attempts per session in a sliding 60 s window, in the api process (`PREFERENCES_SAVE_LIMIT`, `PREFERENCES_SAVE_WINDOW_SECONDS`). The 11th attempt gets `429 too_many_requests` with `Retry-After` in whole seconds, 1 to 60, and nothing is validated, stored or re-decided. Session and CSRF refusals come first and are not counted. A `400`, `409` or `200` attempt is counted. The window is per session, so one Candidate's limit never limits another. It is separate from the job-criteria limiter: the two routes have separate counters until B2 removes the old route.
+
+**Time zone changes (D41).** The first time zone a Candidate saves (the version 1 save, `baseVersion: null`) is free and starts no limit. After that, a save whose `timeZone` differs from the current version's is refused with `409 timezone_change_rate_limited` when it comes less than 24 hours (`TIME_ZONE_CHANGE_INTERVAL_HOURS`) after the last accepted save that changed the time zone. The whole save is refused, other fields included. A save that keeps the time zone is never limited. `timeZoneLockedUntil` in `GET`, `PUT` and the error is that change's time plus 24 hours while that instant is in the future, else `null`. At exactly 24 hours the change is accepted. The Operator's migrated version 1 counts as a first set, so the Operator's next change is allowed. The api computes this from `job_preferences_version` rows, so no new table is needed.
+
+**`GET /v1/me/preferences/versions`** (D40; `ME_PREFERENCES_VERSIONS_PATH`, `preferencesVersionsResponseSchema`). This is an API-only read; B1 adds no screen.
+- **Auth required:** yes (session). `cache-control: no-store`.
+- **Query** (strict, `preferencesVersionsQuerySchema`): `limit` 1 to 100, default 50 (canonical integer text); `before` an integer ≥ 1, returns versions below it. An unknown parameter, `candidateId` included, is `400 bad_request`.
+- **Success:** `200` `{ versions: [{ version, savedAt, values: PreferencesValues }], nextBefore: int | null }`, newest first, the session Candidate's own rows only. No record: `{ versions: [], nextBefore: null }`. Rows are immutable.
+- **Error responses:** `400 bad_request`, `401 unauthenticated`, `401 session_expired`.
+
+**Removed: `PUT /v1/eligibility-settings`.** Its fields now live in `PUT /v1/me/preferences` (`latestWorkHour`, `timeZone`). A request gets the framework's `404 not_found`, as any unknown route, and changes nothing, Operator included. `@OperatorOnly` routes go from five to four. **`GET /v1/eligibility-settings` stays,** as r4 removes only the `PUT`. It still returns `{ hoursCutoff, hoursTimeZone }` from the installation row, now frozen and read by no rule, because the rules read each Candidate's preferences. Clients should read the hours from `GET /v1/me/preferences`.
+
+**Skip reasons and tabs.** `skipReasonSchema` gains `excluded_role_family` and `keyword_mismatch`. `postingsTabSchema` becomes `["ranked", "skipped", "excluded_family", "all"]`. No value is renamed or removed; `?tab=excluded` and other values are `400 bad_request`.
+
+| Tab value | Label (web copy) | Rows (over the session Candidate's postings) |
+|---|---|---|
+| `ranked` | Ranked | `status = 'ranked'` (unchanged) |
+| `skipped` | Skipped by rules | `status in ('excluded','skipped')` and reason is distinct from `excluded_role_family` (a null reason stays here) |
+| `excluded_family` | Excluded families | `status = 'skipped'` and reason `excluded_role_family` |
+| `all` | All | every row except `skipped` / `excluded_role_family` |
+
+`keyword_mismatch`, `weak_core_match`, `technology_mismatch` and the other rule skips are on Skipped by rules and All, never on Excluded families. `totalCount` counts the requested tab for the on-screen filter. `waitingToBeCheckedCount`, `hiddenCounts`, `recheckableCount` and `criteriaEmptyState` keep their v1.18.0 meaning. The cursor binding includes the tab and the Candidate's tier map (`tierHash`), so a cursor from another tab, or one issued before a tier change, is `400 bad_request`; the client reloads page 1. A cursor survives a save that leaves the tiers unchanged. The list response gains no saved-keyword field: the `keyword` query parameter stays the unsaved on-screen filter. Ranks use the Candidate's `roleFamilyTiers`. `skipDetail` is `null` for both new reasons; the web builds the keyword line from `GET /v1/me/preferences` `titleKeyword` and the family line from `roleFamily`. The `senior_frontend` label is "Frontend" in web copy only. API keys, URLs and stored values keep `senior_frontend`, and `families=frontend` stays a `400`.
+
+**Evaluation order** (R6-2, steps 1 to 6 in B1): shared pre-filter skip (copied), `excluded_role_family`, `keyword_mismatch`, Eligibility (`excluded`), then the built Match and Job criteria steps. Steps 2 and 3 make no AI call and reserve no spend. An evaluation that read an older preferences version re-decides steps 2 and 3 under the current version before it records, and stamps `candidate_posting.preferences_version` with the current version (R6-AC4 B1 widening). Its Eligibility verdict stays the one computed at its start (r4 AC 4.23).
+
+**Queued Applications** (R6-AC13 B1 part; no endpoint change). Before each automatic claim, under `job_preferences` FOR SHARE taken before `job_criteria` FOR SHARE, a queued Application is dropped when its posting is no longer `ranked`, or when the Eligibility re-check against the current version fails. A drop caused by the Candidate's rules logs `submission_event.kind = 'queued_posting_preferences_changed'`. A closed or otherwise non-ranked posting keeps `queued_posting_dropped`. The Operator's daily summary lists both kinds. `POST /v1/applications` and sample preparation take the same share lock, so they wait for a running save and see its result. Until slice E, only the Operator can submit (`feature_not_yet_available` for everyone else).
+
+**Spend and rate effects.** `GET`/`PUT /v1/me/preferences` and the versions read make no model call and write no spend entry. A save can only reduce paid work at once, by skipping postings for keyword or family. Postings it returns to `waiting_to_be_checked` are evaluated at the next `spend.tick` release under `paidAllowed`, and only Match there is paid (one Candidate spend entry per Match). Shared posting extraction reserves one shared spend entry with no Candidate ID; Match reserves one entry with the Candidate's ID. The only new rate limit is `PreferencesSaveLimiter`.
+
+**Cross-Candidate 404 registry** (`apps/api/test/cross-candidate.cases.ts`):
+
+| Route | Kind | Case |
+|---|---|---|
+| `GET /v1/me/preferences` | own-scope, named | B's body holds B's values, none of A's sentinels. A request with A's Candidate ID as a query parameter is `400` (strict) and returns nothing of A. No record → defaults, not A's. |
+| `PUT /v1/me/preferences` | own-scope, named | B's save changes B's record and re-decides B's postings only; A's record, version, posting statuses and queued Applications are byte-equal. A body carrying A's `candidateId` is `400` and changes nothing. B's 429 never limits A. |
+| `GET /v1/me/preferences/versions` | own-scope, named | B sees only B's versions; A's count is not revealed. |
+| `PUT /v1/eligibility-settings` | removed | Entry deleted: the route no longer exists. A dedicated case asserts 404 for the Operator and for B, and that nothing changes. |
+
+`GET /v1/eligibility-settings` keeps its own-scope entry. The EPIC-0008 entry for `PUT /v1/stack-posts/alert-feeds/verification` is unchanged.
+
+**Error codes added in v1.23.0:** `preferences_stale` (409) and `timezone_change_rate_limited` (409). The envelope gains `currentVersion` (only with `preferences_stale`) and `timeZoneLockedUntil` (only with `timezone_change_rate_limited`), and `fieldErrors` widens with `preferencesFieldErrorSchema` (only on `bad_request` from `PUT /v1/me/preferences`). Every code these routes can return: `bad_request`, `unauthenticated`, `session_expired`, `csrf_invalid`, `not_found` (removed `PUT`, unknown path), `payload_too_large`, `preferences_stale`, `timezone_change_rate_limited`, `too_many_requests`, `internal_error`.
 
 ## Sign-in page query contract
 
@@ -902,3 +1032,4 @@ This closes the two contract gaps in `design-spec.r1.md` F0: the start URL and h
 | v1.20.0 | 2026-10-27 | EPIC-0007 Phase 3 Hiring Alert feeds and Hiring posts (merged first). Documented in `epics/active/EPIC-0007-hiring-posts/api-contract.r1.md`, including the `hiring-feeds` and `hiring-posts` routes and the `in_other_list` field problem. |
 | v1.21.0 | 2026-10-27 | EPIC-0002 A2 (developed as v1.18.0 in parallel with EPIC-0006, renumbered to v1.19.0 at that merge in run a2e, then to v1.21.0 after EPIC-0007's v1.19.0 and v1.20.0 in run a2i, D19). Added `GET /v1/me` (`me.ts`: `ME_PATH`, `meResponseSchema`, `convertedFeatureSchema`, `capabilitySchema`). New error code `feature_not_yet_available` (409); the error envelope gains optional `feature`, present only with that code. The guarded route list is in "EPIC-0002 A2" above. The five shared writes (job sources, eligibility settings, AI provider approval) are Operator-only: 404 for anyone else. A 500 on an authenticated request is logged with the Candidate ID. Additive, but exhaustive maps over `ApiErrorCode` must add the code. |
 | v1.22.0 | 2026-10-28 | EPIC-0008 Stack posts Alert feeds per Candidate (developed as v1.21.0 in parallel with EPIC-0002 A2; renumbered at the merge, D19). Documented in `epics/active/EPIC-0008-stack-feeds-per-user/api-contract.md`. `PUT /v1/stack-posts/alert-feeds/verification` writes the caller's own record and has no role check (no `404`); `GET /v1/stack-posts/alert-feeds` `verification` is the caller's own record or `null`; registration gates on the caller's own record. Migration `0024-alert-feed-candidate-verification`. No schema, field, code or message change. |
+| v1.23.0 | 2026-10-28 | EPIC-0002 B1 Job Preferences in the rules (developed after EPIC-0008's v1.22.0, D19). Added `GET`/`PUT /v1/me/preferences` and `GET /v1/me/preferences/versions` (D40) in `preferences.ts`. New error codes `preferences_stale` and `timezone_change_rate_limited` (409); the envelope gains `currentVersion` and `timeZoneLockedUntil`, and `fieldErrors` widens with `preferencesFieldErrorSchema`. `skipReasonSchema` gains `excluded_role_family` and `keyword_mismatch`; `postingsTabSchema` gains `excluded_family`, and `skipped` no longer holds `excluded_role_family`. `PUT /v1/eligibility-settings` removed (404); the `GET` stays. `too_many_requests` also covers `PUT /v1/me/preferences` (10 per 60 s per session). D41: the first time zone set is free. Migration `0025` adds `candidate_posting.preferences_version`. Exhaustive maps over `ApiErrorCode`, `SkipReason` and the tab must add the new members. |

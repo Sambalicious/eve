@@ -39,12 +39,12 @@ describe("api-contract.md error table", () => {
 })
 
 // Run a2e (F-CR-03): EPIC-0006 took v1.18.0 on main. Run a2i (F-CR-06, D19): EPIC-0007 took v1.19.0 and
-// v1.20.0, so EPIC-0002 A2's additions are v1.21.0.
+// v1.20.0, so EPIC-0002 A2's additions are v1.21.0. EPIC-0008 then took v1.22.0, so B1 is v1.23.0 (D19).
 describe("api-contract.md EPIC-0002 A2 version", () => {
   const contract = readFileSync(CONTRACT, "utf8")
 
   it("labels A2's GET /v1/me and feature_not_yet_available v1.21.0, v1.18.0 EPIC-0006 and v1.19.0/v1.20.0 EPIC-0007", () => {
-    expect(contract).toMatch(/^Owner: Backend Engineer\. Version `v1\.21\.0` \(EPIC-0002 A2/m)
+    expect(contract).toMatch(/^Owner: Backend Engineer\. Version `v1\.23\.0` \(EPIC-0002 B1 .* on v1\.21\.0: EPIC-0002 A2/m)
     expect(contract).toMatch(/^### EPIC-0002 A2: who am I, and routes before conversion \(v1\.21\.0\)$/m)
     expect(contract).toMatch(/^\| `feature_not_yet_available` \| 409 \| [^|]+\| v1\.21\.0 \(EPIC-0002 A2\)/m)
     expect(contract).toMatch(/^\| v1\.18\.0 \| [0-9-]+ \| EPIC-0006 role relevance/m)
@@ -53,6 +53,16 @@ describe("api-contract.md EPIC-0002 A2 version", () => {
     expect(contract).toMatch(/^\| v1\.21\.0 \| [0-9-]+ \| EPIC-0002 A2 /m)
     expect(contract).not.toMatch(/^\| v1\.(18|19|20)\.0 \| [0-9-]+ \| EPIC-0002/m)
     expect(contract).not.toMatch(/v1\.(18|19|20)\.0 \(EPIC-0002 A2/)
+  })
+
+  it("labels B1's Job Preferences v1.23.0, after EPIC-0008's v1.22.0", () => {
+    expect(contract).toMatch(/^### EPIC-0002 B1: Job Preferences in the rules \(v1\.23\.0\)$/m)
+    expect(contract).toMatch(/^\| v1\.22\.0 \| [0-9-]+ \| EPIC-0008 /m)
+    expect(contract).toMatch(/^\| v1\.23\.0 \| [0-9-]+ \| EPIC-0002 B1 /m)
+    expect(contract).toMatch(/^\| `preferences_stale` \| 409 \| [^|]+\| v1\.23\.0 \(EPIC-0002 B1\)/m)
+    expect(contract).toMatch(/^\| `timezone_change_rate_limited` \| 409 \| [^|]+\| v1\.23\.0 \(EPIC-0002 B1, D41\)/m)
+    expect(contract).not.toMatch(/^\| v1\.2[0-2]\.0 \| [0-9-]+ \| EPIC-0002 B1/m)
+    expect(contract).toMatch(/Migration `0025` adds `candidate_posting\.preferences_version`/)
   })
 })
 
@@ -102,27 +112,29 @@ function operatorOnlyRoutes(): string[] {
   return routes.sort()
 }
 
+// v1.23.0 (EPIC-0002 B1): PUT /v1/eligibility-settings is removed, so four Operator-only writes remain.
+// The code assertion is red until the B1 implementation deletes the route.
 describe("api-contract.md EPIC-0002 A2 Operator-only writes (D27, F-CR-10)", () => {
   const contract = readFileSync(CONTRACT, "utf8")
   const paragraph = /^\*\*Operator-only shared catalog writes \(A2\)\.\*\*.*$/m.exec(contract)?.[0] ?? ""
 
-  it("the code has the five Operator-only shared writes D27 names", () => {
+  it("the code has the four Operator-only shared writes left after B1", () => {
     expect(operatorOnlyRoutes()).toEqual([
       "POST /v1/ai-provider/approval",
       "POST /v1/job-sources/employer-list/approve",
-      "PUT /v1/eligibility-settings",
       "PUT /v1/job-sources/remote-boards/{key}/enabled",
       "PUT /v1/job-sources/remote-boards/{key}/verification",
     ])
   })
 
-  it("the A2 Operator-only paragraph names every @OperatorOnly route and says five", () => {
+  it("the A2 Operator-only paragraph names every @OperatorOnly route and says four", () => {
     expect(paragraph).not.toBe("")
     for (const route of operatorOnlyRoutes()) {
       const [method, path] = route.split(" ")
       expect(paragraph, route).toContain(`\`${method} ${path}\``)
     }
-    expect(paragraph).toMatch(/\bfive\b/i)
+    expect(paragraph).toMatch(/\bfour\b/i)
+    expect(paragraph).toMatch(/`PUT \/v1\/eligibility-settings` was the fifth until EPIC-0002 B1, v1\.23\.0, which removed it/)
   })
 
   it("the POST /v1/ai-provider/approval section documents the 404 for anyone but the Operator", () => {
