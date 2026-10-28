@@ -13,6 +13,7 @@ export const SWEEP_MIN_AGE_MS = 24 * 60 * 60 * 1000
 /** pg_try_advisory_lock key: one sweep at a time across api instances. */
 export const SWEEP_LOCK_KEY = 72_000_914
 
+/** `skipped`: "locked" (another sweep holds the lock, nothing done), "unreadable" (the Candidate list, or at least one Candidate's directory, could not be read). */
 export type SweepResult = Readonly<{ scanned: number; removed: number; failed: number; ignored: number; skipped?: "locked" | "unreadable" }>
 
 /**
@@ -25,7 +26,10 @@ export type SweepResult = Readonly<{ scanned: number; removed: number; failed: n
  * - was last modified more than 24 hours ago,
  * - and no `tailored_document` row references, re-checked just before the unlink.
  * It never writes the database. It logs one counts line when it removed or
- * failed to remove a file, and never a file name (E6.3).
+ * failed to remove a file, and never a file name (E6.3). A Candidate whose
+ * `documents` path cannot be listed (not a real directory, unreadable) is
+ * skipped with a warning and the sweep goes on to the next (F-CR-11); the
+ * result then carries `skipped: "unreadable"` with the counts of the rest.
  *
  * EPIC-0002 A1 (merge 11): `tailored_document` is Candidate data, so "no row
  * references it" means no row of ANY Candidate: the sweep reads the Candidate
@@ -72,13 +76,16 @@ export class DocumentSweep implements OnApplicationBootstrap, OnApplicationShutd
       this.logger.warn(`Document sweep: could not read the Candidate list (${errorCode(error)}); removed 0, not removed 0`)
       return { ...total, skipped: "unreadable" }
     }
+    let unreadable = false
     for (const candidateId of candidateIds) {
       let names: string[]
       try {
         names = await this.files.list(candidateId, "documents")
       } catch (error) {
-        this.logger.warn(`Document sweep: could not read a document directory (${errorCode(error)}); removed 0, not removed 0`)
-        return { ...total, skipped: "unreadable" }
+        // F-CR-11: skip only this Candidate; the others are still swept. Error code and ID only, never a path.
+        this.logger.warn(`Document sweep: skipped a Candidate whose document directory could not be read (${errorCode(error)}, Candidate ${candidateId}); nothing removed for them`)
+        unreadable = true
+        continue
       }
       const result = await this.sweepCandidate(candidateId, names)
       total.scanned += result.scanned
@@ -87,7 +94,7 @@ export class DocumentSweep implements OnApplicationBootstrap, OnApplicationShutd
       total.ignored += result.ignored
     }
     if (total.removed + total.failed > 0) this.logger.log(`Document sweep: scanned ${total.scanned}, removed ${total.removed}, not removed ${total.failed}, ignored ${total.ignored}`)
-    return total
+    return unreadable ? { ...total, skipped: "unreadable" } : total
   }
 
   private async sweepCandidate(candidateId: string, names: readonly string[]): Promise<Omit<SweepResult, "skipped">> {
