@@ -37,6 +37,10 @@
 #   scenario starts from one. The outbound-allowlist scenario now asserts that the database refuses such a row
 #   and the reader never requests it; registration refuses it earlier (URL format Outline, new row).
 #   Changed scenarios carry @r5.
+# r7 (EPIC-0008 OWN-1, EPIC-0008 api-contract.md r2; code review CR-F1 and CR-F2): the Hiring Alert feeds list
+#   also carries globalPaused, the global pause flag only (no pause time, cost pause or spend data), for every
+#   Candidate. The "Hiring Alert feeds" pause note C-HP-PAUSED reads that flag and follows the header pause
+#   control without a reload. Changed or added scenarios carry @r7.
 
 Feature: Registering and reading Hiring Alert feeds
   As a Candidate
@@ -353,12 +357,13 @@ Feature: Registering and reading Hiring Alert feeds
     And the page text does not contain "Read Google's terms for Alerts RSS on 21 Oct."
     And the registration form is available
 
-  @permission @phase3 @ac-6.3 @ac-6.6 @r4
+  @permission @phase3 @ac-6.3 @ac-6.6 @r4 @r7
   Scenario: The Hiring Alert feeds response has no role field, and the Operator and an invited Candidate see the same panel
     Given neither "ada@example.com" (Operator) nor "bola@example.com" (invited) has a permitted-use record of her own
     When each requests the Hiring Alert feeds list and opens the Hiring view
-    Then each response holds exactly the fields verification, feeds and limit
+    Then each response holds exactly the fields verification, feeds, limit and globalPaused
     And neither response holds canRecordVerification or any other role field
+    And neither response holds globalPausedAt, the cost pause or any spend figure
     And both see the same not-recorded panel text and the same "Record permitted use" button
 
   # ── Record and update the check (AC 6.6) ────────────────────
@@ -957,6 +962,33 @@ Feature: Registering and reading Hiring Alert feeds
     Then no request is made to HFEED_A
     And the run is recorded as skipped
 
+  @happy @phase3 @ac-6.4 @r7
+  Scenario Outline: The Hiring Alert feeds list carries the global pause flag for every Candidate
+    Given <pause state>
+    And "bola@example.com" (invited, without the spend feature) is signed in
+    When she requests the Hiring Alert feeds list
+    Then the response has globalPaused <flag>
+
+    Examples:
+      | pause state                                                       | flag  |
+      | the global pause is on                                            | true  |
+      | the global pause is off                                           | false |
+      | the global pause is off and the cost ceiling has paused paid work | false |
+
+  @happy @phase3 @ac-6.4 @r7
+  Scenario Outline: The Hiring Alert feeds pause note follows the header pause control without a reload
+    Given <before>
+    And "ada@example.com" (Operator) has her own permitted-use record
+    And she is on the Hiring view
+    When she <action> from the header pause control
+    Then the "Hiring Alert feeds" section <after> without a page reload, focus change or navigation
+    And the note agrees with the header pause control
+
+    Examples:
+      | before                  | action                                     | after                                      |
+      | the global pause is off | pauses automation                          | shows the pause note C-HP-PAUSED           |
+      | the global pause is on  | resumes automation and confirms the resume | no longer shows the pause note C-HP-PAUSED |
+
   @happy @phase3 @ac-6.4 @r4
   Scenario: Hiring Alert feed registration follows the EPIC-0005 global pause rule
     Given "ada@example.com" has her own permitted-use record
@@ -1052,11 +1084,13 @@ Feature: Registering and reading Hiring Alert feeds
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   97  (97 automated, 0 @manual) — 16 are Scenario Outlines
+# Total scenarios:   99  (99 automated, 0 @manual) — 18 are Scenario Outlines
 #                    r4: 58 → 97. The 10 r1 shared-record scenarios are removed; 2 check-order, 1 cross-list
 #                    race and 46 own-record scenarios are added (panel, dialog, PUT rules, D15/D16, per-Candidate reads).
 #                    r5: 97 (no change). The stored-URL allowlist scenario now asserts the table check; the URL
 #                    format Outline gains the row "https://www.google.com/search?q=hiring".
+#                    r7: 97 → 99. The no-role-field scenario also expects globalPaused; 2 Outlines added
+#                    (globalPaused flag per pause state; pause note follows the header control).
 # Path coverage:     happy, sad, validation, boundary, permission, duplicate, concurrent
 # Gaps:              EPIC-0005's full feed-rule depth (code points, control characters, busy 503, log frames)
 #                    is asserted by reference to EPIC-0005 behaviour, not repeated case by case. The Architect
