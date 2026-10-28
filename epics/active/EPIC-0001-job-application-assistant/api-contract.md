@@ -222,7 +222,7 @@ Both 401 responses also send `Set-Cookie: __Host-ja_session=; ...` to clear the 
 - **Auth required:** yes, plus `x-csrf-token`. Constant: `AI_PROVIDER_APPROVAL_PATH`.
 - **Request body:** `approveAiProviderRequestSchema`: `{ "termsCheckedOn": "2026-10-16" }`. Any other date or any extra key is `400 bad_request` (a stale dashboard cannot approve terms it did not show).
 - **Success response:** `200`, same body as `GET /v1/ai-provider` with `approval` set. Approving again keeps the first record.
-- **Error responses:** `400`, `401`, `403`.
+- **Error responses:** `400`, `401`, `403`, and (v1.21.0, EPIC-0002 A2) `404 not_found` for anyone but the Operator: the approval is installation-wide, so nothing is recorded. Slice C replaces it with a per-Candidate approval.
 - **Notes:** send it only after the `C-CONFIRM-15` dialog is confirmed. Cancelling sends nothing, so nothing is recorded.
 
 ### `GET /v1/career-profile`
@@ -839,7 +839,7 @@ All changes are additive. No new `ApiErrorCode`. Every date below is a WAT (Afri
 - `spend`: `GET /v1/controls`, `PUT /v1/controls/global-pause`, `PUT /v1/controls/ceiling`.
 - Not guarded: `/v1/existing-applications` (all three) and the slice 7 records routes.
 
-**Operator-only shared catalog writes (A2).** `POST /v1/job-sources/employer-list/approve`, `PUT /v1/job-sources/remote-boards/{key}/verification`, `PUT /v1/job-sources/remote-boards/{key}/enabled` and `PUT /v1/eligibility-settings` change installation-wide rows. Anyone but the Operator gets `404 not_found` and nothing changes, as with `PUT /v1/stack-posts/alert-feeds/verification`. The `GET`s stay open to every Candidate.
+**Operator-only shared catalog writes (A2).** These five writes change installation-wide rows (D27): `POST /v1/job-sources/employer-list/approve`, `PUT /v1/job-sources/remote-boards/{key}/verification`, `PUT /v1/job-sources/remote-boards/{key}/enabled`, `PUT /v1/eligibility-settings` and `POST /v1/ai-provider/approval`. Anyone but the Operator gets `404 not_found` and nothing changes, as with `PUT /v1/stack-posts/alert-feeds/verification`. The `GET`s stay open to every Candidate.
 
 ## Sign-in page query contract
 
@@ -900,4 +900,4 @@ This closes the two contract gaps in `design-spec.r1.md` F0: the start URL and h
 | v1.18.0 | 2026-10-25 | EPIC-0006 role relevance (merged first). Documented in `epics/active/EPIC-0006-role-relevance-filter/api-contract.r1.md`, including `posting_hidden` (409) and `POST /v1/job-postings/check-again`. |
 | v1.19.0 | 2026-10-27 | EPIC-0007 Phase 1 hiring search links (merged first). Documented in `epics/active/EPIC-0007-hiring-posts/api-contract.r1.md`, including `GET /v1/stack-posts/hiring-search-inputs`. |
 | v1.20.0 | 2026-10-27 | EPIC-0007 Phase 3 Hiring Alert feeds and Hiring posts (merged first). Documented in `epics/active/EPIC-0007-hiring-posts/api-contract.r1.md`, including the `hiring-feeds` and `hiring-posts` routes and the `in_other_list` field problem. |
-| v1.21.0 | 2026-10-27 | EPIC-0002 A2 (developed as v1.18.0 in parallel with EPIC-0006, renumbered to v1.19.0 at that merge in run a2e, then to v1.21.0 after EPIC-0007's v1.19.0 and v1.20.0 in run a2i, D19). Added `GET /v1/me` (`me.ts`: `ME_PATH`, `meResponseSchema`, `convertedFeatureSchema`, `capabilitySchema`). New error code `feature_not_yet_available` (409); the error envelope gains optional `feature`, present only with that code. The guarded route list is in "EPIC-0002 A2" above. The four shared catalog writes (job sources, eligibility settings) are Operator-only: 404 for anyone else. A 500 on an authenticated request is logged with the Candidate ID. Additive, but exhaustive maps over `ApiErrorCode` must add the code. |
+| v1.21.0 | 2026-10-27 | EPIC-0002 A2 (developed as v1.18.0 in parallel with EPIC-0006, renumbered to v1.19.0 at that merge in run a2e, then to v1.21.0 after EPIC-0007's v1.19.0 and v1.20.0 in run a2i, D19). Added `GET /v1/me` (`me.ts`: `ME_PATH`, `meResponseSchema`, `convertedFeatureSchema`, `capabilitySchema`). New error code `feature_not_yet_available` (409); the error envelope gains optional `feature`, present only with that code. The guarded route list is in "EPIC-0002 A2" above. The five shared writes (job sources, eligibility settings, AI provider approval) are Operator-only: 404 for anyone else. A 500 on an authenticated request is logged with the Candidate ID. Additive, but exhaustive maps over `ApiErrorCode` must add the code. |
