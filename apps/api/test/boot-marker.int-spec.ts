@@ -98,17 +98,17 @@ describe("boot refusal without the multi-candidate marker", () => {
 })
 
 describe("boot refusal on a database stopped partway through 0016 to 0019 (architecture r4 step 8, F-CR-05)", () => {
-  it.each(["0017-row-level-security", "0018-owner-preferences", "0019-candidate-posting", "0020-role-relevance", "0021-hiring-posts", "0022-candidate-binding", "0023-runtime-no-temporary", "0024-alert-feed-candidate-verification"])("refuses a database that has the marker but not %s, and names it", async (missing) => {
+  it.each(["0017-row-level-security", "0018-owner-preferences", "0019-candidate-posting", "0020-role-relevance", "0021-hiring-posts", "0022-candidate-binding", "0023-runtime-no-temporary", "0024-alert-feed-candidate-verification", "0025-preferences-version"])("refuses a database that has the marker but not %s, and names it", async (missing) => {
     const url = await databaseStoppedBefore(missing)
     await expect(boot(url)).rejects.toThrow(new RegExp(`schema is not at the version this build needs: missing ${missing}.*run the migrate step`))
   })
 
   it("refuses when the last migration's schema marker is gone", async () => {
-    await migrated.db.deleteFrom("migration_marker").where("name", "=", "0024-alert-feed-candidate-verification").execute()
+    await migrated.db.deleteFrom("migration_marker").where("name", "=", "0025-preferences-version").execute()
     try {
-      await expect(boot(migrated.url)).rejects.toThrow(/missing 0024-alert-feed-candidate-verification/)
+      await expect(boot(migrated.url)).rejects.toThrow(/missing 0025-preferences-version/)
     } finally {
-      await migrated.db.insertInto("migration_marker").values({ name: "0024-alert-feed-candidate-verification" }).execute()
+      await migrated.db.insertInto("migration_marker").values({ name: "0025-preferences-version" }).execute()
     }
   })
 })

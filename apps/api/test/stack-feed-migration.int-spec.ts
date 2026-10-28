@@ -26,7 +26,9 @@ import { LEGACY_ROW } from "./support/stack-feed-fixtures.js"
  * is exercised for real. Seeds and assertions use the bootstrap superuser.
  */
 const OWNER_SUB = "google-sub-ada-0022"
-const ALL = migrationsFor({ operatorGoogleSub: OWNER_SUB })
+/** EPIC-0002 B1's 0025 follows 0024 (D19); these cases test 0024, so the chain stops there except for the deploy cases. */
+const REGISTERED = migrationsFor({ operatorGoogleSub: OWNER_SUB })
+const ALL = Object.fromEntries(Object.entries(REGISTERED).filter(([name]) => name <= "0024-alert-feed-candidate-verification"))
 const THROUGH_0023 = Object.fromEntries(Object.entries(ALL).filter(([name]) => name <= "0023-runtime-no-temporary"))
 const TABLE = STACK_FEED_VERIFICATION_TABLES[0]
 
@@ -238,7 +240,7 @@ describe("the normal deploy (AC 5.7)", () => {
     const fresh = await databaseAt0023()
     await seedLegacy(fresh.admin)
     const applied = await migrateAndGrant(fresh.ownerUrl, fresh.runtimeRole, { operatorGoogleSub: OWNER_SUB })
-    expect(applied).toEqual(["0024-alert-feed-candidate-verification"])
+    expect(applied).toEqual(["0024-alert-feed-candidate-verification", "0025-preferences-version"])
     expect((await rows(fresh.admin)).map((row) => row.candidate_id)).toEqual([fresh.operatorId])
     const grants = await sql<{ privilege_type: string }>`
       select privilege_type from information_schema.role_table_grants where table_name = ${TABLE} and grantee = ${fresh.runtimeRole} order by privilege_type`.execute(fresh.admin)
@@ -268,7 +270,8 @@ describe("the normal deploy (AC 5.7)", () => {
 
   it("the 0024 marker is one the api and worker require at start-up", () => {
     expect(ALERT_FEED_CANDIDATE_VERIFICATION_MARKER).toBe("0024-alert-feed-candidate-verification")
-    expect(SCHEMA_MARKERS.at(-1)).toBe(ALERT_FEED_CANDIDATE_VERIFICATION_MARKER)
+    // EPIC-0002 B1's 0025 marker follows it (D19).
+    expect(SCHEMA_MARKERS.slice(-2)).toEqual([ALERT_FEED_CANDIDATE_VERIFICATION_MARKER, "0025-preferences-version"])
   })
 })
 
