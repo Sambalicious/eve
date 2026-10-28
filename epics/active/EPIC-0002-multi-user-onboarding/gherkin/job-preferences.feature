@@ -665,7 +665,7 @@ Feature: Job Preferences
     And Kofi's Settings tab loaded version 5
     When Kofi saves daily cap 2 from that tab with baseVersion 5
     Then the request returns "409" with the code "preferences_stale"
-    And the form shows "Your preferences changed in another tab. Reload to see the latest." with the action "Reload preferences"
+    And the form shows "Your preferences changed in another tab. Reload to see the latest. Your edits here aren't saved." with the action "Reload preferences"
     And the edited daily cap 2 stays on screen until reload
     And Kofi's preferences are still version 6 with their previous daily cap
 
