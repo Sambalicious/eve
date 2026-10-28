@@ -114,19 +114,21 @@ Feature: The Stack posts parts of a daily summary follow the summary Candidate's
       | has no Stack posts record        | has her own Hiring record  | left out    | shown       | "3 new Hiring posts" and no Stack posts count       |
       | has no Stack posts record        | has no Hiring record       | left out    | left out    | neither count                                       |
 
-  @happy @ac-4.1
+  @happy @ac-4.1 @r1
   Scenario: With her own Stack posts record the Stack posts parts are byte-identical to EPIC-0005's verified output
     Given a recorded EPIC-0005 summary for "ada@example.com" on fixed inputs rendered with the shared record present
     And she has her own Stack posts record and no legacy shared record exists
     When her summary is rendered for the same inputs
-    Then the Stack posts parts equal the recorded summary's Stack posts parts
+    Then the summary's Stack posts data has the field "verified" set to true, under that name
+    And the Stack posts parts equal the recorded summary's Stack posts parts
 
-  @happy @ac-4.1
+  @happy @ac-4.1 @r1
   Scenario: Without her own Stack posts record the summary is byte-identical to EPIC-0005's unverified output
     Given a recorded EPIC-0005 summary for "ada@example.com" on fixed inputs rendered with no shared record
     And she has no Stack posts record of her own and the legacy shared record exists
     When her summary is rendered for the same inputs
-    Then the Stack posts section equals the recorded summary's Stack posts section
+    Then the summary's Stack posts data has the field "verified" set to false, under that name
+    And the Stack posts section equals the recorded summary's Stack posts section
 
   # ── Tenancy (AC 6.1) ────────────────────────────────────────
 

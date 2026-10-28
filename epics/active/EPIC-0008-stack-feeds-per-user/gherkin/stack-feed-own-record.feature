@@ -314,20 +314,20 @@ Feature: Each Candidate records and updates her own Stack posts permitted-use ch
       | in her session with no CSRF token                  | "csrf_invalid"    | "The request is missing a valid CSRF token." |
       | in her session with another session's CSRF token   | "csrf_invalid"    | "The request is missing a valid CSRF token." |
 
-  @permission @ac-1.3
+  @permission @ac-1.3 @r1
   Scenario: A save with an expired session is refused and records nothing
     Given "bola@example.com" has no Stack posts record of her own
     And her session has expired
-    When a client sends a valid Stack posts permitted-use save with that session's CSRF token
-    Then the request is refused with code "unauthenticated"
+    When a client sends a valid Stack posts permitted-use save with that session's cookie and CSRF token
+    Then the response is 401 with code "session_expired" and message "Your session ended. Sign in with Google again to continue where you left off."
     And she has no Stack posts record
 
-  @permission @ac-1.3
+  @permission @ac-1.3 @r1
   Scenario: A Candidate whose access is revoked cannot save a Stack posts record
     Given "bola@example.com" has no Stack posts record of her own
-    And her identity state is revoked under EPIC-0002
-    When a client sends a valid Stack posts permitted-use save with her old session and CSRF token
-    Then the request is refused with code "unauthenticated"
+    And her identity state is revoked under EPIC-0002, which ends her sessions
+    When a client sends a valid Stack posts permitted-use save with her old session cookie and CSRF token
+    Then the response is 401 with code "session_expired"
     And she has no Stack posts record
 
   @permission @ac-1.5
@@ -338,13 +338,16 @@ Feature: Each Candidate records and updates her own Stack posts permitted-use ch
 
   # ── No delete (AC 1.3) ──────────────────────────────────────
 
-  @boundary @ac-1.3
+  @boundary @ac-1.3 @r1
   Scenario: Her recorded Stack posts check cannot be deleted
     Given "bola@example.com" recorded her own Stack posts record dated 2026-10-21 with the basis "Read terms."
     When she opens the Stack posts page and the dialog from "Update"
     Then neither offers an action to delete or clear the record
-    And a client request to delete her record by any method is not served and leaves the record unchanged
-    And a save with no date and no basis is refused with 400 "bad_request" and leaves the record unchanged
+    And a DELETE to the Stack posts permitted-use path in her session with a valid CSRF token answers 400 "bad_request" with no field errors
+    And a POST and a PATCH to that path in her session with a valid CSRF token each answer 404 "not_found"
+    And a save with no date and no basis is refused with 400 "bad_request" and the field errors verifiedOn / missing and verificationBasis / missing
+    And a save with a null date and a null basis is refused with 400 "bad_request" and the field errors verifiedOn / missing and verificationBasis / missing
+    And after all of these her record is still dated 2026-10-21 with the basis "Read terms." and the same update time
 
   # ── Pauses, no outbound, no AI (AC 1.3, 8.1) ────────────────
 
@@ -477,7 +480,7 @@ Feature: Each Candidate records and updates her own Stack posts permitted-use ch
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   41  (41 automated, 0 @manual) — 12 are Scenario Outlines
+# Total scenarios:   41  (41 automated, 0 @manual) — 12 are Scenario Outlines; r1 changed 3 (tag @r1)
 # Path coverage:     happy, sad, validation, boundary, permission, duplicate, empty-state, concurrent
 # Gaps:              None for AC 1.1-1.6 and 6.2. Full field-rule depth stays in EPIC-0005
 #                    alert-feed-verification.feature, which now runs per Candidate (see README).

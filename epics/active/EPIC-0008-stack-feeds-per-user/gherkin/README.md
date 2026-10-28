@@ -1,4 +1,4 @@
-# EPIC-0008 Stack posts Alert feeds per Candidate: Gherkin index (r0)
+# EPIC-0008 Stack posts Alert feeds per Candidate: Gherkin index (r1)
 
 Inputs: `../prd.md`, `../design-spec.md` (S1 to S4, feedback matrix, copy slots), `../overnight-decisions.md` (OD-1 to OD-7, OD-D1 to OD-D8, plus GH-1 to GH-6 added by this pass), style from EPIC-0007 `gherkin/hiring-alert-feeds.feature` (r6) and EPIC-0005 `gherkin/alert-feed-verification.feature`.
 
@@ -42,6 +42,17 @@ Every row of `../design-spec.md` "Feedback matrix" has a scenario: not recorded 
 - **Copywriter:** scenarios use the design-spec slot keys. New and changed slots quote the design spec's placeholder intent, mirrored from the built Hiring strings; reused slots quote built EPIC-0005 text. The deck wins for text; the key stays the assertion (GH-1). Retired slots must not render. The banned list is in the header of `stack-feed-copy-and-unchanged.feature` (GH-2).
 - **Architect:** confirm (a) the scheduled-job duplicate guard stays the singleton queue (`stack-feed-scheduled-reads.feature` duplicate scenario), (b) the deploy runs migrate-and-grant before the worker starts, so the overlap scenario in `stack-feed-migration.feature` holds, (c) OD-6 order; scenarios assert isolation and counts only.
 - **QA:** the AC 6.4 pair is `stack-feed-isolation.feature` "A records and B is still refused…" and "B records and both are read…".
+
+## r1 (2026-10-28): BLOCKER[gherkin] G-1 from `../api-contract.md` v1.21.0
+
+Changed scenarios are tagged `@r1`. Scenario counts are unchanged (173).
+
+- `stack-feed-own-record.feature` "A save with an expired session is refused and records nothing": expects 401 `session_expired` with the existing message (the global sign-in check, as EPIC-0005 `stack-posts-page.feature` asserts), not `unauthenticated`. G-1.
+- `stack-feed-own-record.feature` "A Candidate whose access is revoked cannot save a Stack posts record": expects 401 `session_expired`; the refusal comes from revocation ending her sessions (contract N-1). G-1.
+- `stack-feed-own-record.feature` "Her recorded Stack posts check cannot be deleted": "not served by any method" is replaced by the contract's answers: DELETE on the permitted-use path 400 `bad_request` with no field errors (BE-3), POST and PATCH 404 `not_found`, PUT with missing or null fields 400 with both `missing` field errors; record unchanged. Follows the contract's "Record cannot be deleted" table; its scenario map row for `:342` still says 404 for every method and should be read as that table.
+- `daily-summary-stack-gate.feature` the two byte-identical scenarios: also assert the summary data keeps the field `verified` (true with her own record, false without), as the contract fixes.
+
+No other scenario conflicts with the contract: the no-session refusals (own-record Outline, Alert feeds list, registration gate) stay `unauthenticated`, and isolation "no test expects … 404" matches the removed 404.
 
 ## Blockers
 
