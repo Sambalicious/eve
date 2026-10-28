@@ -13,8 +13,11 @@ export const SWEEP_MIN_AGE_MS = 24 * 60 * 60 * 1000
 /** pg_try_advisory_lock key: one sweep at a time across api instances. */
 export const SWEEP_LOCK_KEY = 72_000_914
 
-/** `skipped`: "locked" (another sweep holds the lock, nothing done), "unreadable" (the Candidate list, or at least one Candidate's directory, could not be read). */
-export type SweepResult = Readonly<{ scanned: number; removed: number; failed: number; ignored: number; skipped?: "locked" | "unreadable" }>
+/**
+ * `skippedCandidates`: Candidates whose `documents` directory could not be read this run (F-SEC-42).
+ * `skipped`: "locked" (another sweep holds the lock, nothing done), "unreadable" (the Candidate list, or at least one Candidate's directory, could not be read).
+ */
+export type SweepResult = Readonly<{ scanned: number; removed: number; failed: number; ignored: number; skippedCandidates: number; skipped?: "locked" | "unreadable" }>
 
 /**
  * The api's orphan document file sweep (PRD E4.4, D-E4, D-E13; architecture
@@ -25,11 +28,14 @@ export type SweepResult = Readonly<{ scanned: number; removed: number; failed: n
  * - is a regular file (lstat: a symlink is never followed or removed),
  * - was last modified more than 24 hours ago,
  * - and no `tailored_document` row references, re-checked just before the unlink.
- * It never writes the database. It logs one counts line when it removed or
- * failed to remove a file, and never a file name (E6.3). A Candidate whose
- * `documents` path cannot be listed (not a real directory, unreadable) is
- * skipped with a warning and the sweep goes on to the next (F-CR-11); the
- * result then carries `skipped: "unreadable"` with the counts of the rest.
+ * It never writes the database. A Candidate whose `documents` path cannot be
+ * listed (not a real directory, unreadable) is skipped with a warning and the
+ * sweep goes on to the next (F-CR-11); the result then carries
+ * `skipped: "unreadable"` and counts them in `skippedCandidates`, with the
+ * counts of the rest. It logs one counts line when it removed, failed to
+ * remove a file or skipped a Candidate (F-SEC-42), so a Candidate skipped
+ * every hour shows in every run's summary. No log line holds a file name or
+ * path (E6.3): only counts, error codes and Candidate IDs.
  *
  * EPIC-0002 A1 (merge 11): `tailored_document` is Candidate data, so "no row
  * references it" means no row of ANY Candidate: the sweep reads the Candidate
@@ -64,11 +70,11 @@ export class DocumentSweep implements OnApplicationBootstrap, OnApplicationShutd
 
   async sweep(): Promise<SweepResult> {
     const result = await this.tenant.tryWithSessionLock(SWEEP_LOCK_KEY, () => this.sweepUnlocked())
-    return result === "locked" ? { scanned: 0, removed: 0, failed: 0, ignored: 0, skipped: "locked" } : result
+    return result === "locked" ? { scanned: 0, removed: 0, failed: 0, ignored: 0, skippedCandidates: 0, skipped: "locked" } : result
   }
 
   private async sweepUnlocked(): Promise<SweepResult> {
-    const total = { scanned: 0, removed: 0, failed: 0, ignored: 0 }
+    const total = { scanned: 0, removed: 0, failed: 0, ignored: 0, skippedCandidates: 0 }
     let candidateIds: string[]
     try {
       candidateIds = await this.tenant.candidateIds()
@@ -76,7 +82,6 @@ export class DocumentSweep implements OnApplicationBootstrap, OnApplicationShutd
       this.logger.warn(`Document sweep: could not read the Candidate list (${errorCode(error)}); removed 0, not removed 0`)
       return { ...total, skipped: "unreadable" }
     }
-    let unreadable = false
     for (const candidateId of candidateIds) {
       let names: string[]
       try {
@@ -84,7 +89,7 @@ export class DocumentSweep implements OnApplicationBootstrap, OnApplicationShutd
       } catch (error) {
         // F-CR-11: skip only this Candidate; the others are still swept. Error code and ID only, never a path.
         this.logger.warn(`Document sweep: skipped a Candidate whose document directory could not be read (${errorCode(error)}, Candidate ${candidateId}); nothing removed for them`)
-        unreadable = true
+        total.skippedCandidates++
         continue
       }
       const result = await this.sweepCandidate(candidateId, names)
@@ -93,11 +98,13 @@ export class DocumentSweep implements OnApplicationBootstrap, OnApplicationShutd
       total.failed += result.failed
       total.ignored += result.ignored
     }
-    if (total.removed + total.failed > 0) this.logger.log(`Document sweep: scanned ${total.scanned}, removed ${total.removed}, not removed ${total.failed}, ignored ${total.ignored}`)
-    return unreadable ? { ...total, skipped: "unreadable" } : total
+    if (total.removed + total.failed + total.skippedCandidates > 0) {
+      this.logger.log(`Document sweep: scanned ${total.scanned}, removed ${total.removed}, not removed ${total.failed}, ignored ${total.ignored}, skipped Candidates ${total.skippedCandidates}`)
+    }
+    return total.skippedCandidates > 0 ? { ...total, skipped: "unreadable" } : total
   }
 
-  private async sweepCandidate(candidateId: string, names: readonly string[]): Promise<Omit<SweepResult, "skipped">> {
+  private async sweepCandidate(candidateId: string, names: readonly string[]): Promise<Omit<SweepResult, "skipped" | "skippedCandidates">> {
     // Wall time, not the injected business clock: mtimes are filesystem time.
     const cutoff = Date.now() - SWEEP_MIN_AGE_MS
     let ignored = 0

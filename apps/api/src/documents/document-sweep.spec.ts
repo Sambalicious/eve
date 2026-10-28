@@ -15,7 +15,7 @@ describe("DocumentSweep schedule", () => {
   it("sweeps 60 s after start, then once an hour, and stops on shutdown", () => {
     vi.useFakeTimers()
     const sweep = new DocumentSweep({} as never, {} as never)
-    const run = vi.spyOn(sweep, "sweep").mockResolvedValue({ scanned: 0, removed: 0, failed: 0, ignored: 0 })
+    const run = vi.spyOn(sweep, "sweep").mockResolvedValue({ scanned: 0, removed: 0, failed: 0, ignored: 0, skippedCandidates: 0 })
     sweep.onApplicationBootstrap()
     vi.advanceTimersByTime(SWEEP_FIRST_DELAY_MS - 1)
     expect(run).not.toHaveBeenCalled()
@@ -69,9 +69,11 @@ describe("DocumentSweep with a broken Candidate directory (F-CR-11)", () => {
   it("skips that Candidate with a warning that names no path, and still sweeps the next Candidate", async () => {
     const warnings: string[] = []
     vi.spyOn(Logger.prototype, "warn").mockImplementation((message: unknown) => void warnings.push(String(message)))
-    vi.spyOn(Logger.prototype, "log").mockImplementation(() => {})
+    const logs: string[] = []
+    vi.spyOn(Logger.prototype, "log").mockImplementation((message: unknown) => void logs.push(String(message)))
     const result = await new DocumentSweep(tenant as never, new CandidateFiles(root)).sweep()
-    expect(result).toMatchObject({ removed: 1, failed: 0, skipped: "unreadable" })
+    expect(result).toMatchObject({ removed: 1, failed: 0, skippedCandidates: 1, skipped: "unreadable" })
+    expect(logs).toEqual(["Document sweep: scanned 2, removed 1, not removed 0, ignored 0, skipped Candidates 1"])
     expect(await readdir(join(root, HEALTHY, "documents"))).toEqual([YOUNG_NAME])
     expect(await readFile(join(root, BROKEN, "documents"), "utf8")).toBe("not a directory")
     expect(await readdir(join(root, BROKEN, "resumes"))).toEqual([OLD_NAME])
@@ -79,5 +81,27 @@ describe("DocumentSweep with a broken Candidate directory (F-CR-11)", () => {
     expect(warnings[0]).toMatch(/^Document sweep: skipped a Candidate whose document directory could not be read/)
     expect(warnings[0]).not.toContain(root)
     expect(warnings[0]).not.toContain("/")
+  })
+
+  /** F-SEC-42: a Candidate skipped every hour must show in the counts line even when nothing else was removed or failed. */
+  it("logs the counts line with the skipped Candidate when nothing was removed or failed", async () => {
+    vi.spyOn(Logger.prototype, "warn").mockImplementation(() => {})
+    const logs: string[] = []
+    vi.spyOn(Logger.prototype, "log").mockImplementation((message: unknown) => void logs.push(String(message)))
+    const onlyBroken = { ...tenant, candidateIds: async () => [BROKEN] }
+    const result = await new DocumentSweep(onlyBroken as never, new CandidateFiles(root)).sweep()
+    expect(result).toEqual({ scanned: 0, removed: 0, failed: 0, ignored: 0, skippedCandidates: 1, skipped: "unreadable" })
+    expect(logs).toEqual(["Document sweep: scanned 0, removed 0, not removed 0, ignored 0, skipped Candidates 1"])
+    expect(logs[0]).not.toContain("/")
+  })
+
+  it("logs no counts line when nothing was removed, failed or skipped", async () => {
+    const logs: string[] = []
+    vi.spyOn(Logger.prototype, "log").mockImplementation((message: unknown) => void logs.push(String(message)))
+    const onlyHealthy = { ...tenant, candidateIds: async () => [HEALTHY] }
+    await rm(join(root, HEALTHY, "documents", OLD_NAME))
+    const result = await new DocumentSweep(onlyHealthy as never, new CandidateFiles(root)).sweep()
+    expect(result).toEqual({ scanned: 1, removed: 0, failed: 0, ignored: 0, skippedCandidates: 0 })
+    expect(logs).toEqual([])
   })
 })
