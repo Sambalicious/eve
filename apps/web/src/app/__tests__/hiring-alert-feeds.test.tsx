@@ -793,7 +793,9 @@ describe("Stack posts form: in_other_list (HAF:110, HAF:121, HAF:133, HAF:142)",
     expect(screen.queryByText(OTHER_LIST_SP)).not.toBeInTheDocument()
   })
 
-  it("HAF:697 recording her own permitted use leaves the Stack posts view in the EPIC-0005 not-verified state", async () => {
+  // EPIC-0008 rewrite (stack-feed-own-record:416): the Stack posts not-recorded state is now the EPIC-0008
+  // panel; the EPIC-0005 "Not verified" badge and "Record verification" button are retired.
+  it("HAF:697 / SFOR:416 recording her own Hiring permitted use leaves the Stack posts view not recorded", async () => {
     const { user } = openHiring()
     const { basis, save } = await openDialog(user, "Record permitted use")
     await user.type(basis, "Read terms.")
@@ -801,7 +803,8 @@ describe("Stack posts form: in_other_list (HAF:110, HAF:121, HAF:133, HAF:142)",
     await findToast("Permitted use saved.")
     await user.click(screen.getByRole("tab", { name: "Stack posts" }))
     const feeds = await screen.findByRole("region", { name: "Alert feeds" })
-    expect(await within(feeds).findByText("Not verified")).toBeVisible()
-    expect(within(feeds).getByRole("button", { name: "Record verification" })).toBeVisible()
+    expect(await within(feeds).findByText("You haven't recorded permitted use")).toBeVisible()
+    expect(within(feeds).getByRole("button", { name: "Record permitted use" })).toBeVisible()
+    expect(within(feeds).queryByRole("textbox", { name: "Feed URL" })).not.toBeInTheDocument()
   })
 })

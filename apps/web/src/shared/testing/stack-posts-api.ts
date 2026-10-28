@@ -68,6 +68,11 @@ export interface StoredPost extends Omit<StackPost, "source"> {
 }
 
 export interface StackPostsApiState {
+  /**
+   * EPIC-0008 (contract v1.21.0, D15): the session Candidate's own Stack posts permitted-use record.
+   * Every Candidate, Operator or invitee, may PUT it; there is no role check and no 404. `feeds` can be
+   * non-empty while this is null (feeds registered before EPIC-0008, OD-7).
+   */
   verification: AlertFeedsResponse["verification"]
   feeds: StoredFeed[]
   posts: StoredPost[]
@@ -163,6 +168,10 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
  * and U+FEFF refused; ZWNJ, ZWJ and U+00A0 allowed). `registrationBusy` makes
  * the next registrations answer the v1.15.2 lock-timeout 503. Ordering of posts is
  * the contract's (date, first seen, id; all descending).
+ *
+ * EPIC-0008 (api-contract v1.21.0): the state is one session Candidate's. The
+ * Stack posts PUT saves her own record with no role check (no 404), the
+ * registration 409 reads only that record, and removal needs no record.
  *
  * EPIC-0007 Phase 3 (api-contract.r1.md): the Hiring routes keep their own
  * record, feeds and posts in the same state, so the cross-list check works both

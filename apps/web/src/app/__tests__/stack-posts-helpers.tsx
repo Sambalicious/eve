@@ -45,10 +45,14 @@ export async function feedsRegion() {
   return region("Alert feeds")
 }
 
-/** The Alert feeds region once its data has loaded (the verification row is shown). */
+/** The Alert feeds region once its data has loaded (the not-recorded panel or the recorded line is shown). */
 export async function loadedFeeds() {
   const feeds = await feedsRegion()
-  await within(feeds).findByText("Google Alerts feeds")
+  await waitFor(() =>
+    expect(
+      within(feeds).queryByText("You haven't recorded permitted use") ?? within(feeds).queryByText(/^Permitted use recorded/)
+    ).not.toBeNull()
+  )
   return feeds
 }
 

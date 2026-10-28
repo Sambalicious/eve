@@ -89,7 +89,7 @@ describe("Stack posts page frame (stack-posts-page.feature)", () => {
     expect(await within(posts).findByText("Couldn't load this page.", {}, { timeout: 8000 })).toBeVisible()
     expect(within(posts).getByRole("button", { name: "Try again" })).toBeVisible()
     expect(within(await region("Search links")).getAllByRole("link", { name: /LinkedIn posts for React/ })).toHaveLength(1)
-    expect(within(await loadedFeeds()).getByText("Verified")).toBeVisible()
+    expect(within(await loadedFeeds()).getByText("Permitted use recorded 20 Oct 2026")).toBeVisible()
   }, 15000)
 
   it("Search links shows its load error without hiding the other sections", async () => {
@@ -409,8 +409,8 @@ describe("External links and names (stack-posts-page.feature @ac-1.3 @ac-1.4)", 
     }
     const at = (pattern: RegExp) => order.findIndex((name) => pattern.test(name))
     expect(at(/^LinkedIn posts for/)).toBeLessThan(at(/^Google Alerts queries for/))
-    expect(at(/^Google Alerts queries for/)).toBeLessThan(at(/^Update verification/))
-    expect(at(/^Update verification/)).toBeLessThan(at(/^Remove React posts/))
+    expect(at(/^Google Alerts queries for/)).toBeLessThan(at(/^Update permitted use for your Alert feeds/))
+    expect(at(/^Update permitted use for your Alert feeds/)).toBeLessThan(at(/^Remove React posts/))
     expect(at(/^Remove React posts/)).toBeLessThan(at(/^Add feed/))
     expect(at(/^Add feed/)).toBeLessThan(at(/^Post 50/))
     expect(at(/Next/)).toBeGreaterThan(at(/^Post 1\b/))
