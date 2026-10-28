@@ -94,6 +94,37 @@ Known limit: a `weak_core_match` produced by re-evaluating after a Career Profil
 
 `dailySummaryFacts` selects `kind in ('queued_posting_dropped', 'queued_posting_preferences_changed')`, so the owner's Dropped list does not lose criteria-caused drops. No migration is needed, because the column has no CHECK. The SEC-014 and SEC-017 tests in `test/submission.int-spec.ts` (the criteria-caused drops at about lines 1437, 1476, 1502 and 1628) move to the `job_preferences` lock and expect the new kind.
 
+#### B1 amendment (threat model F-TM-03), 2026-10-28
+
+This amendment replaces the paragraph "In B1 (before the fold) ..." above. That paragraph was wrong: it counted only row locks on `job_preferences` and `job_criteria`. It missed that both saves also update the same `candidate_posting` rows.
+
+Gap, checked against `cd108b0`:
+
+- `JobCriteriaRepository.saveAndRedecide` locks only `job_criteria` FOR UPDATE (`apps/api/src/job-criteria/job-criteria.repository.ts:62`). It reads ranked and skipped rows (`:117-126`). It then writes `status` and `skip_reason` by `(candidate_id, job_posting_id)` alone (`:87-91`), with no check on the status it read.
+- The B1 preferences save locks only `job_preferences` FOR UPDATE and writes the same rows (step 1 and step 5 above).
+- Neither save waits for the other. Suppose the criteria save reads row X as `skipped` / `weak_core_match`, and a preferences save then commits X as `keyword_mismatch`. The criteria save's update waits on X's row lock, then writes `ranked` over the keyword skip. An automatic claim can then submit a title without the saved keyword (D15). If the two saves update overlapping rows in different orders, they deadlock (40P01, a 500).
+
+B1 lock order. It applies to every Candidate transaction that writes a `candidate_posting` decision or reads both rows:
+
+1. `job_preferences` row. FOR UPDATE: the preferences save only. FOR SHARE: the Job criteria save (new), `recordEvaluationOnce`, `claim` (automatic), `dropQueuedUnlessRanked`, `markSubmitting`, `createIfRanked`, `SampleRepository` prepare, and `checkAgain`. Every path that takes the `job_criteria` lock also takes this row first.
+2. `job_criteria` row. FOR UPDATE: the Job criteria save only. FOR SHARE: the same paths as step 1, except the preferences save, which never takes it.
+3. `application` row, FOR UPDATE.
+4. `candidate_posting` and `match_evidence` rows. Then `job_posting` FOR UPDATE: evaluator only, as built (`discovery.repository.ts:520`).
+5. `submission_day`.
+6. `control_state` FOR SHARE, then spend rows (the ledger's own order, unchanged).
+
+Rule: no transaction takes a `job_criteria` lock without first holding `job_preferences` FOR SHARE in the same transaction. A source test checks this. Every `job_criteria` lock in `src/`, including `forShare()`, `forUpdate()` and `visibilityContext(..., "share")`, must follow `sharePreferences` in the same transaction. Paths that write `candidate_posting` without either lock (`hideIfHidden`, `deferIfNotAllowed`, `moveToChecking`, `markFailed`, `markWaiting`, `claimNotChecked`) touch only `checking`, `not_checked`, `waiting_to_be_checked` and `evaluation_failed` rows. Neither save reads or writes those statuses, so they stay as built.
+
+Why this order has no cycle:
+
+- The preferences save takes step 1 FOR UPDATE, then step 4. It takes no other lock.
+- The criteria save takes step 1 FOR SHARE, step 2 FOR UPDATE, then step 4.
+- The two saves conflict at step 1, before either touches a posting row, so they run one after the other. The second save reads postings only after the first has committed, so it sees the first save's decisions. Under READ COMMITTED, each statement reads the latest committed data.
+- Claims, the evaluator, create, sample and check-again take steps 1 and 2 FOR SHARE in the same order. A criteria save that holds step 2 FOR UPDATE makes them wait at step 2. It never waits on a lock they hold at steps 3 to 6.
+- `SAVE_TIMEOUTS` (3 s lock wait) stays shorter than `CLAIM_TIMEOUTS` (5 s). SEC-014 and SEC-017 are unchanged: a claim still reads the posting only after both saves have committed, and drops the Application by the drop-event rules above.
+
+B2 removes step 2, the Job criteria save, its route and every `job_criteria` lock. The order becomes the five steps listed at the top of this section.
+
 ### API contract (B1 and B2)
 
 Contract version: one minor bump per slice, numbered from `main` at merge time, like migrations. Today that makes B1 v1.18.0 and B2 v1.19.0. The r4 text "expected v1.13" is stale. `@eve/contracts` is internal, and the API and the web ship in one deploy, so removed schemas are deleted, not deprecated.
