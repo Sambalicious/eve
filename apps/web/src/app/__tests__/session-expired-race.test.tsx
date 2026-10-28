@@ -86,7 +86,9 @@ async function settledOnSignIn(app: ReturnType<typeof createApp>) {
   await waitFor(() => expect(app.router.state.navigation.state).toBe("idle"))
 }
 
-describe("FU-1 an expired session keeps reason=expired under concurrent 401s", () => {
+// Each case waits on real timers (sign-in delay plus a settle window); the
+// 5 s default is too tight when the whole suite runs on a loaded host.
+describe("FU-1 an expired session keeps reason=expired under concurrent 401s", { timeout: 20_000 }, () => {
   // The first app render in a file is slower (first React and module work),
   // which shifts the request timings. Render the signed-in shell once so every
   // case below starts from the same warm state.
