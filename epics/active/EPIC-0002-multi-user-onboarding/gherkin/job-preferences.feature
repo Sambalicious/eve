@@ -1,3 +1,5 @@
+# B1 map (2026-10-28): four @slice-B1 scenarios added: Settings save states (B-PREF-3) and removal of the
+#   old eligibility settings write (architecture.r4.md row B, "API fields").
 # Revision r6 (2026-10-23): prd.r6.md D20. From slice B2 the record also holds minimum core Match, Frameworks
 #   and Technologies, saved with the rest (one version, baseVersion, 409 preferences_stale); the save limit is
 #   10 a minute per session from B1. Those scenarios are in job-criteria-in-preferences.feature; scenarios
@@ -681,6 +683,44 @@ Feature: Job Preferences
     When a request saves Kofi's daily cap as 2 without a baseVersion
     Then the request is refused
     And Kofi's preferences are still version 6
+
+  # ── Save states in Settings (B1; design-spec.r6.md B-PREF-3, copy keys final in B1) ──
+
+  @happy @r6 @ac-R6-10 @slice-B1
+  Scenario: A successful save in Settings shows the two after-save lines
+    Given Kofi has changed his title keyword to "react" in Settings
+    When Kofi presses the save action (prefs.save.primary.settings)
+    Then the save confirmation (C-PREF-SAVED) is shown
+    And the line prefs.save.applies shows the save time under the save action, followed by the line prefs.save.appliesLater
+    And the retired line C-PREF-APPLIES is not shown
+
+  @sad @r6 @ac-R6-11 @slice-B1
+  Scenario: A failed save in Settings keeps every edit and offers to try again
+    Given Kofi has changed his title keyword to "react" and his daily cap to 2 in Settings
+    When the save fails with a server error
+    Then the form shows the network-failure alert (prefs.save.error.network) above the save action
+    And the title keyword "react" and daily cap 2 stay on screen
+    And Kofi's preferences version is unchanged
+
+  @sad @r6 @ac-R6-6 @slice-B1
+  Scenario: A rate-limited save in Settings shows the rate-limit alert and keeps the edits
+    Given Kofi has made 10 Job Preferences save attempts in the last 60 seconds
+    And Kofi has changed his title keyword to "react" in Settings
+    When Kofi presses the save action
+    Then the form shows the rate-limit alert (prefs.save.error.rateLimited) above the save action
+    And the alert receives focus
+    And the title keyword "react" stays on screen and the save action stays available
+
+  # ── Retired eligibility settings (B1; architecture.r4.md "API fields", row B) ──
+
+  @permission @ac-4.1 @slice-B1
+  Scenario: The old eligibility settings write is gone and its fields change only through Job Preferences
+    Given Ada is signed in as the Operator
+    And Ada's Job Preferences hold latest work hour "22:30" in "Africa/Lagos"
+    When Ada asks to change the old installation eligibility settings to latest work hour "18:00"
+    Then the request is answered as an unknown route
+    And the cross-Candidate route registry lists no route that changes the eligibility settings
+    And Ada's latest work hour is still "22:30" in "Africa/Lagos"
 
   @concurrent @ac-4.23 @slice-E
   Scenario: A preference change during a submission attempt applies before the next attempt
