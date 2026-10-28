@@ -54,6 +54,7 @@ async function start() {
   url.searchParams.delete("scenario")
   window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`)
   console.info(`[preview] scenario "${name}": ${scenario.description}`)
+  if (url.pathname === "/preview/step-3") return (await import("./step3-mount")).mountStep3()
   await import("@/app/main")
 }
 

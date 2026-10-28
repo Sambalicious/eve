@@ -245,13 +245,14 @@ function CheckboxGroup<T extends string>({
             <Checkbox
               id={index === 0 ? id : undefined}
               className="mt-0.5"
+              aria-labelledby={`${id}-opt-${option.value}`}
               checked={selected.includes(option.value)}
               readOnly={readOnly}
               onCheckedChange={(checked) =>
                 !readOnly && onChange(options.map((o) => o.value).filter((v) => (v === option.value ? checked : selected.includes(v))))
               }
             />
-            <span className="text-sm leading-snug [overflow-wrap:anywhere]">{option.label}</span>
+            <span id={`${id}-opt-${option.value}`} className="text-sm leading-snug [overflow-wrap:anywhere]">{option.label}</span>
           </label>
         ))}
       </div>
