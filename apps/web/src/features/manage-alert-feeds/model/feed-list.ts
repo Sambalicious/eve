@@ -34,8 +34,8 @@ export interface FeedListCopy {
   readonly removeDone: string
   readonly removeErrNet: string
   readonly verifyDialogTitle: string
-  /** The dialog's first body line; Stack posts has none. */
-  readonly verifyDialogHelp: string | null
+  /** The dialog's first body line and its description (EPIC-0008: both lists have one). */
+  readonly verifyDialogHelp: string
   readonly verifySubmit: string
   readonly verifySaved: string
   readonly verifyErrNet: string
@@ -55,7 +55,7 @@ export const FEED_LIST_COPY: Readonly<Record<FeedList, FeedListCopy>> = {
     removeDone: c.removeDone,
     removeErrNet: c.removeErrNet,
     verifyDialogTitle: c.verifyDialogTitle,
-    verifyDialogHelp: null,
+    verifyDialogHelp: c.verifyDialogHelp,
     verifySubmit: c.verifySubmit,
     verifySaved: c.verifySaved,
     verifyErrNet: c.verifyErrNet,

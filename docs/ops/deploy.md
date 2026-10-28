@@ -67,6 +67,7 @@ Order: backup, then `migrate`, then `storage-migrate`, then the api and worker.
    - A1 deployed, EPIC-0006 not (at 0019): `0020-role-relevance`, `0021-hiring-posts`, `0022-candidate-binding`, `0023-runtime-no-temporary`, in that order. Success prints `Applied migrations: 0020-role-relevance, 0021-hiring-posts, 0022-candidate-binding, 0023-runtime-no-temporary`.
    - EPIC-0006 deployed, EPIC-0007 not (at 0020): `0021-hiring-posts`, `0022-candidate-binding`, `0023-runtime-no-temporary`. Success prints `Applied migrations: 0021-hiring-posts, 0022-candidate-binding, 0023-runtime-no-temporary`.
    - EPIC-0007 already deployed (at 0021): `0022-candidate-binding`, `0023-runtime-no-temporary`. Success prints `Applied migrations: 0022-candidate-binding, 0023-runtime-no-temporary`.
+   - From EPIC-0008 (merged after A2), every set above ends with `0024-alert-feed-candidate-verification`, and the success line names it last. If A2 is already deployed (at 0023), the set is `0024-alert-feed-candidate-verification` alone. Its rollback is in `epics/active/EPIC-0008-stack-feeds-per-user/architecture.md` ("Rollback (AR-8)").
 
    A rerun prints `No pending migrations`.
 

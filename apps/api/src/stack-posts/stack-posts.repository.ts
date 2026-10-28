@@ -55,8 +55,8 @@ export const RETENTION_MAX_POSTS = 2000
 export const SUMMARY_WINDOW_LOCK_KEY = 72_005_100
 
 /**
- * Architecture r4 item 3 (SEC-E5F-04, CR-E5F-03): registration waits at most 3 s for the verification row
- * and the summary-window lock, inside a 10 s local statement bound (the `SAVE_TIMEOUTS` pair). The lock bound
+ * Architecture r4 item 3 (SEC-E5F-04, CR-E5F-03): registration waits at most 3 s for the per-Candidate
+ * registration lock and the summary-window lock (EPIC-0008 AR-4: no row lock on the verification), inside a 10 s local statement bound (the `SAVE_TIMEOUTS` pair). The lock bound
  * is shorter than the api pool's 5 s statement bound, so a timed-out wait ends with 55P03, which the service
  * maps to a retryable 503.
  */
@@ -83,51 +83,49 @@ export async function takeFeedRegistrationLock(trx: CandidateTx, candidateId: st
  *
  * EPIC-0002 A1: `alert_feed`, `stack_post` and `stack_post_run` are Candidate
  * data (migration 0016). Every statement runs in the scope's `CandidateTx` and
- * names its `candidate_id`; RLS backs that up. `control_state` (the global
- * pause) and (r5 K6) `alert_feed_verification` are shared.
+ * names its `candidate_id`; RLS backs that up. EPIC-0008 (AR-1): the
+ * permitted-use record is Candidate data too, the scope Candidate's own row
+ * in `alert_feed_candidate_verification`. `control_state` (the global pause)
+ * is the only shared read. No method asks for a role.
  */
 @Injectable()
 export class StackPostsRepository {
   constructor(private readonly tenant: TenantDatabase) {}
-
-  /** r5 K6: whether the scope's Candidate is the Operator (identity table, never the request). */
-  async isOperator(): Promise<boolean> {
-    const caller = await this.tenant.run((trx, candidateId) => trx.selectFrom("candidate").select("role").where("id", "=", candidateId).executeTakeFirst())
-    return caller?.role === "operator"
-  }
 
   /** EPIC-0007 Phase 1: the scope Candidate's hiring hint terms, in one `CandidateTx`. Reads only. */
   async hiringHints(): Promise<HiringHintTerm[]> {
     return this.tenant.run((trx, candidateId) => hiringHintsIn(trx, candidateId))
   }
 
+  /** EPIC-0008: the scope Candidate's own Stack posts feed verification, or null. */
   async verification(): Promise<VerificationRow | null> {
-    return this.tenant.run((trx) => verificationIn(trx))
+    return this.tenant.run((trx, candidateId) => ownStackRecordIn(trx, candidateId))
+  }
+
+  /** Verification and feeds in one transaction (`GET alert-feeds` consistency, v1.22.0). */
+  async feedsWithVerification(): Promise<Readonly<{ verification: VerificationRow | null; feeds: FeedRow[] }>> {
+    return this.tenant.run(async (trx, candidateId) => ({ verification: await ownStackRecordIn(trx, candidateId), feeds: await feedsIn(trx, candidateId) }))
   }
 
   /**
-   * r5 K6: upsert of the installation's one verification row: the last
-   * successful save wins (AC 3.4). Only the Operator writes it; for any other
-   * Candidate this returns null and writes nothing (the route answers 404).
+   * v1.22.0 (EPIC-0008, AR-3): upsert of the scope Candidate's own row; the
+   * last successful save wins (AC 1.3). Any Candidate; no role check. The id
+   * comes from the scope only, `updated_at` is the server's clock, and the
+   * saved record and feeds are read back in the same transaction.
    */
-  async saveVerification(verifiedOn: string, basis: string, at: Date): Promise<VerificationRow | null> {
+  async saveVerification(verifiedOn: string, basis: string, at: Date): Promise<Readonly<{ verification: VerificationRow | null; feeds: FeedRow[] }>> {
     return this.tenant.run(async (trx, candidateId) => {
-      const caller = await trx.selectFrom("candidate").select("role").where("id", "=", candidateId).executeTakeFirst()
-      if (caller?.role !== "operator") return null
       await trx
-        .insertInto("alert_feed_verification")
-        .values({ verified_on: verifiedOn, verification_basis: basis, updated_at: at })
-        .onConflict((oc) => oc.column("singleton").doUpdateSet({ verified_on: verifiedOn, verification_basis: basis, updated_at: at }))
+        .insertInto("alert_feed_candidate_verification")
+        .values({ candidate_id: candidateId, verified_on: verifiedOn, verification_basis: basis, updated_at: at })
+        .onConflict((oc) => oc.column("candidate_id").doUpdateSet({ verified_on: verifiedOn, verification_basis: basis, updated_at: at }))
         .execute()
-      return verificationIn(trx)
+      return { verification: await ownStackRecordIn(trx, candidateId), feeds: await feedsIn(trx, candidateId) }
     })
   }
 
   async feeds(): Promise<FeedRow[]> {
-    const rows = await this.tenant.run((trx, candidateId) =>
-      trx.selectFrom("alert_feed").selectAll().where("candidate_id", "=", candidateId).orderBy("created_at").orderBy("id").execute()
-    )
-    return rows.map(toFeedRow)
+    return this.tenant.run((trx, candidateId) => feedsIn(trx, candidateId))
   }
 
   async feedCount(): Promise<number> {
@@ -172,19 +170,19 @@ export class StackPostsRepository {
   }
 
   /**
-   * Registration step 3 (architecture "Registration flow"): the verification
-   * row is locked FOR UPDATE, so concurrent registrations serialise; verified,
-   * count < 10 and URL not present are re-checked, then the feed and its posts
-   * are written in one transaction. EPIC-0007 Phase 3: the per-Candidate
-   * registration lock comes first, and the URL must not be one of the caller's
-   * Hiring Alert feeds (`in_other_list`, after `duplicate`).
+   * Registration step 9 (api-contract.md v1.22.0): timeouts, then the
+   * per-Candidate registration lock (the only lock before the summary window
+   * lock, AR-4), then the re-checks in check order: own record, limit,
+   * duplicate, in_other_list. The feed and its posts are written in one
+   * transaction. The record read is plain (no FOR UPDATE): no route deletes a
+   * record, so a row seen here cannot vanish before commit. A future delete
+   * route must take the same advisory lock.
    */
   async insertFeedWithPosts(url: string, label: string | null, posts: readonly CandidateStackPost[], at: Date): Promise<InsertFeedResult> {
     return this.tenant.run(async (trx, candidateId) => {
       await applyTransactionTimeouts(trx, REGISTER_FEED_TIMEOUTS)
       await takeFeedRegistrationLock(trx, candidateId)
-      const verified = await trx.selectFrom("alert_feed_verification").select("singleton").forUpdate().executeTakeFirst()
-      if (!verified) return { kind: "refused", reason: "not_verified" } as const
+      if (!(await ownStackRecordIn(trx, candidateId))) return { kind: "refused", reason: "not_verified" } as const
       const { count } = await trx.selectFrom("alert_feed").select((eb) => eb.fn.countAll<string>().as("count")).where("candidate_id", "=", candidateId).executeTakeFirstOrThrow()
       if (Number(count) >= ALERT_FEED_LIMIT) return { kind: "refused", reason: "limit_reached" } as const
       if (await trx.selectFrom("alert_feed").select("id").where("candidate_id", "=", candidateId).where("url", "=", url).executeTakeFirst()) return { kind: "refused", reason: "duplicate" } as const
@@ -320,13 +318,19 @@ export class StackPostsRepository {
   }
 }
 
-/** The shared verification (r5 K6): the same row for every Candidate. */
-async function verificationIn(trx: CandidateTx): Promise<VerificationRow | null> {
+/** The caller's own Stack posts record, or null (v1.22.0). Always filters by candidate_id explicitly; RLS backs it up. */
+export async function ownStackRecordIn(trx: CandidateTx, candidateId: string): Promise<VerificationRow | null> {
   const row = await trx
-    .selectFrom("alert_feed_verification")
+    .selectFrom("alert_feed_candidate_verification")
     .select([sql<string>`verified_on::text`.as("verified_on"), "verification_basis", "updated_at"])
+    .where("candidate_id", "=", candidateId)
     .executeTakeFirst()
   return row ? { verifiedOn: row.verified_on, verificationBasis: row.verification_basis, updatedAt: row.updated_at } : null
+}
+
+async function feedsIn(trx: CandidateTx, candidateId: string): Promise<FeedRow[]> {
+  const rows = await trx.selectFrom("alert_feed").selectAll().where("candidate_id", "=", candidateId).orderBy("created_at").orderBy("id").execute()
+  return rows.map(toFeedRow)
 }
 
 function toFeedRow(row: Database["alert_feed"]): FeedRow {

@@ -10,8 +10,8 @@ import { toWriteFailure, type WriteFailure } from "./write-failure"
 type Handlers<T> = { onDone: (result: T) => void; onFailed: (failure: WriteFailure) => void }
 
 /**
- * PUT the list's verification: the shared EPIC-0005 record for Stack posts, or the
- * session Candidate's own permitted-use record for Hiring (EPIC-0007 D14). Success
+ * PUT the session Candidate's own permitted-use record for the list (Stack posts:
+ * EPIC-0008 D15; Hiring: EPIC-0007 D14). Success
  * replaces that list's cached feeds, refetches its posts (the empty state moves on)
  * and toasts the list's saved line.
  */
@@ -36,9 +36,10 @@ export function useSaveVerification(list: FeedList = "stack") {
 /**
  * POST a feed. The full URL in the 201 is dropped by the repository; the new
  * row is appended from the label, mask and last-read time only (D-E5-5). Posts
- * refetch so items stored by the registration fetch appear. A Hiring 409
+ * refetch so items stored by the registration fetch appear. A 409
  * `alert_feeds_not_verified` (stale page) refetches the feeds, so the
- * not-recorded panel returns (EPIC-0007 design-spec r2 H6b step 10).
+ * not-recorded panel returns (EPIC-0007 design-spec r2 H6b step 10; EPIC-0008
+ * design-spec S2 step 9).
  */
 export function useRegisterFeed(list: FeedList = "stack") {
   const queryClient = useQueryClient()
@@ -58,7 +59,7 @@ export function useRegisterFeed(list: FeedList = "stack") {
     mutation.mutate(input, {
       onSuccess: handlers.onDone,
       onError: (error) => {
-        if (list === "hiring" && hasErrorCode(error, "alert_feeds_not_verified"))
+        if (hasErrorCode(error, "alert_feeds_not_verified"))
           void queryClient.invalidateQueries({ queryKey: api.feedsKey })
         handlers.onFailed(toWriteFailure(error))
       },

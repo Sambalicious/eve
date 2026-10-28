@@ -19,6 +19,7 @@ import {
   stackPostCount,
 } from "../support/hiring-feeds-db.ts"
 import { isForbiddenHost, recordRequests } from "../support/hiring-page.ts"
+import { setOwnStackRecord } from "../support/stack-feed-db.ts"
 import { ALERT_FEEDS_PATH, HIRING_FEEDS_PATH, HIRING_VERIFICATION_PATH, HiringPhase3Page } from "../support/hiring-phase3-page.ts"
 import { FORBIDDEN_ROLE_TEXT, P3 } from "../support/phase3-copy.ts"
 import { ADA, BOLA } from "../support/stack.ts"
@@ -350,7 +351,7 @@ test.describe("Limit, duplicate and the other list (HAF:94 to :164, :254 to :294
 
   test("HAF-18 10 Stack posts feeds do not block a Hiring feed", async ({ page }) => {
     await setHiringVerification(ADA.email)
-    await setSharedVerification(true)
+    await setOwnStackRecord(ADA.email)
     for (let n = 1; n <= 10; n += 1) await insertStackFeed(ADA.email, stackFeedUrl(n))
     await onFeed(HFEED_A, { kind: "body", body: atomFeed([]) })
     const hiring = await openAs(page, ADA.email)
@@ -370,7 +371,7 @@ test.describe("Limit, duplicate and the other list (HAF:94 to :164, :254 to :294
 
   test("HAF-20 a URL already a Stack posts feed: C-HP-FEED-ERR-OTHER-LIST under the URL, input kept, no request, nothing stored", async ({ page }) => {
     await setHiringVerification(ADA.email)
-    await setSharedVerification(true)
+    await setOwnStackRecord(ADA.email)
     await insertStackFeed(ADA.email, SFEED_A, "React posts")
     await onFeed(SFEED_A, { kind: "body", body: atomFeed([]) })
     const hiring = await openAs(page, ADA.email)
@@ -387,7 +388,7 @@ test.describe("Limit, duplicate and the other list (HAF:94 to :164, :254 to :294
 
   test("HAF-21 a URL already a Hiring feed in the Stack posts form: C-SP-FEED-ERR-OTHER-LIST in the duplicate slot, focus to URL, input kept", async ({ page }) => {
     await setHiringVerification(ADA.email)
-    await setSharedVerification(true)
+    await setOwnStackRecord(ADA.email)
     await insertHiringFeed(ADA.email, HFEED_A, "Frontend hiring")
     await onFeed(HFEED_A, { kind: "body", body: atomFeed([]) })
     await signIn(page.context(), ADA.email)

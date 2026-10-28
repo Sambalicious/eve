@@ -18,7 +18,8 @@ export type ReadRunResult = Readonly<{
 
 /**
  * One scheduled read run (architecture "Scheduled read flow"): pause and
- * verification checks, then every feed in turn with its own try/catch, then
+ * verification checks (EPIC-0008: the scope Candidate's own record, so the
+ * worker runs this once per active Candidate in that Candidate's scope), then every feed in turn with its own try/catch, then
  * retention. Reads the global pause only, never the cost pause (AC 6.5, 6.6).
  * Logs carry the feed id and mask, never the URL (AC 7.4).
  */
@@ -50,6 +51,8 @@ export class StackPostsReader {
     for (const feed of feeds) {
       const name = `Alert feed ${feed.id} (${maskAlertFeedUrl(feed.url)})`
       try {
+        // EPIC-0008 SFS:296: a feed removed while an earlier feed of hers was being read gets no request.
+        if (!(await this.repository.feedExists(feed.id))) continue
         const body = await this.http.get(feed.url, { retries: true, stillWanted: () => this.repository.feedExists(feed.id) })
         if (body === null) continue
         const stored = await this.repository.recordRead(feed.id, this.buildPosts(feed.id, body, criteria), this.clock.now())

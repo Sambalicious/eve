@@ -70,9 +70,12 @@ export const CROSS_CANDIDATE_CASES: readonly RegistryCase[] = [
   { method: "GET", path: "/v1/candidate-settings/job-criteria", kind: "own-scope", proof: "B's body holds B's values, none of A's", named: true },
   { method: "PUT", path: "/v1/candidate-settings/job-criteria", kind: "own-scope", proof: "B's save changes B's row only; A's row and version are byte-equal", named: true },
   { method: "GET", path: "/v1/stack-posts", kind: "own-scope", proof: "B's page and totalCount count B's posts only", named: true },
-  { method: "GET", path: "/v1/stack-posts/alert-feeds", kind: "own-scope", proof: "B sees B's feeds only; the verification is the installation's", named: true },
-  { method: "PUT", path: "/v1/stack-posts/alert-feeds/verification", kind: "operator-only", proof: "a non-Operator gets 404 and nothing is written (r5 K6)", send: { verifiedOn: "2026-10-01", basis: "b" } },
-  { method: "POST", path: "/v1/stack-posts/alert-feeds", kind: "own-scope", proof: "a URL A registered is accepted for B; B's limit counts B's feeds", named: true },
+  // EPIC-0008 (owner decisions D12, D15; supersede r5 K6 and D24): each Candidate has their own Stack posts
+  // verification. The PUT has no role check and writes only the caller's row, so it runs the generic own-scope
+  // check (A's sentinel-marked row stays byte-equal) as well as its dedicated case, like the Hiring PUT.
+  { method: "GET", path: "/v1/stack-posts/alert-feeds", kind: "own-scope", proof: "B sees B's feeds only; B's verification is null while A has a record", named: true },
+  { method: "PUT", path: "/v1/stack-posts/alert-feeds/verification", kind: "own-scope", proof: "writes only the caller's row; another Candidate's row, their registration gate and their reads are unchanged", send: { verifiedOn: "2026-10-01", verificationBasis: "B basis." } },
+  { method: "POST", path: "/v1/stack-posts/alert-feeds", kind: "own-scope", proof: "A's record never lifts B's 409; a URL A registered is accepted for B once B has their own record; B's limit counts B's feeds", named: true },
   { method: "DELETE", path: "/v1/stack-posts/alert-feeds/:id", kind: "foreign-id", resource: "alert-feed", status: 204, proof: "A's feed ID sent by B gets the same 204 as an unknown ID and A's feed stays (R5-2)", named: true },
   // ── EPIC-0007 (merged first): Hiring search inputs (P1), Hiring feeds and posts (P3) ──
   // F-SEC-40: these run the generic HTTP check with B's session as well as their dedicated

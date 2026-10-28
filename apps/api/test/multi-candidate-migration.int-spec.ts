@@ -23,10 +23,11 @@ const admin = () => createDatabase(inject("postgresAdminUrl")) as unknown as Kys
  * EPIC-0006 (architecture.r1 "Migration interplay"): this file proves EPIC-0002's chain (0016 to 0019,
  * and A2's 0022 and 0023), so it leaves out 0020-role-relevance, which reclassifies role families on
  * purpose; its own test is role-relevance-migration.int-spec.ts. It also leaves out EPIC-0007's
- * 0021-hiring-posts (run a2i), which adds four new tables and is tested by the hiring specs.
+ * 0021-hiring-posts (run a2i), which adds four new tables and is tested by the hiring specs, and
+ * EPIC-0008's 0024-alert-feed-candidate-verification (merged after A2), tested by the stack-feed specs.
  * Before the renumbers (runs a2e and a2i) A2's migrations were 0020 and 0021.
  */
-const OTHER_EPICS = new Set(["0020-role-relevance", "0021-hiring-posts"])
+const OTHER_EPICS = new Set(["0020-role-relevance", "0021-hiring-posts", "0024-alert-feed-candidate-verification"])
 const throughEpic0002 = (migrations: ReturnType<typeof migrationsFor>) => Object.fromEntries(Object.entries(migrations).filter(([name]) => !OTHER_EPICS.has(name)))
 const ALL = throughEpic0002(migrationsFor({ operatorGoogleSub: OWNER_SUB }))
 const BEFORE = Object.fromEntries(Object.entries(ALL).filter(([name]) => name < "0016"))

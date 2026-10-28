@@ -97,7 +97,7 @@ beforeEach(async () => {
   outbound.reset()
   logs.length = 0
   Logger.overrideLogger(capture)
-  for (const table of ["alert_feed_verification", "notification_outbox", "ai_call", "spend_entry"] as const) await database.db.deleteFrom(table).execute()
+  for (const table of ["alert_feed_candidate_verification", "notification_outbox", "ai_call", "spend_entry"] as const) await database.db.deleteFrom(table).execute()
   await database.db.updateTable("control_state").set({ global_paused: false, cost_paused: false }).execute()
   await setPreferences(database.operatorId, OWNER_VALUES)
   await database.db.deleteFrom("job_preferences").where("candidate_id", "=", otherId).execute()
@@ -219,7 +219,7 @@ describe("daily summary hiring links part (daily-summary-hiring.feature @phase1)
   })
 
   it("is the same with the verification recorded", async () => {
-    await database.db.insertInto("alert_feed_verification").values({ verified_on: "2026-10-20", verification_basis: "Reviewed terms.", updated_at: clock.now() }).execute()
+    await database.db.insertInto("alert_feed_candidate_verification").values({ candidate_id: database.operatorId, verified_on: "2026-10-20", verification_basis: "Reviewed terms.", updated_at: clock.now() }).execute()
     const summary = await summaryFor(database.operatorId)
     expect(summary.verified).toBe(true)
     expect(summary.hiring).toMatchObject({ family: "senior_frontend", hasOtherFamilies: false })

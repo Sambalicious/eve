@@ -14,10 +14,14 @@ export const STACK_POSTS_TIME_ZONE = "Africa/Lagos"
  * SEC-P3-02 (threat model P3-11): one scheduled run must finish within the 6-hour
  * gap between cron ticks. The queue is a singleton, so a longer run makes the
  * next tick be skipped with no other signal; the run logs a warning instead.
- * The sequential per-Candidate loop fits about 85 Candidates with 10 failing
- * feeds each (api-contract.r1.md "Backend risks").
+ * EPIC-0008: both sequential per-Candidate loops (up to 10 Stack posts and 10
+ * Hiring feeds each) fit about 43 Candidates when every feed fails (EPIC-0008
+ * architecture "Scalability"); real reads take well under a second per feed.
  */
 export const SCHEDULED_READ_WARN_AFTER_MS = 6 * 60 * 60 * 1000
+
+/** One Candidate's Stack posts read in a scheduled run (EPIC-0008, AR-6). */
+export type StackRunEntry = Readonly<{ candidateId: string; result: ReadRunResult | "not_active" | "failed" }>
 
 /** One Candidate's Hiring read in a scheduled run. */
 export type HiringRunEntry = Readonly<{ candidateId: string; result: HiringReadRunResult | "not_active" | "failed" }>
@@ -28,13 +32,15 @@ export type HiringRunEntry = Readonly<{ candidateId: string; result: HiringReadR
  * worker restart never shifts the times (AC 4.5). The handler checks the
  * global pause and the verification itself and records a skipped run.
  *
- * EPIC-0002 A1: the Stack posts read runs in the Operator's scope, like the
- * other worker jobs until invitees can register feeds (slice C).
- *
- * EPIC-0007 Phase 3 (api-contract.r1.md "Scheduled read", threat model P3-14):
- * then, in its own try/catch, the Hiring read runs once for each active
- * Candidate, in that Candidate's own scope, one after another, each with its
- * own try/catch. Each run is gated by that Candidate's own record.
+ * EPIC-0008 (api-contract.md v1.22.0, AR-6, AR-10): the Stack posts read runs
+ * once for each active Candidate, in that Candidate's own scope, one after
+ * another, each with its own try/catch and gated by that Candidate's own
+ * Stack posts record. Then the Hiring read does the same (EPIC-0007 Phase 3,
+ * threat model P3-14), gated by each Candidate's own Hiring record. A single
+ * Candidate's failure is logged and never stops another read or fails the
+ * job; only a failure of the Stack posts loop as a whole fails the job, after
+ * the Hiring loop has run. No code sends a job to this queue: the cron slot
+ * and the singleton policy keep one run per scheduled time (AR-11).
  */
 @Injectable()
 export class StackPostsJobs implements OnApplicationBootstrap {
@@ -57,14 +63,15 @@ export class StackPostsJobs implements OnApplicationBootstrap {
     })
   }
 
-  /** One scheduled run: the Stack posts read, then the Hiring reads. Neither stops the other (HAF Outline "A failure in the Stack posts read…"). */
-  async runScheduled(): Promise<Readonly<{ stack: ReadRunResult | null; hiring: readonly HiringRunEntry[] }>> {
+  /** One scheduled run: every Candidate's Stack posts read, then every Candidate's Hiring read. Neither stops the other. */
+  async runScheduled(): Promise<Readonly<{ stack: readonly StackRunEntry[]; hiring: readonly HiringRunEntry[] }>> {
     const startedAt = this.clock.now().getTime()
-    let stack: ReadRunResult | null = null
+    let stack: readonly StackRunEntry[] = []
     let stackError: unknown = null
     try {
-      stack = await this.runRead()
+      stack = await this.runStackReads()
     } catch (error) {
+      this.logger.error(`Stack posts reads failed: ${safeErrorSummary(error)}`)
       stackError = error
     }
     let hiring: readonly HiringRunEntry[] = []
@@ -73,7 +80,7 @@ export class StackPostsJobs implements OnApplicationBootstrap {
     } catch (error) {
       this.logger.error(`Hiring posts reads failed: ${safeErrorSummary(error)}`)
     }
-    this.warnIfOverrun(startedAt, hiring.length)
+    this.warnIfOverrun(startedAt, Math.max(stack.length, hiring.length))
     if (stackError !== null) throw stackError
     return { stack, hiring }
   }
@@ -88,13 +95,23 @@ export class StackPostsJobs implements OnApplicationBootstrap {
     )
   }
 
-  async runRead(): Promise<ReadRunResult> {
-    try {
-      return await this.tenant.asOperator(() => this.reader.runRead())
-    } catch (error) {
-      this.logger.error(`Stack posts read failed: ${error instanceof Error ? error.name : "unknown"}`)
-      throw error
-    }
+  /**
+   * AR-6: every Candidate id from the identity table, sequentially. A Candidate
+   * whose state is not `active` is skipped with no run row and no request. Each
+   * Candidate's run is its own scope and its own try/catch; the log line names
+   * the Candidate id and a safe error summary, never a feed URL or the basis.
+   */
+  async runStackReads(): Promise<StackRunEntry[]> {
+    return this.tenant.eachCandidate(async (candidateId): Promise<StackRunEntry> => {
+      try {
+        const identity = await this.tenant.candidateIdentity(candidateId)
+        if (identity?.state !== "active") return { candidateId, result: "not_active" }
+        return { candidateId, result: await this.reader.runRead() }
+      } catch (error) {
+        this.logger.error(`Stack posts read for Candidate ${candidateId} failed: ${safeErrorSummary(error)}`)
+        return { candidateId, result: "failed" }
+      }
+    })
   }
 
   /**

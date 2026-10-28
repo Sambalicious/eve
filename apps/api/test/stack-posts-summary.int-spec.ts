@@ -76,10 +76,11 @@ beforeAll(async () => {
 beforeEach(async () => {
   clock.set("2026-10-21T20:00:00.000Z")
   smtp.reset()
-  for (const table of ["notification_outbox", "stack_post", "alert_feed", "alert_feed_verification", "ai_call", "spend_entry"] as const) {
+  for (const table of ["notification_outbox", "stack_post", "alert_feed", "alert_feed_candidate_verification", "ai_call", "spend_entry"] as const) {
     await database.db.deleteFrom(table).execute()
   }
-  await database.db.insertInto("alert_feed_verification").values({ verified_on: "2026-10-20", verification_basis: "Reviewed terms.", updated_at: clock.now() }).execute()
+  // EPIC-0008: the summary Candidate's (the Operator's) own Stack posts record.
+  await database.db.insertInto("alert_feed_candidate_verification").values({ candidate_id: database.operatorId, verified_on: "2026-10-20", verification_basis: "Reviewed terms.", updated_at: clock.now() }).execute()
   await database.db.updateTable("job_criteria").set({ frameworks: ["React"], technologies: ["TypeScript"] }).execute()
 })
 
@@ -190,7 +191,7 @@ describe("which posts are new (daily-summary-new-posts.feature, D-E5-3)", () => 
   })
 
   it("without a verification, posts and failures are left out", async () => {
-    await database.db.deleteFrom("alert_feed_verification").execute()
+    await database.db.deleteFrom("alert_feed_candidate_verification").execute()
     await post("This morning", "2026-10-21T07:00:00Z")
     const id = await summaryRow("2026-10-21T20:00:00Z", "sending")
     expect(await reader.summary(id, new Date("2026-10-21T20:00:00Z"))).toMatchObject({ verified: false, newPosts: [], newCount: 0, failingFeeds: [] })

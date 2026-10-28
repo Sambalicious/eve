@@ -758,7 +758,7 @@ function identityIn(tx: CandidateTx, candidateId: string) {
   return tx.selectFrom("candidate").select(["role", "state"]).where("id", "=", candidateId).executeTakeFirst()
 }
 
-/** The Operator check (StackPostsRepository.isOperator pattern), inside the session's scope. */
+/** The Operator check, from the identity table inside the session's scope. */
 async function isOperatorIn(tx: CandidateTx, candidateId: string): Promise<boolean> {
   const row = await tx.selectFrom("candidate").select("role").where("id", "=", candidateId).executeTakeFirst()
   return row?.role === "operator"
