@@ -182,8 +182,13 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
  * record, feeds and posts in the same state, so the cross-list check works both
  * ways: Hiring order is body → 409 (no own record) → limit → duplicate →
  * `in_other_list` → fetch; Stack posts gains `in_other_list` after duplicate.
+ *
+ * `options.globalPaused` reads the pause flag from elsewhere (the controls fake),
+ * as the API reads one control state: a pause or resume through
+ * `PUT /v1/controls/global-pause` then shows in the next feeds responses.
+ * Without it, `state.globalPaused` answers.
  */
-export function createStackPostsApi(initial: Partial<StackPostsApiState> = {}) {
+export function createStackPostsApi(initial: Partial<StackPostsApiState> = {}, options: { globalPaused?: () => boolean } = {}) {
   const state: StackPostsApiState = {
     verification: null,
     feeds: [],
@@ -197,6 +202,7 @@ export function createStackPostsApi(initial: Partial<StackPostsApiState> = {}) {
     globalPaused: false,
     ...initial,
   }
+  const pauseFlag = options.globalPaused ?? (() => state.globalPaused)
   const requests: { method: string; path: string; body: unknown }[] = []
   const respond = <T,>(schema: { parse: (input: unknown) => T }, body: T, status = 200) =>
     HttpResponse.json(schema.parse(body) as JsonBodyType, { status, headers: { "cache-control": "no-store" } })
@@ -219,13 +225,13 @@ export function createStackPostsApi(initial: Partial<StackPostsApiState> = {}) {
     verification: state.verification,
     feeds: state.feeds.map(toFeed),
     limit: ALERT_FEED_LIMIT,
-    globalPaused: state.globalPaused,
+    globalPaused: pauseFlag(),
   })
   const hiringFeedsBody = (): HiringAlertFeedsResponse => ({
     verification: state.hiringVerification,
     feeds: state.hiringFeeds.map(toFeed),
     limit: HIRING_ALERT_FEED_LIMIT,
-    globalPaused: state.globalPaused,
+    globalPaused: pauseFlag(),
   })
 
   /** PUT body checks shared by both verification routes: every field error at once (api-contract.r1, PUT table). */
