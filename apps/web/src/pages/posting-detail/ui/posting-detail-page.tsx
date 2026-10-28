@@ -25,6 +25,7 @@ import {
   type JobPostingDetail,
 } from "@/entities/job-posting"
 import { isTechnologyCriterionOn, jobCriteriaQueryOptions } from "@/entities/candidate-settings"
+import { preferencesQueryOptions } from "@/entities/job-preferences"
 import { PrepareDocumentsButton } from "@/features/prepare-application"
 import { hasErrorCode } from "@/shared/api"
 import { formatWatDate } from "@/shared/lib/format-wat"
@@ -96,7 +97,9 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
   // Only the "m of n are in your criteria" line needs this; until it loads, that line is hidden.
   const criteria = useQuery(jobCriteriaQueryOptions())
   const criterionOn = criteria.data ? isTechnologyCriterionOn(criteria.data) : null
-  const reason = reasonLine(posting)
+  const preferences = useQuery({ ...preferencesQueryOptions(), enabled: posting.skipReason === "keyword_mismatch" })
+  const preferenceSkip = preferenceSkipLine(posting, preferences.data?.values.titleKeyword ?? null)
+  const reason = preferenceSkip ?? reasonLine(posting)
   const now = new Date()
   // AC-3.8, 3.9: a hidden posting offers no action that starts an Application, whatever its stored status.
   const canPrepare = posting.status === "ranked" && posting.hiddenReason === null
@@ -177,6 +180,13 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
           </AlertTitle>
         </Alert>
       )}
+      {preferenceSkip && (
+        <div>
+          <ButtonLink to={jobPostingCopy.prefsHref} variant="ghost">
+            {jobPostingCopy.changePrefs}
+          </ButtonLink>
+        </div>
+      )}
       {posting.status === "waiting_to_be_checked" ? (
         <p className="text-sm" aria-live="polite">
           {waitingLine(posting.discoveredAt, now)}
@@ -205,6 +215,19 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
       )}
     </>
   )
+}
+
+/**
+ * B-POST-2: the detail line for a skip the Candidate's own preferences caused.
+ * `skipDetail` is null for both reasons (v1.23.0); the keyword comes from the saved
+ * `titleKeyword`, the family from `roleFamily`. Null for every other posting.
+ */
+function preferenceSkipLine(posting: JobPostingDetail, keyword: string | null): string | null {
+  const copy = jobPostingCopy.detailSkip
+  if (posting.status !== "skipped") return null
+  if (posting.skipReason === "excluded_role_family") return copy.excludedFamily(roleFamilyLabel[posting.roleFamily ?? "other"])
+  if (posting.skipReason === "keyword_mismatch") return keyword ? copy.keyword(keyword) : copy.keywordNoDetail
+  return null
 }
 
 /** "Checking": skeleton rows in both panels, a polite status line, and C-ERR-4 after 10 minutes. */

@@ -285,7 +285,7 @@ describe("Job criteria: failed saves (AC 1.3, design-spec.r1 J2 step 4)", () => 
     await view.user.click(screen.getByRole("link", { name: "Job Postings" }))
     const ranked = await screen.findByRole("region", { name: "Job Postings, scrolls horizontally" })
     expect(within(ranked).getByRole("link", { name: "Frontend Engineer at Initech" })).toBeVisible()
-    await view.user.click(screen.getByRole("tab", { name: "Skipped and excluded" }))
+    await view.user.click(screen.getByRole("tab", { name: "Skipped by rules" }))
     expect(await screen.findAllByText("Skipped: core Match 60% is below your 70%.")).not.toHaveLength(0)
   })
 

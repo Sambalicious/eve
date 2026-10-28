@@ -171,3 +171,6 @@ export function createPreferencesApi(initial: Partial<PreferencesApiState> = {})
 }
 
 export type PreferencesApi = ReturnType<typeof createPreferencesApi>
+
+/** Default handlers: a saved record with no excluded family and no keyword (the migrated Operator's shape). */
+export const freshPreferencesHandlers = createPreferencesApi().handlers

@@ -82,7 +82,8 @@ export interface HiddenCounts {
 
 export type EmploymentType = "direct" | "employer_of_record" | "contract"
 
-export type PostingsTab = "ranked" | "skipped" | "all"
+/** v1.23.0 (EPIC-0002 B1): four tabs. */
+export type PostingsTab = "ranked" | "skipped" | "excluded_family" | "all"
 
 /** A remote board's credit, shown as "via {name}" with a followed link. */
 export interface Attribution {

@@ -3,7 +3,8 @@ import { coveragePercent, type EmploymentType, type EvaluationFailure, type JobP
 /** Copy from design-spec.r4.md (copy catalogue, status vocabulary). Exact strings. */
 export const jobPostingCopy = {
   pageTitle: "Job Postings",
-  tabs: { ranked: "Ranked", skipped: "Skipped and excluded", all: "All" },
+  /** copy-b1 keys 63 to 66 (`postings.tabs.*`, D17). */
+  tabs: { ranked: "Ranked", skipped: "Skipped by rules", excluded_family: "Excluded families", all: "All" },
   ruleLabel: {
     location: "Location",
     sponsorship: "Sponsorship",
@@ -89,8 +90,32 @@ export const jobPostingCopy = {
   /** Ranked tab empty, later. */
   emptyRanked: {
     title: "Nothing eligible right now",
-    text: "No current Job Posting passes Eligibility with a strong core Match. Skipped ones are on the Skipped and excluded tab.",
+    text: "No current Job Posting passes Eligibility with a strong core Match. Skipped ones are on the Skipped by rules and Excluded families tabs.",
   },
+  /** copy-b1 keys 69 to 75 (EPIC-0002 B1, F18a). */
+  emptySkipped: {
+    title: "Nothing skipped by a rule",
+    text: "When Eve skips a job because of a rule, it shows here with the reason. Nothing is needed from you.",
+  },
+  emptyExcludedNone: {
+    title: "No excluded role families",
+    text: "Set a role family to Excluded in your job preferences and its postings move here. Eve never applies to them.",
+  },
+  emptyExcludedSome: {
+    title: "No postings in your excluded families",
+    text: "Postings in a role family you excluded show here. Eve never applies to them.",
+  },
+  /** `postings.allExcludedHint`: "Excluded families" is the link text. */
+  allExcludedHint: { before: "Postings in excluded role families aren't listed here. See ", link: "Excluded families", after: "." },
+  /** copy-b1 keys 88 to 91 (B-POST-2). */
+  detailSkip: {
+    excludedFamily: (family: string) => `Skipped: ${family} is an excluded role family in your job preferences, so Eve won't apply to it.`,
+    keyword: (keyword: string) => `Skipped: the title doesn't contain "${keyword}", your saved keyword, so Eve won't apply to it.`,
+    keywordNoDetail: "Skipped: the title doesn't contain your saved keyword, so Eve won't apply to it.",
+  },
+  changePrefs: "Change job preferences",
+  /** Where "Change job preferences" leads. */
+  prefsHref: "/settings#preferences",
   /** C-ERR-3 for a posting. */
   notFound: {
     title: "Not found",
@@ -108,7 +133,8 @@ export const jobPostingCopy = {
       "Eve checked this posting before it read technologies, so the technology rule wasn't applied. It gets them on its next check.",
     /** C-JC-EMPTY-TITLE, C-JC-EMPTY-BODY, C-JC-EMPTY-ACTION. */
     emptyTitle: "No postings meet your job criteria.",
-    emptyBody: "Skipped ones are on the Skipped and excluded tab, each with its reason. Nothing was deleted.",
+    /** copy-deck.r6 "B1 interim": names the renamed tab. */
+    emptyBody: "Skipped ones are on the Skipped by rules tab, each with its reason. Nothing was deleted.",
     change: "Change job criteria",
     /** Where "Change job criteria" leads. */
     settingsHref: "/settings#job-criteria",
