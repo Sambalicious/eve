@@ -89,6 +89,11 @@ export interface StackPostsApiState {
   hiringPosts: StoredPost[]
   /** What the Hiring registration fetch finds. */
   hiringRegistrationFetch: AlertFeedFailureReason | { storedPosts: number }
+  /**
+   * v1.22.0 (OWN-1): the global pause flag both feeds responses (GET and the verification PUT) carry,
+   * for every Candidate. Test helpers keep it equal to the controls fake's `globalPaused`.
+   */
+  globalPaused: boolean
 }
 
 let counter = 0
@@ -189,6 +194,7 @@ export function createStackPostsApi(initial: Partial<StackPostsApiState> = {}) {
     hiringFeeds: [],
     hiringPosts: [],
     hiringRegistrationFetch: { storedPosts: 0 },
+    globalPaused: false,
     ...initial,
   }
   const requests: { method: string; path: string; body: unknown }[] = []
@@ -209,11 +215,17 @@ export function createStackPostsApi(initial: Partial<StackPostsApiState> = {}) {
     lastReadAt: feed.lastReadAt,
     failure: feed.failure,
   })
-  const feedsBody = (): AlertFeedsResponse => ({ verification: state.verification, feeds: state.feeds.map(toFeed), limit: ALERT_FEED_LIMIT })
+  const feedsBody = (): AlertFeedsResponse => ({
+    verification: state.verification,
+    feeds: state.feeds.map(toFeed),
+    limit: ALERT_FEED_LIMIT,
+    globalPaused: state.globalPaused,
+  })
   const hiringFeedsBody = (): HiringAlertFeedsResponse => ({
     verification: state.hiringVerification,
     feeds: state.hiringFeeds.map(toFeed),
     limit: HIRING_ALERT_FEED_LIMIT,
+    globalPaused: state.globalPaused,
   })
 
   /** PUT body checks shared by both verification routes: every field error at once (api-contract.r1, PUT table). */

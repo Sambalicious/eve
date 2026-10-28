@@ -36,6 +36,11 @@ export interface AlertFeeds {
   /** Oldest first, at most `limit`. */
   readonly feeds: readonly AlertFeed[]
   readonly limit: number
+  /**
+   * The global pause flag from this feeds response (contract v1.22.0, OWN-1).
+   * Every Candidate gets it here; `GET /v1/controls` refuses invitees until slice D.
+   */
+  readonly globalPaused: boolean
 }
 
 export interface StackPostSource {

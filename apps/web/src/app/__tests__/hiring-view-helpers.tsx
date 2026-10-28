@@ -51,10 +51,11 @@ export function openHiring(
   })
   const hints = createHiringSearchInputsApi(options.hints)
   const discovery = createDiscoveryApi(options.discovery)
-  const stack = createStackPostsApi(options.stack)
   const controlsApi = createControlsApi({
     controls: controls({ globalPaused: false, ...options.controls }),
   })
+  // OWN-1: the feeds responses carry the same global pause flag as the controls fake.
+  const stack = createStackPostsApi({ globalPaused: controlsApi.state.controls.globalPaused, ...options.stack })
   server.use(
     signedInSession,
     ...career.handlers,

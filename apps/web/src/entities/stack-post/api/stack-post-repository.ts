@@ -78,6 +78,7 @@ function toAlertFeeds(body: AlertFeedsResponse): AlertFeeds {
     },
     feeds: body.feeds.map(toAlertFeed),
     limit: body.limit,
+    globalPaused: body.globalPaused,
   }
 }
 
