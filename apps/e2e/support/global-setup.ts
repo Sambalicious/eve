@@ -25,7 +25,8 @@ import { ADA, BOLA, E2E_DIR, REPO_ROOT, STATE_FILE, type StackState } from "./st
  *      at the stand-in.
  *   5. Starts the Vite dev server for apps/web, proxying /v1 to that api.
  *
- * Returns a teardown that stops both processes and the container.
+ * Returns a teardown that stops the processes and removes the container with its
+ * anonymous volume.
  */
 export default async function globalSetup(): Promise<() => Promise<void>> {
   mkdirSync(path.dirname(STATE_FILE), { recursive: true })
@@ -41,7 +42,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   let containerId: string | null = null
   const teardown = async () => {
     for (const child of children) if (child.exitCode === null) child.kill("SIGTERM")
-    if (containerId) execFileSync("docker", ["rm", "-f", containerId], { stdio: "ignore" })
+    // -v: `docker rm -f` bypasses --rm's cleanup, so remove the anonymous PGDATA volume too.
+    if (containerId) execFileSync("docker", ["rm", "-f", "-v", containerId], { stdio: "ignore" })
   }
 
   try {
