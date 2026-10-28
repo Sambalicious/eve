@@ -354,11 +354,12 @@ Feature: Slice A0 golden capture
       | A2    | job-postings-page.snap.json         |
 
     @slice-B
-    Examples: B reruns items 2 and 3 under the owner's preferences and item 4 through the per-Candidate query
+    Examples: B reruns items 2 and 3 under the owner's preferences, item 4 through the per-Candidate query, and item 5 for the Operator
       | slice | snapshot                            |
       | B     | owner-regression.snap.json          |
       | B     | work-question-regression.snap.json  |
       | B     | job-postings-page.snap.json         |
+      | B     | controls.snap.json                  |
 
     @slice-E
     Examples: E reruns items 2 to 4
