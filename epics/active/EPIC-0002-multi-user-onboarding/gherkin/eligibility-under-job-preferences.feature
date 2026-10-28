@@ -1,3 +1,5 @@
+# B1 map (2026-10-28): one @slice-B1 scenario added for the shared-versus-Candidate spend entry split
+#   (architecture.r4.md slice plan row B, r3 text).
 # Revision r6 (2026-10-23): prd.r6.md R6-AC1, R6-AC8 supersede prd.r4 AC 5.20's shared 70% threshold. The
 #   minimum core Match is a per-Candidate Job Preferences field (slice B2); until B2 it is the per-Candidate
 #   Job criteria record (r5). The two "shared setting" scenarios are replaced; changed scenarios are tagged @r6.
@@ -56,6 +58,13 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
     When posting fact extraction runs
     Then the extracted facts record arrangement "remote", the quote "Remote, EMEA", employer business "payment infrastructure for African businesses" and employment type "employer of record"
     And the extracted facts carry no Candidate ID and no rule result
+
+  @happy @ac-5.21 @slice-B1
+  Scenario: Shared extraction reserves one shared spend entry and Match reserves one entry for the Candidate
+    Given the new Job Posting "Senior Backend Engineer" at "Paystack" is relevant to Ada
+    When posting facts are extracted and the posting is Matched for Ada
+    Then exactly one spend entry is reserved for the extraction, and it carries no Candidate ID
+    And exactly one spend entry is reserved for the Match, and it carries Ada's Candidate ID
 
   @happy @ac-5.22
   Scenario: One posting gets opposite verdicts for two Candidates with opposite preferences
