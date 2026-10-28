@@ -55,6 +55,9 @@ export const COPY = {
   stackFeedsTitle: "Alert feeds",
   stackPostsTitle: "Posts",
 
+  // Sign-in (EPIC-0001 design-spec.r4.md copy catalogue)
+  sessionEnded: "Your session ended. Sign in with Google again to continue where you left off.", // C-AUTH-2
+
   // API messages
   unauthenticated: "Sign in to continue.",
   csrfInvalid: "The request is missing a valid CSRF token.",
