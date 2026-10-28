@@ -32,7 +32,8 @@ import {
   insertHiringFeed,
   insertStackFeed,
   setHiringVerification,
-  setSharedVerification,
+  setLegacySharedVerification,
+  setOwnStackVerification,
   signInBoth,
   stackFeedUrl,
   stackFeedUrls,
@@ -139,7 +140,7 @@ describe("registration happy path (HAF:47, :74, :82, :979)", () => {
 
   it("HAF:57/:66 the lists stay apart: a Hiring feed is not in alert-feeds and a Stack posts feed is not in hiring-feeds", async () => {
     await verifyAda()
-    await setSharedVerification(database.db, true)
+    await setOwnStackVerification(database.db, database.operatorId, true)
     await insertHiringFeed(database.db, database.operatorId, HFEED_A, { label: "Frontend hiring" })
     await insertStackFeed(database.db, database.operatorId, SFEED_A, "React posts")
     const hiring = (await ada.get(HIRING_FEEDS_PATH).expect(200)).body as HiringFeedsBody
@@ -158,8 +159,8 @@ describe("check order (HAF:198, :216, :224, :630; api-contract.r1 steps 1 to 7)"
     expect(await countRows(database.db, "hiring_alert_feed")).toBe(0)
   })
 
-  it("row 1: no own record + shared record + 10 feeds including HFEED_A → 409 first", async () => {
-    await setSharedVerification(database.db, true)
+  it("row 1: no own record + her own Stack posts record + 10 feeds including HFEED_A → 409 first", async () => {
+    await setOwnStackVerification(database.db, database.operatorId, true)
     await insertHiringFeed(database.db, database.operatorId, HFEED_A)
     for (let n = 1; n <= 9; n += 1) await insertHiringFeed(database.db, database.operatorId, hiringFeedUrl(n))
     serveAll(HFEED_A)
@@ -247,7 +248,7 @@ describe("check order (HAF:198, :216, :224, :630; api-contract.r1 steps 1 to 7)"
 describe("cross-list refusal both directions (HAF:94, :105, :128, :147, :155, :164; D15)", () => {
   it("HAF:94 SFEED_A already a Stack posts feed → hiring registration url/in_other_list, no request, nothing stored", async () => {
     await verifyAda()
-    await setSharedVerification(database.db, true)
+    await setOwnStackVerification(database.db, database.operatorId, true)
     await insertStackFeed(database.db, database.operatorId, SFEED_A)
     serveAll(SFEED_A)
     expect((await register(ada, SFEED_A).expect(400)).body).toEqual({ error: { code: "bad_request", message: "The request is not valid.", fieldErrors: [{ field: "url", position: null, problem: "in_other_list" }] } })
@@ -257,7 +258,7 @@ describe("cross-list refusal both directions (HAF:94, :105, :128, :147, :155, :1
 
   it("HAF:105 HFEED_A already a Hiring feed → Stack posts registration url/in_other_list, no request, no Alert feed", async () => {
     await verifyAda()
-    await setSharedVerification(database.db, true)
+    await setOwnStackVerification(database.db, database.operatorId, true)
     await insertHiringFeed(database.db, database.operatorId, HFEED_A)
     serveAll(HFEED_A)
     expect(problems((await registerStack(ada, HFEED_A).expect(400)).body)).toEqual(["url/in_other_list"])
@@ -267,18 +268,18 @@ describe("cross-list refusal both directions (HAF:94, :105, :128, :147, :155, :1
 
   it("HAF:128/:147 both cross-list checks compare the trimmed URL", async () => {
     await verifyAda()
-    await setSharedVerification(database.db, true)
+    await setOwnStackVerification(database.db, database.operatorId, true)
     await insertStackFeed(database.db, database.operatorId, SFEED_A)
     await insertHiringFeed(database.db, database.operatorId, HFEED_A)
     expect(problems((await register(ada, `  ${SFEED_A}  `).expect(400)).body)).toEqual(["url/in_other_list"])
     expect(problems((await registerStack(ada, `\t${HFEED_A} `).expect(400)).body)).toEqual(["url/in_other_list"])
   })
 
-  it("HAF:236 Stack posts order: shared 409 → limit → duplicate → in_other_list (own Hiring record never lifts the shared 409)", async () => {
+  it("HAF:236 Stack posts order: no Stack posts record of her own 409 → limit → duplicate → in_other_list (own Hiring record never lifts the 409)", async () => {
     await verifyAda()
     await insertHiringFeed(database.db, database.operatorId, HFEED_A)
     expect((await registerStack(ada, HFEED_A).expect(409)).body).toMatchObject({ error: { code: "alert_feeds_not_verified" } })
-    await setSharedVerification(database.db, true)
+    await setOwnStackVerification(database.db, database.operatorId, true)
     for (let n = 1; n <= 10; n += 1) await insertStackFeed(database.db, database.operatorId, stackFeedUrl(n))
     expect(problems((await registerStack(ada, HFEED_A).expect(400)).body)).toEqual(["url/limit_reached"])
     await database.db.deleteFrom("alert_feed").execute()
@@ -291,14 +292,14 @@ describe("cross-list refusal both directions (HAF:94, :105, :128, :147, :155, :1
   })
 
   it("HAF:137 a Stack posts registration in no other list still answers 201 as in EPIC-0005", async () => {
-    await setSharedVerification(database.db, true)
+    await setOwnStackVerification(database.db, database.operatorId, true)
     serveAll(SFEED_A)
     expect((await registerStack(ada, SFEED_A, "React posts").expect(201)).body).toMatchObject({ feed: { url: SFEED_A, label: "React posts" } })
   })
 
   it("HAF:155 after removing the Stack posts feed, its URL registers as a Hiring feed", async () => {
     await verifyAda()
-    await setSharedVerification(database.db, true)
+    await setOwnStackVerification(database.db, database.operatorId, true)
     const id = await insertStackFeed(database.db, database.operatorId, SFEED_A)
     await ada.delete(`${ALERT_FEEDS_PATH}/${id}`).expect(204)
     serveAll(SFEED_A)
@@ -329,7 +330,7 @@ describe("cap of 10 per Candidate (HAF:254 to :294; D5)", () => {
 
   it("HAF:270/:279 10 in one list never blocks the other", async () => {
     await verifyAda()
-    await setSharedVerification(database.db, true)
+    await setOwnStackVerification(database.db, database.operatorId, true)
     for (let n = 1; n <= 10; n += 1) await insertStackFeed(database.db, database.operatorId, stackFeedUrl(n))
     serveAll(HFEED_A)
     await register(ada, HFEED_A).expect(201)
@@ -454,7 +455,7 @@ describe("own record gates only its owner (HAF:648, :673, :681, :717; D14, D15, 
   })
 
   it("HAF:673 the shared EPIC-0005 record enables Hiring feeds for neither the Operator nor Bola", async () => {
-    await setSharedVerification(database.db, true)
+    await setLegacySharedVerification(database.db, true)
     serveAll(HFEED_A)
     await register(ada, HFEED_A).expect(409)
     await register(bola, HFEED_A).expect(409)
@@ -480,7 +481,7 @@ describe("own record gates only its owner (HAF:648, :673, :681, :717; D14, D15, 
   })
 
   it("HAF:717 / D16 a shared EPIC-0005 record does not become anyone's Hiring record when read through the routes", async () => {
-    await setSharedVerification(database.db, true)
+    await setLegacySharedVerification(database.db, true)
     for (const who of [ada, bola]) expect(((await who.get(HIRING_FEEDS_PATH).expect(200)).body as HiringFeedsBody).verification).toBeNull()
     expect(await hiringVerifications(database.db)).toEqual([])
   })
@@ -518,7 +519,7 @@ describe("concurrency under the per-Candidate advisory lock (HAF:175, :186, :302
 
   it("HAF:175 one URL sent to both lists at once ends in exactly one list; the other is url/in_other_list", async () => {
     await verifyAda()
-    await setSharedVerification(database.db, true)
+    await setOwnStackVerification(database.db, database.operatorId, true)
     serveAll(HFEED_A)
     gate.hold(HFEED_A)
     const both = Promise.all([register(ada, HFEED_A), registerStack(ada, HFEED_A)])
@@ -534,7 +535,7 @@ describe("concurrency under the per-Candidate advisory lock (HAF:175, :186, :302
 
   it("HAF:186 the cross-list race over 50 rounds: always exactly one list, the other in_other_list, never 500 or deadlock", async () => {
     await verifyAda()
-    await setSharedVerification(database.db, true)
+    await setOwnStackVerification(database.db, database.operatorId, true)
     serveAll(HFEED_A)
     for (let round = 0; round < 50; round += 1) {
       gate.hold(HFEED_A)
@@ -589,7 +590,7 @@ describe("concurrency under the per-Candidate advisory lock (HAF:175, :186, :302
   })
 
   it("the Stack posts registration takes the same per-Candidate lock first (api-contract.r1 change 6)", async () => {
-    await setSharedVerification(database.db, true)
+    await setOwnStackVerification(database.db, database.operatorId, true)
     serveAll(SFEED_A)
     const { FEED_REGISTRATION_LOCK_CLASS } = (await import("../src/stack-posts/stack-posts.repository.js")) as unknown as { FEED_REGISTRATION_LOCK_CLASS: number }
     const holder = new pg.Client({ connectionString: database.adminUrl })
@@ -626,7 +627,8 @@ describe("concurrency under the per-Candidate advisory lock (HAF:175, :186, :302
   it("HAF:733 registrations of different Candidates at the same moment never change each other's result", async () => {
     await verifyAda()
     await verifyBola()
-    await setSharedVerification(database.db, true)
+    await setOwnStackVerification(database.db, database.operatorId, true)
+    await setOwnStackVerification(database.db, bolaId, true)
     for (let n = 1; n <= 9; n += 1) {
       await insertHiringFeed(database.db, database.operatorId, hiringFeedUrl(n))
       await insertHiringFeed(database.db, bolaId, hiringFeedUrl(n))

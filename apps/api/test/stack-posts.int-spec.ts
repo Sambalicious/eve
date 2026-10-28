@@ -104,7 +104,7 @@ beforeEach(async () => {
   // Compiling a Nest testing module (here or in a test) installs its own TestingLogger. Re-install the capture
   // so the afterEach URL-privacy check sees every line (found while adding CR-E5-03).
   Logger.overrideLogger(capture)
-  for (const table of ["stack_post", "stack_post_run", "alert_feed", "alert_feed_verification", "ai_call", "spend_entry"] as const) {
+  for (const table of ["stack_post", "stack_post_run", "alert_feed", "alert_feed_candidate_verification", "ai_call", "spend_entry"] as const) {
     await database.db.deleteFrom(table).execute()
   }
   await database.db.updateTable("control_state").set({ global_paused: false, cost_paused: false }).execute()
@@ -168,12 +168,12 @@ describe("session and CSRF (stack-posts-page.feature @ac-7.x)", () => {
 })
 
 describe("Alert feed verification (alert-feed-verification.feature)", () => {
-  it("records, returns trimmed and upserts the single installation-wide row", async () => {
+  it("records, returns trimmed and upserts the caller's own row (EPIC-0008)", async () => {
     const first = await candidate.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-20", verificationBasis: "  Reviewed terms.  " }).expect(200)
     expect(first.headers["cache-control"]).toBe("no-store")
     expect(alertFeedsResponseSchema.parse(first.body)).toMatchObject({ verification: { verifiedOn: "2026-10-20", verificationBasis: "Reviewed terms." }, feeds: [], limit: 10 })
     await candidate.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2024-02-29", verificationBasis: "Updated." }).expect(200)
-    const rows = await sql<{ verified_on: string; verification_basis: string }>`select verified_on::text, verification_basis from alert_feed_verification`.execute(database.db)
+    const rows = await sql<{ verified_on: string; verification_basis: string }>`select verified_on::text, verification_basis from alert_feed_candidate_verification where candidate_id = ${database.operatorId}`.execute(database.db)
     expect(rows.rows).toEqual([{ verified_on: "2024-02-29", verification_basis: "Updated." }])
   })
 
@@ -204,7 +204,7 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
     const tabB = await candidate.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-15", verificationBasis: "Basis C" }).expect(200)
     expect(alertFeedsResponseSchema.parse(tabA.body).verification?.verificationBasis).toBe("Basis B")
     expect(alertFeedsResponseSchema.parse(tabB.body).verification?.verificationBasis).toBe("Basis C")
-    const rows = await database.db.selectFrom("alert_feed_verification").select("verification_basis").execute()
+    const rows = await database.db.selectFrom("alert_feed_candidate_verification").select("verification_basis").where("candidate_id", "=", database.operatorId).execute()
     expect(rows).toEqual([{ verification_basis: "Basis C" }])
     expect((await candidate.get(ALERT_FEEDS_PATH).expect(200)).body.verification.verificationBasis).toBe("Basis C")
   })
@@ -215,7 +215,7 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
       candidate.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-16", verificationBasis: "Basis C" }),
     ])
     expect([b.status, c.status]).toEqual([200, 200])
-    const rows = await sql<{ verified_on: string; verification_basis: string }>`select verified_on::text, verification_basis from alert_feed_verification`.execute(database.db)
+    const rows = await sql<{ verified_on: string; verification_basis: string }>`select verified_on::text, verification_basis from alert_feed_candidate_verification where candidate_id = ${database.operatorId}`.execute(database.db)
     expect(rows.rows).toHaveLength(1)
     expect([[{ verified_on: "2026-10-15", verification_basis: "Basis B" }], [{ verified_on: "2026-10-16", verification_basis: "Basis C" }]]).toContainEqual(rows.rows)
   })
@@ -230,7 +230,7 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
     clock.set("2026-10-21T12:00:00.000Z")
     const response = await candidate.put(ALERT_FEED_VERIFICATION_PATH).send(body).expect(400)
     expect(fieldErrors(response.body)).toEqual(expected.map(([field, problem]) => ({ field, position: null, problem })))
-    expect(await database.db.selectFrom("alert_feed_verification").select("verified_on").execute()).toEqual([])
+    expect(await database.db.selectFrom("alert_feed_candidate_verification").select("verified_on").execute()).toEqual([])
   })
 
   // alert-feed-verification.feature r3 (SEC-E5-06): control characters give a 400 field error, never a 500
@@ -258,7 +258,7 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
   ])("refuses the raw JSON basis %j with %s and stores nothing (SEC-E5-06)", async (verificationBasis, problem) => {
     const response = await candidate.put(ALERT_FEED_VERIFICATION_PATH).set("content-type", "application/json").send(JSON.stringify({ verifiedOn: "2026-10-20", verificationBasis })).expect(400)
     expect(fieldErrors(response.body)).toEqual([{ field: "verificationBasis", position: null, problem }])
-    expect(await database.db.selectFrom("alert_feed_verification").select("verified_on").execute()).toEqual([])
+    expect(await database.db.selectFrom("alert_feed_candidate_verification").select("verified_on").execute()).toEqual([])
   })
 
   it.each([
@@ -268,7 +268,7 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
     ["\n\tReviewed terms.\r\n", "Reviewed terms."],
   ])("saves a basis with tabs and line breaks %j as %j", async (verificationBasis, stored) => {
     await candidate.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-20", verificationBasis }).expect(200)
-    expect(await database.db.selectFrom("alert_feed_verification").select("verification_basis").execute()).toEqual([{ verification_basis: stored }])
+    expect(await database.db.selectFrom("alert_feed_candidate_verification").select("verification_basis").where("candidate_id", "=", database.operatorId).execute()).toEqual([{ verification_basis: stored }])
   })
 
   // alert-feed-verification.feature r3 (CR-E5-04): code points, the same in the API and the database
@@ -283,7 +283,7 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
     const response = await candidate.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-20", verificationBasis }).expect(status)
     if (status === 400) expect(fieldErrors(response.body)).toEqual([{ field: "verificationBasis", position: null, problem: "too_long" }])
     else {
-      const rows = await sql<{ length: number }>`select char_length(verification_basis) as length from alert_feed_verification`.execute(database.db)
+      const rows = await sql<{ length: number }>`select char_length(verification_basis) as length from alert_feed_candidate_verification where candidate_id = ${database.operatorId}`.execute(database.db)
       expect(rows.rows).toEqual([{ length: 500 }])
     }
   })
@@ -946,6 +946,8 @@ describe("worker wiring (AC 4.5, 4.7)", () => {
     feeds.on(FEED_A, { kind: "body", body: atomFeed([]) })
     await register(FEED_A).expect(201)
     feeds.on(FEED_A, { kind: "body", body: validFeed() })
-    expect(await worker.get(StackPostsJobs).runRead()).toMatchObject({ outcome: "completed", feedsRead: 1, postsStored: 2 })
+    // EPIC-0008 (AR-6): the Stack posts read runs per Candidate; the Operator's entry carries her result.
+    const { stack } = await worker.get(StackPostsJobs).runScheduled()
+    expect(stack.find((entry) => entry.candidateId === database.operatorId)?.result).toMatchObject({ outcome: "completed", feedsRead: 1, postsStored: 2 })
   })
 })

@@ -3,6 +3,7 @@ import { RequestMethod } from "@nestjs/common"
 import { METHOD_METADATA, PATH_METADATA } from "@nestjs/common/constants.js"
 import { DiscoveryService, MetadataScanner, ModulesContainer } from "@nestjs/core"
 import {
+  ALERT_FEEDS_PATH,
   HIRING_ALERT_FEEDS_PATH,
   HIRING_FEED_VERIFICATION_PATH,
   HIRING_POSTS_PATH,
@@ -99,7 +100,7 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
-  for (const table of ["hiring_post", "hiring_post_run", "hiring_alert_feed", "hiring_feed_verification", "stack_post", "stack_post_run", "alert_feed", "alert_feed_verification", "match_evidence", "eligibility_result", "candidate_posting", "job_posting"] as const) {
+  for (const table of ["hiring_post", "hiring_post_run", "hiring_alert_feed", "hiring_feed_verification", "stack_post", "stack_post_run", "alert_feed", "alert_feed_candidate_verification", "match_evidence", "eligibility_result", "candidate_posting", "job_posting"] as const) {
     await database.db.deleteFrom(table).execute()
   }
   await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [] }).where("candidate_id", "=", otherId).execute()
@@ -166,21 +167,39 @@ describe("cross-Candidate cases (B never reads or changes A's rows)", () => {
     expect(hiringSearchInputsResponseSchema.parse(await asOther(() => app.get(StackPostsService).hiringSearchInputs()))).toEqual({ hintTerms: [] })
   })
 
-  it("GET alert feeds: B sees B's feeds only; the verification is the installation's", async () => {
-    await database.db.insertInto("alert_feed_verification").values({ verified_on: "2026-10-19", verification_basis: "Operator.", updated_at: clock.now() }).execute()
+  it("GET alert feeds: B sees B's feeds only; B's verification is null while A has a record", async () => {
+    await database.db.insertInto("alert_feed_candidate_verification").values({ candidate_id: database.operatorId, verified_on: "2026-10-19", verification_basis: "OWNER-STACK-BASIS", updated_at: clock.now() }).execute()
     const theirs = alertFeedsResponseSchema.parse(await asOther(() => app.get(StackPostsService).feeds()))
-    expect(theirs.feeds).toEqual([])
-    expect(theirs.verification).toMatchObject({ verifiedOn: "2026-10-19" })
-    expect(JSON.stringify(theirs)).not.toContain("OWNER-LABEL")
+    expect(theirs).toEqual({ verification: null, feeds: [], limit: 10 })
+    expect(JSON.stringify(theirs)).not.toMatch(/OWNER-LABEL|OWNER-STACK-BASIS/)
+    expect(alertFeedsResponseSchema.parse((await owner.get(ALERT_FEEDS_PATH).expect(200)).body).verification).toMatchObject({ verifiedOn: "2026-10-19", verificationBasis: "OWNER-STACK-BASIS" })
   })
 
-  it("PUT alert feed verification: a non-Operator gets 404 and nothing is written", async () => {
-    await expect(asOther(() => app.get(StackPostsController).saveVerification({ verifiedOn: "2026-10-19", verificationBasis: "Invitee." }))).rejects.toMatchObject({ code: "not_found" })
-    expect(await database.db.selectFrom("alert_feed_verification").selectAll().execute()).toEqual([])
+  it("PUT alert feed verification: writes only the caller's row; another Candidate's row, their registration gate and their reads are unchanged", async () => {
+    await database.db.insertInto("alert_feed_candidate_verification").values({ candidate_id: database.operatorId, verified_on: "2026-10-19", verification_basis: "OWNER-STACK-BASIS", updated_at: clock.now() }).execute()
+    const before = await database.db.selectFrom("alert_feed_candidate_verification").selectAll().where("candidate_id", "=", database.operatorId).executeTakeFirstOrThrow()
+    const theirs = alertFeedsResponseSchema.parse(await asOther(() => app.get(StackPostsController).saveVerification({ verifiedOn: "2026-10-20", verificationBasis: "Invitee." })))
+    expect(theirs.verification).toMatchObject({ verifiedOn: "2026-10-20", verificationBasis: "Invitee." })
+    expect(JSON.stringify(theirs)).not.toContain("OWNER-")
+    expect(await database.db.selectFrom("alert_feed_candidate_verification").selectAll().where("candidate_id", "=", database.operatorId).executeTakeFirstOrThrow()).toEqual(before)
+    expect(await database.db.selectFrom("alert_feed_candidate_verification").select("candidate_id").orderBy("candidate_id").execute()).toHaveLength(2)
+    // An unknown key (a candidateId aimed at A) is a plain 400 and writes nothing.
+    await expect(asOther(() => app.get(StackPostsController).saveVerification({ verifiedOn: "2026-10-20", verificationBasis: "x", candidateId: database.operatorId }))).rejects.toMatchObject({ code: "bad_request" })
+    expect(await database.db.selectFrom("alert_feed_candidate_verification").selectAll().where("candidate_id", "=", database.operatorId).executeTakeFirstOrThrow()).toEqual(before)
+    // A's gate is unchanged: with 10 feeds A passes the record check and is refused at the limit, which comes before any fetch.
+    const at = new Date("2026-10-20T09:00:00.000Z")
+    for (let n = 0; n < 9; n++) {
+      await database.db.insertInto("alert_feed").values({ candidate_id: database.operatorId, id: crypto.randomUUID(), url: `https://www.google.com/alerts/feeds/55555555555555555555/${700 + n}`, label: null, created_at: at, last_read_at: at, last_failure_reason: null, last_failed_at: null }).execute()
+    }
+    const ownerRefusal = await owner.post(ALERT_FEEDS_PATH).send({ url: "https://www.google.com/alerts/feeds/55555555555555555555/6666666666666666666", label: null }).expect(400)
+    expect(ownerRefusal.body.error.fieldErrors).toEqual([{ field: "url", position: null, problem: "limit_reached" }])
+    expect(alertFeedsResponseSchema.parse((await owner.get(ALERT_FEEDS_PATH).expect(200)).body).verification?.verificationBasis).toBe("OWNER-STACK-BASIS")
   })
 
-  it("POST alert feed: the limit and the duplicate check count B's feeds only (A's URL is not a duplicate for B)", async () => {
-    await database.db.insertInto("alert_feed_verification").values({ verified_on: "2026-10-19", verification_basis: "Operator.", updated_at: clock.now() }).execute()
+  it("POST alert feed: A's record never lifts B's 409; the limit and the duplicate check count B's feeds only (A's URL is not a duplicate for B)", async () => {
+    await database.db.insertInto("alert_feed_candidate_verification").values({ candidate_id: database.operatorId, verified_on: "2026-10-19", verification_basis: "Operator.", updated_at: clock.now() }).execute()
+    await expect(asOther(() => app.get(StackPostsService).register({ url: OWNER_FEED_URL, label: null }))).rejects.toMatchObject({ code: "alert_feeds_not_verified" })
+    await database.db.insertInto("alert_feed_candidate_verification").values({ candidate_id: otherId, verified_on: "2026-10-19", verification_basis: "B.", updated_at: clock.now() }).execute()
     // The fetch fails (no feed server in this file), which proves the duplicate check passed: a duplicate is refused before any fetch.
     const refusal = await asOther(() => app.get(StackPostsService).register({ url: OWNER_FEED_URL, label: null })).catch((error: unknown) => error)
     expect(JSON.stringify((refusal as { fieldErrors?: unknown }).fieldErrors ?? [])).not.toContain("duplicate")

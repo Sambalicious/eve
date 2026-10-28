@@ -444,7 +444,7 @@ Additive and backward compatible for clients: the only removed response is `404`
 | `stack-feed-own-record:318` | permission ac-1.3 | A save with an expired session is refused and records nothing | Backend | global AuthGuard: 401 `session_expired` (see BLOCKER[gherkin] G-1) |
 | `stack-feed-own-record:326` | permission ac-1.3 | A Candidate whose access is revoked cannot save a Stack posts record | Backend | no session after EPIC-0002 revocation: 401 (see BLOCKER[gherkin] G-1) |
 | `stack-feed-own-record:334` | permission ac-1.5 | The Stack posts Alert feeds list without a session is refused | Backend | GET 401 `unauthenticated` |
-| `stack-feed-own-record:342` | boundary ac-1.3 | Her recorded Stack posts check cannot be deleted | Both | no delete route (404 `not_found`); PUT without fields 400; web offers no delete |
+| `stack-feed-own-record:342` | boundary ac-1.3 | Her recorded Stack posts check cannot be deleted | Both | no delete route: DELETE 400 `bad_request` with no field errors (BE-3), POST and PATCH 404 `not_found`, PUT with missing or null fields 400 with both `missing` field errors ("Record cannot be deleted"); record unchanged; web offers no delete |
 | `stack-feed-own-record:352` | happy ac-1.3 | (Outline) The Stack posts permitted-use save works during both pauses | Both | PUT allowed under both pauses; web toast |
 | `stack-feed-own-record:364` | happy ac-1.3 ac-8.1 | Recording or updating the check makes no outbound request, calls no AI and spends nothing | Backend | PUT makes no outbound request, no AI, no spend |
 | `stack-feed-own-record:375` | permission ac-1.6 | The basis is never logged | Backend | log line names Candidate id, never the basis |

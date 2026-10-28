@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 
-import type { Kysely } from "kysely"
+import { type Kysely, sql } from "kysely"
 
 import { SESSION_COOKIE } from "../../src/auth/cookies.js"
 import type { Database } from "../../src/db/schema.js"
@@ -44,8 +44,26 @@ export async function recordOwn(db: Kysely<Database>, candidateId: string, basis
     .execute()
 }
 
-export async function recordShared(db: Kysely<Database>): Promise<void> {
-  await db.insertInto("alert_feed_verification").values({ verified_on: "2026-10-20", verification_basis: "Operator shared basis.", updated_at: new Date("2026-10-20T10:00:00Z") }).onConflict((oc) => oc.column("singleton").doNothing()).execute()
+/** EPIC-0008: the Candidate's own Stack posts feed record (`alert_feed_candidate_verification`), written as a fixture (superuser). */
+export async function recordOwnStack(db: Kysely<Database>, candidateId: string, basis = "Operator Stack posts basis.", verifiedOn = "2026-10-20"): Promise<void> {
+  await db
+    .insertInto("alert_feed_candidate_verification")
+    .values({ candidate_id: candidateId, verified_on: verifiedOn, verification_basis: basis, updated_at: new Date("2026-10-20T10:00:00Z") })
+    .onConflict((oc) => oc.column("candidate_id").doUpdateSet({ verified_on: verifiedOn, verification_basis: basis }))
+    .execute()
+}
+
+/** EPIC-0008: the legacy shared EPIC-0005 row, which no code reads any more (raw SQL: the table is not in `Database`). */
+export async function recordLegacyShared(db: Kysely<Database>): Promise<void> {
+  await sql`insert into alert_feed_verification (verified_on, verification_basis, updated_at) values ('2026-10-20', 'Operator shared basis.', '2026-10-20T10:00:00Z') on conflict (singleton) do nothing`.execute(db)
+}
+
+export async function legacySharedRows(db: Kysely<Database>): Promise<{ verified_on: string; verification_basis: string }[]> {
+  return (await sql<{ verified_on: string; verification_basis: string }>`select verified_on::text, verification_basis from alert_feed_verification`.execute(db)).rows
+}
+
+export async function clearLegacyShared(db: Kysely<Database>): Promise<void> {
+  await sql`delete from alert_feed_verification`.execute(db)
 }
 
 type FeedFixture = Readonly<{ label?: string | null; createdAt?: Date; failure?: "timed_out" | "redirected" | "not_a_feed" | null }>
@@ -88,5 +106,5 @@ export async function insertHiringPosts(db: Kysely<Database>, candidateId: strin
   for (let i = 0; i < rows.length; i += 500) await db.insertInto("hiring_post").values(rows.slice(i, i + 500)).execute()
 }
 
-/** Every Phase 3 and EPIC-0005 row a test may leave behind. */
-export const HIRING_AND_STACK_TABLES = ["hiring_post", "hiring_post_run", "hiring_alert_feed", "hiring_feed_verification", "stack_post", "stack_post_run", "alert_feed", "alert_feed_verification"] as const
+/** Every Phase 3, EPIC-0005 and EPIC-0008 row a test may leave behind (the legacy shared row: `clearLegacyShared`). */
+export const HIRING_AND_STACK_TABLES = ["hiring_post", "hiring_post_run", "hiring_alert_feed", "hiring_feed_verification", "stack_post", "stack_post_run", "alert_feed", "alert_feed_candidate_verification"] as const

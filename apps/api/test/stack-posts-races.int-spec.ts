@@ -14,7 +14,7 @@ import { DiscoveryPipeline } from "../src/discovery/discovery-pipeline.js"
 import { type AlertFeedGetOptions, type AlertFeedHttp, createAlertFeedHttp } from "../src/stack-posts/alert-feed-http.js"
 import { StackPostsSummaryReader } from "../src/stack-posts/stack-posts-summary.js"
 import { StackPostsReader } from "../src/stack-posts/stack-posts-reader.js"
-import { SUMMARY_WINDOW_LOCK_KEY, StackPostsRepository } from "../src/stack-posts/stack-posts.repository.js"
+import { FEED_REGISTRATION_LOCK_CLASS, SUMMARY_WINDOW_LOCK_KEY, StackPostsRepository } from "../src/stack-posts/stack-posts.repository.js"
 import { FEED_A, FEED_B, atomFeed, googleRedirect } from "./support/alert-feed-fixtures.js"
 import { Browser } from "./support/browser.js"
 import { OutboundRecorder } from "./support/fake-anthropic.js"
@@ -108,7 +108,8 @@ class GatedFeedHttp implements AlertFeedHttp {
   }
 
   async get(url: string, options: AlertFeedGetOptions): Promise<string | null> {
-    const verified = (await database.db.selectFrom("alert_feed_verification").select("singleton").executeTakeFirst()) !== undefined
+    // EPIC-0008: the Operator's own Stack posts record (the signed-in candidate is the Operator).
+    const verified = (await database.db.selectFrom("alert_feed_candidate_verification").select("candidate_id").where("candidate_id", "=", database.operatorId).executeTakeFirst()) !== undefined
     this.seen.push({ url, verified })
     const gate = this.gates.get(url)
     if (gate) {
@@ -191,7 +192,7 @@ beforeEach(async () => {
   logs.length = 0
   Logger.overrideLogger(capture)
   await dropPark()
-  for (const table of ["stack_post", "stack_post_run", "alert_feed", "alert_feed_verification", "notification_outbox", "candidate_posting", "job_posting"] as const) {
+  for (const table of ["stack_post", "stack_post_run", "alert_feed", "alert_feed_candidate_verification", "notification_outbox", "candidate_posting", "job_posting"] as const) {
     await database.db.deleteFrom(table).execute()
   }
   await database.db.updateTable("control_state").set({ global_paused: false, cost_paused: false }).execute()
@@ -240,8 +241,9 @@ describe("alert-feed-verification.feature @concurrent @ac-3.3 (first verificatio
     await tx.connect()
     try {
       await tx.query("begin")
-      // r5 K6: the verification is the shared singleton (no RLS).
-      await tx.query("insert into alert_feed_verification (verified_on, verification_basis, updated_at) values ('2026-10-20', 'In flight', now())")
+      // EPIC-0008: her own row under forced RLS, so the owner connection sets her scope for this transaction.
+      await tx.query("select set_config('eve.candidate_id', $1, true)", [database.operatorId])
+      await tx.query("insert into alert_feed_candidate_verification (candidate_id, verified_on, verification_basis, updated_at) values ($1, '2026-10-20', 'In flight', now())", [database.operatorId])
       const response = await register(FEED_A)
       expect(response.status).toBe(409)
       expect(apiErrorResponseSchema.parse(response.body).error.code).toBe("alert_feeds_not_verified")
@@ -265,7 +267,7 @@ describe("alert-feed-verification.feature @concurrent @ac-3.3 (first verificatio
     const outcomes = new Set<string>()
     for (let round = 0; round < 20; round += 1) {
       await database.db.deleteFrom("alert_feed").execute()
-      await database.db.deleteFrom("alert_feed_verification").execute()
+      await database.db.deleteFrom("alert_feed_candidate_verification").execute()
       gated.seen.length = 0
       feeds.on(FEED_A, { kind: "body", body: atomFeed([]) })
       const [saved, registration] = await Promise.all([verify(), register(FEED_A)])
@@ -282,7 +284,7 @@ describe("alert-feed-verification.feature @concurrent @ac-3.3 (first verificatio
         expect(rows).toHaveLength(1)
         expect(gated.seen).toEqual([{ url: FEED_A, verified: true }])
       }
-      expect(await database.db.selectFrom("alert_feed_verification").selectAll().execute()).toHaveLength(1)
+      expect(await database.db.selectFrom("alert_feed_candidate_verification").selectAll().execute()).toHaveLength(1)
     }
     expect(outcomes.size).toBeGreaterThan(0)
   })
@@ -734,14 +736,19 @@ describe("alert-feeds.feature @sad @ac-4.4 (a registration whose lock wait times
   }
 
   const holdWindowLock = async (client: pg.Client): Promise<void> => void (await client.query("select pg_advisory_lock($1)", [SUMMARY_WINDOW_LOCK_KEY]))
-  const holdVerificationRow = async (client: pg.Client): Promise<void> => {
+  // EPIC-0008 (AR-4): the per-Candidate registration lock replaces the shared verification row lock.
+  const holdRegistrationLock = async (client: pg.Client): Promise<void> => {
+    await client.query("begin")
+    await client.query("select pg_advisory_xact_lock($1::int, hashtext($2::text))", [FEED_REGISTRATION_LOCK_CLASS, database.operatorId])
+  }
+  const holdLegacyRow = async (client: pg.Client): Promise<void> => {
     await client.query("begin")
     await client.query("select singleton from alert_feed_verification for update")
   }
 
   it.each([
     ["another session holds the daily summary's window lock", holdWindowLock],
-    ["another session holds the Alert feed verification row for update", holdVerificationRow],
+    ["another session holds her per-Candidate registration lock", holdRegistrationLock],
   ] as const)("%s: 503 service_unavailable with Retry-After 5 after the 3 s lock bound, nothing stored, one fetch", async (_name, hold) => {
     await verify().expect(200)
     feeds.on(FEED_A, { kind: "body", body: entryFeed() })
@@ -758,6 +765,17 @@ describe("alert-feeds.feature @sad @ac-4.4 (a registration whose lock wait times
     expect(await feedRows()).toEqual([])
     expect(await database.db.selectFrom("stack_post").select("id").execute()).toEqual([])
     expect(feeds.requestsTo(FEED_A)).toBe(1)
+  })
+
+  it("SRG:193 another session holding the legacy shared row for update does not delay registration (EPIC-0008 AR-4)", async () => {
+    await sql`insert into alert_feed_verification (verified_on, verification_basis, updated_at) values ('2026-09-30', 'Legacy.', now()) on conflict (singleton) do nothing`.execute(database.db)
+    await verify().expect(200)
+    feeds.on(FEED_A, { kind: "body", body: entryFeed() })
+    const result = await registerWhile(holdLegacyRow)
+    expect(result.status).toBe(201)
+    expect(result.ms).toBeLessThan(2_900)
+    expect((await feedRows()).map((row) => row.url)).toEqual([FEED_A])
+    await sql`delete from alert_feed_verification`.execute(database.db)
   })
 
   it("retrying after the lock is free registers the feed once", async () => {

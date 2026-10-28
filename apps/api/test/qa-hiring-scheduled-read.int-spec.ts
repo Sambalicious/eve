@@ -27,7 +27,8 @@ import {
   insertHiringFeed,
   insertStackFeed,
   setHiringVerification,
-  setSharedVerification,
+  setLegacySharedVerification,
+  setOwnStackVerification,
 } from "./support/qa-hiring-feeds.js"
 import { insertSecondCandidate } from "./support/second-candidate.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET } from "./support/test-app.js"
@@ -124,7 +125,7 @@ async function scheduledRun(): Promise<void> {
   try {
     await worker.get(StackPostsJobs).runScheduled()
   } catch {
-    // The Stack posts read's own error is rethrown for pg-boss after the Hiring reads ran.
+    // EPIC-0008: only a whole Stack posts loop failure is rethrown for pg-boss, after the Hiring reads ran.
   }
 }
 
@@ -134,7 +135,7 @@ const feedState = async (candidateId: string, url: string) =>
 
 describe("per-Candidate gate (HAF:746, :756, :765, :797; D14, D15)", () => {
   it("HAF:746 nobody has her own record: no request even with the shared record; each run is skipped_unverified", async () => {
-    await setSharedVerification(database.db, true)
+    await setLegacySharedVerification(database.db, true)
     await insertHiringFeed(database.db, database.operatorId, HFEED_A)
     await insertHiringFeed(database.db, bolaId, HFEED_B)
     feeds.on(HFEED_A, { kind: "body", body: feedOf(1) })
@@ -188,7 +189,7 @@ describe("per-Candidate gate (HAF:746, :756, :765, :797; D14, D15)", () => {
   })
 
   it("the shared EPIC-0005 record does not stop the Hiring read when absent", async () => {
-    await setSharedVerification(database.db, false)
+    await setLegacySharedVerification(database.db, false)
     await setHiringVerification(database.db, database.operatorId)
     await insertHiringFeed(database.db, database.operatorId, HFEED_A)
     feeds.on(HFEED_A, { kind: "body", body: feedOf(1) })
@@ -213,8 +214,8 @@ describe("failure isolation (HAF:774, :783)", () => {
     expect(await hiringRuns(database.db, bolaId)).toEqual(["completed"])
   })
 
-  it("HAF:783 row 1: the Stack posts read failing does not stop either Hiring read", async () => {
-    await setSharedVerification(database.db, true)
+  it("HAF:783 row 1 (EPIC-0008 AR-10): Ada's Stack posts read failing does not stop either Hiring read, and the run resolves", async () => {
+    await setOwnStackVerification(database.db, database.operatorId, true)
     await setHiringVerification(database.db, database.operatorId)
     await setHiringVerification(database.db, bolaId)
     await insertStackFeed(database.db, database.operatorId, SFEED_A)
@@ -222,14 +223,15 @@ describe("failure isolation (HAF:774, :783)", () => {
     await insertHiringFeed(database.db, bolaId, HFEED_B)
     for (const url of [SFEED_A, HFEED_A, HFEED_B]) feeds.on(url, { kind: "body", body: feedOf(1) })
     undo.push(await failInsertsFor(database.db, "stack_post_run", database.operatorId))
-    await scheduledRun()
+    const result = await worker.get(StackPostsJobs).runScheduled()
+    expect(result.stack.find((entry) => entry.candidateId === database.operatorId)?.result).toBe("failed")
     expect(feeds.requestsTo(SFEED_A)).toBe(0)
     expect(feeds.requestsTo(HFEED_A)).toBe(1)
     expect(feeds.requestsTo(HFEED_B)).toBe(1)
   })
 
   it("HAF:783 row 2: Ada's Hiring read failing does not stop the Stack posts read or Bola's read", async () => {
-    await setSharedVerification(database.db, true)
+    await setOwnStackVerification(database.db, database.operatorId, true)
     await setHiringVerification(database.db, database.operatorId)
     await setHiringVerification(database.db, bolaId)
     await insertStackFeed(database.db, database.operatorId, SFEED_A)
@@ -262,7 +264,7 @@ describe("reading rules carried over from EPIC-0005 (HAF:875 to :962, :1022, :10
   })
 
   it("HAF:882 one run reads the Stack posts feed and the Hiring feed once each; items land in their own lists only", async () => {
-    await setSharedVerification(database.db, true)
+    await setOwnStackVerification(database.db, database.operatorId, true)
     await insertStackFeed(database.db, database.operatorId, SFEED_A)
     await insertHiringFeed(database.db, database.operatorId, HFEED_A)
     feeds.on(SFEED_A, { kind: "body", body: feedOf(1) })
@@ -386,7 +388,7 @@ describe("kept posts, de-duplication and retention per Candidate (HP:99 to :212)
   })
 
   it("HP:115 the same LinkedIn URL may be a Stack post and a Hiring post", async () => {
-    await setSharedVerification(database.db, true)
+    await setOwnStackVerification(database.db, database.operatorId, true)
     await insertStackFeed(database.db, database.operatorId, SFEED_A)
     await insertHiringFeed(database.db, database.operatorId, HFEED_A)
     feeds.on(SFEED_A, { kind: "body", body: feedOf(1) })

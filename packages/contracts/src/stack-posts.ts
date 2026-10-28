@@ -7,9 +7,12 @@ import { hiringHintTermSchema } from "./stack-search-links.js"
  * points, control characters refused with `invalid_characters`. Alert feed verification, registration,
  * removal and listing, and the stored Stack posts list. Every route needs the
  * Candidate's session; writes need the CSRF header.
+ *
+ * v1.21.0 (EPIC-0008): each Candidate has their own Stack posts Alert feed verification. The verification PUT has no role check and writes the caller's own record; GET alert-feeds returns it.
  */
 export const STACK_POSTS_PATH = "/v1/stack-posts"
 export const ALERT_FEEDS_PATH = "/v1/stack-posts/alert-feeds"
+/** v1.21.0 (EPIC-0008): the session Candidate's own Stack posts feed verification. Any Candidate; no role check. */
 export const ALERT_FEED_VERIFICATION_PATH = "/v1/stack-posts/alert-feeds/verification"
 
 /**
@@ -28,8 +31,7 @@ export type HiringSearchInputsResponse = z.infer<typeof hiringSearchInputsRespon
 
 /**
  * v1.20.0 (EPIC-0007 Phase 3): Hiring Alert feeds and Hiring posts. Each
- * Candidate has their own Hiring feed verification (D14); the shared EPIC-0005
- * record governs Stack posts only (D15). Every route needs the session; writes
+ * Candidate has their own Hiring feed verification (D14); v1.21.0: Stack posts also use a per-Candidate record (EPIC-0008); the two records are separate. Every route needs the session; writes
  * need the CSRF header. No role check.
  */
 export const HIRING_ALERT_FEEDS_PATH = "/v1/stack-posts/hiring-feeds"
@@ -210,6 +212,7 @@ export type AlertFeed = z.infer<typeof alertFeedSchema>
 
 export const alertFeedsResponseSchema = z
   .object({
+    /** v1.21.0: the caller's own record, or null. Feeds may be non-empty while null (feeds saved before EPIC-0008). */
     verification: alertFeedVerificationSchema.nullable(),
     /** Oldest first. Never carries a full URL (D-E5-5). */
     feeds: z.array(alertFeedSchema),

@@ -38,7 +38,8 @@ export const hiringFeedUrl = (n: number) => `https://www.google.com/alerts/feeds
 export const stackFeedUrl = (n: number) => `https://www.google.com/alerts/feeds/03333333333333333333/${800000000 + n}`
 
 export const PHASE3_TABLES = ["hiring_post", "hiring_post_run", "hiring_alert_feed", "hiring_feed_verification"] as const
-export const EPIC5_TABLES = ["stack_post", "stack_post_run", "alert_feed", "alert_feed_verification"] as const
+/** EPIC-0008: the legacy shared `alert_feed_verification` is cleared too, so no test leaves it behind. */
+export const EPIC5_TABLES = ["stack_post", "stack_post_run", "alert_feed", "alert_feed_candidate_verification", "alert_feed_verification"] as const
 
 export type ApiError = { error: { code: string; message: string; fieldErrors?: { field: string; position: number | null; problem: string }[] } }
 export type HiringFeedsBody = {
@@ -77,7 +78,24 @@ export async function hiringVerifications(db: Kysely<Database>): Promise<Verific
   return (await sql<VerificationRow>`select candidate_id::text, verified_on::text, verification_basis, updated_at from hiring_feed_verification order by candidate_id`.execute(db)).rows
 }
 
-export async function setSharedVerification(db: Kysely<Database>, recorded: boolean): Promise<void> {
+/**
+ * EPIC-0008: the Candidate's own Stack posts record (replaces the shared-row setter that used to gate Stack posts).
+ * `recorded: false` removes her row only.
+ */
+export async function setOwnStackVerification(db: Kysely<Database>, candidateId: string, recorded: boolean): Promise<void> {
+  await sql`delete from alert_feed_candidate_verification where candidate_id = ${candidateId}::uuid`.execute(db)
+  if (recorded) {
+    await sql`insert into alert_feed_candidate_verification (candidate_id, verified_on, verification_basis, updated_at)
+      values (${candidateId}::uuid, '2026-09-30', 'Own Stack posts basis.', now())`.execute(db)
+  }
+}
+
+export async function ownStackVerificationRows(db: Kysely<Database>): Promise<VerificationRow[]> {
+  return (await sql<VerificationRow>`select candidate_id::text, verified_on::text, verification_basis, updated_at from alert_feed_candidate_verification order by candidate_id`.execute(db)).rows
+}
+
+/** The legacy shared EPIC-0005 row, unread since EPIC-0008: kept only for "legacy row unchanged" assertions. */
+export async function setLegacySharedVerification(db: Kysely<Database>, recorded: boolean): Promise<void> {
   await sql`delete from alert_feed_verification`.execute(db)
   if (recorded) await sql`insert into alert_feed_verification (verified_on, verification_basis, updated_at) values ('2026-09-30', 'Operator shared basis.', now())`.execute(db)
 }

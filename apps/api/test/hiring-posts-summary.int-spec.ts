@@ -23,7 +23,7 @@ import { type StackPostsSummary, StackPostsSummaryReader } from "../src/stack-po
 import { atomFeed, googleRedirect } from "./support/alert-feed-fixtures.js"
 import { FakeFeedServer } from "./support/fake-feed-server.js"
 import { FakeSmtp, plainText as plainTextLatin1 } from "./support/fake-smtp.js"
-import { HFEED_A, HFEED_A_DIGITS, HIRING_AND_STACK_TABLES, POST_1, insertHiringFeed, insertHiringPosts, insertStackFeed, recordOwn, recordShared } from "./support/hiring-fixtures.js"
+import { HFEED_A, HFEED_A_DIGITS, HIRING_AND_STACK_TABLES, POST_1, insertHiringFeed, insertHiringPosts, insertStackFeed, recordOwn, recordOwnStack } from "./support/hiring-fixtures.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { PUBLIC_ORIGIN } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
@@ -122,8 +122,8 @@ describe("the two gates (AC 9.1, 9.2; DSH:222, DSH:239, DSH:250, DSH:259; P3-15a
     [true, false],
     [false, true],
     [true, true],
-  ])("shared record %s × own record %s: Stack parts follow the shared record, the Hiring part follows her own", async (shared, own) => {
-    if (shared) await recordShared(database.db)
+  ])("own Stack posts record %s × own Hiring record %s: Stack parts follow her own Stack posts record (EPIC-0008), the Hiring part her own Hiring record", async (shared, own) => {
+    if (shared) await recordOwnStack(database.db, ADA())
     if (own) await recordOwn(database.db, ADA())
     const summary = await summaryFor(ADA())
     expect(summary.verified).toBe(shared)
@@ -182,8 +182,8 @@ describe("the sent email (DSH:142 to :330; HAF:624 summary half)", () => {
     return raw
   }
 
-  it("own record and shared record: Hiring part after the Stack parts, Not vetted meta, no snippet, both counts, no basis, no feed URL", async () => {
-    await recordShared(database.db)
+  it("own Hiring record and own Stack posts record: Hiring part after the Stack parts, Not vetted meta, no snippet, both counts, no basis, no feed URL", async () => {
+    await recordOwnStack(database.db, ADA())
     await recordOwn(database.db, ADA(), "SUMMARY-BASIS-MARKER")
     await stackPost(ADA(), "Stack one", "2026-10-24T09:00:00Z")
     const feedId = await insertHiringFeed(database.db, ADA(), HFEED_A, { label: "Frontend hiring", failure: "timed_out" })
@@ -203,8 +203,8 @@ describe("the sent email (DSH:142 to :330; HAF:624 summary half)", () => {
     expect(await database.db.selectFrom("ai_call").select("id").execute()).toEqual([])
   })
 
-  it("DSH:319 without her own record the line ends with the Stack posts count, even with the shared record", async () => {
-    await recordShared(database.db)
+  it("DSH:319 without her own Hiring record the line ends with the Stack posts count, with her own Stack posts record", async () => {
+    await recordOwnStack(database.db, ADA())
     for (const n of [1, 2, 3]) await stackPost(ADA(), `s${n}`, "2026-10-24T09:00:00Z")
     await insertHiringPosts(database.db, ADA(), [{ firstSeenAt: new Date("2026-10-24T10:00:00Z") }])
     const text = plainText(await send(ADA()))

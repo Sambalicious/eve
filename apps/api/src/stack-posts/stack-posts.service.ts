@@ -13,6 +13,7 @@ import {
   maskAlertFeedUrl,
 } from "@eve/contracts"
 
+import { CandidateScope } from "../db/candidate-scope.js"
 import { isLockTimeout } from "../db/transaction-timeouts.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
@@ -44,6 +45,10 @@ function toVerification(row: VerificationRow | null): AlertFeedsResponse["verifi
   return row ? { verifiedOn: row.verifiedOn, verificationBasis: row.verificationBasis, updatedAt: row.updatedAt.toISOString() } : null
 }
 
+function toFeedsResponse(read: Readonly<{ verification: VerificationRow | null; feeds: readonly FeedRow[] }>): AlertFeedsResponse {
+  return { verification: toVerification(read.verification), feeds: read.feeds.map(toAlertFeed), limit: ALERT_FEED_LIMIT }
+}
+
 /**
  * Stack posts API (architecture "API sketch", "Registration flow"). Business
  * rules live here; data access in the repository; the only outbound call is
@@ -59,9 +64,9 @@ export class StackPostsService {
     @Inject(CLOCK) private readonly clock: Clock
   ) {}
 
+  /** v1.21.0: the caller's own record (or null) and feeds, from one `CandidateTx`. Feeds may be non-empty while the record is null (OD-7). */
   async feeds(): Promise<AlertFeedsResponse> {
-    const [verification, feeds] = await Promise.all([this.repository.verification(), this.repository.feeds()])
-    return { verification: toVerification(verification), feeds: feeds.map(toAlertFeed), limit: ALERT_FEED_LIMIT }
+    return toFeedsResponse(await this.repository.feedsWithVerification())
   }
 
   /**
@@ -77,17 +82,15 @@ export class StackPostsService {
     return watDay(this.clock.now())
   }
 
-  isOperator(): Promise<boolean> {
-    return this.repository.isOperator()
-  }
-
-  /** AC 3.1-3.4: upsert; a date after today in WAT is refused (also checked with the other field rules, CR-E5-01). */
+  /**
+   * v1.21.0 (EPIC-0008, AR-3): upsert of the caller's own record; any Candidate, no role check. A date after
+   * today in WAT is refused (also checked with the other field rules, CR-E5-01). The basis is never logged (BE-1).
+   */
   async saveVerification(request: AlertFeedVerificationRequest): Promise<AlertFeedsResponse> {
-    // r5 K6: the verification is the Operator's installation record; any other Candidate gets 404 (and no validation detail).
-    if (!(await this.repository.isOperator())) throw new ApiException("not_found")
     if (request.verifiedOn > this.today()) throw fieldError("verifiedOn", "future_date")
-    if ((await this.repository.saveVerification(request.verifiedOn, request.verificationBasis, this.clock.now())) === null) throw new ApiException("not_found")
-    return this.feeds()
+    const saved = await this.repository.saveVerification(request.verifiedOn, request.verificationBasis, this.clock.now())
+    this.logger.log(`Stack posts feed verification saved for Candidate ${CandidateScope.require()}`)
+    return toFeedsResponse(saved)
   }
 
   /**

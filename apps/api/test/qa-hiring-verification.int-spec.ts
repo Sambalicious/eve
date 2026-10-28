@@ -23,6 +23,7 @@ import {
   hiringVerifications,
   insertHiringFeed,
   sharedVerificationRows,
+  ownStackVerificationRows,
   signInBoth,
 } from "./support/qa-hiring-feeds.js"
 import type { SignedInCandidate } from "./support/signed-in.js"
@@ -350,23 +351,27 @@ describe("one record per Candidate, independent of the shared EPIC-0005 record (
     expect(((await bola.get(HIRING_FEEDS_PATH).expect(200)).body as HiringFeedsBody).verification?.verifiedOn).toBe("2026-10-21")
   })
 
-  it("HAF:692 the Operator recording her own Hiring check never writes the shared EPIC-0005 record", async () => {
+  it("HAF:692 the Operator recording her own Hiring check never writes the shared EPIC-0005 record or her own Stack posts record", async () => {
     await save(ada, valid).expect(200)
     expect(await sharedVerificationRows(database.db)).toEqual([])
+    expect(await ownStackVerificationRows(database.db)).toEqual([])
     expect(((await ada.get("/v1/stack-posts/alert-feeds").expect(200)).body as { verification: unknown }).verification).toBeNull()
   })
 
-  it("HAF:701 the shared EPIC-0005 write stays Operator-only: Bola gets 404 not_found, nothing written, her own record kept", async () => {
+  // EPIC-0008 supersedes HAF:701 and HAF:710 (gherkin/README.md): the Stack posts save is per Candidate, with no role check.
+  it("HAF:701 (superseded by EPIC-0008 SOR:162) Bola's Stack posts save is 200, writes only her own Stack posts row, her Hiring record kept", async () => {
     await save(bola, { verifiedOn: "2026-10-21", verificationBasis: "Bola's basis" }).expect(200)
-    const response = await bola.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-20", verificationBasis: "Bola writing the shared record" }).expect(404)
-    expect((response.body as ApiError).error.code).toBe("not_found")
+    const response = await bola.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-20", verificationBasis: "Bola's Stack posts basis" }).expect(200)
+    expect((response.body as { verification: { verifiedOn: string } | null }).verification?.verifiedOn).toBe("2026-10-20")
     expect(await sharedVerificationRows(database.db)).toEqual([])
+    expect((await ownStackVerificationRows(database.db)).map((row) => [row.candidate_id, row.verified_on, row.verification_basis])).toEqual([[bolaId, "2026-10-20", "Bola's Stack posts basis"]])
     expect(await bolaRecord()).toMatchObject({ verified_on: "2026-10-21", verification_basis: "Bola's basis" })
   })
 
-  it("HAF:710 the Operator's shared EPIC-0005 write is unchanged and creates no Hiring record for anyone", async () => {
-    await ada.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-20", verificationBasis: "Shared." }).expect(200)
-    expect(await sharedVerificationRows(database.db)).toEqual([{ verified_on: "2026-10-20", verification_basis: "Shared." }])
+  it("HAF:710 (superseded by EPIC-0008 SOR:401) the Operator's Stack posts save writes her own Stack posts row and creates no Hiring record for anyone", async () => {
+    await ada.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-20", verificationBasis: "Ada Stack." }).expect(200)
+    expect(await sharedVerificationRows(database.db)).toEqual([])
+    expect((await ownStackVerificationRows(database.db)).map((row) => [row.candidate_id, row.verification_basis])).toEqual([[database.operatorId, "Ada Stack."]])
     expect(await hiringVerifications(database.db)).toEqual([])
     for (const who of [ada, bola]) expect(((await who.get(HIRING_FEEDS_PATH).expect(200)).body as HiringFeedsBody).verification).toBeNull()
   })
