@@ -22,9 +22,11 @@ export function createApp(createRouter: RouterFactory = createBrowserRouter) {
   const sessionEnding = createSessionEnding()
   const sendToSignIn = (error: ApiError) => {
     const from = router.state.location
-    queryClient.removeQueries({ queryKey: sessionQueryKey })
     clearSessionHint()
+    // The sign-in page runs its own session check; removing it mid-flight
+    // would cancel it and leave the page on its skeleton (QA-FU1-01).
     if (from.pathname === SIGN_IN_PAGE_PATH) return
+    queryClient.removeQueries({ queryKey: sessionQueryKey })
     void router.navigate(sessionEnding.signInPath(error, from), { replace: true })
   }
   const queryClient = createAppQueryClient({ onUnauthorized: sendToSignIn, sessionEnding })
