@@ -22,7 +22,7 @@
  * `named` entries have a dedicated case in `cross-candidate.int-spec.ts` instead
  * of (or in addition to) the generic one.
  */
-import { ANTHROPIC_TERMS } from "@eve/contracts"
+import { ANTHROPIC_TERMS, DEFAULT_ROLE_FAMILY_TIERS } from "@eve/contracts"
 
 export type Method = "GET" | "PUT" | "POST" | "DELETE" | "PATCH"
 export type RegistryKind = "foreign-id" | "own-scope" | "operator-only" | "session"
@@ -57,6 +57,26 @@ export const PUBLIC_ROUTES: readonly string[] = [
 ]
 
 const VALID_OUTCOME = { type: "confirmation" }
+/** A valid `PUT /v1/me/preferences` values object for B (Kenya), holding none of A's values. */
+const B_PREFERENCES = {
+  homeCountry: "KE",
+  timeZone: "Africa/Nairobi",
+  latestWorkHour: "23:00",
+  workAuthorizedCountries: ["KE"],
+  remoteAccepted: true,
+  relocationAccepted: true,
+  sponsorshipNeededForRelocation: true,
+  excludedRelocationCountries: [],
+  excludedIndustries: [],
+  payFloor: { amount: "4000.00", currency: "EUR", period: "month", basis: "gross" },
+  preferredPay: { amount: "5500.00", currency: "EUR", period: "month", basis: "net" },
+  roleFamilyTiers: { ...DEFAULT_ROLE_FAMILY_TIERS },
+  titleKeyword: null,
+  seniorityLevels: ["junior", "mid", "senior", "staff", "principal"],
+  employmentTypes: ["direct", "employer_of_record", "contract"],
+  dailyCap: 3,
+  emphasisThemes: [],
+}
 const SUBMISSION_ACTIONS = ["sample", "sample/approve", "sample/reject", "queue", "mark-confirmed", "mark-not-submitted", "manual-complete", "same-company/approve", "same-company/decline"] as const
 const REASON_ACTIONS = new Set<string>(["sample/reject", "same-company/decline"])
 
@@ -117,6 +137,12 @@ export const CROSS_CANDIDATE_CASES: readonly RegistryCase[] = [
   { method: "PUT", path: "/v1/candidate-settings/work-authorization", kind: "own-scope", proof: "writes B's row only", send: { workAuthorization: "B-WORK-AUTH" } },
   { method: "GET", path: "/v1/candidate-settings/contact", kind: "own-scope", proof: "B's contact; none of A's name or lines" },
   { method: "PUT", path: "/v1/candidate-settings/contact", kind: "own-scope", proof: "writes B's row only", send: { fullName: "B Name", lines: [] } },
+
+  // ── EPIC-0002 B1: the session Candidate's Job Preferences (contract v1.23.0, D40) ──
+  // No route takes a Candidate ID. B's first save (baseVersion null) creates B's version 1; A's record and history stay byte-equal.
+  { method: "GET", path: "/v1/me/preferences", kind: "own-scope", proof: "B's record or STEP3_DEFAULTS; none of A's values" },
+  { method: "PUT", path: "/v1/me/preferences", kind: "own-scope", proof: "B's save writes B's rows only; A's record and versions are byte-equal", send: { baseVersion: null, values: B_PREFERENCES } },
+  { method: "GET", path: "/v1/me/preferences/versions", kind: "own-scope", proof: "B's own versions only, newest first" },
 
   // ── Slice 3: Job Sources and eligibility settings (shared catalog) ──
   { method: "GET", path: "/v1/job-sources", kind: "own-scope", proof: "the installation catalog; no Candidate rows" },

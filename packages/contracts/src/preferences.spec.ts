@@ -203,6 +203,11 @@ describe("v1.23.0 PUT /v1/me/preferences parsing", () => {
     expect(errorsOf({ ...VALID, dailyCap: 0, homeCountry: "XX", timeZone: "WAT" }).map((e) => e.field)).toEqual(["homeCountry", "timeZone", "dailyCap"])
   })
 
+  it("pay subfield errors sit in the contract table's order, before roleFamilyTiers and dailyCap", () => {
+    const pay = { amount: "0", currency: "NGN", period: "week", basis: "gross" }
+    expect(errorsOf({ ...VALID, dailyCap: 9, payFloor: pay, roleFamilyTiers: {} }).map((e) => e.field)).toEqual(["payFloorAmount", "payFloorCurrency", "payFloorPeriod", "roleFamilyTiers", "dailyCap"])
+  })
+
   it("every values key is required", () => {
     expect(PREFERENCES_VALUE_KEYS).toHaveLength(17)
     const rest: Record<string, unknown> = { ...VALID }

@@ -69,6 +69,8 @@ const OPERATOR_TABLES = [
   "hiring_alert_feed", "hiring_post", "hiring_post_run", "hiring_feed_verification",
   // EPIC-0008: A's own Stack posts verification (0024), sentinel-marked.
   "alert_feed_candidate_verification",
+  // EPIC-0002 B1: A's Job Preferences record and history (0018, 0025).
+  "job_preferences", "job_preferences_version",
 ] as const
 const SHARED_TABLES = ["employer_list_state", "remote_board", "evaluation_setting", "control_state", "spend_month", "ai_provider_approval"] as const
 /** EPIC-0008 (AR-5): the legacy shared Stack posts record stays for rollback but is not in `Database`; read raw, it must never change. */

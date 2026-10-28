@@ -502,7 +502,8 @@ function catalogList<T extends string>(
 }
 
 function dedupe(errors: PreferencesFieldError[]): PreferencesFieldError[] {
-  const order = new Map<string, number>([...PREFERENCES_VALUE_KEYS, "workArrangement", "payFloorAmount", "payFloorCurrency", "payFloorPeriod", "preferredPayAmount", "preferredPayCurrency", "preferredPayPeriod"].map((key, index) => [key, index]))
+  // The contract table's field order (preferencesFieldSchema), so pay subfields sit where the pay objects are.
+  const order = new Map<string, number>(preferencesFieldSchema.options.map((key, index) => [key, index]))
   const seen = new Set<string>()
   return errors
     .filter((error) => {

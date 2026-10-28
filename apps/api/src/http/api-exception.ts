@@ -127,7 +127,11 @@ export class ApiException extends HttpException {
     /** Only on `bad_request` from the Job criteria PUT (contract v1.13.0) or a Stack posts route (v1.14.0). */
     readonly fieldErrors?: readonly ApiFieldError[],
     /** Only on `feature_not_yet_available` (contract v1.21.0, EPIC-0002 A2). */
-    readonly feature?: ConvertedFeature
+    readonly feature?: ConvertedFeature,
+    /** Only on `preferences_stale` (contract v1.23.0, EPIC-0002 B1): null when the Candidate has no record. */
+    readonly currentVersion?: number | null,
+    /** Only on `timezone_change_rate_limited` (contract v1.23.0, D41). */
+    readonly timeZoneLockedUntil?: Date
   ) {
     super(API_ERROR_MESSAGES[code], STATUS_BY_CODE[code])
   }
@@ -143,6 +147,16 @@ export class ApiException extends HttpException {
   /** EPIC-0002 A2: a guarded route before its feature's converting slice. */
   static featureNotYetAvailable(feature: ConvertedFeature): ApiException {
     return new ApiException("feature_not_yet_available", undefined, undefined, undefined, undefined, feature)
+  }
+
+  /** v1.23.0: the save's `baseVersion` is not the current version. Nothing was written. */
+  static preferencesStale(currentVersion: number | null): ApiException {
+    return new ApiException("preferences_stale", undefined, undefined, undefined, undefined, undefined, currentVersion)
+  }
+
+  /** v1.23.0 (D41): a time zone change less than 24 hours after the last one. Nothing was written. */
+  static timeZoneChangeRateLimited(lockedUntil: Date): ApiException {
+    return new ApiException("timezone_change_rate_limited", undefined, undefined, undefined, undefined, undefined, undefined, lockedUntil)
   }
 
   static tooManyRequests(retryAfterSeconds: number): ApiException {
