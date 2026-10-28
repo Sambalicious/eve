@@ -1,4 +1,3 @@
-
 import { stackPostsCopy as c } from "@/entities/stack-post"
 import { ApiError, isUnauthorizedError } from "@/shared/api"
 import { stackPostsFieldErrorSchema, type StackPostsFieldError } from "@/shared/lib/hiring-contracts"

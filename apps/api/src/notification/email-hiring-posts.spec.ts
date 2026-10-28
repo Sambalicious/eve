@@ -165,8 +165,9 @@ describe("the own-record gate (AC 9.1, 9.2; DSH:222, DSH:239, DSH:267, DSH:319)"
     expect(summaryLine(render({ hiringVerified: false, newCount: 3 }).text)).toBe("0 skipped, 0 failed, 0 uncertain, 3 new Stack posts.")
   })
 
-  it("DSH:330 a pre-EPIC-0007 section (no Phase 3 fields) renders as before", () => {
-    const legacy: StackPostsSection = { groups: section().groups, hiring: section().hiring, verified: true, newPosts: [STACK_POST], newCount: 4, failingFeeds: [] }
+  it("DSH:330 a section with no Hiring record and no Hiring posts renders as before EPIC-0007 Phase 3", () => {
+    // CR-P3-02: the Phase 3 fields are required; "no Hiring record" is now hiringVerified false with empty lists.
+    const legacy: StackPostsSection = { groups: section().groups, hiring: section().hiring, verified: true, newPosts: [STACK_POST], newCount: 4, failingFeeds: [], hiringVerified: false, hiringNewPosts: [], hiringNewCount: 0, failingHiringFeeds: [] }
     const { text } = renderDailySummary(input(legacy), BASE)
     expect(text).not.toMatch(/Hiring posts/)
     expect(summaryLine(text)).toBe("0 skipped, 0 failed, 0 uncertain, 4 new Stack posts.")

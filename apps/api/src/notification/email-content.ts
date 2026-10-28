@@ -262,11 +262,11 @@ export type StackPostsSection = Readonly<{
   newPosts: readonly Readonly<{ title: string; kind: "post" | "article"; canonicalUrl: string; date: Date; dateKind: "posted" | "found"; matchedTechnologies: readonly string[] }>[]
   newCount: number
   failingFeeds: readonly Readonly<{ label: string | null; maskedUrl: string; reason: AlertFeedFailureReason }>[]
-  /** EPIC-0007 Phase 3 (AC 9.1, 9.2): the summary Candidate's own Hiring record. False or absent leaves the Hiring posts part and count out. */
-  hiringVerified?: boolean
-  hiringNewPosts?: readonly Readonly<{ title: string; kind: "post" | "article"; canonicalUrl: string; date: Date; dateKind: "posted" | "found"; matchedTechnologies: readonly string[] }>[]
-  hiringNewCount?: number
-  failingHiringFeeds?: readonly Readonly<{ label: string | null; maskedUrl: string; reason: AlertFeedFailureReason }>[]
+  /** EPIC-0007 Phase 3 (AC 9.1, 9.2): the summary Candidate's own Hiring record. False leaves the Hiring posts part and count out. CR-P3-02: required, as the reader always provides it. */
+  hiringVerified: boolean
+  hiringNewPosts: readonly Readonly<{ title: string; kind: "post" | "article"; canonicalUrl: string; date: Date; dateKind: "posted" | "found"; matchedTechnologies: readonly string[] }>[]
+  hiringNewCount: number
+  failingHiringFeeds: readonly Readonly<{ label: string | null; maskedUrl: string; reason: AlertFeedFailureReason }>[]
 }>
 
 /** Copy deck C-SP-EMAIL-* and C-SP-UNTITLED-* (final in copy deck r1, D-E5-10). */
@@ -413,8 +413,8 @@ function stackPostsReadBlocks(section: StackPostsSection, base: string): Block[]
  */
 function hiringPostsBlocks(section: StackPostsSection, base: string): Block[] {
   const blocks: Block[] = []
-  const count = section.hiringNewCount ?? 0
-  const posts = section.hiringNewPosts ?? []
+  const count = section.hiringNewCount
+  const posts = section.hiringNewPosts
   if (count === 0) blocks.push({ kind: "p", text: HIRING_COPY.noneNew })
   else {
     blocks.push({ kind: "p", text: HIRING_COPY.postsTitle(count) })
@@ -431,7 +431,7 @@ function hiringPostsBlocks(section: StackPostsSection, base: string): Block[] {
     const remaining = count - posts.length
     if (remaining > 0) blocks.push({ kind: "link", label: HIRING_COPY.more(remaining), href: `${base}/stack-posts?view=hiring#hiring-posts`, style: "colon" })
   }
-  const failing = section.failingHiringFeeds ?? []
+  const failing = section.failingHiringFeeds
   if (failing.length > 0) {
     blocks.push(
       { kind: "p", text: HIRING_COPY.failTitle },
@@ -492,7 +492,7 @@ export function renderDailySummary(input: DailySummaryInput, base: string): Rend
   // C-SP-EMAIL-TEXT-SUMMARY (D-E5-14, AC 8.5): byte for byte the preheader, and the last line of the text part.
   // EPIC-0007 Phase 3 (C-HP-EMAIL-SUMMARY-COUNT): the Hiring count follows the Stack posts count, only with the Candidate's own record.
   const stackCount = input.stackPosts?.verified ? `, ${STACK_COPY.summaryCount(input.stackPosts.newCount)}` : ""
-  const hiringCount = input.stackPosts?.hiringVerified ? `, ${HIRING_COPY.summaryCount(input.stackPosts.hiringNewCount ?? 0)}` : ""
+  const hiringCount = input.stackPosts?.hiringVerified ? `, ${HIRING_COPY.summaryCount(input.stackPosts.hiringNewCount)}` : ""
   const summaryLine = `${input.skipped.length} skipped, ${input.failures.length} failed, ${input.uncertain.length} uncertain${stackCount}${hiringCount}.`
   return render(`Eve, ${formatWatDate(input.watDay)}: ${input.submitted.length} submitted, ${needYou} need you`, summaryLine, blocks, { textTail: { link: dashboardLink, summaryLine } })
 }

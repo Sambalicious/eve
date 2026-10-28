@@ -161,6 +161,46 @@ describe("P1-B-01: an invitee's new pasted posting is stored and returned as wai
   })
 })
 
+describe("CR-P1-01 / O-1: an invitee paste that backfills the posted date of her not_checked row (AC-5.8 claim under D13)", () => {
+  /** The same Greenhouse posting with no posted date: hidden as undated. */
+  const undatedPosting = () =>
+    http.get("https://boards-api.greenhouse.io/v1/boards/acme/jobs/4012345", () =>
+      HttpResponse.json({ id: 4012345, title: "Senior Frontend Engineer", absolute_url: GREENHOUSE_URL, requisition_id: "4012345", company_name: "Acme", content: POSTING_TEXT })
+    )
+  /**
+   * A different link to the same requisition. A re-paste of the stored URL is
+   * answered from the stored row before any ATS read, so only another URL for the
+   * same posting reaches the backfill.
+   */
+  const EMBED_URL = "https://boards.greenhouse.io/embed/job_app?for=acme&token=4012345"
+
+  it("claims the row straight to waiting_to_be_checked: 200 created false, status waiting in the response, no job, no model call, no ai_call, no spend", async () => {
+    google.server.use(undatedPosting())
+    const first = await pasteRaw(kofi, GREENHOUSE_URL)
+    expect(first.body).toMatchObject({ created: true, posting: { status: "not_checked", hiddenReason: "undated" } })
+    await app.get(DiscoveryService).settled()
+    const postedBefore = await database.db.selectFrom("job_posting").select("posted_at").where("id", "=", first.body.posting.id).executeTakeFirstOrThrow()
+    expect(postedBefore.posted_at).toBeNull()
+
+    google.server.resetHandlers()
+    google.server.use(visiblePosting())
+    const backfill = await pasteRaw(kofi, EMBED_URL)
+    expect(backfill.status).toBe(200)
+    expect(backfill.body).toMatchObject({ created: false, posting: { id: first.body.posting.id, status: "waiting_to_be_checked", hiddenReason: null } })
+    // The backfill really happened (the shared posting is now dated), so this is the AC-5.8 claim path.
+    const postedAfter = await database.db.selectFrom("job_posting").select("posted_at").where("id", "=", first.body.posting.id).executeTakeFirstOrThrow()
+    expect(postedAfter.posted_at).not.toBeNull()
+    expect((await statusOf(database.db, kofiId, first.body.posting.id)).status).toBe("waiting_to_be_checked")
+
+    await app.get(DiscoveryService).settled()
+    expect((await statusOf(database.db, kofiId, first.body.posting.id)).status).toBe("waiting_to_be_checked")
+    expect(await queuedEvaluations(database.db)).toEqual([])
+    expect(anthropic.requests).toHaveLength(0)
+    expect(await aiCalls()).toEqual([])
+    expect(await spendRows()).toEqual([])
+  })
+})
+
 describe("P1-B-01: the Operator's paste path is unchanged", () => {
   it("the response says checking, the evaluation runs in the api after the response and ranks the posting", async () => {
     google.server.use(visiblePosting())

@@ -7,7 +7,8 @@
     "e2e": "playwright test",
     "e2e:list": "playwright test --list",
     "lint": "eslint .",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --experimental-strip-types --test support/*.test.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
