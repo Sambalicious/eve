@@ -14,6 +14,134 @@ Built code read on `main` (`b17e786`):
 
 Composition rule for this round: the app shell, the Settings column, `Section layout="split"`, the wizard shell and every breakpoint stay as built or as r4 specified. Nothing here adds a token, a component or a layout. The group is the built `JobCriteriaForm` body moved into the Job Preferences form, minus its own Section wrapper, Save button and save alert.
 
+### B1 interim Settings (slice B1 only; B2 replaces)
+
+Answers BLOCKER[designer] DP-B1-01 (`.runs/epic-0002-b1/reports/design-preview.md`) and Frontend's B1-DQ-1 (`.runs/epic-0002-b1/reports/frontend-spec.md`). Everything else in this file describes the end state after B2. This section describes only the Settings page between B1 and B2, when Job preferences is live in the rules and Job criteria still has its own section and save (`architecture.r6.md` "Slice split").
+
+Code read for this section: `epic-0002/slice-b1-be` at `807274e` (contains `main` at `d21e81c`, EPIC-0006 and EPIC-0008 merged) and `epic-0002/slice-b1-fe` at `4d40fba`.
+
+#### What each control drives in B1
+
+| Control on the page today | Stored in | Read by in B1 | Rule |
+|---|---|---|---|
+| Job preferences > Role families (13 tier rows, Tier 1 to 3 or Excluded) | `job_preferences.values.roleFamilyTiers` | `tierSql`, `redecideForSave`, evaluator step 2 (B1 build) | Ranking order, and R6-2 step 2: an Excluded family is skipped as `excluded_role_family` and shows on the Excluded families tab |
+| Job criteria > Role families (13 checkboxes, "9 of 13") | `job_criteria.target_role_families` (EPIC-0006, migration `0020`) | `discovery/visibility.ts:84` `visibilityContext`, called at `discovery.repository.ts:178, 249, 279, 299, 314, 379` and `notification.repository.ts:286`; `stack-posts-summary.ts:124-127` (hiring links) | EPIC-0006 visibility: a posting in an unselected family is hidden (`off_target`), never evaluated, and appears on no tab. It also picks the family for Stack posts hiring links |
+| Job criteria > Seniority (Show all levels / Hide entry-level) | `job_criteria.seniority_floor` | `visibility.ts` (`below_seniority_floor`) | EPIC-0006 visibility |
+| Job preferences > Seniority and employment | `job_preferences.values.seniorityLevels` | Eligibility (B1) | Eligibility, status `excluded` |
+| Location and work authorization (free text, "Sponsorship need: always answered Yes") | `candidate_setting.work_authorization` | `submission.repository.ts:96-113` → `classifyWorkQuestion` at `807274e` | Slice 5 work-question answers. `architecture.r4.md:281` and row B convert the classifier to `WorkContext` built from Job Preferences, after which the free text "stops being read". B1 is "r4 B minus `job_criteria`" (`architecture.r6.md:25`), so the conversion is B1 scope (Gherkin `eligibility-under-job-preferences.feature:605`, `:626`, in the B1 map) |
+| Job preferences > home country, countries you can work in, sponsorship | `job_preferences.values` | Eligibility and, after the conversion, work-question answers | Owner value comes from migration `0018`, which refused unless the free text read as Nigeria only, so the two agree at migration time |
+
+Conclusions:
+
+- The two family controls are not duplicates. The checkboxes still drive a live rule in B1 (what reaches the board at all); the tiers drive ranking and the Excluded families skip. Hiding the checkboxes would leave a live rule with no control, so both stay, named for what each one does. The combined effect is: a family is worked on only when it is selected on the board **and** not Excluded. A family selected on the board but Excluded in Job preferences shows on the Excluded families tab, each row with its reason. A family not selected on the board is hidden whatever its tier.
+- The free-text work authorization stops driving anything once B1's classifier conversion lands. Job preferences owns country, work authorization and sponsorship from B1. The old section is removed in B1, not made read-only: a read-only "always answered Yes" line would state a rule that is no longer true.
+- No data decision is needed for work authorization. The owner's `workAuthorizedCountries` is already `["NG"]` from migration `0018`, and invitees have no `candidate_setting` value that matters before step 3. Dropping the column and the `PUT /v1/candidate-settings/work-authorization` route is the backend and contract owner's call (`architecture.r4.md:281` already decides the value stops being read). Condition for Frontend and QA: remove the section only together with the classifier conversion. If B1 ships without the conversion, the section must stay as built and the orchestrator must treat that as a scope conflict, because the free text would then still answer form questions.
+
+#### B1 decisions
+
+1. **Order and headings.** Settings in B1: Job preferences (h2 `prefs.settings.title`, `#preferences`), Job criteria (h2 "Job criteria", `#job-criteria`, built `C-JC-SEC-TITLE`), Contact details, Monthly cost. Job criteria moves up to sit directly under Job preferences, because the two sections now share family and seniority meaning and each points to the other. "Location and work authorization" is removed. `#preferences` and `#job-criteria` keep their built focus behaviour (`useScrollToHash`, heading `tabIndex=-1`); no link changes in B1. The page loading gate drops `candidateSettingsQueryOptions` and keeps the contact, criteria and preferences queries.
+2. **Role families.**
+   - Job preferences keeps "Role families" (`prefs.families.title`, tiers, keyword), unchanged from r4 and the B1 build.
+   - Job criteria's checkbox group is renamed for B1: legend `settings.jc.b1.families.legend`, help `settings.jc.b1.families.help`, followed by link `settings.jc.b1.families.prefsLink` to `#preferences`. The counter (`{n} of 13`), example lines, "choose at least one" error and checkbox behaviour stay as built.
+   - In the Job preferences tier list, each family not selected on the board shows a status label `prefs.families.b1.hiddenTag` after the family name: outline neutral badge with `EyeOff` (icon plus text, DESIGN.md rule 5). Its tier radios stay enabled, because the tier applies as soon as the family is selected again. When one or more families are hidden, one muted line `prefs.families.b1.hiddenNote` sits directly under the tier list, before the keyword field, with link `prefs.families.b1.criteriaLink` to `#job-criteria`. With none hidden, neither the badges nor the line render. The form reads the targets from the page's existing criteria query, so a Job criteria save updates them on the next render. The badge and line are display only: they are not form fields, not in the dirty check and not sent.
+   - The Job criteria "Seniority" legend becomes `settings.jc.b1.seniority.legend`, so it does not read as a second copy of Job preferences' seniority levels. Options and helper stay as built.
+3. **Work authorization.** Owned by Job preferences (Location and hours: home country, countries you can work in without sponsorship; Work arrangement: sponsorship). The old section, its help (C-SET-1), its "Sponsorship need" line, its errors (C-VAL-SET-1, C-VAL-SET-2) and its "Save changes" button are removed in B1.
+4. **Save buttons.** Three remain, one per form, each the last control of its own section and each inside that section's labelled region:
+
+   | Section | Visible label = accessible name | Saves | Busy | Success |
+   |---|---|---|---|---|
+   | Job preferences | `prefs.save.primary.settings` ("Save preferences") | The whole Job Preferences record (`PUT /me/preferences`, `baseVersion`) | `prefs.save.saving` | `C-PREF-SAVED` toast and the two after-save lines |
+   | Job criteria | `settings.jc.b1.save` (replaces `C-JC-SAVE` in B1) | Minimum core Match, Frameworks, Technologies, board families, seniority floor (`PUT /v1/candidate-settings/job-criteria`) | `C-JC-SAVING` | Toast `settings.jc.b1.saved` (replaces `C-JC-SAVED` in B1) |
+   | Contact details | "Save changes", as built | Contact details only | as built | as built |
+
+   No `aria-label` overrides: the visible text is the accessible name (WCAG 2.5.3), and each label is unique on the page. Job criteria shows `settings.jc.b1.saveScope` as a muted line directly above its button. Saving one form never submits, validates or resets another; edits in the other forms stay on screen. Job preferences' error summary `C-PREF-SUM` lists only Job preferences fields. Copywriter: review `prefs.save.help` (B1 text) and add that it saves this section only if that fits its 25 words; otherwise leave it.
+5. **Copy.** New slots are listed below. No final copy here.
+
+#### Wireframe, 375px (B1)
+
+```
+┌─────────────────────────────────────┐
+│ Job preferences                     │  prefs.settings.title (h2, #preferences)
+│ Location and hours                  │  (home country, time zone, latest hour,
+│ … countries you can work in …       │   work authorization: owned here in B1)
+│ Work arrangement … sponsorship …    │
+│ … Exclusions, Pay …                 │
+│ Role families                       │  prefs.families.title
+│ Tier 1 jobs rank first…             │  prefs.families.help
+│ Frontend          (1)(2)(3)(Excl)   │
+│ Mobile (⊘ Hidden) (1)(2)(3)(Excl)   │  prefs.families.b1.hiddenTag, outline
+│ …                                   │
+│ 4 families are hidden by Job        │  prefs.families.b1.hiddenNote (muted)
+│ criteria… Change in Job criteria    │  prefs.families.b1.criteriaLink
+│ Job title must contain  Optional    │  prefs.keyword.* (r4)
+│ … Seniority and employment, Daily   │
+│ cap, Document emphasis …            │
+│ Saving re-checks the jobs Eve…      │  prefs.save.help (B1 text)
+│ [        Save preferences         ] │
+│─────────────────────────────────────│
+│ Job criteria                        │  h2, #job-criteria (built)
+│ These criteria decide which…        │  built section description
+│ {Families on your board}   9 of 13  │  settings.jc.b1.families.legend + count
+│ Unselected families are hidden…     │  settings.jc.b1.families.help
+│ Rank or exclude in Job preferences  │  settings.jc.b1.families.prefsLink
+│ [x] Frontend  e.g. Senior Frontend… │  built checkboxes
+│ …                                   │
+│ {Entry-level legend}                │  settings.jc.b1.seniority.legend
+│ ( ) Show all levels  ( ) Hide…      │  built
+│ Minimum core Match [ 70 | % ]       │  built
+│ Frameworks … Technologies …         │  built
+│ Saves only this section…            │  settings.jc.b1.saveScope (muted)
+│ [        Save job criteria        ] │  settings.jc.b1.save
+│─────────────────────────────────────│
+│ Contact details … [ Save changes ]  │  built
+│─────────────────────────────────────│
+│ Monthly cost …                      │  built
+└─────────────────────────────────────┘
+```
+
+At 1280px each section keeps the built split layout (title and help left, fields right). The hidden badge sits inline after the family name in the tier row's label cell; on a row too narrow for name plus badge, the badge wraps under the name and the radios keep their column. The `hiddenNote` line spans the fields column, max 72ch.
+
+#### Feedback and status (B1 additions)
+
+| Event | Pattern | Tone | Weight | Icon | Copy slot ID | Recovery action |
+|---|---|---|---|---|---|---|
+| Family not selected on the board (state, in tiers) | Status label on the tier row | Neutral | Outline (pending on another section's setting, not an error) | `EyeOff` | `prefs.families.b1.hiddenTag` | Select it in Job criteria |
+| One or more families hidden (state) | Muted line under the tier list with a link | Neutral | Plain | none | `prefs.families.b1.hiddenNote`, `prefs.families.b1.criteriaLink` | Follow the link |
+| Job criteria saved | Toast (Sonner, polite), section name in the text | Neutral | Plain | Sonner default | `settings.jc.b1.saved` | Edit again |
+| Job criteria save fails, 409, field errors | As built (EPIC-0004, EPIC-0006) | as built | as built | as built | built `C-JC-*` | as built |
+
+#### Copy slots (B1 only; every one is removed in B2)
+
+| ID | Screen/Component | Situation | Condition | Intent (what the string must convey) | Budget | Gherkin ID |
+|---|---|---|---|---|---|---|
+| `settings.jc.b1.families.legend` | Settings > Job criteria | Checkbox group legend (replaces EPIC-0006 `jobCriteria.families.legend` in B1) | Always | Names the group by its effect: which families appear on the board at all. Must not read as "Role families", which is the tier control | 4 words | none (DP-B1-01) |
+| `settings.jc.b1.families.help` | Settings > Job criteria | Group help | Always | Unselected families are hidden and get no AI check; selecting one brings its postings back unchanged; ranking and excluding a family you can see are set in Job preferences | 25 words | none |
+| `settings.jc.b1.families.prefsLink` | Settings > Job criteria | Link under the help, to `#preferences` | Always | Go to the tier control | 4 words | none |
+| `settings.jc.b1.seniority.legend` | Settings > Job criteria | Radio group legend (replaces `jobCriteria.seniority.legend` in B1) | Always | Says this decides whether entry-level postings appear on the board; distinct from Job preferences' seniority levels | 5 words | none |
+| `settings.jc.b1.saveScope` | Settings > Job criteria | Muted line above the button | Always | This button saves only this section; Job preferences has its own save | 12 words | none |
+| `settings.jc.b1.save` | Settings > Job criteria | Primary button (replaces `C-JC-SAVE` in B1) | Always | Save, naming the section, so it is unique on the page | 3 words | none |
+| `settings.jc.b1.saved` | Settings > Job criteria | Toast (replaces `C-JC-SAVED` in B1) | After a Job criteria save | Saved, naming the section | 4 words | none |
+| `prefs.families.b1.hiddenTag` | Job preferences > Role families | Status label on a tier row | Family not selected on the board | Hidden | 1 word | none |
+| `prefs.families.b1.hiddenNote` | Job preferences > Role families | Muted line under the tiers | `{n}` ≥ 1 families hidden | `{n}` families are hidden by Job criteria, so their tier has no effect until selected there | 20 words | none |
+| `prefs.families.b1.criteriaLink` | Job preferences > Role families | Link at the end of the note, to `#job-criteria` | With the note | Go to the board families control | 4 words | none |
+
+Retired in B1 with the Location and work authorization section: its title, "Work authorization" label, C-SET-1, the "Sponsorship need: always answered Yes" line, C-VAL-SET-1, C-VAL-SET-2 and its "Save changes". `C-JC-SAVE` and `C-JC-SAVED` are replaced in B1 by `settings.jc.b1.save` and `settings.jc.b1.saved`, and B2 retires both with the section, as F23 already says.
+
+#### Accessibility (B1)
+
+- Each form stays inside its own `Section` region named by its h2, so a screen reader hears "Job preferences region … Save preferences" and "Job criteria region … {save label}".
+- The hidden badge is text inside the tier row's group label, so the radio group's accessible name includes it (for example "Mobile, Hidden"). It is not focusable.
+- `hiddenNote` and the two links are ordinary text and links in reading order; no live region. After a Job criteria save, the badges update silently; the `settings.jc.b1.saved` toast is the one announcement.
+- Focus after a Job criteria save stays on its button, as built. Focus after a Job preferences save follows B-PREF-3.
+
+#### What B2 removes
+
+- The Job criteria section, its save, `settings.jc.b1.*` and the hidden badges and note in the tiers (`prefs.families.b1.*`). `prefs.save.help` returns to the r6 text (copy-deck.r6 "B1 interim").
+- B2 does not bring back Location and work authorization. The r6 end state order is therefore Job preferences, Contact details, Monthly cost (F23 step 1 below, amended).
+- Where the board families and seniority floor go after B2 is open: see BLOCKER[architect] B1-INT-1 under Blockers. The r6 end state above (Job criteria group with Match and two lists) is unchanged until the architect answers.
+
+References: no Mobbin search for this section. It composes built sections and adds no screen; the references for each section are in EPIC-0004, EPIC-0006 and r4.
+
 ### UX flows
 
 #### F22. (r6, D20) Job criteria group in Job Preferences (slice B2, every Candidate)
@@ -51,6 +179,7 @@ Failure paths:
 #### F23. (r6) Settings without the standalone Job criteria section
 
 1. `JobCriteriaForm` is removed from `settings-page.tsx`, with its query from the page's loading gate. Settings order becomes Work authorization, Job preferences, Contact details, Monthly cost (Job preferences takes the slot the old section held, so nothing below it moves).
+   (B1 interim amendment) "Location and work authorization" is already gone from B1 (see "B1 interim Settings"), so after B2 the order is Job preferences, Contact details, Monthly cost.
 2. The anchor `#job-criteria` moves to the Job criteria group's heading inside Job Preferences. Every existing link keeps its URL, so R6-AC16 needs no link change, only the target. `useScrollToHash` waits for the preferences query, scrolls the group into view and focuses its heading (`tabIndex=-1`), as EPIC-0004 built for the old section.
 3. The group has no Save of its own. "Save changes", "Saved." (`C-JC-SAVE`, `C-JC-SAVED`) and "Reload job criteria" (`C-JC-CONFLICT-ACTION`) are retired with the old section. `C-JC-SAVING` ("Saving…") is not retired: it is renamed `prefs.save.saving`, same text, the form primary's busy label (copy-deck.r6.md).
 
@@ -250,7 +379,7 @@ Wizard step 3 at 1280px: r4's 220px rail plus 760px content column. The split la
 | S4 Job Preferences form (r6) | Edit the whole record | Sections: Location and hours; Work arrangement; Exclusions; Pay; Role families; **Job criteria**; Seniority and employment; Daily cap; Document emphasis | Replaces r4's S4 section list. Same component in step 3 and Settings |
 | S4d Job criteria section (new in the form) | Match percent and two technology lists | `Section layout="split" id="job-criteria"`; Match `InputGroup` + "%" addon; two built `CriteriaListField`; polite live region | Body moved from `JobCriteriaForm`; drop its `<form>`, Save `Button`, save `Alert`, `useSaveJobCriteria`. Field state joins the Job Preferences form model and its dirty check |
 | S4 save footer (r6) | One save for the record | Alert slot, `prefs.save.help`, primary with `ButtonSpinner`, `prefs.save.applies`, `prefs.save.appliesLater` | Replaces `C-PREF-APPLIES` with the two after-save lines |
-| Settings page (r6) | Lists Settings sections | Work authorization, Job preferences, Contact details, Monthly cost | `JobCriteriaForm` and `jobCriteriaQueryOptions` removed from the page gate |
+| Settings page (r6) | Lists Settings sections | Job preferences, Contact details, Monthly cost (Work authorization removed in B1) | `JobCriteriaForm` and `jobCriteriaQueryOptions` removed from the page gate |
 | Ranked empty state, posting detail link, Stack posts search links | Lead to the criteria | Built `ButtonLink` to `/settings#job-criteria` | URL unchanged; target is now S4d (R6-AC16) |
 | Alert feeds verification row, invitee (r5) | Read-only status | Name, badge, one line, no button, no dialog | Operator variant unchanged |
 | Posts empty state, invitee, not verified (r5) | Explain empty posts | `QuietEmpty`, title, invitee body, no link | Operator variant unchanged |
@@ -394,6 +523,12 @@ Per DESIGN.md.
 
 - RESOLVED: BLOCKER[copywriter], by `copy-deck.r6.md`: every slot has a key (39/39), `C-PREF-CONFLICT` keeps the r4 text (review F-R6-05), `C-PREF-SUM` unchanged, `C-JC-EMPTY-BODY` names Skipped by rules. Original ask: fill every new slot above (`prefs.criteria.*`, `prefs.save.*`, three `C-SP-*-INVITEE` slots), review `C-PREF-CONFLICT` and `C-PREF-SUM` for r6, and revise `C-JC-EMPTY-BODY` (it names the old "Skipped and excluded" tab). `prefs.criteria.help` and the Frameworks help must tell the title keyword (job title only) apart from the lists (what the posting mentions). Carried `C-JC-*` strings may stay byte-equal where the intent is unchanged.
 - BLOCKER[frontend-engineer] (informational, for B2; open until built): move the `JobCriteriaForm` body into the Job Preferences form as S4d with `id="job-criteria"`, delete the section from Settings, retire `useSaveJobCriteria`, invalidate postings, posting detail and Stack posts queries on save. OPEN[frontend-engineer]: the role check for the invitee verification variant (slice C).
+- RESOLVED: BLOCKER[designer] DP-B1-01 and Frontend B1-DQ-1, by "B1 interim Settings": order Job preferences, Job criteria, Contact details, Monthly cost; Location and work authorization removed in B1 (Job preferences owns it, conditional on B1's classifier conversion); both family controls stay, renamed for what each drives, with a Hidden badge and note in the tiers; three uniquely named saves.
+- BLOCKER[copywriter] (open): fill the ten `settings.jc.b1.*` and `prefs.families.b1.*` slots in "B1 interim Settings".
+- BLOCKER[frontend-engineer] (open, B1): build "B1 interim Settings": move Job criteria under Job preferences, remove `WorkAuthorizationForm` and `candidateSettingsQueryOptions` from the page, the B1 legends, link and save label in Job criteria, the Hidden badge and note in the tiers read from the criteria query. Update `job-criteria-settings.test.tsx` @ac-1.1 order.
+- BLOCKER[gherkin-spec-writer] (open, B1): EPIC-0004 `job-criteria-settings.feature:35` ("between Work authorization and Contact") and EPIC-0001 `career-profile.feature:176`, `:182` (free-text setting in Settings) contradict B1. Add `@slice-B1` scenarios for the B1 order, the absent Location and work authorization section, the Hidden badge, and unique save names.
+- BLOCKER[architect] B1-INT-1 (open, blocks B2 only): EPIC-0006 added `job_criteria.target_role_families` and `job_criteria.seniority_floor` (migration `0020`), read by `discovery/visibility.ts:84` for every board read, evaluation start, check-again and the daily summary, and by `stack-posts-summary.ts:124`. `architecture.r6.md` was written against `main` at `86637ae`, before EPIC-0006, and its B2 fold copies only `min_core_match_percent`, `frameworks` and `technologies` before dropping `job_criteria`. Decide where the two columns go in B2 (fold into Job Preferences as two more keys, merge board families into the tiers, or keep them elsewhere), what the migration does with them, and what reads them. The design for the r6 end state follows that decision; B1 needs nothing from it.
+- BLOCKER[backend-engineer] (open, B1, condition not a design choice): Location and work authorization is removed from Settings only if B1 converts `classifyWorkQuestion` to read Job Preferences (`architecture.r4.md:273-281`, row B). At `807274e` `submission.repository.ts:96-113` still reads `candidate_setting.work_authorization`. Confirm the conversion is in B1; if not, report the scope conflict and Frontend keeps the section.
 - RESOLVED: BLOCKER[gherkin-spec-writer], by `gherkin/job-criteria-in-preferences.feature`: `#job-criteria` landing (:315, :337), the 429 alert (:242, :254, :263), the invitee verification row without a record action (:811).
 
 ### TL;DR for downstream agents
@@ -402,4 +537,4 @@ Per DESIGN.md.
 - One primary saves the whole record. `prefs.save.help` before the press and `prefs.save.applies` after it say that a save re-checks found jobs: some settle now, some wait. No counts. 409 keeps r4's `C-PREF-CONFLICT`; 429 and network failures get alerts above the primary; edits always stay on screen.
 - Invitees start at 70% with empty lists, which shows "None added." and the technology-off line. The standalone Settings section and its own Save, "Saved." toast and "Reload job criteria" go away.
 - Invitee Alert feeds row (slice C): badge and one line, no button, no dialog, no basis, names nobody. Posts empty state for invitees loses its link.
-- Copywriter: fill the `prefs.criteria.*`, `prefs.save.*` and `C-SP-*-INVITEE` slots, and fix the tab name in `C-JC-EMPTY-BODY`. The API withholds `basis` from invitees (D24).
+- Copywriter: fill the `prefs.criteria.*`, `prefs.save.*` and `C-SP-*-INVITEE` slots, and fix the tab name in `C-JC-EMPTY-BODY`. The API withholds `basis` from invitees (D24). B1 interim Settings: Job preferences, then Job criteria (its families relabelled as board visibility, with a Hidden badge in the tiers), no Location and work authorization section, three uniquely named saves; ten `*.b1.*` slots for the Copywriter; BLOCKER[architect] B1-INT-1 on EPIC-0006's board families and seniority floor before B2.
