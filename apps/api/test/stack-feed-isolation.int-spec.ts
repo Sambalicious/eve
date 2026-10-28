@@ -119,3 +119,45 @@ describe("Candidate deletion (ISO:114)", () => {
     expect(await stackPostCount(database.db, ADA())).toBe(4)
   })
 })
+
+describe("table rules (MIG:261, :276, :284)", () => {
+  const insertAs = (scope: string, values: { candidateId?: string; verifiedOn?: string | null; basis?: string | null }) =>
+    tenant.forCandidate(scope, (trx) =>
+      sql`insert into alert_feed_candidate_verification (candidate_id, verified_on, verification_basis, updated_at)
+        values (${values.candidateId ?? scope}::uuid, ${values.verifiedOn === undefined ? "2026-10-21" : values.verifiedOn}::date, ${values.basis === undefined ? "Read terms." : values.basis}, now())`.execute(trx)
+    )
+
+  it.each([
+    ["no verified_on", { verifiedOn: null }, /null value in column "verified_on"/],
+    ["no verification_basis", { basis: null }, /null value in column "verification_basis"/],
+    ["a verification_basis of \"\" (BE-7: the API trims first; the table refuses the empty string)", { basis: "" }, /check constraint/],
+    ["a verification_basis of 501 code points", { basis: "😀".repeat(501) }, /check constraint/],
+  ])("MIG:261 a direct insert in bola's scope with %s is refused and she has no record", async (_name, values, error) => {
+    await expect(insertAs(bolaId, values)).rejects.toThrow(error)
+    expect(await ownStackRow(database.db, bolaId)).toBeUndefined()
+  })
+
+  it("MIG:261 a candidate_id that matches no Candidate is refused (as superuser, past RLS: the foreign key)", async () => {
+    await expect(
+      sql`insert into alert_feed_candidate_verification (candidate_id, verified_on, verification_basis, updated_at) values (gen_random_uuid(), '2026-10-21', 'x', now())`.execute(database.db)
+    ).rejects.toThrow(/foreign key/)
+    expect(await ownStackRows(database.db)).toEqual([])
+  })
+
+  it("MIG:276 a second row for her is refused by the primary key; she still has one", async () => {
+    await recordStack(database.db, bolaId)
+    await expect(insertAs(bolaId, {})).rejects.toThrow(/alert_feed_candidate_verification_pkey/)
+    expect((await ownStackRows(database.db)).filter((row) => row.candidate_id === bolaId)).toHaveLength(1)
+  })
+
+  it("MIG:284 deleting a Candidate deletes her record; ada's is unchanged", async () => {
+    const efe = await insertCandidate(database.db, "efe-delete@example.com")
+    await recordStack(database.db, efe)
+    await recordStack(database.db, ADA())
+    const adaBefore = await ownStackRow(database.db, ADA())
+    await database.db.deleteFrom("job_criteria").where("candidate_id", "=", efe).execute()
+    await database.db.deleteFrom("candidate").where("id", "=", efe).execute()
+    expect(await ownStackRow(database.db, efe)).toBeUndefined()
+    expect(await ownStackRow(database.db, ADA())).toEqual(adaBefore)
+  })
+})

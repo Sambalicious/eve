@@ -88,3 +88,16 @@ Decisions the Backend Engineer made in contract mode (`api-contract.md`, v1.21.0
 | BE-6 | A query parameter or header naming another Candidate on the PUT | Ignored; 200 with the caller's own record. A body key is a strict-schema 400. | Gherkin `stack-feed-isolation:62`; the row is keyed by session only. |
 | BE-7 | Whitespace-only basis inserted directly into the new table | The table refuses only `""` and over 500 (same check as `hiring_feed_verification` and the legacy table); the API trims first. QA uses `""` for the "blank after trimming" row of `stack-feed-migration:261`. | Copying the 0021 check verbatim (AR-1); a trim check would diverge from Hiring. |
 | BE-8 | v1.21.0 doc-comment edits in `packages/contracts/src/stack-posts.ts` | Header line, v1.20.0 block wording, comments on `ALERT_FEED_VERIFICATION_PATH` and `alertFeedsResponseSchema.verification`; no code change. Exact text in `api-contract.md`. | AR-9: the version must show in the source history. |
+
+## Backend implementation (2026-10-28 04:40 UTC, provisional)
+
+Decisions the Backend Engineer made in implementation mode without the owner. All **provisional**.
+
+| ID | Question | Provisional decision | Why |
+|---|---|---|---|
+| BE-9 | `stack-feed-scheduled-reads:296` (a feed removed during her run is not read after its removal) | The Stack posts reader checks `feedExists` before each feed's first request, not only between retries. One extra indexed read per feed per run. Hiring reader untouched (Hiring `src/` is out of scope). | The feed list is read once at the start of her run; without the check a feed removed while an earlier feed was being read still got one request. The contract map row said "EPIC-0005 removal handling unchanged", which did not satisfy the scenario's "no request after removal". |
+| BE-10 | Overrun warning count with two loops | `warnIfOverrun` reports `max(stack Candidates, hiring Candidates)` as "Candidates" and the elapsed time of both loops. | The run now has two per-Candidate loops; the time already covered both. |
+| BE-11 | Whole-loop Stack posts failure log line | `Stack posts reads failed: <safeErrorSummary>`, then rethrown after the Hiring loop. Per-Candidate failure: `Stack posts read for Candidate <id> failed: <safeErrorSummary>`. | SFS:203/:211; mirrors the Hiring lines; never a message or URL. |
+| BE-12 | EPIC-0002 Candidate deletion (`stack-feed-isolation:114`, `stack-feed-migration:284`) | No deletion service exists yet on `origin/main`; tests prove the `on delete cascade` the deletion relies on by deleting the `candidate` row. | Schema behaviour is what the scenario needs; the service is EPIC-0002 slice F. |
+| BE-13 | 0021-only historical migration tests (`hiring-posts-security` P3-17 and `qa-hiring-isolation` 0021 copy test) | Scoped to migrations `<= 0021-hiring-posts`, like the existing 0020 test; they still prove 0021 alone. | Running 0022 there would copy the shared row into a new table those tests do not assert on. |
+| BE-14 | `api-contract.md` map row `stack-feed-own-record:342` | Corrected to the contract's own "Record cannot be deleted" table (DELETE 400, POST/PATCH 404, PUT missing/null 400). | Gherkin r1 README noted the mismatch; the orchestrator asked for this one fix. |

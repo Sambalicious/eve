@@ -10,6 +10,9 @@ import { migrateAndGrant } from "../src/db/migrate-and-grant.js"
 import { ALERT_FEED_CANDIDATE_VERIFICATION_MARKER, STACK_FEED_VERIFICATION_TABLES } from "../src/db/migrations/0022-alert-feed-candidate-verification.js"
 import { migrationsFor } from "../src/db/migrations/index.js"
 import { SCHEMA_MARKERS } from "../src/db/migrations/schema-markers.js"
+import { CandidateScope } from "../src/db/candidate-scope.js"
+import { TenantDatabase } from "../src/db/tenant-database.js"
+import { StackPostsRepository } from "../src/stack-posts/stack-posts.repository.js"
 import { rolesFor, urlFor } from "./support/postgres-cluster.js"
 import { LEGACY_ROW } from "./support/stack-feed-fixtures.js"
 
@@ -27,7 +30,7 @@ const THROUGH_0021 = Object.fromEntries(Object.entries(ALL).filter(([name]) => n
 const TABLE = STACK_FEED_VERIFICATION_TABLES[0]
 
 type Db = Kysely<unknown>
-type Fresh = Readonly<{ admin: Db; owner: Db; ownerUrl: string; runtimeRole: string; operatorId: string }>
+type Fresh = Readonly<{ admin: Db; owner: Db; ownerUrl: string; runtimeRole: string; runtimePassword: string; operatorId: string }>
 let cluster: Db
 const opened: { name: string; dbs: Db[] }[] = []
 
@@ -57,7 +60,7 @@ async function databaseAt0021(): Promise<Fresh> {
   const { error } = await new Migrator({ db: owner, provider: { getMigrations: async () => THROUGH_0021 } }).migrateToLatest()
   if (error) throw error
   const operatorId = (await sql<{ id: string }>`select id::text as id from candidate where role = 'operator'`.execute(admin)).rows[0]!.id
-  return { admin, owner, ownerUrl, runtimeRole: roles.runtime.name, operatorId }
+  return { admin, owner, ownerUrl, runtimeRole: roles.runtime.name, runtimePassword: roles.runtime.password, operatorId }
 }
 
 const migrator = (db: Db) => new Migrator({ db, provider: { getMigrations: async () => ALL } })
@@ -242,6 +245,14 @@ describe("the normal deploy (AC 5.7)", () => {
     // AR-5: the legacy table keeps its runtime grant for rollback path A.
     const legacyGrants = await sql<{ n: number }>`select count(*)::int as n from information_schema.role_table_grants where table_name = 'alert_feed_verification' and grantee = ${fresh.runtimeRole}`.execute(fresh.admin)
     expect(legacyGrants.rows[0]!.n).toBe(4)
+    // MIG:43 (API half): the runtime role, in the Operator's scope, reads her original date and basis as her own record.
+    const runtimeDb = createDatabase(fresh.ownerUrl.replace(/\/\/[^@]+@/, `//${fresh.runtimeRole}:${fresh.runtimePassword}@`))
+    try {
+      const read = await CandidateScope.run(fresh.operatorId, () => new StackPostsRepository(new TenantDatabase(runtimeDb)).verification())
+      expect(read).toMatchObject({ verifiedOn: "2026-09-30", verificationBasis: LEGACY_ROW.verification_basis })
+    } finally {
+      await runtimeDb.destroy()
+    }
   })
 
   it("MIG:309 running migrations again changes nothing: the Operator's later update stays and no one else gets a row", async () => {
