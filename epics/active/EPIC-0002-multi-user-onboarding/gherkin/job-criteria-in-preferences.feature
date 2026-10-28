@@ -1,4 +1,8 @@
 # Revision r6 (2026-10-23)
+# B1 map (2026-10-28): six @slice-B1 scenarios added for B1 requirements that had none: R6-AC8 keyword over
+#   Eligibility; R6-3 keyword over an Eligibility exclusion, changed-rows-only stamping and a stale save that
+#   re-decides nothing; the preferences share lock taken by Application preparation and sample choice
+#   (architecture.r6.md "Lock order", step 1).
 # Source: EPIC-0002 prd.r6.md (D20, R6-1 to R6-5, R6-AC1 to R6-AC18) over prd.r4.md and r5-addendum.md;
 #   owner-decision-d20.md. Slice split and two additions (fold preflight refusal, verificationBasis null for
 #   non-Operators) from architecture.r6.md. Three UI behaviours requested by design-spec.r6.md BLOCKER[gherkin-spec-writer]
@@ -402,6 +406,15 @@ Feature: Job criteria are part of each Candidate's Job Preferences
     Then no Match call is made for Kofi
     And no spend entry is reserved for Kofi
 
+  @happy @r6 @ac-R6-8 @slice-B1
+  Scenario: A posting that misses the keyword and violates an Eligibility rule stores keyword_mismatch
+    Given Kofi's saved title keyword is "react" and his pay floor is "EUR 4,000.00 per month gross"
+    And the shared Job Posting "Senior Vue Engineer" is classified "senior_frontend" with a maximum of EUR 2,500 a month
+    When the posting is evaluated for Kofi
+    Then Kofi's stored result for the posting is skipped as "keyword_mismatch"
+    And no second reason is stored
+    And no Match call is made for Kofi
+
   # ── Tabs (R6-AC9) ───────────────────────────────────────────
 
   @happy @r6 @ac-R6-9 @slice-B2
@@ -569,6 +582,31 @@ Feature: Job criteria are part of each Candidate's Job Preferences
     When Kofi saves the title keyword "react"
     Then the save is accepted and no posting is written
 
+  @happy @r6 @ac-R6-10 @slice-B1
+  Scenario: A newly set keyword overrides an Eligibility exclusion at the save
+    Given Kofi has no saved title keyword
+    And "Senior Vue Engineer" has status "excluded" for Kofi on the pay rule
+    When Kofi saves the title keyword "react"
+    Then "Senior Vue Engineer" is skipped for Kofi as "keyword_mismatch"
+    And the save makes no paid call
+
+  @happy @r6 @ac-R6-10 @slice-B1
+  Scenario: Only the postings a save changes take the new preferences version on their status
+    Given Kofi's Job Preferences are at version 6 with no saved title keyword
+    And "Senior Vue Engineer" and "React Engineer" are ranked for Kofi, each status recorded under preferences version 6
+    When Kofi saves the title keyword "react" with baseVersion 6
+    Then Kofi's status for "Senior Vue Engineer" is skipped as "keyword_mismatch" and records preferences version 7
+    And Kofi's status for "React Engineer" is still ranked and still records preferences version 6
+
+  @sad @r6 @ac-R6-10 @slice-B1
+  Scenario: A stale keyword save is refused and re-decides nothing
+    Given Kofi's Job Preferences are at version 7 with no saved title keyword
+    And "Senior Vue Engineer" is ranked for Kofi
+    When Kofi saves the title keyword "react" with baseVersion 6
+    Then the request returns "409" with the code "preferences_stale"
+    And "Senior Vue Engineer" is still ranked for Kofi
+    And Kofi's Job Preferences are still version 7 with no saved title keyword
+
   # ── Atomicity and isolation (R6-AC11, R6-AC12) ──────────────
 
   @sad @r6 @ac-R6-11 @slice-B1
@@ -708,6 +746,24 @@ Feature: Job criteria are part of each Candidate's Job Preferences
     When Kofi saves the title keyword "react" before the claim's transaction ends
     Then the save commits after the claim's transaction ends
     And no posting is decided under a mix of the two versions
+
+  @concurrent @r6 @ac-R6-13 @slice-B1
+  Scenario: Preparing an Application while a save holds the record waits and is refused when the save skipped the posting
+    Given "Senior Vue Engineer" is ranked for Ada and she has no saved title keyword
+    And Ada's save of the title keyword "react" holds her Job Preferences record and has not committed
+    When Ada asks to prepare an Application for "Senior Vue Engineer"
+    Then the request waits until the save commits
+    And the request is then refused because the posting is not ranked
+    And no Application exists for Ada for that posting
+
+  @concurrent @r6 @ac-R6-13 @slice-B1
+  Scenario: Choosing Activation Gate samples while a save holds the record waits and leaves out postings the save skipped
+    Given Ada's Activation Gate is pending and needs 2 more samples
+    And "Senior Vue Engineer" and "React Engineer" are ranked for Ada and she has no saved title keyword
+    And Ada's save of the title keyword "react" holds her Job Preferences record and has not committed
+    When the samples for Ada are chosen
+    Then the choice waits until the save commits
+    And "Senior Vue Engineer" is not chosen as a sample
 
   # ── Invitee defaults (R6-AC14, R6-5) ────────────────────────
 
