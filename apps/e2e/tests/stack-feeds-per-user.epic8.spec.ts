@@ -30,8 +30,8 @@ import { watDay } from "../support/wat.ts"
  * Real web, real api, real Postgres; Stack posts Alert feed URLs are served by
  * support/feed-stand-in.mjs behind the EPIC-0005 ALERT_FEED_TEST_ORIGIN seam.
  * Ada is the Operator, Bola an invited Candidate; each records her own Stack
- * posts permitted use. No first-party response is stubbed; the failed-save row takes the
- * browser offline. The e2e stack runs no
+ * posts permitted use. No first-party response is stubbed; the failed-save row aborts
+ * exactly one PUT at the network layer (QG-2). The e2e stack runs no
  * worker: scheduled reads are proved in apps/api/test/qa-stack-feed-scheduled-read.
  */
 const BASIS = "Read Google's Alerts RSS terms on 27 Oct."
@@ -226,11 +226,23 @@ test.describe("Dialog validation and failed saves (own-record:203 to :303; AC 1.
     const stack = await openAs(page, BOLA.email)
     await stack.updateButton().click()
     await stack.basisField().fill("Read the terms again.")
-    await page.context().setOffline(true)
+    // QG-2 (as QA-G-02 in check-this-job.phase2): the network fails while the browser stays online.
+    // context.setOffline flips navigator.onLine and TanStack Query pauses the mutation instead of
+    // failing it. Failure injection only, not a canned response: abort exactly one PUT at the network
+    // layer (net::ERR_INTERNET_DISCONNECTED, so fetch rejects) and let every other request through.
+    let aborted = 0
+    // eslint-disable-next-line no-restricted-properties -- single request-abort failure injection (QG-2)
+    await page.route(`**${ALERT_FEED_VERIFICATION_PATH}`, async (route) => {
+      if (route.request().method() !== "PUT" || aborted > 0) return route.fallback()
+      aborted += 1
+      await route.abort("internetdisconnected")
+    })
+    expect(await page.evaluate(() => navigator.onLine)).toBe(true)
     await stack.saveButton().click()
     await expect(stack.dialog().getByText(SP8.verifyErrNet, { exact: true })).toBeVisible()
+    expect(aborted).toBe(1)
+    await page.unrouteAll()
     await expect(stack.basisField()).toHaveValue("Read the terms again.")
-    await page.context().setOffline(false)
     expect((await ownStackRecord(BOLA.email))?.verificationBasis).toBe("Read terms.")
   })
 
@@ -301,9 +313,20 @@ test.describe("Registration is gated by her own record (registration-gate:27 to 
     await onFeed(stackFeedUrl(11), { kind: "body", body: atomFeed([]) })
     const stack = await openAs(page, BOLA.email)
     expect((await stack.registerFeed(stackFeedUrl(10))).status()).toBe(201)
-    expect((await stack.registerFeed(stackFeedUrl(11))).status()).toBe(400)
+    await expect(stack.feedsSection().getByRole("listitem")).toHaveCount(10)
+    // registration-gate:151: the 11th is refused with the EPIC-0005 limit refusal before any request (client limit check).
+    const posts: Request[] = []
+    page.on("request", (r) => {
+      if (new URL(r.url()).pathname === ALERT_FEEDS_PATH && r.method() === "POST") posts.push(r)
+    })
+    await stack.feedUrlField().fill(stackFeedUrl(11))
+    await stack.feedLabelField().fill("")
+    await stack.addFeedButton().click()
     await expect(stack.feedsSection().getByText(SP8.feedErrLimit, { exact: true })).toBeVisible()
+    await expect(stack.feedUrlField()).toHaveValue(stackFeedUrl(11))
+    expect(posts).toHaveLength(0)
     expect(await feedRequests(stackFeedUrl(11))).toHaveLength(0)
+    expect(await stackFeedUrls(BOLA.email)).toHaveLength(10)
   })
 })
 
@@ -395,17 +418,34 @@ test.describe("Posts empty state and pause note (copy-and-unchanged:83 to :104)"
 test.describe("No Operator wording (copy-and-unchanged:27, :62, :69, :107; AC 7.1 to 7.3)", () => {
   test("E8-24 every Stack posts surface (both roles, all states) has no banned wording or retired slot in text or accessible names", async ({ browser }) => {
     const found: string[] = []
-    const check = async (stack: StackFeedPage, where: string) => {
+    // QG-4: while the modal is open the page regions are aria-hidden (no accessible name to locate them by),
+    // so the regions are scanned only with no dialog open; with a dialog open, the dialog and toasts are scanned.
+    const scanRegions = async (stack: StackFeedPage, where: string) => {
+      await expect(stack.dialog()).toHaveCount(0)
       for (const [name, root] of [
         ["Alert feeds", stack.feedsSection()],
         ["Posts", stack.postsSection()],
       ] as const) {
         const text = await stack.surfaceText(root)
         for (const hit of bannedIn(text)) found.push(`${where} / ${name}: ${hit}`)
-        for (const retired of RETIRED) if (text.includes(retired) && !(retired === "Verified" && /Permitted use recorded/.test(text))) found.push(`${where} / ${name}: retired "${retired}"`)
+        // The retired C-SP-VERIFY-SOURCE row name "Google Alerts feeds" is also a substring of two approved, unchanged
+        // deck strings (C-SP-FEEDS-DESC, C-SP-ERR-NOT-VERIFIED). Remove exactly those strings before the retired-slot check,
+        // so the standalone retired row name is still caught.
+        const retiredScan = [SP8.feedsDesc, SP8.notVerifiedMessage].reduce((t, approved) => t.split(approved).join("\n"), text)
+        for (const retired of RETIRED) if (retiredScan.includes(retired) && !(retired === "Verified" && /Permitted use recorded/.test(retiredScan))) found.push(`${where} / ${name}: retired "${retired}"`)
       }
-      if ((await stack.dialog().count()) > 0) for (const hit of bannedIn(await stack.surfaceText(stack.dialog()))) found.push(`${where} / dialog: ${hit}`)
+    }
+    const scanToasts = async (stack: StackFeedPage, where: string) => {
       for (const hit of bannedIn(await stack.surfaceText(stack.toasts()))) found.push(`${where} / toast: ${hit}`)
+    }
+    const check = async (stack: StackFeedPage, where: string) => {
+      await scanRegions(stack, where)
+      await scanToasts(stack, where)
+    }
+    const checkDialog = async (stack: StackFeedPage, where: string) => {
+      await expect(stack.dialog()).toBeVisible()
+      for (const hit of bannedIn(await stack.surfaceText(stack.dialog()))) found.push(`${where} / dialog: ${hit}`)
+      await scanToasts(stack, where)
     }
 
     for (const who of [ADA, BOLA]) {
@@ -413,17 +453,19 @@ test.describe("No Operator wording (copy-and-unchanged:27, :62, :69, :107; AC 7.
       const none = await openInNewContext(browser, who.email)
       await check(none.stack, `${who.email} not recorded`)
       await none.stack.recordButton().click()
-      await check(none.stack, `${who.email} record dialog`)
+      await checkDialog(none.stack, `${who.email} record dialog`)
       await none.stack.dateField().fill(watDay(1))
       await none.stack.basisField().fill("")
       await none.stack.saveButton().click()
       await expect(none.stack.dialog().getByText(SP8.verifyDateFuture, { exact: true })).toBeVisible()
-      await check(none.stack, `${who.email} field errors`)
+      await checkDialog(none.stack, `${who.email} field errors`)
       await none.stack.saveVerification(watDay(), BASIS)
       await expect(none.stack.toasts().getByText(SP8.verifySaved, { exact: true })).toBeVisible()
       await check(none.stack, `${who.email} saved toast`)
       await none.stack.updateButton().click()
-      await check(none.stack, `${who.email} update dialog`)
+      await checkDialog(none.stack, `${who.email} update dialog`)
+      await none.stack.page.keyboard.press("Escape")
+      await check(none.stack, `${who.email} update dialog closed`)
       await none.close()
     }
 

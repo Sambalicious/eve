@@ -8,6 +8,7 @@ import { insertHiringFeed, insertHiringPosts, resetPhase3, setHiringVerification
 import { isForbiddenHost, pasteRequests, recordRequests } from "../support/hiring-page.ts"
 import { HiringPhase3Page } from "../support/hiring-phase3-page.ts"
 import { LINKS_COPY } from "../support/hiring-links-copy.ts"
+import { setOwnStackRecord } from "../support/stack-feed-db.ts"
 import { setHiringInputs } from "../support/hiring-db.ts"
 import { FORBIDDEN_LABELS, P3 } from "../support/phase3-copy.ts"
 import { ADA, BOLA } from "../support/stack.ts"
@@ -101,7 +102,7 @@ test.describe("Hiring posts list (HP:221 to :348)", () => {
 
   test("HP-05 Hiring posts are not in the Stack posts list", async ({ page }) => {
     await setHiringVerification(ADA.email)
-    await setSharedVerification(true)
+    await setOwnStackRecord(ADA.email)
     await insertHiringPosts(ADA.email, [{ canonicalUrl: POST_1, title: "Only a Hiring post" }])
     await signIn(page.context(), ADA.email)
     await page.goto("/stack-posts")
