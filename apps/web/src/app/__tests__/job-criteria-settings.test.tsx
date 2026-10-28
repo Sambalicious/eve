@@ -53,7 +53,10 @@ describe("Settings: Job criteria section (job-criteria-settings.feature)", () =>
     const titles = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)
     const at = (title: string) => titles.indexOf(title)
     expect(at("Location and work authorization")).toBeGreaterThanOrEqual(0)
-    expect(at("Job criteria")).toBe(at("Location and work authorization") + 1)
+    // EPIC-0002 B1: Job preferences takes the slot after Work authorization (design-spec.r6 F23 end order);
+    // Job criteria follows it until B2 folds it in (frontend-spec B1-DQ-1, Designer to confirm).
+    expect(at("Job preferences")).toBe(at("Location and work authorization") + 1)
+    expect(at("Job criteria")).toBe(at("Job preferences") + 1)
     expect(at("Contact details")).toBe(at("Job criteria") + 1)
     expect(region).toHaveAttribute("id", "job-criteria")
   })

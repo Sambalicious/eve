@@ -42,7 +42,7 @@ export type SavedJobPreferences = Extract<JobPreferences, { version: number }>
 export interface SavePreferencesInput {
   readonly baseVersion: number | null
   /** Pay amounts may be typed text; the server normalises them to 2 decimals. */
-  readonly values: Omit<JobPreferencesValues, "payFloor" | "preferredPay"> & {
+  readonly values: Omit<JobPreferencesValues, "payFloor" | "preferredPay" | "homeCountry" | "timeZone"> & {
     readonly payFloor: PayInput | null
     readonly preferredPay: PayInput | null
     readonly homeCountry: CountryCode | null
