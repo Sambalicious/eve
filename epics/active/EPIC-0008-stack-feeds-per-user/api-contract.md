@@ -284,7 +284,9 @@ Duplicate-fire guard (AR-11, existing): pg-boss files one job per cron occurrenc
 File: `apps/api/src/stack-posts/stack-posts-summary.ts`, inside the existing summary `CandidateTx`, at the place of today's shared-row read and before the window lock:
 
 ```ts
-const verified = (await ownStackRecordIn(db, candidateId)) !== null       // summary Candidate's own Stack posts row
+// CR-E8-01 (2026-10-29): an existence read, like the Hiring line; the summary selects candidate_id only, never the basis
+const verified = (await db.selectFrom("alert_feed_candidate_verification").select("candidate_id")
+  .where("candidate_id", "=", candidateId).executeTakeFirst()) !== undefined          // summary Candidate's own Stack posts row
 const hiringVerified = /* unchanged: own hiring_feed_verification row */
 ```
 
@@ -301,7 +303,7 @@ export function ownStackRecordIn(trx: CandidateTx, candidateId: string): Promise
 // VerificationRow (unchanged) = { verifiedOn: string; verificationBasis: string; updatedAt: Date }
 ```
 
-Used by `GET alert-feeds`, the PUT read-back, the registration pre-check (step 4) and locked re-check (step 9b), `StackPostsReader` and the summary. `StackPostsRepository.isOperator` and `StackPostsService.isOperator` are deleted.
+Used by `GET alert-feeds`, the PUT read-back, the registration pre-check (step 4) and locked re-check (step 9b) and `StackPostsReader`. The summary does not use it (CR-E8-01): it reads `candidate_id` only, so it never selects `verification_basis`. `StackPostsRepository.isOperator` and `StackPostsService.isOperator` are deleted.
 
 ---
 
