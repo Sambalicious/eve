@@ -5,6 +5,7 @@ import { sql } from "../db/sql.js"
 import { CandidateScope } from "../db/candidate-scope.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
+import { tierMapIn } from "../discovery/tier-map.js"
 import { type VisibilityContext, visibilityContext, visibleSql } from "../discovery/visibility.js"
 
 type Db = CandidateTx
@@ -90,6 +91,11 @@ export class SampleRepository {
    * for the scope Candidate under `ctx` (read from the criteria row this
    * transaction holds FOR SHARE).
    */
+  /** EPIC-0002 B1: the Candidate's tier map, so samples follow the Ranked tab order. */
+  tierMap(db: Db) {
+    return tierMapIn(db, cid())
+  }
+
   candidates(db: Db, ctx: VisibilityContext) {
     const candidateId = cid()
     return db

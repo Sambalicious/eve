@@ -119,9 +119,9 @@ export class SubmissionService {
     const activation = await this.repository.readActivation()
     if (activation.gate_passed_at === null) return { submitted: 0, carriedOver: 0, stoppedBy: "gate_not_passed" }
     if (!activation.automatic_enabled) return { submitted: 0, carriedOver: 0, stoppedBy: "automatic_disabled" }
-    const rows = await this.repository.queuedForRanking()
-    // Slice 8d (RF-27): the Ranked tab order, tie broken on the posting id.
-    const order = rankApplications(rows)
+    const { rows, tiers } = await this.repository.queuedForRanking()
+    // Slice 8d (RF-27): the Ranked tab order under the Candidate's tiers (B1), tie broken on the posting id.
+    const order = rankApplications(rows, tiers)
     let submitted = 0
     for (const [index, id] of order.entries()) {
       const outcome = await this.submit(id, "automatic")

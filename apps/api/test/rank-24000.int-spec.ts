@@ -7,6 +7,7 @@ import { SESSION_COOKIE } from "../src/auth/cookies.js"
 import { createDatabase } from "../src/db/create-database.js"
 import { API_STATEMENT_TIMEOUT_MS } from "../src/db/statement-timeouts.js"
 import { ranksOf } from "../src/discovery/job-postings-query.js"
+import { TIER } from "../src/discovery/rules/ranking.js"
 import { buildVisibilityContext } from "../src/discovery/visibility.js"
 import { Browser } from "./support/browser.js"
 import { FakeGoogle } from "./support/fake-google.js"
@@ -110,7 +111,7 @@ describe("ranking a 24,000-posting Candidate stays inside the timeout (:289)", (
         const executor = recording.getExecutor()
         const original = executor.executeQuery.bind(executor)
         Object.assign(executor, { executeQuery: (query: CompiledQuery, ...rest: unknown[]) => (sent.push(query), (original as (q: CompiledQuery, ...r: unknown[]) => unknown)(query, ...rest)) })
-        expect([...(await ranksOf(recording as never, kofiId, buildVisibilityContext({ targetRoleFamilies: [...DEFAULT_TARGET_ROLE_FAMILIES], seniorityFloor: DEFAULT_SENIORITY_FLOOR }, clock.now()), ids)).values()].every((rank) => rank >= 1 && rank <= PER_CANDIDATE)).toBe(true)
+        expect([...(await ranksOf(recording as never, kofiId, buildVisibilityContext({ targetRoleFamilies: [...DEFAULT_TARGET_ROLE_FAMILIES], seniorityFloor: DEFAULT_SENIORITY_FLOOR }, clock.now()), TIER, ids)).values()].every((rank) => rank >= 1 && rank <= PER_CANDIDATE)).toBe(true)
         const rankQuery = sent.find((query) => /row_number\(\)/.test(query.sql))!
         // With two equal-sized Candidates a sequential scan is cheaper, so the planner's choice
         // says nothing about the access path; disable it to show the bounded path the query takes.

@@ -23,12 +23,12 @@ import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { checkPastedLink } from "./application-url.js"
 import { DiscoveryPipeline } from "./discovery-pipeline.js"
-import { DiscoveryRepository } from "./discovery.repository.js"
+import { DiscoveryRepository, TierMapChangedError } from "./discovery.repository.js"
 import { EvaluationQueue } from "./evaluation-queue.js"
 import { type CandidatePostingView, type PageFilter, type PageRow, keyOf } from "./job-postings-query.js"
 import { PostingEvaluator, careerFacts } from "./posting-evaluator.js"
 import type { StoredJobCriteria } from "./discovery.repository.js"
-import { type CursorBinding, InvalidCursorError, PostingCursorCodec, TIER_HASH } from "./posting-cursor.js"
+import { type CursorBinding, InvalidCursorError, PostingCursorCodec } from "./posting-cursor.js"
 import { visibilityFactsOf } from "./discovery.repository.js"
 import { ageDays, hiddenReason, watDate } from "./visibility.js"
 import { canonicalEntries } from "./rules/job-criteria.js"
@@ -137,22 +137,27 @@ export class DiscoveryService {
    */
   async listPostings(query: JobPostingsQuery): Promise<JobPostingsResponse> {
     const filter: PageFilter = { families: query.families, foldedKeyword: query.keyword === null ? null : foldForKeywords(query.keyword) }
-    // A1 (C30): bound to the session's Candidate and the tier map (the built TIER until slice B).
-    const binding: CursorBinding = { tab: query.tab, families: filter.families, foldedKeyword: filter.foldedKeyword, candidateId: CandidateScope.require(), tierHash: TIER_HASH }
+    // A1 (C30) and B1: bound to the session's Candidate and the tier map of the preferences version this request reads.
+    const bindingFor = (tierHash: string): CursorBinding => ({ tab: query.tab, families: filter.families, foldedKeyword: filter.foldedKeyword, candidateId: CandidateScope.require(), tierHash })
+    const currentHash = await this.repository.currentTierHash()
     let after = null
     if (query.cursor !== null) {
       try {
-        after = this.cursors.decode(query.cursor, binding)
+        after = this.cursors.decode(query.cursor, bindingFor(currentHash))
       } catch (error) {
         if (error instanceof InvalidCursorError) throw new ApiException("bad_request")
         throw error
       }
     }
     const now = this.clock.now()
-    const { rows, totalCount, aggregate, criteria, operator } = await this.repository.listPage({ tab: query.tab, filter, after, limit: query.limit, now })
+    const page$ = this.repository.listPage({ tab: query.tab, filter, after, limit: query.limit, now, tierHash: currentHash })
+    const { rows, totalCount, aggregate, criteria, operator, tierHash } = await page$.catch((error: unknown) => {
+      if (error instanceof TierMapChangedError) throw new ApiException("bad_request")
+      throw error
+    })
     const page = rows.slice(0, query.limit)
     const last = page.at(-1)
-    const nextCursor = rows.length > query.limit && last ? this.cursors.encode(binding, keyOf(query.tab, last)) : null
+    const nextCursor = rows.length > query.limit && last ? this.cursors.encode(bindingFor(tierHash), keyOf(query.tab, last)) : null
     // EPIC-0006 (AC-3.2): the empty-state counts cover visible postings only.
     const criteriaEmptyState = aggregate.ranked === 0 && aggregate.criteriaSkipped > 0 && !isDefaultCriteria(criteria)
     const { hidden } = aggregate

@@ -8,6 +8,7 @@ import type { BlockedReason, BlockedSubReason, EvidenceKind } from "../db/schema
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import { normaliseApplicationUrl } from "../discovery/application-url.js"
+import { tierMapIn } from "../discovery/tier-map.js"
 import type { AnswerSources } from "./answer-assignment.js"
 import type { FormControl } from "./form-session.js"
 import { visibilityFactsOf } from "../discovery/discovery.repository.js"
@@ -258,9 +259,11 @@ export class SubmissionRepository {
    * Queued automatic Applications with what ranking needs (AC 6.2: carried-over
    * Applications are re-ranked with the day's new ones).
    */
+  /** Queued Applications with their ranking inputs, and the Candidate's tier map (EPIC-0002 B1), read in one transaction. */
   queuedForRanking() {
-    return this.tenant.run((tx, candidateId) =>
-      tx
+    return this.tenant.run(async (tx, candidateId) => ({
+      tiers: await tierMapIn(tx, candidateId),
+      rows: await tx
         .selectFrom("application")
         .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
         .innerJoin("candidate_posting", (join) => join.onRef("candidate_posting.job_posting_id", "=", "job_posting.id").on("candidate_posting.candidate_id", "=", candidateId))
@@ -278,8 +281,8 @@ export class SubmissionRepository {
       .where("application.candidate_id", "=", candidateId)
       .where("application.submission_state", "=", "queued")
       .limit(500)
-      .execute()
-    )
+      .execute(),
+    }))
   }
 
   async dropQueued(applicationId: string, at: Date, db?: Db): Promise<void> {

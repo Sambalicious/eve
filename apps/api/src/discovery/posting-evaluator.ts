@@ -80,6 +80,13 @@ export class PostingEvaluator {
     }
     const posting = await this.repository.findPosting(postingId)
     if (!posting) return "not_claimed"
+    // EPIC-0002 B1 (R6-2 steps 2 and 3): an excluded family or a saved keyword the title lacks skips here, before any
+    // reservation or model call. The verdict transaction re-applies both under the then-current version (AC 5.10 widening).
+    const preferenceSkip = await this.repository.skipByPreferences(postingId, this.clock.now())
+    if (preferenceSkip !== null) {
+      this.logger.log(JSON.stringify({ event: "posting.skipped_by_preferences", postingId, reason: preferenceSkip }))
+      return "evaluated"
+    }
     const profile = await this.repository.approvedFacts()
     if (!profile) {
       await this.repository.markFailed(postingId, "no_career_profile", this.clock.now())

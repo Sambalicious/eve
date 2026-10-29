@@ -50,7 +50,7 @@ export class SampleService {
       const rows = await this.samples.candidates(trx, await this.samples.visibilityContext(trx, this.clock.now()))
       const byId = new Map(rows.map((row) => [row.id, row]))
       // Slice 8d (RF-28): the Ranked tab order, tie broken on the posting id.
-      const order = rankApplications(rows)
+      const order = rankApplications(rows, await this.samples.tierMap(trx))
       const companies = new Set<string>()
       const picked: string[] = []
       for (const id of order) {
