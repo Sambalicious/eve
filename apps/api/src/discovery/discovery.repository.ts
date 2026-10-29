@@ -194,6 +194,8 @@ export class DiscoveryRepository {
           evaluation_failure: null,
           discovered_at: posting.discoveredAt,
           evaluated_at: null,
+          // AC-7.12: a row stored as "checking" starts its 15 minutes now (read only while it is "checking").
+          checking_since: posting.discoveredAt,
         })
         .onConflict((oc) => oc.columns(["candidate_id", "job_posting_id"]).doNothing())
         .returning("job_posting_id")
@@ -202,7 +204,7 @@ export class DiscoveryRepository {
       // AC-5.8: a backfill that makes this Candidate's not_checked row visible claims it for evaluation. Other holders are not queued.
       if (!shared.backfilled || !visible) return { id: shared.id, created: false, state, evaluate: false }
       const evaluate = await allowed()
-      const claimed = await claimNotChecked(tx, candidateId, shared.id, evaluate ? "checking" : "waiting_to_be_checked")
+      const claimed = await claimNotChecked(tx, candidateId, shared.id, evaluate ? "checking" : "waiting_to_be_checked", posting.discoveredAt)
       return { id: shared.id, created: false, state, evaluate: claimed && evaluate }
     })
   }
@@ -279,7 +281,7 @@ export class DiscoveryRepository {
       const ctx = await visibilityContext(tx, candidateId, now, "share")
       const movedTo = evaluationAllowed(await identityIn(tx, candidateId)) ? "checking" : "waiting_to_be_checked"
       const claimed = await sql<{ id: string }>`
-        update candidate_posting cp set status = ${movedTo}
+        update candidate_posting cp set status = ${movedTo}, checking_since = ${now}
         from job_posting p
         where cp.candidate_id = ${candidateId}::uuid and p.id = cp.job_posting_id
           and cp.status in ('evaluation_failed', 'not_checked') and ${visibleSql("p", ctx)}
@@ -413,12 +415,15 @@ export class DiscoveryRepository {
     })
   }
 
-  /** Moves this Candidate's posting to "checking" from one of `from`; false when it is in any other state. */
-  async moveToChecking(id: string, from: readonly JobPostingStatus[]): Promise<boolean> {
+  /**
+   * Moves this Candidate's posting to "checking" from one of `from`; false when it is in any other state.
+   * AC-7.12: restarts the 15 minutes (`checking_since = at`); the caller holds the evaluation lock.
+   */
+  async moveToChecking(id: string, from: readonly JobPostingStatus[], at: Date): Promise<boolean> {
     const result = await this.tenant.run((tx, candidateId) =>
       tx
         .updateTable("candidate_posting")
-        .set({ status: "checking", evaluation_failure: null })
+        .set({ status: "checking", evaluation_failure: null, checking_since: at })
         .where("candidate_id", "=", candidateId)
         .where("job_posting_id", "=", id)
         .where("status", "in", from)
@@ -713,10 +718,10 @@ async function backfillPostedDate(tx: CandidateTx, stored: SharedPosting, postin
 }
 
 /** AC-5.8: this Candidate's `not_checked` row to `checking`; false when it is in any other state. */
-async function claimNotChecked(tx: CandidateTx, candidateId: string, id: string, to: "checking" | "waiting_to_be_checked"): Promise<boolean> {
+async function claimNotChecked(tx: CandidateTx, candidateId: string, id: string, to: "checking" | "waiting_to_be_checked", at: Date): Promise<boolean> {
   const result = await tx
     .updateTable("candidate_posting")
-    .set({ status: to })
+    .set({ status: to, checking_since: at })
     .where("candidate_id", "=", candidateId)
     .where("job_posting_id", "=", id)
     .where("status", "=", "not_checked")

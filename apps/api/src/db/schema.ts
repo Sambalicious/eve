@@ -342,6 +342,8 @@ export interface CandidatePostingTable {
   evaluation_failure: string | null
   discovered_at: Date
   evaluated_at: Date | null
+  /** Migration 0026 (EPIC-0006 AC-7.12): the last move into `checking`; read only with `status = 'checking'`, never cleared. */
+  checking_since: ColumnType<Date, Date | undefined, Date>
 }
 
 export interface EligibilityResultTable {

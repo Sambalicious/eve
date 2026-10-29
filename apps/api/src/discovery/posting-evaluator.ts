@@ -75,7 +75,7 @@ export class PostingEvaluator {
       await this.repository.markWaiting(postingId)
       return "waiting"
     }
-    if (!(await this.repository.moveToChecking(postingId, ["checking", "waiting_to_be_checked", "evaluation_failed"]))) {
+    if (!(await this.repository.moveToChecking(postingId, ["checking", "waiting_to_be_checked", "evaluation_failed"], this.clock.now()))) {
       return "not_claimed"
     }
     const posting = await this.repository.findPosting(postingId)
