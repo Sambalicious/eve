@@ -287,6 +287,20 @@ export const scenarios = {
     discovery: { postings: [...board(), ...b1Skips()] },
     preferences: { record: b1Record() },
   },
+  "b1-settings-hidden": {
+    description: "B1 interim Settings: board families leave out DevOps and SRE, Data and ML, Solutions and customer engineering and Other: four Hidden badges and the plural note",
+    discovery: { postings: board() },
+    preferences: { record: b1Record() },
+    career: {
+      jobCriteria: {
+        ...defaultJobCriteria(),
+        frameworks: ["React", "Next.js", "NestJS"],
+        technologies: ["TypeScript", "Playwright", "AWS"],
+        version: 1,
+        targetRoleFamilies: ["senior_frontend", "technical_lead", "fullstack", "product_engineering", "software_engineering", "backend", "mobile", "platform_engineering", "people_management"],
+      },
+    },
+  },
   "b1-prefs-new": {
     description: "B1 no record yet: GET returns version null and STEP3_DEFAULTS (as wizard step 3 starts); first save creates version 1",
     discovery: { postings: board() },

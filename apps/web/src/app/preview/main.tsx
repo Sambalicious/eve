@@ -38,7 +38,7 @@ async function start() {
   const worker = setupWorker(
     signedInSession,
     logoutEndpoint,
-    ...createCareerSetupApi(previewCareer).handlers,
+    ...createCareerSetupApi({ ...previewCareer, ...("career" in scenario ? scenario.career : {}) }).handlers,
     ...createControlsApi().handlers,
     ...discovery.handlers,
     ...documents.handlers,
