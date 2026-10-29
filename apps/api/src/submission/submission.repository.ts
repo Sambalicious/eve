@@ -4,7 +4,7 @@ import { Injectable } from "@nestjs/common"
 import { sql } from "../db/sql.js"
 
 import { CandidateScope } from "../db/candidate-scope.js"
-import type { BlockedReason, BlockedSubReason, EvidenceKind } from "../db/schema.js"
+import type { BlockedReason, BlockedSubReason, EvidenceKind, JobPostingStatus } from "../db/schema.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import { normaliseApplicationUrl } from "../discovery/application-url.js"
@@ -14,6 +14,15 @@ import { visibilityFactsOf } from "../discovery/discovery.repository.js"
 import { hiddenReason, visibilityContext } from "../discovery/visibility.js"
 
 export const DAILY_CAP = 5
+
+/**
+ * A queued automatic Application's posting status still allows the submission:
+ * ranked, or skipped or excluded when the Candidate chose "apply anyway".
+ */
+export function isSubmittableStatus(status: JobPostingStatus, candidateOverrideAt: Date | null): boolean {
+  if (status === "ranked") return true
+  return candidateOverrideAt !== null && (status === "skipped" || status === "excluded")
+}
 
 /** States in which an Application is "active" for the same-company rule (AC 6.6). */
 export const ACTIVE_STATES = ["queued", "submit_claimed", "submitting", "confirmed", "uncertain", "blocked"] as const
@@ -68,7 +77,7 @@ export class SubmissionRepository {
         .selectFrom("application")
         .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
         .innerJoin("candidate_posting", (join) => join.onRef("candidate_posting.job_posting_id", "=", "job_posting.id").on("candidate_posting.candidate_id", "=", candidateId))
-        .select(["job_posting.id", "job_posting.apply_url", "job_posting.application_url", "candidate_posting.status", "job_posting.apply_mode", "job_posting.application_system"])
+        .select(["job_posting.id", "job_posting.apply_url", "job_posting.application_url", "candidate_posting.status", "job_posting.apply_mode", "job_posting.application_system", "application.candidate_override_at"])
         .where("application.candidate_id", "=", candidateId)
         .where("application.id", "=", applicationId)
         .executeTakeFirst()
@@ -338,11 +347,12 @@ export class SubmissionRepository {
   }
 
   /**
-   * The Application's posting is ranked for the scope's Candidate and, since
-   * EPIC-0006 (AC-3.9), visible for them at `at`: a queued Application whose
-   * posting became hidden is dropped by this same check. A missing
-   * `candidate_posting` row reads as not ranked (fail-closed). Call under the
-   * criteria share lock (the visibility context reads that same row).
+   * The Application's posting is ranked for the scope's Candidate, or skipped
+   * or excluded when they chose "apply anyway" (`candidate_override_at`), and,
+   * since EPIC-0006 (AC-3.9), visible for them at `at`: a queued Application
+   * whose posting became hidden is dropped by this same check, override or
+   * not. A missing `candidate_posting` row reads as not ranked (fail-closed).
+   * Call under the criteria share lock (the visibility context reads that same row).
    */
   private async isRanked(trx: Db, applicationId: string, at: Date): Promise<boolean> {
     const candidateId = cid()
@@ -351,11 +361,12 @@ export class SubmissionRepository {
       .selectFrom("application")
       .innerJoin("candidate_posting", (join) => join.onRef("candidate_posting.job_posting_id", "=", "application.job_posting_id").on("candidate_posting.candidate_id", "=", candidateId))
       .innerJoin("job_posting as p", "p.id", "application.job_posting_id")
-      .select(["candidate_posting.status", "p.title_folded", "p.prefilter_skip", "p.role_family", "p.seniority_marker", "p.posted_at"])
+      .select(["candidate_posting.status", "application.candidate_override_at", "p.title_folded", "p.prefilter_skip", "p.role_family", "p.seniority_marker", "p.posted_at"])
       .where("application.candidate_id", "=", candidateId)
       .where("application.id", "=", applicationId)
       .executeTakeFirst()
-    return posting?.status === "ranked" && hiddenReason(visibilityFactsOf(posting), ctx) === null
+    if (!posting) return false
+    return isSubmittableStatus(posting.status, posting.candidate_override_at) && hiddenReason(visibilityFactsOf(posting), ctx) === null
   }
 
   /**

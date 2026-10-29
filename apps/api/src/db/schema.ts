@@ -440,6 +440,8 @@ export interface ApplicationTable {
   submitted_local_day_zone: Generated<string | null>
   // Migration 0015-retention (automatic expiry, E6.1). Null on rows an older api deleted: read as "candidate".
   details_deleted_by: Generated<DeletedBy | null>
+  // Migration 0025: created from a skipped or excluded posting ("apply anyway").
+  candidate_override_at: Generated<Date | null>
 }
 
 /** Who deleted an Application's detailed records (E6.1). */

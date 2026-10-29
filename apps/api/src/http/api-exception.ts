@@ -79,7 +79,7 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   job_link_invalid: "Enter a full link that starts with https:// or http://.",
   job_source_not_verified: "Verify this Job Source for permitted use before enabling it.",
   job_source_unavailable: "This Job Source can't be enabled until the Candidate has the board's written permission.",
-  application_not_eligible: "Only a ranked Job Posting with a strong Match can become an Application.",
+  application_not_eligible: "This Job Posting is still being checked or couldn't be checked, so it can't become an Application yet.",
   contact_details_missing: "Add your name to your contact details before generating documents.",
   document_not_available: "This document isn't available.",
   reason_empty: "Enter a reason.",
