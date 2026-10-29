@@ -1,9 +1,10 @@
-/** One Eligibility rule's result (AC 4.1). `not_applicable` is only for sponsorship on a remote posting. */
+/** One Eligibility rule's result (AC 4.1). `not_applicable`: sponsorship that does not apply, and (D44) seniority or employment type when every value is accepted. */
 export type RuleResult = "met" | "unverified" | "violated" | "not_applicable"
 
-export type RuleName = "location" | "sponsorship" | "pay" | "hours" | "industry"
+export type RuleName = "location" | "sponsorship" | "pay" | "hours" | "industry" | "seniority" | "employment_type"
 
-export const RULE_NAMES: readonly RuleName[] = ["location", "sponsorship", "pay", "hours", "industry"]
+/** Stored and labelled order (contract v1.23.0, D44: seniority and employment type follow industry). */
+export const RULE_NAMES: readonly RuleName[] = ["location", "sponsorship", "pay", "hours", "industry", "seniority", "employment_type"]
 
 export type RuleOutcome = Readonly<{
   result: RuleResult

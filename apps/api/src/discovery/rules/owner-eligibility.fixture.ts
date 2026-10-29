@@ -18,4 +18,6 @@ export const OWNER_ELIGIBILITY: EligibilityPreferences = {
   payFloor: { amount: "2000.00", currency: "USD", period: "month" },
   timeZone: "Africa/Lagos",
   latestWorkHour: "23:00",
+  seniorityLevels: ["junior", "mid", "senior", "staff", "principal"],
+  employmentTypes: ["direct", "employer_of_record", "contract"],
 }

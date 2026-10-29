@@ -31,6 +31,8 @@ const BASE: EligibilityPreferences = {
   payFloor: { amount: "2000.00", currency: "USD", period: "month" },
   timeZone: "Africa/Nairobi",
   latestWorkHour: "23:00",
+  seniorityLevels: ["junior", "mid", "senior", "staff", "principal"],
+  employmentTypes: ["direct", "employer_of_record", "contract"],
 }
 const KOFI: EligibilityPreferences = { ...BASE, homeCountry: "GH", workAuthorizedCountries: ["GH"], timeZone: "Africa/Accra" }
 const WANJIRU: EligibilityPreferences = { ...BASE, homeCountry: "KE", workAuthorizedCountries: ["KE"], timeZone: "Africa/Nairobi" }
@@ -40,10 +42,10 @@ const ADA: EligibilityPreferences = {
   excludedRelocationCountries: ["OM", "TR", "JO", "LB", "TH"], excludedIndustries: ["adult_content", "video_games_and_gaming_platforms", "gambling", "betting"],
 }
 
-function evaluate(text: string, preferences: EligibilityPreferences, extra: { facts?: Partial<PostingFacts>; structured?: Partial<StructuredFields> } = {}) {
+function evaluate(text: string, preferences: EligibilityPreferences, extra: { facts?: Partial<PostingFacts>; structured?: Partial<StructuredFields>; title?: string | null } = {}) {
   const input: EligibilityInput = {
     postingText: text, facts: { ...NO_FACTS, ...extra.facts }, structured: { ...NO_STRUCTURED, ...extra.structured },
-    preferences, rates: RATES, evaluatedOn: ON,
+    preferences, rates: RATES, evaluatedOn: ON, title: extra.title ?? null,
   }
   return evaluateEligibility(input)
 }
@@ -399,5 +401,64 @@ describe("the Operator's migrated values reproduce the built rules (spot checks;
     expect(evaluate("Salary USD 1,999.99 per month.", ADA).rules.pay.result).toBe("violated")
     expect(evaluate("Overlap 2pm-10pm EST required.", ADA).rules.hours.result).toBe("violated")
     expect(evaluate("Core hours 09:00–17:00 CET.", ADA).rules.hours.result).toBe("met")
+  })
+})
+
+describe("D44 seniority and employment type are Eligibility rules (end to end through evaluateEligibility)", () => {
+  const levels = (accepted: string[]) => ({ ...WANJIRU, seniorityLevels: accepted })
+  const types = (accepted: string[]) => ({ ...WANJIRU, employmentTypes: accepted })
+
+  it.each([
+    ["Senior Backend Engineer", "met", true],
+    ["Staff Software Engineer", "met", true],
+    ["Junior Backend Developer", "violated", false],
+    ["Principal Engineer, Payments", "violated", false],
+    ["Backend Engineer", "unverified", true],
+  ])(":444 senior, staff; title %s: seniority %s", (title, result, eligible) => {
+    const outcome = evaluate("Remote, open to candidates in Kenya.", levels(["senior", "staff"]), { title })
+    expect(outcome.rules.seniority.result).toBe(result)
+    const decision = decideEligibility(outcome)
+    expect(decision.eligible).toBe(eligible)
+    expect(decision.unverifiedLabels.includes("seniority")).toBe(result === "unverified")
+    if (!eligible) expect(decision.violatedRules).toContain("seniority")
+  })
+
+  it(":459 all levels accepted: not_applicable and no label", () => {
+    const outcome = evaluate("Remote, open to candidates in Kenya.", WANJIRU, { title: "Backend Engineer" })
+    expect(outcome.rules.seniority).toEqual({ result: "not_applicable", quote: null })
+    expect(decideEligibility(outcome).unverifiedLabels).not.toContain("seniority")
+  })
+
+  it(":467 only mid accepted: a Senior title is violated", () => {
+    expect(evaluate("Remote, open to candidates in Kenya.", levels(["mid"]), { title: "Senior Frontend Engineer" }).rules.seniority.result).toBe("violated")
+  })
+
+  it.each([
+    ["Full-time permanent employee.", "met"],
+    ["This is a role through an employer of record.", "violated"],
+    ["Independent contractor engagement.", "violated"],
+    ["Remote.", "unverified"],
+  ])(":476 direct only; %s: employment type %s", (text, result) => {
+    const outcome = evaluate(`Remote, open to candidates in Kenya. ${text}`, types(["direct"]))
+    expect(outcome.rules.employment_type.result).toBe(result)
+    expect(decideEligibility(outcome).eligible).toBe(result !== "violated")
+  })
+
+  it(":490 all types accepted: not_applicable and no label", () => {
+    const outcome = evaluate("Remote, open to candidates in Kenya.", WANJIRU)
+    expect(outcome.rules.employment_type).toEqual({ result: "not_applicable", quote: null })
+    expect(decideEligibility(outcome).unverifiedLabels).not.toContain("employment_type")
+  })
+
+  it("the seven rules come in contract order; a violated seniority after industry is the violated_rule detail only when it is first", () => {
+    const outcome = evaluate("Remote, US only.", levels(["mid"]), { title: "Senior Engineer" })
+    expect(Object.keys(outcome.rules)).toEqual(["location", "sponsorship", "pay", "hours", "industry", "seniority", "employment_type"])
+    expect(decideEligibility(outcome).violatedRules).toEqual(["location", "seniority"])
+  })
+
+  it("no preferences record: STEP3_DEFAULTS accept every level and type, so both are not_applicable", () => {
+    const outcome = evaluate("Remote. Independent contractor engagement.", { ...STEP3_DEFAULTS }, { title: "Junior Engineer" })
+    expect(outcome.rules.seniority.result).toBe("not_applicable")
+    expect(outcome.rules.employment_type.result).toBe("not_applicable")
   })
 })

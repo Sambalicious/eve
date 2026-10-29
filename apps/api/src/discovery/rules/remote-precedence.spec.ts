@@ -28,6 +28,7 @@ const REMOTE_BOARD: StructuredFields = { ...NONE, workplace: "remote" }
 
 function evaluate(text: string, structured: StructuredFields = NONE, facts: Partial<PostingFacts> = {}) {
   return evaluateEligibility({
+    title: null,
     postingText: text,
     facts: { ...FACTS, ...facts },
     structured,

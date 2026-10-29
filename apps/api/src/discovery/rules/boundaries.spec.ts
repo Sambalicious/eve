@@ -93,6 +93,7 @@ const NO_FACTS: PostingFacts = {
 
 function location(text: string) {
   return evaluateEligibility({
+    title: null,
     postingText: text,
     facts: NO_FACTS,
     structured: { workplace: "remote", locationRestrictions: null, pay: null, employmentType: null },

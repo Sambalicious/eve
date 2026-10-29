@@ -22,6 +22,7 @@ const NO_FACTS: PostingFacts = {
 
 function input(text: string, facts: Partial<PostingFacts> = {}, extra: Partial<EligibilityInput> = {}): EligibilityInput {
   return {
+    title: null,
     postingText: text,
     facts: { ...NO_FACTS, ...facts },
     structured: { workplace: null, locationRestrictions: null, pay: null, employmentType: null },

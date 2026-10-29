@@ -4,6 +4,7 @@ import { evaluateIndustry } from "./industry.js"
 import { codeOfCountry, countriesIn, countryAtStart } from "./locations.js"
 import { type PayFloorPreference, type PayOutcome, type PayRange, evaluatePay } from "./pay.js"
 import { areasIn, escapeRegExp, namesOf } from "./places.js"
+import { evaluateEmploymentType, evaluateSeniority } from "./seniority.js"
 import { type RuleName, type RuleOutcome, RULE_NAMES, foldForKeywords, sentencesOf } from "./rule-result.js"
 
 export type WorkArrangement = "remote" | "relocation" | "onsite" | "unclear"
@@ -54,6 +55,9 @@ export type EligibilityPreferences = Readonly<{
   payFloor: PayFloorPreference | null
   timeZone: string | null
   latestWorkHour: string
+  /** D44: accepted levels (`seniorityLevelSchema`) and employment types (`employmentTypeSchema`). */
+  seniorityLevels: readonly string[]
+  employmentTypes: readonly string[]
 }>
 
 /**
@@ -71,6 +75,8 @@ export function eligibilityPreferencesOf(values: Readonly<{
   payFloor: Readonly<{ amount: string; currency: string; period: "month" | "year" }> | null
   timeZone: string | null
   latestWorkHour: string
+  seniorityLevels: readonly string[]
+  employmentTypes: readonly string[]
 }>): EligibilityPreferences {
   return {
     homeCountry: values.homeCountry,
@@ -83,10 +89,14 @@ export function eligibilityPreferencesOf(values: Readonly<{
     payFloor: values.payFloor === null ? null : { amount: values.payFloor.amount, currency: values.payFloor.currency, period: values.payFloor.period },
     timeZone: values.timeZone,
     latestWorkHour: values.latestWorkHour,
+    seniorityLevels: values.seniorityLevels,
+    employmentTypes: values.employmentTypes,
   }
 }
 
 export type EligibilityInput = Readonly<{
+  /** D44: the seniority rule reads the title only, as `seniorityMarker` does. Null for an untitled posting. */
+  title: string | null
   postingText: string
   facts: PostingFacts
   structured: StructuredFields
@@ -202,10 +212,11 @@ export function evaluateEligibility(input: EligibilityInput): EligibilityOutcome
   const remoteLocation = () => locationForRemote(sentences, input)
   const arrangement = relocation ? "relocation" : isRemote(input) ? "remote" : "onsite"
   const relocationCountry = relocation?.country ?? null
+  const employmentType = input.structured.employmentType ?? employmentTypeIn(input.postingText) ?? input.facts.employmentType
   return {
     arrangement,
     relocationCountry,
-    employmentType: input.structured.employmentType ?? employmentTypeIn(input.postingText) ?? input.facts.employmentType,
+    employmentType,
     rules: {
       location: relocation ? locationForRelocation(relocation, remoteLocation, input.preferences) : remoteLocation(),
       sponsorship: sponsorshipFor(arrangement, relocationCountry, sentences, input.preferences),
@@ -217,6 +228,8 @@ export function evaluateEligibility(input: EligibilityInput): EligibilityOutcome
         businessQuote: input.facts.businessQuote,
         excludedIndustries: input.preferences.excludedIndustries,
       }),
+      seniority: evaluateSeniority(input.title, input.preferences.seniorityLevels),
+      employment_type: evaluateEmploymentType(employmentType, input.preferences.employmentTypes),
     },
   }
 }

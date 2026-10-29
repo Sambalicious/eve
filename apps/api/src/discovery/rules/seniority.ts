@@ -23,9 +23,9 @@ export function seniorityMarker(title: string | null): SeniorityMarker | null {
 
 /**
  * EPIC-0002 B1 (PRD r4 AC 5.12, 5.13): the seniority and employment type
- * rules over the Candidate's accepted levels and types. Pure and not yet part
- * of `evaluateEligibility`: adding them changes the stored rule list for every
- * Candidate, the Operator included (see the B1 unit 4b report).
+ * rules over the Candidate's accepted levels and types, stored after industry
+ * (D44). Every level or type accepted (the Operator's migrated values, and
+ * `STEP3_DEFAULTS`) is `not_applicable`, so the Operator's verdicts are unchanged.
  */
 type Outcome = Readonly<{ result: "met" | "unverified" | "violated" | "not_applicable"; quote: string | null }>
 

@@ -71,6 +71,7 @@ export function assessPosting(input: AssessmentInput): PostingAssessment {
   const verified = verifyExtraction(input.extraction, input.postingText)
   const technologies = verifyTechnologies(input.extraction.technologies, input.postingText)
   const eligibility = evaluateEligibility({
+    title: input.title,
     postingText: input.postingText,
     facts: verified.facts,
     structured: input.structured,
