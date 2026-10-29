@@ -121,8 +121,20 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
               {posting.attribution && (
                 <AttributionLink attribution={posting.attribution} />
               )}
-              <EmployerPageLink href={posting.applyUrl} />
+              {!preferenceSkip && <EmployerPageLink href={posting.applyUrl} />}
             </div>
+            {preferenceSkip && (
+              // DP-B1-09 (r4 B-POST-2 reading order): skip line, Change job preferences, then the employer page.
+              <div className="flex flex-col items-start gap-2.5">
+                <SkipReasonAlert text={preferenceSkip} />
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
+                  <ButtonLink to={jobPostingCopy.prefsHref} variant="ghost">
+                    {jobPostingCopy.changePrefs}
+                  </ButtonLink>
+                  <EmployerPageLink href={posting.applyUrl} />
+                </div>
+              </div>
+            )}
           </div>
           {canPrepare && (
             <div className="w-full sm:w-auto">
@@ -170,7 +182,7 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
         </dl>
       </header>
       {posting.hiddenReason && <HiddenNotice reason={posting.hiddenReason} />}
-      {reason && (
+      {reason && !preferenceSkip && (
         <Alert
           variant={posting.status === "excluded" ? "destructive" : "default"}
         >
@@ -179,13 +191,6 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
             {reason}
           </AlertTitle>
         </Alert>
-      )}
-      {preferenceSkip && (
-        <div>
-          <ButtonLink to={jobPostingCopy.prefsHref} variant="ghost">
-            {jobPostingCopy.changePrefs}
-          </ButtonLink>
-        </div>
       )}
       {posting.status === "waiting_to_be_checked" ? (
         <p className="text-sm" aria-live="polite">
@@ -214,6 +219,15 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
         </div>
       )}
     </>
+  )
+}
+
+function SkipReasonAlert({ text }: { text: string }) {
+  return (
+    <Alert>
+      <Info aria-hidden="true" />
+      <AlertTitle className="font-normal [overflow-wrap:anywhere]">{text}</AlertTitle>
+    </Alert>
   )
 }
 

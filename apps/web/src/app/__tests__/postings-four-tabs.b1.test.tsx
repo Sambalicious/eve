@@ -53,6 +53,17 @@ describe("Job Postings four tabs (B1)", () => {
     expect(screen.queryByText("Skipped: Mobile is an excluded role family.")).toBeNull()
   })
 
+  it("DP-B1-04 rows skipped by family or keyword show no Eligibility summary", async () => {
+    const { user } = open("/postings?tab=all", { postings: [ranked(), flutter(), vue()] }, { roleFamilyTiers: { ...DEFAULT_ROLE_FAMILY_TIERS, mobile: "excluded" } })
+    const region = await listRegion()
+    await waitFor(() => expect(within(region).getByText("Skipped: the title doesn't contain your saved keyword.")).toBeVisible())
+    const keywordRow = within(region).getByText("Skipped: the title doesn't contain your saved keyword.").closest("[role=row], tr, li")!
+    expect(within(keywordRow as HTMLElement).queryByText("All rules met")).toBeNull()
+    await user.click(screen.getByRole("tab", { name: "Excluded families" }))
+    const familyRow = (await within(await listRegion()).findByText("Skipped: Mobile is an excluded role family.")).closest("[role=row], tr, li")!
+    expect(within(familyRow as HTMLElement).queryByText("All rules met")).toBeNull()
+  })
+
   it(":590 All names Excluded families while a family is excluded, and the link keeps the filter", async () => {
     const { user, currentPath } = open("/postings?tab=all&families=mobile,backend", { postings: [ranked(), flutter(), rankedPosting({ title: "Backend Engineer", roleFamily: "backend", rank: 2 })] }, mobileExcluded)
     const hint = await screen.findByText(/Postings in excluded role families aren't listed here\./)
@@ -132,6 +143,12 @@ describe("Posting detail, skipped by preference (B-POST-2)", () => {
     open(`/postings/${posting.id}`, { postings: [posting] }, mobileExcluded)
     expect(await screen.findByText("Skipped: Mobile is an excluded role family in your job preferences, so Eve won't apply to it.")).toBeVisible()
     expect(screen.getByRole("link", { name: "Change job preferences" })).toHaveAttribute("href", "/settings#preferences")
+    // DP-B1-09: reading order is skip line, Change job preferences, Open employer page.
+    const line = screen.getByText(/Skipped: Mobile is an excluded role family in your job preferences/)
+    const change = screen.getByRole("link", { name: "Change job preferences" })
+    const employer = screen.getByRole("link", { name: /Open employer page/ })
+    expect(line.compareDocumentPosition(change) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(change.compareDocumentPosition(employer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it(":788 the keyword detail quotes the saved keyword", async () => {

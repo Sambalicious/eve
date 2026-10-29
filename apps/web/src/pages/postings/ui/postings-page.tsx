@@ -21,6 +21,7 @@ import { CheckAgainPanel, useCheckAgain } from "@/features/check-again"
 import { FilterBar, POSTINGS_TABS, postingsSearch } from "@/features/filter-postings"
 import { hasExcludedFamily, preferencesQueryOptions } from "@/entities/job-preferences"
 import { AddJobLink } from "@/features/paste-job-link"
+import { useOverflowEnd } from "@/shared/lib/use-overflow-end"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { Button } from "@/shared/ui/button"
 import { ButtonLink } from "@/shared/ui/button-link"
@@ -47,6 +48,7 @@ export function PostingsPage() {
   const isFilterEmpty = content === "filterEmpty"
   const checkAgain = useCheckAgain({ onAnnounce: view.announce })
   const tabListRef = useRef<HTMLDivElement>(null)
+  useOverflowEnd(tabListRef)
   // F18a steps 6 and 7: the Excluded families empty state and the All hint read the saved tiers, not the postings page.
   const preferences = useQuery(preferencesQueryOptions())
   const anyExcluded = preferences.data ? hasExcludedFamily(preferences.data.values) : false
@@ -70,7 +72,12 @@ export function PostingsPage() {
           />
         )}
         <Tabs value={tab} onValueChange={(next) => view.setTab(String(next) as PostingsTab)}>
-          <TabsList ref={tabListRef} variant="line" className="w-full max-w-full justify-start overflow-x-auto">
+          <TabsList
+            ref={tabListRef}
+            variant="line"
+            // DP-B1-07: fade the end edge while tabs remain off screen, so "All" never looks cut.
+            className="w-full max-w-full justify-start overflow-x-auto data-[overflow-end]:[mask-image:linear-gradient(to_right,black_calc(100%-32px),transparent)]"
+          >
             {POSTINGS_TABS.map((value) => (
               <TabsTrigger key={value} value={value}>
                 {jobPostingCopy.tabs[value]}
