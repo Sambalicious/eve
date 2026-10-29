@@ -251,7 +251,7 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
         </div>
         <div className="flex min-w-0 flex-col gap-7 border-t pt-7 xl:col-span-5 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-8">
           {posting.data?.eligibility && (
-            <EligibilityPanel eligibility={posting.data.eligibility} />
+            <EligibilityPanel eligibility={posting.data.eligibility} employmentType={posting.data.employmentType} />
           )}
           {posting.data?.match && <MatchPanel match={posting.data.match} />}
           <OutcomesList applicationId={app.id} />

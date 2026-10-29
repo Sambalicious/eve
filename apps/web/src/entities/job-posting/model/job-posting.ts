@@ -32,7 +32,8 @@ export type EvaluationFailure =
   | "no_career_profile"
   | "posting_unavailable"
 
-export type RuleName = "location" | "sponsorship" | "pay" | "hours" | "industry"
+/** v1.23.0 D44 adds seniority and employment_type; results stored before B1 hold only the first five. */
+export type RuleName = "location" | "sponsorship" | "pay" | "hours" | "industry" | "seniority" | "employment_type"
 export type RuleResult = "met" | "unverified" | "violated" | "not_applicable"
 
 export type RoleFamily =

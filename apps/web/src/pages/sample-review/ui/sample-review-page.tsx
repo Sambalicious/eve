@@ -137,7 +137,7 @@ export function SampleReviewPage() {
                 <FormAnswersPanel applicationId={applicationId} company={company} />
               </div>
               <div className="flex min-w-0 flex-col gap-4 xl:col-span-5">
-                {posting.data?.eligibility && <EligibilityPanel eligibility={posting.data.eligibility} />}
+                {posting.data?.eligibility && <EligibilityPanel eligibility={posting.data.eligibility} employmentType={posting.data.employmentType} />}
                 {posting.data?.match && <MatchPanel match={posting.data.match} />}
               </div>
             </div>

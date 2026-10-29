@@ -11,6 +11,19 @@ export const jobPostingCopy = {
     pay: "Pay",
     hours: "Hours",
     industry: "Industry",
+    /** copy-b1 keys 122, 123 (D44). */
+    seniority: "Seniority",
+    employment_type: "Employment type",
+  } satisfies Record<RuleName, string>,
+  /** copy-b1 key 124: `{rule}` inside "Unverified: {rule}" and "Excluded: violated {rule} rule.". */
+  ruleInlineLabel: {
+    location: "location",
+    sponsorship: "sponsorship",
+    pay: "pay",
+    hours: "hours",
+    industry: "industry",
+    seniority: "seniority",
+    employment_type: "employment type",
   } satisfies Record<RuleName, string>,
   resultLabel: {
     met: "Met",
@@ -19,11 +32,16 @@ export const jobPostingCopy = {
     not_applicable: "Not applicable",
   } satisfies Record<RuleResult, string>,
   /** "Unverified: {rule}" labels (eligibility.feature). */
-  unverified: (rule: RuleName) => `Unverified: ${rule}`,
+  unverified: (rule: RuleName) => `Unverified: ${ruleInline(rule)}`,
   allRulesMet: "All rules met",
   postingDoesntSay: "The posting doesn't say.",
   /** C-ELIG-1. */
   sponsorshipNotApplicable: "Remote from Nigeria, so sponsorship doesn't apply.",
+  /** copy-b1 keys 125 to 128 (D44). */
+  seniorityNotApplicable: "You accept every seniority level, so this doesn't apply.",
+  seniorityNoLevel: "The job title doesn't state a level.",
+  employmentTypeNotApplicable: "You accept every employment type, so this doesn't apply.",
+  employmentTypeStated: (type: string) => `Stated in the posting: ${type}.`,
   normalizedPay: (usd: string) => `Normalized: USD ${formatUsd(usd)} per month gross`,
   strongMatch: "Strong core Match",
   weakMatch: "Weak core Match",
@@ -59,7 +77,7 @@ export const jobPostingCopy = {
   },
   /** C-SKIP-1 to C-SKIP-4a. */
   skip: {
-    violated: (rule: string) => `Excluded: violated ${rule} rule.`,
+    violated: (rule: string) => `Excluded: violated ${ruleInline(rule)} rule.`,
     uncovered: (prerequisite: string) => `Skipped: uncovered mandatory prerequisite "${prerequisite}".`,
     unsupported: (system: string) =>
       `Not submitted automatically: ${system} isn't a supported Application System. You can prepare it as a Manual Application.`,
@@ -236,4 +254,9 @@ const NOT_SOFTWARE_LINE = "Skipped: not a software engineering role."
 function formatUsd(value: string): string {
   const [whole, cents = "00"] = value.split(".")
   return `${Number(whole).toLocaleString("en-US")}.${cents.padEnd(2, "0")}`
+}
+
+/** The inline rule name (copy-b1 key 124); an unknown detail stays as sent. */
+function ruleInline(rule: string): string {
+  return (jobPostingCopy.ruleInlineLabel as Record<string, string>)[rule] ?? rule
 }

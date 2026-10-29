@@ -202,7 +202,7 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
         <div className="grid gap-x-12 gap-y-7 xl:grid-cols-12">
           <div className="flex min-w-0 flex-col gap-7 xl:col-span-8">
             {posting.eligibility && (
-              <EligibilityPanel eligibility={posting.eligibility} />
+              <EligibilityPanel eligibility={posting.eligibility} employmentType={posting.employmentType} />
             )}
             {posting.match && <MatchPanel match={posting.match} />}
             <TechnologiesPanel

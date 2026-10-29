@@ -1,3 +1,4 @@
+import type { RuleNameValue } from "@eve/contracts"
 /**
  * Submission of an Application as the dashboard uses it (CONTEXT.md:
  * Confirmed Submission, Uncertain Submission, Blocked Application, Manual
@@ -162,7 +163,7 @@ export interface SampleRow {
   readonly applicationSystem: string
   /** Match summary for C-MATCH-2; null when the posting has no Match on record. */
   readonly match: { readonly covered: number; readonly total: number } | null
-  readonly unverifiedLabels: readonly ("location" | "sponsorship" | "pay" | "hours" | "industry")[]
+  readonly unverifiedLabels: readonly RuleNameValue[]
 }
 
 /** Home's Needs you list and the sidebar badges, in one request. */
