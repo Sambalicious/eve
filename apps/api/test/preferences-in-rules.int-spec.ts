@@ -325,6 +325,56 @@ describe("evaluation steps 2 and 3 (R6-2): excluded family, then keyword; no pai
     expect((await state(id)).skip_reason).toBe("excluded_role_family")
   })
 
+  it(":91/:726 the Eligibility rules read the Candidate's current preferences: a lower pay floor and a later work hour change the next evaluation", async () => {
+    const text = "Remote, open to candidates in Nigeria. Salary USD 1,500 per month. Core hours 15:00–23:30 WAT. Globex builds payment APIs for merchants. Duty 1. Duty 2."
+    const reply = { ...extraction(), payQuote: "Salary USD 1,500 per month", hoursQuote: "Core hours 15:00–23:30 WAT" }
+    const before = await seed({ status: "checking", text })
+    anthropic.replyWithObject(reply)
+    await evaluator().evaluate(before)
+    const rulesOf = async (id: string) =>
+      Object.fromEntries(((await database.db.selectFrom("eligibility_result").select("rules").where("job_posting_id", "=", id).where("candidate_id", "=", database.operatorId).executeTakeFirstOrThrow()).rules as { rule: string; result: string }[]).map((r) => [r.rule, r.result]))
+    expect(await rulesOf(before)).toMatchObject({ pay: "violated", hours: "violated" })
+
+    const version = await setOperatorPreferences({ payFloor: { amount: "1500.00", currency: "USD", period: "month", basis: "gross" }, latestWorkHour: "23:30" })
+    const after = await seed({ status: "checking", text })
+    anthropic.replyWithObject(reply)
+    await evaluator().evaluate(after)
+    expect(await rulesOf(after)).toMatchObject({ pay: "met", hours: "met" })
+    expect(await state(after)).toMatchObject({ status: "ranked", preferences_version: version })
+    // :770/:749 the earlier result is not re-decided by an Eligibility-only change (D21).
+    expect(await rulesOf(before)).toMatchObject({ pay: "violated", hours: "violated" })
+  })
+
+  it(":804 a run uses the preferences version read at its start: a change during the model call applies from the next evaluation", async () => {
+    const text = "Remote, open to candidates in Nigeria. We run an online casino platform. Duty 1. Duty 2."
+    const id = await seed({ status: "checking", text })
+    const startVersion = await setOperatorPreferences({ excludedIndustries: [] })
+    anthropic.replyWithObjectWhenReleased({ ...extraction(), employerBusiness: "online casino", businessQuote: "We run an online casino platform" })
+    const run = evaluator().evaluate(id)
+    await anthropic.waitForHeld()
+    await setOperatorPreferences({ excludedIndustries: ["gambling"] })
+    anthropic.releaseHeld()
+    await run
+    const result = await database.db.selectFrom("eligibility_result").select("rules").where("job_posting_id", "=", id).executeTakeFirstOrThrow()
+    expect((result.rules as { rule: string; result: string }[]).find((r) => r.rule === "industry")?.result).toBe("met")
+    expect(await state(id)).toMatchObject({ status: "ranked", preferences_version: startVersion })
+  })
+
+  it("no preferences record: the step 3 defaults decide (no home country: a restricted remote posting is violated; pay and hours Unverified) and version 0 is stored", async () => {
+    await database.db.deleteFrom("job_preferences").where("candidate_id", "=", database.operatorId).execute()
+    try {
+      const id = await seed({ status: "checking", text: "Remote, US only. Salary USD 9,000 per month. Core hours 10:00–18:00 UTC. Duty 1. Duty 2." })
+      anthropic.replyWithObject(extraction())
+      await evaluator().evaluate(id)
+      const rules = (await database.db.selectFrom("eligibility_result").select("rules").where("job_posting_id", "=", id).executeTakeFirstOrThrow()).rules as { rule: string; result: string }[]
+      expect(Object.fromEntries(rules.map((r) => [r.rule, r.result]))).toMatchObject({ location: "violated", pay: "unverified", hours: "unverified" })
+      expect(await state(id)).toMatchObject({ status: "excluded", preferences_version: 0 })
+    } finally {
+      const last = await database.db.selectFrom("job_preferences_version").select(["version", "values"]).where("candidate_id", "=", database.operatorId).orderBy("version", "desc").executeTakeFirstOrThrow()
+      await database.db.insertInto("job_preferences").values({ candidate_id: database.operatorId, version: last.version, values: JSON.stringify(last.values) } as never).execute()
+    }
+  })
+
   it("Kofi's preferences never decide the Operator's evaluation", async () => {
     await database.db.insertInto("job_preferences").values({ candidate_id: kofiId, version: 1, values: JSON.stringify({ ...migratedValues, titleKeyword: "react" }) } as never).execute()
     try {
