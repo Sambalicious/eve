@@ -89,6 +89,69 @@ Carried strings are byte-equal to the built `C-JC-*` text unless the Notes say "
 | `C-SP-VERIFY-RECORD-INVITEE` | Verification row text | Invitee, verified | Verified {date} | 1 + date / 20 (4 words + date) | :820 by key "with the date only" | New. `{date}` via the built `formatWatDate`. No basis, no colon (D24). The API sends a null basis (:799) |
 | `C-SP-POSTS-EMPTY-UNVERIFIED-BODY-INVITEE` | Posts empty state body | Invitee, not verified | Posts start once Eve can read Alert feeds. Nothing is needed from you. Search links work now. | 17 / 93 (18 words) | none | New. Title stays `C-SP-POSTS-EMPTY-UNVERIFIED-TITLE` "Posts start after verification". No action link |
 
+#### Names in the Job Preferences form (permanent from slice B1; B2 keeps them)
+
+Decided for B1-CW-1 and B1-CW-2 (`.runs/epic-0002-b1/reports/frontend-spec.md`). These are fixed lists, so the deck pins every value. Frontend renders exactly these strings and does not read display names from the browser at run time: `Intl.DisplayNames` output depends on the browser's CLDR version (CLDR 48 says "Türkiye"; older data says "Turkey"), and tests must not change with the browser.
+
+**Country names (`prefs.country.name.{code}`).** The 28 codes in `SUPPORTED_COUNTRIES` (`packages/contracts/src/preferences.ts`). Text equals the CLDR 48 English short name, except `TR`. The api's place list, the migrated owner preferences, and the Gherkin all say "Turkey" (`apps/api/src/discovery/rules/locations.ts:2,7`; migration-and-operator-bootstrap.feature:513; eligibility-under-job-preferences.feature:113), so the form says "Turkey" too. Options sort by name in English. Chip remove names use the same text (`Remove {country}`).
+
+| Code | Name | Code | Name | Code | Name | Code | Name |
+|---|---|---|---|---|---|---|---|
+| AE | United Arab Emirates | CA | Canada | CH | Switzerland | DE | Germany |
+| DK | Denmark | EG | Egypt | ES | Spain | FR | France |
+| GB | United Kingdom | GH | Ghana | IE | Ireland | JO | Jordan |
+| KE | Kenya | LB | Lebanon | NG | Nigeria | NL | Netherlands |
+| NO | Norway | OM | Oman | PL | Poland | PT | Portugal |
+| QA | Qatar | SA | Saudi Arabia | SE | Sweden | SG | Singapore |
+| TH | Thailand | TR | Turkey | US | United States | ZA | South Africa |
+
+**Currency names (`prefs.currency.name.{code}`).** The 20 codes in `PAY_CURRENCIES`, in that order (USD, EUR, then by code). Each option renders as "{code}, {name}" (design-spec.r4.md F4 step 10; job-preferences.feature:312 "EUR, Euro"). Names equal CLDR 48 English.
+
+| Code | Name | Code | Name | Code | Name | Code | Name |
+|---|---|---|---|---|---|---|---|
+| USD | US Dollar | EUR | Euro | AUD | Australian Dollar | BRL | Brazilian Real |
+| CAD | Canadian Dollar | CHF | Swiss Franc | CZK | Czech Koruna | DKK | Danish Krone |
+| GBP | British Pound | ILS | Israeli New Shekel | INR | Indian Rupee | JPY | Japanese Yen |
+| MXN | Mexican Peso | NOK | Norwegian Krone | NZD | New Zealand Dollar | PLN | Polish Zloty |
+| SEK | Swedish Krona | SGD | Singapore Dollar | TRY | Turkish Lira | ZAR | South African Rand |
+
+**Region labels (`prefs.region.{key}`).** The 12 keys in `regionKeySchema`. Each label is the first name the PRD's region table gives that region (`prd.r4.md:204-213`: "EU / European Union" gives EU, "APAC / Asia-Pacific" gives APAC, "US / USA / United States" gives US). They fill `{region list}` in `C-PREF-REGIONS`, joined with ", " in the order the API sends `matchedRegions`. The design spec's example "Africa, EMEA" (design-spec.r4.md:939) matches.
+
+| Key | Label | Key | Label | Key | Label | Key | Label |
+|---|---|---|---|---|---|---|---|
+| `africa` | Africa | `emea` | EMEA | `europe` | Europe | `eu` | EU |
+| `middle_east` | Middle East | `north_america` | North America | `americas` | Americas | `latam` | LATAM |
+| `apac` | APAC | `asia` | Asia | `uk` | UK | `us` | US |
+
+**Currency select names (DP-B1-05).** Each pay group has an amount input and a currency select. Both used to take the group label (`C-PREF-9`, `C-PREF-10`), so the error summary showed two links with the same name and different targets (WCAG 2.4.4). The currency selects now have their own names. The design spec gives no slot for them (design-spec.r4.md:809 S4b, :925-926 `C-PREF-9` and `C-PREF-10`, :1265 error summary). These keys are permanent, and B2 keeps them.
+
+| Key (slot ID) | Screen/Component | State | Copy | Words / chars | Notes |
+|---|---|---|---|---|---|
+| `prefs.pay.floor.currencyLabel` | Pay floor currency select: accessible name and error-summary link text | Always; link when the currency is invalid | Currency for lowest pay you'll accept | 6 / 37 | Visually hidden `<label>` (or `aria-label`). The amount input keeps `C-PREF-9` "Lowest pay you'll accept (gross)" as its name and link text. The error under the select stays "Choose a currency." |
+| `prefs.pay.preferred.currencyLabel` | Preferred pay currency select: accessible name and error-summary link text | Always; link when the currency is invalid | Currency for pay you'd like | 5 / 27 | Same pattern. The amount input keeps `C-PREF-10` "Pay you'd like (net)" |
+
+Wording rule: "Currency for" plus the pay label without its gross or net suffix. The suffix belongs to the amount, not to the currency. The two names differ from each other and from both amount labels, so every summary link is unique.
+
+**Role family labels (`postings.family.{key}`).** EPIC-0006 `copy-deck.r1.md:75-87` and the built `roleFamilyLabel` (`apps/web/src/entities/job-posting/model/copy.ts:136-150`) win over the nine labels in `copy-deck.r4.md` (glossary line 33) and the slice 8 deck. EPIC-0006 renamed two families on purpose ("Was "DevOps and platform"", "Was "People management""), and no r6 document changes them back. The tier control lists all 13 families in this order, which is the `roleFamilySchema` order:
+
+| Key | Label |
+|---|---|
+| `senior_frontend` | Frontend |
+| `technical_lead` | Hands-on technical lead |
+| `fullstack` | Fullstack |
+| `product_engineering` | Product engineering |
+| `software_engineering` | Software engineering |
+| `backend` | Backend |
+| `mobile` | Mobile |
+| `platform_engineering` | Platform engineering |
+| `devops_platform` | DevOps and SRE |
+| `people_management` | Engineering management |
+| `data_ml` | Data and ML |
+| `solutions_customer` | Solutions and customer engineering |
+| `other` | Other |
+
+`senior_frontend` keeps "Frontend" (D16), which both decks already say. The r4 glossary row "Family labels" is superseded by this table. `C-PREF-11` and `prefs.families.help` are unchanged. "DevOps and platform" and "People management" appear in no r6 deck string. They remain only in `copy-deck.r4.md:33` (superseded here) and in EPIC-0006's own history notes ("Was ..."). The design spec r4 names no family label beyond `senior_frontend`, but it counts "9 rows" (design-spec.r4.md:6, :171, :810, :1364, :1401). The build and this table have 13. That is a layout count for the Designer, not copy.
+
 #### B1 interim (slice B1 only; B2 reverses)
 
 Slice B1 ships Job Preferences in the rules before the fold (architecture.r6.md "Slice split", lines 25 to 28). Job criteria keeps its own Settings section and its own save until B2, and a B1 save re-decides only the keyword and family steps. The rows below make the copy state what B1 does. B2 restores the r6 text, so the r6 end state above is unchanged.
@@ -126,11 +189,49 @@ New keys for strings the design spec already words (B1 and later, kept by B2):
 
 Word limits: the design spec gives no word budget for these labels beyond its own wording, which is used verbatim. The one slotted string, `prefs.save.help`, is 18 of 25 words.
 
+B1 interim Settings (design-spec.r6.md "B1 interim Settings", Designer commit `498caad`). Between B1 and B2, Settings shows Job preferences, then Job criteria, then Contact details, then Monthly cost. The two family controls stay, and each is named for what it does. Job criteria checkboxes decide whether a family appears on the board at all. Job preferences tiers set ranking, and Excluded skips the family. A family is worked on only when it is selected on the board and not Excluded. Every key below is B1 only; B2 removes it, together with the Job criteria section.
+
+| Key (slot ID) | Screen/Component | State | Copy | Words / chars (limit) | Replaces in B1 | Status |
+|---|---|---|---|---|---|---|
+| `settings.jc.b1.families.legend` | Job criteria, checkbox group legend | Always | Families on your board | 4 / 22 (4 words) | EPIC-0006 `jobCriteria.families.legend` "Role families" | B1 only; B2 removes |
+| `settings.jc.b1.families.help` | Job criteria, group help | Always | Unselected families are hidden and get no AI check. Select one again and its postings return unchanged. Job preferences ranks or excludes visible families. | 24 / 155 (25 words) | EPIC-0006 `jobCriteria.families.help` | B1 only; B2 removes. First two sentences keep the built help's meaning; the third points to the tiers |
+| `settings.jc.b1.families.prefsLink` | Job criteria, link under the help, to `#preferences` | Always | Go to Job preferences | 4 / 21 (4 words) | none (new) | B1 only; B2 removes. Link text names the destination, unique on the page |
+| `settings.jc.b1.seniority.legend` | Job criteria, radio group legend | Always | Entry-level roles on your board | 5 / 31 (5 words) | EPIC-0006 `jobCriteria.seniority.legend` "Seniority" | B1 only; B2 removes. Options "Show all levels" and "Hide intern, junior, graduate and entry-level roles" stay as built |
+| `settings.jc.b1.saveScope` | Job criteria, muted line above the button | Always | This saves Job criteria only. Job preferences has its own save. | 11 / 63 (12 words) | none (new) | B1 only; B2 removes |
+| `settings.jc.b1.save` | Job criteria, primary button | Always | Save job criteria | 3 / 17 (3 words) | `C-JC-SAVE` "Save changes" | B1 only; B2 removes. Busy label stays `C-JC-SAVING` "Saving…" |
+| `settings.jc.b1.saved` | Toast | After a Job criteria save | Job criteria saved. | 3 / 19 (4 words) | `C-JC-SAVED` "Saved." | B1 only; B2 removes |
+| `prefs.families.b1.hiddenTag` | Job preferences, tier row status badge (outline, `EyeOff`) | Family not selected on the board | Hidden | 1 / 6 (1 word) | none (new) | B1 only; B2 removes. Read as part of the row's group name ("Mobile, Hidden") |
+| `prefs.families.b1.hiddenNote` | Job preferences, muted line under the tier list | 1 or more families hidden | {n, plural, one {1 family is hidden by Job criteria, so its tier has no effect until you select it there.} other {{n} families are hidden by Job criteria, so their tier has no effect until you select them there.}} | 18 / 97 at "13 families" (20 words) | none (new) | B1 only; B2 removes. ICU plural, one key. Absent when none are hidden |
+| `prefs.families.b1.criteriaLink` | Job preferences, link after the note, to `#job-criteria` | With the note | Go to Job criteria | 4 / 18 (4 words) | none (new) | B1 only; B2 removes |
+
+`prefs.save.help` review (design-spec.r6.md B1 decision 4): Settings now shows two other saves, so in Settings the B1 text adds a first sentence saying it saves this section only. The wizard shows no other form, so it keeps the 18-word B1 text above.
+
+| Key (slot ID) | Screen/Component | State | Copy | Words / chars (limit) | Status |
+|---|---|---|---|---|---|
+| `prefs.save.help` (Settings, B1) | Line above "Save preferences" | Always, Settings | This saves Job preferences only. It re-checks the jobs Eve already found against your saved keyword and role families. It sends no applications. | 23 / 144 (25 words, design-spec.r6.md:329) | B1 only; B2 restores the r6 text |
+| `prefs.save.help` (wizard, B1) | Line above "Save and continue" | Always, wizard step 3 | Saving re-checks the jobs Eve already found against your saved keyword and role families. It sends no applications. | 18 / 115 (25 words) | B1 only; B2 restores the r6 text (unchanged from the row above) |
+
+Retired in B1 with the Location and work authorization section (design-spec.r6.md "B1 interim Settings", decision 3). Job preferences owns country, work authorization and sponsorship from B1. B2 does not restore any of these keys: the r6 end state has no such section (design-spec.r6.md F23 step 1, B1 amendment).
+
+| Key or ID | Built text | Source | Status |
+|---|---|---|---|
+| `settings.workAuth.title` (unkeyed section title) | Location and work authorization | `work-authorization-form.tsx:60` | Retired in B1; B2 does not restore |
+| `settings.workAuth.label` (unkeyed field label) | Work authorization | `work-authorization-form.tsx:67` | Retired in B1; B2 does not restore |
+| `C-SET-1` | Location and work authorization questions are answered truthfully from these settings. Sponsorship need is always answered Yes. | EPIC-0001 design-spec.r4.md:1191 | Retired in B1; B2 does not restore. Untrue after B1's classifier conversion |
+| `settings.workAuth.sponsorshipLine` (unkeyed) | Sponsorship need: always answered Yes | `work-authorization-form.tsx:15`; EPIC-0001 design-spec.r4.md:560 | Retired in B1; B2 does not restore |
+| `C-VAL-SET-1` | Enter where you're authorized to work, for example "none outside Nigeria". | EPIC-0001 design-spec.r4.md:1192 | Retired in B1; B2 does not restore |
+| `C-VAL-SET-2` | Keep it under 200 characters. | EPIC-0001 design-spec.r4.md:1193 | Retired in B1; B2 does not restore |
+| Section "Save changes" and busy "Saving…" | Save changes / Saving… | `work-authorization-form.tsx:81` | Retired in B1 with the section only. Contact details keeps its own "Save changes" |
+
+`C-SET-2` to `C-SET-6` and `C-VAL-SET-3` to `C-VAL-SET-5` (hours help and Contact details) are not affected.
+
+Gherkin and built tests that quote the replaced Job criteria strings (see Conflicts, BLOCKER[gherkin] B1-SET-1): EPIC-0006 `target-families-and-seniority-settings.feature` quotes "Role families", "Seniority", "Save changes" and "Saved." (lines 5, 13, 33 to 331, 11 scenarios); EPIC-0006 `settings-apply-to-stored-postings.feature` and `per-candidate-tenancy.feature` quote "Saved." or "Save changes"; EPIC-0004 `job-criteria-settings.feature` and `re-decision-on-save.feature` quote "Save changes" and "Saved." (19 lines). Built tests that must change in B1: `apps/web/src/app/__tests__/job-criteria-settings.test.tsx` (lines 66, 103 to 259), `role-families-settings.test.tsx:34, 38, 45, 69-72`, `role-relevance-settings.epic-0006.test.tsx:25, 26, 33, 72`, `settings-save-focus.test.tsx:28, 67-110` (Location and work authorization region and its save), `approved-answers.test.tsx:494-500` (work authorization field and `C-SET-1`), and `sample-criteria-note.test.tsx:365-366` (Job criteria save and toast).
+
 #### Counts
 
 Design-spec r6 copy slots: 39 (including `prefs.save.appliesLater`, which the design now lists). Filled: 39. Keys in this addendum: 39. PENDING: 0. Proposals for the owner: 0 (D30 adopted the `C-PREF-CONFLICT` sentence).
 
-B1 interim: 1 key with B1-only text (`prefs.save.help`, B2 restores r6), 1 key retired from B1 (`C-PREF-APPLIES`), 1 key moved to B1 (`C-JC-EMPTY-BODY`, r6 text), and 16 new keys for spec-worded strings. Keys in this addendum including the interim section: 55 (39 + 16 new).
+B1 interim: 1 key with B1-only text (`prefs.save.help`, B2 restores r6), 1 key retired from B1 (`C-PREF-APPLIES`), 1 key moved to B1 (`C-JC-EMPTY-BODY`, r6 text), and 16 new keys for spec-worded strings. Keys in this addendum including the interim section: 55 (39 + 16 new). Names section (B1-CW-1, B1-CW-2): 4 key groups, `prefs.country.name.*` (28), `prefs.currency.name.*` (20), `prefs.region.*` (12) and `postings.family.*` (13, carried from EPIC-0006 r1; 4 of them new to this epic's decks), plus 2 currency select names (DP-B1-05). B1 interim Settings (`498caad` slots): 10 new B1-only keys, a Settings variant of `prefs.save.help` (B1 only), and 7 retired Location and work authorization strings (not restored by B2).
 
 Carried byte-equal: 24 group and save keys (`C-JC-*` under `prefs.criteria.*` and `prefs.save.*`), plus `C-PREF-SUM`. Changed: `prefs.criteria.help`, `prefs.criteria.frameworks.help`, `C-JC-EMPTY-BODY`, `C-PREF-CONFLICT` (D30). New: `prefs.save.help`, `prefs.save.applies`, `prefs.save.appliesLater`, `prefs.save.error.network`, `prefs.save.error.rateLimited`, three invitee keys.
 
@@ -164,12 +265,15 @@ Every other `C-JC-*` key the group uses lives on under its `prefs.criteria.*` ke
 | Chip remove buttons | Remove {entry} from {list} | `prefs.criteria.list.chipRemoveSr` | |
 | Chip live region | Added / Removed strings | `prefs.criteria.list.liveAdded`, `.liveRemoved` | Polite |
 | Save alert | Its text | `prefs.save.error.*` | Receives focus |
+| Pay floor currency select | Currency for lowest pay you'll accept | `prefs.pay.floor.currencyLabel` | Also its error-summary link text |
+| Preferred pay currency select | Currency for pay you'd like | `prefs.pay.preferred.currencyLabel` | Also its error-summary link text |
 | Invitee verification badge | Not verified / Verified | `C-SP-VERIFY-NONE`, `C-SP-VERIFY-DONE` | Icon decorative |
 
 ### Conflicts
 
 - RESOLVED: BLOCKER[designer] `prefs.criteria.list.count` budget. design-spec.r6.md allows 8 chars; "20 of 20" is 8.
 - RESOLVED: BLOCKER[designer] (informational, D25) split of the after-save line. design-spec.r6.md now lists `prefs.save.applies` and `prefs.save.appliesLater` as two paragraphs.
+- BLOCKER[gherkin] B1-SET-1 (open, B1): B1 interim Settings renames four built Job criteria strings that EPIC-0004 and EPIC-0006 Gherkin quote: legend "Role families" becomes "Families on your board", legend "Seniority" becomes "Entry-level roles on your board", button "Save changes" becomes "Save job criteria", and toast "Saved." becomes "Job criteria saved.". Files: EPIC-0006 `target-families-and-seniority-settings.feature` (11 scenarios), `settings-apply-to-stored-postings.feature`, `per-candidate-tenancy.feature`; EPIC-0004 `job-criteria-settings.feature`, `re-decision-on-save.feature`. Proposed: `@slice-B1` overrides in EPIC-0002 that quote the new text. The old scenarios then hold before B1 only. The Designer's open BLOCKER[gherkin-spec-writer] in design-spec.r6.md covers the order and the removed section, and this adds the strings. Reason for the change: the Designer requires unique save names on one page (WCAG 2.4.6) and legends that do not read as a second "Role families" control (DP-B1-01).
 - RESOLVED: BLOCKER[gherkin] `C-PREF-CONFLICT` wording. r6 (review F-R6-05) kept the r4 text and moved the added sentence to Proposals for the owner. Owner decision D30 then adopted it: the key now ends "Your edits here aren't saved.", and Gherkin commit `1687917` updated job-preferences.feature:668 and onboarding-wizard.feature:773 to quote the new text.
 
 ### Proposals for the owner
@@ -184,6 +288,6 @@ Every other `C-JC-*` key the group uses lives on under its `prefs.criteria.*` ke
 
 ### TL;DR for downstream agents
 
-Frontend: the deck is `copy-deck.r6.md`, an addendum to `copy-deck.r4.md`; keys are authoritative. The Job criteria group reuses the built `C-JC-*` strings byte-equal under `prefs.criteria.*`, except two help lines that now say what each rule reads: the group help ends "The keyword above checks only the job title.", and the Frameworks help says entries count "anywhere in the posting, not just the title." The save footer gets `prefs.save.help` above the primary and, after a Settings save, two lines under it (`prefs.save.applies` with the timestamp, then `prefs.save.appliesLater`). New alerts: `prefs.save.error.network` (with "Try again") and `prefs.save.error.rateLimited` (no button). `C-JC-EMPTY-BODY` now names "Skipped by rules". Invitees on Stack posts get a no-button line, a date-only verified line, and a link-free empty body. Nine keys retire with the old section, including `C-PREF-APPLIES`. Nothing pending. The counter keeps "{n} of 20" (8-char budget). `C-PREF-CONFLICT` now reads "Your preferences changed in another tab. Reload to see the latest. Your edits here aren't saved." (D30, built in slice B1); the button stays "Reload preferences". Slice B1 builds from the "B1 interim" section: `prefs.save.help` uses a B1-only text without job criteria (B2 restores the r6 text), `C-PREF-APPLIES` retires in B1, the r6 `C-JC-EMPTY-BODY` ships in B1 with the tab rename, and 16 new keys cover section headings, the Settings heading, both primaries, pay period and suffix, the daily cap radio names and the theme counter, worded as the design spec words them.
+Frontend: the deck is `copy-deck.r6.md`, an addendum to `copy-deck.r4.md`; keys are authoritative. The Job criteria group reuses the built `C-JC-*` strings byte-equal under `prefs.criteria.*`, except two help lines that now say what each rule reads: the group help ends "The keyword above checks only the job title.", and the Frameworks help says entries count "anywhere in the posting, not just the title." The save footer gets `prefs.save.help` above the primary and, after a Settings save, two lines under it (`prefs.save.applies` with the timestamp, then `prefs.save.appliesLater`). New alerts: `prefs.save.error.network` (with "Try again") and `prefs.save.error.rateLimited` (no button). `C-JC-EMPTY-BODY` now names "Skipped by rules". Invitees on Stack posts get a no-button line, a date-only verified line, and a link-free empty body. Nine keys retire with the old section, including `C-PREF-APPLIES`. Nothing pending. The counter keeps "{n} of 20" (8-char budget). `C-PREF-CONFLICT` now reads "Your preferences changed in another tab. Reload to see the latest. Your edits here aren't saved." (D30, built in slice B1); the button stays "Reload preferences". Slice B1 builds from the "B1 interim" section: `prefs.save.help` uses a B1-only text without job criteria (B2 restores the r6 text), `C-PREF-APPLIES` retires in B1, the r6 `C-JC-EMPTY-BODY` ships in B1 with the tab rename, and 16 new keys cover section headings, the Settings heading, both primaries, pay period and suffix, the daily cap radio names and the theme counter, worded as the design spec words them. Country, currency and region names, and the 13 role family labels, are pinned in "Names in the Job Preferences form": build from those tables, not from `Intl.DisplayNames`; `TR` is "Turkey"; the families use the built EPIC-0006 labels ("DevOps and SRE", "Engineering management"). The currency selects are named "Currency for lowest pay you'll accept" and "Currency for pay you'd like" (also their error-summary link text, DP-B1-05). B1 interim Settings: Job criteria uses "Families on your board", "Entry-level roles on your board", "Save job criteria" and the toast "Job criteria saved.", and the tiers show a "Hidden" badge and note for families the board hides; all B1 only. Location and work authorization copy is retired in B1 and does not return in B2. BLOCKER[gherkin] B1-SET-1 is open for the EPIC-0004 and EPIC-0006 scenarios that quote the old Job criteria strings.
 
 Gherkin: apart from `C-PREF-CONFLICT` (below), no scenario quotes a changed string; job-criteria-in-preferences.feature references copy by key, and its three quoted labels are unchanged. `C-PREF-CONFLICT` changed under D30; job-preferences.feature:668 and onboarding-wizard.feature:773 quote the new text (Gherkin commit `1687917`). No other quoted string changed.
