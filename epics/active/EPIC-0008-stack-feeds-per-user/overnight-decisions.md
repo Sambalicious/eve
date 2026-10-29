@@ -130,3 +130,9 @@ Made by the Backend Engineer as integration owner. Provisional, like the rest of
 ## Owner decision after merging main (2026-10-28 ~10:40Z)
 
 - **OWN-1 (confirmed by owner):** invitees learn the global pause from the feeds responses, not from `GET /v1/controls`. Since EPIC-0002 A2, that endpoint is behind the `spend` feature, so invitees get a 409 until slice D. `GET /v1/stack-posts/alert-feeds` and `GET /v1/stack-posts/hiring-feeds` both gain `globalPaused: boolean`. It is the pause flag only, with no spend data. The Alert feeds and Hiring feeds pause notes read it, which fixes E8-23 and the same gap in Hiring on main.
+
+## Hardening batch (2026-10-29)
+
+| ID | Question | Decision | Why |
+|---|---|---|---|
+| CR-E8-02 | Do a skipped Candidate's Stack posts age out? | Owner decision 2026-10-29: yes. `StackPostsReader` applies retention on both skip paths (`skipped_unverified` and `skipped_global_pause`) and records `posts_deleted` on the skipped run. Global pause: retention still runs (engineering decision under the owner's direction). It deletes only that Candidate's own posts and run rows past the EPIC-0005 caps, makes no request, calls no AI and spends nothing, so it is housekeeping, not automation. Not-active Candidates are unchanged (no run row, no retention). Hiring posts are not changed in this batch. | C-SP-POSTS-UNVERIFIED-NOTE says "These posts stay until they age out"; without this, an invitee without a record kept every post and every run row forever. The global pause stops reads and paid work (EPIC-0005 AC 6.x); keeping retention on during it keeps the 90-day / 2,000 promise and bounds the table. Tests: `stack-feed-scheduled-reads.int-spec.ts` "retention runs when her read is skipped". |

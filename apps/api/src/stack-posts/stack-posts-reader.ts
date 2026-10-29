@@ -20,7 +20,7 @@ export type ReadRunResult = Readonly<{
  * One scheduled read run (architecture "Scheduled read flow"): pause and
  * verification checks (EPIC-0008: the scope Candidate's own record, so the
  * worker runs this once per active Candidate in that Candidate's scope), then every feed in turn with its own try/catch, then
- * retention. Reads the global pause only, never the cost pause (AC 6.5, 6.6).
+ * retention. A skipped run (global pause, no record) still applies retention (CR-E8-02). Reads the global pause only, never the cost pause (AC 6.5, 6.6).
  * Logs carry the feed id and mask, never the URL (AC 7.4).
  */
 @Injectable()
@@ -35,10 +35,14 @@ export class StackPostsReader {
 
   async runRead(): Promise<ReadRunResult> {
     const runId = await this.repository.startRun(this.clock.now())
+    // CR-E8-02 (owner decision 2026-10-29): retention is housekeeping, not a read. It runs on both skip paths too, so a
+    // Candidate without her own record, or any Candidate during the global pause, still has her posts age out
+    // (90 days, newest 2,000) as C-SP-POSTS-UNVERIFIED-NOTE says. It makes no request and reads no feed.
     const skip = async (outcome: "skipped_global_pause" | "skipped_unverified"): Promise<ReadRunResult> => {
-      await this.repository.finishRun(runId, this.clock.now(), outcome)
-      this.logger.log(`Stack posts read skipped: ${outcome}`)
-      return { outcome, feedsRead: 0, feedsFailed: 0, postsStored: 0, postsDeleted: 0 }
+      const counts = { feedsRead: 0, feedsFailed: 0, postsStored: 0, postsDeleted: await this.repository.applyRetention(this.clock.now()) }
+      await this.repository.finishRun(runId, this.clock.now(), outcome, counts)
+      this.logger.log(`Stack posts read skipped: ${outcome}, ${counts.postsDeleted} deleted`)
+      return { outcome, ...counts }
     }
     if (await this.repository.globalPaused()) return skip("skipped_global_pause")
     if (!(await this.repository.verification())) return skip("skipped_unverified")
