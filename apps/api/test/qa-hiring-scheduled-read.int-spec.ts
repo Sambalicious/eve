@@ -417,12 +417,13 @@ describe("kept posts, de-duplication and retention per Candidate (HP:99 to :212)
       .insertInto("stack_post")
       .values({ candidate_id: database.operatorId, id: crypto.randomUUID(), canonical_url: "https://www.linkedin.com/posts/old-stack", kind: "post", title: "", snippet: "", published_at: null, matched_technologies: [], source_feed_id: null, first_seen_at: old })
       .execute()
-    // Bola has no record for this run, so her read (and her retention) is skipped.
-    await sql`delete from hiring_feed_verification where candidate_id = ${bolaId}::uuid`.execute(database.db)
+    // Bola is not active for this run, so she has no Hiring read and no retention. (Before OWN-4 she had no record;
+    // since the owner decision 2026-10-29 17:29Z a skipped active Candidate prunes her own Hiring posts.)
+    await database.db.updateTable("candidate").set({ state: "revoked" } as never).where("id", "=", bolaId).execute()
     // "Never Stack posts": the Hiring loop on its own (what runScheduled runs second) leaves Ada's old Stack post.
     await worker.get(StackPostsJobs).runHiringReads()
     expect(await hiringPosts(database.operatorId)).toBe(0)
-    expect(await hiringPosts(bolaId)).toBe(1) // Bola's run was skipped; her retention did not run on Ada's run
+    expect(await hiringPosts(bolaId)).toBe(1) // Bola had no run; Ada's retention never touches her posts
     expect(await countRows(database.db, "stack_post", database.operatorId)).toBe(1)
     // The full scheduled run: Hiring results unchanged. Ada has no Stack posts record, and since CR-E8-02 (owner
     // decision 2026-10-29) the Stack posts reader applies its own retention on her skipped_unverified run.
