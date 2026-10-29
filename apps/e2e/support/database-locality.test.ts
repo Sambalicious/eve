@@ -31,6 +31,45 @@ describe("assertDisposableAdminUrl (SEC-P2-01)", () => {
     }
   })
 
+  // SEC-H-01 / CR-H-01: pg-connection-string lets ?host= replace the URL authority.
+  it("refuses a host or hostaddr query parameter in any letter case, even when it names a loopback host", () => {
+    for (const url of [
+      "postgres://u:p@127.0.0.1/eve_e2e?host=db.prod.internal",
+      "postgres://u:p@localhost/eve_e2e?host=db.internal",
+      "postgres://u:p@localhost/eve_e2e?host=127.0.0.1",
+      "postgres://u:p@localhost/eve_e2e?host=/var/run/postgresql",
+      "postgres://u:p@localhost/eve_e2e?sslmode=disable&host=db.internal",
+      "postgres://u:p@localhost/eve_e2e?host=localhost&host=db.internal",
+      "postgres://u:p@localhost/eve_e2e?%68ost=db.internal",
+      "postgres://u:p@localhost/eve_e2e?hostaddr=10.0.0.5",
+      "postgres://u:p@localhost/eve_e2e?hostaddr=127.0.0.1",
+      "postgres://u:p@localhost/eve_e2e?HOST=db.internal",
+      "postgres://u:p@localhost/eve_e2e?Host=db.internal",
+      "postgres://u:p@localhost/eve_e2e?HostAddr=10.0.0.5",
+      "postgres://u:p@localhost/eve_e2e?HOSTADDR=10.0.0.5",
+    ]) {
+      assert.throws(() => assertDisposableAdminUrl(url, {}), /host override query parameter/, url)
+    }
+  })
+
+  it("refuses several hosts, an empty host and a non-postgres scheme", () => {
+    for (const url of [
+      "postgres://u:p@127.0.0.1,db.internal/eve_e2e",
+      "postgres://u:p@localhost,127.0.0.1:5432/eve_e2e",
+      "postgres://u:p@db.internal,localhost/eve_e2e",
+      "postgres:///eve_e2e",
+      "postgres://u:p@%2Fvar%2Frun%2Fpostgresql/eve_e2e",
+      "socket:/var/run/postgresql?db=eve_e2e",
+      "http://u:p@127.0.0.1/eve_e2e",
+    ]) {
+      assert.throws(() => assertDisposableAdminUrl(url, {}), new RegExp(REMOTE_DB_OPT_IN), url)
+    }
+  })
+
+  it(`allows a host override only when ${REMOTE_DB_OPT_IN}=1`, () => {
+    assert.doesNotThrow(() => assertDisposableAdminUrl("postgres://u:p@localhost/eve_e2e?host=db.internal", { [REMOTE_DB_OPT_IN]: "1" }))
+  })
+
   it(`allows any URL only when ${REMOTE_DB_OPT_IN}=1`, () => {
     assert.doesNotThrow(() => assertDisposableAdminUrl("postgres://u:p@db.internal/eve", { [REMOTE_DB_OPT_IN]: "1" }))
     for (const value of ["", "0", "true", "yes"]) {

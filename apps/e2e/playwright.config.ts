@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test"
 
+import { resolveWebPort } from "./support/web-port.ts"
+
 /**
  * Real-stack E2E (qa.md tier 3): Vite dev server for apps/web, the built api
  * from apps/api/dist, and an isolated Postgres in Docker. No MSW in the browser,
@@ -12,8 +14,10 @@ import { defineConfig, devices } from "@playwright/test"
  * tests at a stack you started yourself, set E2E_BASE_URL, E2E_DATABASE_ADMIN_URL
  * and E2E_OUTBOUND_LOG (see support/global-setup.ts). The admin URL must point at
  * a loopback database named *e2e* unless E2E_ALLOW_REMOTE_DB=1 (SEC-P2-01).
+ *
+ * E2E_WEB_PORT (default 5199) moves the Vite dev server and baseURL together
+ * (FU-5). Global setup refuses to start if anything already listens on it.
  */
-export const DEFAULT_WEB_PORT = 5199
 
 export default defineConfig({
   testDir: "./tests",
@@ -27,7 +31,7 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]],
   use: {
-    baseURL: process.env.E2E_BASE_URL ?? `http://localhost:${DEFAULT_WEB_PORT}`,
+    baseURL: process.env.E2E_BASE_URL ?? `http://localhost:${resolveWebPort()}`,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
