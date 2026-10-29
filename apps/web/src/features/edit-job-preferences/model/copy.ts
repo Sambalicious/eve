@@ -62,8 +62,9 @@ export const prefsCopy = {
   },
   /** 18 `C-PREF-9`, 19 `C-PREF-10`, 20 `C-PREF-CUR-HELP`, 104 to 107. */
   pay: {
-    floor: { label: "Lowest pay you'll accept (gross)", help: "Jobs whose published maximum is below this are skipped." },
-    preferred: { label: "Pay you'd like (net)", help: "Used when a form asks for expected salary. Kept separate from the floor." },
+    /** `currencyLabel`: copy-deck.r6 `prefs.pay.*.currencyLabel` (DP-B1-05), the select's name and summary link. */
+    floor: { label: "Lowest pay you'll accept (gross)", help: "Jobs whose published maximum is below this are skipped.", currencyLabel: "Currency for lowest pay you'll accept" },
+    preferred: { label: "Pay you'd like (net)", help: "Used when a form asks for expected salary. Kept separate from the floor.", currencyLabel: "Currency for pay you'd like" },
     amountError: "Enter an amount above 0 with at most 2 decimals.",
     currencyError: "Choose a currency.",
     currencyHelp:

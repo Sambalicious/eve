@@ -147,11 +147,24 @@ describe("Settings > Job preferences: the form", () => {
   it(":308 the currency choice lists exactly the 20 contract currencies with the help line", async () => {
     openSettings()
     const region = await form()
-    const select = within(region).getByRole("combobox", { name: "Lowest pay you'll accept (gross), currency" })
+    const select = within(region).getByRole("combobox", { name: "Currency for lowest pay you'll accept" })
     const options = within(select).getAllByRole("option").filter((o) => o.getAttribute("value") !== "")
     expect(options.map((o) => o.getAttribute("value"))).toEqual([...PAY_CURRENCIES])
     expect(options[1]).toHaveTextContent("EUR, Euro")
     expect(within(region).getByText("Only currencies Eve has an exchange rate for can be chosen. Jobs paying in other currencies are still found and marked Unverified for pay.")).toBeVisible()
+  })
+
+  it("B1-CW-1 pinned names: Turkey, not the browser's name; distinct currency select names in the summary", async () => {
+    const { user } = openSettings({ record: record(1, { excludedRelocationCountries: ["TR"] }) })
+    const region = await form()
+    expect(within(region).getByRole("button", { name: "Remove Turkey" })).toBeVisible()
+    expect(within(region).getByRole("combobox", { name: "Currency for pay you'd like" })).toBeVisible()
+    await user.selectOptions(within(region).getByRole("combobox", { name: "Currency for lowest pay you'll accept" }), "EUR")
+    const amount = within(region).getByRole("textbox", { name: "Lowest pay you'll accept (gross)" })
+    await user.clear(amount)
+    await user.click(primary())
+    const summary = await screen.findByRole("alert")
+    expect(within(summary).getAllByRole("link").map((a) => a.textContent)).toEqual(["Lowest pay you'll accept (gross)"])
   })
 
   it("names the matched regions from the server in the regions note", async () => {

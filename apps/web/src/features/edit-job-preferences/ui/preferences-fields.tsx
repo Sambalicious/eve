@@ -298,6 +298,7 @@ function PayGroup({
   prefix,
   pay,
   label,
+  currencyLabel,
   help,
   suffix,
   errors,
@@ -305,6 +306,7 @@ function PayGroup({
   onChange,
   showCurrencyHelp,
 }: {
+  currencyLabel: string
   formId: string
   prefix: "payFloor" | "preferredPay"
   pay: PayState
@@ -332,7 +334,7 @@ function PayGroup({
             inputMode="decimal"
             autoComplete="off"
             className="w-full tabular-nums md:w-36"
-            aria-label={`${label}, amount`}
+            aria-labelledby={legendId}
             value={pay.amount}
             readOnly={readOnly}
             aria-invalid={errors.has(`${prefix}Amount`) || undefined}
@@ -342,9 +344,11 @@ function PayGroup({
         </div>
         <div className="flex items-center gap-2">
           <div className="w-40">
+            <label htmlFor={currency} className="sr-only">
+              {currencyLabel}
+            </label>
             <NativeSelect
               id={currency}
-              aria-label={`${label}, currency`}
               value={pay.currency}
               aria-readonly={readOnly || undefined}
               aria-invalid={errors.has(`${prefix}Currency`) || undefined}
@@ -385,8 +389,8 @@ function PayGroup({
 export function PayFields({ formId, state, errors, readOnly, update }: FieldsProps) {
   return (
     <div className="flex flex-col gap-6">
-      <PayGroup formId={formId} prefix="payFloor" pay={state.payFloor} label={c.pay.floor.label} help={c.pay.floor.help} suffix={c.pay.suffix.gross} errors={errors} readOnly={readOnly} onChange={(payFloor) => update({ payFloor })} showCurrencyHelp />
-      <PayGroup formId={formId} prefix="preferredPay" pay={state.preferredPay} label={c.pay.preferred.label} help={c.pay.preferred.help} suffix={c.pay.suffix.net} errors={errors} readOnly={readOnly} onChange={(preferredPay) => update({ preferredPay })} showCurrencyHelp={false} />
+      <PayGroup formId={formId} prefix="payFloor" pay={state.payFloor} label={c.pay.floor.label} currencyLabel={c.pay.floor.currencyLabel} help={c.pay.floor.help} suffix={c.pay.suffix.gross} errors={errors} readOnly={readOnly} onChange={(payFloor) => update({ payFloor })} showCurrencyHelp />
+      <PayGroup formId={formId} prefix="preferredPay" pay={state.preferredPay} label={c.pay.preferred.label} currencyLabel={c.pay.preferred.currencyLabel} help={c.pay.preferred.help} suffix={c.pay.suffix.net} errors={errors} readOnly={readOnly} onChange={(preferredPay) => update({ preferredPay })} showCurrencyHelp={false} />
     </div>
   )
 }

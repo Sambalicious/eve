@@ -1,16 +1,31 @@
 import { SUPPORTED_COUNTRIES, type RegionKey } from "@eve/contracts"
 
-import type { CountryCode } from "@/entities/job-preferences"
+import type { CountryCode, PayCurrency } from "@/entities/job-preferences"
 
 /**
- * Country and currency names come from the platform's CLDR data (`Intl.DisplayNames`,
- * English), not authored copy; the copy deck has no slot for them (frontend-spec
- * BLOCKER[copywriter] B1-CW-1). Region labels are the region table's own names.
+ * Country and currency names are pinned in copy-deck.r6 ("Names in the Job Preferences
+ * form", B1-CW-1): fixed strings, never `Intl.DisplayNames`, whose output changes with the
+ * browser's CLDR data (CLDR 48 says "Türkiye"; the api and Gherkin say "Turkey").
  */
-const regionNames = new Intl.DisplayNames(["en"], { type: "region" })
-const currencyNames = new Intl.DisplayNames(["en"], { type: "currency" })
+export const COUNTRY_NAME: Record<CountryCode, string> = {
+  AE: "United Arab Emirates", CA: "Canada", CH: "Switzerland", DE: "Germany",
+  DK: "Denmark", EG: "Egypt", ES: "Spain", FR: "France",
+  GB: "United Kingdom", GH: "Ghana", IE: "Ireland", JO: "Jordan",
+  KE: "Kenya", LB: "Lebanon", NG: "Nigeria", NL: "Netherlands",
+  NO: "Norway", OM: "Oman", PL: "Poland", PT: "Portugal",
+  QA: "Qatar", SA: "Saudi Arabia", SE: "Sweden", SG: "Singapore",
+  TH: "Thailand", TR: "Turkey", US: "United States", ZA: "South Africa",
+}
 
-export const countryName = (code: CountryCode): string => regionNames.of(code) ?? code
+export const CURRENCY_NAME: Record<PayCurrency, string> = {
+  USD: "US Dollar", EUR: "Euro", AUD: "Australian Dollar", BRL: "Brazilian Real",
+  CAD: "Canadian Dollar", CHF: "Swiss Franc", CZK: "Czech Koruna", DKK: "Danish Krone",
+  GBP: "British Pound", ILS: "Israeli New Shekel", INR: "Indian Rupee", JPY: "Japanese Yen",
+  MXN: "Mexican Peso", NOK: "Norwegian Krone", NZD: "New Zealand Dollar", PLN: "Polish Zloty",
+  SEK: "Swedish Krona", SGD: "Singapore Dollar", TRY: "Turkish Lira", ZAR: "South African Rand",
+}
+
+export const countryName = (code: CountryCode): string => COUNTRY_NAME[code]
 
 /** The 28 supported countries, by English name. */
 export const COUNTRY_OPTIONS: readonly CountryCode[] = (Object.keys(SUPPORTED_COUNTRIES) as CountryCode[]).sort((a, b) =>
@@ -18,9 +33,9 @@ export const COUNTRY_OPTIONS: readonly CountryCode[] = (Object.keys(SUPPORTED_CO
 )
 
 /** "EUR, Euro" (F4 step 10). */
-export const currencyOption = (code: string): string => `${code}, ${currencyNames.of(code) ?? code}`
+export const currencyOption = (code: PayCurrency): string => `${code}, ${CURRENCY_NAME[code]}`
 
-/** Interim region labels for `C-PREF-REGIONS` (BLOCKER[copywriter] B1-CW-1). */
+/** `prefs.region.{key}` (copy-deck.r6), joined into `C-PREF-REGIONS` in the API's order. */
 export const REGION_LABEL: Record<RegionKey, string> = {
   africa: "Africa",
   emea: "EMEA",

@@ -33,10 +33,10 @@ async function chooseHome(user: ReturnType<typeof userEvent.setup>, name: string
 }
 
 async function fillPay(user: ReturnType<typeof userEvent.setup>) {
-  await user.type(screen.getByRole("textbox", { name: "Lowest pay you'll accept (gross), amount" }), "3000")
-  await user.selectOptions(screen.getByRole("combobox", { name: "Lowest pay you'll accept (gross), currency" }), "USD")
-  await user.type(screen.getByRole("textbox", { name: "Pay you'd like (net), amount" }), "4500")
-  await user.selectOptions(screen.getByRole("combobox", { name: "Pay you'd like (net), currency" }), "USD")
+  await user.type(screen.getByRole("textbox", { name: "Lowest pay you'll accept (gross)" }), "3000")
+  await user.selectOptions(screen.getByRole("combobox", { name: "Currency for lowest pay you'll accept" }), "USD")
+  await user.type(screen.getByRole("textbox", { name: "Pay you'd like (net)" }), "4500")
+  await user.selectOptions(screen.getByRole("combobox", { name: "Currency for pay you'd like" }), "USD")
 }
 
 describe("Wizard step 3 (PreferencesStep)", () => {
@@ -106,9 +106,9 @@ describe("Wizard step 3 (PreferencesStep)", () => {
       "Home country",
       "Time zone",
       "Lowest pay you'll accept (gross)",
-      "Lowest pay you'll accept (gross)",
+      "Currency for lowest pay you'll accept",
       "Pay you'd like (net)",
-      "Pay you'd like (net)",
+      "Currency for pay you'd like",
     ])
     await user.click(within(summary).getAllByRole("link")[0])
     expect(screen.getByRole("button", { name: /Home country/ })).toHaveFocus()
