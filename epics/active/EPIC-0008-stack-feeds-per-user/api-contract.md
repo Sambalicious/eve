@@ -129,7 +129,8 @@ Path constant: `ALERT_FEED_VERIFICATION_PATH`.
 - **Server order (binding):**
   1. Session (401).
   2. CSRF (403).
-  2a. (v1.23.1, SEC-E8-02) `content-type` must be `application/json` (any parameters, any case), as on the Hiring verification PUT. Anything else, including `application/x-www-form-urlencoded`, `multipart/form-data`, `text/plain` or no header, answers a plain 400 `bad_request` (no `fieldErrors`) and writes nothing.
+  0. (SEC-E8H-02, corrected in v1.23.3) Before session and CSRF, the HTTP layer parses the body by media type. A request body whose `content-type` is missing, or is a type the app has no parser for (for example `application/vnd.api+json`, `application/merge-patch+json`, `application/jsonx`), answers `415 unsupported_media_type` (`The request body type is not supported.`) and writes nothing. This is the app-wide parser answer (see EPIC-0001 client errors), not a route rule.
+  2a. (v1.23.1, SEC-E8-02) `content-type` must be `application/json` (any parameters, any case), as on the Hiring verification PUT. A parsed non-JSON body (`application/x-www-form-urlencoded`, `multipart/form-data`, `text/plain`), or a request with no body and no `content-type`, answers a plain 400 `bad_request` (no `fieldErrors`) and writes nothing.
   3. `verificationFieldErrors(body, today)` and `alertFeedVerificationRequestSchema.safeParse(body)`. `today` is the WAT calendar day from the server clock. If the schema fails or any field error exists, answer 400 `bad_request` with every field error at once. If the body is not a JSON object (array, string, number, `null`) or has an unknown key, answer a plain 400 with no `fieldErrors`.
   4. In one `CandidateTx` (`eve.candidate_id` = session Candidate):
      `insert into alert_feed_candidate_verification (candidate_id, verified_on, verification_basis, updated_at) values (<session>, <verifiedOn>, <trimmed basis>, <server now>) on conflict (candidate_id) do update set verified_on = excluded.verified_on, verification_basis = excluded.verification_basis, updated_at = excluded.updated_at`,
@@ -146,7 +147,8 @@ Path constant: `ALERT_FEED_VERIFICATION_PATH`.
 
   | Situation | Status | `code` | `fieldErrors` |
   |---|---|---|---|
-  | `content-type` is not `application/json` (v1.23.1, SEC-E8-02) | 400 | `bad_request` | none |
+  | `content-type` is `application/x-www-form-urlencoded`, `multipart/form-data` or `text/plain`, or no body and no `content-type` (v1.23.1, SEC-E8-02) | 400 | `bad_request` | none |
+  | A body with no `content-type`, or with a type the app cannot parse, including `+json` types (SEC-E8H-02); answered before session and CSRF | 415 | `unsupported_media_type` | none |
   | Body not a JSON object, or has an unknown key | 400 | `bad_request` | none |
   | `verifiedOn` missing, `""` or `null` | 400 | `bad_request` | `{ "field": "verifiedOn", "position": null, "problem": "missing" }` |
   | `verifiedOn` not a string, or not a real `YYYY-MM-DD` date (`2026-02-30`, `21/10/2026`) | 400 | `bad_request` | `verifiedOn` / `invalid` |
@@ -216,6 +218,7 @@ Path constant: `ALERT_FEEDS_PATH`.
   |---|---|---|
   | 1 | Session | 401 `unauthenticated` / `session_expired` |
   | 2 | CSRF | 403 `csrf_invalid` |
+  | 0 | (SEC-E8H-02) A body with no `content-type` or an unparsed type (for example `+json`), before session and CSRF | 415 `unsupported_media_type` |
   | 2a | **(v1.23.2, SEC-E8-02b)** `content-type` is `application/json` (any parameters, any case), as on `POST /v1/stack-posts/hiring-feeds`. `application/x-www-form-urlencoded`, `multipart/form-data` and `text/plain` bodies are refused here, after session and CSRF, before validation, with no request and no write | 400 `bad_request`, no `fieldErrors` |
   | 3 | Body shape, URL format and label rules, all field errors at once | 400 `bad_request` with `fieldErrors` (`url/invalid_format`, `label/invalid_characters`, `label/too_long`, `label/invalid`), or plain 400 for a non-object body or unknown key |
   | 4 | **(v1.22.0)** The caller has their own `alert_feed_candidate_verification` row | 409 `alert_feeds_not_verified` |
@@ -416,6 +419,7 @@ The only removed response is `404` from the PUT, which the web never special-cas
 
 | Version | Date | Changes |
 |---|---|---|
+| v1.23.3 | 2026-10-29 (hardening) | SEC-E8H-02, documentation only: both verification `PUT`s (`alert-feeds/verification`, `hiring-feeds/verification`) and both registration `POST`s answer `415 unsupported_media_type` for a body with no `content-type` or with an unparsed type such as `application/vnd.api+json`, before session and CSRF. v1.23.1 said 400 for these; the app has always answered 415. 400 stays for parsed form, multipart and text bodies. No code change. |
 | v1.23.2 | 2026-10-29 (hardening) | SEC-E8-02b: `POST /v1/stack-posts/alert-feeds` is JSON only (step 2a), as `POST /v1/stack-posts/hiring-feeds` already was; a form, multipart or text body is a plain `400 bad_request` after session and CSRF, with no request and no write. Both use the shared `require-json.ts`. No schema, code or message change. The web client already sends `application/json`. |
 | v1.23.1 | 2026-10-29 (hardening) | SEC-E8-02: `PUT /v1/stack-posts/alert-feeds/verification` accepts only `content-type: application/json`; any other content type is a plain `400 bad_request` with no write, matching `PUT /v1/stack-posts/hiring-feeds/verification`. No schema, code or message change. `POST /v1/stack-posts/alert-feeds` is unchanged. |
 | v1.22.0 | at merge (written 2026-10-28) | `PUT /v1/stack-posts/alert-feeds/verification` opens to every Candidate for their own record (no `404`). `GET /v1/stack-posts/alert-feeds` `verification` is the caller's own record. `POST /v1/stack-posts/alert-feeds` gates on the caller's own record and drops the installation-wide row lock. Migration `0024-alert-feed-candidate-verification`. r2 (OWN-1): `GET /v1/stack-posts/alert-feeds` and `GET /v1/stack-posts/hiring-feeds` (and both verification `PUT` responses) gain `globalPaused: boolean`, the global pause flag only. No code or message change. |
