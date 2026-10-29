@@ -209,6 +209,9 @@ describe("pasted links (AC 3.3)", () => {
       { rule: "pay", result: "met", quote: "Salary USD 60,000–80,000 per year" },
       { rule: "hours", result: "met", quote: "Core hours 10:00–18:00 WAT" },
       { rule: "industry", result: "met", quote: "Globex builds payment APIs for merchants" },
+      // v1.23.0 (D44): the Operator accepts every level and type, so both are not applicable.
+      { rule: "seniority", result: "not_applicable", quote: null },
+      { rule: "employment_type", result: "not_applicable", quote: null },
     ])
     expect(detail.eligibility?.normalizedMonthlyMaxUsd).toBe("6666.67")
     expect(detail.match).toMatchObject({ verdict: "strong", coveredCount: 2, totalCount: 2, thresholdPercent: 70, careerProfileVersion: 1 })
