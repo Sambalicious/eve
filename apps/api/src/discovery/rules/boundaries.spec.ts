@@ -1,3 +1,4 @@
+import { OWNER_ELIGIBILITY } from "./owner-eligibility.fixture.js"
 import { describe, expect, it } from "vitest"
 
 import type { FxTable } from "../fx-rates.js"
@@ -39,7 +40,7 @@ describe("pay floor boundary over every spelling and format", () => {
   }
 
   it.each(rows)("%s is %s", (text, result) => {
-    expect(evaluatePay({ structured: null, quote: null, postingText: `Remote role. ${text}. Apply today.` }, RATES).result).toBe(result)
+    expect(evaluatePay({ structured: null, quote: null, postingText: `Remote role. ${text}. Apply today.` }, RATES, OWNER_ELIGIBILITY.payFloor).result).toBe(result)
   })
 
   it("covers every generated row", () => {
@@ -61,19 +62,19 @@ describe("non-pay figures never decide pay", () => {
   ]
 
   it.each(DISTRACTORS)("alone it is Unverified: %s", (distractor) => {
-    expect(evaluatePay({ structured: null, quote: null, postingText: `Remote role. ${distractor}` }, RATES).result).toBe("unverified")
+    expect(evaluatePay({ structured: null, quote: null, postingText: `Remote role. ${distractor}` }, RATES, OWNER_ELIGIBILITY.payFloor).result).toBe("unverified")
   })
 
   it.each(DISTRACTORS.flatMap((distractor) => [
     [distractor, "Salary USD 1,500 per month.", "violated"],
     [distractor, "Salary USD 2,500 per month.", "met"],
   ]))("before a salary it is ignored: %s %s", (distractor, salary, result) => {
-    expect(evaluatePay({ structured: null, quote: null, postingText: `${distractor} ${salary}` }, RATES).result).toBe(result)
+    expect(evaluatePay({ structured: null, quote: null, postingText: `${distractor} ${salary}` }, RATES, OWNER_ELIGIBILITY.payFloor).result).toBe(result)
   })
 
   it.each(DISTRACTORS)("as the model's pay quote it is not used: %s", (distractor) => {
     const postingText = `${distractor} Salary USD 1,500 per month.`
-    expect(evaluatePay({ structured: null, quote: distractor, postingText }, RATES).result).toBe("violated")
+    expect(evaluatePay({ structured: null, quote: distractor, postingText }, RATES, OWNER_ELIGIBILITY.payFloor).result).toBe("violated")
   })
 })
 
@@ -95,7 +96,7 @@ function location(text: string) {
     postingText: text,
     facts: NO_FACTS,
     structured: { workplace: "remote", locationRestrictions: null, pay: null, employmentType: null },
-    settings: { hoursCutoff: "23:00", hoursTimeZone: "Africa/Lagos" },
+    preferences: OWNER_ELIGIBILITY,
     rates: RATES,
     evaluatedOn: new Date("2026-10-20T09:00:00Z"),
   }).rules.location.result

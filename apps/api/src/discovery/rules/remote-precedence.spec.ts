@@ -1,3 +1,4 @@
+import { OWNER_ELIGIBILITY } from "./owner-eligibility.fixture.js"
 import { describe, expect, it } from "vitest"
 
 import type { FxTable } from "../fx-rates.js"
@@ -30,7 +31,7 @@ function evaluate(text: string, structured: StructuredFields = NONE, facts: Part
     postingText: text,
     facts: { ...FACTS, ...facts },
     structured,
-    settings: { hoursCutoff: "23:00", hoursTimeZone: "Africa/Lagos" },
+    preferences: OWNER_ELIGIBILITY,
     rates: RATES,
     evaluatedOn: new Date("2026-10-20T09:00:00Z"),
   })

@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto"
 import { Injectable } from "@nestjs/common"
 import { sql } from "../db/sql.js"
 
-import { type HiddenReason, type PostingsTabValue, type RoleFamilyValue, type SeniorityFloor, roleFamilySchema } from "@eve/contracts"
+import { type HiddenReason, type PostingsTabValue, type RoleFamilyValue, type SeniorityFloor, STEP3_DEFAULTS, roleFamilySchema } from "@eve/contracts"
 
 import type { JobPostingStatus, RemoteBoardKey, StoredMatchItem, StoredRule, StoredTechnology } from "../db/schema.js"
 import { CandidateScope } from "../db/candidate-scope.js"
@@ -15,6 +15,7 @@ import { type PostingKey, tierMapHash } from "./posting-cursor.js"
 import { tierMapIn } from "./tier-map.js"
 import { readPreferences } from "../preferences/preferences-read.js"
 import { type PreferenceSkipReason, decidePreferenceSkip } from "./rules/preference-rules.js"
+import { type EligibilityPreferences, eligibilityPreferencesOf } from "./rules/eligibility.js"
 import type { StructuredFields } from "./rules/eligibility.js"
 import { type PreFilterResult, type SharedPostingFacts, type StartingState, startingState } from "./pre-filters.js"
 import { evaluationAllowed } from "./evaluation-allowed.js"
@@ -72,6 +73,12 @@ export type StoredForCandidate = StoredPosting & Readonly<{ state: StartingState
 /** What the evaluation found from the posting alone; the verdict is decided under the criteria lock. */
 export type EvaluationRecord = Readonly<{
   roleFamily: RoleFamilyValue
+  /**
+   * EPIC-0002 B1 (feature :804, r1 E4): the Job Preferences version the run read
+   * at its start, 0 with no record. Stored with the decision unless the verdict
+   * transaction's steps 2 and 3 re-decide it under a newer version.
+   */
+  preferencesVersion: number
   eligibility: Readonly<{
     arrangement: "remote" | "relocation" | "onsite"
     relocationCountry: string | null
@@ -555,7 +562,7 @@ export class DiscoveryRepository {
           skip_detail: verdict.skipDetail,
           evaluation_failure: null,
           evaluated_at: record.evaluatedAt,
-          preferences_version: preferences?.version ?? 0,
+          preferences_version: preferenceSkip === null ? record.preferencesVersion : (preferences?.version ?? 0),
         })
         .where("candidate_id", "=", candidateId)
         .where("job_posting_id", "=", id)
@@ -598,6 +605,21 @@ export class DiscoveryRepository {
         .where("status", "=", "checking")
         .executeTakeFirst()
       return Number(updated.numUpdatedRows) > 0 ? reason : null
+    })
+  }
+
+  /**
+   * EPIC-0002 B1: the evaluated Candidate's Eligibility preferences and their
+   * version, read once at the start of an evaluation (r1 E4). No record (an
+   * invitee before wizard step 3): `STEP3_DEFAULTS` and version 0, so every
+   * rule still has a defined result.
+   */
+  readEligibilityPreferences(): Promise<Readonly<{ version: number; preferences: EligibilityPreferences }>> {
+    return this.tenant.run(async (trx, candidateId) => {
+      const stored = await readPreferences(trx, candidateId)
+      return stored === null
+        ? { version: 0, preferences: eligibilityPreferencesOf(STEP3_DEFAULTS) }
+        : { version: stored.version, preferences: eligibilityPreferencesOf(stored.values) }
     })
   }
 

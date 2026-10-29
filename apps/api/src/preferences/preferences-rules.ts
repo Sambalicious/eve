@@ -1,5 +1,4 @@
 import {
-  type CountryCode,
   type PreferencesFieldError,
   type PreferencesValues,
   type RegionKey,
@@ -7,6 +6,8 @@ import {
   parsePreferencesRequest,
   regionKeySchema,
 } from "@eve/contracts"
+
+import { REGION_MEMBERS } from "../discovery/rules/places.js"
 
 /**
  * Pure rules for `PUT`/`GET /v1/me/preferences` (api-contract-b1 v1.23.0).
@@ -47,28 +48,7 @@ export function parseSaveBody(body: unknown): SaveBody {
   return parsed.fieldErrors.length > 0 ? { kind: "field_errors", fieldErrors: parsed.fieldErrors } : { kind: "bad_request" }
 }
 
-/**
- * PRD r4 AC 5 (E1) region table, restricted to the 28 `SUPPORTED_COUNTRIES`:
- * a Candidate's home and work-authorized countries can only be those, so the
- * other members of each region can never match. Table order is
- * `regionKeySchema` order.
- */
-const REGION_MEMBERS: Readonly<Record<RegionKey, readonly CountryCode[]>> = {
-  africa: ["EG", "GH", "KE", "NG", "ZA"],
-  emea: ["AE", "CH", "DE", "DK", "EG", "ES", "FR", "GB", "GH", "IE", "JO", "KE", "LB", "NG", "NL", "NO", "OM", "PL", "PT", "QA", "SA", "SE", "TR", "ZA"],
-  europe: ["CH", "DE", "DK", "ES", "FR", "GB", "IE", "NL", "NO", "PL", "PT", "SE", "TR"],
-  eu: ["DE", "DK", "ES", "FR", "IE", "NL", "PL", "PT", "SE"],
-  middle_east: ["AE", "EG", "JO", "LB", "OM", "QA", "SA", "TR"],
-  north_america: ["CA", "US"],
-  americas: ["CA", "US"],
-  latam: [],
-  apac: ["SG", "TH"],
-  asia: ["SG", "TH"],
-  uk: ["GB"],
-  us: ["US"],
-}
-
-/** C-PREF-REGIONS: regions holding the home country or a work-authorized country, in table order. */
+/** C-PREF-REGIONS: regions holding the home country or a work-authorized country, in table order. One table with the location rule (`places.ts`, B1 unit 4b). */
 export function matchedRegions(values: Readonly<{ homeCountry: string; workAuthorizedCountries: readonly string[] }>): RegionKey[] {
   const countries = new Set<string>([values.homeCountry, ...values.workAuthorizedCountries])
   return regionKeySchema.options.filter((region) => REGION_MEMBERS[region].some((code) => countries.has(code)))

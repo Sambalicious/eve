@@ -87,6 +87,8 @@ export class PostingEvaluator {
       this.logger.log(JSON.stringify({ event: "posting.skipped_by_preferences", postingId, reason: preferenceSkip }))
       return "evaluated"
     }
+    // B1 (r1 E4): one preferences version per evaluation, read at its start; the Eligibility rules use only it.
+    const { version: preferencesVersion, preferences } = await this.repository.readEligibilityPreferences()
     const profile = await this.repository.approvedFacts()
     if (!profile) {
       await this.repository.markFailed(postingId, "no_career_profile", this.clock.now())
@@ -113,7 +115,6 @@ export class PostingEvaluator {
         await this.repository.markFailed(postingId, result.failure, this.clock.now())
         return "failed"
       }
-      const settings = await this.repository.readSettings()
       const evaluatedAt = this.clock.now()
       // AC 4.3, 5.6: everything up to here reads no Job criteria. They are read under lock when the verdict is written.
       const assessment = assessPosting({
@@ -122,7 +123,7 @@ export class PostingEvaluator {
         structured: structuredOf(posting.structured),
         extraction: result.object,
         approvedFactIds: new Set(facts.map((fact) => fact.id)),
-        hours: { hoursCutoff: settings.hoursCutoff, hoursTimeZone: settings.hoursTimeZone },
+        preferences,
         rates: FX_RATES,
         evaluatedOn: evaluatedAt,
       })
@@ -132,6 +133,7 @@ export class PostingEvaluator {
         postingId,
         {
           roleFamily: assessment.roleFamily,
+          preferencesVersion,
           eligibility: {
             arrangement: assessment.eligibility.arrangement,
             relocationCountry: assessment.eligibility.relocationCountry,

@@ -20,3 +20,43 @@ export function seniorityMarker(title: string | null): SeniorityMarker | null {
   if (MID_PLUS.test(folded)) return "mid_plus"
   return ENTRY.test(folded) ? "entry" : "none"
 }
+
+/**
+ * EPIC-0002 B1 (PRD r4 AC 5.12, 5.13): the seniority and employment type
+ * rules over the Candidate's accepted levels and types. Pure and not yet part
+ * of `evaluateEligibility`: adding them changes the stored rule list for every
+ * Candidate, the Operator included (see the B1 unit 4b report).
+ */
+type Outcome = Readonly<{ result: "met" | "unverified" | "violated" | "not_applicable"; quote: string | null }>
+
+const LEVELS: ReadonlyArray<readonly [string, RegExp]> = [
+  ["junior", /\b(junior|jr|entry level|entry-level|graduate|new grad|intern|internship|apprentice|trainee)\b/],
+  ["mid", /\b(mid|mid-level|intermediate)\b/],
+  ["senior", /\b(senior|sr)\b/],
+  ["staff", /\bstaff\b/],
+  ["principal", /\bprincipal\b/],
+]
+
+/** Levels the title states, in catalog order. */
+export function titleLevels(title: string | null): string[] {
+  if (title === null) return []
+  const folded = foldForKeywords(title)
+  return LEVELS.filter(([, pattern]) => pattern.test(folded)).map(([level]) => level)
+}
+
+/** AC 5.12: a stated level outside `accepted` is violated (met if any stated level is accepted); none stated is Unverified; all accepted is Not applicable. */
+export function evaluateSeniority(title: string | null, accepted: readonly string[]): Outcome {
+  if (LEVELS.every(([level]) => accepted.includes(level))) return { result: "not_applicable", quote: null }
+  const stated = titleLevels(title)
+  if (stated.length === 0) return { result: "unverified", quote: null }
+  return { result: stated.some((level) => accepted.includes(level)) ? "met" : "violated", quote: title }
+}
+
+const EMPLOYMENT_TYPES = ["direct", "employer_of_record", "contract"] as const
+
+/** AC 5.13: a stated type outside `accepted` is violated; unstated is Unverified; all accepted is Not applicable. */
+export function evaluateEmploymentType(type: string | null, accepted: readonly string[]): Outcome {
+  if (EMPLOYMENT_TYPES.every((value) => accepted.includes(value))) return { result: "not_applicable", quote: null }
+  if (type === null) return { result: "unverified", quote: null }
+  return { result: accepted.includes(type) ? "met" : "violated", quote: null }
+}

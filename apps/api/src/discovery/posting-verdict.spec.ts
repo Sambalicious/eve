@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 
+import { OWNER_ELIGIBILITY } from "./rules/owner-eligibility.fixture.js"
+
 import type { FxTable } from "./fx-rates.js"
 import { type PostingExtraction, buildExtractionPrompt, verifyExtraction } from "./posting-extraction.js"
 import { type AssessmentInput, type PostingAssessment, type PostingVerdict, assessPosting, finishVerdict } from "./posting-verdict.js"
@@ -44,7 +46,7 @@ function decide(
       structured: EMPTY_STRUCTURED,
       extraction: { ...EMPTY, ...extraction },
       approvedFactIds: FACTS,
-      hours: { hoursCutoff: "23:00", hoursTimeZone: "Africa/Lagos" },
+      preferences: OWNER_ELIGIBILITY,
       rates: RATES,
       evaluatedOn: new Date("2026-10-20T09:00:00Z"),
     },
