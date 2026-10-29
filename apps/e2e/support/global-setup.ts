@@ -5,9 +5,9 @@ import path from "node:path"
 
 import pg from "pg"
 
-import { DEFAULT_WEB_PORT } from "../playwright.config.ts"
 import { assertDisposableAdminUrl } from "./database-locality.ts"
 import { ADA, BOLA, E2E_DIR, REPO_ROOT, STATE_FILE, type StackState } from "./stack.ts"
+import { assertPortFree, resolveWebPort } from "./web-port.ts"
 
 /**
  * Starts the isolated real stack the journeys run against, unless E2E_BASE_URL
@@ -25,7 +25,9 @@ import { ADA, BOLA, E2E_DIR, REPO_ROOT, STATE_FILE, type StackState } from "./st
  *      for Google Alerts feed URLs), then the built api with
  *      support/outbound-stub.mjs preloaded and ALERT_FEED_TEST_ORIGIN pointing
  *      at the stand-in.
- *   5. Starts the Vite dev server for apps/web, proxying /v1 to that api.
+ *   5. Starts the Vite dev server for apps/web on E2E_WEB_PORT (default 5199,
+ *      --strictPort), proxying /v1 to that api. Setup refuses to start when
+ *      anything already listens on that port (FU-5).
  *
  * Returns a teardown that stops the processes and removes the container with its
  * anonymous volume.
@@ -40,6 +42,13 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     writeState({ baseUrl: process.env.E2E_BASE_URL, adminUrl, outboundLog, feedStandInOrigin, pids: [], containerId: null })
     return async () => {}
   }
+
+  // FU-5: fail before any Docker or build work if another process (another
+  // worktree's Vite, say) already listens on the web port.
+  const webPort = resolveWebPort()
+  await assertPortFree(webPort)
+  const baseUrl = `http://localhost:${webPort}`
+  process.stdout.write(`e2e: web server port ${webPort}, baseURL ${baseUrl}\n`)
 
   const children: ChildProcess[] = []
   let containerId: string | null = null
@@ -96,8 +105,6 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     })
 
     const apiPort = await freePort()
-    const webPort = Number(process.env.E2E_WEB_PORT ?? DEFAULT_WEB_PORT)
-    const baseUrl = `http://localhost:${webPort}`
     const outboundLog = path.join(E2E_DIR, "test-results", "api-outbound.jsonl")
     writeFileSync(outboundLog, "")
 
@@ -135,14 +142,16 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     )
     await waitForHttp(`http://127.0.0.1:${apiPort}/v1/health`)
 
-    children.push(
-      spawn("pnpm", ["--filter", "@eve/web", "exec", "vite", "--host", "localhost", "--port", String(webPort), "--strictPort"], {
-        cwd: REPO_ROOT,
-        stdio: "inherit",
-        env: { ...process.env, API_PROXY_TARGET: `http://127.0.0.1:${apiPort}` },
-      })
-    )
-    await waitForHttp(`${baseUrl}/`)
+    // Checked again here: the port may have been taken during the build.
+    await assertPortFree(webPort)
+    // --strictPort: exit instead of moving to the next port, so baseURL never points at a server we did not start.
+    const vite = spawn("pnpm", ["--filter", "@eve/web", "exec", "vite", "--host", "localhost", "--port", String(webPort), "--strictPort"], {
+      cwd: REPO_ROOT,
+      stdio: "inherit",
+      env: { ...process.env, API_PROXY_TARGET: `http://127.0.0.1:${apiPort}` },
+    })
+    children.push(vite)
+    await waitForHttp(`${baseUrl}/`, 120_000, vite)
 
     writeState({ baseUrl, adminUrl, outboundLog, feedStandInOrigin, pids: children.map((child) => child.pid ?? 0), containerId })
     return teardown
@@ -220,9 +229,13 @@ async function waitForPostgres(url: string, timeoutMs = 60_000): Promise<void> {
   }
 }
 
-async function waitForHttp(url: string, timeoutMs = 120_000): Promise<void> {
+/** Polls until `url` answers. With `owner`, fails as soon as that process exits, so nothing else on the port can answer for it. */
+async function waitForHttp(url: string, timeoutMs = 120_000, owner?: ChildProcess): Promise<void> {
   const deadline = Date.now() + timeoutMs
   for (;;) {
+    if (owner && (owner.exitCode !== null || owner.signalCode !== null)) {
+      throw new Error(`The process serving ${url} exited (${owner.exitCode ?? owner.signalCode}) before it was ready`)
+    }
     try {
       const response = await fetch(url)
       if (response.status < 500) return
