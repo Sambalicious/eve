@@ -7,7 +7,7 @@ import { isForbiddenHost, recordRequests } from "../support/hiring-page.ts"
 import { HIRING_FEEDS_PATH, HIRING_VERIFICATION_PATH, HiringPhase3Page } from "../support/hiring-phase3-page.ts"
 import { P3 } from "../support/phase3-copy.ts"
 import { ADA, BOLA } from "../support/stack.ts"
-import { RETIRED, SP8, bannedIn } from "../support/stack-feed-copy.ts"
+import { SP8, bannedIn, retiredIn } from "../support/stack-feed-copy.ts"
 import {
   hiringRecord,
   insertStackFeed,
@@ -542,11 +542,8 @@ test.describe("No Operator wording (copy-and-unchanged:27, :62, :69, :107; AC 7.
       ] as const) {
         const text = await stack.surfaceText(root)
         for (const hit of bannedIn(text)) found.push(`${where} / ${name}: ${hit}`)
-        // The retired C-SP-VERIFY-SOURCE row name "Google Alerts feeds" is also a substring of two approved, unchanged
-        // deck strings (C-SP-FEEDS-DESC, C-SP-ERR-NOT-VERIFIED). Remove exactly those strings before the retired-slot check,
-        // so the standalone retired row name is still caught.
-        const retiredScan = [SP8.feedsDesc, SP8.notVerifiedMessage].reduce((t, approved) => t.split(approved).join("\n"), text)
-        for (const retired of RETIRED) if (retiredScan.includes(retired) && !(retired === "Verified" && /Permitted use recorded/.test(retiredScan))) found.push(`${where} / ${name}: retired "${retired}"`)
+        // Retired slots, including "Verified" in recorded states (CR-E8-03: no exemption; see retiredIn).
+        for (const retired of retiredIn(text)) found.push(`${where} / ${name}: retired "${retired}"`)
       }
     }
     const scanToasts = async (stack: StackFeedPage, where: string) => {
