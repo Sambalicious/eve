@@ -9,7 +9,9 @@ import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import { normaliseApplicationUrl } from "../discovery/application-url.js"
 import { tierMapIn } from "../discovery/tier-map.js"
+import { readPreferences } from "../preferences/preferences-read.js"
 import type { AnswerSources } from "./answer-assignment.js"
+import { roleLocationOf, workContextOf } from "./work-context.js"
 import type { FormControl } from "./form-session.js"
 import { visibilityFactsOf } from "../discovery/discovery.repository.js"
 import { hiddenReason, visibilityContext } from "../discovery/visibility.js"
@@ -90,20 +92,32 @@ export class SubmissionRepository {
     return this.tenant.run((tx, candidateId) => tx.selectFrom("activation_state").selectAll().where("candidate_id", "=", candidateId).executeTakeFirstOrThrow())
   }
 
-  /** One transaction, statements in turn: a pooled Promise.all would need four connections. */
-  answerSources() {
+  /**
+   * One transaction, statements in turn: a pooled Promise.all would need four connections.
+   * EPIC-0002 B1: the work context comes from the Candidate's Job Preferences
+   * (never `candidate_setting.work_authorization`), and the role location from
+   * the Application's stored Eligibility result.
+   */
+  answerSources(applicationId: string) {
     return this.tenant.run(async (tx, candidateId) => {
       const contact = (await tx.selectFrom("candidate_contact").select(["full_name", "lines"]).where("candidate_id", "=", candidateId).executeTakeFirst()) ?? { full_name: "", lines: [] as string[] }
-      const setting = await tx.selectFrom("candidate_setting").select("work_authorization").where("candidate_id", "=", candidateId).executeTakeFirst()
+      const preferences = await readPreferences(tx, candidateId)
+      const eligibility = await tx
+        .selectFrom("application")
+        .innerJoin("eligibility_result as e", (join) => join.onRef("e.job_posting_id", "=", "application.job_posting_id").on("e.candidate_id", "=", candidateId))
+        .select(["e.arrangement", "e.relocation_country", "e.rules"])
+        .where("application.candidate_id", "=", candidateId)
+        .where("application.id", "=", applicationId)
+        .executeTakeFirst()
       const answers = await tx.selectFrom("approved_answer").select(["answer_group", "topic", "skill", "question", "value"]).where("candidate_id", "=", candidateId).execute()
       const salaries = await tx.selectFrom("gross_salary_answer").select(["kind", "amount", "currency", "period"]).where("candidate_id", "=", candidateId).execute()
-      return { contact, setting, answers, salaries }
+      return { contact, preferences, eligibility: eligibility ?? null, answers, salaries }
     })
   }
 
-  /** The Candidate's answers, salary and settings in the shape answer assignment reads. */
-  async loadAnswerSources(): Promise<AnswerSources> {
-    const { contact, setting, answers, salaries } = await this.answerSources()
+  /** The Candidate's answers, salary and work context in the shape answer assignment reads, for one Application. */
+  async loadAnswerSources(applicationId: string): Promise<AnswerSources> {
+    const { contact, preferences, eligibility, answers, salaries } = await this.answerSources(applicationId)
     const salary = (kind: "gross_salary_policy" | "current_salary") => {
       const row = salaries.find((item) => item.kind === kind)
       return row ? { amount: row.amount, currency: row.currency, period: row.period } : null
@@ -111,7 +125,9 @@ export class SubmissionRepository {
     return {
       fullName: contact.full_name,
       contactLines: contact.lines,
-      workAuthorization: setting?.work_authorization ?? "none outside Nigeria",
+      // No record (STEP3_DEFAULTS has no home country): null, so every work question blocks.
+      work: preferences === null ? null : workContextOf(preferences.values),
+      roleLocation: roleLocationOf(eligibility),
       answers: answers.map((row) => ({ group: row.answer_group, topic: row.topic, skill: row.skill, question: row.question, value: row.value })),
       grossSalaryPolicy: salary("gross_salary_policy"),
       currentSalary: salary("current_salary"),

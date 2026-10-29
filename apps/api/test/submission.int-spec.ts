@@ -42,7 +42,7 @@ import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp, markStorageMigratedSync } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
-import { insertPostingFor, postingsOf, setStateWhere } from "./support/candidate-posting.js"
+import { insertEligibilityFor, insertPostingFor, postingsOf, setStateWhere } from "./support/candidate-posting.js"
 import { ROLE_RELEVANCE_DEFAULTS } from "./support/job-criteria-body.js"
 
 /**
@@ -126,6 +126,7 @@ async function readyApplication(company = "Acme Payments", requisition = `R-${ra
       discovered_at: new Date(),
       evaluated_at: new Date(),
     })
+  await insertEligibilityFor(database.db, database.operatorId, postingId)
   const id = randomUUID()
   await database.db
     .insertInto("application")
@@ -1730,6 +1731,8 @@ describe("Activation Gate samples: preparation, lists, summary (FE5-B1, activati
     const application = await readyApplication(company)
     const { job_posting_id } = await row(application.id)
     const rules = [{ rule: "location", result: options.unverified ? "unverified" : "met", quote: null }]
+    // Replaces the fixture's default result (insertEligibilityFor) with this case's.
+    await database.db.deleteFrom("eligibility_result").where("candidate_id", "=", database.operatorId).where("job_posting_id", "=", job_posting_id).execute()
     await database.db.insertInto("eligibility_result").values({ candidate_id: database.operatorId, job_posting_id, arrangement: "remote", relocation_country: null, employment_type: "direct", rules: JSON.stringify(rules), eligible: options.eligible ?? true, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: new Date() }).execute()
     const strong = (options.verdict ?? "strong") === "strong"
     await database.db.insertInto("match_evidence").values({ candidate_id: database.operatorId, job_posting_id, career_profile_version: 1, verdict: strong ? "strong" : "weak", weak_reason: strong ? null : "coverage_below_threshold", covered_count: options.coverage ?? 8, total_count: 10, threshold: "0.700", items: "[]", evaluated_at: new Date(), criteria_version: 1 }).execute()

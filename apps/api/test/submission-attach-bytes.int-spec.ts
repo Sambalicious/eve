@@ -9,7 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { CandidateFiles } from "../src/files/candidate-files.js"
 import type { FormSession, FormSessionFactory } from "../src/submission/form-session.js"
 import { SubmissionService } from "../src/submission/submission.service.js"
-import { insertPostingFor } from "./support/candidate-posting.js"
+import { insertEligibilityFor, insertPostingFor } from "./support/candidate-posting.js"
 import { FakeAtsForms, STANDARD_FORM } from "./support/fake-ats-form.js"
 import { asOperator } from "./support/operator-scope.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
@@ -83,6 +83,7 @@ async function queuedWithFiles(): Promise<{ id: string; resume: Stored; cover: S
     title: "Senior Frontend Engineer", company: `Acme ${requisition}`, posting_text: "Remote, open to candidates in Nigeria.", status: "ranked",
     skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: new Date(), evaluated_at: new Date(),
   })
+  await insertEligibilityFor(database.db, database.operatorId, postingId)
   const id = randomUUID()
   await database.db
     .insertInto("application")

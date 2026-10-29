@@ -99,7 +99,7 @@ export class SampleService {
     if (!(await this.samples.applicationExists(applicationId))) throw new ApiException("not_found")
     const read = await this.samples.findFormRead(applicationId)
     if (!read) return { available: false, readAt: null, answers: [] }
-    const sources = await this.submissions.loadAnswerSources()
+    const sources = await this.submissions.loadAnswerSources(applicationId)
     return { available: true, readAt: read.read_at.toISOString(), answers: previewAnswers(read.controls, sources) }
   }
 }
