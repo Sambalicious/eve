@@ -1302,7 +1302,7 @@ describe("EPIC-0004 r5 (prd.r2 AC 4.6, 5.6, 5.8): a criteria save and the pre-su
     expect(anthropic.requests).toHaveLength(0)
     expect(await aiCalls()).toEqual(aiCallsBefore)
     const events = await database.db.selectFrom("submission_event").select("kind").where("application_id", "=", application.id).execute()
-    expect(events.map((event) => event.kind)).toContain("queued_posting_dropped")
+    expect(events.map((event) => event.kind)).toContain("queued_posting_preferences_changed")
     expect(await stored(postingId)).toEqual(afterSave)
   })
 
@@ -1436,7 +1436,7 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
     expect(forms.opened).toBe(0)
     expect(forms.clicks).toEqual([])
     expect(await row(application.id)).toMatchObject({ submission_state: "not_submitted", queued_for_local_day: null, attempt_id: null, submit_clicked_at: null })
-    expect(await events(application.id)).toEqual(["queued_posting_dropped"])
+    expect(await events(application.id)).toEqual(["queued_posting_preferences_changed"])
   })
 
   it("a save that keeps the posting Ranked during the browser wait still submits", async () => {
@@ -1475,7 +1475,7 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
     expect(forms.filled).toEqual([])
     expect(forms.clicks).toEqual([])
     expect(await row(application.id)).toMatchObject({ submission_state: "not_submitted", queued_for_local_day: null, attempt_id: null, submit_clicked_at: null })
-    expect(await events(application.id)).toEqual(["queued_posting_dropped"])
+    expect(await events(application.id)).toEqual(["queued_posting_preferences_changed"])
   })
 
   it("the claim reads the posting after the save commits: a claim waiting behind a held skipping save refuses posting_closed and drops", async () => {
@@ -1501,7 +1501,7 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
     }
     expect(await claim).toEqual({ refused: "posting_closed" })
     expect(await row(application.id)).toMatchObject({ submission_state: "not_submitted", attempt_id: null })
-    expect(await events(application.id)).toEqual(["queued_posting_dropped"])
+    expect(await events(application.id)).toEqual(["queued_posting_preferences_changed"])
   })
 
   it("an automatic claim held behind a save past the 5 s lock_timeout fails with 55P03 and leaves the Application queued", async () => {
@@ -1626,8 +1626,8 @@ describe("SEC-017 (AC 5.8): the click re-checks Ranked under the Job criteria lo
     expect(forms.clicks).toEqual([])
     expect(await row(application.id)).toMatchObject({ submission_state: "not_submitted", attempt_id: null, submitted_local_day: null, submit_clicked_at: null, attempt_number: 0, queued_for_local_day: null })
     expect(await repo().countForDay("2026-10-20")).toBe(0)
-    // The pre-click evidence stays as the audit record of the attempt; the drop is logged as every other drop.
-    expect(await events(application.id)).toEqual(["evidence_pre_submit", "queued_posting_dropped"])
+    // The pre-click evidence stays as the audit record of the attempt. EPIC-0002 B1: a criteria skip logs the rules kind.
+    expect(await events(application.id)).toEqual(["evidence_pre_submit", "queued_posting_preferences_changed"])
     expect(await browserSpend(application.id)).toEqual([{ status: "settled" }])
     expect(await outbox(application.id)).toEqual([])
   })

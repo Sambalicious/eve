@@ -294,7 +294,7 @@ export class SubmissionRepository {
         .where("id", "=", applicationId)
         .where("submission_state", "=", "queued")
         .execute()
-      await this.logEvent(applicationId, "queued_posting_dropped", null, at, tx)
+      await this.logEvent(applicationId, await this.dropKind(tx, applicationId), null, at, tx)
     }
     await (db ? drop(db, cid()) : this.tenant.run(drop))
   }
@@ -473,7 +473,25 @@ export class SubmissionRepository {
       .where("attempt_id", "=", attemptId)
       .where("submission_state", "=", "submit_claimed")
       .execute()
-    await this.logEvent(applicationId, "queued_posting_dropped", null, at, trx)
+    await this.logEvent(applicationId, await this.dropKind(trx, applicationId), null, at, trx)
+  }
+
+  /**
+   * EPIC-0002 B1 (architecture.r6 "Drop event", R6-AC13): why the posting is
+   * no longer ranked. The Candidate's own rules (a preferences or criteria
+   * skip, or an Eligibility exclusion) log `queued_posting_preferences_changed`;
+   * anything else (closed, hidden, missing) keeps `queued_posting_dropped`.
+   */
+  private async dropKind(trx: Db, applicationId: string): Promise<"queued_posting_preferences_changed" | "queued_posting_dropped"> {
+    const candidateId = cid()
+    const row = await trx
+      .selectFrom("application")
+      .innerJoin("candidate_posting", (join) => join.onRef("candidate_posting.job_posting_id", "=", "application.job_posting_id").on("candidate_posting.candidate_id", "=", candidateId))
+      .select(["candidate_posting.status", "candidate_posting.skip_reason"])
+      .where("application.candidate_id", "=", candidateId)
+      .where("application.id", "=", applicationId)
+      .executeTakeFirst()
+    return row !== undefined && isRulesDrop(row.status, row.skip_reason) ? "queued_posting_preferences_changed" : "queued_posting_dropped"
   }
 
   /** Releases a claim before the click (pause): nothing was submitted, so the Application returns to where it was. */
@@ -615,4 +633,12 @@ export function companyLockKey(company: string): number {
   let hash = 0
   for (const char of company.trim().toLowerCase()) hash = (Math.imul(hash, 31) + char.codePointAt(0)!) | 0
   return hash
+}
+
+/** Skip reasons that come from the Candidate's own rules (EPIC-0002 B1 "Drop event"). */
+const RULE_SKIP_REASONS: ReadonlySet<string> = new Set(["excluded_role_family", "keyword_mismatch", "weak_core_match", "technology_mismatch"])
+
+/** A posting no longer ranked because of the Candidate's rules: a rule skip, or an Eligibility exclusion. */
+export function isRulesDrop(status: string, skipReason: string | null): boolean {
+  return status === "excluded" || (status === "skipped" && skipReason !== null && RULE_SKIP_REASONS.has(skipReason))
 }
