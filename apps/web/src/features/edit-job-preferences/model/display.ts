@@ -58,18 +58,38 @@ export function timeZoneOptions(current: string): readonly string[] {
   return [...zones].sort()
 }
 
-/** `{date time}` for `prefs.save.applies`, in the Candidate's saved time zone: "28 Oct 2026, 13:00". */
+/**
+ * Zone abbreviations Intl's English data spells as offsets ("GMT+1"). The spec wireframe
+ * writes "WAT" (design-spec.r6:134). Every other zone uses Intl's short name.
+ */
+const ZONE_ABBR: Readonly<Record<string, string>> = {
+  "Africa/Lagos": "WAT",
+  "Africa/Nairobi": "EAT",
+  "Africa/Johannesburg": "SAST",
+  "Africa/Cairo": "EET",
+}
+
+const validZone = (timeZone: string): string => {
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone })
+    return timeZone
+  } catch {
+    return "UTC"
+  }
+}
+
+/**
+ * `{date time}` for `prefs.save.applies`, in the Candidate's saved time zone, with the
+ * zone so it can't be read as browser time (DP-B1-08): "28 Oct 2026, 13:00 WAT".
+ */
 export function formatSavedAt(iso: string, timeZone: string): string {
   const date = new Date(iso)
-  const zone = (() => {
-    try {
-      new Intl.DateTimeFormat("en-GB", { timeZone })
-      return timeZone
-    } catch {
-      return "UTC"
-    }
-  })()
+  const zone = validZone(timeZone)
   const day = new Intl.DateTimeFormat("en-GB", { timeZone: zone, day: "numeric", month: "short", year: "numeric" }).format(date).replace(/\bSept\b/, "Sep")
   const time = new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(date)
-  return `${day}, ${time}`
+  const abbr =
+    ZONE_ABBR[zone] ??
+    new Intl.DateTimeFormat("en-GB", { timeZone: zone, timeZoneName: "short" }).formatToParts(date).find((part) => part.type === "timeZoneName")?.value ??
+    zone
+  return `${day}, ${time} ${abbr}`
 }

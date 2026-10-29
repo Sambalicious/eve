@@ -209,9 +209,11 @@ describe("Settings > Job preferences: save states (B-PREF-3)", () => {
     await user.type(within(region).getByRole("textbox", { name: /Job title must contain/ }), "react")
     await user.click(primary())
     await findToast("Preferences saved.")
-    expect(within(region).getByText("Saved 28 Oct 2026, 15:00. Eve re-checked the jobs it already found. Jobs your changes let back in wait for their next check.")).toBeVisible()
+    expect(within(region).getByText("Saved 28 Oct 2026, 15:00 EAT. Eve re-checked the jobs it already found. Jobs your changes let back in wait for their next check.")).toBeVisible()
     expect(within(region).getByText("Eligibility changes, like pay or hours, apply from each job's next check. Queued jobs are checked again before they're sent; sent applications keep their results.")).toBeVisible()
     expect(within(region).queryByText(/Changes apply to the next check/)).toBeNull()
+    const lines = region.querySelector("[data-slot=after-save]")
+    expect(lines).toHaveClass("tabular-nums", "-mt-1")
     expect(within(region).getByText("This saves Job preferences only. It re-checks the jobs Eve already found against your saved keyword and role families. It sends no applications.")).toBeVisible()
   })
 
@@ -257,6 +259,8 @@ describe("Settings > Job preferences: save states (B-PREF-3)", () => {
 
     await user.click(within(region).getByRole("button", { name: "Reload preferences" }))
     await waitFor(() => expect(within(region).getByRole("radio", { name: "5 per day" })).toBeChecked())
+    // DP-B1-02: focus lands on the Job preferences heading, never on body.
+    await waitFor(() => expect(within(region).getByRole("heading", { level: 2, name: "Job preferences" })).toHaveFocus())
     expect(within(region).queryByText(/changed in another tab/)).toBeNull()
     await user.click(within(region).getByRole("radio", { name: "2 per day" }))
     await user.click(primary())

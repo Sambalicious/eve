@@ -327,7 +327,8 @@ function PayGroup({
       <FieldLegend variant="label" id={legendId} className="mb-0">
         {label}
       </FieldLegend>
-      <div className="flex flex-col gap-2 md:flex-row md:items-center">
+      {/* DP-B1-06 (r4 :1417): at 375px amount, currency and period+suffix are three rows; from md one row. */}
+      <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
         <div className="flex items-center gap-2">
           <Input
             id={amount}
@@ -342,8 +343,8 @@ function PayGroup({
             onChange={(event) => onChange({ ...pay, amount: event.target.value })}
           />
         </div>
-        <div className="flex items-center gap-2">
-          <div className="w-40">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="w-full sm:w-56">
             <label htmlFor={currency} className="sr-only">
               {currencyLabel}
             </label>
@@ -363,6 +364,7 @@ function PayGroup({
               ))}
             </NativeSelect>
           </div>
+          <div className="flex items-center gap-2">
           <SegmentedRadio<"month" | "year">
             id={period}
             className="w-auto"
@@ -376,6 +378,7 @@ function PayGroup({
             onChange={(next) => onChange({ ...pay, period: next })}
           />
           <span className="text-[0.8125rem] text-muted-foreground">{suffix}</span>
+          </div>
         </div>
       </div>
       <FieldDescription id={`${legendId}-help`}>{help}</FieldDescription>

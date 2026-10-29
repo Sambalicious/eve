@@ -103,7 +103,8 @@ export function JobPreferencesForm({ preferences, mode, todayCount = null, onSav
   const summaryRef = useRef<HTMLDivElement>(null)
   const conflictRef = useRef<HTMLDivElement>(null)
   const saveAlertRef = useRef<HTMLDivElement>(null)
-  const pendingFocus = useRef<"summary" | "conflict" | "saveAlert" | null>(null)
+  const formRef = useRef<HTMLFormElement>(null)
+  const pendingFocus = useRef<"summary" | "conflict" | "saveAlert" | "heading" | null>(null)
 
   const dirty = isDirty(state, loaded.state)
   const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && !isSaving && currentLocation.pathname !== nextLocation.pathname)
@@ -121,6 +122,7 @@ export function JobPreferencesForm({ preferences, mode, todayCount = null, onSav
     if (target === "summary") summaryRef.current?.focus()
     else if (target === "conflict") conflictRef.current?.focus()
     else if (target === "saveAlert") saveAlertRef.current?.focus()
+    else if (target === "heading") sectionHeading(formRef.current)?.focus()
   })
 
   const update = (patch: Partial<FormState>) => setState((current) => ({ ...current, ...patch }))
@@ -188,6 +190,8 @@ export function JobPreferencesForm({ preferences, mode, todayCount = null, onSav
 
   const reloadLatest = async () => {
     const latest = await reload()
+    // DP-B1-02: the alert (and the focused button) unmounts; land on the form's section heading.
+    pendingFocus.current = "heading"
     const next = toFormState(latest.values)
     setLoaded({ version: latest.version, state: next })
     setState(next)
@@ -206,7 +210,7 @@ export function JobPreferencesForm({ preferences, mode, todayCount = null, onSav
   const primaryInert = mode === "settings" && !dirty
 
   return (
-    <form id={formId} noValidate onSubmit={submit} aria-busy={isSaving || undefined} className="flex flex-col gap-7">
+    <form ref={formRef} id={formId} noValidate onSubmit={submit} aria-busy={isSaving || undefined} className="flex flex-col gap-7">
       {conflict && (
         <Alert ref={conflictRef} tabIndex={-1} variant="destructive" className="outline-none">
           <CircleAlert aria-hidden="true" />
@@ -306,7 +310,8 @@ export function JobPreferencesForm({ preferences, mode, todayCount = null, onSav
           </Button>
         </div>
         {mode === "settings" && savedAt && (
-          <div className="flex max-w-[72ch] flex-col gap-1 text-[0.8125rem] leading-[1.45] text-muted-foreground">
+          // DP-B1-08: 8px below the primary (the footer gap is 12px), timestamp in tabular figures.
+          <div data-slot="after-save" className="-mt-1 flex max-w-[72ch] flex-col gap-1 text-[0.8125rem] leading-[1.45] text-muted-foreground tabular-nums">
             <p>{c.save.applies(savedAt)}</p>
             <p>{c.save.appliesLater}</p>
           </div>
@@ -327,6 +332,17 @@ export function JobPreferencesForm({ preferences, mode, todayCount = null, onSav
       />
     </form>
   )
+}
+
+/**
+ * The heading that names the form: the Settings section's h2 (`#preferences`) or the wizard
+ * step's h1. Both are `tabIndex=-1` focus targets.
+ */
+function sectionHeading(form: HTMLFormElement | null): HTMLElement | null {
+  const region = form?.closest("section[aria-labelledby]")
+  const id = region?.getAttribute("aria-labelledby")
+  const heading = id ? document.getElementById(id) : (form?.parentElement?.querySelector<HTMLElement>("h1[tabindex='-1']") ?? null)
+  return heading?.getAttribute("tabindex") === "-1" ? heading : null
 }
 
 function saveAlertText(alert: SaveAlert): string {

@@ -28,3 +28,12 @@ describe("pinned names", () => {
     expect(Object.values(REGION_LABEL)).toEqual(["Africa", "EMEA", "Europe", "EU", "Middle East", "North America", "Americas", "LATAM", "APAC", "Asia", "UK", "US"])
   })
 })
+
+describe("formatSavedAt (DP-B1-08)", () => {
+  it("shows the saved zone's time with its abbreviation", async () => {
+    const { formatSavedAt } = await import("./display")
+    expect(formatSavedAt("2026-10-28T12:00:00.000Z", "Africa/Lagos")).toBe("28 Oct 2026, 13:00 WAT")
+    expect(formatSavedAt("2026-10-28T12:00:00.000Z", "Africa/Nairobi")).toBe("28 Oct 2026, 15:00 EAT")
+    expect(formatSavedAt("2026-10-28T12:00:00.000Z", "Europe/Berlin")).toBe("28 Oct 2026, 13:00 CET")
+  })
+})
