@@ -524,7 +524,7 @@ The only removed response is `404` from the PUT, which the web never special-cas
 | `stack-feed-scheduled-reads:270` | happy ac-3.5 | No code comment or document says the Stack posts read is Operator-only | Backend | comment in `stack-posts-jobs.ts` replaced |
 | `stack-feed-scheduled-reads:279` | duplicate ac-3.1 | A scheduled time that fires twice does not read a Candidate's feeds twice in one window | Backend | pg-boss cron slot + singleton queue; no `send` |
 | `stack-feed-scheduled-reads:288` | concurrent ac-3.2 | A record saved while the run is reading another Candidate takes effect in the same run or the next, never half | Backend | own row read once at run start |
-| `stack-feed-scheduled-reads:296` | concurrent ac-3.2 | A feed removed during her run is not read after its removal | Backend | EPIC-0005 removal handling unchanged |
+| `stack-feed-scheduled-reads:296` | concurrent ac-3.2 | A feed removed during her run is not read after its removal | Backend | BE-9: `feedExists(feed.id)` before each feed's first request (one indexed read per feed per run, at most 10 per Candidate), plus the EPIC-0005 `stillWanted` check between retries; a removed feed gets no request (CR-E8-04, 2026-10-29) |
 | `daily-summary-stack-gate:25` | happy ac-4.1 | With her own Stack posts record the summary shows her new posts and failing feeds | Backend | summary `verified` from summary Candidate's own row |
 | `daily-summary-stack-gate:34` | happy ac-4.1 | With her own Stack posts record and no new posts the part says so | Backend | same, empty part |
 | `daily-summary-stack-gate:41` | happy ac-4.1 | An invited Candidate's summary shows her Stack posts parts on her own record | Backend | same, invitee rendered directly |
