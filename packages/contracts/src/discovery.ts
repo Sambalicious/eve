@@ -76,7 +76,8 @@ export const setJobSourceEnabledRequestSchema = z.object({ enabled: z.boolean() 
 export type SetJobSourceEnabledRequest = z.infer<typeof setJobSourceEnabledRequestSchema>
 
 export const ruleResultSchema = z.enum(["met", "unverified", "violated", "not_applicable"])
-export const ruleNameSchema = z.enum(["location", "sponsorship", "pay", "hours", "industry"])
+/** v1.23.0 (EPIC-0002 B1, D44): `seniority` and `employment_type` follow `industry`. Results stored before B1 have the first five only. */
+export const ruleNameSchema = z.enum(["location", "sponsorship", "pay", "hours", "industry", "seniority", "employment_type"])
 export type RuleNameValue = z.infer<typeof ruleNameSchema>
 
 export const jobPostingStatusSchema = z.enum([
