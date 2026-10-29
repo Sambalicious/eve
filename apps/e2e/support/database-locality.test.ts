@@ -52,6 +52,47 @@ describe("assertDisposableAdminUrl (SEC-P2-01)", () => {
     }
   })
 
+  // SEC-E2E-01 / INFO-A / QA INFO-1: pg honours ?port=, and libpq tools (psql, pg_dump,
+  // pg-native) honour ?dbname=, ?service=, ?options= and ?passfile=. The authority and
+  // path must be the only source of host, port and database.
+  it("refuses port, dbname, database, service, options and passfile query parameters in any case or encoding", () => {
+    for (const url of [
+      "postgres://u:p@localhost/eve_e2e?port=6543",
+      "postgres://u:p@127.0.0.1:55432/eve_e2e?port=55432",
+      "postgres://u:p@localhost/eve_e2e?PORT=6543",
+      "postgres://u:p@localhost/eve_e2e?%70ort=6543",
+      "postgres://u:p@localhost/eve_e2e?dbname=prod",
+      "postgres://u:p@localhost/eve_e2e?DbName=prod",
+      "postgres://u:p@localhost/eve_e2e?db%6Eame=prod",
+      "postgres://u:p@localhost/eve_e2e?database=prod",
+      "postgres://u:p@localhost/eve_e2e?DATABASE=prod",
+      "postgres://u:p@localhost/eve_e2e?service=prod",
+      "postgres://u:p@localhost/eve_e2e?Service=prod",
+      "postgres://u:p@localhost/eve_e2e?%73ervice=prod",
+      "postgres://u:p@localhost/eve_e2e?options=-csearch_path%3Dprod",
+      "postgres://u:p@localhost/eve_e2e?OPTIONS=-c%20x%3Dy",
+      "postgres://u:p@localhost/eve_e2e?passfile=/tmp/pgpass",
+      "postgres://u:p@localhost/eve_e2e?PassFile=/tmp/pgpass",
+      "postgres://u:p@localhost/eve_e2e?sslmode=disable&dbname=prod",
+      "postgresql://u:p@[::1]:5432/eve_e2e?service=prod",
+    ]) {
+      assert.throws(() => assertDisposableAdminUrl(url, {}), /connection override query parameter/, url)
+    }
+  })
+
+  it("accepts the real default e2e admin URL, with the port in the authority", () => {
+    for (const port of [5432, 55432, 65535]) {
+      const url = `postgres://postgres:e2e-admin@127.0.0.1:${port}/eve_e2e`
+      assert.doesNotThrow(() => assertDisposableAdminUrl(url, {}), url)
+    }
+  })
+
+  it(`allows port, dbname, service, options and passfile overrides only when ${REMOTE_DB_OPT_IN}=1`, () => {
+    for (const key of ["port", "dbname", "database", "service", "options", "passfile"]) {
+      assert.doesNotThrow(() => assertDisposableAdminUrl(`postgres://u:p@localhost/eve_e2e?${key}=x`, { [REMOTE_DB_OPT_IN]: "1" }), key)
+    }
+  })
+
   it("refuses several hosts, an empty host and a non-postgres scheme", () => {
     for (const url of [
       "postgres://u:p@127.0.0.1,db.internal/eve_e2e",
