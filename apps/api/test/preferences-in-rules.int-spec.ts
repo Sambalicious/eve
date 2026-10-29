@@ -375,6 +375,31 @@ describe("evaluation steps 2 and 3 (R6-2): excluded family, then keyword; no pai
     }
   })
 
+  it.each([
+    [true, 1, "ranked", null, ["ranked"], 1],
+    [true, "excluded", "skipped", "excluded_role_family", ["excluded_family"], 0],
+    [false, 1, "not_checked", null, [], 0],
+    [false, "excluded", "not_checked", null, [], 0],
+  ] as const)("settings-b1.feature:104 board selects mobile %s, tier %s: %s / %s, listed on %j, %i Match calls", async (selected, tier, status, reason, tabs, calls) => {
+    const targets = (await database.db.selectFrom("job_criteria").select("target_role_families").where("candidate_id", "=", database.operatorId).executeTakeFirstOrThrow()).target_role_families
+    const withMobile = [...new Set([...targets.filter((family) => family !== "mobile"), ...(selected ? ["mobile"] : [])])]
+    await database.db.updateTable("job_criteria").set({ target_role_families: withMobile }).where("candidate_id", "=", database.operatorId).execute()
+    try {
+      await setOperatorPreferences(tiers({ mobile: tier }))
+      const id = await seed({ status: "checking", family: "mobile", title: "Senior iOS Engineer" })
+      anthropic.replyWithObject(extraction())
+      await evaluator().evaluate(id)
+      // Hidden (off-target): the evaluator returns the claimed row to not_checked (EPIC-0006 AC-7.1) and calls nothing.
+      expect(await state(id)).toMatchObject({ status, skip_reason: reason })
+      expect(anthropic.requests).toHaveLength(calls)
+      const listedOn: string[] = []
+      for (const tab of ["ranked", "skipped", "excluded_family", "all"]) if ((await list(`tab=${tab}`)).ids.includes(id)) listedOn.push(tab)
+      expect(listedOn.filter((tab) => tab !== "all")).toEqual(tabs)
+    } finally {
+      await database.db.updateTable("job_criteria").set({ target_role_families: targets }).where("candidate_id", "=", database.operatorId).execute()
+    }
+  })
+
   it("Kofi's preferences never decide the Operator's evaluation", async () => {
     await database.db.insertInto("job_preferences").values({ candidate_id: kofiId, version: 1, values: JSON.stringify({ ...migratedValues, titleKeyword: "react" }) } as never).execute()
     try {

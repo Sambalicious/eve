@@ -299,3 +299,55 @@ describe("queued Applications at their next claim (R6-AC13, :670, :702, :708)", 
     expect(facts.dropped.map((row) => row.company).sort()).toEqual([`Globex ${closed.slice(0, 4)}`, `Globex ${skipped.slice(0, 4)}`].sort())
   })
 })
+
+describe(":695 the claim re-checks Eligibility against the current preferences version (R6-AC13, architecture r4 :426)", () => {
+  async function queuedEligible(change: Readonly<{ employmentType?: "contract" | "direct"; text?: string }> = {}): Promise<{ applicationId: string; postingId: string }> {
+    const postingId = await seed({ title: "Senior React Engineer", status: "ranked" })
+    await database.db.updateTable("job_posting").set({ posting_text: change.text ?? "Remote, open to candidates in Nigeria. Independent contractor engagement." }).where("id", "=", postingId).execute()
+    await database.db
+      .insertInto("eligibility_result")
+      .values({
+        candidate_id: database.operatorId, job_posting_id: postingId, arrangement: "remote", relocation_country: null, employment_type: change.employmentType ?? "contract",
+        rules: JSON.stringify([
+          { rule: "location", result: "met", quote: "Remote, open to candidates in Nigeria" },
+          { rule: "sponsorship", result: "not_applicable", quote: null },
+          { rule: "pay", result: "unverified", quote: null },
+          { rule: "hours", result: "unverified", quote: null },
+          { rule: "industry", result: "met", quote: null },
+          { rule: "seniority", result: "not_applicable", quote: null },
+          { rule: "employment_type", result: "not_applicable", quote: null },
+        ]),
+        eligible: true, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: new Date(),
+      } as never)
+      .execute()
+    const applicationId = randomUUID()
+    const url = `https://boards.greenhouse.io/globex/jobs/${postingId}`
+    await database.db
+      .insertInto("application")
+      .values({ candidate_id: database.operatorId, id: applicationId, job_posting_id: postingId, application_url: url, requisition_id: postingId.slice(0, 8), company: `Initech ${postingId.slice(0, 4)}`, role_title: "Senior React Engineer", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date(), updated_at: new Date(), submission_state: "queued", submission_kind: "automatic" } as never)
+      .execute()
+    return { applicationId, postingId }
+  }
+  const claim = (applicationId: string) => asOperator(app, app.get(SubmissionRepository)).claim(applicationId, "automatic", "2026-10-21", clock.now())
+  const kinds = async (applicationId: string) => (await database.db.selectFrom("submission_event").select("kind").where("application_id", "=", applicationId).execute()).map((row) => row.kind)
+
+  it("an employment type no longer accepted drops the queued Application at its claim with queued_posting_preferences_changed", async () => {
+    await save({ employmentTypes: ["direct", "employer_of_record", "contract"] })
+    const { applicationId, postingId } = await queuedEligible()
+    expect((await save({ employmentTypes: ["direct"] })).status).toBe(200)
+    // The posting is still ranked: only the claim's Eligibility re-check sees the change.
+    expect(await state(postingId)).toMatchObject({ status: "ranked" })
+    expect(await claim(applicationId)).toEqual({ refused: "posting_closed" })
+    expect(await kinds(applicationId)).toEqual(["queued_posting_preferences_changed"])
+    expect((await database.db.selectFrom("application").select("submission_state").where("id", "=", applicationId).executeTakeFirstOrThrow()).submission_state).toBe("not_submitted")
+  })
+
+  it("a change that leaves every rule as it was does not drop it (the re-check is not a drop on mere Unverified)", async () => {
+    await save({ employmentTypes: ["direct", "employer_of_record", "contract"] })
+    const { applicationId } = await queuedEligible({ employmentType: "direct", text: "Remote, open to candidates in Nigeria. Full-time permanent employee." })
+    expect((await save({ employmentTypes: ["direct"], payFloor: { amount: "1500.00", currency: "USD", period: "month", basis: "gross" } })).status).toBe(200)
+    const result = await claim(applicationId)
+    expect(result).not.toEqual({ refused: "posting_closed" })
+    expect(await kinds(applicationId)).not.toContain("queued_posting_preferences_changed")
+  })
+})

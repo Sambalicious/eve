@@ -13,6 +13,8 @@ import { sharePreferences } from "../preferences/preferences-lock.js"
 import { readPreferences } from "../preferences/preferences-read.js"
 import type { AnswerSources } from "./answer-assignment.js"
 import { roleLocationOf, workContextOf } from "./work-context.js"
+import { eligibilityPreferencesOf } from "../discovery/rules/eligibility.js"
+import { recheckEligibility } from "./eligibility-recheck.js"
 import type { FormControl } from "./form-session.js"
 import { visibilityFactsOf } from "../discovery/discovery.repository.js"
 import { hiddenReason, visibilityContext } from "../discovery/visibility.js"
@@ -302,7 +304,7 @@ export class SubmissionRepository {
     }))
   }
 
-  async dropQueued(applicationId: string, at: Date, db?: Db): Promise<void> {
+  async dropQueued(applicationId: string, at: Date, db?: Db, eligibilityChanged = false): Promise<void> {
     const drop = async (tx: Db, candidateId: string) => {
       await tx
         .updateTable("application")
@@ -311,7 +313,7 @@ export class SubmissionRepository {
         .where("id", "=", applicationId)
         .where("submission_state", "=", "queued")
         .execute()
-      await this.logEvent(applicationId, await this.dropKind(tx, applicationId), null, at, tx)
+      await this.logEvent(applicationId, eligibilityChanged ? "queued_posting_preferences_changed" : await this.dropKind(tx, applicationId), null, at, tx)
     }
     await (db ? drop(db, cid()) : this.tenant.run(drop))
   }
@@ -354,8 +356,9 @@ export class SubmissionRepository {
    * the criteria share lock.
    */
   private async dropUnlessRanked(trx: Db, applicationId: string, at: Date): Promise<boolean> {
-    if (await this.isRanked(trx, applicationId, at)) return false
-    await this.dropQueued(applicationId, at, trx)
+    const ranked = await this.rankedState(trx, applicationId, at)
+    if (ranked === "ranked") return false
+    await this.dropQueued(applicationId, at, trx, ranked === "preferences_changed")
     return true
   }
 
@@ -365,19 +368,38 @@ export class SubmissionRepository {
    * posting became hidden is dropped by this same check. A missing
    * `candidate_posting` row reads as not ranked (fail-closed). Call under the
    * criteria share lock (the visibility context reads that same row).
+   *
+   * EPIC-0002 B1 (r4 :426, R6-AC13, `:695`): a ranked
+   * posting is re-checked against the Candidate's current Eligibility
+   * preferences (read under the share lock the caller holds). A rule the
+   * stored result had not violated and the current version now violates means
+   * `preferences_changed`. The re-check runs from stored facts only (posting
+   * text, board fields, the stored arrangement, relocation country and
+   * employment type, and the stored rule quotes): no model call. A rule that
+   * becomes Unverified does not drop it.
    */
-  private async isRanked(trx: Db, applicationId: string, at: Date): Promise<boolean> {
+  private async rankedState(trx: Db, applicationId: string, at: Date): Promise<"ranked" | "not_ranked" | "preferences_changed"> {
     const candidateId = cid()
     const ctx = await visibilityContext(trx, candidateId, at)
     const posting = await trx
       .selectFrom("application")
       .innerJoin("candidate_posting", (join) => join.onRef("candidate_posting.job_posting_id", "=", "application.job_posting_id").on("candidate_posting.candidate_id", "=", candidateId))
       .innerJoin("job_posting as p", "p.id", "application.job_posting_id")
-      .select(["candidate_posting.status", "p.title_folded", "p.prefilter_skip", "p.role_family", "p.seniority_marker", "p.posted_at"])
+      .leftJoin("eligibility_result as e", (join) => join.onRef("e.job_posting_id", "=", "application.job_posting_id").on("e.candidate_id", "=", candidateId))
+      .select(["candidate_posting.status", "p.title", "p.title_folded", "p.prefilter_skip", "p.role_family", "p.seniority_marker", "p.posted_at", "p.posting_text", "p.structured", "e.arrangement", "e.relocation_country", "e.employment_type", "e.rules"])
       .where("application.candidate_id", "=", candidateId)
       .where("application.id", "=", applicationId)
       .executeTakeFirst()
-    return posting?.status === "ranked" && hiddenReason(visibilityFactsOf(posting), ctx) === null
+    if (posting?.status !== "ranked" || hiddenReason(visibilityFactsOf(posting), ctx) !== null) return "not_ranked"
+    if (posting.rules === null || posting.arrangement === null) return "ranked"
+    const preferences = await readPreferences(trx, candidateId)
+    if (preferences === null) return "ranked"
+    const newlyViolated = recheckEligibility(
+      { title: posting.title, postingText: posting.posting_text, structured: posting.structured, arrangement: posting.arrangement, relocationCountry: posting.relocation_country, employmentType: posting.employment_type, rules: posting.rules },
+      eligibilityPreferencesOf(preferences.values),
+      at
+    )
+    return newlyViolated.length > 0 ? "preferences_changed" : "ranked"
   }
 
   /**
@@ -456,8 +478,9 @@ export class SubmissionRepository {
         .forUpdate()
         .executeTakeFirst()
       if (app?.attempt_id !== attemptId || app.submission_state !== "submit_claimed") return "not_claimable" as const
-      if (await this.isRanked(trx, applicationId, at)) return (await this.setSubmitting(trx, candidateId, applicationId, attemptId, at)) ? ("submitting" as const) : ("not_claimable" as const)
-      await this.dropClaimed(trx, candidateId, applicationId, attemptId, at)
+      const ranked = await this.rankedState(trx, applicationId, at)
+      if (ranked === "ranked") return (await this.setSubmitting(trx, candidateId, applicationId, attemptId, at)) ? ("submitting" as const) : ("not_claimable" as const)
+      await this.dropClaimed(trx, candidateId, applicationId, attemptId, at, ranked === "preferences_changed")
       return "posting_closed" as const
     })
   }
@@ -483,7 +506,7 @@ export class SubmissionRepository {
    * claimed rows by `submitted_local_day`, and `submission_day` holds no count,
    * only the lock row. Pre-click evidence events stay as the audit record.
    */
-  private async dropClaimed(trx: Db, candidateId: string, applicationId: string, attemptId: string, at: Date): Promise<void> {
+  private async dropClaimed(trx: Db, candidateId: string, applicationId: string, attemptId: string, at: Date, eligibilityChanged = false): Promise<void> {
     await trx
       .updateTable("application")
       .set({ submission_state: "not_submitted", attempt_id: null, submitted_local_day: null, queued_for_local_day: null, attempt_number: sql`attempt_number - 1`, updated_at: at })
@@ -492,7 +515,7 @@ export class SubmissionRepository {
       .where("attempt_id", "=", attemptId)
       .where("submission_state", "=", "submit_claimed")
       .execute()
-    await this.logEvent(applicationId, await this.dropKind(trx, applicationId), null, at, trx)
+    await this.logEvent(applicationId, eligibilityChanged ? "queued_posting_preferences_changed" : await this.dropKind(trx, applicationId), null, at, trx)
   }
 
   /**
