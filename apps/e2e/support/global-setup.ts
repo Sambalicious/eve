@@ -9,6 +9,9 @@ import { assertDisposableAdminUrl } from "./database-locality.ts"
 import { ADA, BOLA, E2E_DIR, REPO_ROOT, STATE_FILE, type StackState } from "./stack.ts"
 import { assertPortFree, resolveWebPort } from "./web-port.ts"
 
+/** Vite's default dependency optimizer cache for apps/web (no cacheDir in its vite.config.ts). */
+const WEB_VITE_CACHE_DIR = path.join(REPO_ROOT, "apps/web/node_modules/.vite")
+
 /**
  * Starts the isolated real stack the journeys run against, unless E2E_BASE_URL
  * is set (then E2E_DATABASE_ADMIN_URL and E2E_OUTBOUND_LOG must be set too and
@@ -25,8 +28,9 @@ import { assertPortFree, resolveWebPort } from "./web-port.ts"
  *      for Google Alerts feed URLs), then the built api with
  *      support/outbound-stub.mjs preloaded and ALERT_FEED_TEST_ORIGIN pointing
  *      at the stand-in.
- *   5. Starts the Vite dev server for apps/web on E2E_WEB_PORT (default 5199,
- *      --strictPort), proxying /v1 to that api. Setup refuses to start when
+ *   5. Clears apps/web's Vite dependency cache, then starts the Vite dev server
+ *      for apps/web on E2E_WEB_PORT (default 5199, --strictPort, --force),
+ *      proxying /v1 to that api. Setup refuses to start when
  *      anything already listens on that port (FU-5).
  *
  * Returns a teardown that stops the processes and removes the container with its
@@ -142,10 +146,17 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     )
     await waitForHttp(`http://127.0.0.1:${apiPort}/v1/health`)
 
+    // QG-12: a stale dependency optimizer cache can serve two copies of React.
+    // apps/web/vite.config.ts sets no cacheDir, so the cache is Vite's default
+    // <root>/node_modules/.vite. Remove it, and pass --force so Vite re-bundles
+    // even if a cacheDir is configured later.
+    rmSync(WEB_VITE_CACHE_DIR, { recursive: true, force: true })
+    process.stdout.write(`e2e: cleared Vite dependency cache ${path.relative(REPO_ROOT, WEB_VITE_CACHE_DIR)}\n`)
+
     // Checked again here: the port may have been taken during the build.
     await assertPortFree(webPort)
     // --strictPort: exit instead of moving to the next port, so baseURL never points at a server we did not start.
-    const vite = spawn("pnpm", ["--filter", "@eve/web", "exec", "vite", "--host", "localhost", "--port", String(webPort), "--strictPort"], {
+    const vite = spawn("pnpm", ["--filter", "@eve/web", "exec", "vite", "--host", "localhost", "--port", String(webPort), "--strictPort", "--force"], {
       cwd: REPO_ROOT,
       stdio: "inherit",
       env: { ...process.env, API_PROXY_TARGET: `http://127.0.0.1:${apiPort}` },
