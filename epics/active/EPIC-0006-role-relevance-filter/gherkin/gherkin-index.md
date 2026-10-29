@@ -1,8 +1,8 @@
 # EPIC-0006 Gherkin index
 
-Source: `../prd.r3.md` (PROPOSAL P1–P17 treated as approved defaults; orchestrator PROPOSAL P18 at r6), `../design-spec.r1.md`, `../copy-deck.md` and `../copy-deck.r1.md`, `../api-contract.r1.md`, `../architecture.r1.md` and `../overnight-decisions.md` (D1–D12).
-Revision: r6 (small). See "r6 changes", "r5 changes", "r4 changes", "r3 changes", "r2 changes" and "r1 changes" below. r3 aligns with `../api-contract.md` v1.18.0; r4 with `../api-contract.r1.md` and `../copy-deck.r1.md`; r5 with `../prd.r3.md` (P16, P17) and `../test-plan.md` (Q-6, Q-7); r6 with `../test-plan.r1.md` (Q3-1, Q3-3) and P18.
-Tags: every scenario carries `@AC-x.y` tags for the PRD criteria it covers.
+Source: `../prd.r4.md` (PROPOSAL P1–P17 and PRD r4 P18–P20 treated as approved defaults; orchestrator PROPOSAL P18 at r6, see the naming note in "r7 changes"), `../design-spec.r1.md`, `../copy-deck.md` and `../copy-deck.r1.md`, `../api-contract.r1.md`, `../architecture.r1.md` and `../overnight-decisions.md` (D1–D12).
+Revision: r7 (PRD r4 amendment). See "r7 changes", "r6 changes", "r5 changes", "r4 changes", "r3 changes", "r2 changes" and "r1 changes" below. r3 aligns with `../api-contract.md` v1.18.0; r4 with `../api-contract.r1.md` and `../copy-deck.r1.md`; r5 with `../prd.r3.md` (P16, P17) and `../test-plan.md` (Q-6, Q-7); r6 with `../test-plan.r1.md` (Q3-1, Q3-3) and P18; r7 with `../prd.r4.md` (AC-5.6 correction, AC-5.8 FU-4, AC-7.3, AC-7.10, AC-7.11–7.17).
+Tags: every scenario carries `@AC-x.y` tags for the PRD criteria it covers. Scenarios new or changed for PRD r4 also carry `@r4` (the whole of `stuck-checking-recovery.feature` is tagged at Feature level).
 
 ## Files
 
@@ -14,18 +14,19 @@ Tags: every scenario carries `@AC-x.y` tags for the PRD criteria it covers.
 | `hidden-postings-board.feature` | 47 | 9 | 1 | AC-1.1, 1.7, 3.1–3.7, 3.11, 8.4 |
 | `hidden-postings-applications-and-links.feature` | 21 | 4 | 0 | AC-3.8, 3.9, 3.10 |
 | `settings-apply-to-stored-postings.feature` | 22 | 0 | 0 | AC-4.1–4.4, 7.1, 7.3, 7.10 |
-| `posted-date.feature` | 48 | 15 | 0 | AC-4.3, 5.1–5.8, 6.2, 6.4, 7.10 |
+| `posted-date.feature` | 59 | 17 | 0 | AC-4.3, 5.1–5.8, 6.2, 6.4, 7.4, 7.9, 7.10 |
 | `posting-age.feature` | 19 | 8 | 0 | AC-3.4, 3.8, 5.3, 6.1–6.6 |
 | `evaluation-of-hidden-postings.feature` | 15 | 2 | 0 | AC-7.1, 7.3, 7.8, 7.10 |
 | `check-again-and-worker-key.feature` | 52 | 10 | 1 | AC-3.2, 4.3, 5.6, 7.1–7.6, 7.9, 7.10, 8.4 |
 | `evaluation-failure-lines.feature` | 6 | 2 | 0 | AC-3.10, 7.7 |
 | `migration-and-performance.feature` | 29 | 1 | 3 | AC-1.6, 2.1, 3.1, 3.4, 7.10, 8.1–8.6, 9.1 |
 | `per-candidate-tenancy.feature` (r2, new) | 39 | 1 | 1 | AC-1.5–1.8, 2.1, 2.2, 3.1–3.4, 3.6–3.10, 4.1–4.4, 5.1, 5.6, 5.8, 7.1, 7.3–7.5, 7.10 |
-| **Total** | **364** | **81** | **6** | |
+| `stuck-checking-recovery.feature` (r7, new) | 43 | 9 | 0 | AC-5.8, 7.3, 7.4, 7.9, 7.10, 7.11–7.17 |
+| **Total** | **418** | **92** | **6** | |
 
 ## AC coverage
 
-Every AC from AC-1.1 to AC-9.1, including r1's AC-7.9 and AC-7.10 and r2's AC-8.6, has at least one scenario (59 of 59).
+Every AC from AC-1.1 to AC-9.1, including r1's AC-7.9 and AC-7.10, r2's AC-8.6 and PRD r4's AC-7.11 to AC-7.17, has at least one scenario (66 of 66).
 
 | AC | Main file | Boundaries covered |
 |---|---|---|
@@ -37,11 +38,12 @@ Every AC from AC-1.1 to AC-9.1, including r1's AC-7.9 and AC-7.10 and r2's AC-8.
 | 3.1–3.7, 3.11 | hidden-postings-board | first-reason counting; counts ignore tab/filter/cursor; line absent at zero; line always links (P15); all-hidden state has one link; non-target family URL; cursor across a save |
 | 3.8–3.10 | hidden-postings-applications-and-links | detail by direct link and from each Application, sample and email; notice links only for off-target and below-floor (P15); no new Application; queued Application dropped; summary skipped list and Application failure list exclude hidden postings (P18) |
 | 4.1–4.4 | settings-apply-to-stored-postings | hide and unhide with no AI call, network fetch or spend; "Not checked yet" |
-| 5.1–5.8 | posted-date | observed source fields and units (P12): Lever ms, Himalayas and Remote OK epoch seconds, Ashby no fallback, Remotive offset-less as UTC; updated-only (P4, Greenhouse only); invalid values; 2000-01-01 calendar bound; +24 h; date-only = 00:00 WAT; backfill never overwrites; pasted links not exempt (P2) |
+| 5.1–5.8 | posted-date | r4: exact-link re-paste fetches nothing, different-link re-paste (embed URL) backfills (AC-5.6); Operator backfilling re-paste evaluated right away, cost pause → waiting, global pause evaluates, no-claim statuses, still-hidden, Kofi → waiting (D13), idempotent (AC-5.8 FU-4); observed source fields and units (P12): Lever ms, Himalayas and Remote OK epoch seconds, Ashby no fallback, Remotive offset-less as UTC; updated-only (P4, Greenhouse only); invalid values; 2000-01-01 calendar bound; +24 h; date-only = 00:00 WAT; backfill never overwrites; pasted links not exempt (P2) |
 | 6.1–6.6 | posting-age | day 30/31/60/61 at 2026-10-24 WAT; WAT vs UTC midnight; browser time zone; recompute with no job |
 | 7.1, 7.8 | evaluation-of-hidden-postings | each path checks visibility before the call; return state per prior status (failed, not checked, waiting); in-flight call finishes |
 | 7.2–7.6, 7.9, 7.10 | check-again-and-worker-key | compose key and model; page-level placement and one combined count (P13, P14); status/count table per status; CSRF; spend ceiling mid-queue; cost pause → waiting; global pause evaluates (P10); idempotent; missing preconditions |
 | 7.7 | evaluation-failure-lines | "Paste the link again later" removed everywhere; daily summary lists no posting evaluation failure (P18) |
+| 7.11–7.17 | stuck-checking-recovery | 15 min 0 s not stuck, 15 min 1 s stuck; lock held never stuck; queued-not-started job is stuck; timer restarts on each move into `checking`; rows `checking` at ship stuck by ship + 15 min 1 s; Check again claims stuck (Ada → checking, Kofi → waiting); 08:00 WAT run re-queues Ada's visible stuck and logs count, including with no source read (P18); hidden stuck → `evaluation_failed`/`not_checked` (P19); cost pause, ceiling; double re-queue → one evaluation; no copy change (P20) |
 | 8.1–8.5, 9.1 | migration-and-performance | `0020-role-relevance` after `0016`–`0019`; defaults on every Candidate's Job criteria; Operator-only core items; hidden counts logged per Candidate; second Candidate in the live seed; no row deleted; rollback; 5,000-row p95 |
 | 8.6 | migration-and-performance | @manual: live DB stays at `0015-retention`; cutover preconditions |
 | r2 tenancy | per-candidate-tenancy | per-Candidate settings, hidden, counts, ranks, filter panel, detail notice, Manual Application, summary, status; shared family flip, posted date and backfill; backfill queues the discovering Candidate only; Check again per Candidate; non-Operator → waiting before slice D; cost-pause release Operator only; cross-Candidate request ids ignored; r4 `waitingReason` and waiting notice per Candidate |
@@ -81,6 +83,27 @@ These are for reconciliation before slice B1 (families and seniority) and B2 (fo
 - `job-postings-per-candidate.feature:454` and `:473`, the nine-key tier scenarios. `:514` lists `not_software_role` on tabs.
 - `golden-capture.feature:171`, which assumes that "Platform Engineer" leaves `devops_platform`. This epic does that.
 - `migration-and-operator-bootstrap.feature:771`. A stored "Platform Engineer" is now `platform_engineering`.
+
+## r7 changes
+
+Driven by `../prd.r4.md` (Revision r4, owner decisions 2026-10-29: FU-4 and stuck `checking` recovery, threshold 15 minutes). PRD PROPOSALs P18–P20 applied as defaults. Total 364 → 418.
+
+- **Naming note:** PRD r4's P18 (scheduled run re-queues stuck postings even when no source is read) is not the orchestrator P18 of gherkin r6 (daily summary lists no posting evaluation failure). Both stand. Scenarios in `stuck-checking-recovery.feature` cite "P18" in the PRD r4 sense.
+- **PRD Open question 22 (blocking for the Architect and Backend, not for these scenarios):** no stored value records when a row entered `checking`. Scenarios say "entered checking at <time>" and name no column, write point or backfilled value. The AC-7.12 ship rule ("stuck no later than 15 minutes after it ships") is asserted at ship + 15 min 1 s, the first moment the strict "more than 15 minutes" rule can hold if the Architect records the ship time; an earlier moment also passes the PRD.
+- New `stuck-checking-recovery.feature` (43, 9 outlines), Feature-level `@r4`:
+  - Stuck definition and AC-7.10 counts: counts toward `recheckableCount`, not `waitingToBeCheckedCount`; status stays `checking` with its stored failure kind; queued-but-not-started job is stuck (PRD assumption).
+  - Boundary outline: 0 s, 14:59, exactly 15:00 (not stuck), 15:01, 2 h. Lock held for 10, 16 and 60 minutes: never stuck. Non-`checking` statuses never stuck.
+  - AC-7.12: timer restart outline over every move into `checking` (discovery backfill claim, paste backfill claim, Check again of failed or stuck, scheduled re-queue, evaluator's move at a cost-pause release); first store; re-queued posting whose new job dies is stuck again 15 minutes after the re-queue; rows `checking` at ship become stuck; shipping moves no row and makes no call.
+  - AC-7.13: Check again claims stuck with failed and not-checked, not non-stuck `checking` or lock-held rows; panel text and dialog title unchanged with stuck in the count; action shows when only stuck rows count; normal evaluation path; Kofi → `waiting_to_be_checked` (D13); not-yet-stuck claims nothing; hidden stuck ignored; Ada claims none of Kofi's; CSRF and auth refusals claim nothing.
+  - AC-7.14: 08:00 WAT run re-queues Ada's visible stuck postings and logs the count; normal path; employer list not approved and global pause still re-queue (P18); global pause evaluates and only submission waits; zero logged when none; lock-held row not re-queued; Kofi's not re-queued; the spend tick recovers nothing.
+  - AC-7.15: hidden stuck → `evaluation_failed` with kind kept, else `not_checked`, per hidden reason, no call (P19); then counts toward Check again once a save makes it visible; a posting stuck only for Kofi is left alone.
+  - AC-7.16: cost pause → waiting for both re-queue paths; ceiling stops mid-queue; no new budget; double re-queue outline (Check again, scheduled run, sequential and concurrent) → one call, one reservation; second job finds lock held or status finished and does nothing; re-queue racing a lock holder claims nothing; re-paste racing Check again → one evaluation.
+  - AC-7.17: same "Checking" state, no stuck label; C-ERR-4 `jobPostingCopy.pollTimedOut` unchanged; copy catalogue unchanged.
+- `posted-date.feature` (48 → 59), AC-5.6 correction and AC-5.8 FU-4 (fixtures from `apps/api/test/paste-evaluation-allowed.int-spec.ts`, REG-001 to REG-007):
+  - Renamed "Re-pasting a known undated link triggers no fetch and backfills nothing" → "Re-pasting the exact stored link of an undated posting triggers no fetch and backfills nothing" (`@r4`; steps unchanged).
+  - New: different-link (embed URL) re-paste looks up and backfills; different-link re-paste never overwrites a stored date.
+  - New FU-4 block: Ada's backfilling re-paste claims and evaluates right away (`created` false, `checking`, no worker job, ranked); cost pause → waiting, no call, no spend; global pause evaluates; outline of statuses that claim nothing (`ranked`, `skipped`, `evaluation_failed`, `waiting_to_be_checked`); already-ranked dated posting through another link; outline of still-hidden backfills (older than 60 days, off-target); Kofi → `waiting_to_be_checked` (D13); Kofi's re-paste dates Ada's posting but claims none of her rows; repeated and concurrent re-pastes → one evaluation.
+- Not edited, now stale for AC-7.3 wording only: `check-again-and-worker-key.feature` header line 5 ("re-queues every VISIBLE posting with status evaluation_failed ... and not_checked") and its status table row `checking: no, no`. They remain true for a `checking` posting that is not stuck; the stuck row is covered in `stuck-checking-recovery.feature`. The outline "Each visible status counts in exactly one of the two counts, or neither" row `checking → 0` assumes a non-stuck fixture (the file's default fixture has no entered-checking time); the implementation's fixture must keep that row's posting recently entered or lock-held.
 
 ## r6 changes
 
@@ -207,3 +230,4 @@ Driven by `prd.r1.md` (P10–P15). Both r0 `BLOCKER[product-manager]` items are 
 - r3: the r2 open points on the Manual Application error code and unknown Check again body fields are settled by the contract (409 `posting_hidden`; strict body, 400).
 - r5: Q-6 and Q-7 are settled by P16 and P17 (orchestrator defaults; the owner may change them). If the owner reverses P16, the remote-board outline in `posted-date.feature` returns to `not_checked`. If the owner widens the pre-filter (backlog "Widen the pre-filter for opted-in families"), the skipped-title outlines in `role-family-catalog.feature` and `hidden-postings-board.feature` change.
 - r6: P18 settles Q3-3 (orchestrator default; the owner may change it). The AC-3.10 failure-list assertion in `hidden-postings-applications-and-links.feature` passes only once Q3-2 is repaired or the PM rewords AC-3.10; if the PM keeps Application failures on hidden postings listed, that assertion changes to list both Applications.
+- r7: PRD Open question 22 (timestamp of entering `checking`) is unresolved and blocks the Architect and Backend; scenarios describe behaviour only. An invitee's hidden stuck posting stays `checking` until EPIC-0002 slice C (no run recovers invitee rows and Check again ignores hidden postings); the PRD accepts this and no scenario asserts otherwise.

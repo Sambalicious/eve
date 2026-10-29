@@ -1,4 +1,16 @@
-# Source: EPIC-0006 prd.r3.md — User stories 5, 6; Acceptance criteria AC-5.1 to AC-5.8 (D6, D7, D8), AC-7.10
+# Source: EPIC-0006 prd.r4.md — User stories 5, 6; Acceptance criteria AC-5.1 to AC-5.8 (D6, D7, D8), AC-7.10
+# r4 (prd.r4, owner decision 2026-10-29, FU-4, merged PR #60): AC-5.6 corrected and AC-5.8 extended to the paste path.
+#   Re-pasting the EXACT stored link still fetches nothing and backfills nothing. Pasting a DIFFERENT link that resolves
+#   through an ATS lookup to the same requisition reads its posted date and backfills it (AC-5.6). When that backfill
+#   makes the Operator's "not_checked" row visible, the paste claims it to "checking" and evaluates it right away, like
+#   a new paste: response "created" false with status "checking", evaluation in the api after the response, no worker
+#   job. Cost pause: the row then waits, no call, no spend. Global pause: evaluation runs; only submission waits. Repeated
+#   or concurrent re-pastes start exactly one evaluation. A re-paste that claims nothing starts no evaluation. An
+#   invitee's (Kofi's) claimed row moves to "waiting_to_be_checked" with no evaluation until EPIC-0002 slice D (D13).
+#   r4 fixtures (from apps/api/test/paste-evaluation-allowed.int-spec.ts): requisition "GH-4012345" stored from
+#   "https://boards.greenhouse.io/acme/jobs/4012345"; the different link is the embed link
+#   "https://boards.greenhouse.io/embed/job_app?for=acme&token=4012345". Ada Okafor is the Operator; Kofi is an invitee.
+#   New and changed r4 scenarios are tagged @r4.
 # r3 (api-contract.md v1.18.0): the posted date "basis" in step text is the response field "postedDateKind"
 #   ("published" or "updated"); postedAt, postedOn, postedDateKind and ageDays are all null or all set.
 # r2 tenancy (prd.r2): "the Candidate" is the session Candidate, the Operator Ada unless a scenario names another.
@@ -463,14 +475,33 @@ Feature: Every Job Posting stores the date its employer published it
     Then the stored posting still has no posted date
     And it is still hidden as undated
 
-  @sad @AC-5.6
-  Scenario: Re-pasting a known undated link triggers no fetch and backfills nothing
+  @sad @AC-5.6 @r4
+  Scenario: Re-pasting the exact stored link of an undated posting triggers no fetch and backfills nothing
+    # r4: renamed from "Re-pasting a known undated link ..."; AC-5.6 now limits this rule to the exact stored link.
     Given the Candidate is signed in to the dashboard with their Google account
     And the link "https://jobs.lever.co/globex/abc-999" is stored as an undated Job Posting
     And all outbound network access fails every request
     When the Candidate pastes the link "https://jobs.lever.co/globex/abc-999" again
     Then no outbound network request was made
     And the stored posting still has no posted date
+
+  @happy @AC-5.6 @r4
+  Scenario: Pasting a different link to a stored undated requisition looks it up and backfills its posted date
+    Given the Candidate is signed in to the dashboard with their Google account
+    And the Job Posting with requisition "GH-4012345" is stored from "https://boards.greenhouse.io/acme/jobs/4012345" with no posted date
+    And the Greenhouse lookup for requisition "GH-4012345" returns first_published "2026-10-10T09:00:00Z"
+    When the Candidate pastes the link "https://boards.greenhouse.io/embed/job_app?for=acme&token=4012345"
+    Then a Greenhouse lookup for requisition "GH-4012345" was made
+    And the stored posting's posted date is 2026-10-10T09:00:00Z with basis "published"
+    And exactly one Job Posting exists for requisition "GH-4012345"
+
+  @sad @AC-5.6 @r4
+  Scenario: A different-link re-paste never overwrites a stored posted date
+    Given the Candidate is signed in to the dashboard with their Google account
+    And the Job Posting with requisition "GH-4012345" is stored with posted date 2026-10-12T09:00:00Z and basis "updated"
+    And the Greenhouse lookup for requisition "GH-4012345" returns first_published "2026-10-10T09:00:00Z"
+    When the Candidate pastes the link "https://boards.greenhouse.io/embed/job_app?for=acme&token=4012345"
+    Then the stored posting's posted date is still 2026-10-12T09:00:00Z with basis "updated"
 
   @happy @AC-5.8 @AC-7.10
   Scenario: A not-checked posting a backfill makes visible is queued for evaluation by that run
@@ -531,6 +562,117 @@ Feature: Every Job Posting stores the date its employer published it
     And no spend is reserved
     And its status is "waiting_to_be_checked" until the cost pause ends
 
+  # ── r4: a re-paste that backfills is evaluated right away (AC-5.8, FU-4) ──
+
+  @happy @AC-5.8 @AC-7.10 @r4
+  Scenario: Ada's re-paste that backfills the posted date claims her not-checked row and evaluates it right away
+    Given Ada is signed in to the dashboard with her Google account
+    And Ada pasted "https://boards.greenhouse.io/acme/jobs/4012345" while its lookup had no posted date, so her row is "not_checked" and hidden as undated
+    And the Greenhouse lookup for requisition "GH-4012345" now returns first_published "2026-10-10T09:00:00Z"
+    And the model gateway fake returns a ranked verdict for it
+    When Ada pastes the link "https://boards.greenhouse.io/embed/job_app?for=acme&token=4012345"
+    Then the paste response reports "created" false with the same posting, status "checking" and no hidden reason
+    And after the response the model gateway fake records exactly one call for it, preceded by one spend reservation
+    And Ada's status for it is "ranked"
+    And no evaluation job was queued for the worker
+
+  @sad @AC-5.8 @AC-7.4 @r4
+  Scenario: During the cost pause Ada's backfilling re-paste reports checking, then the row waits with no model call and no spend
+    Given Ada is signed in to the dashboard with her Google account
+    And Ada's row for requisition "GH-4012345" is "not_checked" and hidden as undated
+    And paid automation is paused for the cost ceiling
+    And the Greenhouse lookup for requisition "GH-4012345" now returns first_published "2026-10-10T09:00:00Z"
+    When Ada pastes the link "https://boards.greenhouse.io/embed/job_app?for=acme&token=4012345"
+    Then the paste response reports "created" false with status "checking"
+    And Ada's status for it then becomes "waiting_to_be_checked"
+    And the model gateway fake recorded no call and no spend reservation
+
+  @happy @AC-5.8 @AC-7.9 @r4
+  Scenario: During the global pause Ada's backfilling re-paste is still evaluated and only submission waits
+    Given Ada is signed in to the dashboard with her Google account
+    And Ada's row for requisition "GH-4012345" is "not_checked" and hidden as undated
+    And the global pause is on
+    And the Greenhouse lookup for requisition "GH-4012345" now returns first_published "2026-10-10T09:00:00Z"
+    And the model gateway fake returns a ranked verdict for it
+    When Ada pastes the link "https://boards.greenhouse.io/embed/job_app?for=acme&token=4012345"
+    Then the model gateway fake recorded exactly one call for it
+    And Ada's status for it is "ranked"
+    And no automatic Application is submitted for it while the global pause is on
+
+  @sad @AC-5.8 @r4
+  Scenario Outline: A backfilling re-paste that claims nothing starts no evaluation
+    Given Ada is signed in to the dashboard with her Google account
+    And the Job Posting with requisition "GH-4012345" is stored with no posted date
+    And Ada's status for it is "<status>"
+    And the Greenhouse lookup for requisition "GH-4012345" now returns first_published "2026-10-10T09:00:00Z"
+    When Ada pastes the link "https://boards.greenhouse.io/embed/job_app?for=acme&token=4012345"
+    Then the paste response reports "created" false with status "<status>"
+    And the stored posting's posted date is 2026-10-10T09:00:00Z
+    And the model gateway fake recorded no call and no spend reservation
+    And Ada's status for it is still "<status>"
+
+    Examples:
+      | status                |
+      | ranked                |
+      | skipped               |
+      | evaluation_failed     |
+      | waiting_to_be_checked |
+
+  @sad @AC-5.8 @r4
+  Scenario: Re-pasting an already-ranked dated posting through another link starts no evaluation
+    Given Ada is signed in to the dashboard with her Google account
+    And Ada's row for requisition "GH-4012345", dated 2026-10-10, is "ranked"
+    When Ada pastes the link "https://boards.greenhouse.io/embed/job_app?for=acme&token=4012345"
+    Then the paste response reports "created" false with status "ranked"
+    And the model gateway fake recorded no call and no spend reservation
+
+  @sad @AC-5.8 @AC-6.2 @r4
+  Scenario Outline: A backfilling re-paste that leaves the posting hidden keeps it not checked with no model call
+    Given Ada is signed in to the dashboard with her Google account
+    And the Job Posting "<title>" with requisition "GH-4012345" is stored with no posted date
+    And Ada's row for it is "not_checked"
+    And the Greenhouse lookup for requisition "GH-4012345" now returns first_published "<published>"
+    When Ada pastes the link "https://boards.greenhouse.io/embed/job_app?for=acme&token=4012345"
+    Then the paste response reports "created" false with status "not_checked" and hidden reason "<hidden reason>"
+    And the stored posting's posted date is <published>
+    And the model gateway fake recorded no call and no spend reservation
+
+    Examples:
+      | title                    | published            | hidden reason      |
+      | Senior Frontend Engineer | 2026-07-01T09:00:00Z | older_than_60_days |
+      | Senior Data Engineer     | 2026-10-10T09:00:00Z | off_target         |
+
+  @permission @AC-5.8 @r4
+  Scenario: Kofi's backfilling re-paste moves his row to waiting with no evaluation before EPIC-0002 slice D
+    Given Kofi is an active Candidate who has completed onboarding and is signed in to the dashboard
+    And Kofi's row for requisition "GH-4012345" is "not_checked" and hidden as undated
+    And the Greenhouse lookup for requisition "GH-4012345" now returns first_published "2026-10-10T09:00:00Z"
+    When Kofi pastes the link "https://boards.greenhouse.io/embed/job_app?for=acme&token=4012345"
+    Then the paste response reports "created" false with status "waiting_to_be_checked"
+    And Kofi's status for it is "waiting_to_be_checked"
+    And no evaluation job was queued and the model gateway fake recorded no call and no spend reservation
+
+  @permission @AC-5.8 @AC-5.6 @r4
+  Scenario: Kofi's backfilling re-paste dates the posting for Ada but claims and evaluates none of Ada's rows
+    Given Kofi is signed in to the dashboard
+    And Ada and Kofi both hold requisition "GH-4012345", each with status "not_checked", hidden as undated
+    And the Greenhouse lookup for requisition "GH-4012345" now returns first_published "2026-10-10T09:00:00Z"
+    When Kofi pastes the link "https://boards.greenhouse.io/embed/job_app?for=acme&token=4012345"
+    Then the shared posted date is 2026-10-10T09:00:00Z for both Candidates
+    And Ada's status for it is still "not_checked"
+    And the model gateway fake recorded no call
+
+  @duplicate @AC-5.8 @r4
+  Scenario: Repeated and concurrent backfilling re-pastes by Ada start exactly one evaluation
+    Given Ada is signed in to the dashboard with her Google account
+    And Ada's row for requisition "GH-4012345" is "not_checked" and hidden as undated
+    And the Greenhouse lookup for requisition "GH-4012345" now returns first_published "2026-10-10T09:00:00Z"
+    And the model gateway fake returns a ranked verdict for it
+    When Ada pastes "https://boards.greenhouse.io/embed/job_app?for=acme&token=4012345" three times at the same moment and then once more
+    Then every paste response reports "created" false with the same posting
+    And the model gateway fake recorded exactly one call and one spend reservation for it
+    And Ada's status for it is "ranked"
+
   # ── Duplicate / idempotency ─────────────────────────────────
 
   @duplicate @AC-5.6
@@ -560,8 +702,8 @@ Feature: Every Job Posting stores the date its employer published it
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   48  (48 automated, 0 @manual) — 15 Scenario Outlines
-# Path coverage:     happy, sad, validation, boundary, duplicate
+# Total scenarios:   59  (59 automated, 0 @manual) — 17 Scenario Outlines (r4: +11, 1 renamed)
+# Path coverage:     happy, sad, validation, boundary, permission, duplicate
 # Gaps:              None. Non-blocking interpretations: the 2000-01-01 calendar-date bound is read in WAT (the only
 #                    reading that matches the PRD's date-only example); two sources listing the same undated
 #                    requisition in one run keep the first stored date (AC-5.6 never-overwrite).
