@@ -172,7 +172,8 @@ async function queuedApplication(seed: PostingSeed = {}) {
   const row = await database.db.selectFrom("job_posting").select(["application_url", "requisition_id", "company", "title"]).where("id", "=", postingId).executeTakeFirstOrThrow()
   await database.db
     .insertInto("eligibility_result")
-    .values({ candidate_id: database.operatorId, job_posting_id: postingId, arrangement: "remote", relocation_country: null, employment_type: "direct", rules: JSON.stringify([{ rule: "location", result: "met", quote: "Remote" }, { rule: "pay", result: "unverified", quote: null }]), eligible: true, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: clock.now() })
+    // EPIC-0002 B1 unit 6: the sponsorship answer reads the role's location; a role outside Nigeria keeps slice 5's "Yes".
+    .values({ candidate_id: database.operatorId, job_posting_id: postingId, arrangement: "relocation", relocation_country: "United States", employment_type: "direct", rules: JSON.stringify([{ rule: "location", result: "met", quote: "Relocation to United States" }, { rule: "pay", result: "unverified", quote: null }]), eligible: true, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: clock.now() })
     .execute()
   const id = randomUUID()
   await database.db
