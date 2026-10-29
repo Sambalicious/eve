@@ -67,7 +67,7 @@ export class JobCriteriaRepository {
   /**
    * The save's statements in the caller's transaction (B1 unit 7: the race
    * tests hold it open). EPIC-0002 B1 "Job criteria save rule": the
-   * Candidate's `job_preferences` FOR SHARE first (the lock order), then
+   * Candidate's Job Preferences row FOR SHARE first (the lock order), then
    * `job_criteria` FOR UPDATE; current preferences that fail to parse refuse
    * the save before any write (TM-B1-14). Rows already skipped as
    * `keyword_mismatch` or `excluded_role_family` are never written. Every

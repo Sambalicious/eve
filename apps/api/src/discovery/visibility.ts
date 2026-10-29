@@ -83,7 +83,7 @@ export function buildVisibilityContext(criteria: CriteriaVisibility, now: Date):
  */
 export async function visibilityContext(tx: CandidateTx, candidateId: string, now: Date, lock?: "share"): Promise<VisibilityContext> {
   let query = tx.selectFrom("job_criteria").select(["target_role_families", "seniority_floor"]).where("candidate_id", "=", candidateId)
-  // EPIC-0002 B1 lock order: a share lock on job_criteria comes after job_preferences FOR SHARE.
+  // EPIC-0002 B1 lock order: a share lock on job_criteria comes after the Job Preferences row FOR SHARE.
   if (lock === "share") {
     await sharePreferences(tx, candidateId)
     query = query.forShare()

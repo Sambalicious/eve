@@ -345,7 +345,7 @@ export class SubmissionRepository {
    */
   private async shareCriteria(trx: Db): Promise<void> {
     await applyTransactionTimeouts(trx, CLAIM_TIMEOUTS)
-    // EPIC-0002 B1 lock order: job_preferences FOR SHARE first, then job_criteria FOR SHARE.
+    // EPIC-0002 B1 lock order: the Job Preferences row FOR SHARE first, then job_criteria FOR SHARE.
     await sharePreferences(trx, cid())
     await trx.selectFrom("job_criteria").select("version").where("candidate_id", "=", cid()).forShare().executeTakeFirstOrThrow()
   }

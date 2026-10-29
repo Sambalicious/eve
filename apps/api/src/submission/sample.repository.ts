@@ -50,7 +50,7 @@ export class SampleRepository {
    * after this see only committed statuses, and a later save waits for commit.
    */
   async shareCriteria(trx: CandidateTx): Promise<void> {
-    // EPIC-0002 B1 lock order (r6 SampleRepository.sharePreferences): job_preferences FOR SHARE, then job_criteria FOR SHARE.
+    // EPIC-0002 B1 lock order (r6 SampleRepository.sharePreferences): the Job Preferences row FOR SHARE, then job_criteria FOR SHARE.
     await sharePreferences(trx, cid())
     await trx.selectFrom("job_criteria").select("version").where("candidate_id", "=", cid()).forShare().executeTakeFirstOrThrow()
   }
