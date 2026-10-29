@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { CircleAlert } from "lucide-react"
 import { useBlocker } from "react-router-dom"
-import { keywordFoldsToEmpty } from "@eve/contracts"
+import { keywordFoldsToEmpty, type RoleFamilyValue } from "@eve/contracts"
 
 import type { JobPreferences, SavedJobPreferences } from "@/entities/job-preferences"
 import { toastSuccess } from "@/shared/lib/action-failed"
@@ -73,6 +73,11 @@ export interface JobPreferencesFormProps {
   /** Today's automatic submissions for `C-PREF-CAP-WARN`; null when unknown. */
   todayCount?: number | null
   onSaved?: (saved: SavedJobPreferences) => void
+  /**
+   * B1 interim Settings: the families selected on the board (Job criteria). A tier row for
+   * any other family shows "Hidden". Display only: never in the dirty check or the request.
+   */
+  boardFamilies?: readonly RoleFamilyValue[]
 }
 
 /**
@@ -80,7 +85,7 @@ export interface JobPreferencesFormProps {
  * in Settings and wizard step 3. One save sends every value with `baseVersion`.
  * Edits stay on screen through every refusal; nothing is merged on reload.
  */
-export function JobPreferencesForm({ preferences, mode, todayCount = null, onSaved }: JobPreferencesFormProps) {
+export function JobPreferencesForm({ preferences, mode, todayCount = null, onSaved, boardFamilies }: JobPreferencesFormProps) {
   const formId = useId().replace(/:/g, "")
   const [loaded, setLoaded] = useState(() => ({ version: preferences.version, state: toFormState(preferences.values) }))
   const [state, setState] = useState<FormState>(loaded.state)
@@ -259,7 +264,7 @@ export function JobPreferencesForm({ preferences, mode, todayCount = null, onSav
         <PayFields {...fieldsProps} />
       </Group>
       <Group title={c.families.title} titleId={`${formId}-families-title`} description={c.families.help} layout={sectionLayout}>
-        <RoleFamiliesFields {...fieldsProps} savedKeyword={savedKeyword} keywordFoldedEmpty={foldedEmpty} />
+        <RoleFamiliesFields {...fieldsProps} savedKeyword={savedKeyword} keywordFoldedEmpty={foldedEmpty} boardFamilies={boardFamilies} />
       </Group>
       <Group title={c.section.seniorityEmployment} layout={sectionLayout}>
         <SeniorityEmploymentFields {...fieldsProps} />
@@ -284,7 +289,7 @@ export function JobPreferencesForm({ preferences, mode, todayCount = null, onSav
             )}
           </Alert>
         )}
-        <p className="max-w-[72ch] text-[0.8125rem] leading-[1.45] text-muted-foreground">{c.save.help}</p>
+        <p className="max-w-[72ch] text-[0.8125rem] leading-[1.45] text-muted-foreground">{mode === "settings" ? c.save.helpSettings : c.save.help}</p>
         <div>
           <Button
             type="submit"

@@ -7,6 +7,8 @@ interface SegmentedRadioProps<T extends string | number> {
   value: T
   options: readonly { readonly value: T; readonly label: string; readonly srLabel?: string }[]
   labelledBy: string
+  /** Overrides `labelledBy` when the name must be exact ("Mobile, Hidden"). */
+  label?: string
   describedBy?: string
   invalid?: boolean
   readOnly?: boolean
@@ -25,6 +27,7 @@ export function SegmentedRadio<T extends string | number>({
   value,
   options,
   labelledBy,
+  label,
   describedBy,
   invalid,
   readOnly,
@@ -35,7 +38,8 @@ export function SegmentedRadio<T extends string | number>({
     <RadioGroup
       id={id}
       value={value}
-      aria-labelledby={labelledBy}
+      aria-labelledby={label ? undefined : labelledBy}
+      aria-label={label}
       aria-describedby={describedBy}
       aria-invalid={invalid || undefined}
       readOnly={readOnly}

@@ -31,12 +31,12 @@ const ERROR_NONE = "Choose at least one role family."
 async function setup(...args: Parameters<typeof openWithCriteria>) {
   const view = openWithCriteria(...args)
   const region = await criteriaSection()
-  const families = () => within(region).getByRole("group", { name: "Role families" })
+  const families = () => within(region).getByRole("group", { name: "Families on your board" })
   const box = (label: string) => within(families()).getByRole("checkbox", { name: label })
   const labelOf = (b: HTMLElement) => document.getElementById(b.getAttribute("aria-labelledby")!)!.textContent
   const checked = () => within(families()).getAllByRole("checkbox").filter((b) => b.getAttribute("aria-checked") === "true").map(labelOf)
-  const seniority = () => within(region).getByRole("radiogroup", { name: "Seniority" })
-  const save = () => within(region).getByRole("button", { name: /Save changes|Saving…/ })
+  const seniority = () => within(region).getByRole("radiogroup", { name: "Entry-level roles on your board" })
+  const save = () => within(region).getByRole("button", { name: /Save job criteria|Saving…/ })
   const puts = () => view.career.requestsTo("PUT", JOB_CRITERIA_PATH)
   return { ...view, region, families, box, checked, seniority, save, puts }
 }
@@ -49,7 +49,7 @@ describe("Role families field (AC-1.5, AC-1.6)", () => {
     expect(within(group).getAllByRole("checkbox").map((b) => document.getElementById(b.getAttribute("aria-labelledby")!)!.textContent)).toEqual(LABELS)
     // The counter and helper describe the group; they are not part of its name.
     expect(group).toHaveAccessibleDescription(
-      "9 of 13 Postings in unselected families stay hidden and get no AI check. Choose one again and its postings return unchanged."
+      "9 of 13 Unselected families are hidden and get no AI check. Select one again and its postings return unchanged. Job preferences ranks or excludes visible families."
     )
   })
 
@@ -69,8 +69,8 @@ describe("Role families field (AC-1.5, AC-1.6)", () => {
   it("the section reads Role families, Seniority, Match, Frameworks, Technologies with one Save changes", async () => {
     const { region } = await setup("/settings")
     const names = [...region.querySelectorAll("legend, label[for]")].map((n) => n.textContent)
-    expect(names.slice(0, 2)).toEqual(["Role families", "Seniority"])
-    expect(within(region).getAllByRole("button", { name: "Save changes" })).toHaveLength(1)
+    expect(names.slice(0, 2)).toEqual(["Families on your board", "Entry-level roles on your board"])
+    expect(within(region).getAllByRole("button", { name: "Save job criteria" })).toHaveLength(1)
     expect(within(region).getByText("These criteria decide which postings Eve shows and ranks. Saving applies them to postings Eve already found.")).toBeVisible()
   })
 })
@@ -89,7 +89,7 @@ describe("Saving families and the floor (AC-1.5, AC-2.1, AC-4.2)", () => {
     await view.user.type(within(view.region).getByLabelText("Minimum core Match"), "75")
     await view.user.click(view.save())
 
-    expect(await findToast("Saved.")).toBeInTheDocument()
+    expect(await findToast("Job criteria saved.")).toBeInTheDocument()
     server.events.removeAllListeners()
     expect(csrf).toBe(TEST_CSRF_TOKEN)
     expect(view.puts().map((r) => r.body)).toEqual([
@@ -108,7 +108,7 @@ describe("Saving families and the floor (AC-1.5, AC-2.1, AC-4.2)", () => {
     const view = await setup("/settings")
     for (const label of DEFAULT_LABELS.slice(1)) await view.user.click(view.box(label))
     await view.user.click(view.save())
-    expect(await findToast("Saved.")).toBeInTheDocument()
+    expect(await findToast("Job criteria saved.")).toBeInTheDocument()
     expect(view.career.state.jobCriteria.targetRoleFamilies).toEqual(["senior_frontend"])
   })
 
@@ -116,7 +116,7 @@ describe("Saving families and the floor (AC-1.5, AC-2.1, AC-4.2)", () => {
     const view = await setup("/settings")
     for (const label of LABELS.filter((l) => !DEFAULT_LABELS.includes(l))) await view.user.click(view.box(label))
     await view.user.click(view.save())
-    expect(await findToast("Saved.")).toBeInTheDocument()
+    expect(await findToast("Job criteria saved.")).toBeInTheDocument()
     expect(view.career.state.jobCriteria.targetRoleFamilies).toHaveLength(13)
   })
 })
@@ -152,7 +152,7 @@ describe("Zero families is refused in the UI (AC-1.5)", () => {
     await view.user.click(view.box("Fullstack"))
     expect(within(view.region).queryByText(ERROR_NONE)).not.toBeInTheDocument()
     await view.user.click(view.save())
-    expect(await findToast("Saved.")).toBeInTheDocument()
+    expect(await findToast("Job criteria saved.")).toBeInTheDocument()
     expect(view.career.state.jobCriteria.targetRoleFamilies).toEqual(["fullstack"])
   })
 })
@@ -209,8 +209,8 @@ describe("Saving families updates the Posting filter panel (AC-3.7)", () => {
     })
     await view.user.click(within(region).getByRole("checkbox", { name: "Data and ML" }))
     await view.user.click(within(region).getByRole("checkbox", { name: "Mobile" }))
-    await view.user.click(within(region).getByRole("button", { name: "Save changes" }))
-    expect(await findToast("Saved.")).toBeInTheDocument()
+    await view.user.click(within(region).getByRole("button", { name: "Save job criteria" }))
+    expect(await findToast("Job criteria saved.")).toBeInTheDocument()
 
     await view.user.click(screen.getByRole("link", { name: "Job Postings" }))
     await view.user.click(await screen.findByRole("button", { name: "Role family" }))

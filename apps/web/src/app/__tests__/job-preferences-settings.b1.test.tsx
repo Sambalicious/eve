@@ -199,7 +199,7 @@ describe("Settings > Job preferences: save states (B-PREF-3)", () => {
     expect(within(region).getByText("Saved 28 Oct 2026, 15:00. Eve re-checked the jobs it already found. Jobs your changes let back in wait for their next check.")).toBeVisible()
     expect(within(region).getByText("Eligibility changes, like pay or hours, apply from each job's next check. Queued jobs are checked again before they're sent; sent applications keep their results.")).toBeVisible()
     expect(within(region).queryByText(/Changes apply to the next check/)).toBeNull()
-    expect(within(region).getByText("Saving re-checks the jobs Eve already found against your saved keyword and role families. It sends no applications.")).toBeVisible()
+    expect(within(region).getByText("This saves Job preferences only. It re-checks the jobs Eve already found against your saved keyword and role families. It sends no applications.")).toBeVisible()
   })
 
   it(":698 a server error keeps every edit and offers Try again; the version is unchanged", async () => {

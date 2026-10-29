@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom"
 import { useId, type Ref } from "react"
 import { CircleAlert } from "lucide-react"
 
@@ -49,6 +50,9 @@ export function RoleFamiliesField({ selected, error, isSaving, firstCheckboxRef,
         </span>
       </div>
       <FieldDescription id={`${id}-help`}>{copy.help}</FieldDescription>
+      <Link to={copy.prefsHref} className="w-fit text-[0.8125rem] text-foreground underline underline-offset-4">
+        {copy.prefsLink}
+      </Link>
       {error && (
         // No live role: the error is read once, as part of the fieldset's description when focus
         // moves to the first checkbox (design-spec.r1 Accessibility > Families; DP-7).

@@ -362,8 +362,8 @@ describe("Sample review: the note follows the posting (checks 12, 13)", () => {
     const field = within(region).getByLabelText("Minimum core Match")
     await user.clear(field)
     await user.type(field, "80")
-    await user.click(within(region).getByRole("button", { name: "Save changes" }))
-    expect(await findToast("Saved.")).toBeInTheDocument()
+    await user.click(within(region).getByRole("button", { name: "Save job criteria" }))
+    expect(await findToast("Job criteria saved.")).toBeInTheDocument()
     expect(app.queryClient.getQueryState(["job-postings", "detail", posting.id])?.isInvalidated).toBe(true)
 
     await act(() => app.router.navigate(`/activation/${id}`))

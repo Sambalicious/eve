@@ -77,6 +77,14 @@ export const prefsCopy = {
     help: "Tier 1 jobs rank first. Excluded families are skipped.",
     tier: { 1: "Tier 1", 2: "Tier 2", 3: "Tier 3", excluded: "Excluded" },
     excludedNote: "Postings in an excluded family go to the Excluded families tab. Eve never applies to them.",
+    /** copy-deck.r6 `prefs.families.b1.*` (B1 only; B2 removes). */
+    hiddenTag: "Hidden",
+    hiddenNote: (n: number) =>
+      n === 1
+        ? "1 family is hidden by Job criteria, so its tier has no effect until you select it there."
+        : `${n} families are hidden by Job criteria, so their tier has no effect until you select them there.`,
+    criteriaLink: "Go to Job criteria",
+    criteriaHref: "/settings#job-criteria",
     noneTiered: "Put at least one role family in a tier.",
   },
   /** 38 to 45. */
@@ -118,7 +126,10 @@ export const prefsCopy = {
   },
   save: {
     /** 51 (B1 interim). */
+    /** `prefs.save.help` (wizard, B1). */
     help: "Saving re-checks the jobs Eve already found against your saved keyword and role families. It sends no applications.",
+    /** `prefs.save.help` (Settings, B1): Settings has two other saves. */
+    helpSettings: "This saves Job preferences only. It re-checks the jobs Eve already found against your saved keyword and role families. It sends no applications.",
     /** 52. */
     saving: "Saving…",
     /** 102, 103. */

@@ -1,9 +1,11 @@
 import { useId, type ReactNode } from "react"
 import { CircleAlert, EyeOff, Info } from "lucide-react"
-import { PAY_CURRENCIES, roleFamilySchema, type RegionKey } from "@eve/contracts"
+import { PAY_CURRENCIES, roleFamilySchema, type RegionKey, type RoleFamilyValue } from "@eve/contracts"
+import { Link } from "react-router-dom"
 
 import type { CountryCode, IndustryKey, SeniorityLevel } from "@/entities/job-preferences"
 import { roleFamilyLabel } from "@/entities/job-posting"
+import { Badge } from "@/shared/ui/badge"
 import { Checkbox } from "@/shared/ui/checkbox"
 import { FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from "@/shared/ui/field"
 import { Input } from "@/shared/ui/input"
@@ -405,11 +407,13 @@ export function RoleFamiliesFields({
   update,
   savedKeyword,
   keywordFoldedEmpty,
-}: FieldsProps & { savedKeyword: string | null; keywordFoldedEmpty: boolean }) {
+  boardFamilies,
+}: FieldsProps & { savedKeyword: string | null; keywordFoldedEmpty: boolean; boardFamilies?: readonly RoleFamilyValue[] }) {
   const groupId = fieldId(formId, "roleFamilyTiers")
   const keyword = fieldId(formId, "titleKeyword")
   const anyExcluded = Object.values(state.tiers).some((tier) => tier === "excluded")
   const tiersError = errors.get("roleFamilyTiers")
+  const hidden = boardFamilies ? roleFamilySchema.options.filter((family) => !boardFamilies.includes(family)) : []
   return (
     <div className="flex flex-col gap-6">
       <div
@@ -424,13 +428,24 @@ export function RoleFamiliesFields({
             <li key={family}>
               <fieldset className="flex flex-col gap-1.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
                 <legend className="float-left text-sm leading-snug sm:float-none sm:contents" id={`${formId}-family-${family}`}>
-                  <span className="sm:min-w-0 sm:flex-1">{roleFamilyLabel[family]}</span>
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:min-w-0 sm:flex-1">
+                    {roleFamilyLabel[family]}
+                    {hidden.includes(family) && (
+                      <>
+                        <Badge variant="outline" className="gap-1 font-normal text-muted-foreground">
+                          <EyeOff aria-hidden="true" className="size-3" />
+                          {c.families.hiddenTag}
+                        </Badge>
+                      </>
+                    )}
+                  </span>
                 </legend>
                 <SegmentedRadio<string>
                   id={index === 0 ? groupId : undefined}
                   className="clear-left"
                   value={String(state.tiers[family])}
                   labelledBy={`${formId}-family-${family}`}
+                  label={hidden.includes(family) ? `${roleFamilyLabel[family]}, ${c.families.hiddenTag}` : undefined}
                   readOnly={readOnly}
                   options={TIER_OPTIONS}
                   onChange={(next) => update({ tiers: { ...state.tiers, [family]: next === "excluded" ? "excluded" : (Number(next) as 1 | 2 | 3) } })}
@@ -439,6 +454,14 @@ export function RoleFamiliesFields({
             </li>
           ))}
         </ul>
+        {hidden.length > 0 && (
+          <p className="max-w-[72ch] text-[0.8125rem] leading-[1.45] text-muted-foreground">
+            {c.families.hiddenNote(hidden.length)}{" "}
+            <Link to={c.families.criteriaHref} className="text-foreground underline underline-offset-4">
+              {c.families.criteriaLink}
+            </Link>
+          </p>
+        )}
         {anyExcluded && (
           <p className="flex items-start gap-1.5 text-[0.8125rem] leading-[1.45] text-muted-foreground">
             <EyeOff aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />

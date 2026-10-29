@@ -22,10 +22,10 @@ const ALL = "Show all levels"
 async function open(over: Parameters<typeof openBoard>[1] = {}) {
   const view = openBoard("/settings#job-criteria", over)
   const region = await screen.findByRole("region", { name: "Job criteria" })
-  const families = await within(region).findByRole("group", { name: "Role families" })
-  const seniority = within(region).getByRole("radiogroup", { name: "Seniority" })
+  const families = await within(region).findByRole("group", { name: "Families on your board" })
+  const seniority = within(region).getByRole("radiogroup", { name: "Entry-level roles on your board" })
   const checked = () => within(families).getAllByRole("checkbox").filter((c) => (c as HTMLInputElement).checked || c.getAttribute("aria-checked") === "true").map((c) => c.getAttribute("aria-label") ?? c.closest("label")?.textContent ?? "")
-  const save = () => within(region).getByRole("button", { name: /Save changes|Saving…/ })
+  const save = () => within(region).getByRole("button", { name: /Save job criteria|Saving…/ })
   const puts = () => view.requests.filter((r) => r.method === "PUT" && r.path === JOB_CRITERIA_PATH)
   return { ...view, region, families, seniority, checked, save, puts }
 }
@@ -52,7 +52,7 @@ describe("AC-1.5 @AC-1.5 @AC-2.1 @AC-1.2 the Role families and Seniority fields"
     expect(within(region).getByLabelText("Minimum core Match")).toBeVisible()
     expect(within(region).getByRole("textbox", { name: "Frameworks" })).toBeVisible()
     expect(within(region).getByRole("textbox", { name: "Technologies" })).toBeVisible()
-    expect(within(region).getAllByRole("button", { name: "Save changes" })).toHaveLength(1)
+    expect(within(region).getAllByRole("button", { name: "Save job criteria" })).toHaveLength(1)
   })
 
   it("target-families:64 / :73 defaults: the nine checked, four unchecked, Hide entry selected; Match and Frameworks kept", async () => {
@@ -69,7 +69,7 @@ describe("AC-1.5 @AC-1.5 @AC-2.1 @AC-1.2 the Role families and Seniority fields"
 
   it("the counter reads '9 of 13' and is a description of the group, not part of its name", async () => {
     const { families } = await open()
-    expect(families).toHaveAccessibleName("Role families")
+    expect(families).toHaveAccessibleName("Families on your board")
     expect(families).toHaveAccessibleDescription(/9 of 13/)
   })
 
@@ -90,7 +90,7 @@ describe("AC-1.5 @AC-1.5 @AC-2.1 @AC-4.2 saving families and seniority (target-f
     await user.click(within(families).getByRole("checkbox", { name: "Data and ML" }))
     expect(families).toHaveAccessibleDescription(/10 of 13/)
     await user.click(save())
-    await findToast("Saved.")
+    await findToast("Job criteria saved.")
     expect(puts()).toHaveLength(1)
     expect(puts()[0]!.body).toMatchObject({ targetRoleFamilies: expect.arrayContaining([...DEFAULT_TARGETS, "data_ml"]), seniorityFloor: "hide_entry_level" })
     expect(seen).toEqual([TEST_CSRF_TOKEN])
@@ -102,7 +102,7 @@ describe("AC-1.5 @AC-1.5 @AC-2.1 @AC-4.2 saving families and seniority (target-f
     const { families, save, user, state } = await open()
     await user.click(within(families).getByRole("checkbox", { name: "Engineering management" }))
     await user.click(save())
-    await findToast("Saved.")
+    await findToast("Job criteria saved.")
     expect(state.criteria.targetRoleFamilies).not.toContain("people_management")
   })
 
@@ -110,7 +110,7 @@ describe("AC-1.5 @AC-1.5 @AC-2.1 @AC-4.2 saving families and seniority (target-f
     const { seniority, save, user, state } = await open()
     await user.click(within(seniority).getByRole("radio", { name: ALL }))
     await user.click(save())
-    await findToast("Saved.")
+    await findToast("Job criteria saved.")
     expect(state.criteria.seniorityFloor).toBe("all_levels")
   })
 
@@ -122,7 +122,7 @@ describe("AC-1.5 @AC-1.5 @AC-2.1 @AC-4.2 saving families and seniority (target-f
     await user.click(within(families).getByRole("checkbox", { name: "DevOps and SRE" }))
     await user.click(within(seniority).getByRole("radio", { name: ALL }))
     await user.click(save())
-    await findToast("Saved.")
+    await findToast("Job criteria saved.")
     expect(puts()).toHaveLength(1)
     expect(state.criteria).toMatchObject({ minCoreMatchPercent: 75, seniorityFloor: "all_levels" })
     expect([...state.criteria.targetRoleFamilies].sort()).toEqual([...DEFAULT_TARGETS, "devops_platform"].sort())
@@ -132,7 +132,7 @@ describe("AC-1.5 @AC-1.5 @AC-2.1 @AC-4.2 saving families and seniority (target-f
     const { families, save, user, state } = await open()
     for (const label of DEFAULT_LABELS.filter((l) => l !== "Frontend")) await user.click(within(families).getByRole("checkbox", { name: label }))
     await user.click(save())
-    await findToast("Saved.")
+    await findToast("Job criteria saved.")
     expect(state.criteria.targetRoleFamilies).toEqual(["senior_frontend"])
   })
 
@@ -140,7 +140,7 @@ describe("AC-1.5 @AC-1.5 @AC-2.1 @AC-4.2 saving families and seniority (target-f
     const { families, save, user, state } = await open()
     for (const label of LABELS.filter((l) => !DEFAULT_LABELS.includes(l))) await user.click(within(families).getByRole("checkbox", { name: label }))
     await user.click(save())
-    await findToast("Saved.")
+    await findToast("Job criteria saved.")
     expect(state.criteria.targetRoleFamilies).toHaveLength(13)
   })
 })
@@ -168,7 +168,7 @@ describe("AC-1.5 @AC-1.5 @validation zero families is refused in the UI (target-
     await user.click(within(families).getByRole("checkbox", { name: "Fullstack" }))
     expect(within(families).queryByText("Choose at least one role family.")).toBeNull()
     await user.click(save())
-    await findToast("Saved.")
+    await findToast("Job criteria saved.")
     expect(state.criteria.targetRoleFamilies).toEqual(["fullstack"])
   })
 
