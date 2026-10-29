@@ -19,7 +19,7 @@ import {
 } from "@/shared/testing"
 import { findToast } from "./career-setup-helpers"
 import { openHiring } from "./hiring-view-helpers"
-import { loadedFeeds, loadedPosts, openStackPosts, region } from "./stack-posts-helpers"
+import { loadedFeeds, loadedPosts, openStackPosts, region, toggleHeaderPause } from "./stack-posts-helpers"
 
 /**
  * EPIC-0008 web: Stack posts Alert feeds per Candidate (design-spec S1 to S3,
@@ -762,4 +762,60 @@ describe("OWN-1: the pause notes read globalPaused from the feeds responses", ()
     await within(feeds).findByText(/^Permitted use recorded/)
     expect(within(feeds).getByText(PAUSED)).toBeVisible()
   })
+})
+
+/**
+ * CR-F1 / QG-F2 (stack-feed-copy-and-unchanged.feature r2 line 110 @r2, hiring-alert-feeds.feature r7 line 979):
+ * the pause notes follow the header pause control without a reload. The fakes share one control state, as
+ * the API does, so only a refetch of the feeds lists can bring the new flag to the page.
+ */
+describe("SFCU:110 r2 the pause notes follow the header pause control without a reload (CR-F1)", () => {
+  const HIRING_PAUSED =
+    "Scheduled reads are paused. You can still add feeds. Reads restart at the next scheduled time after automation resumes."
+  const hiringRegion = async () => {
+    const region = await screen.findByRole("region", { name: "Hiring Alert feeds" })
+    await waitFor(() => expect(within(region).queryByText(/Permitted use recorded/)).not.toBeNull())
+    return region
+  }
+  const headerControl = () => screen.getByRole("banner").querySelector("button[aria-label$='automation']")
+
+  it.each([
+    ["Stack posts view", "pause", "Alert feeds", PAUSED],
+    ["Stack posts view", "resume", "Alert feeds", PAUSED],
+    ["Hiring view", "pause", "Hiring Alert feeds", HIRING_PAUSED],
+    ["Hiring view", "resume", "Hiring Alert feeds", HIRING_PAUSED],
+  ] as const)("on the %s, she %ss from the header: the %s note follows", async (view, action, _section, note) => {
+    const startPaused = action === "resume"
+    const stack = { verification: bola21Oct, hiringVerification: ownRecord21Oct }
+    const opened =
+      view === "Hiring view" ? openHiring({ controls: { globalPaused: startPaused }, stack }) : openStackPosts({ globalPaused: startPaused, stack })
+    const section = view === "Hiring view" ? await hiringRegion() : await loadedFeeds()
+    if (startPaused) expect(await within(section).findByText(note)).toBeVisible()
+    else expect(within(section).queryByText(note)).not.toBeInTheDocument()
+    const path = opened.currentPath()
+
+    await toggleHeaderPause(opened.user, action)
+
+    if (action === "pause") expect(await within(section).findByText(note)).toBeVisible()
+    else await waitFor(() => expect(within(section).queryByText(note)).not.toBeInTheDocument())
+    // No reload or navigation: the same section node, the same path; focus stays on the header control.
+    expect(section).toBeInTheDocument()
+    expect(opened.currentPath()).toBe(path)
+    await waitFor(() => expect(headerControl()).toHaveFocus())
+    // The note agrees with the header pause control.
+    expect(headerControl()).toHaveAccessibleName(action === "pause" ? "Resume automation" : "Pause automation")
+  })
+
+  it.each(["Stack posts view", "Hiring view"] as const)(
+    "SFOR:154 / HAF:966 r2 cost-ceiling pause only (globalPaused false): the %s shows the cost banner but no pause note",
+    async (view) => {
+      const stack = { verification: bola21Oct, hiringVerification: ownRecord21Oct }
+      if (view === "Hiring view") openHiring({ controls: { costPause: costPause() }, stack })
+      else openStackPosts({ controls: { controls: controls({ costPause: costPause() }) }, stack })
+      const section = view === "Hiring view" ? await hiringRegion() : await loadedFeeds()
+      expect(await screen.findByText(/^Paid automation is paused because/)).toBeVisible()
+      expect(section).not.toHaveTextContent(/Scheduled reads are paused/)
+      expect(screen.getByRole("banner").querySelector('button[aria-label="Pause automation"]')).not.toBeNull()
+    }
+  )
 })
