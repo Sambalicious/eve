@@ -295,6 +295,23 @@ describe("PUT hiring-feeds/verification (AC 6.6; HAF:379 to :619)", () => {
       expect(await hiringFeedRows(bolaId)).toEqual([{ url: HFEED_B, label: null }])
       expect(feeds.requests).toEqual([])
     })
+    it.each([
+      ["text/plain", JSON.stringify({ url: HFEED_A, label: null })],
+      ["multipart/form-data; boundary=x", `--x\r\nContent-Disposition: form-data; name="url"\r\n\r\n${HFEED_A}\r\n--x--\r\n`],
+    ])("SEC-E8-02b a %s registration is a plain 400 before any request; nothing stored", async (contentType, payload) => {
+      await recordOwn(database.db, bolaId)
+      const response = await bola.post(HIRING_ALERT_FEEDS_PATH).set("content-type", contentType).send(payload).expect(400)
+      expect(response.body).toEqual({ error: { code: "bad_request", message: "The request is not valid." } })
+      expect(feeds.requests).toEqual([])
+      expect(await hiringFeedRows(bolaId)).toEqual([])
+    })
+    it("SEC-E8-02b a form registration without a session is 401 and without a CSRF token is 403, before the media type check", async () => {
+      await recordOwn(database.db, bolaId)
+      const anon = () => new Browser(app, google).http().post(HIRING_ALERT_FEEDS_PATH).set("content-type", "application/x-www-form-urlencoded")
+      expect((await anon().set(CSRF_HEADER, bola.csrfToken).send(`url=${encodeURIComponent(HFEED_A)}`).expect(401)).body.error.code).toBe("unauthenticated")
+      expect((await anon().set("cookie", bola.cookie).send(`url=${encodeURIComponent(HFEED_A)}`).expect(403)).body.error.code).toBe("csrf_invalid")
+      expect(await hiringFeedRows(bolaId)).toEqual([])
+    })
     it("a form-encoded registration is refused before any request", async () => {
       await recordOwn(database.db, bolaId)
       const response = await bola.post(HIRING_ALERT_FEEDS_PATH).set("content-type", "application/x-www-form-urlencoded").send(`url=${encodeURIComponent(HFEED_A)}`)

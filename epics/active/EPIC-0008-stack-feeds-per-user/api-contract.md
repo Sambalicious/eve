@@ -216,6 +216,7 @@ Path constant: `ALERT_FEEDS_PATH`.
   |---|---|---|
   | 1 | Session | 401 `unauthenticated` / `session_expired` |
   | 2 | CSRF | 403 `csrf_invalid` |
+  | 2a | **(v1.23.2, SEC-E8-02b)** `content-type` is `application/json` (any parameters, any case), as on `POST /v1/stack-posts/hiring-feeds`. `application/x-www-form-urlencoded`, `multipart/form-data` and `text/plain` bodies are refused here, after session and CSRF, before validation, with no request and no write | 400 `bad_request`, no `fieldErrors` |
   | 3 | Body shape, URL format and label rules, all field errors at once | 400 `bad_request` with `fieldErrors` (`url/invalid_format`, `label/invalid_characters`, `label/too_long`, `label/invalid`), or plain 400 for a non-object body or unknown key |
   | 4 | **(v1.22.0)** The caller has their own `alert_feed_candidate_verification` row | 409 `alert_feeds_not_verified` |
   | 5 | The caller has fewer than 10 Stack posts Alert feeds | 400 `bad_request`, `url/limit_reached` |
@@ -415,6 +416,7 @@ The only removed response is `404` from the PUT, which the web never special-cas
 
 | Version | Date | Changes |
 |---|---|---|
+| v1.23.2 | 2026-10-29 (hardening) | SEC-E8-02b: `POST /v1/stack-posts/alert-feeds` is JSON only (step 2a), as `POST /v1/stack-posts/hiring-feeds` already was; a form, multipart or text body is a plain `400 bad_request` after session and CSRF, with no request and no write. Both use the shared `require-json.ts`. No schema, code or message change. The web client already sends `application/json`. |
 | v1.23.1 | 2026-10-29 (hardening) | SEC-E8-02: `PUT /v1/stack-posts/alert-feeds/verification` accepts only `content-type: application/json`; any other content type is a plain `400 bad_request` with no write, matching `PUT /v1/stack-posts/hiring-feeds/verification`. No schema, code or message change. `POST /v1/stack-posts/alert-feeds` is unchanged. |
 | v1.22.0 | at merge (written 2026-10-28) | `PUT /v1/stack-posts/alert-feeds/verification` opens to every Candidate for their own record (no `404`). `GET /v1/stack-posts/alert-feeds` `verification` is the caller's own record. `POST /v1/stack-posts/alert-feeds` gates on the caller's own record and drops the installation-wide row lock. Migration `0024-alert-feed-candidate-verification`. r2 (OWN-1): `GET /v1/stack-posts/alert-feeds` and `GET /v1/stack-posts/hiring-feeds` (and both verification `PUT` responses) gain `globalPaused: boolean`, the global pause flag only. No code or message change. |
 | v1.20.1 | EPIC-0007 hardening | `stackPostSchema.canonicalUrl` LinkedIn prefix (unchanged here). |

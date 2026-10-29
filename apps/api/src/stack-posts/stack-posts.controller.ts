@@ -63,7 +63,9 @@ export class StackPostsController {
   @Post("alert-feeds")
   @HttpCode(201)
   @Header("cache-control", "no-store")
-  register(@Body() body: unknown): Promise<RegisterAlertFeedResponse> {
+  register(@Body() body: unknown, @Headers("content-type") contentType: string | undefined): Promise<RegisterAlertFeedResponse> {
+    // SEC-E8-02b: JSON only, as the Hiring registration; a form body is a plain 400 before validation, no request, no write.
+    requireJson(contentType)
     const parsed = registerAlertFeedRequestSchema.safeParse(body)
     if (!parsed.success) throw ApiException.badRequestWithFieldErrors(registrationFieldErrors(body))
     return this.service.register(parsed.data)
