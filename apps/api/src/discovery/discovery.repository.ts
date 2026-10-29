@@ -13,6 +13,7 @@ import { type ListAggregate, type PageFilter, type PageRow, countMatching, listA
 import { type VisibilityContext, type VisibilityFacts, hiddenReason, visibilityContext, visibleSql } from "./visibility.js"
 import { type PostingKey, tierMapHash } from "./posting-cursor.js"
 import { tierMapIn } from "./tier-map.js"
+import { sharePreferences } from "../preferences/preferences-lock.js"
 import { readPreferences } from "../preferences/preferences-read.js"
 import { type PreferenceSkipReason, decidePreferenceSkip } from "./rules/preference-rules.js"
 import { type EligibilityPreferences, eligibilityPreferencesOf } from "./rules/eligibility.js"
@@ -508,9 +509,8 @@ export class DiscoveryRepository {
   ): Promise<StoredJobCriteria> {
     return this.tenant.run(async (trx, candidateId) => {
       await applyTransactionTimeouts(trx, VERDICT_TIMEOUTS)
-      // EPIC-0002 B1 (R6-AC4, AC 5.10 widening): the current preferences, read in the verdict transaction.
-      // SEAM (unit 7): this read becomes the preferences share lock (readPreferences lock "share"), taken before the criteria share lock.
-      const preferences = await readPreferences(trx, candidateId)
+      // EPIC-0002 B1 (R6-AC4, AC 5.10 widening, lock order): the current preferences FOR SHARE, then the criteria FOR SHARE.
+      const preferences = await sharePreferences(trx, candidateId)
       const row = await criteriaRow(trx, candidateId).forShare().executeTakeFirstOrThrow()
       const criteria = criteriaOf(row)
       const decided = decide(criteria)

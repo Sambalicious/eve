@@ -3,6 +3,7 @@ import type { RawBuilder } from "kysely"
 
 import { sql } from "../db/sql.js"
 import type { CandidateTx } from "../db/tenant-database.js"
+import { sharePreferences } from "../preferences/preferences-lock.js"
 
 /**
  * EPIC-0006 (architecture.r1 "Visibility module"): the one definition of a
@@ -82,7 +83,11 @@ export function buildVisibilityContext(criteria: CriteriaVisibility, now: Date):
  */
 export async function visibilityContext(tx: CandidateTx, candidateId: string, now: Date, lock?: "share"): Promise<VisibilityContext> {
   let query = tx.selectFrom("job_criteria").select(["target_role_families", "seniority_floor"]).where("candidate_id", "=", candidateId)
-  if (lock === "share") query = query.forShare()
+  // EPIC-0002 B1 lock order: a share lock on job_criteria comes after job_preferences FOR SHARE.
+  if (lock === "share") {
+    await sharePreferences(tx, candidateId)
+    query = query.forShare()
+  }
   const row = await query.executeTakeFirstOrThrow()
   return buildVisibilityContext({ targetRoleFamilies: row.target_role_families, seniorityFloor: row.seniority_floor }, now)
 }

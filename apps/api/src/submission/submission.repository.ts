@@ -9,6 +9,7 @@ import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import { normaliseApplicationUrl } from "../discovery/application-url.js"
 import { tierMapIn } from "../discovery/tier-map.js"
+import { sharePreferences } from "../preferences/preferences-lock.js"
 import { readPreferences } from "../preferences/preferences-read.js"
 import type { AnswerSources } from "./answer-assignment.js"
 import { roleLocationOf, workContextOf } from "./work-context.js"
@@ -333,8 +334,8 @@ export class SubmissionRepository {
   }
 
   /**
-   * Sets CLAIM_TIMEOUTS, then takes the scope's Candidate's Job criteria row
-   * FOR SHARE: the lock order of architecture.r1 (criteria first, before any
+   * Sets CLAIM_TIMEOUTS, then takes the scope's Candidate's Job Preferences
+   * row and then Job criteria row FOR SHARE (EPIC-0002 B1): the lock order of architecture.r1 and r6 (criteria first, before any
    * posting or Application row), as the save, the evaluator and the create
    * (SEC-003) take it. A save that is re-deciding postings finishes first, so
    * the posting read after this shows the committed decision; a save that
@@ -342,6 +343,8 @@ export class SubmissionRepository {
    */
   private async shareCriteria(trx: Db): Promise<void> {
     await applyTransactionTimeouts(trx, CLAIM_TIMEOUTS)
+    // EPIC-0002 B1 lock order: job_preferences FOR SHARE first, then job_criteria FOR SHARE.
+    await sharePreferences(trx, cid())
     await trx.selectFrom("job_criteria").select("version").where("candidate_id", "=", cid()).forShare().executeTakeFirstOrThrow()
   }
 
