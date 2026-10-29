@@ -226,6 +226,23 @@ describe("the legacy shared record is never read (DSS:68, :77)", () => {
   })
 })
 
+describe("the summary never selects the basis (T8-9, CR-E8-01)", () => {
+  it("renders the Stack posts parts when the runtime role may read only candidate_id of the record table", async () => {
+    await recordStack(database.db, ADA(), { basis: "Column-marker-5c1e" })
+    await stackPost(ADA(), "Visible")
+    const role = sql.id(database.roles.runtime.name)
+    const restore = await revokeRuntime(database, "alert_feed_candidate_verification")
+    await sql`grant select (candidate_id) on alert_feed_candidate_verification to ${role}`.execute(database.db)
+    try {
+      expect(await summaryFor(ADA())).toMatchObject({ verified: true, newCount: 1 })
+      expect(await summaryFor(bolaId, "2026-10-24T20:05:00Z")).toMatchObject({ verified: false, newCount: 0 })
+    } finally {
+      await sql`revoke select (candidate_id) on alert_feed_candidate_verification from ${role}`.execute(database.db)
+      await restore()
+    }
+  })
+})
+
 describe("search links and two records (DSS:86, :102)", () => {
   it.each([
     [true, true],

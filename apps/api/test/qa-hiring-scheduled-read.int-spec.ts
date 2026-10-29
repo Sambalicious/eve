@@ -419,9 +419,17 @@ describe("kept posts, de-duplication and retention per Candidate (HP:99 to :212)
       .execute()
     // Bola has no record for this run, so her read (and her retention) is skipped.
     await sql`delete from hiring_feed_verification where candidate_id = ${bolaId}::uuid`.execute(database.db)
-    await scheduledRun()
+    // "Never Stack posts": the Hiring loop on its own (what runScheduled runs second) leaves Ada's old Stack post.
+    await worker.get(StackPostsJobs).runHiringReads()
     expect(await hiringPosts(database.operatorId)).toBe(0)
     expect(await hiringPosts(bolaId)).toBe(1) // Bola's run was skipped; her retention did not run on Ada's run
     expect(await countRows(database.db, "stack_post", database.operatorId)).toBe(1)
+    // The full scheduled run: Hiring results unchanged. Ada has no Stack posts record, and since CR-E8-02 (owner
+    // decision 2026-10-29) the Stack posts reader applies its own retention on her skipped_unverified run.
+    await scheduledRun()
+    expect(await hiringPosts(database.operatorId)).toBe(0)
+    expect(await hiringPosts(bolaId)).toBe(1)
+    expect(await countRows(database.db, "stack_post", database.operatorId)).toBe(0)
+    expect((await sql<{ outcome: string; posts_deleted: number }>`select outcome, posts_deleted from stack_post_run where candidate_id = ${database.operatorId}::uuid`.execute(database.db)).rows).toEqual([{ outcome: "skipped_unverified", posts_deleted: 1 }])
   })
 })

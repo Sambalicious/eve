@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put, Query } from "@nestjs/common"
+import { Body, Controller, Delete, Get, Header, HttpCode, Headers, Param, Post, Put, Query } from "@nestjs/common"
 import {
   type AlertFeedsResponse,
   type HiringSearchInputsResponse,
@@ -11,6 +11,7 @@ import { z } from "zod"
 
 import { ApiException } from "../http/api-exception.js"
 import { parsePage, registrationFieldErrors, verificationFieldErrors } from "./field-errors.js"
+import { requireJson } from "./require-json.js"
 import { StackPostsService } from "./stack-posts.service.js"
 
 const uuid = z.uuid()
@@ -49,7 +50,9 @@ export class StackPostsController {
 
   @Put("alert-feeds/verification")
   @Header("cache-control", "no-store")
-  async saveVerification(@Body() body: unknown): Promise<AlertFeedsResponse> {
+  async saveVerification(@Body() body: unknown, @Headers("content-type") contentType: string | undefined): Promise<AlertFeedsResponse> {
+    // SEC-E8-02 (v1.23.1): JSON only, as the Hiring verification PUT; a form or text body is a plain 400 with no write.
+    requireJson(contentType)
     // CR-E5-01: the future-date rule sits with the other field rules, so one 400 lists every bad field.
     const fieldErrors = verificationFieldErrors(body, this.service.today())
     const parsed = alertFeedVerificationRequestSchema.safeParse(body)

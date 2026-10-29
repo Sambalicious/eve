@@ -57,6 +57,18 @@ export const SP8 = {
 export const RETIRED = ["Google Alerts feeds", "Not verified", "Verified", "Record verification", "the same rule as every Job Source", "Update verification", "Posts start after verification", "Record permitted use under Alert feeds, then add a feed."] as const
 
 /**
+ * The retired slots found in a surface's text (CR-E8-03). Two approved, unchanged deck strings
+ * (C-SP-FEEDS-DESC, C-SP-ERR-NOT-VERIFIED) contain the retired row name "Google Alerts feeds",
+ * so exactly those whole strings are removed first; the standalone retired name is still caught.
+ * "Verified" is matched as a whole, case-sensitive word, so it is caught next to "Permitted use
+ * recorded" and is not confused with "verified" inside another word. No other exemption.
+ */
+export function retiredIn(text: string): string[] {
+  const scan = [SP8.feedsDesc, SP8.notVerifiedMessage].reduce((t, approved) => t.split(approved).join("\n"), text)
+  return RETIRED.filter((retired) => (retired === "Verified" ? /\bVerified\b/.test(scan) : scan.includes(retired)))
+}
+
+/**
  * GH-2 banned wording on Stack posts surfaces (stack-feed-copy-and-unchanged.feature header),
  * case-insensitive, whole words where a word could appear inside an allowed one.
  */

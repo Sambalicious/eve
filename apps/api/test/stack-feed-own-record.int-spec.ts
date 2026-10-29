@@ -285,6 +285,24 @@ describe("validation (SOR:201, :220, :229, :237, :254, :269)", () => {
   })
 
   it.each([
+    ["application/x-www-form-urlencoded", "verifiedOn=2026-10-21&verificationBasis=FormBodyMarker"],
+    ["text/plain", JSON.stringify({ verifiedOn: "2026-10-21", verificationBasis: "FormBodyMarker" })],
+    ["multipart/form-data; boundary=x", '--x\r\nContent-Disposition: form-data; name="verifiedOn"\r\n\r\n2026-10-21\r\n--x--\r\n'],
+  ])("SEC-E8-02 content-type %s with her session and CSRF token is a plain 400 and records nothing", async (contentType, body) => {
+    await recordStack(database.db, ADA(), { basis: "Ada's basis" })
+    const adaBefore = await ownStackRow(database.db, ADA())
+    const response = await bola.put(ALERT_FEED_VERIFICATION_PATH).set("content-type", contentType).send(body).expect(400)
+    expect(response.body).toEqual({ error: { code: "bad_request", message: "The request is not valid." } })
+    expect(await ownStackRow(database.db, bolaId)).toBeUndefined()
+    expect(await ownStackRow(database.db, ADA())).toEqual(adaBefore)
+  })
+
+  it.each(["application/json", "application/json; charset=utf-8", "Application/JSON"])("SEC-E8-02 content-type %s is accepted", async (contentType) => {
+    await bola.put(ALERT_FEED_VERIFICATION_PATH).set("content-type", contentType).send(JSON.stringify({ verifiedOn: "2026-10-21", verificationBasis: "Read terms." })).expect(200)
+    expect((await ownStackRow(database.db, bolaId))?.verification_basis).toBe("Read terms.")
+  })
+
+  it.each([
     ["2026-10-24T22:59:00.000Z", "2026-10-24", 200],
     ["2026-10-24T22:59:00.000Z", "2026-10-25", 400],
     ["2026-10-24T23:00:00.000Z", "2026-10-25", 200],

@@ -129,6 +129,7 @@ Path constant: `ALERT_FEED_VERIFICATION_PATH`.
 - **Server order (binding):**
   1. Session (401).
   2. CSRF (403).
+  2a. (v1.23.1, SEC-E8-02) `content-type` must be `application/json` (any parameters, any case), as on the Hiring verification PUT. Anything else, including `application/x-www-form-urlencoded`, `multipart/form-data`, `text/plain` or no header, answers a plain 400 `bad_request` (no `fieldErrors`) and writes nothing.
   3. `verificationFieldErrors(body, today)` and `alertFeedVerificationRequestSchema.safeParse(body)`. `today` is the WAT calendar day from the server clock. If the schema fails or any field error exists, answer 400 `bad_request` with every field error at once. If the body is not a JSON object (array, string, number, `null`) or has an unknown key, answer a plain 400 with no `fieldErrors`.
   4. In one `CandidateTx` (`eve.candidate_id` = session Candidate):
      `insert into alert_feed_candidate_verification (candidate_id, verified_on, verification_basis, updated_at) values (<session>, <verifiedOn>, <trimmed basis>, <server now>) on conflict (candidate_id) do update set verified_on = excluded.verified_on, verification_basis = excluded.verification_basis, updated_at = excluded.updated_at`,
@@ -145,6 +146,7 @@ Path constant: `ALERT_FEED_VERIFICATION_PATH`.
 
   | Situation | Status | `code` | `fieldErrors` |
   |---|---|---|---|
+  | `content-type` is not `application/json` (v1.23.1, SEC-E8-02) | 400 | `bad_request` | none |
   | Body not a JSON object, or has an unknown key | 400 | `bad_request` | none |
   | `verifiedOn` missing, `""` or `null` | 400 | `bad_request` | `{ "field": "verifiedOn", "position": null, "problem": "missing" }` |
   | `verifiedOn` not a string, or not a real `YYYY-MM-DD` date (`2026-02-30`, `21/10/2026`) | 400 | `bad_request` | `verifiedOn` / `invalid` |
@@ -268,11 +270,11 @@ One scheduled run:
 
 1. **Stack posts loop.** `tenant.eachCandidate` visits every Candidate id from the identity table, ordered by id, one after another, each in that Candidate's own scope. For each:
    - `candidateIdentity(id)?.state !== "active"` → `{ candidateId, result: "not_active" }`. No run row, no request.
-   - Otherwise `StackPostsReader.runRead()`, unchanged: insert `stack_post_run`; global pause → `skipped_global_pause`; **own row in `alert_feed_candidate_verification` absent → `skipped_unverified`, no request**; otherwise GET each of the Candidate's feeds (EPIC-0005 retries), record reads and failures, apply retention, finish the run as `completed`. The cost-ceiling pause is not checked.
+   - Otherwise `StackPostsReader.runRead()`, unchanged: insert `stack_post_run`; global pause → `skipped_global_pause`; **own row in `alert_feed_candidate_verification` absent → `skipped_unverified`, no request**; otherwise GET each of the Candidate's feeds (EPIC-0005 retries), record reads and failures, apply retention, finish the run as `completed`. The cost-ceiling pause is not checked. (CR-E8-02, owner decision 2026-10-29) Both skip paths also apply EPIC-0005 retention for that Candidate (90 days, then the newest 2,000; run rows older than 90 days) before finishing the run, and record `posts_deleted`. Retention is housekeeping: it makes no request and reads no feed, so it runs during the global pause too. A Candidate who is not `active` still gets no run row and no retention.
    - Any error inside that Candidate's work is caught: log `Stack posts read for Candidate <candidateId> failed: <safeErrorSummary(error)>` (no feed URL, no basis) and return `{ candidateId, result: "failed" }`. The loop continues with the next Candidate.
 2. **Hiring loop.** Unchanged (`runHiringReads`).
 3. **Whole-loop failure.** If the Stack posts loop itself throws (for example, the Candidate list query fails), the error is held, the Hiring loop still runs, and the held error is then rethrown so pg-boss marks the job failed. A Hiring whole-loop failure is logged (`Hiring posts reads failed: …`) and not rethrown (unchanged).
-4. **Per-Candidate failures are not rethrown** (AR-10). The job resolves when only individual Candidates failed.
+4. **Per-Candidate failures are not rethrown** (AR-10). The job resolves when only individual Candidates failed. (SEC-E8-05, 2026-10-29) A run with any failed Candidate then logs one error line, `Scheduled feed read finished with failed Candidates: event=scheduled_read_candidate_failures stack_failed=<n> hiring_failed=<n> candidates=<n>`, counts only, no Candidate id; operators alert on it (`docs/ops/monitoring.md`).
 5. **Overrun warning** (unchanged text and 6-hour limit): the Candidate count is `Math.max(stack.length, hiring.length)`.
 
 Duplicate-fire guard (AR-11, existing): pg-boss files one job per cron occurrence (same `singletonKey`, 60 s `singleton_on` slot, unique index `job_i4`); the singleton policy allows one active job per queue (`job_i2`); retries are off. Two firings of 08:00 give one job and one GET per feed.
@@ -282,7 +284,9 @@ Duplicate-fire guard (AR-11, existing): pg-boss files one job per cron occurrenc
 File: `apps/api/src/stack-posts/stack-posts-summary.ts`, inside the existing summary `CandidateTx`, at the place of today's shared-row read and before the window lock:
 
 ```ts
-const verified = (await ownStackRecordIn(db, candidateId)) !== null       // summary Candidate's own Stack posts row
+// CR-E8-01 (2026-10-29): an existence read, like the Hiring line; the summary selects candidate_id only, never the basis
+const verified = (await db.selectFrom("alert_feed_candidate_verification").select("candidate_id")
+  .where("candidate_id", "=", candidateId).executeTakeFirst()) !== undefined          // summary Candidate's own Stack posts row
 const hiringVerified = /* unchanged: own hiring_feed_verification row */
 ```
 
@@ -299,7 +303,7 @@ export function ownStackRecordIn(trx: CandidateTx, candidateId: string): Promise
 // VerificationRow (unchanged) = { verifiedOn: string; verificationBasis: string; updatedAt: Date }
 ```
 
-Used by `GET alert-feeds`, the PUT read-back, the registration pre-check (step 4) and locked re-check (step 9b), `StackPostsReader` and the summary. `StackPostsRepository.isOperator` and `StackPostsService.isOperator` are deleted.
+Used by `GET alert-feeds`, the PUT read-back, the registration pre-check (step 4) and locked re-check (step 9b) and `StackPostsReader`. The summary does not use it (CR-E8-01): it reads `candidate_id` only, so it never selects `verification_basis`. `StackPostsRepository.isOperator` and `StackPostsService.isOperator` are deleted.
 
 ---
 
@@ -411,6 +415,7 @@ The only removed response is `404` from the PUT, which the web never special-cas
 
 | Version | Date | Changes |
 |---|---|---|
+| v1.23.1 | 2026-10-29 (hardening) | SEC-E8-02: `PUT /v1/stack-posts/alert-feeds/verification` accepts only `content-type: application/json`; any other content type is a plain `400 bad_request` with no write, matching `PUT /v1/stack-posts/hiring-feeds/verification`. No schema, code or message change. `POST /v1/stack-posts/alert-feeds` is unchanged. |
 | v1.22.0 | at merge (written 2026-10-28) | `PUT /v1/stack-posts/alert-feeds/verification` opens to every Candidate for their own record (no `404`). `GET /v1/stack-posts/alert-feeds` `verification` is the caller's own record. `POST /v1/stack-posts/alert-feeds` gates on the caller's own record and drops the installation-wide row lock. Migration `0024-alert-feed-candidate-verification`. r2 (OWN-1): `GET /v1/stack-posts/alert-feeds` and `GET /v1/stack-posts/hiring-feeds` (and both verification `PUT` responses) gain `globalPaused: boolean`, the global pause flag only. No code or message change. |
 | v1.20.1 | EPIC-0007 hardening | `stackPostSchema.canonicalUrl` LinkedIn prefix (unchanged here). |
 
@@ -519,7 +524,7 @@ The only removed response is `404` from the PUT, which the web never special-cas
 | `stack-feed-scheduled-reads:270` | happy ac-3.5 | No code comment or document says the Stack posts read is Operator-only | Backend | comment in `stack-posts-jobs.ts` replaced |
 | `stack-feed-scheduled-reads:279` | duplicate ac-3.1 | A scheduled time that fires twice does not read a Candidate's feeds twice in one window | Backend | pg-boss cron slot + singleton queue; no `send` |
 | `stack-feed-scheduled-reads:288` | concurrent ac-3.2 | A record saved while the run is reading another Candidate takes effect in the same run or the next, never half | Backend | own row read once at run start |
-| `stack-feed-scheduled-reads:296` | concurrent ac-3.2 | A feed removed during her run is not read after its removal | Backend | EPIC-0005 removal handling unchanged |
+| `stack-feed-scheduled-reads:296` | concurrent ac-3.2 | A feed removed during her run is not read after its removal | Backend | BE-9: `feedExists(feed.id)` before each feed's first request (one indexed read per feed per run, at most 10 per Candidate), plus the EPIC-0005 `stillWanted` check between retries; a removed feed gets no request (CR-E8-04, 2026-10-29) |
 | `daily-summary-stack-gate:25` | happy ac-4.1 | With her own Stack posts record the summary shows her new posts and failing feeds | Backend | summary `verified` from summary Candidate's own row |
 | `daily-summary-stack-gate:34` | happy ac-4.1 | With her own Stack posts record and no new posts the part says so | Backend | same, empty part |
 | `daily-summary-stack-gate:41` | happy ac-4.1 | An invited Candidate's summary shows her Stack posts parts on her own record | Backend | same, invitee rendered directly |
