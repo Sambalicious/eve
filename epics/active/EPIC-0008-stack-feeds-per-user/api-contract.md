@@ -274,7 +274,7 @@ One scheduled run:
    - Any error inside that Candidate's work is caught: log `Stack posts read for Candidate <candidateId> failed: <safeErrorSummary(error)>` (no feed URL, no basis) and return `{ candidateId, result: "failed" }`. The loop continues with the next Candidate.
 2. **Hiring loop.** Unchanged (`runHiringReads`).
 3. **Whole-loop failure.** If the Stack posts loop itself throws (for example, the Candidate list query fails), the error is held, the Hiring loop still runs, and the held error is then rethrown so pg-boss marks the job failed. A Hiring whole-loop failure is logged (`Hiring posts reads failed: …`) and not rethrown (unchanged).
-4. **Per-Candidate failures are not rethrown** (AR-10). The job resolves when only individual Candidates failed.
+4. **Per-Candidate failures are not rethrown** (AR-10). The job resolves when only individual Candidates failed. (SEC-E8-05, 2026-10-29) A run with any failed Candidate then logs one error line, `Scheduled feed read finished with failed Candidates: event=scheduled_read_candidate_failures stack_failed=<n> hiring_failed=<n> candidates=<n>`, counts only, no Candidate id; operators alert on it (`docs/ops/monitoring.md`).
 5. **Overrun warning** (unchanged text and 6-hour limit): the Candidate count is `Math.max(stack.length, hiring.length)`.
 
 Duplicate-fire guard (AR-11, existing): pg-boss files one job per cron occurrence (same `singletonKey`, 60 s `singleton_on` slot, unique index `job_i4`); the singleton policy allows one active job per queue (`job_i2`); retries are off. Two firings of 08:00 give one job and one GET per feed.

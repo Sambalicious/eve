@@ -6,7 +6,7 @@ import type { Clock } from "../shared/clock.js"
 import type { HiringPostsReader } from "../stack-posts/hiring-posts-reader.js"
 import type { StackPostsReader } from "../stack-posts/stack-posts-reader.js"
 import type { JobQueue } from "./job-queue.js"
-import { SCHEDULED_READ_WARN_AFTER_MS, StackPostsJobs } from "./stack-posts-jobs.js"
+import { SCHEDULED_READ_FAILURE_EVENT, SCHEDULED_READ_WARN_AFTER_MS, StackPostsJobs } from "./stack-posts-jobs.js"
 
 /**
  * SEC-P3-02 (threat model P3-11): one scheduled run (every Candidate's Stack
@@ -130,9 +130,40 @@ describe("scheduled Stack posts read per Candidate (EPIC-0008 AR-6, AR-10)", () 
     expect(result.stack.map((entry) => entry.result)).toEqual([COMPLETED, "failed", COMPLETED])
     expect(result.hiring.map((entry) => entry.result)).toEqual([COMPLETED, COMPLETED, COMPLETED])
     const lines = error.mock.calls.map((call) => String(call[0]))
-    expect(lines).toHaveLength(1)
+    expect(lines).toHaveLength(2)
     expect(lines[0]).toMatch(/^Stack posts read for Candidate c1 failed: /)
-    expect(lines[0]).not.toMatch(/google\.com|alerts\/feeds|Secret/)
+    expect(lines[1]).toBe("Scheduled feed read finished with failed Candidates: event=scheduled_read_candidate_failures stack_failed=1 hiring_failed=0 candidates=3")
+    for (const line of lines) expect(line).not.toMatch(/google\.com|alerts\/feeds|Secret/)
+  })
+
+  it("SEC-E8-05: the alert event name is stable", () => {
+    expect(SCHEDULED_READ_FAILURE_EVENT).toBe("scheduled_read_candidate_failures")
+  })
+
+  it("SEC-E8-05: a run with no failed Candidate logs no failure event", async () => {
+    const error = vi.spyOn(Logger.prototype, "error").mockImplementation(() => undefined)
+    await jobs([0, 0, 0]).runScheduled()
+    expect(error).not.toHaveBeenCalled()
+  })
+
+  it("SEC-E8-05: Stack posts and Hiring failures are counted in one event line with no Candidate id", async () => {
+    const error = vi.spyOn(Logger.prototype, "error").mockImplementation(() => undefined)
+    const job = jobs([0, 0, 0])
+    const stackRead = job.stubs.reader.runRead
+    job.stubs.reader.runRead = async () => {
+      const value = await stackRead()
+      if (job.order.at(-1) !== "stack:c1") throw new Error("boom")
+      return value
+    }
+    const hiringRead = job.stubs.hiringReader.runRead
+    job.stubs.hiringReader.runRead = async () => {
+      const value = await hiringRead()
+      if (job.order.at(-1) === "hiring:c2") throw new Error("boom")
+      return value
+    }
+    await job.runScheduled()
+    const events = error.mock.calls.map((call) => String(call[0])).filter((line) => line.includes(`event=${SCHEDULED_READ_FAILURE_EVENT}`))
+    expect(events).toEqual(["Scheduled feed read finished with failed Candidates: event=scheduled_read_candidate_failures stack_failed=2 hiring_failed=1 candidates=3"])
   })
 
   it("SFS:188: a Hiring failure for one Candidate leaves every Stack posts read and the other Hiring reads in place", async () => {
