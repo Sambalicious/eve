@@ -641,3 +641,63 @@ eligibility.feature, tailored-documents.feature.
 #                    C-DATA-1, C-CONFIRM-11/12; starter-list copy.
 # ─────────────────────────────────────────────────────────────────────
 ```
+
+
+## Revision r-AA (apply anyway: bounds and consent)
+
+Sources: `prd-apply-anyway.md` (AA-1.1 to AA-7.6, decisions P1 to P3, owner decisions D1 to D8 in `.runs/aa-bounds/scope.md`), `CONTEXT.md` (Override), and the copy slots `C-AA-1` to `C-AA-37` in `design-spec-apply-anyway.md`. New scenarios carry `@AA-X.Y` tags. Amended existing scenarios carry a `# r-AA: <reason>` comment. Where this section differs from earlier ones, it wins.
+
+### Updated counts
+
+| File | r5 | r-AA | Change |
+|---|---|---|---|
+| apply-anyway.feature | — | 98 | new (1 @manual, 2 @contract); r1: +4 for AA-4.3/AA-4.5 |
+| match-and-ranking.feature | 18 | 18 | 1 amended |
+| eligibility.feature | 25 | 25 | 1 amended |
+| daily-cap-and-duplicates.feature | 58 | 58 | 3 amended |
+| notifications.feature | 21 | 21 | 1 amended |
+| **Total (the 16 r5-indexed files + apply-anyway)** | **445** | **543** | +98 |
+
+EPIC-0004 (no summary file there): `criteria-decision.feature`, `re-decision-on-save.feature` and `technology-extraction.feature` each have 1 amended scenario, no count change.
+
+EPIC-0006 (r1): `hidden-postings-applications-and-links.feature` has 2 amended scenarios, no count change.
+
+### Decisions applied
+
+- Only `skipped` with `weak_core_match`, `uncovered_mandatory_prerequisite` or `no_core_responsibilities`, and `excluded` with violated rules exactly {industry}, are overridable (D1, D2, D7). Every other exclusion, skip and status is refused, with `C-AA-10` for non-overridable decisions, `posting_hidden` for hidden postings and the existing `application_not_eligible` message for unchecked ones.
+- Every dropped queued automatic Application, override or not, returns to documents ready, not queued, keeps its documents and logs `queued_posting_dropped` (AA-2.5, D8). Amended scenarios assert this in place of an implied `not_submitted`.
+- "Posting closed" in the daily summary is now the no-override case; a dropped override uses `C-AA-35` (AA-4.6).
+
+### Amended existing scenarios
+
+- match-and-ranking.feature:85 "Weak-Match postings are never submitted to fill unused cap slots": adds "no Application with a Candidate override".
+- eligibility.feature:278 "Any single violated rule excludes the posting": adds "no Application with a Candidate override".
+- daily-cap-and-duplicates.feature:181 "A queued posting that has closed is dropped": no-override precondition; Application returns to documents ready.
+- daily-cap-and-duplicates.feature:194 "A queued posting is evaluated again before it is submitted": no-override precondition; Application returns to documents ready.
+- daily-cap-and-duplicates.feature:270 "A fresh attempt after 'not submitted' is dropped when the posting has closed": Application returns to documents ready with attempt number 1.
+- notifications.feature:104 "The daily summary lists a queued posting that closed…": no-override precondition.
+- EPIC-0004 criteria-decision.feature:355, re-decision-on-save.feature:158, technology-extraction.feature:107: no-override precondition; Application returns to documents ready (AC 5.8 / 4.6 amendment).
+- EPIC-0006 hidden-postings-applications-and-links.feature:134 "…posting becomes hidden is dropped before submission" and :143 "…ages past 60 days is dropped before submission" (r1): Application returns to documents ready, keeps documents and answers, logs `queued_posting_dropped` (AA-2.5, D8).
+
+### Repair wave 1 (PRD Revision r1, finding F-PRD-1)
+
+- AA-4.3: `applies` is true for a visible `ranked` posting or a matching stored decision; `notAppliesReason` (`hidden`, `legacy_no_decision`, `decision_changed`) is asserted in the applies outline (now including ranked, checking, waiting_to_be_checked, not_checked and hidden rows), the legacy override scenario, and two new scenarios (hidden legacy override reports `hidden`; legacy override on a ranked posting applies).
+- AA-4.5: the alert scenario is now an outline over submission state none/queued and reasons `decision_changed` (incl. checking, evaluation_failed) and `hidden`. New outlines: a visible ranked posting with an override shows no alert (none/queued); no alert for Confirmed, Uncertain, Blocked, Manual or declined Applications whose override no longer applies.
+- The header note about the narrowed AA-4.5 reading is removed; the PRD now states it.
+
+### Open items after r-AA
+
+- None. The earlier BLOCKER[product-manager] (`applies` vs a ranked posting) is resolved by PRD Revision r1 (F-PRD-1).
+
+### TL;DR (r-AA)
+
+```gherkin
+# ── TL;DR ────────────────────────────────────────────────────────────
+# Features:          17 (r5-indexed files + apply-anyway.feature)
+# Total scenarios:   543  (24 @post-mvp)
+# MVP scenarios:     519  (510 automated, 9 @manual)
+# Path coverage:     happy, sad, validation, boundary, permission,
+#                    duplicate, empty-state, concurrent
+# Gaps:              None for AA-1.1 to AA-7.6 (AA-4.3/AA-4.5 per PRD Revision r1).
+# ─────────────────────────────────────────────────────────────────────
+```

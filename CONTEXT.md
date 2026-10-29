@@ -100,6 +100,10 @@ _Avoid_: Error, stuck
 An Application the Candidate completes personally from prepared documents. It is tracked but does not count toward the daily cap.
 _Avoid_: Offline application
 
+**Override**:
+The Candidate's confirmed choice to apply to one Job Posting their rules skipped for a weak Match or excluded only for Industry. It is recorded on the Application with the decision the Candidate saw. It lets automatic submission send that Application only while the posting's decision is unchanged, and an Override is never an Activation Gate sample. Location, sponsorship, pay and hours exclusions can't be overridden.
+_Avoid_: Apply anyway (the button, not the term), exception, force
+
 **Activation Gate**:
 The one-time approval of the Career Profile and five complete sample Applications that must pass before automatic submission is enabled.
 _Avoid_: Onboarding, trial
@@ -134,7 +138,7 @@ _Avoid_: Orphan email
 - Backend, mobile, and DevOps and platform roles rank last with people management and other. The Posting filter never changes rank.
 - Team lead means hands-on technical lead, not people management.
 - Emphasize building projects from scratch to production, accelerating team delivery, and mentoring developers.
-- Apply on a strong core Match: at least the minimum core Match of core responsibilities backed by a Career Profile fact, and no unmet mandatory requirement. Missing nice-to-have skills is acceptable. The Candidate sets the minimum core Match in Settings at any time. The default is 70%.
+- Apply on a strong core Match: at least the minimum core Match of core responsibilities backed by a Career Profile fact, and no unmet mandatory requirement. Missing nice-to-have skills is acceptable. The Candidate sets the minimum core Match in Settings at any time. The default is 70%. The Candidate may override a weak-Match skip for one posting (see Override).
 
 ### Eligibility
 
@@ -143,7 +147,7 @@ _Avoid_: Orphan email
 - Remote postings that do not explicitly exclude Nigeria are eligible, marked Unverified. Location and authorization questions are answered truthfully.
 - Relocation postings that do not mention sponsorship are eligible, marked Unverified. Postings that explicitly refuse sponsorship are excluded. Sponsorship need is always disclosed as yes.
 - Direct employment, employer-of-record employment, and independent contracting are all acceptable and recorded per Application.
-- Excluded industries: adult content, video games and gaming platforms, gambling, and betting. Judged by the employer's business.
+- Excluded industries: adult content, video games and gaming platforms, gambling, and betting. Judged by the employer's business. An industry exclusion is the only one the Candidate can override, and only when no other rule is violated.
 - Required regular work must finish by 11 p.m. WAT while the Candidate lives in Nigeria. Unstated hours are Unverified. Reconfigure after relocation.
 
 ### Pay
@@ -181,7 +185,8 @@ _Avoid_: Orphan email
 - A sample marked "not submitted" before the Activation Gate passes gets no further attempt.
 - The first drafted Career Profile is approved as drafted; edits create version 2. The resume cannot be replaced.
 - Custom screening questions are answered only from custom-question Approved Answers.
-- Applications and recorded existing applications cannot be edited or deleted in the MVP, apart from Outcomes, the manual-completion mark, and deleting detailed records.
+- Applications and recorded existing applications cannot be edited or deleted in the MVP, apart from Outcomes, the manual-completion mark, recording an Override, Remove from queue, and deleting detailed records.
+- Remove from queue returns any queued Application to documents ready, not queued. Nothing is deleted.
 - The AI provider is Anthropic. Its API key lives only in the server environment, never in the database or dashboard.
 - Resumes over 20 PDF pages or 60,000 characters are refused, and the message names the reason.
 - A drafted fact or heading not supported by its quote is dropped and counted, never shown for approval.
