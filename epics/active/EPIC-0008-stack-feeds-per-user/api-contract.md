@@ -129,6 +129,7 @@ Path constant: `ALERT_FEED_VERIFICATION_PATH`.
 - **Server order (binding):**
   1. Session (401).
   2. CSRF (403).
+  2a. (v1.23.1, SEC-E8-02) `content-type` must be `application/json` (any parameters, any case), as on the Hiring verification PUT. Anything else, including `application/x-www-form-urlencoded`, `multipart/form-data`, `text/plain` or no header, answers a plain 400 `bad_request` (no `fieldErrors`) and writes nothing.
   3. `verificationFieldErrors(body, today)` and `alertFeedVerificationRequestSchema.safeParse(body)`. `today` is the WAT calendar day from the server clock. If the schema fails or any field error exists, answer 400 `bad_request` with every field error at once. If the body is not a JSON object (array, string, number, `null`) or has an unknown key, answer a plain 400 with no `fieldErrors`.
   4. In one `CandidateTx` (`eve.candidate_id` = session Candidate):
      `insert into alert_feed_candidate_verification (candidate_id, verified_on, verification_basis, updated_at) values (<session>, <verifiedOn>, <trimmed basis>, <server now>) on conflict (candidate_id) do update set verified_on = excluded.verified_on, verification_basis = excluded.verification_basis, updated_at = excluded.updated_at`,
@@ -145,6 +146,7 @@ Path constant: `ALERT_FEED_VERIFICATION_PATH`.
 
   | Situation | Status | `code` | `fieldErrors` |
   |---|---|---|---|
+  | `content-type` is not `application/json` (v1.23.1, SEC-E8-02) | 400 | `bad_request` | none |
   | Body not a JSON object, or has an unknown key | 400 | `bad_request` | none |
   | `verifiedOn` missing, `""` or `null` | 400 | `bad_request` | `{ "field": "verifiedOn", "position": null, "problem": "missing" }` |
   | `verifiedOn` not a string, or not a real `YYYY-MM-DD` date (`2026-02-30`, `21/10/2026`) | 400 | `bad_request` | `verifiedOn` / `invalid` |
@@ -411,6 +413,7 @@ The only removed response is `404` from the PUT, which the web never special-cas
 
 | Version | Date | Changes |
 |---|---|---|
+| v1.23.1 | 2026-10-29 (hardening) | SEC-E8-02: `PUT /v1/stack-posts/alert-feeds/verification` accepts only `content-type: application/json`; any other content type is a plain `400 bad_request` with no write, matching `PUT /v1/stack-posts/hiring-feeds/verification`. No schema, code or message change. `POST /v1/stack-posts/alert-feeds` is unchanged. |
 | v1.22.0 | at merge (written 2026-10-28) | `PUT /v1/stack-posts/alert-feeds/verification` opens to every Candidate for their own record (no `404`). `GET /v1/stack-posts/alert-feeds` `verification` is the caller's own record. `POST /v1/stack-posts/alert-feeds` gates on the caller's own record and drops the installation-wide row lock. Migration `0024-alert-feed-candidate-verification`. r2 (OWN-1): `GET /v1/stack-posts/alert-feeds` and `GET /v1/stack-posts/hiring-feeds` (and both verification `PUT` responses) gain `globalPaused: boolean`, the global pause flag only. No code or message change. |
 | v1.20.1 | EPIC-0007 hardening | `stackPostSchema.canonicalUrl` LinkedIn prefix (unchanged here). |
 
