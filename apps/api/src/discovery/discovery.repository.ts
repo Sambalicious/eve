@@ -15,6 +15,7 @@ import type { PostingKey } from "./posting-cursor.js"
 import type { StructuredFields } from "./rules/eligibility.js"
 import { type PreFilterResult, type SharedPostingFacts, type StartingState, startingState } from "./pre-filters.js"
 import { evaluationAllowed } from "./evaluation-allowed.js"
+import { stuckSql } from "./stuck.js"
 import { classifyTitle, reconcileRoleFamily } from "./rules/ranking.js"
 import { foldForKeywords } from "./rules/rule-result.js"
 import { seniorityMarker } from "./rules/seniority.js"
@@ -270,7 +271,8 @@ export class DiscoveryRepository {
   /**
    * EPIC-0006 Check again (contract "POST /v1/job-postings/check-again"), one
    * transaction for the session Candidate: lock their Job criteria FOR SHARE,
-   * claim every visible `evaluation_failed` or `not_checked` row with
+   * claim every visible `evaluation_failed` or `not_checked` row, and (r4,
+   * AC-7.13) every visible stuck `checking` row (`stuck.ts`), with
    * `UPDATE ... RETURNING` (the only dedupe; concurrent presses claim disjoint
    * rows), and, for the Operator only, insert one job per claimed row in the
    * same transaction. `evaluation_failure` is left as stored. Any failure
@@ -284,11 +286,39 @@ export class DiscoveryRepository {
         update candidate_posting cp set status = ${movedTo}, checking_since = ${now}
         from job_posting p
         where cp.candidate_id = ${candidateId}::uuid and p.id = cp.job_posting_id
-          and cp.status in ('evaluation_failed', 'not_checked') and ${visibleSql("p", ctx)}
+          and (cp.status in ('evaluation_failed', 'not_checked') or ${stuckSql("cp", now)}) and ${visibleSql("p", ctx)}
         returning cp.job_posting_id::text as id`.execute(tx)
       const ids = claimed.rows.map((row) => row.id)
       if (movedTo === "checking") await enqueue(tx, candidateId, ids)
       return { queued: ids.length, movedTo }
+    })
+  }
+
+  /**
+   * EPIC-0006 r4 (AC-7.14, AC-7.15, P19; architecture-stuck-checking.md): the
+   * scheduled discovery run's recovery for the scope Candidate, in one
+   * transaction. Their stuck rows that are hidden go back to the state AC-7.1
+   * names (`evaluation_failed` with the stored kind, else `not_checked`), with
+   * no job. Their visible stuck rows are claimed (`checking_since = now`, so
+   * the 15 minutes restart) and returned for one evaluation job each. A
+   * Candidate whose postings are not evaluated yet (D13) gets nothing claimed
+   * or returned: only their own Check again recovers them.
+   */
+  async requeueStuck(now: Date): Promise<{ requeued: string[]; returnedHidden: number }> {
+    return this.tenant.run(async (tx, candidateId) => {
+      if (!evaluationAllowed(await identityIn(tx, candidateId))) return { requeued: [], returnedHidden: 0 }
+      const ctx = await visibilityContext(tx, candidateId, now, "share")
+      const hidden = await sql<{ id: string }>`
+        update candidate_posting cp set status = case when cp.evaluation_failure is null then 'not_checked' else 'evaluation_failed' end
+        from job_posting p
+        where cp.candidate_id = ${candidateId}::uuid and p.id = cp.job_posting_id and ${stuckSql("cp", now)} and not ${visibleSql("p", ctx)}
+        returning cp.job_posting_id::text as id`.execute(tx)
+      const claimed = await sql<{ id: string }>`
+        update candidate_posting cp set checking_since = ${now}
+        from job_posting p
+        where cp.candidate_id = ${candidateId}::uuid and p.id = cp.job_posting_id and ${stuckSql("cp", now)} and ${visibleSql("p", ctx)}
+        returning cp.job_posting_id::text as id`.execute(tx)
+      return { requeued: claimed.rows.map((row) => row.id), returnedHidden: hidden.rows.length }
     })
   }
 

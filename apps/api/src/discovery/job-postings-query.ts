@@ -5,6 +5,7 @@ import { sql } from "../db/sql.js"
 import type { CandidatePostingTable, Database, JobPostingTable } from "../db/schema.js"
 import type { PostingKey } from "./posting-cursor.js"
 import { type RoleFamily, TIER } from "./rules/ranking.js"
+import { stuckSql } from "./stuck.js"
 import { type VisibilityContext, hiddenReasonSql, visibleSql } from "./visibility.js"
 
 /**
@@ -208,7 +209,7 @@ export type ListAggregate = Readonly<{
   hidden: Readonly<{ offTarget: number; belowSeniorityFloor: number; undated: number; olderThan60Days: number }>
   /** Visible `waiting_to_be_checked`. */
   waiting: number
-  /** Visible `evaluation_failed` (any kind) + visible `not_checked` (AC-7.3, AC-7.10). */
+  /** Visible `evaluation_failed` (any kind) + visible `not_checked` + (r4, AC-7.11) visible stuck `checking` (AC-7.3, AC-7.10). */
   recheckable: number
   /** Visible ranked, and visible skipped as weak_core_match or technology_mismatch (EPIC-0004 AC 6.3 inputs). */
   ranked: number
@@ -219,7 +220,7 @@ export type ListAggregate = Readonly<{
 export async function listAggregate(db: Kysely<Database>, candidateId: string, ctx: VisibilityContext): Promise<ListAggregate> {
   const result = await sql<Record<"off_target" | "below_floor" | "undated" | "older" | "waiting" | "recheckable" | "ranked" | "criteria_skipped", number>>`
     with r as (
-      select cp.status, cp.skip_reason, ${hiddenReasonSql("p", ctx)} as reason
+      select cp.status, cp.skip_reason, ${hiddenReasonSql("p", ctx)} as reason, ${stuckSql("cp", ctx.now)} as stuck
       from candidate_posting cp join job_posting p on p.id = cp.job_posting_id
       where cp.candidate_id = ${candidateId}::uuid
     )
@@ -229,7 +230,7 @@ export async function listAggregate(db: Kysely<Database>, candidateId: string, c
       count(*) filter (where reason = 'undated')::int as undated,
       count(*) filter (where reason = 'older_than_60_days')::int as older,
       count(*) filter (where reason is null and status = 'waiting_to_be_checked')::int as waiting,
-      count(*) filter (where reason is null and status in ('evaluation_failed', 'not_checked'))::int as recheckable,
+      count(*) filter (where reason is null and (status in ('evaluation_failed', 'not_checked') or stuck))::int as recheckable,
       count(*) filter (where reason is null and status = 'ranked')::int as ranked,
       count(*) filter (where reason is null and status = 'skipped' and skip_reason in ('weak_core_match', 'technology_mismatch'))::int as criteria_skipped
     from r`.execute(db)
