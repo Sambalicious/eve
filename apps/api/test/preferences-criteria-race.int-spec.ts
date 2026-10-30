@@ -10,9 +10,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { CandidateScope } from "../src/db/candidate-scope.js"
 import { TenantDatabase } from "../src/db/tenant-database.js"
+import { DocumentsRepository } from "../src/documents/documents.repository.js"
 import { JobCriteriaRepository } from "../src/job-criteria/job-criteria.repository.js"
+import { sharePreferences } from "../src/preferences/preferences-lock.js"
 import { PreferencesSaveEffects } from "../src/preferences/preferences-save-effects.js"
 import { PreferencesRepository } from "../src/preferences/preferences.repository.js"
+import { SampleRepository } from "../src/submission/sample.repository.js"
+import { SubmissionRepository } from "../src/submission/submission.repository.js"
 import { FakeGoogle } from "./support/fake-google.js"
 import { ROLE_RELEVANCE_DEFAULTS } from "./support/job-criteria-body.js"
 import { backendPid, untilLockWait } from "./support/lock-wait.js"
@@ -40,6 +44,8 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
+  await database.db.deleteFrom("submission_event").execute()
+  await database.db.deleteFrom("application").execute()
   await database.db.deleteFrom("match_evidence").execute()
   await database.db.deleteFrom("candidate_posting").execute()
   await database.db.deleteFrom("job_posting").execute()
@@ -246,6 +252,86 @@ describe("(d) 50 random interleavings over 200 postings: no 40P01, no failure, s
     }
     expect({ deadlocks, failures }).toEqual({ deadlocks: 0, failures: 0 })
   }, 600_000)
+})
+
+describe(":735 to :760: claim, Application creation and samples wait on a running preferences save and see its result", () => {
+  async function queued(postingId: string): Promise<string> {
+    const applicationId = randomUUID()
+    const url = `https://boards.greenhouse.io/globex/jobs/${postingId}`
+    await database.db
+      .insertInto("application")
+      .values({ candidate_id: database.operatorId, id: applicationId, job_posting_id: postingId, application_url: url, requisition_id: postingId.slice(0, 8), company: `Globex ${postingId.slice(0, 4)}`, role_title: "Engineer", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date(), updated_at: new Date(), submission_state: "queued", submission_kind: "automatic" } as never)
+      .execute()
+    return applicationId
+  }
+  const events = async (applicationId: string) => (await database.db.selectFrom("submission_event").select("kind").where("application_id", "=", applicationId).execute()).map((row) => row.kind)
+
+  it(":735 a claim that starts while a save holds the record waits, then drops with queued_posting_preferences_changed", async () => {
+    const vue = await seed("Senior Vue Engineer", "senior_frontend", 9, "ranked", null)
+    const applicationId = await queued(vue)
+    const held = holdNextPreferencesSave()
+    const prefs = savePreferences(KEYWORD)
+    const pid = await held.holding
+    const claim = asOperator(() => app.get(SubmissionRepository).claim(applicationId, "automatic", "2026-10-21", clock.now()))
+    await untilLockWait(database.db, "the claim", "row", pid)
+    held.release()
+    await prefs
+    expect(await claim).toEqual({ refused: "posting_closed" })
+    expect(await events(applicationId)).toEqual(["queued_posting_preferences_changed"])
+  })
+
+  it(":744 a save that starts while a claim's transaction holds the share lock waits for it", async () => {
+    const react = await seed("React Engineer", "senior_frontend", 9, "ranked", null)
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    let reached!: (pid: number) => void
+    const holding = new Promise<number>((resolve) => (reached = resolve))
+    const claimTx = asOperator(() =>
+      app.get(TenantDatabase).run(async (trx, candidateId) => {
+        await sharePreferences(trx, candidateId)
+        reached(await backendPid(trx as never))
+        await gate
+      })
+    )
+    const pid = await holding
+    const prefs = savePreferences(KEYWORD)
+    await untilLockWait(database.db, "the preferences save", "row", pid)
+    release()
+    await claimTx
+    await expect(prefs).resolves.toMatchObject({ kind: "saved" })
+    expect(await state(react)).toEqual({ status: "ranked", skip_reason: null })
+  })
+
+  it(":751 preparing an Application while a save holds the record waits and is refused when the save skipped the posting", async () => {
+    const vue = await seed("Senior Vue Engineer", "senior_frontend", 9, "ranked", null)
+    const held = holdNextPreferencesSave()
+    const prefs = savePreferences(KEYWORD)
+    const pid = await held.holding
+    const create = asOperator(() => app.get(DocumentsRepository).createIfRanked(vue, clock.now()))
+    await untilLockWait(database.db, "createIfRanked", "row", pid)
+    held.release()
+    await prefs
+    expect(await create).not.toMatchObject({ kind: "created" })
+    expect(await database.db.selectFrom("application").select("id").where("job_posting_id", "=", vue).execute()).toEqual([])
+  })
+
+  it(":760 choosing samples while a save holds the record waits and leaves out postings the save skipped", async () => {
+    const vue = await seed("Senior Vue Engineer", "senior_frontend", 9, "ranked", null)
+    const held = holdNextPreferencesSave()
+    const prefs = savePreferences(KEYWORD)
+    const pid = await held.holding
+    const pick = asOperator(() =>
+      app.get(TenantDatabase).run(async (trx) => {
+        await app.get(SampleRepository).shareCriteria(trx)
+        return state(vue)
+      })
+    )
+    await untilLockWait(database.db, "sample preparation", "row", pid)
+    held.release()
+    await prefs
+    // The sample choice reads after the share lock, so it sees the save's result: the posting is no longer ranked.
+    expect(await pick).toEqual({ status: "skipped", skip_reason: "keyword_mismatch" })
+  })
 })
 
 describe("(f) source test: every job_criteria lock follows sharePreferences", () => {
