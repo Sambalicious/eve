@@ -4,6 +4,7 @@ import { Link } from "react-router-dom"
 import {
   applicationName,
   CaptchaAfterSubmitBadge,
+  OverrideBadge,
   SubmissionStatusBadge,
   submissionCopy,
   type SubmissionRow,
@@ -34,6 +35,7 @@ export function UncertainCard({ row, status }: { row: SubmissionRow; status: Sub
         <div className="flex flex-wrap items-center gap-2">
           <SubmissionStatusBadge submission={submission} />
           {submission.captchaAfterSubmit && <CaptchaAfterSubmitBadge />}
+          {application.override && <OverrideBadge />}
           {submission.submittedAt && <span className="text-xs text-muted-foreground">{u.submittedAt(submission.submittedAt)}</span>}
         </div>
         <h3 id={`${id}-title`} className="text-base font-semibold [overflow-wrap:anywhere]">
