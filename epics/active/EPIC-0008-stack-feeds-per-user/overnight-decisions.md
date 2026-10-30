@@ -136,3 +136,12 @@ Made by the Backend Engineer as integration owner. Provisional, like the rest of
 | ID | Question | Decision | Why |
 |---|---|---|---|
 | CR-E8-02 | Do a skipped Candidate's Stack posts age out? | Owner decision 2026-10-29: yes. `StackPostsReader` applies retention on both skip paths (`skipped_unverified` and `skipped_global_pause`) and records `posts_deleted` on the skipped run. Global pause: retention still runs (engineering decision under the owner's direction). It deletes only that Candidate's own posts and run rows past the EPIC-0005 caps, makes no request, calls no AI and spends nothing, so it is housekeeping, not automation. Not-active Candidates are unchanged (no run row, no retention). Hiring posts are not changed in this batch. | C-SP-POSTS-UNVERIFIED-NOTE says "These posts stay until they age out"; without this, an invitee without a record kept every post and every run row forever. The global pause stops reads and paid work (EPIC-0005 AC 6.x); keeping retention on during it keeps the 90-day / 2,000 promise and bounds the table. Tests: `stack-feed-scheduled-reads.int-spec.ts` "retention runs when her read is skipped". |
+
+## Owner decisions 2026-10-29 17:29Z
+
+| ID | Decision | Status |
+|---|---|---|
+| OWN-2 | Stack posts retention keeps running during the global pause (CR-E8-02 engineering decision above). | Confirmed by owner. |
+| OWN-3 | Pending sign-in and request-access buttons keep dimming while pending (focusable disabled `Button` with `data-disabled`, commit e67c5e4). | Confirmed by owner. |
+| OWN-4 | Hiring posts are pruned the same way as Stack posts when a Hiring read is skipped (no own record, or the global pause): `HiringPostsReader` applies Hiring retention (90 days, then the newest 2,000; run rows older than 90 days) for that active Candidate and records `posts_deleted` on the skipped run. Not-active Candidates are unchanged. | New. Supersedes "Hiring posts are not changed in this batch" in CR-E8-02. |
+| OWN-5 | A Candidate record stuck in `checking` is recovered after 15 minutes. | New. Implemented in a separate PR. |

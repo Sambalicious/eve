@@ -1,4 +1,4 @@
-# EPIC-0008 Stack posts Alert feeds per Candidate: Gherkin index (r2)
+# EPIC-0008 Stack posts Alert feeds per Candidate: Gherkin index (r3)
 
 Inputs: `../prd.md`, `../design-spec.md` (S1 to S4, feedback matrix, copy slots), `../overnight-decisions.md` (OD-1 to OD-7, OD-D1 to OD-D8, plus GH-1 to GH-6 added by this pass), style from EPIC-0007 `gherkin/hiring-alert-feeds.feature` (r6) and EPIC-0005 `gherkin/alert-feed-verification.feature`.
 
@@ -72,6 +72,22 @@ Inputs: `../overnight-decisions.md` OWN-1, `../api-contract.md` r2 (`globalPause
 | **Total** | **173** | **175** | **34** |
 
 All 175 are automatable; none is `@manual`.
+
+## r3 (2026-10-29): retention on a skipped read (CR-E8-02, OWN-2, OWN-4)
+
+Inputs: `../overnight-decisions.md` CR-E8-02 and "Owner decisions 2026-10-29 17:29Z" (OWN-2: Stack posts retention keeps running during the global pause; OWN-4: Hiring posts the same), `../api-contract.md` (Scheduled run: both skip paths apply retention and record `posts_deleted`). Added scenarios are tagged `@r3`. Scenarios: **175 before, 179 after** (+4). Outlines unchanged (34). Where r3 conflicts with r2, r1 or the index above, r3 wins.
+
+1. **New section** "Retention on a skipped read" in `stack-feed-scheduled-reads.feature`: a Candidate without her own record has posts older than 90 days and beyond the newest 2,000 deleted with no request, and the skipped run records the count; posts within the limits are kept; only that Candidate's posts are touched (a revoked Candidate keeps hers and gets no run row); during the global pause every active Candidate's posts still age out.
+2. **Same revision in EPIC-0007:** `hiring-posts.feature` r8 adds the four matching Hiring scenarios (see `EPIC-0007-hiring-posts/gherkin/README.md`).
+3. **Line numbers moved** in `stack-feed-scheduled-reads.feature`. Regenerate any `FILE:line` map.
+
+| File | r2 | r3 | Outlines r3 |
+|---|---|---|---|
+| `stack-feed-scheduled-reads.feature` | 28 | 32 | 4 |
+| other six files | 147 | 147 | 30 |
+| **Total** | **175** | **179** | **34** |
+
+All 179 are automatable; none is `@manual`. Tests: `apps/api/test/stack-feed-scheduled-reads.int-spec.ts` "retention runs when her read is skipped".
 
 ## Blockers
 

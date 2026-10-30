@@ -1,4 +1,23 @@
-# EPIC-0007 Hiring posts: Gherkin index (r7)
+# EPIC-0007 Hiring posts: Gherkin index (r8)
+
+## r8 changes (2026-10-29)
+
+Inputs: EPIC-0008 `overnight-decisions.md` "Owner decisions 2026-10-29 17:29Z" OWN-4 (Hiring posts are pruned the same way as Stack posts when a Hiring read is skipped), EPIC-0008 `api-contract.md` (Hiring loop) and `../api-contract.r1.md` (Retention). Only `hiring-posts.feature` changes; added scenarios carry `@r8`. Scenarios: **335 before, 339 after** (+4). Outlines unchanged (52).
+
+1. **Retention on a skipped Hiring read** (Retention section of `hiring-posts.feature`): a Candidate without her own permitted-use record has Hiring posts older than 90 days and beyond the newest 2,000 deleted with no request, and the `skipped_unverified` run records the count; posts within the limits are kept; only that Candidate's Hiring posts are touched (never her Stack posts, never a revoked Candidate's, who gets no run row); during the global pause every active Candidate's Hiring posts still age out (`skipped_global_pause` with the count).
+2. **Unchanged in meaning:** HP "Retention counts each Candidate's Hiring posts separately" still holds; its test now gives Bola recent posts, because her own skipped run prunes aged ones since r8.
+3. **Line numbers moved** in `hiring-posts.feature` after the Retention section. Regenerate any `FILE:line` map for it.
+4. **Same revision in EPIC-0008:** `stack-feed-scheduled-reads.feature` r3.
+5. **Blockers:** none open.
+
+| File | r7 | r8 | Outlines r8 |
+|---|---|---|---|
+| `hiring-posts.feature` | 50 | 54 | 6 |
+| other six files | 285 | 285 | 46 |
+| **Total** | **335** | **339** | **52** |
+
+Tests: `apps/api/test/hiring-posts-reader.int-spec.ts` "retention runs when her Hiring read is skipped". The r7 to r1 notes below are kept for reference; where they conflict with r8, r8 wins.
+
 
 ## r7 changes (2026-10-28)
 

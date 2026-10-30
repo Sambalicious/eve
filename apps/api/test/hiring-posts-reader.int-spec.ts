@@ -550,7 +550,8 @@ describe("retention (AC 7.3; threat model P3-9)", () => {
   it("HP:205 retention counts each Candidate separately", async () => {
     await recordOwn(database.db, bolaId)
     await insertHiringPosts(database.db, ADA(), Array.from({ length: 2005 }, (_, i) => ({ firstSeenAt: new Date(daysAgo(5).getTime() + i * 1000) })))
-    await insertHiringPosts(database.db, bolaId, Array.from({ length: 10 }, () => ({ firstSeenAt: daysAgo(200) })))
+    // OWN-4: bola's posts are recent, so her own skipped run (no record) keeps them; ada's cap never reaches them.
+    await insertHiringPosts(database.db, bolaId, Array.from({ length: 10 }, () => ({ firstSeenAt: daysAgo(5) })))
     await database.db.deleteFrom("hiring_feed_verification").where("candidate_id", "=", bolaId).execute()
     await jobs.runScheduled()
     expect([await count("hiring_post", ADA()), await count("hiring_post", bolaId)]).toEqual([2000, 10])
@@ -565,12 +566,79 @@ describe("retention (AC 7.3; threat model P3-9)", () => {
   })
 
   it("run rows older than 90 days are pruned for the Candidate only", async () => {
-    await recordOwn(database.db, bolaId)
+    // OWN-4 (owner decision 2026-10-29 17:29Z): a skipped active Candidate now prunes her own rows, so bola is not active here.
     for (const id of [ADA(), bolaId]) await database.db.insertInto("hiring_post_run").values({ candidate_id: id, id: randomUUID(), started_at: daysAgo(100), finished_at: daysAgo(100), outcome: "completed" }).execute()
-    await database.db.deleteFrom("hiring_feed_verification").where("candidate_id", "=", bolaId).execute()
+    await database.db.updateTable("candidate").set({ state: "revoked" }).where("id", "=", bolaId).execute()
     await jobs.runScheduled()
     const old = await database.db.selectFrom("hiring_post_run").select("candidate_id").where("started_at", "<", daysAgo(90)).execute()
     expect(old.map((row) => row.candidate_id)).toEqual([bolaId])
+  })
+})
+
+describe("retention runs when her Hiring read is skipped (OWN-4, owner decision 2026-10-29 17:29Z; HP r8)", () => {
+  const AGED = new Date("2026-07-20T07:00:00Z") // 96 days before the 2026-10-24 08:00 WAT run
+  const RECENT = new Date("2026-10-23T07:00:00Z")
+  const skippedRuns = (candidateId: string) => database.db.selectFrom("hiring_post_run").select(["outcome", "feeds_read", "posts_stored", "posts_deleted"]).where("candidate_id", "=", candidateId).execute()
+  const hiringResult = (result: Awaited<ReturnType<StackPostsJobs["runScheduled"]>>, candidateId: string) => result.hiring.find((item) => item.candidateId === candidateId)?.result
+  const oldest = async (candidateId: string) =>
+    (await database.db.selectFrom("hiring_post").select((eb) => eb.fn.min("first_seen_at").as("first")).where("candidate_id", "=", candidateId).executeTakeFirstOrThrow()).first
+
+  it("an invitee without her own record: Hiring posts older than 90 days and beyond the newest 2,000 are pruned, with no request", async () => {
+    await insertHiringFeed(database.db, bolaId, HFEED_B)
+    serve(HFEED_B, [POST_2])
+    await insertHiringPosts(database.db, bolaId, [
+      ...Array.from({ length: 3 }, () => ({ firstSeenAt: AGED })),
+      ...Array.from({ length: 2004 }, (_, i) => ({ firstSeenAt: new Date(RECENT.getTime() + i * 1000) })),
+    ])
+    await database.db.insertInto("hiring_post_run").values({ candidate_id: bolaId, id: randomUUID(), started_at: AGED, finished_at: AGED, outcome: "completed" }).execute()
+    const result = await jobs.runScheduled()
+    expect(feeds.requestsTo(HFEED_B)).toBe(0)
+    expect(hiringResult(result, bolaId)).toMatchObject({ outcome: "skipped_unverified", feedsRead: 0, postsStored: 0, postsDeleted: 7 })
+    expect((await posts(bolaId)).length).toBe(2000)
+    expect(await oldest(bolaId)).toEqual(new Date(RECENT.getTime() + 4000))
+    expect(await skippedRuns(bolaId)).toEqual([{ outcome: "skipped_unverified", feeds_read: 0, posts_stored: 0, posts_deleted: 7 }])
+  })
+
+  it("an invitee without her own record and only recent Hiring posts keeps all of them", async () => {
+    await insertHiringPosts(database.db, bolaId, Array.from({ length: 12 }, () => ({ firstSeenAt: RECENT })))
+    const result = await jobs.runScheduled()
+    expect(hiringResult(result, bolaId)).toMatchObject({ outcome: "skipped_unverified", postsDeleted: 0 })
+    expect((await posts(bolaId)).length).toBe(12)
+  })
+
+  it("retention stays per Candidate and per list: bola's skipped run prunes only her own Hiring posts", async () => {
+    await database.db.updateTable("candidate").set({ state: "revoked" }).where("id", "=", chidiId).execute()
+    await insertHiringPosts(database.db, chidiId, [{ firstSeenAt: AGED }, { firstSeenAt: AGED }])
+    await insertHiringPosts(database.db, bolaId, [{ firstSeenAt: AGED }, { firstSeenAt: AGED }])
+    await recordOwnStack(database.db, bolaId)
+    await database.db.insertInto("stack_post").values({ candidate_id: bolaId, id: randomUUID(), canonical_url: "https://www.linkedin.com/posts/s-recent", kind: "post", title: "", snippet: "", published_at: null, matched_technologies: [], source_feed_id: null, first_seen_at: RECENT }).execute()
+    await jobs.runScheduled()
+    expect((await posts(bolaId)).length).toBe(0)
+    expect((await posts(chidiId)).length).toBe(2)
+    expect(Number((await database.db.selectFrom("stack_post").select((eb) => eb.fn.countAll<string>().as("n")).where("candidate_id", "=", bolaId).executeTakeFirstOrThrow()).n)).toBe(1)
+  })
+
+  it("during the global pause Hiring retention still runs for every active Candidate, with no request", async () => {
+    await database.db.updateTable("control_state").set({ global_paused: true }).execute()
+    await recordOwn(database.db, ADA())
+    await insertHiringFeed(database.db, ADA(), HFEED_A)
+    serve(HFEED_A, [POST_1])
+    await insertHiringPosts(database.db, ADA(), [{ firstSeenAt: AGED }, { firstSeenAt: AGED }, { firstSeenAt: RECENT }])
+    await insertHiringPosts(database.db, bolaId, Array.from({ length: 4 }, () => ({ firstSeenAt: AGED })))
+    const result = await jobs.runScheduled()
+    expect(feeds.requests).toEqual([])
+    expect(hiringResult(result, ADA())).toMatchObject({ outcome: "skipped_global_pause", postsDeleted: 2 })
+    expect(hiringResult(result, bolaId)).toMatchObject({ outcome: "skipped_global_pause", postsDeleted: 4 })
+    expect([(await posts(ADA())).length, (await posts(bolaId)).length]).toEqual([1, 0])
+    expect((await skippedRuns(ADA())).map((row) => [row.outcome, row.posts_deleted])).toEqual([["skipped_global_pause", 2]])
+  })
+
+  it("a Candidate who is not active keeps her Hiring posts and gets no run row", async () => {
+    await database.db.updateTable("candidate").set({ state: "revoked" }).where("id", "=", bolaId).execute()
+    await insertHiringPosts(database.db, bolaId, [{ firstSeenAt: AGED }, { firstSeenAt: AGED }])
+    expect(hiringResult(await jobs.runScheduled(), bolaId)).toBe("not_active")
+    expect((await posts(bolaId)).length).toBe(2)
+    expect(await skippedRuns(bolaId)).toEqual([])
   })
 })
 

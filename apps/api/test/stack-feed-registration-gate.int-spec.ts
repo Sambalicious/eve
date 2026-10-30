@@ -1,5 +1,5 @@
 import { type INestApplication, Logger, type LoggerService } from "@nestjs/common"
-import { ALERT_FEEDS_PATH, ALERT_FEED_VERIFICATION_PATH, apiErrorResponseSchema } from "@eve/contracts"
+import { ALERT_FEEDS_PATH, ALERT_FEED_VERIFICATION_PATH, CSRF_HEADER, apiErrorResponseSchema } from "@eve/contracts"
 import pg from "pg"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
@@ -134,6 +134,38 @@ describe("own record lets her register (SRG:27, :42; ISO:123 half; SRG:227)", ()
     await register(ada, SFEED_A).expect(201)
     const response = await register(bola, SFEED_A).expect(201)
     expect(JSON.stringify(response.body)).not.toMatch(/another|other Candidate|ada\.okafor|Operator/i)
+    expect(await stackFeedUrls(database.db, bolaId)).toEqual([SFEED_A])
+  })
+})
+
+describe("SEC-E8-02b the registration body is JSON only; session and CSRF come first", () => {
+  const FORM = `url=${encodeURIComponent(SFEED_A)}&label=FormMarker`
+  it.each([
+    ["application/x-www-form-urlencoded", FORM],
+    ["text/plain", JSON.stringify({ url: SFEED_A, label: "FormMarker" })],
+    ["multipart/form-data; boundary=x", `--x\r\nContent-Disposition: form-data; name="url"\r\n\r\n${SFEED_A}\r\n--x--\r\n`],
+  ])("content-type %s with her own record, session and CSRF token: plain 400, no request, nothing stored", async (contentType, body) => {
+    await recordStack(database.db, bolaId)
+    serve(SFEED_A)
+    const response = await bola.post(ALERT_FEEDS_PATH).set("content-type", contentType).send(body).expect(400)
+    expect(response.body).toEqual({ error: { code: "bad_request", message: "The request is not valid." } })
+    expect(feeds.requestsTo(SFEED_A)).toBe(0)
+    expect(await stackFeedUrls(database.db, bolaId)).toEqual([])
+    expect(await stackPostCount(database.db, bolaId)).toBe(0)
+  })
+
+  it("a form body without a session is 401 and without a CSRF token is 403, before the media type check", async () => {
+    await recordStack(database.db, bolaId)
+    const anon = () => new Browser(app, google).http().post(ALERT_FEEDS_PATH).set("content-type", "application/x-www-form-urlencoded")
+    expect((await anon().set(CSRF_HEADER, bola.csrfToken).send(FORM).expect(401)).body.error.code).toBe("unauthenticated")
+    expect((await anon().set("cookie", bola.cookie).send(FORM).expect(403)).body.error.code).toBe("csrf_invalid")
+    expect(await stackFeedUrls(database.db, bolaId)).toEqual([])
+  })
+
+  it.each(["application/json; charset=utf-8", "Application/JSON"])("content-type %s is accepted", async (contentType) => {
+    await recordStack(database.db, bolaId)
+    serve(SFEED_A)
+    await bola.post(ALERT_FEEDS_PATH).set("content-type", contentType).send(JSON.stringify({ url: SFEED_A, label: null })).expect(201)
     expect(await stackFeedUrls(database.db, bolaId)).toEqual([SFEED_A])
   })
 })
