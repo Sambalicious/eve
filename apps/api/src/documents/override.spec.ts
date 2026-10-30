@@ -93,6 +93,11 @@ describe("applicationOverride: applies and notAppliesReason (apply-anyway.featur
     expect(applicationOverride(LEGACY, posting({ decision: { status: "ranked", skipReason: null, skipDetail: null, violatedRules: [] } }))).toMatchObject({ applies: true, notAppliesReason: null })
   })
 
+  it("TM-F-03: a stored decision that is not overridable never applies, even when it equals the current one", () => {
+    const location = stored({ override_status: "excluded", override_skip_reason: "violated_rule", override_skip_detail: "location", override_violated_rules: ["location"] })
+    expect(applicationOverride(location, posting({ decision: { status: "excluded", skipReason: "violated_rule", skipDetail: "location", violatedRules: ["location"] } }))).toMatchObject({ applies: false, notAppliesReason: "decision_changed" })
+  })
+
   it("violated rules compare as sets (:237, :354)", () => {
     const industry = stored({ override_status: "excluded", override_skip_reason: "violated_rule", override_skip_detail: "industry", override_violated_rules: ["industry"] })
     expect(applicationOverride(industry, posting({ decision: { status: "excluded", skipReason: "violated_rule", skipDetail: "industry", violatedRules: ["industry"] } }))?.applies).toBe(true)

@@ -679,6 +679,17 @@ describe("POST /v1/applications/{id}/remove-from-queue (AA-5)", () => {
     }
   })
 
+  it("TM-F-02: a pre-claim block or cap carry-over landing after a removal does not undo it", async () => {
+    const q = await queuedVia({ status: "ranked" })
+    await candidate.post(removeFromQueuePath(q.id)).expect(200)
+    await repo().block(q.id, null, { reason: "login", detail: "x" }, clock.now(), "automatic")
+    expect(await row(q.id)).toMatchObject({ submission_state: null, blocked_reason: null })
+    // A page block found while the page was open: the queued Application is blocked as before.
+    const other = await queuedVia({ status: "ranked" })
+    await repo().block(other.id, null, { reason: "login", detail: "x" }, clock.now(), "automatic")
+    expect(await row(other.id)).toMatchObject({ submission_state: "blocked", blocked_reason: "login" })
+  })
+
   it(":1035 unauthenticated removal is 401", async () => {
     const q = await queuedVia({ status: "ranked" })
     expect((await anonymous.http().post(removeFromQueuePath(q.id))).status).toBe(401)

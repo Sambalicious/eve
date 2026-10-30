@@ -3,6 +3,7 @@ import {
   type OverrideDecision,
   type OverrideNotAppliesReason,
   type QueuedPostingDroppedDetail,
+  isOverridableDecision,
   overrideDecisionsEqual,
   skipReasonSchema,
   sortViolatedRules,
@@ -72,7 +73,8 @@ function notAppliesReason(stored: OverrideDecision | null, posting: PostingDecis
   if (posting?.hidden) return "hidden"
   if (posting?.decision.status === "ranked") return null
   if (stored === null) return "legacy_no_decision"
-  if (posting === null || !overrideDecisionsEqual(stored, posting.decision)) return "decision_changed"
+  // TM-F-03: a stored decision that is not overridable never applies (the database check refuses one too).
+  if (posting === null || !isOverridableDecision(stored) || !overrideDecisionsEqual(stored, posting.decision)) return "decision_changed"
   return null
 }
 

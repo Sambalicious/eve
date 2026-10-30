@@ -542,11 +542,17 @@ export class SubmissionRepository {
     )
   }
 
+  /**
+   * `attemptId` null is a block before the claim. v1.24.0 (TM-F-02, AA-5.3): for
+   * an automatic attempt (`kind`) it applies only while the Application is still
+   * queued, so a Remove from queue (or a drop) during the page read is never undone.
+   */
   async block(
     applicationId: string,
     attemptId: string | null,
     block: Readonly<{ reason: BlockedReason; subReason?: BlockedSubReason | null; detail: string | null; question?: string | null }>,
-    at: Date
+    at: Date,
+    kind: "automatic" | "sample" | null = null
   ): Promise<void> {
     await this.tenant.run(async (trx, candidateId) => {
       let query = trx
@@ -568,6 +574,8 @@ export class SubmissionRepository {
         .where("details_deleted_at", "is", null)
         .where((eb) => eb.or([eb("submission_state", "is", null), eb("submission_state", "not in", ["submitting", "confirmed", "uncertain", "manual", "declined"])]))
       if (attemptId !== null) query = query.where("attempt_id", "=", attemptId)
+      else if (kind === "automatic") query = query.where("submission_state", "=", "queued")
+      else if (kind === "sample") query = query.where("submission_state", "is", null)
       const result = await query.executeTakeFirst()
       if (Number(result.numUpdatedRows) === 1) await this.outbox(trx, applicationId, "blocked", at)
     })

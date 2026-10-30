@@ -215,7 +215,7 @@ export class SubmissionService {
       const page = await session.open(applyUrl)
       if (page.host !== applicationHost) throw new IncompleteError("redirect", INCOMPLETE_DETAIL.redirect(page.host))
       const pageBlock = detectPageBlock(page.text)
-      if (pageBlock) return await this.blockBeforeClaim(applicationId, pageBlock.reason, pageBlock.detail, null)
+      if (pageBlock) return await this.blockBeforeClaim(applicationId, kind, pageBlock.reason, pageBlock.detail, null)
       const sources = await this.answerSources()
       // Scope 05d: the employer's question schema, fetched by backend code outside the browser.
       const schema = await this.schemas.forPosting({ applicationSystem: target.applicationSystem, applyUrl })
@@ -225,7 +225,7 @@ export class SubmissionService {
       if (!agentReady) {
         // No agent: code alone decides, and the first unanswerable field in form order is the reason.
         const only = assignAnswers(controls, sources)
-        if (only.block) return await this.blockBeforeClaim(applicationId, only.block.reason, only.block.detail, blockedQuestion(only.block))
+        if (only.block) return await this.blockBeforeClaim(applicationId, kind, only.block.reason, only.block.detail, blockedQuestion(only.block))
       }
       const assignment = { answers: [...plan.answers], coverLetterField: plan.coverLetterField }
 
@@ -302,7 +302,7 @@ export class SubmissionService {
         return { result: "refused", refusal: "paused" }
       }
       if (error instanceof IncompleteError) {
-        await this.repository.block(applicationId, attemptId, { reason: "automation_incomplete", subReason: error.subReason, detail: error.detail }, this.clock.now())
+        await this.repository.block(applicationId, attemptId, { reason: "automation_incomplete", subReason: error.subReason, detail: error.detail }, this.clock.now(), kind)
         return { result: "blocked" }
       }
       if (attemptId !== null) {
@@ -390,8 +390,8 @@ export class SubmissionService {
     }
   }
 
-  private async blockBeforeClaim(applicationId: string, reason: BlockedReason, detail: string, question: string | null): Promise<SubmitOutcome> {
-    await this.repository.block(applicationId, null, { reason, detail, question }, this.clock.now())
+  private async blockBeforeClaim(applicationId: string, kind: "automatic" | "sample", reason: BlockedReason, detail: string, question: string | null): Promise<SubmitOutcome> {
+    await this.repository.block(applicationId, null, { reason, detail, question }, this.clock.now(), kind)
     return { result: "blocked" }
   }
 
@@ -402,7 +402,8 @@ export class SubmissionService {
         applicationId,
         null,
         { reason: "same_company_review", detail: `Held for your review: you have an active Application at ${company ?? "this company"}.` },
-        now
+        now,
+        kind
       )
       return { result: "blocked" }
     }
@@ -413,6 +414,8 @@ export class SubmissionService {
           .set({ queued_for_local_day: nextWatDay(watDay(now)), updated_at: now })
           .where("candidate_id", "=", candidateId)
           .where("id", "=", applicationId)
+          // TM-F-02: only while still queued, so a removal is never undone.
+          .where("submission_state", "=", "queued")
           .execute()
       )
     }
