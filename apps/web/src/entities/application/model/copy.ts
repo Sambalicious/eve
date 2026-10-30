@@ -65,6 +65,110 @@ export const applicationCopy = {
   },
 } as const
 
+/**
+ * Apply anyway, bounds and consent: copy-deck-apply-anyway.md, byte for byte.
+ * Keys follow the deck (`C-AA-n`, deck key in the comment). `{reason}` short
+ * forms come from the deck's reason mapping (`overrideReasonShort`).
+ */
+export const overrideCopy = {
+  /** C-AA-3 `posting.anyway.dialog.title`. */
+  dialogTitle: "Apply to this posting anyway?",
+  /** C-AA-4 `posting.anyway.dialog.reasonLead`. */
+  reasonLead: "You're overriding this reason:",
+  /** C-AA-5 `posting.anyway.dialog.autoSend`: `{cap}` from `SubmissionStatus.cap`; the deck's no-cap form while it is unknown. */
+  autoSend: (cap: number | null) =>
+    cap === null
+      ? "Eve may send this Application automatically. It counts toward the daily cap like any other."
+      : `Eve may send this Application automatically. It counts toward the daily cap of ${cap} automatic submissions.`,
+  /** C-AA-6 `posting.anyway.dialog.bound`. */
+  bound: "This covers only the reason above. If the posting's decision changes, Eve won't send it automatically.",
+  /** C-AA-7 `posting.anyway.dialog.confirm`. */
+  confirm: "Prepare anyway",
+  /** C-AA-8 `posting.anyway.dialog.pending`. */
+  pending: "Preparing…",
+  /** C-AA-13 `posting.anyway.actionPhrase`, for C-ERR-2. */
+  actionPhrase: "prepare the Application",
+  /** C-AA-14 `application.override.becameRanked`. */
+  becameRanked: "This posting is now ranked, so Eve prepared it normally. No override was recorded.",
+  /** C-AA-15 `application.override.badge`. */
+  badge: "Override",
+  /** C-AA-16 `application.override.label`. */
+  label: "Override",
+  /** C-AA-17 `application.override.value`. */
+  value: (date: string, reason: string) => `Chosen on ${date} despite ${reason}`,
+  /** C-AA-18 `application.override.legacyValue`. */
+  legacyValue: (date: string) => `Chosen on ${date}. The reason wasn't recorded.`,
+  /** C-AA-20 `application.override.inactive.title`. */
+  inactiveTitle: "This override no longer applies",
+  /** C-AA-21 / C-AA-38 / C-AA-39, by `notAppliesReason` (C-AA-21 is also the fallback). */
+  inactiveBody: {
+    decision_changed: "The posting's decision changed after you chose this, so Eve won't send it automatically. Decide again from the posting.",
+    hidden: "The posting is now hidden from your board, so Eve won't send this Application automatically.",
+    legacy_no_decision:
+      "You chose this before Eve recorded reasons, so Eve won't send it automatically. Decide again from the posting to confirm the current reason.",
+  },
+  /** C-AA-22 `application.override.inactive.link`. */
+  inactiveLink: "Open the posting",
+  /** C-AA-40 `application.dropped.closed`, with its no-date form. */
+  droppedClosed: (date: string | null) =>
+    date
+      ? `Left the automatic queue on ${date} because the posting closed. Nothing was sent, and its documents are kept.`
+      : "Left the automatic queue because the posting closed. Nothing was sent, and its documents are kept.",
+  /** C-AA-41 `application.dropped.notSubmittable`, with its no-date form. */
+  droppedNotSubmittable: (date: string | null) =>
+    date
+      ? `Left the automatic queue on ${date} because the posting no longer qualifies. Nothing was sent, and its documents are kept.`
+      : "Left the automatic queue because the posting no longer qualifies. Nothing was sent, and its documents are kept.",
+  /** C-AA-36 `sample.result.notRanked`. */
+  sampleNotRanked: "Not submitted. This Job Posting isn't ranked any more, so nothing was sent.",
+  /** C-AA-37 `api.error.sample_not_allowed` (also the contract message). */
+  sampleNotAllowed: "An Application with an override, or for a Job Posting that isn't ranked, can't be an Activation Gate sample. Nothing changed.",
+  queue: {
+    /** C-AA-23 `application.queue.remove.button`. */
+    remove: "Remove from queue",
+    /** C-AA-24 `application.queue.remove.name`. */
+    removeFor: (role: string, company: string) => `Remove from queue for ${role} at ${company}`,
+    /** C-AA-25. */
+    dialogTitle: "Remove from the automatic queue?",
+    /** C-AA-26. */
+    dialogBody:
+      "Eve won't send this Application automatically. Its documents, answers and any override are kept. You can't queue it again in Eve, but you can still apply on the employer's site.",
+    /** C-AA-27. */
+    confirm: "Remove from queue",
+    /** C-AA-28. */
+    pending: "Removing…",
+    /** C-AA-29. */
+    success: "Removed from the queue. Nothing was sent, and its documents are kept.",
+    /** C-AA-30. */
+    conflict: "It already left the queue, so it can't be removed. Its status shows where it is now.",
+    /** C-AA-31, for C-ERR-2. */
+    actionPhrase: "remove it from the queue",
+  },
+} as const
+
+/** The stored decision an override covers (`ApplicationSummary.override` stored fields). */
+export interface OverrideReasonInput {
+  readonly status: "skipped" | "excluded" | null
+  readonly skipReason: string | null
+  readonly skipDetail: string | null
+  readonly violatedRules: readonly string[] | null
+}
+
+/**
+ * Deck reason mapping, `{reason}` short form for C-AA-17: C-SKIP-4, C-SKIP-4a,
+ * C-AA-19 (`override.reason.uncovered`) and C-SKIP-1 with industry. Null for a
+ * legacy override (no stored decision) or a decision outside the mapping.
+ */
+export function overrideReasonShort(o: OverrideReasonInput): string | null {
+  if (o.status === "skipped") {
+    if (o.skipReason === "weak_core_match") return "weak core Match"
+    if (o.skipReason === "no_core_responsibilities") return "no core responsibilities found"
+    if (o.skipReason === "uncovered_mandatory_prerequisite") return `uncovered mandatory prerequisite "${o.skipDetail ?? ""}"`
+  }
+  if (o.status === "excluded") return `violated ${o.skipDetail ?? "industry"} rule`
+  return null
+}
+
 /** Cover letter line under its tab, or null before submission (slice 5 sets it). */
 export function coverLetterLine(status: CoverLetterStatus): string | null {
   if (status === "uploaded") return applicationCopy.coverLetterUploaded

@@ -328,7 +328,7 @@ describe("Application detail: generating documents", () => {
 describe("Prepare documents from a ranked posting", () => {
   it("creates the Application and opens it", async () => {
     const posting = rankedPosting({ match: strongMatch() })
-    const { user, api, currentPath } = openDocuments(`/postings/${posting.id}`, { rankedPostingIds: [posting.id] }, { discovery: { postings: [posting] } })
+    const { user, api, currentPath } = openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
 
     const prepare = await screen.findByRole("button", { name: "Prepare documents for Senior Frontend Engineer at Acme Payments" })
     expect(prepare).toHaveTextContent("Prepare documents")
@@ -344,7 +344,7 @@ describe("Prepare documents from a ranked posting", () => {
     const existing = readyApplication({ jobPostingId: posting.id })
     const { user, api, currentPath } = openDocuments(
       `/postings/${posting.id}`,
-      { applications: [existing], rankedPostingIds: [posting.id] },
+      { applications: [existing] },
       { discovery: { postings: [posting] } }
     )
 
@@ -359,7 +359,7 @@ describe("Prepare documents from a ranked posting", () => {
     ["excluded", { status: "excluded", rank: null }],
   ] as const)("is offered as 'Prepare documents anyway' on a %s posting and creates the Application", async (_label, overrides) => {
     const posting = rankedPosting(overrides)
-    const { user, api, currentPath } = openDocuments(`/postings/${posting.id}`, { rankedPostingIds: [posting.id] }, { discovery: { postings: [posting] } })
+    const { user, api, currentPath } = openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
 
     const prepare = await screen.findByRole("button", { name: "Prepare documents anyway for Senior Frontend Engineer at Acme Payments" })
     expect(prepare).toHaveTextContent("Prepare documents anyway")
@@ -379,7 +379,9 @@ describe("Prepare documents from a ranked posting", () => {
 
   it("the backend's application_not_eligible refusal shows its message", async () => {
     const posting = rankedPosting()
-    const { user } = openDocuments(`/postings/${posting.id}`, { rankedPostingIds: [] }, { discovery: { postings: [posting] } })
+    const { user } = openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
+    // The posting moved to checking after the page loaded (v1.24.0: the fake decides from the store).
+    server.use(http.post("/v1/applications", () => apiErrorResponse("application_not_eligible")))
 
     await user.click(await screen.findByRole("button", { name: /^Prepare documents/ }))
     expect(await findToast("This Job Posting is still being checked or couldn't be checked, so it can't become an Application yet.")).toBeInTheDocument()

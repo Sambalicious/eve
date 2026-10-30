@@ -52,7 +52,7 @@ describe("QA: 'Prepare documents anyway' visibility per status", () => {
 describe("QA: 'Prepare documents anyway' error handling", () => {
   it("a 409 application_not_eligible (posting moved to checking meanwhile) shows the v1.23.0 message", async () => {
     const posting = rankedPosting({ status: "skipped", rank: null, skipReason: "weak_core_match" })
-    const { user } = openDocuments(`/postings/${posting.id}`, { rankedPostingIds: [] }, { discovery: { postings: [posting] } })
+    const { user } = openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
     await user.click(await screen.findByRole("button", { name: ACCESSIBLE("Prepare documents anyway") }))
     expect(await findToast("This Job Posting is still being checked or couldn't be checked, so it can't become an Application yet.")).toBeInTheDocument()
   })

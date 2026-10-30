@@ -26,6 +26,7 @@ import {
 } from "@eve/contracts"
 import { http, HttpResponse, type JsonBodyType } from "msw"
 
+import { applyAnywayFor, type ExistingApplication } from "./apply-anyway-fake"
 import { apiErrorResponse, TEST_CSRF_TOKEN } from "./contract-handlers"
 
 /**
@@ -55,6 +56,8 @@ export interface DiscoveryState {
   checkAgainMovesTo: CheckAgainResponse["movedTo"]
   /** v1.18.0: the next Check again answers this way instead of claiming. */
   nextCheckAgain: "ok" | "nothing_left" | "internal_error" | "csrf_invalid" | "malformed" | "network"
+  /** v1.24.0: the requisition's Application, for `applicationId` and `applyAnyway`. `linkFakes` points it at the documents fake. */
+  existingApplication: (postingId: string) => ExistingApplication | null
 }
 
 const NOW = "2026-10-19T09:00:00.000Z"
@@ -90,6 +93,9 @@ export function rankedPosting(overrides: Partial<JobPostingDetail> = {}): JobPos
     postedDateKind: "published",
     ageDays: 5,
     hiddenReason: null,
+    // v1.24.0: computed from the store when sent (see `asSent`); null in the stored fixture.
+    applyAnyway: null,
+    applicationId: null,
     postingText: "Acme builds payment APIs for merchants.\nRemote, open to candidates in Nigeria.",
     employmentType: "direct",
     eligibility: {
@@ -208,10 +214,15 @@ export function dated(ageDays: number, kind: "published" | "updated" = "publishe
 /** No posted date: always hidden as `undated` unless an earlier reason applies. */
 export const UNDATED = { postedAt: null, postedOn: null, postedDateKind: null, ageDays: null } as const
 
-/** The API's v1.18.0 rules for what a stored row sends: no rank when hidden, a failure kind only while failed. */
-function asSent(detail: JobPostingDetail): JobPostingDetail {
+/**
+ * The API's v1.18.0 rules for what a stored row sends: no rank when hidden, a failure kind only while failed.
+ * v1.24.0: `applicationId` and `applyAnyway` are computed from the store, as the API computes them.
+ */
+function asSent(detail: JobPostingDetail, existing: ExistingApplication | null = null): JobPostingDetail {
   return {
     ...detail,
+    applicationId: existing?.id ?? null,
+    applyAnyway: applyAnywayFor(detail, existing),
     rank: detail.hiddenReason === null ? detail.rank : null,
     evaluationFailure: detail.status === "evaluation_failed" ? detail.evaluationFailure : null,
   }
@@ -219,7 +230,7 @@ function asSent(detail: JobPostingDetail): JobPostingDetail {
 
 function summaryOf(stored: JobPostingDetail): JobPostingSummary {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { postingText, employmentType, eligibility, match, technologies, ...summary } = asSent(stored)
+  const { postingText, employmentType, eligibility, match, technologies, applyAnyway, applicationId, ...summary } = asSent(stored)
   return {
     ...summary,
     match: match && { coveredCount: match.coveredCount, totalCount: match.totalCount, thresholdPercent: match.thresholdPercent },
@@ -246,6 +257,7 @@ export function createDiscoveryApi(initial: Partial<DiscoveryState> = {}) {
     extraHiddenCounts: {},
     checkAgainMovesTo: "checking",
     nextCheckAgain: "ok",
+    existingApplication: () => null,
     ...initial,
   }
   const requests: { method: string; path: string; body: unknown }[] = []
@@ -327,7 +339,7 @@ export function createDiscoveryApi(initial: Partial<DiscoveryState> = {}) {
     }),
     http.get(`${JOB_POSTINGS_PATH}/:id`, ({ params }) => {
       const found = state.postings.find((p) => p.id === params.id)
-      return found ? respond(jobPostingDetailSchema, asSent(found)) : apiErrorResponse("not_found")
+      return found ? respond(jobPostingDetailSchema, asSent(found, state.existingApplication(found.id))) : apiErrorResponse("not_found")
     }),
     http.post(JOB_POSTING_LINKS_PATH, async ({ request }) => {
       if (csrfRefused(request)) return apiErrorResponse("csrf_invalid")

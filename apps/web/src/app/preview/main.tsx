@@ -13,6 +13,7 @@ import { createCareerSetupApi } from "@/shared/testing/career-setup-api"
 import { createControlsApi } from "@/shared/testing/controls-api"
 import { createDiscoveryApi } from "@/shared/testing/discovery-api"
 import { createDocumentsApi } from "@/shared/testing/documents-api"
+import { linkFakes } from "@/shared/testing/apply-anyway-fake"
 import { createHiringSearchInputsApi, OPERATOR_PREFERENCES } from "@/shared/testing/hiring-search-inputs-api"
 import { createStackPostsApi } from "@/shared/testing/stack-posts-api"
 import { freshNotificationHandlers } from "@/shared/testing/notifications-api"
@@ -34,6 +35,7 @@ async function start() {
   const scenario = scenarios[name]
   const discovery = createDiscoveryApi(scenario.discovery)
   const documents = createDocumentsApi()
+  linkFakes(discovery, documents)
   const worker = setupWorker(
     signedInSession,
     logoutEndpoint,
