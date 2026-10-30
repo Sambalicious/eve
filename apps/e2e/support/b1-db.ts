@@ -128,7 +128,7 @@ export async function seedPosting(email: string, seed: Seed): Promise<string> {
     )
     await client.query(
       `insert into candidate_posting (candidate_id, job_posting_id, origin, status, skip_reason, discovered_at, evaluated_at)
-       select id, $2, 'employer_board', $3, $4, $5, case when $3 = 'waiting_to_be_checked' then null else $5 end from candidate where email = $1`,
+       select id, $2, 'employer_board', $3, $4, $5::timestamptz, case when $3 = 'waiting_to_be_checked' then null else $5::timestamptz end from candidate where email = $1`,
       [email, id, seed.status, seed.skipReason ?? null, discovered]
     )
     if (seed.status === "ranked") {
