@@ -1068,6 +1068,8 @@ describe("EPIC-0009 S3: Hiring view help (hiring-view-help.feature)", () => {
       const popover = await screen.findByRole("dialog", { name: EH_TITLE })
       await user.click(within(popover).getByRole("link", { name: "Go to Hiring search links" }))
       await waitFor(() => expect(screen.queryByRole("dialog", { name: EH_TITLE })).not.toBeInTheDocument())
+      // The link focuses the heading on the next frame; reopen only after that, its observable end.
+      await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Hiring search links" })).toHaveFocus())
       await user.click(ehTrigger())
       await user.click(await screen.findByRole("button", { name: "Close help" }))
       await new Promise((resolve) => setTimeout(resolve, 100))
