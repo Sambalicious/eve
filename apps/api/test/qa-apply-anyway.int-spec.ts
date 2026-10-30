@@ -54,7 +54,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   clock.set("2026-10-20T09:00:00.000Z")
-  for (const table of ["notification_outbox", "submission_event", "tailored_document", "application", "candidate_posting", "job_posting", "existing_application", "submission_day"] as const) {
+  for (const table of ["notification_outbox", "submission_event", "tailored_document", "application", "eligibility_result", "candidate_posting", "job_posting", "existing_application", "submission_day"] as const) {
     await database.db.deleteFrom(table).execute()
   }
   await database.db.updateTable("activation_state").set({ gate_passed_at: null, automatic_enabled: false, existing_applications_completed_at: null }).execute()
@@ -94,17 +94,36 @@ async function posting(company: string, status: JobPostingStatus, requisition = 
     company,
     posting_text: "Remote, open to candidates in Nigeria.",
     status,
-    skip_reason: status === "skipped" ? "weak_core_match" : null,
-    skip_detail: null,
+    // r-AA (D1, D2): the fixture's skip and exclusion are overridable (weak Match; Industry only).
+    skip_reason: status === "skipped" ? "weak_core_match" : status === "excluded" ? "violated_rule" : null,
+    skip_detail: status === "excluded" ? "industry" : null,
     evaluation_failure: status === "evaluation_failed" ? "provider_error" : null,
     role_family: "senior_frontend",
     discovered_at: new Date(),
     evaluated_at: new Date(),
   })
+  if (status === "excluded") {
+    const rules = ["location", "sponsorship", "pay", "hours", "industry"].map((rule) => ({ rule, result: rule === "industry" ? "violated" : "met", quote: null }))
+    await database.db
+      .insertInto("eligibility_result")
+      .values({ candidate_id: database.operatorId, job_posting_id: id, arrangement: "remote", relocation_country: null, employment_type: "direct", rules: JSON.stringify(rules), eligible: false, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: new Date() })
+      .execute()
+  }
   return { id, url, requisition }
 }
 
-const create = (jobPostingId: string) => candidate.post("/v1/applications").send({ jobPostingId })
+async function expectStatus(response: ReturnType<typeof create>, status: number) {
+  const done = await response
+  expect(done.status).toBe(status)
+  return done
+}
+
+/** r-AA (AA-2.1): the acknowledgement the dialog sends, read from the posting detail's `applyAnyway` when offered. */
+async function create(jobPostingId: string) {
+  const detail = await candidate.get(`/v1/job-postings/${jobPostingId}`)
+  const decision = detail.status === 200 ? detail.body.applyAnyway?.decision : undefined
+  return candidate.post("/v1/applications").send(decision ? { jobPostingId, acknowledgement: { confirmed: true, decision } } : { jobPostingId })
+}
 
 /** Through the real route; then documents ready and queued, as generation and the queue route leave it. */
 async function queuedVia(company: string, status: JobPostingStatus) {
@@ -156,28 +175,25 @@ describe("POST /v1/applications: which statuses are refused (contract v1.23.0)",
 
   it("a second create on a skipped posting returns the first override (200, created false), still one Application", async () => {
     const p = await posting("Twice Co", "skipped")
-    const first = createApplicationResponseSchema.parse((await create(p.id).expect(201)).body)
-    const second = createApplicationResponseSchema.parse((await create(p.id).expect(200)).body)
+    const first = createApplicationResponseSchema.parse((await expectStatus(create(p.id), 201)).body)
+    const second = createApplicationResponseSchema.parse((await expectStatus(create(p.id), 200)).body)
     expect(second).toMatchObject({ created: false, application: { id: first.application.id } })
     expect(await database.db.selectFrom("application").select("id").where("job_posting_id", "=", p.id).execute()).toHaveLength(1)
   })
 })
 
 describe("'Prepare documents anyway' on a posting that already has an Application", () => {
-  // The web shows "Prepare documents anyway" on any visible skipped/excluded posting, including one whose
-  // Application was created while it was ranked. The contract says a skipped/excluded posting "becomes an
-  // Application ... stored as a Candidate override". This records what the candidate actually gets.
-  it("an Application created while ranked stays a non-override after the posting is skipped and 'anyway' is pressed; it is then dropped at submission", async () => {
+  // r-AA (AA-6.1, D6, apply-anyway.feature:1046, :1064) supersedes the v1.23.0 observation that "anyway" left the
+  // existing Application unmarked: it is now marked with the decision and then sent while the decision matches.
+  it("an Application created while ranked is marked as an override after the posting is skipped and 'anyway' is pressed; it is then submitted", async () => {
     await passGate()
     const q = await queuedVia("Earlier Co", "ranked")
-    expect((await row(q.id)).candidate_override_at).toBeNull()
+    expect((await row(q.id)).override_created_at).toBeNull()
     await setStatus(q.postingId, "skipped", "weak_core_match")
-    const again = createApplicationResponseSchema.parse((await create(q.postingId).expect(200)).body)
-    expect(again).toMatchObject({ created: false, application: { id: q.id } })
-    // Observed: the override is not recorded on the existing Application.
-    expect((await row(q.id)).candidate_override_at).toBeNull()
-    expect(await service().submit(q.id, "automatic")).toEqual({ result: "refused", refusal: "posting_closed" })
-    expect((await row(q.id)).submission_state).toBe("not_submitted")
+    const again = createApplicationResponseSchema.parse((await expectStatus(create(q.postingId), 200)).body)
+    expect(again).toMatchObject({ created: false, application: { id: q.id, override: { status: "skipped", skipReason: "weak_core_match", applies: true } } })
+    expect(await row(q.id)).toMatchObject({ override_status: "skipped", override_skip_reason: "weak_core_match", submission_state: "queued", state: "documents_ready" })
+    expect(await service().submit(q.id, "automatic")).toEqual({ result: "confirmed" })
   })
 })
 
@@ -188,7 +204,10 @@ describe("a queued override when its posting's status or visibility changes", ()
     await hide(q.postingId)
     expect(await service().submit(q.id, "automatic")).toEqual({ result: "refused", refusal: "posting_closed" })
     expect(forms.opened).toBe(0)
-    expect((await row(q.id)).submission_state).toBe("not_submitted")
+    // r-AA (AA-2.5, D8, apply-anyway.feature:364): back to documents ready, with drop detail hidden.
+    expect(await row(q.id)).toMatchObject({ submission_state: null, state: "documents_ready" })
+    const events = await database.db.selectFrom("submission_event").select(["kind", "detail"]).where("application_id", "=", q.id).execute()
+    expect(events).toEqual([{ kind: "queued_posting_dropped", detail: "hidden" }])
   })
 
   it("an excluded override whose posting becomes evaluation_failed is dropped", async () => {
@@ -204,15 +223,20 @@ describe("a queued override when its posting's status or visibility changes", ()
     const q = await queuedVia("Up Co", "skipped")
     await setStatus(q.postingId, "ranked")
     expect(await service().submit(q.id, "automatic")).toEqual({ result: "confirmed" })
-    expect((await row(q.id)).candidate_override_at).not.toBeNull()
+    // v1.24.0: the stored decision stays; the posting became ranked so it is submitted as ranked (AA-2.3).
+    expect((await row(q.id)).override_created_at).not.toBeNull()
   })
 
-  it("an override whose posting moves skipped -> ranked -> excluded is still submitted", async () => {
+  // r-AA (AA-2.3, D3, apply-anyway.feature:376) supersedes "still submitted": the check compares at check time, not a latch.
+  it("an override whose posting moves skipped -> ranked -> excluded is dropped as override_mismatch", async () => {
     await passGate()
     const q = await queuedVia("Flip Co", "skipped")
     await setStatus(q.postingId, "ranked")
-    await setStatus(q.postingId, "excluded")
-    expect(await service().submit(q.id, "automatic")).toEqual({ result: "confirmed" })
+    await setStatus(q.postingId, "excluded", "violated_rule")
+    expect(await service().submit(q.id, "automatic")).toEqual({ result: "refused", refusal: "posting_closed" })
+    expect(forms.clicks).toEqual([])
+    const events = await database.db.selectFrom("submission_event").select(["kind", "detail"]).where("application_id", "=", q.id).execute()
+    expect(events).toEqual([{ kind: "queued_posting_dropped", detail: "override_mismatch" }])
   })
 
   it("an override whose posting is mid re-check (checking) is dropped (contract names only evaluation_failed and hidden)", async () => {
@@ -309,7 +333,7 @@ describe("every submission rule still applies to an override", () => {
 describe("migration 0025-apply-anyway on existing rows", () => {
   it("down then up: an existing Application survives with candidate_override_at null, the column is nullable timestamptz with no default, the marker is recorded", async () => {
     const p = await posting("Legacy Co", "ranked")
-    const created = createApplicationResponseSchema.parse((await create(p.id).expect(201)).body)
+    const created = createApplicationResponseSchema.parse((await expectStatus(create(p.id), 201)).body)
     // Drive the module directly (not the Migrator), so kysely_migration is untouched.
     await applyAnyway.down(database.db as never)
     const columnsAfterDown = await sql<{ n: number }>`select count(*)::int as n from information_schema.columns where table_name = 'application' and column_name = 'candidate_override_at'`.execute(database.db)
