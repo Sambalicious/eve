@@ -407,6 +407,40 @@ export const matchResultSchema = z
   })
   .strict()
 
+/**
+ * v1.24.0 apply anyway (AA-1, AA-2.1): a posting's decision for the session
+ * Candidate. Defined here, next to the enums it uses, so the posting detail can
+ * carry it; the helpers live in `override.ts`.
+ */
+/** A stored Eligibility rule name. A string, not `ruleNameSchema`, so a rule the override check doesn't know is echoed and refused as not overridable, never a 400. */
+export const violatedRuleNameSchema = z.string().regex(/^[a-z][a-z_]{0,39}$/)
+
+export const violatedRulesSchema = z
+  .array(violatedRuleNameSchema)
+  .max(20)
+  .refine((rules) => new Set(rules).size === rules.length, { message: "duplicate rule" })
+
+export const overrideDecisionSchema = z
+  .object({
+    status: jobPostingStatusSchema,
+    skipReason: skipReasonSchema.nullable(),
+    /** `violated_rule`: the first violated rule only. `uncovered_mandatory_prerequisite`: the first unmet prerequisite. */
+    skipDetail: z.string().min(1).max(500).nullable(),
+    /** Every rule whose result is `violated`. Unverified, met and not applicable are not violations. Compared as a set. */
+    violatedRules: violatedRulesSchema,
+  })
+  .strict()
+export type OverrideDecision = z.infer<typeof overrideDecisionSchema>
+
+/** `JobPostingDetail.applyAnyway`: non-null exactly when "Prepare documents anyway" is offered (design B1). */
+export const applyAnywaySchema = z
+  .object({
+    offered: z.literal(true),
+    decision: overrideDecisionSchema,
+  })
+  .strict()
+export type ApplyAnyway = z.infer<typeof applyAnywaySchema>
+
 /** v1.13.0 (AC 4.4): one verified technology the posting mentions, with its verbatim quote. */
 export const postingTechnologySchema = z
   .object({
@@ -441,6 +475,10 @@ export const jobPostingDetailSchema = jobPostingSummarySchema
       .strict()
       .nullable(),
     match: matchResultSchema.nullable(),
+    /** v1.24.0 (AA-1.1, AA-6): non-null exactly when "Prepare documents anyway" is offered; echo `decision` in the create's acknowledgement. */
+    applyAnyway: applyAnywaySchema.nullable(),
+    /** v1.24.0 (AA-6.4): the session Candidate's Application for this requisition, if any (including a minimal record). */
+    applicationId: z.uuid().nullable(),
   })
   .strict()
 export type JobPostingDetail = z.infer<typeof jobPostingDetailSchema>
@@ -475,3 +513,4 @@ export const eligibilitySettingsSchema = z
   .object({ hoursCutoff: hhmm, hoursTimeZone: z.string().min(1).max(64) })
   .strict()
 export type EligibilitySettings = z.infer<typeof eligibilitySettingsSchema>
+

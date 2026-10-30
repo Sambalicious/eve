@@ -65,6 +65,12 @@ export const apiErrorCodeSchema = z.enum([
   "posting_hidden",
   // v1.21.0: EPIC-0002 A2, a route behind ConvertedFeatureGuard before its converting slice
   "feature_not_yet_available",
+  // v1.24.0: apply anyway, bounds and consent (copy C-AA-10, C-AA-12, C-AA-9, C-AA-11, C-AA-37)
+  "override_not_allowed",
+  "override_acknowledgement_missing",
+  "override_decision_changed",
+  "override_application_state",
+  "sample_not_allowed",
 ])
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>
 
@@ -105,3 +111,16 @@ export const apiErrorResponseSchema = z
 export type ApiErrorResponse = z.infer<typeof apiErrorResponseSchema>
 /** v1.14.0: any field-level error the envelope can carry. */
 export type ApiFieldError = NonNullable<ApiErrorResponse["error"]["fieldErrors"]>[number]
+
+/**
+ * v1.24.0: the exact messages of the apply-anyway codes, byte for byte from
+ * `copy-deck-apply-anyway.md` (keys `api.error.*`). The api sends these; the web
+ * and its MSW handlers import them instead of retyping prose.
+ */
+export const APPLY_ANYWAY_ERROR_MESSAGES = {
+  override_not_allowed: "This posting's reason can't be overridden. Nothing changed.",
+  override_acknowledgement_missing: "Confirm the override in its dialog first. Nothing changed. Reload the page and try again.",
+  override_decision_changed: "This posting's decision changed after you opened the dialog, so your override wasn't recorded. Review its new reason, then try again.",
+  override_application_state: "The Application for this requisition is past the point where you can record an override. Nothing changed. Open it from Applications.",
+  sample_not_allowed: "An Application with an override, or for a Job Posting that isn't ranked, can't be an Activation Gate sample. Nothing changed.",
+} as const satisfies Partial<Record<ApiErrorCode, string>>

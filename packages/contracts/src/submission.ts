@@ -2,6 +2,7 @@ import { z } from "zod"
 
 import { ruleNameSchema } from "./discovery.js"
 import { applicationSummarySchema } from "./documents.js"
+import { applicationOverrideSchema } from "./override.js"
 
 /** v1.6.0 (slice 5): submission, Activation Gate, daily cap, existing applications. */
 export const SUBMISSION_STATUS_PATH = "/v1/submission/status"
@@ -17,6 +18,8 @@ export const markNotSubmittedPath = (id: string) => `/v1/applications/${id}/mark
 export const manualCompletePath = (id: string) => `/v1/applications/${id}/manual-complete`
 export const sameCompanyApprovePath = (id: string) => `/v1/applications/${id}/same-company/approve`
 export const sameCompanyDeclinePath = (id: string) => `/v1/applications/${id}/same-company/decline`
+/** v1.24.0 (AA-5): take a queued Application out of the automatic queue. Answers `200 Submission`. */
+export const removeFromQueuePath = (id: string) => `/v1/applications/${id}/remove-from-queue`
 
 export const DAILY_AUTOMATIC_CAP = 5
 export const REQUIRED_SAMPLES = 5
@@ -100,6 +103,8 @@ export const submissionSchema = z
     /** v1.7.0: when the Candidate last marked an Uncertain Submission not submitted (C-UNC-6, C-UNC-10, C-SAMPLE-12). */
     markedNotSubmittedAt: z.iso.datetime({ offset: true }).nullable(),
     manualCompletedAt: z.iso.datetime({ offset: true }).nullable(),
+    /** v1.24.0 (AA-4.3 r1): the same override object as `ApplicationSummary.override`. Required (strict schema). */
+    override: applicationOverrideSchema.nullable(),
   })
   .strict()
 export type Submission = z.infer<typeof submissionSchema>
@@ -135,7 +140,11 @@ export const reasonRequestSchema = z.object({ reason: z.string() }).strict()
  */
 export const sampleResultSchema = z
   .object({
-    result: z.enum(["pending", "confirmed", "uncertain", "blocked", "excluded", "duplicate", "held", "not_submitted"]),
+    /**
+     * v1.24.0 (AA-3.2): `not_ranked` (posting not ranked, not excluded: C-AA-36 then C-SAMPLE-10) and
+     * `not_allowed` (an override is recorded: C-AA-37 then C-SAMPLE-10). Neither sends anything or counts.
+     */
+    result: z.enum(["pending", "confirmed", "uncertain", "blocked", "excluded", "duplicate", "held", "not_submitted", "not_ranked", "not_allowed"]),
     alreadyDone: z.boolean(),
     countingSamples: z.int().nonnegative(),
     gatePassedAt: z.iso.datetime({ offset: true }).nullable(),
@@ -299,3 +308,22 @@ export const formAnswersResponseSchema = z
   .strict()
 export type FormAnswersResponse = z.infer<typeof formAnswersResponseSchema>
 export const formAnswersPath = (id: string) => `/v1/applications/${id}/form-answers`
+
+/** v1.24.0 (AA-5): `POST /v1/applications/{id}/remove-from-queue` answers the current Submission (state null after a removal). */
+export const removeFromQueueResponseSchema = submissionSchema
+export type RemoveFromQueueResponse = Submission
+
+/** v1.24.0: `submission_event.kind` values the API writes. Free text in the database; this is the vocabulary. */
+export const submissionEventKindSchema = z.enum([
+  "automatic_refused_gate_not_passed",
+  "browser_unavailable",
+  "post_submit_off_origin",
+  "queued_posting_dropped",
+  "queue_removed",
+  "sample_posting_dropped",
+])
+export type SubmissionEventKind = z.infer<typeof submissionEventKindSchema>
+
+/** v1.24.0 (AA-3.3): `detail` of a `sample_posting_dropped` event. */
+export const samplePostingDroppedDetailSchema = z.enum(["not_ranked", "hidden", "override"])
+export type SamplePostingDroppedDetail = z.infer<typeof samplePostingDroppedDetailSchema>

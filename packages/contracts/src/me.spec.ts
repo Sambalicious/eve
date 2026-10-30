@@ -35,7 +35,7 @@ describe("v1.21.0 GET /v1/me", () => {
 describe("v1.21.0 feature_not_yet_available", () => {
   it("follows v1.18.0's posting_hidden in the code list", () => {
     const codes = apiErrorCodeSchema.options
-    expect(codes.slice(-2)).toEqual(["posting_hidden", "feature_not_yet_available"])
+    expect(codes.slice(-7)).toEqual(["posting_hidden", "feature_not_yet_available", "override_not_allowed", "override_acknowledgement_missing", "override_decision_changed", "override_application_state", "sample_not_allowed"])
   })
 
   it("the envelope carries feature only as a converted feature", () => {

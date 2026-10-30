@@ -64,7 +64,7 @@ describe("v1.18.0 shared schemas (AC-1.1, 1.2, 1.6, 2.1)", () => {
     const at = codes.indexOf("posting_hidden")
     expect(at).toBeGreaterThan(0)
     expect(codes[at - 1]).toBe("rate_limited_global")
-    expect(codes.slice(at + 1)).toEqual(["feature_not_yet_available"])
+    expect(codes.slice(at + 1)).toEqual(["feature_not_yet_available", "override_not_allowed", "override_acknowledgement_missing", "override_decision_changed", "override_application_state", "sample_not_allowed"])
   })
 
   it("the families query accepts every one of the 13 keys", () => {

@@ -52,6 +52,7 @@ describe("v1.17.0 automatic expiry contract (E5.3, E5.6, E5.7)", () => {
       createdAt: "2025-10-19T23:30:00.000Z",
       updatedAt: "2025-10-19T23:30:00.000Z",
       detailsDeletedAt: null,
+      override: null,
     }
     expect(applicationSummarySchema.parse({ ...summary, expiresOn: "2026-10-20" }).expiresOn).toBe("2026-10-20")
     expect(applicationSummarySchema.parse({ ...summary, expiresOn: null }).expiresOn).toBeNull()
