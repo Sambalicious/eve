@@ -4,7 +4,9 @@ import { Injectable } from "@nestjs/common"
 import { sql } from "../db/sql.js"
 
 import { CandidateScope } from "../db/candidate-scope.js"
-import type { BlockedReason, BlockedSubReason, EvidenceKind, JobPostingStatus } from "../db/schema.js"
+import type { QueuedPostingDroppedDetail, SamplePostingDroppedDetail } from "@eve/contracts"
+
+import type { BlockedReason, BlockedSubReason, EvidenceKind } from "../db/schema.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import { normaliseApplicationUrl } from "../discovery/application-url.js"
@@ -12,17 +14,10 @@ import type { AnswerSources } from "./answer-assignment.js"
 import type { FormControl } from "./form-session.js"
 import { visibilityFactsOf } from "../discovery/discovery.repository.js"
 import { hiddenReason, visibilityContext } from "../discovery/visibility.js"
+import { dropDetail } from "../documents/override.js"
+import { postingState } from "../documents/override-reader.js"
 
 export const DAILY_CAP = 5
-
-/**
- * A queued automatic Application's posting status still allows the submission:
- * ranked, or skipped or excluded when the Candidate chose "apply anyway".
- */
-export function isSubmittableStatus(status: JobPostingStatus, candidateOverrideAt: Date | null): boolean {
-  if (status === "ranked") return true
-  return candidateOverrideAt !== null && (status === "skipped" || status === "excluded")
-}
 
 /** States in which an Application is "active" for the same-company rule (AC 6.6). */
 export const ACTIVE_STATES = ["queued", "submit_claimed", "submitting", "confirmed", "uncertain", "blocked"] as const
@@ -77,7 +72,7 @@ export class SubmissionRepository {
         .selectFrom("application")
         .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
         .innerJoin("candidate_posting", (join) => join.onRef("candidate_posting.job_posting_id", "=", "job_posting.id").on("candidate_posting.candidate_id", "=", candidateId))
-        .select(["job_posting.id", "job_posting.apply_url", "job_posting.application_url", "candidate_posting.status", "job_posting.apply_mode", "job_posting.application_system", "application.candidate_override_at"])
+        .select(["job_posting.id", "job_posting.apply_url", "job_posting.application_url", "candidate_posting.status", "job_posting.apply_mode", "job_posting.application_system"])
         .where("application.candidate_id", "=", candidateId)
         .where("application.id", "=", applicationId)
         .executeTakeFirst()
@@ -180,7 +175,7 @@ export class SubmissionRepository {
       const claimable = kind === "sample" ? app.sample_state === "approved" && app.submission_state === null : app.submission_state === "queued"
       // AC 10.3: an Application whose detailed records were deleted is a minimal record; it is never submitted.
       if (!claimable || app.state !== "documents_ready" || app.details_deleted_at !== null) return { refused: "not_claimable" as const }
-      if (kind === "automatic" && (await this.dropUnlessRanked(trx, applicationId, at))) return { refused: "posting_closed" as const }
+      if (kind === "automatic" && (await this.dropUnlessSubmittable(trx, applicationId, at))) return { refused: "posting_closed" as const }
       const control = await trx.selectFrom("control_state").select(["global_paused", "cost_paused"]).forShare().executeTakeFirstOrThrow()
       if (control.global_paused || control.cost_paused) return { refused: "paused" as const }
       if (kind === "automatic") {
@@ -291,18 +286,33 @@ export class SubmissionRepository {
     )
   }
 
-  async dropQueued(applicationId: string, at: Date, db?: Db): Promise<void> {
+  /**
+   * AA-2.5, D8 (amends EPIC-0004 AC 5.8): a queued automatic Application whose
+   * posting is not submittable returns to documents ready, not queued. Documents,
+   * answers, form read, `override_*` and `marked_not_submitted_at` are kept. One
+   * `queued_posting_dropped` event with the drop `detail` (contract drop table).
+   */
+  async dropQueued(applicationId: string, detail: QueuedPostingDroppedDetail, at: Date, db?: Db): Promise<void> {
     const drop = async (tx: Db, candidateId: string) => {
-      await tx
+      const result = await tx
         .updateTable("application")
-        .set({ submission_state: "not_submitted", queued_for_local_day: null, updated_at: at })
+        .set({ submission_state: null, submission_kind: null, queued_for_local_day: null, updated_at: at })
         .where("candidate_id", "=", candidateId)
         .where("id", "=", applicationId)
         .where("submission_state", "=", "queued")
-        .execute()
-      await this.logEvent(applicationId, "queued_posting_dropped", null, at, tx)
+        .executeTakeFirst()
+      if (Number(result.numUpdatedRows) === 1) await this.logEvent(applicationId, "queued_posting_dropped", detail, at, tx)
     }
     await (db ? drop(db, cid()) : this.tenant.run(drop))
+  }
+
+  /**
+   * The unlocked early check (`submit`): the drop detail when the queued
+   * Application's posting is not submittable, else null. The claim repeats it
+   * under the criteria share lock.
+   */
+  async dropDetailUnlocked(applicationId: string, at: Date): Promise<QueuedPostingDroppedDetail | null> {
+    return this.tenant.run((trx) => this.dropDetail(trx, applicationId, at))
   }
 
   /**
@@ -318,7 +328,7 @@ export class SubmissionRepository {
       await this.shareCriteria(trx)
       const app = await trx.selectFrom("application").select("submission_state").where("candidate_id", "=", candidateId).where("id", "=", applicationId).forUpdate().executeTakeFirst()
       if (app?.submission_state !== "queued") return false
-      return this.dropUnlessRanked(trx, applicationId, at)
+      return this.dropUnlessSubmittable(trx, applicationId, at)
     })
   }
 
@@ -336,37 +346,37 @@ export class SubmissionRepository {
   }
 
   /**
-   * Drops the queued Application, in `trx`, when its posting is not ranked for
-   * the scope's Candidate (their `candidate_posting` row, item 6). Call under
-   * the criteria share lock.
+   * Drops the queued Application, in `trx`, when its posting is not submittable
+   * for the scope's Candidate. Call under the criteria share lock.
    */
-  private async dropUnlessRanked(trx: Db, applicationId: string, at: Date): Promise<boolean> {
-    if (await this.isRanked(trx, applicationId, at)) return false
-    await this.dropQueued(applicationId, at, trx)
+  private async dropUnlessSubmittable(trx: Db, applicationId: string, at: Date): Promise<boolean> {
+    const detail = await this.dropDetail(trx, applicationId, at)
+    if (detail === null) return false
+    await this.dropQueued(applicationId, detail, at, trx)
     return true
   }
 
   /**
-   * The Application's posting is ranked for the scope's Candidate, or skipped
-   * or excluded when they chose "apply anyway" (`candidate_override_at`), and,
-   * since EPIC-0006 (AC-3.9), visible for them at `at`: a queued Application
-   * whose posting became hidden is dropped by this same check, override or
-   * not. A missing `candidate_posting` row reads as not ranked (fail-closed).
-   * Call under the criteria share lock (the visibility context reads that same row).
+   * v1.24.0 "submittable" (AA-2.3, AA-2.4, N1), the test of the three checks:
+   * the posting is visible for the scope's Candidate at `at` and either ranked,
+   * or the Application's recorded override applies (its stored decision equals
+   * the current one). A bare legacy `candidate_override_at` never makes a
+   * non-ranked posting submittable (AA-2.7). Null when submittable, else the
+   * drop detail. A missing `candidate_posting` row is not submittable
+   * (fail-closed). Call under the criteria share lock for the locked checks
+   * (the visibility context and the decision are read in `trx`).
    */
-  private async isRanked(trx: Db, applicationId: string, at: Date): Promise<boolean> {
+  private async dropDetail(trx: Db, applicationId: string, at: Date): Promise<QueuedPostingDroppedDetail | null> {
     const candidateId = cid()
-    const ctx = await visibilityContext(trx, candidateId, at)
-    const posting = await trx
+    const app = await trx
       .selectFrom("application")
-      .innerJoin("candidate_posting", (join) => join.onRef("candidate_posting.job_posting_id", "=", "application.job_posting_id").on("candidate_posting.candidate_id", "=", candidateId))
-      .innerJoin("job_posting as p", "p.id", "application.job_posting_id")
-      .select(["candidate_posting.status", "application.candidate_override_at", "p.title_folded", "p.prefilter_skip", "p.role_family", "p.seniority_marker", "p.posted_at"])
-      .where("application.candidate_id", "=", candidateId)
-      .where("application.id", "=", applicationId)
+      .select(["job_posting_id", "candidate_override_at", "override_created_at", "override_status", "override_skip_reason", "override_skip_detail", "override_violated_rules", "details_deleted_at"])
+      .where("candidate_id", "=", candidateId)
+      .where("id", "=", applicationId)
       .executeTakeFirst()
-    if (!posting) return false
-    return isSubmittableStatus(posting.status, posting.candidate_override_at) && hiddenReason(visibilityFactsOf(posting), ctx) === null
+    if (!app) return "not_ranked"
+    const state = await postingState(trx, candidateId, app.job_posting_id, at)
+    return dropDetail(app, state)
   }
 
   /**
@@ -431,12 +441,13 @@ export class SubmissionRepository {
    * `submitting` is committed: past the point of no return. A lock wait past
    * 5 s throws 55P03 with nothing written; the caller releases the claim.
    *
-   * Samples keep their behaviour (O6): no criteria lock, no status re-check.
+   * v1.24.0 (AA-3.3) amends O6 for samples: they take the criteria share lock
+   * too and require a visible ranked posting with no override (`markSampleSubmitting`).
    */
   async markSubmitting(applicationId: string, attemptId: string, kind: "automatic" | "sample", at: Date): Promise<"submitting" | "posting_closed" | "not_claimable"> {
     return this.tenant.run(async (trx, candidateId) => {
-      if (kind === "sample") return (await this.setSubmitting(trx, candidateId, applicationId, attemptId, at)) ? ("submitting" as const) : ("not_claimable" as const)
       await this.shareCriteria(trx)
+      if (kind === "sample") return this.markSampleSubmitting(trx, candidateId, applicationId, attemptId, at)
       const app = await trx
         .selectFrom("application")
         .select(["attempt_id", "submission_state"])
@@ -445,10 +456,43 @@ export class SubmissionRepository {
         .forUpdate()
         .executeTakeFirst()
       if (app?.attempt_id !== attemptId || app.submission_state !== "submit_claimed") return "not_claimable" as const
-      if (await this.isRanked(trx, applicationId, at)) return (await this.setSubmitting(trx, candidateId, applicationId, attemptId, at)) ? ("submitting" as const) : ("not_claimable" as const)
-      await this.dropClaimed(trx, candidateId, applicationId, attemptId, at)
+      const detail = await this.dropDetail(trx, applicationId, at)
+      if (detail === null) return (await this.setSubmitting(trx, candidateId, applicationId, attemptId, at)) ? ("submitting" as const) : ("not_claimable" as const)
+      await this.dropClaimed(trx, candidateId, applicationId, attemptId, detail, at)
       return "posting_closed" as const
     })
+  }
+
+  /**
+   * v1.24.0 sample pre-click check (AA-3.3), under the criteria share lock the
+   * caller took: the posting must be visible and ranked, with no override
+   * recorded. Otherwise nothing is clicked, the claim is undone and the sample
+   * ends not submitted (kind sample, not counting), with a
+   * `sample_posting_dropped` event (detail `hidden`, `override` or `not_ranked`).
+   */
+  private async markSampleSubmitting(trx: Db, candidateId: string, applicationId: string, attemptId: string, at: Date): Promise<"submitting" | "posting_closed" | "not_claimable"> {
+    const app = await trx
+      .selectFrom("application")
+      .select(["attempt_id", "submission_state", "job_posting_id", "override_created_at", "candidate_override_at"])
+      .where("candidate_id", "=", candidateId)
+      .where("id", "=", applicationId)
+      .forUpdate()
+      .executeTakeFirst()
+    if (app?.attempt_id !== attemptId || app.submission_state !== "submit_claimed") return "not_claimable" as const
+    const state = await postingState(trx, candidateId, app.job_posting_id, at)
+    const detail: SamplePostingDroppedDetail | null =
+      state === null || state.hidden ? "hidden" : app.override_created_at !== null || app.candidate_override_at !== null ? "override" : state.decision.status !== "ranked" ? "not_ranked" : null
+    if (detail === null) return (await this.setSubmitting(trx, candidateId, applicationId, attemptId, at)) ? ("submitting" as const) : ("not_claimable" as const)
+    await trx
+      .updateTable("application")
+      .set({ submission_state: "not_submitted", submission_kind: "sample", sample_counts: false, attempt_id: null, submitted_local_day: null, attempt_number: sql`attempt_number - 1`, updated_at: at })
+      .where("candidate_id", "=", candidateId)
+      .where("id", "=", applicationId)
+      .where("attempt_id", "=", attemptId)
+      .where("submission_state", "=", "submit_claimed")
+      .execute()
+    await this.logEvent(applicationId, "sample_posting_dropped", detail, at, trx)
+    return "posting_closed" as const
   }
 
   private async setSubmitting(db: Db, candidateId: string, applicationId: string, attemptId: string, at: Date): Promise<boolean> {
@@ -465,23 +509,23 @@ export class SubmissionRepository {
 
   /**
    * SEC-017: drops a claimed automatic attempt whose posting is no longer
-   * ranked, before the click, as `dropQueued` drops a queued one: Not
-   * Submitted, logged as `queued_posting_dropped` (the daily summary's Dropped
-   * list). The claim is undone as `releaseClaim` undoes it (attempt ID, day
+   * submittable, before the click, as `dropQueued` drops a queued one: back to
+   * documents ready (v1.24.0, AA-2.5, D8), logged as `queued_posting_dropped`
+   * with its detail (the daily summary's Dropped list). The claim is undone as `releaseClaim` undoes it (attempt ID, day
    * and attempt number), so the cap slot is free: `automaticCount` counts
    * claimed rows by `submitted_local_day`, and `submission_day` holds no count,
    * only the lock row. Pre-click evidence events stay as the audit record.
    */
-  private async dropClaimed(trx: Db, candidateId: string, applicationId: string, attemptId: string, at: Date): Promise<void> {
+  private async dropClaimed(trx: Db, candidateId: string, applicationId: string, attemptId: string, detail: QueuedPostingDroppedDetail, at: Date): Promise<void> {
     await trx
       .updateTable("application")
-      .set({ submission_state: "not_submitted", attempt_id: null, submitted_local_day: null, queued_for_local_day: null, attempt_number: sql`attempt_number - 1`, updated_at: at })
+      .set({ submission_state: null, submission_kind: null, attempt_id: null, submitted_local_day: null, queued_for_local_day: null, attempt_number: sql`attempt_number - 1`, updated_at: at })
       .where("candidate_id", "=", candidateId)
       .where("id", "=", applicationId)
       .where("attempt_id", "=", attemptId)
       .where("submission_state", "=", "submit_claimed")
       .execute()
-    await this.logEvent(applicationId, "queued_posting_dropped", null, at, trx)
+    await this.logEvent(applicationId, "queued_posting_dropped", detail, at, trx)
   }
 
   /** Releases a claim before the click (pause): nothing was submitted, so the Application returns to where it was. */

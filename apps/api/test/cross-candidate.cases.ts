@@ -154,6 +154,8 @@ export const CROSS_CANDIDATE_CASES: readonly RegistryCase[] = [
       proof: "409 for B before E; A's Application is unchanged",
     })
   ),
+  // v1.24.0 (AA-5, Gherkin apply-anyway.feature:1202): not guarded, so ownership answers first.
+  { method: "POST", path: "/v1/applications/:id/remove-from-queue", kind: "foreign-id", resource: "application", proof: "A's Application ID is 404 for B; A's Application stays queued" },
   { method: "GET", path: "/v1/existing-applications", kind: "own-scope", proof: "B's existing applications; none of A's" },
   { method: "POST", path: "/v1/existing-applications", kind: "own-scope", proof: "creates B's row only", send: { company: "B Co", roleTitle: "B Role", applicationUrl: "https://example.test/b", appliedOn: "2026-10-01" } },
   { method: "POST", path: "/v1/existing-applications/complete", kind: "own-scope", proof: "completes B's step only; A's activation row is unchanged" },
