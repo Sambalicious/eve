@@ -50,7 +50,8 @@ export function RoleFamiliesField({ selected, error, isSaving, firstCheckboxRef,
         </span>
       </div>
       <FieldDescription id={`${id}-help`}>{copy.help}</FieldDescription>
-      <Link to={copy.prefsHref} className="w-fit text-[0.8125rem] text-foreground underline underline-offset-4">
+      {/* Standalone link: 40px target on coarse pointers (DESIGN.md:64, DR-B1-01). */}
+      <Link to={copy.prefsHref} className="inline-flex w-fit items-center text-[0.8125rem] text-foreground underline underline-offset-4 pointer-coarse:min-h-10">
         {copy.prefsLink}
       </Link>
       {error && (

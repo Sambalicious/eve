@@ -68,7 +68,10 @@ describe("settings-b1.feature", () => {
     expect(
       within(region).getByText("Unselected families are hidden and get no AI check. Select one again and its postings return unchanged. Job preferences ranks or excludes visible families.")
     ).toBeVisible()
-    expect(within(region).getByRole("link", { name: "Go to Job preferences" })).toHaveAttribute("href", "/settings#preferences")
+    const prefsLink = within(region).getByRole("link", { name: "Go to Job preferences" })
+    expect(prefsLink).toHaveAttribute("href", "/settings#preferences")
+    // DR-B1-01: a standalone link grows to a 40px target on coarse pointers (DESIGN.md:64).
+    expect(prefsLink).toHaveClass("inline-flex", "items-center", "pointer-coarse:min-h-10")
     expect(within(region).getByRole("radiogroup", { name: "Entry-level roles on your board" })).toBeVisible()
     expect(within(region).queryByRole("group", { name: "Role families" })).toBeNull()
     expect(within(region).queryByRole("radiogroup", { name: "Seniority" })).toBeNull()
