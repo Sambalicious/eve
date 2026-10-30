@@ -44,6 +44,7 @@ import { ClearRecordButton } from "@/features/clear-requisition-record"
 import { DeleteRecordsMenu } from "@/features/delete-detailed-records"
 import { GenerateDocumentsButton } from "@/features/generate-documents"
 import { OutcomesList } from "@/features/record-outcome"
+import { RemoveFromQueue, useRemoveFromQueue } from "@/features/remove-from-queue"
 import { FormAnswersPanel } from "@/features/review-sample"
 import { hasErrorCode } from "@/shared/api"
 import { formatWatDate, formatWatDateTime, watToday } from "@/shared/lib/format-wat"
@@ -213,6 +214,8 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
           <UnverifiedLabels labels={posting.data.unverifiedLabels} />
         )}
         {line && <p className="text-sm text-pretty">{line}</p>}
+        {/* AA-5.1: every queued Application with details (Queued, for tomorrow, again, until you resume). */}
+        {submission?.state === "queued" && app.detailsDeletedAt === null && <RemoveFromQueueAction app={app} />}
         {submission?.state === "declined" && submission.declinedReason && (
           <div className="text-sm">
             <p className="text-muted-foreground">
@@ -276,6 +279,22 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
         </div>
       </div>
     </>
+  )
+}
+
+function RemoveFromQueueAction({ app }: { app: ApplicationDetail }) {
+  const remove = useRemoveFromQueue(app.id)
+  return (
+    <RemoveFromQueue
+      role={app.roleTitle}
+      company={app.company}
+      open={remove.open}
+      inlineError={remove.inlineError}
+      isPending={remove.isPending}
+      onOpen={remove.openDialog}
+      onClose={remove.close}
+      onConfirm={remove.confirm}
+    />
   )
 }
 
