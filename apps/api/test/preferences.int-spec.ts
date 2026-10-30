@@ -277,6 +277,56 @@ describe("PreferencesSaveLimiter: 10 per 60 s per session", () => {
   })
 })
 
+describe("F-QA-B1-01: history rows stored in the 0018 shape read as valid v1.24.0 values", () => {
+  /** A value in the shape migration 0018 wrote: 18 keys with excludedRoleFamilies, seniorityLevels "all", nine tiers. */
+  function shape0018(homeCountry: string, timeZone: string): Record<string, unknown> {
+    const added = new Set(["software_engineering", "platform_engineering", "data_ml", "solutions_customer"])
+    const nineTiers = Object.fromEntries(Object.entries(DEFAULT_ROLE_FAMILY_TIERS).filter(([family]) => !added.has(family)))
+    return { ...values({ homeCountry, timeZone, workAuthorizedCountries: [homeCountry] } as Partial<PreferencesValues>), seniorityLevels: "all", roleFamilyTiers: nineTiers, excludedRoleFamilies: [] }
+  }
+
+  it("an invitee whose version 1 is in the 0018 shape: 200, v1 upgraded (all levels, 13 tiers, no excludedRoleFamilies), v2 as saved; the stored row is unchanged", async () => {
+    const me = await kofi()
+    const old = JSON.stringify(shape0018("KE", "Africa/Nairobi"))
+    await database.db.insertInto("job_preferences_version").values({ candidate_id: kofiId, version: 1, values: old, saved_at: new Date("2026-10-01T09:00:00Z") } as never).execute()
+    await database.db.insertInto("job_preferences").values({ candidate_id: kofiId, version: 1, values: old } as never).execute()
+    await database.db.updateTable("job_preferences").set({ values: JSON.stringify(values()) } as never).where("candidate_id", "=", kofiId).execute()
+    await save(me, 1, values({ dailyCap: 4 })).expect(200)
+    const response = await me.get(ME_PREFERENCES_VERSIONS_PATH)
+    expect(response.status).toBe(200)
+    expect(preferencesVersionsResponseSchema.safeParse(response.body).success).toBe(true)
+    const [v2, v1] = response.body.versions
+    expect(v2).toMatchObject({ version: 2, values: { dailyCap: 4 } })
+    expect(v1.version).toBe(1)
+    expect(v1.values).not.toHaveProperty("excludedRoleFamilies")
+    expect(v1.values.seniorityLevels).toEqual(["junior", "mid", "senior", "staff", "principal"])
+    expect(v1.values.roleFamilyTiers).toEqual({ ...DEFAULT_ROLE_FAMILY_TIERS })
+    expect(v1.values.homeCountry).toBe("KE")
+    // Read twice: the upgrade is in memory only, so the stored row (jsonb, key order normalised) never changes.
+    const stored = async () => (await database.db.selectFrom("job_preferences_version").select("values").where("candidate_id", "=", kofiId).where("version", "=", 1).executeTakeFirstOrThrow()).values
+    const before = await stored()
+    expect(before).toEqual(JSON.parse(old))
+    await me.get(ME_PREFERENCES_VERSIONS_PATH).expect(200)
+    expect(await stored()).toEqual(before)
+  })
+
+  it("the Operator's migrated history (v1 in the 0018 shape, v2 from 0026) reads 200 with both versions valid", async () => {
+    const response = await (await ada()).get(ME_PREFERENCES_VERSIONS_PATH)
+    expect(response.status).toBe(200)
+    expect(preferencesVersionsResponseSchema.safeParse(response.body).success).toBe(true)
+    const v1 = response.body.versions.find((row: { version: number }) => row.version === 1)
+    expect(v1.values).toMatchObject({ homeCountry: "NG", seniorityLevels: ["junior", "mid", "senior", "staff", "principal"] })
+    expect(v1.values).not.toHaveProperty("excludedRoleFamilies")
+  })
+
+  it("a history row that is neither shape still fails closed (corrupt data, not an old shape)", async () => {
+    const me = await kofi()
+    await database.db.insertInto("job_preferences_version").values({ candidate_id: kofiId, version: 1, values: JSON.stringify({ ...shape0018("KE", "Africa/Nairobi"), dailyCap: "nine" }), saved_at: new Date() } as never).execute()
+    await database.db.insertInto("job_preferences").values({ candidate_id: kofiId, version: 1, values: JSON.stringify(values()) } as never).execute()
+    expect((await me.get(ME_PREFERENCES_VERSIONS_PATH)).status).toBe(500)
+  })
+})
+
 describe("GET /v1/me/preferences/versions (D40)", () => {
   it("no record: empty; then own versions newest first, paged with limit and before", async () => {
     const me = await kofi()
