@@ -473,12 +473,19 @@ export class DiscoveryRepository {
     )
   }
 
+  async markWaiting(id: string): Promise<void> {
+    await this.tenant.run((tx, candidateId) =>
+      tx.updateTable("candidate_posting").set({ status: "waiting_to_be_checked" }).where("candidate_id", "=", candidateId).where("job_posting_id", "=", id).execute()
+    )
+  }
+
   /**
-   * Cost pause: moves this Candidate's posting to "waiting_to_be_checked" only from a state an evaluation may claim
-   * (the `moveToChecking` set). EPIC-0006 r4 (AC-7.16): a duplicate job for a posting that already has a verdict
+   * The evaluator's cost-pause step, before it claims the row: moves this Candidate's posting to
+   * "waiting_to_be_checked" only from a state an evaluation may claim (the `moveToChecking` set). EPIC-0006 r4
+   * (AC-7.16): a duplicate job (stuck re-queues send no singletonKey) for a posting that already has a verdict
    * changes nothing, even during the cost pause.
    */
-  async markWaiting(id: string): Promise<void> {
+  async markWaitingIfClaimable(id: string): Promise<void> {
     await this.tenant.run((tx, candidateId) =>
       tx
         .updateTable("candidate_posting")
