@@ -72,6 +72,13 @@ export async function deleteDetailsLocked(trx: CandidateTx, candidateId: string,
         sample_reject_reason: null,
         declined_reason: null,
         failure: null,
+        // v1.24.0 (AA-7.1, SEC-AA-05): the minimal record keeps no override.
+        candidate_override_at: null,
+        override_created_at: null,
+        override_status: null,
+        override_skip_reason: null,
+        override_skip_detail: null,
+        override_violated_rules: null,
         updated_at: now,
       })
       .where("candidate_id", "=", candidateId)
