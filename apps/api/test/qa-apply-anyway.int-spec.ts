@@ -12,7 +12,7 @@ import * as applyAnyway from "../src/db/migrations/0025-apply-anyway.js"
 import type { JobPostingStatus } from "../src/db/schema.js"
 import { SubmissionService } from "../src/submission/submission.service.js"
 import { Browser } from "./support/browser.js"
-import { insertPostingFor, setStateWhere } from "./support/candidate-posting.js"
+import { insertEligibilityFor, insertPostingFor, setStateWhere } from "./support/candidate-posting.js"
 import { FakeAtsForms, STANDARD_FORM } from "./support/fake-ats-form.js"
 import { FakeGoogle } from "./support/fake-google.js"
 import { asOperator } from "./support/operator-scope.js"
@@ -101,6 +101,8 @@ async function posting(company: string, status: JobPostingStatus, requisition = 
     discovered_at: new Date(),
     evaluated_at: new Date(),
   })
+  // EPIC-0002 B1 unit 6: the sponsorship answer reads the role's location; a role outside Nigeria keeps slice 5's "Yes".
+  await insertEligibilityFor(database.db, database.operatorId, id)
   return { id, url, requisition }
 }
 
