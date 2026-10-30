@@ -404,3 +404,43 @@ function MonthlyCostRowsSkeleton() {
   )
 }
 
+
+/** Existing applications: the step status, the add form's field row, then the table. */
+export function ExistingApplicationsSkeleton() {
+  return (
+    <div className="flex flex-col gap-7" aria-hidden="true">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b pb-6">
+        <SkeletonText className="min-w-0 flex-1 text-sm" widths={["w-96 max-w-full"]} />
+        <SkeletonButton className="w-44" />
+      </div>
+      <div className="flex flex-col gap-4">
+        <SkeletonText className="text-[0.9375rem]" widths={["w-44"]} />
+        <div className="flex flex-col gap-4 md:flex-row md:flex-wrap">
+          {["w-16", "w-10", "w-44", "w-36", "w-24"].map((label, i) => (
+            <div key={i} className="flex min-w-[min(100%,12rem)] flex-1 flex-col gap-1.5">
+              <SkeletonText className="text-sm leading-snug" widths={[label]} />
+              <SkeletonInput />
+            </div>
+          ))}
+        </div>
+        <SkeletonButton className="w-48" />
+      </div>
+      <div className="flex flex-col text-sm">
+        <div className="hidden h-9 items-center gap-6 border-b sm:flex">
+          {["w-16", "w-10", "w-40", "w-24", "w-20"].map((width, i) => (
+            <SkeletonText key={i} className="w-auto text-[0.78125rem]" widths={[width]} />
+          ))}
+        </div>
+        {Array.from({ length: 3 }, (_, i) => (
+          <div key={i} className="flex flex-col gap-1 border-b py-3 last:border-0 sm:flex-row sm:items-center sm:gap-6">
+            <SkeletonText className="sm:w-28" widths={["w-20"]} />
+            <SkeletonText className="sm:w-32" widths={["w-28"]} />
+            <SkeletonText className="flex-1 text-[13px]" widths={["w-56 max-w-full"]} />
+            <SkeletonText className="sm:w-20" widths={["w-14"]} />
+            <SkeletonText className="sm:w-24" widths={["w-20"]} />
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}

@@ -41,6 +41,8 @@ export {
   awaitingSample,
   blocked,
   createSubmissionApi,
+  existingApplication,
+  existingApplicationsHandler,
   formAnswer,
   submission,
   submissionStatus,
