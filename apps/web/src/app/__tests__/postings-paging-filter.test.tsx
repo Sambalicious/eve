@@ -595,7 +595,7 @@ describe("Client dedupe (8W.9)", () => {
         index += 1
         const body = jobPostingsResponseSchema.parse({
           // eslint-disable-next-line @typescript-eslint/no-unused-vars
-          postings: page.map(({ postingText: _t, employmentType: _e, eligibility: _l, match: _m, technologies: _x, ...summary }) => ({ ...summary, match: null })),
+          postings: page.map(({ postingText: _t, employmentType: _e, eligibility: _l, match: _m, technologies: _x, applyAnyway: _a, applicationId: _i, ...summary }) => ({ ...summary, match: null })),
           waitingToBeCheckedCount: 0,
           nextCursor: hasCursor ? pages.length > 2 ? "c2" : null : "c1",
           totalCount: 49,

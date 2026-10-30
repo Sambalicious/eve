@@ -13,6 +13,7 @@ export type {
   JobPostingPage,
   Match,
   MatchItem,
+  OverrideDecision,
   PostingFilter,
   PostingsTab,
   PostingTechnology,

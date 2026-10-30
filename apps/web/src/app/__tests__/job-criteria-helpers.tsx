@@ -7,6 +7,7 @@ import {
   defaultJobCriteria,
   createDiscoveryApi,
   createDocumentsApi,
+  linkFakes,
   server,
   signedInSession,
   type DiscoveryState,
@@ -32,6 +33,7 @@ export function openWithCriteria(
   })
   const discovery = createDiscoveryApi(options.discovery)
   const documents = createDocumentsApi(options.documents)
+  linkFakes(discovery, documents)
   server.use(signedInSession, ...career.handlers, ...discovery.handlers, ...documents.handlers)
   const user = userEvent.setup({ delay: null })
   return { ...renderApp(path), career, discovery, documents, user }

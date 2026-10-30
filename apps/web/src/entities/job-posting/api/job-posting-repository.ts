@@ -109,6 +109,15 @@ function toJobPostingDetail(body: JobPostingDetailBody): JobPostingDetail {
     postingText: body.postingText,
     technologies: body.technologies && body.technologies.map((t) => ({ name: t.name, quote: t.quote, inCriteria: t.inCriteria })),
     employmentType: body.employmentType,
+    applyAnyway: body.applyAnyway && {
+      decision: {
+        status: body.applyAnyway.decision.status,
+        skipReason: body.applyAnyway.decision.skipReason,
+        skipDetail: body.applyAnyway.decision.skipDetail,
+        violatedRules: [...body.applyAnyway.decision.violatedRules],
+      },
+    },
+    applicationId: body.applicationId,
     eligibility: eligibility && {
       arrangement: eligibility.arrangement,
       relocationCountry: eligibility.relocationCountry,

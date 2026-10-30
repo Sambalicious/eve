@@ -91,6 +91,9 @@ export function posting(over: Partial<JobPostingDetail> = {}): JobPostingDetail 
     postedDateKind: "published",
     ageDays: 4,
     hiddenReason: null,
+    // v1.24.0: no Application and no override offer in these EPIC-0006 fixtures.
+    applyAnyway: null,
+    applicationId: null,
     technologies: null,
     postingText: "Acme builds payment APIs for merchants.\nRemote, open to candidates in Nigeria.",
     employmentType: "direct",
@@ -131,7 +134,7 @@ export type BoardState = {
 
 function summary(detail: JobPostingDetail): JobPostingSummary {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { postingText, employmentType, eligibility, match, technologies, ...rest } = detail
+  const { postingText, employmentType, eligibility, match, technologies, applyAnyway, applicationId, ...rest } = detail
   return { ...rest, match: match && { coveredCount: match.coveredCount, totalCount: match.totalCount, thresholdPercent: match.thresholdPercent } }
 }
 

@@ -11,6 +11,7 @@ import {
   subReasonFallback,
   submissionCopy,
   type SubmissionRow,
+  OverrideBadge,
 } from "@/entities/application"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
@@ -59,6 +60,7 @@ export function BlockedCard({ row, onAddAnswer }: BlockedCardProps) {
             <CircleAlert aria-hidden="true" />
             {blockedReasonLabel[blocked.reason]}
           </Badge>
+          {application.override && <OverrideBadge />}
           {blocked.at && <span className="text-xs text-muted-foreground">{c.blockedAt(blocked.at)}</span>}
         </div>
         <h3 id={`${id}-title`} className="text-base font-semibold [overflow-wrap:anywhere]">

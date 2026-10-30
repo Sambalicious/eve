@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { Link } from "react-router-dom"
 
-import { applicationName, ApplicationStatusBadge, type Application } from "@/entities/application"
+import { applicationName, ApplicationStatusBadge, OverrideBadge, type Application } from "@/entities/application"
 import { fillCopy, retentionCopy } from "@/entities/retention"
 import { DeleteSelectedRecords } from "@/features/delete-detailed-records"
 import { formatWatDate } from "@/shared/lib/format-wat"
@@ -73,7 +73,12 @@ export function ApplicationList({ applications: all }: { applications: readonly 
                   </Link>
                 </TableCell>
                 <TableCell className="font-mono text-[13px] [overflow-wrap:anywhere] whitespace-normal">{app.requisitionId}</TableCell>
-                <TableCell><ApplicationStatusBadge state={app.state} /></TableCell>
+                <TableCell>
+                  <div className="flex flex-wrap gap-1.5">
+                    <ApplicationStatusBadge state={app.state} />
+                    {app.override && <OverrideBadge />}
+                  </div>
+                </TableCell>
                 <TableCell><time dateTime={app.createdAt}>{formatWatDate(app.createdAt)}</time></TableCell>
                 <TableCell className="whitespace-nowrap tabular-nums"><ExpiresCell expiresOn={app.expiresOn} /></TableCell>
               </TableRow>
@@ -90,7 +95,10 @@ export function ApplicationList({ applications: all }: { applications: readonly 
                 {applicationName(app)}
               </Link>
               <span className="font-mono text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{app.requisitionId}</span>
-              <ApplicationStatusBadge state={app.state} />
+              <div className="flex flex-wrap gap-1.5">
+                <ApplicationStatusBadge state={app.state} />
+                {app.override && <OverrideBadge />}
+              </div>
               <span className="text-muted-foreground">
                 Created <time dateTime={app.createdAt}>{formatWatDate(app.createdAt)}</time>
                 {app.expiresOn && (
