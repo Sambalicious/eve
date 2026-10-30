@@ -19,6 +19,12 @@ async function withClient<T>(work: (client: pg.Client) => Promise<T>): Promise<T
   }
 }
 
+/** Valid empty tailored document content per kind (the api parses it on read). */
+const EMPTY_TAILORED_CONTENT: Record<string, unknown> = {
+  resume: { kind: "resume", summary: [], experience: [], skills: [], education: [] },
+  cover_letter: { kind: "cover_letter", greeting: "Dear team,", opening: null, paragraphs: [], closingLine: null, closing: "Regards," },
+}
+
 export type Decision = Readonly<{ status: "ranked" | "skipped" | "excluded"; skipReason: string | null; skipDetail: string | null; violatedRules: readonly string[] }>
 
 export const WEAK_SKIP: Decision = { status: "skipped", skipReason: "weak_core_match", skipDetail: null, violatedRules: [] }
@@ -84,8 +90,8 @@ export async function makeQueued(applicationId: string): Promise<void> {
     for (const kind of ["resume", "cover_letter"]) {
       await client.query(
         `insert into tailored_document (candidate_id, id, application_id, kind, career_profile_version, content, pdf_storage_name, docx_storage_name, pdf_sha256, docx_sha256, created_at)
-          values ($1, $2, $3, $4, 1, '{}', $5, $6, 'x', 'x', now())`,
-        [row.candidate_id, randomUUID(), applicationId, kind, `${randomUUID()}.pdf`, `${randomUUID()}.docx`]
+          values ($1, $2, $3, $4, 1, $7::jsonb, $5, $6, 'x', 'x', now())`,
+        [row.candidate_id, randomUUID(), applicationId, kind, `${randomUUID()}.pdf`, `${randomUUID()}.docx`, JSON.stringify(EMPTY_TAILORED_CONTENT[kind])]
       )
     }
     await client.query("update application set state = 'documents_ready', career_profile_version = 1, submission_state = 'queued', submission_kind = 'automatic' where id = $1", [applicationId])

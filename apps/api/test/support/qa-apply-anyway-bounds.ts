@@ -141,6 +141,12 @@ export async function hidePosting(db: Kysely<Database>, postingId: string): Prom
   await db.updateTable("job_posting").set({ posted_at: new Date("2026-07-01T09:00:00Z") }).where("id", "=", postingId).execute()
 }
 
+/** Valid empty tailored document content per kind (the api parses it on read). */
+export const EMPTY_TAILORED_CONTENT = {
+  resume: { kind: "resume", summary: [], experience: [], skills: [], education: [] },
+  cover_letter: { kind: "cover_letter", greeting: "Dear team,", opening: null, paragraphs: [], closingLine: null, closing: "Regards," },
+} as const
+
 export type ApplicationSeed = Readonly<{
   submissionState?: string | null
   submissionKind?: "automatic" | "sample" | null
@@ -187,7 +193,7 @@ export async function insertApplication(db: Kysely<Database>, candidateId: strin
     for (const kind of ["resume", "cover_letter"] as const) {
       await db
         .insertInto("tailored_document")
-        .values({ candidate_id: candidateId, id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: "{}", pdf_storage_name: `${randomUUID()}.pdf`, docx_storage_name: `${randomUUID()}.docx`, pdf_sha256: "x", docx_sha256: "x", created_at: created })
+        .values({ candidate_id: candidateId, id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: JSON.stringify(EMPTY_TAILORED_CONTENT[kind]), pdf_storage_name: `${randomUUID()}.pdf`, docx_storage_name: `${randomUUID()}.docx`, pdf_sha256: "x", docx_sha256: "x", created_at: created })
         .execute()
     }
   }

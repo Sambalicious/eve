@@ -15,7 +15,7 @@ import { FakeAtsForms, STANDARD_FORM } from "./support/fake-ats-form.js"
 import { FakeGoogle } from "./support/fake-google.js"
 import { asOperator } from "./support/operator-scope.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
-import { AA_COPY, type Decision, INDUSTRY, RANKED, WEAK, ack, excluded, hidePosting, insertDecidedPosting, overrideColumns, redecide, statusOnly } from "./support/qa-apply-anyway-bounds.js"
+import { AA_COPY, type Decision, EMPTY_TAILORED_CONTENT, INDUSTRY, RANKED, WEAK, ack, excluded, hidePosting, insertDecidedPosting, overrideColumns, redecide, statusOnly } from "./support/qa-apply-anyway-bounds.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp, markStorageMigratedSync } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
@@ -89,7 +89,7 @@ async function queuedVia(company: string, decision: Decision) {
   for (const kind of ["resume", "cover_letter"] as const) {
     await database.db
       .insertInto("tailored_document")
-      .values({ candidate_id: database.operatorId, id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: "{}", pdf_storage_name: `${randomUUID()}.pdf`, docx_storage_name: `${randomUUID()}.docx`, pdf_sha256: "x", docx_sha256: "x", created_at: new Date() })
+      .values({ candidate_id: database.operatorId, id: randomUUID(), application_id: id, kind, career_profile_version: 1, content: JSON.stringify(EMPTY_TAILORED_CONTENT[kind]), pdf_storage_name: `${randomUUID()}.pdf`, docx_storage_name: `${randomUUID()}.docx`, pdf_sha256: "x", docx_sha256: "x", created_at: new Date() })
       .execute()
   }
   await database.db.updateTable("application").set({ state: "documents_ready", career_profile_version: 1, submission_state: "queued", submission_kind: "automatic" }).where("id", "=", id).execute()
