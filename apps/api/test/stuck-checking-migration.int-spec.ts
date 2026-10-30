@@ -92,7 +92,9 @@ describe("migration 0026-stuck-checking (AC-7.12)", () => {
       ...(await Promise.all([1, 2].map(() => seedRow(db, kofi, "checking")))),
     ]
     const ranked = await seedRow(db, ada, "ranked")
-    const jobsBefore = (await sql<{ n: number }>`select count(*)::int as n from pgboss.job`.execute(db)).rows[0]!.n
+    // The migration path installs no pg-boss schema here, so a job could only appear if 0026 created one.
+    const jobTable = async () => (await sql<{ present: boolean }>`select to_regclass('pgboss.job') is not null as present`.execute(db)).rows[0]!.present
+    expect(await jobTable()).toBe(false)
     const before = (await sql<{ t: Date }>`select now() as t`.execute(db)).rows[0]!.t
     await migrate(db, upTo(MIGRATION))
     const after = (await sql<{ t: Date }>`select now() as t`.execute(db)).rows[0]!.t
@@ -107,7 +109,7 @@ describe("migration 0026-stuck-checking (AC-7.12)", () => {
     for (const id of rows) expect(stored.find((row) => row.job_posting_id === id)?.status).toBe("checking")
     expect(stored.find((row) => row.job_posting_id === ranked)?.status).toBe("ranked")
     // No job queued and no model call: the migration writes no job and no ai_call or spend row.
-    expect((await sql<{ n: number }>`select count(*)::int as n from pgboss.job`.execute(db)).rows[0]!.n).toBe(jobsBefore)
+    expect(await jobTable()).toBe(false)
     expect((await sql<{ n: number }>`select count(*)::int as n from ai_call`.execute(db)).rows[0]!.n).toBe(0)
     expect((await sql<{ n: number }>`select count(*)::int as n from spend_entry where category = 'ai'`.execute(db)).rows[0]!.n).toBe(0)
 
