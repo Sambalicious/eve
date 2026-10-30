@@ -30,6 +30,11 @@ interface ExistingApplicationFormProps {
   onAdded?: () => void
   /** C-EXIST-3's "View it": scroll to the stored row and highlight it. */
   onViewIt: (id: string) => void
+  /**
+   * Whether the submit is the view's filled primary (DESIGN.md rule 1). False
+   * on the page while "Mark this step complete" is the primary (DR-EA-01).
+   */
+  primary?: boolean
 }
 
 /**
@@ -44,6 +49,7 @@ export function ExistingApplicationForm({
   layout,
   onAdded,
   onViewIt,
+  primary = true,
 }: ExistingApplicationFormProps) {
   const id = useId()
   const [values, setValues] = useState<ExistingApplicationFormValues>(
@@ -138,6 +144,7 @@ export function ExistingApplicationForm({
   const submitButton = (
     <Button
       type="submit"
+      variant={primary ? "default" : "outline"}
       aria-busy={isAdding}
       disabled={isAdding}
       className={layout === "stacked" ? "w-full" : undefined}
@@ -173,7 +180,13 @@ export function ExistingApplicationForm({
             {c.requisitionHelp}
           </FieldDescription>
         </div>
-        <div className={cn("flex flex-col gap-1.5", fieldClass)}>
+        <div
+          className={cn(
+            "flex flex-col gap-1.5",
+            fieldClass,
+            layout === "row" && "max-w-[15rem]"
+          )}
+        >
           <FieldLabel id={`${id}-appliedOn-label`} htmlFor={`${id}-appliedOn`}>
             {c.fields.appliedOn}
           </FieldLabel>

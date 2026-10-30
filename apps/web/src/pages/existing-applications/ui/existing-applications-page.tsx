@@ -92,7 +92,11 @@ export function ExistingApplicationsPage() {
               </>
             ) : (
               <Section title={c.addHeading} className="border-t-0 pt-0">
-                <ExistingApplicationForm layout="row" onViewIt={viewIt} />
+                <ExistingApplicationForm
+                  layout="row"
+                  onViewIt={viewIt}
+                  primary={list.data.completedAt !== null}
+                />
               </Section>
             )}
             {list.data.applications.length === 0 ? (

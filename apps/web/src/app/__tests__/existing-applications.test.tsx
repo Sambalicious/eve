@@ -572,6 +572,35 @@ describe("Existing applications (/existing-applications, F1 step 6a)", () => {
     ).not.toBeNull()
   })
 
+  it("DR-EA-01: one filled primary per view; the inline submit is outline until the step is complete", async () => {
+    const filled = () =>
+      screen
+        .getAllByRole("button")
+        .filter(
+          (b) =>
+            b.getAttribute("data-slot") === "button" &&
+            /(^|\s)bg-primary(\s|$)/.test(b.className)
+        )
+        .map((b) => b.textContent)
+    const { user } = openPage()
+    await screen.findByText(C_EXIST_1)
+    expect(filled()).toEqual(["Mark this step complete"])
+
+    await user.click(
+      screen.getByRole("button", { name: "Mark this step complete" })
+    )
+    await user.click(
+      within(
+        await screen.findByRole("alertdialog", { name: C_CONFIRM_2 })
+      ).getByRole("button", { name: "Mark complete" })
+    )
+    await screen.findByText("Marked complete on 20 Oct 2026.")
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    )
+    expect(filled()).toEqual(["Add existing application"])
+  })
+
   it("worst case: a long URL and long names render whole, with no truncation", async () => {
     const longUrl = `https://boards.greenhouse.io/${"a".repeat(300)}/jobs/1`
     const longCompany =

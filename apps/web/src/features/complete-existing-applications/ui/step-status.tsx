@@ -21,8 +21,8 @@ export function StepStatus({ completedAt }: { completedAt: string | null }) {
   })
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b pb-6">
-      <div role="status" className="min-w-0 flex-1">
+    <div className="flex flex-col items-start gap-x-6 gap-y-3 border-b pb-6 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+      <div role="status" className="w-full min-w-0 sm:w-auto sm:flex-1">
         {completedAt ? (
           <p
             ref={doneRef}
