@@ -69,8 +69,12 @@ describe("which rows each tab lists (jppc :385, :514, :535, :805)", () => {
     ["skipped", "keyword_mismatch", true, false, true],
     ["skipped", "excluded_role_family", false, true, false],
   ] as const)(":514 status %s reason %s: skipped %s, excluded_family %s, all %s, never ranked", async (status, reason, onSkipped, onExcluded, onAll) => {
+    // qa-1 gate correction: EPIC-0006 visibility (visibility.ts:113) hides a titled posting
+    // with a pre-filter skip as off_target, on every tab. Off-target needs a title, so the
+    // not_software_role row is seeded untitled (title_folded null, as the legacy rows in
+    // discovery.int-spec.ts PRE-18), which keeps it visible and tests the tab rule itself.
     const x = await seedPosting(w.db, w.kofi.id, {
-      title: "Posting X",
+      title: reason === "not_software_role" ? null : "Posting X",
       family: reason === "not_software_role" ? null : "mobile",
       prefilterSkip: reason === "not_software_role" ? "not_software_role" : null,
       status,
