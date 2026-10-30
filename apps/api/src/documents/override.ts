@@ -121,3 +121,8 @@ export function overrideReasonShort(decision: OverrideDecision): string {
       return "its reason"
   }
 }
+
+/** AA-6.1, AA-6.3: an existing Application is markable when not past the queue, not a sample and its details exist. The documents state does not matter. */
+export function isMarkable(row: Readonly<{ submission_state: string | null; sample_state: string | null; details_deleted_at: Date | null }>): boolean {
+  return (row.submission_state === null || row.submission_state === "queued") && row.sample_state === null && row.details_deleted_at === null
+}

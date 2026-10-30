@@ -13,6 +13,7 @@ import {
   type JobSourcesResponse,
   type PasteJobLinkResponse,
   type VerifyJobSourceRequest,
+  isOverridableDecision,
 } from "@eve/contracts"
 
 import { APP_CONFIG } from "../config/config.module.js"
@@ -20,6 +21,7 @@ import { CandidateScope } from "../db/candidate-scope.js"
 import type { AppConfig, SharedRuntimeConfig } from "../config/env.js"
 import type { StoredSection } from "../db/schema.js"
 import { ApiException } from "../http/api-exception.js"
+import { decisionOf, isMarkable } from "../documents/override.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { checkPastedLink } from "./application-url.js"
 import { DiscoveryPipeline } from "./discovery-pipeline.js"
@@ -176,12 +178,17 @@ export class DiscoveryService {
     const criteria = await this.repository.readCriteria()
     // EPIC-0006 (AC-3.8): a hidden posting still opens; its hiddenReason is set and its rank is null.
     const [summary] = await this.summaries([row], criteria)
-    const [eligibility, match, profile, technologies] = await Promise.all([
+    const [eligibility, match, profile, technologies, application] = await Promise.all([
       this.repository.findEligibility(id),
       this.repository.findMatch(id),
       this.repository.approvedFacts(),
       this.repository.findTechnologies(id),
+      this.repository.findRequisitionApplication(id),
     ])
+    // v1.24.0 (AA-1.1, AA-1.4, AA-6): offered only for a visible, overridable decision and no Application or a
+    // markable one. Unlocked: the create re-checks everything.
+    const decision = decisionOf(row, eligibility?.rules ?? null)
+    const offered = summary!.hiddenReason === null && isOverridableDecision(decision) && (application === undefined || isMarkable(application))
     const entries = new Set(canonicalEntries(criteria.frameworks, criteria.technologies))
     const factText = new Map(careerFacts((profile?.sections ?? []) as StoredSection[]).map((fact) => [fact.id, fact.text]))
     const items = (group: "core" | "mandatory" | "nice_to_have") =>
@@ -223,6 +230,8 @@ export class DiscoveryService {
             niceToHave: items("nice_to_have"),
           }
         : null,
+      applyAnyway: offered ? { offered: true, decision } : null,
+      applicationId: application?.id ?? null,
     }
   }
 

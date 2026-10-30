@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 
 import { Inject, Injectable } from "@nestjs/common"
 import {
+  type ApplicationOverride,
   DAILY_AUTOMATIC_CAP,
   type CreateExistingApplicationRequest,
   type ExistingApplication,
@@ -20,6 +21,7 @@ import { sql } from "../db/sql.js"
 import type { ApplicationTable, ExistingApplicationTable } from "../db/schema.js"
 import { normaliseApplicationUrl } from "../discovery/application-url.js"
 import { summaryOf } from "../documents/documents.service.js"
+import { overridesFor } from "../documents/override-reader.js"
 import { readGraceEnd } from "../records/retention-view.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
@@ -86,7 +88,7 @@ export class SubmissionStateService {
   /** One query for the Blocked, Uncertain and same-company review lists (newest block or submit time first, at most 500). */
   async list(view: SubmissionListView): Promise<SubmissionListResponse> {
     const now = this.clock.now()
-    const { rows, graceEnd } = await this.repository.run(async (tx, candidateId) => {
+    const { rows, graceEnd, overrides } = await this.repository.run(async (tx, candidateId) => {
       const rows = await tx
         .selectFrom("application")
         .selectAll()
@@ -106,15 +108,22 @@ export class SubmissionStateService {
         .orderBy("id")
         .limit(500)
         .execute()
-      return { rows, graceEnd: await readGraceEnd(tx, candidateId, now) }
+      return { rows, graceEnd: await readGraceEnd(tx, candidateId, now), overrides: await overridesFor(tx, candidateId, rows, now) }
     })
-    return { rows: rows.map((row) => ({ application: summaryOf(row, graceEnd), submission: submissionOf(row) })) }
+    return {
+      rows: rows.map((row) => {
+        const override = overrides.get(row.id) ?? null
+        return { application: summaryOf(row, graceEnd, override), submission: submissionOf(row, override) }
+      }),
+    }
   }
 
   async submission(id: string): Promise<Submission> {
     const row = await this.repository.findApplication(id)
     if (!row) throw new ApiException("not_found")
-    return submissionOf(row)
+    const now = this.clock.now()
+    const overrides = await this.repository.run((tx, candidateId) => overridesFor(tx, candidateId, [row], now))
+    return submissionOf(row, overrides.get(row.id) ?? null)
   }
 
   /** Makes a documents-ready Application an Activation Gate sample awaiting review. After the gate: `409 gate_passed`. */
@@ -419,7 +428,7 @@ function reasonText(reason: string): string {
   return text
 }
 
-export function submissionOf(row: ApplicationRow): Submission {
+export function submissionOf(row: ApplicationRow, override: ApplicationOverride | null): Submission {
   const iso = (value: Date | null) => value?.toISOString() ?? null
   return {
     state: row.submission_state,
@@ -441,6 +450,7 @@ export function submissionOf(row: ApplicationRow): Submission {
     declinedAt: iso(row.declined_at),
     markedNotSubmittedAt: iso(row.marked_not_submitted_at),
     manualCompletedAt: iso(row.manual_completed_at),
+    override,
   }
 }
 

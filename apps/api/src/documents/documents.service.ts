@@ -2,6 +2,10 @@ import { createHash, randomUUID } from "node:crypto"
 
 import { Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common"
 import type {
+  ApiErrorCode,
+  ApplicationOverride,
+  CreateApplicationRequest,
+  LatestDrop,
   ApplicationsRetentionFilter,
   ApplicationDetail,
   ApplicationSummary,
@@ -13,7 +17,7 @@ import type {
   DocumentsListResponse,
   TailoredDocument,
 } from "@eve/contracts"
-import { documentDownloadPath } from "@eve/contracts"
+import { documentDownloadPath, latestDropReasonOf, queuedPostingDroppedDetailSchema } from "@eve/contracts"
 import type { Selectable } from "kysely"
 
 import { ModelGateway } from "../ai/model-gateway.js"
@@ -40,7 +44,9 @@ import { type ContactHeader, type DocumentContent, type DocumentKind, plainTextO
 import { STORAGE_NAME } from "./document-storage.js"
 import { CandidateFiles } from "../files/candidate-files.js"
 import { CandidateScope } from "../db/candidate-scope.js"
-import { DocumentsRepository, type StoredDocument } from "./documents.repository.js"
+import { type CreateOutcome, DocumentsRepository, type StoredDocument } from "./documents.repository.js"
+import { applicationOverride } from "./override.js"
+import { overridesFor } from "./override-reader.js"
 import { renderDocx, renderPdf, verifyPdfText, wordIntegrity } from "./render.js"
 
 export type GenerationOutcome = "ready" | "blocked" | "failed" | "busy"
@@ -79,15 +85,17 @@ export class DocumentsService implements OnApplicationBootstrap {
     }
   }
 
-  /** Scope item 1: a ranked Job Posting becomes an Application, once per requisition. Apply anyway: skipped and excluded postings too. */
-  async createApplication(jobPostingId: string): Promise<CreateApplicationResponse> {
-    const result = await this.repository.createIfRanked(jobPostingId, this.clock.now())
-    if (result.outcome === "not_found") throw new ApiException("not_found")
-    if (result.outcome === "hidden") throw new ApiException("posting_hidden")
-    if (result.outcome === "not_eligible") throw new ApiException("application_not_eligible")
+  /**
+   * Scope item 1 and v1.24.0 apply anyway: a ranked Job Posting becomes an
+   * Application, once per requisition; an overridable one only with an
+   * acknowledgement of its current decision (api-contract.md "Order of checks").
+   */
+  async createApplication(request: CreateApplicationRequest): Promise<CreateApplicationResponse> {
+    const result = await this.repository.createIfRanked(request.jobPostingId, request.acknowledgement?.decision ?? null, this.clock.now())
+    if (result.outcome !== "ok") throw new ApiException(CREATE_REFUSAL[result.outcome])
     const row = await this.repository.findApplication(result.id)
     if (!row) throw new ApiException("internal_error")
-    return { created: result.created, application: summaryOf(row, await this.graceEnd()) }
+    return { created: result.created, application: await this.summary(row) }
   }
 
   /**
@@ -97,13 +105,13 @@ export class DocumentsService implements OnApplicationBootstrap {
    */
   async list(retention: ApplicationsRetentionFilter | null = null): Promise<ApplicationsResponse> {
     const graceEnd = await this.graceEnd()
-    if (retention === null) return { applications: (await this.repository.listApplications()).map((row) => summaryOf(row, graceEnd)) }
+    if (retention === null) return { applications: await this.summaries(await this.repository.listApplications(), graceEnd) }
     const today = watDate(this.clock.now())
     const rows = (await this.repository.listLiveApplications())
       .filter((row) => matchesRetentionFilter(row, retention, today, graceEnd))
       .map((row) => ({ row, expiry: expiresOn(row, graceEnd)! }))
       .sort((a, b) => (a.expiry < b.expiry ? -1 : a.expiry > b.expiry ? 1 : a.row.created_at.getTime() - b.row.created_at.getTime() || (a.row.id < b.row.id ? -1 : 1)))
-    return { applications: rows.slice(0, 500).map(({ row }) => summaryOf(row, graceEnd)) }
+    return { applications: await this.summaries(rows.slice(0, 500).map(({ row }) => row), graceEnd) }
   }
 
   async detail(id: string): Promise<ApplicationDetail> {
@@ -111,7 +119,14 @@ export class DocumentsService implements OnApplicationBootstrap {
     if (!row) throw new ApiException("not_found")
     const documents = await this.repository.listDocuments([id])
     const contact = await this.contactHeader()
-    return { ...summaryOf(row, await this.graceEnd()), documents: sortKinds(documents).map((document) => documentView(document, contact)) }
+    const facts = await this.repository.detailFacts(row, this.clock.now())
+    const override = applicationOverride(row, facts.posting)
+    return {
+      ...summaryOf(row, await this.graceEnd(), override),
+      documents: sortKinds(documents).map((document) => documentView(document, contact)),
+      posting: row.details_deleted_at === null && facts.posting !== null ? { status: facts.posting.decision.status, hidden: facts.posting.hidden } : null,
+      latestDrop: latestDropOf(row, override, facts.latestQueueEvent),
+    }
   }
 
   async documentsList(): Promise<DocumentsListResponse> {
@@ -153,7 +168,7 @@ export class DocumentsService implements OnApplicationBootstrap {
     const contact = await this.repository.readContact()
     if (contact.full_name.trim() === "") throw new ApiException("contact_details_missing")
     if (!(await this.repository.startGenerating(id, this.clock.now()))) {
-      return summaryOf(row, await this.graceEnd())
+      return this.summary(row)
     }
     const task = this.generate(id)
       .catch((error: unknown) => {
@@ -163,7 +178,7 @@ export class DocumentsService implements OnApplicationBootstrap {
       .finally(() => this.inFlight.delete(task))
     this.inFlight.add(task)
     const started = await this.repository.findApplication(id)
-    return summaryOf(started ?? row, await this.graceEnd())
+    return this.summary(started ?? row)
   }
 
   /** Waits for generations started by this process. Used by tests. */
@@ -309,6 +324,18 @@ export class DocumentsService implements OnApplicationBootstrap {
     return this.contact()
   }
 
+  /** One Application's summary with its override (v1.24.0). */
+  private async summary(row: Selectable<ApplicationTable>): Promise<ApplicationSummary> {
+    return (await this.summaries([row], await this.graceEnd()))[0]!
+  }
+
+  /** Summaries with `override` from one posting-state read for all rows (no N+1). */
+  private async summaries(rows: readonly Selectable<ApplicationTable>[], graceEnd: LocalDate): Promise<ApplicationSummary[]> {
+    const now = this.clock.now()
+    const overrides = await this.tenant.run((tx, candidateId) => overridesFor(tx, candidateId, rows, now))
+    return rows.map((row) => summaryOf(row, graceEnd, overrides.get(row.id) ?? null))
+  }
+
   /** The scope's Candidate's launch grace end (E4.6), read in their transaction. */
   private graceEnd(): Promise<LocalDate> {
     const now = this.clock.now()
@@ -328,7 +355,7 @@ function factsOf(section: StoredSection): Array<[string, string]> {
 }
 
 /** `graceEnd`: the launch grace end from `readGraceEnd` (E4.6), so `expiresOn` matches the job's date. */
-export function summaryOf(row: Selectable<ApplicationTable>, graceEnd: LocalDate): ApplicationSummary {
+export function summaryOf(row: Selectable<ApplicationTable>, graceEnd: LocalDate, override: ApplicationOverride | null): ApplicationSummary {
   return {
     id: row.id,
     jobPostingId: row.job_posting_id,
@@ -346,7 +373,35 @@ export function summaryOf(row: Selectable<ApplicationTable>, graceEnd: LocalDate
     updatedAt: row.updated_at.toISOString(),
     detailsDeletedAt: row.details_deleted_at?.toISOString() ?? null,
     expiresOn: expiresOn(row, graceEnd),
+    override,
   }
+}
+
+/** api-contract.md v1.24.0 refusal codes of `POST /v1/applications`, by create outcome. */
+const CREATE_REFUSAL = {
+  not_found: "not_found",
+  hidden: "posting_hidden",
+  not_eligible: "application_not_eligible",
+  override_not_allowed: "override_not_allowed",
+  override_acknowledgement_missing: "override_acknowledgement_missing",
+  override_decision_changed: "override_decision_changed",
+  override_application_state: "override_application_state",
+} as const satisfies Record<Exclude<CreateOutcome["outcome"], "ok">, ApiErrorCode>
+
+/**
+ * `ApplicationDetail.latestDrop` (design B3a): only with no submission state and
+ * details present, when the latest queue-leaving event is a drop later than the
+ * override's time. Events before v1.24.0 have detail null (not_submittable).
+ */
+export function latestDropOf(
+  row: Readonly<{ submission_state: string | null; details_deleted_at: Date | null }>,
+  override: ApplicationOverride | null,
+  event: Readonly<{ kind: string; detail: string | null; created_at: Date }> | null
+): LatestDrop | null {
+  if (row.submission_state !== null || row.details_deleted_at !== null || event === null || event.kind !== "queued_posting_dropped") return null
+  if (override !== null && event.created_at.getTime() <= Date.parse(override.createdAt)) return null
+  const detail = queuedPostingDroppedDetailSchema.safeParse(event.detail)
+  return { at: event.created_at.toISOString(), reason: latestDropReasonOf(detail.success ? detail.data : null) }
 }
 
 function documentView(row: Selectable<TailoredDocumentTable>, contact: ContactHeader | null): TailoredDocument {

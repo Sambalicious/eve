@@ -101,7 +101,7 @@ describe("applicationOverride: applies and notAppliesReason (apply-anyway.featur
 })
 
 describe("dropDetail: the three checks (contract 'Automatic submission', drop detail table)", () => {
-  const ranked = { status: "ranked", skipReason: null, skipDetail: null, violatedRules: [] } as const
+  const ranked: PostingDecisionState["decision"] = { status: "ranked", skipReason: null, skipDetail: null, violatedRules: [] }
   it("submittable: visible ranked with no override, a legacy override or a stale override (N1)", () => {
     expect(dropDetail(null, posting({ decision: ranked }))).toBeNull()
     expect(dropDetail(LEGACY, posting({ decision: ranked }))).toBeNull()
