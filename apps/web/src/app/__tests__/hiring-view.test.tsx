@@ -16,6 +16,7 @@ import {
   server,
   TEST_CSRF_TOKEN,
 } from "@/shared/testing"
+import { HIRING_SEARCH_INPUTS_PATH } from "@/shared/lib/hiring-contracts"
 import { findToast } from "./career-setup-helpers"
 import {
   applicationLink,
@@ -855,5 +856,225 @@ describe("SEC-P2-03: hostile posting fields in the Check this job result", () =>
     expect(document.querySelector("img[src=x]")).toBeNull()
     expect(document.querySelector("svg[onload]")).toBeNull()
     expect(document.body.innerHTML).not.toContain("<img src=x")
+  })
+})
+
+/** EPIC-0009 copy deck (C-EH-HIRING-*, C-EH-POPOVER-CLOSE), quoted so a copy change fails here. */
+const EH_LINE =
+  "Eve doesn't open or read LinkedIn, so it can't find LinkedIn posts that match your job criteria by itself. The sections below help you find them."
+const EH_TRIGGER = "Why Eve doesn't show LinkedIn posts"
+const EH_TITLE = "Why Eve can't read LinkedIn"
+const EH_BODY = [
+  "LinkedIn's terms restrict automated access, so Eve never sends a request to linkedin.com.",
+  "Three ways to find them",
+  "Hiring search links open LinkedIn and Google searches in your own browser, where you're signed in. Eve doesn't see the results. Go to Hiring search links",
+  "Check this job needs the employer's application link from a post, not the post link. Eve checks it with your usual rules. Go to Check this job",
+  "Hiring Alert feeds bring in short previews of posts Google Alerts found. Eve reads them four times a day, only after you record permitted use. They miss some posts, and Eve hasn't vetted them. Go to Hiring Alert feeds",
+]
+const HINT_TEXT =
+  "Search hints for LinkedIn and Google. Results will include posts that don't fit. Eve can't check pay, hours or sponsorship from a search or post."
+
+const linksSection = () => screen.findByRole("region", { name: "Hiring search links" })
+const ehTrigger = () => screen.getByRole("button", { name: EH_TRIGGER })
+
+/** The lead line comes after the tabs and before the links section, once, outside every section. */
+async function expectLeadLineFirst() {
+  const line = await screen.findByText(EH_LINE)
+  expect(line).toBeVisible()
+  expect(screen.getAllByText(EH_LINE)).toHaveLength(1)
+  const section = await linksSection()
+  expect(line.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(section).not.toContainElement(line)
+  const tablist = screen.getByRole("tablist", { name: "Stack posts views" })
+  expect(tablist.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+}
+
+/** Holds the hint terms request open so the links section stays loading. */
+function holdHintTerms() {
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  server.use(
+    http.get(HIRING_SEARCH_INPUTS_PATH, async () => {
+      await gate
+      return HttpResponse.json({ hintTerms: [] })
+    })
+  )
+  return () => release()
+}
+
+describe("EPIC-0009 S3: Hiring view help (hiring-view-help.feature)", () => {
+  it("@ac-9 ready: the lead line is under the tabs, once, outside the unchanged C-HP-HINT note", async () => {
+    openHiring({ criteria: { targetRoleFamilies: ["senior_frontend"], frameworks: ["React"] } })
+    const note = await within(await linksSection()).findByText(HINT_TEXT, { exact: false })
+    await expectLeadLineFirst()
+    const noteBox = note.closest('[data-slot="section-note"]')
+    expect(noteBox).toHaveTextContent(HINT_TEXT)
+    expect(noteBox).not.toHaveTextContent(EH_LINE)
+  })
+
+  it("@ac-9 loading: the lead line shows while the links section loads", async () => {
+    const view = openHiring({ criteria: { targetRoleFamilies: ["senior_frontend"], frameworks: ["React"] } })
+    const release = holdHintTerms()
+    await expectLeadLineFirst()
+    expect(screen.queryByText(HINT_TEXT, { exact: false })).not.toBeInTheDocument()
+    release()
+    view.unmount()
+  })
+
+  it("@ac-9 error then ready after Try again: the lead line stays exactly once", async () => {
+    const { user, hints } = openHiring({
+      criteria: { targetRoleFamilies: ["senior_frontend"], frameworks: ["React"] },
+      hints: { failing: true },
+    })
+    const alert = await within(await linksSection()).findByRole("alert", {}, { timeout: 10_000 })
+    await expectLeadLineFirst()
+    hints.state.failing = false
+    await user.click(within(alert).getByRole("button", { name: "Try again" }))
+    expect(await screen.findByText(HINT_TEXT, { exact: false })).toBeVisible()
+    expect(screen.getAllByText(EH_LINE)).toHaveLength(1)
+  })
+
+  it("@ac-9 no Role family: the lead line shows with the empty state", async () => {
+    openHiring({ criteria: { targetRoleFamilies: ["other"] } })
+    expect(await within(await linksSection()).findByText("No role family to search for")).toBeVisible()
+    await expectLeadLineFirst()
+  })
+
+  it("@ac-9 a Job criteria load error also keeps the lead line", async () => {
+    openHiring()
+    server.use(http.get(JOB_CRITERIA_PATH, () => apiErrorResponse("bad_request")))
+    await within(await linksSection()).findByRole("alert")
+    await expectLeadLineFirst()
+  })
+
+  it("@ac-9 the unrecorded Hiring posts empty state is unchanged next to the lead line", async () => {
+    openHiring({ stack: { hiringVerification: null } })
+    expect(await screen.findByText(EH_LINE)).toBeVisible()
+    expect(await screen.findByText("Hiring posts start after you record permitted use")).toBeVisible()
+  })
+
+  it("@ac-10 @ac-13 exactly one collapsed (i) after the line; it opens the reason and three ways, in order", async () => {
+    const { user } = openHiring()
+    const line = await screen.findByText(EH_LINE)
+    const triggers = screen.getAllByRole("button", { name: /^Why/ })
+    expect(triggers).toHaveLength(1)
+    expect(triggers[0]).toHaveAccessibleName(EH_TRIGGER)
+    expect(triggers[0]).toHaveAttribute("aria-expanded", "false")
+    expect(triggers[0]).toHaveAttribute("aria-haspopup")
+    expect(line.compareDocumentPosition(triggers[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    await user.click(triggers[0])
+    const popover = await screen.findByRole("dialog", { name: EH_TITLE })
+    expect(triggers[0]).toHaveAttribute("aria-expanded", "true")
+    const body = [...popover.querySelectorAll("p, li")].map((el) => el.textContent).filter((t) => t !== EH_TITLE)
+    expect(body).toEqual(EH_BODY)
+    expect(within(popover).getAllByRole("listitem")).toHaveLength(3)
+  })
+
+  it("@ac-17 the popover's links stay on the page and point at the three sections", async () => {
+    const { user } = openHiring()
+    await user.click(await screen.findByRole("button", { name: EH_TRIGGER }))
+    const popover = await screen.findByRole("dialog", { name: EH_TITLE })
+    expect(within(popover).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
+      "#hiring-search-links",
+      "#check-this-job",
+      "#hiring-alert-feeds",
+    ])
+  })
+
+  it("@ac-15 Tab from the popup reaches the close button, then the three links", async () => {
+    const { user } = openHiring()
+    await screen.findByText(EH_LINE)
+    ehTrigger().focus()
+    await user.keyboard("{Enter}")
+    const popover = await screen.findByRole("dialog", { name: EH_TITLE })
+    await waitFor(() => expect(popover).toHaveFocus())
+    for (const name of ["Close help", "Go to Hiring search links", "Go to Check this job", "Go to Hiring Alert feeds"]) {
+      await user.tab()
+      expect(document.activeElement).toHaveAccessibleName(name)
+    }
+  })
+
+  it.each([
+    ["Go to Hiring search links", "Hiring search links"],
+    ["Go to Check this job", "Check this job"],
+    ["Go to Hiring Alert feeds", "Hiring Alert feeds"],
+  ])("@ac-11 %s closes the popover, focuses the heading and keeps view and family", async (link, heading) => {
+    const { user, currentPath } = openHiring({ path: "/stack-posts?view=hiring&family=senior_backend" })
+    await screen.findByRole("region", { name: "Hiring Alert feeds" })
+    await user.click(screen.getByRole("button", { name: EH_TRIGGER }))
+    const popover = await screen.findByRole("dialog", { name: EH_TITLE })
+    await user.click(within(popover).getByRole("link", { name: link }))
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: EH_TITLE })).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: heading })).toHaveFocus())
+    expect(currentPath()).toBe("/stack-posts?view=hiring&family=senior_backend")
+  })
+
+  it("@ac-11 a Go to link works by keyboard while the links section is loading", async () => {
+    const { user, currentPath, unmount } = openHiring({ criteria: { targetRoleFamilies: ["senior_frontend"] } })
+    const release = holdHintTerms()
+    await checkRegion()
+    ehTrigger().focus()
+    await user.keyboard("{Enter}")
+    const popover = await screen.findByRole("dialog", { name: EH_TITLE })
+    within(popover).getByRole("link", { name: "Go to Check this job" }).focus()
+    await user.keyboard("{Enter}")
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Check this job" })).toHaveFocus())
+    expect(screen.queryByRole("dialog", { name: EH_TITLE })).not.toBeInTheDocument()
+    expect(currentPath()).toContain("view=hiring")
+    release()
+    unmount()
+  })
+
+  it("@ac-14 Escape and the close button close the popover and return focus to the trigger", async () => {
+    const { user } = openHiring()
+    await screen.findByText(EH_LINE)
+    await user.click(ehTrigger())
+    await screen.findByRole("dialog", { name: EH_TITLE })
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: EH_TITLE })).not.toBeInTheDocument())
+    await waitFor(() => expect(ehTrigger()).toHaveFocus())
+    expect(ehTrigger()).toHaveAttribute("aria-expanded", "false")
+
+    await user.click(ehTrigger())
+    await user.click(await screen.findByRole("button", { name: "Close help" }))
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: EH_TITLE })).not.toBeInTheDocument())
+    await waitFor(() => expect(ehTrigger()).toHaveFocus())
+  })
+
+  it("@ac-12 the Stack posts view has no lead line and no trigger; switching away closes the popover", async () => {
+    const { user } = openHiring()
+    await screen.findByText(EH_LINE)
+    await user.click(ehTrigger())
+    await screen.findByRole("dialog", { name: EH_TITLE })
+    await user.click(screen.getByRole("tab", { name: "Stack posts" }))
+    expect(await screen.findByRole("region", { name: "Search links" })).toBeVisible()
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: EH_TITLE })).not.toBeInTheDocument())
+    expect(screen.queryByText(EH_LINE)).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: EH_TRIGGER })).not.toBeInTheDocument()
+  })
+
+  it("@ac-17 opening the popover, following a link and closing it sends no request, none to linkedin.com or google.com", async () => {
+    const { user } = openHiring({ criteria: { targetRoleFamilies: ["senior_frontend"], frameworks: ["React"] } })
+    await screen.findByText(HINT_TEXT, { exact: false })
+    await screen.findByRole("region", { name: "Hiring Alert feeds" })
+    await screen.findByRole("region", { name: "Hiring posts" })
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    const urls: string[] = []
+    const record = ({ request }: { request: Request }) => void urls.push(request.url)
+    server.events.on("request:start", record)
+    try {
+      await user.click(ehTrigger())
+      const popover = await screen.findByRole("dialog", { name: EH_TITLE })
+      await user.click(within(popover).getByRole("link", { name: "Go to Hiring search links" }))
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: EH_TITLE })).not.toBeInTheDocument())
+      await user.click(ehTrigger())
+      await user.click(await screen.findByRole("button", { name: "Close help" }))
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      expect(urls.filter((url) => /(^|\.)(linkedin|google)\.com$/i.test(new URL(url).hostname))).toEqual([])
+      expect(urls).toEqual([])
+    } finally {
+      server.events.removeListener("request:start", record)
+    }
   })
 })
