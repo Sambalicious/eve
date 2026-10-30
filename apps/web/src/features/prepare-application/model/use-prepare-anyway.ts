@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom"
 
 import { APPLY_ANYWAY_ERROR_MESSAGES, type ApiErrorCode } from "@eve/contracts"
 
-import { applicationCopy, applicationsQueryKey, createApplication, overrideCopy, submissionStatusQueryOptions } from "@/entities/application"
+import { applicationCopy, applicationsQueryKey, type ApplicationDetailFocusState, createApplication, overrideCopy, submissionStatusQueryOptions } from "@/entities/application"
 import { jobPostingsQueryKey, relevanceCopy, skipLine, type JobPostingDetail, type OverrideDecision } from "@/entities/job-posting"
 import { ensureCsrfToken } from "@/entities/session"
 import { ApiError } from "@/shared/api"
@@ -58,7 +58,8 @@ export function usePrepareAnyway(posting: JobPostingDetail) {
       void queryClient.invalidateQueries({ queryKey: applicationsQueryKey })
       void queryClient.invalidateQueries({ queryKey: jobPostingsQueryKey })
       setSnapshot(null)
-      void navigate(`/applications/${application.id}`)
+      // The detail focuses its title once the record renders (design B3 Accessibility).
+      void navigate(`/applications/${application.id}`, { state: { focusTitle: true } satisfies ApplicationDetailFocusState })
       // The posting became ranked after the dialog opened: no override was recorded (C-AA-14).
       if (application.override === null) toast.info(overrideCopy.becameRanked)
     },

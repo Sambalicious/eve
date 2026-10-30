@@ -53,14 +53,15 @@ async function start() {
   const documents = createDocumentsApi({ applications: seeded.map((e) => ({ ...e.app })) })
   linkFakes(discovery, documents)
   const submissions = Object.fromEntries(seeded.map((e) => [e.app.id, { ...e.submission }]))
+  // One-shot scenario handlers go first: MSW uses the first matching handler, and documents.handlers also serves POST /v1/applications.
   const worker = setupWorker(
+    ...onceHandlers(scenario),
     signedInSession,
     logoutEndpoint,
     ...createCareerSetupApi(previewCareer).handlers,
     ...createControlsApi().handlers,
     ...discovery.handlers,
     ...documents.handlers,
-    ...onceHandlers(scenario),
     ...createSubmissionApi(documents, { submissions }).handlers,
     ...createStackPostsApi("stack" in scenario ? scenario.stack : {}).handlers,
     ...createHiringSearchInputsApi({ preferences: OPERATOR_PREFERENCES }).handlers,

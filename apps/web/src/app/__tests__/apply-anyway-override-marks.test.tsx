@@ -44,6 +44,10 @@ describe("AA-4.4: Application detail names the overridden reason and the date", 
     expect(within(badges).getByText("Override")).toBeVisible()
     const term = screen.getByText("Override", { selector: "dt" })
     expect(term.nextElementSibling).toHaveTextContent('Chosen on 29 Oct 2026 despite uncovered mandatory prerequisite "Active security clearance"')
+    // Only the date is inside <time> (deck a11y, C-AA-17).
+    const time = term.nextElementSibling!.querySelector("time")!
+    expect(time).toHaveTextContent(/^29 Oct 2026$/)
+    expect(time).toHaveAttribute("datetime", "2026-10-29T10:00:00+01:00")
     expect(screen.queryByText(C_AA_20)).not.toBeInTheDocument()
   })
 
@@ -51,7 +55,9 @@ describe("AA-4.4: Application detail names the overridden reason and the date", 
     const override = inactive("legacy_no_decision", { createdAt: "2026-10-28T12:00:00+01:00", status: null, skipReason: null, skipDetail: null, violatedRules: null })
     const { posting } = openDetail(submission(), { override, posting: { status: "skipped", hidden: false } })
     await screen.findByRole("heading", { level: 1 })
-    expect(screen.getByText("Override", { selector: "dt" }).nextElementSibling).toHaveTextContent("Chosen on 28 Oct 2026. The reason wasn't recorded.")
+    const value = screen.getByText("Override", { selector: "dt" }).nextElementSibling!
+    expect(value).toHaveTextContent("Chosen on 28 Oct 2026. The reason wasn't recorded.")
+    expect(value.querySelector("time")).toHaveTextContent(/^28 Oct 2026$/)
     expect(await screen.findByText(C_AA_20)).toBeVisible()
     expect(screen.getByText(BODY.legacy_no_decision, { exact: false })).toBeVisible()
     expect(screen.getByRole("link", { name: "Open the posting" })).toHaveAttribute("href", `/postings/${posting.id}`)
@@ -126,14 +132,21 @@ describe("B3a / r-AA: a dropped queued Application returns to documents ready wi
     openDetail(submission(), { override: null, posting: { status: "evaluation_failed", hidden: false }, latestDrop: { at: "2026-10-29T09:00:00.000Z", reason: "closed" } })
     await screen.findByRole("heading", { level: 1 })
     expect(screen.getByText("Prepared for you")).toBeVisible()
-    expect(await screen.findByText("Left the automatic queue on 29 Oct 2026 because the posting closed. Nothing was sent, and its documents are kept.")).toBeVisible()
+    const line = await screen.findByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Left the automatic queue on 29 Oct 2026 because the posting closed. Nothing was sent, and its documents are kept.")
+    expect(line).toBeVisible()
+    // Only the date is inside <time> (deck a11y, drop line).
+    const time = line.querySelector("time")!
+    expect(time).toHaveTextContent(/^29 Oct 2026$/)
+    expect(time).toHaveAttribute("datetime", "2026-10-29T09:00:00.000Z")
     expect(screen.queryByText(/Not submitted/)).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Remove from queue/ })).not.toBeInTheDocument()
   })
 
   it("any other drop: C-AA-41", async () => {
     openDetail(submission(), { override: null, posting: { status: "skipped", hidden: false }, latestDrop: { at: "2026-10-29T09:00:00.000Z", reason: "not_submittable" } })
-    expect(await screen.findByText("Left the automatic queue on 29 Oct 2026 because the posting no longer qualifies. Nothing was sent, and its documents are kept.")).toBeVisible()
+    const line = await screen.findByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Left the automatic queue on 29 Oct 2026 because the posting no longer qualifies. Nothing was sent, and its documents are kept.")
+    expect(line).toBeVisible()
+    expect(line.querySelector("time")).toHaveTextContent(/^29 Oct 2026$/)
   })
 
   it("an override whose alert shows gets the alert alone, never both", async () => {
@@ -159,6 +172,11 @@ describe("AA-4.4: every list that shows Applications marks an override after its
     expect(within(row("Plain role")).queryByText("Override")).not.toBeInTheDocument()
     const cards = screen.getByRole("list", { name: "Applications" })
     expect(within(cards).getAllByText("Override")).toHaveLength(2)
+    // Design B5: in the table (md and up) the badges never wrap and the box fits both (≥207px); the card list (below md) may wrap.
+    const tableBadges = within(row("Queued role")).getByText("Override").parentElement!
+    expect(tableBadges).toHaveClass("flex-nowrap", "min-w-[13.5rem]")
+    expect(tableBadges).not.toHaveClass("flex-wrap")
+    expect(within(cards).getAllByText("Override")[0].parentElement).toHaveClass("flex-wrap")
   })
 
   it("Blocked Applications: after the reason badge", async () => {
