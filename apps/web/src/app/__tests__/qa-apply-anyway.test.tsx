@@ -1,89 +1,161 @@
+import { APPLY_ANYWAY_ERROR_MESSAGES, type ApiErrorCode, type ApplicationDetail, type JobPostingDetail, type OverrideDecision } from "@eve/contracts"
 import { screen, within } from "@testing-library/react"
-import { http } from "msw"
+import { http, HttpResponse } from "msw"
 import { describe, expect, it } from "vitest"
 
-import { apiErrorResponse, rankedPosting, server } from "@/shared/testing"
+import { apiErrorResponse, rankedPosting, readyApplication, server } from "@/shared/testing"
 import { openDocuments } from "./documents-helpers"
 
 /**
- * QA gate (apply anyway, PR #55, candidate c24d4f1). QA-authored, mocked
- * component checks with contract-derived MSW handlers (api-contract.md
- * v1.23.0). Not integration evidence. Covers the statuses and errors the PR's
- * own tests leave out.
+ * QA (apply anyway). First written for the PR #55 gate (v1.23.0); updated in QA
+ * test authoring for api-contract.md v1.24.0 and design-spec-apply-anyway.md r1.
+ * Mocked component checks, not integration evidence. The create handler here
+ * is test-local (server.use) so it follows the contract's order of checks
+ * independently of the shared fakes Frontend is changing in parallel. Strings
+ * are copy-deck-apply-anyway.md byte for byte; the five refusal messages come
+ * from @eve/contracts APPLY_ANYWAY_ERROR_MESSAGES (the deck's api.error.* rows).
  */
-const ACCESSIBLE = (prefix: string) => `${prefix} for Senior Frontend Engineer at Acme Payments`
+const ROLE = "Senior Frontend Engineer at Acme Payments"
+const GENERIC_TOAST = "Couldn't prepare the Application. Nothing changed. Try again."
+const NOT_ELIGIBLE = "This Job Posting is still being checked or couldn't be checked, so it can't become an Application yet."
+const HIDDEN = "This Job Posting is hidden from your board. Eve won't start a new Application or sample from it. Reload the page to see why."
+const DIALOG = "Apply to this posting anyway?" // C-AA-3
+const CONFIRM = "Prepare anyway" // C-AA-7
+const BUTTON = "Prepare documents anyway" // C-AA-1
+const KOTLIN: OverrideDecision = { status: "skipped", skipReason: "uncovered_mandatory_prerequisite", skipDetail: "Active security clearance", violatedRules: [] }
+const INDUSTRY: OverrideDecision = { status: "excluded", skipReason: "violated_rule", skipDetail: "industry", violatedRules: ["industry"] }
 
-describe("QA: 'Prepare documents anyway' visibility per status", () => {
-  it("a ranked posting keeps the plain 'Prepare documents' label and no 'anyway' button", async () => {
-    const posting = rankedPosting()
+/** A visible posting whose server-decided applyAnyway is `decision` (or null). */
+function decidedPosting(decision: OverrideDecision | null, extra: Partial<JobPostingDetail> = {}): JobPostingDetail {
+  const base = decision ?? { status: "ranked" as const, skipReason: null, skipDetail: null, violatedRules: [] }
+  return rankedPosting({
+    status: base.status,
+    skipReason: base.skipReason,
+    skipDetail: base.skipDetail,
+    rank: base.status === "ranked" ? 1 : null,
+    applyAnyway: decision ? { offered: true, decision } : null,
+    applicationId: null,
+    ...extra,
+  })
+}
+
+/** An Application fixture with the v1.24.0 keys. */
+function application(postingId: string, override: ApplicationDetail["override"]): ApplicationDetail {
+  return readyApplication({ jobPostingId: postingId, state: "prepared", careerProfileVersion: null, documents: [], override, posting: null, latestDrop: null })
+}
+
+type CreateBody = { jobPostingId: string; acknowledgement?: { confirmed: true; decision: OverrideDecision } | null }
+
+function recordCreates(answer: (body: CreateBody) => Response | Promise<Response>) {
+  const bodies: CreateBody[] = []
+  server.use(
+    http.post("/v1/applications", async ({ request }) => {
+      const body = (await request.json()) as CreateBody
+      bodies.push(body)
+      return answer(body)
+    })
+  )
+  return bodies
+}
+
+const openButton = () => screen.findByRole("button", { name: `${BUTTON} for ${ROLE}` })
+
+describe("QA: the button follows applyAnyway, never status (AA-1.4)", () => {
+  it("apply-anyway:194 a ranked posting keeps 'Prepare documents' and offers no 'anyway' button", async () => {
+    const posting = decidedPosting(null)
     openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
-    const button = await screen.findByRole("button", { name: ACCESSIBLE("Prepare documents") })
+    const button = await screen.findByRole("button", { name: `Prepare documents for ${ROLE}` })
     expect(button).toHaveTextContent(/^Prepare documents$/)
     expect(screen.queryByRole("button", { name: /Prepare documents anyway/ })).not.toBeInTheDocument()
   })
 
-  it.each(["waiting_to_be_checked", "not_checked"] as const)("a %s posting offers no Prepare button", async (status) => {
-    const posting = rankedPosting({ status, rank: null, eligibility: null, match: null })
-    openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
-    await screen.findByRole("heading", { level: 1 })
-    expect(screen.queryByRole("button", { name: /^Prepare documents/ })).not.toBeInTheDocument()
-  })
-
   it.each([
-    ["skipped", "off_target"],
-    ["excluded", "older_than_60_days"],
-    ["skipped", "undated"],
-  ] as const)("a hidden %s posting (%s) offers no Prepare button", async (status, hiddenReason) => {
-    const posting = rankedPosting({ status, rank: null, hiddenReason, skipReason: status === "skipped" ? "weak_core_match" : null })
+    ["excluded location", { status: "excluded", skipReason: "violated_rule", skipDetail: "location" }],
+    ["skipped technology_mismatch", { status: "skipped", skipReason: "technology_mismatch", skipDetail: null }],
+    ["skipped weak_core_match but hidden", { status: "skipped", skipReason: "weak_core_match", skipDetail: null, hiddenReason: "off_target" }],
+  ] as const)("apply-anyway:88/:120/:159 %s with applyAnyway null: no 'anyway' button and no 'Prepare documents'", async (_label, extra) => {
+    const posting = rankedPosting({ ...extra, rank: null, applyAnyway: null, applicationId: null })
     openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
     await screen.findByRole("heading", { level: 1 })
     expect(screen.queryByRole("button", { name: /^Prepare documents/ })).not.toBeInTheDocument()
   })
 
-  it("an excluded posting with no title/company keeps the visible 'anyway' label and no accessible-name override", async () => {
-    // r-AA (AA-1.1): only an Industry-only exclusion is overridable.
-    const base = rankedPosting({ status: "excluded", rank: null, title: null, company: null, skipReason: "violated_rule", skipDetail: "industry" })
-    const posting = { ...base, eligibility: { ...base.eligibility!, rules: [{ rule: "industry" as const, result: "violated" as const, quote: null }] } }
+  it("apply-anyway:1097 a ranked posting with an existing Application (applicationId set) offers neither button", async () => {
+    const posting = rankedPosting({ applyAnyway: null, applicationId: "20000000-0000-4000-8000-000000000001" })
     openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
-    const button = await screen.findByRole("button", { name: "Prepare documents anyway" })
-    expect(button).not.toHaveAttribute("aria-label")
+    await screen.findByRole("heading", { level: 1 })
+    expect(screen.queryByRole("button", { name: /^Prepare documents/ })).not.toBeInTheDocument()
   })
 })
 
-describe("QA: 'Prepare documents anyway' error handling", () => {
-  // r-AA (AA-7.2, AA-4.2): every 409 shows its own panel on the posting, never the generic toast;
-  // a 5xx stays in the dialog. Rewritten from the v1.23.0 toast assertions.
-  const confirm = async (user: ReturnType<typeof openDocuments>["user"]) => {
-    await user.click(await screen.findByRole("button", { name: ACCESSIBLE("Prepare documents anyway") }))
-    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Prepare anyway" }))
-  }
-
-  it("a 409 application_not_eligible (posting moved to checking meanwhile) shows its message on the posting", async () => {
-    const posting = rankedPosting({ status: "skipped", rank: null, skipReason: "weak_core_match" })
+describe("QA: the override dialog (AA-4.1, AA-4.2)", () => {
+  it.each([
+    ["uncovered prerequisite", KOTLIN, 'Skipped: uncovered mandatory prerequisite "Active security clearance".'],
+    ["Industry-only exclusion", INDUSTRY, "Excluded: violated industry rule."],
+  ] as const)("apply-anyway:652 + :670 %s: the dialog quotes the reason; Cancel closes it and sends nothing", async (_label, decision, reasonLine) => {
+    const posting = decidedPosting(decision)
+    const bodies = recordCreates(() => apiErrorResponse("internal_error"))
     const { user } = openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
-    server.use(http.post("/v1/applications", () => apiErrorResponse("application_not_eligible")))
-    await confirm(user)
-    expect(await screen.findByText("This Job Posting is still being checked or couldn't be checked, so it can't become an Application yet.")).toBeVisible()
-    expect(screen.queryByText("Couldn't prepare the Application. Nothing changed. Try again.")).not.toBeInTheDocument()
+    await user.click(await openButton())
+    const dialog = await screen.findByRole("alertdialog", { name: DIALOG })
+    expect(within(dialog).getByText("You're overriding this reason:")).toBeInTheDocument()
+    expect(within(dialog).getByText(reasonLine)).toBeInTheDocument()
+    expect(within(dialog).getByText(/^Eve may send this Application automatically\./)).toBeInTheDocument()
+    expect(within(dialog).getByText("This covers only the reason above. If the posting's decision changes, Eve won't send it automatically.")).toBeInTheDocument()
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    expect(screen.queryByRole("alertdialog", { name: DIALOG })).not.toBeInTheDocument()
+    expect(bodies).toEqual([])
   })
 
-  it("a 409 posting_hidden (hidden after the page loaded) shows the hidden-posting message, not C-ERR-2, and stays on the posting", async () => {
-    const posting = rankedPosting({ status: "skipped", rank: null, skipReason: "weak_core_match" })
+  it("apply-anyway:679 + :59 Confirm sends the acknowledgement of the decision shown and opens the Application with the Override badge", async () => {
+    const posting = decidedPosting(KOTLIN)
+    const created = application(posting.id, { createdAt: "2026-10-29T09:00:00.000Z", ...KOTLIN, status: "skipped", applies: true, notAppliesReason: null })
+    const { user, api, currentPath } = openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
+    const bodies = recordCreates(() => {
+      api.state.applications.unshift(created)
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { documents, posting: _p, latestDrop: _l, ...summary } = created
+      return HttpResponse.json({ created: true, application: summary }, { status: 201 })
+    })
+    await user.click(await openButton())
+    await user.click(within(await screen.findByRole("alertdialog", { name: DIALOG })).getByRole("button", { name: CONFIRM }))
+    expect(bodies).toEqual([{ jobPostingId: posting.id, acknowledgement: { confirmed: true, decision: KOTLIN } }])
+    expect((await screen.findAllByText("Override", { exact: true })).length).toBeGreaterThan(0)
+    expect(currentPath()).toBe(`/applications/${created.id}`)
+  })
+
+  it("apply-anyway:695 a network failure keeps the dialog open with the inline C-ERR-2 error", async () => {
+    const posting = decidedPosting(KOTLIN)
+    recordCreates(() => HttpResponse.error())
+    const { user } = openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
+    await user.click(await openButton())
+    const dialog = await screen.findByRole("alertdialog", { name: DIALOG })
+    await user.click(within(dialog).getByRole("button", { name: CONFIRM }))
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(GENERIC_TOAST)
+    expect(screen.getByRole("alertdialog", { name: DIALOG })).toBeInTheDocument()
+  })
+})
+
+describe("QA: every 409 closes the dialog and shows its own panel, never the generic toast (AA-7.2)", () => {
+  const REFUSALS: readonly (readonly [string, ApiErrorCode, string])[] = [
+    ["apply-anyway:1137 decision changed", "override_decision_changed", APPLY_ANYWAY_ERROR_MESSAGES.override_decision_changed],
+    ["apply-anyway:1137 not overridable", "override_not_allowed", APPLY_ANYWAY_ERROR_MESSAGES.override_not_allowed],
+    ["apply-anyway:1137 existing Application state", "override_application_state", APPLY_ANYWAY_ERROR_MESSAGES.override_application_state],
+    ["apply-anyway:1137 acknowledgement missing", "override_acknowledgement_missing", APPLY_ANYWAY_ERROR_MESSAGES.override_acknowledgement_missing],
+    ["apply-anyway:1137 application_not_eligible", "application_not_eligible", NOT_ELIGIBLE],
+    ["apply-anyway:1128 posting_hidden", "posting_hidden", HIDDEN],
+  ]
+
+  it.each(REFUSALS)("%s: the panel (role=alert) shows the exact message", async (_label, code, message) => {
+    const posting = decidedPosting(KOTLIN)
+    recordCreates(() => apiErrorResponse(code))
     const { user, currentPath } = openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
-    server.use(http.post("/v1/applications", () => apiErrorResponse("posting_hidden")))
-    await confirm(user)
-    expect(await screen.findByText("This Job Posting is hidden from your board. Eve won't start a new Application or sample from it. Reload the page to see why.")).toBeVisible()
-    expect(screen.queryByText("Couldn't prepare the Application. Nothing changed. Try again.")).not.toBeInTheDocument()
+    await user.click(await openButton())
+    await user.click(within(await screen.findByRole("alertdialog", { name: DIALOG })).getByRole("button", { name: CONFIRM }))
+    const panel = await screen.findByRole("alert")
+    expect(panel).toHaveTextContent(message)
+    expect(screen.queryByRole("alertdialog", { name: DIALOG })).not.toBeInTheDocument()
+    expect(screen.queryByText(GENERIC_TOAST)).not.toBeInTheDocument()
     expect(currentPath()).toBe(`/postings/${posting.id}`)
-  })
-
-  it("a 500 shows C-ERR-2 in the dialog and Confirm works again", async () => {
-    const posting = rankedPosting({ status: "skipped", rank: null, skipReason: "weak_core_match" })
-    const { user } = openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
-    server.use(http.post("/v1/applications", () => apiErrorResponse("internal_error")))
-    await confirm(user)
-    const dialog = screen.getByRole("alertdialog")
-    expect(await within(dialog).findByText("Couldn't prepare the Application. Nothing changed. Try again.")).toBeVisible()
-    expect(within(dialog).getByRole("button", { name: "Prepare anyway" })).not.toHaveAttribute("aria-disabled")
   })
 })
