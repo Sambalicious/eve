@@ -181,6 +181,15 @@ describe("GET /v1/job-postings/{id}: applyAnyway and applicationId (AA-1.1, AA-1
     expect((await detail(industry.id)).applyAnyway).toEqual({ offered: true, decision: { status: "excluded", skipReason: "violated_rule", skipDetail: "industry", violatedRules: ["industry"] } })
   })
 
+  it(":110 a stored rule unknown to the check (commute) beside industry: the detail parses, applyAnyway null, create 409 override_not_allowed", async () => {
+    const state: State = { status: "excluded", skipReason: "violated_rule", skipDetail: "industry", violated: ["industry", "commute"] }
+    const p = await posting(state)
+    const body = await detail(p.id)
+    expect(body.applyAnyway).toBeNull()
+    expect(body.eligibility?.rules.map((rule) => rule.rule)).not.toContain("commute")
+    expect(error((await create(p.id, ack(decisionOf(state)))).body).code).toBe("override_not_allowed")
+  })
+
   it.each([
     ["ranked", { status: "ranked" } as State],
     ["excluded location", { status: "excluded", skipReason: "violated_rule", skipDetail: "location", violated: ["location"] } as State],

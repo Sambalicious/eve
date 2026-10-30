@@ -14,6 +14,7 @@ import {
   type PasteJobLinkResponse,
   type VerifyJobSourceRequest,
   isOverridableDecision,
+  ruleNameSchema,
 } from "@eve/contracts"
 
 import { APP_CONFIG } from "../config/config.module.js"
@@ -207,11 +208,15 @@ export class DiscoveryService {
         ? {
             arrangement: eligibility.arrangement,
             relocationCountry: eligibility.relocation_country,
-            rules: eligibility.rules.map((rule) => ({
-              rule: rule.rule as "location",
-              result: rule.result as "met",
-              quote: rule.quote,
-            })),
+            // v1.24.0 (Gherkin apply-anyway.feature:110): a stored rule outside the five (e.g. commute) is left out of
+            // this list so the detail still parses; `applyAnyway` reads every violated rule from the stored result.
+            rules: eligibility.rules
+              .filter((rule) => ruleNameSchema.safeParse(rule.rule).success)
+              .map((rule) => ({
+                rule: rule.rule as "location",
+                result: rule.result as "met",
+                quote: rule.quote,
+              })),
             normalizedMonthlyMaxUsd: eligibility.normalized_monthly_max_usd === null ? null : Number(eligibility.normalized_monthly_max_usd).toFixed(2),
             fxRateDate: dateOnly(eligibility.fx_rate_date),
             evaluatedAt: eligibility.evaluated_at.toISOString(),
