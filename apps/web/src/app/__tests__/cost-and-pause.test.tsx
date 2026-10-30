@@ -72,6 +72,44 @@ describe("Global pause (global-pause.feature, F10)", () => {
     expect(screen.getByText(COST_BANNER)).toBeVisible()
   })
 
+  it("QG-FU2-01: the header control keeps focus while the pause is pending and after it becomes Resume, and can't be activated twice", async () => {
+    const { user, controlsApi } = open("/dashboard")
+    // Hold the PUT so the pending state is observable, as on a slow network,
+    // then fall through to the controls fake, which answers and records it.
+    let release = (): void => undefined
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    server.use(
+      http.put("/v1/controls/global-pause", async () => {
+        await gate
+      })
+    )
+    const puts = () => controlsApi.requests.filter((r) => r.method === "PUT").length
+    const header = await screen.findByRole("banner")
+    const control = await within(header).findByRole("button", { name: "Pause automation" })
+    control.focus()
+    await user.keyboard("{Enter}")
+
+    await waitFor(() => expect(control).toHaveAttribute("aria-busy", "true"))
+    // jsdom keeps focus on a natively disabled button; browsers drop it to
+    // <body> and don't restore it. The native attribute must be absent.
+    expect(control).not.toHaveAttribute("disabled")
+    expect(control).toHaveAttribute("aria-disabled", "true")
+    expect(control).toHaveFocus()
+
+    await user.keyboard("{Enter}")
+    await user.click(control)
+    release()
+
+    expect(await toast("Automation paused. Running work stops within a minute.")).toBeInTheDocument()
+    await waitFor(() => expect(control).toHaveAccessibleName("Resume automation"))
+    expect(within(header).getByRole("button", { name: "Resume automation" })).toBe(control)
+    expect(control).toHaveFocus()
+    expect(document.activeElement).toBe(control)
+    expect(control).not.toHaveAttribute("aria-disabled", "true")
+    expect(control).not.toHaveAttribute("aria-busy", "true")
+    expect(puts()).toBe(1)
+  })
+
   it("a failed pause request is C-ERR-2 and nothing changes", async () => {
     const { user } = open("/dashboard")
     server.use(http.put("/v1/controls/global-pause", () => apiErrorResponse("internal_error")))

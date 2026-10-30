@@ -134,13 +134,13 @@ describe("GET hiring-feeds (HAF:319, HAF:346, HAF:357)", () => {
     if (shared) await recordLegacyShared(database.db)
     const response = await hiringFeeds(who.startsWith("ada") ? ada : bola).expect(200)
     expect(response.headers["cache-control"]).toBe("no-store")
-    expect(hiringAlertFeedsResponseSchema.parse(response.body)).toEqual({ verification: null, feeds: [], limit: 10 })
+    expect(hiringAlertFeedsResponseSchema.parse(response.body)).toEqual({ verification: null, feeds: [], limit: 10, globalPaused: false })
   })
 
   it("HAF:357 the response holds exactly verification, feeds and limit for the Operator and the invitee (no role field)", async () => {
     for (const who of [ada, bola]) {
       const body = (await hiringFeeds(who).expect(200)).body as Record<string, unknown>
-      expect(Object.keys(body).sort()).toEqual(["feeds", "limit", "verification"])
+      expect(Object.keys(body).sort()).toEqual(["feeds", "globalPaused", "limit", "verification"]) // r2 OWN-1
       expect(JSON.stringify(body)).not.toMatch(/canRecordVerification|role|operator/i)
     }
   })
@@ -164,7 +164,7 @@ describe("PUT hiring-feeds/verification (AC 6.6; HAF:379 to :619)", () => {
       const response = await save(who, { verifiedOn: "2026-10-21", verificationBasis: basis }).expect(200)
       expect(response.headers["cache-control"]).toBe("no-store")
       const body = hiringAlertFeedsResponseSchema.parse(response.body)
-      expect(body).toEqual({ verification: { verifiedOn: "2026-10-21", verificationBasis: basis, updatedAt: "2026-10-24T09:00:00.000Z" }, feeds: [], limit: 10 })
+      expect(body).toEqual({ verification: { verifiedOn: "2026-10-21", verificationBasis: basis, updatedAt: "2026-10-24T09:00:00.000Z" }, feeds: [], limit: 10, globalPaused: false })
     }
     expect((await ownRows()).map((row) => row.verification_basis).sort()).toEqual(["Ada's basis", "Bola's basis"])
   })

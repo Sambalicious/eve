@@ -9,6 +9,7 @@ import { hiringHintTermSchema } from "./stack-search-links.js"
  * Candidate's session; writes need the CSRF header.
  *
  * v1.22.0 (EPIC-0008): each Candidate has their own Stack posts Alert feed verification. The verification PUT has no role check and writes the caller's own record; GET alert-feeds returns it.
+ * v1.22.0 (OWN-1): the alert-feeds and hiring-feeds responses (GET and the verification PUT) carry `globalPaused`, so every Candidate learns the global pause without `GET /v1/controls`.
  */
 export const STACK_POSTS_PATH = "/v1/stack-posts"
 export const ALERT_FEEDS_PATH = "/v1/stack-posts/alert-feeds"
@@ -217,6 +218,8 @@ export const alertFeedsResponseSchema = z
     /** Oldest first. Never carries a full URL (D-E5-5). */
     feeds: z.array(alertFeedSchema),
     limit: z.literal(ALERT_FEED_LIMIT),
+    /** v1.22.0 (OWN-1): the global pause flag, the same value `GET /v1/controls` returns. Pause flag only, no spend data. Any Candidate. */
+    globalPaused: z.boolean(),
   })
   .strict()
 export type AlertFeedsResponse = z.infer<typeof alertFeedsResponseSchema>
@@ -277,6 +280,8 @@ export const hiringAlertFeedsResponseSchema = z
     /** Oldest first. Never a full URL (D-E5-5). Empty while verification is null. */
     feeds: z.array(alertFeedSchema),
     limit: z.literal(HIRING_ALERT_FEED_LIMIT),
+    /** v1.22.0 (OWN-1): the global pause flag, as on `alertFeedsResponseSchema`. */
+    globalPaused: z.boolean(),
   })
   .strict()
 export type HiringAlertFeedsResponse = z.infer<typeof hiringAlertFeedsResponseSchema>

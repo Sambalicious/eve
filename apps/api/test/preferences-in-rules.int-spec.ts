@@ -20,7 +20,7 @@ import { TestClock } from "./support/test-clock.js"
 
 /**
  * EPIC-0002 B1 unit 4: the rules and the Job Postings list read the
- * Candidate's Job Preferences (api-contract-b1 v1.23.0 "Skip reasons and tabs",
+ * Candidate's Job Preferences (api-contract-b1 v1.24.0 "Skip reasons and tabs",
  * "Evaluation order"; architecture r4 "B: rank under the Candidate's tiers",
  * "B: four tabs", "B: saved keyword as a skip rule"; r6 "Evaluator" B1).
  * Real api and Postgres under forced RLS; the model is the fake endpoint.

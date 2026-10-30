@@ -91,18 +91,18 @@ const fieldErrors = (body: unknown) => (body as ApiError).error.fieldErrors
 const bolaRecord = async () => (await hiringVerifications(database.db)).find((row) => row.candidate_id === bolaId)
 
 describe("GET hiring-feeds: verification shape (HAF:314, :341, :352)", () => {
-  it("without her own record: exactly { verification: null, feeds: [], limit: 10 }, no-store, for both Candidates", async () => {
+  it("without her own record: exactly { verification: null, feeds: [], limit: 10, globalPaused: false }, no-store, for both Candidates", async () => {
     for (const who of [ada, bola]) {
       const response = await who.get(HIRING_FEEDS_PATH).expect(200)
       expect(response.headers["cache-control"]).toBe("no-store")
-      expect(response.body).toEqual({ verification: null, feeds: [], limit: 10 })
+      expect(response.body).toEqual({ verification: null, feeds: [], limit: 10, globalPaused: false })
     }
   })
 
   it("HAF:352 the response holds exactly verification, feeds and limit: no canRecordVerification or other role field", async () => {
     await save(ada, valid).expect(200)
     const body = (await ada.get(HIRING_FEEDS_PATH).expect(200)).body as Record<string, unknown>
-    expect(Object.keys(body).sort()).toEqual(["feeds", "limit", "verification"])
+    expect(Object.keys(body).sort()).toEqual(["feeds", "globalPaused", "limit", "verification"]) // r2 OWN-1
     expect(Object.keys(body["verification"] as object).sort()).toEqual(["updatedAt", "verificationBasis", "verifiedOn"])
   })
 
@@ -118,7 +118,7 @@ describe("PUT hiring-feeds/verification: record and update (HAF:374 to :406)", (
   it("first save answers 200 with the Hiring feeds response; one row, trimmed basis", async () => {
     const response = await save(bola, { verifiedOn: "2026-10-21", verificationBasis: "  Read terms.  " }).expect(200)
     expect(response.headers["cache-control"]).toBe("no-store")
-    expect(response.body).toMatchObject({ verification: { verifiedOn: "2026-10-21", verificationBasis: "Read terms." }, feeds: [], limit: 10 })
+    expect(response.body).toMatchObject({ verification: { verifiedOn: "2026-10-21", verificationBasis: "Read terms." }, feeds: [], limit: 10, globalPaused: false })
     expect((await hiringVerifications(database.db)).map((r) => [r.candidate_id, r.verified_on, r.verification_basis])).toEqual([[bolaId, "2026-10-21", "Read terms."]])
   })
 

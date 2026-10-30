@@ -17,7 +17,7 @@ describe("OWNER_ELIGIBILITY equals the Operator's migrated values", () => {
       payFloor: { amount: migrated.payFloor.amount, currency: migrated.payFloor.currency, period: migrated.payFloor.period },
       timeZone: migrated.timeZone,
       latestWorkHour: migrated.latestWorkHour,
-      // 0025 v2 sets all five levels (0018 stored "all"); 0018's three employment types.
+      // 0026 v2 sets all five levels (0018 stored "all"); 0018's three employment types.
       seniorityLevels: ["junior", "mid", "senior", "staff", "principal"],
       employmentTypes: migrated.employmentTypes,
     })

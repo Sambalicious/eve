@@ -4,7 +4,7 @@ import { employmentTypeSchema, roleFamilySchema, type RoleFamilyValue } from "./
 import { keywordFoldsToEmpty } from "./keyword-fold.js"
 
 /**
- * EPIC-0002 slice B1 (contract v1.23.0): the session Candidate's Job Preferences.
+ * EPIC-0002 slice B1 (contract v1.24.0): the session Candidate's Job Preferences.
  * One record per Candidate, versioned. Every route acts on the session Candidate
  * only and takes no Candidate ID. B1 has no Job criteria fields: the minimum core
  * Match, Frameworks and Technologies join in slice B2 (architecture.r6 "Slice split").

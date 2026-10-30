@@ -51,10 +51,15 @@ export function openHiring(
   })
   const hints = createHiringSearchInputsApi(options.hints)
   const discovery = createDiscoveryApi(options.discovery)
-  const stack = createStackPostsApi(options.stack)
   const controlsApi = createControlsApi({
     controls: controls({ globalPaused: false, ...options.controls }),
   })
+  // OWN-1: the feeds responses read the controls fake's global pause flag, so a pause or resume from the
+  // header shows in the next feeds responses. A test that sets `stack.globalPaused` pins the feeds flag.
+  const stack = createStackPostsApi(
+    { globalPaused: controlsApi.state.controls.globalPaused, ...options.stack },
+    options.stack?.globalPaused === undefined ? { globalPaused: () => controlsApi.state.controls.globalPaused } : {}
+  )
   server.use(
     signedInSession,
     ...career.handlers,

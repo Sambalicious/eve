@@ -20,6 +20,13 @@ export const STACK_POSTS_TIME_ZONE = "Africa/Lagos"
  */
 export const SCHEDULED_READ_WARN_AFTER_MS = 6 * 60 * 60 * 1000
 
+/**
+ * SEC-E8-05: per-Candidate failures resolve the job, so pg-boss job state no longer shows them.
+ * A run with any failed Candidate logs one error line with this stable event name and the counts
+ * (no Candidate id, feed or URL). Operators alert on it: docs/ops/monitoring.md.
+ */
+export const SCHEDULED_READ_FAILURE_EVENT = "scheduled_read_candidate_failures"
+
 /** One Candidate's Stack posts read in a scheduled run (EPIC-0008, AR-6). */
 export type StackRunEntry = Readonly<{ candidateId: string; result: ReadRunResult | "not_active" | "failed" }>
 
@@ -81,8 +88,20 @@ export class StackPostsJobs implements OnApplicationBootstrap {
       this.logger.error(`Hiring posts reads failed: ${safeErrorSummary(error)}`)
     }
     this.warnIfOverrun(startedAt, Math.max(stack.length, hiring.length))
+    this.reportCandidateFailures(stack, hiring)
     if (stackError !== null) throw stackError
     return { stack, hiring }
+  }
+
+  /** SEC-E8-05: one line per run with any failed Candidate; counts only. The per-Candidate lines name the ids. */
+  private reportCandidateFailures(stack: readonly StackRunEntry[], hiring: readonly HiringRunEntry[]): void {
+    const failed = (entries: readonly { result: unknown }[]) => entries.filter((entry) => entry.result === "failed").length
+    const stackFailed = failed(stack)
+    const hiringFailed = failed(hiring)
+    if (stackFailed + hiringFailed === 0) return
+    this.logger.error(
+      `Scheduled feed read finished with failed Candidates: event=${SCHEDULED_READ_FAILURE_EVENT} stack_failed=${stackFailed} hiring_failed=${hiringFailed} candidates=${Math.max(stack.length, hiring.length)}`
+    )
   }
 
   /** SEC-P3-02: elapsed minutes and the Candidate count only; no Candidate id, feed or URL. */

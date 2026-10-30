@@ -22,7 +22,7 @@ import { TestClock } from "./support/test-clock.js"
 /**
  * EPIC-0002 B1 unit 5: a Job Preferences save re-decides the Candidate's
  * stored postings for the keyword and family (architecture.r6 "Save and
- * re-decision" steps 1 to 5 in B1; contract v1.23.0 "Side effects";
+ * re-decision" steps 1 to 5 in B1; contract v1.24.0 "Side effects";
  * job-criteria-in-preferences.feature :446 to :602, R6-AC10 to AC12).
  * Real api and Postgres under forced RLS, through `PUT /v1/me/preferences`.
  * The race scenarios (:611, :625) are unit 7.
@@ -349,5 +349,45 @@ describe(":695 the claim re-checks Eligibility against the current preferences v
     const result = await claim(applicationId)
     expect(result).not.toEqual({ refused: "posting_closed" })
     expect(await kinds(applicationId)).not.toContain("queued_posting_preferences_changed")
+  })
+})
+
+describe("apply anyway meets B1 (merge with main 6933243): an override is the Candidate's choice despite the rules", () => {
+  async function overrideFor(postingId: string, status: string): Promise<string> {
+    const applicationId = randomUUID()
+    const url = `https://boards.greenhouse.io/globex/jobs/${postingId}`
+    await database.db
+      .insertInto("application")
+      .values({ candidate_id: database.operatorId, id: applicationId, job_posting_id: postingId, application_url: url, requisition_id: postingId.slice(0, 8), company: `Umbrella ${postingId.slice(0, 4)}`, role_title: status, state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date(), updated_at: new Date(), submission_state: "queued", submission_kind: "automatic", candidate_override_at: new Date() } as never)
+      .execute()
+    return applicationId
+  }
+  const claim = (applicationId: string) => asOperator(app, app.get(SubmissionRepository)).claim(applicationId, "automatic", "2026-10-21", clock.now())
+
+  it.each([
+    ["keyword_mismatch", "Senior Vue Engineer", "senior_frontend", { titleKeyword: "react" }],
+    ["excluded_role_family", "Senior Android Engineer", "mobile", { roleFamilyTiers: { ...DEFAULT_ROLE_FAMILY_TIERS, mobile: "excluded" } }],
+  ] as const)("a queued override whose posting a later save skips as %s is still claimed (no drop, no queued_posting_preferences_changed)", async (reason, title, family, change) => {
+    await save({ titleKeyword: null, roleFamilyTiers: { ...DEFAULT_ROLE_FAMILY_TIERS } })
+    const posting = await seed({ title, family, status: "ranked" })
+    const applicationId = await overrideFor(posting, "override")
+    expect((await save(change as Partial<PreferencesValues>)).status).toBe(200)
+    expect(await state(posting)).toMatchObject({ status: "skipped", skip_reason: reason })
+    const result = await claim(applicationId)
+    expect(result).not.toEqual({ refused: "posting_closed" })
+    expect((await database.db.selectFrom("submission_event").select("kind").where("application_id", "=", applicationId).execute()).map((row) => row.kind)).not.toContain("queued_posting_preferences_changed")
+  })
+
+  it("an override is not re-checked against Eligibility at its claim (:695 applies to rule-ranked Applications only)", async () => {
+    await save({ employmentTypes: ["direct", "employer_of_record", "contract"] })
+    const posting = await seed({ title: "Senior React Engineer", status: "ranked" })
+    await database.db.updateTable("job_posting").set({ posting_text: "Remote, open to candidates in Nigeria. Independent contractor engagement." }).where("id", "=", posting).execute()
+    await database.db
+      .insertInto("eligibility_result")
+      .values({ candidate_id: database.operatorId, job_posting_id: posting, arrangement: "remote", relocation_country: null, employment_type: "contract", rules: JSON.stringify([{ rule: "location", result: "met", quote: "Remote, open to candidates in Nigeria" }, { rule: "employment_type", result: "not_applicable", quote: null }]), eligible: true, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: new Date() } as never)
+      .execute()
+    const applicationId = await overrideFor(posting, "override")
+    expect((await save({ employmentTypes: ["direct"] })).status).toBe(200)
+    expect(await claim(applicationId)).not.toEqual({ refused: "posting_closed" })
   })
 })

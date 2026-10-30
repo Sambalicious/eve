@@ -8,7 +8,7 @@ import { PreferencesService } from "./preferences.service.js"
 
 /**
  * `GET`/`PUT /v1/me/preferences` and `GET /v1/me/preferences/versions`
- * (contract v1.23.0, D40). Session Candidate only: no route takes a Candidate
+ * (contract v1.24.0, D40). Session Candidate only: no route takes a Candidate
  * ID. The global guard requires the session on all three and the CSRF header
  * on PUT. Not behind ConvertedFeatureGuard.
  */

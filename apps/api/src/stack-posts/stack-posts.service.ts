@@ -22,7 +22,7 @@ import { ALERT_FEED_HTTP } from "./alert-feed-http.provider.js"
 import { AlertFeedError, type AlertFeedHttp } from "./alert-feed-http.js"
 import { NotAFeedError, parseAlertFeed } from "./alert-feed-parser.js"
 import { toStackPosts } from "./stack-post-builder.js"
-import { type FeedRow, StackPostsRepository, type VerificationRow } from "./stack-posts.repository.js"
+import { type FeedRow, type FeedsState, StackPostsRepository, type VerificationRow } from "./stack-posts.repository.js"
 
 /** Contract v1.15.2: Retry-After on a registration lock timeout; 3 s of lock wait plus margin. */
 export const REGISTRATION_RETRY_AFTER_SECONDS = 5
@@ -45,8 +45,9 @@ function toVerification(row: VerificationRow | null): AlertFeedsResponse["verifi
   return row ? { verifiedOn: row.verifiedOn, verificationBasis: row.verificationBasis, updatedAt: row.updatedAt.toISOString() } : null
 }
 
-function toFeedsResponse(read: Readonly<{ verification: VerificationRow | null; feeds: readonly FeedRow[] }>): AlertFeedsResponse {
-  return { verification: toVerification(read.verification), feeds: read.feeds.map(toAlertFeed), limit: ALERT_FEED_LIMIT }
+/** OWN-1: `globalPaused` is the flag only, so invitees see the pause note without `GET /v1/controls`. */
+function toFeedsResponse(read: FeedsState): AlertFeedsResponse {
+  return { verification: toVerification(read.verification), feeds: read.feeds.map(toAlertFeed), limit: ALERT_FEED_LIMIT, globalPaused: read.globalPaused }
 }
 
 /**

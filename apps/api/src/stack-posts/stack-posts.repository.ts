@@ -22,6 +22,9 @@ export type FeedRow = Readonly<{
   failedAt: Date | null
 }>
 
+/** A feeds response's data, read in one `CandidateTx`. `globalPaused` is the shared pause flag (OWN-1). */
+export type FeedsState = Readonly<{ verification: VerificationRow | null; feeds: FeedRow[]; globalPaused: boolean }>
+
 export type StackPostRow = Readonly<{
   id: string
   canonicalUrl: string
@@ -103,8 +106,12 @@ export class StackPostsRepository {
   }
 
   /** Verification and feeds in one transaction (`GET alert-feeds` consistency, v1.22.0). */
-  async feedsWithVerification(): Promise<Readonly<{ verification: VerificationRow | null; feeds: FeedRow[] }>> {
-    return this.tenant.run(async (trx, candidateId) => ({ verification: await ownStackRecordIn(trx, candidateId), feeds: await feedsIn(trx, candidateId) }))
+  async feedsWithVerification(): Promise<FeedsState> {
+    return this.tenant.run(async (trx, candidateId) => ({
+      verification: await ownStackRecordIn(trx, candidateId),
+      feeds: await feedsIn(trx, candidateId),
+      globalPaused: await globalPausedIn(trx),
+    }))
   }
 
   /**
@@ -113,14 +120,14 @@ export class StackPostsRepository {
    * comes from the scope only, `updated_at` is the server's clock, and the
    * saved record and feeds are read back in the same transaction.
    */
-  async saveVerification(verifiedOn: string, basis: string, at: Date): Promise<Readonly<{ verification: VerificationRow | null; feeds: FeedRow[] }>> {
+  async saveVerification(verifiedOn: string, basis: string, at: Date): Promise<FeedsState> {
     return this.tenant.run(async (trx, candidateId) => {
       await trx
         .insertInto("alert_feed_candidate_verification")
         .values({ candidate_id: candidateId, verified_on: verifiedOn, verification_basis: basis, updated_at: at })
         .onConflict((oc) => oc.column("candidate_id").doUpdateSet({ verified_on: verifiedOn, verification_basis: basis, updated_at: at }))
         .execute()
-      return { verification: await ownStackRecordIn(trx, candidateId), feeds: await feedsIn(trx, candidateId) }
+      return { verification: await ownStackRecordIn(trx, candidateId), feeds: await feedsIn(trx, candidateId), globalPaused: await globalPausedIn(trx) }
     })
   }
 
@@ -165,8 +172,7 @@ export class StackPostsRepository {
   }
 
   async globalPaused(): Promise<boolean> {
-    const row = await this.tenant.run((trx) => trx.selectFrom("control_state").select("global_paused").executeTakeFirst())
-    return row?.global_paused ?? false
+    return this.tenant.run((trx) => globalPausedIn(trx))
   }
 
   /**
@@ -316,6 +322,16 @@ export class StackPostsRepository {
         })),
     }
   }
+}
+
+/**
+ * The global pause flag (`control_state.global_paused`, the shared singleton
+ * `GET /v1/controls` also reads), from inside a Candidate's transaction. The
+ * flag only: no time, cost pause or spend (OWN-1). False when the row is missing.
+ */
+export async function globalPausedIn(trx: CandidateTx): Promise<boolean> {
+  const row = await trx.selectFrom("control_state").select("global_paused").executeTakeFirst()
+  return row?.global_paused ?? false
 }
 
 /** The caller's own Stack posts record, or null (v1.22.0). Always filters by candidate_id explicitly; RLS backs it up. */

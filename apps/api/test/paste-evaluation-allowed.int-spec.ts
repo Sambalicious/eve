@@ -59,6 +59,25 @@ const visiblePosting = () =>
     HttpResponse.json({ id: 4012345, title: "Senior Frontend Engineer", absolute_url: GREENHOUSE_URL, requisition_id: "4012345", company_name: "Acme", content: POSTING_TEXT, first_published: "2026-10-20T10:00:00Z" })
   )
 
+/** The same Greenhouse posting with no posted date: hidden as undated. */
+const undatedPosting = () =>
+  http.get("https://boards-api.greenhouse.io/v1/boards/acme/jobs/4012345", () =>
+    HttpResponse.json({ id: 4012345, title: "Senior Frontend Engineer", absolute_url: GREENHOUSE_URL, requisition_id: "4012345", company_name: "Acme", content: POSTING_TEXT })
+  )
+
+/** The same Greenhouse posting dated more than 60 days before the test clock: hidden as too old. */
+const staleDatedPosting = () =>
+  http.get("https://boards-api.greenhouse.io/v1/boards/acme/jobs/4012345", () =>
+    HttpResponse.json({ id: 4012345, title: "Senior Frontend Engineer", absolute_url: GREENHOUSE_URL, requisition_id: "4012345", company_name: "Acme", content: POSTING_TEXT, first_published: "2026-08-01T10:00:00Z" })
+  )
+
+/**
+ * A different link to the same requisition. A re-paste of the stored URL is
+ * answered from the stored row before any ATS read, so only another URL for the
+ * same posting reaches the backfill.
+ */
+const EMBED_URL = "https://boards.greenhouse.io/embed/job_app?for=acme&token=4012345"
+
 /** An undated Lever posting: hidden as undated for both Candidates. */
 const HIDDEN_LINK = "https://jobs.lever.co/acme/fe-undated-1"
 const hiddenPosting = () =>
@@ -162,18 +181,6 @@ describe("P1-B-01: an invitee's new pasted posting is stored and returned as wai
 })
 
 describe("CR-P1-01 / O-1: an invitee paste that backfills the posted date of her not_checked row (AC-5.8 claim under D13)", () => {
-  /** The same Greenhouse posting with no posted date: hidden as undated. */
-  const undatedPosting = () =>
-    http.get("https://boards-api.greenhouse.io/v1/boards/acme/jobs/4012345", () =>
-      HttpResponse.json({ id: 4012345, title: "Senior Frontend Engineer", absolute_url: GREENHOUSE_URL, requisition_id: "4012345", company_name: "Acme", content: POSTING_TEXT })
-    )
-  /**
-   * A different link to the same requisition. A re-paste of the stored URL is
-   * answered from the stored row before any ATS read, so only another URL for the
-   * same posting reaches the backfill.
-   */
-  const EMBED_URL = "https://boards.greenhouse.io/embed/job_app?for=acme&token=4012345"
-
   it("claims the row straight to waiting_to_be_checked: 200 created false, status waiting in the response, no job, no model call, no ai_call, no spend", async () => {
     google.server.use(undatedPosting())
     const first = await pasteRaw(kofi, GREENHOUSE_URL)
@@ -230,5 +237,126 @@ describe("P1-B-01: the Operator's paste path is unchanged", () => {
     expect(pasted.body).toMatchObject({ created: true, posting: { status: "not_checked", hiddenReason: "undated" } })
     await app.get(DiscoveryService).settled()
     expect(anthropic.requests).toHaveLength(0)
+  })
+})
+
+/**
+ * FU-4 (owner decision 2026-10-29; EPIC-0006 AC-5.8 on the paste path). The
+ * Operator pastes an undated link (stored hidden, `not_checked`), then re-pastes
+ * the same requisition through a dated link. The backfill makes the row visible
+ * and claims it to `checking`; that claim is evaluated right away, the same as a
+ * new paste. Invitees still wait (CR-P1-01 above, D13). The cost pause, EPIC-0006
+ * hidden rules and idempotency hold.
+ */
+describe("FU-4: an Operator re-paste that backfills the posted date evaluates the claimed row", () => {
+  /** The Operator's first, undated paste: `not_checked`, hidden as undated. Returns the posting id. */
+  async function pasteUndated(): Promise<string> {
+    google.server.use(undatedPosting())
+    const first = await pasteRaw(ada, GREENHOUSE_URL)
+    expect(first.body).toMatchObject({ created: true, posting: { status: "not_checked", hiddenReason: "undated" } })
+    await app.get(DiscoveryService).settled()
+    google.server.resetHandlers()
+    anthropic.install()
+    return first.body.posting.id
+  }
+
+  const postedAt = async (id: string) => (await database.db.selectFrom("job_posting").select("posted_at").where("id", "=", id).executeTakeFirstOrThrow()).posted_at
+
+  it("REG-001: 200 created false with status checking, then one evaluation ranks the posting", async () => {
+    const id = await pasteUndated()
+    google.server.use(visiblePosting())
+    anthropic.replyWithObject(EXTRACTION)
+    const again = await pasteRaw(ada, EMBED_URL)
+    expect(again.status).toBe(200)
+    expect(again.body).toMatchObject({ created: false, posting: { id, status: "checking", hiddenReason: null } })
+    expect(await postedAt(id)).not.toBeNull()
+
+    await app.get(DiscoveryService).settled()
+    expect(anthropic.requests).toHaveLength(1)
+    expect((await statusOf(database.db, database.operatorId, id)).status).toBe("ranked")
+    // The paste path evaluates in the api, as a new paste does; it queues no worker job.
+    expect(await queuedEvaluations(database.db)).toEqual([])
+  })
+
+  it("REG-003: during the cost pause the response says checking and the row then waits, with no model call and no spend", async () => {
+    const id = await pasteUndated()
+    await database.db.updateTable("control_state").set({ cost_paused: true }).execute()
+    google.server.use(visiblePosting())
+    const again = await pasteRaw(ada, EMBED_URL)
+    expect(again.body).toMatchObject({ created: false, posting: { id, status: "checking" } })
+    await app.get(DiscoveryService).settled()
+    expect((await statusOf(database.db, database.operatorId, id)).status).toBe("waiting_to_be_checked")
+    expect(anthropic.requests).toHaveLength(0)
+    expect(await aiCalls()).toEqual([])
+    expect(await spendRows()).toEqual([])
+  })
+
+  it("REG-004: during the global pause the evaluation still runs and ranks the posting (only submission waits)", async () => {
+    const id = await pasteUndated()
+    await database.db.updateTable("control_state").set({ global_paused: true }).execute()
+    google.server.use(visiblePosting())
+    anthropic.replyWithObject(EXTRACTION)
+    const again = await pasteRaw(ada, EMBED_URL)
+    expect(again.body).toMatchObject({ created: false, posting: { id, status: "checking" } })
+    await app.get(DiscoveryService).settled()
+    expect(anthropic.requests).toHaveLength(1)
+    expect((await statusOf(database.db, database.operatorId, id)).status).toBe("ranked")
+  })
+
+  it("REG-005: repeated re-pastes, sequential and concurrent, start exactly one evaluation", async () => {
+    const id = await pasteUndated()
+    google.server.use(visiblePosting())
+    anthropic.replyWithObject(EXTRACTION)
+    const concurrent = await Promise.all([pasteRaw(ada, EMBED_URL), pasteRaw(ada, EMBED_URL), pasteRaw(ada, EMBED_URL)])
+    for (const again of concurrent) expect(again.body).toMatchObject({ created: false, posting: { id } })
+    const sequential = await pasteRaw(ada, EMBED_URL)
+    expect(sequential.body).toMatchObject({ created: false, posting: { id } })
+    await app.get(DiscoveryService).settled()
+    const later = await pasteRaw(ada, EMBED_URL)
+    expect(later.body).toMatchObject({ created: false, posting: { id, status: "ranked" } })
+    await app.get(DiscoveryService).settled()
+    expect(anthropic.requests).toHaveLength(1)
+    expect(await aiCalls()).toHaveLength(1)
+    expect((await statusOf(database.db, database.operatorId, id)).status).toBe("ranked")
+    expect(await queuedEvaluations(database.db)).toEqual([])
+  })
+
+  it("REG-006a: a re-paste of an already-ranked dated posting through another link starts no evaluation", async () => {
+    google.server.use(visiblePosting())
+    anthropic.replyWithObject(EXTRACTION)
+    const first = await pasteRaw(ada, GREENHOUSE_URL)
+    await app.get(DiscoveryService).settled()
+    expect((await statusOf(database.db, database.operatorId, first.body.posting.id)).status).toBe("ranked")
+    expect(anthropic.requests).toHaveLength(1)
+
+    const again = await pasteRaw(ada, EMBED_URL)
+    expect(again.body).toMatchObject({ created: false, posting: { id: first.body.posting.id, status: "ranked" } })
+    await app.get(DiscoveryService).settled()
+    expect(anthropic.requests).toHaveLength(1)
+    expect((await statusOf(database.db, database.operatorId, first.body.posting.id)).status).toBe("ranked")
+  })
+
+  it("REG-006b: a backfill onto a row the Operator already has ranked claims nothing and starts no evaluation", async () => {
+    const id = await pasteUndated()
+    // An evaluated row whose shared posting is still undated (evaluated before EPIC-0006 hid undated postings).
+    await database.db.updateTable("candidate_posting").set({ status: "ranked", evaluated_at: new Date() }).where("candidate_id", "=", database.operatorId).where("job_posting_id", "=", id).execute()
+    google.server.use(visiblePosting())
+    const again = await pasteRaw(ada, EMBED_URL)
+    expect(again.status).toBe(200)
+    expect(await postedAt(id)).not.toBeNull()
+    await app.get(DiscoveryService).settled()
+    expect(anthropic.requests).toHaveLength(0)
+    expect((await statusOf(database.db, database.operatorId, id)).status).toBe("ranked")
+  })
+
+  it("REG-007: a backfilled date that is still hidden (older than 60 days) leaves the row not_checked, with no model call", async () => {
+    const id = await pasteUndated()
+    google.server.use(staleDatedPosting())
+    const again = await pasteRaw(ada, EMBED_URL)
+    expect(again.body).toMatchObject({ created: false, posting: { id, status: "not_checked", hiddenReason: "older_than_60_days" } })
+    expect(await postedAt(id)).not.toBeNull()
+    await app.get(DiscoveryService).settled()
+    expect(anthropic.requests).toHaveLength(0)
+    expect((await statusOf(database.db, database.operatorId, id)).status).toBe("not_checked")
   })
 })

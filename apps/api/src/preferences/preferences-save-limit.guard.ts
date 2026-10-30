@@ -18,7 +18,7 @@ export class PreferencesSaveLimiter extends SlidingWindowLimiter {
 
 /**
  * `PUT /v1/me/preferences`: 10 attempts per session in a sliding 60 s window
- * (contract v1.23.0 `PreferencesSaveLimiter`). Route guards run after the
+ * (contract v1.24.0 `PreferencesSaveLimiter`). Route guards run after the
  * global AuthGuard, so session and CSRF refusals are not counted. Every other
  * attempt counts, 400, 409 and 200 alike, before the body is read. The key is
  * the SHA-256 of the session ID.

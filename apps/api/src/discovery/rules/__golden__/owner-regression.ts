@@ -1,7 +1,7 @@
 import { preferencesValuesSchema } from "@eve/contracts"
 
 import { ownerValues } from "../../../db/migrations/0018-owner-preferences.js"
-import { rewriteOwnerValues } from "../../../db/migrations/0025-preferences-version.js"
+import { rewriteOwnerValues } from "../../../db/migrations/0026-preferences-version.js"
 import { FX_RATES } from "../../fx-rates.js"
 import { eligibilityPreferencesOf } from "../eligibility.js"
 import { preFilter } from "../../pre-filters.js"
@@ -26,7 +26,7 @@ export const OWNER_EVALUATION = Object.freeze({
 
 /**
  * EPIC-0002 B1: the Eligibility rules read the Operator's Job Preferences. The
- * snapshot runs on the value migrations 0018 and 0025 actually store for the
+ * snapshot runs on the value migrations 0018 and 0026 actually store for the
  * Operator, from these same hours (23:00 Africa/Lagos), so it proves the
  * migrated record reproduces the built rules byte for byte.
  */

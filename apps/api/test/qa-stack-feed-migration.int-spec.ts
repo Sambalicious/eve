@@ -22,15 +22,19 @@ import { LEGACY_TABLE, OWN_TABLE, epic8MigrationName } from "./support/qa-stack-
  * forced RLS the way production runs it.
  *
  * The migration is found by name suffix, so a D19 renumber at merge keeps the
- * tests valid. Before the migration exists every test here fails on the
+ * tests valid. It is targeted by name (Migrator.migrateTo), never "to latest",
+ * so migrations merged after it (0025-apply-anyway onward) do not change what
+ * these cases apply. Before the migration exists every test here fails on the
  * "migration exists" assertion, which is the expected red.
  */
 const OWNER_SUB = "100000000000000000001"
-const REGISTERED = migrationsFor({ operatorGoogleSub: OWNER_SUB })
-const NAME = epic8MigrationName(Object.keys(REGISTERED))
-/** EPIC-0002 B1's 0025-preferences-version follows (D19): the chain under test stops at this migration. */
-const ALL = Object.fromEntries(Object.entries(REGISTERED).filter(([name]) => NAME !== undefined && name <= NAME))
+const ALL = migrationsFor({ operatorGoogleSub: OWNER_SUB })
+const NAME = epic8MigrationName(Object.keys(ALL))
 const BEFORE = Object.fromEntries(Object.entries(ALL).filter(([name]) => NAME !== undefined && name < NAME))
+/** Migrations merged after EPIC-0008 (D19: merge order decides), in order. */
+const AFTER = Object.keys(ALL)
+  .filter((name) => NAME !== undefined && name > NAME)
+  .sort()
 const LEGACY = { verified_on: "2026-09-30", verification_basis: "Reviewed Google Alerts terms on 30 Sep.", updated_at: new Date("2026-09-30T10:15:00.000Z") }
 
 type Db = Kysely<unknown>
@@ -65,8 +69,9 @@ async function beforeEpic8(): Promise<{ db: Db; operatorId: string }> {
   return { db, operatorId }
 }
 
+/** Applies exactly the EPIC-0008 migration, whatever was merged after it. */
 async function runEpic8(db: Db): Promise<void> {
-  const { error, results } = await new Migrator({ db, provider: { getMigrations: async () => ALL } }).migrateToLatest()
+  const { error, results } = await new Migrator({ db, provider: { getMigrations: async () => ALL } }).migrateTo(NAME!)
   if (error) throw error
   expect(results?.map((r) => [r.migrationName, r.status])).toEqual([[NAME, "Success"]])
 }
@@ -87,10 +92,13 @@ const legacyRows = async (db: Db) =>
 const tableExists = async (db: Db, table: string) => (await sql<{ n: number }>`select count(*)::int as n from pg_tables where schemaname = 'public' and tablename = ${table}`.execute(db)).rows[0]!.n === 1
 
 describe("the migration is registered (migration:301, :309; contract 'Registration')", () => {
-  it("exists, is the last migration, and its marker is required at boot", async () => {
+  it("exists, sits after 0023 and before any later migration, and its marker is required at boot", async () => {
     expect(NAME).toBeDefined()
-    expect(Object.keys(ALL).sort().at(-1)).toBe(NAME)
-    expect(Object.keys(REGISTERED).sort().filter((name) => NAME !== undefined && name > NAME)).toEqual(["0025-preferences-version"])
+    const names = Object.keys(ALL).sort()
+    const index = names.indexOf(NAME!)
+    expect(names[index - 1]).toMatch(/^0023-/)
+    expect(names.slice(index + 1)).toEqual(AFTER)
+    expect(AFTER.every((name) => name > NAME!)).toBe(true)
     const { SCHEMA_MARKERS } = await import("../src/db/migrations/schema-markers.js")
     expect(SCHEMA_MARKERS).toContain(NAME)
   })
@@ -295,13 +303,11 @@ describe("the normal deploy (migration:301, :309; AC 5.7), through migrateAndGra
     expect(NAME).toBeDefined()
     const admin = createDatabase(database.adminUrl) as unknown as Db
     try {
-      // The template database already has the migration: return this copy to the state before it.
-      // EPIC-0002 B1's 0025 runs after it in the template too: undo it first (column, Operator v2, records), as a rollback to 0023 would.
-      await sql`alter table candidate_posting drop column preferences_version`.execute(admin)
-      await sql`update job_preferences p set version = v.version, values = v.values from job_preferences_version v where v.candidate_id = p.candidate_id and v.version = p.version - 1`.execute(admin)
-      await sql`delete from job_preferences_version v using job_preferences p where v.candidate_id = p.candidate_id and v.version > p.version`.execute(admin)
-      await sql`delete from kysely_migration where name = '0025-preferences-version'`.execute(admin)
-      await sql`delete from migration_marker where name = '0025-preferences-version'`.execute(admin)
+      // The template database already has the migration and any merged after it: return this
+      // copy to the state before it. Later migrations are reverted through their own down().
+      const back = await new Migrator({ db: admin, provider: { getMigrations: async () => ALL } }).migrateTo(NAME!)
+      expect(back.error).toBeUndefined()
+      expect(back.results?.map((r) => r.migrationName)).toEqual([...AFTER].reverse())
       await sql`drop table if exists alert_feed_candidate_verification`.execute(admin)
       await sql`delete from kysely_migration where name = ${NAME!}`.execute(admin)
       await sql`delete from migration_marker where name = ${NAME!}`.execute(admin)
@@ -309,7 +315,7 @@ describe("the normal deploy (migration:301, :309; AC 5.7), through migrateAndGra
       await insertLegacy(admin)
 
       const applied = await migrateAndGrant(database.ownerUrl, database.roles.runtime.name, { operatorGoogleSub: OWNER_SUB })
-      expect(applied).toEqual([NAME, "0025-preferences-version"])
+      expect(applied).toEqual([NAME, ...AFTER])
       expect(await ownRows(admin)).toEqual([{ candidate_id: database.operatorId, ...LEGACY }])
       const grants = await sql<{ p: string }>`select privilege_type as p from information_schema.role_table_grants where table_name = ${OWN_TABLE} and grantee = ${database.roles.runtime.name} order by 1`.execute(admin)
       expect(grants.rows.map((r) => r.p)).toEqual(expect.arrayContaining(["DELETE", "INSERT", "SELECT", "UPDATE"]))

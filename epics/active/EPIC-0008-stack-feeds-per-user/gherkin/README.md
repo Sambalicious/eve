@@ -1,4 +1,4 @@
-# EPIC-0008 Stack posts Alert feeds per Candidate: Gherkin index (r1)
+# EPIC-0008 Stack posts Alert feeds per Candidate: Gherkin index (r2)
 
 Inputs: `../prd.md`, `../design-spec.md` (S1 to S4, feedback matrix, copy slots), `../overnight-decisions.md` (OD-1 to OD-7, OD-D1 to OD-D8, plus GH-1 to GH-6 added by this pass), style from EPIC-0007 `gherkin/hiring-alert-feeds.feature` (r6) and EPIC-0005 `gherkin/alert-feed-verification.feature`.
 
@@ -53,6 +53,25 @@ Changed scenarios are tagged `@r1`. Scenario counts are unchanged (173).
 - `daily-summary-stack-gate.feature` the two byte-identical scenarios: also assert the summary data keeps the field `verified` (true with her own record, false without), as the contract fixes.
 
 No other scenario conflicts with the contract: the no-session refusals (own-record Outline, Alert feeds list, registration gate) stay `unauthenticated`, and isolation "no test expects … 404" matches the removed 404.
+
+## r2 (2026-10-28): owner decision OWN-1 and code review CR-F1, CR-F2
+
+Inputs: `../overnight-decisions.md` OWN-1, `../api-contract.md` r2 (`globalPaused` on the Alert feeds and Hiring feeds responses), `.runs/epic-0008-followup/reports/code-review.md` CR-F1 and CR-F2 (QA gate QG-F1, QG-F2). Changed or added scenarios are tagged `@r2`. Scenarios: **173 before, 175 after** (+2). Outlines: 32 before, 34 after. Where r2 conflicts with r1 or the index above, r2 wins.
+
+1. **The feeds responses hold `globalPaused`.** `stack-feed-own-record.feature` "The Alert feeds list has exactly the fields verification, feeds, limit and globalPaused and no role field" (was "…verification, feeds and limit…") and `stack-feed-copy-and-unchanged.feature` "The Hiring permitted-use panel, save and response are unchanged" now expect the four fields. The flag is the global pause only: the own-record scenario also asserts no `globalPausedAt`, cost pause or spend figure.
+2. **New Outline** `stack-feed-own-record.feature` "The Alert feeds list carries the global pause flag for every Candidate": an invited Candidate without the `spend` feature gets `true` while the global pause is on, `false` while it is off, and `false` when only the cost ceiling has paused paid work.
+3. **New Outline** `stack-feed-copy-and-unchanged.feature` "The Alert feeds and Hiring Alert feeds pause notes follow the header pause control without a reload" (CR-F1): after the Operator pauses or resumes from the header, C-SP-PAUSED (Stack posts view) and C-HP-PAUSED (Hiring view) appear or disappear with no reload, focus change or navigation.
+4. **Same revision in EPIC-0007:** `hiring-alert-feeds.feature` r7 (see `EPIC-0007-hiring-posts/gherkin/README.md`).
+5. **Line numbers moved** in both files. Regenerate any `FILE:line` map.
+
+| File | r1 | r2 | Outlines r2 |
+|---|---|---|---|
+| `stack-feed-own-record.feature` | 41 | 42 | 13 |
+| `stack-feed-copy-and-unchanged.feature` | 17 | 18 | 4 |
+| other five files | 115 | 115 | 17 |
+| **Total** | **173** | **175** | **34** |
+
+All 175 are automatable; none is `@manual`.
 
 ## Blockers
 

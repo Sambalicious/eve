@@ -6,7 +6,7 @@ import { sql } from "../db/sql.js"
 import { CandidateScope } from "../db/candidate-scope.js"
 import { visibilityFactsOf } from "../discovery/discovery.repository.js"
 import { type VisibilityContext, hiddenReason, visibilityContext, visibleSql } from "../discovery/visibility.js"
-import type { ApplicationState } from "../db/schema.js"
+import type { ApplicationState, JobPostingStatus } from "../db/schema.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import type { DocumentContent, DocumentKind } from "./document-model.js"
@@ -27,6 +27,13 @@ export type StoredDocument = Readonly<{
  * A save holds the criteria row well under a second.
  */
 export const CREATE_TIMEOUTS = transactionTimeouts(5_000, 10_000)
+
+/** Statuses a Candidate can turn into an Application: ranked, or skipped/excluded with "apply anyway". */
+export const APPLICABLE_STATUSES = ["ranked", "skipped", "excluded"] as const satisfies readonly JobPostingStatus[]
+
+export function isApplicableStatus(status: JobPostingStatus): boolean {
+  return (APPLICABLE_STATUSES as readonly JobPostingStatus[]).includes(status)
+}
 
 export type CreateOutcome = Readonly<{ outcome: "not_found" } | { outcome: "hidden" } | { outcome: "not_eligible" } | { outcome: "ok"; id: string; created: boolean }>
 
@@ -58,6 +65,11 @@ export class DocumentsRepository {
    * the evaluator (FOR SHARE) use, so a save that is re-deciding this posting
    * finishes first and a save that starts later waits for this commit. The
    * posting is read after the lock, so it shows the committed decision.
+   *
+   * Apply anyway: a skipped or excluded posting also becomes an Application,
+   * marked with `candidate_override_at` so submission does not drop it. A
+   * hidden posting, or one still being checked or whose evaluation failed, is
+   * refused.
    */
   async createIfRanked(postingId: string, at: Date): Promise<CreateOutcome> {
     return this.tenant.run(async (trx, candidateId) => {
@@ -72,9 +84,9 @@ export class DocumentsRepository {
         .where("cp.job_posting_id", "=", postingId)
         .executeTakeFirst()
       if (!posting) return { outcome: "not_found" } as const
-      // Contract order: not held 404, then hidden 409 posting_hidden (even with an existing Application), then not ranked.
+      // Contract order: not held 404, then hidden 409 posting_hidden (even with an existing Application), then not applicable.
       if (hiddenReason(visibilityFactsOf(posting), ctx) !== null) return { outcome: "hidden" } as const
-      if (posting.status !== "ranked") return { outcome: "not_eligible" } as const
+      if (!isApplicableStatus(posting.status)) return { outcome: "not_eligible" } as const
       const result = await this.insertOnce(trx, postingId, at, ctx)
       return result ? ({ outcome: "ok", ...result } as const) : ({ outcome: "not_eligible" } as const)
     })
@@ -83,21 +95,24 @@ export class DocumentsRepository {
   /**
    * One Application per requisition key per Candidate (CONTEXT: never apply
    * twice). The insert copies the posting only while the scope's Candidate's
-   * `candidate_posting` row is ranked (SEC-003, item 6). A concurrent create of
-   * the same key loses on the unique index and reads the winner. Undefined when
-   * the posting is not ranked for them and no Application exists.
+   * `candidate_posting` row is ranked, skipped or excluded (SEC-003, item 6;
+   * apply anyway); a non-ranked one sets `candidate_override_at`. A concurrent
+   * create of the same key loses on the unique index and reads the winner.
+   * Undefined when the posting can't be applied to and no Application exists.
    */
   async insertOnce(trx: CandidateTx, postingId: string, at: Date, ctx?: VisibilityContext): Promise<{ id: string; created: boolean } | undefined> {
     const candidateId = CandidateScope.require()
     const visible = visibleSql("p", ctx ?? (await visibilityContext(trx, candidateId, at)))
     const { rows } = await sql<{ id: string }>`
       insert into application (id, candidate_id, job_posting_id, application_url, requisition_id, company, role_title, state,
-                               career_profile_version, blocked_document, blocked_claim, failure, created_at, updated_at)
+                               career_profile_version, blocked_document, blocked_claim, failure, created_at, updated_at,
+                               candidate_override_at)
       select ${randomUUID()}::uuid, cp.candidate_id, p.id, p.application_url, p.requisition_id, p.company, p.title, 'prepared',
-             null, null, null, null, ${at}, ${at}
+             null, null, null, null, ${at}, ${at},
+             case when cp.status = 'ranked' then null else ${at}::timestamptz end
       from job_posting p
       join candidate_posting cp on cp.job_posting_id = p.id and cp.candidate_id = ${candidateId}::uuid
-      where p.id = ${postingId} and cp.status = 'ranked' and ${visible}
+      where p.id = ${postingId} and cp.status in ('ranked', 'skipped', 'excluded') and ${visible}
       on conflict (candidate_id, application_url, requisition_id) do nothing
       returning id`.execute(trx)
     if (rows[0]) return { id: rows[0].id, created: true }

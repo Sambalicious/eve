@@ -3,7 +3,7 @@ export type RuleResult = "met" | "unverified" | "violated" | "not_applicable"
 
 export type RuleName = "location" | "sponsorship" | "pay" | "hours" | "industry" | "seniority" | "employment_type"
 
-/** Stored and labelled order (contract v1.23.0, D44: seniority and employment type follow industry). */
+/** Stored and labelled order (contract v1.24.0, D44: seniority and employment type follow industry). */
 export const RULE_NAMES: readonly RuleName[] = ["location", "sponsorship", "pay", "hours", "industry", "seniority", "employment_type"]
 
 export type RuleOutcome = Readonly<{

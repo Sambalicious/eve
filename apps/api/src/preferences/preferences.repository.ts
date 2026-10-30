@@ -6,7 +6,7 @@ import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import { PreferencesSaveEffects } from "./preferences-save-effects.js"
 
-/** Contract v1.23.0 "Side effects": lock wait 3 s, statement 10 s. A lock wait over 3 s is a 500 and rolls back. */
+/** Contract v1.24.0 "Side effects": lock wait 3 s, statement 10 s. A lock wait over 3 s is a 500 and rolls back. */
 export const PREFERENCES_SAVE_TIMEOUTS = transactionTimeouts(3_000, 10_000)
 
 const UNIQUE_VIOLATION = "23505"
@@ -148,6 +148,6 @@ async function lastTimeZoneChangeAt(trx: CandidateTx, candidateId: string): Prom
  */
 function storedValues(value: unknown): PreferencesValues {
   const parsed = preferencesValuesSchema.safeParse(value)
-  if (!parsed.success) throw new Error("Stored Job Preferences do not match the v1.23.0 shape")
+  if (!parsed.success) throw new Error("Stored Job Preferences do not match the v1.24.0 shape")
   return parsed.data
 }

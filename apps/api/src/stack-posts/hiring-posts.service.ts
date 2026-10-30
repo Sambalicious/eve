@@ -21,7 +21,7 @@ import { AlertFeedError, type AlertFeedHttp } from "./alert-feed-http.js"
 import { NotAFeedError, parseAlertFeed } from "./alert-feed-parser.js"
 import { HiringPostsRepository } from "./hiring-posts.repository.js"
 import { toStackPosts } from "./stack-post-builder.js"
-import type { FeedRow, VerificationRow } from "./stack-posts.repository.js"
+import type { FeedsState, VerificationRow } from "./stack-posts.repository.js"
 import { REGISTRATION_RETRY_AFTER_SECONDS, toAlertFeed } from "./stack-posts.service.js"
 
 const fieldError = (field: StackPostsFieldError["field"], problem: StackPostsFieldError["problem"]): ApiException =>
@@ -32,8 +32,9 @@ function toVerification(row: VerificationRow | null): HiringAlertFeedsResponse["
   return row ? { verifiedOn: row.verifiedOn, verificationBasis: row.verificationBasis, updatedAt: row.updatedAt.toISOString() } : null
 }
 
-function toResponse(state: Readonly<{ verification: VerificationRow | null; feeds: readonly FeedRow[] }>): HiringAlertFeedsResponse {
-  return { verification: toVerification(state.verification), feeds: state.feeds.map(toAlertFeed), limit: HIRING_ALERT_FEED_LIMIT }
+/** OWN-1: `globalPaused` is the flag only, so invitees see the pause note without `GET /v1/controls`. */
+function toResponse(state: FeedsState): HiringAlertFeedsResponse {
+  return { verification: toVerification(state.verification), feeds: state.feeds.map(toAlertFeed), limit: HIRING_ALERT_FEED_LIMIT, globalPaused: state.globalPaused }
 }
 
 /**

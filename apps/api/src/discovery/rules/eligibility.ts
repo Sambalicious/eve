@@ -39,7 +39,7 @@ export type StructuredFields = Readonly<{
 
 /**
  * EPIC-0002 B1: the evaluated Candidate's Job Preferences fields the
- * Eligibility rules read (contract v1.23.0 field table). Country values are
+ * Eligibility rules read (contract v1.24.0 field table). Country values are
  * ISO 3166-1 alpha-2 codes; `excludedIndustries` are `industryKeySchema` keys.
  * A Candidate with no record is evaluated with `STEP3_DEFAULTS` (no home
  * country, no time zone, no pay floor), so every rule still has a result.

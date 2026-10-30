@@ -2,13 +2,14 @@ import { PAY_CURRENCIES, preferencesValuesSchema, roleFamilySchema, seniorityLev
 import { describe, expect, it } from "vitest"
 
 import { ownerValues } from "./0018-owner-preferences.js"
-import { FROZEN_PAY_CURRENCIES, FROZEN_TIME_ZONES, ownerPreferencesRefusal, rewriteOwnerValues } from "./0025-preferences-version.js"
+import { FROZEN_PAY_CURRENCIES, FROZEN_TIME_ZONES, ownerPreferencesRefusal, rewriteOwnerValues } from "./0026-preferences-version.js"
 
 /**
  * EPIC-0002 B1 (architecture.r6 "B1 amendment (threat model F-TM-04): migration
- * 0025"; threat model TM-B1-15): the Operator's 0018 value becomes version 2 in
- * the v1.23.0 shape, and a value v1.23.0 refuses stops the migration. Its
- * database half is test/preferences-version-migration.int-spec.ts.
+ * 0025", renumbered 0026 after apply anyway's 0025 at the merge, D19; threat
+ * model TM-B1-15): the Operator's 0018 value becomes version 2 in the v1.24.0
+ * shape (contract v1.23.0 as developed), and a value it refuses stops the
+ * migration. Its database half is test/preferences-version-migration.int-spec.ts.
  */
 const V1 = ownerValues("Africa/Lagos", "23:00", { amount: "5000.00", currency: "USD" }) as unknown as Record<string, unknown>
 const NEW_FAMILIES = ["software_engineering", "platform_engineering", "data_ml", "solutions_customer"]
@@ -17,10 +18,10 @@ function refusalOf(patch: Record<string, unknown>): string | null {
   return ownerPreferencesRefusal({ ...rewriteOwnerValues(V1), ...patch })
 }
 
-describe("migration 0025: the Operator v2 rewrite", () => {
+describe("migration 0026: the Operator v2 rewrite", () => {
   const v2 = rewriteOwnerValues(V1)
 
-  it("parses with the v1.23.0 preferencesValuesSchema", () => {
+  it("parses with the v1.24.0 preferencesValuesSchema", () => {
     expect(preferencesValuesSchema.safeParse(v2).success).toBe(true)
   })
 
@@ -53,7 +54,7 @@ describe("migration 0025: the Operator v2 rewrite", () => {
   })
 })
 
-describe("migration 0025: the preflight refuses a value v1.23.0 refuses", () => {
+describe("migration 0026: the preflight refuses a value v1.24.0 refuses", () => {
   const pay = (basis: "gross" | "net", patch: Record<string, unknown>) => ({ amount: "2000.00", currency: "USD", period: "month", basis, ...patch })
   const tiers = rewriteOwnerValues(V1).roleFamilyTiers as Record<string, unknown>
 
@@ -81,7 +82,7 @@ describe("migration 0025: the preflight refuses a value v1.23.0 refuses", () => 
   })
 
   it("a refusal from the rewrite names the field and never the value", async () => {
-    const { refuseUnlessConforming } = await import("./0025-preferences-version.js")
+    const { refuseUnlessConforming } = await import("./0026-preferences-version.js")
     const bad = { ...rewriteOwnerValues(V1), preferredPay: pay("net", { currency: "NGN" }), timeZone: "Mars/Base" }
     expect(() => refuseUnlessConforming(bad)).toThrow(/^owner_preferences_migration_refused: preferredPay\.currency$/)
     try {
@@ -92,8 +93,8 @@ describe("migration 0025: the preflight refuses a value v1.23.0 refuses", () => 
   })
 })
 
-describe("migration 0025: frozen lists", () => {
-  it("the frozen currency list equals PAY_CURRENCIES (a later migration copies a new code; 0025 stays frozen)", () => {
+describe("migration 0026: frozen lists", () => {
+  it("the frozen currency list equals PAY_CURRENCIES (a later migration copies a new code; 0026 stays frozen)", () => {
     expect([...FROZEN_PAY_CURRENCIES]).toEqual([...PAY_CURRENCIES])
   })
 

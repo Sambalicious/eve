@@ -36,7 +36,7 @@ const BASE: EligibilityPreferences = {
 }
 const KOFI: EligibilityPreferences = { ...BASE, homeCountry: "GH", workAuthorizedCountries: ["GH"], timeZone: "Africa/Accra" }
 const WANJIRU: EligibilityPreferences = { ...BASE, homeCountry: "KE", workAuthorizedCountries: ["KE"], timeZone: "Africa/Nairobi" }
-/** The Operator's migrated values (0018 + 0025 v2). */
+/** The Operator's migrated values (0018 + 0026 v2). */
 const ADA: EligibilityPreferences = {
   ...BASE, homeCountry: "NG", workAuthorizedCountries: ["NG"], timeZone: "Africa/Lagos",
   excludedRelocationCountries: ["OM", "TR", "JO", "LB", "TH"], excludedIndustries: ["adult_content", "video_games_and_gaming_platforms", "gambling", "betting"],

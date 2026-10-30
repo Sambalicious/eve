@@ -15,6 +15,10 @@
 
 - The full-repo `pnpm turbo run typecheck lint test` times out when the host is loaded: load average 5 to 41, with 10 to 17 other Postgres containers running. Run one task at a time, it passes. The fix is to run the declared regression in CI or on a quiet host. Owner: devops.
 
+## Done in EPIC-0008 (v1.22.0, owner decision OWN-1, 2026-10-28)
+
+- **Hiring pause note for invitees.** Since EPIC-0002 A2, `GET /v1/controls` is behind the `spend` feature and answers `409` for invitees until slice D, so an invitee's Hiring Alert feeds pause note never showed. `GET /v1/stack-posts/hiring-feeds` (and the `PUT …/hiring-feeds/verification` response, which shares `hiringAlertFeedsResponseSchema`) now carries `globalPaused: boolean`, the same `control_state.global_paused` value `/v1/controls` returns, read in the Candidate's own scope. Pause flag only, no spend data. The Hiring pause note reads it instead of `/v1/controls`. Contract: EPIC-0008 `api-contract.md` r2.
+
 ## From the Phase 2 gates (candidate 40771bf, all Low or Info, none blocking)
 
 - **SEC-P2-01 (QA/e2e):** in `E2E_BASE_URL` mode, refuse a non-local `E2E_DATABASE_ADMIN_URL` unless an explicit opt-in is set.

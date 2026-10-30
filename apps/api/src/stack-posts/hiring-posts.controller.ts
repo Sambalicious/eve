@@ -11,17 +11,9 @@ import { z } from "zod"
 import { ApiException } from "../http/api-exception.js"
 import { parsePage, registrationFieldErrors, verificationFieldErrors } from "./field-errors.js"
 import { HiringPostsService } from "./hiring-posts.service.js"
+import { requireJson } from "./require-json.js"
 
 const uuid = z.uuid()
-
-/**
- * Threat model P3-12c: the write bodies are JSON only. The Fastify adapter also parses form
- * encodings, which a cross-site form can send; such a body is refused as a plain 400 before
- * validation, with no write.
- */
-function requireJson(contentType: string | undefined): void {
-  if (!/^application\/json\s*(;|$)/i.test(contentType ?? "")) throw new ApiException("bad_request")
-}
 
 /**
  * EPIC-0007 Phase 3 routes (contract v1.20.0). The global guard requires the

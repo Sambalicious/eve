@@ -3,23 +3,24 @@ import { type Kysely, sql } from "kysely"
 import { recordSchemaMarker } from "./schema-markers.js"
 
 /**
- * EPIC-0002 B1 (api-contract-b1 v1.23.0 "Owner migration value shape";
- * architecture.r6 "B1 amendment (threat model F-TM-04): migration 0025"; threat
- * model TM-B1-15). Numbered 0025 after EPIC-0008's 0024 (D19).
+ * EPIC-0002 B1 (api-contract-b1 v1.24.0 "Owner migration value shape";
+ * architecture.r6 "B1 amendment (threat model F-TM-04): migration 0026"; threat
+ * model TM-B1-15). Numbered 0026 after apply anyway's 0025 (developed as 0025
+ * after EPIC-0008's 0024; renumbered at the merge, D19).
  *
  * 1. Rewrite. 0018 stored the Operator's version 1 in a provisional shape. This
- *    builds version 2 in the v1.23.0 shape: `seniorityLevels` becomes all five
+ *    builds version 2 in the v1.24.0 shape: `seniorityLevels` becomes all five
  *    levels, the four EPIC-0006 families are added at tier 3 (the built `TIER`),
  *    and `excludedRoleFamilies` is removed. Every other key is byte-equal,
  *    `timeZone` included, so v2 is not a D41 time zone change and no verdict,
  *    rank or count changes.
  * 2. Preflight, on the rewritten value and before any write: exactly the 17
- *    v1.23.0 keys, the 13 catalog tiers with one not excluded, both currencies
+ *    v1.24.0 keys, the 13 catalog tiers with one not excluded, both currencies
  *    in the frozen list, both amounts `^\d{1,9}\.\d{2}$`, the latest work hour
  *    01:00 to 23:59, and `UTC` or a frozen ICU zone name.
  * 3. Fail closed. A refusal throws `owner_preferences_migration_refused: <field>`,
  *    naming the field and never the value. The migrator's transaction rolls
- *    back, so nothing is written and the schema stays at 0024. The Operator
+ *    back, so nothing is written and the schema stays at 0025. The Operator
  *    fixes the source row and runs it again. No value is ever coerced.
  * 4. Write. Insert `job_preferences_version` v2, then update `job_preferences`
  *    to v2; v1 stays. FORCE RLS binds this owner role, so `eve.candidate_id` is
@@ -33,9 +34,9 @@ import { recordSchemaMarker } from "./schema-markers.js"
  * Frozen: imports nothing from the app or `@eve/contracts`. The lists below are
  * copies, and a later migration copies a list again when the contract changes.
  */
-export const PREFERENCES_VERSION_MARKER = "0025-preferences-version"
+export const PREFERENCES_VERSION_MARKER = "0026-preferences-version"
 
-/** v1.23.0 `PAY_CURRENCIES`, frozen. A unit test keeps it equal to the contract today. */
+/** v1.24.0 `PAY_CURRENCIES`, frozen. A unit test keeps it equal to the contract today. */
 export const FROZEN_PAY_CURRENCIES: readonly string[] = Object.freeze([
   "USD", "EUR", "AUD", "BRL", "CAD", "CHF", "CZK", "DKK", "GBP", "ILS",
   "INR", "JPY", "MXN", "NOK", "NZD", "PLN", "SEK", "SGD", "TRY", "ZAR",

@@ -165,7 +165,7 @@ describe("cross-Candidate cases (B never reads or changes A's rows)", () => {
   it("GET alert feeds: B sees B's feeds only; B's verification is null while A has a record", async () => {
     await database.db.insertInto("alert_feed_candidate_verification").values({ candidate_id: database.operatorId, verified_on: "2026-10-19", verification_basis: "OWNER-STACK-BASIS", updated_at: clock.now() }).execute()
     const theirs = alertFeedsResponseSchema.parse(await asOther(() => app.get(StackPostsService).feeds()))
-    expect(theirs).toEqual({ verification: null, feeds: [], limit: 10 })
+    expect(theirs).toEqual({ verification: null, feeds: [], limit: 10, globalPaused: false })
     expect(JSON.stringify(theirs)).not.toMatch(/OWNER-LABEL|OWNER-STACK-BASIS/)
     expect(alertFeedsResponseSchema.parse((await owner.get(ALERT_FEEDS_PATH).expect(200)).body).verification).toMatchObject({ verifiedOn: "2026-10-19", verificationBasis: "OWNER-STACK-BASIS" })
   })
@@ -173,13 +173,13 @@ describe("cross-Candidate cases (B never reads or changes A's rows)", () => {
   it("PUT alert feed verification: writes only the caller's row; another Candidate's row, their registration gate and their reads are unchanged", async () => {
     await database.db.insertInto("alert_feed_candidate_verification").values({ candidate_id: database.operatorId, verified_on: "2026-10-19", verification_basis: "OWNER-STACK-BASIS", updated_at: clock.now() }).execute()
     const before = await database.db.selectFrom("alert_feed_candidate_verification").selectAll().where("candidate_id", "=", database.operatorId).executeTakeFirstOrThrow()
-    const theirs = alertFeedsResponseSchema.parse(await asOther(() => app.get(StackPostsController).saveVerification({ verifiedOn: "2026-10-20", verificationBasis: "Invitee." })))
+    const theirs = alertFeedsResponseSchema.parse(await asOther(() => app.get(StackPostsController).saveVerification({ verifiedOn: "2026-10-20", verificationBasis: "Invitee." }, "application/json")))
     expect(theirs.verification).toMatchObject({ verifiedOn: "2026-10-20", verificationBasis: "Invitee." })
     expect(JSON.stringify(theirs)).not.toContain("OWNER-")
     expect(await database.db.selectFrom("alert_feed_candidate_verification").selectAll().where("candidate_id", "=", database.operatorId).executeTakeFirstOrThrow()).toEqual(before)
     expect(await database.db.selectFrom("alert_feed_candidate_verification").select("candidate_id").orderBy("candidate_id").execute()).toHaveLength(2)
     // An unknown key (a candidateId aimed at A) is a plain 400 and writes nothing.
-    await expect(asOther(() => app.get(StackPostsController).saveVerification({ verifiedOn: "2026-10-20", verificationBasis: "x", candidateId: database.operatorId }))).rejects.toMatchObject({ code: "bad_request" })
+    await expect(asOther(() => app.get(StackPostsController).saveVerification({ verifiedOn: "2026-10-20", verificationBasis: "x", candidateId: database.operatorId }, "application/json"))).rejects.toMatchObject({ code: "bad_request" })
     expect(await database.db.selectFrom("alert_feed_candidate_verification").selectAll().where("candidate_id", "=", database.operatorId).executeTakeFirstOrThrow()).toEqual(before)
     // A's gate is unchanged: with 10 feeds A passes the record check and is refused at the limit, which comes before any fetch.
     const at = new Date("2026-10-20T09:00:00.000Z")
@@ -209,7 +209,7 @@ describe("cross-Candidate cases (B never reads or changes A's rows)", () => {
 
   it("GET hiring feeds: lists only own feeds and own verification: B gets null and [] while A has both", async () => {
     const theirs = hiringAlertFeedsResponseSchema.parse(await asOther(() => app.get(HiringPostsService).feeds()))
-    expect(theirs).toEqual({ verification: null, feeds: [], limit: 10 })
+    expect(theirs).toEqual({ verification: null, feeds: [], limit: 10, globalPaused: false })
     const mine = hiringAlertFeedsResponseSchema.parse((await owner.get(HIRING_ALERT_FEEDS_PATH).expect(200)).body)
     expect(mine.verification).toMatchObject({ verifiedOn: "2026-10-19", verificationBasis: "OWNER-BASIS-MARKER" })
     expect(mine.feeds.map((feed) => feed.id)).toEqual([OWNER_HIRING_FEED])

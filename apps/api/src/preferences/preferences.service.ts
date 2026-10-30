@@ -7,7 +7,7 @@ import { matchedRegions, timeZoneLockedUntil } from "./preferences-rules.js"
 import { PreferencesRepository, type StoredPreferences } from "./preferences.repository.js"
 
 /**
- * The session Candidate's Job Preferences (EPIC-0002 B1, contract v1.23.0).
+ * The session Candidate's Job Preferences (EPIC-0002 B1, contract v1.24.0).
  * No ModelGateway, SpendLedger or fetch: reads and saves make no model call
  * and write no spend entry.
  */

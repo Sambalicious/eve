@@ -51,7 +51,7 @@ export function roleLocationOf(result: Readonly<{ arrangement: string; relocatio
   return { kind: "countries", codes: [...new Set(areas.map((area) => area.members[0]!))] }
 }
 
-/** The Operator's migrated values (0018 + 0025 v2): home Nigeria, authorized in Nigeria only, sponsorship needed. */
+/** The Operator's migrated values (0018 + 0026 v2): home Nigeria, authorized in Nigeria only, sponsorship needed. */
 export const OWNER_WORK_CONTEXT: WorkContext = { home: "NG", authorized: ["NG"], sponsorshipNeeded: true }
 
 /**

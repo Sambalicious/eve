@@ -25,6 +25,10 @@ export function PauseControl() {
         aria-label={label}
         aria-busy={isPending && !confirmingResume}
         disabled={isPending}
+        // Keeps focus on the control while the PUT is pending (aria-disabled,
+        // clicks ignored): a natively disabled button loses focus to <body>
+        // and doesn't get it back when it becomes "Resume automation" (QG-FU2-01).
+        focusableWhenDisabled
         onClick={isPaused ? askResume : pause}
       >
         {isPending && !confirmingResume ? <ButtonSpinner /> : isPaused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}

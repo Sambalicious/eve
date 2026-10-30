@@ -10,7 +10,7 @@ import {
 import { REGION_MEMBERS } from "../discovery/rules/places.js"
 
 /**
- * Pure rules for `PUT`/`GET /v1/me/preferences` (api-contract-b1 v1.23.0).
+ * Pure rules for `PUT`/`GET /v1/me/preferences` (api-contract-b1 v1.24.0).
  * No I/O: the repository and the controller call these.
  */
 

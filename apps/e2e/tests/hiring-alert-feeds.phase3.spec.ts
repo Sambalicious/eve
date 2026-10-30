@@ -58,7 +58,7 @@ test.describe("Not recorded (HAF:314, :333, :352; HP:357)", () => {
       const feedsResponse = page.waitForResponse((r) => new URL(r.url()).pathname === HIRING_FEEDS_PATH && r.request().method() === "GET")
       await signIn(page.context(), who)
       await page.goto("/stack-posts?view=hiring")
-      expect(await (await feedsResponse).json()).toEqual({ verification: null, feeds: [], limit: 10 })
+      expect(await (await feedsResponse).json()).toEqual({ verification: null, feeds: [], limit: 10, globalPaused: false }) // r2 OWN-1
       const hiring = new HiringPhase3Page(page)
       const section = hiring.feedsSection()
       await expect(section.getByText(P3.verifyMissingTitle, { exact: true })).toBeVisible()

@@ -22,10 +22,10 @@ import { TestClock } from "./support/test-clock.js"
 
 /**
  * EPIC-0002 B1 unit 2: `GET`/`PUT /v1/me/preferences` and
- * `GET /v1/me/preferences/versions` (api-contract-b1 v1.23.0; threat model
+ * `GET /v1/me/preferences/versions` (api-contract-b1 v1.24.0; threat model
  * F-TM-01, F-TM-02, F-TM-05, TM-B1-04, TM-B1-12; D40, D41). Real api, real
  * Postgres under forced RLS; only the clock is moved by hand. Ada is the
- * Operator (migrated version 2 after 0025); Kofi is a non-Operator.
+ * Operator (migrated version 2 after 0026); Kofi is a non-Operator.
  */
 const T0 = "2026-10-23T09:00:00.000Z"
 const KOFI = { sub: "google-sub-kofi-b1-prefs", email: "kofi.prefs@example.test" }
@@ -108,7 +108,7 @@ describe("GET /v1/me/preferences", () => {
     expect(await rows(kofiId)).toBe(before)
   })
 
-  it("the Operator reads the migrated v1.23.0 record", async () => {
+  it("the Operator reads the migrated v1.24.0 record", async () => {
     const response = await (await ada()).get(ME_PREFERENCES_PATH).expect(200)
     expect(preferencesResponseSchema.safeParse(response.body).success, JSON.stringify(response.body)).toBe(true)
     expect(response.body).toMatchObject({ version: 2, timeZoneLockedUntil: null, values: { homeCountry: "NG" } })
