@@ -48,6 +48,24 @@ describe("HelpPopover", () => {
     expect(trigger()).toHaveClass("size-7", "pointer-coarse:size-10")
   })
 
+  it("under reduced motion the popup turns off both the enter and the exit animation (DR-01)", async () => {
+    const user = userEvent.setup()
+    render(<Page />)
+    await user.click(trigger())
+    const dialog = await screen.findByRole("dialog", { name: TITLE })
+    // popover.tsx animates with data-open:animate-in and data-closed:animate-out; a plain
+    // motion-reduce:animate-none loses to them, so each reduce class carries the same data variant.
+    expect(dialog).toHaveClass("data-open:animate-in", "data-closed:animate-out")
+    expect(dialog).toHaveClass(
+      "motion-reduce:data-open:animate-none",
+      "motion-reduce:data-closed:animate-none",
+      "motion-reduce:transition-none"
+    )
+    expect(dialog).not.toHaveClass("motion-reduce:animate-none")
+    expect(trigger()).toHaveClass("motion-reduce:transition-none")
+    expect(screen.getByRole("button", { name: "Close help" })).toHaveClass("motion-reduce:transition-none")
+  })
+
   it("does not open on hover", async () => {
     const user = userEvent.setup()
     render(<Page />)

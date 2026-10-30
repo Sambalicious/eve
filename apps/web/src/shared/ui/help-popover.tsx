@@ -36,7 +36,9 @@ interface HelpPopoverProps {
  * scrolling body. Opens on click, tap, Enter and Space, never on hover. On open,
  * focus moves to the popup so its title is read first; on close it returns to
  * the trigger. Escape stops at the popover, so inside a Dialog it closes only
- * the popover. The always-visible help line is the caller's sibling element,
+ * the popover. Under reduced motion it opens and closes with no animation: the
+ * reduce variants also carry `data-open`/`data-closed` so they match the
+ * specificity of popover.tsx's enter and exit classes. The always-visible help line is the caller's sibling element,
  * so the trigger's name never joins a description.
  */
 function HelpPopover({
@@ -60,7 +62,7 @@ function HelpPopover({
             variant="ghost"
             size="icon-sm"
             className={cn(
-              "-my-1 text-muted-foreground pointer-coarse:-my-2.5",
+              "-my-1 text-muted-foreground pointer-coarse:-my-2.5 motion-reduce:transition-none",
               className
             )}
           />
@@ -78,7 +80,7 @@ function HelpPopover({
         sideOffset={6}
         collisionPadding={16}
         data-slot="help-popover"
-        className="max-h-[min(30rem,var(--available-height))] w-[min(22rem,calc(100vw-2rem))] gap-0 p-0 motion-reduce:animate-none"
+        className="max-h-[min(30rem,var(--available-height))] w-[min(22rem,calc(100vw-2rem))] gap-0 p-0 motion-reduce:transition-none motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none"
       >
         <div className="flex shrink-0 items-center justify-between gap-2 border-b py-2.5 pr-2 pl-3.5">
           <PopoverTitle className="text-sm leading-snug font-semibold">
@@ -91,7 +93,7 @@ function HelpPopover({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                className="-my-1 pointer-coarse:-my-2"
+                className="-my-1 pointer-coarse:-my-2 motion-reduce:transition-none"
               />
             }
           >
