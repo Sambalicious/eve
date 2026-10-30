@@ -385,11 +385,23 @@ describe("request shape (contract: plain 400 without fieldErrors)", () => {
     ["baseVersion '1'", (v: LooseValues) => ({ baseVersion: "1", values: v })],
     ["an unknown top-level key candidateId", (v: LooseValues) => ({ baseVersion: null, values: v, candidateId: "00000000-0000-4000-8000-000000000001" })],
     ["an unknown values key minCoreMatchPercent (B2 field)", (v: LooseValues) => ({ baseVersion: null, values: { ...v, minCoreMatchPercent: 70 } })],
-    ["a values object missing dailyCap", (v: LooseValues) => ({ baseVersion: null, values: Object.fromEntries(Object.entries(v).filter(([k]) => k !== "dailyCap")) })],
     ["a body that is an array", () => [1, 2]],
   ])("%s is 400 bad_request without fieldErrors and writes nothing", async (_label, body) => {
     const kofi = await w.session(w.kofi)
     expectPlainBadRequest(await kofi.put(PREFS).send(body(kenyaValues() as unknown as LooseValues) as object))
+    expect(await versionCount(w.db, w.kofi.id)).toBe(0)
+  })
+
+  // qa-1 gate correction: a missing values key is a field error, not a plain 400
+  // (api-contract-b1.md:79 lists only unknown keys and baseVersion as plain 400s; the
+  // field table gives dailyCap `invalid` for "not an integer 1 to 5", which covers absent).
+  it("a values object missing dailyCap is 400 with the field error dailyCap invalid and writes nothing", async () => {
+    const kofi = await w.session(w.kofi)
+    const values = Object.fromEntries(Object.entries(kenyaValues() as unknown as LooseValues).filter(([k]) => k !== "dailyCap"))
+    const response = await kofi.put(PREFS).send({ baseVersion: null, values })
+    expectFieldError(response, "dailyCap", "invalid")
+    const fieldErrors = (response.body as { error: { fieldErrors: { field: string; problem: string; position: number | null }[] } }).error.fieldErrors
+    expect(fieldErrors).toEqual([{ field: "dailyCap", position: null, problem: "invalid" }])
     expect(await versionCount(w.db, w.kofi.id)).toBe(0)
   })
 
