@@ -142,12 +142,26 @@ Feature: Each Candidate records and updates her own Stack posts permitted-use ch
       | the legacy shared record exists                                        |
       | all three of the above hold                                            |
 
-  @happy @ac-1.5 @ac-6.2
-  Scenario: The Alert feeds list has exactly the fields verification, feeds and limit and no role field
+  @happy @ac-1.5 @ac-6.2 @r2
+  Scenario: The Alert feeds list has exactly the fields verification, feeds, limit and globalPaused and no role field
     Given neither "ada@example.com" nor "bola@example.com" has a Stack posts record of her own
     When each requests her Stack posts Alert feeds list
-    Then each response holds exactly the fields verification, feeds and limit
+    Then each response holds exactly the fields verification, feeds, limit and globalPaused
     And neither response holds canRecordVerification, role, isOperator or any other role field
+    And neither response holds globalPausedAt, the cost pause or any spend figure
+
+  @happy @ac-1.5 @r2
+  Scenario Outline: The Alert feeds list carries the global pause flag for every Candidate
+    Given <pause state>
+    And "bola@example.com" (invited, without the spend feature) is signed in
+    When she requests her Stack posts Alert feeds list
+    Then the response has globalPaused <flag>
+
+    Examples:
+      | pause state                                                       | flag  |
+      | the global pause is on                                            | true  |
+      | the global pause is off                                           | false |
+      | the global pause is off and the cost ceiling has paused paid work | false |
 
   @happy @ac-1.5
   Scenario: Another Candidate's update never changes her Alert feeds list
@@ -480,7 +494,8 @@ Feature: Each Candidate records and updates her own Stack posts permitted-use ch
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   41  (41 automated, 0 @manual) — 12 are Scenario Outlines; r1 changed 3 (tag @r1)
+# Total scenarios:   42  (42 automated, 0 @manual) — 13 are Scenario Outlines; r1 changed 3 (tag @r1);
+#                    r2 changed 1 and added 1 (tag @r2, OWN-1)
 # Path coverage:     happy, sad, validation, boundary, permission, duplicate, empty-state, concurrent
 # Gaps:              None for AC 1.1-1.6 and 6.2. Full field-rule depth stays in EPIC-0005
 #                    alert-feed-verification.feature, which now runs per Candidate (see README).

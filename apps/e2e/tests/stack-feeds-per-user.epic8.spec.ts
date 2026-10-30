@@ -1,12 +1,13 @@
-import { type Browser, type Page, type Request, expect, test } from "@playwright/test"
+import { type Browser, type Locator, type Page, type Request, expect, test } from "@playwright/test"
 
 import { CSRF_HEADER, outboundRequests, signIn } from "../support/db.ts"
 import { HFEED_A, SFEED_A, atomFeed, feedRequests, onFeed, resetFeeds, stackFeedUrl, twoPostFeed } from "../support/feed-stand-in.ts"
+import { setHiringVerification } from "../support/hiring-feeds-db.ts"
 import { isForbiddenHost, recordRequests } from "../support/hiring-page.ts"
 import { HIRING_FEEDS_PATH, HIRING_VERIFICATION_PATH, HiringPhase3Page } from "../support/hiring-phase3-page.ts"
 import { P3 } from "../support/phase3-copy.ts"
 import { ADA, BOLA } from "../support/stack.ts"
-import { RETIRED, SP8, bannedIn } from "../support/stack-feed-copy.ts"
+import { SP8, bannedIn, retiredIn } from "../support/stack-feed-copy.ts"
 import {
   hiringRecord,
   insertStackFeed,
@@ -466,6 +467,66 @@ test.describe("Posts empty state and pause note (copy-and-unchanged:83 to :104)"
     await expect(stack.feedsSection().getByText(SP8.paused, { exact: true })).toBeVisible()
     await expect(stack.feedsSection()).not.toContainText("after you resume automation")
   })
+
+  // QA gate epic-0008-fu2 (CR-F1 / QG-F2). copy-and-unchanged r2 Outline "The Alert feeds and Hiring Alert feeds
+  // pause notes follow the header pause control without a reload" (4 rows) and hiring-alert-feeds r7 Outline
+  // "The Hiring Alert feeds pause note follows the header pause control without a reload" (2 rows). Real header
+  // control, real PUT /v1/controls/global-pause, real feeds refetch; no stubbed response.
+  const HIRING_PAUSED = "Scheduled reads are paused. You can still add feeds. Reads restart at the next scheduled time after automation resumes." // C-HP-PAUSED
+  for (const view of ["Stack posts view", "Hiring view"] as const) {
+    for (const action of ["pause", "resume"] as const) {
+      test(`E8-31 ${view}: Ada ${action}s from the header; the ${view === "Hiring view" ? "Hiring Alert feeds" : "Alert feeds"} note follows with no reload, navigation or focus change`, async ({ page }) => {
+        await setOwnStackRecord(ADA.email)
+        await setHiringVerification(ADA.email)
+        await setPaused(action === "resume")
+        await signIn(page.context(), ADA.email)
+        let section: Locator, note: string, feedsPath: string
+        if (view === "Hiring view") {
+          const hiring = new HiringPhase3Page(page)
+          await hiring.openAndWait()
+          section = hiring.feedsSection()
+          note = HIRING_PAUSED
+          feedsPath = HIRING_FEEDS_PATH
+        } else {
+          const stack = new StackFeedPage(page)
+          await stack.openAndWait()
+          section = stack.feedsSection()
+          note = SP8.paused
+          feedsPath = ALERT_FEEDS_PATH
+        }
+        const noteText = section.getByText(note, { exact: true })
+        await expect(noteText).toHaveCount(action === "resume" ? 1 : 0)
+        const url = page.url()
+        let navigations = 0
+        page.on("framenavigated", (frame) => {
+          if (frame === page.mainFrame()) navigations += 1
+        })
+        // The app header sits inside <main>, so Chromium exposes no banner landmark for it; scope by the element.
+        const header = page.locator("header")
+        const refetched = page.waitForResponse((r) => new URL(r.url()).pathname === feedsPath && r.request().method() === "GET")
+        const put = page.waitForResponse((r) => new URL(r.url()).pathname === "/v1/controls/global-pause" && r.request().method() === "PUT")
+
+        if (action === "pause") {
+          await header.getByRole("button", { name: "Pause automation", exact: true }).click()
+        } else {
+          await header.getByRole("button", { name: "Resume automation", exact: true }).click()
+          await page.getByRole("alertdialog", { name: "Resume automation?" }).getByRole("button", { name: "Resume automation", exact: true }).click()
+        }
+        expect((await put).status()).toBe(200)
+        const feedsBody = (await (await refetched).json()) as { globalPaused: boolean }
+        expect(feedsBody.globalPaused).toBe(action === "pause")
+
+        if (action === "pause") await expect(noteText).toBeVisible()
+        else await expect(noteText).toHaveCount(0)
+        // The note agrees with the header pause control.
+        const next = header.getByRole("button", { name: action === "pause" ? "Resume automation" : "Pause automation", exact: true })
+        await expect(next).toBeVisible()
+        await expect(next).toBeFocused()
+        expect(page.url()).toBe(url)
+        expect(navigations).toBe(0)
+      })
+    }
+  }
 })
 
 test.describe("No Operator wording (copy-and-unchanged:27, :62, :69, :107; AC 7.1 to 7.3)", () => {
@@ -481,11 +542,8 @@ test.describe("No Operator wording (copy-and-unchanged:27, :62, :69, :107; AC 7.
       ] as const) {
         const text = await stack.surfaceText(root)
         for (const hit of bannedIn(text)) found.push(`${where} / ${name}: ${hit}`)
-        // The retired C-SP-VERIFY-SOURCE row name "Google Alerts feeds" is also a substring of two approved, unchanged
-        // deck strings (C-SP-FEEDS-DESC, C-SP-ERR-NOT-VERIFIED). Remove exactly those strings before the retired-slot check,
-        // so the standalone retired row name is still caught.
-        const retiredScan = [SP8.feedsDesc, SP8.notVerifiedMessage].reduce((t, approved) => t.split(approved).join("\n"), text)
-        for (const retired of RETIRED) if (retiredScan.includes(retired) && !(retired === "Verified" && /Permitted use recorded/.test(retiredScan))) found.push(`${where} / ${name}: retired "${retired}"`)
+        // Retired slots, including "Verified" in recorded states (CR-E8-03: no exemption; see retiredIn).
+        for (const retired of retiredIn(text)) found.push(`${where} / ${name}: retired "${retired}"`)
       }
     }
     const scanToasts = async (stack: StackFeedPage, where: string) => {
@@ -577,7 +635,7 @@ test.describe("Hiring view unaffected (own-record:401 to :442; copy-and-unchange
     await hiring.verifyMissingButton().click()
     const response = await hiring.saveVerification(watDay(), "Hiring basis")
     expect(response.status()).toBe(200)
-    expect(Object.keys(await response.json()).sort()).toEqual(["feeds", "limit", "verification"])
+    expect(Object.keys(await response.json()).sort()).toEqual(["feeds", "globalPaused", "limit", "verification"]) // r2 OWN-1
     await expect(hiring.toasts().getByText(P3.verifySaved, { exact: true })).toBeVisible()
     await expect(hiring.feedsSection().getByText(new RegExp(`^${P3.verifyDone("")}`))).toBeVisible()
     expect(await ownStackRecord(BOLA.email)).toBeNull()

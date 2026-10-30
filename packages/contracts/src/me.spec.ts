@@ -35,7 +35,7 @@ describe("v1.21.0 GET /v1/me", () => {
 describe("v1.21.0 feature_not_yet_available", () => {
   it("follows v1.18.0's posting_hidden in the code list", () => {
     const codes = apiErrorCodeSchema.options
-    // v1.23.0 (EPIC-0002 B1) appends preferences_stale and timezone_change_rate_limited after it.
+    // v1.24.0 (EPIC-0002 B1) appends preferences_stale and timezone_change_rate_limited after it.
     const at = codes.indexOf("feature_not_yet_available")
     expect(codes[at - 1]).toBe("posting_hidden")
     expect(codes.slice(at + 1)).toEqual(["preferences_stale", "timezone_change_rate_limited"])

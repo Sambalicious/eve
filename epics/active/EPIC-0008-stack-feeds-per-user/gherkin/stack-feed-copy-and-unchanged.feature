@@ -106,6 +106,22 @@ Feature: Stack posts wording names no one else, and everything else is unchanged
     And it says reads restart at the next scheduled time after automation resumes
     And it does not say "after you resume automation"
 
+  @happy @ac-7.1 @r2
+  Scenario Outline: The Alert feeds and Hiring Alert feeds pause notes follow the header pause control without a reload
+    Given <before>
+    And "ada@example.com" (Operator) has her own Stack posts record and her own Hiring record
+    And she is on the <view> of the Stack posts page
+    When she <action> from the header pause control
+    Then the <section> section <after> without a page reload, focus change or navigation
+    And the note agrees with the header pause control
+
+    Examples:
+      | before                  | view             | action                                     | section              | after                                      |
+      | the global pause is off | Stack posts view | pauses automation                          | "Alert feeds"        | shows the pause note C-SP-PAUSED           |
+      | the global pause is on  | Stack posts view | resumes automation and confirms the resume | "Alert feeds"        | no longer shows the pause note C-SP-PAUSED |
+      | the global pause is off | Hiring view      | pauses automation                          | "Hiring Alert feeds" | shows the pause note C-HP-PAUSED           |
+      | the global pause is on  | Hiring view      | resumes automation and confirms the resume | "Hiring Alert feeds" | no longer shows the pause note C-HP-PAUSED |
+
   @permission @ac-7.2
   Scenario: The Operator and an invited Candidate without a record see the same not-recorded text and action
     Given neither "ada@example.com" (Operator) nor "bola@example.com" (invited) has a Stack posts record of her own
@@ -159,13 +175,13 @@ Feature: Stack posts wording names no one else, and everything else is unchanged
     Then no request is made to HFEED_B
     And her Hiring read run is recorded as skipped_unverified
 
-  @happy @ac-6.2
+  @happy @ac-6.2 @r2
   Scenario: The Hiring permitted-use panel, save and response are unchanged
     Given "bola@example.com" has no Hiring record of her own
     When she opens the Hiring view and records her own Hiring permitted use
     Then the panel shows "You haven't recorded permitted use" before and "Permitted use recorded" after, as in EPIC-0007
     And the toast is "Permitted use saved." (C-HP-VERIFY-SAVED)
-    And the Hiring Alert feeds response holds exactly verification, feeds and limit
+    And the Hiring Alert feeds response holds exactly verification, feeds, limit and globalPaused
 
   @happy @ac-6.2
   Scenario: The EPIC-0008 migration changes no Hiring record, Hiring Alert feed or Hiring post
@@ -183,7 +199,8 @@ Feature: Stack posts wording names no one else, and everything else is unchanged
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   17  (17 automated, 0 @manual) — 3 are Scenario Outlines
+# Total scenarios:   18  (18 automated, 0 @manual) — 4 are Scenario Outlines; r2 changed 1 and added 1
+#                    (tag @r2, OWN-1 and CR-F1)
 # Path coverage:     happy, permission, empty-state
 # Gaps:              None for AC 7.1-7.3 and 8.1. Final strings are the Copywriter's; scenarios assert slots and
 #                    the banned list, not exact new text.

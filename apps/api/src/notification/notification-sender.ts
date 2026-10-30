@@ -9,6 +9,7 @@ import { MAILER, type Mailer, MailerError } from "./mailer.js"
 import type { MailerConfig } from "./mailer-config.js"
 import { AccessRequestOutboxRepository } from "./access-request-outbox.repository.js"
 import { type ClaimedNotification, NotificationRepository } from "./notification.repository.js"
+import { ruleInlineLabel } from "./rule-labels.js"
 
 export const MAILER_CONFIG = Symbol("MAILER_CONFIG")
 
@@ -23,9 +24,10 @@ const BATCH = 1
 
 export type SendRunResult = Readonly<{ sent: number; retrying: number; failed: number; skipped: "not_configured" | null }>
 
-const SKIP_LABEL: Readonly<Record<string, (detail: string | null) => string>> = {
+export const SKIP_LABEL: Readonly<Record<string, (detail: string | null) => string>> = {
   unsupported_application_system: () => "unsupported Application System",
-  violated_rule: (detail) => `violated ${detail ?? "a"} rule`,
+  // D44: the rule in the dashboard's inline words ("violated employment type rule").
+  violated_rule: (detail) => `violated ${detail === null ? "a" : ruleInlineLabel(detail)} rule`,
   uncovered_mandatory_prerequisite: () => "uncovered mandatory prerequisite",
   weak_core_match: () => "weak core Match",
   no_core_responsibilities: () => "no core responsibilities found",

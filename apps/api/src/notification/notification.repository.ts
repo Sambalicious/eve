@@ -315,7 +315,8 @@ async function dailySummaryFacts(tx: CandidateTx, candidateId: string, day: stri
     .select([role.as("role"), "application.company"])
     .where("submission_event.candidate_id", "=", candidateId)
     .where("application.candidate_id", "=", candidateId)
-    .where("submission_event.kind", "=", "queued_posting_dropped")
+    // EPIC-0002 B1: both drop kinds are the Operator's Dropped list (a rules drop is still a drop).
+    .where("submission_event.kind", "in", ["queued_posting_dropped", "queued_posting_preferences_changed"])
     .where("submission_event.created_at", ">=", start)
     .where("submission_event.created_at", "<", end)
     .orderBy("submission_event.created_at")

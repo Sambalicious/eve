@@ -19,7 +19,7 @@ export type SkipReason =
   | "no_core_responsibilities"
   /** Contract v1.13.0 (EPIC-0004). */
   | "technology_mismatch"
-  /** Contract v1.23.0 (EPIC-0002 B1). Copy and tabs are Frontend's B1 work. */
+  /** Contract v1.24.0 (EPIC-0002 B1). Copy and tabs are Frontend's B1 work. */
   | "excluded_role_family"
   | "keyword_mismatch"
 

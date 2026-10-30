@@ -1,3 +1,4 @@
+import { OWNER_ELIGIBILITY } from "./owner-eligibility.fixture.js"
 import { describe, expect, it } from "vitest"
 
 import type { FxTable } from "../fx-rates.js"
@@ -23,10 +24,11 @@ const REMOTE_BOARD: StructuredFields = { ...NONE, workplace: "remote" }
 
 function evaluate(text: string, structured: StructuredFields = NONE, facts: Partial<PostingFacts> = {}) {
   return evaluateEligibility({
+    title: null,
     postingText: text,
     facts: { ...FACTS, ...facts },
     structured,
-    settings: { hoursCutoff: "23:00", hoursTimeZone: "Africa/Lagos" },
+    preferences: OWNER_ELIGIBILITY,
     rates: RATES,
     evaluatedOn: new Date("2026-10-20T09:00:00Z"),
   })
@@ -136,12 +138,12 @@ describe("CR3B-03: perks after the salary keep it the salary", () => {
     "Salary: $1,000 per month and stock options.",
     "Salary USD 1,000 per month plus equity and bonus.",
   ])("%s is violated at 1000.00", (text) => {
-    const pay = evaluatePay({ structured: null, quote: null, postingText: `Remote. ${text}` }, RATES)
+    const pay = evaluatePay({ structured: null, quote: null, postingText: `Remote. ${text}` }, RATES, OWNER_ELIGIBILITY.payFloor)
     expect(pay.result).toBe("violated")
     expect(pay.normalizedMonthlyMaxUsd).toBe("1000.00")
   })
 
   it.each(["A $1,000 bonus per month.", "Equity of $1,000 per month."])("a perk figure is still not pay: %s", (text) => {
-    expect(evaluatePay({ structured: null, quote: null, postingText: `Remote. ${text}` }, RATES).result).toBe("unverified")
+    expect(evaluatePay({ structured: null, quote: null, postingText: `Remote. ${text}` }, RATES, OWNER_ELIGIBILITY.payFloor).result).toBe("unverified")
   })
 })

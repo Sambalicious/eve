@@ -1,8 +1,10 @@
 import type { FxTable } from "../fx-rates.js"
-import { type HoursSettings, evaluateHours } from "./hours.js"
+import { evaluateHours } from "./hours.js"
 import { evaluateIndustry } from "./industry.js"
-import { countriesIn, countryAtStart, isExcludedCountry } from "./locations.js"
-import { type PayOutcome, type PayRange, evaluatePay } from "./pay.js"
+import { codeOfCountry, countriesIn, countryAtStart } from "./locations.js"
+import { type PayFloorPreference, type PayOutcome, type PayRange, evaluatePay } from "./pay.js"
+import { areasIn, escapeRegExp, namesOf } from "./places.js"
+import { evaluateEmploymentType, evaluateSeniority } from "./seniority.js"
 import { type RuleName, type RuleOutcome, RULE_NAMES, foldForKeywords, sentencesOf } from "./rule-result.js"
 
 export type WorkArrangement = "remote" | "relocation" | "onsite" | "unclear"
@@ -35,11 +37,70 @@ export type StructuredFields = Readonly<{
   employmentType: EmploymentType | null
 }>
 
+/**
+ * EPIC-0002 B1: the evaluated Candidate's Job Preferences fields the
+ * Eligibility rules read (contract v1.24.0 field table). Country values are
+ * ISO 3166-1 alpha-2 codes; `excludedIndustries` are `industryKeySchema` keys.
+ * A Candidate with no record is evaluated with `STEP3_DEFAULTS` (no home
+ * country, no time zone, no pay floor), so every rule still has a result.
+ */
+export type EligibilityPreferences = Readonly<{
+  homeCountry: string | null
+  workAuthorizedCountries: readonly string[]
+  remoteAccepted: boolean
+  relocationAccepted: boolean
+  sponsorshipNeededForRelocation: boolean
+  excludedRelocationCountries: readonly string[]
+  excludedIndustries: readonly string[]
+  payFloor: PayFloorPreference | null
+  timeZone: string | null
+  latestWorkHour: string
+  /** D44: accepted levels (`seniorityLevelSchema`) and employment types (`employmentTypeSchema`). */
+  seniorityLevels: readonly string[]
+  employmentTypes: readonly string[]
+}>
+
+/**
+ * The Eligibility fields of a Job Preferences value. With no record, the
+ * caller passes `STEP3_DEFAULTS` (the contract's no-record GET values).
+ */
+export function eligibilityPreferencesOf(values: Readonly<{
+  homeCountry: string | null
+  workAuthorizedCountries: readonly string[]
+  remoteAccepted: boolean
+  relocationAccepted: boolean
+  sponsorshipNeededForRelocation: boolean
+  excludedRelocationCountries: readonly string[]
+  excludedIndustries: readonly string[]
+  payFloor: Readonly<{ amount: string; currency: string; period: "month" | "year" }> | null
+  timeZone: string | null
+  latestWorkHour: string
+  seniorityLevels: readonly string[]
+  employmentTypes: readonly string[]
+}>): EligibilityPreferences {
+  return {
+    homeCountry: values.homeCountry,
+    workAuthorizedCountries: values.workAuthorizedCountries,
+    remoteAccepted: values.remoteAccepted,
+    relocationAccepted: values.relocationAccepted,
+    sponsorshipNeededForRelocation: values.sponsorshipNeededForRelocation,
+    excludedRelocationCountries: values.excludedRelocationCountries,
+    excludedIndustries: values.excludedIndustries,
+    payFloor: values.payFloor === null ? null : { amount: values.payFloor.amount, currency: values.payFloor.currency, period: values.payFloor.period },
+    timeZone: values.timeZone,
+    latestWorkHour: values.latestWorkHour,
+    seniorityLevels: values.seniorityLevels,
+    employmentTypes: values.employmentTypes,
+  }
+}
+
 export type EligibilityInput = Readonly<{
+  /** D44: the seniority rule reads the title only, as `seniorityMarker` does. Null for an untitled posting. */
+  title: string | null
   postingText: string
   facts: PostingFacts
   structured: StructuredFields
-  settings: HoursSettings
+  preferences: EligibilityPreferences
   rates: FxTable
   evaluatedOn: Date
 }>
@@ -103,22 +164,20 @@ const ONSITE = [
   /\b(our|the) [a-z .'-]+ office\b(?! (is|are) optional)/,
   /\b[a-z]+ office, \d/,
 ]
-const NIGERIA = /\b(nigeria|nigerian|lagos|abuja)\b/
-const NIGERIA_REFUSED = [
-  /\b(cannot|can't|can ?not|unable to|do not|don't|not able to|won't|will not) (hire|employ|accept|consider)\b[^.;]*\b(nigeria|lagos)\b/,
-  /\b(excluding|except|not including|not open to|not available in|outside of)\b[^.;]*\b(nigeria|lagos)\b/,
-]
-/** A negation in a clause that names Nigeria excludes it (F-QA3-03). */
-const NIGERIA_NEGATION =
+/** A negation in a clause that names a place excludes it (F-QA3-03). */
+const NEGATION =
   /\b(not|no|never|cannot|can't|can ?not|unable|don't|do not|doesn't|does not|won't|will not|aren't|isn't|excluding|excluded|exclude|except|outside( of)?|other than|barring|besides|apart from|unsupported|ineligible|restricted|prohibited|unavailable)\b/
-/** Words that say a clause includes Nigeria. */
-const NIGERIA_INCLUSION =
+/** Words that say a clause includes a place. */
+const INCLUSION =
   /\b(open to|including|includes|include|welcome[sd]?|eligible|accepted|accept|hire|hiring|hires|considered|consider|available|based in|located in|living in|residing in|work from|from anywhere in|candidates in|applicants in|anywhere in)\b/
-/** A bare location list ("Remote, Lagos, Nigeria", "Location: Nigeria"). */
-const LOCATION_LIST = /^(location: ?)?((remote|hybrid|on-?site|lagos|abuja|nigeria|africa|emea|kenya|ghana|south africa|worldwide|global)[ ,/|()-]*)+$/
+/** Stand-in for a named area (catalog country, city or table region) in a masked clause. */
+const AREA = "qqareaqq"
+/** A bare location list once areas are masked ("Remote, Lagos, Nigeria", "Location: Nigeria", "Remote, Nairobi or Lagos", "Remote, Accra time zone"). */
+const LOCATION_LIST = new RegExp(String.raw`^(location: ?)?((remote|hybrid|on-?site|worldwide|global|or|and|only|time ?zones?|${AREA})[ ,/|()&-]*)+$`)
 
 const WORLDWIDE = /\b(anywhere in the world|worldwide|work from anywhere|globally|global remote|any country)\b/
-const RESTRICTED_REGION = String.raw`(usa?|united states|america|north america|americas|canada|uk|united kingdom|eu|europe|european union|uae|united arab emirates|latam|latin america|apac|asia|india|germany|france|spain|portugal|poland|ireland|netherlands|australia|brazil|mexico|philippines)`
+/** One area or a list of them ("north america or africa") once masked. Areas come from the catalog and region table (`places.ts`). */
+const RESTRICTED_REGION = String.raw`(${AREA}(?:(?:,? (?:and|or) |, |/| & )${AREA})*)`
 const RESTRICTIONS = [
   new RegExp(String.raw`\b${RESTRICTED_REGION}[- ](only|based only|residents only)\b`),
   new RegExp(String.raw`\b(only|must be|must live|must reside|located|based|residing) (in|within) (the )?${RESTRICTED_REGION}\b`),
@@ -153,20 +212,24 @@ export function evaluateEligibility(input: EligibilityInput): EligibilityOutcome
   const remoteLocation = () => locationForRemote(sentences, input)
   const arrangement = relocation ? "relocation" : isRemote(input) ? "remote" : "onsite"
   const relocationCountry = relocation?.country ?? null
+  const employmentType = input.structured.employmentType ?? employmentTypeIn(input.postingText) ?? input.facts.employmentType
   return {
     arrangement,
     relocationCountry,
-    employmentType: input.structured.employmentType ?? employmentTypeIn(input.postingText) ?? input.facts.employmentType,
+    employmentType,
     rules: {
-      location: relocation ? locationForRelocation(relocation, remoteLocation) : remoteLocation(),
-      sponsorship: arrangement === "remote" ? { result: "not_applicable", quote: null } : sponsorship(sentences),
-      pay: evaluatePay({ structured: input.structured.pay, quote: input.facts.payQuote, postingText: input.postingText }, input.rates),
-      hours: evaluateHours(input.postingText, input.settings, input.evaluatedOn),
+      location: relocation ? locationForRelocation(relocation, remoteLocation, input.preferences) : remoteLocation(),
+      sponsorship: sponsorshipFor(arrangement, relocationCountry, sentences, input.preferences),
+      pay: evaluatePay({ structured: input.structured.pay, quote: input.facts.payQuote, postingText: input.postingText }, input.rates, input.preferences.payFloor),
+      hours: evaluateHours(input.postingText, { latestWorkHour: input.preferences.latestWorkHour, timeZone: input.preferences.timeZone }, input.evaluatedOn),
       industry: evaluateIndustry({
         postingText: input.postingText,
         employerBusiness: input.facts.employerBusiness,
         businessQuote: input.facts.businessQuote,
+        excludedIndustries: input.preferences.excludedIndustries,
       }),
+      seniority: evaluateSeniority(input.title, input.preferences.seniorityLevels),
+      employment_type: evaluateEmploymentType(employmentType, input.preferences.employmentTypes),
     },
   }
 }
@@ -200,8 +263,9 @@ function findRelocation(sentences: readonly string[], input: EligibilityInput): 
   const { structured } = input
   if (structured.workplace === "onsite" || structured.workplace === "hybrid") {
     const country = (structured.locationRestrictions ?? []).flatMap((place) => countriesIn(foldForKeywords(place)))[0]
-    const inNigeria = (structured.locationRestrictions ?? []).some((place) => NIGERIA.test(foldForKeywords(place)))
-    if (country && !inNigeria) return { country, quote: (structured.locationRestrictions ?? []).join(", "), required: true }
+    const home = homePattern(input.preferences)
+    const atHome = home !== null && (structured.locationRestrictions ?? []).some((place) => home.test(foldForKeywords(place)))
+    if (country && !atHome) return { country, quote: (structured.locationRestrictions ?? []).join(", "), required: true }
   }
   if (undirected !== null && !isRemote(input)) return undirected
   return null
@@ -245,35 +309,134 @@ function isRemote(input: EligibilityInput): boolean {
  * required, a remote restriction the posting states (Nigeria refused, "<region>
  * only", board restrictions) stays in force and wins.
  */
-function locationForRelocation(relocation: Relocation, remoteLocation: () => RuleOutcome): RuleOutcome {
+function locationForRelocation(relocation: Relocation, remoteLocation: () => RuleOutcome, preferences: EligibilityPreferences): RuleOutcome {
+  // AC 5.6: a relocation posting is violated for a Candidate who accepts remote work only.
+  if (!preferences.relocationAccepted) return { result: "violated", quote: relocation.quote }
   if (!relocation.required) {
     const remote = remoteLocation()
     if (remote.result === "violated") return remote
   }
   if (relocation.country === null) return { result: "unverified", quote: relocation.quote }
-  return { result: isExcludedCountry(relocation.country) ? "violated" : "met", quote: relocation.quote }
+  const code = codeOfCountry(relocation.country)
+  return { result: code !== null && preferences.excludedRelocationCountries.includes(code) ? "violated" : "met", quote: relocation.quote }
 }
 
+/**
+ * The remote location rule over the Candidate's countries (AC 5.2 to 5.5). The
+ * order is EPIC-0001's, with Nigeria replaced by the home country and its
+ * places, and a region read through the table (E1):
+ * 1. an explicit exclusion of the home country is violated (it wins, :208);
+ * 2. structured board restrictions: met when one names an own country or a region holding one;
+ * 3. a positive statement naming an own country or a region holding one is met;
+ * 4. a stated restriction to areas holding none of them is violated;
+ * 5. otherwise Unverified. An excluded work-authorized country that is not the
+ *    home country is not an own country here (E6), so it neither meets nor violates.
+ */
 function locationForRemote(sentences: readonly string[], input: EligibilityInput): RuleOutcome {
-  for (const sentence of sentences) {
-    const folded = foldForKeywords(sentence)
-    if (NIGERIA_REFUSED.some((pattern) => pattern.test(folded)) || nigeriaNegated(folded)) return { result: "violated", quote: sentence }
+  const { preferences } = input
+  // AC 5.2: a remote posting is violated for a Candidate who accepts relocation only.
+  if (!preferences.remoteAccepted) return { result: "violated", quote: sentences.find((sentence) => REMOTE.test(foldForKeywords(sentence))) ?? input.facts.locationQuote }
+  const home = homePattern(preferences)
+  if (home !== null) {
+    for (const sentence of sentences) {
+      const folded = foldForKeywords(sentence)
+      if (refusedPatterns(home).some((pattern) => pattern.test(folded)) || negatedIn(folded, home)) return { result: "violated", quote: sentence }
+    }
   }
+  const own = ownCountries(sentences, preferences)
+  const holdsOwn = (members: readonly string[]) => members.some((code) => own.has(code))
   const restrictions = input.structured.locationRestrictions
   if (restrictions && restrictions.length > 0) {
     const label = restrictions.join(", ")
-    const nigeria = restrictions.some((place) => NIGERIA.test(foldForKeywords(place)))
-    return { result: nigeria ? "met" : "violated", quote: label }
+    const met = restrictions.some((place) => areasIn(foldForKeywords(place)).some((area) => holdsOwn(area.members)))
+    return { result: met ? "met" : "violated", quote: label }
   }
   for (const sentence of sentences) {
-    if (nigeriaIncluded(foldForKeywords(sentence))) return { result: "met", quote: sentence }
+    if (includesOwn(foldForKeywords(withoutPronounUs(sentence)), holdsOwn)) return { result: "met", quote: sentence }
   }
   for (const sentence of sentences) {
-    const folded = foldForKeywords(withoutPronounUs(sentence))
-    if (RESTRICTIONS.some((pattern) => pattern.test(folded))) return { result: "violated", quote: sentence }
+    const masked = maskAreas(foldForKeywords(withoutPronounUs(sentence)))
+    if (RESTRICTIONS.some((pattern) => pattern.test(masked.text))) return { result: "violated", quote: sentence }
   }
   const worldwide = sentences.find((sentence) => WORLDWIDE.test(foldForKeywords(sentence)))
   return { result: "unverified", quote: worldwide ?? input.facts.locationQuote }
+}
+
+/** `\b(home names)\b` for the home country, or null without one (no record). The Operator's is EPIC-0001's Nigeria pattern. */
+function homePattern(preferences: EligibilityPreferences): RegExp | null {
+  const names = preferences.homeCountry === null ? [] : namesOf(preferences.homeCountry)
+  return names.length === 0 ? null : new RegExp(String.raw`\b(${names.map(escapeRegExp).join("|")})\b`)
+}
+
+/** EPIC-0001's refusal phrasings, over the home country's names. */
+function refusedPatterns(home: RegExp): RegExp[] {
+  const names = home.source.slice(2, -2)
+  return [
+    new RegExp(String.raw`\b(cannot|can't|can ?not|unable to|do not|don't|not able to|won't|will not) (hire|employ|accept|consider)\b[^.;]*\b${names}\b`),
+    new RegExp(String.raw`\b(excluding|except|not including|not open to|not available in|outside of)\b[^.;]*\b${names}\b`),
+  ]
+}
+
+/** The home country and every work-authorized country the posting does not explicitly exclude (E6). */
+function ownCountries(sentences: readonly string[], preferences: EligibilityPreferences): Set<string> {
+  const own = new Set<string>([...(preferences.homeCountry === null ? [] : [preferences.homeCountry]), ...preferences.workAuthorizedCountries])
+  for (const code of preferences.workAuthorizedCountries) {
+    if (code === preferences.homeCountry) continue
+    const names = namesOf(code)
+    if (names.length === 0) continue
+    const pattern = new RegExp(String.raw`\b(${names.map(escapeRegExp).join("|")})\b`)
+    if (sentences.some((sentence) => {
+      const folded = foldForKeywords(withoutPronounUs(sentence))
+      return refusedPatterns(pattern).some((refused) => refused.test(folded)) || negatedIn(folded, pattern)
+    })) own.delete(code)
+  }
+  return own
+}
+
+/** The folded text with every catalog area replaced by `AREA`, and the areas in order. */
+function maskAreas(folded: string): Readonly<{ text: string; members: ReadonlyArray<readonly string[]> }> {
+  const areas = areasIn(folded)
+  let text = ""
+  let at = 0
+  for (const area of areas) {
+    text += `${folded.slice(at, area.index)}${AREA}`
+    at = area.index + area.text.length
+  }
+  return { text: text + folded.slice(at), members: areas.map((area) => area.members) }
+}
+
+/**
+ * True when a clause that is not negated names an own country or a region
+ * holding one, and says so: an inclusion word, a bare location list, or a
+ * stated restriction ("Remote, South Africa only" for a South Africa-authorized Candidate).
+ */
+function includesOwn(folded: string, holdsOwn: (members: readonly string[]) => boolean): boolean {
+  return clausesOf(folded).some((clause) => {
+    if (NEGATION.test(clause)) return false
+    const masked = maskAreas(clause)
+    if (!masked.members.some(holdsOwn)) return false
+    return INCLUSION.test(clause) || LOCATION_LIST.test(masked.text) || restrictionHoldsOwn(masked, holdsOwn)
+  })
+}
+
+/** "<areas> only" restrictions: an own area limited this way includes the Candidate. "Lagos-based" is a preference, not a limit. */
+const ONLY_RESTRICTIONS = [
+  new RegExp(String.raw`\b${RESTRICTED_REGION}[- ](only|based only|residents only)\b`),
+  new RegExp(String.raw`\b${RESTRICTED_REGION} only\b`),
+  new RegExp(String.raw`\b(only|must be|must live|must reside|located|based|residing) (in|within) (the )?${RESTRICTED_REGION}\b`),
+  new RegExp(String.raw`\bremote within (the )?${RESTRICTED_REGION}\b`),
+]
+
+/** True when a stated "only" restriction's own areas hold an own country ("South Africa only"), not another area in the clause ("Lagos-based …, U.S. only"). */
+function restrictionHoldsOwn(masked: Readonly<{ text: string; members: ReadonlyArray<readonly string[]> }>, holdsOwn: (members: readonly string[]) => boolean): boolean {
+  for (const pattern of ONLY_RESTRICTIONS) {
+    for (const match of masked.text.matchAll(new RegExp(pattern.source, "g"))) {
+      const first = masked.text.slice(0, match.index).split(AREA).length - 1
+      const count = match[0].split(AREA).length - 1
+      if (masked.members.slice(first, first + count).some(holdsOwn)) return true
+    }
+  }
+  return false
 }
 
 /**
@@ -299,16 +462,21 @@ function clausesOf(folded: string): string[] {
     .filter((clause) => clause !== "")
 }
 
-/** True when a clause names Nigeria and is negated (F-QA3-03). */
-function nigeriaNegated(folded: string): boolean {
-  return clausesOf(folded).some((clause) => NIGERIA.test(clause) && NIGERIA_NEGATION.test(clause))
+/** True when a clause names the place and is negated (F-QA3-03). */
+function negatedIn(folded: string, place: RegExp): boolean {
+  return clausesOf(folded).some((clause) => place.test(clause) && NEGATION.test(clause))
 }
 
-/** True only when a clause positively includes Nigeria; merely naming it is not enough. */
-function nigeriaIncluded(folded: string): boolean {
-  return clausesOf(folded).some(
-    (clause) => NIGERIA.test(clause) && !NIGERIA_NEGATION.test(clause) && (NIGERIA_INCLUSION.test(clause) || LOCATION_LIST.test(clause))
-  )
+/**
+ * AC 5.6, 5.9 (E5): sponsorship is not applicable on a remote posting, for a
+ * Candidate who needs no sponsorship, and for relocation to the home country
+ * or a work-authorized country. Otherwise EPIC-0001's sponsorship rule.
+ */
+function sponsorshipFor(arrangement: string, relocationCountry: string | null, sentences: readonly string[], preferences: EligibilityPreferences): RuleOutcome {
+  if (arrangement === "remote" || !preferences.sponsorshipNeededForRelocation) return { result: "not_applicable", quote: null }
+  const code = relocationCountry === null ? null : codeOfCountry(relocationCountry)
+  if (code !== null && (code === preferences.homeCountry || preferences.workAuthorizedCountries.includes(code))) return { result: "not_applicable", quote: null }
+  return sponsorship(sentences)
 }
 
 function sponsorship(sentences: readonly string[]): RuleOutcome {

@@ -184,7 +184,24 @@ describe("Applications (prepared) from ranked postings", () => {
     expect(applicationsResponseSchema.parse((await candidate.get("/v1/applications").expect(200)).body).applications).toHaveLength(1)
   })
 
-  it.each(["skipped", "excluded", "checking", "evaluation_failed"])("a %s posting can't become an Application", async (status) => {
+  it("a ranked posting's Application is not an override", async () => {
+    const jobPostingId = await posting("Acme Payments", "Senior Frontend Engineer")
+    const created = createApplicationResponseSchema.parse((await createApplication(jobPostingId)).body)
+    const row = await database.db.selectFrom("application").select("candidate_override_at").where("id", "=", created.application.id).executeTakeFirstOrThrow()
+    expect(row.candidate_override_at).toBeNull()
+  })
+
+  it.each(["skipped", "excluded"])("apply anyway: a %s posting becomes an Application marked as a Candidate override", async (status) => {
+    const jobPostingId = await posting("Initech", "Engineer", status)
+    const response = await createApplication(jobPostingId)
+    expect(response.status).toBe(201)
+    const created = createApplicationResponseSchema.parse(response.body)
+    expect(created.application).toMatchObject({ state: "prepared", company: "Initech" })
+    const row = await database.db.selectFrom("application").select("candidate_override_at").where("id", "=", created.application.id).executeTakeFirstOrThrow()
+    expect(row.candidate_override_at).not.toBeNull()
+  })
+
+  it.each(["checking", "evaluation_failed"])("a %s posting can't become an Application", async (status) => {
     const jobPostingId = await posting("Initech", "Engineer", status)
     const response = await createApplication(jobPostingId)
     expect(response.status).toBe(409)

@@ -24,6 +24,8 @@ import * as hiringPosts from "./0021-hiring-posts.js"
 import * as candidateBinding from "./0022-candidate-binding.js"
 import * as runtimeNoTemporary from "./0023-runtime-no-temporary.js"
 import * as alertFeedCandidateVerification from "./0024-alert-feed-candidate-verification.js"
+import * as applyAnyway from "./0025-apply-anyway.js"
+import * as preferencesVersion from "./0026-preferences-version.js"
 
 /** Migrations that need nothing from the environment. */
 const STATIC_MIGRATIONS: Record<string, Migration> = {
@@ -54,12 +56,15 @@ const STATIC_MIGRATIONS: Record<string, Migration> = {
  * is 0022 (Candidate binding, repair wave 3) and 0023 (no temporary tables,
  * run a2c repair wave 2), renumbered in runs a2e and a2i. EPIC-0008
  * (per-Candidate Stack posts feed verification) is 0024, renumbered from 0022
- * when it merged after A2.
+ * when it merged after A2. Apply anyway (`application.candidate_override_at`)
+ * is 0025, renumbered from 0015 when it merged after EPIC-0008. EPIC-0002 B1 is
+ * 0026 (candidate_posting.preferences_version and the Operator's v1.24.0 value
+ * rewrite), renumbered from 0025 when it merged after apply anyway (D19).
  * D19 (r5-addendum): no number is reserved, merge order decides, and a
  * migration that has run on production is never renamed.
  */
 export function migrationsFor(context: MultiCandidateContext): Record<string, Migration> {
-  return { ...STATIC_MIGRATIONS, "0016-multi-candidate": multiCandidateMigration(context), "0017-row-level-security": rowLevelSecurity, "0018-owner-preferences": ownerPreferences, "0019-candidate-posting": candidatePosting, "0020-role-relevance": roleRelevance, "0021-hiring-posts": hiringPosts, "0022-candidate-binding": candidateBinding, "0023-runtime-no-temporary": runtimeNoTemporary, "0024-alert-feed-candidate-verification": alertFeedCandidateVerification }
+  return { ...STATIC_MIGRATIONS, "0016-multi-candidate": multiCandidateMigration(context), "0017-row-level-security": rowLevelSecurity, "0018-owner-preferences": ownerPreferences, "0019-candidate-posting": candidatePosting, "0020-role-relevance": roleRelevance, "0021-hiring-posts": hiringPosts, "0022-candidate-binding": candidateBinding, "0023-runtime-no-temporary": runtimeNoTemporary, "0024-alert-feed-candidate-verification": alertFeedCandidateVerification, "0025-apply-anyway": applyAnyway, "0026-preferences-version": preferencesVersion }
 }
 
 /** With no bound owner `sub`: enough for an empty database (a fresh install or a test template). */

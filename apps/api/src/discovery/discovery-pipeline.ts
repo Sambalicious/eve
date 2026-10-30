@@ -142,7 +142,10 @@ export class DiscoveryPipeline {
       postedDate: [],
     }
     const stored = await this.store(posting, { origin: "pasted_link", employerBoardId: null, remoteBoardKey: null })
-    return { ...stored.result, evaluate: stored.result.created && stored.evaluate }
+    // FU-4 (AC-5.8 on the paste path, owner decision 2026-10-29): `evaluate` is true for a new checking row and for a
+    // not_checked row this paste's backfill claimed to checking; both are evaluated now. The claim is a conditional
+    // update, so a repeat paste claims nothing and never starts a second evaluation.
+    return { ...stored.result, evaluate: stored.evaluate }
   }
 
   private async readSource(

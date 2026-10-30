@@ -607,6 +607,28 @@ Feature: Job criteria are part of each Candidate's Job Preferences
     And "Senior Vue Engineer" is still ranked for Kofi
     And Kofi's Job Preferences are still version 7 with no saved title keyword
 
+  @concurrent @r6 @ac-R6-10 @slice-B1
+  Scenario Outline: A Job criteria save at the same time as a preferences save never ranks a posting the preferences skip
+    Given "<posting>" classified "<family>" is skipped for Kofi as "weak_core_match" with stored core Match 7 of 10
+    And Kofi's minimum core Match is 80
+    When Kofi saves <preferences change> in Job Preferences and minimum core Match 60 in Job criteria at the same time
+    Then both saves are applied
+    And "<posting>" is skipped for Kofi as "<reason>"
+    And neither save fails with a server error
+
+    Examples:
+      | posting                 | family          | preferences change                    | reason               |
+      | Senior Vue Engineer     | senior_frontend | the title keyword "react"             | keyword_mismatch     |
+      | Senior Android Engineer | mobile          | tiers with "mobile" set to "excluded" | excluded_role_family |
+
+  @happy @r6 @ac-R6-10 @slice-B1
+  Scenario: A Job criteria save never ranks a posting that fails the saved keyword
+    Given Kofi's saved title keyword is "react"
+    And "Senior Vue Engineer" is skipped for Kofi as "weak_core_match" with stored core Match 7 of 10
+    When Kofi saves minimum core Match 60 in Job criteria
+    Then "Senior Vue Engineer" is skipped for Kofi as "keyword_mismatch"
+    And it is not "waiting_to_be_checked"
+
   # ── Atomicity and isolation (R6-AC11, R6-AC12) ──────────────
 
   @sad @r6 @ac-R6-11 @slice-B1

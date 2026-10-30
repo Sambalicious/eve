@@ -132,14 +132,14 @@ describe("Hiring Alert feeds: the not-recorded panel (HAF, AC 6.3, 6.6)", () => 
     for (const link of within(region).queryAllByRole("link")) expect(link.getAttribute("href") ?? "").not.toMatch(/alert-feeds|^\/stack-posts(#|$)/)
   })
 
-  it("HAF:357 @ac-6.3 the response has exactly verification, feeds and limit; the panel has no role variant", async () => {
+  it("HAF:357 @ac-6.3 the response has exactly verification, feeds, limit and (r2 OWN-1) globalPaused; the panel has no role variant", async () => {
     const { stack } = openHiring()
     const region = await hiringFeeds()
     expect(within(region).getByRole("button", { name: "Record permitted use" })).toBeEnabled()
     expect(within(region).getByRole("button", { name: "Record permitted use" })).not.toHaveAttribute("aria-disabled")
     expect(stack.state.hiringVerification).toBeNull()
     const res = await fetch(new URL(HIRING_ALERT_FEEDS_PATH, window.location.origin))
-    expect(Object.keys((await res.json()) as object).sort()).toEqual(["feeds", "limit", "verification"])
+    expect(Object.keys((await res.json()) as object).sort()).toEqual(["feeds", "globalPaused", "limit", "verification"]) // r2 OWN-1
   })
 
   it("HAF:722 @ac-6.3 the Operator's shared EPIC-0005 record is not copied: she still sees the not-recorded panel", async () => {

@@ -21,7 +21,6 @@ import {
   SearchLinksSection,
   type HiringSearchLinksState,
 } from "@/components/stack-search-links"
-import { automationStateQueryOptions } from "@/entities/automation-state"
 import { jobCriteriaQueryOptions } from "@/entities/candidate-settings"
 import {
   alertFeedsQueryOptions,
@@ -124,7 +123,6 @@ export function StackPostsPage() {
 function HiringView() {
   const links = useHiringSearchLinks()
   const feeds = useQuery(hiringAlertFeedsQueryOptions())
-  const automation = useQuery(automationStateQueryOptions())
   useScrollToHash(feeds.data !== undefined)
   return (
     <SectionStack>
@@ -139,7 +137,6 @@ function HiringView() {
       <CheckThisJobSection hintShown={links.state.kind === "ready"} />
       <HiringAlertFeedsSection
         data={feeds.data}
-        globalPaused={automation.data?.globalPaused ?? false}
         content={
           feeds.isError ? (
             <LoadErrorAlert onRetry={() => void feeds.refetch()} />
@@ -328,7 +325,6 @@ function StackPostsView() {
   const criteria = useQuery(jobCriteriaQueryOptions())
   const feeds = useQuery(alertFeedsQueryOptions())
   const posts = useQuery(stackPostsQueryOptions(page))
-  const automation = useQuery(automationStateQueryOptions())
   useScrollToHash(feeds.data !== undefined)
 
   const groups = useMemo(
@@ -357,7 +353,6 @@ function StackPostsView() {
       />
       <AlertFeedsSection
         data={feeds.data}
-        globalPaused={automation.data?.globalPaused ?? false}
         content={
           feeds.isError ? (
             <LoadErrorAlert onRetry={() => void feeds.refetch()} />

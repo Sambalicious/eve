@@ -209,6 +209,9 @@ describe("pasted links (AC 3.3)", () => {
       { rule: "pay", result: "met", quote: "Salary USD 60,000–80,000 per year" },
       { rule: "hours", result: "met", quote: "Core hours 10:00–18:00 WAT" },
       { rule: "industry", result: "met", quote: "Globex builds payment APIs for merchants" },
+      // v1.24.0 (D44): the Operator accepts every level and type, so both are not applicable.
+      { rule: "seniority", result: "not_applicable", quote: null },
+      { rule: "employment_type", result: "not_applicable", quote: null },
     ])
     expect(detail.eligibility?.normalizedMonthlyMaxUsd).toBe("6666.67")
     expect(detail.match).toMatchObject({ verdict: "strong", coveredCount: 2, totalCount: 2, thresholdPercent: 70, careerProfileVersion: 1 })
@@ -477,18 +480,27 @@ describe("scheduled discovery (AC 3.1, 3.2)", () => {
 })
 
 describe("listing (F4)", () => {
-  it("tabs filter by status and ranked rows carry ranks; eligibility settings refuse a matchThreshold field", async () => {
+  it("tabs filter by status and ranked rows carry ranks", async () => {
     expect(jobPostingsResponseSchema.parse((await candidate.get("/v1/job-postings?tab=ranked").expect(200)).body).postings).toEqual([])
     await candidate.get("/v1/job-postings?tab=bogus").expect(400)
     await candidate.get("/v1/job-postings/not-a-uuid").expect(404)
     await candidate.get(`/v1/job-postings/${crypto.randomUUID()}`).expect(404)
-    await candidate.put("/v1/eligibility-settings").send({ hoursCutoff: "23:00", hoursTimeZone: "Africa/Lagos", matchThreshold: 0.1 }).expect(400)
   })
 
-  it("the hours cutoff and time zone are editable", async () => {
-    const response = await candidate.put("/v1/eligibility-settings").send({ hoursCutoff: "22:00", hoursTimeZone: "Africa/Lagos" }).expect(200)
-    expect(response.body).toEqual({ hoursCutoff: "22:00", hoursTimeZone: "Africa/Lagos" })
-    await candidate.put("/v1/eligibility-settings").send({ hoursCutoff: "22:00", hoursTimeZone: "Mars/Olympus" }).expect(400)
+  // v1.24.0 (EPIC-0002 B1, TM-B1-16, job-preferences.feature:717): the hours live in each Candidate's Job Preferences.
+  it("PUT /v1/eligibility-settings is gone: 404 not_found for the Operator, and the installation row is unchanged", async () => {
+    const before = await database.db.selectFrom("evaluation_setting").selectAll().execute()
+    const response = await candidate.put("/v1/eligibility-settings").send({ hoursCutoff: "22:00", hoursTimeZone: "Africa/Lagos" })
+    expect(response.status).toBe(404)
+    expect(response.body).toEqual({ error: { code: "not_found", message: "Not found." } })
+    expect(await database.db.selectFrom("evaluation_setting").selectAll().execute()).toEqual(before)
+  })
+
+  it("GET /v1/eligibility-settings still returns the installation hours", async () => {
+    const row = await database.db.selectFrom("evaluation_setting").select(["hours_cutoff", "hours_time_zone"]).executeTakeFirstOrThrow()
+    const response = await candidate.get("/v1/eligibility-settings").expect(200)
+    expect(response.headers["cache-control"]).toBe("no-store")
+    expect(response.body).toEqual({ hoursCutoff: row.hours_cutoff, hoursTimeZone: row.hours_time_zone })
   })
 })
 

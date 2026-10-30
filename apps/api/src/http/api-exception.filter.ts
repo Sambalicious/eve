@@ -50,6 +50,8 @@ export class ApiExceptionFilter implements ExceptionFilter {
     const fields = code === "access_request_invalid" ? accessRequestFields(exception) : undefined
     const fieldErrors = exception instanceof ApiException && code === "bad_request" && exception.fieldErrors?.length ? [...exception.fieldErrors] : undefined
     const feature = exception instanceof ApiException && code === "feature_not_yet_available" ? exception.feature : undefined
+    const currentVersion = exception instanceof ApiException && code === "preferences_stale" && exception.currentVersion !== undefined ? { currentVersion: exception.currentVersion } : {}
+    const lockedUntil = exception instanceof ApiException && code === "timezone_change_rate_limited" && exception.timeZoneLockedUntil ? { timeZoneLockedUntil: exception.timeZoneLockedUntil.toISOString() } : {}
     const body: ApiErrorResponse = {
       error: {
         code,
@@ -58,6 +60,8 @@ export class ApiExceptionFilter implements ExceptionFilter {
         ...(fields ? { fields } : {}),
         ...(fieldErrors ? { fieldErrors } : {}),
         ...(feature ? { feature } : {}),
+        ...currentVersion,
+        ...lockedUntil,
       },
     }
     reply.status(status).send(body)

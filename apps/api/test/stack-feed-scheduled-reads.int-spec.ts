@@ -268,6 +268,73 @@ describe("only her own record lets Eve read her feeds (SFS:63, :72, :88, :112, :
   })
 })
 
+describe("retention runs when her read is skipped (CR-E8-02, owner decision 2026-10-29; C-SP-POSTS-UNVERIFIED-NOTE)", () => {
+  const AGED = new Date("2026-07-25T07:00:00Z") // 95 days before the 2026-10-28 08:00 WAT run
+  const RECENT = new Date("2026-10-27T07:00:00Z")
+  const runRow = async (candidateId: string, startedAt: Date) =>
+    sql`insert into stack_post_run (candidate_id, id, started_at, finished_at, outcome) values (${candidateId}::uuid, gen_random_uuid(), ${startedAt}, ${startedAt}, 'completed')`.execute(database.db)
+  const postsDeleted = async (candidateId: string, outcome: "skipped_unverified" | "skipped_global_pause") =>
+    (await database.db.selectFrom("stack_post_run").select("posts_deleted").where("candidate_id", "=", candidateId).where("outcome", "=", outcome).execute()).map((row) => row.posts_deleted)
+  const oldest = async (candidateId: string) =>
+    (await database.db.selectFrom("stack_post").select((eb) => eb.fn.min("first_seen_at").as("first")).where("candidate_id", "=", candidateId).executeTakeFirstOrThrow()).first
+
+  it("an invitee without a record: posts older than 90 days and beyond the newest 2,000 are pruned, with no request", async () => {
+    await insertStackFeed(database.db, bolaId, SFEED_B)
+    feeds.on(SFEED_B, { kind: "body", body: feedOf(post("never")) })
+    await insertStackPosts(database.db, bolaId, 3, { firstSeen: AGED })
+    await insertStackPosts(database.db, bolaId, 2004, { firstSeen: RECENT })
+    await runRow(bolaId, AGED)
+    const result = await run()
+    expect(requestsTo(SFEED_B)).toEqual([])
+    expect(stackOf(result, bolaId)).toMatchObject({ outcome: "skipped_unverified", feedsRead: 0, postsStored: 0, postsDeleted: 7 })
+    expect(await stackPostCount(database.db, bolaId)).toBe(2000)
+    expect(await oldest(bolaId)).toEqual(RECENT)
+    expect(await stackRuns(database.db, bolaId)).toEqual(["skipped_unverified"])
+    expect(await postsDeleted(bolaId, "skipped_unverified")).toEqual([7])
+  })
+
+  it("an invitee without a record and only recent posts keeps all of them", async () => {
+    await insertStackPosts(database.db, bolaId, 12, { firstSeen: RECENT })
+    const result = await run()
+    expect(stackOf(result, bolaId)).toMatchObject({ outcome: "skipped_unverified", postsDeleted: 0 })
+    expect(await stackPostCount(database.db, bolaId)).toBe(12)
+  })
+
+  it("retention stays per Candidate: bola's skipped run prunes only her own posts", async () => {
+    await database.db.updateTable("candidate").set({ state: "revoked" }).where("id", "=", chidiId).execute()
+    await insertStackPosts(database.db, chidiId, 2, { firstSeen: AGED })
+    await insertStackPosts(database.db, bolaId, 2, { firstSeen: AGED })
+    await run()
+    expect(await stackPostCount(database.db, bolaId)).toBe(0)
+    expect(await stackPostCount(database.db, chidiId)).toBe(2)
+  })
+
+  it("during the global pause retention still runs for every active Candidate (housekeeping, no request)", async () => {
+    await database.db.updateTable("control_state").set({ global_paused: true }).execute()
+    await recordStack(database.db, ADA())
+    await insertStackFeed(database.db, ADA(), SFEED_A)
+    await insertStackPosts(database.db, ADA(), 2, { firstSeen: AGED })
+    await insertStackPosts(database.db, ADA(), 1, { firstSeen: RECENT })
+    await insertStackPosts(database.db, bolaId, 4, { firstSeen: AGED })
+    await runRow(bolaId, AGED)
+    const result = await run()
+    expect(requests).toEqual([])
+    expect(stackOf(result, ADA())).toMatchObject({ outcome: "skipped_global_pause", postsDeleted: 2 })
+    expect(stackOf(result, bolaId)).toMatchObject({ outcome: "skipped_global_pause", postsDeleted: 4 })
+    expect([await stackPostCount(database.db, ADA()), await stackPostCount(database.db, bolaId)]).toEqual([1, 0])
+    expect(await stackRuns(database.db, bolaId)).toEqual(["skipped_global_pause"])
+    expect(await postsDeleted(ADA(), "skipped_global_pause")).toEqual([2])
+  })
+
+  it("a Candidate who is not active keeps her posts and gets no run row (SFS:129 unchanged)", async () => {
+    await database.db.updateTable("candidate").set({ state: "revoked" }).where("id", "=", bolaId).execute()
+    await insertStackPosts(database.db, bolaId, 2, { firstSeen: AGED })
+    expect(stackOf(await run(), bolaId)).toBe("not_active")
+    expect(await stackPostCount(database.db, bolaId)).toBe(2)
+    expect(await stackRuns(database.db, bolaId)).toEqual([])
+  })
+})
+
 describe("records saved or updated between runs (SFS:96, :105, :288; MIG:104, :183)", () => {
   it("SFS:96, MIG:183 her feed is read from the first run after she records, not before", async () => {
     await insertStackFeed(database.db, bolaId, SFEED_B)
@@ -477,6 +544,10 @@ describe("failure isolation (SFS:173, :188, :203, :211, :221, :230; AR-10)", () 
     expect(requestsTo(SFEED_B)).toHaveLength(1)
     const all = logs.join("\n")
     expect(all).toContain(`Stack posts read for Candidate ${bolaId} failed: Error at `)
+    // SEC-E8-05: the job resolves, so the run also logs the counted alert event (no Candidate id in that line).
+    const event = logs.find((entry) => entry.includes("event=scheduled_read_candidate_failures"))
+    expect(event).toMatch(/^Scheduled feed read finished with failed Candidates: event=scheduled_read_candidate_failures stack_failed=[1-9]\d* hiring_failed=0 candidates=\d+/)
+    expect(event).not.toContain(bolaId)
     expect(all).not.toContain("1111111111111222333")
     expect(all).not.toContain("Basis-marker-4f2e")
   })

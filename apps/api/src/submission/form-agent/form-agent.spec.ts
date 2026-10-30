@@ -10,7 +10,8 @@ const RESUME: StoredDocument = { name: "1b4e28ba-2fa1-4d3b-a3f5-ef19b5a7633b.pdf
 const SOURCES: AnswerSources = {
   fullName: "Ada Okafor",
   contactLines: ["Lagos, Nigeria", "ada@example.com", "+234 803 555 0142"],
-  workAuthorization: "none outside Nigeria",
+  work: { home: "NG", authorized: ["NG"], sponsorshipNeeded: true },
+  roleLocation: { kind: "countries", codes: ["US"] },
   answers: [
     { group: "standard", topic: "profile_links", skill: null, question: null, value: "https://github.com/ada-okafor" },
     { group: "custom", topic: null, skill: null, question: "Why do you want to join us?", value: "I like shipping weekly." },

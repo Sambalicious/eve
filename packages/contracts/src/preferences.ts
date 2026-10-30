@@ -4,7 +4,7 @@ import { employmentTypeSchema, roleFamilySchema, type RoleFamilyValue } from "./
 import { keywordFoldsToEmpty } from "./keyword-fold.js"
 
 /**
- * EPIC-0002 slice B1 (contract v1.23.0): the session Candidate's Job Preferences.
+ * EPIC-0002 slice B1 (contract v1.24.0): the session Candidate's Job Preferences.
  * One record per Candidate, versioned. Every route acts on the session Candidate
  * only and takes no Candidate ID. B1 has no Job criteria fields: the minimum core
  * Match, Frameworks and Technologies join in slice B2 (architecture.r6 "Slice split").
@@ -502,7 +502,8 @@ function catalogList<T extends string>(
 }
 
 function dedupe(errors: PreferencesFieldError[]): PreferencesFieldError[] {
-  const order = new Map<string, number>([...PREFERENCES_VALUE_KEYS, "workArrangement", "payFloorAmount", "payFloorCurrency", "payFloorPeriod", "preferredPayAmount", "preferredPayCurrency", "preferredPayPeriod"].map((key, index) => [key, index]))
+  // The contract table's field order (preferencesFieldSchema), so pay subfields sit where the pay objects are.
+  const order = new Map<string, number>(preferencesFieldSchema.options.map((key, index) => [key, index]))
   const seen = new Set<string>()
   return errors
     .filter((error) => {

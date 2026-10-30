@@ -89,6 +89,11 @@ export interface StackPostsApiState {
   hiringPosts: StoredPost[]
   /** What the Hiring registration fetch finds. */
   hiringRegistrationFetch: AlertFeedFailureReason | { storedPosts: number }
+  /**
+   * v1.22.0 (OWN-1): the global pause flag both feeds responses (GET and the verification PUT) carry,
+   * for every Candidate. Test helpers keep it equal to the controls fake's `globalPaused`.
+   */
+  globalPaused: boolean
 }
 
 let counter = 0
@@ -177,8 +182,13 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
  * record, feeds and posts in the same state, so the cross-list check works both
  * ways: Hiring order is body → 409 (no own record) → limit → duplicate →
  * `in_other_list` → fetch; Stack posts gains `in_other_list` after duplicate.
+ *
+ * `options.globalPaused` reads the pause flag from elsewhere (the controls fake),
+ * as the API reads one control state: a pause or resume through
+ * `PUT /v1/controls/global-pause` then shows in the next feeds responses.
+ * Without it, `state.globalPaused` answers.
  */
-export function createStackPostsApi(initial: Partial<StackPostsApiState> = {}) {
+export function createStackPostsApi(initial: Partial<StackPostsApiState> = {}, options: { globalPaused?: () => boolean } = {}) {
   const state: StackPostsApiState = {
     verification: null,
     feeds: [],
@@ -189,8 +199,10 @@ export function createStackPostsApi(initial: Partial<StackPostsApiState> = {}) {
     hiringFeeds: [],
     hiringPosts: [],
     hiringRegistrationFetch: { storedPosts: 0 },
+    globalPaused: false,
     ...initial,
   }
+  const pauseFlag = options.globalPaused ?? (() => state.globalPaused)
   const requests: { method: string; path: string; body: unknown }[] = []
   const respond = <T,>(schema: { parse: (input: unknown) => T }, body: T, status = 200) =>
     HttpResponse.json(schema.parse(body) as JsonBodyType, { status, headers: { "cache-control": "no-store" } })
@@ -209,11 +221,17 @@ export function createStackPostsApi(initial: Partial<StackPostsApiState> = {}) {
     lastReadAt: feed.lastReadAt,
     failure: feed.failure,
   })
-  const feedsBody = (): AlertFeedsResponse => ({ verification: state.verification, feeds: state.feeds.map(toFeed), limit: ALERT_FEED_LIMIT })
+  const feedsBody = (): AlertFeedsResponse => ({
+    verification: state.verification,
+    feeds: state.feeds.map(toFeed),
+    limit: ALERT_FEED_LIMIT,
+    globalPaused: pauseFlag(),
+  })
   const hiringFeedsBody = (): HiringAlertFeedsResponse => ({
     verification: state.hiringVerification,
     feeds: state.hiringFeeds.map(toFeed),
     limit: HIRING_ALERT_FEED_LIMIT,
+    globalPaused: pauseFlag(),
   })
 
   /** PUT body checks shared by both verification routes: every field error at once (api-contract.r1, PUT table). */

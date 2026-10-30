@@ -171,7 +171,7 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
   it("records, returns trimmed and upserts the caller's own row (EPIC-0008)", async () => {
     const first = await candidate.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2026-10-20", verificationBasis: "  Reviewed terms.  " }).expect(200)
     expect(first.headers["cache-control"]).toBe("no-store")
-    expect(alertFeedsResponseSchema.parse(first.body)).toMatchObject({ verification: { verifiedOn: "2026-10-20", verificationBasis: "Reviewed terms." }, feeds: [], limit: 10 })
+    expect(alertFeedsResponseSchema.parse(first.body)).toMatchObject({ verification: { verifiedOn: "2026-10-20", verificationBasis: "Reviewed terms." }, feeds: [], limit: 10, globalPaused: false })
     await candidate.put(ALERT_FEED_VERIFICATION_PATH).send({ verifiedOn: "2024-02-29", verificationBasis: "Updated." }).expect(200)
     const rows = await sql<{ verified_on: string; verification_basis: string }>`select verified_on::text, verification_basis from alert_feed_candidate_verification where candidate_id = ${database.operatorId}`.execute(database.db)
     expect(rows.rows).toEqual([{ verified_on: "2024-02-29", verification_basis: "Updated." }])

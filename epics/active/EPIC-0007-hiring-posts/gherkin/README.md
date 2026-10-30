@@ -1,4 +1,22 @@
-# EPIC-0007 Hiring posts: Gherkin index (r6)
+# EPIC-0007 Hiring posts: Gherkin index (r7)
+
+## r7 changes (2026-10-28)
+
+Inputs: EPIC-0008 `overnight-decisions.md` OWN-1 and `api-contract.md` r2 (the Hiring Alert feeds response gains `globalPaused`, the global pause flag only), EPIC-0008 code review CR-F1 and CR-F2 (`.runs/epic-0008-followup/reports/code-review.md`), `../follow-ups.md`. Only `hiring-alert-feeds.feature` changes; changed or added scenarios carry `@r7`. Scenarios: **333 before, 335 after** (+2). Outlines: 50 before, 52 after.
+
+1. **Response fields.** "The Hiring Alert feeds response has no role field, and the Operator and an invited Candidate see the same panel" now expects exactly `verification`, `feeds`, `limit` and `globalPaused`, and no `globalPausedAt`, cost pause or spend figure.
+2. **New Outline** "The Hiring Alert feeds list carries the global pause flag for every Candidate": an invited Candidate without the `spend` feature gets `true` while the global pause is on, `false` while it is off, and `false` when only the cost ceiling has paused paid work.
+3. **New Outline** "The Hiring Alert feeds pause note follows the header pause control without a reload" (CR-F1): after the Operator pauses or resumes from the header, C-HP-PAUSED appears or disappears with no reload, focus change or navigation.
+4. **Line numbers moved** in `hiring-alert-feeds.feature`. Regenerate any `FILE:line` map for it.
+5. **Blockers:** none open.
+
+| File | r6 | r7 | Outlines r7 |
+|---|---|---|---|
+| `hiring-alert-feeds.feature` | 97 | 99 | 18 |
+| other six files | 236 | 236 | 34 |
+| **Total** | **333** | **335** | **52** |
+
+The r6 to r1 notes and the r0 index below are kept for reference; where they conflict with r7, r7 wins.
 
 ## r6 changes (2026-10-25)
 

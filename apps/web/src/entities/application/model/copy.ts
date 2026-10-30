@@ -37,6 +37,9 @@ export const applicationCopy = {
   /** C-DOC-11: label, and the accessible name with the posting. */
   prepare: "Prepare documents",
   prepareFor: (role: string, company: string) => `Prepare documents for ${role} at ${company}`,
+  /** Apply anyway: the same action on a skipped or excluded posting. */
+  prepareAnyway: "Prepare documents anyway",
+  prepareAnywayFor: (role: string, company: string) => `Prepare documents anyway for ${role} at ${company}`,
   /** C-DOC-12. */
   noDocumentsYet: "No documents yet. Generate a resume and cover letter for this posting from your approved Career Profile.",
   /** C-DOC-13. */
@@ -55,7 +58,7 @@ export const applicationCopy = {
   contactMissing: "Add your name to your contact details before generating documents. Nothing was sent.",
   addContactDetails: "Add contact details",
   /** Same as the contract's application_not_eligible message. */
-  notEligible: "Only a ranked Job Posting with a strong Match can become an Application.",
+  notEligible: "This Job Posting is still being checked or couldn't be checked, so it can't become an Application yet.",
   notFound: {
     title: "Not found",
     text: "This Application doesn't exist or its records were cleared.",

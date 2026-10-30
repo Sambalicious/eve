@@ -16,7 +16,7 @@ import { sql } from "../db/sql.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import { hiringHintsIn } from "./hiring-hints.js"
-import { SUMMARY_WINDOW_LOCK_KEY, ownStackRecordIn } from "./stack-posts.repository.js"
+import { SUMMARY_WINDOW_LOCK_KEY } from "./stack-posts.repository.js"
 
 /**
  * Architecture r4 item 3 (SEC-E5F-04): the window read waits at most 5 s for the exclusive lock, inside a
@@ -125,8 +125,9 @@ export class StackPostsSummaryReader {
     const groups = buildStackSearchGroups(criteria?.frameworks ?? [], criteria?.technologies ?? [])
     // EPIC-0007 Phase 1: same transaction, so the links reflect one consistent read (AC 3.8). An absent row uses the defaults.
     const hiring = hiringLinksPart(storedTargets(criteria?.target_role_families), criteria?.frameworks ?? [], criteria?.technologies ?? [], await hiringHintsIn(db, candidateId))
-    // EPIC-0008 (AR-7): the summary Candidate's own Stack posts record (alert_feed_candidate_verification); Stack posts parts only.
-    const verified = (await ownStackRecordIn(db, candidateId)) !== null
+    // EPIC-0008 (AR-7, T8-9, CR-E8-01): the summary Candidate's own Stack posts record (alert_feed_candidate_verification); Stack posts
+    // parts only. Existence only, like the Hiring line below: the summary never selects verification_basis.
+    const verified = (await db.selectFrom("alert_feed_candidate_verification").select("candidate_id").where("candidate_id", "=", candidateId).executeTakeFirst()) !== undefined
     // EPIC-0007 Phase 3 (D14): the summary Candidate's own Hiring record; Hiring posts part only.
     const hiringVerified = (await db.selectFrom("hiring_feed_verification").select("candidate_id").where("candidate_id", "=", candidateId).executeTakeFirst()) !== undefined
     const empty = { newPosts: [], newCount: 0, failingFeeds: [], hiringNewPosts: [], hiringNewCount: 0, failingHiringFeeds: [] }

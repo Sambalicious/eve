@@ -81,7 +81,7 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   job_link_invalid: "Enter a full link that starts with https:// or http://.",
   job_source_not_verified: "Verify this Job Source for permitted use before enabling it.",
   job_source_unavailable: "This Job Source can't be enabled until the Candidate has the board's written permission.",
-  application_not_eligible: "Only a ranked Job Posting with a strong Match can become an Application.",
+  application_not_eligible: "This Job Posting is still being checked or couldn't be checked, so it can't become an Application yet.",
   contact_details_missing: "Add your name to your contact details before generating documents.",
   document_not_available: "This document isn't available.",
   reason_empty: "Enter a reason.",
@@ -127,7 +127,11 @@ export class ApiException extends HttpException {
     /** Only on `bad_request` from the Job criteria PUT (contract v1.13.0) or a Stack posts route (v1.14.0). */
     readonly fieldErrors?: readonly ApiFieldError[],
     /** Only on `feature_not_yet_available` (contract v1.21.0, EPIC-0002 A2). */
-    readonly feature?: ConvertedFeature
+    readonly feature?: ConvertedFeature,
+    /** Only on `preferences_stale` (contract v1.24.0, EPIC-0002 B1): null when the Candidate has no record. */
+    readonly currentVersion?: number | null,
+    /** Only on `timezone_change_rate_limited` (contract v1.24.0, D41). */
+    readonly timeZoneLockedUntil?: Date
   ) {
     super(API_ERROR_MESSAGES[code], STATUS_BY_CODE[code])
   }
@@ -143,6 +147,16 @@ export class ApiException extends HttpException {
   /** EPIC-0002 A2: a guarded route before its feature's converting slice. */
   static featureNotYetAvailable(feature: ConvertedFeature): ApiException {
     return new ApiException("feature_not_yet_available", undefined, undefined, undefined, undefined, feature)
+  }
+
+  /** v1.24.0: the save's `baseVersion` is not the current version. Nothing was written. */
+  static preferencesStale(currentVersion: number | null): ApiException {
+    return new ApiException("preferences_stale", undefined, undefined, undefined, undefined, undefined, currentVersion)
+  }
+
+  /** v1.24.0 (D41): a time zone change less than 24 hours after the last one. Nothing was written. */
+  static timeZoneChangeRateLimited(lockedUntil: Date): ApiException {
+    return new ApiException("timezone_change_rate_limited", undefined, undefined, undefined, undefined, undefined, undefined, lockedUntil)
   }
 
   static tooManyRequests(retryAfterSeconds: number): ApiException {

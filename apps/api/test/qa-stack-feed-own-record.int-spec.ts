@@ -122,7 +122,7 @@ describe("any Candidate records her own record (own-record:35, :65, :123, :146, 
   ] as const)("%s: 200 with her own record, stored trimmed, updatedAt = server time; GET returns the same", async (_name, who, id) => {
     const response = await save(who(), { verifiedOn: "2026-10-21", verificationBasis: "  Read Google's Alerts RSS terms on 21 Oct.  " }).expect(200)
     expect(response.headers["cache-control"]).toBe("no-store")
-    expect(response.body).toEqual({ verification: { verifiedOn: "2026-10-21", verificationBasis: VALID.verificationBasis, updatedAt: "2026-10-24T09:00:00.000Z" }, feeds: [], limit: 10 })
+    expect(response.body).toEqual({ verification: { verifiedOn: "2026-10-21", verificationBasis: VALID.verificationBasis, updatedAt: "2026-10-24T09:00:00.000Z" }, feeds: [], limit: 10, globalPaused: false })
     expect(await ownStackRow(database.db, id())).toMatchObject({ verified_on: "2026-10-21", verification_basis: VALID.verificationBasis, updated_at: new Date("2026-10-24T09:00:00.000Z") })
     expect(await list(who())).toEqual(response.body)
     expect(await ownStackRows(database.db)).toHaveLength(1)
@@ -145,8 +145,8 @@ describe("any Candidate records her own record (own-record:35, :65, :123, :146, 
   it("own-record:146 the list holds exactly verification, feeds and limit, and no role field, for every role", async () => {
     for (const who of [ada, bola]) {
       const body = await list(who)
-      expect(Object.keys(body).sort()).toEqual(["feeds", "limit", "verification"])
-      expect(body).toEqual({ verification: null, feeds: [], limit: 10 })
+      expect(Object.keys(body).sort()).toEqual(["feeds", "globalPaused", "limit", "verification"]) // r2 OWN-1
+      expect(body).toEqual({ verification: null, feeds: [], limit: 10, globalPaused: false })
       for (const key of ["canRecordVerification", "role", "isOperator"]) expect(JSON.stringify(body)).not.toContain(key)
     }
   })
@@ -542,7 +542,7 @@ describe("forced row-level security on the per-Candidate table (isolation:18 to 
   it("isolation:76 the list never shows or counts another Candidate's record", async () => {
     await setOwnStack(database.db, adaId, "2026-10-01", "Ada's basis")
     const body = await list(bola)
-    expect(body).toEqual({ verification: null, feeds: [], limit: 10 })
+    expect(body).toEqual({ verification: null, feeds: [], limit: 10, globalPaused: false })
     expect(JSON.stringify(body)).not.toContain(adaId)
   })
 

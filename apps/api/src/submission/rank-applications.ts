@@ -1,4 +1,4 @@
-import { type RoleFamily, rankPostings } from "../discovery/rules/ranking.js"
+import { type RoleFamily, TIER, rankPostings } from "../discovery/rules/ranking.js"
 
 /** One Application with its posting's ranking inputs, as the submission and sample queues read them. */
 export type RankableApplication = Readonly<{
@@ -18,9 +18,10 @@ export type RankableApplication = Readonly<{
  * the posting id decides first (fixed-length lower-case uuid text), and the
  * Application id only orders two Applications of one posting, which the data
  * never holds today. Every row keeps its own key, so no Application is dropped
- * or repeated whatever the data holds.
+ * or repeated whatever the data holds. EPIC-0002 B1: `tiers` is the Candidate's
+ * tier map, the one the Ranked tab uses, so submission follows the displayed rank.
  */
-export function rankApplications(rows: readonly RankableApplication[]): string[] {
+export function rankApplications(rows: readonly RankableApplication[], tiers: Readonly<Record<RoleFamily, number>> = TIER): string[] {
   const byKey = new Map(rows.map((row) => [`${row.job_posting_id} ${row.id}`, row.id]))
   const order = rankPostings(
     rows.map((row) => ({
@@ -29,7 +30,8 @@ export function rankApplications(rows: readonly RankableApplication[]): string[]
       coverage: row.total_count ? (row.covered_count ?? 0) / row.total_count : 0,
       discoveredAt: row.discovered_at,
       fromEmployerBoard: row.origin === "employer_board",
-    }))
+    })),
+    tiers
   )
   return order.flatMap((key) => {
     const applicationId = byKey.get(key)

@@ -32,12 +32,19 @@ describe("Hiring Alert feeds contract (v1.20.0)", () => {
   })
 
   it("accepts the no-record response and a recorded one, and refuses canRecordVerification or another limit", () => {
-    expect(hiringAlertFeedsResponseSchema.safeParse({ verification: null, feeds: [], limit: 10 }).success).toBe(true)
-    const recorded = { verification: { verifiedOn: "2026-10-21", verificationBasis: "Read terms.", updatedAt: "2026-10-21T10:15:00.000Z" }, feeds: [], limit: 10 }
+    expect(hiringAlertFeedsResponseSchema.safeParse({ verification: null, feeds: [], limit: 10, globalPaused: false }).success).toBe(true)
+    const recorded = { verification: { verifiedOn: "2026-10-21", verificationBasis: "Read terms.", updatedAt: "2026-10-21T10:15:00.000Z" }, feeds: [], limit: 10, globalPaused: true }
     expect(hiringAlertFeedsResponseSchema.safeParse(recorded).success).toBe(true)
     expect(hiringAlertFeedsResponseSchema.safeParse({ ...recorded, canRecordVerification: true }).success).toBe(false)
     expect(hiringAlertFeedsResponseSchema.safeParse({ ...recorded, limit: 11 }).success).toBe(false)
-    expect(hiringAlertFeedsResponseSchema.safeParse({ verification: { verifiedOn: "2026-10-21" }, feeds: [], limit: 10 }).success).toBe(false)
+    expect(hiringAlertFeedsResponseSchema.safeParse({ verification: { verifiedOn: "2026-10-21" }, feeds: [], limit: 10, globalPaused: false }).success).toBe(false)
+  })
+
+  it("OWN-1: requires a boolean globalPaused and carries no spend data", () => {
+    const base = { verification: null, feeds: [], limit: 10 }
+    expect(hiringAlertFeedsResponseSchema.safeParse(base).success).toBe(false)
+    expect(hiringAlertFeedsResponseSchema.safeParse({ ...base, globalPaused: "true" }).success).toBe(false)
+    expect(hiringAlertFeedsResponseSchema.safeParse({ ...base, globalPaused: true, spend: {} }).success).toBe(false)
   })
 
   it("hiring posts page has the Stack posts list shape", () => {

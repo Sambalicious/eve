@@ -1,5 +1,7 @@
 # EPIC-0008 API contract handoff: Stack posts Alert feeds per Candidate
 
+> **r2 (owner decision OWN-1, 2026-10-28).** `GET /v1/stack-posts/alert-feeds` and `GET /v1/stack-posts/hiring-feeds` gain `globalPaused: boolean`, still in v1.22.0 (the same unmerged bump). The verification `PUT` routes return the same schemas, so their `200` bodies carry it too. Source: `control_state.global_paused`, read inside the caller's `CandidateTx` (the same row and column `GET /v1/controls` returns as `globalPaused`). Pause flag only: no `globalPausedAt`, cost pause or spend data. Served during both pauses, to every Candidate, Operator or invitee. Reason: since EPIC-0002 A2, `GET /v1/controls` is behind the `spend` feature and answers `409` for invitees until slice D, so the web's Alert feeds and Hiring feeds pause notes now read `globalPaused` from their own feeds query. This adds a field to two strict response schemas; no request, path, status code or error message changes. EPIC-0007's Hiring response gaining the field is noted in `EPIC-0007-hiring-posts/follow-ups.md`.
+
 > **r1 (merge of `origin/main` `a16ccdc`, 2026-10-28).** EPIC-0002 slice A2 (PR #51) merged first and took migrations `0022-candidate-binding` and `0023-runtime-no-temporary` and contract v1.21.0. Per D19 this contract is now **v1.22.0** (was v1.21.0) and its migration is **`0024-alert-feed-candidate-verification`** (was `0022-alert-feed-candidate-verification`); every number below is updated. Behaviour, endpoints, fields, codes and messages are unchanged. Under A2's binding migration the new table's `<table>_candidate` policy is the one A2 gives every Candidate table (bound Candidate AND `eve.candidate_id`), and the in-migration copy binds the transaction to the Operator before inserting. In A2's cross-Candidate registry, `PUT /v1/stack-posts/alert-feeds/verification` is `own-scope` (it was `operator-only`): owner decisions D12 and D15 supersede EPIC-0002 r5 K6 and D24 for this route.
 
 Task: `contract`. Author: Backend Engineer session. Base: branch `feat/epic-0008-stack-feeds-per-user` at `8d01aba` (merge of `origin/main` `d5dbf1b`). Contract version: **v1.22.0**.
@@ -10,7 +12,7 @@ This document is self-contained. Frontend, DevOps, Security and QA build against
 
 ## What changes, in one paragraph
 
-Each Candidate gets their own Stack posts permitted-use record in a new table, `alert_feed_candidate_verification`. `PUT /v1/stack-posts/alert-feeds/verification` keeps its path, body and response, and loses its Operator-only rule: every Candidate saves their own row. `GET /v1/stack-posts/alert-feeds` returns the caller's own row as `verification`. Registration's `409 alert_feeds_not_verified`, the scheduled read's `skipped_unverified` and the daily summary's Stack posts parts all read the caller's (or summary Candidate's) own row. No zod schema, path, field, status code or error message changes. No `ApiErrorCode` is added. The one response that disappears is `404 not_found` from the PUT.
+Each Candidate gets their own Stack posts permitted-use record in a new table, `alert_feed_candidate_verification`. `PUT /v1/stack-posts/alert-feeds/verification` keeps its path, body and response, and loses its Operator-only rule: every Candidate saves their own row. `GET /v1/stack-posts/alert-feeds` returns the caller's own row as `verification`. Registration's `409 alert_feeds_not_verified`, the scheduled read's `skipped_unverified` and the daily summary's Stack posts parts all read the caller's (or summary Candidate's) own row. No path, request field, status code or error message changes. No `ApiErrorCode` is added. The one response that disappears is `404 not_found` from the PUT. r2 (OWN-1) adds one response field, `globalPaused`, to `alertFeedsResponseSchema` and `hiringAlertFeedsResponseSchema`.
 
 ## Base URL
 
@@ -66,13 +68,14 @@ Path constant: `ALERT_FEEDS_PATH`.
 - **Auth required:** Candidate session, any Candidate. No CSRF. No role check.
 - **Query parameters:** none. Unknown parameters are ignored.
 - **Request body:** none.
-- **Success:** `200` `AlertFeedsResponse` (`alertFeedsResponseSchema`, strict, unchanged):
+- **Success:** `200` `AlertFeedsResponse` (`alertFeedsResponseSchema`, strict; r2 adds the required `globalPaused`):
 
   ```ts
   {
     verification: { verifiedOn: string /* YYYY-MM-DD */, verificationBasis: string, updatedAt: string /* ISO date-time, ms, Z */ } | null,
     feeds: AlertFeed[],   // oldest first; never a full URL
-    limit: 10
+    limit: 10,
+    globalPaused: boolean // r2 (OWN-1)
   }
   // AlertFeed = { id: uuid, label: string | null, maskedUrl: string /* "…" + last 6 digits */, createdAt: string,
   //               lastReadAt: string | null, failure: { reason: AlertFeedFailureReason, at: string } | null }
@@ -85,22 +88,28 @@ Path constant: `ALERT_FEEDS_PATH`.
       { "id": "0d4a2c3e-6f7b-4c1d-9a0e-5b8f1e2d3c4a", "label": "React posts", "maskedUrl": "…654321",
         "createdAt": "2026-10-22T08:00:00.000Z", "lastReadAt": "2026-10-28T07:00:03.000Z", "failure": null }
     ],
-    "limit": 10
+    "limit": 10,
+    "globalPaused": false
   }
   ```
 
-  No record and no feeds: `{ "verification": null, "feeds": [], "limit": 10 }`.
-  No record but feeds saved before EPIC-0008 (OD-7): `{ "verification": null, "feeds": [ …1 to 10 feeds… ], "limit": 10 }`.
+  No record and no feeds: `{ "verification": null, "feeds": [], "limit": 10, "globalPaused": false }`.
+  No record but feeds saved before EPIC-0008 (OD-7): `{ "verification": null, "feeds": [ …1 to 10 feeds… ], "limit": 10, "globalPaused": false }`.
 
 - **Fields:**
   - `verification` (**v1.22.0**): the session Candidate's own `alert_feed_candidate_verification` row, mapped field by field: `verifiedOn` (calendar date), `verificationBasis` (the caller's own text, as stored, trimmed), `updatedAt` (ISO date-time). `null` when the caller has no row. Another Candidate's row, the caller's own Hiring record and the legacy `alert_feed_verification` row never affect it. After the migration the Operator's row holds the copied values (see Migration).
   - `feeds`: the session Candidate's `alert_feed` rows, ordered `created_at`, then `id`. Unlike the Hiring list, `feeds` **can be non-empty while `verification` is `null`**: an invitee who registered feeds before EPIC-0008 keeps them (OD-7). The web keys the not-recorded state on `verification === null` and the body variant on `feeds.length` (design S1 steps 4 and 5).
   - `limit`: always `10`.
-  - No role field. The body holds exactly `verification`, `feeds` and `limit` (`canRecordVerification`, `role` and `isOperator` never appear; the schema is strict).
-- **Consistency:** `verification` and `feeds` are read in one `CandidateTx` (one snapshot).
+  - `globalPaused` (**r2, OWN-1**): `true` while the global pause is on. Source: `control_state.global_paused`, read inside the same `CandidateTx` as `verification` and `feeds` (the value `GET /v1/controls` returns as `globalPaused`). Pause flag only: no `globalPausedAt`, cost pause or spend data. The cost pause never sets it. Every Candidate gets it, Operator or invitee; an invitee needs no `spend` feature. The web's Alert feeds pause note reads it, not `GET /v1/controls`.
+  - No role field. The body holds exactly `verification`, `feeds`, `limit` and `globalPaused` (`canRecordVerification`, `role` and `isOperator` never appear; the schema is strict).
+- **Consistency:** `verification`, `feeds` and `globalPaused` are read in one `CandidateTx` (one snapshot).
 - **Errors:** 401 `unauthenticated` / `session_expired`; 500 `internal_error`.
-- **Notes:** no outbound request, no AI, no spend. Allowed during both pauses. The basis appears only in the caller's own response.
+- **Notes:** no outbound request, no AI, no spend. Served during both pauses (global and cost); during the global pause `globalPaused` is `true`. The basis appears only in the caller's own response.
 - **Tenancy:** forced RLS plus `where candidate_id = <session Candidate>` on every statement.
+
+### `GET /v1/stack-posts/hiring-feeds` (r2: field added, OWN-1)
+
+Path constant: `HIRING_ALERT_FEEDS_PATH` (EPIC-0007 v1.20.0). Everything in EPIC-0007 `api-contract.r1.md` is unchanged except: the `200` body (`hiringAlertFeedsResponseSchema`, strict) gains `globalPaused: boolean`, with the same source, scope and meaning as on `GET /v1/stack-posts/alert-feeds` above, read in the same `CandidateTx` as the Hiring `verification` and `feeds`. Served during both pauses, to every Candidate. `PUT /v1/stack-posts/hiring-feeds/verification` answers the same schema, so its `200` carries it too. Example: `{ "verification": null, "feeds": [], "limit": 10, "globalPaused": true }`. The Hiring Alert feeds pause note reads it, not `GET /v1/controls`.
 
 ### `PUT /v1/stack-posts/alert-feeds/verification` (behaviour change)
 
@@ -120,22 +129,24 @@ Path constant: `ALERT_FEED_VERIFICATION_PATH`.
 - **Server order (binding):**
   1. Session (401).
   2. CSRF (403).
+  2a. (v1.23.1, SEC-E8-02) `content-type` must be `application/json` (any parameters, any case), as on the Hiring verification PUT. Anything else, including `application/x-www-form-urlencoded`, `multipart/form-data`, `text/plain` or no header, answers a plain 400 `bad_request` (no `fieldErrors`) and writes nothing.
   3. `verificationFieldErrors(body, today)` and `alertFeedVerificationRequestSchema.safeParse(body)`. `today` is the WAT calendar day from the server clock. If the schema fails or any field error exists, answer 400 `bad_request` with every field error at once. If the body is not a JSON object (array, string, number, `null`) or has an unknown key, answer a plain 400 with no `fieldErrors`.
   4. In one `CandidateTx` (`eve.candidate_id` = session Candidate):
      `insert into alert_feed_candidate_verification (candidate_id, verified_on, verification_basis, updated_at) values (<session>, <verifiedOn>, <trimmed basis>, <server now>) on conflict (candidate_id) do update set verified_on = excluded.verified_on, verification_basis = excluded.verification_basis, updated_at = excluded.updated_at`,
      then read back the caller's row and feeds in the same transaction.
   5. Log one line, `Stack posts feed verification saved for Candidate <candidateId>` (BE-1). The basis is never logged.
-- **Success:** `200` `AlertFeedsResponse`, the same shape as `GET alert-feeds`, with `verification` set to the saved record (`updatedAt` = this save's server time) and the caller's current `feeds`. A first save and an update answer the same way.
+- **Success:** `200` `AlertFeedsResponse`, the same shape as `GET alert-feeds` (r2: including `globalPaused`), with `verification` set to the saved record (`updatedAt` = this save's server time) and the caller's current `feeds`. A first save and an update answer the same way.
 
   ```json
   { "verification": { "verifiedOn": "2026-10-27", "verificationBasis": "Read Google's Alerts RSS terms on 27 Oct.", "updatedAt": "2026-10-28T09:14:02.511Z" },
-    "feeds": [], "limit": 10 }
+    "feeds": [], "limit": 10, "globalPaused": false }
   ```
 
 - **Errors (exact):**
 
   | Situation | Status | `code` | `fieldErrors` |
   |---|---|---|---|
+  | `content-type` is not `application/json` (v1.23.1, SEC-E8-02) | 400 | `bad_request` | none |
   | Body not a JSON object, or has an unknown key | 400 | `bad_request` | none |
   | `verifiedOn` missing, `""` or `null` | 400 | `bad_request` | `{ "field": "verifiedOn", "position": null, "problem": "missing" }` |
   | `verifiedOn` not a string, or not a real `YYYY-MM-DD` date (`2026-02-30`, `21/10/2026`) | 400 | `bad_request` | `verifiedOn` / `invalid` |
@@ -259,11 +270,11 @@ One scheduled run:
 
 1. **Stack posts loop.** `tenant.eachCandidate` visits every Candidate id from the identity table, ordered by id, one after another, each in that Candidate's own scope. For each:
    - `candidateIdentity(id)?.state !== "active"` → `{ candidateId, result: "not_active" }`. No run row, no request.
-   - Otherwise `StackPostsReader.runRead()`, unchanged: insert `stack_post_run`; global pause → `skipped_global_pause`; **own row in `alert_feed_candidate_verification` absent → `skipped_unverified`, no request**; otherwise GET each of the Candidate's feeds (EPIC-0005 retries), record reads and failures, apply retention, finish the run as `completed`. The cost-ceiling pause is not checked.
+   - Otherwise `StackPostsReader.runRead()`, unchanged: insert `stack_post_run`; global pause → `skipped_global_pause`; **own row in `alert_feed_candidate_verification` absent → `skipped_unverified`, no request**; otherwise GET each of the Candidate's feeds (EPIC-0005 retries), record reads and failures, apply retention, finish the run as `completed`. The cost-ceiling pause is not checked. (CR-E8-02, owner decision 2026-10-29) Both skip paths also apply EPIC-0005 retention for that Candidate (90 days, then the newest 2,000; run rows older than 90 days) before finishing the run, and record `posts_deleted`. Retention is housekeeping: it makes no request and reads no feed, so it runs during the global pause too. A Candidate who is not `active` still gets no run row and no retention.
    - Any error inside that Candidate's work is caught: log `Stack posts read for Candidate <candidateId> failed: <safeErrorSummary(error)>` (no feed URL, no basis) and return `{ candidateId, result: "failed" }`. The loop continues with the next Candidate.
 2. **Hiring loop.** Unchanged (`runHiringReads`).
 3. **Whole-loop failure.** If the Stack posts loop itself throws (for example, the Candidate list query fails), the error is held, the Hiring loop still runs, and the held error is then rethrown so pg-boss marks the job failed. A Hiring whole-loop failure is logged (`Hiring posts reads failed: …`) and not rethrown (unchanged).
-4. **Per-Candidate failures are not rethrown** (AR-10). The job resolves when only individual Candidates failed.
+4. **Per-Candidate failures are not rethrown** (AR-10). The job resolves when only individual Candidates failed. (SEC-E8-05, 2026-10-29) A run with any failed Candidate then logs one error line, `Scheduled feed read finished with failed Candidates: event=scheduled_read_candidate_failures stack_failed=<n> hiring_failed=<n> candidates=<n>`, counts only, no Candidate id; operators alert on it (`docs/ops/monitoring.md`).
 5. **Overrun warning** (unchanged text and 6-hour limit): the Candidate count is `Math.max(stack.length, hiring.length)`.
 
 Duplicate-fire guard (AR-11, existing): pg-boss files one job per cron occurrence (same `singletonKey`, 60 s `singleton_on` slot, unique index `job_i4`); the singleton policy allows one active job per queue (`job_i2`); retries are off. Two firings of 08:00 give one job and one GET per feed.
@@ -273,7 +284,9 @@ Duplicate-fire guard (AR-11, existing): pg-boss files one job per cron occurrenc
 File: `apps/api/src/stack-posts/stack-posts-summary.ts`, inside the existing summary `CandidateTx`, at the place of today's shared-row read and before the window lock:
 
 ```ts
-const verified = (await ownStackRecordIn(db, candidateId)) !== null       // summary Candidate's own Stack posts row
+// CR-E8-01 (2026-10-29): an existence read, like the Hiring line; the summary selects candidate_id only, never the basis
+const verified = (await db.selectFrom("alert_feed_candidate_verification").select("candidate_id")
+  .where("candidate_id", "=", candidateId).executeTakeFirst()) !== undefined          // summary Candidate's own Stack posts row
 const hiringVerified = /* unchanged: own hiring_feed_verification row */
 ```
 
@@ -290,7 +303,7 @@ export function ownStackRecordIn(trx: CandidateTx, candidateId: string): Promise
 // VerificationRow (unchanged) = { verifiedOn: string; verificationBasis: string; updatedAt: Date }
 ```
 
-Used by `GET alert-feeds`, the PUT read-back, the registration pre-check (step 4) and locked re-check (step 9b), `StackPostsReader` and the summary. `StackPostsRepository.isOperator` and `StackPostsService.isOperator` are deleted.
+Used by `GET alert-feeds`, the PUT read-back, the registration pre-check (step 4) and locked re-check (step 9b) and `StackPostsReader`. The summary does not use it (CR-E8-01): it reads `candidate_id` only, so it never selects `verification_basis`. `StackPostsRepository.isOperator` and `StackPostsService.isOperator` are deleted.
 
 ---
 
@@ -355,7 +368,8 @@ Deploy and rollback (DevOps): compose runs `migrate` to completion before `api` 
 
 | Route | Who | CSRF | Cross-Candidate behaviour |
 |---|---|---|---|
-| `GET /v1/stack-posts/alert-feeds` | any Candidate | no | own feeds and own record only |
+| `GET /v1/stack-posts/alert-feeds` | any Candidate | no | own feeds and own record only; `globalPaused` is the shared flag, the same for every Candidate (r2) |
+| `GET /v1/stack-posts/hiring-feeds` | any Candidate | no | own Hiring feeds and record; `globalPaused` as above (r2) |
 | `PUT /v1/stack-posts/alert-feeds/verification` | any Candidate (v1.22.0; was Operator only) | yes | writes only the caller's row; no ID accepted |
 | `POST /v1/stack-posts/alert-feeds` | any Candidate with their own record | yes | another's record never lifts the 409; another's URLs never refuse |
 | `DELETE /v1/stack-posts/alert-feeds/{id}` | any Candidate | yes | foreign id → `204`, row kept |
@@ -388,20 +402,21 @@ Replace three entries with these exact values. The other entries are unchanged.
 
 ## Contract version
 
-**v1.22.0.** Documentation only: no zod schema, constant or exported type changes in `@eve/contracts`. The version lives in doc comments of `packages/contracts/src/stack-posts.ts` (the package.json version is unused). Exact edits:
+**v1.22.0.** r1 was documentation only. **r2 (OWN-1):** `alertFeedsResponseSchema` and `hiringAlertFeedsResponseSchema` each gain a required `globalPaused: z.boolean()` (both stay `.strict()`); no other schema, constant or exported type changes in `@eve/contracts`. The version lives in doc comments of `packages/contracts/src/stack-posts.ts` (the package.json version is unused). Exact edits:
 
 - File header: add `v1.22.0 (EPIC-0008): each Candidate has their own Stack posts Alert feed verification. The verification PUT has no role check and writes the caller's own record; GET alert-feeds returns it.`
 - The v1.20.0 block: replace `the shared EPIC-0005 record governs Stack posts only (D15)` with `v1.22.0: Stack posts also use a per-Candidate record (EPIC-0008); the two records are separate`.
 - On `ALERT_FEED_VERIFICATION_PATH`: `/** v1.22.0 (EPIC-0008): the session Candidate's own Stack posts feed verification. Any Candidate; no role check. */`
 - On `alertFeedsResponseSchema.verification`: `/** v1.22.0: the caller's own record, or null. Feeds may be non-empty while null (feeds saved before EPIC-0008). */`
 
-Additive and backward compatible for clients: the only removed response is `404` from the PUT, which the web never special-cased.
+The only removed response is `404` from the PUT, which the web never special-cased. r2 is additive for the API but not backward compatible for a strict client: both response schemas are `.strict()`, so a web bundle built before r2 rejects the new `globalPaused` key, and a bundle built after r2 rejects a response without it. See "Release and deploy notes" (CR-F3).
 
 ## Changelog
 
 | Version | Date | Changes |
 |---|---|---|
-| v1.22.0 | at merge (written 2026-10-28) | `PUT /v1/stack-posts/alert-feeds/verification` opens to every Candidate for their own record (no `404`). `GET /v1/stack-posts/alert-feeds` `verification` is the caller's own record. `POST /v1/stack-posts/alert-feeds` gates on the caller's own record and drops the installation-wide row lock. Migration `0024-alert-feed-candidate-verification`. No schema, field, code or message change. |
+| v1.23.1 | 2026-10-29 (hardening) | SEC-E8-02: `PUT /v1/stack-posts/alert-feeds/verification` accepts only `content-type: application/json`; any other content type is a plain `400 bad_request` with no write, matching `PUT /v1/stack-posts/hiring-feeds/verification`. No schema, code or message change. `POST /v1/stack-posts/alert-feeds` is unchanged. |
+| v1.22.0 | at merge (written 2026-10-28) | `PUT /v1/stack-posts/alert-feeds/verification` opens to every Candidate for their own record (no `404`). `GET /v1/stack-posts/alert-feeds` `verification` is the caller's own record. `POST /v1/stack-posts/alert-feeds` gates on the caller's own record and drops the installation-wide row lock. Migration `0024-alert-feed-candidate-verification`. r2 (OWN-1): `GET /v1/stack-posts/alert-feeds` and `GET /v1/stack-posts/hiring-feeds` (and both verification `PUT` responses) gain `globalPaused: boolean`, the global pause flag only. No code or message change. |
 | v1.20.1 | EPIC-0007 hardening | `stackPostSchema.canonicalUrl` LinkedIn prefix (unchanged here). |
 
 ## Gherkin responsibility map
@@ -430,7 +445,7 @@ Additive and backward compatible for clients: the only removed response is `404`
 | `stack-feed-own-record:113` | happy ac-1.1 | Cancel discards edits in the dialog | Frontend | Cancel sends no request |
 | `stack-feed-own-record:123` | happy ac-1.5 | The Alert feeds list returns her own record as verification | Backend | GET `verification` = caller's own row, ISO `updatedAt` |
 | `stack-feed-own-record:129` | empty-state ac-1.5 | (Outline) The Alert feeds list returns verification null when she has no record, whatever other records exist | Both | GET `verification: null` from own row only; web not-recorded panel, no form |
-| `stack-feed-own-record:146` | happy ac-1.5 ac-6.2 | The Alert feeds list has exactly the fields verification, feeds and limit and no role field | Backend | GET strict shape `{verification, feeds, limit}` |
+| `stack-feed-own-record:146` | happy ac-1.5 ac-6.2 r2 | The Alert feeds list has exactly the fields verification, feeds, limit and globalPaused and no role field | Backend | GET strict shape `{verification, feeds, limit, globalPaused}` (r2, OWN-1); no `globalPausedAt` or spend data |
 | `stack-feed-own-record:153` | happy ac-1.5 | Another Candidate's update never changes her Alert feeds list | Backend | PUT writes only the caller's row (RLS + explicit candidate_id) |
 | `stack-feed-own-record:162` | permission ac-1.4 | The Stack posts permitted-use save has no role check | Backend | PUT has no role check; 200 for every Candidate |
 | `stack-feed-own-record:169` | permission ac-1.4 | An invited Candidate who saves a valid record is not told the record was not found | Both | PUT 200 for invitee; web shows no not-found text |
@@ -509,7 +524,7 @@ Additive and backward compatible for clients: the only removed response is `404`
 | `stack-feed-scheduled-reads:270` | happy ac-3.5 | No code comment or document says the Stack posts read is Operator-only | Backend | comment in `stack-posts-jobs.ts` replaced |
 | `stack-feed-scheduled-reads:279` | duplicate ac-3.1 | A scheduled time that fires twice does not read a Candidate's feeds twice in one window | Backend | pg-boss cron slot + singleton queue; no `send` |
 | `stack-feed-scheduled-reads:288` | concurrent ac-3.2 | A record saved while the run is reading another Candidate takes effect in the same run or the next, never half | Backend | own row read once at run start |
-| `stack-feed-scheduled-reads:296` | concurrent ac-3.2 | A feed removed during her run is not read after its removal | Backend | EPIC-0005 removal handling unchanged |
+| `stack-feed-scheduled-reads:296` | concurrent ac-3.2 | A feed removed during her run is not read after its removal | Backend | BE-9: `feedExists(feed.id)` before each feed's first request (one indexed read per feed per run, at most 10 per Candidate), plus the EPIC-0005 `stillWanted` check between retries; a removed feed gets no request (CR-E8-04, 2026-10-29) |
 | `daily-summary-stack-gate:25` | happy ac-4.1 | With her own Stack posts record the summary shows her new posts and failing feeds | Backend | summary `verified` from summary Candidate's own row |
 | `daily-summary-stack-gate:34` | happy ac-4.1 | With her own Stack posts record and no new posts the part says so | Backend | same, empty part |
 | `daily-summary-stack-gate:41` | happy ac-4.1 | An invited Candidate's summary shows her Stack posts parts on her own record | Backend | same, invitee rendered directly |
@@ -590,7 +605,7 @@ Additive and backward compatible for clients: the only removed response is `404`
 | `stack-feed-copy-and-unchanged:141` | happy ac-8.1 | The outbound allowlist and separation tests pass unchanged | Backend | allowlist and separation suites pass |
 | `stack-feed-copy-and-unchanged:149` | happy ac-6.2 | Hiring Alert feed registration still follows only her own Hiring record | Backend | Hiring POST unchanged |
 | `stack-feed-copy-and-unchanged:156` | happy ac-6.2 | Hiring reads still follow only her own Hiring record | Backend | Hiring reader unchanged |
-| `stack-feed-copy-and-unchanged:163` | happy ac-6.2 | The Hiring permitted-use panel, save and response are unchanged | Both | Hiring PUT/GET unchanged; Hiring panel unchanged |
+| `stack-feed-copy-and-unchanged:163` | happy ac-6.2 r2 | The Hiring permitted-use panel, save and response are unchanged | Both | Hiring PUT/GET unchanged except `globalPaused` (r2, OWN-1); Hiring panel unchanged |
 | `stack-feed-copy-and-unchanged:171` | happy ac-6.2 | The EPIC-0008 migration changes no Hiring record, Hiring Alert feed or Hiring post | Backend | 0024 touches no Hiring table |
 | `stack-feed-copy-and-unchanged:178` | happy ac-6.2 | The EPIC-0007 Hiring suites pass unchanged except the shared-record scenarios EPIC-0008 supersedes | Both | EPIC-0007 suites pass except listed rewrites |
 
@@ -599,6 +614,20 @@ Notes on the map:
 - **N-1 (revoked Candidate, `stack-feed-own-record:326`).** The refusal comes from the session being gone. EPIC-0002's revocation deletes the Candidate's sessions; on `8d01aba` no revocation code path exists in `apps/api/src`, so the test produces the state by setting `candidate.state = 'revoked'` and deleting that Candidate's `dashboard_session` rows. The guard does not read `candidate.state`; adding that check is out of scope.
 - **N-2 (`stack-feed-migration:261`, row "a verification_basis of "" after trimming").** The table refuses `""` (`char_length` between 1 and 500). A whitespace-only basis passes the table check, as in `hiring_feed_verification` and the legacy table; the API trims before writing. QA inserts `""` for that row.
 - **DevOps-owned parts** of `stack-feed-migration:301` and `:319` are the compose order and the marker check, both existing.
+
+### r2 rows (Gherkin r2, `33e157e`)
+
+Line numbers in the table above are from `8d01aba`; Gherkin r2 moved lines in `stack-feed-own-record.feature` and `stack-feed-copy-and-unchanged.feature`. Its two new Outlines (175 scenarios, 34 Outlines):
+
+| Scenario | Tags | Owner | Handling |
+|---|---|---|---|
+| `stack-feed-own-record` (Outline) The Alert feeds list carries the global pause flag for every Candidate | happy ac-1.5 r2 | Backend | GET `globalPaused` = `control_state.global_paused` in the caller's `CandidateTx`; invitee needs no `spend` feature; the cost pause leaves it `false` |
+| `stack-feed-copy-and-unchanged` (Outline) The Alert feeds and Hiring Alert feeds pause notes follow the header pause control without a reload | happy ac-7.1 r2 | Frontend | after the header pause or resume succeeds, refetch both feeds queries so C-SP-PAUSED and C-HP-PAUSED follow `globalPaused` (CR-F1); no API change |
+
+## Release and deploy notes
+
+- **CR-F3, strict schemas and mixed versions.** `alertFeedsResponseSchema` and `hiringAlertFeedsResponseSchema` are `.strict()`, and `globalPaused` is required. While a deploy rolls out, a browser tab that still holds the pre-r2 bundle parses the new api's response, rejects the unknown `globalPaused` key, and shows the load error on the "Alert feeds" and "Hiring Alert feeds" sections. A new bundle against an old api fails the same way on the missing key. Nothing is lost and nothing is written; a reload of the tab fixes it. The window depends on how the web is shipped (not confirmed in `docker-compose.yml` or `docs/ops/deploy.md`). Accepted for this release; release note owner: DevOps. Whether strict response schemas should tolerate additive fields is a product owner decision, not part of this contract.
+- **SEC-E8F-01, the 0024 binding lasts for the rest of the migration batch.** Kysely runs every pending migration in one transaction, and `bind_candidate()` cannot be undone inside it. After `0024` binds the Operator for its copy, any later migration in the same batch runs bound to the Operator. This fails safe: a later `bind_candidate()` for another Candidate raises `42501` and rolls back the whole batch, so nothing is mis-attributed. Rule: a later data migration that needs a different `bind_candidate()` binding must ship in its own deploy, not in the same pending batch as `0024` (or run its per-Candidate copies in a dedicated transaction). Today `0024` is the last migration, so this deploy is not affected.
 
 ## Blockers
 
@@ -610,4 +639,4 @@ Mode: `reporting_only`. Estimate: **Estimate unavailable** (no model pricing or 
 
 ## TL;DR for downstream agents
 
-v1.22.0 is a behaviour change with no schema change. `PUT /v1/stack-posts/alert-feeds/verification` keeps its strict body (`verifiedOn`, `verificationBasis`), its field errors and its `200 AlertFeedsResponse`, but has no role check: every Candidate upserts their own row in the new `alert_feed_candidate_verification` table, and the `404 not_found` is gone. `GET /v1/stack-posts/alert-feeds` returns `{ verification, feeds, limit: 10 }` with `verification` = the caller's own row or `null`; `feeds` can be non-empty while `verification` is `null` (legacy invitee feeds). Registration keeps its check order (session → CSRF → body → own record 409 `alert_feeds_not_verified` with the unchanged message → `limit_reached` → `duplicate` → `in_other_list` → one fetch → locked re-check), takes only the per-Candidate advisory lock and re-reads the caller's row with a plain read; the legacy row is never locked or read. The worker runs `StackPostsReader` once per active Candidate in their own scope, each in its own try/catch (`"not_active"`, `"failed"` entries), before the unchanged Hiring loop; only a whole-loop failure is rethrown. The summary's Stack posts parts use the summary Candidate's own row (`verified`, field name kept). Migration `0024` creates the table (forced RLS, policy copied from 0021) and copies the legacy row to the Operator only when exactly one Operator and the row exist; the legacy table stays, unread. Frontend: key the not-recorded panel on `verification === null` and its body on `feeds.length`; treat any 401 as sign-in; no 404 handling is needed. One Gherkin fix is open (G-1, `session_expired`). Full scenario-by-scenario map above; the backend-spec repeats it with test columns.
+v1.22.0 is a behaviour change; r2 (OWN-1) adds `globalPaused` to the Alert feeds and Hiring feeds responses. `PUT /v1/stack-posts/alert-feeds/verification` keeps its strict body (`verifiedOn`, `verificationBasis`), its field errors and its `200 AlertFeedsResponse`, but has no role check: every Candidate upserts their own row in the new `alert_feed_candidate_verification` table, and the `404 not_found` is gone. `GET /v1/stack-posts/alert-feeds` returns `{ verification, feeds, limit: 10, globalPaused }` with `verification` = the caller's own row or `null` and `globalPaused` the global pause flag only (r2); `GET /v1/stack-posts/hiring-feeds` gains the same `globalPaused`. Both schemas are strict: an old-bundle tab shows a load error on both feeds sections until reload (CR-F3); `feeds` can be non-empty while `verification` is `null` (legacy invitee feeds). Registration keeps its check order (session → CSRF → body → own record 409 `alert_feeds_not_verified` with the unchanged message → `limit_reached` → `duplicate` → `in_other_list` → one fetch → locked re-check), takes only the per-Candidate advisory lock and re-reads the caller's row with a plain read; the legacy row is never locked or read. The worker runs `StackPostsReader` once per active Candidate in their own scope, each in its own try/catch (`"not_active"`, `"failed"` entries), before the unchanged Hiring loop; only a whole-loop failure is rethrown. The summary's Stack posts parts use the summary Candidate's own row (`verified`, field name kept). Migration `0024` creates the table (forced RLS, policy copied from 0021) and copies the legacy row to the Operator only when exactly one Operator and the row exist; the legacy table stays, unread. Frontend: key the not-recorded panel on `verification === null` and its body on `feeds.length`; treat any 401 as sign-in; no 404 handling is needed. One Gherkin fix is open (G-1, `session_expired`). Full scenario-by-scenario map above; the backend-spec repeats it with test columns.

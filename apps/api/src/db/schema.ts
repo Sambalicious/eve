@@ -342,6 +342,8 @@ export interface CandidatePostingTable {
   evaluation_failure: string | null
   discovered_at: Date
   evaluated_at: Date | null
+  /** EPIC-0002 B1 (migration 0026): the Job Preferences version the stored decision used; 0 for decisions before B1. */
+  preferences_version: Generated<number>
 }
 
 export interface EligibilityResultTable {
@@ -440,6 +442,8 @@ export interface ApplicationTable {
   submitted_local_day_zone: Generated<string | null>
   // Migration 0015-retention (automatic expiry, E6.1). Null on rows an older api deleted: read as "candidate".
   details_deleted_by: Generated<DeletedBy | null>
+  // Migration 0026: created from a skipped or excluded posting ("apply anyway").
+  candidate_override_at: Generated<Date | null>
 }
 
 /** Who deleted an Application's detailed records (E6.1). */

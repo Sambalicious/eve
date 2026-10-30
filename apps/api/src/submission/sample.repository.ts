@@ -5,6 +5,8 @@ import { sql } from "../db/sql.js"
 import { CandidateScope } from "../db/candidate-scope.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
+import { tierMapIn } from "../discovery/tier-map.js"
+import { sharePreferences } from "../preferences/preferences-lock.js"
 import { type VisibilityContext, visibilityContext, visibleSql } from "../discovery/visibility.js"
 
 type Db = CandidateTx
@@ -48,6 +50,8 @@ export class SampleRepository {
    * after this see only committed statuses, and a later save waits for commit.
    */
   async shareCriteria(trx: CandidateTx): Promise<void> {
+    // EPIC-0002 B1 lock order (r6 SampleRepository.sharePreferences): the Job Preferences row FOR SHARE, then job_criteria FOR SHARE.
+    await sharePreferences(trx, cid())
     await trx.selectFrom("job_criteria").select("version").where("candidate_id", "=", cid()).forShare().executeTakeFirstOrThrow()
   }
 
@@ -90,6 +94,11 @@ export class SampleRepository {
    * for the scope Candidate under `ctx` (read from the criteria row this
    * transaction holds FOR SHARE).
    */
+  /** EPIC-0002 B1: the Candidate's tier map, so samples follow the Ranked tab order. */
+  tierMap(db: Db) {
+    return tierMapIn(db, cid())
+  }
+
   candidates(db: Db, ctx: VisibilityContext) {
     const candidateId = cid()
     return db

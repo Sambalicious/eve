@@ -99,7 +99,8 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
   const reason = reasonLine(posting)
   const now = new Date()
   // AC-3.8, 3.9: a hidden posting offers no action that starts an Application, whatever its stored status.
-  const canPrepare = posting.status === "ranked" && posting.hiddenReason === null
+  // Apply anyway: skipped and excluded postings offer "Prepare documents anyway".
+  const canPrepare = (posting.status === "ranked" || posting.status === "skipped" || posting.status === "excluded") && posting.hiddenReason === null
   return (
     <>
       <header className="flex flex-col gap-5 border-b pb-6">
@@ -127,6 +128,7 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
                 jobPostingId={posting.id}
                 role={posting.title}
                 company={posting.company}
+                anyway={posting.status !== "ranked"}
               />
             </div>
           )}

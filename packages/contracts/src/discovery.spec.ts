@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  ruleNameSchema,
   JOB_POSTINGS_CURSOR_MAX_LENGTH,
   JOB_POSTINGS_DEFAULT_LIMIT,
   jobPostingsPath,
@@ -134,5 +135,11 @@ describe("v1.12.0 GET /v1/job-postings response and role families", () => {
       "/v1/job-postings?tab=all&families=mobile%2Cbackend&keyword=100%25+react&limit=1&cursor=a.b"
     )
     expect(jobPostingsPath({ tab: "skipped", families: [], keyword: "  " })).toBe("/v1/job-postings?tab=skipped")
+  })
+})
+
+describe("ruleNameSchema (v1.24.0, D44)", () => {
+  it("lists the seven Eligibility rules in stored order, seniority and employment_type after industry", () => {
+    expect(ruleNameSchema.options).toEqual(["location", "sponsorship", "pay", "hours", "industry", "seniority", "employment_type"])
   })
 })

@@ -14,6 +14,7 @@ import { DocumentsModule } from "./documents/documents.module.js"
 import { FilesModule } from "./files/files.module.js"
 import { HealthModule } from "./health/health.module.js"
 import { JobCriteriaModule } from "./job-criteria/job-criteria.module.js"
+import { PreferencesModule } from "./preferences/preferences.module.js"
 import { NotificationModule } from "./notification/notification.module.js"
 import { ApiExceptionFilter } from "./http/api-exception.filter.js"
 import { ClockModule } from "./shared/clock.js"
@@ -40,6 +41,7 @@ export class AppModule {
         CareerProfileModule,
         DiscoveryModule,
         JobCriteriaModule,
+        PreferencesModule,
         DocumentsModule,
         SubmissionModule,
         NotificationModule,

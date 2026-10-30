@@ -10,6 +10,7 @@ import {
 import type { BlockedReason, BlockedSubReason, EvidenceKind } from "../db/schema.js"
 import { formatUsd } from "../spend/spend-math.js"
 import { MailerError } from "./mailer.js"
+import { ruleInlineLabel } from "./rule-labels.js"
 
 /**
  * Email content (design-spec r4, "Email templates", E1 to E3). Pure functions:
@@ -127,7 +128,8 @@ export function renderConfirmed(raw: ConfirmedEmailInput, base: string): Rendere
     `Confirmed by: ${evidenceLine(input.evidence)}`,
     `Sent: ${input.sentAs === "automatic" ? "Automatically" : "As an approved sample"}`,
     ...(input.employmentType ? [`Employment type: ${EMPLOYMENT_TYPE[input.employmentType]}`] : []),
-    ...(input.unverified.length > 0 ? [`Unverified: ${input.unverified.join(", ")}`] : []),
+    // D44: rule names in the dashboard's inline words ("employment type", never the raw key).
+    ...(input.unverified.length > 0 ? [`Unverified: ${input.unverified.map(ruleInlineLabel).join(", ")}`] : []),
   ]
   const coverLetter: Block[] =
     input.coverLetterStatus === "no_field"
