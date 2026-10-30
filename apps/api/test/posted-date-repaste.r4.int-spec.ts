@@ -50,7 +50,8 @@ async function paste(who: SignedInCandidate, url: string) {
 async function storeUndated(who: SignedInCandidate, title = "Senior Frontend Engineer"): Promise<string> {
   google.server.use(lookup(title))
   const first = await paste(who, STORED_URL)
-  expect(first.body.posting).toMatchObject({ status: "not_checked", hiddenReason: "undated" })
+  // Off-target comes before undated in the hidden-reason order, so an off-target title reports off_target.
+  expect(first.body.posting).toMatchObject({ status: "not_checked", hiddenReason: title === "Senior Frontend Engineer" ? "undated" : "off_target" })
   await app.get(DiscoveryService).settled()
   google.server.resetHandlers()
   anthropic.install()
@@ -58,7 +59,7 @@ async function storeUndated(who: SignedInCandidate, title = "Senior Frontend Eng
 }
 
 const facts = async (id: string) => database.db.selectFrom("job_posting").select(["posted_at", "posted_date_kind"]).where("id", "=", id).executeTakeFirstOrThrow()
-const lookups = () => outbound.urls.filter((url) => url === `GET ${LOOKUP}`)
+const lookups = () => outbound.urls.filter((url) => url.startsWith(`GET ${LOOKUP}`))
 const noSpend = async () => {
   expect(anthropic.requests).toHaveLength(0)
   expect(await database.db.selectFrom("spend_entry").select("id").where("category", "=", "ai").execute()).toEqual([])
@@ -102,7 +103,7 @@ describe("posted-date @r4: a different-link re-paste looks up and backfills (AC-
     google.server.use(lookup("Senior Frontend Engineer", "2026-10-10T09:00:00Z"))
     const again = await paste(ada, EMBED_URL)
     expect(again.body).toMatchObject({ created: false, posting: { id } })
-    expect(lookups()).toHaveLength(1)
+    expect(lookups(), JSON.stringify(outbound.urls)).toHaveLength(1)
     expect(await facts(id)).toEqual({ posted_at: new Date("2026-10-10T09:00:00Z"), posted_date_kind: "published" })
     expect(await database.db.selectFrom("job_posting").select("id").execute()).toEqual([{ id }])
   })
