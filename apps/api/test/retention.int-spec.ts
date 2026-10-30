@@ -236,6 +236,17 @@ describe("E2 what is deleted and what stays", () => {
     expect(await readdir(storage)).toEqual(expect.arrayContaining(files))
   })
 
+  it("AA-7.1 (apply-anyway.feature:1117, by automatic expiry): the minimal record keeps no override time or decision", async () => {
+    const { id } = await application({ requisition: "R-4601", submissionState: "confirmed" })
+    await database.db
+      .updateTable("application")
+      .set({ override_created_at: new Date("2025-10-20T09:00:00Z"), override_status: "skipped", override_skip_reason: "weak_core_match", override_skip_detail: null, override_violated_rules: [], candidate_override_at: new Date("2025-10-20T09:00:00Z") })
+      .where("id", "=", id)
+      .execute()
+    await runAt(RUN)
+    expect(await row(id)).toMatchObject({ details_deleted_by: "expiry", candidate_override_at: null, override_created_at: null, override_status: null, override_skip_reason: null, override_skip_detail: null, override_violated_rules: null })
+  })
+
   it.each([
     [null, "confirmed", "documents_ready", "confirmed"],
     [null, null, "prepared", "prepared"],
