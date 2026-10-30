@@ -253,3 +253,49 @@ export async function contrastRatio(target: Locator, kind: "text" | "icon" = "te
 export function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 }
+
+/**
+ * QA-G9-01/02: waits until no finite CSS animation or transition is running on
+ * any of `targets`, their ancestors or their descendants, so geometry is read
+ * from the settled layout, not from a frame of the popover's zoom-in-95 enter or
+ * the Dialog's zoom-in-[0.97] open. Ancestors matter: the Mark verified trigger
+ * is scaled by the Dialog popup around it. Infinite animations (skeleton pulse,
+ * spinners) are ignored because they never finish. Repeats until a pass finds
+ * nothing to wait for, in case one animation starts another.
+ */
+export async function waitForSettled(...targets: Locator[]): Promise<void> {
+  for (const target of targets) await target.waitFor({ state: "attached" })
+  for (let pass = 0; pass < 5; pass += 1) {
+    const handles = await Promise.all(targets.map((t) => t.elementHandle()))
+    const waited = await targets[0]!.page().evaluate(async (elements) => {
+      const nodes: Element[] = elements.filter((n) => n !== null)
+      const related = (target: Element | null | undefined) =>
+        target != null && nodes.some((n) => n === target || n.contains(target) || target.contains(n))
+      const running = document.getAnimations().filter((a) => {
+        const effect = a.effect as KeyframeEffect | null
+        if (!effect || !related(effect.target)) return false
+        if (a.playState === "finished" || a.playState === "idle") return false
+        return Number.isFinite(effect.getComputedTiming().endTime as number)
+      })
+      await Promise.all(running.map((a) => a.finished.catch(() => undefined)))
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+      return running.length
+    }, handles)
+    if (waited === 0) return
+  }
+  throw new Error("waitForSettled: animations kept starting after 5 passes")
+}
+
+/**
+ * QA-G9-03: rendered line count of a block of text, from its content height
+ * over its computed line-height. Not from client-rect tops, which differ by a
+ * pixel for an inline button with an underline inside the same line.
+ */
+export async function lineCount(target: Locator): Promise<number> {
+  return target.evaluate((el) => {
+    const style = getComputedStyle(el)
+    const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2
+    const height = el.getBoundingClientRect().height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - parseFloat(style.borderTopWidth) - parseFloat(style.borderBottomWidth)
+    return Math.round(height / lineHeight)
+  })
+}

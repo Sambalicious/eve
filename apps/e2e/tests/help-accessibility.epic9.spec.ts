@@ -2,7 +2,7 @@ import { type Locator, type Page, expect, test } from "@playwright/test"
 
 import { signIn } from "../support/db.ts"
 import { EH, SURFACES, type Surface, forbiddenIn, ownershipClaimsIn } from "../support/explanatory-help-copy.ts"
-import { HelpPage, contrastRatio, focusIsInside, hasHorizontalScroll } from "../support/help-page.ts"
+import { HelpPage, contrastRatio, focusIsInside, hasHorizontalScroll, waitForSettled } from "../support/help-page.ts"
 import { restoreHiringInputs, setHiringInputs, snapshotHiringInputs } from "../support/hiring-db.ts"
 import { type BoardRow, restoreRemoteBoards, setDraftSources, snapshotRemoteBoards } from "../support/remote-board-db.ts"
 import { ADA } from "../support/stack.ts"
@@ -217,6 +217,8 @@ test.describe("Viewport, targets, contrast and motion (AC-16)", () => {
       await page.setViewportSize({ width, height: 800 })
       const help = await reach(page, surface)
       await help.open(surface)
+      // QA-G9-01: read geometry after the popover's enter (and, for verify, the Dialog's open) animation ends.
+      await waitForSettled(help.popover(surface), help.trigger(surface))
       expect(await hasHorizontalScroll(page)).toBe(false)
       const line = help.line(surface)
       expect(await line.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
@@ -239,6 +241,7 @@ test.describe("Viewport, targets, contrast and motion (AC-16)", () => {
     await page.setViewportSize({ width: 375, height: 560 })
     const help = await reach(page, "hiring")
     const popover = await help.open("hiring")
+    await waitForSettled(popover)
     const box = (await popover.boundingBox())!
     expect(box.y).toBeGreaterThanOrEqual(0)
     expect(box.y + box.height).toBeLessThanOrEqual(560 + 0.5)
@@ -280,6 +283,8 @@ test.describe("Viewport, targets, contrast and motion (AC-16)", () => {
         const help = await reach(page, surface)
         await help.trigger(surface).tap()
         await expect(help.popover(surface)).toBeVisible()
+        // QA-G9-02: sizes from the settled layout, not a frame of the zoom-in-95 enter.
+        await waitForSettled(help.popover(surface), help.trigger(surface))
         for (const control of [help.trigger(surface), help.closeButton(surface)]) {
           const box = (await control.boundingBox())!
           expect(box.width).toBeGreaterThanOrEqual(40)
@@ -293,6 +298,8 @@ test.describe("Viewport, targets, contrast and motion (AC-16)", () => {
 
     test("AX9-14 (HAI:204 coarse) the Mark verified trigger is at least 40x40px on a coarse pointer", async ({ page }) => {
       const help = await reach(page, "verify")
+      // QA-G9-02: the Dialog's zoom-in-[0.97] open animation scales the trigger inside it; wait for it to end.
+      await waitForSettled(help.trigger("verify"))
       const box = (await help.trigger("verify").boundingBox())!
       expect(box.width).toBeGreaterThanOrEqual(40)
       expect(box.height).toBeGreaterThanOrEqual(40)
@@ -302,6 +309,7 @@ test.describe("Viewport, targets, contrast and motion (AC-16)", () => {
   test("AX9-14 (HAI:204 fine) the Mark verified trigger is at least 24x24px on a fine pointer", async ({ page }) => {
     const help = await reach(page, "verify")
     expect(await page.evaluate(() => matchMedia("(pointer: fine)").matches)).toBe(true)
+    await waitForSettled(help.trigger("verify"))
     const box = (await help.trigger("verify").boundingBox())!
     expect(box.width).toBeGreaterThanOrEqual(24)
     expect(box.height).toBeGreaterThanOrEqual(24)

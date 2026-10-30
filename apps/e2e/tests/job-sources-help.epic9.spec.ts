@@ -2,7 +2,7 @@ import { type Page, type Request, expect, test } from "@playwright/test"
 
 import { signIn } from "../support/db.ts"
 import { EH, SRC } from "../support/explanatory-help-copy.ts"
-import { HelpPage, JOB_SOURCES_PATH, enabledPath, expectInOrder, follows, hasHorizontalScroll } from "../support/help-page.ts"
+import { HelpPage, JOB_SOURCES_PATH, enabledPath, expectInOrder, follows, hasHorizontalScroll, lineCount } from "../support/help-page.ts"
 import { recordRequests } from "../support/hiring-page.ts"
 import { failRequests } from "../support/network-faults.ts"
 import { type BoardRow, DRAFT_SOURCES, boardRow, restoreRemoteBoards, setBoardVerification, setDraftSources, snapshotRemoteBoards } from "../support/remote-board-db.ts"
@@ -155,12 +155,8 @@ test.describe("Revised C-SRC-3 refusal (AC-7)", () => {
     await help.rowSwitch(WWR).click()
     const alert = help.refusal(WWR)
     await expect(alert).toBeVisible()
-    const lines = await alert.evaluate((el) => {
-      const range = document.createRange()
-      range.selectNodeContents(el)
-      const tops = new Set(Array.from(range.getClientRects()).filter((r) => r.width > 0).map((r) => Math.round(r.top)))
-      return tops.size
-    })
+    // QA-G9-03: count lines as height / line-height; client-rect tops differ by 1px for the underlined button.
+    const lines = await lineCount(alert)
     expect(lines).toBeLessThanOrEqual(2)
     expect(await hasHorizontalScroll(page)).toBe(false)
   })
