@@ -3,8 +3,10 @@ import { randomUUID } from "node:crypto"
 import type { INestApplication } from "@nestjs/common"
 import { apiErrorResponseSchema, jobPostingDetailSchema, jobPostingStatusSchema } from "@eve/contracts"
 import { sql } from "kysely"
+import pg from "pg"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
+import { evaluationLockKey } from "../src/discovery/discovery.repository.js"
 import { Browser } from "./support/browser.js"
 import { FakeAnthropic } from "./support/fake-anthropic.js"
 import { FakeGoogle } from "./support/fake-google.js"
@@ -201,7 +203,7 @@ describe("AC-3.2 @AC-3.2 hidden postings appear on no tab, page or filter; count
     for (let n = 0; n < 3; n++) await seed(database.db, adaId, { title: "Solutions Architect", family: "solutions_customer" }, { status: "waiting_to_be_checked" })
     await seed(database.db, adaId, { title: "Senior Backend Engineer", family: "backend", postedAt: null }, { status: "waiting_to_be_checked" })
     for (let n = 0; n < 4; n++) await seed(database.db, adaId, { title: "Senior Frontend Engineer" }, { status: "not_checked" })
-    await seed(database.db, adaId, { title: "Senior Frontend Engineer" }, { status: "checking" })
+    await seed(database.db, adaId, { title: "Senior Frontend Engineer" }, { status: "checking", checkingSince: clock.now() })
     const page = await list(ada, "tab=all")
     expect(page.waitingToBeCheckedCount).toBe(2)
     expect(page.recheckableCount).toBe(4)
@@ -777,7 +779,7 @@ describe("AC-7.4 @AC-7.4 @AC-7.10 waitingReason and recheckableCount (per-candid
     await seed(database.db, adaId, { title: "Senior Backend Engineer at Hooli", family: "backend" }, { status: "evaluation_failed", evaluationFailure: "provider_error" })
     await seed(database.db, adaId, { title: "Fullstack Engineer at Initech", family: "fullstack" }, { status: "evaluation_failed", evaluationFailure: "timed_out" })
     await seed(database.db, adaId, { title: "Senior Software Engineer at Lumon", family: "software_engineering" }, { status: "not_checked" })
-    await seed(database.db, adaId, { title: "Senior iOS Engineer at Pied Piper", family: "mobile" }, { status: "checking" })
+    await seed(database.db, adaId, { title: "Senior iOS Engineer at Pied Piper", family: "mobile" }, { status: "checking", checkingSince: clock.now() })
     await seed(database.db, adaId, { title: "Lead Engineer at Vandelay", family: "technical_lead" }, { status: "waiting_to_be_checked" })
     await seed(database.db, adaId, { title: "Solutions Architect at Acme", family: "solutions_customer" }, { status: "evaluation_failed", evaluationFailure: "not_configured" })
     await seed(database.db, adaId, { title: "TAM Architect at Umbrella", family: "solutions_customer" }, { status: "not_checked" })
@@ -794,8 +796,23 @@ describe("AC-7.4 @AC-7.4 @AC-7.10 waitingReason and recheckableCount (per-candid
     ["skipped", 0, 0],
     ["excluded", 0, 0],
   ] as const)("check-again:114 a visible %s posting counts %i toward Check again and %i toward waiting", async (status, recheck, waiting) => {
-    await seed(database.db, adaId, {}, { status, evaluationFailure: status === "evaluation_failed" ? "provider_error" : null, skipReason: status === "skipped" ? "weak_core_match" : status === "excluded" ? "violated_rule" : null })
+    // r4 (AC-7.11): the checking row is not stuck: it moved into checking at the request moment.
+    await seed(database.db, adaId, {}, { status, evaluationFailure: status === "evaluation_failed" ? "provider_error" : null, skipReason: status === "skipped" ? "weak_core_match" : status === "excluded" ? "violated_rule" : null, checkingSince: clock.now() })
     expect(await list(ada, "tab=all")).toMatchObject({ recheckableCount: recheck, waitingToBeCheckedCount: waiting })
+  })
+
+  it("check-again:114 (r4, AC-7.11) a visible checking posting whose evaluation holds the lock counts in neither count, however long it has run", async () => {
+    const id = await seed(database.db, adaId, {}, { status: "checking", checkingSince: new Date(clock.now().getTime() - 3_600_000) })
+    const locker = new pg.Client({ connectionString: database.adminUrl })
+    await locker.connect()
+    try {
+      await locker.query("select pg_advisory_lock($1::bigint)", [String(evaluationLockKey(adaId, id))])
+      expect(await list(ada, "tab=all")).toMatchObject({ recheckableCount: 0, waitingToBeCheckedCount: 0 })
+    } finally {
+      await locker.end()
+    }
+    // Without the lock the same row is stuck and counts toward Check again (stuck-checking-recovery.feature).
+    expect(await list(ada, "tab=all")).toMatchObject({ recheckableCount: 1, waitingToBeCheckedCount: 0 })
   })
 
   it.each(["not_checked", "waiting_to_be_checked", "evaluation_failed"] as const)("check-again:131 a hidden %s posting counts in neither count", async (status) => {

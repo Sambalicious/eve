@@ -152,7 +152,8 @@ describe("AC-7.3 @AC-7.3 @AC-7.5 @AC-7.10 Check again for the Operator claims vi
 
   it("never claims checking, waiting_to_be_checked, ranked, skipped or excluded rows", async () => {
     const others = [
-      await seed(database.db, adaId, {}, { status: "checking" }),
+      // r4 (AC-7.11): not stuck, it moved into checking at the press.
+      await seed(database.db, adaId, {}, { status: "checking", checkingSince: clock.now() }),
       await seed(database.db, adaId, {}, { status: "waiting_to_be_checked" }),
       await seed(database.db, adaId, {}, { status: "ranked" }),
       await seed(database.db, adaId, {}, { status: "skipped", skipReason: "weak_core_match", covered: 5 }),
@@ -201,7 +202,7 @@ describe("AC-7.5 @AC-7.5 @duplicate the claim is the only dedupe (check-again:39
   })
 
   it("check-again:421 a posting already checking (queued by discovery) is not queued again", async () => {
-    await seed(database.db, adaId, { title: "Senior Software Engineer at Lumon", family: "software_engineering" }, { status: "checking" })
+    await seed(database.db, adaId, { title: "Senior Software Engineer at Lumon", family: "software_engineering" }, { status: "checking", checkingSince: clock.now() })
     expect((await checkAgain(ada).send({}).expect(200)).body).toEqual({ queued: 0, movedTo: "checking" })
     expect(await queuedEvaluations(database.db)).toEqual([])
   })
