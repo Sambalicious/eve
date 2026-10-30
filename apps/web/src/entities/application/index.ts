@@ -1,6 +1,7 @@
 export type {
   Application,
   ApplicationDetail,
+  ApplicationOverride,
   ApplicationState,
   CoverLetterStatus,
   DocumentFiles,

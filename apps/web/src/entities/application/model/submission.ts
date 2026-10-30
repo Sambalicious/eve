@@ -3,7 +3,7 @@
  * Confirmed Submission, Uncertain Submission, Blocked Application, Manual
  * Application, Activation Gate). Mapped from the contract's `Submission`.
  */
-import type { Application } from "./application"
+import type { Application, ApplicationOverride } from "./application"
 
 export type SubmissionState =
   | "queued"
@@ -58,6 +58,8 @@ export interface Submission {
   /** When the Candidate last marked it not submitted (C-UNC-6, C-UNC-10, C-SAMPLE-12). */
   readonly markedNotSubmittedAt: string | null
   readonly manualCompletedAt: string | null
+  /** v1.24.0: the same override object as the Application's. */
+  readonly override: ApplicationOverride | null
 }
 
 export interface SubmissionStatus {

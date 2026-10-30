@@ -1,9 +1,8 @@
-import { screen } from "@testing-library/react"
+import { screen, within } from "@testing-library/react"
 import { http } from "msw"
 import { describe, expect, it } from "vitest"
 
 import { apiErrorResponse, rankedPosting, server } from "@/shared/testing"
-import { findToast } from "./career-setup-helpers"
 import { openDocuments } from "./documents-helpers"
 
 /**
@@ -42,7 +41,9 @@ describe("QA: 'Prepare documents anyway' visibility per status", () => {
   })
 
   it("an excluded posting with no title/company keeps the visible 'anyway' label and no accessible-name override", async () => {
-    const posting = rankedPosting({ status: "excluded", rank: null, title: null, company: null })
+    // r-AA (AA-1.1): only an Industry-only exclusion is overridable.
+    const base = rankedPosting({ status: "excluded", rank: null, title: null, company: null, skipReason: "violated_rule", skipDetail: "industry" })
+    const posting = { ...base, eligibility: { ...base.eligibility!, rules: [{ rule: "industry" as const, result: "violated" as const, quote: null }] } }
     openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
     const button = await screen.findByRole("button", { name: "Prepare documents anyway" })
     expect(button).not.toHaveAttribute("aria-label")
@@ -50,29 +51,39 @@ describe("QA: 'Prepare documents anyway' visibility per status", () => {
 })
 
 describe("QA: 'Prepare documents anyway' error handling", () => {
-  it("a 409 application_not_eligible (posting moved to checking meanwhile) shows the v1.23.0 message", async () => {
+  // r-AA (AA-7.2, AA-4.2): every 409 shows its own panel on the posting, never the generic toast;
+  // a 5xx stays in the dialog. Rewritten from the v1.23.0 toast assertions.
+  const confirm = async (user: ReturnType<typeof openDocuments>["user"]) => {
+    await user.click(await screen.findByRole("button", { name: ACCESSIBLE("Prepare documents anyway") }))
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Prepare anyway" }))
+  }
+
+  it("a 409 application_not_eligible (posting moved to checking meanwhile) shows its message on the posting", async () => {
     const posting = rankedPosting({ status: "skipped", rank: null, skipReason: "weak_core_match" })
     const { user } = openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
-    await user.click(await screen.findByRole("button", { name: ACCESSIBLE("Prepare documents anyway") }))
-    expect(await findToast("This Job Posting is still being checked or couldn't be checked, so it can't become an Application yet.")).toBeInTheDocument()
+    server.use(http.post("/v1/applications", () => apiErrorResponse("application_not_eligible")))
+    await confirm(user)
+    expect(await screen.findByText("This Job Posting is still being checked or couldn't be checked, so it can't become an Application yet.")).toBeVisible()
+    expect(screen.queryByText("Couldn't prepare the Application. Nothing changed. Try again.")).not.toBeInTheDocument()
   })
 
-  it("a 409 posting_hidden (hidden after the page loaded) shows the generic C-ERR-2 toast and stays on the posting", async () => {
-    const posting = rankedPosting({ status: "excluded", rank: null })
+  it("a 409 posting_hidden (hidden after the page loaded) shows the hidden-posting message, not C-ERR-2, and stays on the posting", async () => {
+    const posting = rankedPosting({ status: "skipped", rank: null, skipReason: "weak_core_match" })
     const { user, currentPath } = openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
     server.use(http.post("/v1/applications", () => apiErrorResponse("posting_hidden")))
-    await user.click(await screen.findByRole("button", { name: ACCESSIBLE("Prepare documents anyway") }))
-    expect(await findToast("Couldn't prepare the Application. Nothing changed. Try again.")).toBeInTheDocument()
+    await confirm(user)
+    expect(await screen.findByText("This Job Posting is hidden from your board. Eve won't start a new Application or sample from it. Reload the page to see why.")).toBeVisible()
+    expect(screen.queryByText("Couldn't prepare the Application. Nothing changed. Try again.")).not.toBeInTheDocument()
     expect(currentPath()).toBe(`/postings/${posting.id}`)
   })
 
-  it("a 500 shows C-ERR-2 and the button is enabled again", async () => {
+  it("a 500 shows C-ERR-2 in the dialog and Confirm works again", async () => {
     const posting = rankedPosting({ status: "skipped", rank: null, skipReason: "weak_core_match" })
     const { user } = openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
     server.use(http.post("/v1/applications", () => apiErrorResponse("internal_error")))
-    const button = await screen.findByRole("button", { name: ACCESSIBLE("Prepare documents anyway") })
-    await user.click(button)
-    expect(await findToast("Couldn't prepare the Application. Nothing changed. Try again.")).toBeInTheDocument()
-    expect(await screen.findByRole("button", { name: ACCESSIBLE("Prepare documents anyway") })).toBeEnabled()
+    await confirm(user)
+    const dialog = screen.getByRole("alertdialog")
+    expect(await within(dialog).findByText("Couldn't prepare the Application. Nothing changed. Try again.")).toBeVisible()
+    expect(within(dialog).getByRole("button", { name: "Prepare anyway" })).not.toHaveAttribute("aria-disabled")
   })
 })
