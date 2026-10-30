@@ -144,7 +144,10 @@ export class DiscoveryJobs implements OnApplicationBootstrap {
   }
 
   private async discover(): Promise<void> {
-    await this.requeueStuck()
+    // A failed recovery must not stop the source read; the next run or Check again recovers the rows.
+    await this.requeueStuck().catch((error: unknown) => {
+      this.logger.error(JSON.stringify({ event: "discovery.stuck_requeue_failed", error: error instanceof Error ? error.name : "unknown" }))
+    })
     const summary = await this.pipeline.runDaily()
     if (!summary.started) {
       this.logger.log(`Discovery not started: ${summary.reason}`)
