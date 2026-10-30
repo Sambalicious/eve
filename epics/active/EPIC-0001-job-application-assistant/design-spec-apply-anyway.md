@@ -6,6 +6,8 @@ Slot IDs use the existing catalogue form `C-AA-n`, with the copy-deck key beside
 
 **Revision r1 (repair wave 1, F-PRD-1).** PRD r1 settles D-1: `applies` is true for a visible ranked posting, and `notAppliesReason` says why it is false. The "no longer applies" alert now follows AA-4.5 r1, and its body varies by `notAppliesReason` (`C-AA-21`, new `C-AA-38`, `C-AA-39`). A second amendment covers `design-spec.r4.md:297` and `:339`: a dropped queued Application, fresh attempt or not, returns to documents ready under AA-2.5 (D8), and the detail page explains a drop with new info lines `C-AA-40` and `C-AA-41`. This also settles D-2. The blocker is closed.
 
+**Revision r2 (repair wave 2, F-QG-4).** B7 adds the result line for approving an override sample: `C-AA-37` then `C-SAMPLE-10`, neutral, as implemented. No new copy slot.
+
 ## Amendment to design-spec.r4 (replaces "ranked only")
 
 `design-spec.r4.md` lines 255, 549 and 1031 say "Prepare documents" (`C-DOC-11`) appears on a ranked posting only. Read them as:
@@ -265,7 +267,7 @@ Sent: Automatically
 
 ### B7. Activation Gate sample results (AA-3.2)
 
-The sample review page shows a result after approval. A non-ranked posting other than `excluded` gets a new result `C-AA-36` with the existing count line `C-SAMPLE-10` under it, neutral tone, no link. `excluded` keeps `C-SAMPLE-3` / `C-SAMPLE-3a`. A refused make-sample (AA-3.1) shows the contract message `C-AA-37` verbatim wherever the web shows API messages.
+The sample review page shows a result after approval. A non-ranked posting other than `excluded` gets a new result `C-AA-36` with the existing count line `C-SAMPLE-10` under it, neutral tone, no link. `excluded` keeps `C-SAMPLE-3` / `C-SAMPLE-3a`. A refused make-sample (AA-3.1) shows the contract message `C-AA-37` verbatim wherever the web shows API messages. (r2) Approving a sample whose Application has an override (result `not_allowed`) shows `C-AA-37` as the result line with `C-SAMPLE-10` under it, neutral tone, no link (as implemented).
 
 ## Screen and component inventory
 
@@ -281,7 +283,7 @@ The sample review page shows a result after approval. A non-ranked posting other
 | `RemoveFromQueueButton` (new feature `remove-from-queue`) | Starts F3 | Outline, `ListX` icon, `C-AA-23`, name `C-AA-24` | Only while `queued` and details exist |
 | Remove dialog | Confirm F3 | `ConfirmDialog`, `C-AA-25` to `C-AA-28` | Not destructive |
 | Email fact line and marker | Mark in E1, E2, E3 | `C-AA-32`, `C-AA-34`, `C-AA-35` | HTML and text identical |
-| Sample result | AA-3.2 | `C-AA-36` + `C-SAMPLE-10` | Neutral |
+| Sample result | AA-3.2 | `C-AA-36` + `C-SAMPLE-10`; override sample (r2): `C-AA-37` + `C-SAMPLE-10` | Neutral |
 
 ## Feedback matrix
 
@@ -312,6 +314,7 @@ The sample review page shows a result after approval. A non-ranked posting other
 | Non-override queued Application dropped (incl. fresh attempt) | Returns to documents ready; daily summary line; detail drop line | neutral | plain | `Info` | `C-SKIP-7` short form (email), `C-AA-40` / `C-AA-41` | — |
 | Sample approval on non-ranked, non-excluded posting | Sample result line | neutral | plain | — | `C-AA-36`, `C-SAMPLE-10` | — |
 | Make-sample refused (override or non-ranked) | API message | warning | — | — | `C-AA-37` | — |
+| Sample approval on an override sample (r2) | Sample result line | neutral | plain | — | `C-AA-37`, `C-SAMPLE-10` | — |
 
 ## Status map
 

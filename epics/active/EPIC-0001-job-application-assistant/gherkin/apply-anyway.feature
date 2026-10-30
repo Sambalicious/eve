@@ -9,8 +9,8 @@
 #     Unverified rules are not violations. skip_detail holds only the first violated rule.
 #   - "override" = the Candidate override recorded on an Application (CONTEXT.md). "Has an override
 #     recorded" includes a legacy override (time only, no stored decision, AA-2.7).
-#   - "applies" = AA-4.3: the posting is visible and ranked, or it is visible and its current decision
-#     equals the stored decision (AA-2.3). "notAppliesReason" is the first of hidden,
+#   - "applies" = AA-4.3: the posting is visible and ranked, or it is visible, its stored decision is
+#     overridable (r2, TM-F-03) and its current decision equals the stored decision (AA-2.3). "notAppliesReason" is the first of hidden,
 #     legacy_no_decision, decision_changed that holds, and null when applies is true.
 #   - "documents ready, not queued" = application state documents_ready and submission state none.
 #   - "the acknowledgement" = the decision the dialog showed, echoed in the create request (AA-2.1).
@@ -511,7 +511,8 @@ Feature: Apply anyway with bounds and consent
     When the Candidate opens the Application detail
     Then the header shows the "Override" badge (C-AA-15)
     And the Override fact C-AA-16 shows C-AA-18 with the date "28 Oct 2026"
-    And the alert C-AA-20 with C-AA-21 and the link C-AA-22 is shown
+    # r2 (F-QG-3): a legacy override's alert body is C-AA-39, not C-AA-21.
+    And the alert C-AA-20 with C-AA-39 and the link C-AA-22 is shown
 
   @sad @AA-2.7
   Scenario: No migration backfills a decision for a legacy override
@@ -714,6 +715,15 @@ Feature: Apply anyway with bounds and consent
     When the Application summary and its submission are read
     Then each carries a null override
 
+  # r2 (N2, TM-F-03)
+  @sad @AA-4.3 @AA-1.4
+  Scenario: A stored decision that is not overridable never applies
+    Given an Application for requisition "R-4315" has an override recorded
+    And the posting is visible and excluded with violated rules "location"
+    When a stored decision with status "excluded", skip reason "violated_rule", skip detail "location" and violated rules "location" is written for that Application directly in the database
+    Then the database refuses the write
+    And an override computed from that stored decision and the posting's current decision has applies false and notAppliesReason "decision_changed"
+
   # ── Badge and detail line ───────────────────────────────────
 
   @happy @AA-4.4
@@ -752,19 +762,20 @@ Feature: Apply anyway with bounds and consent
     When the Candidate opens the Application detail
     Then the override's applies value is false and its notAppliesReason is <reason>
     And the alert C-AA-20 is shown
-    And it says, with C-AA-21, that the override no longer applies, that the Application won't be sent automatically and that the Candidate can decide again from the posting
+    # r2 (F-QG-3): the body is chosen by notAppliesReason; C-AA-38 (hidden) does not offer to decide again.
+    And its body is <body>
     And its link C-AA-22 opens the posting detail for requisition "R-4309"
 
     Examples:
-      | submission state | current decision                                | reason             |
-      | none             | visible and excluded with violated rules "location" | "decision_changed" |
-      | none             | visible and skipped with skip reason "no_core_responsibilities" | "decision_changed" |
-      | none             | visible and checking                            | "decision_changed" |
-      | none             | visible and evaluation_failed                   | "decision_changed" |
-      | none             | hidden and skipped with skip reason "weak_core_match" | "hidden"     |
-      | queued           | visible and excluded with violated rules "location" | "decision_changed" |
-      | queued           | visible and checking                            | "decision_changed" |
-      | queued           | hidden and skipped with skip reason "weak_core_match" | "hidden"     |
+      | submission state | current decision                                | reason             | body    |
+      | none             | visible and excluded with violated rules "location" | "decision_changed" | C-AA-21 |
+      | none             | visible and skipped with skip reason "no_core_responsibilities" | "decision_changed" | C-AA-21 |
+      | none             | visible and checking                            | "decision_changed" | C-AA-21 |
+      | none             | visible and evaluation_failed                   | "decision_changed" | C-AA-21 |
+      | none             | hidden and skipped with skip reason "weak_core_match" | "hidden"     | C-AA-38 |
+      | queued           | visible and excluded with violated rules "location" | "decision_changed" | C-AA-21 |
+      | queued           | visible and checking                            | "decision_changed" | C-AA-21 |
+      | queued           | hidden and skipped with skip reason "weak_core_match" | "hidden"     | C-AA-38 |
 
   @happy @AA-4.5
   Scenario: The detail page shows no alert while the override applies
@@ -1207,8 +1218,8 @@ Feature: Apply anyway with bounds and consent
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   98  (97 automated, 1 @manual; 2 @contract are repository checks)
+# Total scenarios:   99  (98 automated, 1 @manual; 2 @contract are repository checks)
 # Path coverage:     happy, sad, validation, boundary, permission,
 #                    duplicate, empty-state (n/a: no list is new), concurrent
-# Gaps:              None for AA-1.1 to AA-7.6 (AA-4.3/AA-4.5 per PRD Revision r1).
+# Gaps:              None for AA-1.1 to AA-7.6 (AA-4.3/AA-4.5 per PRD Revisions r1 and r2).
 # ─────────────────────────────────────────────────────────────────────

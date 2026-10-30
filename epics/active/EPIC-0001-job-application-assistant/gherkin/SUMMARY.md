@@ -651,12 +651,12 @@ Sources: `prd-apply-anyway.md` (AA-1.1 to AA-7.6, decisions P1 to P3, owner deci
 
 | File | r5 | r-AA | Change |
 |---|---|---|---|
-| apply-anyway.feature | — | 98 | new (1 @manual, 2 @contract); r1: +4 for AA-4.3/AA-4.5 |
+| apply-anyway.feature | — | 99 | new (1 @manual, 2 @contract); r1: +4 for AA-4.3/AA-4.5; r2: +1 for AA-4.3 (TM-F-03) |
 | match-and-ranking.feature | 18 | 18 | 1 amended |
 | eligibility.feature | 25 | 25 | 1 amended |
 | daily-cap-and-duplicates.feature | 58 | 58 | 3 amended |
 | notifications.feature | 21 | 21 | 1 amended |
-| **Total (the 16 r5-indexed files + apply-anyway)** | **445** | **543** | +98 |
+| **Total (the 16 r5-indexed files + apply-anyway)** | **445** | **544** | +99 |
 
 EPIC-0004 (no summary file there): `criteria-decision.feature`, `re-decision-on-save.feature` and `technology-extraction.feature` each have 1 amended scenario, no count change.
 
@@ -685,6 +685,11 @@ EPIC-0006 (r1): `hidden-postings-applications-and-links.feature` has 2 amended s
 - AA-4.5: the alert scenario is now an outline over submission state none/queued and reasons `decision_changed` (incl. checking, evaluation_failed) and `hidden`. New outlines: a visible ranked posting with an override shows no alert (none/queued); no alert for Confirmed, Uncertain, Blocked, Manual or declined Applications whose override no longer applies.
 - The header note about the narrowed AA-4.5 reading is removed; the PRD now states it.
 
+### Repair wave 2 (PRD Revision r2)
+
+- F-QG-3: the legacy override detail scenario asserts alert body `C-AA-39`; the AA-4.5 alert outline gains a `body` column (`C-AA-21` for `decision_changed`, `C-AA-38` for `hidden`, which does not offer to decide again).
+- N2 / TM-F-03: new scenario "A stored decision that is not overridable never applies" (database refuses the write; the computed override reports `decision_changed`).
+
 ### Open items after r-AA
 
 - None. The earlier BLOCKER[product-manager] (`applies` vs a ranked posting) is resolved by PRD Revision r1 (F-PRD-1).
@@ -694,10 +699,10 @@ EPIC-0006 (r1): `hidden-postings-applications-and-links.feature` has 2 amended s
 ```gherkin
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          17 (r5-indexed files + apply-anyway.feature)
-# Total scenarios:   543  (24 @post-mvp)
-# MVP scenarios:     519  (510 automated, 9 @manual)
+# Total scenarios:   544  (24 @post-mvp)
+# MVP scenarios:     520  (511 automated, 9 @manual)
 # Path coverage:     happy, sad, validation, boundary, permission,
 #                    duplicate, empty-state, concurrent
-# Gaps:              None for AA-1.1 to AA-7.6 (AA-4.3/AA-4.5 per PRD Revision r1).
+# Gaps:              None for AA-1.1 to AA-7.6 (AA-4.3/AA-4.5 per PRD Revisions r1 and r2).
 # ─────────────────────────────────────────────────────────────────────
 ```
