@@ -11,11 +11,18 @@ import { parse } from "pg-connection-string"
  * host and database from the same parser `pg` uses, and refuses any `host` or
  * `hostaddr` query parameter (in any letter case), a list of hosts, an empty host
  * (pg would fall back to PGHOST) and anything that is not a postgres:// URL.
+ *
+ * SEC-E2E-01 / INFO-A / QA INFO-1: `pg` also honours `?port=`, and libpq tools
+ * (psql, pg_dump, pg-native) honour `?dbname=`, `?service=`, `?options=` and
+ * `?passfile=`. Refuse those keys too (any case; URLSearchParams decodes
+ * percent-encoded keys), so the authority and path are the only source of the
+ * host, port and database. The default URL keeps its port in the authority.
  */
 export const REMOTE_DB_OPT_IN = "E2E_ALLOW_REMOTE_DB"
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"])
 const HOST_OVERRIDE_PARAMS = new Set(["host", "hostaddr"])
+const CONNECTION_OVERRIDE_PARAMS = new Set(["port", "dbname", "database", "service", "options", "passfile"])
 
 export function assertDisposableAdminUrl(adminUrl: string, env: Readonly<Record<string, string | undefined>> = process.env): void {
   if (env[REMOTE_DB_OPT_IN] === "1") return
@@ -39,6 +46,8 @@ export function assertDisposableAdminUrl(adminUrl: string, env: Readonly<Record<
   if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") refuse(`got scheme "${url.protocol}"`)
   const overrides = [...url.searchParams.keys()].filter((key) => HOST_OVERRIDE_PARAMS.has(key.toLowerCase()))
   if (overrides.length > 0) refuse(`the URL has a host override query parameter: ${overrides.join(", ")}`)
+  const connectionOverrides = [...url.searchParams.keys()].filter((key) => CONNECTION_OVERRIDE_PARAMS.has(key.toLowerCase()))
+  if (connectionOverrides.length > 0) refuse(`the URL has a connection override query parameter: ${connectionOverrides.join(", ")}`)
   if (host.includes(",")) refuse(`got several hosts "${host}"`)
   if (!LOOPBACK_HOSTS.has(host) || !database.toLowerCase().includes("e2e")) refuse(`got host "${host}", database "${database}"`)
 }

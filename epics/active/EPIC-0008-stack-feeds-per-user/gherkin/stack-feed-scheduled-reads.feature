@@ -10,6 +10,8 @@
 #   choice of a per-Candidate interleave keeps them valid (AC 3.3). "Fails with an internal error before its first
 #   request" is injected by a test double; the reader's own fetch reasons are EPIC-0005's.
 # Fetch retries, timeout, size cap, redirects, masking, retention and the allowlist are EPIC-0005's (AC 3.2).
+# r3 (CR-E8-02, owner decisions 2026-10-29 and OWN-2): a skipped read (no own record, global pause) still applies
+#   EPIC-0005 retention for that active Candidate and records the deleted count. Added scenarios carry @r3.
 
 Feature: Scheduled Stack posts reads run once per active Candidate on her own record
   As a Candidate
@@ -122,6 +124,43 @@ Feature: Scheduled Stack posts reads run once per active Candidate on her own re
     When the 08:00 WAT run completes
     Then no request is made to "www.google.com" for Stack posts
     And each active Candidate's Stack posts read run is recorded as skipped_unverified
+
+  # ── Retention on a skipped read (CR-E8-02, OWN-2) ───────────
+
+  @boundary @ac-3.2 @r3
+  Scenario: A Candidate without her own record still has her Stack posts aged out, with no request
+    Given "bola@example.com" has no Stack posts record of her own and the Alert feed SFEED_B stored by a fixture
+    And she has 3 Stack posts first seen 95 days before the 08:00 WAT run and 2,004 first seen within the past 90 days
+    When the 08:00 WAT run completes
+    Then no request is made to SFEED_B
+    And she has 2,000 Stack posts, none first seen more than 90 days ago
+    And her Stack posts read run is recorded as skipped_unverified with 7 posts deleted
+
+  @boundary @ac-3.2 @r3
+  Scenario: A skipped read keeps a Candidate's Stack posts that are within the retention limits
+    Given "bola@example.com" has no Stack posts record of her own
+    And she has 12 Stack posts first seen 1 day ago
+    When the 08:00 WAT run completes
+    Then she still has 12 Stack posts
+    And her Stack posts read run is recorded as skipped_unverified with 0 posts deleted
+
+  @permission @ac-3.2 @ac-6.1 @r3
+  Scenario: Retention on a skipped read deletes only that Candidate's Stack posts
+    Given "bola@example.com" has no Stack posts record of her own and 2 Stack posts first seen 95 days ago
+    And "chidi@example.com" is revoked under EPIC-0002 and has 2 Stack posts first seen 95 days ago
+    When the 08:00 WAT run completes
+    Then "bola@example.com" has no Stack posts
+    And "chidi@example.com" still has 2 Stack posts and no Stack posts read run for 08:00 WAT
+
+  @happy @ac-3.2 @r3
+  Scenario: During the global pause each active Candidate's Stack posts still age out, with no request
+    Given the global pause is on
+    And "ada@example.com" has her own Stack posts record, the Alert feed SFEED_A, 2 Stack posts first seen 95 days ago and 1 first seen 1 day ago
+    And "bola@example.com" has no Stack posts record of her own and 4 Stack posts first seen 95 days ago
+    When the 08:00 WAT run time arrives
+    Then no request is made to "www.google.com"
+    And "ada@example.com" has 1 Stack post and her run is recorded as skipped_global_pause with 2 posts deleted
+    And "bola@example.com" has no Stack posts and her run is recorded as skipped_global_pause with 4 posts deleted
 
   # ── Active Candidates only (AC 3.1) ─────────────────────────
 
@@ -301,7 +340,8 @@ Feature: Scheduled Stack posts reads run once per active Candidate on her own re
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   28  (28 automated, 0 @manual) — 4 are Scenario Outlines
+# Total scenarios:   32  (32 automated, 0 @manual) — 4 are Scenario Outlines
+#                    r3: 28 → 32 (+4 retention on a skipped read).
 # Path coverage:     happy, sad, boundary, permission, duplicate, empty-state, concurrent
 # Gaps:              None for AC 3.1-3.5. The duplicate-trigger scenario assumes the existing job lock; the
 #                    Architect confirms the guard (it is EPIC-0005 behaviour, unchanged).

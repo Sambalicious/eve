@@ -19,6 +19,9 @@
 # r6: the row date follows design-spec.r2.md (the Stack posts row reused): "Posted {date}" (C-SP-POSTED), the
 #   WAT calendar day only, no time. A new Outline checks the WAT day boundary. The privacy page posts retention
 #   line follows copy-deck.r3.md C-DATA-1. Changed or added scenarios carry @r6.
+# r8 (EPIC-0008 overnight-decisions.md OWN-4, owner decision 2026-10-29 17:29Z): a skipped Hiring read (no own
+#   record, global pause) still applies Hiring retention for that active Candidate and records the deleted count.
+#   Added scenarios carry @r8.
 # Times are WAT (UTC+1). Fixtures only.
 
 Feature: Hiring posts kept and listed
@@ -217,6 +220,41 @@ Feature: Hiring posts kept and listed
     And every Hiring Alert feed fails in the 08:00 WAT run
     When the run completes
     Then the 95-day-old Hiring post is deleted
+
+  @boundary @phase3 @ac-7.3 @r8
+  Scenario: A Candidate without her own record still has her Hiring posts aged out, with no request
+    Given "bola@example.com" has no permitted-use record of her own and the Hiring Alert feed HFEED_B stored by a fixture
+    And she has 3 Hiring posts first seen 96 days before the 08:00 WAT run and 2,004 first seen within the past 90 days
+    When the 08:00 WAT run completes
+    Then no request is made to HFEED_B
+    And she has 2,000 Hiring posts, none first seen more than 90 days ago
+    And her Hiring read run is recorded as skipped_unverified with 7 posts deleted
+
+  @boundary @phase3 @ac-7.3 @r8
+  Scenario: A skipped Hiring read keeps Hiring posts that are within the retention limits
+    Given "bola@example.com" has no permitted-use record of her own
+    And she has 12 Hiring posts first seen 1 day ago
+    When the 08:00 WAT run completes
+    Then she still has 12 Hiring posts
+    And her Hiring read run is recorded as skipped_unverified with 0 posts deleted
+
+  @permission @phase3 @ac-7.3 @ac-6.5 @r8
+  Scenario: Retention on a skipped Hiring read deletes only that Candidate's Hiring posts
+    Given "bola@example.com" has no permitted-use record of her own, 2 Hiring posts first seen 96 days ago and 1 Stack post first seen 1 day ago
+    And "chidi@example.com" is revoked under EPIC-0002 and has 2 Hiring posts first seen 96 days ago
+    When the 08:00 WAT run completes
+    Then "bola@example.com" has no Hiring posts and still has 1 Stack post
+    And "chidi@example.com" still has 2 Hiring posts and no Hiring read run for 08:00 WAT
+
+  @happy @phase3 @ac-7.3 @r8
+  Scenario: During the global pause each active Candidate's Hiring posts still age out, with no request
+    Given the global pause is on
+    And "ada@example.com" has the Hiring Alert feed HFEED_A, 2 Hiring posts first seen 96 days ago and 1 first seen 1 day ago
+    And "bola@example.com" has no permitted-use record of her own and 4 Hiring posts first seen 96 days ago
+    When the 08:00 WAT run time arrives
+    Then no request is made to HFEED_A
+    And "ada@example.com" has 1 Hiring post and her Hiring read run is recorded as skipped_global_pause with 2 posts deleted
+    And "bola@example.com" has no Hiring posts and her Hiring read run is recorded as skipped_global_pause with 4 posts deleted
 
   @happy @phase3 @ac-7.3 @r6
   Scenario: The privacy page states the posts retention under the 12-month rule
@@ -452,7 +490,8 @@ Feature: Hiring posts kept and listed
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1
-# Total scenarios:   50  (50 automated, 0 @manual) — 6 are Scenario Outlines
+# Total scenarios:   54  (54 automated, 0 @manual) — 6 are Scenario Outlines
+#                    r8: 50 → 54 (+4 retention on a skipped Hiring read).
 #                    r6: 48 → 50 (+1 WAT day boundary Outline for the posted date, +1 privacy retention line).
 #                    r4: 45 → 48 (no-record empty state became an Outline; +3: focus link, state after first
 #                    save, another Candidate's record has no effect).

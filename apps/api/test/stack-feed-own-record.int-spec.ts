@@ -2,6 +2,7 @@ import { type INestApplication, Logger, type LoggerService } from "@nestjs/commo
 import {
   ALERT_FEEDS_PATH,
   ALERT_FEED_VERIFICATION_PATH,
+  CSRF_HEADER,
   HIRING_ALERT_FEEDS_PATH,
   HIRING_FEED_VERIFICATION_PATH,
   STACK_POSTS_PATH,
@@ -295,6 +296,23 @@ describe("validation (SOR:201, :220, :229, :237, :254, :269)", () => {
     expect(response.body).toEqual({ error: { code: "bad_request", message: "The request is not valid." } })
     expect(await ownStackRow(database.db, bolaId)).toBeUndefined()
     expect(await ownStackRow(database.db, ADA())).toEqual(adaBefore)
+  })
+
+  it("SEC-E8H-02 no content-type header: a body is 415 unsupported_media_type, an empty body is a plain 400; nothing recorded", async () => {
+    const fastify = app.getHttpAdapter().getInstance() as import("fastify").FastifyInstance
+    const auth = { cookie: bola.cookie, [CSRF_HEADER]: bola.csrfToken }
+    const withBody = await fastify.inject({ method: "PUT", url: ALERT_FEED_VERIFICATION_PATH, headers: auth, payload: JSON.stringify({ verifiedOn: "2026-10-21", verificationBasis: "NoTypeMarker" }) })
+    expect(withBody.headers["content-type"]).toMatch(/^application\/json/)
+    expect([withBody.statusCode, withBody.json()]).toEqual([415, { error: { code: "unsupported_media_type", message: "The request body type is not supported." } }])
+    const empty = await fastify.inject({ method: "PUT", url: ALERT_FEED_VERIFICATION_PATH, headers: auth })
+    expect([empty.statusCode, empty.json()]).toEqual([400, { error: { code: "bad_request", message: "The request is not valid." } }])
+    expect(await ownStackRow(database.db, bolaId)).toBeUndefined()
+  })
+
+  it.each(["application/vnd.api+json", "application/merge-patch+json"])("SEC-E8H-02 content-type %s is 415 unsupported_media_type; nothing recorded", async (contentType) => {
+    const response = await bola.put(ALERT_FEED_VERIFICATION_PATH).set("content-type", contentType).send(JSON.stringify({ verifiedOn: "2026-10-21", verificationBasis: "PlusJsonMarker" })).expect(415)
+    expect(response.body).toEqual({ error: { code: "unsupported_media_type", message: "The request body type is not supported." } })
+    expect(await ownStackRow(database.db, bolaId)).toBeUndefined()
   })
 
   it.each(["application/json", "application/json; charset=utf-8", "Application/JSON"])("SEC-E8-02 content-type %s is accepted", async (contentType) => {
