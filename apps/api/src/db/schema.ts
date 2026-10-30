@@ -442,6 +442,12 @@ export interface ApplicationTable {
   details_deleted_by: Generated<DeletedBy | null>
   // Migration 0025: created from a skipped or excluded posting ("apply anyway").
   candidate_override_at: Generated<Date | null>
+  // Migration 0026: the override's time and the decision the Candidate saw (all decision fields null for a legacy override).
+  override_created_at: Generated<Date | null>
+  override_status: Generated<"skipped" | "excluded" | null>
+  override_skip_reason: Generated<string | null>
+  override_skip_detail: Generated<string | null>
+  override_violated_rules: ColumnType<string[] | null, string[] | null | undefined, string[] | null>
 }
 
 /** Who deleted an Application's detailed records (E6.1). */
