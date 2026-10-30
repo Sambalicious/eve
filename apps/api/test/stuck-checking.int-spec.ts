@@ -212,7 +212,8 @@ async function runScheduledLogged(): Promise<{ requeued: number; returnedHidden:
     await runScheduled()
     const line = log.mock.calls.map((call) => String(call[0])).find((text) => text.includes('"event":"discovery.stuck_requeued"'))
     expect(line, "the run logs its stuck re-queue count").toBeDefined()
-    return JSON.parse(line!) as { requeued: number; returnedHidden: number }
+    const { requeued, returnedHidden } = JSON.parse(line!) as { requeued: number; returnedHidden: number }
+    return { requeued, returnedHidden }
   } finally {
     log.mockRestore()
   }
