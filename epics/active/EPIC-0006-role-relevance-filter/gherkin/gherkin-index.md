@@ -1,7 +1,7 @@
 # EPIC-0006 Gherkin index
 
 Source: `../prd.r4.md` (PROPOSAL P1–P17 and PRD r4 P18–P20 treated as approved defaults; orchestrator PROPOSAL P18 at r6, see the naming note in "r7 changes"), `../design-spec.r1.md`, `../copy-deck.md` and `../copy-deck.r1.md`, `../api-contract.r1.md`, `../architecture.r1.md` and `../overnight-decisions.md` (D1–D12).
-Revision: r7 (PRD r4 amendment). See "r7 changes", "r6 changes", "r5 changes", "r4 changes", "r3 changes", "r2 changes" and "r1 changes" below. r3 aligns with `../api-contract.md` v1.18.0; r4 with `../api-contract.r1.md` and `../copy-deck.r1.md`; r5 with `../prd.r3.md` (P16, P17) and `../test-plan.md` (Q-6, Q-7); r6 with `../test-plan.r1.md` (Q3-1, Q3-3) and P18; r7 with `../prd.r4.md` (AC-5.6 correction, AC-5.8 FU-4, AC-7.3, AC-7.10, AC-7.11–7.17).
+Revision: r8 (QA gate F-3, PR C). See "r8 changes", "r7 changes", "r6 changes", "r5 changes", "r4 changes", "r3 changes", "r2 changes" and "r1 changes" below. r3 aligns with `../api-contract.md` v1.18.0; r4 with `../api-contract.r1.md` and `../copy-deck.r1.md`; r5 with `../prd.r3.md` (P16, P17) and `../test-plan.md` (Q-6, Q-7); r6 with `../test-plan.r1.md` (Q3-1, Q3-3) and P18; r7 with `../prd.r4.md` (AC-5.6 correction, AC-5.8 FU-4, AC-7.3, AC-7.10, AC-7.11–7.17); r8 brings `check-again-and-worker-key.feature` in line with AC-7.10 r4.
 Tags: every scenario carries `@AC-x.y` tags for the PRD criteria it covers. Scenarios new or changed for PRD r4 also carry `@r4` (the whole of `stuck-checking-recovery.feature` is tagged at Feature level).
 
 ## Files
@@ -17,7 +17,7 @@ Tags: every scenario carries `@AC-x.y` tags for the PRD criteria it covers. Scen
 | `posted-date.feature` | 59 | 17 | 0 | AC-4.3, 5.1–5.8, 6.2, 6.4, 7.4, 7.9, 7.10 |
 | `posting-age.feature` | 19 | 8 | 0 | AC-3.4, 3.8, 5.3, 6.1–6.6 |
 | `evaluation-of-hidden-postings.feature` | 15 | 2 | 0 | AC-7.1, 7.3, 7.8, 7.10 |
-| `check-again-and-worker-key.feature` | 52 | 10 | 1 | AC-3.2, 4.3, 5.6, 7.1–7.6, 7.9, 7.10, 8.4 |
+| `check-again-and-worker-key.feature` | 52 | 10 | 1 | AC-3.2, 4.3, 5.6, 7.1–7.6, 7.9, 7.10, 7.11, 8.4 |
 | `evaluation-failure-lines.feature` | 6 | 2 | 0 | AC-3.10, 7.7 |
 | `migration-and-performance.feature` | 29 | 1 | 3 | AC-1.6, 2.1, 3.1, 3.4, 7.10, 8.1–8.6, 9.1 |
 | `per-candidate-tenancy.feature` (r2, new) | 39 | 1 | 1 | AC-1.5–1.8, 2.1, 2.2, 3.1–3.4, 3.6–3.10, 4.1–4.4, 5.1, 5.6, 5.8, 7.1, 7.3–7.5, 7.10 |
@@ -84,6 +84,15 @@ These are for reconciliation before slice B1 (families and seniority) and B2 (fo
 - `golden-capture.feature:171`, which assumes that "Platform Engineer" leaves `devops_platform`. This epic does that.
 - `migration-and-operator-bootstrap.feature:771`. A stored "Platform Engineer" is now `platform_engineering`.
 
+## r8 changes
+
+Driven by QA gate finding F-3 (`.runs/prc/reports/qa-gate.md`, PR C stuck `checking` recovery). Requirement-document drift only: no behaviour changes, no scenario added or removed (total stays 418).
+
+- `check-again-and-worker-key.feature`, per `../prd.r4.md` AC-7.3, AC-7.10 and AC-7.11:
+  - Header: "Check again" also re-queues visible stuck `checking` postings. The status table row `checking` is split into "checking, not stuck → no, no" and "checking, stuck (r4) → yes, no". New header note: a `checking` posting with no stated entered-checking time entered `checking` at the request moment, so it is not stuck; stuck boundaries, claims and the scheduled re-queue stay in `stuck-checking-recovery.feature`.
+  - Outline "Each visible status counts in exactly one of the two counts, or neither" is tagged `@AC-7.11 @r4` and gains the columns "minutes in status" and "evaluation" (holds / does not hold the evaluation lock). The `checking` row splits into three: 0 min, no lock → 0; 60 min, lock held → 0; 60 min, no lock (stuck) → 1. Every other row is unchanged (0 min, no lock).
+  - Existing tests already match (no test change needed), in `apps/api/test/job-postings-visibility.epic-0006.int-spec.ts`: the `it.each` "check-again:114 a visible %s posting counts …" seeds `checkingSince: clock.now()` (not stuck → 0/0); "check-again:114 (r4, AC-7.11) a visible checking posting whose evaluation holds the lock counts in neither count, however long it has run" seeds `checkingSince` 60 minutes back, asserts 0/0 with a second pg session holding `evaluationLockKey`, then 1/0 once the lock is released (stuck). Also `apps/api/test/check-again-and-criteria.epic-0006.int-spec.ts` seeds its `checking` fixtures with `checkingSince: clock.now()`. Stuck boundaries are covered by `apps/api/test/stuck-checking.int-spec.ts` (stuck:50, stuck:81, stuck:197).
+
 ## r7 changes
 
 Driven by `../prd.r4.md` (Revision r4, owner decisions 2026-10-29: FU-4 and stuck `checking` recovery, threshold 15 minutes). PRD PROPOSALs P18–P20 applied as defaults. Total 364 → 418.
@@ -103,7 +112,7 @@ Driven by `../prd.r4.md` (Revision r4, owner decisions 2026-10-29: FU-4 and stuc
   - Renamed "Re-pasting a known undated link triggers no fetch and backfills nothing" → "Re-pasting the exact stored link of an undated posting triggers no fetch and backfills nothing" (`@r4`; steps unchanged).
   - New: different-link (embed URL) re-paste looks up and backfills; different-link re-paste never overwrites a stored date.
   - New FU-4 block: Ada's backfilling re-paste claims and evaluates right away (`created` false, `checking`, no worker job, ranked); cost pause → waiting, no call, no spend; global pause evaluates; outline of statuses that claim nothing (`ranked`, `skipped`, `evaluation_failed`, `waiting_to_be_checked`); already-ranked dated posting through another link; outline of still-hidden backfills (older than 60 days, off-target); Kofi → `waiting_to_be_checked` (D13); Kofi's re-paste dates Ada's posting but claims none of her rows; repeated and concurrent re-pastes → one evaluation.
-- Not edited, now stale for AC-7.3 wording only: `check-again-and-worker-key.feature` header line 5 ("re-queues every VISIBLE posting with status evaluation_failed ... and not_checked") and its status table row `checking: no, no`. They remain true for a `checking` posting that is not stuck; the stuck row is covered in `stuck-checking-recovery.feature`. The outline "Each visible status counts in exactly one of the two counts, or neither" row `checking → 0` assumes a non-stuck fixture (the file's default fixture has no entered-checking time); the implementation's fixture must keep that row's posting recently entered or lock-held.
+- Superseded by r8 (the file is now updated). Was: not edited, now stale for AC-7.3 wording only: `check-again-and-worker-key.feature` header line 5 ("re-queues every VISIBLE posting with status evaluation_failed ... and not_checked") and its status table row `checking: no, no`. They remain true for a `checking` posting that is not stuck; the stuck row is covered in `stuck-checking-recovery.feature`. The outline "Each visible status counts in exactly one of the two counts, or neither" row `checking → 0` assumes a non-stuck fixture (the file's default fixture has no entered-checking time); the implementation's fixture must keep that row's posting recently entered or lock-held.
 
 ## r6 changes
 

@@ -2,8 +2,9 @@
 # r2 tenancy (prd.r2): "the Candidate" is the session Candidate, the Operator Ada unless a scenario names another.
 #   Posting facts (title, role family, seniority marker, posted date) are shared; Job criteria, status and counts
 #   belong to each Candidate. Cross-Candidate cases live in per-candidate-tenancy.feature. Copy: copy-deck.md keys.
-# "Check again" re-queues every VISIBLE posting with status "evaluation_failed" (any failure kind) and every visible
-#   posting with status "not_checked" (AC-4.3). It is a CSRF-protected dashboard write. Each posting is queued at most once.
+# "Check again" re-queues every VISIBLE posting with status "evaluation_failed" (any failure kind), every visible
+#   posting with status "not_checked" (AC-4.3) and (r4, AC-7.3) every visible stuck "checking" posting (AC-7.11). It is a
+#   CSRF-protected dashboard write. Each posting is queued at most once.
 # r1 placement (AC-7.3, P13): the action sits at page level, above the tabs. It is the same on every tab and under
 #   every Posting filter, because it ignores both. It shows whenever its count is above zero; the page does not try to
 #   detect whether the worker has the key.
@@ -11,10 +12,16 @@
 # r1 status and counts (AC-7.10, P11). Each visible posting is in exactly one row:
 #   | status                | "Check again" count | waitingToBeCheckedCount |
 #   | not_checked           | yes                 | no                      |
-#   | checking              | no                  | no                      |
+#   | checking, not stuck   | no                  | no                      |
+#   | checking, stuck (r4)  | yes                 | no                      |
 #   | waiting_to_be_checked | no                  | yes                     |
 #   | evaluation_failed     | yes                 | no                      |
 #   | skipped (any reason)  | no                  | no                      |
+#   r4 (prd.r4 AC-7.10, AC-7.11): a "checking" posting is stuck when it entered "checking" more than 15 minutes ago and
+#   no evaluation of it holds the per-pair evaluation lock. One that entered "checking" 15 minutes ago or less, or whose
+#   evaluation holds the lock however long it has run, is not stuck. In this file a "checking" posting without a stated
+#   entered-checking time entered "checking" at the request moment, so it is not stuck. Stuck behaviour (boundaries,
+#   claims, scheduled re-queue) is specified in stuck-checking-recovery.feature.
 #   r5 (prd.r3, PROPOSAL P16): "not_checked" applies only to a posting that would otherwise start as "checking". A
 #   pre-filter skip keeps "skipped" / "not_software_role" (always off-target, so never visible); a posting with no
 #   supported application system, including an undated remote-board posting not resolved through an ATS, keeps
@@ -115,22 +122,27 @@ Feature: "Check again" re-queues failed postings, and the worker receives the An
     Then the "Check again" action shows the single count 4
     And it shows no separate count for failed or not-checked postings
 
-  @happy @AC-7.10
+  @happy @AC-7.10 @AC-7.11 @r4
   Scenario Outline: Each visible status counts in exactly one of the two counts, or neither
     Given the only visible Job Posting is "Senior Frontend Engineer at Globex" with status "<status>"
+    And it entered its status <minutes in status> minutes before the request
+    And an evaluation of it <evaluation> the evaluation lock
     When the Job Postings list is requested with tab "all"
     Then the "Check again" count is <check again count>
     And "waitingToBeCheckedCount" is <waiting count>
 
+    # r4: the "checking" row is split. Only a stuck "checking" posting (more than 15 minutes, no lock) counts.
     Examples:
-      | status                | check again count | waiting count |
-      | not_checked           | 1                 | 0             |
-      | checking              | 0                 | 0             |
-      | waiting_to_be_checked | 0                 | 1             |
-      | evaluation_failed     | 1                 | 0             |
-      | ranked                | 0                 | 0             |
-      | skipped               | 0                 | 0             |
-      | excluded              | 0                 | 0             |
+      | status                | minutes in status | evaluation    | check again count | waiting count |
+      | not_checked           | 0                 | does not hold | 1                 | 0             |
+      | checking              | 0                 | does not hold | 0                 | 0             |
+      | checking              | 60                | holds         | 0                 | 0             |
+      | checking              | 60                | does not hold | 1                 | 0             |
+      | waiting_to_be_checked | 0                 | does not hold | 0                 | 1             |
+      | evaluation_failed     | 0                 | does not hold | 1                 | 0             |
+      | ranked                | 0                 | does not hold | 0                 | 0             |
+      | skipped               | 0                 | does not hold | 0                 | 0             |
+      | excluded              | 0                 | does not hold | 0                 | 0             |
 
   @happy @AC-7.10 @AC-4.3
   Scenario Outline: A posting skipped when stored keeps its skip reason and counts in neither count once visible
