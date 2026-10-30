@@ -19,6 +19,8 @@ interface ConfirmDialogProps {
   /** Empty for a confirmation whose title says everything. */
   body: string
   confirmLabel: string
+  /** The cancel button's label; "Cancel" unless the copy names another (C-CONFIRM-E2-1 "Stay"). */
+  cancelLabel?: string
   /** Shown on the confirm button while `isPending`, for example "Approving…". */
   pendingLabel: string
   isPending: boolean
@@ -49,6 +51,7 @@ export function ConfirmDialog({
   title,
   body,
   confirmLabel,
+  cancelLabel = "Cancel",
   pendingLabel,
   isPending,
   destructive = false,
@@ -78,7 +81,7 @@ export function ConfirmDialog({
               if (isPending) event.preventBaseUIHandler()
             }}
           >
-            Cancel
+            {cancelLabel}
           </AlertDialogCancel>
           <AlertDialogAction
             ref={confirmRef}

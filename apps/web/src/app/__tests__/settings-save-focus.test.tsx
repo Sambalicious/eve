@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { http, HttpResponse, type JsonBodyType } from "msw"
 import { describe, expect, it } from "vitest"
-import { CANDIDATE_CONTACT_PATH, JOB_CRITERIA_PATH, WORK_AUTHORIZATION_PATH } from "@eve/contracts"
+import { CANDIDATE_CONTACT_PATH, JOB_CRITERIA_PATH } from "@eve/contracts"
 
 import { defaultJobCriteria, server } from "@/shared/testing"
 import { findToast } from "./career-setup-helpers"
@@ -11,7 +11,7 @@ import { openWithCriteria } from "./job-criteria-helpers"
  * Decision O4: every Settings Save button keeps keyboard focus while its save
  * is in flight and after it ends, cannot be activated again while pending, and
  * announces the pending state (aria-disabled and aria-busy). Job criteria
- * already does this and is the reference; Work authorization and Contact
+ * already does this and is the reference; Contact (EPIC-0002 B1 removed Work authorization) and Contact
  * details must match it.
  */
 
@@ -21,26 +21,27 @@ type Section = {
   response: JsonBodyType
   /** A text field in the section, for implicit (Enter) form submission. */
   field: (region: HTMLElement) => HTMLElement
+  /** The section's Save label and success toast (EPIC-0002 B1: Job criteria is "Save job criteria"). */
+  saveLabel: string
+  savedToast: string
 }
 
 const sections: Section[] = [
-  {
-    name: "Location and work authorization",
-    path: WORK_AUTHORIZATION_PATH,
-    response: { workAuthorization: "none outside Nigeria" },
-    field: (region) => within(region).getByRole("textbox", { name: "Work authorization" }),
-  },
   {
     name: "Job criteria",
     path: JOB_CRITERIA_PATH,
     response: { ...defaultJobCriteria(), version: 2 },
     field: (region) => within(region).getByLabelText("Minimum core Match"),
+    saveLabel: "Save job criteria",
+    savedToast: "Job criteria saved.",
   },
   {
     name: "Contact details",
     path: CANDIDATE_CONTACT_PATH,
     response: { fullName: "Ada Okafor", lines: ["Lagos, Nigeria", "ada@example.com"] },
     field: (region) => within(region).getByLabelText("Full name (Required)"),
+    saveLabel: "Save changes",
+    savedToast: "Saved.",
   },
 ]
 
@@ -64,7 +65,7 @@ describe("Settings Save buttons keep focus while saving (decision O4)", () => {
     const region = await screen.findByRole("region", { name: section.name })
     const held = holdSaves(section.path, section.response)
 
-    const save = within(region).getByRole("button", { name: "Save changes" })
+    const save = within(region).getByRole("button", { name: section.saveLabel })
     save.focus()
     await user.keyboard("{Enter}")
 
@@ -78,8 +79,8 @@ describe("Settings Save buttons keep focus while saving (decision O4)", () => {
     expect(pending).toHaveAttribute("aria-busy", "true")
 
     held.release()
-    expect(await findToast("Saved.")).toBeInTheDocument()
-    const done = await within(region).findByRole("button", { name: "Save changes" })
+    expect(await findToast(section.savedToast)).toBeInTheDocument()
+    const done = await within(region).findByRole("button", { name: section.saveLabel })
     expect(done).toHaveFocus()
     expect(done).not.toHaveAttribute("aria-disabled", "true")
     expect(done).not.toHaveAttribute("aria-busy", "true")
@@ -90,7 +91,7 @@ describe("Settings Save buttons keep focus while saving (decision O4)", () => {
     const region = await screen.findByRole("region", { name: section.name })
     const held = holdSaves(section.path, section.response)
 
-    await user.click(within(region).getByRole("button", { name: "Save changes" }))
+    await user.click(within(region).getByRole("button", { name: section.saveLabel }))
     const pending = await within(region).findByRole("button", { name: "Saving…" })
     await waitFor(() => expect(held.count).toBe(1))
 
@@ -107,7 +108,7 @@ describe("Settings Save buttons keep focus while saving (decision O4)", () => {
 
     expect(held.count).toBe(1)
     held.release()
-    expect(await findToast("Saved.")).toBeInTheDocument()
+    expect(await findToast(section.savedToast)).toBeInTheDocument()
     expect(held.count).toBe(1)
   })
 })

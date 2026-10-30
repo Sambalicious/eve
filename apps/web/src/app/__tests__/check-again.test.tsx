@@ -232,10 +232,10 @@ describe("Check again confirmation (AC-7.3, AC-7.5)", () => {
     await user.click(within(dialog).getByRole("button", { name: "Check 2 postings" }))
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument())
     expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByRole("tab", { name: "Skipped and excluded" })).toHaveFocus())
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Skipped by rules" })).toHaveFocus())
     release()
     await waitFor(() => expect(screen.queryByRole("button", { name: "Check again" })).not.toBeInTheDocument())
-    expect(screen.getByRole("tab", { name: "Skipped and excluded" })).toHaveFocus()
+    expect(screen.getByRole("tab", { name: "Skipped by rules" })).toHaveFocus()
   })
 
   it("DP-2 nothing new keeps the panel, and focus returns to Check again", async () => {

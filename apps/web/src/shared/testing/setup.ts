@@ -14,6 +14,7 @@ configure({ asyncUtilTimeout: 5000 })
 beforeAll(async () => {
   installMatchMedia()
   installPointerCapture()
+  installResizeObserver()
   server.listen({ onUnhandledFrame: "error" })
   // After listen: MSW wraps fetch, and the bridge must run before MSW reads the body.
   await installMultipartFetchBridge()
@@ -28,6 +29,16 @@ afterEach(() => {
   localStorage.clear()
 })
 afterAll(() => server.close())
+
+/** jsdom has no ResizeObserver or scrollIntoView; cmdk (the country picker's list) calls both. */
+function installResizeObserver() {
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  Element.prototype.scrollIntoView ??= () => undefined
+}
 
 /** jsdom has no pointer capture; Sonner calls it when a toast is pressed (swipe). */
 function installPointerCapture() {

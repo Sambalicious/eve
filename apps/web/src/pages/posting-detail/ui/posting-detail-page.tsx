@@ -25,6 +25,7 @@ import {
   type JobPostingDetail,
 } from "@/entities/job-posting"
 import { isTechnologyCriterionOn, jobCriteriaQueryOptions } from "@/entities/candidate-settings"
+import { preferencesQueryOptions } from "@/entities/job-preferences"
 import { PrepareDocumentsButton } from "@/features/prepare-application"
 import { hasErrorCode } from "@/shared/api"
 import { formatWatDate } from "@/shared/lib/format-wat"
@@ -96,7 +97,9 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
   // Only the "m of n are in your criteria" line needs this; until it loads, that line is hidden.
   const criteria = useQuery(jobCriteriaQueryOptions())
   const criterionOn = criteria.data ? isTechnologyCriterionOn(criteria.data) : null
-  const reason = reasonLine(posting)
+  const preferences = useQuery({ ...preferencesQueryOptions(), enabled: posting.skipReason === "keyword_mismatch" })
+  const preferenceSkip = preferenceSkipLine(posting, preferences.data?.values.titleKeyword ?? null)
+  const reason = preferenceSkip ?? reasonLine(posting)
   const now = new Date()
   // AC-3.8, 3.9: a hidden posting offers no action that starts an Application, whatever its stored status.
   // Apply anyway: skipped and excluded postings offer "Prepare documents anyway".
@@ -119,8 +122,20 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
               {posting.attribution && (
                 <AttributionLink attribution={posting.attribution} />
               )}
-              <EmployerPageLink href={posting.applyUrl} />
+              {!preferenceSkip && <EmployerPageLink href={posting.applyUrl} />}
             </div>
+            {preferenceSkip && (
+              // DP-B1-09 (r4 B-POST-2 reading order): skip line, Change job preferences, then the employer page.
+              <div className="flex flex-col items-start gap-2.5">
+                <SkipReasonAlert text={preferenceSkip} />
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
+                  <ButtonLink to={jobPostingCopy.prefsHref} variant="ghost">
+                    {jobPostingCopy.changePrefs}
+                  </ButtonLink>
+                  <EmployerPageLink href={posting.applyUrl} />
+                </div>
+              </div>
+            )}
           </div>
           {canPrepare && (
             <div className="w-full sm:w-auto">
@@ -169,7 +184,7 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
         </dl>
       </header>
       {posting.hiddenReason && <HiddenNotice reason={posting.hiddenReason} />}
-      {reason && (
+      {reason && !preferenceSkip && (
         <Alert
           variant={posting.status === "excluded" ? "destructive" : "default"}
         >
@@ -189,7 +204,7 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
         <div className="grid gap-x-12 gap-y-7 xl:grid-cols-12">
           <div className="flex min-w-0 flex-col gap-7 xl:col-span-8">
             {posting.eligibility && (
-              <EligibilityPanel eligibility={posting.eligibility} />
+              <EligibilityPanel eligibility={posting.eligibility} employmentType={posting.employmentType} />
             )}
             {posting.match && <MatchPanel match={posting.match} />}
             <TechnologiesPanel
@@ -207,6 +222,28 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
       )}
     </>
   )
+}
+
+function SkipReasonAlert({ text }: { text: string }) {
+  return (
+    <Alert>
+      <Info aria-hidden="true" />
+      <AlertTitle className="font-normal [overflow-wrap:anywhere]">{text}</AlertTitle>
+    </Alert>
+  )
+}
+
+/**
+ * B-POST-2: the detail line for a skip the Candidate's own preferences caused.
+ * `skipDetail` is null for both reasons (v1.23.0); the keyword comes from the saved
+ * `titleKeyword`, the family from `roleFamily`. Null for every other posting.
+ */
+function preferenceSkipLine(posting: JobPostingDetail, keyword: string | null): string | null {
+  const copy = jobPostingCopy.detailSkip
+  if (posting.status !== "skipped") return null
+  if (posting.skipReason === "excluded_role_family") return copy.excludedFamily(roleFamilyLabel[posting.roleFamily ?? "other"])
+  if (posting.skipReason === "keyword_mismatch") return keyword ? copy.keyword(keyword) : copy.keywordNoDetail
+  return null
 }
 
 /** "Checking": skeleton rows in both panels, a polite status line, and C-ERR-4 after 10 minutes. */

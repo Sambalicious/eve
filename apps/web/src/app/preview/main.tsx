@@ -17,6 +17,7 @@ import { createHiringSearchInputsApi, OPERATOR_PREFERENCES } from "@/shared/test
 import { createStackPostsApi } from "@/shared/testing/stack-posts-api"
 import { freshNotificationHandlers } from "@/shared/testing/notifications-api"
 import { createSubmissionApi } from "@/shared/testing/submission-api"
+import { createPreferencesApi } from "@/shared/testing/preferences-api"
 import { previewCareer, scenarios, type ScenarioName } from "./scenarios"
 
 const SCENARIO_KEY = "eve-preview-scenario"
@@ -37,14 +38,15 @@ async function start() {
   const worker = setupWorker(
     signedInSession,
     logoutEndpoint,
-    ...createCareerSetupApi(previewCareer).handlers,
+    ...createCareerSetupApi({ ...previewCareer, ...("career" in scenario ? scenario.career : {}) }).handlers,
     ...createControlsApi().handlers,
     ...discovery.handlers,
     ...documents.handlers,
     ...createSubmissionApi(documents).handlers,
     ...createStackPostsApi("stack" in scenario ? scenario.stack : {}).handlers,
     ...createHiringSearchInputsApi({ preferences: OPERATOR_PREFERENCES }).handlers,
-    ...freshNotificationHandlers
+    ...freshNotificationHandlers,
+    ...createPreferencesApi({ now: () => new Date(), ...("preferences" in scenario ? scenario.preferences : {}) }).handlers
   )
   await worker.start({ quiet: true })
   // Drop the scenario parameter so the app sees its own URL; the choice stays in sessionStorage for reloads.
@@ -52,6 +54,7 @@ async function start() {
   url.searchParams.delete("scenario")
   window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`)
   console.info(`[preview] scenario "${name}": ${scenario.description}`)
+  if (url.pathname === "/preview/step-3") return (await import("./step3-mount")).mountStep3()
   await import("@/app/main")
 }
 

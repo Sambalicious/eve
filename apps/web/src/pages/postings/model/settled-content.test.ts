@@ -44,3 +44,20 @@ describe("settledContent", () => {
     expect(settledContent({ ...base, latest: page(0, 10, true), tab: "ranked", anyExists: true })).toBe("criteriaEmpty")
   })
 })
+
+describe("settledContent, four tabs (EPIC-0002 B1)", () => {
+  it("Skipped by rules and Excluded families get their own empty states once something exists", () => {
+    expect(settledContent({ ...base, latest: page(0, 0), tab: "skipped", anyExists: true })).toBe("skippedEmpty")
+    expect(settledContent({ ...base, latest: page(0, 0), tab: "excluded_family", anyExists: true })).toBe("excludedEmpty")
+  })
+
+  it("first run shows on every tab", () => {
+    for (const tab of ["ranked", "skipped", "excluded_family"] as const) {
+      expect(settledContent({ ...base, latest: page(0, 0), tab, anyExists: false })).toBe("firstRun")
+    }
+  })
+
+  it("the criteria empty state is Ranked only", () => {
+    expect(settledContent({ ...base, latest: page(0, 0, true), tab: "skipped", anyExists: true })).toBe("skippedEmpty")
+  })
+})

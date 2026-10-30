@@ -307,6 +307,7 @@ export function JobCriteriaForm({ criteria }: { criteria: JobCriteria }) {
               )}
             </Alert>
           )}
+          <p className="text-[0.8125rem] leading-[1.45] text-muted-foreground">{jobCriteriaCopy.saveScope}</p>
           <div>
             <Button type="submit" className="w-full sm:w-auto" aria-busy={isSaving} disabled={isSaving} focusableWhenDisabled>
               {isSaving && <ButtonSpinner />}

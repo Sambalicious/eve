@@ -261,8 +261,11 @@ export function createDiscoveryApi(initial: Partial<DiscoveryState> = {}) {
   const visible = () => state.postings.filter((p) => p.hiddenReason === null)
   const byTab = (tab: string) => {
     if (tab === "ranked") return visible().filter((p) => p.status === "ranked").sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))
-    if (tab === "skipped") return visible().filter((p) => p.status === "skipped" || p.status === "excluded")
-    return visible()
+    // v1.23.0: Skipped by rules leaves out excluded_role_family; Excluded families holds only it; All hides it.
+    const family = (p: JobPostingDetail) => p.status === "skipped" && p.skipReason === "excluded_role_family"
+    if (tab === "skipped") return visible().filter((p) => (p.status === "skipped" || p.status === "excluded") && !family(p))
+    if (tab === "excluded_family") return visible().filter(family)
+    return visible().filter((p) => !family(p))
   }
   const isRecheckable = (p: JobPostingDetail) => p.status === "evaluation_failed" || p.status === "not_checked"
   const hiddenCounts = (): HiddenCounts => {

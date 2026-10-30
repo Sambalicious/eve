@@ -491,55 +491,14 @@ describe("Salary (career-profile.feature, @ac-1.4)", () => {
 })
 
 describe("Work authorization (career-profile.feature, @ac-1.5)", () => {
-  it("@happy Work authorization defaults to none outside Nigeria", async () => {
+  // EPIC-0002 B1 (settings-b1.feature:41, design-spec.r6 "B1 interim Settings" decision 3):
+  // career-profile.feature:182 and :191 are superseded. Job preferences owns country, work
+  // authorization and sponsorship; the free-text section, C-SET-1 and its line are gone.
+  it("@superseded-by-B1 Settings has no free-text work authorization field, C-SET-1 or sponsorship line", async () => {
     openSignedIn("/settings")
-
-    expect(await screen.findByRole("textbox", { name: "Work authorization" })).toHaveValue("none outside Nigeria")
-    expect(
-      screen.getByText(
-        "Location and work authorization questions are answered truthfully from these settings. Sponsorship need is always answered Yes."
-      )
-    ).toBeVisible()
-    expect(screen.getByText("Sponsorship need: always answered Yes")).toBeVisible()
-  })
-
-  it("@happy The Candidate changes the work authorization setting", async () => {
-    const { user, api } = openSignedIn("/settings")
-
-    const field = await screen.findByRole("textbox", { name: "Work authorization" })
-    await user.clear(field)
-    await user.type(field, "Nigeria and Canada")
-    await user.click(within(screen.getByRole("region", { name: "Location and work authorization" })).getByRole("button", { name: "Save changes" }))
-
-    expect(await findToast("Saved.")).toBeVisible()
-    expect(api.state.workAuthorization).toBe("Nigeria and Canada")
-    expect(api.requestsTo("PUT", "/v1/candidate-settings/work-authorization")[0].body).toEqual({
-      workAuthorization: "Nigeria and Canada",
-    })
-  })
-
-  it("refuses an empty value before sending", async () => {
-    const { user, api } = openSignedIn("/settings")
-
-    const field = await screen.findByRole("textbox", { name: "Work authorization" })
-    await user.clear(field)
-    await user.click(within(screen.getByRole("region", { name: "Location and work authorization" })).getByRole("button", { name: "Save changes" }))
-
-    expect(screen.getByRole("alert")).toHaveTextContent('Enter where you\'re authorized to work, for example "none outside Nigeria".')
-    expect(api.requests).toEqual([])
-  })
-
-  it("refuses more than 200 characters with C-VAL-SET-2 instead of cutting the value", async () => {
-    const { user, api } = openSignedIn("/settings")
-
-    const field = await screen.findByRole("textbox", { name: "Work authorization" })
-    await user.clear(field)
-    await user.click(field)
-    await user.paste("N".repeat(201))
-    expect(field).toHaveValue("N".repeat(201))
-    await user.click(within(screen.getByRole("region", { name: "Location and work authorization" })).getByRole("button", { name: "Save changes" }))
-
-    expect(screen.getByRole("alert")).toHaveTextContent("Keep it under 200 characters.")
-    expect(api.requests).toEqual([])
+    expect(await screen.findByRole("region", { name: "Job preferences" })).toBeVisible()
+    expect(screen.queryByRole("textbox", { name: "Work authorization" })).toBeNull()
+    expect(screen.queryByText(/Location and work authorization questions are answered truthfully/)).toBeNull()
+    expect(screen.queryByText("Sponsorship need: always answered Yes")).toBeNull()
   })
 })

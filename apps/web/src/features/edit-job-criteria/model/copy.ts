@@ -8,9 +8,14 @@ export const jobCriteriaCopy = {
   description: "These criteria decide which postings Eve shows and ranks. Saving applies them to postings Eve already found.",
   /** EPIC-0006 copy-deck.r1 `jobCriteria.families.*`. Labels come from `roleFamilyLabel` (`family.*`). */
   families: {
-    legend: "Role families",
+    /** EPIC-0002 copy-deck.r6 `settings.jc.b1.families.legend` (B1 only; B2 removes the section). */
+    legend: "Families on your board",
     count: (n: number) => `${n} of 13`,
-    help: "Postings in unselected families stay hidden and get no AI check. Choose one again and its postings return unchanged.",
+    /** `settings.jc.b1.families.help` (B1). */
+    help: "Unselected families are hidden and get no AI check. Select one again and its postings return unchanged. Job preferences ranks or excludes visible families.",
+    /** `settings.jc.b1.families.prefsLink` (B1), to `#preferences`. */
+    prefsLink: "Go to Job preferences",
+    prefsHref: "/settings#preferences",
     errorNone: "Choose at least one role family.",
     errorServer: "Couldn't save your role families. Reload the page and choose them again.",
     example: {
@@ -31,7 +36,8 @@ export const jobCriteriaCopy = {
   },
   /** EPIC-0006 copy-deck.r1 `jobCriteria.seniority.*`. */
   seniority: {
-    legend: "Seniority",
+    /** `settings.jc.b1.seniority.legend` (B1). */
+    legend: "Entry-level roles on your board",
     option: {
       all_levels: "Show all levels",
       hide_entry_level: "Hide intern, junior, graduate and entry-level roles",
@@ -94,12 +100,14 @@ export const jobCriteriaCopy = {
   },
   /** C-JC-ERR-DUP-SERVER */
   duplicateServer: (entry: string) => `"${entry}" repeats another entry. Remove one to save.`,
-  /** C-JC-SAVE */
-  save: "Save changes",
+  /** `settings.jc.b1.save` (B1, replaces C-JC-SAVE). */
+  save: "Save job criteria",
+  /** `settings.jc.b1.saveScope` (B1), muted line above the button. */
+  saveScope: "This saves Job criteria only. Job preferences has its own save.",
   /** C-JC-SAVING */
   saving: "Saving…",
-  /** C-JC-SAVED */
-  saved: "Saved.",
+  /** `settings.jc.b1.saved` (B1, replaces C-JC-SAVED). */
+  saved: "Job criteria saved.",
   /** C-JC-SAVE-ERR-NET */
   saveFailed: "Couldn't save your job criteria. Nothing changed. Try again.",
   /** C-JC-CONFLICT */
