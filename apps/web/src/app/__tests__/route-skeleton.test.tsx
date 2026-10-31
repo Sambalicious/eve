@@ -6,6 +6,7 @@ import { routeSkeleton } from "@/components/page-skeletons"
 import { applicationCopy, submissionCopy } from "@/entities/application"
 import { approvedAnswerCopy } from "@/entities/approved-answer"
 import { careerProfileCopy } from "@/entities/career-profile"
+import { existingApplicationCopy } from "@/entities/existing-application"
 import { jobPostingCopy } from "@/entities/job-posting"
 import { jobSourceCopy } from "@/entities/job-source"
 import { renderApp } from "./test-app"
@@ -18,6 +19,7 @@ describe("first-load page skeletons", () => {
     ["/answers", approvedAnswerCopy.pageTitle],
     ["/postings", jobPostingCopy.pageTitle],
     ["/sources", jobSourceCopy.pageTitle],
+    ["/existing-applications", existingApplicationCopy.pageTitle],
     ["/documents", applicationCopy.documentsPageTitle],
     ["/activation", submissionCopy.gate.title],
     ["/blocked", submissionCopy.blocked.title],
@@ -26,6 +28,10 @@ describe("first-load page skeletons", () => {
     ["/privacy", "Data and privacy"],
   ])("%s uses the page's own title", (path, title) => {
     expect(routeSkeleton(path)?.title).toBe(title)
+  })
+
+  it("/existing-applications repeats the page's own description (C-EXIST-4)", () => {
+    expect(routeSkeleton("/existing-applications")?.description).toBe(existingApplicationCopy.pageDescription)
   })
 
   it.each(["/postings/p-1", "/applications/a-1", "/activation/a-1"])(
