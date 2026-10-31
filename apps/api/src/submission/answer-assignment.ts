@@ -437,8 +437,9 @@ export function classifyWorkQuestion(rawLabel: string, ctx: WorkContext | null):
 
 /**
  * Decision order as slice 5 (r4), with the place patterns compiled for the
- * Candidate's countries (`compiledPlaces`). No context (no Job Preferences
- * record): every work question is unclear and blocks.
+ * Candidate's countries (`compiledPlaces`) and step 6 as amended in r6
+ * (CR-B1-01). No context (no Job Preferences record): every work question
+ * is unclear and blocks.
  */
 function classifyFolded(label: string, ctx: WorkContext | null): WorkQuestion {
   const authorization = AUTHORIZATION.test(label)
@@ -448,7 +449,8 @@ function classifyFolded(label: string, ctx: WorkContext | null): WorkQuestion {
   if (ctx === null) return "unclear"
   const places = compiledPlaces(ctx)
   const excluded = places.excluded.test(label)
-  const remainder = label.replace(new RegExp(places.excluded.source, "g"), " ")
+  // F-02 (architecture r6, CR-B1-01): only the first exclusion is stripped, as slice 5 did; a later one stays in the remainder and step 5 blocks it.
+  const remainder = label.replace(places.excluded, " ")
   if (!authorization) {
     // SEC-512: a sponsorship-only label naming an authorized country's place blocks; otherwise answered from the role's location.
     return places.sponsorPlace.test(remainder) ? "unclear" : "sponsorship"
@@ -456,7 +458,12 @@ function classifyFolded(label: string, ctx: WorkContext | null): WorkQuestion {
   if (sponsorship && !WITHOUT_SPONSORSHIP.test(label)) return "unclear"
   const whole = label.replace(/[\s?*.!:]+$/, "")
   if (places.authOrWider.test(remainder)) return !excluded && places.purelyAuth.some((shape) => shape.test(whole)) ? "authorized" : "unclear"
-  return excluded || places.otherPlaces.test(remainder) ? "not_authorized" : "unclear"
+  // Step 6 (architecture r6 "B1 amendment (code review CR-B1-01)"): "No" only when the places the label names provably include none of the
+  // Candidate's authorized countries; never "Yes". 6a: an exclusion is "No" only with one authorized country (then it is the excluded one).
+  if (excluded) return ctx.authorized.length === 1 ? "not_authorized" : "unclear"
+  // 6b: an OTHER_PLACES name is "No" only when no matched entry covers an authorized country. 6c: otherwise unclear.
+  if (!places.otherPlaces.test(remainder)) return "unclear"
+  return places.coveringPlaces?.test(remainder) ? "unclear" : "not_authorized"
 }
 
 /**

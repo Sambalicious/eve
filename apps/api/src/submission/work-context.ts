@@ -98,6 +98,9 @@ const CLASSIFIER_REGIONS: ReadonlyArray<readonly [names: readonly string[], memb
   [["ecowas"], ["BJ", "BF", "CV", "CI", "GM", "GH", "GN", "GW", "LR", "ML", "NE", "NG", "SN", "SL", "TG"]],
 ]
 
+const EUROPE_ENTRY = String.raw`european union|europe|eea|schengen`
+const ANY_COUNTRY_ENTRY = String.raw`any (other )?country`
+
 /**
  * Today's `OTHER_PLACES` entries, each with the country it names (null for a
  * region or "any other country"). An entry naming an authorized country is
@@ -107,14 +110,39 @@ const OTHER_PLACE_ENTRIES: ReadonlyArray<readonly [pattern: string, code: string
   [String.raw`united states( of america)?|usa|u\.s\.a?\.?`, "US"],
   [String.raw`united kingdom|u\.k\.|great britain|britain|england|scotland|wales|northern ireland`, "GB"],
   ["ireland", "IE"],
-  [String.raw`european union|europe|eea|schengen`, null],
+  [EUROPE_ENTRY, null],
   ["canada", "CA"], ["germany", "DE"], ["france", "FR"], ["spain", "ES"], ["portugal", "PT"], ["italy", null], ["netherlands", "NL"], ["belgium", null],
   ["switzerland", "CH"], ["austria", null], ["poland", "PL"], ["sweden", "SE"], ["norway", "NO"], ["denmark", "DK"], ["finland", null], ["australia", null],
   ["new zealand", null], ["singapore", "SG"], ["india", null], ["japan", null], ["south africa", "ZA"], ["kenya", "KE"], ["ghana", "GH"], ["egypt", "EG"],
-  [String.raw`uae|united arab emirates`, "AE"], ["israel", null], ["brazil", null], ["mexico", null], [String.raw`any (other )?country`, null],
+  [String.raw`uae|united arab emirates`, "AE"], ["israel", null], ["brazil", null], ["mexico", null], [ANY_COUNTRY_ENTRY, null],
 ]
 /** Today's trailing `OTHER_PLACES` alternatives for the short forms; each names US, GB or none (EU). */
 const SHORT_FORMS: ReadonlyArray<readonly [form: string, code: string | null]> = [["us", "US"], ["uk", "GB"], ["eu", null]]
+
+/** Single-country `OTHER_PLACES` entries kept for every context (code null above), with the country each names. */
+const NAMED_COUNTRY: Readonly<Record<string, string>> = {
+  italy: "IT", belgium: "BE", austria: "AT", finland: "FI", australia: "AU", "new zealand": "NZ", india: "IN", japan: "JP", israel: "IL", brazil: "BR", mexico: "MX",
+}
+
+/**
+ * The places an `OTHER_PLACES` entry (or short form) covers, read against the
+ * context (architecture r6 "B1 amendment (code review CR-B1-01)", step 6b): a
+ * country entry covers that country; europe, european union, eea, schengen and
+ * eu cover REGION_MEMBERS.europe; "any (other )?country" covers every country
+ * except home.
+ */
+function coversAuthorized(entry: string, code: string | null, ctx: WorkContext): boolean {
+  if (entry === ANY_COUNTRY_ENTRY) return ctx.authorized.some((authorized) => authorized !== ctx.home)
+  const covered = entry === EUROPE_ENTRY || entry === "eu" ? REGION_MEMBERS.europe : [code ?? NAMED_COUNTRY[entry]].filter((named): named is string => named !== undefined)
+  return covered.some((country) => ctx.authorized.includes(country))
+}
+
+/** The `OTHER_PLACES` pattern (slice 5 shape) for some entries and short forms. */
+function otherPlacesPattern(entries: readonly string[], shorts: readonly string[]): RegExp {
+  const shortAlternatives = shorts.length === 0 ? "" : String.raw`|\b(in|the) (${shorts.join("|")})\b|\b(${shorts.join("|")})\)|\((${shorts.join("|")})\b`
+  const main = entries.length === 0 ? String.raw`(?!)` : String.raw`\b(the )?(${entries.join("|")})\b`
+  return new RegExp(`${main}${shortAlternatives}`)
+}
 
 const EXCLUDED_PREFIX = String.raw`(other than|outside( of)?|except( for)?|besides|apart from|excluding|beyond) (the )?`
 const PURELY_PREFIX = String.raw`^(are you (currently |presently )?(legally |lawfully )?(authori[sz]ed|eligible|permitted|allowed) to (legally |lawfully )?work|do you (currently )?have (the )?(legal )?right to work|(can|could) you (legally )?work|are you (legally )?able to (legally )?work) in `
@@ -124,6 +152,8 @@ export type CompiledPlaces = Readonly<{
   authOrWider: RegExp
   excluded: RegExp
   otherPlaces: RegExp
+  /** The `OTHER_PLACES` entries that cover an authorized country (r6 step 6b), or null when none does. */
+  coveringPlaces: RegExp | null
   purelyAuth: readonly RegExp[]
 }>
 
@@ -144,14 +174,16 @@ export function compiledPlaces(ctx: WorkContext): CompiledPlaces {
   const lists = ctx.authorized.map(listsOf)
   const formal = lists.flatMap((list) => list.formalNames)
   const regions = CLASSIFIER_REGIONS.filter(([, members]) => members.some((code) => ctx.authorized.includes(code))).flatMap(([names]) => names)
-  const others = OTHER_PLACE_ENTRIES.filter(([, code]) => code === null || !ctx.authorized.includes(code)).map(([pattern]) => pattern)
-  const shorts = SHORT_FORMS.filter(([, code]) => code === null || !ctx.authorized.includes(code)).map(([form]) => form)
-  const shortAlternatives = shorts.length === 0 ? "" : String.raw`|\b(in|the) (${shorts.join("|")})\b|\b(${shorts.join("|")})\)|\((${shorts.join("|")})\b`
+  const others = OTHER_PLACE_ENTRIES.filter(([, code]) => code === null || !ctx.authorized.includes(code))
+  const shorts = SHORT_FORMS.filter(([, code]) => code === null || !ctx.authorized.includes(code))
+  const coveringEntries = others.filter(([entry, code]) => coversAuthorized(entry, code, ctx)).map(([entry]) => entry)
+  const coveringShorts = shorts.filter(([form, code]) => coversAuthorized(form, code, ctx)).map(([form]) => form)
   const compiled: CompiledPlaces = {
     sponsorPlace: new RegExp(String.raw`\b(${alternation(lists.flatMap((list) => list.sponsorshipPlaces))})\b`),
     authOrWider: new RegExp(String.raw`\b(${alternation([...lists.flatMap((list) => [...list.formalNames, ...list.workPlaces]), ...regions, "worldwide", "anywhere", "globally"])})\b`),
     excluded: new RegExp(String.raw`\b${EXCLUDED_PREFIX}(${formalAlternation(formal)})\b`),
-    otherPlaces: new RegExp(String.raw`\b(the )?(${others.join("|")})\b${shortAlternatives}`),
+    otherPlaces: otherPlacesPattern(others.map(([entry]) => entry), shorts.map(([form]) => form)),
+    coveringPlaces: coveringEntries.length + coveringShorts.length === 0 ? null : otherPlacesPattern(coveringEntries, coveringShorts),
     purelyAuth: lists.map((list) => new RegExp(String.raw`${PURELY_PREFIX}(${alternation([...list.formalNames].sort((x, y) => y.length - x.length))})( without (visa )?sponsorship)?$`)),
   }
   cache.set(key, compiled)

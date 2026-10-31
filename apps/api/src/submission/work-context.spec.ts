@@ -158,3 +158,53 @@ describe("compiled places for the Operator equal the slice 5 constants", () => {
     expect(places.sponsorPlace.source).toBe(String.raw`\b(nigeria|nigerian|lagos|abuja|port harcourt|ibadan|kano|benin city|enugu|kaduna|jos|warri|calabar|uyo|owerri|abeokuta|ilorin|onitsha|aba)\b`)
   })
 })
+
+/**
+ * Architecture r6 "B1 amendment (code review CR-B1-01)": step 6 answers "No"
+ * only when the places the label names provably include none of the
+ * Candidate's authorized countries; any doubt is unclear. F-02: only the first
+ * exclusion is stripped, as slice 5 did.
+ */
+describe("CR-B1-01 step 6: an exclusion or another place is No only when no authorized country is covered", () => {
+  const NG: WorkContext = OWNER_WORK_CONTEXT
+  const NG_GB: WorkContext = { home: "NG", authorized: ["NG", "GB"], sponsorshipNeeded: true }
+  const NG_DE: WorkContext = { home: "NG", authorized: ["NG", "DE"], sponsorshipNeeded: true }
+  const KE: WorkContext = { home: "KE", authorized: ["KE"], sponsorshipNeeded: true }
+  const KE_ZA = WANJIRU_ZA
+  const P1 = (x: string) => `Are you authorized to work outside ${x}?`
+  const P2 = (x: string) => `Are you authorized to work in any country other than ${x}?`
+  const P3 = (x: string) => `Are you authorized to work apart from ${x}?`
+  const classify = (label: string, ctx: WorkContext) => classifyWorkQuestion(label.toLowerCase(), ctx)
+
+  it.each([
+    ["[NG]", NG, "Nigeria", "not_authorized"],
+    ["[NG, GB]", NG_GB, "Nigeria", "unclear"],
+    ["[KE, ZA]", KE_ZA, "Kenya", "unclear"],
+    ["[KE] (all authorized countries excluded)", KE, "Kenya", "not_authorized"],
+  ] as const)("%s P1, P2, P3 with X = %s: %s", (_name, ctx, x, expected) => {
+    for (const phrase of [P1, P2, P3]) expect(classify(phrase(x), ctx)).toBe(expected)
+  })
+
+  it.each([
+    ["[KE, ZA] P1 with X = South Africa", P1("South Africa"), KE_ZA, "unclear"],
+    ["[KE, ZA] several exclusions", "Are you authorized to work outside Kenya or apart from South Africa?", KE_ZA, "unclear"],
+    ["[NG] F-02 a second exclusion stays in the remainder", "Are you authorized to work outside Nigeria, apart from Nigeria?", NG, "unclear"],
+    ["[NG] any other country", "Are you authorized to work in any other country?", NG, "not_authorized"],
+    ["[NG, GB] any other country", "Are you authorized to work in any other country?", NG_GB, "unclear"],
+    ["[NG] the EU", "Are you authorized to work in the EU?", NG, "not_authorized"],
+    ["[NG, DE] the EU", "Are you authorized to work in the EU?", NG_DE, "unclear"],
+    ["[NG] Europe", "Are you authorized to work in Europe?", NG, "not_authorized"],
+    ["[NG, DE] Europe", "Are you authorized to work in Europe?", NG_DE, "unclear"],
+    ["[NG, GB] a country entry (unchanged)", "Are you authorized to work in the United States?", NG_GB, "not_authorized"],
+    ["[KE, ZA] a country entry (unchanged)", "Are you legally authorized to work in Germany?", KE_ZA, "not_authorized"],
+  ] as const)("%s: %s", (_name, label, ctx, expected) => {
+    expect(classify(label, ctx)).toBe(expected)
+  })
+
+  it("[NG, GB] P1 through a schema-matched answerFor takes the unclear path, never No", () => {
+    const label = P1("Nigeria")
+    expect(schemaAnswer(label, sources(NG_GB))).toMatchObject({ reason: "missing_approved_answer" })
+    expect(schemaAnswer(label, { ...sources(NG_GB), answers: [{ group: "custom", topic: null, skill: null, question: label, value: "Yes" }] })).toMatchObject({ kind: "value", value: "Yes" })
+    expect(schemaAnswer(label, sources(NG))).toMatchObject({ kind: "value", value: "No", source: "settings_work_authorization" })
+  })
+})
