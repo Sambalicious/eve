@@ -295,6 +295,8 @@ built from the Candidate's preferences version, never from free text. `candidate
 5. Remainder names an `AUTH_OR_WIDER` place → `authorized` only if no exclusion prefix applies and the whole label matches `PURELY_AUTH`; else `unclear` (SEC-509 kept: a label naming an authorized country plus anything else blocks).
 6. Exclusion prefix or an `OTHER_PLACES` name → `not_authorized`; else `unclear`.
 
+(2026-10-31) Step 6 and the fail-safe property below are replaced by `architecture.r6.md`, "B1 amendment (code review CR-B1-01)". An exclusion prefix gives "No" only when the Candidate has one authorized country, and only the first exclusion match is stripped.
+
 **Answer values.** `authorized` → "Yes", `not_authorized` → "No" (both source `settings_work_authorization`). (r2, PRD AC 5 E5) `sponsorship` is answered from the role's location, not the label, because step 3 already blocks any label that names an authorized place. `AnswerSources.roleLocation` comes from the posting facts the Eligibility location rule already resolved: `{ kind: "countries", codes }` (the relocation destination, or the countries a remote posting names) or `{ kind: "unclear" }`. Three cases, source `rule_sponsorship`:
 - `codes` is non-empty and every country in it is in `ctx.authorized` → "No". The Candidate is already authorized there, whatever `sponsorshipNeeded` says.
 - `codes` is non-empty and no country in it is in `ctx.authorized` → "Yes" when `ctx.sponsorshipNeeded`, "No" otherwise.
@@ -302,7 +304,7 @@ built from the Candidate's preferences version, never from free text. `candidate
 
 The classifier itself stays a function of `(label, ctx)`, so `classifyWorkQuestion` results in the golden set do not move. For the Operator (`authorized = [NG]`, `sponsorshipNeeded = true`) a role outside Nigeria still answers "Yes". A Nigeria-located role now answers "No", which is the change E5 asks for. `unclear` keeps today's path: exact custom Approved Answer or a hard block.
 
-**Fail-safe property.** Every change only swaps which country names count as "authorized". A context with more authorized countries can turn an `unclear` into `authorized` only when the whole label is one authorized country in the fixed `PURELY_AUTH` shape. No other new "Yes" is possible. SEC-513 and SEC-514 call the same classifier, so they inherit the context with no change.
+**Fail-safe property.** Every change only swaps which country names count as "authorized". A context with more authorized countries can turn an `unclear` into `authorized` only when the whole label is one authorized country in the fixed `PURELY_AUTH` shape. No other new "Yes" is possible. SEC-513 and SEC-514 call the same classifier, so they inherit the context with no change. (2026-10-31: replaced by the two-direction property in `architecture.r6.md` "B1 amendment (code review CR-B1-01)".)
 
 **A0 label regression set.** File `apps/api/src/submission/__golden__/work-labels.json`, snapshot `work-question-regression.snap.json`. Contents:
 - Every label string already used with `classifyWorkQuestion`, `answerFor` or `labelTampered` in `answer-assignment.spec.ts` (the `it.each` tables at lines 28, 43, 77, 92, 131, 157, 165, 344, 353, 363, 384, 395, 454, 563) and in `docker/fake-ats/server.mjs` and `docker/test/submission-check.mjs` (the SEC-509, SEC-513, SEC-514 hostile labels). Extracted by a script checked in beside the file, so the set can be regenerated and reviewed.

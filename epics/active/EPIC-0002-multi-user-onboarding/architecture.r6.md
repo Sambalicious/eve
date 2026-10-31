@@ -230,6 +230,56 @@ Decision: the API withholds it. Owner decision D24 (2026-10-23) confirmed this a
 
 Why: the basis is free text the Operator wrote for their own record, and it can name people or sources. Hiding it only in the UI leaves it in every invitee response, readable in devtools. Before C, the Operator is the only Candidate, so the change lands in C with that slice's contract bump. The r5 registry row for `GET /v1/stack-posts/alert-feeds` gains: "B's response has `verificationBasis: null`; the Operator's has the text". The export (G) never includes the record, because it is shared.
 
+### B1 amendment (code review CR-B1-01): work-question step 6, 2026-10-31
+
+This amendment replaces step 6 of the decision order and the "Fail-safe property" in `architecture.r4.md` ("Work-authorization and sponsorship answers under Job Preferences", :290-305). Steps 1 to 5, the answer values, the place sets and the A0 label set do not change.
+
+The fault was in r4. Step 6 answered `not_authorized` whenever an exclusion prefix applied. For a Candidate authorized in more than one country, "Are you authorized to work outside Nigeria?" with `[NG, GB]` answered "No", which is false. The code followed r4 exactly. Slice 5 could not produce this answer, because `onlyNigeria` sent every setting other than Nigeria alone to `unclear`. A second path has the same root: an `OTHER_PLACES` entry with no country code. "In any other country?" with `[NG, GB]`, or "in the EU?" with `[NG, DE]`, also answered "No".
+
+**Step 6 (replaces r4 step 6).** Here "excluded" and "remainder" are the same values steps 3 to 5 use.
+- 6a. An exclusion prefix applies. The answer is `not_authorized` only when the Candidate has exactly one authorized country (`ctx.authorized.length === 1`). That country is then the excluded one, because `EXCLUDED_FROM_AUTH` holds authorized formal names only. Otherwise the answer is `unclear`.
+- 6b. No exclusion prefix applies and the remainder names an `OTHER_PLACES` entry. The answer is `not_authorized` only when no matched entry covers an authorized country. Otherwise it is `unclear`. The places each entry covers:
+  - An entry naming a country covers that country. Entries for authorized countries are already removed from `OTHER_PLACES(ctx)`, so these entries never cover one.
+  - `europe`, `european union`, `eea`, `schengen` and the short form `eu` cover `REGION_MEMBERS.europe`. That list is wider than the EU, which is the safe direction.
+  - `any (other )?country` covers every country except `ctx.home`. It therefore covers an authorized country exactly when `ctx.authorized.length > 1`.
+- 6c. Otherwise → `unclear`.
+
+Step 6 never answers `authorized`. Under the existing rules, a positive answer comes only from step 5, through the whole-label `PURELY_AUTH` shape with no exclusion prefix. An exclusion label can never match that shape. So when an authorized country falls outside the excluded set, the answer is `unclear`. `unclear` keeps today's path: an exact custom Approved Answer, or a hard block.
+
+**Several exclusions in one label.** Example: `[KE, ZA]` with "outside Kenya or apart from South Africa". The answer is `unclear`, not `not_authorized`. This is stricter than "every authorized country excluded". The label is unusual and `unclear` is never a false statement, so I keep the simpler rule.
+
+**F-02 decision: strip only the first exclusion match, as slice 5 did.** The remainder is `label.replace(excluded, " ")` without the `g` flag. The candidate's `new RegExp(source, "g")` is a departure from slice 5, and the "same as `classifyFolded`" decision order does not allow it. With first-only stripping, any later exclusion still names an authorized formal name in the remainder. Step 5 then sends that label to `unclear`. That makes 6a safe to decide on one excluded country. A global strip would hide the second country and invite a guess. This restores slice 5 for `[NG]`: "are you authorized to work outside nigeria, apart from nigeria?" goes back to `unclear`. That label is not in the A0 set, and the reviewer's probe showed the A0 golden is byte-equal under either stripping. So the A0 work-question snapshot stays byte-equal under `OWNER_WORK_CONTEXT`.
+
+**Equivalence for `[NG]`.** With `[NG]`, 6a is the slice 5 rule. In 6b, no entry covers NG: NG is not in `REGION_MEMBERS.europe`, and `any (other )?country` excludes the home country. So 6b is slice 5's `OTHER_PLACES` rule. The A0 golden does not move.
+
+**Fail-safe property (replaces r4's).** The property is measured against slice 5, in both directions:
+- **No new false "Yes".** Every change only swaps which country names count as "authorized". A context with more authorized countries can turn an `unclear` into `authorized` only when the whole label is one authorized country in the fixed `PURELY_AUTH` shape.
+- **No new false "No".** `not_authorized` comes only from step 6. Step 6 gives it only when the places the label names (excluded or in `OTHER_PLACES`) provably include none of the Candidate's authorized countries. Any doubt gives `unclear`.
+
+SEC-513 and SEC-514 call the same classifier, so they inherit this change unchanged.
+
+**Required unit fixtures (`work-context.spec.ts` or `answer-assignment.spec.ts`; not snapshots).** The three phrasings are:
+- P1: "Are you authorized to work outside <X>?"
+- P2: "Are you authorized to work in any country other than <X>?"
+- P3: "Are you authorized to work apart from <X>?"
+
+| Context (home first) | Label | Expected |
+|---|---|---|
+| `[NG]` | the A0 work-question snapshot under `OWNER_WORK_CONTEXT` | byte-equal, no snapshot commit |
+| `[NG]` | P1, P2, P3 with X = Nigeria | `not_authorized` |
+| `[NG, GB]` | P1, P2, P3 with X = Nigeria | `unclear` |
+| `[KE, ZA]` | P1, P2, P3 with X = Kenya | `unclear` |
+| `[KE, ZA]` | P1 with X = South Africa | `unclear` |
+| `[KE]` (all authorized countries excluded) | P1, P2, P3 with X = Kenya | `not_authorized` |
+| `[KE, ZA]` | "Are you authorized to work outside Kenya or apart from South Africa?" | `unclear` |
+| `[NG]` | "Are you authorized to work outside Nigeria, apart from Nigeria?" (F-02) | `unclear` |
+| `[NG]` / `[NG, GB]` | "Are you authorized to work in any other country?" | `not_authorized` / `unclear` |
+| `[NG]` / `[NG, DE]` | "Are you authorized to work in the EU?" and "…in Europe?" | `not_authorized` / `unclear` |
+| `[NG, GB]` | "Are you authorized to work in the United States?" | `not_authorized` (country entry, unchanged) |
+| `[KE, ZA]` | "Are you legally authorized to work in Germany?" | `not_authorized` (country entry, unchanged) |
+
+For one `[NG, GB]` P1 label, a schema-matched `answerFor` must give the `unclear` path: an exact custom Approved Answer when one exists, and a hard block otherwise. It must never give "No".
+
 ### Assumptions checked
 
 1. **"No A0 golden snapshot records the preferences version or submission event names": confirmed, with one caveat.** The four snapshots in `GOLDEN_SNAPSHOTS` (`owner-regression`, `work-question-regression`, `job-postings-page`, `controls`) contain no event kind, no `criteria_version` and no version field. The caveat is the page seed, not a snapshot. `test/__golden__/job-postings-page.seed.ts:60` reads `select version from job_criteria` to stamp seeded evidence. B2 changes the seed to read `job_preferences.version`. That is a seed-only commit with the snapshot unchanged, which the snapshot-guard rule allows.
@@ -302,6 +352,7 @@ Mode `reporting_only`. Estimate unavailable: no model or pricing assumptions wer
 - RESOLVED: BLOCKER[gherkin-spec-writer], by the r6 Gherkin: every r6 scenario carries `@slice-B1`, `@slice-B2`, `@slice-C` or `@slice-G`; `job-postings-per-candidate.feature:1032` and `job-criteria-in-preferences.feature:622` are `@slice-B1`; fold preflight refusal at `job-criteria-in-preferences.feature:140`; null `verificationBasis` for a non-Operator at `job-criteria-in-preferences.feature:797` (`@slice-C`). Original ask: tag the r6 scenarios `@slice-B1` or `@slice-B2` per the rows above; retag `job-postings-per-candidate.feature:1032` and `job-criteria-in-preferences.feature:622` from `@slice-B2` to `@slice-B1`; add the fold preflight refusal and the null `verificationBasis` for an invitee (`@slice-C`).
 - BLOCKER[devops] (open): a verified Postgres backup before the B2 deploy.
 - RESOLVED: BLOCKER[architect] from the B1 threat model (F-TM-03, TM-B1-05), by the "B1 amendment (threat model F-TM-03)" under "Lock order and SEC-014". F-TM-04 is decided in the "B1 amendment (threat model F-TM-04)".
+- RESOLVED: BLOCKER[architect] from code review CR-B1-01 (run epic-0002-b1, review-1 F-01, F-02), by "B1 amendment (code review CR-B1-01)". Open next: BLOCKER[backend-engineer] implements step 6, the first-only strip and the listed fixtures.
 - BLOCKER[gherkin] (open): add the two `@slice-B1` save-race scenarios given in the F-TM-03 amendment to `job-criteria-in-preferences.feature`.
 
 ### TL;DR for downstream agents
