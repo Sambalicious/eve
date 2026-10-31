@@ -8,6 +8,7 @@ import {
 } from "@/entities/job-source"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
+import { HelpPopover, HelpPopoverNote } from "@/shared/ui/help-popover"
 import { Section } from "@/shared/ui/section"
 import { Switch } from "@/shared/ui/switch"
 import { useSetRemoteBoardEnabled } from "../model/use-manage-remote-board"
@@ -18,7 +19,8 @@ import { MarkVerifiedDialog } from "./mark-verified-dialog"
  * Work Remotely): name, type, verification (C-SRC-2 / C-SRC-4), Enabled
  * switch and "Mark verified". The switch of an unverified board uses
  * aria-disabled and shows C-SRC-3 on activation. A board the Candidate needs
- * permission for (Remotive) shows its reason and no switch.
+ * permission for (Remotive) shows its reason and no switch. The section
+ * description is C-EH-SRC-HELP plus one (i) for the section (EPIC-0009).
  *
  * Not built: "Add Job Source" and "Edit". The contract (v1.4.0) has no
  * endpoint to add a source; the list is fixed (frontend report).
@@ -45,6 +47,7 @@ export function RemoteBoardsTable({
     <Section
       title={jobSourceCopy.remoteBoardsHeading}
       headingProps={{ id: `${id}-heading` }}
+      description={<RemoteBoardsHelp />}
     >
       <ul className="flex flex-col divide-y">
         {boards.map((board) => (
@@ -120,6 +123,21 @@ export function RemoteBoardsTable({
         onClose={() => setVerifying(null)}
       />
     </Section>
+  )
+}
+
+/** C-EH-SRC-HELP and the section's one (i) popover (C-EH-SRC-WHY-*). */
+function RemoteBoardsHelp() {
+  const why = jobSourceCopy.remoteBoardsWhy
+  return (
+    <div className="flex items-start gap-1">
+      <p className="min-w-0 flex-1 text-pretty">{jobSourceCopy.remoteBoardsHelp}</p>
+      <HelpPopover triggerLabel={why.triggerSr} title={why.title}>
+        <p>{why.p1}</p>
+        <p>{why.p2}</p>
+        <HelpPopoverNote>{why.note}</HelpPopoverNote>
+      </HelpPopover>
+    </div>
   )
 }
 
