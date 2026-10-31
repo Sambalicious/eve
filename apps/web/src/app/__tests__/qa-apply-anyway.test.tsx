@@ -1,5 +1,5 @@
 import { APPLY_ANYWAY_ERROR_MESSAGES, type ApiErrorCode, type ApplicationDetail, type JobPostingDetail, type OverrideDecision } from "@eve/contracts"
-import { screen, within } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import { http, HttpResponse } from "msw"
 import { describe, expect, it } from "vitest"
 
@@ -11,7 +11,9 @@ import { openDocuments } from "./documents-helpers"
  * test authoring for api-contract.md v1.24.0 and design-spec-apply-anyway.md r1.
  * Mocked component checks, not integration evidence. The create handler here
  * is test-local (server.use) so it follows the contract's order of checks
- * independently of the shared fakes Frontend is changing in parallel. Strings
+ * independently of the shared fakes Frontend is changing in parallel; it is
+ * installed after openDocuments, because openDocuments prepends the shared
+ * fake's handlers and MSW answers with the most recently prepended one. Strings
  * are copy-deck-apply-anyway.md byte for byte; the five refusal messages come
  * from @eve/contracts APPLY_ANYWAY_ERROR_MESSAGES (the deck's api.error.* rows).
  */
@@ -25,10 +27,14 @@ const BUTTON = "Prepare documents anyway" // C-AA-1
 const KOTLIN: OverrideDecision = { status: "skipped", skipReason: "uncovered_mandatory_prerequisite", skipDetail: "Active security clearance", violatedRules: [] }
 const INDUSTRY: OverrideDecision = { status: "excluded", skipReason: "violated_rule", skipDetail: "industry", violatedRules: ["industry"] }
 
-/** A visible posting whose server-decided applyAnyway is `decision` (or null). */
+/**
+ * A visible posting whose server-decided applyAnyway is `decision` (or null).
+ * The shared fake recomputes the decision from the stored posting (AA-7.4), so
+ * an exclusion also carries its violated rules in `eligibility`.
+ */
 function decidedPosting(decision: OverrideDecision | null, extra: Partial<JobPostingDetail> = {}): JobPostingDetail {
   const base = decision ?? { status: "ranked" as const, skipReason: null, skipDetail: null, violatedRules: [] }
-  return rankedPosting({
+  const posting = rankedPosting({
     status: base.status,
     skipReason: base.skipReason,
     skipDetail: base.skipDetail,
@@ -37,6 +43,13 @@ function decidedPosting(decision: OverrideDecision | null, extra: Partial<JobPos
     applicationId: null,
     ...extra,
   })
+  if (base.violatedRules.length === 0 || !posting.eligibility) return posting
+  const rules = (["location", "sponsorship", "pay", "hours", "industry"] as const).map((rule) => ({
+    rule,
+    result: (base.violatedRules as readonly string[]).includes(rule) ? ("violated" as const) : ("met" as const),
+    quote: null,
+  }))
+  return { ...posting, eligibility: { ...posting.eligibility, rules } }
 }
 
 /** An Application fixture with the v1.24.0 keys. */
@@ -56,6 +69,19 @@ function recordCreates(answer: (body: CreateBody) => Response | Promise<Response
     })
   )
   return bodies
+}
+
+/**
+ * The refusal panel: the alert whose text is exactly one 409 message. The
+ * posting's reason line is also an Alert (role=alert), so the first alert on
+ * the page is not necessarily the panel.
+ */
+function findPanel(message: string) {
+  return waitFor(() => {
+    const panel = screen.queryAllByRole("alert").find((a) => a.textContent === message)
+    if (!panel) throw new Error(`no refusal panel with: ${message}`)
+    return panel
+  })
 }
 
 const openButton = () => screen.findByRole("button", { name: `${BUTTON} for ${ROLE}` })
@@ -81,8 +107,10 @@ describe("QA: the button follows applyAnyway, never status (AA-1.4)", () => {
   })
 
   it("apply-anyway:1097 a ranked posting with an existing Application (applicationId set) offers neither button", async () => {
-    const posting = rankedPosting({ applyAnyway: null, applicationId: "20000000-0000-4000-8000-000000000001" })
-    openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
+    // The fake derives applicationId from the documents store, as the contract does, so the Application is stored.
+    const posting = rankedPosting({ applyAnyway: null })
+    const existing = readyApplication({ jobPostingId: posting.id })
+    openDocuments(`/postings/${posting.id}`, { applications: [existing] }, { discovery: { postings: [posting] } })
     await screen.findByRole("heading", { level: 1 })
     expect(screen.queryByRole("button", { name: /^Prepare documents/ })).not.toBeInTheDocument()
   })
@@ -94,8 +122,8 @@ describe("QA: the override dialog (AA-4.1, AA-4.2)", () => {
     ["Industry-only exclusion", INDUSTRY, "Excluded: violated industry rule."],
   ] as const)("apply-anyway:652 + :670 %s: the dialog quotes the reason; Cancel closes it and sends nothing", async (_label, decision, reasonLine) => {
     const posting = decidedPosting(decision)
-    const bodies = recordCreates(() => apiErrorResponse("internal_error"))
     const { user } = openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
+    const bodies = recordCreates(() => apiErrorResponse("internal_error"))
     await user.click(await openButton())
     const dialog = await screen.findByRole("alertdialog", { name: DIALOG })
     expect(within(dialog).getByText("You're overriding this reason:")).toBeInTheDocument()
@@ -126,8 +154,8 @@ describe("QA: the override dialog (AA-4.1, AA-4.2)", () => {
 
   it("apply-anyway:695 a network failure keeps the dialog open with the inline C-ERR-2 error", async () => {
     const posting = decidedPosting(KOTLIN)
-    recordCreates(() => HttpResponse.error())
     const { user } = openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
+    recordCreates(() => HttpResponse.error())
     await user.click(await openButton())
     const dialog = await screen.findByRole("alertdialog", { name: DIALOG })
     await user.click(within(dialog).getByRole("button", { name: CONFIRM }))
@@ -148,11 +176,11 @@ describe("QA: every 409 closes the dialog and shows its own panel, never the gen
 
   it.each(REFUSALS)("%s: the panel (role=alert) shows the exact message", async (_label, code, message) => {
     const posting = decidedPosting(KOTLIN)
-    recordCreates(() => apiErrorResponse(code))
     const { user, currentPath } = openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
+    recordCreates(() => apiErrorResponse(code))
     await user.click(await openButton())
     await user.click(within(await screen.findByRole("alertdialog", { name: DIALOG })).getByRole("button", { name: CONFIRM }))
-    const panel = await screen.findByRole("alert")
+    const panel = await findPanel(message)
     expect(panel).toHaveTextContent(message)
     expect(screen.queryByRole("alertdialog", { name: DIALOG })).not.toBeInTheDocument()
     expect(screen.queryByText(GENERIC_TOAST)).not.toBeInTheDocument()
