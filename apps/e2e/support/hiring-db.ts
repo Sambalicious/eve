@@ -45,13 +45,41 @@ export async function setHiringInputs(email: string, inputs: HiringInputs): Prom
   })
 }
 
-/** Writes raw `job_preferences.values` (also used for a malformed row). Keeps other keys already stored. */
+/**
+ * A complete v1.24.0 Job Preferences value (EPIC-0002 B1, strict schema). A new row starts from it,
+ * so a row this fixture creates (after `prefs: null` deleted one) parses: since B1 the Job criteria
+ * save reads the preferences FOR SHARE and fails closed (500) on a value that does not parse.
+ */
+const FULL_PREFERENCES: Record<string, unknown> = {
+  homeCountry: "NG",
+  timeZone: "Africa/Lagos",
+  latestWorkHour: "23:00",
+  workAuthorizedCountries: ["NG"],
+  remoteAccepted: true,
+  relocationAccepted: false,
+  sponsorshipNeededForRelocation: true,
+  excludedRelocationCountries: [],
+  excludedIndustries: [],
+  payFloor: { amount: "5000.00", currency: "USD", period: "month", basis: "gross" },
+  preferredPay: { amount: "6000.00", currency: "USD", period: "month", basis: "net" },
+  roleFamilyTiers: {
+    senior_frontend: 1, technical_lead: 1, fullstack: 1, product_engineering: 1, software_engineering: 1, backend: 1, mobile: 1,
+    platform_engineering: 1, devops_platform: 1, people_management: 1, data_ml: 1, solutions_customer: 1, other: 1,
+  },
+  titleKeyword: null,
+  seniorityLevels: ["junior", "mid", "senior", "staff", "principal"],
+  employmentTypes: ["direct", "employer_of_record", "contract"],
+  dailyCap: 5,
+  emphasisThemes: [],
+}
+
+/** Writes raw `job_preferences.values` (also used for a malformed row). Keeps other keys already stored; a new row starts from FULL_PREFERENCES. */
 async function setPreferenceValues(client: pg.Client, email: string, values: Record<string, unknown>): Promise<void> {
   await client.query(
     `insert into job_preferences (candidate_id, version, values)
-       select id, 1, $2::jsonb from candidate where email = $1
-     on conflict (candidate_id) do update set values = job_preferences.values || excluded.values, updated_at = now()`,
-    [email, JSON.stringify(values)]
+       select id, 1, $3::jsonb || $2::jsonb from candidate where email = $1
+     on conflict (candidate_id) do update set values = job_preferences.values || $2::jsonb, updated_at = now()`,
+    [email, JSON.stringify(values), JSON.stringify(FULL_PREFERENCES)]
   )
 }
 
