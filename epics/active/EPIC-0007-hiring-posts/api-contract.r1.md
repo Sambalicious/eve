@@ -558,12 +558,12 @@ Internal change (r1): `StackPostsRepository.insertFeedWithPosts` keeps `applyTra
 - **Scheduled read (r1, per Candidate):** inside the existing `stack-posts.read` pg-boss job (02:00, 08:00, 14:00, 20:00 WAT, singleton). The Stack posts read runs first in the Operator's scope (`tenant.asOperator`, unchanged). Then, in its own try/catch, `tenant.eachCandidate(id => …)` runs, for each Candidate whose `candidateIdentity(id).state` is `active`, `HiringPostsReader.runRead()` in that Candidate's own scope, each in its own try/catch:
   1. insert a `hiring_post_run` row;
   2. global pause → `skipped_global_pause` (the cost pause never stops it);
-  3. this Candidate has no `hiring_feed_verification` row → `skipped_unverified`, no request;
+  3. this Candidate has no `hiring_feed_verification` row → `skipped_unverified`, no request; both skip paths still run `applyRetention` and record `posts_deleted` (OWN-4);
   4. otherwise one GET per Hiring Alert feed of this Candidate through `ALERT_FEED_HTTP` with the board retries (429 and 5xx retried twice, 1 s then 4 s); `recordRead` or `recordFailure`; `applyRetention`; `finishRun`.
 
   A failure for one Candidate never stops the others, and neither list stops the other. A Candidate's feeds are never read on another Candidate's record or on the shared EPIC-0005 record. Candidates are processed sequentially (bounded concurrency is EPIC-0002 slice C).
 - **Kept entries:** `parseAlertFeed` + `toStackPosts`, unchanged: the `google.com/url` `url` parameter is read without a request; only `https` targets on `linkedin.com` or a subdomain with a path starting `/posts/` or `/pulse/`; canonical `https://www.linkedin.com` + path. De-duplicated per Candidate on `canonical_url` within `hiring_post` only. Title ≤ 300 and snippet ≤ 1,000 code points of plain text.
-- **Retention (AC 7.3):** after every completed run, delete the Candidate's `hiring_post` rows first seen more than `RETENTION_DAYS` (90) ago, then all but the newest `RETENTION_MAX_POSTS` (2,000) by first-seen time, and old `hiring_post_run` rows as for Stack posts. Never touches `stack_post`; Stack posts retention never touches `hiring_post`.
+- **Retention (AC 7.3):** after every run, including a skipped one (`skipped_global_pause` or `skipped_unverified`, owner decision OWN-4 2026-10-29 17:29Z in EPIC-0008 `overnight-decisions.md`; `posts_deleted` is recorded on the skipped run and no request is made), delete the Candidate's `hiring_post` rows first seen more than `RETENTION_DAYS` (90) ago, then all but the newest `RETENTION_MAX_POSTS` (2,000) by first-seen time, and old `hiring_post_run` rows as for Stack posts. Never touches `stack_post`; Stack posts retention never touches `hiring_post`.
 - **Separation (AC 10.1):** no discovery, evaluation, ranking, submission, spend or AI code reads the hiring tables. `HiringPostsService` never calls `ingestPastedLink`.
 
 ### Daily summary (Phase 3 additions, internal)

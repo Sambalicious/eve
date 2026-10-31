@@ -22,10 +22,10 @@ import { TestClock } from "./support/test-clock.js"
 
 /**
  * EPIC-0002 B1 unit 2: `GET`/`PUT /v1/me/preferences` and
- * `GET /v1/me/preferences/versions` (api-contract-b1 v1.24.0; threat model
+ * `GET /v1/me/preferences/versions` (api-contract-b1 v1.25.0; threat model
  * F-TM-01, F-TM-02, F-TM-05, TM-B1-04, TM-B1-12; D40, D41). Real api, real
  * Postgres under forced RLS; only the clock is moved by hand. Ada is the
- * Operator (migrated version 2 after 0026); Kofi is a non-Operator.
+ * Operator (migrated version 2 after 0027); Kofi is a non-Operator.
  */
 const T0 = "2026-10-23T09:00:00.000Z"
 const KOFI = { sub: "google-sub-kofi-b1-prefs", email: "kofi.prefs@example.test" }
@@ -108,7 +108,7 @@ describe("GET /v1/me/preferences", () => {
     expect(await rows(kofiId)).toBe(before)
   })
 
-  it("the Operator reads the migrated v1.24.0 record", async () => {
+  it("the Operator reads the migrated v1.25.0 record", async () => {
     const response = await (await ada()).get(ME_PREFERENCES_PATH).expect(200)
     expect(preferencesResponseSchema.safeParse(response.body).success, JSON.stringify(response.body)).toBe(true)
     expect(response.body).toMatchObject({ version: 2, timeZoneLockedUntil: null, values: { homeCountry: "NG" } })
@@ -277,7 +277,7 @@ describe("PreferencesSaveLimiter: 10 per 60 s per session", () => {
   })
 })
 
-describe("F-QA-B1-01: history rows stored in the 0018 shape read as valid v1.24.0 values", () => {
+describe("F-QA-B1-01: history rows stored in the 0018 shape read as valid v1.25.0 values", () => {
   /** A value in the shape migration 0018 wrote: 18 keys with excludedRoleFamilies, seniorityLevels "all", nine tiers. */
   function shape0018(homeCountry: string, timeZone: string): Record<string, unknown> {
     const added = new Set(["software_engineering", "platform_engineering", "data_ml", "solutions_customer"])
@@ -310,7 +310,7 @@ describe("F-QA-B1-01: history rows stored in the 0018 shape read as valid v1.24.
     expect(await stored()).toEqual(before)
   })
 
-  it("the Operator's migrated history (v1 in the 0018 shape, v2 from 0026) reads 200 with both versions valid", async () => {
+  it("the Operator's migrated history (v1 in the 0018 shape, v2 from 0027) reads 200 with both versions valid", async () => {
     const response = await (await ada()).get(ME_PREFERENCES_VERSIONS_PATH)
     expect(response.status).toBe(200)
     expect(preferencesVersionsResponseSchema.safeParse(response.body).success).toBe(true)

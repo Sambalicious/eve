@@ -20,6 +20,6 @@ export async function readPreferences(trx: CandidateTx, candidateId: string, loc
   const row = await query.executeTakeFirst()
   if (!row) return null
   const parsed = preferencesValuesSchema.safeParse(row.values)
-  if (!parsed.success) throw new Error("Stored Job Preferences do not match the v1.24.0 shape")
+  if (!parsed.success) throw new Error("Stored Job Preferences do not match the v1.25.0 shape")
   return { version: row.version, values: parsed.data }
 }

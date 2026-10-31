@@ -12,12 +12,14 @@ import {
   documentDownloadPath,
   documentsListResponseSchema,
   type ApplicationDetail,
+  type JobPostingDetail,
   type ApplicationSummary,
   type CandidateContact,
   type TailoredDocument,
 } from "@eve/contracts"
 import { http, HttpResponse, type JsonBodyType } from "msw"
 
+import { appliedOverride, decideCreate, type ExistingApplication } from "./apply-anyway-fake"
 import { apiErrorResponse, TEST_CSRF_TOKEN } from "./contract-handlers"
 
 /**
@@ -29,8 +31,13 @@ import { apiErrorResponse, TEST_CSRF_TOKEN } from "./contract-handlers"
 export interface DocumentsState {
   contact: CandidateContact | { fullName: ""; lines: [] }
   applications: ApplicationDetail[]
-  /** Job Posting IDs that are `ranked`, so POST /v1/applications accepts them. */
-  rankedPostingIds: string[]
+  /**
+   * v1.24.0 (CR-AA-06): the stored posting a create is decided from. `linkFakes`
+   * points it at the discovery fake; unlinked, every posting is unknown (404).
+   */
+  postingOf: (jobPostingId: string) => JobPostingDetail | undefined
+  /** The Application's submission state and sample flag; `linkFakes` points it at the submission fake. */
+  submissionOf: (applicationId: string) => { state: string | null; isSample: boolean }
   /** What a generation turns the Application into once it runs. */
   nextGeneration: (app: ApplicationDetail) => ApplicationDetail
   /**
@@ -101,13 +108,16 @@ export function readyApplication(overrides: Partial<ApplicationDetail> = {}): Ap
     createdAt: NOW,
     updatedAt: NOW,
     documents: [tailoredDocument(id, "resume"), tailoredDocument(id, "cover_letter")],
+    override: null,
+    posting: null,
+    latestDrop: null,
     ...overrides,
   }
 }
 
 function summaryOf(app: ApplicationDetail): ApplicationSummary {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { documents, ...summary } = app
+  const { documents, posting, latestDrop, ...summary } = app
   return summary
 }
 
@@ -115,7 +125,8 @@ export function createDocumentsApi(initial: Partial<DocumentsState> = {}) {
   const state: DocumentsState = {
     contact: { fullName: "Ada Okafor", lines: ["Lagos, Nigeria", "ada@example.com"] },
     applications: [],
-    rankedPostingIds: [],
+    postingOf: () => undefined,
+    submissionOf: () => ({ state: null, isSample: false }),
     nextGeneration: (app) => readyApplication({ ...app, state: "documents_ready", careerProfileVersion: 1, documents: [tailoredDocument(app.id, "resume"), tailoredDocument(app.id, "cover_letter")] }),
     retention: { today: "2026-10-20", waiting: [] },
     ...initial,
@@ -128,6 +139,15 @@ export function createDocumentsApi(initial: Partial<DocumentsState> = {}) {
   const record = (request: Request, body: unknown) =>
     requests.push({ method: request.method, path: new URL(request.url).pathname, body })
   const find = (id: unknown) => state.applications.find((a) => a.id === id)
+  const existingOf = (a: ApplicationDetail): ExistingApplication => {
+    const s = state.submissionOf(a.id)
+    return { id: a.id, submissionState: s.state, isSample: s.isSample, detailsDeleted: Boolean(a.detailsDeletedAt) }
+  }
+  /** v1.24.0: the posting-detail fake asks this for `applicationId` and `applyAnyway`. */
+  const existingFor = (jobPostingId: string): ExistingApplication | null => {
+    const a = state.applications.find((x) => x.jobPostingId === jobPostingId)
+    return a ? existingOf(a) : null
+  }
   /**
    * Generation finishes on the second detail read after it starts: the first
    * read (the refetch right after POST) still sees `generating`, as it would
@@ -159,11 +179,29 @@ export function createDocumentsApi(initial: Partial<DocumentsState> = {}) {
       record(request, body)
       const parsed = createApplicationRequestSchema.safeParse(body)
       if (!parsed.success) return apiErrorResponse("bad_request")
+      const posting = state.postingOf(parsed.data.jobPostingId)
       const existing = state.applications.find((a) => a.jobPostingId === parsed.data.jobPostingId)
-      if (existing) return respond(createApplicationResponseSchema, { created: false, application: summaryOf(existing) })
-      if (!state.rankedPostingIds.includes(parsed.data.jobPostingId)) return apiErrorResponse("application_not_eligible")
+      const decision = decideCreate(posting, parsed.data.acknowledgement, existing ? existingOf(existing) : null)
+      if (decision.kind === "refuse") return apiErrorResponse(decision.code)
+      if (existing) {
+        // Step 10: mark the existing Application; an identical stored decision is a no-op (first time kept).
+        if (decision.kind === "override") {
+          const same = existing.override?.status === decision.decision.status && existing.override.skipReason === decision.decision.skipReason && existing.override.skipDetail === decision.decision.skipDetail
+          if (!same) existing.override = appliedOverride(decision.decision, new Date().toISOString())
+          existing.latestDrop = null
+        }
+        return respond(createApplicationResponseSchema, { created: false, application: summaryOf(existing) })
+      }
       const id = applicationId()
-      const created = readyApplication({ id, jobPostingId: parsed.data.jobPostingId, state: "prepared", careerProfileVersion: null, documents: [] })
+      const created = readyApplication({
+        id,
+        jobPostingId: parsed.data.jobPostingId,
+        state: "prepared",
+        careerProfileVersion: null,
+        documents: [],
+        override: decision.kind === "override" ? appliedOverride(decision.decision, new Date().toISOString()) : null,
+        posting: posting ? { status: posting.status, hidden: posting.hiddenReason !== null } : null,
+      })
       state.applications.unshift(created)
       return respond(createApplicationResponseSchema, { created: true, application: summaryOf(created) }, 201)
     }),
@@ -234,7 +272,7 @@ export function createDocumentsApi(initial: Partial<DocumentsState> = {}) {
     ),
   ]
 
-  return { state, requests, handlers }
+  return { state, requests, handlers, existingFor }
 }
 
 export type DocumentsApi = ReturnType<typeof createDocumentsApi>

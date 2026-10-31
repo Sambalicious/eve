@@ -25,7 +25,7 @@ import {
 } from "./preferences.js"
 
 /**
- * EPIC-0002 B1, contract v1.24.0 (D19: main took v1.22.0 for EPIC-0008, v1.23.0 for apply anyway and v1.23.1 for EPIC-0008 hardening). Expected
+ * EPIC-0002 B1, contract v1.25.0 (D19: main took v1.22.0 for EPIC-0008, v1.23.0 for apply anyway and v1.23.1 for EPIC-0008 hardening). Expected
  * values are copied from the handoff (api-contract.md "EPIC-0002 B1"), not from the schemas.
  */
 const VALID = {
@@ -54,7 +54,7 @@ const errorsOf = (values: Record<string, unknown>) => {
   return result.ok ? [] : result.fieldErrors
 }
 
-describe("v1.24.0 paths, limits and enums", () => {
+describe("v1.25.0 paths, limits and enums", () => {
   it("paths and limits", () => {
     expect(ME_PREFERENCES_PATH).toBe("/v1/me/preferences")
     expect(ME_PREFERENCES_VERSIONS_PATH).toBe("/v1/me/preferences/versions")
@@ -91,7 +91,7 @@ describe("v1.24.0 paths, limits and enums", () => {
   })
 })
 
-describe("v1.24.0 GET /v1/me/preferences", () => {
+describe("v1.25.0 GET /v1/me/preferences", () => {
   it("no record: version null and the step 3 defaults", () => {
     const body = { version: null, savedAt: null, timeZoneLockedUntil: null, matchedRegions: [], values: STEP3_DEFAULTS }
     expect(preferencesNoRecordResponseSchema.parse(body)).toEqual(body)
@@ -116,7 +116,7 @@ describe("v1.24.0 GET /v1/me/preferences", () => {
   })
 })
 
-describe("v1.24.0 PUT /v1/me/preferences parsing", () => {
+describe("v1.25.0 PUT /v1/me/preferences parsing", () => {
   it("normalises a valid body", () => {
     const result = put(VALID)
     expect(result).toEqual({
@@ -216,7 +216,7 @@ describe("v1.24.0 PUT /v1/me/preferences parsing", () => {
   })
 })
 
-describe("v1.24.0 error envelope", () => {
+describe("v1.25.0 error envelope", () => {
   it("preferences_stale carries currentVersion; the time zone limit carries timeZoneLockedUntil", () => {
     expect(apiErrorResponseSchema.safeParse({ error: { code: "preferences_stale", message: "m", currentVersion: 5 } }).success).toBe(true)
     expect(apiErrorResponseSchema.safeParse({ error: { code: "preferences_stale", message: "m", currentVersion: null } }).success).toBe(true)
@@ -225,7 +225,7 @@ describe("v1.24.0 error envelope", () => {
   })
 })
 
-describe("v1.24.0 GET /v1/me/preferences/versions (D40)", () => {
+describe("v1.25.0 GET /v1/me/preferences/versions (D40)", () => {
   it("query defaults and bounds", () => {
     expect(preferencesVersionsQuerySchema.parse({})).toEqual({ limit: 50, before: null })
     expect(preferencesVersionsQuerySchema.parse({ limit: "100", before: "7" })).toEqual({ limit: 100, before: 7 })

@@ -69,7 +69,7 @@ const OPERATOR_TABLES = [
   "hiring_alert_feed", "hiring_post", "hiring_post_run", "hiring_feed_verification",
   // EPIC-0008: A's own Stack posts verification (0024), sentinel-marked.
   "alert_feed_candidate_verification",
-  // EPIC-0002 B1: A's Job Preferences record and history (0018, 0026).
+  // EPIC-0002 B1: A's Job Preferences record and history (0018, 0027).
   "job_preferences", "job_preferences_version",
 ] as const
 const SHARED_TABLES = ["employer_list_state", "remote_board", "evaluation_setting", "control_state", "spend_month", "ai_provider_approval"] as const
@@ -239,7 +239,7 @@ describe("operator only: B gets 404 and nothing is written; the Operator is not 
     await ada.post("/v1/job-sources/employer-list/approve").expect(200)
   })
 
-  it("v1.24.0: PUT /v1/eligibility-settings is removed: 404 for the Operator and for B, and the installation row is unchanged", async () => {
+  it("v1.25.0: PUT /v1/eligibility-settings is removed: 404 for the Operator and for B, and the installation row is unchanged", async () => {
     const before = await snapshotOfA()
     for (const who of [ada, kofi]) {
       const response = await who.put("/v1/eligibility-settings").send({ hoursCutoff: "18:00", hoursTimeZone: "Africa/Lagos" })

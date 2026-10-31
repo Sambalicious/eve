@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import { http } from "msw"
 import { describe, expect, it } from "vitest"
 
@@ -113,7 +113,7 @@ describe("Job Sources: remote-job boards (AC 1.7, 1.9)", () => {
     await user.click(toggle)
 
     expect(within(boardRow("We Work Remotely")).getByRole("alert")).toHaveTextContent(
-      "Verify this Job Source for permitted use before enabling it."
+      "Verify this board before you enable it. Eve reads only verified boards."
     )
     expect(within(boardRow("We Work Remotely")).getByRole("switch")).not.toBeChecked()
     expect(api.requests).toEqual([])
@@ -154,7 +154,265 @@ describe("Job Sources: remote-job boards (AC 1.7, 1.9)", () => {
     await user.click(within(await screen.findByRole("listitem", { name: "Remote OK" })).getByRole("switch"))
 
     expect(await within(boardRow("Remote OK")).findByRole("alert")).toHaveTextContent(
-      "Verify this Job Source for permitted use before enabling it."
+      "Verify this board before you enable it. Eve reads only verified boards."
     )
+  })
+})
+
+/** EPIC-0009 copy deck strings, quoted so a copy change fails here. */
+const VERIFY_DESC =
+  "Once enabled, Eve reads this board on its own every day. Its terms need to allow that. Saving here records that you checked them."
+const VERIFY_BASIS_HELP =
+  'Where you checked and what it says, for example "Terms page, section 4 allows API use with credit."'
+const VERIFY_TRIGGER = "Why Eve asks you to verify"
+const VERIFY_TITLE = "Why Eve needs this record"
+const VERIFY_WHY = [
+  "A site's terms can forbid programs from reading it automatically. Eve won't read this board until you save this record.",
+  "The record notes the date and what you checked, so you can look back later. It covers only this board.",
+  "Examples of a basis",
+  'A terms page and its section: "Terms page, section 4 allows API use with credit."',
+  'A permission email: "Email from support, 27 Oct 2026, says daily reading is OK."',
+  'A public feed or API policy: "API policy page allows public feed use."',
+  "These show how to write a basis. They don't mean any board allows it. Eve doesn't check terms for you, and this isn't legal advice.",
+]
+const SRC_HELP = 'Each board must be verified before you can enable it. "Mark verified" records that you checked its terms.'
+const SRC_TRIGGER = "Why verify a board first"
+const SRC_TITLE = "Why boards need verifying first"
+const SRC_WHY = [
+  "Eve reads each enabled board by itself every day. A site's terms can forbid that kind of automatic reading, so you check the terms first and note what you found.",
+  "Once a board is verified, you can enable it. Eve then reads it in the daily 08:00 WAT discovery, which runs once you approve the employer list.",
+  "Eve doesn't check the terms for you. The record notes what you found. It isn't legal advice.",
+]
+const SRC_3 = "Verify this board before you enable it. Eve reads only verified boards."
+const OLD_SRC_3 = "Verify this Job Source for permitted use before enabling it."
+
+async function openVerifyDialog(user: ReturnType<typeof openDiscovery>["user"], board = "We Work Remotely") {
+  await user.click(within(await screen.findByRole("listitem", { name: board })).getByRole("button", { name: /Mark verified/ }))
+  return screen.findByRole("dialog", { name: `Mark verified: ${board}` })
+}
+
+describe("EPIC-0009 S1: Mark verified dialog help (mark-verified-help.feature)", () => {
+  it("@ac-1 shows C-EH-VERIFY-DESC under the title as the dialog's accessible description; focus stays on the date", async () => {
+    const { user } = openDiscovery("/sources")
+    const dialog = await openVerifyDialog(user)
+    expect(within(dialog).getByText(VERIFY_DESC)).toBeVisible()
+    expect(dialog).toHaveAccessibleDescription(VERIFY_DESC)
+    await expect.poll(() => document.activeElement).toBe(within(dialog).getByLabelText(/Verification date/))
+    expect(within(dialog).getByRole("button", { name: VERIFY_TRIGGER })).not.toHaveFocus()
+  })
+
+  it("@ac-1 the description is shown when opened from the C-SRC-3 refusal and for a verified board", async () => {
+    const { user } = openDiscovery("/sources")
+    await user.click(within(await screen.findByRole("listitem", { name: "We Work Remotely" })).getByRole("switch"))
+    await user.click(within(within(boardRow("We Work Remotely")).getByRole("alert")).getByRole("button", { name: "Mark verified" }))
+    const fromRefusal = await screen.findByRole("dialog", { name: "Mark verified: We Work Remotely" })
+    expect(fromRefusal).toHaveAccessibleDescription(VERIFY_DESC)
+    await user.click(within(fromRefusal).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+
+    const verified = await openVerifyDialog(user, "Himalayas")
+    expect(within(verified).getByText(VERIFY_DESC)).toBeVisible()
+  })
+
+  it("@ac-2 the basis help line is visible and describes the field; after an error it is followed by the error", async () => {
+    const { user, api } = openDiscovery("/sources")
+    const dialog = await openVerifyDialog(user)
+    const basis = within(dialog).getByLabelText(/Basis for permitted use/)
+    expect(within(dialog).getByText(VERIFY_BASIS_HELP)).toBeVisible()
+    expect(basis).toHaveAccessibleDescription(VERIFY_BASIS_HELP)
+
+    await user.click(within(dialog).getByRole("button", { name: "Mark verified" }))
+    expect(basis).toHaveAccessibleDescription(`${VERIFY_BASIS_HELP} Enter the basis for permitted use.`)
+    const help = within(dialog).getByText(VERIFY_BASIS_HELP)
+    const error = within(dialog).getByText("Enter the basis for permitted use.")
+    expect(help.compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(help).toBeVisible()
+    expect(basis).toHaveFocus()
+    expect(api.requests).toEqual([])
+  })
+
+  it("@ac-1 @ac-2 the trigger's name is in neither the dialog description nor the basis description", async () => {
+    const { user } = openDiscovery("/sources")
+    const dialog = await openVerifyDialog(user)
+    expect(dialog).not.toHaveAccessibleDescription(expect.stringContaining(VERIFY_TRIGGER))
+    expect(within(dialog).getByLabelText(/Basis for permitted use/)).not.toHaveAccessibleDescription(
+      expect.stringContaining(VERIFY_TRIGGER)
+    )
+  })
+
+  it("@ac-3 one collapsed (i) after the description; it opens the why with three examples as a list, in order", async () => {
+    const { user } = openDiscovery("/sources")
+    const dialog = await openVerifyDialog(user)
+    const triggers = within(dialog).getAllByRole("button", { name: /^Why/ })
+    expect(triggers).toHaveLength(1)
+    const trigger = triggers[0]
+    expect(trigger).toHaveAccessibleName(VERIFY_TRIGGER)
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(within(dialog).getByText(VERIFY_DESC).compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    await user.click(trigger)
+    const popover = await screen.findByRole("dialog", { name: VERIFY_TITLE })
+    expect(trigger).toHaveAttribute("aria-expanded", "true")
+    const texts = [...popover.querySelectorAll("p, li")].map((el) => el.textContent).filter((t) => t !== VERIFY_TITLE)
+    expect(texts).toEqual(VERIFY_WHY)
+    expect(within(popover).getAllByRole("listitem")).toHaveLength(3)
+  })
+
+  it.each([
+    ["pressing Escape", async (user: ReturnType<typeof openDiscovery>["user"]) => user.keyboard("{Escape}")],
+    ["the close button", async (user: ReturnType<typeof openDiscovery>["user"]) => user.click(screen.getByRole("button", { name: "Close help" }))],
+    ["the trigger again", async (user: ReturnType<typeof openDiscovery>["user"]) => user.click(screen.getByRole("button", { name: VERIFY_TRIGGER }))],
+    [
+      "a click inside the dialog outside the popover",
+      async (user: ReturnType<typeof openDiscovery>["user"]) => user.click(screen.getByText(VERIFY_BASIS_HELP)),
+    ],
+  ])("@ac-3 @ac-14 closing by %s keeps the typed values and the dialog open", async (_name, close) => {
+    const { user } = openDiscovery("/sources")
+    const dialog = await openVerifyDialog(user)
+    const date = within(dialog).getByLabelText(/Verification date/)
+    const basis = within(dialog).getByLabelText(/Basis for permitted use/)
+    await user.clear(date)
+    await user.type(date, "2026-10-28")
+    await user.type(basis, "Terms page section 4 allows API use with credit")
+    await user.click(within(dialog).getByRole("button", { name: VERIFY_TRIGGER }))
+    await screen.findByRole("dialog", { name: VERIFY_TITLE })
+
+    await close(user)
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: VERIFY_TITLE })).not.toBeInTheDocument())
+    expect(screen.getByRole("dialog", { name: "Mark verified: We Work Remotely" })).toBeVisible()
+    expect(date).toHaveValue("2026-10-28")
+    expect(basis).toHaveValue("Terms page section 4 allows API use with credit")
+  })
+
+  it("@ac-14 Escape closes only the popover and returns focus to (i); the next Escape closes the dialog and sends nothing", async () => {
+    const { user, api } = openDiscovery("/sources")
+    const dialog = await openVerifyDialog(user)
+    await user.type(within(dialog).getByLabelText(/Basis for permitted use/), "Written permission email from support, 2026-10-27")
+    const trigger = within(dialog).getByRole("button", { name: VERIFY_TRIGGER })
+    trigger.focus()
+    await user.keyboard("{Enter}")
+    const popover = await screen.findByRole("dialog", { name: VERIFY_TITLE })
+    await waitFor(() => expect(popover.contains(document.activeElement)).toBe(true))
+
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: VERIFY_TITLE })).not.toBeInTheDocument())
+    expect(screen.getByRole("dialog", { name: "Mark verified: We Work Remotely" })).toBeVisible()
+    await waitFor(() => expect(trigger).toHaveFocus())
+
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Mark verified: We Work Remotely" })).not.toBeInTheDocument())
+    expect(boardRow("We Work Remotely")).toHaveTextContent("Not verified")
+    expect(api.requests).toEqual([])
+  })
+
+  it("@ac-4 after reading the help, submit sends exactly the date and trimmed basis", async () => {
+    const { user, api } = openDiscovery("/sources")
+    const dialog = await openVerifyDialog(user)
+    await user.click(within(dialog).getByRole("button", { name: VERIFY_TRIGGER }))
+    await user.click(await screen.findByRole("button", { name: "Close help" }))
+    const date = within(dialog).getByLabelText(/Verification date/)
+    await user.clear(date)
+    await user.type(date, "2026-10-28")
+    await user.type(within(dialog).getByLabelText(/Basis for permitted use/), "  Terms page section 4 allows API use with credit  ")
+    await user.click(within(dialog).getByRole("button", { name: "Mark verified" }))
+
+    expect(await screen.findByText("Verified 28 Oct 2026: Terms page section 4 allows API use with credit")).toBeVisible()
+    expect(api.requests).toEqual([
+      {
+        method: "PUT",
+        path: "/v1/job-sources/remote-boards/weworkremotely/verification",
+        body: { verifiedOn: "2026-10-28", basis: "Terms page section 4 allows API use with credit" },
+      },
+    ])
+  })
+
+  it("@ac-3 opening and closing the popover five times keeps one trigger, one popover at most and the typed basis", async () => {
+    const { user } = openDiscovery("/sources")
+    const dialog = await openVerifyDialog(user)
+    const basis = within(dialog).getByLabelText(/Basis for permitted use/)
+    await user.type(basis, "API policy page, public feed allowed")
+    for (let i = 0; i < 5; i++) {
+      await user.click(within(dialog).getByRole("button", { name: VERIFY_TRIGGER }))
+      expect(await screen.findAllByRole("dialog", { name: VERIFY_TITLE })).toHaveLength(1)
+      await user.click(screen.getByRole("button", { name: "Close help" }))
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: VERIFY_TITLE })).not.toBeInTheDocument())
+    }
+    expect(within(dialog).getAllByRole("button", { name: VERIFY_TRIGGER })).toHaveLength(1)
+    expect(basis).toHaveValue("API policy page, public feed allowed")
+  })
+})
+
+describe("EPIC-0009 S2: Remote-job boards help (job-sources-help.feature)", () => {
+  it("@ac-5 @ac-6 one help line under the heading and one collapsed (i) outside the heading and every row", async () => {
+    openDiscovery("/sources")
+    const region = await screen.findByRole("region", { name: "Remote-job boards" })
+    expect(within(region).getByText(SRC_HELP)).toBeVisible()
+    expect(screen.getAllByText(SRC_HELP)).toHaveLength(1)
+    const triggers = within(region).getAllByRole("button", { name: /^Why/ })
+    expect(triggers).toHaveLength(1)
+    expect(triggers[0]).toHaveAccessibleName(SRC_TRIGGER)
+    expect(triggers[0]).toHaveAttribute("aria-expanded", "false")
+    expect(within(region).getByRole("heading", { name: "Remote-job boards" })).not.toContainElement(triggers[0])
+    for (const name of ["Himalayas", "Remote OK", "Remotive", "We Work Remotely"]) {
+      expect(boardRow(name)).not.toContainElement(triggers[0])
+    }
+    expect(within(region).getByText(SRC_HELP).compareDocumentPosition(triggers[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it("@ac-6 the popover gives P1, P2 and the note, in order, and sends nothing", async () => {
+    const { user, api } = openDiscovery("/sources")
+    const trigger = await screen.findByRole("button", { name: SRC_TRIGGER })
+    await user.click(trigger)
+    const popover = await screen.findByRole("dialog", { name: SRC_TITLE })
+    expect(trigger).toHaveAttribute("aria-expanded", "true")
+    expect([...popover.querySelectorAll("p")].map((p) => p.textContent).filter((t) => t !== SRC_TITLE)).toEqual(SRC_WHY)
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(trigger).toHaveFocus())
+    expect(api.requests).toEqual([])
+  })
+
+  it("@ac-7 the refusal states the revised reason, keeps Mark verified, describes the switch and replaces the old text", async () => {
+    const { user, api } = openDiscovery("/sources")
+    const row = await screen.findByRole("listitem", { name: "We Work Remotely" })
+    await user.click(within(row).getByRole("switch"))
+    await user.click(within(row).getByRole("switch"))
+    const alerts = within(row).getAllByRole("alert")
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0]).toHaveTextContent(`${SRC_3} Mark verified`)
+    expect(within(row).getByRole("switch")).toHaveAccessibleDescription(`${SRC_3} Mark verified`)
+    expect(within(row).getByRole("switch")).not.toBeChecked()
+    expect(screen.queryByText(OLD_SRC_3, { exact: false })).not.toBeInTheDocument()
+    expect(api.requests).toEqual([])
+  })
+
+  it("@ac-6 @ac-7 the section popover and a refusal show together", async () => {
+    const { user } = openDiscovery("/sources")
+    await user.click(within(await screen.findByRole("listitem", { name: "We Work Remotely" })).getByRole("switch"))
+    await user.click(screen.getByRole("button", { name: SRC_TRIGGER }))
+    expect(await screen.findByRole("dialog", { name: SRC_TITLE })).toBeVisible()
+    expect(within(boardRow("We Work Remotely")).getByRole("alert")).toHaveTextContent(SRC_3)
+  })
+
+  it("@ac-8 row states and controls are unchanged", async () => {
+    openDiscovery("/sources")
+    await screen.findByRole("region", { name: "Remote-job boards" })
+    expect(boardRow("Remote OK")).toHaveTextContent("Verified 19 Oct 2026: API terms allow use with a link back.")
+    expect(boardRow("Remotive")).toHaveTextContent(
+      "Remotive's terms (section 8) require written permission for automated access. The Candidate must obtain it first."
+    )
+    for (const name of ["Himalayas", "Remote OK", "Remotive", "We Work Remotely"]) {
+      expect(boardRow(name)).toHaveTextContent("Remote-job board")
+    }
+  })
+
+  it("@ac-14 only one help popover is open at a time on Job Sources", async () => {
+    const { user } = openDiscovery("/sources")
+    await user.click(await screen.findByRole("button", { name: SRC_TRIGGER }))
+    await screen.findByRole("dialog", { name: SRC_TITLE })
+    const dialog = await openVerifyDialog(user)
+    await user.click(within(dialog).getByRole("button", { name: VERIFY_TRIGGER }))
+    await screen.findByRole("dialog", { name: VERIFY_TITLE })
+    expect(screen.queryByRole("dialog", { name: SRC_TITLE })).not.toBeInTheDocument()
   })
 })

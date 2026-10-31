@@ -4,7 +4,7 @@ import type { RoleFamily } from "./ranking.js"
 
 /**
  * EPIC-0002 B1: the evaluation steps that read a Candidate's Job Preferences
- * and need no AI call (api-contract-b1 v1.24.0 "Evaluation order", R6-2):
+ * and need no AI call (api-contract-b1 v1.25.0 "Evaluation order", R6-2):
  * step 2 the excluded role family, step 3 the saved title keyword. Pure, so
  * the evaluator and (unit 5) the save's re-decision apply the same rules.
  */

@@ -104,7 +104,18 @@ export type ConfirmedEmailInput = Readonly<{
   unverified: readonly string[]
   coverLetterStatus: "not_submitted" | "uploaded" | "no_field"
   automaticToday: number
+  /** v1.24.0 (AA-4.6): the stored override's short reason; null or absent for no override or a legacy one. */
+  override?: OverrideFact | null
 }>
+
+/** v1.24.0: `{reason}` is the copy deck's short form (`overrideReasonShort`). */
+export type OverrideFact = Readonly<{ reason: string }>
+
+/** Copy deck C-AA-32 (E1 after "Sent:", E2 after "Reason:"). The prerequisite in `{reason}` is untrusted. */
+const overrideFactLines = (override: OverrideFact | null | undefined): string[] => (override ? [`Override: you chose to apply despite ${untrusted(override.reason, DETAIL_MAX)}`] : [])
+/** Copy deck C-AA-34, leading space included, appended at the end of a daily-summary line. */
+const OVERRIDE_MARKER = " [Override]"
+const marked = (line: string, override: boolean | undefined) => (override ? `${line}${OVERRIDE_MARKER}` : line)
 
 const EMPLOYMENT_TYPE = { direct: "Direct employment", employer_of_record: "Employer of record", contract: "Independent contractor" } as const
 
@@ -127,6 +138,7 @@ export function renderConfirmed(raw: ConfirmedEmailInput, base: string): Rendere
     `Submitted: ${formatWat(input.submittedAt)}`,
     `Confirmed by: ${evidenceLine(input.evidence)}`,
     `Sent: ${input.sentAs === "automatic" ? "Automatically" : "As an approved sample"}`,
+    ...overrideFactLines(input.override),
     ...(input.employmentType ? [`Employment type: ${EMPLOYMENT_TYPE[input.employmentType]}`] : []),
     // D44: rule names in the dashboard's inline words ("employment type", never the raw key).
     ...(input.unverified.length > 0 ? [`Unverified: ${input.unverified.map(ruleInlineLabel).join(", ")}`] : []),
@@ -165,6 +177,8 @@ export type BlockedEmailInput = Readonly<{
   subReason: BlockedSubReason | null
   /** The C-BLOCK-* detail stored with the block. Built by backend code; never an answer value. */
   detail: string | null
+  /** v1.24.0 (AA-4.6): as on E1. */
+  override?: OverrideFact | null
 }>
 
 export const BLOCKED_REASON_LABEL: Readonly<Record<BlockedReason, string>> = {
@@ -202,7 +216,7 @@ export function renderBlocked(raw: BlockedEmailInput, base: string): RenderedEma
   ]
   const blocks: Block[] = [
     { kind: "p", text: "The assistant stopped before submitting this Application." },
-    { kind: "lines", lines: [`Role: ${input.role}`, `Company: ${input.company}`, `Requisition ID: ${input.requisitionId}`, `Reason: ${label}`, ...details] },
+    { kind: "lines", lines: [`Role: ${input.role}`, `Company: ${input.company}`, `Requisition ID: ${input.requisitionId}`, `Reason: ${label}`, ...overrideFactLines(input.override), ...details] },
     { kind: "p", text: `What you can do: ${WHAT_TO_DO[input.reason]}` },
     { kind: "link", label: "Open this Blocked Application", href: applicationUrl(base, input.applicationId), style: "colon" },
     { kind: "p", text: "It doesn't count toward today's cap." },
@@ -219,12 +233,13 @@ export function renderBlocked(raw: BlockedEmailInput, base: string): RenderedEma
 export type DailySummaryInput = Readonly<{
   watDay: string
   automaticToday: number
-  submitted: readonly Readonly<{ role: string; company: string; requisitionId: string }>[]
+  /** v1.24.0 (AA-4.6): `override` (an override recorded, legacy included) appends C-AA-34 to the line. */
+  submitted: readonly Readonly<{ role: string; company: string; requisitionId: string; override?: boolean }>[]
   blockedCount: number
   uncertainCount: number
-  uncertain: readonly Readonly<{ role: string; company: string; submittedAt: Date; captchaAfterSubmit: boolean }>[]
-  failures: readonly Readonly<{ role: string; company: string; reason: string }>[]
-  skipped: readonly Readonly<{ role: string; company: string; reason: string; manualPossible: boolean }>[]
+  uncertain: readonly Readonly<{ role: string; company: string; submittedAt: Date; captchaAfterSubmit: boolean; override?: boolean }>[]
+  failures: readonly Readonly<{ role: string; company: string; reason: string; override?: boolean }>[]
+  skipped: readonly Readonly<{ role: string; company: string; reason: string; manualPossible: boolean; override?: boolean }>[]
   globalPaused: boolean
   costPaused: boolean
   /** Slice 7: the cost pause cleared on its own today, at 00:00 WAT on the 1st (C-COST-6). */
@@ -471,18 +486,18 @@ export function renderDailySummary(input: DailySummaryInput, base: string): Rend
         ? "A new month started, so paid automation resumed."
         : null
   const line = (item: Readonly<{ role: string; company: string }>) => `${untrusted(item.role)} at ${untrusted(item.company)}`
-  const submittedLines = input.submitted.map((item) => `${line(item)} (${untrusted(item.requisitionId)})`)
+  const submittedLines = input.submitted.map((item) => marked(`${line(item)} (${untrusted(item.requisitionId)})`, item.override))
   const dashboardLink: Block = { kind: "link", label: "Open your dashboard", href: `${base}/dashboard`, style: "colon" }
   const blocks: Block[] = [
     { kind: "heading", text: "Submitted" },
     { kind: "lines", lines: submittedLines.length > 0 ? [`Automatic submissions: ${input.automaticToday} of ${DAILY_CAP}.`, ...submittedLines] : ["No Applications were submitted today."] },
     { kind: "heading", text: "Needs you" },
     ...needsYou,
-    ...section("Uncertain Submissions", input.uncertain.map((item) => uncertainLine({ ...item, role: untrusted(item.role), company: untrusted(item.company) })), "No Uncertain Submissions."),
-    ...section("Failures", input.failures.map((item) => `${line(item)}: ${item.reason}`), "Nothing failed."),
+    ...section("Uncertain Submissions", input.uncertain.map((item) => marked(uncertainLine({ ...item, role: untrusted(item.role), company: untrusted(item.company) }), item.override)), "No Uncertain Submissions."),
+    ...section("Failures", input.failures.map((item) => marked(`${line(item)}: ${item.reason}`, item.override)), "Nothing failed."),
     ...section(
       "Skipped",
-      input.skipped.map((item) => `${line(item)}: ${item.reason}${item.manualPossible ? ". You can prepare it as a Manual Application." : ""}`),
+      input.skipped.map((item) => marked(`${line(item)}: ${item.reason}${item.manualPossible ? ". You can prepare it as a Manual Application." : ""}`, item.override)),
       "Nothing was skipped."
     ),
     ...(input.stackPosts ? stackPostsBlocks(input.stackPosts, base) : []),

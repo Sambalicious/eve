@@ -223,6 +223,14 @@ export class NotificationRepository {
           "application.blocked_detail",
           "eligibility_result.employment_type",
           "eligibility_result.rules",
+          // v1.24.0 (AA-4.6): the stored override decision for the C-AA-32 line.
+          "application.candidate_override_at",
+          "application.override_created_at",
+          "application.override_status",
+          "application.override_skip_reason",
+          "application.override_skip_detail",
+          "application.override_violated_rules",
+          "application.details_deleted_at",
         ])
         .where("application.candidate_id", "=", candidateId)
         .where("application.id", "=", applicationId)
@@ -261,10 +269,12 @@ async function automaticCount(tx: CandidateTx, candidateId: string, day: string)
 async function dailySummaryFacts(tx: CandidateTx, candidateId: string, day: string) {
   const [start, end] = watDayBounds(day)
   const role = sql<string | null>`coalesce(application.role_title, job_posting.title)`
+  // v1.24.0 (AA-4.6): an override recorded on the Application, legacy included (cleared on deletion).
+  const override = sql<boolean>`(application.override_created_at is not null or application.candidate_override_at is not null)`
   const submitted = await tx
     .selectFrom("application")
     .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
-    .select([role.as("role"), "application.company", "application.requisition_id"])
+    .select([role.as("role"), "application.company", "application.requisition_id", override.as("override")])
     .where("application.candidate_id", "=", candidateId)
     .where("application.submission_state", "=", "confirmed")
     .where(sql<boolean>`application.submitted_local_day = ${day}::date`)
@@ -274,7 +284,7 @@ async function dailySummaryFacts(tx: CandidateTx, candidateId: string, day: stri
   const uncertain = await tx
     .selectFrom("application")
     .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
-    .select([role.as("role"), "application.company", "application.submit_clicked_at", "application.updated_at", "application.captcha_after_submit"])
+    .select([role.as("role"), "application.company", "application.submit_clicked_at", "application.updated_at", "application.captcha_after_submit", override.as("override")])
     .where("application.candidate_id", "=", candidateId)
     .where("application.submission_state", "=", "uncertain")
     .where(sql<boolean>`application.submitted_local_day = ${day}::date`)
@@ -287,7 +297,7 @@ async function dailySummaryFacts(tx: CandidateTx, candidateId: string, day: stri
   const failures = await tx
     .selectFrom("application")
     .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
-    .select([role.as("role"), "application.company", "application.state"])
+    .select([role.as("role"), "application.company", "application.state", override.as("override")])
     .where("application.candidate_id", "=", candidateId)
     .where("application.state", "in", ["documents_blocked", "documents_failed"])
     .where(visibleSql("job_posting", ctx))
@@ -301,6 +311,11 @@ async function dailySummaryFacts(tx: CandidateTx, candidateId: string, day: stri
     .selectFrom("candidate_posting as cp")
     .innerJoin("job_posting as p", "p.id", "cp.job_posting_id")
     .select(["p.title", "p.company", "cp.skip_reason", "cp.skip_detail"])
+    // v1.24.0 (AA-4.6): the marker when the requisition has an Application with an override recorded.
+    .select(
+      sql<boolean>`exists (select 1 from application a where a.candidate_id = ${candidateId}::uuid and a.application_url = p.application_url and a.requisition_id = p.requisition_id
+        and (a.override_created_at is not null or a.candidate_override_at is not null))`.as("override")
+    )
     .where("cp.candidate_id", "=", candidateId)
     .where("cp.status", "in", ["skipped", "excluded"])
     .where(visibleSql("p", ctx))
@@ -312,7 +327,7 @@ async function dailySummaryFacts(tx: CandidateTx, candidateId: string, day: stri
     .selectFrom("submission_event")
     .innerJoin("application", "application.id", "submission_event.application_id")
     .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
-    .select([role.as("role"), "application.company"])
+    .select([role.as("role"), "application.company", "submission_event.detail", override.as("override")])
     .where("submission_event.candidate_id", "=", candidateId)
     .where("application.candidate_id", "=", candidateId)
     // EPIC-0002 B1: both drop kinds are the Operator's Dropped list (a rules drop is still a drop).

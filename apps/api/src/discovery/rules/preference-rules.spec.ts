@@ -6,12 +6,12 @@ import { decidePreferenceSkip, familyRule, keywordRule, rankTiersOf } from "./pr
 import { TIER, rankPostings } from "./ranking.js"
 
 /**
- * EPIC-0002 B1 (api-contract-b1 v1.24.0 "Evaluation order", "Skip reasons and
+ * EPIC-0002 B1 (api-contract-b1 v1.25.0 "Evaluation order", "Skip reasons and
  * tabs"; architecture r4 "B: saved keyword as a skip rule", "B: rank under the
  * Candidate's tiers"): the pure rules over a Candidate's Job Preferences.
  */
 const FAMILIES = roleFamilySchema.options
-/** The Operator's migrated version 2 tiers (0018 nine keys + the four EPIC-0006 keys at 3, migration 0026). */
+/** The Operator's migrated version 2 tiers (0018 nine keys + the four EPIC-0006 keys at 3, migration 0027). */
 const OPERATOR_TIERS: Record<RoleFamilyValue, FamilyTier> = { ...DEFAULT_ROLE_FAMILY_TIERS }
 
 describe("rankTiersOf: every one of the 13 catalog families", () => {

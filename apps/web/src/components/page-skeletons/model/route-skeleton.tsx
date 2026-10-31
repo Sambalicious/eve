@@ -5,6 +5,7 @@ import { DashboardSkeleton } from "../ui/dashboard-skeleton"
 import {
   AnswersSkeleton,
   ApplicationsListSkeleton,
+  ExistingApplicationsSkeleton,
   JobSourcesSkeleton,
   PrivacySkeleton,
   ProfileSkeleton,
@@ -60,6 +61,14 @@ const ROUTES: readonly [pattern: string, skeleton: () => RouteSkeleton][] = [
     }),
   ],
   ["/sources", () => ({ title: "Job Sources", content: container("max-w-[1120px]", <JobSourcesSkeleton />) })],
+  [
+    "/existing-applications",
+    () => ({
+      title: "Existing applications",
+      description: "Jobs you applied to before Eve, so it never applies to them twice.",
+      content: container("max-w-[1120px]", <ExistingApplicationsSkeleton />),
+    }),
+  ],
   ["/applications", () => ({ title: "Applications", content: container("max-w-[1120px]", <ApplicationsListSkeleton />, "gap-4") })],
   [
     "/applications/:applicationId",

@@ -16,10 +16,10 @@ const g = submissionCopy.gate
 export function GateStatusCard({ status }: { status: SubmissionStatus }) {
   const n = Math.min(status.countingSamples, status.requiredSamples)
   const rows = [
-    { label: g.rows.careerProfile, done: status.careerProfileApproved, to: "/profile", note: null },
-    // This build has no `/existing-applications` screen: plain row with C-GATE-7 under it, never a link (C-GATE-6 is for later).
-    { label: g.rows.existingApplications, done: status.existingApplicationsCompletedAt !== null, to: null, note: g.existingApplicationsLater },
-    { label: g.rows.samples, done: status.countingSamples >= status.requiredSamples, to: null, note: null },
+    { label: g.rows.careerProfile, done: status.careerProfileApproved, to: "/profile" },
+    // C-GATE-6: the label is the link while incomplete, plain once complete (C-GATE-7 retired 2026-10-30).
+    { label: g.rows.existingApplications, done: status.existingApplicationsCompletedAt !== null, to: "/existing-applications" },
+    { label: g.rows.samples, done: status.countingSamples >= status.requiredSamples, to: null },
   ]
   return (
     <Card>
@@ -49,7 +49,6 @@ export function GateStatusCard({ status }: { status: SubmissionStatus }) {
                   {row.label}
                 </Link>
               )}
-              {row.note && !row.done && <p className="col-start-2 text-muted-foreground">{row.note}</p>}
             </li>
           ))}
         </ul>

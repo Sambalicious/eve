@@ -22,7 +22,7 @@ import { TestClock } from "./support/test-clock.js"
 /**
  * EPIC-0002 B1 unit 5: a Job Preferences save re-decides the Candidate's
  * stored postings for the keyword and family (architecture.r6 "Save and
- * re-decision" steps 1 to 5 in B1; contract v1.24.0 "Side effects";
+ * re-decision" steps 1 to 5 in B1; contract v1.25.0 "Side effects";
  * job-criteria-in-preferences.feature :446 to :602, R6-AC10 to AC12).
  * Real api and Postgres under forced RLS, through `PUT /v1/me/preferences`.
  * The race scenarios (:611, :625) are unit 7.
@@ -282,7 +282,8 @@ describe("queued Applications at their next claim (R6-AC13, :670, :702, :708)", 
     expect((await save(change as Partial<PreferencesValues>)).status).toBe(200)
     expect(await claim(applicationId)).toEqual({ refused: "posting_closed" })
     expect(await kinds(applicationId)).toEqual(["queued_posting_preferences_changed"])
-    expect((await database.db.selectFrom("application").select("submission_state").where("id", "=", applicationId).executeTakeFirstOrThrow()).submission_state).toBe("not_submitted")
+    // Merge with main 0422b14 (v1.24.0 AA-2.5, D8): a drop returns the Application to documents ready, not not_submitted.
+    expect(await database.db.selectFrom("application").select(["submission_state", "state"]).where("id", "=", applicationId).executeTakeFirstOrThrow()).toEqual({ submission_state: null, state: "documents_ready" })
   })
 
   it(":702 a closed (not_checked) posting still logs queued_posting_dropped; :708 the daily summary's Dropped list counts both kinds", async () => {
@@ -339,7 +340,8 @@ describe(":695 the claim re-checks Eligibility against the current preferences v
     expect(await state(postingId)).toMatchObject({ status: "ranked" })
     expect(await claim(applicationId)).toEqual({ refused: "posting_closed" })
     expect(await kinds(applicationId)).toEqual(["queued_posting_preferences_changed"])
-    expect((await database.db.selectFrom("application").select("submission_state").where("id", "=", applicationId).executeTakeFirstOrThrow()).submission_state).toBe("not_submitted")
+    // Merge with main 0422b14 (v1.24.0 AA-2.5, D8): a drop returns the Application to documents ready, not not_submitted.
+    expect(await database.db.selectFrom("application").select(["submission_state", "state"]).where("id", "=", applicationId).executeTakeFirstOrThrow()).toEqual({ submission_state: null, state: "documents_ready" })
   })
 
   it("a change that leaves every rule as it was does not drop it (the re-check is not a drop on mere Unverified)", async () => {
@@ -364,18 +366,20 @@ describe("apply anyway meets B1 (merge with main 6933243): an override is the Ca
   }
   const claim = (applicationId: string) => asOperator(app, app.get(SubmissionRepository)).claim(applicationId, "automatic", "2026-10-21", clock.now())
 
+  // Merge with main 0422b14 (v1.24.0 AA-2.3, AA-2.7, TM-F-03): a legacy override (time only) never makes a non-ranked
+  // posting submittable, and neither B1 skip reason is overridable. The claim drops it as override_mismatch: the
+  // Candidate's override no longer applies, which is not a preferences drop, so it logs queued_posting_dropped.
   it.each([
     ["keyword_mismatch", "Senior Vue Engineer", "senior_frontend", { titleKeyword: "react" }],
     ["excluded_role_family", "Senior Android Engineer", "mobile", { roleFamilyTiers: { ...DEFAULT_ROLE_FAMILY_TIERS, mobile: "excluded" } }],
-  ] as const)("a queued override whose posting a later save skips as %s is still claimed (no drop, no queued_posting_preferences_changed)", async (reason, title, family, change) => {
+  ] as const)("a queued override whose posting a later save skips as %s is dropped as override_mismatch (queued_posting_dropped, not queued_posting_preferences_changed)", async (reason, title, family, change) => {
     await save({ titleKeyword: null, roleFamilyTiers: { ...DEFAULT_ROLE_FAMILY_TIERS } })
     const posting = await seed({ title, family, status: "ranked" })
     const applicationId = await overrideFor(posting, "override")
     expect((await save(change as Partial<PreferencesValues>)).status).toBe(200)
     expect(await state(posting)).toMatchObject({ status: "skipped", skip_reason: reason })
-    const result = await claim(applicationId)
-    expect(result).not.toEqual({ refused: "posting_closed" })
-    expect((await database.db.selectFrom("submission_event").select("kind").where("application_id", "=", applicationId).execute()).map((row) => row.kind)).not.toContain("queued_posting_preferences_changed")
+    expect(await claim(applicationId)).toEqual({ refused: "posting_closed" })
+    expect(await database.db.selectFrom("submission_event").select(["kind", "detail"]).where("application_id", "=", applicationId).execute()).toEqual([{ kind: "queued_posting_dropped", detail: "override_mismatch" }])
   })
 
   it("an override is not re-checked against Eligibility at its claim (:695 applies to rule-ranked Applications only)", async () => {

@@ -46,7 +46,7 @@ export async function setHiringInputs(email: string, inputs: HiringInputs): Prom
 }
 
 /**
- * A complete v1.24.0 Job Preferences value (EPIC-0002 B1, strict schema). A new row starts from it,
+ * A complete v1.25.0 Job Preferences value (EPIC-0002 B1, strict schema). A new row starts from it,
  * so a row this fixture creates (after `prefs: null` deleted one) parses: since B1 the Job criteria
  * save reads the preferences FOR SHARE and fails closed (500) on a value that does not parse.
  */

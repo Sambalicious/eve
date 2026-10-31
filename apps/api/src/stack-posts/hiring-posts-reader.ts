@@ -19,7 +19,8 @@ export type HiringReadRunResult = Readonly<{ outcome: HiringRunOutcome } & Hirin
  * Order: run row; global pause (never the cost pause); the Candidate's own
  * Hiring feed verification, else `skipped_unverified` with no request; one GET
  * per Hiring Alert feed through `ALERT_FEED_HTTP` with the board retries, each
- * with its own try/catch; retention; finish. Holds no Candidate state between
+ * with its own try/catch; retention; finish. A skipped run (global pause, no
+ * record) still applies retention (OWN-4). Holds no Candidate state between
  * calls: every value is read through the repository inside the call.
  * Logs carry the feed id and mask, never the URL.
  */
@@ -35,10 +36,13 @@ export class HiringPostsReader {
 
   async runRead(): Promise<HiringReadRunResult> {
     const runId = await this.repository.startRun(this.clock.now())
+    // OWN-4 (owner decision 2026-10-29 17:29Z), as CR-E8-02 for Stack posts: retention is housekeeping, not a read.
+    // Both skip paths still prune this Candidate's Hiring posts (90 days, newest 2,000) and old run rows. No request.
     const skip = async (outcome: "skipped_global_pause" | "skipped_unverified"): Promise<HiringReadRunResult> => {
-      await this.repository.finishRun(runId, this.clock.now(), outcome)
-      this.logger.log(`Hiring posts read ${runId} skipped: ${outcome}`)
-      return { outcome, feedsRead: 0, feedsFailed: 0, postsStored: 0, postsDeleted: 0 }
+      const counts = { feedsRead: 0, feedsFailed: 0, postsStored: 0, postsDeleted: await this.repository.applyRetention(this.clock.now()) }
+      await this.repository.finishRun(runId, this.clock.now(), outcome, counts)
+      this.logger.log(`Hiring posts read ${runId} skipped: ${outcome}, ${counts.postsDeleted} deleted`)
+      return { outcome, ...counts }
     }
     if (await this.repository.globalPaused()) return skip("skipped_global_pause")
     if (!(await this.repository.verification())) return skip("skipped_unverified")

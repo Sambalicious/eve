@@ -1,7 +1,7 @@
 import type { EligibilityPreferences } from "./eligibility.js"
 
 /**
- * Test fixture: the Operator's migrated Job Preferences (0018 + 0026 v2) as the
+ * Test fixture: the Operator's migrated Job Preferences (0018 + 0027 v2) as the
  * Eligibility rules read them. Rule specs written against EPIC-0001's owner
  * values use it; production reads each Candidate's record. Values only, in one
  * place: `owner-eligibility.fixture.spec.ts` keeps them equal to migration

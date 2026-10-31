@@ -19,7 +19,7 @@ export type SkipReason =
   | "no_core_responsibilities"
   /** Contract v1.13.0 (EPIC-0004). */
   | "technology_mismatch"
-  /** Contract v1.24.0 (EPIC-0002 B1). Copy and tabs are Frontend's B1 work. */
+  /** Contract v1.25.0 (EPIC-0002 B1). Copy and tabs are Frontend's B1 work. */
   | "excluded_role_family"
   | "keyword_mismatch"
 
@@ -257,6 +257,22 @@ export interface JobPostingDetail extends JobPosting {
   readonly match: Match | null
   /** `null` = no technology data ("not checked"); `[]` = checked, none found. */
   readonly technologies: readonly PostingTechnology[] | null
+  /**
+   * v1.24.0 (AA-1.1, AA-1.4): the server-computed offer of "Prepare documents
+   * anyway" with the decision the dialog renders and echoes. The client never
+   * decides overridability itself; null means not offered.
+   */
+  readonly applyAnyway: { readonly decision: OverrideDecision } | null
+  /** v1.24.0 (AA-6.4): the Candidate's Application for this requisition, if any. */
+  readonly applicationId: string | null
+}
+
+/** A posting's decision as the API states it (status, skip reason, skip detail, violated rules). */
+export interface OverrideDecision {
+  readonly status: PostingStatus
+  readonly skipReason: SkipReason | null
+  readonly skipDetail: string | null
+  readonly violatedRules: readonly string[]
 }
 
 /** C-MATCH-2: coverage rounded down, so 69.9% never reads as a pass. */

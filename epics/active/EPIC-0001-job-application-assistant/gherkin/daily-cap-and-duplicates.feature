@@ -176,24 +176,30 @@ Feature: Daily cap and duplicate prevention
     And today's automatic submission count is still 5
     And the posting for requisition "R-6006" is not reported as skipped
 
+  # r-AA: a dropped queued Application returns to documents ready, not not_submitted (prd-apply-anyway.md AA-2.5, D8); "posting closed" is the reason for an Application with no Candidate override (AA-4.6)
   @sad @ac-6.1 @r2
   Scenario: A queued posting that has closed is dropped
     Given today in WAT is "2026-10-21"
     And "Fullstack Engineer at Initech" with requisition ID "I-998" was queued from WAT day "2026-10-20"
+    And the Application for requisition "I-998" has no Candidate override
     And the Job Posting for requisition "I-998" has closed
     When the assistant builds today's submission queue
     Then the posting for requisition "I-998" is dropped from the queue
+    And the Application for requisition "I-998" returns to documents ready, not queued, with its documents kept
     And the posting shows "Dropped: the Job Posting closed before a slot opened."
     And the daily summary lists it as skipped with the reason "posting closed"
 
+  # r-AA: hours is never overridable and a drop returns the Application to documents ready (prd-apply-anyway.md AA-1.2, AA-2.5)
   @sad @ac-6.1 @ac-4.9 @r2
   Scenario: A queued posting is evaluated again before it is submitted
     Given today in WAT is "2026-10-21"
     And the posting for requisition "I-998" was queued from WAT day "2026-10-20"
+    And the Application for requisition "I-998" has no Candidate override
     And the posting for requisition "I-998" now has a violated hours rule
     When the assistant builds today's submission queue
     Then the posting for requisition "I-998" is excluded
     And no Application is submitted for requisition "I-998"
+    And the Application for requisition "I-998" returns to documents ready, not queued
 
   @sad @ac-6.2
   Scenario: A pasted link is refused automatic submission once the cap is reached
@@ -259,6 +265,7 @@ Feature: Daily cap and duplicate prevention
     Then the posting for requisition "R-3003" is held for Candidate review
     And no form is submitted for requisition "R-3003"
 
+  # r-AA: the drop returns the Application to documents ready with its attempt number kept (prd-apply-anyway.md AA-2.5, D8; AA-5.5)
   @sad @ac-4.9 @r3
   Scenario: A fresh attempt after "not submitted" is dropped when the posting has closed
     Given an Uncertain Submission for requisition "R-3003" was submitted on "2026-10-20"
@@ -267,6 +274,7 @@ Feature: Daily cap and duplicate prevention
     When the assistant builds today's submission queue
     Then the posting for requisition "R-3003" is dropped from the queue
     And no form is submitted for requisition "R-3003"
+    And the Application for requisition "R-3003" returns to documents ready, not queued, with attempt number 1
 
   @sad @ac-10.1 @ac-10.2 @r3
   Scenario Outline: A fresh attempt after "not submitted" does not start while automation is paused

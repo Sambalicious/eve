@@ -7,23 +7,23 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest"
 
 import { createDatabase } from "../src/db/create-database.js"
 import { grantDatabaseAccess } from "../src/db/database-roles.js"
-import { PREFERENCES_VERSION_MARKER } from "../src/db/migrations/0026-preferences-version.js"
+import { PREFERENCES_VERSION_MARKER } from "../src/db/migrations/0027-preferences-version.js"
 import { migrationsFor } from "../src/db/migrations/index.js"
 import { SCHEMA_MARKERS } from "../src/db/migrations/schema-markers.js"
 import { rolesFor, urlFor } from "./support/postgres-cluster.js"
 
 /**
- * EPIC-0002 B1 migration 0026-preferences-version (architecture.r6 "B1
+ * EPIC-0002 B1 migration 0027-preferences-version, renumbered from 0026 after apply anyway bounds (architecture.r6 "B1
  * amendment (threat model F-TM-04)"; threat model TM-B1-15; api-contract-b1
- * "Owner migration value shape"). Each case builds its own database at 0025 (apply anyway),
- * provisioned like production, and runs 0026 as the owner role, which FORCE
+ * "Owner migration value shape"). Each case builds its own database at 0026 (apply anyway bounds),
+ * provisioned like production, and runs 0027 as the owner role, which FORCE
  * RLS binds, so the migration's `eve.candidate_id` handling is exercised for
  * real. Seeds and assertions use the bootstrap superuser.
  */
 const OWNER_SUB = "google-sub-ada-0026"
 const ALL = migrationsFor({ operatorGoogleSub: OWNER_SUB })
-const NAME = "0026-preferences-version"
-const BEFORE_0026 = Object.fromEntries(Object.entries(ALL).filter(([name]) => name < NAME))
+const NAME = "0027-preferences-version"
+const BEFORE_0027 = Object.fromEntries(Object.entries(ALL).filter(([name]) => name < NAME))
 
 type Db = Kysely<unknown>
 type Fresh = Readonly<{ admin: Db; owner: Db; operatorId: string }>
@@ -43,7 +43,7 @@ afterAll(async () => {
   await cluster.destroy()
 })
 
-async function databaseAt0025(): Promise<Fresh> {
+async function databaseAt0026(): Promise<Fresh> {
   const name = `ja_b1_mig_${randomUUID().replaceAll("-", "").slice(0, 16)}`
   await sql`create database ${sql.id(name)}`.execute(cluster)
   const clusterUrl = inject("postgresAdminUrl")
@@ -52,7 +52,7 @@ async function databaseAt0025(): Promise<Fresh> {
   await grantDatabaseAccess(admin, roles)
   const owner = createDatabase(urlFor(clusterUrl, roles.owner, name)) as unknown as Db
   opened.push({ name, dbs: [admin, owner] })
-  const { error } = await new Migrator({ db: owner, provider: { getMigrations: async () => BEFORE_0026 } }).migrateToLatest()
+  const { error } = await new Migrator({ db: owner, provider: { getMigrations: async () => BEFORE_0027 } }).migrateToLatest()
   if (error) throw error
   const operatorId = (await sql<{ id: string }>`select id::text as id from candidate where role = 'operator'`.execute(admin)).rows[0]!.id
   return { admin, owner, operatorId }
@@ -90,12 +90,12 @@ async function posting(admin: Db, holder: string, status: string): Promise<void>
     values (${holder}::uuid, ${id}::uuid, 'employer_board', ${status}, now(), now())`.execute(admin)
 }
 
-/** Changes the Operator's current value (v1) the way a bad source row would have, before 0026 reads it. */
+/** Changes the Operator's current value (v1) the way a bad source row would have, before 0027 reads it. */
 async function patchOperatorValue(fresh: Fresh, patch: Values): Promise<void> {
   await sql`update job_preferences set values = values || ${JSON.stringify(patch)}::jsonb where candidate_id = ${fresh.operatorId}::uuid`.execute(fresh.admin)
 }
 
-describe("migration 0026: registration", () => {
+describe("migration 0027: registration", () => {
   it("is the last migration and its marker is required at boot", () => {
     expect(Object.keys(ALL).at(-1)).toBe(NAME)
     expect(PREFERENCES_VERSION_MARKER).toBe(NAME)
@@ -103,9 +103,9 @@ describe("migration 0026: registration", () => {
   })
 })
 
-describe("migration 0026: the Operator's v2 (TM-B1-15)", () => {
+describe("migration 0027: the Operator's v2 (TM-B1-15)", () => {
   it("writes v2 that parses with preferencesValuesSchema; the only diffs from v1 are the two changed keys and the removed key; v1 stays byte-equal", async () => {
-    const fresh = await databaseAt0025()
+    const fresh = await databaseAt0026()
     const [before] = await current(fresh.admin)
     const v1Text = (await history(fresh.admin))[0]!.text
     const { error, results } = await migrate(fresh.owner)
@@ -131,7 +131,7 @@ describe("migration 0026: the Operator's v2 (TM-B1-15)", () => {
   })
 
   it("adds candidate_posting.preferences_version integer not null default 0, and changes no status, other Candidate, outbox or spend row", async () => {
-    const fresh = await databaseAt0025()
+    const fresh = await databaseAt0026()
     const bola = await invitee(fresh.admin, "bola@example.com")
     await posting(fresh.admin, fresh.operatorId, "ranked")
     await posting(fresh.admin, fresh.operatorId, "skipped")
@@ -158,8 +158,8 @@ describe("migration 0026: the Operator's v2 (TM-B1-15)", () => {
   })
 
   it("resets eve.candidate_id to '' before the marker, and records the marker", async () => {
-    const fresh = await databaseAt0025()
-    // Run 0026 in an outer transaction that the Migrator joins, so the setting can be read after it.
+    const fresh = await databaseAt0026()
+    // Run 0027 in an outer transaction that the Migrator joins, so the setting can be read after it.
     await fresh.owner.transaction().execute(async (trx) => {
       const { error } = await new Migrator({ db: trx, provider: { getMigrations: async () => ALL } }).migrateToLatest()
       expect(error).toBeUndefined()
@@ -171,14 +171,14 @@ describe("migration 0026: the Operator's v2 (TM-B1-15)", () => {
   })
 
   it("leaves a Candidate with no record without one", async () => {
-    const fresh = await databaseAt0025()
+    const fresh = await databaseAt0026()
     const bola = await invitee(fresh.admin, "bola@example.com")
     expect((await migrate(fresh.owner)).error).toBeUndefined()
     expect((await current(fresh.admin)).find((row) => row.candidate_id === bola)).toBeUndefined()
   })
 })
 
-describe("migration 0026: the preflight fails closed (F-TM-04)", () => {
+describe("migration 0027: the preflight fails closed (F-TM-04)", () => {
   const pay = (basis: "gross" | "net", patch: Values) => ({ amount: basis === "gross" ? "2000.00" : "5000.00", currency: "USD", period: "month", basis, ...patch })
 
   it.each([
@@ -187,8 +187,8 @@ describe("migration 0026: the preflight fails closed (F-TM-04)", () => {
     ["latestWorkHour", { latestWorkHour: "00:30" }, /00:30/],
     ["timeZone", { timeZone: "Mars/Base" }, /Mars/],
     ["keys", { leftover: "x" }, /leftover/],
-  ])("refuses %s: names the field, not the value; writes no row; the schema stays at 0025", async (field, patch, value) => {
-    const fresh = await databaseAt0025()
+  ])("refuses %s: names the field, not the value; writes no row; the schema stays at 0026", async (field, patch, value) => {
+    const fresh = await databaseAt0026()
     await patchOperatorValue(fresh, patch)
     const currentBefore = await current(fresh.admin)
     const historyBefore = await history(fresh.admin)
@@ -198,7 +198,7 @@ describe("migration 0026: the preflight fails closed (F-TM-04)", () => {
     expect((error as Error).message).toBe(`owner_preferences_migration_refused: ${field}`)
     expect((error as Error).message).not.toMatch(value)
 
-    expect(await lastMigration(fresh.admin)).toBe("0025-apply-anyway")
+    expect(await lastMigration(fresh.admin)).toBe("0026-apply-anyway-bounds")
     expect(await hasColumn(fresh.admin)).toBe(false)
     expect(await current(fresh.admin)).toEqual(currentBefore)
     expect(await history(fresh.admin)).toEqual(historyBefore)
@@ -207,7 +207,7 @@ describe("migration 0026: the preflight fails closed (F-TM-04)", () => {
   })
 
   it("after the Operator fixes the value, running it again succeeds", async () => {
-    const fresh = await databaseAt0025()
+    const fresh = await databaseAt0026()
     await patchOperatorValue(fresh, { latestWorkHour: "00:30" })
     expect((await migrate(fresh.owner)).error).toBeDefined()
     await patchOperatorValue(fresh, { latestWorkHour: "01:00" })

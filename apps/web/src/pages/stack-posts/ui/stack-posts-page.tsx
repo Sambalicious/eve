@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Clock, Rss, ShieldQuestionMark } from "lucide-react"
 import { Link, useSearchParams } from "react-router-dom"
@@ -52,6 +52,7 @@ import {
 } from "@/shared/lib/hiring-contracts"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { useScrollToHash } from "@/shared/lib/use-scroll-to-hash"
+import { HelpPopover, HelpPopoverLead } from "@/shared/ui/help-popover"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
 import { QuietEmpty, Section, SectionNote, SectionStack } from "@/shared/ui/section"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs"
@@ -119,6 +120,8 @@ export function StackPostsPage() {
  * posts (Phase 3). Check this job shows C-HP-CHECK-HELP only while the links
  * section renders its C-HP-HINT note. Each section has its own query,
  * skeleton and load error, so a slow posts query never hides the paste field.
+ * EPIC-0009: the lead line C-EH-HIRING-LINE and its (i) come first, outside
+ * every section, so they show in each links state.
  */
 function HiringView() {
   const links = useHiringSearchLinks()
@@ -126,6 +129,7 @@ function HiringView() {
   useScrollToHash(feeds.data !== undefined)
   return (
     <SectionStack>
+      <HiringHelp />
       <HiringSearchLinksSection
         state={links.state}
         onFamilyChange={links.changeFamily}
@@ -241,6 +245,67 @@ function SectionLink({ target, children }: { target: string; children: ReactNode
     >
       {children}
     </a>
+  )
+}
+
+/**
+ * The Hiring view lead (EPIC-0009 design-spec S3): C-EH-HIRING-LINE and one (i)
+ * that explains why Eve can't read LinkedIn and the three ways in. Each "Go to"
+ * link closes the popover without returning focus to the trigger, then moves
+ * focus to the section heading. The URL is untouched, so `view` and `family`
+ * stay. It reads no data and sends nothing.
+ */
+function HiringHelp() {
+  const [open, setOpen] = useState(false)
+  const [returnFocus, setReturnFocus] = useState(true)
+  const why = h.helpWhy
+
+  const changeOpen = (next: boolean) => {
+    if (next) setReturnFocus(true)
+    setOpen(next)
+  }
+  const goTo = (sectionId: string) => {
+    setReturnFocus(false)
+    setOpen(false)
+    requestAnimationFrame(() => focusSection(sectionId))
+  }
+  const ways = [
+    { text: why.links, go: why.linksGo, target: HIRING_SEARCH_LINKS_SECTION_ID },
+    { text: why.check, go: why.checkGo, target: CHECK_THIS_JOB_SECTION_ID },
+    { text: why.feeds, go: why.feedsGo, target: HIRING_ALERT_FEEDS_SECTION_ID },
+  ]
+
+  return (
+    <div className="flex max-w-[72ch] items-start gap-1">
+      <p className="min-w-0 flex-1 text-[0.8125rem] leading-[1.45] text-pretty text-muted-foreground">{h.helpLine}</p>
+      <HelpPopover
+        triggerLabel={why.triggerSr}
+        title={why.title}
+        open={open}
+        onOpenChange={changeOpen}
+        finalFocus={returnFocus}
+      >
+        <p>{why.reason}</p>
+        <HelpPopoverLead>{why.waysLead}</HelpPopoverLead>
+        <ul className="flex list-disc flex-col gap-1.5 pl-4">
+          {ways.map((way) => (
+            <li key={way.target}>
+              {way.text}{" "}
+              <a
+                href={`#${way.target}`}
+                onClick={(event) => {
+                  event.preventDefault()
+                  goTo(way.target)
+                }}
+                className="font-medium underline underline-offset-4 pointer-coarse:inline-flex pointer-coarse:min-h-10 pointer-coarse:items-center"
+              >
+                {way.go}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </HelpPopover>
+    </div>
   )
 }
 

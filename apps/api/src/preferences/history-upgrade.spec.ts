@@ -2,14 +2,14 @@ import { DEFAULT_ROLE_FAMILY_TIERS, preferencesValuesSchema } from "@eve/contrac
 import { describe, expect, it } from "vitest"
 
 import { ownerValues } from "../db/migrations/0018-owner-preferences.js"
-import { rewriteOwnerValues } from "../db/migrations/0026-preferences-version.js"
+import { rewriteOwnerValues } from "../db/migrations/0027-preferences-version.js"
 import { readHistoryValues } from "./history-upgrade.js"
 
-/** F-QA-B1-01: an immutable history row in the 0018 shape reads as the value 0026 would have written. */
+/** F-QA-B1-01: an immutable history row in the 0018 shape reads as the value 0027 would have written. */
 const V1 = ownerValues("Africa/Lagos", "23:00", { amount: "5000.00", currency: "USD" }) as unknown as Record<string, unknown>
 
 describe("readHistoryValues", () => {
-  it("a 0018-shape row reads exactly as 0026's rewrite of it, and parses", () => {
+  it("a 0018-shape row reads exactly as 0027's rewrite of it, and parses", () => {
     const read = readHistoryValues(V1)
     expect(read).toEqual(rewriteOwnerValues(V1))
     expect(preferencesValuesSchema.safeParse(read).success).toBe(true)

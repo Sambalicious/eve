@@ -17,6 +17,7 @@ const base: Submission = {
   declinedAt: null,
   markedNotSubmittedAt: null,
   manualCompletedAt: null,
+  override: null,
 }
 const sub = (o: Partial<Submission>): Submission => ({ ...base, ...o })
 const awaiting = { state: "awaiting_review", rejectReason: null, counts: false } as const

@@ -209,7 +209,7 @@ describe("pasted links (AC 3.3)", () => {
       { rule: "pay", result: "met", quote: "Salary USD 60,000–80,000 per year" },
       { rule: "hours", result: "met", quote: "Core hours 10:00–18:00 WAT" },
       { rule: "industry", result: "met", quote: "Globex builds payment APIs for merchants" },
-      // v1.24.0 (D44): the Operator accepts every level and type, so both are not applicable.
+      // v1.25.0 (D44): the Operator accepts every level and type, so both are not applicable.
       { rule: "seniority", result: "not_applicable", quote: null },
       { rule: "employment_type", result: "not_applicable", quote: null },
     ])
@@ -487,7 +487,7 @@ describe("listing (F4)", () => {
     await candidate.get(`/v1/job-postings/${crypto.randomUUID()}`).expect(404)
   })
 
-  // v1.24.0 (EPIC-0002 B1, TM-B1-16, job-preferences.feature:717): the hours live in each Candidate's Job Preferences.
+  // v1.25.0 (EPIC-0002 B1, TM-B1-16, job-preferences.feature:717): the hours live in each Candidate's Job Preferences.
   it("PUT /v1/eligibility-settings is gone: 404 not_found for the Operator, and the installation row is unchanged", async () => {
     const before = await database.db.selectFrom("evaluation_setting").selectAll().execute()
     const response = await candidate.put("/v1/eligibility-settings").send({ hoursCutoff: "22:00", hoursTimeZone: "Africa/Lagos" })

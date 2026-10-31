@@ -28,7 +28,7 @@ describe("workContextOf (from Job Preferences)", () => {
     expect(workContextOf({ homeCountry: null, workAuthorizedCountries: [], sponsorshipNeededForRelocation: true })).toBeNull()
   })
 
-  it("OWNER_WORK_CONTEXT is the Operator's 0026 values: NG only, sponsorship needed", () => {
+  it("OWNER_WORK_CONTEXT is the Operator's 0027 values: NG only, sponsorship needed", () => {
     expect(OWNER_WORK_CONTEXT).toEqual({ home: "NG", authorized: ["NG"], sponsorshipNeeded: true })
   })
 })

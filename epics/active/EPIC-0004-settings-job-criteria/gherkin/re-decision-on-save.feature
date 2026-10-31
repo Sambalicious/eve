@@ -161,14 +161,17 @@ Feature: Re-deciding stored postings when Job criteria are saved
 
   # ── Applications ────────────────────────────────────────────
 
+  # r-AA: AC 5.8 amended by EPIC-0001 prd-apply-anyway.md: no-override case; the dropped Application returns to documents ready (AA-2.5, D8)
   @sad @ac-5.8
   Scenario: A queued automatic Application whose posting is no longer ranked is dropped before submission
     Given the Activation Gate has passed
     And a queued automatic Application exists for the ranked Job Posting "Frontend Engineer at Initech" with stored core Match 7 of 10
+    And the Application has no Candidate override
     When the Candidate saves minimum core Match 80
     And the assistant reaches that Application in the submission run
     Then the Application is not submitted
     And it is dropped by the existing pre-submission check
+    And the Application returns to documents ready, not queued, with its documents kept
 
   @sad @ac-5.8
   Scenario: Re-decision never deletes, withdraws or edits an existing Application

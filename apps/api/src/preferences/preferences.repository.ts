@@ -7,7 +7,7 @@ import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction
 import { readHistoryValues } from "./history-upgrade.js"
 import { PreferencesSaveEffects } from "./preferences-save-effects.js"
 
-/** Contract v1.24.0 "Side effects": lock wait 3 s, statement 10 s. A lock wait over 3 s is a 500 and rolls back. */
+/** Contract v1.25.0 "Side effects": lock wait 3 s, statement 10 s. A lock wait over 3 s is a 500 and rolls back. */
 export const PREFERENCES_SAVE_TIMEOUTS = transactionTimeouts(3_000, 10_000)
 
 const UNIQUE_VIOLATION = "23505"
@@ -62,7 +62,7 @@ export class PreferencesRepository {
       let query = trx.selectFrom("job_preferences_version").select(["version", "saved_at", "values"]).where("candidate_id", "=", candidateId)
       if (before !== null) query = query.where("version", "<", before)
       const rows = await query.orderBy("version", "desc").limit(limit + 1).execute()
-      // F-QA-B1-01: history rows are immutable (D40); a row in the 0018 shape reads through 0026's mapping.
+      // F-QA-B1-01: history rows are immutable (D40); a row in the 0018 shape reads through 0027's mapping.
       return rows.map((row) => ({ version: row.version, savedAt: row.saved_at, values: historyValues(row.values) }))
     })
   }
@@ -151,12 +151,12 @@ async function lastTimeZoneChangeAt(trx: CandidateTx, candidateId: string): Prom
 /** A history row read back: the current shape, or the 0018 shape upgraded in memory; anything else is corrupt (500, no value logged). */
 function historyValues(value: unknown): PreferencesValues {
   const values = readHistoryValues(value)
-  if (values === null) throw new Error("Stored Job Preferences history row matches neither the v1.24.0 nor the 0018 shape")
+  if (values === null) throw new Error("Stored Job Preferences history row matches neither the v1.25.0 nor the 0018 shape")
   return values
 }
 
 function storedValues(value: unknown): PreferencesValues {
   const parsed = preferencesValuesSchema.safeParse(value)
-  if (!parsed.success) throw new Error("Stored Job Preferences do not match the v1.24.0 shape")
+  if (!parsed.success) throw new Error("Stored Job Preferences do not match the v1.25.0 shape")
   return parsed.data
 }

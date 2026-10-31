@@ -268,6 +268,9 @@ describe(":735 to :760: claim, Application creation and samples wait on a runnin
 
   it(":735 a claim that starts while a save holds the record waits, then drops with queued_posting_preferences_changed", async () => {
     const vue = await seed("Senior Vue Engineer", "senior_frontend", 9, "ranked", null)
+    // Merge with main 0422b14: dated, so the posting is visible (an undated one is hidden, EPIC-0006 AC-3.9, and a
+    // hidden posting's drop is detail `hidden`, logged as queued_posting_dropped); the keyword skip is the only cause.
+    await database.db.updateTable("job_posting").set({ posted_at: clock.now(), posted_date_kind: "published" }).where("id", "=", vue).execute()
     const applicationId = await queued(vue)
     const held = holdNextPreferencesSave()
     const prefs = savePreferences(KEYWORD)
@@ -307,7 +310,7 @@ describe(":735 to :760: claim, Application creation and samples wait on a runnin
     const held = holdNextPreferencesSave()
     const prefs = savePreferences(KEYWORD)
     const pid = await held.holding
-    const create = asOperator(() => app.get(DocumentsRepository).createIfRanked(vue, clock.now()))
+    const create = asOperator(() => app.get(DocumentsRepository).createIfRanked(vue, null, clock.now()))
     await untilLockWait(database.db, "createIfRanked", "row", pid)
     held.release()
     await prefs

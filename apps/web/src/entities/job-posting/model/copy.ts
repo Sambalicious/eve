@@ -237,7 +237,7 @@ export function skipLine(
       return jobPostingCopy.skip.technology
     case "not_software_role":
       return NOT_SOFTWARE_LINE
-    // Contract v1.24.0 (EPIC-0002 B1), copy-b1 keys 86 and 87 (`postings.list.skipExcludedFamily`, `postings.list.skipKeyword`).
+    // Contract v1.25.0 (EPIC-0002 B1), copy-b1 keys 86 and 87 (`postings.list.skipExcludedFamily`, `postings.list.skipKeyword`).
     case "excluded_role_family":
       return `Skipped: ${posting.roleFamily ? roleFamilyLabel[posting.roleFamily] : "This"} is an excluded role family.`
     case "keyword_mismatch":

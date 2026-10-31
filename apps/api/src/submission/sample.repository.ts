@@ -121,6 +121,9 @@ export class SampleRepository {
       .where("application.state", "=", "documents_ready")
       .where("application.submission_state", "is", null)
       .where("application.sample_state", "is", null)
+      // v1.24.0 (AA-3.4, D4): an Application with an override recorded is never a sample.
+      .where("application.override_created_at", "is", null)
+      .where("application.candidate_override_at", "is", null)
       .where("candidate_posting.status", "=", "ranked")
       .where(visibleSql("job_posting", ctx))
       .where("job_posting.apply_mode", "=", "automatic")

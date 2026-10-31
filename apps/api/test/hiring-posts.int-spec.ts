@@ -284,6 +284,23 @@ describe("PUT hiring-feeds/verification (AC 6.6; HAF:379 to :619)", () => {
       expect(response.status).toBeLessThan(500)
       expect(await ownRows()).toEqual([])
     })
+    it("SEC-E8H-02 no content-type header: a body is 415 unsupported_media_type, an empty body is a plain 400; nothing recorded", async () => {
+      const fastify = app.getHttpAdapter().getInstance() as import("fastify").FastifyInstance
+      const auth = { cookie: bola.cookie, [CSRF_HEADER]: bola.csrfToken }
+      const withBody = await fastify.inject({ method: "PUT", url: HIRING_FEED_VERIFICATION_PATH, headers: auth, payload: JSON.stringify({ verifiedOn: "2026-10-21", verificationBasis: "NoTypeMarker" }) })
+      expect(withBody.headers["content-type"]).toMatch(/^application\/json/)
+      expect([withBody.statusCode, withBody.json()]).toEqual([415, { error: { code: "unsupported_media_type", message: "The request body type is not supported." } }])
+      const empty = await fastify.inject({ method: "PUT", url: HIRING_FEED_VERIFICATION_PATH, headers: auth })
+      expect([empty.statusCode, empty.json()]).toEqual([400, { error: { code: "bad_request", message: "The request is not valid." } }])
+      expect(await ownRows()).toEqual([])
+    })
+
+    it.each(["application/vnd.api+json", "application/merge-patch+json"])("SEC-E8H-02 content-type %s is 415 unsupported_media_type; nothing recorded", async (contentType) => {
+      const response = await bola.put(HIRING_FEED_VERIFICATION_PATH).set("content-type", contentType).send(JSON.stringify({ verifiedOn: "2026-10-21", verificationBasis: "PlusJsonMarker" })).expect(415)
+      expect(response.body).toEqual({ error: { code: "unsupported_media_type", message: "The request body type is not supported." } })
+      expect(await ownRows()).toEqual([])
+    })
+
     it("HV:135, HV:150 POST and DELETE: no session is 401 before CSRF, no CSRF is 403; nothing changes and no request", async () => {
       await recordOwn(database.db, bolaId)
       const id = await insertHiringFeed(database.db, bolaId, HFEED_B)
@@ -294,6 +311,23 @@ describe("PUT hiring-feeds/verification (AC 6.6; HAF:379 to :619)", () => {
       expect((await anon().delete(`${HIRING_ALERT_FEEDS_PATH}/${id}`).set("cookie", bola.cookie)).body.error.code).toBe("csrf_invalid")
       expect(await hiringFeedRows(bolaId)).toEqual([{ url: HFEED_B, label: null }])
       expect(feeds.requests).toEqual([])
+    })
+    it.each([
+      ["text/plain", JSON.stringify({ url: HFEED_A, label: null })],
+      ["multipart/form-data; boundary=x", `--x\r\nContent-Disposition: form-data; name="url"\r\n\r\n${HFEED_A}\r\n--x--\r\n`],
+    ])("SEC-E8-02b a %s registration is a plain 400 before any request; nothing stored", async (contentType, payload) => {
+      await recordOwn(database.db, bolaId)
+      const response = await bola.post(HIRING_ALERT_FEEDS_PATH).set("content-type", contentType).send(payload).expect(400)
+      expect(response.body).toEqual({ error: { code: "bad_request", message: "The request is not valid." } })
+      expect(feeds.requests).toEqual([])
+      expect(await hiringFeedRows(bolaId)).toEqual([])
+    })
+    it("SEC-E8-02b a form registration without a session is 401 and without a CSRF token is 403, before the media type check", async () => {
+      await recordOwn(database.db, bolaId)
+      const anon = () => new Browser(app, google).http().post(HIRING_ALERT_FEEDS_PATH).set("content-type", "application/x-www-form-urlencoded")
+      expect((await anon().set(CSRF_HEADER, bola.csrfToken).send(`url=${encodeURIComponent(HFEED_A)}`).expect(401)).body.error.code).toBe("unauthenticated")
+      expect((await anon().set("cookie", bola.cookie).send(`url=${encodeURIComponent(HFEED_A)}`).expect(403)).body.error.code).toBe("csrf_invalid")
+      expect(await hiringFeedRows(bolaId)).toEqual([])
     })
     it("a form-encoded registration is refused before any request", async () => {
       await recordOwn(database.db, bolaId)

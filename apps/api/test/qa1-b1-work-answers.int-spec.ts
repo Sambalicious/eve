@@ -16,7 +16,7 @@ import { TestClock } from "./support/test-clock.js"
  * EPIC-0002 B1 QA gate gap tests (qa-1): the three Operator scenarios of
  * eligibility-under-job-preferences.feature :668, :677 and :689, through the real
  * SubmissionRepository answer sources over a migrated database. The Operator's
- * Job Preferences are the record 0018 and 0026 store, with only the fields the
+ * Job Preferences are the record 0018 and 0027 store, with only the fields the
  * scenario names changed. Her free-text setting stays "none outside Nigeria".
  */
 let database: TestDatabase

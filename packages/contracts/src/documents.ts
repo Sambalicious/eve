@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { applicationOverrideSchema, applicationPostingStateSchema, createApplicationAcknowledgementSchema, latestDropSchema } from "./override.js"
+
 /** v1.5.0 (slice 4): Applications in the prepared state and Tailored Documents. */
 export const APPLICATIONS_PATH = "/v1/applications"
 export const applicationPath = (id: string) => `/v1/applications/${id}`
@@ -93,6 +95,11 @@ export const applicationSummarySchema = z
      * api's response still parses.
      */
     expiresOn: z.iso.date().nullable().optional(),
+    /**
+     * v1.24.0 (AA-4.3 r1): the Candidate override, or null when none is recorded or the details are deleted.
+     * `applies` and `notAppliesReason` are computed when the response is built. Required (strict schema).
+     */
+    override: applicationOverrideSchema.nullable(),
   })
   .strict()
 export type ApplicationSummary = z.infer<typeof applicationSummarySchema>
@@ -101,6 +108,10 @@ export const applicationDetailSchema = applicationSummarySchema
   .extend({
     /** Only documents that passed validation. A blocked document has no entry and no download. */
     documents: z.array(tailoredDocumentSchema),
+    /** v1.24.0 (AA-4.5): the posting's current status and visibility; null when the Candidate no longer holds it or the details are deleted. */
+    posting: applicationPostingStateSchema.nullable(),
+    /** v1.24.0 (AA-2.5, design B3a): the latest drop from the automatic queue, for C-AA-40 / C-AA-41; null when none applies. */
+    latestDrop: latestDropSchema.nullable(),
   })
   .strict()
 export type ApplicationDetail = z.infer<typeof applicationDetailSchema>
@@ -108,7 +119,13 @@ export type ApplicationDetail = z.infer<typeof applicationDetailSchema>
 export const applicationsResponseSchema = z.object({ applications: z.array(applicationSummarySchema) }).strict()
 export type ApplicationsResponse = z.infer<typeof applicationsResponseSchema>
 
-export const createApplicationRequestSchema = z.object({ jobPostingId: z.uuid() }).strict()
+export const createApplicationRequestSchema = z
+  .object({
+    jobPostingId: z.uuid(),
+    /** v1.24.0 (AA-2.1): required for an overridable posting; ignored for a ranked one. Absent or null means none. */
+    acknowledgement: createApplicationAcknowledgementSchema.nullable().optional(),
+  })
+  .strict()
 export type CreateApplicationRequest = z.infer<typeof createApplicationRequestSchema>
 
 export const createApplicationResponseSchema = z

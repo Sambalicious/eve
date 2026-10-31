@@ -138,7 +138,7 @@ export const CROSS_CANDIDATE_CASES: readonly RegistryCase[] = [
   { method: "GET", path: "/v1/candidate-settings/contact", kind: "own-scope", proof: "B's contact; none of A's name or lines" },
   { method: "PUT", path: "/v1/candidate-settings/contact", kind: "own-scope", proof: "writes B's row only", send: { fullName: "B Name", lines: [] } },
 
-  // ── EPIC-0002 B1: the session Candidate's Job Preferences (contract v1.24.0, D40) ──
+  // ── EPIC-0002 B1: the session Candidate's Job Preferences (contract v1.25.0, D40) ──
   // No route takes a Candidate ID. B's first save (baseVersion null) creates B's version 1; A's record and history stay byte-equal.
   { method: "GET", path: "/v1/me/preferences", kind: "own-scope", proof: "B's record or STEP3_DEFAULTS; none of A's values" },
   { method: "PUT", path: "/v1/me/preferences", kind: "own-scope", proof: "B's save writes B's rows only; A's record and versions are byte-equal", send: { baseVersion: null, values: B_PREFERENCES } },
@@ -149,7 +149,7 @@ export const CROSS_CANDIDATE_CASES: readonly RegistryCase[] = [
   { method: "POST", path: "/v1/job-sources/employer-list/approve", kind: "operator-only", proof: "a non-Operator gets 404; the installation approval is unchanged" },
   { method: "PUT", path: "/v1/job-sources/remote-boards/:key/verification", kind: "operator-only", proof: "a non-Operator gets 404; the board's verification is unchanged", send: { verifiedOn: "2026-10-01", basis: "B" } },
   { method: "PUT", path: "/v1/job-sources/remote-boards/:key/enabled", kind: "operator-only", proof: "a non-Operator gets 404; the board stays as the Operator set it", send: { enabled: false } },
-  // v1.24.0 (EPIC-0002 B1): the PUT is removed (404 for everyone, cross-candidate-registry.int-spec.ts); the GET stays, read by no rule.
+  // v1.25.0 (EPIC-0002 B1): the PUT is removed (404 for everyone, cross-candidate-registry.int-spec.ts); the GET stays, read by no rule.
   { method: "GET", path: "/v1/eligibility-settings", kind: "own-scope", proof: "the installation singleton; no Candidate rows" },
 
   // ── Slice 4: Applications and Tailored Documents ────────────────────
@@ -180,6 +180,8 @@ export const CROSS_CANDIDATE_CASES: readonly RegistryCase[] = [
       proof: "409 for B before E; A's Application is unchanged",
     })
   ),
+  // v1.24.0 (AA-5, Gherkin apply-anyway.feature:1202): not guarded, so ownership answers first.
+  { method: "POST", path: "/v1/applications/:id/remove-from-queue", kind: "foreign-id", resource: "application", proof: "A's Application ID is 404 for B; A's Application stays queued" },
   { method: "GET", path: "/v1/existing-applications", kind: "own-scope", proof: "B's existing applications; none of A's" },
   { method: "POST", path: "/v1/existing-applications", kind: "own-scope", proof: "creates B's row only", send: { company: "B Co", roleTitle: "B Role", applicationUrl: "https://example.test/b", appliedOn: "2026-10-01" } },
   { method: "POST", path: "/v1/existing-applications/complete", kind: "own-scope", proof: "completes B's step only; A's activation row is unchanged" },

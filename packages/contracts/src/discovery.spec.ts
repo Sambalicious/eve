@@ -138,7 +138,7 @@ describe("v1.12.0 GET /v1/job-postings response and role families", () => {
   })
 })
 
-describe("ruleNameSchema (v1.24.0, D44)", () => {
+describe("ruleNameSchema (v1.25.0, D44)", () => {
   it("lists the seven Eligibility rules in stored order, seniority and employment_type after industry", () => {
     expect(ruleNameSchema.options).toEqual(["location", "sponsorship", "pay", "hours", "industry", "seniority", "employment_type"])
   })

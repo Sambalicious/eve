@@ -141,15 +141,21 @@ describe("Activation Gate: sample lists from the v1.7.0 endpoints", () => {
     expect(within(panel).getByText(text)).toBeVisible()
   })
 
-  it("the existing-applications row has no link and shows C-GATE-7 while incomplete", async () => {
-    openSubmission("/activation", [], { status: submissionStatus({ existingApplicationsCompletedAt: null }) })
-    expect(await screen.findByText("You'll record existing applications on their own screen, coming in a later update.")).toBeVisible()
-    expect(screen.getByText("Existing applications marked complete").closest("a")).toBeNull()
+  it("C-GATE-6: while incomplete, the row label is the link to /existing-applications, with no C-GATE-7 line", async () => {
+    const { user, currentPath } = openSubmission("/activation", [], { status: submissionStatus({ existingApplicationsCompletedAt: null }) })
+    const link = await screen.findByRole("link", { name: "List jobs you've already applied to" })
+    expect(link).toHaveAttribute("href", "/existing-applications")
+    expect(screen.queryByText(/coming in a later update/)).not.toBeInTheDocument()
+    await user.click(link)
+    expect(await screen.findByRole("heading", { level: 1, name: "Existing applications" })).toBeVisible()
+    expect(currentPath()).toBe("/existing-applications")
   })
 
-  it("the existing-applications row shows no C-GATE-7 once complete", async () => {
+  it("C-GATE-6: once complete, the row label is plain text with its check, no link", async () => {
     openSubmission("/activation", [], { status: submissionStatus() })
-    await screen.findByText("Existing applications marked complete")
+    const label = await screen.findByText("List jobs you've already applied to")
+    expect(label.closest("a")).toBeNull()
+    expect(label.closest("li")?.querySelector('[aria-label="Done"]')).not.toBeNull()
     expect(screen.queryByText(/coming in a later update/)).not.toBeInTheDocument()
   })
 

@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from "@nestjs/common"
 
 import { CLOCK, type Clock } from "../shared/clock.js"
+import { overrideReasonShort, storedDecision } from "../documents/override.js"
 import type { StoredRule } from "../db/schema.js"
 import { SpendLedger } from "../spend/spend-ledger.js"
 import { StackPostsSummaryReader } from "../stack-posts/stack-posts-summary.js"
@@ -33,6 +34,16 @@ export const SKIP_LABEL: Readonly<Record<string, (detail: string | null) => stri
   no_core_responsibilities: () => "no core responsibilities found",
   // EPIC-0004 AC 5.9 and copy deck C-JC-SKIP-TECH: the dashboard line, verbatim.
   technology_mismatch: () => "Skipped: doesn't mention your frameworks or technologies.",
+}
+
+/** Copy deck C-AA-35: a queued override dropped at a check. */
+const OVERRIDE_DROPPED = "posting no longer matches your override"
+
+/** v1.24.0 drop table, "Daily summary Skipped reason": `closed` and no-override drops stay "posting closed" (C-SKIP-7). */
+export function droppedReason(detail: string | null, override: boolean): string {
+  if (detail === "override_mismatch") return OVERRIDE_DROPPED
+  if (detail === "hidden" && override) return OVERRIDE_DROPPED
+  return "posting closed"
 }
 
 const FAILURE_LABEL = { documents_blocked: "document validation blocked", documents_failed: "documents not generated" } as const
@@ -119,9 +130,12 @@ export class NotificationSender {
     const facts = await this.repository.emailFacts(row.applicationId)
     if (!facts) return null
     const identity = { applicationId: facts.id, role: facts.role_title ?? facts.title ?? "Role", company: facts.company ?? "Company", requisitionId: facts.requisition_id }
+    // v1.24.0 (AA-4.6): only a stored decision gets the C-AA-32 line; a legacy override gets none (C-AA-33 reserved).
+    const decision = facts.details_deleted_at === null ? storedDecision(facts) : null
+    const override = decision === null ? null : { reason: overrideReasonShort(decision) }
     if (row.kind === "blocked") {
       if (!facts.blocked_reason) return null
-      return renderBlocked({ ...identity, reason: facts.blocked_reason, subReason: facts.blocked_sub_reason, detail: facts.blocked_detail }, base)
+      return renderBlocked({ ...identity, reason: facts.blocked_reason, subReason: facts.blocked_sub_reason, detail: facts.blocked_detail, override }, base)
     }
     if (!facts.evidence_kind) return null
     const submittedAt = facts.submit_clicked_at ?? facts.confirmed_at ?? this.clock.now()
@@ -135,6 +149,7 @@ export class NotificationSender {
         unverified: unverifiedRules(facts.rules),
         coverLetterStatus: facts.cover_letter_status,
         automaticToday: facts.submitted_local_day ? await this.repository.automaticCount(facts.submitted_local_day) : 0,
+        override,
       },
       base
     )
@@ -146,17 +161,17 @@ export class NotificationSender {
     return {
       watDay: day,
       automaticToday: facts.automaticToday,
-      submitted: facts.submitted.map((row) => ({ ...name(row.role, row.company), requisitionId: row.requisition_id })),
+      submitted: facts.submitted.map((row) => ({ ...name(row.role, row.company), requisitionId: row.requisition_id, override: row.override })),
       blockedCount: facts.counts.blocked,
       uncertainCount: facts.counts.uncertain,
-      uncertain: facts.uncertain.map((row) => ({ ...name(row.role, row.company), submittedAt: row.submit_clicked_at ?? row.updated_at, captchaAfterSubmit: row.captcha_after_submit })),
-      failures: facts.failures.map((row) => ({ ...name(row.role, row.company), reason: FAILURE_LABEL[row.state as keyof typeof FAILURE_LABEL] })),
+      uncertain: facts.uncertain.map((row) => ({ ...name(row.role, row.company), submittedAt: row.submit_clicked_at ?? row.updated_at, captchaAfterSubmit: row.captcha_after_submit, override: row.override })),
+      failures: facts.failures.map((row) => ({ ...name(row.role, row.company), reason: FAILURE_LABEL[row.state as keyof typeof FAILURE_LABEL], override: row.override })),
       skipped: [
         // `not_software_role` has no catalogue label and is not listed (OPEN[designer]).
         ...facts.skipped
           .filter((row) => row.skip_reason !== null && row.skip_reason in SKIP_LABEL)
-          .map((row) => ({ ...name(row.title, row.company), reason: SKIP_LABEL[row.skip_reason!]!(row.skip_detail), manualPossible: row.skip_reason === "unsupported_application_system" })),
-        ...facts.dropped.map((row) => ({ ...name(row.role, row.company), reason: "posting closed", manualPossible: false })),
+          .map((row) => ({ ...name(row.title, row.company), reason: SKIP_LABEL[row.skip_reason!]!(row.skip_detail), manualPossible: row.skip_reason === "unsupported_application_system", override: row.override })),
+        ...facts.dropped.map((row) => ({ ...name(row.role, row.company), reason: droppedReason(row.detail, row.override), manualPossible: false, override: row.override })),
       ],
       globalPaused: facts.control.global_paused,
       costPaused: facts.control.cost_paused,
