@@ -78,4 +78,8 @@ export const B1 = {
   searchLabel: "Search job titles",
   familyTrigger: "Role family",
   loadMore: "Load more",
+  // Slice 8 deck (copy-deck-slice-08-postings-paging-filter.r2.md, latest revision of these slots)
+  loadMoreRetry: "Try again", // postings.loadMore.retry
+  loadMoreError: "Couldn't load more postings. The ones above are still here.", // postings.loadMore.error
+  announceLoadFailed: "Couldn't load more postings. The ones above are still here.", // postings.announce.loadFailed
 } as const

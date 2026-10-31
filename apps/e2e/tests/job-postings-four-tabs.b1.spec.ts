@@ -13,8 +13,9 @@ import { BOLA } from "../support/stack.ts"
  *
  * Gherkin (job-postings-per-candidate.feature): :360, :369, :451 (UI part),
  * :490, :507, :567, :590, :597, :603, :613, :618, :666, :682, :689, :698, :705,
- * :711, :742, :757, :779, :788, :996; job-criteria-in-preferences.feature :446
+ * :711, :732, :742, :757, :779, :788, :996; job-criteria-in-preferences.feature :446
  * and :455 ("on the next page load"); copy-b1 key 92 (C-JC-EMPTY-BODY rename).
+ * :567 and :666 follow owner decision D46 (slice 8 design; qa-tests-2, F-QA-B1-04).
  */
 const tiers = (change: Record<string, number | string>) => ({ ...(kenyaValues().roleFamilyTiers as Record<string, unknown>), ...change })
 
@@ -28,6 +29,10 @@ const panel = (page: Page, name: string) => page.getByRole("region", { name, exa
 // The list renders each posting twice: a table at md and up, and a CSS-hidden list below md
 // (components/posting-list/ui/posting-list.tsx). Text matches take the visible copy only.
 const visibleText = (scope: Page | Locator, text: string) => scope.getByText(text, { exact: true }).filter({ visible: true })
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+// The status region is filled one animation frame after a view settles (use-announcer.ts); two frames
+// later, a silent region is silent for good.
+const settleFrames = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
 
 test.beforeEach(async ({ page }) => {
   await resetPostings()
@@ -142,31 +147,100 @@ test.describe("empty states and the All hint (jppc :590, :597, :682, :689, :698,
   })
 })
 
-test.describe("count lines and paging (jppc :567, :666)", () => {
-  for (const [name, seedOne] of [
-    ["Ranked", (i: number) => ({ title: `Ranked ${i}`, status: "ranked" as const })],
-    ["Skipped by rules", (i: number) => ({ title: `Weak ${i}`, status: "skipped" as const, skipReason: "weak_core_match" })],
-    ["Excluded families", (i: number) => ({ title: `Mobile ${i}`, family: "mobile", status: "skipped" as const, skipReason: "excluded_role_family" })],
-    ["All", (i: number) => ({ title: `Ranked ${i}`, status: "ranked" as const })],
+test.describe("count lines and paging (jppc :567, :666, :732)", () => {
+  /** A GET /v1/job-postings response for `tabValue`, with or without a cursor. */
+  const listResponse = (tabValue: string, withCursor: boolean) => (r: { url(): string }) => {
+    const url = new URL(r.url())
+    return url.pathname.endsWith("/v1/job-postings") && url.searchParams.get("tab") === tabValue && url.searchParams.has("cursor") === withCursor
+  }
+  // jppc :567 (D46, slice 8): opening on a tab shows the count line without announcing it; a tab change
+  // announces it once the tab settles (postings.announce.viewSettled is the count line itself).
+  // Seeds keep the <other> tab's count different from "Showing 25 of 60 postings" so the return is the announcement.
+  const weak = (i: number) => ({ title: `Weak ${i}`, status: "skipped" as const, skipReason: "weak_core_match" })
+  for (const { name, query, other, seed } of [
+    { name: "Ranked", query: "", other: "All", seed: async () => {
+      for (let i = 0; i < 60; i += 1) await seedPosting(BOLA.email, { title: `Ranked ${i}`, status: "ranked", minutesAgo: 60 + i })
+      for (let i = 0; i < 2; i += 1) await seedPosting(BOLA.email, { ...weak(i), minutesAgo: 200 + i })
+    } },
+    { name: "Skipped by rules", query: "?tab=skipped", other: "Ranked", seed: async () => {
+      for (let i = 0; i < 60; i += 1) await seedPosting(BOLA.email, { ...weak(i), minutesAgo: 60 + i })
+    } },
+    { name: "Excluded families", query: "?tab=excluded_family", other: "Ranked", seed: async () => {
+      for (let i = 0; i < 60; i += 1) await seedPosting(BOLA.email, { title: `Mobile ${i}`, family: "mobile", status: "skipped", skipReason: "excluded_role_family", minutesAgo: 60 + i })
+    } },
+    { name: "All", query: "?tab=all", other: "Ranked", seed: async () => {
+      for (let i = 0; i < 60; i += 1) await seedPosting(BOLA.email, { ...weak(i), minutesAgo: 60 + i })
+    } },
   ] as const) {
-    test(`B1-P13 (:567) with 60 postings on ${name}, the count line reads "Showing 25 of 60 postings" and is announced`, async ({ page }) => {
+    test(`B1-P13 (:567) opening on ${name} with 60 postings shows "Showing 25 of 60 postings" unannounced; after ${other} and back it is announced`, async ({ page }) => {
       if (name === "Excluded families") await changePreferences(page, BOLA.email, { roleFamilyTiers: tiers({ mobile: "excluded" }) })
-      for (let i = 0; i < 60; i += 1) await seedPosting(BOLA.email, { ...seedOne(i), minutesAgo: 60 + i })
-      const value = { Ranked: "", "Skipped by rules": "?tab=skipped", "Excluded families": "?tab=excluded_family", All: "?tab=all" }[name]
-      await openPostings(page, value)
-      await expect(panel(page, name).getByText(B1.countPartial(25, 60), { exact: true })).toBeVisible()
-      await expect(page.getByRole("status").filter({ hasText: B1.countPartial(25, 60) })).toHaveCount(1)
+      await seed()
+      const line = B1.countPartial(25, 60)
+      const announced = page.getByRole("status").filter({ hasText: new RegExp(`^${escapeRegExp(line)}$`) })
+      await openPostings(page, query)
+      await expect(panel(page, name).getByText(line, { exact: true })).toBeVisible()
+      await settleFrames(page)
+      await expect(page.getByRole("status").filter({ hasText: line })).toHaveCount(0)
+
+      await tab(page, other).click()
+      await expect(tab(page, other)).toHaveAttribute("aria-selected", "true")
+      await expect(panel(page, other)).toBeVisible()
+      await expect(panel(page, other).getByText(line, { exact: true })).toHaveCount(0)
+      await settleFrames(page)
+      await expect(page.getByRole("status").filter({ hasText: line })).toHaveCount(0)
+
+      await tab(page, name).click()
+      await expect(panel(page, name).getByText(line, { exact: true })).toBeVisible()
+      await expect(announced).toHaveCount(1)
     })
   }
 
-  test("B1-P14 (:666, :732) excluding a family in another tab while paging Skipped by rules restarts the list from page 1 and announces it", async ({ page }) => {
-    for (let i = 0; i < 30; i += 1) await seedPosting(BOLA.email, { title: `Weak ${i}`, family: "mobile", status: "skipped", skipReason: "weak_core_match", minutesAgo: 60 + i })
+  // jppc :666 (D46, slice 8 F4-8c). The real page can't be made to hold another tab's cursor without route
+  // interception, which tier 3 forbids (qa.md; eslint no-restricted-properties). The server refuses a cursor
+  // after a tier change the same way (400; use-postings-view.ts treats every 400 cursor alike), so that drives
+  // the page here. The cross-tab 400 itself is api-tier: qa-b1-four-tabs.int-spec.ts (jppc :644).
+  test("B1-P14 (:666) after 2 pages, a refused cursor: Load more shows the error and Try again; Try again reloads page 1 and announces the restart", async ({ page }) => {
+    for (let i = 0; i < 55; i += 1) await seedPosting(BOLA.email, { title: `Weak ${i}`, family: "backend", status: "skipped", skipReason: "weak_core_match", minutesAgo: 60 + i })
+    const region = panel(page, "Skipped by rules")
+    await openPostings(page, "?tab=skipped")
+    await expect(region.getByText(B1.countPartial(25, 55), { exact: true })).toBeVisible()
+    await page.getByRole("button", { name: B1.loadMore, exact: true }).click()
+    await expect(region.getByText(B1.countPartial(50, 55), { exact: true })).toBeVisible()
+    await changePreferences(page, BOLA.email, { roleFamilyTiers: tiers({ backend: 1 }) })
+
+    const refused = page.waitForResponse(listResponse("skipped", true))
+    await page.getByRole("button", { name: B1.loadMore, exact: true }).click()
+    expect((await refused).status()).toBe(400)
+    const retry = page.getByRole("button", { name: B1.loadMoreRetry, exact: true })
+    await expect(retry).toBeVisible()
+    await expect(retry).toHaveAccessibleDescription(B1.loadMoreError)
+    await expect(region.getByText(B1.loadMoreError, { exact: true })).toBeVisible()
+    await expect(page.getByRole("status").filter({ hasText: new RegExp(`^${escapeRegExp(B1.announceLoadFailed)}$`) })).toHaveCount(1)
+    await expect(region.getByText(B1.countPartial(50, 55), { exact: true })).toBeVisible()
+
+    const reload = page.waitForResponse(listResponse("skipped", false))
+    await retry.click()
+    expect((await reload).status()).toBe(200)
+    await expect(region.getByText(B1.countPartial(25, 55), { exact: true })).toBeVisible()
+    await expect(page.getByRole("status").filter({ hasText: new RegExp(`^${escapeRegExp(B1.restarted(B1.countPartial(25, 55)))}$`) })).toHaveCount(1)
+    await expect(region.getByText(B1.loadMoreError, { exact: true })).toHaveCount(0)
+    await expect(page.getByRole("button", { name: B1.loadMore, exact: true })).toBeVisible()
+  })
+
+  test("B1-P14b (:732) excluding mobile in another tab while paging Skipped by rules: the open cursor gets 400, and page 1 of Excluded families succeeds", async ({ page }) => {
+    for (let i = 0; i < 30; i += 1) await seedPosting(BOLA.email, { title: `Weak ${i}`, family: "backend", status: "skipped", skipReason: "weak_core_match", minutesAgo: 60 + i })
     await openPostings(page, "?tab=skipped")
     await expect(panel(page, "Skipped by rules").getByText(B1.countPartial(25, 30), { exact: true })).toBeVisible()
-    await changePreferences(page, BOLA.email, { roleFamilyTiers: tiers({ backend: 1 }) })
+    await changePreferences(page, BOLA.email, { roleFamilyTiers: tiers({ mobile: "excluded" }) })
+    const refused = page.waitForResponse(listResponse("skipped", true))
     await page.getByRole("button", { name: B1.loadMore, exact: true }).click()
-    await expect(page.getByRole("status").filter({ hasText: /^The list started over from the top\./ })).toHaveCount(1)
-    await expect(panel(page, "Skipped by rules").getByText(B1.countPartial(25, 30), { exact: true })).toBeVisible()
+    expect((await refused).status()).toBe(400)
+    await expect(page.getByRole("button", { name: B1.loadMoreRetry, exact: true })).toBeVisible()
+    await expect(page.getByRole("status").filter({ hasText: new RegExp(`^${escapeRegExp(B1.announceLoadFailed)}$`) })).toHaveCount(1)
+    const excluded = page.waitForResponse(listResponse("excluded_family", false))
+    await tab(page, "Excluded families").click()
+    expect((await excluded).status()).toBe(200)
+    await expect(tab(page, "Excluded families")).toHaveAttribute("aria-selected", "true")
   })
 })
 
