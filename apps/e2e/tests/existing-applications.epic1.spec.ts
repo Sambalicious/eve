@@ -24,6 +24,20 @@ const INITECH = { company: "Initech", role: "Fullstack Engineer", url: "https://
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
+/**
+ * C-EXIST-3 notice (design-spec.r4.md line 1223: the sentence, then Link "View it").
+ * The "View it" control may sit inside the same alert, so the alert's whole text
+ * must be exactly the sentence followed by "View it", nothing else.
+ */
+function alreadyRecorded(scope: Page | Locator, role: string, company: string, date: string): Locator {
+  const sentence = EXIST.duplicate(role, company, date)
+  return scope.getByRole("alert").filter({ hasText: new RegExp(`^${escape(sentence)}\\s*${escape(EXIST.viewIt)}$`) })
+}
+
+function viewItControl(scope: Page | Locator): Locator {
+  return scope.getByRole("link", { name: EXIST.viewIt, exact: true }).or(scope.getByRole("button", { name: EXIST.viewIt, exact: true }))
+}
+
 let posts: Request[] = []
 
 test.beforeEach(async ({ page }) => {
@@ -188,15 +202,16 @@ test.describe("Duplicates (DCD:436 Recording the same existing application twice
     const response = await screen.add(page, typed)
     expect(response.status()).toBe(200)
     expect(await response.json()).toMatchObject({ created: false })
-    const notice = page.getByText(EXIST.duplicate(GLOBEX.role, GLOBEX.company, formatDay(GLOBEX.date)), { exact: true })
+    const notice = alreadyRecorded(page, GLOBEX.role, GLOBEX.company, formatDay(GLOBEX.date))
     await expect(notice).toBeVisible()
+    await expect(viewItControl(notice)).toHaveCount(1)
     await expect(screen.toasts().getByText(EXIST.added, { exact: true })).toHaveCount(0)
     await expect(screen.field(page, "company")).toHaveValue(typed.company)
     await expect(screen.field(page, "url")).toHaveValue(typed.url)
     await expect(screen.field(page, "requisition")).toHaveValue(typed.requisition)
     await expect(screen.table().getByRole("row").filter({ hasText: GLOBEX.url })).toHaveCount(1)
     expect(await existingApplications(WHO)).toHaveLength(1)
-    const viewIt = page.getByRole("link", { name: EXIST.viewIt, exact: true }).or(page.getByRole("button", { name: EXIST.viewIt, exact: true }))
+    const viewIt = viewItControl(page)
     await expect(viewIt).toHaveCount(1)
     await page.evaluate(() => window.scrollTo(0, 0))
     await viewIt.click()
@@ -208,7 +223,9 @@ test.describe("Duplicates (DCD:436 Recording the same existing application twice
     const screen = await openAs(page)
     const response = await screen.add(page, { ...GLOBEX, url: `${GLOBEX.url}/?lever-source=x` })
     expect(response.status()).toBe(200)
-    await expect(page.getByText(EXIST.duplicate(GLOBEX.role, GLOBEX.company, formatDay(GLOBEX.date)), { exact: true })).toBeVisible()
+    const notice = alreadyRecorded(page, GLOBEX.role, GLOBEX.company, formatDay(GLOBEX.date))
+    await expect(notice).toBeVisible()
+    await expect(viewItControl(notice)).toHaveCount(1)
     expect(await existingApplications(WHO)).toHaveLength(1)
   })
 })
@@ -284,8 +301,12 @@ test.describe("Mobile, 375px: add through the sheet (F1 6a.2, 6a.4)", () => {
     await expect(sheet).toHaveCount(0)
     await expect(screen.toasts().getByText(EXIST.added, { exact: true })).toBeVisible()
     await expect(screen.openSheetButton()).toBeFocused()
-    const main = page.getByRole("main")
-    for (const text of [GLOBEX.company, GLOBEX.role, GLOBEX.url, GLOBEX.requisition, formatDay(GLOBEX.date)]) await expect(main.getByText(text, { exact: false }).first()).toBeVisible()
+    // F1 6a.4: below 640px each row is a card, so the record is checked in the visible card, not the hidden table.
+    await expect(screen.table()).toBeHidden()
+    const card = page.getByRole("main").getByRole("listitem").filter({ hasText: GLOBEX.url })
+    await expect(card).toHaveCount(1)
+    await expect(card).toBeVisible()
+    for (const text of [GLOBEX.company, GLOBEX.role, GLOBEX.url, GLOBEX.requisition, formatDay(GLOBEX.date)]) await expect(card).toContainText(text)
     expect(await existingApplications(WHO)).toHaveLength(1)
   })
 
@@ -296,7 +317,9 @@ test.describe("Mobile, 375px: add through the sheet (F1 6a.2, 6a.4)", () => {
     const sheet = screen.sheet()
     expect((await screen.add(sheet, GLOBEX)).status()).toBe(200)
     await expect(sheet).toBeVisible()
-    await expect(sheet.getByText(EXIST.duplicate(GLOBEX.role, GLOBEX.company, formatDay(GLOBEX.date)), { exact: true })).toBeVisible()
+    const notice = alreadyRecorded(sheet, GLOBEX.role, GLOBEX.company, formatDay(GLOBEX.date))
+    await expect(notice).toBeVisible()
+    await expect(viewItControl(notice)).toHaveCount(1)
     expect(await existingApplications(WHO)).toHaveLength(1)
   })
 })
