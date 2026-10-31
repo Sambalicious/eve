@@ -618,10 +618,11 @@ export class SubmissionRepository {
   }
 
   /**
-   * EPIC-0002 B1 (architecture.r6 "Drop event", R6-AC13): why the posting is
-   * no longer ranked. The Candidate's own rules (a failed Eligibility re-check,
-   * a preferences or criteria skip, or an Eligibility exclusion) log
-   * `queued_posting_preferences_changed`; anything else keeps
+   * EPIC-0002 B1 (architecture.r6 "Drop event", R6-AC13, narrowed by D47):
+   * why the posting is no longer ranked. Only the causes B1 added (a failed
+   * Eligibility re-check, a keyword skip, an excluded role family) log
+   * `queued_posting_preferences_changed`; anything else, `weak_core_match`,
+   * `technology_mismatch` and an exclusion included, keeps
    * `queued_posting_dropped`. Merge with main 0422b14: the v1.24.0 `detail`
    * decides first, so a closed or hidden posting (B1 "closed, hidden") and an
    * override that no longer applies (the Candidate chose to apply despite the
@@ -791,10 +792,14 @@ export function companyLockKey(company: string): number {
   return hash
 }
 
-/** Skip reasons that come from the Candidate's own rules (EPIC-0002 B1 "Drop event"). */
-const RULE_SKIP_REASONS: ReadonlySet<string> = new Set(["excluded_role_family", "keyword_mismatch", "weak_core_match", "technology_mismatch"])
+/**
+ * Skip reasons B1 added from the Candidate's Job Preferences (EPIC-0002 B1 "Drop event", narrowed by D47,
+ * 2026-10-31): a keyword skip and an excluded role family. `weak_core_match`, `technology_mismatch` and an
+ * Eligibility exclusion keep `queued_posting_dropped` (contract v1.24.0, apply-anyway.feature :418).
+ */
+const PREFERENCES_SKIP_REASONS: ReadonlySet<string> = new Set(["excluded_role_family", "keyword_mismatch"])
 
-/** A posting no longer ranked because of the Candidate's rules: a rule skip, or an Eligibility exclusion. */
+/** D47: a posting no longer ranked because of a skip B1 added (keyword or excluded role family). */
 export function isRulesDrop(status: string, skipReason: string | null): boolean {
-  return status === "excluded" || (status === "skipped" && skipReason !== null && RULE_SKIP_REASONS.has(skipReason))
+  return status === "skipped" && skipReason !== null && PREFERENCES_SKIP_REASONS.has(skipReason)
 }
