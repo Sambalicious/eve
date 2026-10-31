@@ -7,7 +7,10 @@ import type { INestApplication, INestApplicationContext } from "@nestjs/common"
 import { Test } from "@nestjs/testing"
 import {
   APPLICATIONS_PATH,
+  DEFAULT_SENIORITY_FLOOR,
+  DEFAULT_TARGET_ROLE_FAMILIES,
   DELETE_DETAILS_PATH,
+  JOB_CRITERIA_PATH,
   JOB_POSTINGS_PATH,
   SAMPLES_PREPARE_PATH,
   apiErrorResponseSchema,
@@ -963,6 +966,25 @@ describe("r-AA amended scenarios: no-override drops return to documents ready", 
     expect(await service().runDaily()).toMatchObject({ submitted: 0 })
     expect(forms.clicks).toEqual([])
     await expectDocumentsReady(q.id)
+  })
+
+  it("r-AA EPIC-0006 hidden-postings-applications-and-links.feature:134 unchecking 'Platform engineering' and saving Job criteria (real route) drops the queued Application to documents ready", async () => {
+    // F-QG-6: the family-uncheck path itself, through PUT /v1/candidate-settings/job-criteria, not hidePosting.
+    await passGate()
+    const q = await queuedOverride({ decision: RANKED, title: "Senior Platform Engineer", company: "Lumon", requisition: "LU-134", family: "platform_engineering" }, null, { formControls: 6 })
+    expect((await postingDetail(q.posting)).hiddenReason).toBeNull()
+    const targetRoleFamilies = DEFAULT_TARGET_ROLE_FAMILIES.filter((family) => family !== "platform_engineering")
+    await candidate
+      .put(JOB_CRITERIA_PATH)
+      .send({ minCoreMatchPercent: 70, frameworks: [], technologies: [], targetRoleFamilies, seniorityFloor: DEFAULT_SENIORITY_FLOOR })
+      .expect(200)
+    expect((await postingDetail(q.posting)).hiddenReason).toBe("off_target")
+    expect(await service().submit(q.id, "automatic")).toEqual({ result: "refused", refusal: "posting_closed" })
+    expect(forms.clicks).toEqual([])
+    await expectDocumentsReady(q.id)
+    expect(await tailoredCount(database.db, q.id)).toBe(2)
+    expect(await formControlCount(database.db, q.id)).toBe(6)
+    expect(await dropDetail(q.id)).toBe("hidden")
   })
 })
 

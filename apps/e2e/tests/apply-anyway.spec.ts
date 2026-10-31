@@ -30,7 +30,9 @@ const COPY = {
   prepare: "Prepare documents",
   dialogTitle: "Apply to this posting anyway?", // C-AA-3
   dialogLead: "You're overriding this reason:", // C-AA-4
-  weakReason: "Skipped: weak core Match.", // dialog reason line (posting's own C-SKIP line)
+  // Dialog quote = the posting's full reason line (copy deck mapping table). seedDecidedPosting stores no Match,
+  // so the weak core Match row is the "Match null" form, C-SKIP-4; "weak core Match" is only the short form.
+  weakReason: "Skipped: core Match isn't strong enough.",
   industryReason: "Excluded: violated industry rule.",
   autoSend: /^Eve may send this Application automatically\./, // C-AA-5
   scope: "This covers only the reason above. If the posting's decision changes, Eve won't send it automatically.", // C-AA-6
