@@ -1,4 +1,4 @@
-import { type Page, expect, test } from "@playwright/test"
+import { type Locator, type Page, expect, test } from "@playwright/test"
 
 import { B1 } from "../support/b1-copy.ts"
 import { changePreferences, freshRecord, kenyaValues, postingState, seedPosting, targetEveryFamily } from "../support/b1-db.ts"
@@ -25,6 +25,9 @@ async function openPostings(page: Page, query = ""): Promise<void> {
 
 const tab = (page: Page, name: string) => page.getByRole("tablist").getByRole("tab", { name, exact: true })
 const panel = (page: Page, name: string) => page.getByRole("region", { name, exact: true })
+// The list renders each posting twice: a table at md and up, and a CSS-hidden list below md
+// (components/posting-list/ui/posting-list.tsx). Text matches take the visible copy only.
+const visibleText = (scope: Page | Locator, text: string) => scope.getByText(text, { exact: true }).filter({ visible: true })
 
 test.beforeEach(async ({ page }) => {
   await resetPostings()
@@ -52,7 +55,7 @@ test.describe("four tabs (jppc :507, :603, :613, :618)", () => {
     expect(new URL(page.url()).search).toBe(new URL(url, "http://x").search)
     await expect(page.getByRole("searchbox", { name: B1.searchLabel }).or(page.getByRole("textbox", { name: B1.searchLabel }))).toHaveValue("engineer")
     await expect(page.getByText(/^Mobile Engineer/)).toHaveCount(0)
-    await expect(page.getByText("Backend Engineer 0", { exact: true })).toBeVisible()
+    await expect(panel(page, "Skipped by rules").getByRole("link", { name: /^Backend Engineer 0 at / })).toBeVisible()
   })
 
   test("B1-P03 (:613) ?tab=excluded_family selects Excluded families", async ({ page }) => {
@@ -173,7 +176,7 @@ test.describe("skip reasons on rows and details (jppc :360, :369, :779, :788; jc
     await changePreferences(page, BOLA.email, { titleKeyword: "react" })
     expect(await postingState(BOLA.email, vue)).toEqual({ status: "skipped", skipReason: "keyword_mismatch" })
     await openPostings(page, "?tab=skipped")
-    const row = panel(page, "Skipped by rules").getByRole("article").filter({ hasText: "Senior Vue Engineer" }).or(panel(page, "Skipped by rules").getByRole("listitem").filter({ hasText: "Senior Vue Engineer" }))
+    const row = panel(page, "Skipped by rules").getByRole("row").filter({ hasText: "Senior Vue Engineer" })
     await expect(row.getByText(B1.rowSkipKeyword, { exact: true })).toBeVisible()
     await expect(page.getByText("Waiting to be checked")).toHaveCount(0)
   })
@@ -191,7 +194,7 @@ test.describe("skip reasons on rows and details (jppc :360, :369, :779, :788; jc
     await changePreferences(page, BOLA.email, { roleFamilyTiers: tiers({ mobile: "excluded" }) })
     expect(await postingState(BOLA.email, ios)).toEqual({ status: "skipped", skipReason: "excluded_role_family" })
     await openPostings(page, "?tab=excluded_family")
-    await expect(panel(page, "Excluded families").getByText(B1.rowSkipFamily(B1.familyMobile), { exact: true })).toBeVisible()
+    await expect(visibleText(panel(page, "Excluded families"), B1.rowSkipFamily(B1.familyMobile))).toBeVisible()
     await tab(page, "Ranked").click()
     await expect(page.getByText("Senior iOS Engineer")).toHaveCount(0)
     await tab(page, "All").click()
@@ -211,7 +214,7 @@ test.describe("skip reasons on rows and details (jppc :360, :369, :779, :788; jc
     await seedPosting(BOLA.email, { title: "Senior Vue Engineer", status: "skipped", skipReason: "keyword_mismatch" })
     await openPostings(page, "?tab=all")
     await expect(page.getByRole("searchbox", { name: B1.searchLabel }).or(page.getByRole("textbox", { name: B1.searchLabel }))).toHaveValue("")
-    await expect(panel(page, "All").getByText(B1.rowSkipKeyword, { exact: true })).toBeVisible()
+    await expect(visibleText(panel(page, "All"), B1.rowSkipKeyword)).toBeVisible()
   })
 })
 
@@ -235,8 +238,9 @@ test.describe("the Frontend label (jppc :742, :757, :490)", () => {
     await page.getByRole("button", { name: new RegExp(`^${B1.familyTrigger}`) }).click()
     const [request] = await Promise.all([
       page.waitForRequest((r) => r.url().includes("/v1/job-postings?") && r.url().includes("families=")),
-      page.getByRole("dialog").getByRole("checkbox", { name: B1.familyFrontend, exact: true }).check(),
+      page.getByRole("dialog").getByRole("checkbox", { name: B1.familyFrontend, exact: true }).click(),
     ])
+    await expect(page.getByRole("dialog").getByRole("checkbox", { name: B1.familyFrontend, exact: true })).toBeChecked()
     expect(new URL(request.url()).searchParams.get("families")).toBe("senior_frontend")
     await expect.poll(() => new URL(page.url()).searchParams.get("families")).toBe("senior_frontend")
   })
