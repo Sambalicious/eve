@@ -32,6 +32,12 @@ const saveButton = (form: Locator) => form.getByRole("button", { name: B1.saveSe
 const capRadio = (form: Locator, n: number) => form.getByRole("radiogroup", { name: B1.dailyCap }).getByRole("radio", { name: B1.capOption(n), exact: true })
 const keyword = (form: Locator) => form.getByRole("textbox", { name: new RegExp(`^${B1.keywordLabel}`) })
 const familyGroup = (form: Locator, label: string) => form.getByRole("group", { name: label, exact: true })
+// The S4a picker opens from a button named by the "Home country" label (plus the chosen country);
+// its combobox is the search input inside the popover (design-spec.r4 S4a, country-picker.tsx).
+const homeCountry = (form: Locator) => form.getByRole("button", { name: new RegExp(`^${B1.homeCountry}`) })
+// A multi country picker is its label, a button named by it, then the chips list (country-picker.tsx);
+// the field is not a named group.
+const chips = (form: Locator, label: string) => form.getByRole("button", { name: label, exact: true }).locator("xpath=following::ul[1]")
 
 test.describe("Settings Job Preferences: view, edit and save (job-preferences.feature:54, :201, :690)", () => {
   test.beforeEach(async ({ page }) => {
@@ -55,7 +61,7 @@ test.describe("Settings Job Preferences: view, edit and save (job-preferences.fe
 
   test("B1-E02 (:201, :690) saving keyword react shows the toast, the two after-save lines, the active line, and no retired line", async ({ page }) => {
     const form = await openSettings(page, BOLA.email)
-    await expect(form.getByText(B1.saveHelp, { exact: true })).toBeVisible()
+    await expect(form.getByText(B1.saveHelpSettings, { exact: true })).toBeVisible()
     await keyword(form).fill("react")
     await saveButton(form).click()
     await expect(page.getByRole("region", { name: "Messages" }).getByText(B1.saved, { exact: true })).toBeVisible()
@@ -78,9 +84,10 @@ test.describe("Settings Job Preferences: view, edit and save (job-preferences.fe
   test("B1-E04 (jppc :899) saving a zero-width-only keyword is accepted, shows the no-rule information line, and stores no keyword", async ({ page }) => {
     const form = await openSettings(page, BOLA.email)
     await keyword(form).fill("\u200B")
-    await expect(form.getByText(B1.keywordInfoEmpty, { exact: true })).toBeVisible()
     await saveButton(form).click()
     await expect(page.getByRole("region", { name: "Messages" }).getByText(B1.saved, { exact: true })).toBeVisible()
+    // jppc :899: the information line shows once the save is accepted.
+    await expect(form.getByText(B1.keywordInfoEmpty, { exact: true })).toBeVisible()
     expect((await storedPreferences(BOLA.email))?.values.titleKeyword).toBeNull()
   })
 })
@@ -169,8 +176,9 @@ test.describe("Settings Job Preferences: save states (job-preferences.feature:66
 
   test("B1-E09 (:706) after 10 save attempts this minute, the 11th shows the rate-limit alert with focus; edits and Save stay", async ({ page }) => {
     const form = await openSettings(page, BOLA.email)
-    // 9 more attempts from this session (the fresh record counted 1); 400s count too.
-    for (let i = 0; i < 9; i += 1) await putPreferences(page, 999, kenyaValues())
+    // openSettings signs in again, so this session has made no attempt yet (the fresh record
+    // was saved from the beforeEach session). 10 attempts here; 400s count too. The UI save is the 11th.
+    for (let i = 0; i < 10; i += 1) await putPreferences(page, 999, kenyaValues())
     await keyword(form).fill("react")
     const [response] = await Promise.all([page.waitForResponse((r) => r.url().endsWith(PREFS_PATH) && r.request().method() === "PUT"), saveButton(form).click()])
     expect(response.status()).toBe(429)
@@ -211,7 +219,9 @@ test.describe("Settings Job Preferences: form content (job-preferences.feature:6
     await expect(frontend.getByRole("radio", { name: B1.tier[1], exact: true })).toBeChecked()
     await expect(form.getByText(B1.retiredFrontend, { exact: true })).toHaveCount(0)
     // 13 family rows (contract decision: the live catalog, not nine).
-    await expect(form.getByRole("group").filter({ has: page.getByRole("radio", { name: B1.tier.excluded, exact: true }) })).toHaveCount(13)
+    // Counted inside the "Role families" group, which wraps the 13 family fieldsets (and so also holds Excluded radios).
+    const families = form.getByRole("group", { name: B1.familiesTitle, exact: true })
+    await expect(families.getByRole("group").filter({ has: page.getByRole("radio", { name: B1.tier.excluded, exact: true }) })).toHaveCount(13)
   })
 
   test("B1-E12 (:98, :103, :109) a saved record shows sponsorship Yes, all five levels, all three types and the daily cap", async ({ page }) => {
@@ -238,10 +248,10 @@ test.describe("Settings Job Preferences: form content (job-preferences.feature:6
 
   test("B1-E14 (:225) changing home country Kenya to Ghana adds Ghana, keeps Kenya, shows the home-changed line, and leaves time zone", async ({ page }) => {
     const form = await openSettings(page, BOLA.email)
-    await form.getByRole("combobox", { name: B1.homeCountry }).click()
+    await homeCountry(form).click()
     await page.getByRole("option", { name: "Ghana", exact: true }).click()
     await expect(form.getByText(B1.homeChanged("Ghana", "Kenya"), { exact: true })).toBeVisible()
-    const auth = form.getByRole("group", { name: B1.workAuth })
+    const auth = chips(form, B1.workAuth)
     await expect(auth.getByText("Ghana", { exact: true })).toBeVisible()
     await expect(auth.getByRole("button", { name: "Remove Kenya", exact: true })).toBeVisible()
     await expect(auth.getByRole("button", { name: "Remove Ghana", exact: true })).toHaveCount(0)
@@ -252,17 +262,17 @@ test.describe("Settings Job Preferences: form content (job-preferences.feature:6
   test("B1-E15 (:245) changing home country to an excluded relocation country removes it there and says so", async ({ page }) => {
     await freshRecord(page, BOLA.email, kenyaValues({ excludedRelocationCountries: ["ZA", "EG"] }))
     const form = await openSettings(page, BOLA.email)
-    await form.getByRole("combobox", { name: B1.homeCountry }).click()
+    await homeCountry(form).click()
     await page.getByRole("option", { name: "South Africa", exact: true }).click()
     await expect(form.getByText(B1.homeUnexcluded("South Africa"), { exact: true })).toBeVisible()
-    const excluded = form.getByRole("group", { name: B1.excludedRelocation })
+    const excluded = chips(form, B1.excludedRelocation)
     await expect(excluded.getByText("South Africa", { exact: true })).toHaveCount(0)
     await expect(excluded.getByText("Egypt", { exact: true })).toBeVisible()
   })
 
   test("B1-E16 (:74) the home country choice offers Nigeria, Ghana, Kenya, South Africa and Egypt", async ({ page }) => {
     const form = await openSettings(page, BOLA.email)
-    await form.getByRole("combobox", { name: B1.homeCountry }).click()
+    await homeCountry(form).click()
     for (const country of ["Nigeria", "Ghana", "Kenya", "South Africa", "Egypt"]) await expect(page.getByRole("option", { name: country, exact: true })).toBeVisible()
   })
 
@@ -271,7 +281,7 @@ test.describe("Settings Job Preferences: form content (job-preferences.feature:6
     const form = await openSettings(page, BOLA.email)
     for (const [country, zone] of [["Nigeria", "Africa/Lagos"], ["Kenya", "Africa/Nairobi"], ["Ghana", "Africa/Accra"], ["South Africa", "Africa/Johannesburg"], ["Egypt", "Africa/Cairo"]] as const) {
       await page.reload()
-      await form.getByRole("combobox", { name: B1.homeCountry }).click()
+      await homeCountry(form).click()
       await page.getByRole("option", { name: country, exact: true }).click()
       await expect(form.getByRole("combobox", { name: B1.timeZone })).toContainText(zone)
       await expect(form.getByLabel(B1.latestWorkHour, { exact: true })).toHaveValue("23:00")

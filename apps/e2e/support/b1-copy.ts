@@ -34,6 +34,8 @@ export const B1 = {
   dailyCap: "Automatic submissions per day", // 48 C-PREF-14
   capOption: (n: number) => `${n} per day`, // 108 prefs.cap.optionSr
   saveHelp: "Saving re-checks the jobs Eve already found against your saved keyword and role families. It sends no applications.", // 51 prefs.save.help (B1 interim)
+  saveHelpSettings:
+    "This saves Job preferences only. It re-checks the jobs Eve already found against your saved keyword and role families. It sends no applications.", // 51 prefs.save.help, Settings variant (copy-b1.md; settings-b1.feature:127)
   saved: "Preferences saved.", // 53 C-PREF-SAVED
   appliesPattern: /^Saved .+\. Eve re-checked the jobs it already found\. Jobs your changes let back in wait for their next check\.$/, // 54 prefs.save.applies
   appliesLater:
