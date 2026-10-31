@@ -23,7 +23,7 @@ export {
 export { createApplication, generateDocuments } from "./api/application-repository"
 export { ApplicationStatusBadge } from "./ui/application-status-badge"
 export { OverrideBadge } from "./ui/override-badge"
-export { dropLine, overrideFactValue, overrideInactiveBody, showsOverrideInactive } from "./model/override-view"
+export { dropLine, overrideFactValue, overrideInactiveBody, showsOverrideInactive, type ApplicationDetailFocusState } from "./model/override-view"
 export type {
   BlockedReason,
   BlockedSubReason,

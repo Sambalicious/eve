@@ -74,7 +74,8 @@ export function ApplicationList({ applications: all }: { applications: readonly 
                 </TableCell>
                 <TableCell className="font-mono text-[13px] [overflow-wrap:anywhere] whitespace-normal">{app.requisitionId}</TableCell>
                 <TableCell>
-                  <div className="flex flex-wrap gap-1.5">
+                  {/* Status and Override badges share one line in the table (design B5): never wrap, at least 207px. */}
+                  <div className="flex min-w-[13.5rem] flex-nowrap gap-1.5">
                     <ApplicationStatusBadge state={app.state} />
                     {app.override && <OverrideBadge />}
                   </div>

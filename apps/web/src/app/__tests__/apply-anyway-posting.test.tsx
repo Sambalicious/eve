@@ -247,6 +247,17 @@ describe("AA-4.2 / AA-2.2: confirming", () => {
     expect(document.querySelector("[data-sonner-toast]")).toBeNull()
   })
 
+  it("design B3: focus moves to the Application title once the record renders", async () => {
+    const posting = skipped("weak_core_match")
+    const { user, currentPath, api } = openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
+    const dialog = await openDialog(user)
+    await user.click(within(dialog).getByRole("button", { name: "Prepare anyway" }))
+    await waitFor(() => expect(currentPath()).toBe(`/applications/${api.state.applications[0].id}`))
+    // The Application view is up (the posting's own h1 can still be mounted for a moment before).
+    await screen.findByRole("button", { name: "Generate documents" })
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus())
+  }, 15_000)
+
   it("AA-6.1: marks an existing documents-ready Application instead of creating one", async () => {
     const posting = skipped("weak_core_match")
     const existing = readyApplication({ jobPostingId: posting.id })

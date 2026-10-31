@@ -2,6 +2,11 @@ import type { ApplicationDetail, ApplicationOverride } from "./application"
 import { overrideCopy, overrideReasonShort } from "./copy"
 import type { Submission } from "./submission"
 
+/** Route state from "Prepare anyway": the Application detail focuses its title once the record renders (design B3). */
+export interface ApplicationDetailFocusState {
+  readonly focusTitle: true
+}
+
 /** C-AA-17, or C-AA-18 for a legacy override (no stored decision). `date` is already formatted (WAT). */
 export function overrideFactValue(override: ApplicationOverride, date: string): string {
   const reason = overrideReasonShort(override)

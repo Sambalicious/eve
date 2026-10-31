@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
-import { useEffect, type ReactNode } from "react"
+import { useEffect, useRef, type ReactNode } from "react"
 import { FileQuestion, Hand, Info, LoaderCircle, TriangleAlert } from "lucide-react"
-import { Link, useLocation, useParams } from "react-router-dom"
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 
 import { AppShell } from "@/components/app-shell"
 import {
@@ -19,6 +19,7 @@ import {
   ApplicationStatusBadge,
   dropLine,
   failureCopy,
+  type ApplicationDetailFocusState,
   OverrideBadge,
   overrideCopy,
   overrideFactValue,
@@ -128,6 +129,7 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
   const line = submission ? statusLine(app, submission) : null
   const initialTab = useHashTab()
   useFocusHash(app.state === "documents_ready", submission !== undefined)
+  const titleRef = useFocusTitleOnArrival()
   const canGenerate =
     app.state === "prepared" || app.state === "documents_blocked"
   return (
@@ -135,6 +137,7 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
       <header className="flex flex-col gap-4 border-b pb-6">
         <div className="flex items-start justify-between gap-3">
           <h1
+            ref={titleRef}
             tabIndex={-1}
             className="min-w-0 font-display text-[1.75rem] leading-[1.15] font-semibold tracking-[-0.02em] outline-none [overflow-wrap:anywhere] md:text-[2rem]"
           >
@@ -204,7 +207,7 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
             <div className="col-span-2 flex min-w-0 flex-col gap-0.5">
               <dt className="text-xs text-muted-foreground">{overrideCopy.label}</dt>
               <dd className="min-w-0 [overflow-wrap:anywhere]">
-                <time dateTime={app.override.createdAt}>{overrideFactValue(app.override, formatWatDate(app.override.createdAt))}</time>
+                <DatedText text={overrideFactValue(app.override, formatWatDate(app.override.createdAt))} date={formatWatDate(app.override.createdAt)} dateTime={app.override.createdAt} />
               </dd>
             </div>
           )}
@@ -318,12 +321,15 @@ function OverrideNotice({ app, submission }: { app: ApplicationDetail; submissio
       </Alert>
     )
   }
-  const line = app.latestDrop && dropLine(app, submission, formatWatDate(app.latestDrop.at))
+  const dropDate = app.latestDrop ? formatWatDate(app.latestDrop.at) : ""
+  const line = app.latestDrop && dropLine(app, submission, dropDate)
   if (!line || !app.latestDrop) return null
   return (
     <p className="flex items-start gap-1.5 text-sm text-pretty text-muted-foreground">
       <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-      <time dateTime={app.latestDrop.at}>{line}</time>
+      <span>
+        <DatedText text={line} date={dropDate} dateTime={app.latestDrop.at} />
+      </span>
     </p>
   )
 }
@@ -386,6 +392,41 @@ function FailureAlert({ app }: { app: ApplicationDetail }) {
       </AlertDescription>
     </Alert>
   )
+}
+
+/**
+ * A copy sentence with only its formatted date inside `<time>` (deck a11y,
+ * C-AA-17 and the drop line). The copy stays a single string from the deck;
+ * the date is found in it rather than re-assembling the sentence here.
+ */
+function DatedText({ text, date, dateTime }: { text: string; date: string; dateTime: string }) {
+  const at = date ? text.indexOf(date) : -1
+  if (at < 0) return <>{text}</>
+  return (
+    <>
+      {text.slice(0, at)}
+      <time dateTime={dateTime}>{date}</time>
+      {text.slice(at + date.length)}
+    </>
+  )
+}
+
+/**
+ * After "Prepare anyway" the route carries `focusTitle` (design B3): focus the
+ * title once the record renders, then clear the flag so a reload or Back
+ * doesn't move focus again.
+ */
+function useFocusTitleOnArrival() {
+  const ref = useRef<HTMLHeadingElement>(null)
+  const location = useLocation()
+  const navigate = useNavigate()
+  const wantsFocus = (location.state as Partial<ApplicationDetailFocusState> | null)?.focusTitle === true
+  useEffect(() => {
+    if (!wantsFocus || !ref.current) return
+    ref.current.focus()
+    void navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null })
+  }, [wantsFocus, navigate, location.pathname, location.search, location.hash])
+  return ref
 }
 
 function useHashTab(): DocumentKind {
