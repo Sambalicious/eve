@@ -44,7 +44,8 @@ describe("api-contract.md EPIC-0002 A2 version", () => {
   const contract = readFileSync(CONTRACT, "utf8")
 
   it("labels A2's GET /v1/me and feature_not_yet_available v1.21.0, v1.18.0 EPIC-0006 and v1.19.0/v1.20.0 EPIC-0007", () => {
-    expect(contract).toMatch(/^Owner: Backend Engineer\. Version `v1\.21\.0` \(EPIC-0002 A2/m)
+    // v1.24.0 (apply anyway, bounds and consent) took the header; the A2 label stays as its "Earlier header".
+    expect(contract).toMatch(/^Owner: Backend Engineer\. Version `v1\.24\.0` \(apply anyway, bounds and consent.*Earlier header: version `v1\.21\.0` \(EPIC-0002 A2/m)
     expect(contract).toMatch(/^### EPIC-0002 A2: who am I, and routes before conversion \(v1\.21\.0\)$/m)
     expect(contract).toMatch(/^\| `feature_not_yet_available` \| 409 \| [^|]+\| v1\.21\.0 \(EPIC-0002 A2\)/m)
     expect(contract).toMatch(/^\| v1\.18\.0 \| [0-9-]+ \| EPIC-0006 role relevance/m)

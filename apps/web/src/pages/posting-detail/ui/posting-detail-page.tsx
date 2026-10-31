@@ -25,7 +25,7 @@ import {
   type JobPostingDetail,
 } from "@/entities/job-posting"
 import { isTechnologyCriterionOn, jobCriteriaQueryOptions } from "@/entities/candidate-settings"
-import { PrepareDocumentsButton } from "@/features/prepare-application"
+import { AnywayRefusalPanel, PrepareAnyway, PrepareDocumentsButton, usePrepareAnyway } from "@/features/prepare-application"
 import { hasErrorCode } from "@/shared/api"
 import { formatWatDate } from "@/shared/lib/format-wat"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
@@ -99,8 +99,10 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
   const reason = reasonLine(posting)
   const now = new Date()
   // AC-3.8, 3.9: a hidden posting offers no action that starts an Application, whatever its stored status.
-  // Apply anyway: skipped and excluded postings offer "Prepare documents anyway".
-  const canPrepare = (posting.status === "ranked" || posting.status === "skipped" || posting.status === "excluded") && posting.hiddenReason === null
+  // AA-6.4: "Prepare documents" only on a visible ranked posting with no Application.
+  const canPrepare = posting.status === "ranked" && posting.hiddenReason === null && posting.applicationId === null
+  // AA-1.4: "Prepare documents anyway" only when the server offers it (`applyAnyway`); the client never decides.
+  const anyway = usePrepareAnyway(posting)
   return (
     <>
       <header className="flex flex-col gap-5 border-b pb-6">
@@ -122,16 +124,27 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
               <EmployerPageLink href={posting.applyUrl} />
             </div>
           </div>
-          {canPrepare && (
+          {canPrepare ? (
             <div className="w-full sm:w-auto">
-              <PrepareDocumentsButton
-                jobPostingId={posting.id}
+              <PrepareDocumentsButton jobPostingId={posting.id} role={posting.title} company={posting.company} />
+            </div>
+          ) : posting.applyAnyway || anyway.snapshot ? (
+            // Kept mounted while its dialog is open, so a background refetch can't close it (snapshot rule).
+            <div className="w-full sm:w-auto">
+              <PrepareAnyway
                 role={posting.title}
                 company={posting.company}
-                anyway={posting.status !== "ranked"}
+                cap={anyway.cap}
+                snapshot={anyway.snapshot}
+                inlineError={anyway.inlineError}
+                isPending={anyway.isPending}
+                onOpen={anyway.open}
+                onClose={anyway.close}
+                onConfirm={anyway.confirm}
+                shouldFocusHeading={anyway.shouldFocusHeading}
               />
             </div>
-          )}
+          ) : null}
         </div>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
           <Fact
@@ -168,6 +181,7 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
           )}
         </dl>
       </header>
+      {anyway.refusal && <AnywayRefusalPanel message={anyway.refusal} />}
       {posting.hiddenReason && <HiddenNotice reason={posting.hiddenReason} />}
       {reason && (
         <Alert

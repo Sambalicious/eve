@@ -12,6 +12,7 @@ import {
   type ApplicationSummary,
   type ApplicationsRetentionFilter,
   type DocumentsListResponse,
+  type OverrideDecision as OverrideDecisionBody,
   type TailoredDocument as TailoredDocumentBody,
 } from "@eve/contracts"
 
@@ -29,12 +30,19 @@ export async function fetchApplication(id: string): Promise<ApplicationDetail> {
   return toDetail(applicationDetailSchema.parse(await response.json()))
 }
 
-/** `created: false` means the requisition already had an Application; it is returned. */
+/**
+ * `created: false` means the requisition already had an Application; it is returned.
+ * v1.24.0 (AA-2.1): `acknowledgement` is the decision the override dialog showed, sent unchanged.
+ */
 export async function createApplication(
   jobPostingId: string,
-  csrfToken: string
+  csrfToken: string,
+  acknowledgement: Readonly<Omit<OverrideDecisionBody, "violatedRules">> & { readonly violatedRules: readonly string[] } | null = null
 ): Promise<{ created: boolean; application: Application }> {
-  const response = await apiRequest(APPLICATIONS_PATH, { method: "POST", csrfToken, json: { jobPostingId } })
+  const json = acknowledgement
+    ? { jobPostingId, acknowledgement: { confirmed: true as const, decision: { ...acknowledgement, violatedRules: [...acknowledgement.violatedRules] } } }
+    : { jobPostingId }
+  const response = await apiRequest(APPLICATIONS_PATH, { method: "POST", csrfToken, json })
   const body = createApplicationResponseSchema.parse(await response.json())
   return { created: body.created, application: toApplication(body.application) }
 }
@@ -75,11 +83,17 @@ export function toApplication(body: ApplicationSummary): Application {
     updatedAt: body.updatedAt,
     detailsDeletedAt: body.detailsDeletedAt ?? null,
     expiresOn: body.expiresOn,
+    override: body.override && { ...body.override, violatedRules: body.override.violatedRules && [...body.override.violatedRules] },
   }
 }
 
 function toDetail(body: ApplicationDetailBody): ApplicationDetail {
-  return { ...toApplication(body), documents: body.documents.map((d) => ({ ...toFiles(d), previewText: [...d.previewText] })) }
+  return {
+    ...toApplication(body),
+    documents: body.documents.map((d) => ({ ...toFiles(d), previewText: [...d.previewText] })),
+    posting: body.posting && { status: body.posting.status, hidden: body.posting.hidden },
+    latestDrop: body.latestDrop && { at: body.latestDrop.at, reason: body.latestDrop.reason },
+  }
 }
 
 function toFiles(d: Omit<TailoredDocumentBody, "previewText">): DocumentFiles {

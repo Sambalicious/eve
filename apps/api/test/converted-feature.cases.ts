@@ -34,4 +34,6 @@ export const UNGUARDED_CANDIDATE_ROUTES: readonly Readonly<{ method: "GET" | "PO
   { method: "GET", path: "/v1/applications/:id/outcomes" },
   { method: "GET", path: "/v1/minimal-records" },
   { method: "POST", path: "/v1/applications/delete-details" },
+  // v1.24.0 (AA-5): remove from queue answers 404 / 200 / 409 application_state_conflict, never feature_not_yet_available.
+  { method: "POST", path: "/v1/applications/:id/remove-from-queue" },
 ]

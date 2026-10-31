@@ -39,7 +39,7 @@ export class ApplicationsController {
   @Post()
   @Header("cache-control", "no-store")
   async create(@Body() body: unknown, @Res({ passthrough: true }) reply: FastifyReply): Promise<CreateApplicationResponse> {
-    const result = await this.service.createApplication(parseRequest(createApplicationRequestSchema, body).jobPostingId)
+    const result = await this.service.createApplication(parseRequest(createApplicationRequestSchema, body))
     reply.status(result.created ? 201 : 200)
     return result
   }

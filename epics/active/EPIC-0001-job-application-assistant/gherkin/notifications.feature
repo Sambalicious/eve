@@ -99,9 +99,11 @@ Feature: Email notifications
     When that day's discovery and submissions finish
     Then the daily summary for "2026-10-20" lists "Fullstack Engineer at Umbrella, submitted 10:15 WAT. A CAPTCHA appeared after the submit click, so receipt can't be confirmed; it won't be retried."
 
+  # r-AA: a dropped override uses C-AA-35 instead (prd-apply-anyway.md AA-4.6); this scenario is the no-override case
   @happy @ac-7.3 @r2
   Scenario: The daily summary lists a queued posting that closed as skipped with the reason "posting closed"
     Given on WAT day "2026-10-21" the queued posting "Fullstack Engineer at Initech" was dropped because it closed
+    And its Application had no Candidate override
     When that day's discovery and submissions finish
     Then the daily summary for "2026-10-21" lists "Fullstack Engineer at Initech: posting closed" under "Skipped"
 

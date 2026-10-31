@@ -1,5 +1,6 @@
 import { HttpException, HttpStatus } from "@nestjs/common"
 import type { AccessRequestFieldCode, ApiErrorCode, ApiFieldError, ConvertedFeature, ResumeRefusalReason } from "@eve/contracts"
+import { APPLY_ANYWAY_ERROR_MESSAGES } from "@eve/contracts"
 
 const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   unauthenticated: HttpStatus.UNAUTHORIZED,
@@ -50,6 +51,12 @@ const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   posting_hidden: HttpStatus.CONFLICT,
   // v1.21.0 (EPIC-0002 A2): a route behind ConvertedFeatureGuard before its converting slice
   feature_not_yet_available: HttpStatus.CONFLICT,
+  // v1.24.0: apply anyway, bounds and consent
+  override_not_allowed: HttpStatus.CONFLICT,
+  override_acknowledgement_missing: HttpStatus.CONFLICT,
+  override_decision_changed: HttpStatus.CONFLICT,
+  override_application_state: HttpStatus.CONFLICT,
+  sample_not_allowed: HttpStatus.CONFLICT,
 }
 
 /** Message text for each error code. These strings are part of the API contract. */
@@ -103,6 +110,8 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   posting_hidden: "This Job Posting is hidden from your board. Eve won't start a new Application or sample from it. Reload the page to see why.",
   // v1.21.0 (EPIC-0002 A2): a route behind ConvertedFeatureGuard before its converting slice
   feature_not_yet_available: "This feature isn't available for your account yet.",
+  // v1.24.0: copy deck C-AA-10, C-AA-12, C-AA-9, C-AA-11, C-AA-37, byte for byte from @eve/contracts.
+  ...APPLY_ANYWAY_ERROR_MESSAGES,
 }
 
 /** An HTTP error carrying a contract error code. The filter renders it. */

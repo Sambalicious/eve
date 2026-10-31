@@ -5,6 +5,7 @@ import {
   createCareerSetupApi,
   createDiscoveryApi,
   createDocumentsApi,
+  linkFakes,
   server,
   signedInSession,
   type DiscoveryState,
@@ -23,6 +24,7 @@ export function openDocuments(
   }
   const discovery = createDiscoveryApi(options.discovery)
   const api = createDocumentsApi(initial)
+  linkFakes(discovery, api)
   server.use(signedInSession, ...createCareerSetupApi().handlers, ...discovery.handlers, ...api.handlers)
   const user = userEvent.setup(options.fakeTimers ? { delay: null, advanceTimers: vi.advanceTimersByTime } : { delay: null })
   return { ...renderApp(path), api, discovery, user }

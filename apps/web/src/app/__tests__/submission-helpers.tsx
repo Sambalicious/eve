@@ -6,6 +6,7 @@ import {
   createDiscoveryApi,
   createDocumentsApi,
   createSubmissionApi,
+  linkFakes,
   readyApplication,
   server,
   signedInSession,
@@ -33,6 +34,7 @@ export function openSubmission(
   const api = createSubmissionApi(documents, { ...initial, submissions })
   const career = createCareerSetupApi()
   const postings = createDiscoveryApi(discovery)
+  linkFakes(postings, documents)
   server.use(signedInSession, ...career.handlers, ...postings.handlers, ...documents.handlers, ...api.handlers)
   const user = userEvent.setup(options.fakeTimers ? { delay: null, advanceTimers: vi.advanceTimersByTime } : { delay: null })
   return { ...renderApp(path), api, documents, career, discovery: postings, user }

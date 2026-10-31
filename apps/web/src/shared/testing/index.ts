@@ -50,6 +50,7 @@ export {
   type SubmissionApi,
   type SubmissionApiState,
 } from "./submission-api"
+export { applyAnywayFor, decideCreate, decisionOf, linkFakes, storedOverride, type ExistingApplication } from "./apply-anyway-fake"
 export { freshNotificationHandlers, notificationFailure, notificationStatusHandler } from "./notifications-api"
 export { controls, costPause, createControlsApi, retention, type ControlsApi, type ControlsApiState } from "./controls-api"
 export { createAccessRequestApi, TEST_PROOF, type AccessRequestApi } from "./access-request-api"

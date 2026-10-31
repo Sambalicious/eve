@@ -10,6 +10,7 @@ import {
   submissionSummarySchema,
   manualCompletePath,
   queueApplicationPath,
+  removeFromQueuePath,
   markConfirmedPath,
   markNotSubmittedPath,
   sameCompanyApprovePath,
@@ -109,7 +110,7 @@ export async function approveSample(id: string, csrfToken: string): Promise<Samp
 }
 
 type ReasonAction = "reject_sample" | "decline_same_company"
-type PlainAction = "mark_confirmed" | "mark_not_submitted" | "manual_complete" | "approve_same_company" | "queue"
+type PlainAction = "mark_confirmed" | "mark_not_submitted" | "manual_complete" | "approve_same_company" | "queue" | "remove_from_queue"
 
 const PLAIN_PATHS: Record<PlainAction, (id: string) => string> = {
   mark_confirmed: markConfirmedPath,
@@ -117,6 +118,7 @@ const PLAIN_PATHS: Record<PlainAction, (id: string) => string> = {
   manual_complete: manualCompletePath,
   approve_same_company: sameCompanyApprovePath,
   queue: queueApplicationPath,
+  remove_from_queue: removeFromQueuePath,
 }
 const REASON_PATHS: Record<ReasonAction, (id: string) => string> = {
   reject_sample: sampleRejectPath,
@@ -159,5 +161,6 @@ export function toSubmission(body: SubmissionBody): Submission {
     declinedAt: body.declinedAt,
     markedNotSubmittedAt: body.markedNotSubmittedAt,
     manualCompletedAt: body.manualCompletedAt,
+    override: body.override && { ...body.override, violatedRules: body.override.violatedRules && [...body.override.violatedRules] },
   }
 }

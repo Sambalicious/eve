@@ -350,16 +350,19 @@ Feature: Deciding postings with the Candidate's Job criteria
       | a pasted link                              |
       | a pasted link during a global pause        |
 
+  # r-AA: AC 5.8 amended by EPIC-0001 prd-apply-anyway.md: no-override case; the dropped Application returns to documents ready (AA-2.5, D8)
   @sad @ac-5.6 @ac-5.8 @ac-5.3
   Scenario: A criteria save moves a queued Application's posting out of Ranked and the Application is dropped at submission with no model call
     Given the Activation Gate has passed
     And the Candidate's minimum core Match is 70 and both lists are empty
     And a queued automatic Application exists for the ranked Job Posting "Frontend Engineer at Initech" with stored core Match 7 of 10
+    And the Application has no Candidate override
     When the Candidate saves minimum core Match 80
     Then "Frontend Engineer at Initech" is skipped with skip reason "weak_core_match"
     When the assistant reaches that Application in the submission run
     Then the Application is not submitted
     And it is dropped by the existing pre-submission check
+    And the Application returns to documents ready, not queued, with its documents kept
     And no model call is made for "Frontend Engineer at Initech"
     And the stored decision for "Frontend Engineer at Initech" is unchanged by the submission run
 

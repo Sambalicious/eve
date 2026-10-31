@@ -110,6 +110,7 @@ export function submission(overrides: Partial<Submission> = {}): Submission {
     declinedAt: null,
     markedNotSubmittedAt: null,
     manualCompletedAt: null,
+    override: null,
     ...overrides,
   }
 }
@@ -171,11 +172,20 @@ export function createSubmissionApi(documents: DocumentsApi, initial: Partial<Su
     HttpResponse.json(schema.parse(body) as JsonBodyType, { status, headers: { "cache-control": "no-store" } })
   const csrfRefused = (request: Request) => request.headers.get(CSRF_HEADER) !== TEST_CSRF_TOKEN
   const app = (id: unknown): ApplicationDetail | undefined => documents.state.applications.find((a) => a.id === id)
-  const sub = (id: string) => (state.submissions[id] ??= submission())
+  /** The Submission carries the same `override` object as its Application (v1.24.0). */
+  const sub = (id: string) => {
+    const s = (state.submissions[id] ??= submission())
+    s.override = app(id)?.override ?? null
+    return s
+  }
+  documents.state.submissionOf = (id) => {
+    const s = state.submissions[id]
+    return { state: s?.state ?? null, isSample: s?.sample != null }
+  }
   const record = (request: Request, body: unknown) => requests.push({ method: request.method, path: new URL(request.url).pathname, body })
   const summary = (a: ApplicationDetail) => {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { documents: _documents, ...rest } = a
+    const { documents: _documents, posting: _posting, latestDrop: _latestDrop, ...rest } = a
     return rest
   }
 
@@ -271,7 +281,7 @@ export function createSubmissionApi(documents: DocumentsApi, initial: Partial<Su
       }
       const rows = documents.state.applications
         .filter((a) => state.submissions[a.id] && wants(state.submissions[a.id]))
-        .map((a) => ({ application: summary(a), submission: state.submissions[a.id] }))
+        .map((a) => ({ application: summary(a), submission: sub(a.id) }))
       return respond(submissionListResponseSchema, { rows })
     }),
     http.get(SUBMISSIONS_SUMMARY_PATH, () => {
@@ -292,7 +302,7 @@ export function createSubmissionApi(documents: DocumentsApi, initial: Partial<Su
         .filter((a) => state.submissions[a.id]?.sample?.state === wanted.data)
         .map((a) => ({
           application: summary(a),
-          submission: state.submissions[a.id],
+          submission: sub(a.id),
           applicationSystem: "Greenhouse",
           match: null,
           unverifiedLabels: [],
@@ -330,9 +340,10 @@ export function createSubmissionApi(documents: DocumentsApi, initial: Partial<Su
       const next = state.nextSampleResult(id)
       // Paused at approval: nothing recorded (C-SAMPLE-13).
       if (next.result === "not_submitted") return result("not_submitted", false)
-      if (next.result === "excluded") {
-        Object.assign(s, next.submission, { kind: "sample", sample: { state: "approved", rejectReason: null, counts: false } })
-        return result("excluded", false)
+      // v1.24.0 (AA-3.2): excluded, not_ranked and not_allowed record the approval and end not submitted, uncounted.
+      if (next.result === "excluded" || next.result === "not_ranked" || next.result === "not_allowed") {
+        Object.assign(s, { state: "not_submitted" }, next.submission, { kind: "sample", sample: { state: "approved", rejectReason: null, counts: false } })
+        return result(next.result, false)
       }
       Object.assign(s, { kind: "sample", sample: { state: "approved", rejectReason: null, counts: false } })
       waiting[id] = next
@@ -346,6 +357,13 @@ export function createSubmissionApi(documents: DocumentsApi, initial: Partial<Su
       if (typeof reason !== "string") return reason
       s.sample = { state: "rejected", rejectReason: reason, counts: false }
     }, true),
+    // v1.24.0 (AA-5): remove table rows 2 to 5. Row 1 (404) is `action`'s.
+    action("/v1/applications/:id/remove-from-queue", (s, id) => {
+      if (app(id)?.detailsDeletedAt) return apiErrorResponse("application_state_conflict")
+      if (s.state === null) return
+      if (s.state !== "queued") return apiErrorResponse("application_state_conflict")
+      Object.assign(s, { state: null, kind: null, queuedForWatDay: null })
+    }),
     action("/v1/applications/:id/queue", (s) => {
       if (s.state === "queued") return
       if (s.state === "blocked" && s.blockedReason === "automation_incomplete") return apiErrorResponse("automation_incomplete_not_requeueable")

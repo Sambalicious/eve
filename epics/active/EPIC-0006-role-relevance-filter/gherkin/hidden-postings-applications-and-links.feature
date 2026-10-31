@@ -138,6 +138,10 @@ Feature: Hidden postings keep their links from Applications, samples and emails
     Then the Application is dropped before submission by the not-ranked check
     And nothing is submitted to Lumon
     And no model call is made
+    # r-AA: a dropped queued Application returns to documents ready (EPIC-0001 prd-apply-anyway.md AA-2.5, owner decision D8)
+    And the Application returns to documents ready, not queued, with no submission state
+    And its documents and form answers are kept
+    And a "queued_posting_dropped" submission event is logged for it
 
   @happy @AC-3.9
   Scenario: A queued automatic Application whose posting ages past 60 days is dropped before submission
@@ -146,6 +150,10 @@ Feature: Hidden postings keep their links from Applications, samples and emails
     And the submission worker reaches that Application
     Then the Application is dropped before submission
     And nothing is submitted to Acme
+    # r-AA: a dropped queued Application returns to documents ready (EPIC-0001 prd-apply-anyway.md AA-2.5, owner decision D8)
+    And the Application returns to documents ready, not queued, with no submission state
+    And its documents and form answers are kept
+    And a "queued_posting_dropped" submission event is logged for it
 
   @happy @AC-3.9
   Scenario: The Activation Gate sample queue never picks a hidden posting

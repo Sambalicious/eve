@@ -80,11 +80,13 @@ Feature: Match and Role Preference ranking
     When the assistant ranks the Job Postings
     Then the Job Posting is not ranked in the "hands-on technical lead" role family
 
+  # r-AA: prd-apply-anyway.md amends AC 6.4; the rule holds for postings with no Candidate override (AA-1, AA-2 in apply-anyway.feature)
   @sad @ac-6.4
   Scenario: Weak-Match postings are never submitted to fill unused cap slots
     Given the Activation Gate has passed
     And today's automatic submission count is 2
     And the only remaining eligible Job Posting has a core Match below the strong core Match threshold
+    And the Job Posting has no Application with a Candidate override
     When the assistant runs submissions for today
     Then no Application is submitted for that Job Posting
     And today's automatic submission count is still 2

@@ -273,9 +273,11 @@ Feature: Eligibility evaluation
 
   # ── Combined outcome ────────────────────────────────────────
 
+  # r-AA: hours can never be overridden (prd-apply-anyway.md AA-1.2); precondition makes the default rule explicit
   @sad @ac-4.9
   Scenario: Any single violated rule excludes the posting
     Given a Job Posting has location "met", sponsorship "met", pay "met", hours "violated", and industry "met"
+    And the Job Posting has no Application with a Candidate override
     When the assistant decides whether the Job Posting is eligible
     Then the Job Posting is excluded
     And no Application is submitted for it

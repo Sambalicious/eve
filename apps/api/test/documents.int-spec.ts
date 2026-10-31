@@ -101,6 +101,7 @@ beforeEach(async () => {
   await database.db.deleteFrom("tailored_document").execute()
   await database.db.deleteFrom("ai_call").execute()
   await database.db.deleteFrom("application").execute()
+  await database.db.deleteFrom("eligibility_result").execute()
   await database.db.deleteFrom("candidate_posting").execute()
   await database.db.deleteFrom("job_posting").execute()
   await database.db.deleteFrom("career_profile_version").execute()
@@ -160,6 +161,15 @@ async function posting(company: string, title: string, status = "ranked", requis
   return id
 }
 
+/** An Eligibility result with the given rules violated (every other rule met). */
+async function insertEligibility(jobPostingId: string, violated: readonly string[]) {
+  const rules = ["location", "sponsorship", "pay", "hours", "industry"].map((rule) => ({ rule, result: violated.includes(rule) ? "violated" : "met", quote: null }))
+  await database.db
+    .insertInto("eligibility_result")
+    .values({ candidate_id: database.operatorId, job_posting_id: jobPostingId, arrangement: "remote", relocation_country: null, employment_type: "direct", rules: JSON.stringify(rules), eligible: violated.length === 0, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: new Date() })
+    .execute()
+}
+
 async function createApplication(jobPostingId: string) {
   const response = await candidate.post("/v1/applications").send({ jobPostingId })
   return { status: response.status, body: response.body }
@@ -187,18 +197,36 @@ describe("Applications (prepared) from ranked postings", () => {
   it("a ranked posting's Application is not an override", async () => {
     const jobPostingId = await posting("Acme Payments", "Senior Frontend Engineer")
     const created = createApplicationResponseSchema.parse((await createApplication(jobPostingId)).body)
-    const row = await database.db.selectFrom("application").select("candidate_override_at").where("id", "=", created.application.id).executeTakeFirstOrThrow()
-    expect(row.candidate_override_at).toBeNull()
+    // v1.24.0: `override` is null on the summary; nothing is stored.
+    expect(created.application.override).toBeNull()
+    const row = await database.db.selectFrom("application").select(["candidate_override_at", "override_created_at"]).where("id", "=", created.application.id).executeTakeFirstOrThrow()
+    expect(row).toEqual({ candidate_override_at: null, override_created_at: null })
   })
 
-  it.each(["skipped", "excluded"])("apply anyway: a %s posting becomes an Application marked as a Candidate override", async (status) => {
+  // r-AA (AA-1.1, AA-2.1, AA-2.2; apply-anyway.feature:59, :274): only an overridable decision with an acknowledgement
+  // becomes an override, and the decision is stored. Supersedes the v1.23.0 "any skipped or excluded posting" case.
+  it.each([
+    ["skipped", "weak_core_match", null, []],
+    ["excluded", "violated_rule", "industry", ["industry"]],
+  ] as const)("apply anyway: an overridable %s posting with an acknowledgement becomes an Application storing the decision", async (status, skipReason, skipDetail, rules) => {
     const jobPostingId = await posting("Initech", "Engineer", status)
-    const response = await createApplication(jobPostingId)
+    await database.db.updateTable("candidate_posting").set({ skip_reason: skipReason, skip_detail: skipDetail }).where("job_posting_id", "=", jobPostingId).execute()
+    if (rules.length > 0) await insertEligibility(jobPostingId, rules)
+    const decision = { status, skipReason, skipDetail, violatedRules: [...rules] }
+    const response = await candidate.post("/v1/applications").send({ jobPostingId, acknowledgement: { confirmed: true, decision } })
     expect(response.status).toBe(201)
     const created = createApplicationResponseSchema.parse(response.body)
-    expect(created.application).toMatchObject({ state: "prepared", company: "Initech" })
-    const row = await database.db.selectFrom("application").select("candidate_override_at").where("id", "=", created.application.id).executeTakeFirstOrThrow()
-    expect(row.candidate_override_at).not.toBeNull()
+    expect(created.application).toMatchObject({ state: "prepared", company: "Initech", override: { ...decision, applies: true, notAppliesReason: null } })
+    const row = await database.db.selectFrom("application").select(["candidate_override_at", "override_status", "override_skip_reason", "override_skip_detail", "override_violated_rules"]).where("id", "=", created.application.id).executeTakeFirstOrThrow()
+    expect(row).toEqual({ candidate_override_at: null, override_status: status, override_skip_reason: skipReason, override_skip_detail: skipDetail, override_violated_rules: [...rules] })
+  })
+
+  it.each(["skipped", "excluded"])("r-AA (AA-1.2): a %s posting with no overridable reason is 409 override_not_allowed and creates nothing", async (status) => {
+    const jobPostingId = await posting("Initech", "Engineer", status)
+    const response = await createApplication(jobPostingId)
+    expect(response.status).toBe(409)
+    expect(response.body.error.code).toBe("override_not_allowed")
+    expect(await database.db.selectFrom("application").select("id").where("job_posting_id", "=", jobPostingId).execute()).toEqual([])
   })
 
   it.each(["checking", "evaluation_failed"])("a %s posting can't become an Application", async (status) => {

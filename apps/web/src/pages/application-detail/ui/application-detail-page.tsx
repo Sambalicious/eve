@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
-import { useEffect, type ReactNode } from "react"
-import { FileQuestion, Hand, LoaderCircle, TriangleAlert } from "lucide-react"
-import { Link, useLocation, useParams } from "react-router-dom"
+import { useEffect, useRef, type ReactNode } from "react"
+import { FileQuestion, Hand, Info, LoaderCircle, TriangleAlert } from "lucide-react"
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 
 import { AppShell } from "@/components/app-shell"
 import {
@@ -17,7 +17,14 @@ import {
   applicationName,
   applicationQueryOptions,
   ApplicationStatusBadge,
+  dropLine,
   failureCopy,
+  type ApplicationDetailFocusState,
+  OverrideBadge,
+  overrideCopy,
+  overrideFactValue,
+  overrideInactiveBody,
+  showsOverrideInactive,
   submissionCopy,
   submissionQueryOptions,
   SubmissionStatusBadge,
@@ -38,6 +45,7 @@ import { ClearRecordButton } from "@/features/clear-requisition-record"
 import { DeleteRecordsMenu } from "@/features/delete-detailed-records"
 import { GenerateDocumentsButton } from "@/features/generate-documents"
 import { OutcomesList } from "@/features/record-outcome"
+import { RemoveFromQueue, useRemoveFromQueue } from "@/features/remove-from-queue"
 import { FormAnswersPanel } from "@/features/review-sample"
 import { hasErrorCode } from "@/shared/api"
 import { formatWatDate, formatWatDateTime, watToday } from "@/shared/lib/format-wat"
@@ -121,6 +129,7 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
   const line = submission ? statusLine(app, submission) : null
   const initialTab = useHashTab()
   useFocusHash(app.state === "documents_ready", submission !== undefined)
+  const titleRef = useFocusTitleOnArrival()
   const canGenerate =
     app.state === "prepared" || app.state === "documents_blocked"
   return (
@@ -128,6 +137,7 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
       <header className="flex flex-col gap-4 border-b pb-6">
         <div className="flex items-start justify-between gap-3">
           <h1
+            ref={titleRef}
             tabIndex={-1}
             className="min-w-0 font-display text-[1.75rem] leading-[1.15] font-semibold tracking-[-0.02em] outline-none [overflow-wrap:anywhere] md:text-[2rem]"
           >
@@ -143,6 +153,7 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
           ) : (
             <ApplicationStatusBadge state={app.state} />
           )}
+          {app.override && <OverrideBadge />}
           {app.careerProfileVersion !== null && (
             <span>
               {applicationCopy.profileVersion(app.careerProfileVersion)}
@@ -191,12 +202,23 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
               <dd>{employmentTypeLabel[posting.data.employmentType]}</dd>
             </div>
           )}
+          {app.override && (
+            // C-AA-16 / C-AA-17 or C-AA-18: spans 2 columns because the reason can be long (B3).
+            <div className="col-span-2 flex min-w-0 flex-col gap-0.5">
+              <dt className="text-xs text-muted-foreground">{overrideCopy.label}</dt>
+              <dd className="min-w-0 [overflow-wrap:anywhere]">
+                <DatedText text={overrideFactValue(app.override, formatWatDate(app.override.createdAt))} date={formatWatDate(app.override.createdAt)} dateTime={app.override.createdAt} />
+              </dd>
+            </div>
+          )}
           {app.expiresOn && <ExpiryItem expiresOn={app.expiresOn} app={app} submission={submission} />}
         </dl>
         {posting.data && posting.data.unverifiedLabels.length > 0 && (
           <UnverifiedLabels labels={posting.data.unverifiedLabels} />
         )}
         {line && <p className="text-sm text-pretty">{line}</p>}
+        {/* AA-5.1: every queued Application with details (Queued, for tomorrow, again, until you resume). */}
+        {submission?.state === "queued" && app.detailsDeletedAt === null && <RemoveFromQueueAction app={app} />}
         {submission?.state === "declined" && submission.declinedReason && (
           <div className="text-sm">
             <p className="text-muted-foreground">
@@ -208,6 +230,8 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
           </div>
         )}
       </header>
+      {/* The show rules need the submission state, so nothing shows until it has loaded. */}
+      {submission && <OverrideNotice app={app} submission={submission} />}
       {submission && <SubmissionEvidence submission={submission} />}
       {app.blocked && (
         <DocumentBlockedAlert
@@ -258,6 +282,55 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
         </div>
       </div>
     </>
+  )
+}
+
+function RemoveFromQueueAction({ app }: { app: ApplicationDetail }) {
+  const remove = useRemoveFromQueue(app.id)
+  return (
+    <RemoveFromQueue
+      role={app.roleTitle}
+      company={app.company}
+      open={remove.open}
+      inlineError={remove.inlineError}
+      isPending={remove.isPending}
+      onOpen={remove.openDialog}
+      onClose={remove.close}
+      onConfirm={remove.confirm}
+    />
+  )
+}
+
+/**
+ * The first block under the header: the AA-4.5 "no longer applies" alert
+ * (C-AA-20, body by `notAppliesReason`, link C-AA-22), or else the B3a drop
+ * line (C-AA-40 / C-AA-41). Never both. Static: no live role.
+ */
+function OverrideNotice({ app, submission }: { app: ApplicationDetail; submission: Submission }) {
+  if (app.override && showsOverrideInactive(app, submission)) {
+    return (
+      <Alert role={undefined}>
+        <TriangleAlert aria-hidden="true" className="text-warning-text!" />
+        <AlertTitle>{overrideCopy.inactiveTitle}</AlertTitle>
+        <AlertDescription className="text-pretty">
+          {overrideInactiveBody(app.override)}{" "}
+          <Link to={`/postings/${app.jobPostingId}`} className="text-foreground underline underline-offset-4">
+            {overrideCopy.inactiveLink}
+          </Link>
+        </AlertDescription>
+      </Alert>
+    )
+  }
+  const dropDate = app.latestDrop ? formatWatDate(app.latestDrop.at) : ""
+  const line = app.latestDrop && dropLine(app, submission, dropDate)
+  if (!line || !app.latestDrop) return null
+  return (
+    <p className="flex items-start gap-1.5 text-sm text-pretty text-muted-foreground">
+      <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      <span>
+        <DatedText text={line} date={dropDate} dateTime={app.latestDrop.at} />
+      </span>
+    </p>
   )
 }
 
@@ -319,6 +392,41 @@ function FailureAlert({ app }: { app: ApplicationDetail }) {
       </AlertDescription>
     </Alert>
   )
+}
+
+/**
+ * A copy sentence with only its formatted date inside `<time>` (deck a11y,
+ * C-AA-17 and the drop line). The copy stays a single string from the deck;
+ * the date is found in it rather than re-assembling the sentence here.
+ */
+function DatedText({ text, date, dateTime }: { text: string; date: string; dateTime: string }) {
+  const at = date ? text.indexOf(date) : -1
+  if (at < 0) return <>{text}</>
+  return (
+    <>
+      {text.slice(0, at)}
+      <time dateTime={dateTime}>{date}</time>
+      {text.slice(at + date.length)}
+    </>
+  )
+}
+
+/**
+ * After "Prepare anyway" the route carries `focusTitle` (design B3): focus the
+ * title once the record renders, then clear the flag so a reload or Back
+ * doesn't move focus again.
+ */
+function useFocusTitleOnArrival() {
+  const ref = useRef<HTMLHeadingElement>(null)
+  const location = useLocation()
+  const navigate = useNavigate()
+  const wantsFocus = (location.state as Partial<ApplicationDetailFocusState> | null)?.focusTitle === true
+  useEffect(() => {
+    if (!wantsFocus || !ref.current) return
+    ref.current.focus()
+    void navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null })
+  }, [wantsFocus, navigate, location.pathname, location.search, location.hash])
+  return ref
 }
 
 function useHashTab(): DocumentKind {

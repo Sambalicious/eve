@@ -327,6 +327,24 @@ export class DiscoveryRepository {
     return rows.map((row) => row.job_posting_id)
   }
 
+  /**
+   * v1.24.0 (AA-6.4): the scope Candidate's Application for this posting's
+   * requisition (including a minimal record), with what decides whether it is markable.
+   */
+  findRequisitionApplication(postingId: string) {
+    return this.tenant.run((tx, candidateId) =>
+      tx
+        .selectFrom("application")
+        .innerJoin("job_posting", (join) =>
+          join.onRef("job_posting.application_url", "=", "application.application_url").onRef("job_posting.requisition_id", "=", "application.requisition_id")
+        )
+        .select(["application.id", "application.submission_state", "application.sample_state", "application.details_deleted_at"])
+        .where("application.candidate_id", "=", candidateId)
+        .where("job_posting.id", "=", postingId)
+        .executeTakeFirst()
+    )
+  }
+
   /** `date` columns are read as text so no time zone can shift the day. */
   findEligibility(id: string) {
     return this.tenant.run((tx, candidateId) =>

@@ -102,17 +102,20 @@ Feature: Technology extraction from Job Postings
     And no model call is made for the Job Posting
     And the posting still has no technology data
 
+  # r-AA: AC 4.6/5.8 amended by EPIC-0001 prd-apply-anyway.md: no-override case (technology_mismatch is never overridable, D7); the drop returns the Application to documents ready (AA-2.5, D8)
   @sad @ac-4.6 @ac-5.8
   Scenario: A criteria save moves a queued Application's posting out of Ranked and the Application is dropped at submission with no model call
     Given the Activation Gate has passed
     And both of the Candidate's lists are empty
     And a queued automatic Application exists for the ranked Job Posting "Frontend Engineer at Initech" with core Match 8 of 10
+    And the Application has no Candidate override
     And that posting was evaluated after this epic with the verified technologies "Vue" and "Laravel"
     When the Candidate saves frameworks "React"
     Then "Frontend Engineer at Initech" is skipped with skip reason "technology_mismatch"
     When the assistant reaches that Application in the submission run
     Then the Application is not submitted
     And it is dropped by the existing pre-submission check
+    And the Application returns to documents ready, not queued, with its documents kept
     And no model call is made for "Frontend Engineer at Initech"
     And its verified technologies are still "Vue" and "Laravel"
 
