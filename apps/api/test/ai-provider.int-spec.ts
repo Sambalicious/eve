@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
 import { ModelGateway } from "../src/ai/model-gateway.js"
 import { anthropicConfig } from "../src/config/env.js"
+import { DEFAULT_DOCUMENTS_AI_PRICES, DEFAULT_SPEND_CONFIG, aiEstimateMicros } from "../src/spend/spend-math.js"
 import { Browser } from "./support/browser.js"
 import { FakeAnthropic, OutboundRecorder } from "./support/fake-anthropic.js"
 import { FakeGoogle } from "./support/fake-google.js"
@@ -212,6 +213,70 @@ describe("ModelGateway (ADR 0006)", () => {
     } finally {
       await keyless.close()
     }
+  })
+
+  describe("model tiers", () => {
+    let tiered: INestApplication
+
+    beforeAll(async () => {
+      tiered = await createTestApp({
+        databaseUrl: database.url,
+        clock,
+        config: { anthropic: anthropicConfig(TEST_ANTHROPIC_KEY, "claude-haiku-5-5", "claude-sonnet-5-5") },
+      })
+    })
+
+    beforeEach(async () => {
+      await database.db.deleteFrom("spend_entry").execute()
+    })
+
+    afterAll(async () => {
+      await tiered?.close()
+    })
+
+    const tieredRequest = (overrides: Partial<Parameters<ModelGateway["generateObject"]>[0]> = {}) =>
+      asOperator(tiered, tiered.get(ModelGateway)).generateObject({
+        purpose: "probe",
+        system: "Extract facts.",
+        prompt: "Ada Okafor. Led a team of 4 frontend engineers.",
+        schema: probeSchema,
+        maxOutputTokens: 1_000,
+        timeoutMs: 5_000,
+        ...overrides,
+      })
+
+    it("sends a documents-tier call to the documents model and reserves at its prices", async () => {
+      await candidate.post("/v1/ai-provider/approval").send({ termsCheckedOn: "2026-10-16" }).expect(200)
+      anthropic.replyWithObject({ facts: ["x"] }, { input: 100, output: 10 })
+      const result = await tieredRequest({ tier: "documents" })
+      expect(result.ok).toBe(true)
+      expect(anthropic.requests[0]?.body.model).toBe("claude-sonnet-5-5")
+      const [call] = await database.db.selectFrom("ai_call").selectAll().execute()
+      expect(call?.model).toBe("claude-sonnet-5-5")
+      const [entry] = await database.db.selectFrom("spend_entry").selectAll().where("purpose", "=", "probe").execute()
+      const chars = "Extract facts.".length + "Ada Okafor. Led a team of 4 frontend engineers.".length
+      expect(Number(entry?.reserved_micros)).toBe(aiEstimateMicros(DEFAULT_DOCUMENTS_AI_PRICES, chars, 1_000))
+    })
+
+    it("keeps default-tier calls on the scoring model at its prices", async () => {
+      await candidate.post("/v1/ai-provider/approval").send({ termsCheckedOn: "2026-10-16" }).expect(200)
+      anthropic.replyWithObject({ facts: ["x"] }, { input: 100, output: 10 })
+      await tieredRequest()
+      expect(anthropic.requests[0]?.body.model).toBe("claude-haiku-5-5")
+      const [entry] = await database.db.selectFrom("spend_entry").selectAll().where("purpose", "=", "probe").execute()
+      const chars = "Extract facts.".length + "Ada Okafor. Led a team of 4 frontend engineers.".length
+      expect(Number(entry?.reserved_micros)).toBe(aiEstimateMicros(DEFAULT_SPEND_CONFIG.ai, chars, 1_000))
+    })
+
+    it("sends the requested effort, and none when unset", async () => {
+      await candidate.post("/v1/ai-provider/approval").send({ termsCheckedOn: "2026-10-16" }).expect(200)
+      anthropic.replyWithObject({ facts: ["x"] })
+      anthropic.replyWithObject({ facts: ["x"] })
+      await tieredRequest({ effort: "low" })
+      await tieredRequest()
+      expect((anthropic.requests[0]?.body.output_config as { effort?: string } | undefined)?.effort).toBe("low")
+      expect((anthropic.requests[1]?.body.output_config as { effort?: string } | undefined)?.effort).toBeUndefined()
+    })
   })
 
   it("never returns the API key from any endpoint", async () => {

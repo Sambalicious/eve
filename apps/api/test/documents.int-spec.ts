@@ -21,7 +21,8 @@ import { FakeAnthropic } from "./support/fake-anthropic.js"
 import { FakeGoogle } from "./support/fake-google.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
-import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp, markStorageMigratedSync } from "./support/test-app.js"
+import { anthropicConfig } from "../src/config/env.js"
+import { TEST_ANTHROPIC_KEY, TEST_ANTHROPIC_MODEL, TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp, markStorageMigratedSync } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 import { insertPostingFor } from "./support/candidate-posting.js"
 
@@ -89,7 +90,11 @@ beforeAll(async () => {
   google = await FakeGoogle.create(TEST_CLIENT_ID, TEST_CLIENT_SECRET)
   google.listen()
   anthropic = new FakeAnthropic(google.server)
-  app = await createTestApp({ databaseUrl: database.url, clock, config: { candidateStorageDir: join(storage, "candidates") } })
+  app = await createTestApp({
+    databaseUrl: database.url,
+    clock,
+    config: { candidateStorageDir: join(storage, "candidates"), anthropic: anthropicConfig(TEST_ANTHROPIC_KEY, TEST_ANTHROPIC_MODEL, "claude-sonnet-5-5") },
+  })
   browser = new Browser(app, google)
   candidate = await signInCandidate(browser)
 })
@@ -280,7 +285,9 @@ describe("Tailored Documents (AC 5.1 to 5.4)", () => {
     // Metered, and contact details never reached the model.
     const calls = await database.db.selectFrom("ai_call").selectAll().execute()
     expect(calls).toHaveLength(1)
-    expect(calls[0]).toMatchObject({ purpose: "tailored_documents", status: "succeeded", application_id: application.id })
+    expect(calls[0]).toMatchObject({ purpose: "tailored_documents", status: "succeeded", application_id: application.id, model: "claude-sonnet-5-5" })
+    // Tailoring runs on the documents model with room for the full resume, letter and thinking.
+    expect(anthropic.requests[0]?.body).toMatchObject({ model: "claude-sonnet-5-5", max_tokens: 16000, output_config: { effort: "medium" } })
     const sent = JSON.stringify(anthropic.requests[0]?.body)
     expect(sent).not.toMatch(/Ada Okafor|ada@example\.com|\+234 800/)
     expect(sent).toContain("F1: Built a React and TypeScript merchant dashboard")

@@ -12,8 +12,14 @@ import type { MatchInput } from "./rules/match.js"
  * approved profile, and computes every rule and the Match verdict.
  */
 export const POSTING_EXTRACTION_PURPOSE = "job_posting_evaluation"
-/** EPIC-0004: raised from 2,500 so a 40-item `technologies` answer cannot truncate the evaluation. Settled cost follows actual usage. */
-export const POSTING_EXTRACTION_MAX_OUTPUT_TOKENS = 4_000
+/**
+ * EPIC-0004 raised this from 2,500 for 40-item `technologies` answers. Raised again from 4,000:
+ * the model's thinking shares this allowance, and 89 of 221 live evaluations (2026-10-30) ended
+ * at exactly 4,000 output tokens as invalid output. Settled cost follows actual usage.
+ */
+export const POSTING_EXTRACTION_MAX_OUTPUT_TOKENS = 8_000
+/** Extraction is reading, not reasoning: low effort keeps thinking from crowding out the answer. */
+export const POSTING_EXTRACTION_EFFORT = "low"
 export const POSTING_EXTRACTION_TIMEOUT_MS = 60_000
 /** Longest posting text sent to the model; the rest is cut. Rule floors still scan the full text. */
 export const POSTING_TEXT_LIMIT = 30_000
@@ -52,16 +58,25 @@ export const POSTING_EXTRACTION_SYSTEM_PROMPT = [
   "Every *Quote field and every requirement quote must be copied character for character from the posting, or be null. Never paraphrase a quote.",
   "employerBusiness: what the employer's business is, in a few plain words, judged from the posting, or null.",
   "coreResponsibilities: the main duties of the role. mandatoryPrerequisites: requirements stated as required. niceToHave: requirements stated as preferred or a plus.",
-  "For each requirement, factId is the id of the one Career Profile fact that shows the Candidate meets it, or null. Use only ids that appear in <career_profile>. Never invent an id.",
+  "mandatoryPrerequisites holds only checkable qualifications: skills, technologies, years or kind of experience, degrees, certifications, spoken languages, licences. Leave out personality traits, attitudes and soft skills (for example confidence, passion, curiosity, ownership, communication skills, willingness to learn); they are not prerequisites.",
+  "For each requirement, factId is the id of the one Career Profile fact that best shows the Candidate meets it, or null. Use only ids that appear in <career_profile>. Never invent an id.",
+  "Each fact is shown under the role or section it belongs to. A broad requirement (for example a strong coding background, or several years building web applications) is met by a fact from a role that shows that work.",
+  "A requirement that accepts equivalent experience (for example \"a degree in computer science or equivalent experience\") is met by a fact showing that experience, even when the Candidate's degree is in another field.",
   "technologies: list the frameworks, languages, platforms and tools the posting names, each with the name as written and a verbatim quote from the posting that contains it.",
 ].join("\n")
 
-export type CareerFact = Readonly<{ id: string; text: string }>
+/** `section` is the role or section title the fact sits under; it gives the model context and is never cited. */
+export type CareerFact = Readonly<{ id: string; text: string; section?: string }>
 
 /** The user message: delimited data blocks only. Angle brackets in the posting are neutralised so it cannot close its block. */
 export function buildExtractionPrompt(postingText: string, facts: readonly CareerFact[]): string {
   const posting = postingText.slice(0, POSTING_TEXT_LIMIT).replace(/</g, "‹").replace(/>/g, "›")
-  const profile = facts.map((fact) => `${fact.id}: ${fact.text.replace(/[<>]/g, " ")}`).join("\n")
+  const profile = facts
+    .map((fact) => {
+      const section = fact.section ? `[${fact.section.replace(/[<>[\]]/g, " ")}] ` : ""
+      return `${fact.id}: ${section}${fact.text.replace(/[<>]/g, " ")}`
+    })
+    .join("\n")
   return `<career_profile>\n${profile}\n</career_profile>\n<posting>\n${posting}\n</posting>`
 }
 

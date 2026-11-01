@@ -38,6 +38,11 @@ describe("parseWorkerConfig browser settings (ADR 0008)", () => {
   it.each(["", "  "])("treats ANTHROPIC_API_KEY=%j as unset (F-QA5-02)", (value) => {
     expect(parseWorkerConfig({ ...BASE, ANTHROPIC_API_KEY: value }).anthropic.apiKeyConfigured).toBe(false)
   })
+
+  it("defaults tailored documents to Sonnet and lets ANTHROPIC_DOCUMENTS_MODEL change it", () => {
+    expect(parseWorkerConfig(BASE).anthropic.documentsModel).toBe("claude-sonnet-5-5")
+    expect(parseWorkerConfig({ ...BASE, ANTHROPIC_DOCUMENTS_MODEL: "claude-haiku-5-5" }).anthropic.documentsModel).toBe("claude-haiku-5-5")
+  })
 })
 
 describe("parseWorkerConfig notifications (slice 6, AC 7.5, 7.6)", () => {

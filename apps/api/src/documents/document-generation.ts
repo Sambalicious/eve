@@ -13,8 +13,12 @@ import type { ContactHeader, CoverLetterContent, DocumentLine, ResumeContent } f
  * prompt (CONTEXT data rules).
  */
 export const GENERATION_PURPOSE = "tailored_documents"
-export const GENERATION_MAX_OUTPUT_TOKENS = 4_000
-export const GENERATION_TIMEOUT_MS = 90_000
+/** Raised from 4,000: a full resume plus letter, and the model's thinking, share this allowance. Settled cost follows actual usage. */
+export const GENERATION_MAX_OUTPUT_TOKENS = 16_000
+/** Raised from 90 s for the larger documents model. */
+export const GENERATION_TIMEOUT_MS = 180_000
+/** Writing to strict rules, not open reasoning: medium keeps quality without long thinking. */
+export const GENERATION_EFFORT = "medium"
 const POSTING_TEXT_LIMIT = 12_000
 
 /** C0 and C1 control characters other than tab and newline (SEC-407): they corrupt the DOCX XML. */

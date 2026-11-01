@@ -29,6 +29,7 @@ import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { validateDocument } from "./document-claims.js"
 import {
+  GENERATION_EFFORT,
   GENERATION_MAX_OUTPUT_TOKENS,
   GENERATION_PURPOSE,
   GENERATION_SYSTEM_PROMPT,
@@ -206,6 +207,8 @@ export class DocumentsService implements OnApplicationBootstrap {
       prompt: buildGenerationPrompt(sections, target, emphasisThemes(sections)),
       schema: generatedDocumentsSchema,
       maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
+      tier: "documents",
+      effort: GENERATION_EFFORT,
       timeoutMs: GENERATION_TIMEOUT_MS,
       applicationId: id,
       cost: { action: "document generation", haltOnGlobalPause: true },

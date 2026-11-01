@@ -7,6 +7,9 @@ export const MODEL_CLIENT = Symbol("MODEL_CLIENT")
 /** Returned in place of an object when the model's output does not match the schema. */
 export const INVALID_OUTPUT: unique symbol = Symbol("INVALID_OUTPUT")
 
+/** Anthropic `output_config.effort`. Lower effort means less thinking, which shares the output allowance. */
+export type ModelEffort = "low" | "medium" | "high"
+
 export type ModelRequest<Schema extends z.ZodType> = Readonly<{
   apiKey: string
   model: string
@@ -14,6 +17,7 @@ export type ModelRequest<Schema extends z.ZodType> = Readonly<{
   prompt: string
   schema: Schema
   maxOutputTokens: number
+  effort?: ModelEffort
   abortSignal: AbortSignal
 }>
 

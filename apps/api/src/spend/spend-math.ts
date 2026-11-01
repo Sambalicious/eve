@@ -27,17 +27,23 @@ export type SpendConfig = Readonly<{
   ceilingMicros: number
   hostingMonthlyMicros: number
   ai: AiPrices
+  /** Prices for the tailored-documents model when it differs from the default one. Unset means Sonnet 5.5 list price. */
+  documentsAi?: AiPrices
   browserAttemptMicros: number
   discoveryRunMicros: number
   emailMicros: number
   formAgent: Readonly<{ perAttemptMicros: number; monthlyMicros: number }>
 }>
 
+/** Sonnet 5.5 list price: USD 2.00 / 10.00 per million tokens (tailored documents). */
+export const DEFAULT_DOCUMENTS_AI_PRICES: AiPrices = Object.freeze({ inputMicrosPerMTok: 2_000_000, outputMicrosPerMTok: 10_000_000 })
+
 /** Haiku 5.5 list price (architecture r1 [S13]): USD 0.10 / 0.50 per million tokens. Hosting: USD 24 (architecture r1). */
 export const DEFAULT_SPEND_CONFIG: SpendConfig = Object.freeze({
   ceilingMicros: DEFAULT_CEILING_MICROS,
   hostingMonthlyMicros: 24_000_000,
   ai: Object.freeze({ inputMicrosPerMTok: 100_000, outputMicrosPerMTok: 500_000 }),
+  documentsAi: DEFAULT_DOCUMENTS_AI_PRICES,
   browserAttemptMicros: 0,
   discoveryRunMicros: 0,
   emailMicros: 0,
@@ -142,6 +148,10 @@ export function parseSpendEnv(env: Readonly<Record<string, string | undefined>>)
     ai: {
       inputMicrosPerMTok: amount("SPEND_AI_INPUT_USD_PER_MTOK", DEFAULT_SPEND_CONFIG.ai.inputMicrosPerMTok, (m) => m > 0),
       outputMicrosPerMTok: amount("SPEND_AI_OUTPUT_USD_PER_MTOK", DEFAULT_SPEND_CONFIG.ai.outputMicrosPerMTok, (m) => m > 0),
+    },
+    documentsAi: {
+      inputMicrosPerMTok: amount("SPEND_DOCUMENTS_AI_INPUT_USD_PER_MTOK", DEFAULT_DOCUMENTS_AI_PRICES.inputMicrosPerMTok, (m) => m > 0),
+      outputMicrosPerMTok: amount("SPEND_DOCUMENTS_AI_OUTPUT_USD_PER_MTOK", DEFAULT_DOCUMENTS_AI_PRICES.outputMicrosPerMTok, (m) => m > 0),
     },
     browserAttemptMicros: amount("SPEND_BROWSER_ATTEMPT_USD", DEFAULT_SPEND_CONFIG.browserAttemptMicros),
     discoveryRunMicros: amount("SPEND_DISCOVERY_RUN_USD", DEFAULT_SPEND_CONFIG.discoveryRunMicros),

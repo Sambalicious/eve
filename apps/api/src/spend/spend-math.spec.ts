@@ -105,4 +105,11 @@ describe("spend configuration (env only; the ceiling can never be configured abo
     expect(config.ai).toEqual({ inputMicrosPerMTok: 100_000, outputMicrosPerMTok: 500_000 })
     expect(config.browserAttemptMicros).toBe(20_000)
   })
+
+  it("prices tailored documents at Sonnet 5.5 list price unless overridden", () => {
+    expect(parseSpendEnv({}).documentsAi).toEqual({ inputMicrosPerMTok: 2_000_000, outputMicrosPerMTok: 10_000_000 })
+    const config = parseSpendEnv({ SPEND_DOCUMENTS_AI_INPUT_USD_PER_MTOK: "3", SPEND_DOCUMENTS_AI_OUTPUT_USD_PER_MTOK: "15" })
+    expect(config.documentsAi).toEqual({ inputMicrosPerMTok: 3_000_000, outputMicrosPerMTok: 15_000_000 })
+    expect(() => parseSpendEnv({ SPEND_DOCUMENTS_AI_OUTPUT_USD_PER_MTOK: "0" })).toThrow(/SPEND_DOCUMENTS_AI_OUTPUT_USD_PER_MTOK/)
+  })
 })

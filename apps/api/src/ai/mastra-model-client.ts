@@ -55,6 +55,7 @@ export class MastraModelClient implements ModelClient {
     const result = await agent.generate(request.prompt, {
       structuredOutput: { schema: request.schema, errorStrategy: "fallback", fallbackValue: fallback },
       modelSettings: { maxOutputTokens: request.maxOutputTokens, maxRetries: 0 },
+      ...(request.effort !== undefined && { providerOptions: { anthropic: { effort: request.effort } } }),
     })
     const usage = toTokenUsage(result.usage as MastraUsage | undefined)
     if (result.object === fallback || result.object === undefined) return { object: INVALID_OUTPUT, usage }
