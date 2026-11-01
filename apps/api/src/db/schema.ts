@@ -317,6 +317,8 @@ export interface JobPostingTable {
   prefilter_skip: ColumnType<"not_software_role" | null, "not_software_role" | null | undefined, "not_software_role" | null>
   /** Migration 0012: null = no technology data ("not checked"); [] = checked, none found. */
   technologies: ColumnType<StoredTechnology[] | null, string | null | undefined, string | null>
+  /** ATS key skills (0028), verified like `technologies`. Null until evaluated again. */
+  ats_skills: ColumnType<StoredTechnology[] | null, string | null | undefined, string | null>
   /** Slice 8: `foldForKeywords(title)`, written with the title; null when untitled. The title keyword matches against it. */
   title_folded: Generated<string | null>
   /** Migration 0020 (EPIC-0006 AC-5.1): the shared posted date; null = undated. Never overwritten once set (AC-5.6). */

@@ -339,7 +339,7 @@ describe("migration NNNN-hiring-posts: no backfill (HAF:717; D16)", () => {
   it("the Phase 3 migration exists, is followed only by A2's 0022 and 0023, EPIC-0008's 0024, apply anyway's 0025 and 0026 and B1's 0027, and copies the Operator's shared record into no Hiring record", async () => {
     expect(hiringName, "a migration named NNNN-hiring-posts (api-contract.r1 Migration)").toBeDefined()
     // Run a2i (D19, later-merging branch renumbers): EPIC-0002 A2's two migrations follow it, then EPIC-0008's 0024, apply anyway's 0025 and 0026, then EPIC-0002 B1's 0027.
-    expect(Object.keys(ALL).sort().filter((n) => n > hiringName!)).toEqual(["0022-candidate-binding", "0023-runtime-no-temporary", "0024-alert-feed-candidate-verification", "0025-apply-anyway", "0026-apply-anyway-bounds", "0027-preferences-version"])
+    expect(Object.keys(ALL).sort().filter((n) => n > hiringName!)).toEqual(["0022-candidate-binding", "0023-runtime-no-temporary", "0024-alert-feed-candidate-verification", "0025-apply-anyway", "0026-apply-anyway-bounds", "0027-preferences-version", "0028-ats-skills"])
     const name = `ja_hp_mig_${randomUUID().replaceAll("-", "").slice(0, 16)}`
     await sql`create database ${sql.id(name)}`.execute(cluster)
     const url = new URL(inject("postgresAdminUrl"))

@@ -48,6 +48,8 @@ export type ResumeContent = Readonly<{
   education: readonly DocumentLine[]
   /** Per education line, in order: its qualification heading, or null to print the line's text. */
   educationRoles?: ReadonlyArray<RoleHeading | null>
+  /** ATS match against the posting's keywords, scored by the backend after every check. Never printed. */
+  ats?: Readonly<{ score: number; total: number; matched: string[]; missing: string[]; gaps: string[] }>
 }>
 
 /** "Testing: Cypress, React Testing Library" prints as a bold "Testing" over its list. Null: print as is. */

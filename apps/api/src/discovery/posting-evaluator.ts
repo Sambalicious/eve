@@ -156,6 +156,7 @@ export class PostingEvaluator {
             ],
           },
           technologies: assessment.technologies,
+          keySkills: assessment.keySkills,
           evaluatedAt,
         },
         (stored) => {

@@ -44,6 +44,21 @@ export const documentFailureSchema = z.enum([
   "interrupted",
 ])
 
+/**
+ * ATS match of a tailored resume against its posting's keywords (technologies and key skills).
+ * `missing`: in the Career Profile but not in this resume; `gaps`: not in the Career Profile either.
+ */
+export const atsScoreSchema = z
+  .object({
+    score: z.int().min(0).max(100),
+    total: z.int().nonnegative(),
+    matched: z.array(z.string()),
+    missing: z.array(z.string()),
+    gaps: z.array(z.string()),
+  })
+  .strict()
+export type AtsScore = z.infer<typeof atsScoreSchema>
+
 export const tailoredDocumentSchema = z
   .object({
     kind: documentKindSchema,
@@ -54,6 +69,8 @@ export const tailoredDocumentSchema = z
     docxUrl: z.string().startsWith("/v1/"),
     /** The rendered text in reading order, for an accessible preview next to the PDF. */
     previewText: z.array(z.string()),
+    /** Resumes only, and only those written after ATS scoring shipped; otherwise null. */
+    ats: atsScoreSchema.nullable(),
   })
   .strict()
 export type TailoredDocument = z.infer<typeof tailoredDocumentSchema>

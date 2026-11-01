@@ -86,6 +86,7 @@ export function tailoredDocument(id: string, kind: TailoredDocument["kind"], ver
       kind === "resume"
         ? ["Ada Okafor", "Lagos, Nigeria · ada@example.com", "Summary", "Senior frontend engineer who builds products from scratch to production.", "Experience", "Built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd"]
         : ["Ada Okafor", "Dear Acme Payments hiring team,", "I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd.", "Kind regards,", "Ada Okafor"],
+    ats: null,
   }
 }
 

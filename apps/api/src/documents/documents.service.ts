@@ -27,6 +27,7 @@ import { type LocalDate, watDate } from "../records/expiry-date.js"
 import { expiresOn, matchesRetentionFilter, readGraceEnd } from "../records/retention-view.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
+import { atsKeywords, containsKeyword, normaliseForAts, scoreAts } from "../ats/ats-score.js"
 import { type LetterTarget, dropUnsupportedSentences, fallBackToFactWording, needsMeaningCheck, validateDocument } from "./document-claims.js"
 import { MEANING_CHECK_EFFORT, MEANING_CHECK_MAX_OUTPUT_TOKENS, MEANING_CHECK_PURPOSE, MEANING_CHECK_SYSTEM_PROMPT, MEANING_CHECK_TIMEOUT_MS, type MeaningCheckItem, buildMeaningCheckPrompt, meaningCheckSchema, supportedTexts } from "./meaning-check.js"
 import {
@@ -143,8 +144,8 @@ export class DocumentsService implements OnApplicationBootstrap {
       const view = (kind: DocumentKind) => {
         const document = own.find((candidate) => candidate.kind === kind)
         if (!document) return null
-        const { kind: documentKind, careerProfileVersion, createdAt, pdfUrl, docxUrl } = documentView(document, null)
-        return { kind: documentKind, careerProfileVersion, createdAt, pdfUrl, docxUrl }
+        const { kind: documentKind, careerProfileVersion, createdAt, pdfUrl, docxUrl, ats } = documentView(document, null)
+        return { kind: documentKind, careerProfileVersion, createdAt, pdfUrl, docxUrl, ats }
       }
       return [
         {
@@ -244,10 +245,17 @@ export class DocumentsService implements OnApplicationBootstrap {
     const sections = withoutContactFacts(profile.sections as StoredSection[], contact)
     const target = { company: application.company, roleTitle: application.role_title, text: posting?.posting_text ?? "" }
     const aliased = aliasFacts(sections)
+    // ATS: the posting's keywords, and those the profile states with the (aliased) facts that state them.
+    const keywords = atsKeywords(posting?.technologies ?? null, posting?.ats_skills ?? null, application.company)
+    const profileText = sections.flatMap((section) => [section.title, ...section.facts.map((fact) => fact.text)]).join("\n")
+    const atsTargets = keywords.flatMap(({ keyword }) => {
+      const stating = aliased.sections.flatMap((section) => section.facts.filter((fact) => containsKeyword(normaliseForAts(fact.text), keyword)).map((fact) => fact.id))
+      return stating.length > 0 ? [{ keyword, factIds: stating.slice(0, 3) }] : []
+    })
     const result = await this.gateway.generateObject({
       purpose: GENERATION_PURPOSE,
       system: GENERATION_SYSTEM_PROMPT,
-      prompt: buildGenerationPrompt(aliased.sections, target, emphasisThemes(aliased.sections)),
+      prompt: buildGenerationPrompt(aliased.sections, target, emphasisThemes(aliased.sections), atsTargets),
       schema: generatedDocumentsSchema,
       maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
       tier: "documents",
@@ -279,8 +287,11 @@ export class DocumentsService implements OnApplicationBootstrap {
     const tailoredLetter = dropUnsupportedSentences(draftLetter, facts, letterTarget, contact, meaningChecked)
     if (tailoredLetter.dropped > 0) this.logger.log(JSON.stringify({ event: "documents.letter_sentences_dropped", applicationId: id, count: tailoredLetter.dropped }))
     if (tailoredResume.replaced > 0) this.logger.log(JSON.stringify({ event: "documents.lines_fell_back", applicationId: id, count: tailoredResume.replaced }))
+    // Scored on exactly what will be stored and printed, after every check.
+    const ats = scoreAts(keywords, plainTextOf(tailoredResume.resume, contact).join("\n"), profileText)
+    this.logger.log(JSON.stringify({ event: "documents.ats_scored", applicationId: id, score: ats.score, total: ats.total, missing: ats.missing.length, gaps: ats.gaps.length }))
     const documents: Array<[DocumentKind, DocumentContent]> = [
-      ["resume", tailoredResume.resume],
+      ["resume", { ...tailoredResume.resume, ats }],
       ["cover_letter", tailoredLetter.letter],
     ]
     for (const [kind, content] of documents) {
@@ -474,6 +485,7 @@ function documentView(row: Selectable<TailoredDocumentTable>, contact: ContactHe
     pdfUrl: documentDownloadPath(row.application_id, row.kind, "pdf"),
     docxUrl: documentDownloadPath(row.application_id, row.kind, "docx"),
     previewText: contact === null ? [] : plainTextOf(content, contact),
+    ats: content.kind === "resume" && content.ats ? content.ats : null,
   }
 }
 

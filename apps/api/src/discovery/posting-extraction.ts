@@ -53,6 +53,8 @@ export const postingExtractionSchema = z.object({
   mandatoryPrerequisites: z.array(requirement).max(30),
   niceToHave: z.array(requirement).max(30),
   technologies: z.array(technologyItem.nullable().catch(null)).optional().catch(undefined),
+  /** ATS key skills: tolerant like `technologies`, verified per item. */
+  keySkills: z.array(technologyItem.nullable().catch(null)).optional().catch(undefined),
 })
 export type PostingExtraction = z.infer<typeof postingExtractionSchema>
 
@@ -67,6 +69,7 @@ export const POSTING_EXTRACTION_SYSTEM_PROMPT = [
   "Each fact is shown under the role or section it belongs to. A broad requirement (for example a strong coding background, or several years building web applications) is met by a fact from a role that shows that work.",
   "A requirement that accepts equivalent experience (for example \"a degree in computer science or equivalent experience\") is met by a fact showing that experience, even when the Candidate's degree is in another field.",
   "technologies: list the frameworks, languages, platforms and tools the posting names, each with the name as written and a verbatim quote from the posting that contains it.",
+  "keySkills: list the hard skills and practices the posting's requirements and duties name that an applicant tracking system would match, 1 to 4 words each, as written in the posting (for example \"design systems\", \"accessibility\", \"performance optimisation\", \"code review\", \"CI/CD\"), each with a verbatim quote that contains it. Not technologies (they go in technologies), not soft skills, not the employer's name.",
 ].join("\n")
 
 /** `section` is the role or section title the fact sits under; it gives the model context and is never cited. */

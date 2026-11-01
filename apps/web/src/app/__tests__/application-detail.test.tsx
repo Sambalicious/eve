@@ -67,6 +67,27 @@ describe("Application detail: header and evidence (slice 4 parts)", () => {
   })
 })
 
+describe("Application detail: ATS match", () => {
+  it("shows the resume's ATS score, its keywords, and the gaps with a link to the Career Profile", async () => {
+    const base = readyApplication()
+    const resume = { ...tailoredDocument(base.id, "resume"), ats: { score: 50, total: 6, matched: ["React", "TypeScript", "Git"], missing: [], gaps: ["GraphQL", "Docker / Kubernetes"] } }
+    const app = { ...base, documents: [resume, tailoredDocument(base.id, "cover_letter")] }
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+    const card = (await screen.findByRole("heading", { level: 4, name: "ATS match 50%" })).closest("section")!
+    expect(within(card).getByText("4 of 6 requirements from this posting")).toBeVisible()
+    expect(within(card).getByText(/React, TypeScript, Git/)).toBeVisible()
+    expect(within(card).getByText(/GraphQL, Docker \/ Kubernetes/)).toBeVisible()
+    expect(within(card).getByRole("link", { name: "add it to your Career Profile" })).toHaveAttribute("href", "/profile")
+  })
+
+  it("shows no ATS card for a resume written before ATS scoring", async () => {
+    const app = readyApplication()
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+    await documentsRegion()
+    expect(screen.queryByText(/ATS match/)).not.toBeInTheDocument()
+  })
+})
+
 describe("Application detail: Generate again on ready documents", () => {
   it("offers Generate again while the Application has not entered submission", async () => {
     const app = readyApplication()

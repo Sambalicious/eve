@@ -97,6 +97,8 @@ export type EvaluationRecord = Readonly<{
   }>
   /** null = no technology data (AC 4.8). */
   technologies: readonly StoredTechnology[] | null
+  /** ATS key skills; null = none. */
+  keySkills?: readonly StoredTechnology[] | null
   evaluatedAt: Date
 }>
 
@@ -592,7 +594,7 @@ export class DiscoveryRepository {
       const current = await trx.selectFrom("job_posting").select("role_family").where("id", "=", id).forUpdate().executeTakeFirstOrThrow()
       await trx
         .updateTable("job_posting")
-        .set({ role_family: reconcileRoleFamily(storedFamily(current.role_family), record.roleFamily), technologies: record.technologies === null ? null : JSON.stringify(record.technologies) })
+        .set({ role_family: reconcileRoleFamily(storedFamily(current.role_family), record.roleFamily), technologies: record.technologies === null ? null : JSON.stringify(record.technologies), ats_skills: record.keySkills ? JSON.stringify(record.keySkills) : null })
         .where("id", "=", id)
         .execute()
       return criteria
