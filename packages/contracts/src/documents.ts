@@ -152,10 +152,12 @@ export const documentsListResponseSchema = z.object({ rows: z.array(documentsLis
 export type DocumentsListResponse = z.infer<typeof documentsListResponseSchema>
 
 export const CONTACT_LINE_MAX = 120
+/** Six, so a resume header can hold a headline, location, phone, email and a profile link (raised from 4). */
+export const CONTACT_LINES_LIMIT = 6
 export const candidateContactSchema = z
   .object({
     fullName: z.string().trim().min(1).max(120),
-    lines: z.array(z.string().trim().min(1).max(CONTACT_LINE_MAX)).max(4),
+    lines: z.array(z.string().trim().min(1).max(CONTACT_LINE_MAX)).max(CONTACT_LINES_LIMIT),
   })
   .strict()
 export type CandidateContact = z.infer<typeof candidateContactSchema>

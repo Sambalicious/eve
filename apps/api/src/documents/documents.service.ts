@@ -32,6 +32,7 @@ import {
   GENERATION_EFFORT,
   aliasFacts,
   resolveFactIds,
+  withRoleHeadings,
   GENERATION_MAX_OUTPUT_TOKENS,
   GENERATION_PURPOSE,
   GENERATION_SYSTEM_PROMPT,
@@ -232,7 +233,7 @@ export class DocumentsService implements OnApplicationBootstrap {
     const sectionOfFact = new Map(sections.flatMap((section) => section.facts.map((fact) => [fact.id, section.id] as const)))
     const letterTarget = { employer: application.company ?? "", roleTitle: application.role_title ?? "" }
     const documents: Array<[DocumentKind, DocumentContent]> = [
-      ["resume", toResumeContent(generated.resume, (factId) => sectionOfFact.get(factId))],
+      ["resume", withRoleHeadings(toResumeContent(generated.resume, (factId) => sectionOfFact.get(factId)), sections)],
       ["cover_letter", toCoverLetterContent(generated.coverLetter, target)],
     ]
     for (const [kind, content] of documents) {

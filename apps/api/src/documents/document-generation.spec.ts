@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   GENERATION_SYSTEM_PROMPT,
   aliasFacts,
+  withRoleHeadings,
   buildGenerationPrompt,
   emphasisThemes,
   generatedDocumentsSchema,
@@ -270,5 +271,29 @@ describe("short fact IDs in the prompt", () => {
     expect(resolved.resume.summary[0]?.factIds).toEqual(["0bcb0064-5750-42d1-9a42-69a976163091"])
     expect(resolved.resume.experience[0]?.bullets[0]?.factIds).toEqual(["0bcb0064-5750-42d1-9a42-69a976163092", "F99"])
     expect(resolved.coverLetter.paragraphs[0]?.factIds).toEqual(["0bcb0064-5750-42d1-9a42-69a976163090"])
+  })
+})
+
+describe("role headings from the approved profile", () => {
+  const EDU = { id: "s2", kind: "education" as const, title: "BSc Computer Science", organization: "University of Lagos", period: "2016", sourceQuote: null, facts: [{ id: "F5", text: "BSc Computer Science", sourceQuote: null }] }
+  const base = {
+    kind: "resume" as const,
+    summary: [],
+    skills: [],
+    experience: [{ heading: { text: "model heading", factIds: ["F1"] }, bullets: [{ text: "b", factIds: ["F3"] }] }],
+    education: [{ text: "BSc Computer Science, University of Lagos", factIds: ["F5"] }],
+  }
+
+  it("prints each role and qualification with its section's title, employer and dates", () => {
+    const resume = withRoleHeadings(base, [SECTIONS[0]!, EDU])
+    expect(resume.experience[0]?.role).toEqual({ title: "Senior Frontend Engineer", organization: "Brightwave Ltd", period: "2021–2024" })
+    expect(resume.educationRoles).toEqual([{ title: "BSc Computer Science", organization: "University of Lagos", period: "2016" }])
+  })
+
+  it("keeps no heading when an entry cites facts from several sections, or from the wrong kind of section", () => {
+    const mixed = { ...base, experience: [{ heading: { text: "h", factIds: ["F1"] }, bullets: [{ text: "b", factIds: ["F5"] }] }], education: [{ text: "x", factIds: ["F1"] }] }
+    const resume = withRoleHeadings(mixed, [SECTIONS[0]!, EDU])
+    expect(resume.experience[0]?.role).toBeUndefined()
+    expect(resume.educationRoles).toEqual([null])
   })
 })

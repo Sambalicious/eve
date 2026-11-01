@@ -7,7 +7,7 @@ export interface ContactDetails {
 /** Same limits as the contract's `candidateContactSchema`. */
 export const CONTACT_NAME_MAX = 120
 export const CONTACT_LINE_MAX = 120
-export const CONTACT_LINES_MAX = 4
+export const CONTACT_LINES_MAX = 6
 
 export function hasContactName(contact: ContactDetails): boolean {
   return contact.fullName.trim() !== ""

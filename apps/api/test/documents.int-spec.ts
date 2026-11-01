@@ -272,7 +272,7 @@ describe("Tailored Documents (AC 5.1 to 5.4)", () => {
     expect(pdf.headers["cache-control"]).toBe("private, no-store")
     const text = await extractPdfText(pdf.body as Buffer)
     expect(text).toContain("Built a React and TypeScript merchant dashboard from scratch to production.")
-    expect(text).toContain("Experience")
+    expect(text).toContain("PROFESSIONAL EXPERIENCE")
 
     const docx = await candidate.get(detail.documents[1]!.docxUrl).expect(200)
     expect(docx.headers["content-type"]).toBe("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
@@ -471,7 +471,9 @@ describe("access", () => {
 
   it("contact details are validated", async () => {
     await candidate.put("/v1/candidate-settings/contact").send({ fullName: "", lines: [] }).expect(400)
-    await candidate.put("/v1/candidate-settings/contact").send({ fullName: "Ada", lines: ["a", "b", "c", "d", "e"] }).expect(400)
+    await candidate.put("/v1/candidate-settings/contact").send({ fullName: "Ada", lines: ["a", "b", "c", "d", "e", "f", "g"] }).expect(400)
+    // Six lines fit a resume header: headline, location, phone, email and a profile link.
+    await candidate.put("/v1/candidate-settings/contact").send({ fullName: "Ada", lines: ["a", "b", "c", "d", "e", "f"] }).expect(200)
   })
 })
 

@@ -3,7 +3,7 @@ import { z } from "zod"
 import { letterName } from "../career-profile/posting-name.js"
 import type { StoredSection } from "../db/schema.js"
 import { containsContactDetail } from "./contact-detail.js"
-import type { ContactHeader, CoverLetterContent, DocumentLine, ResumeContent } from "./document-model.js"
+import type { ContactHeader, CoverLetterContent, DocumentLine, ResumeContent, RoleHeading } from "./document-model.js"
 
 /**
  * One ModelGateway call per Application writes both documents as structured
@@ -53,7 +53,7 @@ export const GENERATION_SYSTEM_PROMPT = [
   "Experience: one entry per role in the Career Profile, newest first. Give each role 3 to 5 bullets, putting the facts most relevant to the job first, and keep a role's \"Technologies used\" fact as its last bullet when it has one.",
   "Keep the opening verb the fact uses (if a fact says \"Built\", write \"Built\"). Backend code checks capitalised opening words.",
   "Resume: summary lines, experience entries (heading: title, employer and dates as the facts state them; bullets), skills lines, education lines.",
-  "Summary: 2 or 3 lines, each restating the one or two facts most relevant to this job, with their results. Skills: one line per skill group the Career Profile lists, most relevant to the job first.",
+  "Summary: leave it empty unless the Career Profile has a summary section; then 2 or 3 lines restating it. Skills: one line per skill group the Career Profile lists, most relevant to the job first.",
   "Cover letter: body paragraphs only, 2 to 4, in the first person, built from the cited facts. The backend writes the greeting, the opening sentence that names the role and employer, the closing sentence and the sign-off.",
   "Use only words the cited facts support. Don't add descriptions of the Candidate or their work that no fact states, such as strengths, passionate, excited, proven, expert or world-class. Backend code blocks any line with an unsupported word.",
   "Every experience heading must set factIds too: the ids of that role's facts.",
@@ -155,6 +155,29 @@ export function toResumeContent(resume: GeneratedDocuments["resume"], sectionOf:
     experience: resume.experience.map((entry) => ({ heading: headingWithFacts(copy(entry.heading), entry.bullets, sectionOf), bullets: entry.bullets.map(copy) })),
     skills: resume.skills.map(copy),
     education: resume.education.map(copy),
+  }
+}
+
+/**
+ * Prints each role and qualification as the approved Career Profile states it (title, employer with its
+ * location, dates), never as model text: the heading of the one section all of an entry's facts come from.
+ * An entry citing several sections, or none, keeps no heading and prints its own (claim-checked) text.
+ */
+export function withRoleHeadings(resume: ResumeContent, sections: readonly StoredSection[]): ResumeContent {
+  const sectionOfFact = new Map(sections.flatMap((section) => section.facts.map((fact) => [fact.id, section] as const)))
+  const headingFor = (factIds: readonly string[], kind: StoredSection["kind"]): RoleHeading | null => {
+    const owners = new Set(factIds.map((id) => sectionOfFact.get(id)))
+    const [only] = owners
+    if (owners.size !== 1 || !only || only.kind !== kind) return null
+    return { title: only.title, organization: only.organization, period: only.period }
+  }
+  return {
+    ...resume,
+    experience: resume.experience.map((entry) => {
+      const role = headingFor([...entry.heading.factIds, ...entry.bullets.flatMap((bullet) => bullet.factIds)], "experience")
+      return role ? { ...entry, role } : entry
+    }),
+    educationRoles: resume.education.map((line) => headingFor(line.factIds, "education")),
   }
 }
 

@@ -1,9 +1,9 @@
-import { AlignmentType, Document, HeadingLevel, Packer, Paragraph, TextRun } from "docx"
+import { AlignmentType, BorderStyle, Document, HeadingLevel, Packer, Paragraph, Tab, TabStopPosition, TabStopType, TextRun } from "docx"
 import PDFDocument from "pdfkit"
 import { extractText, getDocumentProxy } from "unpdf"
 
 import { asciiDigits } from "../career-profile/claim-check.js"
-import { type ContactHeader, type DocumentContent, type DocumentLine, plainTextOf } from "./document-model.js"
+import { type ContactHeader, type DocumentContent, RESUME_SECTION_TITLES, bulletLabel, plainTextOf, skillParts } from "./document-model.js"
 
 /**
  * Deterministic rendering (architecture r1). One column, standard headings,
@@ -21,8 +21,12 @@ import { type ContactHeader, type DocumentContent, type DocumentLine, plainTextO
  */
 const MARGIN = 54
 const BODY_SIZE = 10.5
-const HEADING_SIZE = 12.5
-const NAME_SIZE = 18
+const HEADING_SIZE = 11.5
+const NAME_SIZE = 19
+const CONTACT_SIZE = 9.5
+const ROLE_SIZE = 11
+/** Between contact lines on the one centred contact line. */
+const CONTACT_SEPARATOR = " \u2022 "
 /** Experience bullets: the mark sits at the margin, the text hangs at this indent. */
 const BULLET_INDENT = 14
 const BULLET_MARK = "\u2022"
@@ -44,29 +48,33 @@ export async function renderPdf(content: DocumentContent, contact: ContactHeader
     pdf.on("error", reject)
   })
   const width = pdf.page.width - MARGIN * 2
-  const text = (value: string, font: string, size: number, gapAfter: number) => {
-    pdf.font(font).fontSize(size)
+  const bottom = () => pdf.page.height - pdf.page.margins.bottom
+  const font = (name: string, size: number) => {
+    pdf.font(name).fontSize(size)
     if (options.kerning !== true) withoutKerning(pdf)
-    pdf.text(pdfSafe(value), { width, lineGap: 1.5 })
+  }
+  /** Starts a new page when the next block (of about `height` points) would not fit. */
+  const keepRoom = (height: number) => {
+    if (pdf.y + height > bottom()) pdf.addPage()
+  }
+  const text = (value: string, name: string, size: number, gapAfter: number, align: "left" | "center" = "left") => {
+    font(name, size)
+    pdf.text(pdfSafe(value), MARGIN, pdf.y, { width, lineGap: 1.5, align })
     pdf.moveDown(gapAfter)
   }
-  // The mark is drawn on its own, so the bullet's text stays one run for the text checks.
-  const bulletLine = (value: string) => {
-    pdf.font("Helvetica").fontSize(BODY_SIZE)
-    if (options.kerning !== true) withoutKerning(pdf)
-    const safe = pdfSafe(value)
-    const layout = { width: width - BULLET_INDENT, lineGap: 1.5 }
-    // Keep the mark with its text: a bullet that won't fit on this page starts the next one.
-    if (pdf.y + pdf.heightOfString(safe, layout) > pdf.page.height - pdf.page.margins.bottom) pdf.addPage()
-    const top = pdf.y
-    pdf.text(BULLET_MARK, MARGIN + 2, top, { lineBreak: false })
-    pdf.text(safe, MARGIN + BULLET_INDENT, top, layout)
-    pdf.x = MARGIN
-    pdf.moveDown(0.2)
+  // Centred name over one centred contact line, as on the owner's resume. Each contact line stays whole.
+  text(contact.name, "Helvetica-Bold", NAME_SIZE, 0.15, "center")
+  // Contact lines are packed onto as few centred rows as fit, breaking only between lines, so a link
+  // or an email address is never split across rows.
+  font("Helvetica", CONTACT_SIZE)
+  const rows: string[] = []
+  for (const line of contact.lines.map(pdfSafe)) {
+    const last = rows.at(-1)
+    if (last !== undefined && pdf.widthOfString(`${last}${CONTACT_SEPARATOR}${line}`) <= width) rows[rows.length - 1] = `${last}${CONTACT_SEPARATOR}${line}`
+    else rows.push(line)
   }
-  text(contact.name, "Helvetica-Bold", NAME_SIZE, 0.1)
-  for (const line of contact.lines) text(line, "Helvetica", BODY_SIZE, 0)
-  pdf.moveDown(0.8)
+  for (const row of rows) text(row, "Helvetica", CONTACT_SIZE, 0, "center")
+  pdf.moveDown(0.6)
 
   if (content.kind === "cover_letter") {
     text(content.greeting, "Helvetica", BODY_SIZE, 0.6)
@@ -75,41 +83,117 @@ export async function renderPdf(content: DocumentContent, contact: ContactHeader
     if (content.closingLine) text(content.closingLine, "Helvetica", BODY_SIZE, 0.6)
     text(content.closing, "Helvetica", BODY_SIZE, 0.2)
     text(contact.name, "Helvetica", BODY_SIZE, 0)
-  } else {
-    const section = (heading: string, lines: readonly DocumentLine[]) => {
-      if (lines.length === 0) return
-      text(heading, "Helvetica-Bold", HEADING_SIZE, 0.3)
-      for (const line of lines) text(line.text, "Helvetica", BODY_SIZE, 0.2)
-      pdf.moveDown(0.5)
+    pdf.end()
+    return done
+  }
+
+  /** A centred, bold section title with a rule under it. Kept with at least a few lines of its section. */
+  const sectionTitle = (title: string) => {
+    keepRoom(70)
+    pdf.moveDown(0.5)
+    text(title, "Helvetica-Bold", HEADING_SIZE, 0.05, "center")
+    const y = pdf.y + 1
+    pdf.save().moveTo(MARGIN, y).lineTo(MARGIN + width, y).lineWidth(0.8).strokeColor("#000000").stroke().restore()
+    pdf.y = y + 5
+  }
+  /** Employer on the left, dates on the right, on one line; the employer wraps before it reaches the dates. */
+  const leftRight = (left: string | null, right: string | null) => {
+    font("Helvetica", ROLE_SIZE)
+    const top = pdf.y
+    const rightText = right ? pdfSafe(right) : ""
+    const rightWidth = rightText ? pdf.widthOfString(rightText) : 0
+    let afterLeft = top
+    if (left) {
+      pdf.text(pdfSafe(left), MARGIN, top, { width: width - rightWidth - (rightText ? 16 : 0), lineGap: 1.5 })
+      afterLeft = pdf.y
     }
-    section("Summary", content.summary)
-    if (content.experience.length > 0) {
-      text("Experience", "Helvetica-Bold", HEADING_SIZE, 0.3)
-      for (const entry of content.experience) {
-        text(entry.heading.text, "Helvetica-Bold", BODY_SIZE, 0.2)
-        for (const bullet of entry.bullets) bulletLine(bullet.text)
-        pdf.moveDown(0.4)
+    if (rightText) {
+      pdf.text(rightText, MARGIN + width - rightWidth, top, { lineBreak: false })
+    }
+    pdf.y = Math.max(afterLeft, top + pdf.currentLineHeight(true))
+    pdf.x = MARGIN
+  }
+  // The mark is drawn on its own, so the bullet's text stays one run for the text checks.
+  const bulletLine = (value: string) => {
+    const labelled = bulletLabel(value)
+    font("Helvetica", BODY_SIZE)
+    const layout = { width: width - BULLET_INDENT, lineGap: 1.5 }
+    // Keep the mark with its text: a bullet that won't fit on this page starts the next one.
+    keepRoom(pdf.heightOfString(pdfSafe(value), layout))
+    const top = pdf.y
+    pdf.text(BULLET_MARK, MARGIN + 2, top, { lineBreak: false })
+    if (labelled) {
+      font("Helvetica-Bold", BODY_SIZE)
+      pdf.text(`${pdfSafe(labelled.label)} `, MARGIN + BULLET_INDENT, top, { ...layout, continued: true })
+      font("Helvetica", BODY_SIZE)
+      pdf.text(pdfSafe(labelled.rest))
+    } else {
+      pdf.text(pdfSafe(value), MARGIN + BULLET_INDENT, top, layout)
+    }
+    pdf.x = MARGIN
+    pdf.moveDown(0.15)
+  }
+
+  if (content.summary.length > 0) {
+    sectionTitle(RESUME_SECTION_TITLES.Summary)
+    for (const line of content.summary) text(line.text, "Helvetica", BODY_SIZE, 0.2)
+  }
+  if (content.experience.length > 0) {
+    sectionTitle(RESUME_SECTION_TITLES.Experience)
+    content.experience.forEach((entry, index) => {
+      if (index > 0) pdf.moveDown(0.5)
+      // Keep a role's heading with its first bullet.
+      keepRoom(64)
+      if (entry.role) {
+        leftRight(entry.role.organization, entry.role.period)
+        text(entry.role.title, "Helvetica-Bold", BODY_SIZE, 0.15)
+      } else {
+        text(entry.heading.text, "Helvetica-Bold", BODY_SIZE, 0.15)
       }
-      pdf.moveDown(0.1)
+      for (const bullet of entry.bullets) bulletLine(bullet.text)
+    })
+  }
+  if (content.education.length > 0) {
+    sectionTitle(RESUME_SECTION_TITLES.Education)
+    content.education.forEach((line, index) => {
+      const role = content.educationRoles?.[index]
+      keepRoom(36)
+      if (role) {
+        if (role.organization) leftRight(role.organization, null)
+        text(role.title, "Helvetica-Bold", BODY_SIZE, 0.3)
+      } else {
+        text(line.text, "Helvetica", BODY_SIZE, 0.3)
+      }
+    })
+  }
+  if (content.skills.length > 0) {
+    sectionTitle(RESUME_SECTION_TITLES.Skills)
+    for (const line of content.skills) {
+      const parts = skillParts(line.text)
+      keepRoom(30)
+      if (parts) {
+        text(parts.label, "Helvetica-Bold", BODY_SIZE, 0)
+        text(parts.items, "Helvetica", BODY_SIZE, 0.45)
+      } else {
+        text(line.text, "Helvetica", BODY_SIZE, 0.3)
+      }
     }
-    section("Skills", content.skills)
-    section("Education", content.education)
   }
   pdf.end()
   return done
 }
 
 export async function renderDocx(content: DocumentContent, contact: ContactHeader): Promise<Buffer> {
-  const body = (value: string, bold = false) => new Paragraph({ children: [new TextRun({ text: docxSafe(value), bold })], spacing: { after: 80 } })
-  const heading = (value: string) => new Paragraph({ text: value, heading: HeadingLevel.HEADING_1, spacing: { before: 200, after: 80 } })
-  const bulletParagraph = (value: string) => new Paragraph({ children: [new TextRun({ text: docxSafe(value) })], bullet: { level: 0 }, spacing: { after: 60 } })
+  const run = (value: string, bold = false, size?: number) => new TextRun({ text: docxSafe(value), bold, ...(size !== undefined && { size }) })
+  const body = (value: string, bold = false, after = 80) => new Paragraph({ children: [run(value, bold)], spacing: { after } })
   const children: Paragraph[] = [
-    new Paragraph({ children: [new TextRun({ text: docxSafe(contact.name), bold: true, size: NAME_SIZE * 2 })], alignment: AlignmentType.LEFT }),
-    ...contact.lines.map((line) => body(line)),
+    new Paragraph({ children: [run(contact.name, true, NAME_SIZE * 2)], alignment: AlignmentType.CENTER, spacing: { after: 60 } }),
   ]
+  if (contact.lines.length > 0) {
+    children.push(new Paragraph({ children: [run(contact.lines.join(CONTACT_SEPARATOR), false, CONTACT_SIZE * 2)], alignment: AlignmentType.CENTER, spacing: { after: 160 } }))
+  }
   if (content.kind === "cover_letter") {
     children.push(
-      body(""),
       body(content.greeting),
       ...(content.opening ? [body(content.opening)] : []),
       ...content.paragraphs.map((paragraph) => body(paragraph.text)),
@@ -118,17 +202,56 @@ export async function renderDocx(content: DocumentContent, contact: ContactHeade
       body(contact.name)
     )
   } else {
-    const section = (title: string, lines: readonly DocumentLine[]) => {
-      if (lines.length === 0) return
-      children.push(heading(title), ...lines.map((line) => body(line.text)))
+    // A Word heading (for ATS structure), centred and ruled like the owner's resume.
+    const heading = (value: string) =>
+      new Paragraph({
+        children: [run(value, true, HEADING_SIZE * 2)],
+        heading: HeadingLevel.HEADING_1,
+        alignment: AlignmentType.CENTER,
+        border: { bottom: { style: BorderStyle.SINGLE, size: 8, color: "000000", space: 1 } },
+        spacing: { before: 240, after: 100 },
+      })
+    // Employer, then a right-aligned tab to the dates.
+    const leftRight = (left: string | null, right: string | null) =>
+      new Paragraph({
+        children: [run(left ?? "", false, ROLE_SIZE * 2), ...(right ? [new TextRun({ children: [new Tab()] }), run(right, false, ROLE_SIZE * 2)] : [])],
+        tabStops: [{ type: TabStopType.RIGHT, position: TabStopPosition.MAX }],
+        spacing: { before: 120, after: 0 },
+      })
+    const bullet = (value: string) => {
+      const labelled = bulletLabel(value)
+      const runs = labelled ? [run(`${labelled.label} `, true), run(labelled.rest)] : [run(value)]
+      return new Paragraph({ children: runs, bullet: { level: 0 }, spacing: { after: 40 } })
     }
-    section("Summary", content.summary)
+    if (content.summary.length > 0) children.push(heading(RESUME_SECTION_TITLES.Summary), ...content.summary.map((line) => body(line.text)))
     if (content.experience.length > 0) {
-      children.push(heading("Experience"))
-      for (const entry of content.experience) children.push(body(entry.heading.text, true), ...entry.bullets.map((bullet) => bulletParagraph(bullet.text)))
+      children.push(heading(RESUME_SECTION_TITLES.Experience))
+      for (const entry of content.experience) {
+        if (entry.role) children.push(leftRight(entry.role.organization, entry.role.period), body(entry.role.title, true, 40))
+        else children.push(body(entry.heading.text, true, 40))
+        children.push(...entry.bullets.map((line) => bullet(line.text)))
+      }
     }
-    section("Skills", content.skills)
-    section("Education", content.education)
+    if (content.education.length > 0) {
+      children.push(heading(RESUME_SECTION_TITLES.Education))
+      content.education.forEach((line, index) => {
+        const role = content.educationRoles?.[index]
+        if (role) {
+          if (role.organization) children.push(leftRight(role.organization, null))
+          children.push(body(role.title, true))
+        } else {
+          children.push(body(line.text))
+        }
+      })
+    }
+    if (content.skills.length > 0) {
+      children.push(heading(RESUME_SECTION_TITLES.Skills))
+      for (const line of content.skills) {
+        const parts = skillParts(line.text)
+        if (parts) children.push(body(parts.label, true, 0), body(parts.items, false, 120))
+        else children.push(body(line.text))
+      }
+    }
   }
   const document = new Document({
     creator: "eve",
