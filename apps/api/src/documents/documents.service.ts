@@ -27,7 +27,7 @@ import { type LocalDate, watDate } from "../records/expiry-date.js"
 import { expiresOn, matchesRetentionFilter, readGraceEnd } from "../records/retention-view.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
-import { validateDocument } from "./document-claims.js"
+import { dropUnsupportedSentences, fallBackToFactWording, validateDocument } from "./document-claims.js"
 import {
   GENERATION_EFFORT,
   aliasFacts,
@@ -230,11 +230,21 @@ export class DocumentsService implements OnApplicationBootstrap {
     }
     const generated = resolveFactIds(result.object, aliased.realId)
     const facts = new Map(sections.flatMap((section) => factsOf(section)))
-    const sectionOfFact = new Map(sections.flatMap((section) => section.facts.map((fact) => [fact.id, section.id] as const)))
     const letterTarget = { employer: application.company ?? "", roleTitle: application.role_title ?? "" }
+    const sectionOfFact = new Map(sections.flatMap((section) => section.facts.map((fact) => [fact.id, section.id] as const)))
+    const wording = new Map(sections.flatMap((section) => section.facts.map((fact) => [fact.id, fact.text] as const)))
+    const tailoredResume = fallBackToFactWording(
+      withRoleHeadings(toResumeContent(generated.resume, (factId) => sectionOfFact.get(factId)), sections, contact),
+      facts,
+      wording,
+      contact
+    )
+    const tailoredLetter = dropUnsupportedSentences(toCoverLetterContent(generated.coverLetter, target), facts, letterTarget, contact)
+    if (tailoredLetter.dropped > 0) this.logger.log(JSON.stringify({ event: "documents.letter_sentences_dropped", applicationId: id, count: tailoredLetter.dropped }))
+    if (tailoredResume.replaced > 0) this.logger.log(JSON.stringify({ event: "documents.lines_fell_back", applicationId: id, count: tailoredResume.replaced }))
     const documents: Array<[DocumentKind, DocumentContent]> = [
-      ["resume", withRoleHeadings(toResumeContent(generated.resume, (factId) => sectionOfFact.get(factId)), sections, contact)],
-      ["cover_letter", toCoverLetterContent(generated.coverLetter, target)],
+      ["resume", tailoredResume.resume],
+      ["cover_letter", tailoredLetter.letter],
     ]
     for (const [kind, content] of documents) {
       const validation = validateDocument(content, facts, kind === "cover_letter" ? letterTarget : null, contact)

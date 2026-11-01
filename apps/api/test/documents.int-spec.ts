@@ -353,21 +353,41 @@ describe("Tailored Documents (AC 5.1 to 5.4)", () => {
     "Senior Frontend Engineer, 2018–2024",
     "AWS Certified Solutions Architect",
     "Staff Engineer at Brightwave Ltd",
-  ])("an unsourced claim blocks the resume and returns it: %s", async (claim) => {
+  ])("an unsourced claim never reaches the resume: the line is dropped and the rest is kept: %s", async (claim) => {
     await setup()
-    anthropic.replyWithObject({ ...GOOD, resume: { ...GOOD.resume, skills: [{ text: claim, factIds: ["F1", "F2"] }] } })
+    anthropic.replyWithObject({ ...GOOD, resume: { ...GOOD.resume, skills: [...GOOD.resume.skills, { text: claim, factIds: ["F1", "F2"] }] } })
     const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
     const detail = await generate(application.id)
-    expect(detail).toMatchObject({ state: "documents_blocked", blockedDocument: "resume", blockedClaim: claim, careerProfileVersion: 1 })
-    expect(detail.documents).toEqual([])
-    const download = await candidate.get(`/v1/applications/${application.id}/documents/resume.pdf`).expect(404)
-    expect(download.body.error.code).toBe("document_not_available")
+    expect(detail.state).toBe("documents_ready")
+    const stored = await database.db.selectFrom("tailored_document").select("content").where("application_id", "=", application.id).where("kind", "=", "resume").executeTakeFirstOrThrow()
+    expect(JSON.stringify(stored.content)).not.toContain(claim)
+    expect(JSON.stringify(stored.content)).toContain("React, TypeScript")
   })
 
-  it("one unsourced claim among 12 sourced ones blocks the cover letter", async () => {
+  it("an experience bullet with an unsourced claim falls back to its fact's approved wording", async () => {
+    await setup()
+    const bullets = [...GOOD.resume.experience[0]!.bullets.slice(0, 2), { text: "Mentored 6 junior developers in Kubernetes and Rust.", factIds: ["F3"] }]
+    anthropic.replyWithObject({ ...GOOD, resume: { ...GOOD.resume, experience: [{ ...GOOD.resume.experience[0]!, bullets }] } })
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    expect((await generate(application.id)).state).toBe("documents_ready")
+    const stored = await database.db.selectFrom("tailored_document").select("content").where("application_id", "=", application.id).where("kind", "=", "resume").executeTakeFirstOrThrow()
+    expect(JSON.stringify(stored.content)).not.toContain("Kubernetes")
+    expect(JSON.stringify(stored.content)).toContain("Mentored 6 junior developers")
+  })
+
+  it("one unsourced claim among sourced paragraphs is dropped from the cover letter, not sent", async () => {
     await setup()
     const sourced = Array.from({ length: 5 }, () => ({ text: "I mentored 6 junior developers.", factIds: ["F3"] }))
     anthropic.replyWithObject({ ...GOOD, coverLetter: { paragraphs: [...sourced, { text: "I led a team of 15 engineers.", factIds: ["F3"] }] } })
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    expect((await generate(application.id)).state).toBe("documents_ready")
+    const stored = await database.db.selectFrom("tailored_document").select("content").where("application_id", "=", application.id).where("kind", "=", "cover_letter").executeTakeFirstOrThrow()
+    expect(JSON.stringify(stored.content)).not.toContain("15 engineers")
+  })
+
+  it("a cover letter whose every paragraph is unsourced is still blocked", async () => {
+    await setup()
+    anthropic.replyWithObject({ ...GOOD, coverLetter: { paragraphs: [{ text: "I led a team of 15 engineers.", factIds: ["F3"] }] } })
     const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
     expect(await generate(application.id)).toMatchObject({ state: "documents_blocked", blockedDocument: "cover_letter", blockedClaim: "I led a team of 15 engineers." })
   })
@@ -565,7 +585,8 @@ describe("repair wave 2: no orphan files (SEC-408)", () => {
   it("a regeneration that ends blocked removes the earlier documents' files", async () => {
     await setup()
     anthropic.replyWithObject(GOOD)
-    anthropic.replyWithObject({ ...GOOD, resume: { ...GOOD.resume, skills: [{ text: "10 years of Kubernetes experience", factIds: ["F1"] }] } })
+    // Still blocks: a cover letter with no supported paragraph at all.
+    anthropic.replyWithObject({ ...GOOD, coverLetter: { paragraphs: [{ text: "I led a team of 15 engineers.", factIds: ["F3"] }] } })
     const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
     await generate(application.id)
     const first = await rowFiles()

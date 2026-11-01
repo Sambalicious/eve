@@ -1,6 +1,6 @@
 import { factClaimsMissing, numbersIn } from "../career-profile/claim-check.js"
 import { containsContactDetail } from "./contact-detail.js"
-import { type ContactHeader, type DocumentContent, type DocumentLine, linesOf } from "./document-model.js"
+import { type ContactHeader, type CoverLetterContent, type DocumentContent, type DocumentLine, type ResumeContent, linesOf } from "./document-model.js"
 
 export type ClaimFailureReason = "unsupported_claim" | "unknown_fact" | "no_fact" | "contact_detail" | "names_target"
 
@@ -48,6 +48,107 @@ export function validateDocument(
     if (failure) return failure
   }
   return { ok: true }
+}
+
+/**
+ * Resume lines only: a tailored bullet that fails the claim check falls back to the approved wording of
+ * the first fact it cites, which passes by construction, instead of blocking the whole resume; a failing
+ * summary or skills line is dropped. A
+ * fallback that would repeat a line already in its list is dropped. Lines with unknown or no facts, a
+ * contact detail, or a fallback that still fails are left alone, so `validateDocument` blocks them as
+ * before. Headings are never changed. Cover letters keep the whole-document block.
+ *
+ * `facts`: the validation map (fact text plus its section heading); `wording`: each fact's own text.
+ */
+export function fallBackToFactWording(
+  resume: ResumeContent,
+  facts: ReadonlyMap<string, string>,
+  wording: ReadonlyMap<string, string>,
+  contact: ContactHeader | null
+): Readonly<{ resume: ResumeContent; replaced: number }> {
+  let replaced = 0
+  // Bullets fall back to their fact's wording; a summary or skills line that fails is dropped, as a
+  // role's fact would read wrongly there.
+  const repair = (lines: readonly DocumentLine[], mode: "fallback" | "drop" = "fallback"): DocumentLine[] => {
+    const out: DocumentLine[] = []
+    for (const line of lines) {
+      const failure = checkLine(line, facts, null, contact)
+      const first = line.factIds[0]
+      const original = first === undefined ? undefined : wording.get(first)
+      if (failure === null || failure.ok || failure.reason !== "unsupported_claim" || first === undefined || original === undefined) {
+        out.push(line)
+        continue
+      }
+      // First keep the line's own sentences that pass; only when none does, use the fact's wording.
+      const trimmed = supportedSentences(line, facts, contact)
+      if (trimmed !== null) {
+        replaced += 1
+        out.push(trimmed)
+        continue
+      }
+      if (mode === "drop") {
+        replaced += 1
+        continue
+      }
+      const fallback: DocumentLine = { text: original, factIds: [first] }
+      if (checkLine(fallback, facts, null, contact) !== null) {
+        out.push(line)
+        continue
+      }
+      replaced += 1
+      if (!out.some((kept) => kept.text === fallback.text) && !lines.some((other) => other !== line && other.text === fallback.text)) out.push(fallback)
+    }
+    return out
+  }
+  return {
+    resume: {
+      ...resume,
+      summary: repair(resume.summary, "drop"),
+      experience: resume.experience.map((entry) => ({ ...entry, bullets: repair(entry.bullets) })),
+      skills: repair(resume.skills, "drop"),
+      education: resume.education,
+    },
+    replaced,
+  }
+}
+
+/**
+ * Cover letters: a paragraph that fails the claim check keeps only its sentences that pass on their own
+ * (an added "Leadership is a skill I rely on." goes, the facts around it stay). A paragraph with no
+ * passing sentence is dropped while at least one paragraph remains; otherwise it is kept and
+ * `validateDocument` blocks the letter as before. Names-target, contact and unknown-fact failures are
+ * never trimmed.
+ */
+export function dropUnsupportedSentences(
+  letter: CoverLetterContent,
+  facts: ReadonlyMap<string, string>,
+  target: LetterTarget,
+  contact: ContactHeader | null
+): Readonly<{ letter: CoverLetterContent; dropped: number }> {
+  let dropped = 0
+  const kept: DocumentLine[] = []
+  letter.paragraphs.forEach((paragraph, index) => {
+    const failure = checkLine(paragraph, facts, target, contact)
+    if (failure === null || failure.ok || failure.reason !== "unsupported_claim") {
+      kept.push(paragraph)
+      return
+    }
+    const trimmed = supportedSentences(paragraph, facts, contact, target)
+    dropped += 1
+    if (trimmed !== null) kept.push(trimmed)
+    else if (kept.length === 0 && index === letter.paragraphs.length - 1) kept.push(paragraph)
+  })
+  return { letter: { ...letter, paragraphs: kept }, dropped }
+}
+
+/** The line's sentences that pass the claim check alone, joined, or null when none does or nothing was cut. */
+function supportedSentences(line: DocumentLine, facts: ReadonlyMap<string, string>, contact: ContactHeader | null, target: LetterTarget | null = null): DocumentLine | null {
+  const sentences = line.text.split(/(?<=[.!?])\s+(?=[A-Z])/)
+  if (sentences.length < 2) return null
+  const passing = sentences.filter((sentence) => checkLine({ text: sentence, factIds: line.factIds }, facts, target, contact) === null)
+  if (passing.length === 0 || passing.length === sentences.length) return null
+  const joined: DocumentLine = { text: passing.join(" "), factIds: line.factIds }
+  return checkLine(joined, facts, target, contact) === null ? joined : null
 }
 
 function checkLine(line: DocumentLine, facts: ReadonlyMap<string, string>, target: LetterTarget | null, contact: ContactHeader | null): DocumentValidation | null {

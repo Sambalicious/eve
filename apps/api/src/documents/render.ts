@@ -301,11 +301,13 @@ export type PdfTextCheck = Readonly<{ ok: true }> | Readonly<{ ok: false; missin
  * extracted PDF text, in order. Whitespace and line wrapping are ignored.
  */
 export async function verifyPdfText(pdf: Buffer, content: DocumentContent, contact: ContactHeader): Promise<PdfTextCheck> {
-  const text = await extractPdfText(pdf)
+  // A line may wrap after a hyphen ("Sequelize-" / "ORM"), which reads back as "Sequelize- ORM": both
+  // sides drop the space after a hyphen, so the same words still match and no word can be added or lost.
+  const text = joinHyphens(await extractPdfText(pdf))
   const missing: string[] = []
   let from = 0
   for (const line of plainTextOf(content, contact)) {
-    const expected = collapse(pdfSafe(line))
+    const expected = joinHyphens(collapse(pdfSafe(line)))
     if (expected === "") continue
     const at = text.indexOf(expected, from)
     if (at < 0) missing.push(line)
@@ -343,6 +345,10 @@ export function pdfSafe(text: string): string {
     else out += char.normalize("NFKD").replace(/[^\x20-\x7e\xa0-\xff]/g, "")
   }
   return out
+}
+
+function joinHyphens(text: string): string {
+  return text.replace(/-\s+/g, "-")
 }
 
 function collapse(text: string): string {

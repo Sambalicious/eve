@@ -114,6 +114,13 @@ describe("PDF rendering (AC 5.2)", () => {
     expect(await extractPdfText(pdf)).toContain("Acme Corporation International Holdings")
   })
 
+  it("a hyphenated word wrapped at its hyphen still passes the text check", async () => {
+    const filler = "React, Next.js, TypeScript, Redux, REST APIs, AWS, GitHub, Express, Docker, Kubernetes, Terraform,"
+    const bullets = Array.from({ length: 12 }, (_, index) => ({ text: `Technologies: ${filler.slice(0, 40 + index * 4)} Sequelize-ORM, Styled-components.`, factIds: ["F1"] }))
+    const wrapped: ResumeContent = { ...RESUME, experience: [{ heading: RESUME.experience[0]!.heading, bullets }] }
+    expect(await verifyPdfText(await renderPdf(wrapped, CONTACT), wrapped, CONTACT)).toEqual({ ok: true })
+  })
+
   it("renders accented and typographic characters", async () => {
     const accented: ResumeContent = { ...RESUME, summary: [{ text: "Engineer at Société Générale — “quoted” and naïve café.", factIds: ["F2"] }] }
     expect(await verifyPdfText(await renderPdf(accented, CONTACT), accented, CONTACT)).toEqual({ ok: true })
