@@ -138,10 +138,29 @@ function coversAuthorized(entry: string, code: string | null, ctx: WorkContext):
 }
 
 /** The `OTHER_PLACES` pattern (slice 5 shape) for some entries and short forms. */
-function otherPlacesPattern(entries: readonly string[], shorts: readonly string[]): RegExp {
+function otherPlacesPattern(entries: readonly string[], shorts: readonly string[], flags = ""): RegExp {
   const shortAlternatives = shorts.length === 0 ? "" : String.raw`|\b(in|the) (${shorts.join("|")})\b|\b(${shorts.join("|")})\)|\((${shorts.join("|")})\b`
   const main = entries.length === 0 ? String.raw`(?!)` : String.raw`\b(the )?(${entries.join("|")})\b`
-  return new RegExp(`${main}${shortAlternatives}`)
+  return new RegExp(`${main}${shortAlternatives}`, flags)
+}
+
+/** r6 step 6b (SEC-B1-2-01): a place qualifier and the whitespace or hyphen after it, at the end of the text before a match. */
+const PLACE_QUALIFIER = /\b(new|north|northern|south|southern|east|eastern|west|western|upper|lower|central|greater|little)[\s-]+$/
+
+/**
+ * Architecture r6 step 6b, qualified-name guard (SEC-B1-2-01): true when any
+ * `OTHER_PLACES` match in the remainder, scanned left to right as the regex
+ * finds them (each a whole, word-bounded place name), is immediately preceded
+ * by a place qualifier. "New Mexico" or "Northern Ireland" with GB authorized
+ * may name a place inside an authorized country, so the answer is unclear.
+ * The qualifier is read from the text before the match, never from the match:
+ * "northern ireland" matched whole by the GB entry is preceded by "in".
+ */
+export function qualifiedPlace(remainder: string, places: CompiledPlaces): boolean {
+  for (const match of remainder.matchAll(places.otherPlacesAll)) {
+    if (PLACE_QUALIFIER.test(remainder.slice(0, match.index))) return true
+  }
+  return false
 }
 
 const EXCLUDED_PREFIX = String.raw`(other than|outside( of)?|except( for)?|besides|apart from|excluding|beyond) (the )?`
@@ -152,6 +171,8 @@ export type CompiledPlaces = Readonly<{
   authOrWider: RegExp
   excluded: RegExp
   otherPlaces: RegExp
+  /** `otherPlaces` with the `g` flag, for the qualified-name guard (r6 step 6b, SEC-B1-2-01). */
+  otherPlacesAll: RegExp
   /** The `OTHER_PLACES` entries that cover an authorized country (r6 step 6b), or null when none does. */
   coveringPlaces: RegExp | null
   purelyAuth: readonly RegExp[]
@@ -183,6 +204,7 @@ export function compiledPlaces(ctx: WorkContext): CompiledPlaces {
     authOrWider: new RegExp(String.raw`\b(${alternation([...lists.flatMap((list) => [...list.formalNames, ...list.workPlaces]), ...regions, "worldwide", "anywhere", "globally"])})\b`),
     excluded: new RegExp(String.raw`\b${EXCLUDED_PREFIX}(${formalAlternation(formal)})\b`),
     otherPlaces: otherPlacesPattern(others.map(([entry]) => entry), shorts.map(([form]) => form)),
+    otherPlacesAll: otherPlacesPattern(others.map(([entry]) => entry), shorts.map(([form]) => form), "g"),
     coveringPlaces: coveringEntries.length + coveringShorts.length === 0 ? null : otherPlacesPattern(coveringEntries, coveringShorts),
     purelyAuth: lists.map((list) => new RegExp(String.raw`${PURELY_PREFIX}(${alternation([...list.formalNames].sort((x, y) => y.length - x.length))})( without (visa )?sponsorship)?$`)),
   }

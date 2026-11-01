@@ -6,7 +6,7 @@
  * The first field that cannot be answered decides the Blocked reason.
  */
 
-import { type RoleLocation, type WorkContext, compiledPlaces } from "./work-context.js"
+import { type RoleLocation, type WorkContext, compiledPlaces, qualifiedPlace } from "./work-context.js"
 
 export type FieldKind = "text" | "textarea" | "select" | "radio" | "checkbox" | "file"
 
@@ -463,6 +463,8 @@ function classifyFolded(label: string, ctx: WorkContext | null): WorkQuestion {
   if (excluded) return ctx.authorized.length === 1 ? "not_authorized" : "unclear"
   // 6b: an OTHER_PLACES name is "No" only when no matched entry covers an authorized country. 6c: otherwise unclear.
   if (!places.otherPlaces.test(remainder)) return "unclear"
+  // 6b qualified-name guard (r6, SEC-B1-2-01), before the coverage check and in every context: "New Mexico", "Northern Ireland" → unclear.
+  if (qualifiedPlace(remainder, places)) return "unclear"
   return places.coveringPlaces?.test(remainder) ? "unclear" : "not_authorized"
 }
 

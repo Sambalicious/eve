@@ -208,3 +208,39 @@ describe("CR-B1-01 step 6: an exclusion or another place is No only when no auth
     expect(schemaAnswer(label, sources(NG))).toMatchObject({ kind: "value", value: "No", source: "settings_work_authorization" })
   })
 })
+
+/**
+ * Architecture r6 step 6b, qualified-name guard (SEC-B1-2-01): an
+ * `OTHER_PLACES` match immediately preceded by a place qualifier is unclear in
+ * every context, [NG] included. The fixture rows are r6's table.
+ */
+describe("SEC-B1-2-01 qualified-name guard: a qualified place name is unclear, never a false No", () => {
+  const NG: WorkContext = OWNER_WORK_CONTEXT
+  const GB: WorkContext = { home: "GB", authorized: ["GB"], sponsorshipNeeded: true }
+  const NG_GB: WorkContext = { home: "NG", authorized: ["NG", "GB"], sponsorshipNeeded: true }
+  const NG_IE: WorkContext = { home: "NG", authorized: ["NG", "IE"], sponsorshipNeeded: true }
+  const NG_US: WorkContext = { home: "NG", authorized: ["NG", "US"], sponsorshipNeeded: true }
+  const AU: WorkContext = { home: "AU", authorized: ["AU"], sponsorshipNeeded: true }
+  const NG_AU: WorkContext = { home: "NG", authorized: ["NG", "AU"], sponsorshipNeeded: true }
+  const IN = (place: string) => `Are you authorized to work in ${place}?`
+  const classify = (label: string, ctx: WorkContext) => classifyWorkQuestion(label.toLowerCase(), ctx)
+
+  it.each([
+    ["[GB] Northern Ireland", IN("Northern Ireland"), GB, "unclear"],
+    ["[NG, GB] Northern Ireland", IN("Northern Ireland"), NG_GB, "unclear"],
+    ["[NG, IE] Northern Ireland", IN("Northern Ireland"), NG_IE, "unclear"],
+    ["[NG] Northern Ireland (whole GB entry, unchanged)", IN("Northern Ireland"), NG, "not_authorized"],
+    ["[NG, US] New Mexico", IN("New Mexico"), NG_US, "unclear"],
+    ["[NG, US] New England", IN("New England"), NG_US, "unclear"],
+    ["[NG] New Mexico (guard; slice 5 was No)", IN("New Mexico"), NG, "unclear"],
+    ["[AU] New South Wales", IN("New South Wales"), AU, "unclear"],
+    ["[NG, AU] New South Wales", IN("New South Wales"), NG_AU, "unclear"],
+    ["[NG] New Zealand (qualifier inside the entry, unchanged)", IN("New Zealand"), NG, "not_authorized"],
+    // r6's table says not_authorized here, but step 5 decides this label before step 6: "africa" is in [NG]'s AUTH_OR_WIDER
+    // (NG is an African country), so it was unclear before the guard and in slice 5, and still is. The guard does not reach it.
+    ["[NG] South Africa (step 5, unchanged: africa is an [NG] region)", IN("South Africa"), NG, "unclear"],
+    ["[NG, US] north-western Canada (hyphenated qualifier)", IN("north-western Canada"), NG_US, "unclear"],
+  ] as const)("%s: %s", (_name, label, ctx, expected) => {
+    expect(classify(label, ctx)).toBe(expected)
+  })
+})
