@@ -83,6 +83,25 @@ describe("model output to structured content", () => {
     expect(resume.experience[0]?.bullets[0]?.factIds).toEqual(["F3"])
   })
 
+  const sectionOf = (id: string) => ({ F1: "s1", F3: "s1", F8: "s2", F9: "s2" })[id]
+
+  it("leaves an uncited heading uncited when its bullets come from several roles, or from no known role", () => {
+    const resume = toResumeContent(
+      {
+        summary: [],
+        experience: [
+          { heading: { text: "Senior Frontend Engineer, Acme, 2019", factIds: [] }, bullets: [{ text: "a", factIds: ["F1"] }, { text: "b", factIds: ["F8"] }] },
+          { heading: { text: "Engineer, Acme, 2019", factIds: [] }, bullets: [{ text: "c", factIds: ["F42"] }] },
+        ],
+        skills: [],
+        education: [],
+      },
+      sectionOf
+    )
+    expect(resume.experience[0]?.heading.factIds).toEqual([])
+    expect(resume.experience[1]?.heading.factIds).toEqual([])
+  })
+
   it("gives an uncited role heading its bullets' fact IDs, and keeps a cited heading as it is", () => {
     const resume = toResumeContent({
       summary: [],
@@ -92,7 +111,7 @@ describe("model output to structured content", () => {
       ],
       skills: [],
       education: [],
-    })
+    }, sectionOf)
     expect(resume.experience[0]?.heading.factIds).toEqual(["F1", "F3"])
     expect(resume.experience[1]?.heading.factIds).toEqual(["F9"])
   })

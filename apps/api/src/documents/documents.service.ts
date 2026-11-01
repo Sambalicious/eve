@@ -229,9 +229,10 @@ export class DocumentsService implements OnApplicationBootstrap {
     }
     const generated = resolveFactIds(result.object, aliased.realId)
     const facts = new Map(sections.flatMap((section) => factsOf(section)))
+    const sectionOfFact = new Map(sections.flatMap((section) => section.facts.map((fact) => [fact.id, section.id] as const)))
     const letterTarget = { employer: application.company ?? "", roleTitle: application.role_title ?? "" }
     const documents: Array<[DocumentKind, DocumentContent]> = [
-      ["resume", toResumeContent(generated.resume)],
+      ["resume", toResumeContent(generated.resume, (factId) => sectionOfFact.get(factId))],
       ["cover_letter", toCoverLetterContent(generated.coverLetter, target)],
     ]
     for (const [kind, content] of documents) {

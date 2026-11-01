@@ -146,25 +146,31 @@ export function buildGenerationPrompt(sections: readonly StoredSection[], postin
 
 type Line = Readonly<{ text: string; factIds: readonly string[] }>
 
-export function toResumeContent(resume: GeneratedDocuments["resume"]): ResumeContent {
+/** `sectionOf`: each real fact ID's section ID, so an uncited heading borrows facts only from one role. */
+export function toResumeContent(resume: GeneratedDocuments["resume"], sectionOf: (factId: string) => string | undefined = () => undefined): ResumeContent {
   const copy = (value: Line): DocumentLine => ({ text: value.text, factIds: [...value.factIds] })
   return {
     kind: "resume",
     summary: resume.summary.map(copy),
-    experience: resume.experience.map((entry) => ({ heading: headingWithFacts(copy(entry.heading), entry.bullets), bullets: entry.bullets.map(copy) })),
+    experience: resume.experience.map((entry) => ({ heading: headingWithFacts(copy(entry.heading), entry.bullets, sectionOf), bullets: entry.bullets.map(copy) })),
     skills: resume.skills.map(copy),
     education: resume.education.map(copy),
   }
 }
 
 /**
- * A role heading (title, employer, dates) the model left uncited takes its bullets' fact IDs. Each fact's
- * claim text includes its section's title, employer and dates, so the heading is still checked against
- * the role it names: a heading for another role, or with other dates, still fails the claim check.
+ * A role heading (title, employer, dates) the model left uncited takes its bullets' fact IDs, but only
+ * when every one of them comes from the same Career Profile section. Each fact's claim text includes its
+ * section's title, employer and dates, so the heading is then checked against that one role. Bullets from
+ * several roles (or unknown sections) leave the heading uncited, and it blocks as "no fact": borrowing
+ * across roles could pair one role's title with another's employer.
  */
-function headingWithFacts(heading: DocumentLine, bullets: readonly Line[]): DocumentLine {
+function headingWithFacts(heading: DocumentLine, bullets: readonly Line[], sectionOf: (factId: string) => string | undefined): DocumentLine {
   if (heading.factIds.length > 0) return heading
-  return { text: heading.text, factIds: [...new Set(bullets.flatMap((bullet) => bullet.factIds))].slice(0, 8) }
+  const borrowed = [...new Set(bullets.flatMap((bullet) => bullet.factIds))]
+  const sections = new Set(borrowed.map(sectionOf))
+  if (borrowed.length === 0 || sections.size !== 1 || sections.has(undefined)) return heading
+  return { text: heading.text, factIds: borrowed.slice(0, 8) }
 }
 
 /**

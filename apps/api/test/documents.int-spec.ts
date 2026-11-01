@@ -37,7 +37,11 @@ let storage: string
 const docsDir = () => join(storage, "candidates", database.operatorId, "documents")
 const clock = new TestClock("2026-10-20T09:00:00.000Z")
 
-/** Synthetic profile from the gherkin background. No real data. */
+/**
+ * Synthetic profile from the gherkin background. No real data. Fact IDs are UUIDs, as in production; the
+ * model sees them as F1 to F4 (profile order), so the replies below cite F1 to F4 and the stored content
+ * must hold these UUIDs.
+ */
 const V1 = [
   {
     id: "s1",
@@ -47,14 +51,14 @@ const V1 = [
     period: "2021–2024",
     sourceQuote: null,
     facts: [
-      { id: "F1", text: "Built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd", sourceQuote: null },
-      { id: "F2", text: "Senior Frontend Engineer at Brightwave Ltd, 2021–2024", sourceQuote: null },
-      { id: "F3", text: "Mentored 6 junior developers", sourceQuote: null },
-      { id: "F4", text: "Cut release cycle from 2 weeks to 3 days", sourceQuote: null },
+      { id: "6f1c0e8a-1111-4a6b-9a01-000000000001", text: "Built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd", sourceQuote: null },
+      { id: "6f1c0e8a-2222-4a6b-9a01-000000000002", text: "Senior Frontend Engineer at Brightwave Ltd, 2021–2024", sourceQuote: null },
+      { id: "6f1c0e8a-3333-4a6b-9a01-000000000003", text: "Mentored 6 junior developers", sourceQuote: null },
+      { id: "6f1c0e8a-4444-4a6b-9a01-000000000004", text: "Cut release cycle from 2 weeks to 3 days", sourceQuote: null },
     ],
   },
 ]
-const V2_DRAFT = [{ ...V1[0], facts: [...V1[0]!.facts, { id: "F9", text: "Staff Engineer at Brightwave Ltd, 2021–2024", sourceQuote: null }] }]
+const V2_DRAFT = [{ ...V1[0], facts: [...V1[0]!.facts, { id: "6f1c0e8a-9999-4a6b-9a01-000000000009", text: "Staff Engineer at Brightwave Ltd, 2021–2024", sourceQuote: null }] }]
 
 const GOOD = {
   resume: {
@@ -291,6 +295,11 @@ describe("Tailored Documents (AC 5.1 to 5.4)", () => {
     const sent = JSON.stringify(anthropic.requests[0]?.body)
     expect(sent).not.toMatch(/Ada Okafor|ada@example\.com|\+234 800/)
     expect(sent).toContain("F1: Built a React and TypeScript merchant dashboard")
+    // The model sees only aliases; what is stored cites the real fact IDs.
+    expect(sent).not.toContain("6f1c0e8a")
+    const storedResume = await database.db.selectFrom("tailored_document").select("content").where("application_id", "=", application.id).where("kind", "=", "resume").executeTakeFirstOrThrow()
+    expect(JSON.stringify(storedResume.content)).toContain("6f1c0e8a-2222-4a6b-9a01-000000000002")
+    expect(JSON.stringify(storedResume.content)).not.toMatch(/"F\d+"/)
   })
 
   it("each Application has its own documents", async () => {
@@ -339,7 +348,9 @@ describe("Tailored Documents (AC 5.1 to 5.4)", () => {
     const detail = await generate(application.id)
     expect(detail.state).toBe("documents_blocked")
     expect(detail.careerProfileVersion).toBe(1)
-    expect(JSON.stringify(anthropic.requests[0]?.body)).not.toContain("F9")
+    // The draft fact (its text and its ID) never reaches the prompt; "F9" is no alias, so the line is blocked.
+    expect(JSON.stringify(anthropic.requests[0]?.body)).not.toContain("Staff Engineer at Brightwave")
+    expect(JSON.stringify(anthropic.requests[0]?.body)).not.toContain("6f1c0e8a-9999")
   })
 
   it("regeneration replaces both documents and removes the old files", async () => {
