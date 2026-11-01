@@ -38,7 +38,7 @@ export const generatedDocumentsSchema = z.object({
   resume: z.object({
     summary: z.array(line).max(4),
     experience: z.array(z.object({ heading: line, bullets: z.array(line).max(10) })).max(10),
-    skills: z.array(line).max(6),
+    skills: z.array(line).max(10),
     education: z.array(line).max(6),
   }),
   coverLetter: z.object({ paragraphs: z.array(line).min(1).max(6) }),
@@ -48,10 +48,15 @@ export type GeneratedDocuments = z.infer<typeof generatedDocumentsSchema>
 export const GENERATION_SYSTEM_PROMPT = [
   "You write a tailored resume and cover letter for one job, using only the Career Profile facts in <career_profile>.",
   "Every line you write must set factIds to the ids of the facts it restates. Use only ids that appear in <career_profile>.",
-  "You may reorder, shorten and rephrase facts. Never add a skill, number, date, title, employer, qualification or achievement that the cited facts do not state. Backend code checks every line against its facts and blocks the whole document if one claim is unsupported.",
+  "You may reorder facts and lightly rephrase them to fit the job. Never add a skill, number, date, title, employer, qualification or achievement that the cited facts do not state. Backend code checks every line against its facts and blocks the whole document if one claim is unsupported.",
+  "Keep each fact's results, numbers and percentages. Never cut a fact down to its first clause: \"introduced coding standards that reduced PR cycle time by 30%\" must not become \"introduced coding standards\".",
+  "Experience: one entry per role in the Career Profile, newest first. Give each role 3 to 5 bullets, putting the facts most relevant to the job first, and keep a role's \"Technologies used\" fact as its last bullet when it has one.",
   "Keep the opening verb the fact uses (if a fact says \"Built\", write \"Built\"). Backend code checks capitalised opening words.",
   "Resume: summary lines, experience entries (heading: title, employer and dates as the facts state them; bullets), skills lines, education lines.",
+  "Summary: 2 or 3 lines, each restating the one or two facts most relevant to this job, with their results. Skills: one line per skill group the Career Profile lists, most relevant to the job first.",
   "Cover letter: body paragraphs only, 2 to 4, in the first person, built from the cited facts. The backend writes the greeting, the opening sentence that names the role and employer, the closing sentence and the sign-off.",
+  "Use only words the cited facts support. Don't add descriptions of the Candidate or their work that no fact states, such as strengths, passionate, excited, proven, expert or world-class. Backend code blocks any line with an unsupported word.",
+  "Every experience heading must set factIds too: the ids of that role's facts.",
   "In the cover letter, never name the employer or the role you are applying for, not even in passing. Backend code blocks any cover-letter line that does.",
   "Never include a name, email address, phone number, street address or link: the backend adds the contact header.",
   "Emphasise only the themes listed in <emphasis>, and only with the facts listed for each. If <emphasis> is empty, emphasise nothing in particular.",
@@ -87,6 +92,40 @@ export function emphasisThemes(sections: readonly StoredSection[]): EmphasisThem
 
 export type PostingForGeneration = Readonly<{ company: string | null; roleTitle: string | null; text: string }>
 
+/**
+ * Short fact IDs for the prompt ("F1", "F2", ...). Profile fact IDs are 36-character UUIDs, and one
+ * mistyped character makes a line cite an unknown fact, which blocks the whole document (seen live with
+ * a resume heading, 2026-11-01). The model sees only aliases; `realId` maps each back, and anything that
+ * is not an alias passes through unchanged so the claim check still reports it as an unknown fact.
+ */
+export function aliasFacts(sections: readonly StoredSection[]): Readonly<{ sections: StoredSection[]; realId: (alias: string) => string }> {
+  const real = new Map<string, string>()
+  let next = 1
+  const aliased = sections.map((section) => ({
+    ...section,
+    facts: section.facts.map((fact) => {
+      const alias = `F${next++}`
+      real.set(alias, fact.id)
+      return { ...fact, id: alias }
+    }),
+  }))
+  return { sections: aliased, realId: (alias) => real.get(alias) ?? alias }
+}
+
+/** The generated documents with every alias replaced by its real fact ID. */
+export function resolveFactIds(documents: GeneratedDocuments, realId: (alias: string) => string): GeneratedDocuments {
+  const line = (value: Line): { text: string; factIds: string[] } => ({ text: value.text, factIds: value.factIds.map(realId) })
+  return {
+    resume: {
+      summary: documents.resume.summary.map(line),
+      experience: documents.resume.experience.map((entry) => ({ heading: line(entry.heading), bullets: entry.bullets.map(line) })),
+      skills: documents.resume.skills.map(line),
+      education: documents.resume.education.map(line),
+    },
+    coverLetter: { paragraphs: documents.coverLetter.paragraphs.map(line) },
+  }
+}
+
 /** The user message: delimited data blocks only. Angle brackets in untrusted text are neutralised. */
 export function buildGenerationPrompt(sections: readonly StoredSection[], posting: PostingForGeneration, themes: readonly EmphasisTheme[]): string {
   const neutral = (text: string) => text.replace(/</g, "‹").replace(/>/g, "›")
@@ -112,10 +151,20 @@ export function toResumeContent(resume: GeneratedDocuments["resume"]): ResumeCon
   return {
     kind: "resume",
     summary: resume.summary.map(copy),
-    experience: resume.experience.map((entry) => ({ heading: copy(entry.heading), bullets: entry.bullets.map(copy) })),
+    experience: resume.experience.map((entry) => ({ heading: headingWithFacts(copy(entry.heading), entry.bullets), bullets: entry.bullets.map(copy) })),
     skills: resume.skills.map(copy),
     education: resume.education.map(copy),
   }
+}
+
+/**
+ * A role heading (title, employer, dates) the model left uncited takes its bullets' fact IDs. Each fact's
+ * claim text includes its section's title, employer and dates, so the heading is still checked against
+ * the role it names: a heading for another role, or with other dates, still fails the claim check.
+ */
+function headingWithFacts(heading: DocumentLine, bullets: readonly Line[]): DocumentLine {
+  if (heading.factIds.length > 0) return heading
+  return { text: heading.text, factIds: [...new Set(bullets.flatMap((bullet) => bullet.factIds))].slice(0, 8) }
 }
 
 /**

@@ -192,6 +192,10 @@ export class CareerProfileService implements OnApplicationBootstrap, OnApplicati
         schema: extractedProfileSchema,
         maxOutputTokens: EXTRACTION_MAX_OUTPUT_TOKENS,
         timeoutMs: EXTRACTION_TIMEOUT_MS,
+        // Once per upload, and every Tailored Document is written from it: the stronger documents model.
+        // The scoring model cut bullets at the PDF's line breaks and dropped their results (2026-11-01).
+        tier: "documents",
+        effort: "medium",
         resumeUploadId: uploadId,
         cost: { action: "Career Profile drafting" },
       })

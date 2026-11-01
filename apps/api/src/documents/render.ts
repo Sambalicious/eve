@@ -23,6 +23,9 @@ const MARGIN = 54
 const BODY_SIZE = 10.5
 const HEADING_SIZE = 12.5
 const NAME_SIZE = 18
+/** Experience bullets: the mark sits at the margin, the text hangs at this indent. */
+const BULLET_INDENT = 14
+const BULLET_MARK = "\u2022"
 
 /** `compress: false` and `kerning: true` exist for tests: an uncompressed content stream, and the old kerned output. */
 export type RenderPdfOptions = Readonly<{ compress?: boolean; kerning?: boolean }>
@@ -47,6 +50,20 @@ export async function renderPdf(content: DocumentContent, contact: ContactHeader
     pdf.text(pdfSafe(value), { width, lineGap: 1.5 })
     pdf.moveDown(gapAfter)
   }
+  // The mark is drawn on its own, so the bullet's text stays one run for the text checks.
+  const bulletLine = (value: string) => {
+    pdf.font("Helvetica").fontSize(BODY_SIZE)
+    if (options.kerning !== true) withoutKerning(pdf)
+    const safe = pdfSafe(value)
+    const layout = { width: width - BULLET_INDENT, lineGap: 1.5 }
+    // Keep the mark with its text: a bullet that won't fit on this page starts the next one.
+    if (pdf.y + pdf.heightOfString(safe, layout) > pdf.page.height - pdf.page.margins.bottom) pdf.addPage()
+    const top = pdf.y
+    pdf.text(BULLET_MARK, MARGIN + 2, top, { lineBreak: false })
+    pdf.text(safe, MARGIN + BULLET_INDENT, top, layout)
+    pdf.x = MARGIN
+    pdf.moveDown(0.2)
+  }
   text(contact.name, "Helvetica-Bold", NAME_SIZE, 0.1)
   for (const line of contact.lines) text(line, "Helvetica", BODY_SIZE, 0)
   pdf.moveDown(0.8)
@@ -70,7 +87,7 @@ export async function renderPdf(content: DocumentContent, contact: ContactHeader
       text("Experience", "Helvetica-Bold", HEADING_SIZE, 0.3)
       for (const entry of content.experience) {
         text(entry.heading.text, "Helvetica-Bold", BODY_SIZE, 0.2)
-        for (const bullet of entry.bullets) text(bullet.text, "Helvetica", BODY_SIZE, 0.2)
+        for (const bullet of entry.bullets) bulletLine(bullet.text)
         pdf.moveDown(0.4)
       }
       pdf.moveDown(0.1)
@@ -85,6 +102,7 @@ export async function renderPdf(content: DocumentContent, contact: ContactHeader
 export async function renderDocx(content: DocumentContent, contact: ContactHeader): Promise<Buffer> {
   const body = (value: string, bold = false) => new Paragraph({ children: [new TextRun({ text: docxSafe(value), bold })], spacing: { after: 80 } })
   const heading = (value: string) => new Paragraph({ text: value, heading: HeadingLevel.HEADING_1, spacing: { before: 200, after: 80 } })
+  const bulletParagraph = (value: string) => new Paragraph({ children: [new TextRun({ text: docxSafe(value) })], bullet: { level: 0 }, spacing: { after: 60 } })
   const children: Paragraph[] = [
     new Paragraph({ children: [new TextRun({ text: docxSafe(contact.name), bold: true, size: NAME_SIZE * 2 })], alignment: AlignmentType.LEFT }),
     ...contact.lines.map((line) => body(line)),
@@ -107,7 +125,7 @@ export async function renderDocx(content: DocumentContent, contact: ContactHeade
     section("Summary", content.summary)
     if (content.experience.length > 0) {
       children.push(heading("Experience"))
-      for (const entry of content.experience) children.push(body(entry.heading.text, true), ...entry.bullets.map((bullet) => body(bullet.text)))
+      for (const entry of content.experience) children.push(body(entry.heading.text, true), ...entry.bullets.map((bullet) => bulletParagraph(bullet.text)))
     }
     section("Skills", content.skills)
     section("Education", content.education)

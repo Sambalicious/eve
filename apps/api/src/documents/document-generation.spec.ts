@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest"
 
 import {
   GENERATION_SYSTEM_PROMPT,
+  aliasFacts,
   buildGenerationPrompt,
   emphasisThemes,
   generatedDocumentsSchema,
+  resolveFactIds,
   toCoverLetterContent,
   toResumeContent,
   withoutContactFacts,
@@ -79,6 +81,20 @@ describe("model output to structured content", () => {
     })
     expect(resume.kind).toBe("resume")
     expect(resume.experience[0]?.bullets[0]?.factIds).toEqual(["F3"])
+  })
+
+  it("gives an uncited role heading its bullets' fact IDs, and keeps a cited heading as it is", () => {
+    const resume = toResumeContent({
+      summary: [],
+      experience: [
+        { heading: { text: "Senior Frontend Engineer, Brightwave Ltd, 2021–2024", factIds: [] }, bullets: [{ text: "a", factIds: ["F1"] }, { text: "b", factIds: ["F3", "F1"] }] },
+        { heading: { text: "Engineer, Acme, 2019", factIds: ["F9"] }, bullets: [{ text: "c", factIds: ["F8"] }] },
+      ],
+      skills: [],
+      education: [],
+    })
+    expect(resume.experience[0]?.heading.factIds).toEqual(["F1", "F3"])
+    expect(resume.experience[1]?.heading.factIds).toEqual(["F9"])
   })
 
   it("builds a cover letter with backend greeting, opening, closing line and sign-off around the model's body", () => {
@@ -210,5 +226,30 @@ describe("repair: posting role and company are safe in the backend sentences (SE
   it("whitespace runs collapse to one space", () => {
     const letter = toCoverLetterContent(body, { company: "  Acme\t Payments ", roleTitle: "Senior   Frontend\u00a0Engineer", text: "" })
     expect(letter.opening).toBe("I am applying for the Senior Frontend Engineer role at Acme Payments.")
+  })
+})
+
+describe("short fact IDs in the prompt", () => {
+  const LONG = [{ ...SECTIONS[0]!, facts: SECTIONS[0]!.facts.map((fact, index) => ({ ...fact, id: `0bcb0064-5750-42d1-9a42-69a97616309${index}` })) }]
+
+  it("shows the model only short aliases, never the profile's fact IDs", () => {
+    const { sections } = aliasFacts(LONG)
+    const prompt = buildGenerationPrompt(sections, POSTING, emphasisThemes(sections))
+    expect(prompt).toContain("F1: Built a React and TypeScript merchant dashboard")
+    expect(prompt).not.toContain("0bcb0064")
+  })
+
+  it("maps aliases back to the real IDs and leaves anything else for the claim check to reject", () => {
+    const { realId } = aliasFacts(LONG)
+    const resolved = resolveFactIds(
+      {
+        resume: { summary: [{ text: "s", factIds: ["F2"] }], experience: [{ heading: { text: "h", factIds: ["F1"] }, bullets: [{ text: "b", factIds: ["F3", "F99"] }] }], skills: [], education: [] },
+        coverLetter: { paragraphs: [{ text: "p", factIds: ["F1"] }] },
+      },
+      realId
+    )
+    expect(resolved.resume.summary[0]?.factIds).toEqual(["0bcb0064-5750-42d1-9a42-69a976163091"])
+    expect(resolved.resume.experience[0]?.bullets[0]?.factIds).toEqual(["0bcb0064-5750-42d1-9a42-69a976163092", "F99"])
+    expect(resolved.coverLetter.paragraphs[0]?.factIds).toEqual(["0bcb0064-5750-42d1-9a42-69a976163090"])
   })
 })

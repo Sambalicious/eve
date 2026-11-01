@@ -66,6 +66,17 @@ describe("PDF rendering (AC 5.2)", () => {
     expect(await verifyPdfText(pdf, long, CONTACT)).toEqual({ ok: true })
   })
 
+  it("draws a bullet mark before each experience bullet, and every mark has its text on the same page", async () => {
+    const bullets = Array.from({ length: 60 }, (_, index) => ({ text: `Delivered feature number ${index + 1} for the merchant dashboard on time, with tests and a release note.`, factIds: ["F1"] }))
+    const long: ResumeContent = { ...RESUME, experience: [{ heading: RESUME.experience[0]!.heading, bullets }] }
+    const pdf = await renderPdf(long, CONTACT)
+    const text = await extractPdfText(pdf)
+    expect(text.match(/\u2022/g)?.length).toBe(60)
+    // A mark left alone at a page's foot would show as two marks with no text between them, or one at the end.
+    expect(text).not.toMatch(/\u2022\s*(\u2022|$)/)
+    expect(await verifyPdfText(pdf, long, CONTACT)).toEqual({ ok: true })
+  })
+
   it("renders accented and typographic characters", async () => {
     const accented: ResumeContent = { ...RESUME, summary: [{ text: "Engineer at Société Générale — “quoted” and naïve café.", factIds: ["F2"] }] }
     expect(await verifyPdfText(await renderPdf(accented, CONTACT), accented, CONTACT)).toEqual({ ok: true })
@@ -82,6 +93,13 @@ describe("DOCX rendering (AC 5.2)", () => {
     const mammoth = await import("mammoth")
     const { value } = await mammoth.extractRawText({ buffer: docx })
     for (const line of plainTextOf(content, CONTACT)) expect(value).toContain(line)
+  })
+
+  it("experience bullets are Word bullet points", async () => {
+    const docx = await renderDocx(RESUME, CONTACT)
+    const JSZip = (await import("jszip")).default
+    const xml = await (await JSZip.loadAsync(docx)).file("word/document.xml")!.async("string")
+    expect(xml.match(/<w:numPr>/g)?.length).toBe(RESUME.experience[0]!.bullets.length)
   })
 
   it("the resume headings are Word headings, in one column", async () => {

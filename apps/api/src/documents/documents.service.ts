@@ -30,6 +30,8 @@ import { CLOCK, type Clock } from "../shared/clock.js"
 import { validateDocument } from "./document-claims.js"
 import {
   GENERATION_EFFORT,
+  aliasFacts,
+  resolveFactIds,
   GENERATION_MAX_OUTPUT_TOKENS,
   GENERATION_PURPOSE,
   GENERATION_SYSTEM_PROMPT,
@@ -201,10 +203,11 @@ export class DocumentsService implements OnApplicationBootstrap {
     const contact = await this.contactHeader()
     const sections = withoutContactFacts(profile.sections as StoredSection[], contact)
     const target = { company: application.company, roleTitle: application.role_title, text: posting?.posting_text ?? "" }
+    const aliased = aliasFacts(sections)
     const result = await this.gateway.generateObject({
       purpose: GENERATION_PURPOSE,
       system: GENERATION_SYSTEM_PROMPT,
-      prompt: buildGenerationPrompt(sections, target, emphasisThemes(sections)),
+      prompt: buildGenerationPrompt(aliased.sections, target, emphasisThemes(aliased.sections)),
       schema: generatedDocumentsSchema,
       maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
       tier: "documents",
@@ -224,11 +227,12 @@ export class DocumentsService implements OnApplicationBootstrap {
       await this.repository.markFailed(id, result.failure, now())
       return "failed"
     }
+    const generated = resolveFactIds(result.object, aliased.realId)
     const facts = new Map(sections.flatMap((section) => factsOf(section)))
     const letterTarget = { employer: application.company ?? "", roleTitle: application.role_title ?? "" }
     const documents: Array<[DocumentKind, DocumentContent]> = [
-      ["resume", toResumeContent(result.object.resume)],
-      ["cover_letter", toCoverLetterContent(result.object.coverLetter, target)],
+      ["resume", toResumeContent(generated.resume)],
+      ["cover_letter", toCoverLetterContent(generated.coverLetter, target)],
     ]
     for (const [kind, content] of documents) {
       const validation = validateDocument(content, facts, kind === "cover_letter" ? letterTarget : null, contact)
