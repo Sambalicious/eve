@@ -20,7 +20,7 @@ import { recheckEligibility } from "./eligibility-recheck.js"
 import type { FormControl } from "./form-session.js"
 import { visibilityFactsOf } from "../discovery/discovery.repository.js"
 import { hiddenReason, visibilityContext } from "../discovery/visibility.js"
-import { dropDetail, overrideRecorded } from "../documents/override.js"
+import { dropDetail } from "../documents/override.js"
 import { postingState } from "../documents/override-reader.js"
 
 export const DAILY_CAP = 5
@@ -411,8 +411,7 @@ export class SubmissionRepository {
    * the EPIC-0002 B1 Eligibility re-check (r4 :426, R6-AC13, `:695`). Null when
    * the Application may be submitted.
    *
-   * B1: a submittable Application with no override recorded is re-checked
-   * against the Candidate's current Eligibility preferences (read under the
+   * B1: every submittable Application is re-checked against the Candidate's current Eligibility preferences (read under the
    * share lock the caller holds). A rule the stored result had not violated and
    * the current version now violates drops it as `eligibilityChanged`, which
    * logs `queued_posting_preferences_changed` with detail `not_ranked` (merge of
@@ -420,9 +419,9 @@ export class SubmissionRepository {
    * re-check runs from stored facts only (posting text, board fields, the
    * stored arrangement, relocation country and employment type, and the stored
    * rule quotes): no model call. A rule that becomes Unverified does not drop
-   * it. An Application with an override recorded is not re-checked: the
-   * Candidate chose to apply despite the rules, and v1.24.0 decides whether that
-   * override still applies.
+   * it. A recorded override (or a legacy `candidate_override_at`) never skips
+   * the re-check (architecture r6 CR-B1-02): a v1.24.0 override never covers an
+   * Eligibility violation.
    */
   private async dropOf(trx: Db, applicationId: string, at: Date): Promise<{ detail: QueuedPostingDroppedDetail; eligibilityChanged: boolean } | null> {
     const detail = await this.dropDetail(trx, applicationId, at)
@@ -438,13 +437,6 @@ export class SubmissionRepository {
       .innerJoin("job_posting as p", "p.id", "application.job_posting_id")
       .leftJoin("eligibility_result as e", (join) => join.onRef("e.job_posting_id", "=", "application.job_posting_id").on("e.candidate_id", "=", candidateId))
       .select([
-        "application.candidate_override_at",
-        "application.override_created_at",
-        "application.override_status",
-        "application.override_skip_reason",
-        "application.override_skip_detail",
-        "application.override_violated_rules",
-        "application.details_deleted_at",
         "p.title",
         "p.posting_text",
         "p.structured",
@@ -456,7 +448,8 @@ export class SubmissionRepository {
       .where("application.candidate_id", "=", candidateId)
       .where("application.id", "=", applicationId)
       .executeTakeFirst()
-    if (!posting || overrideRecorded(posting)) return false
+    // A missing posting returns false: the status check (`dropDetail`) already drops that case.
+    if (!posting) return false
     if (posting.rules === null || posting.arrangement === null) return false
     const preferences = await readPreferences(trx, candidateId)
     if (preferences === null) return false

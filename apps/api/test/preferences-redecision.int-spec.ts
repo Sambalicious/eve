@@ -354,7 +354,7 @@ describe(":695 the claim re-checks Eligibility against the current preferences v
   })
 })
 
-describe("apply anyway meets B1 (merge with main 6933243): an override is the Candidate's choice despite the rules", () => {
+describe("apply anyway meets B1 (merge with main 6933243; CR-B1-02): an override never covers a rule it was not recorded against", () => {
   async function overrideFor(postingId: string, status: string): Promise<string> {
     const applicationId = randomUUID()
     const url = `https://boards.greenhouse.io/globex/jobs/${postingId}`
@@ -382,7 +382,10 @@ describe("apply anyway meets B1 (merge with main 6933243): an override is the Ca
     expect(await database.db.selectFrom("submission_event").select(["kind", "detail"]).where("application_id", "=", applicationId).execute()).toEqual([{ kind: "queued_posting_dropped", detail: "override_mismatch" }])
   })
 
-  it("an override is not re-checked against Eligibility at its claim (:695 applies to rule-ranked Applications only)", async () => {
+  // Architecture r6 CR-B1-02: the Eligibility re-check runs for every queued Application the status check finds
+  // submittable, with or without an override; a recorded override (here a legacy `candidate_override_at` on a ranked
+  // posting) never skips it. Under D47 the drop logs queued_posting_preferences_changed with detail not_ranked.
+  it("CR-B1-02: an override does not skip the Eligibility re-check at its claim; a newly violated rule drops it", async () => {
     await save({ employmentTypes: ["direct", "employer_of_record", "contract"] })
     const posting = await seed({ title: "Senior React Engineer", status: "ranked" })
     await database.db.updateTable("job_posting").set({ posting_text: "Remote, open to candidates in Nigeria. Independent contractor engagement." }).where("id", "=", posting).execute()
@@ -392,6 +395,36 @@ describe("apply anyway meets B1 (merge with main 6933243): an override is the Ca
       .execute()
     const applicationId = await overrideFor(posting, "override")
     expect((await save({ employmentTypes: ["direct"] })).status).toBe(200)
-    expect(await claim(applicationId)).not.toEqual({ refused: "posting_closed" })
+    expect(await claim(applicationId)).toEqual({ refused: "posting_closed" })
+    expect(await database.db.selectFrom("submission_event").select(["kind", "detail"]).where("application_id", "=", applicationId).execute()).toEqual([{ kind: "queued_posting_preferences_changed", detail: "not_ranked" }])
+    expect(await database.db.selectFrom("application").select(["submission_state", "state"]).where("id", "=", applicationId).executeTakeFirstOrThrow()).toEqual({ submission_state: null, state: "documents_ready" })
+  })
+
+  // CR-B1-02: a v1.24.0 Apply anyway override of a weak_core_match posting (through the real route) followed by an
+  // Eligibility change. The override still applies to the unchanged decision, but it never covers an Eligibility
+  // violation: the claim's re-check drops it and nothing is submitted.
+  it("CR-B1-02: apply anyway on a weak_core_match posting, then accepted employment types narrowed to direct: the claim drops it, nothing submitted", async () => {
+    await save({ employmentTypes: ["direct", "employer_of_record", "contract"] })
+    const posting = await seed({ title: "Senior React Engineer", status: "skipped", skipReason: "weak_core_match" })
+    await database.db.updateTable("job_posting").set({ posting_text: "Remote, open to candidates in Nigeria. Independent contractor engagement." }).where("id", "=", posting).execute()
+    await database.db
+      .insertInto("eligibility_result")
+      .values({ candidate_id: database.operatorId, job_posting_id: posting, arrangement: "remote", relocation_country: null, employment_type: "contract", rules: JSON.stringify([{ rule: "location", result: "met", quote: "Remote, open to candidates in Nigeria" }, { rule: "employment_type", result: "not_applicable", quote: null }]), eligible: true, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: new Date() } as never)
+      .execute()
+    const offered = (await ada.get(`/v1/job-postings/${posting}`).expect(200)).body.applyAnyway
+    expect(offered).toMatchObject({ offered: true, decision: { status: "skipped", skipReason: "weak_core_match", violatedRules: [] } })
+    const created = await ada.post("/v1/applications").send({ jobPostingId: posting, acknowledgement: { confirmed: true, decision: offered.decision } })
+    expect(created.status).toBe(201)
+    const applicationId: string = created.body.application.id
+    await database.db.updateTable("application").set({ state: "documents_ready", career_profile_version: 1, submission_state: "queued", submission_kind: "automatic" } as never).where("id", "=", applicationId).execute()
+    expect(await database.db.selectFrom("application").select(["override_status", "override_skip_reason"]).where("id", "=", applicationId).executeTakeFirstOrThrow()).toEqual({ override_status: "skipped", override_skip_reason: "weak_core_match" })
+    expect((await save({ employmentTypes: ["direct"] })).status).toBe(200)
+    // The stored decision is unchanged (D21: an Eligibility field change re-decides no stored posting), so the override applies.
+    expect(await state(posting)).toMatchObject({ status: "skipped", skip_reason: "weak_core_match" })
+    expect(await claim(applicationId)).toEqual({ refused: "posting_closed" })
+    expect(await database.db.selectFrom("submission_event").select(["kind", "detail"]).where("application_id", "=", applicationId).execute()).toEqual([{ kind: "queued_posting_preferences_changed", detail: "not_ranked" }])
+    // Nothing submitted: no attempt claimed, no Submit click, no reserved browser cost.
+    expect(await database.db.selectFrom("application").select(["submission_state", "state", "attempt_id", "submit_clicked_at"]).where("id", "=", applicationId).executeTakeFirstOrThrow()).toEqual({ submission_state: null, state: "documents_ready", attempt_id: null, submit_clicked_at: null })
+    expect(await database.db.selectFrom("spend_entry").select("id").where("application_id", "=", applicationId).execute()).toEqual([])
   })
 })
