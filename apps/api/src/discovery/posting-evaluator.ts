@@ -8,6 +8,7 @@ import { DiscoveryRepository } from "./discovery.repository.js"
 import { FX_RATES } from "./fx-rates.js"
 import {
   type CareerFact,
+  POSTING_EXTRACTION_EFFORT,
   POSTING_EXTRACTION_MAX_OUTPUT_TOKENS,
   POSTING_EXTRACTION_PURPOSE,
   POSTING_EXTRACTION_SYSTEM_PROMPT,
@@ -102,6 +103,7 @@ export class PostingEvaluator {
         prompt: buildExtractionPrompt(posting.posting_text, facts),
         schema: postingExtractionSchema,
         maxOutputTokens: POSTING_EXTRACTION_MAX_OUTPUT_TOKENS,
+        effort: POSTING_EXTRACTION_EFFORT,
         timeoutMs: POSTING_EXTRACTION_TIMEOUT_MS,
         jobPostingId: postingId,
         cost: { action: "Eligibility and Match check" },
@@ -189,7 +191,12 @@ export class PostingEvaluator {
 }
 
 export function careerFacts(sections: readonly StoredSection[]): CareerFact[] {
-  return sections.flatMap((section) => section.facts.map((fact) => ({ id: fact.id, text: fact.text })))
+  return sections.flatMap((section) => section.facts.map((fact) => ({ id: fact.id, text: fact.text, section: sectionLabel(section) })))
+}
+
+/** "Senior Frontend Engineer, Acme" for a role; the bare title otherwise. */
+function sectionLabel(section: StoredSection): string {
+  return section.organization ? `${section.title}, ${section.organization}` : section.title
 }
 
 function structuredOf(value: Record<string, unknown>): StructuredFields {

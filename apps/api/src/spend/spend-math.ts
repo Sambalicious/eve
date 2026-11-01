@@ -27,17 +27,44 @@ export type SpendConfig = Readonly<{
   ceilingMicros: number
   hostingMonthlyMicros: number
   ai: AiPrices
+  /** Prices for the tailored-documents model when it differs from the default one. Unset means Sonnet 5.5 list price. */
+  documentsAi?: AiPrices
   browserAttemptMicros: number
   discoveryRunMicros: number
   emailMicros: number
   formAgent: Readonly<{ perAttemptMicros: number; monthlyMicros: number }>
 }>
 
+/** Sonnet 5.5 list price: USD 2.00 / 10.00 per million tokens (tailored documents). */
+export const DEFAULT_DOCUMENTS_AI_PRICES: AiPrices = Object.freeze({ inputMicrosPerMTok: 2_000_000, outputMicrosPerMTok: 10_000_000 })
+
+/**
+ * List prices for the models Eve is set up with. A call is never reserved below
+ * the list price of the model it actually uses, whatever the SPEND_* settings
+ * say, so pointing a setting at a dearer model cannot slip past the ceiling.
+ */
+const KNOWN_MODEL_PRICES: Readonly<Record<string, AiPrices>> = Object.freeze({
+  "claude-haiku-5-5": Object.freeze({ inputMicrosPerMTok: 100_000, outputMicrosPerMTok: 500_000 }),
+  "claude-sonnet-5-5": Object.freeze({ inputMicrosPerMTok: 2_000_000, outputMicrosPerMTok: 10_000_000 }),
+  "claude-opus-5-5": Object.freeze({ inputMicrosPerMTok: 4_000_000, outputMicrosPerMTok: 20_000_000 }),
+})
+
+/** The configured prices, raised to the model's list price where that is higher. Unknown models keep the configured prices. */
+export function pricesForModel(model: string, configured: AiPrices): AiPrices {
+  const known = KNOWN_MODEL_PRICES[model]
+  if (!known) return configured
+  return {
+    inputMicrosPerMTok: Math.max(configured.inputMicrosPerMTok, known.inputMicrosPerMTok),
+    outputMicrosPerMTok: Math.max(configured.outputMicrosPerMTok, known.outputMicrosPerMTok),
+  }
+}
+
 /** Haiku 5.5 list price (architecture r1 [S13]): USD 0.10 / 0.50 per million tokens. Hosting: USD 24 (architecture r1). */
 export const DEFAULT_SPEND_CONFIG: SpendConfig = Object.freeze({
   ceilingMicros: DEFAULT_CEILING_MICROS,
   hostingMonthlyMicros: 24_000_000,
   ai: Object.freeze({ inputMicrosPerMTok: 100_000, outputMicrosPerMTok: 500_000 }),
+  documentsAi: DEFAULT_DOCUMENTS_AI_PRICES,
   browserAttemptMicros: 0,
   discoveryRunMicros: 0,
   emailMicros: 0,
@@ -142,6 +169,10 @@ export function parseSpendEnv(env: Readonly<Record<string, string | undefined>>)
     ai: {
       inputMicrosPerMTok: amount("SPEND_AI_INPUT_USD_PER_MTOK", DEFAULT_SPEND_CONFIG.ai.inputMicrosPerMTok, (m) => m > 0),
       outputMicrosPerMTok: amount("SPEND_AI_OUTPUT_USD_PER_MTOK", DEFAULT_SPEND_CONFIG.ai.outputMicrosPerMTok, (m) => m > 0),
+    },
+    documentsAi: {
+      inputMicrosPerMTok: amount("SPEND_DOCUMENTS_AI_INPUT_USD_PER_MTOK", DEFAULT_DOCUMENTS_AI_PRICES.inputMicrosPerMTok, (m) => m > 0),
+      outputMicrosPerMTok: amount("SPEND_DOCUMENTS_AI_OUTPUT_USD_PER_MTOK", DEFAULT_DOCUMENTS_AI_PRICES.outputMicrosPerMTok, (m) => m > 0),
     },
     browserAttemptMicros: amount("SPEND_BROWSER_ATTEMPT_USD", DEFAULT_SPEND_CONFIG.browserAttemptMicros),
     discoveryRunMicros: amount("SPEND_DISCOVERY_RUN_USD", DEFAULT_SPEND_CONFIG.discoveryRunMicros),

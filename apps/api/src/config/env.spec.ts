@@ -71,6 +71,11 @@ describe("parseConfig", () => {
     expect(config.anthropic.readApiKey()).toBeUndefined()
   })
 
+  it("defaults tailored documents to Sonnet and lets ANTHROPIC_DOCUMENTS_MODEL change it", () => {
+    expect(parseConfig(validEnv).anthropic.documentsModel).toBe("claude-sonnet-5-5")
+    expect(parseConfig({ ...validEnv, ANTHROPIC_DOCUMENTS_MODEL: "claude-haiku-5-5" }).anthropic.documentsModel).toBe("claude-haiku-5-5")
+  })
+
   it.each(["", "   "])("treats ANTHROPIC_API_KEY=%j as unset, as compose passes it when the key is not set (F-QA5-02)", (value) => {
     const config = parseConfig({ ...validEnv, ANTHROPIC_API_KEY: value })
     expect(config.anthropic.apiKeyConfigured).toBe(false)

@@ -416,10 +416,11 @@ describe("technology extraction through the single model call (AC 4.1 to 4.9)", 
     for (const entry of ["Svelte", "Remix", "Elixir", "job criteria", "Job criteria"]) expect(request).not.toContain(entry)
   })
 
-  it("asks for technologies with the item schema and a 4,000-token output budget", async () => {
+  it("asks for technologies with the item schema, an 8,000-token output budget and medium effort", async () => {
     await evaluate(postingText(10), extraction(8, 10, []))
     const body = anthropic.requests[0]!.body
-    expect(body.max_tokens).toBe(4000)
+    expect(body.max_tokens).toBe(8000)
+    expect((body.output_config as { effort?: string } | undefined)?.effort).toBe("medium")
     const schemaText = JSON.stringify(body)
     expect(schemaText).toContain("technologies")
     expect(schemaText).toContain("frameworks, languages, platforms and tools")
