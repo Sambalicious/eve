@@ -398,6 +398,16 @@ describe("a tailored line that goes too far falls back instead of blocking", () 
     expect(fixed.experience[0]?.bullets[0]?.text).toBe("Mentored 6 junior developers.")
   })
 
+  it("doesn't split a bullet after an abbreviation", () => {
+    const { resume: fixed } = fallBackToFactWording(resume("Mentored 6 junior developers, e.g. Ada and Bo, in Kubernetes.", ["F3"]), FACTS, FACTS, null)
+    expect(fixed.experience[0]?.bullets[0]?.text).toBe("Mentored 6 junior developers")
+  })
+
+  it("drops a failing summary line rather than putting a role's fact there", () => {
+    const withSummary: ResumeContent = { ...resume("Mentored 6 junior developers.", ["F3"]), summary: [{ text: "World-class Kubernetes expert.", factIds: ["F1"] }] }
+    expect(fallBackToFactWording(withSummary, FACTS, FACTS, null).resume.summary).toEqual([])
+  })
+
   it("leaves passing lines, unknown facts and headings untouched", () => {
     const passing = resume("Mentored 6 junior developers.", ["F3"])
     expect(fallBackToFactWording(passing, FACTS, FACTS, null)).toEqual({ resume: passing, replaced: 0 })

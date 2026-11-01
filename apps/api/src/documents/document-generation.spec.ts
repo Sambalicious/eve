@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   GENERATION_SYSTEM_PROMPT,
   aliasFacts,
+  withoutEmDashes,
   withRoleHeadings,
   buildGenerationPrompt,
   emphasisThemes,
@@ -309,5 +310,18 @@ describe("role headings from the approved profile", () => {
     const resume = withRoleHeadings(mixed, [SECTIONS[0]!, EDU])
     expect(resume.experience[0]?.role).toBeUndefined()
     expect(resume.educationRoles).toEqual([null])
+  })
+})
+
+describe("unslop guard", () => {
+  it("turns an em dash between words into a comma and leaves date ranges alone", () => {
+    expect(withoutEmDashes("Cut release time \u2014 from 2 weeks to 3 days")).toBe("Cut release time, from 2 weeks to 3 days")
+    expect(withoutEmDashes("Engineer, 2021\u20132024")).toBe("Engineer, 2021\u20132024")
+  })
+
+  it("asks for plain, human wording without AI tells", () => {
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/No em dashes/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/leverage/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/not just X, but Y/)
   })
 })

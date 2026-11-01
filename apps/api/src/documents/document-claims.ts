@@ -96,7 +96,8 @@ export function fallBackToFactWording(
         continue
       }
       replaced += 1
-      if (!out.some((kept) => kept.text === fallback.text) && !lines.some((other) => other !== line && other.text === fallback.text)) out.push(fallback)
+      // Skip a fallback that repeats a bullet already kept, but never leave the list empty.
+      if (!out.some((kept) => kept.text === fallback.text) || out.length === 0) out.push(fallback)
     }
     return out
   }
@@ -143,7 +144,8 @@ export function dropUnsupportedSentences(
 
 /** The line's sentences that pass the claim check alone, joined, or null when none does or nothing was cut. */
 function supportedSentences(line: DocumentLine, facts: ReadonlyMap<string, string>, contact: ContactHeader | null, target: LetterTarget | null = null): DocumentLine | null {
-  const sentences = line.text.split(/(?<=[.!?])\s+(?=[A-Z])/)
+  // Split after ".", "!" or "?" before a capital, but not after an abbreviation ("e.g.", "U.S.", "Dr.").
+  const sentences = line.text.split(/(?<![A-Za-z]\.[A-Za-z]\.)(?<!\b(?:e\.g|i\.e|etc|vs|Dr|Mr|Mrs|Ms|St|Inc|Ltd|Co|No|[A-Z]))(?<=[.!?])\s+(?=[A-Z])/)
   if (sentences.length < 2) return null
   const passing = sentences.filter((sentence) => checkLine({ text: sentence, factIds: line.factIds }, facts, target, contact) === null)
   if (passing.length === 0 || passing.length === sentences.length) return null

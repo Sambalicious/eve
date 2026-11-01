@@ -56,6 +56,8 @@ export const GENERATION_SYSTEM_PROMPT = [
   "Resume: summary lines, experience entries (heading: title, employer and dates as the facts state them; bullets), skills lines, education lines.",
   "Summary: leave it empty unless the Career Profile has a summary section; then 2 or 3 lines restating it. Skills: one line per skill group the Career Profile lists, most relevant to the job first.",
   "Cover letter: body paragraphs only, 2 to 4, in the first person, built from the cited facts. The backend writes the greeting, the opening sentence that names the role and employer, the closing sentence and the sign-off.",
+  "Write like a person, not a model (the unslop rules). No em dashes: use a period or a comma. Plain words: use, help, many, to (never leverage, utilize, facilitate, numerous, in order to). None of these words: additionally, crucial, delve, enhance, foster, garner, intricate, landscape, pivotal, showcase, seamless, robust, spearhead, synergy, testament, underscore, vibrant. No trailing -ing clause that only comments on the result (\"..., ensuring quality\", \"..., showcasing ...\"); state the result itself. No \"not just X, but Y\". Don't force ideas into threes. Prefer active verbs, cut adverbs, one idea per sentence.",
+  "Cover letter voice: first person, direct and specific, with varied sentence length. Each paragraph makes one point from the facts, with its numbers. No opening or closing pleasantries, no claims about passion or fit; the backend writes the greeting, the opening and the closing.",
   "Use only words the cited facts support. Don't add descriptions of the Candidate or their work that no fact states, such as strengths, passionate, excited, proven, expert or world-class. Backend code blocks any line with an unsupported word.",
   "Every experience heading must set factIds too: the ids of that role's facts.",
   "In the cover letter, never name the employer or the role you are applying for, not even in passing. Backend code blocks any cover-letter line that does.",
@@ -148,8 +150,13 @@ export function buildGenerationPrompt(sections: readonly StoredSection[], postin
 type Line = Readonly<{ text: string; factIds: readonly string[] }>
 
 /** `sectionOf`: each real fact ID's section ID, so an uncited heading borrows facts only from one role. */
+/** Unslop guard: an em dash the model wrote between words becomes a comma. Ranges such as "2021–2024" use an en dash and are left alone. */
+export function withoutEmDashes(text: string): string {
+  return text.replace(/\s*\u2014\s*/g, ", ").replace(/, ,/g, ",")
+}
+
 export function toResumeContent(resume: GeneratedDocuments["resume"], sectionOf: (factId: string) => string | undefined = () => undefined): ResumeContent {
-  const copy = (value: Line): DocumentLine => ({ text: value.text, factIds: [...value.factIds] })
+  const copy = (value: Line): DocumentLine => ({ text: withoutEmDashes(value.text), factIds: [...value.factIds] })
   return {
     kind: "resume",
     summary: resume.summary.map(copy),
@@ -227,7 +234,7 @@ export function toCoverLetterContent(letter: GeneratedDocuments["coverLetter"], 
     kind: "cover_letter",
     greeting: company ? `Dear Hiring Team at ${company},` : "Dear Hiring Team,",
     opening,
-    paragraphs: letter.paragraphs.map((value) => ({ text: value.text, factIds: [...value.factIds] })),
+    paragraphs: letter.paragraphs.map((value) => ({ text: withoutEmDashes(value.text), factIds: [...value.factIds] })),
     closingLine: `I would welcome the chance to discuss how I can contribute to ${company ?? "your team"}.`,
     closing: "Kind regards,",
   }
