@@ -10,6 +10,8 @@ export const careerProfileCopy = {
   chooseAnotherFile: "Choose another file", // C-PROFILE-UP-1, after a refusal
   uploading: "Uploading…", // C-PROFILE-UP-2
   dropZoneText: "Drop your resume here. PDF or DOCX, up to 5 MB and 20 pages.", // C-PROFILE-UP-3
+  replaceTitle: "Upload a new resume",
+  replaceText: "Eve drafts a new version from it. Your approved profile stays in use until you approve the new draft.",
   drafting: (filename: string) => `Drafting your Career Profile from ${filename}…`, // C-PROFILE-2
   draftNotice:
     "This is a draft. Nothing in it is used for documents or answers until you approve it. Check every fact: documents can only claim what's here.", // C-PROFILE-3

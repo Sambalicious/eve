@@ -24,6 +24,15 @@ export function toProfileView(profile: CareerProfile): ProfileView {
  * last drafting attempt failed before one did. With a draft the API refuses
  * uploads; replacing the resume of an approved profile is not in scope (OQ-D8).
  */
+/** The first upload: no profile yet, so the drop zone leads the page. */
 export function canUploadResume(profile: CareerProfile): boolean {
   return profile.inUse === null && profile.draft === null && profile.drafting?.status !== "drafting"
+}
+
+/**
+ * A new resume over an approved profile: allowed whenever no draft is open or drafting (the server's
+ * own rule). The approved version stays in use until the new draft is approved.
+ */
+export function canReplaceResume(profile: CareerProfile): boolean {
+  return profile.inUse !== null && profile.draft === null && profile.drafting?.status !== "drafting"
 }
