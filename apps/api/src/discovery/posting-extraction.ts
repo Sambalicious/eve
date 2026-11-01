@@ -18,8 +18,12 @@ export const POSTING_EXTRACTION_PURPOSE = "job_posting_evaluation"
  * at exactly 4,000 output tokens as invalid output. Settled cost follows actual usage.
  */
 export const POSTING_EXTRACTION_MAX_OUTPUT_TOKENS = 8_000
-/** Extraction is reading, not reasoning: low effort keeps thinking from crowding out the answer. */
-export const POSTING_EXTRACTION_EFFORT = "low"
+/**
+ * Medium, not low: on a live posting (2026-11-01) low effort left "Comfortable working with REST APIs"
+ * unmatched for a React/TypeScript lead, and one unmet prerequisite skips a posting. Medium matched it
+ * at about 3,300 output tokens, inside the 8,000 budget.
+ */
+export const POSTING_EXTRACTION_EFFORT = "medium"
 export const POSTING_EXTRACTION_TIMEOUT_MS = 60_000
 /** Longest posting text sent to the model; the rest is cut. Rule floors still scan the full text. */
 export const POSTING_TEXT_LIMIT = 30_000
