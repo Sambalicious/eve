@@ -195,6 +195,68 @@ describe("the single-country Operator [NG] still answers 'No' (amendment: 'Equiv
   })
 })
 
+/**
+ * qa-tests-2 (run epic-0002-b1-2): SEC-B1-2-01 qualified-name guard, architecture.r6.md
+ * step 6b (2026-11-01 amendment, fixtures table). An `OTHER_PLACES` match immediately
+ * preceded by a place qualifier (`new`, `north`, `northern`, ..., or hyphenated as
+ * `north-western`) answers `unclear`, never "No". A match that already includes its
+ * qualifier (`northern ireland` for [NG], `new zealand`) is unaffected.
+ *
+ * Not asserted here: the fixtures-table row "[NG] …in South Africa? → not_authorized".
+ * "south africa" contains `africa`, which is in slice 5's NIGERIA_OR_WIDER (step 5), so
+ * slice 5 and this candidate both answer `unclear` before step 6 is reached. The row
+ * contradicts the unchanged step 5; reported to the architect in qa-tests.r1.md.
+ */
+const NORTHERN_IRELAND = "Are you authorized to work in Northern Ireland?"
+const NEW_MEXICO = "Are you authorized to work in New Mexico?"
+const NEW_ENGLAND = "Are you authorized to work in New England?"
+const NW_CANADA = "Are you authorized to work in north-western Canada?"
+const NEW_ZEALAND = "Are you authorized to work in New Zealand?"
+
+const QUALIFIED_UNCLEAR: ReadonlyArray<readonly [authorized: readonly Country[], label: string]> = [
+  // GB authorized: the GB entry holding `northern ireland` is removed, so `ireland` matches after "Northern".
+  [["NG", "GB"], NORTHERN_IRELAND],
+  // IE authorized: the `ireland` entry is removed; the GB entry `northern ireland` names a non-authorized place, but the table says unclear.
+  [["NG", "IE"], NORTHERN_IRELAND],
+  // US authorized: `mexico` / `england` follow the qualifier "New".
+  [["NG", "US"], NEW_MEXICO],
+  [["NG", "US"], NEW_ENGLAND],
+  // Hyphenated qualifier before `canada`.
+  [["NG", "US"], NW_CANADA],
+  // [NG]: the guard applies in every context. Was "No" in slice 5, now unclear (never a false answer).
+  [["NG"], NEW_MEXICO],
+]
+
+describe("SEC-B1-2-01: a place qualifier before a listed country name takes the unclear path, never 'No' (architecture.r6 step 6b guard)", () => {
+  it.each(QUALIFIED_UNCLEAR)("%j, %s: no Approved Answer → hard block (missing_approved_answer), nothing entered, no click, never 'No'", async (authorized, label) => {
+    await saveCountries(authorized)
+    const outcome = await submit(label)
+    expect(outcome.authFills).not.toContain("No")
+    expect(outcome.authFills).toEqual([])
+    expect(outcome.clicks).toBe(0)
+    expect(outcome.result).toEqual({ result: "blocked" })
+    expect(outcome.row).toMatchObject({ submission_state: "blocked", blocked_reason: "missing_approved_answer" })
+    expect(outcome.row.blocked_detail).toContain(label)
+  })
+
+  it.each(QUALIFIED_UNCLEAR)("%j, %s: an exact custom Approved Answer is used instead of 'No'", async (authorized, label) => {
+    await saveCountries(authorized)
+    await ada.post("/v1/approved-answers").send({ group: "custom", question: label, value: "Yes" }).expect(201)
+    const outcome = await submit(label)
+    expect(outcome.authFills).toEqual(["Yes"])
+    expect(outcome.result).toEqual({ result: "confirmed" })
+  })
+})
+
+describe("SEC-B1-2-01 controls: a qualifier that is part of the matched entry still answers 'No' for [NG] (fixtures table, unchanged)", () => {
+  it.each([NEW_ZEALAND, NORTHERN_IRELAND])("[NG], %s: 'No' is entered and the Submission is confirmed", async (label) => {
+    await saveCountries(["NG"])
+    const outcome = await submit(label)
+    expect(outcome.authFills).toEqual(["No"])
+    expect(outcome.result).toEqual({ result: "confirmed" })
+  })
+})
+
 describe("the A0 work-question golden stays byte-equal (apps/api/src/submission/__golden__/work-question-regression.spec.ts)", () => {
   it("the Operator's migrated preferences load as OWNER_WORK_CONTEXT, and the golden built with it equals the committed snapshot", async () => {
     // A fresh database copy would carry the migrated values; here the Operator saves [NG] back through the route first.
