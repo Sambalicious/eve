@@ -3,13 +3,27 @@ import { coveragePercent, type EmploymentType, type EvaluationFailure, type JobP
 /** Copy from design-spec.r4.md (copy catalogue, status vocabulary). Exact strings. */
 export const jobPostingCopy = {
   pageTitle: "Job Postings",
-  tabs: { ranked: "Ranked", skipped: "Skipped and excluded", all: "All" },
+  /** copy-b1 keys 63 to 66 (`postings.tabs.*`, D17). */
+  tabs: { ranked: "Ranked", skipped: "Skipped by rules", excluded_family: "Excluded families", all: "All" },
   ruleLabel: {
     location: "Location",
     sponsorship: "Sponsorship",
     pay: "Pay",
     hours: "Hours",
     industry: "Industry",
+    /** copy-b1 keys 122, 123 (D44). */
+    seniority: "Seniority",
+    employment_type: "Employment type",
+  } satisfies Record<RuleName, string>,
+  /** copy-b1 key 124: `{rule}` inside "Unverified: {rule}" and "Excluded: violated {rule} rule.". */
+  ruleInlineLabel: {
+    location: "location",
+    sponsorship: "sponsorship",
+    pay: "pay",
+    hours: "hours",
+    industry: "industry",
+    seniority: "seniority",
+    employment_type: "employment type",
   } satisfies Record<RuleName, string>,
   resultLabel: {
     met: "Met",
@@ -18,11 +32,16 @@ export const jobPostingCopy = {
     not_applicable: "Not applicable",
   } satisfies Record<RuleResult, string>,
   /** "Unverified: {rule}" labels (eligibility.feature). */
-  unverified: (rule: RuleName) => `Unverified: ${rule}`,
+  unverified: (rule: RuleName) => `Unverified: ${ruleInline(rule)}`,
   allRulesMet: "All rules met",
   postingDoesntSay: "The posting doesn't say.",
   /** C-ELIG-1. */
   sponsorshipNotApplicable: "Remote from Nigeria, so sponsorship doesn't apply.",
+  /** copy-b1 keys 125 to 128 (D44). */
+  seniorityNotApplicable: "You accept every seniority level, so this doesn't apply.",
+  seniorityNoLevel: "The job title doesn't state a level.",
+  employmentTypeNotApplicable: "You accept every employment type, so this doesn't apply.",
+  employmentTypeStated: (type: string) => `Stated in the posting: ${type}.`,
   normalizedPay: (usd: string) => `Normalized: USD ${formatUsd(usd)} per month gross`,
   strongMatch: "Strong core Match",
   weakMatch: "Weak core Match",
@@ -58,7 +77,7 @@ export const jobPostingCopy = {
   },
   /** C-SKIP-1 to C-SKIP-4a. */
   skip: {
-    violated: (rule: string) => `Excluded: violated ${rule} rule.`,
+    violated: (rule: string) => `Excluded: violated ${ruleInline(rule)} rule.`,
     uncovered: (prerequisite: string) => `Skipped: uncovered mandatory prerequisite "${prerequisite}".`,
     unsupported: (system: string) =>
       `Not submitted automatically: ${system} isn't a supported Application System. You can prepare it as a Manual Application.`,
@@ -89,8 +108,32 @@ export const jobPostingCopy = {
   /** Ranked tab empty, later. */
   emptyRanked: {
     title: "Nothing eligible right now",
-    text: "No current Job Posting passes Eligibility with a strong core Match. Skipped ones are on the Skipped and excluded tab.",
+    text: "No current Job Posting passes Eligibility with a strong core Match. Skipped ones are on the Skipped by rules and Excluded families tabs.",
   },
+  /** copy-b1 keys 69 to 75 (EPIC-0002 B1, F18a). */
+  emptySkipped: {
+    title: "Nothing skipped by a rule",
+    text: "When Eve skips a job because of a rule, it shows here with the reason. Nothing is needed from you.",
+  },
+  emptyExcludedNone: {
+    title: "No excluded role families",
+    text: "Set a role family to Excluded in your job preferences and its postings move here. Eve never applies to them.",
+  },
+  emptyExcludedSome: {
+    title: "No postings in your excluded families",
+    text: "Postings in a role family you excluded show here. Eve never applies to them.",
+  },
+  /** `postings.allExcludedHint`: "Excluded families" is the link text. */
+  allExcludedHint: { before: "Postings in excluded role families aren't listed here. See ", link: "Excluded families", after: "." },
+  /** copy-b1 keys 88 to 91 (B-POST-2). */
+  detailSkip: {
+    excludedFamily: (family: string) => `Skipped: ${family} is an excluded role family in your job preferences, so Eve won't apply to it.`,
+    keyword: (keyword: string) => `Skipped: the title doesn't contain "${keyword}", your saved keyword, so Eve won't apply to it.`,
+    keywordNoDetail: "Skipped: the title doesn't contain your saved keyword, so Eve won't apply to it.",
+  },
+  changePrefs: "Change job preferences",
+  /** Where "Change job preferences" leads. */
+  prefsHref: "/settings#preferences",
   /** C-ERR-3 for a posting. */
   notFound: {
     title: "Not found",
@@ -108,7 +151,8 @@ export const jobPostingCopy = {
       "Eve checked this posting before it read technologies, so the technology rule wasn't applied. It gets them on its next check.",
     /** C-JC-EMPTY-TITLE, C-JC-EMPTY-BODY, C-JC-EMPTY-ACTION. */
     emptyTitle: "No postings meet your job criteria.",
-    emptyBody: "Skipped ones are on the Skipped and excluded tab, each with its reason. Nothing was deleted.",
+    /** copy-deck.r6 "B1 interim": names the renamed tab. */
+    emptyBody: "Skipped ones are on the Skipped by rules tab, each with its reason. Nothing was deleted.",
     change: "Change job criteria",
     /** Where "Change job criteria" leads. */
     settingsHref: "/settings#job-criteria",
@@ -173,7 +217,7 @@ export const evaluationFailureLine: Record<EvaluationFailure, string> = {
  * threshold (C-JC-SKIP-WEAK); without numbers it falls back to C-SKIP-4.
  */
 export function skipLine(
-  posting: Pick<JobPosting, "skipReason" | "skipDetail" | "applicationSystem" | "coverage">
+  posting: Pick<JobPosting, "skipReason" | "skipDetail" | "applicationSystem" | "coverage"> & Partial<Pick<JobPosting, "roleFamily">>
 ): string | null {
   const { skipReason: reason, skipDetail: detail, applicationSystem: system, coverage } = posting
   switch (reason) {
@@ -193,6 +237,11 @@ export function skipLine(
       return jobPostingCopy.skip.technology
     case "not_software_role":
       return NOT_SOFTWARE_LINE
+    // Contract v1.25.0 (EPIC-0002 B1), copy-b1 keys 86 and 87 (`postings.list.skipExcludedFamily`, `postings.list.skipKeyword`).
+    case "excluded_role_family":
+      return `Skipped: ${posting.roleFamily ? roleFamilyLabel[posting.roleFamily] : "This"} is an excluded role family.`
+    case "keyword_mismatch":
+      return "Skipped: the title doesn't contain your saved keyword."
     case null:
       return null
   }
@@ -205,4 +254,9 @@ const NOT_SOFTWARE_LINE = "Skipped: not a software engineering role."
 function formatUsd(value: string): string {
   const [whole, cents = "00"] = value.split(".")
   return `${Number(whole).toLocaleString("en-US")}.${cents.padEnd(2, "0")}`
+}
+
+/** The inline rule name (copy-b1 key 124); an unknown detail stays as sent. */
+function ruleInline(rule: string): string {
+  return (jobPostingCopy.ruleInlineLabel as Record<string, string>)[rule] ?? rule
 }

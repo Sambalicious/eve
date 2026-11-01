@@ -19,6 +19,8 @@ import { rolesFor, urlFor } from "./support/postgres-cluster.js"
 const OWNER_SUB = "google-sub-ada-0026"
 const ALL = migrationsFor({ operatorGoogleSub: OWNER_SUB })
 const THROUGH_0025 = Object.fromEntries(Object.entries(ALL).filter(([name]) => name <= "0025-apply-anyway"))
+// EPIC-0002 B1's 0027-preferences-version merged after this migration and has its own test; stop at 0026.
+const THROUGH_0026 = Object.fromEntries(Object.entries(ALL).filter(([name]) => name <= "0026-apply-anyway-bounds"))
 
 type Db = Kysely<unknown>
 let cluster: Db
@@ -69,7 +71,7 @@ const rowOf = async (admin: Db, id: string) =>
   (await sql<Row>`select candidate_override_at, override_created_at, override_status, override_violated_rules from application where id = ${id}`.execute(admin)).rows[0]!
 
 const migrate0026 = async (owner: Db) => {
-  const { error, results } = await new Migrator({ db: owner, provider: { getMigrations: async () => ALL } }).migrateToLatest()
+  const { error, results } = await new Migrator({ db: owner, provider: { getMigrations: async () => THROUGH_0026 } }).migrateToLatest()
   expect(error).toBeUndefined()
   expect(results?.map((result) => result.migrationName)).toEqual(["0026-apply-anyway-bounds"])
 }
@@ -99,7 +101,7 @@ describe("migration 0026 as the owner role (TM-F-01, AA-2.7)", () => {
     await expect(set("skipped", "technology_mismatch", "{}")).rejects.toThrow(/application_override_decision_overridable/)
     await set("excluded", "violated_rule", "{industry}")
     await set("skipped", "uncovered_mandatory_prerequisite", "{}")
-    expect((await new Migrator({ db: owner, provider: { getMigrations: async () => ALL } }).migrateDown()).error).toBeUndefined()
+    expect((await new Migrator({ db: owner, provider: { getMigrations: async () => THROUGH_0026 } }).migrateDown()).error).toBeUndefined()
     const columns = await sql<{ n: number }>`select count(*)::int as n from information_schema.columns where table_name = 'application' and column_name like 'override_%'`.execute(admin)
     expect(columns.rows[0]!.n).toBe(0)
     const marker = await sql<{ n: number }>`select count(*)::int as n from migration_marker where name = '0026-apply-anyway-bounds'`.execute(admin)

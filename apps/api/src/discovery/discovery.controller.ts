@@ -7,7 +7,6 @@ import {
   type JobSourcesResponse,
   type PasteJobLinkResponse,
   checkAgainRequestSchema,
-  eligibilitySettingsSchema,
   jobPostingsQuerySchema,
   pasteJobLinkRequestSchema,
   remoteBoardKeySchema,
@@ -97,6 +96,11 @@ export class JobPostingsController {
   }
 }
 
+/**
+ * v1.25.0 (EPIC-0002 B1): only the read stays. It returns the installation row,
+ * now frozen and read by no rule; `PUT` was removed (404) because the hours live
+ * in each Candidate's Job Preferences (`/v1/me/preferences`).
+ */
 @Controller("v1/eligibility-settings")
 export class EligibilitySettingsController {
   constructor(private readonly service: DiscoveryService) {}
@@ -105,14 +109,6 @@ export class EligibilitySettingsController {
   @Header("cache-control", "no-store")
   read(): Promise<EligibilitySettings> {
     return this.service.eligibilitySettings()
-  }
-
-  /** EPIC-0002 A2: a shared singleton until slice B moves it into Job Preferences; the Operator's only. */
-  @OperatorOnly()
-  @Put()
-  @Header("cache-control", "no-store")
-  update(@Body() body: unknown): Promise<EligibilitySettings> {
-    return this.service.updateEligibilitySettings(parseRequest(eligibilitySettingsSchema, body))
   }
 }
 

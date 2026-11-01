@@ -165,9 +165,13 @@ function EligibilitySummary({ posting }: { posting: JobPosting }) {
   }
   // Only postings that passed Eligibility get a summary; an excluded row's reason line names the violated rule.
   if (posting.status === "excluded") return null
+  // These skips happen before Eligibility runs, so there is nothing to summarise (EPIC-0002 DP-B1-04:
+  // excluded_role_family and keyword_mismatch are R6-2 steps 2 and 3, before Eligibility).
   if (
     posting.skipReason === "unsupported_application_system" ||
-    posting.skipReason === "not_software_role"
+    posting.skipReason === "not_software_role" ||
+    posting.skipReason === "excluded_role_family" ||
+    posting.skipReason === "keyword_mismatch"
   )
     return null
   return <UnverifiedLabels labels={posting.unverifiedLabels} />

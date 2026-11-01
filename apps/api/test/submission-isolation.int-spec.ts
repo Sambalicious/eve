@@ -15,7 +15,7 @@ import { insertSecondCandidate } from "./support/second-candidate.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
-import { insertPostingFor } from "./support/candidate-posting.js"
+import { insertEligibilityFor, insertPostingFor } from "./support/candidate-posting.js"
 
 /**
  * EPIC-0002 A1 unit 2 (submission group): Submissions, samples, existing
@@ -40,6 +40,7 @@ async function otherApplication(id: string, company: string, values: Record<stri
   const postingId = randomUUID()
   const url = `https://boards.greenhouse.io/${company.toLowerCase()}/jobs/${id.slice(-2)}`
   await insertPostingFor(database.db, otherId, { id: postingId, application_url: url, requisition_id: id.slice(-2), apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board", employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "OTHER-ROLE", company, status: "ranked", skip_reason: null, skip_detail: null, evaluation_failure: null, role_family: "senior_frontend", discovered_at: clock.now(), evaluated_at: clock.now() })
+  await insertEligibilityFor(database.db, otherId, postingId)
   await database.db
     .insertInto("application")
     .values({ id, candidate_id: otherId, job_posting_id: postingId, application_url: url, requisition_id: id.slice(-2), company, role_title: "OTHER-ROLE", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: clock.now(), updated_at: clock.now(), ...values } as never)

@@ -15,6 +15,7 @@ import { freshControlsHandlers } from "./controls-api"
 import { freshDiscoveryHandlers } from "./discovery-api"
 import { freshDocumentsHandlers } from "./documents-api"
 import { freshNotificationHandlers } from "./notifications-api"
+import { freshPreferencesHandlers } from "./preferences-api"
 import { freshSubmissionHandlers } from "./submission-api"
 
 /** A CSRF token shaped like the contract's: base64url, 43 characters. */
@@ -72,6 +73,9 @@ const ERROR_MESSAGES = {
   feature_not_yet_available: "This feature isn't available for your account yet.",
   // v1.24.0: byte for byte from the contracts package (copy deck api.error.*).
   ...APPLY_ANYWAY_ERROR_MESSAGES,
+  // v1.25.0: EPIC-0002 B1 Job Preferences
+  preferences_stale: "Your preferences changed in another tab. Reload to see the latest.",
+  timezone_change_rate_limited: "You can change your time zone once a day.",
 } as const satisfies Record<ApiErrorCode, string>
 
 const ERROR_STATUS = {
@@ -126,6 +130,8 @@ const ERROR_STATUS = {
   override_decision_changed: 409,
   override_application_state: 409,
   sample_not_allowed: 409,
+  preferences_stale: 409,
+  timezone_change_rate_limited: 409,
 } as const satisfies Record<ApiErrorCode, number>
 
 /** The contract error envelope. `reason` is only valid with `resume_unreadable` (v1.3.0). */
@@ -160,4 +166,4 @@ export const logoutEndpoint = http.post(LOGOUT_PATH, ({ request }) => {
  * Default handlers: an unauthenticated browser, as on first visit. Slice 2
  * reads answer as a new installation once a test signs in.
  */
-export const defaultHandlers = [noSession, logoutEndpoint, ...freshInstallationHandlers, ...freshDiscoveryHandlers, ...freshDocumentsHandlers, ...freshSubmissionHandlers, ...freshNotificationHandlers, ...freshControlsHandlers]
+export const defaultHandlers = [noSession, logoutEndpoint, ...freshInstallationHandlers, ...freshDiscoveryHandlers, ...freshDocumentsHandlers, ...freshSubmissionHandlers, ...freshNotificationHandlers, ...freshControlsHandlers, ...freshPreferencesHandlers]

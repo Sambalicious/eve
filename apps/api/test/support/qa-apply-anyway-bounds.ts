@@ -112,11 +112,16 @@ export async function insertDecidedPosting(db: Kysely<Database>, candidateId: st
   return { id, url, requisition, company, title }
 }
 
+/**
+ * EPIC-0002 B1 unit 6 (merge with main 0422b14): answer assignment reads the role's location from this
+ * row, so a relocation to the United States keeps slice 5's sponsorship "Yes" for the Operator, as
+ * `insertEligibilityFor` does. Apply anyway reads only the rule results.
+ */
 async function writeEligibility(db: Kysely<Database>, candidateId: string, postingId: string, at: Date, rules: readonly StoredRule[]): Promise<void> {
   await db.deleteFrom("eligibility_result").where("candidate_id", "=", candidateId).where("job_posting_id", "=", postingId).execute()
   await db
     .insertInto("eligibility_result")
-    .values({ candidate_id: candidateId, job_posting_id: postingId, arrangement: "remote", relocation_country: null, employment_type: "direct", rules: JSON.stringify(rules), eligible: !rules.some((r) => r.result === "violated"), normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: at })
+    .values({ candidate_id: candidateId, job_posting_id: postingId, arrangement: "relocation", relocation_country: "United States", employment_type: "direct", rules: JSON.stringify(rules), eligible: !rules.some((r) => r.result === "violated"), normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: at })
     .execute()
 }
 

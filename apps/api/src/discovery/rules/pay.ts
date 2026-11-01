@@ -1,8 +1,13 @@
 import type { FxTable } from "../fx-rates.js"
 import { type RuleResult, sentenceAround } from "./rule-result.js"
 
-/** USD 2,000 per month gross (AC 4.5), in cents. */
-export const PAY_FLOOR_MONTHLY_USD_CENTS = 200_000
+/**
+ * EPIC-0002 B1 (AC 5.7): the evaluated Candidate's pay floor, from Job
+ * Preferences. Amount is a 2-decimal string; period is month or year; the
+ * basis is always gross. Null for a Candidate with no record: pay is then
+ * Unverified, never met or violated.
+ */
+export type PayFloorPreference = Readonly<{ amount: string; currency: string; period: "month" | "year" }>
 /** Candidate decision r1: hourly pay converts at 40 hours a week, 52 weeks a year. */
 const HOURS_PER_MONTH = (40 * 52) / 12
 
@@ -118,33 +123,48 @@ function lastIndexOf(pattern: RegExp, text: string): number {
 }
 
 /** Computes the pay rule in code. The model only points at text; it cannot set the result. */
-export function evaluatePay(input: PayInput, rates: FxTable): PayOutcome {
+export function evaluatePay(input: PayInput, rates: FxTable, floor: PayFloorPreference | null): PayOutcome {
   if (input.structured) {
-    return outcomeFor(input.structured, input.structured.label ?? null, "structured", rates)
+    return outcomeFor(input.structured, input.structured.label ?? null, "structured", rates, floor)
   }
   for (const candidate of [input.quote, input.postingText]) {
     if (!candidate) continue
     const found = findPay(candidate)
     if (!found) continue
     const quote = candidate === input.quote ? input.quote : sentenceAround(candidate, found.index, found.length)
-    return outcomeFor(found.range, quote, "posting", rates)
+    return outcomeFor(found.range, quote, "posting", rates, floor)
   }
   return { result: "unverified", quote: null, normalizedMonthlyMaxUsd: null, source: "none", fxRateDate: null }
 }
 
-function outcomeFor(range: PayRange, quote: string | null, source: "structured" | "posting", rates: FxTable): PayOutcome {
+function outcomeFor(range: PayRange, quote: string | null, source: "structured" | "posting", rates: FxTable, floor: PayFloorPreference | null): PayOutcome {
   const usdPerUnit = rates.usdPerUnit[range.currency.toUpperCase()]
   if (usdPerUnit === undefined) {
     return { result: "unverified", quote, normalizedMonthlyMaxUsd: null, source, fxRateDate: null }
   }
   const cents = Math.round(monthly(range.max, range.period) * usdPerUnit * 100)
+  const floorCents = floor === null ? null : floorMonthlyUsdCents(floor, rates)
   return {
-    result: cents >= PAY_FLOOR_MONTHLY_USD_CENTS ? "met" : "violated",
+    result: floorCents === null ? "unverified" : cents >= floorCents ? "met" : "violated",
     quote,
     normalizedMonthlyMaxUsd: (cents / 100).toFixed(2),
     source,
     fxRateDate: range.currency.toUpperCase() === "USD" ? null : rates.date,
   }
+}
+
+/**
+ * The floor as monthly gross USD cents. Comparing in USD is the same order as
+ * converting the posting's maximum through USD into the floor's currency and
+ * period (AC 5.7): both sides are scaled by the same positive rate. A USD
+ * monthly floor of 2000.00 is 200000, the built constant, so the Operator's
+ * results are unchanged. A floor currency without a rate gives null.
+ */
+export function floorMonthlyUsdCents(floor: PayFloorPreference, rates: FxTable): number | null {
+  const usdPerUnit = rates.usdPerUnit[floor.currency.toUpperCase()]
+  if (usdPerUnit === undefined) return null
+  const amount = Number.parseFloat(floor.amount)
+  return Math.round((floor.period === "year" ? amount / 12 : amount) * usdPerUnit * 100)
 }
 
 function monthly(value: number, period: PayPeriod): number {

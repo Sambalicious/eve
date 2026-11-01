@@ -145,7 +145,7 @@ describe("All-hidden empty state (AC-3.6, AC-8.4)", () => {
     expect(settingsLinks()).toHaveLength(1)
   })
 
-  it("on Skipped and excluded too", async () => {
+  it("on Skipped by rules too", async () => {
     openDiscovery("/postings?tab=skipped", { postings: Array.from({ length: 3 }, () => hidden("older_than_60_days")) })
     expect(await screen.findByRole("heading", { level: 2, name: "Every posting Eve found is hidden" })).toBeVisible()
   })

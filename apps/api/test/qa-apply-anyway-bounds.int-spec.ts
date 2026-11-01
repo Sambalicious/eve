@@ -1716,7 +1716,8 @@ describe("migration 0026-apply-anyway-bounds (AA-2.7, AA-7.6)", () => {
     const all = migrationsFor({ operatorGoogleSub: undefined }) as Record<string, Module>
     const name = Object.keys(all).find((key) => NAME_PATTERN.test(key))
     expect(name, "a migration named NNNN-apply-anyway-bounds (api-contract.md v1.24.0, 0026 unless renumbered at merge, D19)").toBeDefined()
-    expect(Object.keys(all).sort().at(-1), "the bounds migration is the latest").toBe(name)
+    // Merge with main 0422b14 (D19): EPIC-0002 B1's 0027-preferences-version merged after it and is the only later one.
+    expect(Object.keys(all).sort().filter((key) => key > name!), "only B1's 0027 follows the bounds migration").toEqual(["0027-preferences-version"])
     return { name: name!, module: all[name!]! }
   }
 

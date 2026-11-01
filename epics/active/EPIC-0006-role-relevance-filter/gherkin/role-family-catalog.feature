@@ -17,6 +17,14 @@
 #   off-target for every Candidate (AC-1.7). Checked against the candidate's isSoftwareTitle on 2026-10-24.
 #   "Classifier assigns" scenarios (precedence, folding, duties) use only titles that pass the pre-filter.
 
+# B1 copy (EPIC-0002 slice B1, copy-deck.r6.md "B1 interim", Copywriter 05a2881; design-spec.r6.md "B1 interim Settings",
+#   Designer 498caad). In steps below, the Job criteria strings read as B1 renames them; each changed step carries a
+#   "was" note. Legend "Role families" is "Families on your board" (settings.jc.b1.families.legend); legend "Seniority"
+#   is "Entry-level roles on your board" (settings.jc.b1.seniority.legend); button "Save changes" is "Save job criteria"
+#   (settings.jc.b1.save); toast "Saved." is "Job criteria saved." (settings.jc.b1.saved). Behaviour is unchanged.
+#   B2 removes the Job criteria section (EPIC-0002 design-spec.r6.md F23); these scenarios are then superseded again.
+#   Scenarios B1 contradicts in behaviour carry @superseded-by-B1 and are not renamed.
+
 Feature: Thirteen Role families classified from the title
   As the Candidate
   I want each Job Posting's title sorted into a Role family that separates software, platform, data and solutions roles
@@ -69,7 +77,8 @@ Feature: Thirteen Role families classified from the title
       | Senior Frontend Engineer  | senior_frontend      | Frontend                           | the Ranked tab card at 375 px width          |
       | Senior Frontend Engineer  | senior_frontend      | Frontend                           | the posting's detail page                    |
       | Senior Frontend Engineer  | senior_frontend      | Frontend                           | the "Role family" option in the Posting filter panel |
-      | Senior Frontend Engineer  | senior_frontend      | Frontend                           | the "Role families" field in Settings > Job criteria |
+      | Senior Frontend Engineer  | senior_frontend      | Frontend                           | the "Families on your board" field in Settings > Job criteria |
+      # B1 copy (05a2881): row above was | Senior Frontend Engineer  | senior_frontend      | Frontend                           | the "Role families" field in Settings > Job criteria |
       | Site Reliability Engineer | devops_platform      | DevOps and SRE                     | the Ranked tab row                           |
       | Senior Platform Engineer  | platform_engineering | Platform engineering               | the posting's detail page                    |
       | Engineering Manager       | people_management    | Engineering management             | the Ranked tab row                           |

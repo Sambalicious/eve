@@ -10,7 +10,13 @@ import type { BlockedReason, BlockedSubReason, EvidenceKind } from "../db/schema
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import { normaliseApplicationUrl } from "../discovery/application-url.js"
+import { tierMapIn } from "../discovery/tier-map.js"
+import { sharePreferences } from "../preferences/preferences-lock.js"
+import { readPreferences } from "../preferences/preferences-read.js"
 import type { AnswerSources } from "./answer-assignment.js"
+import { roleLocationOf, workContextOf } from "./work-context.js"
+import { eligibilityPreferencesOf } from "../discovery/rules/eligibility.js"
+import { recheckEligibility } from "./eligibility-recheck.js"
 import type { FormControl } from "./form-session.js"
 import { visibilityFactsOf } from "../discovery/discovery.repository.js"
 import { hiddenReason, visibilityContext } from "../discovery/visibility.js"
@@ -93,20 +99,32 @@ export class SubmissionRepository {
     return this.tenant.run((tx, candidateId) => tx.selectFrom("activation_state").selectAll().where("candidate_id", "=", candidateId).executeTakeFirstOrThrow())
   }
 
-  /** One transaction, statements in turn: a pooled Promise.all would need four connections. */
-  answerSources() {
+  /**
+   * One transaction, statements in turn: a pooled Promise.all would need four connections.
+   * EPIC-0002 B1: the work context comes from the Candidate's Job Preferences
+   * (never `candidate_setting.work_authorization`), and the role location from
+   * the Application's stored Eligibility result.
+   */
+  answerSources(applicationId: string) {
     return this.tenant.run(async (tx, candidateId) => {
       const contact = (await tx.selectFrom("candidate_contact").select(["full_name", "lines"]).where("candidate_id", "=", candidateId).executeTakeFirst()) ?? { full_name: "", lines: [] as string[] }
-      const setting = await tx.selectFrom("candidate_setting").select("work_authorization").where("candidate_id", "=", candidateId).executeTakeFirst()
+      const preferences = await readPreferences(tx, candidateId)
+      const eligibility = await tx
+        .selectFrom("application")
+        .innerJoin("eligibility_result as e", (join) => join.onRef("e.job_posting_id", "=", "application.job_posting_id").on("e.candidate_id", "=", candidateId))
+        .select(["e.arrangement", "e.relocation_country", "e.rules"])
+        .where("application.candidate_id", "=", candidateId)
+        .where("application.id", "=", applicationId)
+        .executeTakeFirst()
       const answers = await tx.selectFrom("approved_answer").select(["answer_group", "topic", "skill", "question", "value"]).where("candidate_id", "=", candidateId).execute()
       const salaries = await tx.selectFrom("gross_salary_answer").select(["kind", "amount", "currency", "period"]).where("candidate_id", "=", candidateId).execute()
-      return { contact, setting, answers, salaries }
+      return { contact, preferences, eligibility: eligibility ?? null, answers, salaries }
     })
   }
 
-  /** The Candidate's answers, salary and settings in the shape answer assignment reads. */
-  async loadAnswerSources(): Promise<AnswerSources> {
-    const { contact, setting, answers, salaries } = await this.answerSources()
+  /** The Candidate's answers, salary and work context in the shape answer assignment reads, for one Application. */
+  async loadAnswerSources(applicationId: string): Promise<AnswerSources> {
+    const { contact, preferences, eligibility, answers, salaries } = await this.answerSources(applicationId)
     const salary = (kind: "gross_salary_policy" | "current_salary") => {
       const row = salaries.find((item) => item.kind === kind)
       return row ? { amount: row.amount, currency: row.currency, period: row.period } : null
@@ -114,7 +132,9 @@ export class SubmissionRepository {
     return {
       fullName: contact.full_name,
       contactLines: contact.lines,
-      workAuthorization: setting?.work_authorization ?? "none outside Nigeria",
+      // No record (STEP3_DEFAULTS has no home country): null, so every work question blocks.
+      work: preferences === null ? null : workContextOf(preferences.values),
+      roleLocation: roleLocationOf(eligibility),
       answers: answers.map((row) => ({ group: row.answer_group, topic: row.topic, skill: row.skill, question: row.question, value: row.value })),
       grossSalaryPolicy: salary("gross_salary_policy"),
       currentSalary: salary("current_salary"),
@@ -262,9 +282,11 @@ export class SubmissionRepository {
    * Queued automatic Applications with what ranking needs (AC 6.2: carried-over
    * Applications are re-ranked with the day's new ones).
    */
+  /** Queued Applications with their ranking inputs, and the Candidate's tier map (EPIC-0002 B1), read in one transaction. */
   queuedForRanking() {
-    return this.tenant.run((tx, candidateId) =>
-      tx
+    return this.tenant.run(async (tx, candidateId) => ({
+      tiers: await tierMapIn(tx, candidateId),
+      rows: await tx
         .selectFrom("application")
         .innerJoin("job_posting", "job_posting.id", "application.job_posting_id")
         .innerJoin("candidate_posting", (join) => join.onRef("candidate_posting.job_posting_id", "=", "job_posting.id").on("candidate_posting.candidate_id", "=", candidateId))
@@ -282,17 +304,20 @@ export class SubmissionRepository {
       .where("application.candidate_id", "=", candidateId)
       .where("application.submission_state", "=", "queued")
       .limit(500)
-      .execute()
-    )
+      .execute(),
+    }))
   }
 
   /**
    * AA-2.5, D8 (amends EPIC-0004 AC 5.8): a queued automatic Application whose
    * posting is not submittable returns to documents ready, not queued. Documents,
    * answers, form read, `override_*` and `marked_not_submitted_at` are kept. One
-   * `queued_posting_dropped` event with the drop `detail` (contract drop table).
+   * drop event with the drop `detail` (contract drop table). EPIC-0002 B1 (r6
+   * "Drop event"): the event kind is `queued_posting_preferences_changed` when
+   * the Candidate's rules caused the drop (`eligibilityChanged`, or `dropKind`),
+   * else `queued_posting_dropped`.
    */
-  async dropQueued(applicationId: string, detail: QueuedPostingDroppedDetail, at: Date, db?: Db): Promise<void> {
+  async dropQueued(applicationId: string, detail: QueuedPostingDroppedDetail, at: Date, db?: Db, eligibilityChanged = false): Promise<void> {
     const drop = async (tx: Db, candidateId: string) => {
       const result = await tx
         .updateTable("application")
@@ -301,7 +326,7 @@ export class SubmissionRepository {
         .where("id", "=", applicationId)
         .where("submission_state", "=", "queued")
         .executeTakeFirst()
-      if (Number(result.numUpdatedRows) === 1) await this.logEvent(applicationId, "queued_posting_dropped", detail, at, tx)
+      if (Number(result.numUpdatedRows) === 1) await this.logEvent(applicationId, await this.dropKind(tx, applicationId, detail, eligibilityChanged), detail, at, tx)
     }
     await (db ? drop(db, cid()) : this.tenant.run(drop))
   }
@@ -333,8 +358,8 @@ export class SubmissionRepository {
   }
 
   /**
-   * Sets CLAIM_TIMEOUTS, then takes the scope's Candidate's Job criteria row
-   * FOR SHARE: the lock order of architecture.r1 (criteria first, before any
+   * Sets CLAIM_TIMEOUTS, then takes the scope's Candidate's Job Preferences
+   * row and then Job criteria row FOR SHARE (EPIC-0002 B1): the lock order of architecture.r1 and r6 (criteria first, before any
    * posting or Application row), as the save, the evaluator and the create
    * (SEC-003) take it. A save that is re-deciding postings finishes first, so
    * the posting read after this shows the committed decision; a save that
@@ -342,6 +367,8 @@ export class SubmissionRepository {
    */
   private async shareCriteria(trx: Db): Promise<void> {
     await applyTransactionTimeouts(trx, CLAIM_TIMEOUTS)
+    // EPIC-0002 B1 lock order: the Job Preferences row FOR SHARE first, then job_criteria FOR SHARE.
+    await sharePreferences(trx, cid())
     await trx.selectFrom("job_criteria").select("version").where("candidate_id", "=", cid()).forShare().executeTakeFirstOrThrow()
   }
 
@@ -350,9 +377,9 @@ export class SubmissionRepository {
    * for the scope's Candidate. Call under the criteria share lock.
    */
   private async dropUnlessSubmittable(trx: Db, applicationId: string, at: Date): Promise<boolean> {
-    const detail = await this.dropDetail(trx, applicationId, at)
-    if (detail === null) return false
-    await this.dropQueued(applicationId, detail, at, trx)
+    const drop = await this.dropOf(trx, applicationId, at)
+    if (drop === null) return false
+    await this.dropQueued(applicationId, drop.detail, at, trx, drop.eligibilityChanged)
     return true
   }
 
@@ -377,6 +404,61 @@ export class SubmissionRepository {
     if (!app) return "not_ranked"
     const state = await postingState(trx, candidateId, app.job_posting_id, at)
     return dropDetail(app, state)
+  }
+
+  /**
+   * The locked checks' drop decision: v1.24.0 "submittable" (`dropDetail`), then
+   * the EPIC-0002 B1 Eligibility re-check (r4 :426, R6-AC13, `:695`). Null when
+   * the Application may be submitted.
+   *
+   * B1: every submittable Application is re-checked against the Candidate's current Eligibility preferences (read under the
+   * share lock the caller holds). A rule the stored result had not violated and
+   * the current version now violates drops it as `eligibilityChanged`, which
+   * logs `queued_posting_preferences_changed` with detail `not_ranked` (merge of
+   * main 0422b14: the posting's rules no longer rank it for the Candidate). The
+   * re-check runs from stored facts only (posting text, board fields, the
+   * stored arrangement, relocation country and employment type, and the stored
+   * rule quotes): no model call. A rule that becomes Unverified does not drop
+   * it. A recorded override (or a legacy `candidate_override_at`) never skips
+   * the re-check (architecture r6 CR-B1-02): a v1.24.0 override never covers an
+   * Eligibility violation.
+   */
+  private async dropOf(trx: Db, applicationId: string, at: Date): Promise<{ detail: QueuedPostingDroppedDetail; eligibilityChanged: boolean } | null> {
+    const detail = await this.dropDetail(trx, applicationId, at)
+    if (detail !== null) return { detail, eligibilityChanged: false }
+    return (await this.eligibilityNewlyViolated(trx, applicationId, at)) ? { detail: "not_ranked", eligibilityChanged: true } : null
+  }
+
+  /** B1 re-check (see `dropOf`): true when the current Eligibility preferences violate a rule the stored result had not. */
+  private async eligibilityNewlyViolated(trx: Db, applicationId: string, at: Date): Promise<boolean> {
+    const candidateId = cid()
+    const posting = await trx
+      .selectFrom("application")
+      .innerJoin("job_posting as p", "p.id", "application.job_posting_id")
+      .leftJoin("eligibility_result as e", (join) => join.onRef("e.job_posting_id", "=", "application.job_posting_id").on("e.candidate_id", "=", candidateId))
+      .select([
+        "p.title",
+        "p.posting_text",
+        "p.structured",
+        "e.arrangement",
+        "e.relocation_country",
+        "e.employment_type",
+        "e.rules",
+      ])
+      .where("application.candidate_id", "=", candidateId)
+      .where("application.id", "=", applicationId)
+      .executeTakeFirst()
+    // A missing posting returns false: the status check (`dropDetail`) already drops that case.
+    if (!posting) return false
+    if (posting.rules === null || posting.arrangement === null) return false
+    const preferences = await readPreferences(trx, candidateId)
+    if (preferences === null) return false
+    const newlyViolated = recheckEligibility(
+      { title: posting.title, postingText: posting.posting_text, structured: posting.structured, arrangement: posting.arrangement, relocationCountry: posting.relocation_country, employmentType: posting.employment_type, rules: posting.rules },
+      eligibilityPreferencesOf(preferences.values),
+      at
+    )
+    return newlyViolated.length > 0
   }
 
   /**
@@ -456,9 +538,9 @@ export class SubmissionRepository {
         .forUpdate()
         .executeTakeFirst()
       if (app?.attempt_id !== attemptId || app.submission_state !== "submit_claimed") return "not_claimable" as const
-      const detail = await this.dropDetail(trx, applicationId, at)
-      if (detail === null) return (await this.setSubmitting(trx, candidateId, applicationId, attemptId, at)) ? ("submitting" as const) : ("not_claimable" as const)
-      await this.dropClaimed(trx, candidateId, applicationId, attemptId, detail, at)
+      const drop = await this.dropOf(trx, applicationId, at)
+      if (drop === null) return (await this.setSubmitting(trx, candidateId, applicationId, attemptId, at)) ? ("submitting" as const) : ("not_claimable" as const)
+      await this.dropClaimed(trx, candidateId, applicationId, attemptId, drop.detail, at, drop.eligibilityChanged)
       return "posting_closed" as const
     })
   }
@@ -516,7 +598,7 @@ export class SubmissionRepository {
    * claimed rows by `submitted_local_day`, and `submission_day` holds no count,
    * only the lock row. Pre-click evidence events stay as the audit record.
    */
-  private async dropClaimed(trx: Db, candidateId: string, applicationId: string, attemptId: string, detail: QueuedPostingDroppedDetail, at: Date): Promise<void> {
+  private async dropClaimed(trx: Db, candidateId: string, applicationId: string, attemptId: string, detail: QueuedPostingDroppedDetail, at: Date, eligibilityChanged = false): Promise<void> {
     await trx
       .updateTable("application")
       .set({ submission_state: null, submission_kind: null, attempt_id: null, submitted_local_day: null, queued_for_local_day: null, attempt_number: sql`attempt_number - 1`, updated_at: at })
@@ -525,7 +607,33 @@ export class SubmissionRepository {
       .where("attempt_id", "=", attemptId)
       .where("submission_state", "=", "submit_claimed")
       .execute()
-    await this.logEvent(applicationId, "queued_posting_dropped", detail, at, trx)
+    await this.logEvent(applicationId, await this.dropKind(trx, applicationId, detail, eligibilityChanged), detail, at, trx)
+  }
+
+  /**
+   * EPIC-0002 B1 (architecture.r6 "Drop event", R6-AC13, narrowed by D47):
+   * why the posting is no longer ranked. Only the causes B1 added (a failed
+   * Eligibility re-check, a keyword skip, an excluded role family) log
+   * `queued_posting_preferences_changed`; anything else, `weak_core_match`,
+   * `technology_mismatch` and an exclusion included, keeps
+   * `queued_posting_dropped`. Merge with main 0422b14: the v1.24.0 `detail`
+   * decides first, so a closed or hidden posting (B1 "closed, hidden") and an
+   * override that no longer applies (the Candidate chose to apply despite the
+   * rules) always log `queued_posting_dropped`; only a `not_ranked` drop is
+   * classified by the posting's status and skip reason.
+   */
+  private async dropKind(trx: Db, applicationId: string, detail: QueuedPostingDroppedDetail, eligibilityChanged: boolean): Promise<"queued_posting_preferences_changed" | "queued_posting_dropped"> {
+    if (eligibilityChanged) return "queued_posting_preferences_changed"
+    if (detail !== "not_ranked") return "queued_posting_dropped"
+    const candidateId = cid()
+    const row = await trx
+      .selectFrom("application")
+      .innerJoin("candidate_posting", (join) => join.onRef("candidate_posting.job_posting_id", "=", "application.job_posting_id").on("candidate_posting.candidate_id", "=", candidateId))
+      .select(["candidate_posting.status", "candidate_posting.skip_reason"])
+      .where("application.candidate_id", "=", candidateId)
+      .where("application.id", "=", applicationId)
+      .executeTakeFirst()
+    return row !== undefined && isRulesDrop(row.status, row.skip_reason) ? "queued_posting_preferences_changed" : "queued_posting_dropped"
   }
 
   /** Releases a claim before the click (pause): nothing was submitted, so the Application returns to where it was. */
@@ -675,4 +783,16 @@ export function companyLockKey(company: string): number {
   let hash = 0
   for (const char of company.trim().toLowerCase()) hash = (Math.imul(hash, 31) + char.codePointAt(0)!) | 0
   return hash
+}
+
+/**
+ * Skip reasons B1 added from the Candidate's Job Preferences (EPIC-0002 B1 "Drop event", narrowed by D47,
+ * 2026-10-31): a keyword skip and an excluded role family. `weak_core_match`, `technology_mismatch` and an
+ * Eligibility exclusion keep `queued_posting_dropped` (contract v1.24.0, apply-anyway.feature :418).
+ */
+const PREFERENCES_SKIP_REASONS: ReadonlySet<string> = new Set(["excluded_role_family", "keyword_mismatch"])
+
+/** D47: a posting no longer ranked because of a skip B1 added (keyword or excluded role family). */
+export function isRulesDrop(status: string, skipReason: string | null): boolean {
+  return status === "skipped" && skipReason !== null && PREFERENCES_SKIP_REASONS.has(skipReason)
 }

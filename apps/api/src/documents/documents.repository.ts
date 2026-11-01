@@ -198,6 +198,7 @@ export class DocumentsRepository {
   /**
    * v1.24.0 detail facts: the posting's current decision and visibility, and the
    * latest `queued_posting_dropped` or `queue_removed` event (submission_event_application_idx).
+   * EPIC-0002 B1: a drop the Candidate's rules caused is `queued_posting_preferences_changed`, also a drop.
    */
   detailFacts(row: Readonly<{ id: string; job_posting_id: string }>, now: Date) {
     return this.tenant.run(async (tx, candidateId) => ({
@@ -208,7 +209,7 @@ export class DocumentsRepository {
           .select(["kind", "detail", "created_at"])
           .where("candidate_id", "=", candidateId)
           .where("application_id", "=", row.id)
-          .where("kind", "in", ["queued_posting_dropped", "queue_removed"])
+          .where("kind", "in", ["queued_posting_dropped", "queued_posting_preferences_changed", "queue_removed"])
           .orderBy("created_at", "desc")
           .orderBy("id", "desc")
           .limit(1)

@@ -48,11 +48,11 @@ function rowsFor(name: string) {
 
 describe("Postings page under Job criteria (postings-page.feature)", () => {
   // r7 (decision D1, prd.r3 AC 6.1): slice 8's "Search job titles" field and "Role family" menu stay; no Job criteria control appears.
-  it("@ac-6.1 @ac-7.3 keeps exactly the tabs Ranked, Skipped and excluded, All, with no Job criteria controls", async () => {
+  it("@ac-6.1 @ac-7.3 keeps exactly the tabs Ranked, Skipped by rules, Excluded families, All, with no Job criteria controls", async () => {
     const { user } = openWithCriteria("/postings", { criteria: { minCoreMatchPercent: 80, frameworks: ["React"] } })
     const tabs = await screen.findAllByRole("tab")
-    expect(tabs.map((t) => t.textContent)).toEqual(["Ranked", "Skipped and excluded", "All"])
-    for (const name of ["Ranked", "Skipped and excluded", "All"]) {
+    expect(tabs.map((t) => t.textContent)).toEqual(["Ranked", "Skipped by rules", "Excluded families", "All"])
+    for (const name of ["Ranked", "Skipped by rules", "Excluded families", "All"]) {
       await user.click(screen.getByRole("tab", { name }))
       expect(screen.queryByRole("slider")).not.toBeInTheDocument()
       expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument()
@@ -76,7 +76,7 @@ describe("Postings page under Job criteria (postings-page.feature)", () => {
     })
     const names = async () => within(await table()).getAllByRole("link", { name: / at / }).map((a) => a.textContent)
     await waitFor(async () => expect(await names()).toEqual(["Frontend Tech Lead at Globex"]))
-    await user.click(screen.getByRole("tab", { name: "Skipped and excluded" }))
+    await user.click(screen.getByRole("tab", { name: "Skipped by rules" }))
     await waitFor(async () =>
       expect(await names()).toEqual(["Frontend Engineer at Initech", "Backend Engineer at Umbrella", "Mobile Engineer at Hooli", "Data Engineer at Pied Piper"])
     )
@@ -147,7 +147,7 @@ describe("Postings page under Job criteria (postings-page.feature)", () => {
     })
     const title = await screen.findByRole("heading", { level: 2, name: EMPTY_TITLE })
     expect(title).toBeVisible()
-    expect(screen.getByText("Skipped ones are on the Skipped and excluded tab, each with its reason. Nothing was deleted.")).toBeVisible()
+    expect(screen.getByText("Skipped ones are on the Skipped by rules tab, each with its reason. Nothing was deleted.")).toBeVisible()
     const link = screen.getByRole("link", { name: "Change job criteria" })
     expect(link).toHaveAttribute("href", "/settings#job-criteria")
     expect(screen.queryByText("Nothing eligible right now")).not.toBeInTheDocument()
@@ -232,7 +232,7 @@ describe("Postings page: slice 8 filters under Job criteria (postings-page.featu
       expect(await rankedNames()).toEqual(["Senior React Engineer at Globex", "React Tech Lead at Initech", "Senior Frontend Engineer at Hooli"])
     )
     // Filters never change a status or a skip reason.
-    await user.click(screen.getByRole("tab", { name: "Skipped and excluded" }))
+    await user.click(screen.getByRole("tab", { name: "Skipped by rules" }))
     const region = await table()
     expect(within(region).getByText(TECH_LINE)).toBeVisible()
     expect(within(region).getByText("Skipped: core Match 60% is below your 70%.")).toBeVisible()
@@ -305,7 +305,7 @@ describe("Postings page: slice 8 filters under Job criteria (postings-page.featu
       for (const row of rowsFor(name)) expect(within(row).getByText(NOT_CHECKED)).toBeInTheDocument()
     }
 
-    await user.click(screen.getByRole("tab", { name: "Skipped and excluded" }))
+    await user.click(screen.getByRole("tab", { name: "Skipped by rules" }))
     await waitFor(async () => expect(await rankedNames()).toHaveLength(25))
     await user.click(screen.getByRole("button", { name: "Load more" }))
     await waitFor(async () => expect(await rankedNames()).toHaveLength(27))
@@ -602,7 +602,7 @@ describe("Postings page: the last settled empty state stays while a view loads (
     await screen.findByRole("heading", { level: 2, name: EMPTY_TITLE })
     const gate = holdListRequests()
 
-    await user.click(screen.getByRole("tab", { name: "Skipped and excluded" }))
+    await user.click(screen.getByRole("tab", { name: "Skipped by rules" }))
     await dimmed(EMPTY_TITLE)
 
     gate.release()

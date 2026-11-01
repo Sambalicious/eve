@@ -9,6 +9,7 @@ export const JOB_POSTINGS_PATH = "/v1/job-postings"
 export const JOB_POSTING_LINKS_PATH = "/v1/job-postings/links"
 /** v1.18.0 (EPIC-0006): re-queue the session Candidate's visible failed and not-checked postings. */
 export const JOB_POSTINGS_CHECK_AGAIN_PATH = "/v1/job-postings/check-again"
+/** `GET` only from v1.25.0 (EPIC-0002 B1): the `PUT` is removed; its fields live in `PUT /v1/me/preferences`. */
 export const ELIGIBILITY_SETTINGS_PATH = "/v1/eligibility-settings"
 
 export const applicationSystemSchema = z.enum(["greenhouse", "lever", "ashby"])
@@ -75,7 +76,8 @@ export const setJobSourceEnabledRequestSchema = z.object({ enabled: z.boolean() 
 export type SetJobSourceEnabledRequest = z.infer<typeof setJobSourceEnabledRequestSchema>
 
 export const ruleResultSchema = z.enum(["met", "unverified", "violated", "not_applicable"])
-export const ruleNameSchema = z.enum(["location", "sponsorship", "pay", "hours", "industry"])
+/** v1.25.0 (EPIC-0002 B1, D44): `seniority` and `employment_type` follow `industry`. Results stored before B1 have the first five only. */
+export const ruleNameSchema = z.enum(["location", "sponsorship", "pay", "hours", "industry", "seniority", "employment_type"])
 export type RuleNameValue = z.infer<typeof ruleNameSchema>
 
 export const jobPostingStatusSchema = z.enum([
@@ -105,6 +107,10 @@ export const skipReasonSchema = z.enum([
   "no_core_responsibilities",
   /** v1.13.0 (EPIC-0004 AC 5.1 step 5): the technology criterion is on and the posting mentions no listed entry. */
   "technology_mismatch",
+  /** v1.25.0 (EPIC-0002 B1, R6-2 step 2): the posting's role family is `excluded` in the Candidate's tiers. Excluded families tab only. */
+  "excluded_role_family",
+  /** v1.25.0 (EPIC-0002 B1, R6-2 step 3): a saved title keyword is set and the stored folded title is null or lacks it. */
+  "keyword_mismatch",
 ])
 export type SkipReason = z.infer<typeof skipReasonSchema>
 
@@ -279,7 +285,13 @@ export const JOB_POSTINGS_MAX_LIMIT = 100
 export const JOB_POSTINGS_CURSOR_MAX_LENGTH = 1024
 export const POSTING_KEYWORD_MAX_LENGTH = 100
 
-export const postingsTabSchema = z.enum(["ranked", "skipped", "all"])
+/**
+ * v1.25.0 (EPIC-0002 B1, D17): four tabs. `skipped` (Skipped by rules) = status
+ * `excluded` or `skipped` with any reason except `excluded_role_family` (a null
+ * reason included); `excluded_family` = `skipped` with `excluded_role_family`;
+ * `all` = everything except `excluded_role_family`.
+ */
+export const postingsTabSchema = z.enum(["ranked", "skipped", "excluded_family", "all"])
 export type PostingsTabValue = z.infer<typeof postingsTabSchema>
 
 /** Canonical positive integer text only: "25" yes; "025", "25.0", "1e2", "+5" no (8P.1). */

@@ -6,6 +6,8 @@
  * The first field that cannot be answered decides the Blocked reason.
  */
 
+import { type RoleLocation, type WorkContext, compiledPlaces, qualifiedPlace } from "./work-context.js"
+
 export type FieldKind = "text" | "textarea" | "select" | "radio" | "checkbox" | "file"
 
 export type FormField = Readonly<{
@@ -50,7 +52,10 @@ export type SalaryAnswer = Readonly<{ amount: string; currency: string; period: 
 export type AnswerSources = Readonly<{
   fullName: string
   contactLines: readonly string[]
-  workAuthorization: string
+  /** EPIC-0002 B1: the Candidate's countries from Job Preferences; null with no record (every work question blocks). */
+  work: WorkContext | null
+  /** EPIC-0002 B1 (PRD E5): where the role is, for a sponsorship-only answer. */
+  roleLocation: RoleLocation
   answers: readonly ApprovedAnswerRecord[]
   grossSalaryPolicy: SalaryAnswer | null
   currentSalary: SalaryAnswer | null
@@ -184,7 +189,7 @@ export function catalogValue(sources: AnswerSources, key: string): string | null
 export function isWorkAnswer(answer: ApprovedAnswerRecord): boolean {
   if (/work|author|sponsor|visa|permit|right_to/.test(answer.topic ?? "")) return true
   const question = answer.question ?? ""
-  return mentionsWork(question) || classifyWorkQuestion(question, "") !== null || SAVED_WORK_WORDING.test(normalise(stripIgnorable(question)))
+  return mentionsWork(question) || classifyWorkQuestion(question, null) !== null || SAVED_WORK_WORDING.test(normalise(stripIgnorable(question)))
 }
 
 /** SEC-515 residual wordings for the Candidate's own saved questions only (fail-safe: such an answer then fills only a schema question). */
@@ -289,18 +294,19 @@ export function answerFor(pageField: FormField, sources: AnswerSources): Outcome
   // fetched schema's text or an exact custom Approved Answer; never from page text.
   const work = (text: string, source: AnswerSource): SourcedAnswer => ({ ...value(text, source), work: true })
   if (schema) {
-    const workQuestion = classifyWorkQuestion(label, sources.workAuthorization)
-    if (workQuestion === "sponsorship") return work("Yes", "rule_sponsorship")
+    const workQuestion = classifyWorkQuestion(label, sources.work)
+    const sponsorship = workQuestion === "sponsorship" && sources.work !== null ? sponsorshipAnswer(sources.work, sources.roleLocation) : null
+    if (sponsorship !== null) return work(sponsorship, "rule_sponsorship")
     if (workQuestion === "authorized") return work("Yes", "settings_work_authorization")
     if (workQuestion === "not_authorized") return work("No", "settings_work_authorization")
-    if (workQuestion === "unclear") {
+    if (workQuestion === "unclear" || workQuestion === "sponsorship") {
       if (custom !== null) return work(custom, "approved_answer_custom")
       // Hard block, never an agent leftover: a wrong answer here is a false legal statement.
       return missing(askedFor)
     }
   } else if (pageWorkQuestion(field)) {
     // SEC-513: a label whose sources disagree or hide content never matches an Approved Answer.
-    if (custom !== null && !labelTampered(field, sources.workAuthorization)) return work(custom, "approved_answer_custom")
+    if (custom !== null && !labelTampered(field, sources.work)) return work(custom, "approved_answer_custom")
     // CR5D-01: a saved answer for this label would be a work answer, which page text never uses, so offer no Approved Answer.
     return manualWork()
   }
@@ -413,50 +419,67 @@ const SPONSORSHIP = /\bsponsor(s|ed|ing|ship)?\b|\b(require|need|needs|requiring
 const WITHOUT_SPONSORSHIP = /\bwithout (the need for |needing |requiring |any |a |an |employer |company |visa |or |future |current )*(sponsorship|sponsor|visa|work visa|work permit)\b/
 const NEGATION = /\b(not|never|no longer|neither|nor)\b|n't\b/
 const SECOND_QUESTION = /\?.*\S.*\?|\b(or|and) (will|would|do|does|are|have|can) you\b/
-const NIGERIA_EXCLUDED = /\b(other than|outside( of)?|except( for)?|besides|apart from|excluding|beyond) (the )?(federal republic of )?nigeria\b/
-const OTHER_PLACES = /\b(the )?(united states( of america)?|usa|u\.s\.a?\.?|united kingdom|u\.k\.|great britain|britain|england|scotland|wales|northern ireland|ireland|european union|europe|eea|schengen|canada|germany|france|spain|portugal|italy|netherlands|belgium|switzerland|austria|poland|sweden|norway|denmark|finland|australia|new zealand|singapore|india|japan|south africa|kenya|ghana|egypt|uae|united arab emirates|israel|brazil|mexico|any (other )?country)\b|\b(in|the) (us|uk|eu)\b|\b(us|uk|eu)\)|\((us|uk|eu)\b/
 
-/**
- * SEC-509: the only labels answered "Yes". The whole label, apart from closing
- * punctuation, must be one of these shapes, so no other place can sit beside
- * Nigeria. "Nigerian" (nationality) is not the place of work.
- */
-const PURELY_NIGERIA =
-  /^(are you (currently |presently )?(legally |lawfully )?(authori[sz]ed|eligible|permitted|allowed) to (legally |lawfully )?work|do you (currently )?have (the )?(legal )?right to work|(can|could) you (legally )?work|are you (legally )?able to (legally )?work) in (the federal republic of )?nigeria( without (visa )?sponsorship)?$/
-/** Places that are, or contain, Nigeria. A label naming one is never answered "No". */
-const NIGERIA_OR_WIDER = /\b(nigeria|lagos|abuja|port harcourt|ibadan|kano|africa|african|emea|ecowas|worldwide|anywhere|globally)\b/
 
 /** SEC-512: Cyrillic and Greek letters that look like Latin ones, folded only to detect a work question. */
 const LOOK_ALIKES: Readonly<Record<string, string>> = {
   "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p", "\u0441": "c", "\u0443": "y", "\u0445": "x", "\u0456": "i", "\u0458": "j", "\u0455": "s", "\u04bb": "h", "\u0501": "d", "\u051b": "q", "\u051d": "w",
   "\u03b1": "a", "\u03bf": "o", "\u03b9": "i", "\u03bd": "v", "\u03ba": "k", "\u03c1": "p", "\u03c4": "t", "\u03c5": "u", "\u03b5": "e",
 }
-/** Places in Nigeria, or Nigeria itself. A sponsorship-only label naming one blocks. */
-const NIGERIAN_PLACE = /\b(nigeria|nigerian|lagos|abuja|port harcourt|ibadan|kano|benin city|enugu|kaduna|jos|warri|calabar|uyo|owerri|abeokuta|ilorin|onitsha|aba)\b/
 
-export function classifyWorkQuestion(rawLabel: string, workAuthorization: string): WorkQuestion {
+export function classifyWorkQuestion(rawLabel: string, ctx: WorkContext | null): WorkQuestion {
   // SEC-515: invisible characters are removed first, so they cannot hide a work question.
   const label = stripIgnorable(rawLabel).replace(/[\u0370-\u03ff\u0400-\u052f]/g, (ch) => LOOK_ALIKES[ch] ?? ch)
-  const work = classifyFolded(label, workAuthorization)
+  const work = classifyFolded(label, ctx)
   // A work question written with any non-ASCII letter (or an invisible one) can't be read safely.
   return work !== null && /[^ -~\t\n\r]/.test(rawLabel) ? "unclear" : work
 }
 
-function classifyFolded(label: string, workAuthorization: string): WorkQuestion {
+/**
+ * Decision order as slice 5 (r4), with the place patterns compiled for the
+ * Candidate's countries (`compiledPlaces`) and step 6 as amended in r6
+ * (CR-B1-01). No context (no Job Preferences record): every work question
+ * is unclear and blocks.
+ */
+function classifyFolded(label: string, ctx: WorkContext | null): WorkQuestion {
   const authorization = AUTHORIZATION.test(label)
   const sponsorship = SPONSORSHIP.test(label)
   if (!authorization && !sponsorship) return null
   if (NEGATION.test(label) || SECOND_QUESTION.test(label)) return "unclear"
-  const excluded = NIGERIA_EXCLUDED.test(label)
-  const remainder = label.replace(NIGERIA_EXCLUDED, " ")
+  if (ctx === null) return "unclear"
+  const places = compiledPlaces(ctx)
+  const excluded = places.excluded.test(label)
+  // F-02 (architecture r6, CR-B1-01): only the first exclusion is stripped, as slice 5 did; a later one stays in the remainder and step 5 blocks it.
+  const remainder = label.replace(places.excluded, " ")
   if (!authorization) {
-    // Sponsorship need is always "Yes", except where the label mentions Nigeria itself (fail-safe: blocks).
-    return NIGERIAN_PLACE.test(remainder) ? "unclear" : "sponsorship"
+    // SEC-512: a sponsorship-only label naming an authorized country's place blocks; otherwise answered from the role's location.
+    return places.sponsorPlace.test(remainder) ? "unclear" : "sponsorship"
   }
   if (sponsorship && !WITHOUT_SPONSORSHIP.test(label)) return "unclear"
-  if (!onlyNigeria(workAuthorization)) return "unclear"
-  if (NIGERIA_OR_WIDER.test(remainder)) return !excluded && PURELY_NIGERIA.test(label.replace(/[\s?*.!:]+$/, "")) ? "authorized" : "unclear"
-  return excluded || OTHER_PLACES.test(remainder) ? "not_authorized" : "unclear"
+  const whole = label.replace(/[\s?*.!:]+$/, "")
+  if (places.authOrWider.test(remainder)) return !excluded && places.purelyAuth.some((shape) => shape.test(whole)) ? "authorized" : "unclear"
+  // Step 6 (architecture r6 "B1 amendment (code review CR-B1-01)"): "No" only when the places the label names provably include none of the
+  // Candidate's authorized countries; never "Yes". 6a: an exclusion is "No" only with one authorized country (then it is the excluded one).
+  if (excluded) return ctx.authorized.length === 1 ? "not_authorized" : "unclear"
+  // 6b: an OTHER_PLACES name is "No" only when no matched entry covers an authorized country. 6c: otherwise unclear.
+  if (!places.otherPlaces.test(remainder)) return "unclear"
+  // 6b qualified-name guard (r6, SEC-B1-2-01), before the coverage check and in every context: "New Mexico", "Northern Ireland" → unclear.
+  if (qualifiedPlace(remainder, places)) return "unclear"
+  return places.coveringPlaces?.test(remainder) ? "unclear" : "not_authorized"
+}
+
+/**
+ * PRD r4 E5 (r4 "Answer values"): a sponsorship-only question is answered
+ * from the role's location. Every role country authorized → "No"; none
+ * authorized → the sponsorship need; unclear, empty or mixed → null (blocks
+ * as unclear; code never guesses a location).
+ */
+function sponsorshipAnswer(ctx: WorkContext, role: RoleLocation): "Yes" | "No" | null {
+  if (role.kind !== "countries" || role.codes.length === 0) return null
+  const inside = role.codes.filter((code) => ctx.authorized.includes(code)).length
+  if (inside === role.codes.length) return "No"
+  if (inside === 0) return ctx.sponsorshipNeeded ? "Yes" : "No"
+  return null
 }
 
 /**
@@ -465,7 +488,7 @@ function classifyFolded(label: string, workAuthorization: string): WorkQuestion 
  * classify the same. A reading may end with the control's own option texts
  * (a select nested in its label); only those exact options are removed.
  */
-export function labelTampered(field: FormField, workAuthorization: string): boolean {
+export function labelTampered(field: FormField, ctx: WorkContext | null): boolean {
   const check = field.labelCheck
   if (!check) return false
   const own = (field.options ?? []).join(" ")
@@ -474,15 +497,9 @@ export function labelTampered(field: FormField, workAuthorization: string): bool
     const tail = normalise(own)
     return tail !== "" && reading.endsWith(" " + tail) ? reading.slice(0, -tail.length - 1).trim() : reading
   }
-  const classes = [normalise(field.label), ...check.readings.map(strip)].map((text) => classifyWorkQuestion(text, workAuthorization))
+  const classes = [normalise(field.label), ...check.readings.map(strip)].map((text) => classifyWorkQuestion(text, ctx))
   if (classes.every((item) => item === null)) return false
   return check.flags.length > 0 || classes.some((item) => item !== classes[0])
-}
-
-/** The settings the code can read: authorized in Nigeria and nowhere else. Any other text blocks. */
-function onlyNigeria(workAuthorization: string): boolean {
-  const setting = normalise(workAuthorization).replace(/[.!]+$/, "")
-  return setting === "" || setting === "none outside nigeria" || setting === "nigeria" || setting === "nigeria only" || setting === "only nigeria"
 }
 
 /** The contact line that names a place: no digit, "@" or link. */

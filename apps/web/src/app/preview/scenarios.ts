@@ -3,6 +3,8 @@ import type { ApplicationDetail, JobPostingDetail, Submission } from "@eve/contr
 import { approvedState, defaultJobCriteria, type CareerSetupState } from "@/shared/testing/career-setup-api"
 import { storedOverride } from "@/shared/testing/apply-anyway-fake"
 import { dated, rankedPosting, strongMatch, UNDATED, type DiscoveryState } from "@/shared/testing/discovery-api"
+import { preferencesRecord, type PreferencesApiState } from "@/shared/testing/preferences-api"
+import { DEFAULT_ROLE_FAMILY_TIERS } from "@eve/contracts"
 import { readyApplication } from "@/shared/testing/documents-api"
 import { submission } from "@/shared/testing/submission-api"
 import { FEED_A, FEED_B, HFEED_A, HFEED_B, storedFeed, storedPost, verifiedOn20Oct, type StackPostsApiState } from "@/shared/testing/stack-posts-api"
@@ -18,6 +20,8 @@ export interface PreviewScenario {
   readonly career?: Partial<CareerSetupState>
   /** EPIC-0007 Phase 3: Stack posts and Hiring feeds, record and posts. */
   readonly stack?: Partial<StackPostsApiState>
+  /** EPIC-0002 B1: the session Candidate's Job Preferences. */
+  readonly preferences?: Partial<PreferencesApiState>
   /** Apply anyway (v1.24.0): Applications with their Submissions, and a forced answer for the next create. */
   readonly applications?: readonly { readonly app: ApplicationDetail; readonly submission: Submission }[]
   readonly nextCreate?: "network" | "override_decision_changed" | "override_not_allowed" | "posting_hidden" | "override_application_state"
@@ -362,6 +366,66 @@ export const scenarios = {
     },
   },
 
+  // ── EPIC-0002 B1: Job preferences and the four tabs ──
+  "b1-prefs": {
+    description: "B1 Settings > Job preferences: Kenya, version 3, keyword react, Mobile excluded; four tabs with each skip reason",
+    discovery: { postings: [...board(), ...b1Skips()] },
+    preferences: { record: b1Record() },
+  },
+  "b1-settings-hidden": {
+    description: "B1 interim Settings: board families leave out DevOps and SRE, Data and ML, Solutions and customer engineering and Other: four Hidden badges and the plural note",
+    discovery: { postings: board() },
+    preferences: { record: b1Record() },
+    career: {
+      jobCriteria: {
+        ...defaultJobCriteria(),
+        frameworks: ["React", "Next.js", "NestJS"],
+        technologies: ["TypeScript", "Playwright", "AWS"],
+        version: 1,
+        targetRoleFamilies: ["senior_frontend", "technical_lead", "fullstack", "product_engineering", "software_engineering", "backend", "mobile", "platform_engineering", "people_management"],
+      },
+    },
+  },
+  "b1-prefs-new": {
+    description: "B1 no record yet: GET returns version null and STEP3_DEFAULTS (as wizard step 3 starts); first save creates version 1",
+    discovery: { postings: board() },
+    preferences: { record: null },
+  },
+  "b1-prefs-stale": {
+    description: "B1 every save is stale (another tab saved): C-PREF-CONFLICT (D30) at the top, Reload preferences",
+    discovery: { postings: board() },
+    preferences: { record: b1Record(), staleEverySave: true },
+  },
+  "b1-prefs-network": {
+    description: "B1 the next save fails with 500: prefs.save.error.network above the primary, Try again",
+    discovery: { postings: board() },
+    preferences: { record: b1Record(), nextSave: "internal_error" },
+  },
+  "b1-prefs-ratelimited": {
+    description: "B1 10 saves already this minute: prefs.save.error.rateLimited",
+    discovery: { postings: board() },
+    preferences: { record: b1Record(), attempts: 10 },
+  },
+  "b1-tabs-none-excluded": {
+    description: "B1 Operator-like: nothing excluded, no keyword: Excluded families shows postings.excludedEmpty.none, All has no hint",
+    discovery: { postings: board() },
+    preferences: { record: preferencesRecord(2) },
+  },
+  "b1-worst": {
+    description: "B1 worst case: 100-character keyword, every family excluded but one, 3 themes of 60, long chips",
+    discovery: { postings: [...board(), ...b1Skips()] },
+    preferences: {
+      record: preferencesRecord(9, {
+        titleKeyword: "SuperLongKeywordWithoutAnySpacesAtAllSoItMustWrapSomewhereInTheUiOrItWillOverflowTheColumnBadly12345",
+        roleFamilyTiers: Object.fromEntries(Object.keys(DEFAULT_ROLE_FAMILY_TIERS).map((k) => [k, k === "solutions_customer" ? 1 : "excluded"])) as typeof DEFAULT_ROLE_FAMILY_TIERS,
+        workAuthorizedCountries: ["KE", "GB", "DE", "US", "AE", "SA", "QA", "NL", "IE", "SG"],
+        excludedRelocationCountries: ["OM", "TR", "JO", "LB", "TH"],
+        excludedIndustries: ["adult_content", "video_games_and_gaming_platforms", "gambling", "betting", "crypto_and_web3", "weapons_and_defense", "tobacco_and_vaping"],
+        emphasisThemes: ["x".repeat(60), "designing reliable payment APIs used by millions of people", "mentoring developers"],
+        payFloor: { amount: "99999999.99", currency: "CHF", period: "year", basis: "gross" },
+      }),
+    },
+  },
   "apply-anyway": {
     description: "Apply anyway (v1.24.0): overridable postings, Override badges, no-longer-applies alerts, drop lines, Remove from queue",
     discovery: { postings: aaPostings() },
@@ -405,4 +469,16 @@ export const previewCareer: Partial<CareerSetupState> = {
     technologies: ["TypeScript", "Playwright", "AWS"],
     version: 1,
   },
+}
+
+function b1Record() {
+  return preferencesRecord(3, { titleKeyword: "react", roleFamilyTiers: { ...DEFAULT_ROLE_FAMILY_TIERS, mobile: "excluded" } })
+}
+
+/** B1 skip rows: one excluded family (Excluded families tab), one keyword mismatch (Skipped by rules and All). */
+function b1Skips(): JobPostingDetail[] {
+  return [
+    rankedPosting({ title: "Flutter Developer", company: "Beta Ltd", status: "skipped", rank: null, roleFamily: "mobile", skipReason: "excluded_role_family", match: null, eligibility: null, ...dated(5) }),
+    rankedPosting({ title: "Senior Vue Engineer", company: "Gamma", status: "skipped", rank: null, roleFamily: "senior_frontend", skipReason: "keyword_mismatch", match: null, eligibility: null, ...dated(6) }),
+  ]
 }

@@ -6,7 +6,8 @@ import { previewAnswers } from "./answer-preview.js"
 const SOURCES: AnswerSources = {
   fullName: "Ada Okafor",
   contactLines: ["Lagos, Nigeria", "ada@example.com", "+234 800 000 0000"],
-  workAuthorization: "none outside Nigeria",
+  work: { home: "NG", authorized: ["NG"], sponsorshipNeeded: true },
+  roleLocation: { kind: "countries", codes: ["US"] },
   answers: [
     { group: "sensitive", topic: "veteran_status", skill: null, question: null, value: "I am not a veteran" },
     { group: "standard", topic: "notice_period", skill: null, question: null, value: "4 weeks" },

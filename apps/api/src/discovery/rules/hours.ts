@@ -11,18 +11,24 @@ const TIME = String.raw`(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?`
 const ZONE = String.raw`([A-Za-z]{2,4})(?:\s*([+−-]\s*\d{1,2})(?::?(\d{2}))?)?`
 const HOURS_PATTERN = new RegExp(String.raw`${TIME}\s*(?:-|–|—|to)\s*${TIME}\s*\(?${ZONE}`, "gi")
 
-export type HoursSettings = Readonly<{ hoursCutoff: string; hoursTimeZone: string }>
+/**
+ * EPIC-0002 B1 (AC 5.10): the evaluated Candidate's latest work hour and time
+ * zone from Job Preferences. No rule reads `evaluation_setting` after B1.
+ * `timeZone` is null for a Candidate with no record: hours are then Unverified.
+ */
+export type HoursPreference = Readonly<{ latestWorkHour: string; timeZone: string | null }>
 
 /**
- * AC 4.6, computed in code. Required regular work that runs past the cutoff
- * (default 23:00 Africa/Lagos) is violated: the shift is placed on the cutoff
- * zone's clock from its start, and it violates when its end is later than the
- * cutoff that day. A time range with a zone this code doesn't know is not used;
- * unstated hours are Unverified.
+ * AC 4.6 and 5.10, computed in code. Required regular work that runs past the
+ * Candidate's latest work hour is violated: the shift is placed on the
+ * Candidate's zone clock from its start, and it violates when its end is later
+ * than that hour that day; ending exactly at the hour passes. A time range with
+ * a zone this code doesn't know is not used; unstated hours are Unverified.
  */
-export function evaluateHours(postingText: string, settings: HoursSettings, on: Date): RuleOutcome {
-  const cutoffZoneOffset = zoneOffsetMinutes(settings.hoursTimeZone, on)
-  const cutoff = minutesOf(settings.hoursCutoff)
+export function evaluateHours(postingText: string, preference: HoursPreference, on: Date): RuleOutcome {
+  if (preference.timeZone === null) return { result: "unverified", quote: null }
+  const cutoffZoneOffset = zoneOffsetMinutes(preference.timeZone, on)
+  const cutoff = minutesOf(preference.latestWorkHour)
   for (const match of postingText.matchAll(HOURS_PATTERN)) {
     const offset = offsetOf(match[7] as string, match[8], match[9])
     if (offset === null) continue

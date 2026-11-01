@@ -119,9 +119,9 @@ export class SubmissionService {
     const activation = await this.repository.readActivation()
     if (activation.gate_passed_at === null) return { submitted: 0, carriedOver: 0, stoppedBy: "gate_not_passed" }
     if (!activation.automatic_enabled) return { submitted: 0, carriedOver: 0, stoppedBy: "automatic_disabled" }
-    const rows = await this.repository.queuedForRanking()
-    // Slice 8d (RF-27): the Ranked tab order, tie broken on the posting id.
-    const order = rankApplications(rows)
+    const { rows, tiers } = await this.repository.queuedForRanking()
+    // Slice 8d (RF-27): the Ranked tab order under the Candidate's tiers (B1), tie broken on the posting id.
+    const order = rankApplications(rows, tiers)
     let submitted = 0
     for (const [index, id] of order.entries()) {
       const outcome = await this.submit(id, "automatic")
@@ -216,7 +216,7 @@ export class SubmissionService {
       if (page.host !== applicationHost) throw new IncompleteError("redirect", INCOMPLETE_DETAIL.redirect(page.host))
       const pageBlock = detectPageBlock(page.text)
       if (pageBlock) return await this.blockBeforeClaim(applicationId, kind, pageBlock.reason, pageBlock.detail, null)
-      const sources = await this.answerSources()
+      const sources = await this.answerSources(applicationId)
       // Scope 05d: the employer's question schema, fetched by backend code outside the browser.
       const schema = await this.schemas.forPosting({ applicationSystem: target.applicationSystem, applyUrl })
       const controls = attachSchema(page.controls, schema)
@@ -508,8 +508,8 @@ export class SubmissionService {
     return { resume: document("resume"), cover_letter: document("cover_letter") }
   }
 
-  private answerSources(): Promise<AnswerSources> {
-    return this.repository.loadAnswerSources()
+  private answerSources(applicationId: string): Promise<AnswerSources> {
+    return this.repository.loadAnswerSources(applicationId)
   }
 }
 

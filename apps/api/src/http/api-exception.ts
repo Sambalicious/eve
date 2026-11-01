@@ -57,6 +57,9 @@ const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   override_decision_changed: HttpStatus.CONFLICT,
   override_application_state: HttpStatus.CONFLICT,
   sample_not_allowed: HttpStatus.CONFLICT,
+  // v1.25.0: EPIC-0002 B1 Job Preferences
+  preferences_stale: HttpStatus.CONFLICT,
+  timezone_change_rate_limited: HttpStatus.CONFLICT,
 }
 
 /** Message text for each error code. These strings are part of the API contract. */
@@ -112,6 +115,9 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   feature_not_yet_available: "This feature isn't available for your account yet.",
   // v1.24.0: copy deck C-AA-10, C-AA-12, C-AA-9, C-AA-11, C-AA-37, byte for byte from @eve/contracts.
   ...APPLY_ANYWAY_ERROR_MESSAGES,
+  // v1.25.0: EPIC-0002 B1 Job Preferences
+  preferences_stale: "Your preferences changed in another tab. Reload to see the latest.",
+  timezone_change_rate_limited: "You can change your time zone once a day.",
 }
 
 /** An HTTP error carrying a contract error code. The filter renders it. */
@@ -132,7 +138,11 @@ export class ApiException extends HttpException {
     /** Only on `bad_request` from the Job criteria PUT (contract v1.13.0) or a Stack posts route (v1.14.0). */
     readonly fieldErrors?: readonly ApiFieldError[],
     /** Only on `feature_not_yet_available` (contract v1.21.0, EPIC-0002 A2). */
-    readonly feature?: ConvertedFeature
+    readonly feature?: ConvertedFeature,
+    /** Only on `preferences_stale` (contract v1.25.0, EPIC-0002 B1): null when the Candidate has no record. */
+    readonly currentVersion?: number | null,
+    /** Only on `timezone_change_rate_limited` (contract v1.25.0, D41). */
+    readonly timeZoneLockedUntil?: Date
   ) {
     super(API_ERROR_MESSAGES[code], STATUS_BY_CODE[code])
   }
@@ -148,6 +158,16 @@ export class ApiException extends HttpException {
   /** EPIC-0002 A2: a guarded route before its feature's converting slice. */
   static featureNotYetAvailable(feature: ConvertedFeature): ApiException {
     return new ApiException("feature_not_yet_available", undefined, undefined, undefined, undefined, feature)
+  }
+
+  /** v1.25.0: the save's `baseVersion` is not the current version. Nothing was written. */
+  static preferencesStale(currentVersion: number | null): ApiException {
+    return new ApiException("preferences_stale", undefined, undefined, undefined, undefined, undefined, currentVersion)
+  }
+
+  /** v1.25.0 (D41): a time zone change less than 24 hours after the last one. Nothing was written. */
+  static timeZoneChangeRateLimited(lockedUntil: Date): ApiException {
+    return new ApiException("timezone_change_rate_limited", undefined, undefined, undefined, undefined, undefined, undefined, lockedUntil)
   }
 
   static tooManyRequests(retryAfterSeconds: number): ApiException {

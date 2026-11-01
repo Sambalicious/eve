@@ -26,6 +26,7 @@ import * as runtimeNoTemporary from "./0023-runtime-no-temporary.js"
 import * as alertFeedCandidateVerification from "./0024-alert-feed-candidate-verification.js"
 import * as applyAnyway from "./0025-apply-anyway.js"
 import * as applyAnywayBounds from "./0026-apply-anyway-bounds.js"
+import * as preferencesVersion from "./0027-preferences-version.js"
 
 /** Migrations that need nothing from the environment. */
 const STATIC_MIGRATIONS: Record<string, Migration> = {
@@ -59,11 +60,14 @@ const STATIC_MIGRATIONS: Record<string, Migration> = {
  * when it merged after A2. Apply anyway (`application.candidate_override_at`)
  * is 0025, renumbered from 0015 when it merged after EPIC-0008. Apply anyway
  * bounds and consent (stored override decisions) is 0026.
+ * EPIC-0002 B1 is 0027 (candidate_posting.preferences_version and the
+ * Operator's value rewrite), renumbered from 0025 and then 0026 as apply anyway
+ * and apply anyway bounds merged before it (D19).
  * D19 (r5-addendum): no number is reserved, merge order decides, and a
  * migration that has run on production is never renamed.
  */
 export function migrationsFor(context: MultiCandidateContext): Record<string, Migration> {
-  return { ...STATIC_MIGRATIONS, "0016-multi-candidate": multiCandidateMigration(context), "0017-row-level-security": rowLevelSecurity, "0018-owner-preferences": ownerPreferences, "0019-candidate-posting": candidatePosting, "0020-role-relevance": roleRelevance, "0021-hiring-posts": hiringPosts, "0022-candidate-binding": candidateBinding, "0023-runtime-no-temporary": runtimeNoTemporary, "0024-alert-feed-candidate-verification": alertFeedCandidateVerification, "0025-apply-anyway": applyAnyway, "0026-apply-anyway-bounds": applyAnywayBounds }
+  return { ...STATIC_MIGRATIONS, "0016-multi-candidate": multiCandidateMigration(context), "0017-row-level-security": rowLevelSecurity, "0018-owner-preferences": ownerPreferences, "0019-candidate-posting": candidatePosting, "0020-role-relevance": roleRelevance, "0021-hiring-posts": hiringPosts, "0022-candidate-binding": candidateBinding, "0023-runtime-no-temporary": runtimeNoTemporary, "0024-alert-feed-candidate-verification": alertFeedCandidateVerification, "0025-apply-anyway": applyAnyway, "0026-apply-anyway-bounds": applyAnywayBounds, "0027-preferences-version": preferencesVersion }
 }
 
 /** With no bound owner `sub`: enough for an empty database (a fresh install or a test template). */

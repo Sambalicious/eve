@@ -388,17 +388,22 @@ const CREATE_REFUSAL = {
   override_application_state: "override_application_state",
 } as const satisfies Record<Exclude<CreateOutcome["outcome"], "ok">, ApiErrorCode>
 
+/** Event kinds that drop a queued Application (contract drop table; EPIC-0002 B1 "Drop event"). */
+const DROP_EVENT_KINDS: ReadonlySet<string> = new Set(["queued_posting_dropped", "queued_posting_preferences_changed"])
+
 /**
  * `ApplicationDetail.latestDrop` (design B3a): only with no submission state and
  * details present, when the latest queue-leaving event is a drop later than the
  * override's time. Events before v1.24.0 have detail null (not_submittable).
+ * EPIC-0002 B1 (merge with main 0422b14): `queued_posting_preferences_changed`
+ * is the same drop, caused by the Candidate's rules, with the same detail.
  */
 export function latestDropOf(
   row: Readonly<{ submission_state: string | null; details_deleted_at: Date | null }>,
   override: ApplicationOverride | null,
   event: Readonly<{ kind: string; detail: string | null; created_at: Date }> | null
 ): LatestDrop | null {
-  if (row.submission_state !== null || row.details_deleted_at !== null || event === null || event.kind !== "queued_posting_dropped") return null
+  if (row.submission_state !== null || row.details_deleted_at !== null || event === null || !DROP_EVENT_KINDS.has(event.kind)) return null
   if (override !== null && event.created_at.getTime() <= Date.parse(override.createdAt)) return null
   const detail = queuedPostingDroppedDetailSchema.safeParse(event.detail)
   return { at: event.created_at.toISOString(), reason: latestDropReasonOf(detail.success ? detail.data : null) }

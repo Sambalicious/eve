@@ -92,13 +92,14 @@ const decisionOf = (state: State): OverrideDecision => ({
   violatedRules: [...(state.violated ?? [])],
 })
 
+/** EPIC-0002 B1 (merge with main 0422b14): a relocation to the United States gives the sponsorship answer its role location. */
 async function setEligibility(postingId: string, violated: readonly string[], unverified: readonly string[] = []) {
   await database.db.deleteFrom("eligibility_result").where("job_posting_id", "=", postingId).execute()
   const names = [...new Set(["location", "sponsorship", "pay", "hours", "industry", ...violated, ...unverified])]
   const rules = names.map((rule) => ({ rule, result: violated.includes(rule) ? "violated" : unverified.includes(rule) ? "unverified" : "met", quote: null }))
   await database.db
     .insertInto("eligibility_result")
-    .values({ candidate_id: database.operatorId, job_posting_id: postingId, arrangement: "remote", relocation_country: null, employment_type: "direct", rules: JSON.stringify(rules), eligible: violated.length === 0, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: clock.now() })
+    .values({ candidate_id: database.operatorId, job_posting_id: postingId, arrangement: "relocation", relocation_country: "United States", employment_type: "direct", rules: JSON.stringify(rules), eligible: violated.length === 0, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: clock.now() })
     .execute()
 }
 
@@ -129,7 +130,8 @@ async function posting(state: State, company = `Co ${randomUUID().slice(0, 6)}`,
     discovered_at: clock.now(),
     evaluated_at: clock.now(),
   })
-  if (state.violated !== undefined) await setEligibility(id, state.violated)
+  // EPIC-0002 B1 (merge with main 0422b14): always an Eligibility row, so the sponsorship answer has its role location.
+  await setEligibility(id, state.violated ?? [])
   return { id, company, requisition }
 }
 

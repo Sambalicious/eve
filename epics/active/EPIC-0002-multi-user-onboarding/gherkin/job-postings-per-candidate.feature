@@ -562,20 +562,20 @@ Feature: Job Postings per Candidate
     Then the "all" tab "totalCount" is 32
     And the "excluded_family" tab "totalCount" is 5
     And no posting ID is returned by both tabs
-
+  # (D46, owner 2026-10-31; F-QA-B1-02) Slice 8 design: opening on a tab shows the count line unannounced; a tab or filter change announces it.
   @happy @ac-5.23 @slice-B @r4
   Scenario Outline: The count line on each tab uses the slice 8 count slot with that tab's totalCount
     Given Kofi's "<tab>" tab has 60 postings and no filter is on
     When Kofi opens the Job Postings page on the tab "<tab>"
-    Then the count line uses copy slot postings.count.partial with loaded 25 and total 60
-    And the status region announces that count line once the tab settles
-
+    Then the count line uses copy slot postings.count.partial with loaded 25 and total 60, and the status region does not announce it
+    When Kofi selects the tab "<other>" and then the tab "<tab>" again
+    Then once "<tab>" settles the status region announces that count line with copy slot postings.announce.viewSettled
     Examples:
-      | tab             |
-      | ranked          |
-      | skipped         |
-      | excluded_family |
-      | all             |
+      | tab             | other  |
+      | ranked          | all    |
+      | skipped         | ranked |
+      | excluded_family | ranked |
+      | all             | ranked |
 
   @happy @ac-5.23 @slice-B @r4
   Scenario: The All tab hides excluded-family postings whatever the on-screen filter
@@ -661,14 +661,14 @@ Feature: Job Postings per Candidate
     Given Kofi has 30 postings skipped as "excluded_role_family"
     When Kofi follows "nextCursor" on the tab "excluded_family" at limit 25 until it is null
     Then Kofi receives exactly those 30 postings once each, newest first
-
+  # (D46, owner 2026-10-31; F-QA-B1-03) Slice 8 design F4-8c: a refused cursor fails like any Load more; "Try again" then restarts from page 1.
   @sad @ac-5.23 @slice-B @r4
   Scenario: The page restarts from page 1 when a cursor from another tab is refused
-    Given Kofi has loaded 2 pages of the "skipped" tab
-    And the page holds a "nextCursor" whose tab binding is "excluded_family"
+    Given Kofi has loaded 2 pages of the "skipped" tab and the page holds a "nextCursor" whose tab binding is "excluded_family"
     When Kofi selects "Load more"
-    Then the list reloads page 1 of the "skipped" tab
-    And the status region announces copy slot postings.announce.restarted
+    Then the button reads copy slot postings.loadMore.retry under the error line with copy slot postings.loadMore.error, and the status region announces copy slot postings.announce.loadFailed
+    When Kofi selects that button
+    Then the list reloads page 1 of the "skipped" tab and the status region announces copy slot postings.announce.restarted
 
   @happy @ac-5.23 @slice-B @r4
   Scenario: A Skipped cursor issued before slice B still pages after it and leaves out excluded families

@@ -19,6 +19,9 @@ export type SkipReason =
   | "no_core_responsibilities"
   /** Contract v1.13.0 (EPIC-0004). */
   | "technology_mismatch"
+  /** Contract v1.25.0 (EPIC-0002 B1). Copy and tabs are Frontend's B1 work. */
+  | "excluded_role_family"
+  | "keyword_mismatch"
 
 export type EvaluationFailure =
   | "not_approved"
@@ -29,7 +32,8 @@ export type EvaluationFailure =
   | "no_career_profile"
   | "posting_unavailable"
 
-export type RuleName = "location" | "sponsorship" | "pay" | "hours" | "industry"
+/** v1.23.0 D44 adds seniority and employment_type; results stored before B1 hold only the first five. */
+export type RuleName = "location" | "sponsorship" | "pay" | "hours" | "industry" | "seniority" | "employment_type"
 export type RuleResult = "met" | "unverified" | "violated" | "not_applicable"
 
 export type RoleFamily =
@@ -79,7 +83,8 @@ export interface HiddenCounts {
 
 export type EmploymentType = "direct" | "employer_of_record" | "contract"
 
-export type PostingsTab = "ranked" | "skipped" | "all"
+/** v1.23.0 (EPIC-0002 B1): four tabs. */
+export type PostingsTab = "ranked" | "skipped" | "excluded_family" | "all"
 
 /** A remote board's credit, shown as "via {name}" with a followed link. */
 export interface Attribution {

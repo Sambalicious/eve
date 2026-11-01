@@ -24,6 +24,14 @@
 #   is dated 2026-10-20 with basis "published"; Ada's and Kofi's Job criteria are the EPIC-0006 defaults; the Career
 #   Profile is approved; the global and cost pauses are off; the installation ceiling is USD 50.00.
 
+# B1 copy (EPIC-0002 slice B1, copy-deck.r6.md "B1 interim", Copywriter 05a2881; design-spec.r6.md "B1 interim Settings",
+#   Designer 498caad). In steps below, the Job criteria strings read as B1 renames them; each changed step carries a
+#   "was" note. Legend "Role families" is "Families on your board" (settings.jc.b1.families.legend); legend "Seniority"
+#   is "Entry-level roles on your board" (settings.jc.b1.seniority.legend); button "Save changes" is "Save job criteria"
+#   (settings.jc.b1.save); toast "Saved." is "Job criteria saved." (settings.jc.b1.saved). Behaviour is unchanged.
+#   B2 removes the Job criteria section (EPIC-0002 design-spec.r6.md F23); these scenarios are then superseded again.
+#   Scenarios B1 contradicts in behaviour carry @superseded-by-B1 and are not renamed.
+
 Feature: Role relevance follows each Candidate's own Job criteria
   As a Candidate of this installation, the Operator or an invitee
   I want my target families, seniority floor, hidden postings, counts and "Check again" to be mine alone
@@ -41,19 +49,23 @@ Feature: Role relevance follows each Candidate's own Job criteria
   Scenario: A Candidate who never edited Job criteria starts with the default families and floor
     Given Kofi has never edited Job criteria
     When Kofi opens the Job criteria section in Settings
-    Then exactly the nine default "Role families" are checked
-    And "Seniority" shows "Hide intern, junior, graduate and entry-level roles" selected
+    # B1 copy (05a2881): was Then exactly the nine default "Role families" are checked
+    Then exactly the nine default "Families on your board" are checked
+    # B1 copy (05a2881): was And "Seniority" shows "Hide intern, junior, graduate and entry-level roles" selected
+    And "Entry-level roles on your board" shows "Hide intern, junior, graduate and entry-level roles" selected
 
   @happy @AC-1.5 @AC-4.1
   Scenario: A family save changes only the saving Candidate's Job criteria
     When Kofi checks "Data and ML" and saves the Job criteria section
-    Then the toast "Saved." is shown
+    # B1 copy (05a2881): was Then the toast "Saved." is shown
+    Then the toast "Job criteria saved." is shown
     And Kofi's stored target Role families are the defaults plus "data_ml"
     And Ada's stored target Role families are still the defaults
 
   @happy @AC-2.1 @AC-4.1
   Scenario: A seniority save changes only the saving Candidate's floor
-    When Ada selects "Show all levels" under "Seniority" and saves the Job criteria section
+    # B1 copy (05a2881): was When Ada selects "Show all levels" under "Seniority" and saves the Job criteria section
+    When Ada selects "Show all levels" under "Entry-level roles on your board" and saves the Job criteria section
     Then Ada's stored seniority floor is "show all levels"
     And Kofi's stored seniority floor still hides entry levels
 

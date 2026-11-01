@@ -131,13 +131,15 @@ export type Rankable = Readonly<{
 /**
  * Role Preference tier, then higher Match coverage, then (slice 5 prework) an
  * employer-board posting before an equally matched one from a remote board,
- * then earlier discovery, then id for stability.
+ * then earlier discovery, then id for stability. EPIC-0002 B1: `tiers` is the
+ * Candidate's sort keys (`rankTiersOf(preferences.roleFamilyTiers)`); the built
+ * `TIER` (the Operator's migrated tiers) is the default.
  */
-export function rankPostings(postings: readonly Rankable[]): string[] {
+export function rankPostings(postings: readonly Rankable[], tiers: Readonly<Record<RoleFamily, number>> = TIER): string[] {
   return [...postings]
     .sort(
       (a, b) =>
-        TIER[a.family] - TIER[b.family] ||
+        (tiers[a.family] ?? tiers.other) - (tiers[b.family] ?? tiers.other) ||
         b.coverage - a.coverage ||
         Number(b.fromEmployerBoard) - Number(a.fromEmployerBoard) ||
         a.discoveredAt.getTime() - b.discoveredAt.getTime() ||

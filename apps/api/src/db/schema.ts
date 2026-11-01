@@ -342,6 +342,8 @@ export interface CandidatePostingTable {
   evaluation_failure: string | null
   discovered_at: Date
   evaluated_at: Date | null
+  /** EPIC-0002 B1 (migration 0027): the Job Preferences version the stored decision used; 0 for decisions before B1. */
+  preferences_version: Generated<number>
 }
 
 export interface EligibilityResultTable {

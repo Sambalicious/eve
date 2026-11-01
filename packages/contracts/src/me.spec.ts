@@ -35,7 +35,8 @@ describe("v1.21.0 GET /v1/me", () => {
 describe("v1.21.0 feature_not_yet_available", () => {
   it("follows v1.18.0's posting_hidden in the code list", () => {
     const codes = apiErrorCodeSchema.options
-    expect(codes.slice(-7)).toEqual(["posting_hidden", "feature_not_yet_available", "override_not_allowed", "override_acknowledgement_missing", "override_decision_changed", "override_application_state", "sample_not_allowed"])
+    // v1.24.0 (apply anyway bounds) appends five override codes after it, and v1.25.0 (EPIC-0002 B1) two more.
+    expect(codes.slice(-9)).toEqual(["posting_hidden", "feature_not_yet_available", "override_not_allowed", "override_acknowledgement_missing", "override_decision_changed", "override_application_state", "sample_not_allowed", "preferences_stale", "timezone_change_rate_limited"])
   })
 
   it("the envelope carries feature only as a converted feature", () => {

@@ -5,7 +5,8 @@ import { type AnswerSources, type FormField, agentCatalog, answerFor, answeredWo
 const SOURCES: AnswerSources = {
   fullName: "Ada Okafor",
   contactLines: ["Lagos, Nigeria", "ada@example.com", "+234 800 000 0000"],
-  workAuthorization: "none outside Nigeria",
+  work: { home: "NG", authorized: ["NG"], sponsorshipNeeded: true },
+  roleLocation: { kind: "countries", codes: ["US"] },
   answers: [
     { group: "sensitive", topic: "veteran_status", skill: null, question: null, value: "I am not a veteran" },
     { group: "standard", topic: "notice_period", skill: null, question: null, value: "4 weeks" },
@@ -148,16 +149,16 @@ describe("work authorization before sponsorship (CR5-01, CR5-02; AC 6.11)", () =
     expect(plan.block?.reason).toBe(MISSING)
   })
 
-  it("a setting other than none outside Nigeria is not interpreted: non-Nigeria authorization blocks", () => {
-    const sources = { ...SOURCES, workAuthorization: "Nigeria and Canada" }
-    expect(answerTo("Are you authorized to work in Canada?", sources)).toMatchObject({ reason: MISSING })
-    expect(answerTo("Will you require visa sponsorship?", sources)).toMatchObject({ value: "Yes" })
+  // EPIC-0002 B1: the countries are structured, so a second country is read instead of blocking.
+  it("structured countries NG and CA: Canada reads Yes and a Canada role reads No", () => {
+    const sources: AnswerSources = { ...SOURCES, work: { home: "NG", authorized: ["NG", "CA"], sponsorshipNeeded: true }, roleLocation: { kind: "countries", codes: ["CA"] } }
+    expect(answerTo("Are you authorized to work in Canada?", sources)).toMatchObject({ value: "Yes" })
+    expect(answerTo("Will you require visa sponsorship?", sources)).toMatchObject({ value: "No" })
   })
 
-  it.each(["none outside Nigeria", "None outside Nigeria.", "Nigeria only", "Nigeria"])("setting %s means authorized only in Nigeria", (setting) => {
-    const sources = { ...SOURCES, workAuthorization: setting }
-    expect(answerTo("Are you authorized to work in Nigeria?", sources)).toMatchObject({ value: "Yes" })
-    expect(answerTo("Are you authorized to work in the UK?", sources)).toMatchObject({ value: "No" })
+  it("the Operator's context means authorized only in Nigeria", () => {
+    expect(answerTo("Are you authorized to work in Nigeria?")).toMatchObject({ value: "Yes" })
+    expect(answerTo("Are you authorized to work in the UK?")).toMatchObject({ value: "No" })
   })
 })
 

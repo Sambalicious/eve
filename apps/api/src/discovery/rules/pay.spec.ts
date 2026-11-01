@@ -1,3 +1,4 @@
+import { OWNER_ELIGIBILITY } from "./owner-eligibility.fixture.js"
 import { describe, expect, it } from "vitest"
 
 import { type FxTable, FX_RATES } from "../fx-rates.js"
@@ -6,7 +7,7 @@ import { evaluatePay, parsePayText } from "./pay.js"
 const RATES: FxTable = { source: "test", date: "2026-10-20", usdPerUnit: { USD: 1, EUR: 1.25, GBP: 1.3 } }
 
 function payFrom(text: string, rates: FxTable = RATES) {
-  return evaluatePay({ structured: null, quote: text, postingText: text }, rates)
+  return evaluatePay({ structured: null, quote: text, postingText: text }, rates, OWNER_ELIGIBILITY.payFloor)
 }
 
 describe("pay floor USD 2,000 per month gross (AC 4.5)", () => {
@@ -55,7 +56,8 @@ describe("pay floor USD 2,000 per month gross (AC 4.5)", () => {
         quote: "USD 1,000 per month",
         postingText: "USD 1,000 per month",
       },
-      RATES
+      RATES,
+      OWNER_ELIGIBILITY.payFloor
     )
     expect(pay.result).toBe("met")
     expect(pay.source).toBe("structured")
@@ -63,7 +65,7 @@ describe("pay floor USD 2,000 per month gross (AC 4.5)", () => {
 
   it("scans the posting text when the model found no pay quote (keyword floor)", () => {
     const text = "Great team. Salary USD 18,000–23,999 per year. Apply now."
-    expect(evaluatePay({ structured: null, quote: null, postingText: text }, RATES).result).toBe("violated")
+    expect(evaluatePay({ structured: null, quote: null, postingText: text }, RATES, OWNER_ELIGIBILITY.payFloor).result).toBe("violated")
   })
 
   it("reads k suffixes, dollar signs and single figures", () => {
@@ -80,7 +82,7 @@ describe("pay floor USD 2,000 per month gross (AC 4.5)", () => {
 })
 
 describe("repair wave 1: pay only from pay context (F-QA3-01)", () => {
-  const scan = (text: string) => evaluatePay({ structured: null, quote: null, postingText: text }, RATES)
+  const scan = (text: string) => evaluatePay({ structured: null, quote: null, postingText: text }, RATES, OWNER_ELIGIBILITY.payFloor)
 
   it.each([
     ["Our customers save $50,000 per year. Pay: USD 1,500 per month.", "violated", "1500.00"],
@@ -115,7 +117,7 @@ describe("repair wave 1: pay only from pay context (F-QA3-01)", () => {
   })
 
   it("a model quote that is a non-pay figure is not used", () => {
-    const pay = evaluatePay({ structured: null, quote: "We raised $5M", postingText: "We raised $5M. Salary USD 1,200 per month." }, RATES)
+    const pay = evaluatePay({ structured: null, quote: "We raised $5M", postingText: "We raised $5M. Salary USD 1,200 per month." }, RATES, OWNER_ELIGIBILITY.payFloor)
     expect(pay.result).toBe("violated")
   })
 })
@@ -155,7 +157,7 @@ describe("repair wave 1: compact period suffixes (F-QA3-02)", () => {
 
   it("the model quote 'USD 13,000/month' is monthly", () => {
     const text = "Remote. Pay: USD 13,000/month."
-    expect(evaluatePay({ structured: null, quote: "Pay: USD 13,000/month", postingText: text }, RATES).result).toBe("met")
+    expect(evaluatePay({ structured: null, quote: "Pay: USD 13,000/month", postingText: text }, RATES, OWNER_ELIGIBILITY.payFloor).result).toBe("met")
   })
 })
 
@@ -164,13 +166,13 @@ describe("repair wave 2: a non-pay word in the next clause does not drop the sal
     ["Base salary USD 1,000 per month; bonus up to USD 3,000 per month.", "violated", "1000.00"],
     ["Salary USD 2,500 per month. Equity worth USD 900 per month.", "met", "2500.00"],
   ])("%s", (text, result, monthly) => {
-    const pay = evaluatePay({ structured: null, quote: null, postingText: `Remote. ${text}` }, RATES)
+    const pay = evaluatePay({ structured: null, quote: null, postingText: `Remote. ${text}` }, RATES, OWNER_ELIGIBILITY.payFloor)
     expect(pay.result).toBe(result)
     expect(pay.normalizedMonthlyMaxUsd).toBe(monthly)
   })
 
   it("the model's bonus quote is not used", () => {
     const postingText = "Remote. Base salary USD 1,000 per month; bonus up to USD 3,000 per month."
-    expect(evaluatePay({ structured: null, quote: "bonus up to USD 3,000 per month", postingText }, RATES).result).toBe("violated")
+    expect(evaluatePay({ structured: null, quote: "bonus up to USD 3,000 per month", postingText }, RATES, OWNER_ELIGIBILITY.payFloor).result).toBe("violated")
   })
 })

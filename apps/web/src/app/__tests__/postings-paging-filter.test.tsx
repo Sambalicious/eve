@@ -409,7 +409,7 @@ describe("Tab changes and restarts (8W.4)", () => {
     const { user, app, currentPath } = openDiscovery("/postings?tab=ranked&families=backend&keyword=senior", { postings: many(3) })
     await screen.findByRole("search")
 
-    await user.click(screen.getByRole("tab", { name: "Skipped and excluded" }))
+    await user.click(screen.getByRole("tab", { name: "Skipped by rules" }))
     expect(currentPath()).toBe("/postings?tab=skipped&families=backend&keyword=senior")
     expect(search()).toHaveValue("senior")
     await act(() => app.router.navigate(-1))

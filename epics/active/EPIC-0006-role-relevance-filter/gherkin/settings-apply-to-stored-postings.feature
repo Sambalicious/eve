@@ -11,6 +11,14 @@
 #   waitingToBeCheckedCount. The save does not queue it.
 # Unless a scenario says otherwise: today in WAT is 2026-10-24; every posting is dated 2026-10-20 (age 4).
 
+# B1 copy (EPIC-0002 slice B1, copy-deck.r6.md "B1 interim", Copywriter 05a2881; design-spec.r6.md "B1 interim Settings",
+#   Designer 498caad). In steps below, the Job criteria strings read as B1 renames them; each changed step carries a
+#   "was" note. Legend "Role families" is "Families on your board" (settings.jc.b1.families.legend); legend "Seniority"
+#   is "Entry-level roles on your board" (settings.jc.b1.seniority.legend); button "Save changes" is "Save job criteria"
+#   (settings.jc.b1.save); toast "Saved." is "Job criteria saved." (settings.jc.b1.saved). Behaviour is unchanged.
+#   B2 removes the Job criteria section (EPIC-0002 design-spec.r6.md F23); these scenarios are then superseded again.
+#   Scenarios B1 contradicts in behaviour carry @superseded-by-B1 and are not renamed.
+
 Feature: A Job criteria save hides and shows stored postings at once, with no AI call
   As the Candidate
   I want a changed family or seniority setting to apply at once to postings Eve already stored
@@ -49,7 +57,8 @@ Feature: A Job criteria save hides and shows stored postings at once, with no AI
     And the AI provider and all outbound network access fail every request
     And this month's recorded spend is USD 12.40
     When the Candidate checks "Data and ML" and saves the Job criteria section
-    Then the toast "Saved." is shown
+    # B1 copy (05a2881): was Then the toast "Saved." is shown
+    Then the toast "Job criteria saved." is shown
     And no AI call and no outbound network request was made
     And this month's recorded spend is still USD 12.40
 
@@ -58,8 +67,10 @@ Feature: A Job criteria save hides and shows stored postings at once, with no AI
     Given the Candidate's seniority floor hides entry levels
     And 20 dated Job Postings titled "Junior Frontend Developer" with role family "senior_frontend" are stored
     And the AI provider and all outbound network access fail every request
-    When the Candidate selects "Show all levels" under "Seniority" and saves the Job criteria section
-    Then the toast "Saved." is shown
+    # B1 copy (05a2881): was When the Candidate selects "Show all levels" under "Seniority" and saves the Job criteria section
+    When the Candidate selects "Show all levels" under "Entry-level roles on your board" and saves the Job criteria section
+    # B1 copy (05a2881): was Then the toast "Saved." is shown
+    Then the toast "Job criteria saved." is shown
     And no AI call and no outbound network request was made
     And no spend is reserved or recorded
 
@@ -67,7 +78,8 @@ Feature: A Job criteria save hides and shows stored postings at once, with no AI
   Scenario: Choosing "Show all levels" shows entry-level postings on the next load
     Given the Candidate's Job criteria are the EPIC-0006 defaults
     And the dated Job Posting "Junior Frontend Developer at Hooli" with role family "senior_frontend" is ranked
-    When the Candidate selects "Show all levels" under "Seniority" and saves the Job criteria section
+    # B1 copy (05a2881): was When the Candidate selects "Show all levels" under "Seniority" and saves the Job criteria section
+    When the Candidate selects "Show all levels" under "Entry-level roles on your board" and saves the Job criteria section
     And opens the Ranked tab
     Then "Junior Frontend Developer at Hooli" is listed
 
@@ -76,7 +88,8 @@ Feature: A Job criteria save hides and shows stored postings at once, with no AI
     Given the Candidate's seniority floor is "show all levels"
     And the Candidate's target Role families are the defaults
     And the dated Job Posting "Junior Frontend Developer at Hooli" with role family "senior_frontend" is ranked
-    When the Candidate selects "Hide intern, junior, graduate and entry-level roles" under "Seniority" and saves the Job criteria section
+    # B1 copy (05a2881): was When the Candidate selects "Hide intern, junior, graduate and entry-level roles" under "Seniority" and saves the Job criteria section
+    When the Candidate selects "Hide intern, junior, graduate and entry-level roles" under "Entry-level roles on your board" and saves the Job criteria section
     And opens the Ranked tab
     Then "Junior Frontend Developer at Hooli" is not listed
     And its status is still "ranked"
@@ -211,7 +224,8 @@ Feature: A Job criteria save hides and shows stored postings at once, with no AI
   Scenario: A family save with no stored postings succeeds
     Given no Job Posting is stored
     When the Candidate checks "Data and ML" and saves the Job criteria section
-    Then the toast "Saved." is shown
+    # B1 copy (05a2881): was Then the toast "Saved." is shown
+    Then the toast "Job criteria saved." is shown
 
   # ── Concurrent / race ───────────────────────────────────────
 

@@ -51,7 +51,7 @@ export class SampleService {
       const rows = await this.samples.candidates(trx, await this.samples.visibilityContext(trx, this.clock.now()))
       const byId = new Map(rows.map((row) => [row.id, row]))
       // Slice 8d (RF-28): the Ranked tab order, tie broken on the posting id.
-      const order = rankApplications(rows)
+      const order = rankApplications(rows, await this.samples.tierMap(trx))
       const companies = new Set<string>()
       const picked: string[] = []
       for (const id of order) {
@@ -100,7 +100,7 @@ export class SampleService {
     if (!(await this.samples.applicationExists(applicationId))) throw new ApiException("not_found")
     const read = await this.samples.findFormRead(applicationId)
     if (!read) return { available: false, readAt: null, answers: [] }
-    const sources = await this.submissions.loadAnswerSources()
+    const sources = await this.submissions.loadAnswerSources(applicationId)
     return { available: true, readAt: read.read_at.toISOString(), answers: previewAnswers(read.controls, sources) }
   }
 }

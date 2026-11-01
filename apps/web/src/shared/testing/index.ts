@@ -76,3 +76,12 @@ export {
   type HiringSearchInputsApi,
   type HiringSearchInputsApiState,
 } from "./hiring-search-inputs-api"
+export {
+  createPreferencesApi,
+  matchedRegionsFor,
+  preferencesRecord,
+  savedPreferences,
+  type PreferencesApi,
+  type PreferencesApiState,
+  type PreferencesRecord,
+} from "./preferences-api"

@@ -23,6 +23,7 @@ import { normaliseApplicationUrl } from "../discovery/application-url.js"
 import { summaryOf } from "../documents/documents.service.js"
 import { overridesFor } from "../documents/override-reader.js"
 import { readGraceEnd } from "../records/retention-view.js"
+import { sharePreferences } from "../preferences/preferences-lock.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { SubmissionRepository } from "./submission.repository.js"
@@ -158,6 +159,9 @@ export class SubmissionStateService {
    */
   async approveSample(id: string): Promise<SampleResult> {
     const decision = await this.repository.run(async (trx, candidateId) => {
+      // EPIC-0002 B1 lock order (merge with main 0422b14): the Job Preferences row FOR SHARE before any application
+      // row or job_criteria lock, so a running preferences save's re-decision commits before the posting check below.
+      await sharePreferences(trx, candidateId)
       const row = await trx.selectFrom("application").selectAll().where("candidate_id", "=", candidateId).where("id", "=", id).forUpdate().executeTakeFirst()
       if (!row) throw new ApiException("not_found")
       if (row.sample_state === "approved") return "already" as const

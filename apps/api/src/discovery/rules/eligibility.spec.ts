@@ -1,10 +1,10 @@
+import { OWNER_ELIGIBILITY } from "./owner-eligibility.fixture.js"
 import { describe, expect, it } from "vitest"
 
 import type { FxTable } from "../fx-rates.js"
 import { type EligibilityInput, type PostingFacts, decideEligibility, evaluateEligibility } from "./eligibility.js"
 
 const RATES: FxTable = { source: "test", date: "2026-10-20", usdPerUnit: { USD: 1, EUR: 1.25, GBP: 1.3 } }
-const SETTINGS = { hoursCutoff: "23:00", hoursTimeZone: "Africa/Lagos" }
 const EVALUATED_ON = new Date("2026-10-20T09:00:00Z")
 
 const NO_FACTS: PostingFacts = {
@@ -22,10 +22,11 @@ const NO_FACTS: PostingFacts = {
 
 function input(text: string, facts: Partial<PostingFacts> = {}, extra: Partial<EligibilityInput> = {}): EligibilityInput {
   return {
+    title: null,
     postingText: text,
     facts: { ...NO_FACTS, ...facts },
     structured: { workplace: null, locationRestrictions: null, pay: null, employmentType: null },
-    settings: SETTINGS,
+    preferences: OWNER_ELIGIBILITY,
     rates: RATES,
     evaluatedOn: EVALUATED_ON,
     ...extra,
@@ -155,9 +156,9 @@ describe("hours (AC 4.6)", () => {
     expect(evaluate("Remote. Build things.").rules.hours.result).toBe("unverified")
   })
 
-  it("uses the cutoff setting", () => {
+  it("uses the Candidate's latest work hour (B1: from Job Preferences)", () => {
     const outcome = evaluateEligibility(
-      input("Remote. Working hours 14:00–22:30 WAT.", {}, { settings: { hoursCutoff: "22:00", hoursTimeZone: "Africa/Lagos" } })
+      input("Remote. Working hours 14:00–22:30 WAT.", {}, { preferences: { ...OWNER_ELIGIBILITY, latestWorkHour: "22:00" } })
     )
     expect(outcome.rules.hours.result).toBe("violated")
   })

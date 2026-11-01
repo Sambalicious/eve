@@ -1,4 +1,5 @@
 import { useRef } from "react"
+import { useQuery } from "@tanstack/react-query"
 import { BriefcaseBusiness, CircleAlert, Clock, EyeOff, ListChecks, SearchX } from "lucide-react"
 import { Link } from "react-router-dom"
 import { cn } from "cn"
@@ -17,8 +18,10 @@ import {
   type WaitingReason,
 } from "@/entities/job-posting"
 import { CheckAgainPanel, useCheckAgain } from "@/features/check-again"
-import { FilterBar, POSTINGS_TABS } from "@/features/filter-postings"
+import { FilterBar, POSTINGS_TABS, postingsSearch } from "@/features/filter-postings"
+import { hasExcludedFamily, preferencesQueryOptions } from "@/entities/job-preferences"
 import { AddJobLink } from "@/features/paste-job-link"
+import { useOverflowEnd } from "@/shared/lib/use-overflow-end"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { Button } from "@/shared/ui/button"
 import { ButtonLink } from "@/shared/ui/button-link"
@@ -31,8 +34,8 @@ import { Tabs, TabsList, TabsTrigger } from "@/shared/ui/tabs"
 import { usePostingsView } from "../model/use-postings-view"
 
 /**
- * Job Postings (`/postings`): Add a job link, the Ranked / Skipped and
- * excluded / All tabs, the filter bar, the count line and the paged list with
+ * Job Postings (`/postings`): Add a job link, the Ranked / Skipped by rules /
+ * Excluded families / All tabs (EPIC-0002 B1), the filter bar, the count line and the paged list with
  * Load more. Tab and filter live in the URL; loaded pages don't.
  */
 export function PostingsPage() {
@@ -45,6 +48,10 @@ export function PostingsPage() {
   const isFilterEmpty = content === "filterEmpty"
   const checkAgain = useCheckAgain({ onAnnounce: view.announce })
   const tabListRef = useRef<HTMLDivElement>(null)
+  useOverflowEnd(tabListRef)
+  // F18a steps 6 and 7: the Excluded families empty state and the All hint read the saved tiers, not the postings page.
+  const preferences = useQuery(preferencesQueryOptions())
+  const anyExcluded = preferences.data ? hasExcludedFamily(preferences.data.values) : false
 
   return (
     <AppShell title={jobPostingCopy.pageTitle}>
@@ -65,7 +72,12 @@ export function PostingsPage() {
           />
         )}
         <Tabs value={tab} onValueChange={(next) => view.setTab(String(next) as PostingsTab)}>
-          <TabsList ref={tabListRef} variant="line" className="w-full max-w-full justify-start overflow-x-auto">
+          <TabsList
+            ref={tabListRef}
+            variant="line"
+            // DP-B1-07: fade the end edge while tabs remain off screen, so "All" never looks cut.
+            className="w-full max-w-full justify-start overflow-x-auto data-[overflow-end]:[mask-image:linear-gradient(to_right,black_calc(100%-32px),transparent)]"
+          >
             {POSTINGS_TABS.map((value) => (
               <TabsTrigger key={value} value={value}>
                 {jobPostingCopy.tabs[value]}
@@ -98,6 +110,7 @@ export function PostingsPage() {
                     <p>{view.countLine}</p>
                     {tab === "ranked" && view.isFiltered && <p>{postingsCopy.rankHint.filtered}</p>}
                     <HiddenCountsLine counts={page.hiddenCounts} withLink />
+                    {tab === "all" && anyExcluded && <AllExcludedHint search={postingsSearch({ tab: "excluded_family", filter: view.filter })} />}
                   </div>
                   <div
                     ref={listRef}
@@ -131,6 +144,10 @@ export function PostingsPage() {
                     <AllHiddenEmpty undated={page.hiddenCounts.undated > 0} />
                   ) : content === "criteriaEmpty" ? (
                     <CriteriaEmptyState />
+                  ) : content === "skippedEmpty" ? (
+                    <QuietEmpty icon={<ListChecks />} title={jobPostingCopy.emptySkipped.title} description={jobPostingCopy.emptySkipped.text} />
+                  ) : content === "excludedEmpty" ? (
+                    <ExcludedFamiliesEmpty anyExcluded={anyExcluded} />
                   ) : (
                     <EmptyState first={content === "firstRun"} />
                   )}
@@ -208,6 +225,39 @@ function AllHiddenEmpty({ undated }: { undated: boolean }) {
         <ButtonLink to={jobPostingCopy.criteria.settingsHref} variant="outline">
           {copy.action}
         </ButtonLink>
+      }
+    />
+  )
+}
+
+/** `postings.allExcludedHint` (F18a step 7): plain muted line, a real link that keeps the filter. */
+function AllExcludedHint({ search }: { search: string }) {
+  const copy = jobPostingCopy.allExcludedHint
+  return (
+    <p>
+      {copy.before}
+      <Link to={`/postings?${search}`} className="text-foreground underline underline-offset-4">
+        {copy.link}
+      </Link>
+      {copy.after}
+    </p>
+  )
+}
+
+/** `postings.excludedEmpty.none` with "Change job preferences", or `.some` with no action (F18a step 6). */
+function ExcludedFamiliesEmpty({ anyExcluded }: { anyExcluded: boolean }) {
+  const copy = anyExcluded ? jobPostingCopy.emptyExcludedSome : jobPostingCopy.emptyExcludedNone
+  return (
+    <QuietEmpty
+      icon={<EyeOff />}
+      title={copy.title}
+      description={copy.text}
+      action={
+        !anyExcluded && (
+          <ButtonLink to={jobPostingCopy.prefsHref} variant="ghost">
+            {jobPostingCopy.changePrefs}
+          </ButtonLink>
+        )
       }
     />
   )

@@ -3,6 +3,7 @@ import { z } from "zod"
 import { accessRequestFieldCodeSchema } from "./access-request.js"
 import { fieldErrorSchema } from "./job-criteria.js"
 import { convertedFeatureSchema } from "./me.js"
+import { preferencesFieldErrorSchema } from "./preferences.js"
 import { stackPostsFieldErrorSchema } from "./stack-posts.js"
 
 /** Machine-readable error codes returned by every /v1 endpoint. */
@@ -71,6 +72,9 @@ export const apiErrorCodeSchema = z.enum([
   "override_decision_changed",
   "override_application_state",
   "sample_not_allowed",
+  // v1.25.0: EPIC-0002 B1 Job Preferences
+  "preferences_stale",
+  "timezone_change_rate_limited",
 ])
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>
 
@@ -93,6 +97,10 @@ export type ResumeRefusalReason = z.infer<typeof resumeRefusalReasonSchema>
  * codes, never submitted values.
  * `feature` (v1.21.0) is present only on `feature_not_yet_available` and names
  * the unconverted feature the route belongs to.
+ * v1.25.0: `fieldErrors` is also present on `bad_request` from `PUT /v1/me/preferences`,
+ * with the `preferencesFieldErrorSchema` shape. `currentVersion` is present only on
+ * `preferences_stale` (null when the Candidate has no record), and `timeZoneLockedUntil`
+ * only on `timezone_change_rate_limited`.
  */
 export const apiErrorResponseSchema = z
   .object({
@@ -102,8 +110,10 @@ export const apiErrorResponseSchema = z
         message: z.string(),
         reason: resumeRefusalReasonSchema.optional(),
         fields: z.array(accessRequestFieldCodeSchema).optional(),
-        fieldErrors: z.array(z.union([fieldErrorSchema, stackPostsFieldErrorSchema])).min(1).optional(),
+        fieldErrors: z.array(z.union([fieldErrorSchema, stackPostsFieldErrorSchema, preferencesFieldErrorSchema])).min(1).optional(),
         feature: convertedFeatureSchema.optional(),
+        currentVersion: z.int().positive().nullable().optional(),
+        timeZoneLockedUntil: z.iso.datetime({ offset: true }).optional(),
       })
       .strict(),
   })
