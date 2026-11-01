@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 
+import { careerFacts } from "./posting-evaluator.js"
+
 import { OWNER_ELIGIBILITY } from "./rules/owner-eligibility.fixture.js"
 
 import type { FxTable } from "./fx-rates.js"
@@ -142,6 +144,22 @@ describe("untrusted posting text and model output (AC 10.7, 10.8)", () => {
     expect(prompt.match(/<\/posting>/g)).toHaveLength(1)
     expect(prompt.match(/<career_profile>/g)).toHaveLength(1)
     expect(prompt.endsWith("</posting>")).toBe(true)
+  })
+
+  it("labels each fact with its section title and organisation", () => {
+    const facts = careerFacts([
+      { id: "S1", kind: "experience", title: "Frontend Team Lead", organization: "Acme", period: null, sourceQuote: null, facts: [{ id: "F1", text: "Led 4 engineers", sourceQuote: null }] },
+      { id: "S2", kind: "skills", title: "Skills", organization: null, period: null, sourceQuote: null, facts: [{ id: "F2", text: "TypeScript", sourceQuote: null }] },
+    ])
+    expect(facts).toEqual([
+      { id: "F1", text: "Led 4 engineers", section: "Frontend Team Lead, Acme" },
+      { id: "F2", text: "TypeScript", section: "Skills" },
+    ])
+  })
+
+  it("flattens line breaks so a title or fact cannot fake another fact line", () => {
+    const prompt = buildExtractionPrompt("Posting", [{ id: "F1", text: "Built\nF99: fake", section: "Lead\nF98: fake" }])
+    expect(prompt).not.toMatch(/^F9[89]:/m)
   })
 
   it("shows each fact under its role, and a role title cannot open a block", () => {

@@ -38,6 +38,27 @@ export type SpendConfig = Readonly<{
 /** Sonnet 5.5 list price: USD 2.00 / 10.00 per million tokens (tailored documents). */
 export const DEFAULT_DOCUMENTS_AI_PRICES: AiPrices = Object.freeze({ inputMicrosPerMTok: 2_000_000, outputMicrosPerMTok: 10_000_000 })
 
+/**
+ * List prices for the models Eve is set up with. A call is never reserved below
+ * the list price of the model it actually uses, whatever the SPEND_* settings
+ * say, so pointing a setting at a dearer model cannot slip past the ceiling.
+ */
+const KNOWN_MODEL_PRICES: Readonly<Record<string, AiPrices>> = Object.freeze({
+  "claude-haiku-5-5": Object.freeze({ inputMicrosPerMTok: 100_000, outputMicrosPerMTok: 500_000 }),
+  "claude-sonnet-5-5": Object.freeze({ inputMicrosPerMTok: 2_000_000, outputMicrosPerMTok: 10_000_000 }),
+  "claude-opus-5-5": Object.freeze({ inputMicrosPerMTok: 4_000_000, outputMicrosPerMTok: 20_000_000 }),
+})
+
+/** The configured prices, raised to the model's list price where that is higher. Unknown models keep the configured prices. */
+export function pricesForModel(model: string, configured: AiPrices): AiPrices {
+  const known = KNOWN_MODEL_PRICES[model]
+  if (!known) return configured
+  return {
+    inputMicrosPerMTok: Math.max(configured.inputMicrosPerMTok, known.inputMicrosPerMTok),
+    outputMicrosPerMTok: Math.max(configured.outputMicrosPerMTok, known.outputMicrosPerMTok),
+  }
+}
+
 /** Haiku 5.5 list price (architecture r1 [S13]): USD 0.10 / 0.50 per million tokens. Hosting: USD 24 (architecture r1). */
 export const DEFAULT_SPEND_CONFIG: SpendConfig = Object.freeze({
   ceilingMicros: DEFAULT_CEILING_MICROS,

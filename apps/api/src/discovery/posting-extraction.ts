@@ -73,8 +73,9 @@ export function buildExtractionPrompt(postingText: string, facts: readonly Caree
   const posting = postingText.slice(0, POSTING_TEXT_LIMIT).replace(/</g, "‹").replace(/>/g, "›")
   const profile = facts
     .map((fact) => {
-      const section = fact.section ? `[${fact.section.replace(/[<>[\]]/g, " ")}] ` : ""
-      return `${fact.id}: ${section}${fact.text.replace(/[<>]/g, " ")}`
+      // Line breaks are flattened so a title or fact cannot start a line that looks like another fact.
+      const section = fact.section ? `[${fact.section.replace(/[<>[\]\r\n]/g, " ")}] ` : ""
+      return `${fact.id}: ${section}${fact.text.replace(/[<>\r\n]/g, " ")}`
     })
     .join("\n")
   return `<career_profile>\n${profile}\n</career_profile>\n<posting>\n${posting}\n</posting>`

@@ -10,7 +10,7 @@ import { TenantDatabase } from "../db/tenant-database.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { SPEND_CONFIG } from "../spend/spend-config.js"
 import { type CostAction, SpendLedger } from "../spend/spend-ledger.js"
-import { type AiPrices, DEFAULT_DOCUMENTS_AI_PRICES, type SpendConfig, aiActualMicros, aiEstimateMicros, aiInputMicros } from "../spend/spend-math.js"
+import { type AiPrices, DEFAULT_DOCUMENTS_AI_PRICES, type SpendConfig, aiActualMicros, aiEstimateMicros, aiInputMicros, pricesForModel } from "../spend/spend-math.js"
 import { AiCallRepository, NO_USAGE } from "./ai-call.repository.js"
 import { AiProviderRepository } from "./ai-provider.repository.js"
 import { INVALID_OUTPUT, MODEL_CLIENT, type ModelClient, type ModelEffort } from "./model-client.js"
@@ -147,13 +147,16 @@ export class ModelGateway {
     return valid ? { ok: true, object: parsed.data } : { ok: false, failure: "invalid_output" }
   }
 
-  /** The model and prices for a tier. A documents model equal to the default model uses the default prices. */
+  /**
+   * The model and prices for a tier. A documents model equal to the default model uses the default prices.
+   * Either way the prices are never below the model's list price (pricesForModel).
+   */
   private modelFor(tier: "default" | "documents"): Readonly<{ model: string; prices: AiPrices }> {
     const { model, documentsModel } = this.config.anthropic
     if (tier === "documents" && documentsModel !== undefined && documentsModel !== model) {
-      return { model: documentsModel, prices: this.spend.documentsAi ?? DEFAULT_DOCUMENTS_AI_PRICES }
+      return { model: documentsModel, prices: pricesForModel(documentsModel, this.spend.documentsAi ?? DEFAULT_DOCUMENTS_AI_PRICES) }
     }
-    return { model, prices: this.spend.ai }
+    return { model, prices: pricesForModel(model, this.spend.ai) }
   }
 
   /** Resolves when the global pause turns on; polled every PAUSE_POLL_MS (AC 10.1: within one minute). */

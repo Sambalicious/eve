@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  pricesForModel,
   DEFAULT_SPEND_CONFIG,
   MAX_CEILING_MICROS,
   aiActualMicros,
@@ -104,6 +105,15 @@ describe("spend configuration (env only; the ceiling can never be configured abo
     expect(config.hostingMonthlyMicros).toBe(24_000_000)
     expect(config.ai).toEqual({ inputMicrosPerMTok: 100_000, outputMicrosPerMTok: 500_000 })
     expect(config.browserAttemptMicros).toBe(20_000)
+  })
+
+  it("never prices a known model below its list price, and leaves unknown models as configured", () => {
+    const haiku = { inputMicrosPerMTok: 100_000, outputMicrosPerMTok: 500_000 }
+    expect(pricesForModel("claude-sonnet-5-5", haiku)).toEqual({ inputMicrosPerMTok: 2_000_000, outputMicrosPerMTok: 10_000_000 })
+    expect(pricesForModel("claude-haiku-5-5", haiku)).toEqual(haiku)
+    const dearer = { inputMicrosPerMTok: 9_000_000, outputMicrosPerMTok: 90_000_000 }
+    expect(pricesForModel("claude-sonnet-5-5", dearer)).toEqual(dearer)
+    expect(pricesForModel("some-future-model", haiku)).toEqual(haiku)
   })
 
   it("prices tailored documents at Sonnet 5.5 list price unless overridden", () => {

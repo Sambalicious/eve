@@ -268,6 +268,33 @@ describe("ModelGateway (ADR 0006)", () => {
       expect(Number(entry?.reserved_micros)).toBe(aiEstimateMicros(DEFAULT_SPEND_CONFIG.ai, chars, 1_000))
     })
 
+    it("settles a documents-tier call at the documents model's prices", async () => {
+      await candidate.post("/v1/ai-provider/approval").send({ termsCheckedOn: "2026-10-16" }).expect(200)
+      anthropic.replyWithObject({ facts: ["x"] }, { input: 1_000, output: 500 })
+      await tieredRequest({ tier: "documents" })
+      const [entry] = await database.db.selectFrom("spend_entry").selectAll().where("purpose", "=", "probe").execute()
+      // 1,000 x $2 + 500 x $10 per million tokens = $0.007.
+      expect(Number(entry?.actual_micros)).toBe(7_000)
+    })
+
+    it("prices one model used for everything at its own list price, not the scoring price", async () => {
+      const single = await createTestApp({
+        databaseUrl: database.url,
+        clock,
+        config: { anthropic: anthropicConfig(TEST_ANTHROPIC_KEY, "claude-sonnet-5-5", "claude-sonnet-5-5") },
+      })
+      try {
+        await candidate.post("/v1/ai-provider/approval").send({ termsCheckedOn: "2026-10-16" }).expect(200)
+        anthropic.replyWithObject({ facts: ["x"] })
+        await asOperator(single, single.get(ModelGateway)).generateObject({ purpose: "probe", system: "s", prompt: "p", schema: probeSchema, maxOutputTokens: 1_000, timeoutMs: 5_000 })
+        expect(anthropic.requests[0]?.body.model).toBe("claude-sonnet-5-5")
+        const [entry] = await database.db.selectFrom("spend_entry").selectAll().where("purpose", "=", "probe").execute()
+        expect(Number(entry?.reserved_micros)).toBe(aiEstimateMicros(DEFAULT_DOCUMENTS_AI_PRICES, 2, 1_000))
+      } finally {
+        await single.close()
+      }
+    })
+
     it("sends the requested effort, and none when unset", async () => {
       await candidate.post("/v1/ai-provider/approval").send({ termsCheckedOn: "2026-10-16" }).expect(200)
       anthropic.replyWithObject({ facts: ["x"] })
