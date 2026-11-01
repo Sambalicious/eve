@@ -238,6 +238,7 @@ describe("SEC-B1-2-01 qualified-name guard: a qualified place name is unclear, n
     ["[NG] New Zealand (qualifier inside the entry, unchanged)", IN("New Zealand"), NG, "not_authorized"],
     // r6's table says not_authorized here, but step 5 decides this label before step 6: "africa" is in [NG]'s AUTH_OR_WIDER
     // (NG is an African country), so it was unclear before the guard and in slice 5, and still is. The guard does not reach it.
+    // Confirmed by the QA author and the coordinator (2026-11-01): product behaviour stays; the architect corrects r6's table row.
     ["[NG] South Africa (step 5, unchanged: africa is an [NG] region)", IN("South Africa"), NG, "unclear"],
     ["[NG, US] north-western Canada (hyphenated qualifier)", IN("north-western Canada"), NG_US, "unclear"],
   ] as const)("%s: %s", (_name, label, ctx, expected) => {
