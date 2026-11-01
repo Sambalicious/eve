@@ -94,7 +94,7 @@ Drop event. In `dropUnlessRanked`, `dropClaimed` and the unlocked check in `Subm
 
 Known limit: a `weak_core_match` produced by re-evaluating after a Career Profile change also logs `queued_posting_preferences_changed`. I accept that. Both kinds mean "no longer passes your rules", and telling them apart needs a per-Application verdict snapshot, which Owner question 1 already defers.
 
-`dailySummaryFacts` selects `kind in ('queued_posting_dropped', 'queued_posting_preferences_changed')`, so the owner's Dropped list does not lose criteria-caused drops. No migration is needed, because the column has no CHECK. The SEC-014 and SEC-017 tests in `test/submission.int-spec.ts` (the criteria-caused drops at about lines 1437, 1476, 1502 and 1628) move to the `job_preferences` lock and expect the new kind.
+`dailySummaryFacts` selects `kind in ('queued_posting_dropped', 'queued_posting_preferences_changed')`, so the owner's Dropped list does not lose criteria-caused drops. No migration is needed, because the column has no CHECK. The SEC-014 and SEC-017 tests in `test/submission.int-spec.ts` (the criteria-caused drops at about lines 1437, 1476, 1502 and 1628) move to the `job_preferences` lock. Under D47 they expect `queued_posting_dropped`, because their drops are Job criteria skips (`weak_core_match` or `technology_mismatch`) (2026-11-01, N-01).
 
 #### B1 amendment (threat model F-TM-03), 2026-10-28
 
@@ -244,7 +244,14 @@ The fault was in r4. Step 6 answered `not_authorized` whenever an exclusion pref
   - An entry naming a country covers that country. Entries for authorized countries are already removed from `OTHER_PLACES(ctx)`, so these entries never cover one.
   - `europe`, `european union`, `eea`, `schengen` and the short form `eu` cover `REGION_MEMBERS.europe`. That list is wider than the EU, which is the safe direction.
   - `any (other )?country` covers every country except `ctx.home`. It therefore covers an authorized country exactly when `ctx.authorized.length > 1`.
+  - **Qualified-name guard (SEC-B1-2-01, 2026-11-01).** This check runs before the coverage check. The remainder is scanned for every `OTHER_PLACES` match, left to right, as the regex finds them. A match counts only as a whole place name. If any match is immediately preceded by a place qualifier, the answer is `unclear`. A place qualifier is one of `new`, `north`, `northern`, `south`, `southern`, `east`, `eastern`, `west`, `western`, `upper`, `lower`, `central`, `greater`, `little`, followed by whitespace or a hyphen. The qualifier is checked against the text just before the match, so it is never part of the match. A match that already includes such a word, such as `northern ireland`, `south africa` or `new zealand` while that entry is in the context, is preceded by its own context word ("in", "the") and is unaffected. The guard applies in every context, `[NG]` included.
 - 6c. Otherwise → `unclear`.
+
+**Why the guard, not a list of sub-national names (SEC-B1-2-01).** The fault: 6b judged coverage from the matched entry alone. A longer place name inside an authorized country can contain another listed country's name. Examples: GB authorized and "Northern Ireland" (matches `ireland`, because the GB entry holding `northern ireland` is removed for GB), `[NG, US]` and "New Mexico" (`mexico`) or "New England" (`england`), AU authorized and "New South Wales" (`wales`). Each gave a new false "No". Option (a), stripping the authorized countries' compound names, needs a list of every such name for every country and fails open on any name the list misses. The guard needs no per-country list and fails closed to `unclear`. Its cost is that a few true "No" answers become `unclear`. For example, `[NG]` "Are you authorized to work in New Mexico?" was "No" in slice 5 and is now `unclear`. `unclear` is never a false statement, and it keeps today's path: an exact custom Approved Answer, or a hard block. `[NG]` "Northern Ireland" still gives "No", because with GB not authorized the GB entry matches the whole name `northern ireland`, preceded by "in".
+
+**A0 golden.** I scanned all 123 labels in `apps/api/src/submission/__golden__/work-labels.json` for an `OTHER_PLACES` match preceded by a place qualifier. None has one. The only label with a qualifier word is "Are you authorized to work in West Africa (e.g. Nigeria)?". There, `africa` is not an `OTHER_PLACES` entry, and step 5 decides the label (`unclear`) before step 6. So the work-question snapshot under `OWNER_WORK_CONTEXT` stays byte-equal.
+
+**Residual limit (not this finding's class).** A place spelled exactly as a listed country, with no qualifier, is still read as that country. An example is "Denmark, South Carolina" for `[NG, US]`. Slice 5 read such labels the same way for `[NG]`. Telling them apart needs a gazetteer of town names, which this classifier deliberately does not hold. I record it here and do not count it as covered by the fail-safe property below.
 
 Step 6 never answers `authorized`. Under the existing rules, a positive answer comes only from step 5, through the whole-label `PURELY_AUTH` shape with no exclusion prefix. An exclusion label can never match that shape. So when an authorized country falls outside the excluded set, the answer is `unclear`. `unclear` keeps today's path: an exact custom Approved Answer, or a hard block.
 
@@ -252,11 +259,11 @@ Step 6 never answers `authorized`. Under the existing rules, a positive answer c
 
 **F-02 decision: strip only the first exclusion match, as slice 5 did.** The remainder is `label.replace(excluded, " ")` without the `g` flag. The candidate's `new RegExp(source, "g")` is a departure from slice 5, and the "same as `classifyFolded`" decision order does not allow it. With first-only stripping, any later exclusion still names an authorized formal name in the remainder. Step 5 then sends that label to `unclear`. That makes 6a safe to decide on one excluded country. A global strip would hide the second country and invite a guess. This restores slice 5 for `[NG]`: "are you authorized to work outside nigeria, apart from nigeria?" goes back to `unclear`. That label is not in the A0 set, and the reviewer's probe showed the A0 golden is byte-equal under either stripping. So the A0 work-question snapshot stays byte-equal under `OWNER_WORK_CONTEXT`.
 
-**Equivalence for `[NG]`.** With `[NG]`, 6a is the slice 5 rule. In 6b, no entry covers NG: NG is not in `REGION_MEMBERS.europe`, and `any (other )?country` excludes the home country. So 6b is slice 5's `OTHER_PLACES` rule. The A0 golden does not move.
+**Equivalence for `[NG]`.** With `[NG]`, 6a is the slice 5 rule. In 6b, no entry covers NG: NG is not in `REGION_MEMBERS.europe`, and `any (other )?country` excludes the home country. So 6b is slice 5's `OTHER_PLACES` rule, except that the qualified-name guard turns a qualified match ("New Mexico") from "No" into `unclear`. No A0 label has a qualified match, so the A0 golden does not move.
 
 **Fail-safe property (replaces r4's).** The property is measured against slice 5, in both directions:
 - **No new false "Yes".** Every change only swaps which country names count as "authorized". A context with more authorized countries can turn an `unclear` into `authorized` only when the whole label is one authorized country in the fixed `PURELY_AUTH` shape.
-- **No new false "No".** `not_authorized` comes only from step 6. Step 6 gives it only when the places the label names (excluded or in `OTHER_PLACES`) provably include none of the Candidate's authorized countries. Any doubt gives `unclear`.
+- **No new false "No".** `not_authorized` comes only from step 6. Step 6 gives it only when the places the label names (excluded or in `OTHER_PLACES`, each read as a whole place name with no place qualifier before it) provably include none of the Candidate's authorized countries. Any doubt gives `unclear`.
 
 SEC-513 and SEC-514 call the same classifier, so they inherit this change unchanged.
 
@@ -279,8 +286,31 @@ SEC-513 and SEC-514 call the same classifier, so they inherit this change unchan
 | `[NG]` / `[NG, DE]` | "Are you authorized to work in the EU?" and "…in Europe?" | `not_authorized` / `unclear` |
 | `[NG, GB]` | "Are you authorized to work in the United States?" | `not_authorized` (country entry, unchanged) |
 | `[KE, ZA]` | "Are you legally authorized to work in Germany?" | `not_authorized` (country entry, unchanged) |
+| `[GB]` / `[NG, GB]` | "Are you authorized to work in Northern Ireland?" (SEC-B1-2-01) | `unclear` |
+| `[NG, IE]` | "Are you authorized to work in Northern Ireland?" | `unclear` |
+| `[NG]` | "Are you authorized to work in Northern Ireland?" | `not_authorized` (whole GB entry `northern ireland`, unchanged) |
+| `[NG, US]` | "Are you authorized to work in New Mexico?" and "…in New England?" | `unclear` |
+| `[NG]` | "Are you authorized to work in New Mexico?" | `unclear` (guard; was `not_authorized` in slice 5, never a false answer) |
+| `[AU]` / `[NG, AU]` | "Are you authorized to work in New South Wales?" | `unclear` |
+| `[NG]` | "Are you authorized to work in New Zealand?" and "…in South Africa?" | `not_authorized` (the qualifier is part of the entry, unchanged) |
+| `[NG, US]` | "Are you authorized to work in north-western Canada?" | `unclear` (hyphenated qualifier before `canada`) |
+
+QA adds one integration case through the real answer path (as `qa-b1-work-multi-country`): `[NG, GB]` with "Are you authorized to work in Northern Ireland?" must take the `unclear` path, never "No".
 
 For one `[NG, GB]` P1 label, a schema-matched `answerFor` must give the `unclear` path: an exact custom Approved Answer when one exists, and a hard block otherwise. It must never give "No".
+
+### B1 amendment (code review CR-B1-02): Eligibility re-check and Apply anyway, 2026-11-01
+
+This amendment settles how the r4 Eligibility re-check ("Preferences versioning", `architecture.r4.md`:428; R6-AC13; `job-criteria-in-preferences.feature`:716) meets main's Apply anyway override (contract v1.24.0). No owner decision is needed. The approved specs have no override exception, and v1.24.0 already rules out an override of an Eligibility violation.
+
+**Rule.** The Eligibility re-check runs for every queued Application whose drop detail is `null`, which means the stored-decision check found it submittable. That includes an Application with an Apply anyway override recorded, and a ranked posting that carries a legacy `candidate_override_at`. It runs at each place the re-check runs today: the claim (`dropOf`), the unlocked check and its locked repeat in `SubmissionService.submit`, and `markSubmitting`. A recorded override never skips it. When the stored posting facts, checked against the current preferences version, violate a rule that the stored Eligibility result had not violated, the Application is dropped. As today, a rule that becomes Unverified does not drop it. Under D47 this logs `queued_posting_preferences_changed` with detail `not_ranked`, and follows v1.24.0's Drop rule (back to documents ready).
+
+**Why.** Since v1.24.0 an override covers only a `weak_core_match` skip with no violated rules (AA-1.1, `OVERRIDABLE_SKIP_REASONS`, `isOverridableDecision`, TM-F-03). It applies only while the stored decision equals the current one (AA-2.3). B1 does not re-decide stored postings when Eligibility fields change (D21). The claim-time re-check is therefore the only thing that applies a new Eligibility rule to a queued Application. Skipping it for overridden Applications would let an override cover an Eligibility violation, which v1.24.0 says can never be overridden. The result would be an irreversible automatic submission to a role the Candidate's current preferences exclude. The pre-merge exemption came from v1.23, when an override covered skipped and excluded postings. It does not survive the merge.
+
+**Corrections owed (BLOCKER[backend-engineer] in the code review):**
+- `submission.repository.ts` `dropOf` (~:427-431) and `eligibilityNewlyViolated` (~:459): remove the `overrideRecorded(posting)` exemption and the doc comment sentence that justifies it. A missing posting still returns `false`, because the status check already drops that case.
+- `epics/active/EPIC-0001-job-application-assistant/api-contract.md` ~:966: the sentence "A Candidate's own re-check runs only when the check finds the Application submittable and no override is recorded" is wrong. The backend engineer, as the contract's single writer, corrects it to "runs whenever the check finds the Application submittable, whether or not an override is recorded" in a contract patch bump.
+- `apps/api/test/preferences-redecision.int-spec.ts` ~:385-397 asserts the opposite and must be inverted. Add a case for a v1.24.0 override of a `weak_core_match` posting followed by an Eligibility change (for example, accepted employment types narrowed to `direct` against a `contract` posting): the claim drops it with `queued_posting_preferences_changed` / `not_ranked`. QA reruns the preferences-redecision, submission and apply-anyway-bounds int-specs.
 
 ### Assumptions checked
 
