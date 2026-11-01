@@ -41,10 +41,11 @@ export function validateDocument(
   content: DocumentContent,
   facts: ReadonlyMap<string, string>,
   target: LetterTarget | null = null,
-  contact: ContactHeader | null = null
+  contact: ContactHeader | null = null,
+  meaningChecked: ReadonlySet<string> = new Set()
 ): DocumentValidation {
   for (const line of linesOf(content)) {
-    const failure = checkLine(line, facts, target, contact)
+    const failure = checkLine(line, facts, target, contact, meaningChecked)
     if (failure) return failure
   }
   return { ok: true }
@@ -64,7 +65,8 @@ export function fallBackToFactWording(
   resume: ResumeContent,
   facts: ReadonlyMap<string, string>,
   wording: ReadonlyMap<string, string>,
-  contact: ContactHeader | null
+  contact: ContactHeader | null,
+  meaningChecked: ReadonlySet<string> = new Set()
 ): Readonly<{ resume: ResumeContent; replaced: number }> {
   let replaced = 0
   // Bullets fall back to their fact's wording; a summary or skills line that fails is dropped, as a
@@ -72,7 +74,7 @@ export function fallBackToFactWording(
   const repair = (lines: readonly DocumentLine[], mode: "fallback" | "drop" = "fallback"): DocumentLine[] => {
     const out: DocumentLine[] = []
     for (const line of lines) {
-      const failure = checkLine(line, facts, null, contact)
+      const failure = checkLine(line, facts, null, contact, meaningChecked)
       const first = line.factIds[0]
       const original = first === undefined ? undefined : wording.get(first)
       if (failure === null || failure.ok || failure.reason !== "unsupported_claim" || first === undefined || original === undefined) {
@@ -114,6 +116,19 @@ export function fallBackToFactWording(
 }
 
 /**
+ * Lines worth a meaning check: they fail the word check only on lower-case wording, so every number,
+ * listed skill, title, qualification and capitalised name in them already comes from their cited facts,
+ * and they cite only known facts, hold no contact detail and don't name the target. Everything else is
+ * decided by code alone.
+ */
+export function needsMeaningCheck(line: DocumentLine, facts: ReadonlyMap<string, string>, target: LetterTarget | null, contact: ContactHeader | null): boolean {
+  if (line.factIds.length === 0) return false
+  const strict = checkLine(line, facts, target, contact)
+  if (strict === null || strict.ok || strict.reason !== "unsupported_claim") return false
+  return checkLine(line, facts, target, contact, new Set([line.text])) === null
+}
+
+/**
  * Cover letters: a paragraph that fails the claim check keeps only its sentences that pass on their own
  * (an added "Leadership is a skill I rely on." goes, the facts around it stay). A paragraph with no
  * passing sentence is dropped while at least one paragraph remains; otherwise it is kept and
@@ -124,12 +139,13 @@ export function dropUnsupportedSentences(
   letter: CoverLetterContent,
   facts: ReadonlyMap<string, string>,
   target: LetterTarget,
-  contact: ContactHeader | null
+  contact: ContactHeader | null,
+  meaningChecked: ReadonlySet<string> = new Set()
 ): Readonly<{ letter: CoverLetterContent; dropped: number }> {
   let dropped = 0
   const kept: DocumentLine[] = []
   letter.paragraphs.forEach((paragraph, index) => {
-    const failure = checkLine(paragraph, facts, target, contact)
+    const failure = checkLine(paragraph, facts, target, contact, meaningChecked)
     if (failure === null || failure.ok || failure.reason !== "unsupported_claim") {
       kept.push(paragraph)
       return
@@ -153,12 +169,18 @@ function supportedSentences(line: DocumentLine, facts: ReadonlyMap<string, strin
   return checkLine(joined, facts, target, contact) === null ? joined : null
 }
 
-function checkLine(line: DocumentLine, facts: ReadonlyMap<string, string>, target: LetterTarget | null, contact: ContactHeader | null): DocumentValidation | null {
+function checkLine(
+  line: DocumentLine,
+  facts: ReadonlyMap<string, string>,
+  target: LetterTarget | null,
+  contact: ContactHeader | null,
+  meaningChecked: ReadonlySet<string> = new Set()
+): DocumentValidation | null {
   if (containsContactDetail(line.text, contact)) return { ok: false, reason: "contact_detail", claim: line.text, unsupported: [] }
   if (line.factIds.some((id) => !facts.has(id))) return { ok: false, reason: "unknown_fact", claim: line.text, unsupported: [] }
   if (target !== null && namesTarget(line.text, target)) return { ok: false, reason: "names_target", claim: line.text, unsupported: [] }
   const support = line.factIds.map((id) => facts.get(id) ?? "").join(". ")
-  const unsupported = factClaimsMissing(line.text, support, { documentWords: true })
+  const unsupported = factClaimsMissing(line.text, support, { documentWords: true, meaningChecked: meaningChecked.has(line.text) })
   if (unsupported.length === 0) {
     const cited = line.factIds.map((id) => facts.get(id) ?? "")
     if (numbersFromOneFact(line.text, cited)) return null

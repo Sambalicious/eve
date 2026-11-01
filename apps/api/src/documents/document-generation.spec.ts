@@ -49,7 +49,7 @@ describe("generation prompt (ADR 0006: data in delimited blocks, no contact deta
   it("tells the model to open with a verb the facts support, tailor rather than copy, and cite fact IDs (QA-2B-05)", () => {
     expect(GENERATION_SYSTEM_PROMPT).toMatch(/capitalised opening word must be one of these verbs or a word the cited facts state/i)
     expect(GENERATION_SYSTEM_PROMPT).toMatch(/tailor, don't copy/i)
-    expect(GENERATION_SYSTEM_PROMPT).toMatch(/never borrow the posting's terms/i)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/every technology, product, company, title, qualification and number must appear in the cited facts/i)
     expect(GENERATION_SYSTEM_PROMPT).toMatch(/factIds/)
     expect(GENERATION_SYSTEM_PROMPT).toMatch(/never include .*name.*contact/i)
   })

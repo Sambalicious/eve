@@ -375,6 +375,44 @@ describe("Tailored Documents (AC 5.1 to 5.4)", () => {
     expect(JSON.stringify(stored.content)).toContain("Mentored 6 junior developers")
   })
 
+  it.each([
+    [true, "Mentored 6 junior developers through weekly pairing."],
+    [false, "Mentored 6 junior developers"],
+  ] as const)("a reworded bullet goes to the meaning check: supported %s stores %s", async (supported, stored) => {
+    await setup()
+    const bullets = [...GOOD.resume.experience[0]!.bullets.slice(0, 2), { text: "Mentored 6 junior developers through weekly pairing.", factIds: ["F3"] }]
+    anthropic.replyWithObject({ ...GOOD, resume: { ...GOOD.resume, experience: [{ ...GOOD.resume.experience[0]!, bullets }] } })
+    anthropic.replyWithObject({ results: [{ id: 0, supported }] })
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    expect((await generate(application.id)).state).toBe("documents_ready")
+    expect(anthropic.requests).toHaveLength(2)
+    expect(anthropic.requests[1]?.body.model).toBe(TEST_ANTHROPIC_MODEL)
+    expect(JSON.stringify(anthropic.requests[1]?.body)).toContain("weekly pairing")
+    const content = JSON.stringify((await database.db.selectFrom("tailored_document").select("content").where("application_id", "=", application.id).where("kind", "=", "resume").executeTakeFirstOrThrow()).content)
+    expect(content).toContain(stored)
+    if (!supported) expect(content).not.toContain("weekly")
+  })
+
+  it("a failed meaning check accepts nothing extra: the reworded bullet falls back", async () => {
+    await setup()
+    const bullets = [...GOOD.resume.experience[0]!.bullets.slice(0, 2), { text: "Mentored 6 junior developers through weekly pairing.", factIds: ["F3"] }]
+    anthropic.replyWithObject({ ...GOOD, resume: { ...GOOD.resume, experience: [{ ...GOOD.resume.experience[0]!, bullets }] } })
+    anthropic.replyWithStatus(529)
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    expect((await generate(application.id)).state).toBe("documents_ready")
+    const content = JSON.stringify((await database.db.selectFrom("tailored_document").select("content").where("application_id", "=", application.id).where("kind", "=", "resume").executeTakeFirstOrThrow()).content)
+    expect(content).not.toContain("weekly")
+  })
+
+  it("a reworded line with a number or name its facts don't state never reaches the meaning check", async () => {
+    await setup()
+    const bullets = [...GOOD.resume.experience[0]!.bullets.slice(0, 2), { text: "Mentored 9 junior developers in Kubernetes.", factIds: ["F3"] }]
+    anthropic.replyWithObject({ ...GOOD, resume: { ...GOOD.resume, experience: [{ ...GOOD.resume.experience[0]!, bullets }] } })
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    expect((await generate(application.id)).state).toBe("documents_ready")
+    expect(anthropic.requests).toHaveLength(1)
+  })
+
   it("one unsourced claim among sourced paragraphs is dropped from the cover letter, not sent", async () => {
     await setup()
     const sourced = Array.from({ length: 5 }, () => ({ text: "I mentored 6 junior developers.", factIds: ["F3"] }))

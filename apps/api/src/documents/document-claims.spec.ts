@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import type { CoverLetterContent, ResumeContent } from "./document-model.js"
-import { dropUnsupportedSentences, fallBackToFactWording, validateDocument } from "./document-claims.js"
+import { dropUnsupportedSentences, fallBackToFactWording, needsMeaningCheck, validateDocument } from "./document-claims.js"
 
 /** Gherkin r5 tailored-documents.feature background. */
 const FACTS = new Map([
@@ -452,5 +452,31 @@ describe("a tailored line that goes too far falls back instead of blocking", () 
     const target = { employer: "Acme", roleTitle: "Engineer" }
     expect(dropUnsupportedSentences(letter, FACTS, target, null).letter).toEqual(letter)
     expect(validateDocument(letter, FACTS, target).ok).toBe(false)
+  })
+})
+
+describe("smarter word matching and the meaning check", () => {
+  const WORDS = new Map([
+    ...FACTS,
+    ["F7", "Applied functional patterns to improve code predictability and re-use"],
+    ["F8", "Identified and resolved stability issues"],
+  ])
+  it("accepts derived forms and plain verbs of the facts' own words", () => {
+    expect(validateDocument(resume("Applied functional patterns to make code predictable and reusable.", ["F7"]), WORDS)).toEqual({ ok: true })
+    expect(validateDocument(resume("Fixed stability issues.", ["F8"]), WORDS)).toEqual({ ok: true })
+  })
+
+  it("sends only lines whose numbers and names already come from their facts", () => {
+    const line = (text: string, factIds: string[]) => ({ text, factIds })
+    expect(needsMeaningCheck(line("Mentored 6 junior developers through weekly pairing.", ["F3"]), FACTS, null, null)).toBe(true)
+    expect(needsMeaningCheck(line("Mentored 9 junior developers.", ["F3"]), FACTS, null, null)).toBe(false)
+    expect(needsMeaningCheck(line("Mentored 6 junior developers in Kubernetes.", ["F3"]), FACTS, null, null)).toBe(false)
+    expect(needsMeaningCheck(line("Mentored 6 junior developers.", ["F3"]), FACTS, null, null)).toBe(false)
+    expect(needsMeaningCheck(line("Mentored 6 developers weekly.", []), FACTS, null, null)).toBe(false)
+  })
+
+  it("a meaning-checked line still needs its numbers from one fact", () => {
+    const checked = new Set(["Mentored 6 junior developers weekly for 3 days."])
+    expect(validateDocument(resume("Mentored 6 junior developers weekly for 3 days.", ["F3"]), FACTS, null, null, checked).ok).toBe(false)
   })
 })

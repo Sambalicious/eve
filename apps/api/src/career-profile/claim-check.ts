@@ -207,27 +207,51 @@ const CONTRACTION_FRAGMENTS = new Set(["s", "t", "d", "m", "ll", "ve", "re"])
  * an inflection of a word in the quote ("dashboards" for "dashboard",
  * "serve" for "serving").
  */
-export function factClaimsMissing(fact: string, quote: string, options: { documentWords?: boolean } = {}): string[] {
+export function factClaimsMissing(fact: string, quote: string, options: { documentWords?: boolean; meaningChecked?: boolean } = {}): string[] {
   const support = supportOf(quote)
-  const supportStems = new Set([...support].map(stem))
+  // Roots of the quote's words, with hyphenated words also read joined ("re-use" supports "reusable").
+  const supportStems = new Set([...support, ...supportOf(quote.replace(/(\p{L})-(\p{L})/gu, "$1$2"))].flatMap((word) => [stem(word), root(word)]))
   const claims = tokenise(fact).filter((claim) => {
     if (!claim.isWord) return claim.value !== "1" || !claim.fromWord
     if (claim.value === "i") return false
     if (options.documentWords && DOCUMENT_CLAIM_WORDS.has(claim.value)) return true
-    if (options.documentWords && !claim.capitalised) return isUnsupportedNoun(claim.value, support, supportStems)
+    // A line whose meaning was checked against its facts keeps only the hard rule for lower-case
+    // words: listed skills, titles and qualifications (above). Numbers and capitalised names still apply.
+    if (options.documentWords && !claim.capitalised) return options.meaningChecked ? false : isUnsupportedNoun(claim.value, support, supportStems)
     if (!claim.capitalised) return false
     // At a sentence start or after a colon, only a listed opening word or a generic
     // section label ("Skills: React") is exempt (SEC-213).
-    const exemptOpener = OPENING_WORDS.has(claim.value) || GENERIC_SECTION_WORDS.has(claim.value) || restatesSupportedVerb(claim.value, support)
+    const exemptOpener =
+      OPENING_WORDS.has(claim.value) || GENERIC_SECTION_WORDS.has(claim.value) || restatesSupportedVerb(claim.value, support) || (options.documentWords === true && PLAIN_VERBS.has(claim.value))
     return !(claim.sentenceStart && !claim.acronymLike && exemptOpener)
   })
   return missing(claims.map((claim) => claim.value), support)
 }
 
 function isUnsupportedNoun(word: string, support: ReadonlySet<string>, supportStems: ReadonlySet<string>): boolean {
-  if (support.has(word) || CONTRACTION_FRAGMENTS.has(word) || OPENING_WORDS.has(word)) return false
+  if (support.has(word) || CONTRACTION_FRAGMENTS.has(word) || OPENING_WORDS.has(word) || PLAIN_VERBS.has(word)) return false
   if (EVERYDAY_WORDS.has(word) || EVERYDAY_WORDS.has(stem(word)) || EVERYDAY_STEMS.has(stem(word))) return false
-  return !supportStems.has(stem(word))
+  return !supportStems.has(stem(word)) && !supportStems.has(root(word))
+}
+
+/**
+ * Plain past-tense verbs a rewording uses for what a fact already says ("fixed" for "resolved", "sped up"
+ * for "accelerating"). They describe an action, never a skill, title or result, so they are not claims.
+ */
+const PLAIN_VERBS: ReadonlySet<string> = new Set([
+  "fixed", "fixing", "flagged", "flagging", "raised", "raising", "sped", "turned", "turning", "worked", "working", "helped",
+  "helping", "kept", "made", "making", "moved", "gave", "ran", "set", "brought", "took", "put", "got",
+])
+
+/** Derivational endings: "predictability", "predictable" and "predict" share one root. Root kept at 4+ letters. */
+const DERIVATIONAL = ["ability", "ibility", "ation", "ition", "ments", "ment", "ness", "ency", "ancy", "ance", "ence", "ity", "ive", "able", "ible", "ent", "ant", "ally", "al", "ly"]
+
+function root(word: string): string {
+  // Tried on the word itself first: stem() drops a final "e", which would hide "-able" in "predictable".
+  for (const base of [word.replace(/'s$/, ""), stem(word)]) {
+    for (const ending of DERIVATIONAL) if (base.endsWith(ending) && base.length - ending.length >= 4) return base.slice(0, -ending.length)
+  }
+  return stem(word)
 }
 
 const EVERYDAY_STEMS: ReadonlySet<string> = new Set([...EVERYDAY_WORDS].map(stem))
