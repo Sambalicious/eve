@@ -3,7 +3,7 @@ import { http } from "msw"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { JobPostingDetail } from "@eve/contracts"
-import { apiErrorResponse, rankedPosting, readyApplication, server, strongMatch, tailoredDocument, TEST_CSRF_TOKEN } from "@/shared/testing"
+import { apiErrorResponse, rankedPosting, readyApplication, server, strongMatch, submission, tailoredDocument, TEST_CSRF_TOKEN } from "@/shared/testing"
 import { advance, findToast } from "./career-setup-helpers"
 import { openDocuments } from "./documents-helpers"
 
@@ -64,6 +64,24 @@ describe("Application detail: header and evidence (slice 4 parts)", () => {
     expect(await screen.findByRole("heading", { name: "Not found" })).toBeVisible()
     expect(screen.getByText("This Application doesn't exist or its records were cleared.")).toBeVisible()
     expect(screen.getByRole("link", { name: "Back to Documents" })).toHaveAttribute("href", "/documents")
+  })
+})
+
+describe("Application detail: Generate again on ready documents", () => {
+  it("offers Generate again while the Application has not entered submission", async () => {
+    const app = readyApplication()
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+    await documentsRegion()
+    expect(await screen.findByRole("button", { name: "Generate again" })).toBeVisible()
+  })
+
+  it("offers no Generate again once submission has started", async () => {
+    const app = readyApplication()
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+    server.use(http.get("/v1/applications/:id/submission", () => Response.json(submission({ state: "queued", kind: "automatic" }))))
+    await documentsRegion()
+    await screen.findByRole("heading", { level: 2, name: "Answers used" })
+    expect(screen.queryByRole("button", { name: "Generate again" })).not.toBeInTheDocument()
   })
 })
 

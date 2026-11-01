@@ -190,6 +190,37 @@ async function generate(applicationId: string) {
   return applicationDetailSchema.parse((await candidate.get(`/v1/applications/${applicationId}`).expect(200)).body)
 }
 
+describe("Generate again on ready documents", () => {
+  async function readyApplication() {
+    await setup()
+    anthropic.replyWithObject(GOOD)
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    expect((await generate(application.id)).state).toBe("documents_ready")
+    return application.id
+  }
+
+  it("redoes the documents of an Application that has not entered submission, including a sample awaiting review", async () => {
+    const id = await readyApplication()
+    await database.db.updateTable("application").set({ sample_state: "awaiting_review" }).where("id", "=", id).execute()
+    anthropic.replyWithObject(GOOD)
+    expect((await generate(id)).state).toBe("documents_ready")
+    expect(anthropic.requests).toHaveLength(2)
+  })
+
+  it.each([
+    ["once submission has started", { submission_state: "queued" }],
+    ["after the sample was approved", { sample_state: "approved" }],
+  ] as const)("does nothing %s: what was sent keeps its documents", async (_name, change) => {
+    const id = await readyApplication()
+    await database.db.updateTable("application").set(change).where("id", "=", id).execute()
+    await candidate.post(`/v1/applications/${id}/documents/generate`).expect(202)
+    await app.get(DocumentsService).settled()
+    expect(anthropic.requests).toHaveLength(1)
+    const row = await database.db.selectFrom("application").select("state").where("id", "=", id).executeTakeFirstOrThrow()
+    expect(row.state).toBe("documents_ready")
+  })
+})
+
 describe("Applications (prepared) from ranked postings", () => {
   it("a ranked posting becomes one Application; a second create returns it", async () => {
     const jobPostingId = await posting("Acme Payments", "Senior Frontend Engineer")

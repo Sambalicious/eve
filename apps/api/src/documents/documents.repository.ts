@@ -259,6 +259,9 @@ export class DocumentsRepository {
         .where("id", "=", id)
         .where("details_deleted_at", "is", null)
         .where("state", "in", ["prepared", "documents_ready", "documents_blocked", "documents_failed"] satisfies ApplicationState[])
+        // Never once submission has started, or after a sample's approval: what was sent keeps its documents.
+        .where("submission_state", "is", null)
+        .where((eb) => eb.or([eb("sample_state", "is", null), eb("sample_state", "=", "awaiting_review")]))
         .executeTakeFirst()
     )
     return Number(result.numUpdatedRows) > 0
