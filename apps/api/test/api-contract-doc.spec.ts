@@ -46,8 +46,8 @@ describe("api-contract.md EPIC-0002 A2 version", () => {
   const contract = readFileSync(CONTRACT, "utf8")
 
   it("labels A2's GET /v1/me and feature_not_yet_available v1.21.0, v1.18.0 EPIC-0006 and v1.19.0/v1.20.0 EPIC-0007", () => {
-    // v1.25.0 (EPIC-0002 B1) took the header, on v1.24.0 (apply anyway, bounds and consent); the A2 label stays as its "Earlier header".
-    expect(contract).toMatch(/^Owner: Backend Engineer\. Version `v1\.25\.0` \(EPIC-0002 B1 .*on v1\.24\.0 apply anyway, bounds and consent.*Earlier header: version `v1\.21\.0` \(EPIC-0002 A2/m)
+    // v1.25.1 (EPIC-0002 B1 patch CR-B1-02) took the header, on v1.25.0 (EPIC-0002 B1) and v1.24.0 (apply anyway, bounds and consent); the A2 label stays as its "Earlier header".
+    expect(contract).toMatch(/^Owner: Backend Engineer\. Version `v1\.25\.1` \(EPIC-0002 B1 patch CR-B1-02.*on v1\.25\.0 EPIC-0002 B1 Job Preferences.*on v1\.24\.0 apply anyway, bounds and consent.*Earlier header: version `v1\.21\.0` \(EPIC-0002 A2/m)
     expect(contract).toMatch(/^### EPIC-0002 A2: who am I, and routes before conversion \(v1\.21\.0\)$/m)
     expect(contract).toMatch(/^\| `feature_not_yet_available` \| 409 \| [^|]+\| v1\.21\.0 \(EPIC-0002 A2\)/m)
     expect(contract).toMatch(/^\| v1\.18\.0 \| [0-9-]+ \| EPIC-0006 role relevance/m)
@@ -65,6 +65,10 @@ describe("api-contract.md EPIC-0002 A2 version", () => {
     expect(contract).toMatch(/^\| v1\.23\.1 \| [0-9-]+ \| EPIC-0008 hardening /m)
     expect(contract).toMatch(/^\| v1\.24\.0 \| [0-9-]+ \| Apply anyway: bounds and consent /m)
     expect(contract).toMatch(/^\| v1\.25\.0 \| [0-9-]+ \| EPIC-0002 B1 /m)
+    // v1.25.1 (CR-B1-02): the re-check runs with or without an override; the exempting sentence is gone.
+    expect(contract).toMatch(/^\| v1\.25\.1 \| [0-9-]+ \| EPIC-0002 B1 patch \(code review CR-B1-02/m)
+    expect(contract).toContain("A Candidate's own re-check runs whenever the check finds the Application submittable, whether or not an override is recorded (v1.25.1, CR-B1-02)")
+    expect(contract).not.toContain("submittable and no override is recorded")
     expect(contract).toMatch(/^\| `preferences_stale` \| 409 \| [^|]+\| v1\.25\.0 \(EPIC-0002 B1\)/m)
     expect(contract).toMatch(/^\| `timezone_change_rate_limited` \| 409 \| [^|]+\| v1\.25\.0 \(EPIC-0002 B1, D41\)/m)
     expect(contract).not.toMatch(/^\| v1\.2[0-4]\.[0-9] \| [0-9-]+ \| EPIC-0002 B1/m)
