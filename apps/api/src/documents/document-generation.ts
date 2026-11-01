@@ -163,21 +163,32 @@ export function toResumeContent(resume: GeneratedDocuments["resume"], sectionOf:
  * location, dates), never as model text: the heading of the one section all of an entry's facts come from.
  * An entry citing several sections, or none, keeps no heading and prints its own (claim-checked) text.
  */
-export function withRoleHeadings(resume: ResumeContent, sections: readonly StoredSection[]): ResumeContent {
+export function withRoleHeadings(resume: ResumeContent, sections: readonly StoredSection[], contact: ContactHeader | null = null): ResumeContent {
   const sectionOfFact = new Map(sections.flatMap((section) => section.facts.map((fact) => [fact.id, section] as const)))
-  const headingFor = (factIds: readonly string[], kind: StoredSection["kind"]): RoleHeading | null => {
+  const ownerOf = (factIds: readonly string[], kind: StoredSection["kind"]): StoredSection | null => {
     const owners = new Set(factIds.map((id) => sectionOfFact.get(id)))
     const [only] = owners
     if (owners.size !== 1 || !only || only.kind !== kind) return null
-    return { title: only.title, organization: only.organization, period: only.period }
+    // The contact check that model lines get, applied to the copied heading too.
+    if ([only.title, only.organization, only.period].some((part) => part !== null && containsContactDetail(part, contact))) return null
+    return only
   }
+  const headingOf = (section: StoredSection): RoleHeading => ({ title: section.title, organization: section.organization, period: section.period })
+  // A qualification's heading prints once, on its first line; later lines from the same section
+  // (honours, a thesis) print their own text under it instead of repeating the heading.
+  const headed = new Set<string>()
   return {
     ...resume,
     experience: resume.experience.map((entry) => {
-      const role = headingFor([...entry.heading.factIds, ...entry.bullets.flatMap((bullet) => bullet.factIds)], "experience")
-      return role ? { ...entry, role } : entry
+      const owner = ownerOf([...entry.heading.factIds, ...entry.bullets.flatMap((bullet) => bullet.factIds)], "experience")
+      return owner ? { ...entry, role: headingOf(owner) } : entry
     }),
-    educationRoles: resume.education.map((line) => headingFor(line.factIds, "education")),
+    educationRoles: resume.education.map((line) => {
+      const owner = ownerOf(line.factIds, "education")
+      if (!owner || headed.has(owner.id)) return null
+      headed.add(owner.id)
+      return headingOf(owner)
+    }),
   }
 }
 

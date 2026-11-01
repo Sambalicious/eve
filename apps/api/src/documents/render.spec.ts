@@ -104,6 +104,16 @@ describe("PDF rendering (AC 5.2)", () => {
     expect(text).toContain("https://www.linkedin.com/in/ada-okafor-frontend-engineer")
   })
 
+  it("long dates move to their own line instead of squeezing the employer mid-word", async () => {
+    const long: ResumeContent = {
+      ...RESUME,
+      experience: [{ ...RESUME.experience[0]!, role: { title: "Engineer", organization: "Acme Corporation International Holdings", period: "January 2019 – December 2024 (contract, renewed every year)" } }],
+    }
+    const pdf = await renderPdf(long, CONTACT)
+    expect(await verifyPdfText(pdf, long, CONTACT)).toEqual({ ok: true })
+    expect(await extractPdfText(pdf)).toContain("Acme Corporation International Holdings")
+  })
+
   it("renders accented and typographic characters", async () => {
     const accented: ResumeContent = { ...RESUME, summary: [{ text: "Engineer at Société Générale — “quoted” and naïve café.", factIds: ["F2"] }] }
     expect(await verifyPdfText(await renderPdf(accented, CONTACT), accented, CONTACT)).toEqual({ ok: true })

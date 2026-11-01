@@ -290,6 +290,18 @@ describe("role headings from the approved profile", () => {
     expect(resume.educationRoles).toEqual([{ title: "BSc Computer Science", organization: "University of Lagos", period: "2016" }])
   })
 
+  it("prints a qualification's heading once: a second line from the same section keeps its own text", () => {
+    const edu = { ...EDU, facts: [...EDU.facts, { id: "F6", text: "First Class Honours", sourceQuote: null }] }
+    const twoLines = { ...base, education: [{ text: "BSc Computer Science, University of Lagos", factIds: ["F5"] }, { text: "First Class Honours", factIds: ["F6"] }] }
+    expect(withRoleHeadings(twoLines, [SECTIONS[0]!, edu]).educationRoles).toEqual([{ title: "BSc Computer Science", organization: "University of Lagos", period: "2016" }, null])
+  })
+
+  it("keeps no heading when the section's heading holds a contact detail", () => {
+    const leaky = { ...SECTIONS[0]!, organization: "Freelance - ada@example.com" }
+    const resume = withRoleHeadings(base, [leaky, EDU], { name: "Ada Okafor", lines: ["ada@example.com"] })
+    expect(resume.experience[0]?.role).toBeUndefined()
+  })
+
   it("keeps no heading when an entry cites facts from several sections, or from the wrong kind of section", () => {
     const mixed = { ...base, experience: [{ heading: { text: "h", factIds: ["F1"] }, bullets: [{ text: "b", factIds: ["F5"] }] }], education: [{ text: "x", factIds: ["F1"] }] }
     const resume = withRoleHeadings(mixed, [SECTIONS[0]!, EDU])

@@ -102,6 +102,13 @@ export async function renderPdf(content: DocumentContent, contact: ContactHeader
     const top = pdf.y
     const rightText = right ? pdfSafe(right) : ""
     const rightWidth = rightText ? pdf.widthOfString(rightText) : 0
+    // Long dates would squeeze the employer until it breaks mid-word: they then get their own line.
+    if (rightText && rightWidth > width * 0.4) {
+      if (left) pdf.text(pdfSafe(left), MARGIN, top, { width, lineGap: 1.5 })
+      pdf.text(rightText, MARGIN, pdf.y, { width, lineGap: 1.5, align: "right" })
+      pdf.x = MARGIN
+      return
+    }
     let afterLeft = top
     if (left) {
       pdf.text(pdfSafe(left), MARGIN, top, { width: width - rightWidth - (rightText ? 16 : 0), lineGap: 1.5 })
@@ -119,7 +126,8 @@ export async function renderPdf(content: DocumentContent, contact: ContactHeader
     font("Helvetica", BODY_SIZE)
     const layout = { width: width - BULLET_INDENT, lineGap: 1.5 }
     // Keep the mark with its text: a bullet that won't fit on this page starts the next one.
-    keepRoom(pdf.heightOfString(pdfSafe(value), layout))
+    // One spare line: a bold label is wider than the regular text it is measured in.
+    keepRoom(pdf.heightOfString(pdfSafe(value), layout) + (labelled ? pdf.currentLineHeight(true) : 0))
     const top = pdf.y
     pdf.text(BULLET_MARK, MARGIN + 2, top, { lineBreak: false })
     if (labelled) {
