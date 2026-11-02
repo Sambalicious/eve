@@ -12,11 +12,13 @@ const CONTRACT = fileURLToPath(
 )
 /** v1.18.0: EPIC-0006's handoff documents the codes it adds (`posting_hidden`) in the same table format. */
 const EPIC_0006_CONTRACT = fileURLToPath(new URL("../../../epics/active/EPIC-0006-role-relevance-filter/api-contract.r1.md", import.meta.url))
+/** v1.27.0: EPIC-0010's handoff documents its nine codes in the same table format. */
+const EPIC_0010_CONTRACT = fileURLToPath(new URL("../../../epics/active/EPIC-0010-pasted-job-description/api-contract.md", import.meta.url))
 
 /** Rows of the "Error format" tables: | `code` | HTTP | `message` | When | */
 function documentedErrors(): Map<string, { status: number; message: string }> {
   const rows = new Map<string, { status: number; message: string }>()
-  for (const line of [readFileSync(CONTRACT, "utf8"), readFileSync(EPIC_0006_CONTRACT, "utf8")].join("\n").split("\n")) {
+  for (const line of [readFileSync(CONTRACT, "utf8"), readFileSync(EPIC_0006_CONTRACT, "utf8"), readFileSync(EPIC_0010_CONTRACT, "utf8")].join("\n").split("\n")) {
     const match = /^\| `([a-z_]+)` \| (\d{3}) \| `([^`]*)` \|/.exec(line)
     if (match) rows.set(match[1]!, { status: Number(match[2]), message: match[3]! })
   }

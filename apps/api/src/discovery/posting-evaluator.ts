@@ -84,7 +84,10 @@ export class PostingEvaluator {
     if (!posting) return "not_claimed"
     // EPIC-0002 B1 (R6-2 steps 2 and 3): an excluded family or a saved keyword the title lacks skips here, before any
     // reservation or model call. The verdict transaction re-applies both under the then-current version (AC 5.10 widening).
-    const preferenceSkip = await this.repository.skipByPreferences(postingId, this.clock.now())
+    // EPIC-0010 (architecture "Evaluation reuse"): a pasted description takes no early exit, so its keywords, Eligibility
+    // and Match are always recorded; the verdict transaction still records the same preference skip.
+    const pasted = posting.origin === "pasted_description"
+    const preferenceSkip = pasted ? null : await this.repository.skipByPreferences(postingId, this.clock.now())
     if (preferenceSkip !== null) {
       this.logger.log(JSON.stringify({ event: "posting.skipped_by_preferences", postingId, reason: preferenceSkip }))
       return "evaluated"

@@ -5,6 +5,7 @@ import {
   type JobPostingDetail,
   type JobPostingsResponse,
   type JobSourcesResponse,
+  type PasteJobLinkRequest,
   type PasteJobLinkResponse,
   checkAgainRequestSchema,
   jobPostingsQuerySchema,
@@ -86,11 +87,14 @@ export class JobPostingsController {
     return this.service.posting(id)
   }
 
-  /** 201 with `created: true` for a new posting; 200 with `created: false` when already stored (C-LINK-2). */
+  /**
+   * 201 with `created: true` for a new posting; 200 with `created: false` when already stored (C-LINK-2).
+   * v1.27.0 (EPIC-0010): an optional `description`, `title` and `company` beside `url`. The body is never logged.
+   */
   @Post("links")
   @Header("cache-control", "no-store")
   async paste(@Body() body: unknown, @Res({ passthrough: true }) reply: FastifyReply): Promise<PasteJobLinkResponse> {
-    const result = await this.service.pasteLink(parseLink(body))
+    const result = await this.service.paste(parsePaste(body))
     reply.status(result.created ? 201 : 200)
     return result
   }
@@ -117,7 +121,7 @@ function boardKey(key: string): string {
   return key
 }
 
-/** A body without a string `url` is a 400; an empty or non-http(s) string is the C-VAL-LINK error. */
-function parseLink(body: unknown): string {
-  return parseRequest(pasteJobLinkRequestSchema, body).url
+/** A body that does not fit the schema (no `url` or `description` key, unknown keys, non-strings, over the raw caps) is a 400. */
+function parsePaste(body: unknown): PasteJobLinkRequest {
+  return parseRequest(pasteJobLinkRequestSchema, body)
 }

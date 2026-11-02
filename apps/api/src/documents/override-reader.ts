@@ -18,14 +18,19 @@ export async function postingStates(tx: CandidateTx, candidateId: string, postin
     .selectFrom("candidate_posting as cp")
     .innerJoin("job_posting as p", "p.id", "cp.job_posting_id")
     .leftJoin("eligibility_result as e", (join) => join.onRef("e.job_posting_id", "=", "cp.job_posting_id").on("e.candidate_id", "=", candidateId))
-    .select(["cp.job_posting_id", "cp.status", "cp.skip_reason", "cp.skip_detail", "cp.evaluation_failure", "e.rules", "p.title_folded", "p.prefilter_skip", "p.role_family", "p.seniority_marker", "p.posted_at"])
+    .select(["cp.job_posting_id", "cp.status", "cp.skip_reason", "cp.skip_detail", "cp.evaluation_failure", "e.rules", "p.title_folded", "p.prefilter_skip", "p.role_family", "p.seniority_marker", "p.posted_at", "p.origin"])
     .where("cp.candidate_id", "=", candidateId)
     .where("cp.job_posting_id", "in", ids)
     .execute()
   return new Map(
     rows.map((row) => [
       row.job_posting_id,
-      { decision: decisionOf(row, row.rules), hidden: hiddenReason(visibilityFactsOf(row), ctx) !== null, evaluationFailure: row.evaluation_failure },
+      {
+        decision: decisionOf(row, row.rules),
+        hidden: hiddenReason(visibilityFactsOf(row), ctx) !== null,
+        evaluationFailure: row.evaluation_failure,
+        pastedDescription: row.origin === "pasted_description",
+      },
     ])
   )
 }
@@ -34,6 +39,17 @@ export async function postingStates(tx: CandidateTx, candidateId: string, postin
 export async function postingState(tx: CandidateTx, candidateId: string, postingId: string, now: Date, lock?: "share"): Promise<PostingDecisionState | null> {
   const ctx = await visibilityContext(tx, candidateId, now, lock)
   return (await postingStates(tx, candidateId, [postingId], ctx)).get(postingId) ?? null
+}
+
+/**
+ * v1.27.0 (PD-4.1): the ids of these postings whose apply mode is `manual` (never queued, sampled or
+ * submitted). A posting the Candidate can no longer see is left out.
+ */
+export async function manualPostingIds(tx: CandidateTx, postingIds: readonly string[]): Promise<ReadonlySet<string>> {
+  const ids = [...new Set(postingIds)]
+  if (ids.length === 0) return new Set()
+  const rows = await tx.selectFrom("job_posting").select("id").where("id", "in", ids).where("apply_mode", "=", "manual").execute()
+  return new Set(rows.map((row) => row.id))
 }
 
 /** `override` for each Application row, by id, computed from one posting-state read. */

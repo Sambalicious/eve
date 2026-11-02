@@ -1,6 +1,6 @@
 import { HttpException, HttpStatus } from "@nestjs/common"
-import type { AccessRequestFieldCode, ApiErrorCode, ApiFieldError, ConvertedFeature, ResumeRefusalReason } from "@eve/contracts"
-import { APPLY_ANYWAY_ERROR_MESSAGES } from "@eve/contracts"
+import type { AccessRequestFieldCode, ApiErrorCode, ApiFieldError, ConvertedFeature, PasteFieldError, ResumeRefusalReason } from "@eve/contracts"
+import { APPLY_ANYWAY_ERROR_MESSAGES, PASTE_DESCRIPTION_ERROR_MESSAGES, pasteFieldErrorCode } from "@eve/contracts"
 
 const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   unauthenticated: HttpStatus.UNAUTHORIZED,
@@ -60,6 +60,16 @@ const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   // v1.25.0: EPIC-0002 B1 Job Preferences
   preferences_stale: HttpStatus.CONFLICT,
   timezone_change_rate_limited: HttpStatus.CONFLICT,
+  // v1.27.0: EPIC-0010 pasted job descriptions
+  job_description_too_short: HttpStatus.UNPROCESSABLE_ENTITY,
+  job_description_too_long: HttpStatus.UNPROCESSABLE_ENTITY,
+  job_title_required: HttpStatus.UNPROCESSABLE_ENTITY,
+  job_title_too_long: HttpStatus.UNPROCESSABLE_ENTITY,
+  company_required: HttpStatus.UNPROCESSABLE_ENTITY,
+  company_too_long: HttpStatus.UNPROCESSABLE_ENTITY,
+  employer_page_unreadable: HttpStatus.UNPROCESSABLE_ENTITY,
+  posting_still_checking: HttpStatus.CONFLICT,
+  manual_application_only: HttpStatus.CONFLICT,
 }
 
 /** Message text for each error code. These strings are part of the API contract. */
@@ -118,6 +128,8 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   // v1.25.0: EPIC-0002 B1 Job Preferences
   preferences_stale: "Your preferences changed in another tab. Reload to see the latest.",
   timezone_change_rate_limited: "You can change your time zone once a day.",
+  // v1.27.0: EPIC-0010 copy deck C-PD-21 to C-PD-28, byte for byte from @eve/contracts.
+  ...PASTE_DESCRIPTION_ERROR_MESSAGES,
 }
 
 /** An HTTP error carrying a contract error code. The filter renders it. */
@@ -181,6 +193,16 @@ export class ApiException extends HttpException {
 
   static resumeUnreadable(reason: ResumeRefusalReason): ApiException {
     return new ApiException("resume_unreadable", reason)
+  }
+
+  /**
+   * v1.27.0 (EPIC-0010): a paste refusal. The code is the first entry's (order description, title,
+   * company); every entry is sent. `employer_page_unreadable` carries the missing names as `required`.
+   */
+  static pasteFields(fieldErrors: readonly PasteFieldError[], code?: "employer_page_unreadable"): ApiException {
+    const first = fieldErrors[0]
+    if (first === undefined) throw new Error("pasteFields needs at least one field error")
+    return new ApiException(code ?? pasteFieldErrorCode(first), undefined, undefined, undefined, fieldErrors)
   }
 
   static badRequestWithFieldErrors(fieldErrors: readonly ApiFieldError[]): ApiException {

@@ -11,6 +11,7 @@ import { CandidateFiles } from "../files/candidate-files.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { deleteDetailsLocked, isBusy } from "./details-deletion.js"
+import { publicLink } from "../discovery/pasted-description-store.js"
 
 
 /**
@@ -111,7 +112,8 @@ export class RecordsService {
       records: rows.map((row) => ({
         applicationId: row.id,
         company: row.company,
-        applicationUrl: row.application_url,
+        // v1.27.0: null for a description-only pasted Application (the synthetic URN never leaves the API).
+        applicationUrl: publicLink(row.application_url),
         requisitionId: row.requisition_id,
         createdAt: row.created_at.toISOString(),
         detailsDeletedAt: row.details_deleted_at!.toISOString(),

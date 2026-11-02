@@ -53,7 +53,8 @@ import { CandidateFiles } from "../files/candidate-files.js"
 import { CandidateScope } from "../db/candidate-scope.js"
 import { type CreateOutcome, DocumentsRepository, type StoredDocument } from "./documents.repository.js"
 import { applicationOverride } from "./override.js"
-import { overridesFor } from "./override-reader.js"
+import { manualPostingIds, overridesFor } from "./override-reader.js"
+import { publicLink } from "../discovery/pasted-description-store.js"
 import { renderDocx, renderPdf, verifyPdfText, wordIntegrity } from "./render.js"
 
 export type GenerationOutcome = "ready" | "blocked" | "failed" | "busy"
@@ -129,7 +130,7 @@ export class DocumentsService implements OnApplicationBootstrap {
     const facts = await this.repository.detailFacts(row, this.clock.now())
     const override = applicationOverride(row, facts.posting)
     return {
-      ...summaryOf(row, await this.graceEnd(), override),
+      ...summaryOf(row, await this.graceEnd(), override, await this.tenant.run((tx) => manualPostingIds(tx, [row.job_posting_id]))),
       documents: sortKinds(documents).map((document) => documentView(document, contact)),
       posting: row.details_deleted_at === null && facts.posting !== null ? { status: facts.posting.decision.status, hidden: facts.posting.hidden } : null,
       latestDrop: latestDropOf(row, override, facts.latestQueueEvent),
@@ -154,6 +155,7 @@ export class DocumentsService implements OnApplicationBootstrap {
           company: application.company,
           roleTitle: application.role_title,
           requisitionId: application.requisition_id,
+          pastedDescription: isPastedRequisition(application.requisition_id),
           coverLetterStatus: application.cover_letter_status,
           resume: view("resume"),
           coverLetter: view("cover_letter"),
@@ -414,8 +416,11 @@ export class DocumentsService implements OnApplicationBootstrap {
   /** Summaries with `override` from one posting-state read for all rows (no N+1). */
   private async summaries(rows: readonly Selectable<ApplicationTable>[], graceEnd: LocalDate): Promise<ApplicationSummary[]> {
     const now = this.clock.now()
-    const overrides = await this.tenant.run((tx, candidateId) => overridesFor(tx, candidateId, rows, now))
-    return rows.map((row) => summaryOf(row, graceEnd, overrides.get(row.id) ?? null))
+    const { overrides, manual } = await this.tenant.run(async (tx, candidateId) => ({
+      overrides: await overridesFor(tx, candidateId, rows, now),
+      manual: await manualPostingIds(tx, rows.map((row) => row.job_posting_id)),
+    }))
+    return rows.map((row) => summaryOf(row, graceEnd, overrides.get(row.id) ?? null, manual))
   }
 
   /** The scope's Candidate's launch grace end (E4.6), read in their transaction. */
@@ -436,15 +441,27 @@ function factsOf(section: StoredSection): Array<[string, string]> {
   return section.facts.map((fact) => [fact.id, heading === "" ? fact.text : `${fact.text}. ${heading}`])
 }
 
-/** `graceEnd`: the launch grace end from `readGraceEnd` (E4.6), so `expiresOn` matches the job's date. */
-export function summaryOf(row: Selectable<ApplicationTable>, graceEnd: LocalDate, override: ApplicationOverride | null): ApplicationSummary {
+/** v1.27.0: an Application made from a pasted description has the synthetic requisition `pasted:<posting id>`. */
+export function isPastedRequisition(requisitionId: string): boolean {
+  return requisitionId.startsWith("pasted:")
+}
+
+/**
+ * `graceEnd`: the launch grace end from `readGraceEnd` (E4.6), so `expiresOn` matches the job's date.
+ * `manualPostings` (v1.27.0): the posting ids whose apply mode is manual (`manualPostingIds`). Lists that only
+ * hold automatic Applications (submissions, samples) leave it out; a pasted Application is manual either way.
+ */
+export function summaryOf(row: Selectable<ApplicationTable>, graceEnd: LocalDate, override: ApplicationOverride | null, manualPostings: ReadonlySet<string> = new Set()): ApplicationSummary {
+  const pastedDescription = isPastedRequisition(row.requisition_id)
   return {
     id: row.id,
     jobPostingId: row.job_posting_id,
     company: row.company,
     roleTitle: row.role_title,
     requisitionId: row.requisition_id,
-    applicationUrl: row.application_url,
+    applicationUrl: publicLink(row.application_url),
+    pastedDescription,
+    manualOnly: pastedDescription || manualPostings.has(row.job_posting_id),
     state: row.state,
     careerProfileVersion: row.career_profile_version,
     blockedDocument: row.blocked_document,
@@ -455,7 +472,8 @@ export function summaryOf(row: Selectable<ApplicationTable>, graceEnd: LocalDate
     updatedAt: row.updated_at.toISOString(),
     detailsDeletedAt: row.details_deleted_at?.toISOString() ?? null,
     expiresOn: expiresOn(row, graceEnd),
-    override,
+    // v1.27.0: never an override for a pasted Application (none is ever recorded).
+    override: pastedDescription ? null : override,
   }
 }
 
@@ -523,6 +541,8 @@ export function downloadName(application: Pick<ApplicationTable, "company" | "re
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 60)
-  const parts = [label, safe(application.company ?? ""), safe(application.requisition_id)].filter((part) => part !== "")
+  // v1.27.0: a pasted Application's synthetic requisition key never appears in the name ("Resume - Paystack.pdf").
+  const requisition = isPastedRequisition(application.requisition_id) ? "" : safe(application.requisition_id)
+  const parts = [label, safe(application.company ?? ""), requisition].filter((part) => part !== "")
   return `${parts.join(" - ")}.${format}`
 }

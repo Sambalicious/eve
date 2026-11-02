@@ -148,6 +148,25 @@ export class DiscoveryPipeline {
     return { ...stored.result, evaluate: stored.evaluate }
   }
 
+  /**
+   * EPIC-0010 (contract step 6, PD-1.6): the public API lookup of a Greenhouse, Lever or Ashby link
+   * sent with a description, outside any transaction. Null when the lookup failed (404, timeout, 5xx)
+   * or found no job text; a non-ATS link returns null before any I/O.
+   */
+  async lookUpForDescription(url: string): Promise<DiscoveredPosting | null> {
+    const resolved = await lookUpAtsPosting(this.http, url).catch((error: unknown) => {
+      this.logger.warn(`Pasted link lookup failed: ${error instanceof Error ? error.name : "unknown"}`)
+      return null
+    })
+    return resolved !== null && resolved.text.trim() !== "" ? resolved : null
+  }
+
+  /** EPIC-0010 (OQ-3): a readable ATS posting found for a link sent with a description is stored as a pasted link; the description is discarded. */
+  async storeResolvedLink(posting: DiscoveredPosting): Promise<StoredPosting & { evaluate: boolean }> {
+    const stored = await this.store(posting, { origin: "pasted_link", employerBoardId: null, remoteBoardKey: null })
+    return { ...stored.result, evaluate: stored.evaluate }
+  }
+
   private async readSource(
     summary: { sourcesRead: number; sourcesFailed: number; stored: number; alreadyStored: number; postingIdsToEvaluate: string[] },
     read: () => Promise<DiscoveredPosting[]>,

@@ -192,6 +192,8 @@ export class SubmissionRepository {
       if (kind === "automatic") await this.shareCriteria(trx)
       const app = await trx.selectFrom("application").selectAll().where("candidate_id", "=", candidateId).where("id", "=", applicationId).forUpdate().executeTakeFirst()
       if (!app) return { refused: "not_claimable" as const }
+      // v1.27.0 (PD-4.1, PD-4.2): a manual-only Application is never claimed; nothing counts toward the cap or the gate.
+      if (await this.manualOnly(trx, app)) return { refused: "not_claimable" as const }
       const claimable = kind === "sample" ? app.sample_state === "approved" && app.submission_state === null : app.submission_state === "queued"
       // AC 10.3: an Application whose detailed records were deleted is a minimal record; it is never submitted.
       if (!claimable || app.state !== "documents_ready" || app.details_deleted_at !== null) return { refused: "not_claimable" as const }
@@ -483,6 +485,16 @@ export class SubmissionRepository {
   }
 
   /**
+   * v1.27.0 (EPIC-0010 PD-4.1): the Application's posting has `apply_mode = 'manual'`, or it was made from a
+   * pasted description (synthetic `pasted:` requisition, manual even after its posting is gone).
+   */
+  async manualOnly(trx: Db, app: Readonly<{ job_posting_id: string; requisition_id: string }>): Promise<boolean> {
+    if (app.requisition_id.startsWith("pasted:")) return true
+    const posting = await trx.selectFrom("job_posting").select("apply_mode").where("id", "=", app.job_posting_id).executeTakeFirst()
+    return posting?.apply_mode === "manual"
+  }
+
+  /**
    * EPIC-0006 (AC-3.9): the posting is hidden for `candidateId` at `at`, with
    * the visibility context read from their criteria row FOR SHARE in `trx`. A
    * posting they do not hold reads as hidden (fail-closed).
@@ -492,7 +504,7 @@ export class SubmissionRepository {
     const posting = await trx
       .selectFrom("job_posting as p")
       .innerJoin("candidate_posting as cp", (join) => join.onRef("cp.job_posting_id", "=", "p.id").on("cp.candidate_id", "=", candidateId))
-      .select(["p.title_folded", "p.prefilter_skip", "p.role_family", "p.seniority_marker", "p.posted_at"])
+      .select(["p.title_folded", "p.prefilter_skip", "p.role_family", "p.seniority_marker", "p.posted_at", "p.origin"])
       .where("p.id", "=", postingId)
       .executeTakeFirst()
     return posting === undefined || hiddenReason(visibilityFactsOf(posting), ctx) !== null

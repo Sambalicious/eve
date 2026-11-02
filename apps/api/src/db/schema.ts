@@ -297,7 +297,8 @@ export interface JobPostingTable {
   apply_url: string
   application_system: string
   apply_mode: "automatic" | "manual"
-  origin: "employer_board" | "remote_board" | "pasted_link"
+  /** 0031 (EPIC-0010): `pasted_description` is a Candidate-private row (owner set, always `manual`). */
+  origin: JobPostingOrigin
   employer_board_id: string | null
   remote_board_key: RemoteBoardKey | null
   attribution_name: string | null
@@ -328,7 +329,14 @@ export interface JobPostingTable {
   posted_date_kind: ColumnType<"published" | "updated" | null, "published" | "updated" | null | undefined, "published" | "updated" | null>
   /** Migration 0020 (AC-2.2): from the title; null when untitled. */
   seniority_marker: ColumnType<"entry" | "mid_plus" | "none" | null, "entry" | "mid_plus" | "none" | null | undefined, "entry" | "mid_plus" | "none" | null>
+  /** 0031 (EPIC-0010, ADR 0013): the one Candidate who may see this row; null for a shared posting. Forced RLS keys on it. */
+  owner_candidate_id: ColumnType<string | null, string | null | undefined, string | null>
+  /** 0031: hex sha256 of a description-only paste (title, company, text); null otherwise. */
+  paste_fingerprint: ColumnType<string | null, string | null | undefined, string | null>
 }
+
+/** Where a posting came from (0004, 0019; 0031 adds `pasted_description`). */
+export type JobPostingOrigin = "employer_board" | "remote_board" | "pasted_link" | "pasted_description"
 
 /**
  * EPIC-0002 A1 item 6 (migration 0019): one Candidate's state for a shared
@@ -339,7 +347,7 @@ export interface CandidatePostingTable {
   candidate_id: string
   job_posting_id: string
   /** How this Candidate got the posting; `job_posting.origin` stays "how it was first found". */
-  origin: "employer_board" | "remote_board" | "pasted_link"
+  origin: JobPostingOrigin
   status: JobPostingStatus
   skip_reason: string | null
   skip_detail: string | null

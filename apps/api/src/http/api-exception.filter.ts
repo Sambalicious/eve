@@ -29,6 +29,18 @@ const RETRY_AFTER_CODES: ReadonlySet<ApiErrorCode> = new Set([
   "service_unavailable",
 ])
 
+/** Codes whose body may carry `fieldErrors`: `bad_request`, and v1.27.0 the paste field codes and `employer_page_unreadable`. */
+const FIELD_ERROR_CODES: ReadonlySet<ApiErrorCode> = new Set<ApiErrorCode>([
+  "bad_request",
+  "job_description_too_short",
+  "job_description_too_long",
+  "job_title_required",
+  "job_title_too_long",
+  "company_required",
+  "company_too_long",
+  "employer_page_unreadable",
+])
+
 /** Renders every error as the contract envelope. Never echoes internal details. */
 @Catch()
 export class ApiExceptionFilter implements ExceptionFilter {
@@ -48,7 +60,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
     }
     const reason = exception instanceof ApiException && code === "resume_unreadable" ? exception.reason : undefined
     const fields = code === "access_request_invalid" ? accessRequestFields(exception) : undefined
-    const fieldErrors = exception instanceof ApiException && code === "bad_request" && exception.fieldErrors?.length ? [...exception.fieldErrors] : undefined
+    const fieldErrors = exception instanceof ApiException && FIELD_ERROR_CODES.has(code) && exception.fieldErrors?.length ? [...exception.fieldErrors] : undefined
     const feature = exception instanceof ApiException && code === "feature_not_yet_available" ? exception.feature : undefined
     const currentVersion = exception instanceof ApiException && code === "preferences_stale" && exception.currentVersion !== undefined ? { currentVersion: exception.currentVersion } : {}
     const lockedUntil = exception instanceof ApiException && code === "timezone_change_rate_limited" && exception.timeZoneLockedUntil ? { timeZoneLockedUntil: exception.timeZoneLockedUntil.toISOString() } : {}
