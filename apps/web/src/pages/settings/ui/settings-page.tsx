@@ -2,12 +2,13 @@ import { useQuery } from "@tanstack/react-query"
 
 import { AppShell } from "@/components/app-shell"
 import { MonthlyCostSection } from "@/components/spend-breakdown"
-import { contactQueryOptions, jobCriteriaQueryOptions } from "@/entities/candidate-settings"
+import { atsMinimumQueryOptions, contactQueryOptions, jobCriteriaQueryOptions } from "@/entities/candidate-settings"
 import { submissionStatusQueryOptions } from "@/entities/application"
 import { preferencesQueryOptions } from "@/entities/job-preferences"
 import { JobPreferencesSection } from "@/components/job-preferences-section"
 import { JobPreferencesForm, prefsCopy } from "@/features/edit-job-preferences"
 import { ContactDetailsForm } from "@/features/edit-contact-details"
+import { AtsMinimumForm } from "@/features/edit-ats-minimum"
 import { JobCriteriaForm } from "@/features/edit-job-criteria"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { useScrollToHash } from "@/shared/lib/use-scroll-to-hash"
@@ -26,6 +27,8 @@ export function SettingsPage() {
   const contact = useQuery(contactQueryOptions())
   const criteria = useQuery(jobCriteriaQueryOptions())
   const preferences = useQuery(preferencesQueryOptions())
+  // ATS minimum: optional on the page, so a failed read hides only its form.
+  const atsMinimum = useQuery({ ...atsMinimumQueryOptions(), retry: false })
   // C-PREF-CAP-WARN only; a failed or slow read never holds the page.
   const submission = useQuery({ ...submissionStatusQueryOptions(), retry: false })
   useScrollToHash(contact.isSuccess && criteria.isSuccess && preferences.isSuccess)
@@ -51,6 +54,7 @@ export function SettingsPage() {
               />
             </JobPreferencesSection>
             <JobCriteriaForm criteria={criteria.data} />
+            {atsMinimum.data !== undefined && <AtsMinimumForm minAtsPercent={atsMinimum.data} />}
             <ContactDetailsForm contact={contact.data} />
             <MonthlyCostSection />
           </>

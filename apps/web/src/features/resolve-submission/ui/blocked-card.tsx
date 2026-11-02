@@ -82,6 +82,12 @@ export function BlockedCard({ row, onAddAnswer }: BlockedCardProps) {
         ) : (
           blocked.detail && <p className="[overflow-wrap:anywhere]">{blocked.detail}</p>
         )}
+        {blocked.reason === "ats_below_minimum" && (
+          <p>
+            Add the missing experience to your <Link to="/profile" className="underline underline-offset-2">Career Profile</Link> and generate the documents again, or lower your{" "}
+            <Link to="/settings#ats" className="underline underline-offset-2">ATS minimum</Link>. It goes back to the queue on its own once its ATS match reaches your minimum.
+          </p>
+        )}
         {card.answerSaved && (
           <p role="status" className="flex items-start gap-1.5">
             <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success-text" />

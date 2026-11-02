@@ -34,10 +34,21 @@ describe("migration 0028: ATS skills", () => {
 
 describe("migration 0029: ATS fit", () => {
   it("adds a nullable match_evidence.ats_fit limited to 0 to 100, and its marker", async () => {
-    expect(SCHEMA_MARKERS.at(-1)).toBe("0029-ats-fit")
+    expect(SCHEMA_MARKERS).toContain("0029-ats-fit")
     const column = await sql<{ is_nullable: string; data_type: string }>`select is_nullable, data_type from information_schema.columns where table_name = 'match_evidence' and column_name = 'ats_fit'`.execute(database.db)
     expect(column.rows).toEqual([{ is_nullable: "YES", data_type: "smallint" }])
     const check = await sql<{ def: string }>`select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'match_evidence_ats_fit_check'`.execute(database.db)
     expect(check.rows[0]?.def).toMatch(/ats_fit >= 0/)
+  })
+})
+
+describe("migration 0030: ATS minimum", () => {
+  it("adds candidate_setting.min_ats_percent (default 40, 0 to 100), allows the ats_below_minimum reason, and is last", async () => {
+    expect(SCHEMA_MARKERS.at(-1)).toBe("0030-ats-minimum")
+    const column = await sql<{ column_default: string; is_nullable: string }>`select column_default, is_nullable from information_schema.columns where table_name = 'candidate_setting' and column_name = 'min_ats_percent'`.execute(database.db)
+    expect(column.rows).toEqual([{ column_default: "40", is_nullable: "NO" }])
+    const reasons = await sql<{ def: string }>`select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'application_blocked_reason_check'`.execute(database.db)
+    expect(reasons.rows[0]?.def).toContain("'ats_below_minimum'::text")
+    expect(reasons.rows[0]?.def).toContain("'automation_incomplete'::text")
   })
 })

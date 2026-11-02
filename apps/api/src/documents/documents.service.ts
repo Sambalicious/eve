@@ -10,6 +10,7 @@ import type {
   ApplicationDetail,
   ApplicationSummary,
   ApplicationsResponse,
+  AtsMinimum,
   CandidateContact,
   CreateApplicationResponse,
   DocumentFormatValue,
@@ -341,6 +342,8 @@ export class DocumentsService implements OnApplicationBootstrap {
       throw error
     }
     await this.removeFiles(outcome.remove)
+    // An automatic submission held below the ATS minimum goes back to the queue once its new resume reaches it.
+    if (outcome.recorded) await this.repository.requeueAtsHeld(now(), id)
     return outcome.recorded ? "ready" : "failed"
   }
 
@@ -379,6 +382,18 @@ export class DocumentsService implements OnApplicationBootstrap {
     if (!document) throw new ApiException("document_not_available")
     const bytes = await this.files.read(CandidateScope.require(), "documents", format === "pdf" ? document.pdf_storage_name : document.docx_storage_name)
     return { bytes, filename: downloadName(application, kind, format) }
+  }
+
+  /** v1.26.0 (ATS): the Candidate's minimum ATS match for automatic submission (default 40 without a row). */
+  async atsMinimum(): Promise<AtsMinimum> {
+    return { minAtsPercent: await this.repository.readAtsMinimum() }
+  }
+
+  async updateAtsMinimum(request: AtsMinimum): Promise<AtsMinimum> {
+    await this.repository.writeAtsMinimum(request.minAtsPercent, this.clock.now())
+    // Lowering the minimum releases every held Application whose resume now reaches it.
+    await this.repository.requeueAtsHeld(this.clock.now())
+    return this.atsMinimum()
   }
 
   async contact(): Promise<CandidateContact> {

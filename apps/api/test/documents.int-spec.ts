@@ -207,6 +207,20 @@ describe("Generate again on ready documents", () => {
     expect(anthropic.requests).toHaveLength(2)
   })
 
+  it("an automatic submission held below the ATS minimum can get new documents, and goes back to the queue once it reaches the minimum", async () => {
+    const id = await readyApplication()
+    const hold = { submission_state: "blocked" as const, submission_kind: "automatic" as const, blocked_reason: "ats_below_minimum" as const, blocked_detail: "ATS match 0% is below your minimum of 40%.", blocked_at: new Date() }
+    await database.db.updateTable("application").set(hold).where("id", "=", id).execute()
+    // Still below the default minimum (this posting names no keywords, so it scores 0): new documents, still held.
+    anthropic.replyWithObject(GOOD)
+    expect((await generate(id)).state).toBe("documents_ready")
+    expect(await database.db.selectFrom("application").select(["submission_state", "blocked_reason"]).where("id", "=", id).executeTakeFirstOrThrow()).toEqual({ submission_state: "blocked", blocked_reason: "ats_below_minimum" })
+    // With the gate off, the next generation releases it.
+    await candidate.put("/v1/candidate-settings/ats").send({ minAtsPercent: 0 }).expect(200)
+    expect(await database.db.selectFrom("application").select(["submission_state", "blocked_reason"]).where("id", "=", id).executeTakeFirstOrThrow()).toEqual({ submission_state: "queued", blocked_reason: null })
+    await candidate.put("/v1/candidate-settings/ats").send({ minAtsPercent: 40 }).expect(200)
+  })
+
   it.each([
     ["once submission has started", { submission_state: "queued" }],
     ["after the sample was approved", { sample_state: "approved" }],

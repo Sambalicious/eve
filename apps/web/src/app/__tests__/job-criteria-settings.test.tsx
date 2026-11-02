@@ -48,7 +48,7 @@ async function setup(...args: Parameters<typeof openWithCriteria>) {
 }
 
 describe("Settings: Job criteria section (job-criteria-settings.feature)", () => {
-  it("@ac-1.1 @superseded-by-B1 sits directly under Job preferences and before Contact details, with id job-criteria", async () => {
+  it("@ac-1.1 @superseded-by-B1 sits directly under Job preferences, then ATS minimum and Contact details, with id job-criteria", async () => {
     // EPIC-0004 job-criteria-settings.feature:47 is superseded by EPIC-0002 settings-b1.feature:35.
     const { region } = await setup("/settings")
     const titles = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)
@@ -56,7 +56,11 @@ describe("Settings: Job criteria section (job-criteria-settings.feature)", () =>
     expect(at("Location and work authorization")).toBe(-1)
     expect(at("Job preferences")).toBe(0)
     expect(at("Job criteria")).toBe(at("Job preferences") + 1)
-    expect(at("Contact details")).toBe(at("Job criteria") + 1)
+    // ATS (v1.26.0): the ATS minimum sits between Job criteria and Contact details once it loads.
+    await screen.findByRole("heading", { level: 2, name: "ATS minimum" })
+    const loaded = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)
+    expect(loaded.indexOf("ATS minimum")).toBe(loaded.indexOf("Job criteria") + 1)
+    expect(loaded.indexOf("Contact details")).toBe(loaded.indexOf("ATS minimum") + 1)
     expect(region).toHaveAttribute("id", "job-criteria")
   })
 

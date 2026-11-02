@@ -137,6 +137,9 @@ export const CROSS_CANDIDATE_CASES: readonly RegistryCase[] = [
   { method: "PUT", path: "/v1/candidate-settings/work-authorization", kind: "own-scope", proof: "writes B's row only", send: { workAuthorization: "B-WORK-AUTH" } },
   { method: "GET", path: "/v1/candidate-settings/contact", kind: "own-scope", proof: "B's contact; none of A's name or lines" },
   { method: "PUT", path: "/v1/candidate-settings/contact", kind: "own-scope", proof: "writes B's row only", send: { fullName: "B Name", lines: [] } },
+  // ATS (v1.26.0): the session Candidate's minimum ATS match; B's save upserts B's settings row only.
+  { method: "GET", path: "/v1/candidate-settings/ats", kind: "own-scope", proof: "B's minimum or the default 40; never A's" },
+  { method: "PUT", path: "/v1/candidate-settings/ats", kind: "own-scope", proof: "writes B's row only; A's minimum is unchanged", send: { minAtsPercent: 55 } },
 
   // ── EPIC-0002 B1: the session Candidate's Job Preferences (contract v1.25.0, D40) ──
   // No route takes a Candidate ID. B's first save (baseVersion null) creates B's version 1; A's record and history stay byte-equal.

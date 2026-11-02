@@ -135,7 +135,9 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
   const canGenerate =
     app.state === "prepared" ||
     app.state === "documents_blocked" ||
-    (app.state === "documents_ready" && submission !== undefined && submission.state === null)
+    (app.state === "documents_ready" &&
+      submission !== undefined &&
+      (submission.state === null || (submission.state === "blocked" && submission.blocked?.reason === "ats_below_minimum")))
   return (
     <>
       <header className="flex flex-col gap-4 border-b pb-6">

@@ -27,6 +27,7 @@ export type BlockedReason =
   | "declaration"
   | "personal_data_request"
   | "automation_incomplete"
+  | "ats_below_minimum"
 
 export type BlockedSubReason = "budget" | "redirect" | "submit_attempt" | "value_mismatch"
 

@@ -178,3 +178,8 @@ export const candidateContactSchema = z
   })
   .strict()
 export type CandidateContact = z.infer<typeof candidateContactSchema>
+
+/** v1.26.0 (ATS): the minimum ATS match for automatic submission, 0 to 100; 0 turns the gate off. Default 40. */
+export const ATS_MINIMUM_PATH = "/v1/candidate-settings/ats"
+export const atsMinimumSchema = z.object({ minAtsPercent: z.int().min(0).max(100) }).strict()
+export type AtsMinimum = z.infer<typeof atsMinimumSchema>

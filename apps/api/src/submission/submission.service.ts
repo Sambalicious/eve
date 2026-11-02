@@ -178,6 +178,14 @@ export class SubmissionService {
         return { result: "refused", refusal: "posting_closed" }
       }
     }
+    // ATS minimum (0030): an automatic submission whose resume scores below the Candidate's minimum is held
+    // in Blocked Applications before any page opens. Samples are the Candidate's own review, so not gated.
+    if (kind === "automatic") {
+      const ats = await this.repository.atsGate(applicationId)
+      if (ats !== null && ats.score < ats.minimum) {
+        return this.blockBeforeClaim(applicationId, kind, "ats_below_minimum", `ATS match ${ats.score}% is below your minimum of ${ats.minimum}%.`, null)
+      }
+    }
     const control = await this.repository.readControl()
     if (control.global_paused || control.cost_paused) return { result: "refused", refusal: "paused" }
     // The cap is re-checked under lock in the claim; this early check means a 6th attempt opens no page.

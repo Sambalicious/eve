@@ -29,6 +29,7 @@ import * as applyAnywayBounds from "./0026-apply-anyway-bounds.js"
 import * as preferencesVersion from "./0027-preferences-version.js"
 import * as atsSkills from "./0028-ats-skills.js"
 import * as atsFit from "./0029-ats-fit.js"
+import * as atsMinimum from "./0030-ats-minimum.js"
 
 /** Migrations that need nothing from the environment. */
 const STATIC_MIGRATIONS: Record<string, Migration> = {
@@ -69,7 +70,7 @@ const STATIC_MIGRATIONS: Record<string, Migration> = {
  * migration that has run on production is never renamed.
  */
 export function migrationsFor(context: MultiCandidateContext): Record<string, Migration> {
-  return { ...STATIC_MIGRATIONS, "0016-multi-candidate": multiCandidateMigration(context), "0017-row-level-security": rowLevelSecurity, "0018-owner-preferences": ownerPreferences, "0019-candidate-posting": candidatePosting, "0020-role-relevance": roleRelevance, "0021-hiring-posts": hiringPosts, "0022-candidate-binding": candidateBinding, "0023-runtime-no-temporary": runtimeNoTemporary, "0024-alert-feed-candidate-verification": alertFeedCandidateVerification, "0025-apply-anyway": applyAnyway, "0026-apply-anyway-bounds": applyAnywayBounds, "0027-preferences-version": preferencesVersion, "0028-ats-skills": atsSkills, "0029-ats-fit": atsFit }
+  return { ...STATIC_MIGRATIONS, "0016-multi-candidate": multiCandidateMigration(context), "0017-row-level-security": rowLevelSecurity, "0018-owner-preferences": ownerPreferences, "0019-candidate-posting": candidatePosting, "0020-role-relevance": roleRelevance, "0021-hiring-posts": hiringPosts, "0022-candidate-binding": candidateBinding, "0023-runtime-no-temporary": runtimeNoTemporary, "0024-alert-feed-candidate-verification": alertFeedCandidateVerification, "0025-apply-anyway": applyAnyway, "0026-apply-anyway-bounds": applyAnywayBounds, "0027-preferences-version": preferencesVersion, "0028-ats-skills": atsSkills, "0029-ats-fit": atsFit, "0030-ats-minimum": atsMinimum }
 }
 
 /** With no bound owner `sub`: enough for an empty database (a fresh install or a test template). */

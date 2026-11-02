@@ -133,6 +133,8 @@ export interface CandidateSettingTable {
   /** EPIC-0002 A1: the owning Candidate (0016), named on every write; RLS keys on it (0017). */
   candidate_id: string
   work_authorization: string
+  /** ATS minimum for automatic submission, 0 to 100 (0030); 0 turns the gate off. */
+  min_ats_percent: Generated<number>
   updated_at: Generated<Date>
 }
 
@@ -522,6 +524,7 @@ export type BlockedReason =
   | "declaration"
   | "personal_data_request"
   | "automation_incomplete"
+  | "ats_below_minimum"
 export type BlockedSubReason = "budget" | "redirect" | "submit_attempt" | "value_mismatch"
 
 export interface SubmissionDayTable {

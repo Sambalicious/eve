@@ -21,6 +21,7 @@ export const blockedReasonLabel: Record<BlockedReason, string> = {
   declaration: "Declaration",
   personal_data_request: "Personal data request",
   automation_incomplete: "Automation couldn't complete the form",
+  ats_below_minimum: "ATS match below your minimum",
 }
 
 /** C-BLOCK-10a to C-BLOCK-10d, fallback forms (the backend's detail line names the host or field when it knows them). */
