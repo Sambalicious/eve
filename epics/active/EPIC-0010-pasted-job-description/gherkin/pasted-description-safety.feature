@@ -6,6 +6,11 @@
 #   "The spend ledger" and "the USD monthly ceiling" are the existing ones; no new spend category exists.
 # Fixture Career Profile of "ada@example.com" (approved): skills React, TypeScript, Next.js, Jest; no Kubernetes.
 #   Her Eligibility rules: location "Remote from Nigeria"; daily cap 5.
+# r1 (repair wave 2, finding GH-01, threat-model SEC-PD-01): PD-6.5 scenarios rewritten to the real lifecycle.
+#   No Job Posting delete route, account deletion or data export exists, so none is assumed (rule 05).
+#   Pasted text is kept while the Candidate holds the posting and is removed through the existing paths exactly
+#   like other posting text: clearing the requisition's minimal record removes the hold and the unheld private
+#   row. Changed scenarios carry @r1.
 
 Feature: Pasted descriptions cannot change rules or spending
   As a Candidate
@@ -227,23 +232,37 @@ Feature: Pasted descriptions cannot change rules or spending
   # PD-6.5 Retention, deletion and email
   # ════════════════════════════════════════════════════════════
 
-  @happy @PD-6.5
-  Scenario: Deleting a pasted-description posting deletes its pasted text
-    Given she has a pasted-description posting with DESC-PAYSTACK and no Application
-    When the posting is deleted under the existing Job Posting deletion rules
-    Then DESC-PAYSTACK is stored nowhere for her
+  @happy @PD-6.5 @r1
+  Scenario: A pasted description is kept while she holds the posting, as other posting text is
+    Given DESC-PAYSTACK contains the marker "ZX-PASTE-MARKER-7731"
+    And she has a pasted-description posting with DESC-PAYSTACK and an Application from it
+    When the detailed records of that Application are deleted through the existing "delete detailed records" action
+    Then the Application is a minimal record
+    And her pasted-description posting still holds DESC-PAYSTACK, as a pasted-link posting she holds keeps its text after the same action
 
-  @happy @PD-6.5
-  Scenario: Account deletion removes pasted descriptions as other posting text
-    Given she has two pasted-description postings
-    When her account data is deleted
-    Then no pasted description of hers remains stored
+  @happy @PD-6.5 @r1
+  Scenario: Clearing the requisition's minimal record removes the pasted description
+    Given DESC-PAYSTACK contains the marker "ZX-PASTE-MARKER-7731"
+    And she has a pasted-description posting with DESC-PAYSTACK whose Application is a minimal record
+    When she clears that minimal record through the existing clear action
+    Then her hold on the posting is removed
+    And the posting row holding DESC-PAYSTACK is removed
+    And its Eligibility results and Match evidence are removed
+    And no stored posting text contains "ZX-PASTE-MARKER-7731", read in her scope or as the backup role
 
-  @happy @PD-6.5
-  Scenario: A data export includes pasted text as it includes other Job Posting text
-    Given she has a pasted-description posting with DESC-PAYSTACK
-    When she exports her data
-    Then the export includes DESC-PAYSTACK where it includes other Job Posting text
+  @happy @PD-6.5 @r1
+  Scenario Outline: Pasted text follows the same lifecycle as a pasted link's posting text
+    Given she has a pasted-description posting with DESC-PAYSTACK and an Application from it
+    And she has a posting with origin "pasted_link" for "https://boards.greenhouse.io/acme/jobs/4012345" holding the employer's text and an Application from it
+    When <action> for both Applications
+    Then the pasted description is <outcome>
+    And the employer's text of the pasted-link posting is <outcome>
+
+    Examples:
+      | action                                                         | outcome                           |
+      | the existing retention run processes the detailed records      | still stored while she holds it   |
+      | the detailed records are deleted through the existing action   | still stored while she holds it   |
+      | the detailed records are deleted and the minimal record cleared | removed with her hold on it       |
 
   @sad @PD-6.5
   Scenario: Pasted text appears in no email

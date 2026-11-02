@@ -13,7 +13,7 @@ copy deck text. Error codes not yet in the contract are named by meaning ("refus
 | `pasted-description-documents.feature` | DOC | PD-3: create after evaluation, PDF and DOCX, truthfulness, ATS score card, determinism | 20 | 0 |
 | `manual-only.feature` | MO | PD-4: never queued, claimed, sampled or submitted; cap and Activation Gate; warning; marks; duplicate rule | 18 | 0 |
 | `re-paste-and-duplicates.feature` | RP | PD-5: readable ATS link precedence and lookup-failure fallback (OQ-3), re-paste (a) to (d) (OQ-4), concurrency | 25 | 1 |
-| `pasted-description-safety.feature` | SAFE | PD-6: prompt injection, spend ledger and ceiling, cost and global pause, invitee guard, retention, email | 24 | 0 |
+| `pasted-description-safety.feature` | SAFE | PD-6: prompt injection, spend ledger and ceiling, cost and global pause, invitee guard, retention lifecycle (r1), email | 24 | 0 |
 | **Total** | | | **141** | **1** |
 
 Scenario Outlines count once; their Examples rows are extra cases.
@@ -52,11 +52,11 @@ Entries are `KEY:line` of the `Scenario` or `Scenario Outline` line.
 | PD-5.3 | 2 | RP:182, RP:194 |
 | PD-5.4 | 5 | RP:205, RP:214, RP:221, RP:234, RP:240 |
 | PD-5.5 | 4 | RP:252, RP:260, RP:267, RP:274 |
-| PD-6.1 | 7 | SAFE:24, SAFE:41, SAFE:50, SAFE:60, SAFE:69, SAFE:79, SAFE:87 |
-| PD-6.2 | 4 | SAFE:106, SAFE:116, SAFE:126, SAFE:137 |
-| PD-6.3 | 5 | SAFE:152, SAFE:161, SAFE:169, SAFE:176, SAFE:183 |
-| PD-6.4 | 4 | SAFE:195, SAFE:205, SAFE:213, SAFE:220 |
-| PD-6.5 | 4 | SAFE:231, SAFE:237, SAFE:243, SAFE:249 |
+| PD-6.1 | 7 | SAFE:29, SAFE:46, SAFE:55, SAFE:65, SAFE:74, SAFE:84, SAFE:92 |
+| PD-6.2 | 4 | SAFE:111, SAFE:121, SAFE:131, SAFE:142 |
+| PD-6.3 | 5 | SAFE:157, SAFE:166, SAFE:174, SAFE:181, SAFE:188 |
+| PD-6.4 | 4 | SAFE:200, SAFE:210, SAFE:218, SAFE:225 |
+| PD-6.5 | 4 | SAFE:236, SAFE:244, SAFE:254, SAFE:268 |
 
 Every acceptance criterion PD-1.1 to PD-6.5 has at least one scenario. Gaps: none.
 
@@ -70,10 +70,10 @@ Every acceptance criterion PD-1.1 to PD-6.5 has at least one scenario. Gaps: non
 | Readable ATS link precedence and lookup-failure fallback | RP:46, RP:63, RP:72, RP:80, RP:96, RP:113, RP:120 |
 | Ineligible warning, no confirmation | MO:123, MO:138, MO:147, MO:153 |
 | Never auto-submitted, queued, sampled or counted | MO:29, MO:46, MO:60, MO:75, MO:83, MO:95, MO:103, MO:111 |
-| Global pause | SAFE:176, SAFE:183 |
-| Cost pause (Candidate and global) and ceiling | SAFE:126, SAFE:137, SAFE:152, SAFE:161, SAFE:169 |
-| Invitee and authorization | SAFE:195, SAFE:205, SAFE:213, EV:198, EV:207, EV:221, DOC:210, MO:207, PD:338, PD:345 |
-| Prompt-injection text | SAFE:24, SAFE:41, SAFE:50, SAFE:60, SAFE:69, SAFE:79, SAFE:87, DOC:136 |
+| Global pause | SAFE:181, SAFE:188 |
+| Cost pause (Candidate and global) and ceiling | SAFE:131, SAFE:142, SAFE:157, SAFE:166, SAFE:174 |
+| Invitee and authorization | SAFE:200, SAFE:210, SAFE:218, EV:198, EV:207, EV:221, DOC:210, MO:207, PD:338, PD:345 |
+| Prompt-injection text | SAFE:29, SAFE:46, SAFE:55, SAFE:65, SAFE:74, SAFE:84, SAFE:92, DOC:136 |
 | LinkedIn and Google never requested | PD:262, PD:271 |
 
 ## Interpretations (tagged `@interpretation`; the Architect confirms or changes them in the contract)
@@ -104,6 +104,25 @@ Every acceptance criterion PD-1.1 to PD-6.5 has at least one scenario. Gaps: non
 - Architect note (non-blocking): name the exact normalisation for OQ-4 (d) (I-3) and the requisition
   identity of description-only postings (I-7) so PD-4.5 and PD-5.4 tests can be exact.
 
+## Revision r1
+
+Repair wave 2, finding GH-01 (threat model SEC-PD-01, T10-12). Three PD-6.5 scenarios in
+`pasted-description-safety.feature` assumed a Job Posting delete route, account deletion and a data export,
+none of which exist. They are rewritten to the real lifecycle with no new feature (rule 05): pasted text is
+kept while the Candidate holds the posting and is removed through the existing paths exactly like other
+posting text; clearing the requisition's minimal record removes the hold and the unheld private row.
+
+| Old (line) | New (line) |
+|---|---|
+| SAFE:231 "Deleting a pasted-description posting deletes its pasted text" | SAFE:236 "A pasted description is kept while she holds the posting, as other posting text is" |
+| SAFE:237 "Account deletion removes pasted descriptions as other posting text" | SAFE:244 "Clearing the requisition's minimal record removes the pasted description" |
+| SAFE:243 "A data export includes pasted text as it includes other Job Posting text" | SAFE:254 (Outline) "Pasted text follows the same lifecycle as a pasted link's posting text" |
+
+"Pasted text appears in no email" is unchanged (moved from SAFE:249 to SAFE:268). A five-line r1 note in the
+file header shifts every other SAFE scenario down 5 lines; their text is unchanged and the references above
+are updated. Scenario count unchanged (141). The architect blocker on retention (threat model) is resolved
+for Gherkin under option (a), parity with existing posting text.
+
 ## TL;DR
 
 Six feature files, 141 scenarios (1 `@manual`), every PD-x.y mapped. They cover the optional description on
@@ -114,5 +133,5 @@ Pasted mark; documents and the ATS score for any finished decision with a warnin
 manual-only enforcement at queue, sample, sample approval and all three submission checks (including
 Greenhouse, Lever and Ashby links whose lookup failed); cap and Activation Gate untouched; readable ATS link
 precedence and fallback; re-paste rules (a) to (d) and concurrency; prompt injection; spend ledger, ceiling,
-cost and global pause; invitee wait; retention and no email. Two blockers above need answers before the
+cost and global pause; invitee wait; pasted text kept while held and removed when the minimal record is cleared (r1); no email. Two blockers above need answers before the
 contract fixes title and company rules.
