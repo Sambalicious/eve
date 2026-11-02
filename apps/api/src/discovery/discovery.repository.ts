@@ -97,6 +97,10 @@ export type EvaluationRecord = Readonly<{
   }>
   /** null = no technology data (AC 4.8). */
   technologies: readonly StoredTechnology[] | null
+  /** ATS key skills; null = none. */
+  keySkills?: readonly StoredTechnology[] | null
+  /** ATS fit 0 to 100 against the approved profile; null without posting keywords. */
+  atsFit?: number | null
   evaluatedAt: Date
 }>
 
@@ -404,7 +408,7 @@ export class DiscoveryRepository {
     return this.tenant.run((tx, candidateId) =>
       tx
         .selectFrom("match_evidence")
-        .select(["job_posting_id", "covered_count", "total_count", "threshold"])
+        .select(["job_posting_id", "covered_count", "total_count", "threshold", "ats_fit"])
         .where("candidate_id", "=", candidateId)
         .where("job_posting_id", "in", ids)
         .execute()
@@ -566,6 +570,7 @@ export class DiscoveryRepository {
         evaluated_at: record.evaluatedAt,
         criteria_version: criteria.version,
         criteria_technologies: verdict.criteriaTechnologies,
+        ats_fit: record.atsFit ?? null,
       }
       await trx
         .insertInto("match_evidence")
@@ -592,7 +597,7 @@ export class DiscoveryRepository {
       const current = await trx.selectFrom("job_posting").select("role_family").where("id", "=", id).forUpdate().executeTakeFirstOrThrow()
       await trx
         .updateTable("job_posting")
-        .set({ role_family: reconcileRoleFamily(storedFamily(current.role_family), record.roleFamily), technologies: record.technologies === null ? null : JSON.stringify(record.technologies) })
+        .set({ role_family: reconcileRoleFamily(storedFamily(current.role_family), record.roleFamily), technologies: record.technologies === null ? null : JSON.stringify(record.technologies), ats_skills: record.keySkills ? JSON.stringify(record.keySkills) : null })
         .where("id", "=", id)
         .execute()
       return criteria

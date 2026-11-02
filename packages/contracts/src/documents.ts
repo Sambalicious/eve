@@ -44,6 +44,21 @@ export const documentFailureSchema = z.enum([
   "interrupted",
 ])
 
+/**
+ * ATS match of a tailored resume against its posting's keywords (technologies and key skills).
+ * `missing`: in the Career Profile but not in this resume; `gaps`: not in the Career Profile either.
+ */
+export const atsScoreSchema = z
+  .object({
+    score: z.int().min(0).max(100),
+    total: z.int().nonnegative(),
+    matched: z.array(z.string()),
+    missing: z.array(z.string()),
+    gaps: z.array(z.string()),
+  })
+  .strict()
+export type AtsScore = z.infer<typeof atsScoreSchema>
+
 export const tailoredDocumentSchema = z
   .object({
     kind: documentKindSchema,
@@ -54,6 +69,8 @@ export const tailoredDocumentSchema = z
     docxUrl: z.string().startsWith("/v1/"),
     /** The rendered text in reading order, for an accessible preview next to the PDF. */
     previewText: z.array(z.string()),
+    /** Resumes only, and only those written after ATS scoring shipped; otherwise null. */
+    ats: atsScoreSchema.nullable(),
   })
   .strict()
 export type TailoredDocument = z.infer<typeof tailoredDocumentSchema>
@@ -152,10 +169,17 @@ export const documentsListResponseSchema = z.object({ rows: z.array(documentsLis
 export type DocumentsListResponse = z.infer<typeof documentsListResponseSchema>
 
 export const CONTACT_LINE_MAX = 120
+/** Six, so a resume header can hold a headline, location, phone, email and a profile link (raised from 4). */
+export const CONTACT_LINES_LIMIT = 6
 export const candidateContactSchema = z
   .object({
     fullName: z.string().trim().min(1).max(120),
-    lines: z.array(z.string().trim().min(1).max(CONTACT_LINE_MAX)).max(4),
+    lines: z.array(z.string().trim().min(1).max(CONTACT_LINE_MAX)).max(CONTACT_LINES_LIMIT),
   })
   .strict()
 export type CandidateContact = z.infer<typeof candidateContactSchema>
+
+/** v1.26.0 (ATS): the minimum ATS match for automatic submission, 0 to 100; 0 turns the gate off. Default 40. */
+export const ATS_MINIMUM_PATH = "/v1/candidate-settings/ats"
+export const atsMinimumSchema = z.object({ minAtsPercent: z.int().min(0).max(100) }).strict()
+export type AtsMinimum = z.infer<typeof atsMinimumSchema>

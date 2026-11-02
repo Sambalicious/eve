@@ -3,7 +3,9 @@ import {
   applicationDetailSchema,
   applicationsResponseSchema,
   applicationSummarySchema,
+  ATS_MINIMUM_PATH,
   CANDIDATE_CONTACT_PATH,
+  atsMinimumSchema,
   candidateContactSchema,
   createApplicationRequestSchema,
   createApplicationResponseSchema,
@@ -30,6 +32,8 @@ import { apiErrorResponse, TEST_CSRF_TOKEN } from "./contract-handlers"
  */
 export interface DocumentsState {
   contact: CandidateContact | { fullName: ""; lines: [] }
+  /** ATS minimum for automatic submission (v1.26.0), default 40. */
+  atsMinimum: number
   applications: ApplicationDetail[]
   /**
    * v1.24.0 (CR-AA-06): the stored posting a create is decided from. `linkFakes`
@@ -86,6 +90,7 @@ export function tailoredDocument(id: string, kind: TailoredDocument["kind"], ver
       kind === "resume"
         ? ["Ada Okafor", "Lagos, Nigeria · ada@example.com", "Summary", "Senior frontend engineer who builds products from scratch to production.", "Experience", "Built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd"]
         : ["Ada Okafor", "Dear Acme Payments hiring team,", "I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd.", "Kind regards,", "Ada Okafor"],
+    ats: null,
   }
 }
 
@@ -124,6 +129,7 @@ function summaryOf(app: ApplicationDetail): ApplicationSummary {
 export function createDocumentsApi(initial: Partial<DocumentsState> = {}) {
   const state: DocumentsState = {
     contact: { fullName: "Ada Okafor", lines: ["Lagos, Nigeria", "ada@example.com"] },
+    atsMinimum: 40,
     applications: [],
     postingOf: () => undefined,
     submissionOf: () => ({ state: null, isSample: false }),
@@ -156,6 +162,16 @@ export function createDocumentsApi(initial: Partial<DocumentsState> = {}) {
   const pending = new Map<string, number>()
 
   const handlers = [
+    http.get(ATS_MINIMUM_PATH, () => respond(atsMinimumSchema, { minAtsPercent: state.atsMinimum })),
+    http.put(ATS_MINIMUM_PATH, async ({ request }) => {
+      if (csrfRefused(request)) return apiErrorResponse("csrf_invalid")
+      const body = await readJson(request)
+      record(request, body)
+      const parsed = atsMinimumSchema.safeParse(body)
+      if (!parsed.success) return apiErrorResponse("bad_request")
+      state.atsMinimum = parsed.data.minAtsPercent
+      return respond(atsMinimumSchema, parsed.data)
+    }),
     http.get(CANDIDATE_CONTACT_PATH, () =>
       HttpResponse.json(state.contact.fullName === "" ? { fullName: "", lines: [] } : candidateContactSchema.parse(state.contact))
     ),

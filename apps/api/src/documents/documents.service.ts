@@ -10,6 +10,7 @@ import type {
   ApplicationDetail,
   ApplicationSummary,
   ApplicationsResponse,
+  AtsMinimum,
   CandidateContact,
   CreateApplicationResponse,
   DocumentFormatValue,
@@ -27,9 +28,14 @@ import { type LocalDate, watDate } from "../records/expiry-date.js"
 import { expiresOn, matchesRetentionFilter, readGraceEnd } from "../records/retention-view.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
-import { validateDocument } from "./document-claims.js"
+import { atsKeywords, containsKeyword, normaliseForAts, scoreAts } from "../ats/ats-score.js"
+import { type LetterTarget, dropUnsupportedSentences, fallBackToFactWording, needsMeaningCheck, validateDocument } from "./document-claims.js"
+import { MEANING_CHECK_EFFORT, MEANING_CHECK_MAX_OUTPUT_TOKENS, MEANING_CHECK_PURPOSE, MEANING_CHECK_SYSTEM_PROMPT, MEANING_CHECK_TIMEOUT_MS, type MeaningCheckItem, buildMeaningCheckPrompt, meaningCheckSchema, supportedTexts } from "./meaning-check.js"
 import {
   GENERATION_EFFORT,
+  aliasFacts,
+  resolveFactIds,
+  withRoleHeadings,
   GENERATION_MAX_OUTPUT_TOKENS,
   GENERATION_PURPOSE,
   GENERATION_SYSTEM_PROMPT,
@@ -41,7 +47,7 @@ import {
   toResumeContent,
   withoutContactFacts,
 } from "./document-generation.js"
-import { type ContactHeader, type DocumentContent, type DocumentKind, plainTextOf } from "./document-model.js"
+import { type ContactHeader, type CoverLetterContent, type DocumentContent, type DocumentKind, type ResumeContent, plainTextOf } from "./document-model.js"
 import { STORAGE_NAME } from "./document-storage.js"
 import { CandidateFiles } from "../files/candidate-files.js"
 import { CandidateScope } from "../db/candidate-scope.js"
@@ -139,8 +145,8 @@ export class DocumentsService implements OnApplicationBootstrap {
       const view = (kind: DocumentKind) => {
         const document = own.find((candidate) => candidate.kind === kind)
         if (!document) return null
-        const { kind: documentKind, careerProfileVersion, createdAt, pdfUrl, docxUrl } = documentView(document, null)
-        return { kind: documentKind, careerProfileVersion, createdAt, pdfUrl, docxUrl }
+        const { kind: documentKind, careerProfileVersion, createdAt, pdfUrl, docxUrl, ats } = documentView(document, null)
+        return { kind: documentKind, careerProfileVersion, createdAt, pdfUrl, docxUrl, ats }
       }
       return [
         {
@@ -182,6 +188,44 @@ export class DocumentsService implements OnApplicationBootstrap {
     return this.summary(started ?? row)
   }
 
+  /**
+   * The meaning check: lines that fail the word check only on lower-case wording go to one model call.
+   * Returns the texts it explicitly marked supported. Any failure returns none, so nothing extra passes.
+   */
+  private async checkMeaning(
+    applicationId: string,
+    resume: ResumeContent,
+    letter: CoverLetterContent,
+    facts: ReadonlyMap<string, string>,
+    letterTarget: LetterTarget,
+    contact: ContactHeader
+  ): Promise<Set<string>> {
+    const resumeLines = [...resume.summary, ...resume.experience.flatMap((entry) => entry.bullets), ...resume.skills]
+    const items: MeaningCheckItem[] = [
+      ...resumeLines.filter((line) => needsMeaningCheck(line, facts, null, contact)),
+      ...letter.paragraphs.filter((line) => needsMeaningCheck(line, facts, letterTarget, contact)),
+    ].map((line) => ({ line, facts: line.factIds.map((factId) => facts.get(factId) ?? "") }))
+    if (items.length === 0) return new Set()
+    const result = await this.gateway.generateObject({
+      purpose: MEANING_CHECK_PURPOSE,
+      system: MEANING_CHECK_SYSTEM_PROMPT,
+      prompt: buildMeaningCheckPrompt(items),
+      schema: meaningCheckSchema,
+      maxOutputTokens: MEANING_CHECK_MAX_OUTPUT_TOKENS,
+      effort: MEANING_CHECK_EFFORT,
+      timeoutMs: MEANING_CHECK_TIMEOUT_MS,
+      applicationId,
+      cost: { action: "document generation", haltOnGlobalPause: true },
+    })
+    if (!result.ok) {
+      this.logger.log(JSON.stringify({ event: "documents.meaning_check_failed", applicationId, failure: result.failure }))
+      return new Set()
+    }
+    const supported = supportedTexts(items, result.object)
+    this.logger.log(JSON.stringify({ event: "documents.meaning_checked", applicationId, checked: items.length, supported: supported.size }))
+    return supported
+  }
+
   /** Waits for generations started by this process. Used by tests. */
   async settled(): Promise<void> {
     await Promise.allSettled([...this.inFlight])
@@ -201,10 +245,18 @@ export class DocumentsService implements OnApplicationBootstrap {
     const contact = await this.contactHeader()
     const sections = withoutContactFacts(profile.sections as StoredSection[], contact)
     const target = { company: application.company, roleTitle: application.role_title, text: posting?.posting_text ?? "" }
+    const aliased = aliasFacts(sections)
+    // ATS: the posting's keywords, and those the profile states with the (aliased) facts that state them.
+    const keywords = atsKeywords(posting?.technologies ?? null, posting?.ats_skills ?? null, application.company)
+    const profileText = sections.flatMap((section) => [section.title, ...section.facts.map((fact) => fact.text)]).join("\n")
+    const atsTargets = keywords.flatMap(({ keyword }) => {
+      const stating = aliased.sections.flatMap((section) => section.facts.filter((fact) => containsKeyword(normaliseForAts(fact.text), keyword)).map((fact) => fact.id))
+      return stating.length > 0 ? [{ keyword, factIds: stating.slice(0, 3) }] : []
+    })
     const result = await this.gateway.generateObject({
       purpose: GENERATION_PURPOSE,
       system: GENERATION_SYSTEM_PROMPT,
-      prompt: buildGenerationPrompt(sections, target, emphasisThemes(sections)),
+      prompt: buildGenerationPrompt(aliased.sections, target, emphasisThemes(aliased.sections), atsTargets),
       schema: generatedDocumentsSchema,
       maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
       tier: "documents",
@@ -224,14 +276,27 @@ export class DocumentsService implements OnApplicationBootstrap {
       await this.repository.markFailed(id, result.failure, now())
       return "failed"
     }
+    const generated = resolveFactIds(result.object, aliased.realId)
     const facts = new Map(sections.flatMap((section) => factsOf(section)))
     const letterTarget = { employer: application.company ?? "", roleTitle: application.role_title ?? "" }
+    const sectionOfFact = new Map(sections.flatMap((section) => section.facts.map((fact) => [fact.id, section.id] as const)))
+    const wording = new Map(sections.flatMap((section) => section.facts.map((fact) => [fact.id, fact.text] as const)))
+    const draftResume = withRoleHeadings(toResumeContent(generated.resume, (factId) => sectionOfFact.get(factId)), sections, contact)
+    const draftLetter = toCoverLetterContent(generated.coverLetter, target)
+    const meaningChecked = await this.checkMeaning(id, draftResume, draftLetter, facts, letterTarget, contact)
+    const tailoredResume = fallBackToFactWording(draftResume, facts, wording, contact, meaningChecked)
+    const tailoredLetter = dropUnsupportedSentences(draftLetter, facts, letterTarget, contact, meaningChecked)
+    if (tailoredLetter.dropped > 0) this.logger.log(JSON.stringify({ event: "documents.letter_sentences_dropped", applicationId: id, count: tailoredLetter.dropped }))
+    if (tailoredResume.replaced > 0) this.logger.log(JSON.stringify({ event: "documents.lines_fell_back", applicationId: id, count: tailoredResume.replaced }))
+    // Scored on exactly what will be stored and printed, after every check.
+    const ats = scoreAts(keywords, plainTextOf(tailoredResume.resume, contact).join("\n"), profileText)
+    this.logger.log(JSON.stringify({ event: "documents.ats_scored", applicationId: id, score: ats.score, total: ats.total, missing: ats.missing.length, gaps: ats.gaps.length }))
     const documents: Array<[DocumentKind, DocumentContent]> = [
-      ["resume", toResumeContent(result.object.resume)],
-      ["cover_letter", toCoverLetterContent(result.object.coverLetter, target)],
+      ["resume", { ...tailoredResume.resume, ats }],
+      ["cover_letter", tailoredLetter.letter],
     ]
     for (const [kind, content] of documents) {
-      const validation = validateDocument(content, facts, kind === "cover_letter" ? letterTarget : null, contact)
+      const validation = validateDocument(content, facts, kind === "cover_letter" ? letterTarget : null, contact, meaningChecked)
       if (!validation.ok) {
         await this.removeFiles(await this.repository.markBlocked(id, profile.version, kind, validation.claim, now()))
         return "blocked"
@@ -277,6 +342,8 @@ export class DocumentsService implements OnApplicationBootstrap {
       throw error
     }
     await this.removeFiles(outcome.remove)
+    // An automatic submission held below the ATS minimum goes back to the queue once its new resume reaches it.
+    if (outcome.recorded) await this.repository.requeueAtsHeld(now(), id)
     return outcome.recorded ? "ready" : "failed"
   }
 
@@ -315,6 +382,18 @@ export class DocumentsService implements OnApplicationBootstrap {
     if (!document) throw new ApiException("document_not_available")
     const bytes = await this.files.read(CandidateScope.require(), "documents", format === "pdf" ? document.pdf_storage_name : document.docx_storage_name)
     return { bytes, filename: downloadName(application, kind, format) }
+  }
+
+  /** v1.26.0 (ATS): the Candidate's minimum ATS match for automatic submission (default 40 without a row). */
+  async atsMinimum(): Promise<AtsMinimum> {
+    return { minAtsPercent: await this.repository.readAtsMinimum() }
+  }
+
+  async updateAtsMinimum(request: AtsMinimum): Promise<AtsMinimum> {
+    await this.repository.writeAtsMinimum(request.minAtsPercent, this.clock.now())
+    // Lowering the minimum releases every held Application whose resume now reaches it.
+    await this.repository.requeueAtsHeld(this.clock.now())
+    return this.atsMinimum()
   }
 
   async contact(): Promise<CandidateContact> {
@@ -421,6 +500,7 @@ function documentView(row: Selectable<TailoredDocumentTable>, contact: ContactHe
     pdfUrl: documentDownloadPath(row.application_id, row.kind, "pdf"),
     docxUrl: documentDownloadPath(row.application_id, row.kind, "docx"),
     previewText: contact === null ? [] : plainTextOf(content, contact),
+    ats: content.kind === "resume" && content.ats ? content.ats : null,
   }
 }
 

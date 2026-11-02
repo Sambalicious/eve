@@ -53,12 +53,60 @@ type ExistingRow = Readonly<{ id: string; submission_state: string | null; sampl
 export class DocumentsRepository {
   constructor(private readonly tenant: TenantDatabase) {}
 
+  /** The ATS minimum (0030); 40, the column default, when the Candidate has no settings row. */
+  readAtsMinimum(): Promise<number> {
+    return this.tenant.run(async (tx, candidateId) => {
+      const row = await tx.selectFrom("candidate_setting").select("min_ats_percent").where("candidate_id", "=", candidateId).executeTakeFirst()
+      return row?.min_ats_percent ?? 40
+    })
+  }
+
+  /** Upserts the ATS minimum; a new settings row keeps every other column's default. */
+  writeAtsMinimum(minAtsPercent: number, at: Date): Promise<void> {
+    return this.tenant.run(async (tx, candidateId) => {
+      await tx
+        .insertInto("candidate_setting")
+        .values({ candidate_id: candidateId, work_authorization: sql<string>`default`, min_ats_percent: minAtsPercent, updated_at: at })
+        .onConflict((oc) => oc.column("candidate_id").doUpdateSet({ min_ats_percent: minAtsPercent, updated_at: at }))
+        .execute()
+    })
+  }
+
+  /**
+   * Puts Applications held below the ATS minimum (all, or one) back in the automatic queue when their
+   * resume's ATS score now reaches the Candidate's minimum, or the minimum is 0. Returns how many moved.
+   */
+  requeueAtsHeld(at: Date, applicationId?: string): Promise<number> {
+    return this.tenant.run(async (tx, candidateId) => {
+      const setting = await tx.selectFrom("candidate_setting").select("min_ats_percent").where("candidate_id", "=", candidateId).executeTakeFirst()
+      const minimum = setting?.min_ats_percent ?? 40
+      let held = tx
+        .selectFrom("application as a")
+        .innerJoin("tailored_document as d", (join) => join.onRef("d.application_id", "=", "a.id").on("d.kind", "=", "resume"))
+        .select(["a.id", sql<number | null>`(d.content->'ats'->>'score')::int`.as("score")])
+        .where("a.candidate_id", "=", candidateId)
+        .where("a.submission_state", "=", "blocked")
+        .where("a.blocked_reason", "=", "ats_below_minimum")
+      if (applicationId !== undefined) held = held.where("a.id", "=", applicationId)
+      const release = (await held.execute()).filter((row) => minimum === 0 || (row.score !== null && row.score >= minimum)).map((row) => row.id)
+      if (release.length === 0) return 0
+      const result = await tx
+        .updateTable("application")
+        .set({ submission_state: "queued", submission_kind: "automatic", blocked_reason: null, blocked_sub_reason: null, blocked_detail: null, blocked_question: null, blocked_at: null, updated_at: at })
+        .where("candidate_id", "=", candidateId)
+        .where("id", "in", release)
+        .where("blocked_reason", "=", "ats_below_minimum")
+        .executeTakeFirst()
+      return Number(result.numUpdatedRows)
+    })
+  }
+
   findPosting(id: string) {
     return this.tenant.run((tx, candidateId) =>
       tx
         .selectFrom("job_posting as p")
         .innerJoin("candidate_posting as cp", (join) => join.onRef("cp.job_posting_id", "=", "p.id").on("cp.candidate_id", "=", candidateId))
-        .select(["p.id", "cp.status", "p.application_url", "p.requisition_id", "p.company", "p.title", "p.posting_text", "p.apply_mode"])
+        .select(["p.id", "cp.status", "p.application_url", "p.requisition_id", "p.company", "p.title", "p.posting_text", "p.apply_mode", "p.technologies", "p.ats_skills"])
         .where("p.id", "=", id)
         .executeTakeFirst()
     )
@@ -259,6 +307,10 @@ export class DocumentsRepository {
         .where("id", "=", id)
         .where("details_deleted_at", "is", null)
         .where("state", "in", ["prepared", "documents_ready", "documents_blocked", "documents_failed"] satisfies ApplicationState[])
+        // Never once submission has started, or after a sample's approval: what was sent keeps its documents.
+        // An automatic submission held below the ATS minimum (0030) may get new documents: nothing was sent.
+        .where((eb) => eb.or([eb("submission_state", "is", null), eb.and([eb("submission_state", "=", "blocked"), eb("blocked_reason", "=", "ats_below_minimum")])]))
+        .where((eb) => eb.or([eb("sample_state", "is", null), eb("sample_state", "=", "awaiting_review")]))
         .executeTakeFirst()
     )
     return Number(result.numUpdatedRows) > 0

@@ -17,6 +17,7 @@ import {
   SubmissionStatusBadge,
 } from "@/entities/application"
 import { EmployerPageLink, jobPostingCopy, jobPostingQueryOptions, UnverifiedLabels } from "@/entities/job-posting"
+import { GenerateDocumentsButton } from "@/features/generate-documents"
 import {
   criteriaNoteReason,
   FormAnswersPanel,
@@ -129,6 +130,16 @@ export function SampleReviewPage() {
             {sample?.state === "rejected" && sample.rejectReason && (
               <p className="text-sm [overflow-wrap:anywhere]">
                 <span className="text-muted-foreground">{sc.rejectReasonLabel}</span> {sample.rejectReason}
+              </p>
+            )}
+            {/* A sample awaiting review can still get fresh documents (after a new Career Profile version, say);
+                the server refuses once it is approved or in submission. */}
+            {isAwaiting && submission.data.state === null && app.data.state === "documents_ready" && (
+              <GenerateDocumentsButton applicationId={applicationId} isRetry />
+            )}
+            {app.data.state === "generating" && (
+              <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
+                {applicationCopy.writing}
               </p>
             )}
             <div className="grid gap-4 xl:grid-cols-12">

@@ -24,6 +24,8 @@ const OWNER_SUB = "google-sub-ada-0026"
 const ALL = migrationsFor({ operatorGoogleSub: OWNER_SUB })
 const NAME = "0027-preferences-version"
 const BEFORE_0027 = Object.fromEntries(Object.entries(ALL).filter(([name]) => name < NAME))
+/** Migrations up to and including 0027: later ones (0028 ATS skills) are not this test's subject. */
+const THROUGH_0027 = Object.fromEntries(Object.entries(ALL).filter(([name]) => name <= NAME))
 
 type Db = Kysely<unknown>
 type Fresh = Readonly<{ admin: Db; owner: Db; operatorId: string }>
@@ -58,7 +60,7 @@ async function databaseAt0026(): Promise<Fresh> {
   return { admin, owner, operatorId }
 }
 
-const migrate = (db: Db) => new Migrator({ db, provider: { getMigrations: async () => ALL } }).migrateToLatest()
+const migrate = (db: Db) => new Migrator({ db, provider: { getMigrations: async () => THROUGH_0027 } }).migrateToLatest()
 
 async function current(admin: Db): Promise<{ candidate_id: string; version: number; values: Values }[]> {
   return (await sql<{ candidate_id: string; version: number; values: Values }>`select candidate_id::text, version, values from job_preferences order by candidate_id`.execute(admin)).rows
@@ -96,8 +98,8 @@ async function patchOperatorValue(fresh: Fresh, patch: Values): Promise<void> {
 }
 
 describe("migration 0027: registration", () => {
-  it("is the last migration and its marker is required at boot", () => {
-    expect(Object.keys(ALL).at(-1)).toBe(NAME)
+  it("is registered after 0026 and its marker is required at boot", () => {
+    expect(Object.keys(THROUGH_0027).at(-1)).toBe(NAME)
     expect(PREFERENCES_VERSION_MARKER).toBe(NAME)
     expect(SCHEMA_MARKERS).toContain(NAME)
   })
@@ -161,7 +163,7 @@ describe("migration 0027: the Operator's v2 (TM-B1-15)", () => {
     const fresh = await databaseAt0026()
     // Run 0027 in an outer transaction that the Migrator joins, so the setting can be read after it.
     await fresh.owner.transaction().execute(async (trx) => {
-      const { error } = await new Migrator({ db: trx, provider: { getMigrations: async () => ALL } }).migrateToLatest()
+      const { error } = await new Migrator({ db: trx, provider: { getMigrations: async () => THROUGH_0027 } }).migrateToLatest()
       expect(error).toBeUndefined()
       const setting = await sql<{ value: string | null }>`select current_setting('eve.candidate_id', true) as value`.execute(trx)
       expect(setting.rows[0]!.value).toBe("")

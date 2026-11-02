@@ -14,6 +14,7 @@ import { APP_CONFIG } from "../config/config.module.js"
 import type { AppConfig } from "../config/env.js"
 import type { StoredSection } from "../db/schema.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
+import { refreshAtsFit } from "../ats/ats-fit-refresh.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { EXTRACTION_SYSTEM_PROMPT, buildVerifiedSections, extractedProfileSchema } from "./career-profile-draft.js"
@@ -65,6 +66,11 @@ export class CareerProfileService implements OnApplicationBootstrap, OnApplicati
         if (latest?.status === "drafting" && this.inFlight.size === 0) {
           await this.repository.finishUpload(latest.id, { status: "failed", reason: "timed_out" }, this.clock.now())
         }
+      })
+      // 0029: fill ATS fit for postings evaluated before it, against the approved profile.
+      await this.tenant.asOperator(async () => {
+        const approved = await this.repository.findApproved()
+        if (approved) await this.tenant.run((trx, candidateId) => refreshAtsFit(trx, candidateId, approved.sections as StoredSection[], { onlyMissing: true }))
       })
     } catch (error) {
       this.logger.warn(`Skipped interrupted-drafting recovery: ${error instanceof Error ? error.name : "unknown"}`)
@@ -159,6 +165,8 @@ export class CareerProfileService implements OnApplicationBootstrap, OnApplicati
       const draft = await this.currentDraft(trx, version)
       if (hasEmptyFact(draft.sections)) throw new ApiException("career_profile_fact_empty")
       await this.repository.approve(trx, draft.version, this.clock.now())
+      // ATS fit follows the approved profile: every posting's fit, and so the Ranked order, is recomputed.
+      await refreshAtsFit(trx, CandidateScope.require(), draft.sections as StoredSection[])
     })
     return this.read()
   }
@@ -192,6 +200,10 @@ export class CareerProfileService implements OnApplicationBootstrap, OnApplicati
         schema: extractedProfileSchema,
         maxOutputTokens: EXTRACTION_MAX_OUTPUT_TOKENS,
         timeoutMs: EXTRACTION_TIMEOUT_MS,
+        // Once per upload, and every Tailored Document is written from it: the stronger documents model.
+        // The scoring model cut bullets at the PDF's line breaks and dropped their results (2026-11-01).
+        tier: "documents",
+        effort: "medium",
         resumeUploadId: uploadId,
         cost: { action: "Career Profile drafting" },
       })

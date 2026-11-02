@@ -233,6 +233,27 @@ export class SubmissionRepository {
   }
 
   /**
+   * The ATS minimum check (0030): the Application's resume ATS score and the Candidate's minimum, or null
+   * when there is nothing to check (a resume written before ATS scoring, or a minimum of 0, the gate off).
+   * A Candidate without a settings row has the default minimum, 40.
+   */
+  async atsGate(applicationId: string): Promise<Readonly<{ score: number; minimum: number }> | null> {
+    return this.tenant.run(async (tx, candidateId) => {
+      const resume = await tx
+        .selectFrom("tailored_document")
+        .select(sql<number | null>`(content->'ats'->>'score')::int`.as("score"))
+        .where("candidate_id", "=", candidateId)
+        .where("application_id", "=", applicationId)
+        .where("kind", "=", "resume")
+        .executeTakeFirst()
+      const setting = await tx.selectFrom("candidate_setting").select("min_ats_percent").where("candidate_id", "=", candidateId).executeTakeFirst()
+      const minimum = setting?.min_ats_percent ?? 40
+      if (resume?.score === null || resume?.score === undefined || minimum === 0) return null
+      return { score: resume.score, minimum }
+    })
+  }
+
+  /**
    * Automatic submissions counted against `day` (AC 6.1, 9.5): claimed or
    * submitting attempts (slot reserved) and Confirmed Submissions. Unresolved
    * Uncertain Submissions, blocked, manual and sample Applications don't count.

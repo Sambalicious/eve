@@ -10,6 +10,7 @@ import {
 import { buttonVariants } from "@/shared/ui/button"
 import { Section } from "@/shared/ui/section"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs"
+import { AtsScoreCard } from "./ats-score-card"
 import { DocumentPreview } from "./document-preview"
 
 const KINDS: readonly DocumentKind[] = ["resume", "cover_letter"]
@@ -69,6 +70,7 @@ export function DocumentsViewer({
               {line && <p className="text-sm">{line}</p>}
               {document ? (
                 <>
+                  {document.ats && <AtsScoreCard ats={document.ats} />}
                   <DownloadButtons document={document} />
                   <DocumentPreview
                     document={document}

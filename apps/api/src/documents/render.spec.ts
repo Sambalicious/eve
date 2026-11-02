@@ -46,9 +46,9 @@ describe("PDF rendering (AC 5.2)", () => {
     expect(await verifyPdfText(pdf, content, CONTACT)).toEqual({ ok: true })
   })
 
-  it("the resume uses the standard headings in order", async () => {
+  it("the resume uses the owner's section titles in order: summary, experience, education, skills", async () => {
     const text = await extractPdfText(await renderPdf(RESUME, CONTACT))
-    const positions = ["Summary", "Experience", "Skills", "Education"].map((heading) => text.indexOf(heading))
+    const positions = ["SUMMARY", "PROFESSIONAL EXPERIENCE", "EDUCATION", "SKILLS"].map((heading) => text.indexOf(heading))
     expect(positions.every((position) => position >= 0)).toBe(true)
     expect([...positions].sort((a, b) => a - b)).toEqual(positions)
   })
@@ -64,6 +64,61 @@ describe("PDF rendering (AC 5.2)", () => {
     const long: ResumeContent = { ...RESUME, experience: [{ heading: RESUME.experience[0]!.heading, bullets }] }
     const pdf = await renderPdf(long, CONTACT)
     expect(await verifyPdfText(pdf, long, CONTACT)).toEqual({ ok: true })
+  })
+
+  it("draws a bullet mark before each experience bullet, and every mark has its text on the same page", async () => {
+    const bullets = Array.from({ length: 60 }, (_, index) => ({ text: `Delivered feature number ${index + 1} for the merchant dashboard on time, with tests and a release note.`, factIds: ["F1"] }))
+    const long: ResumeContent = { ...RESUME, experience: [{ heading: RESUME.experience[0]!.heading, bullets }] }
+    const pdf = await renderPdf(long, CONTACT)
+    const text = (await extractPdfText(pdf)).split("PROFESSIONAL EXPERIENCE")[1]!
+    expect(text.match(/\u2022/g)?.length).toBe(60)
+    // A mark left alone at a page's foot would show as two marks with no text between them, or one at the end.
+    expect(text).not.toMatch(/\u2022\s*(\u2022|$)/)
+    expect(await verifyPdfText(pdf, long, CONTACT)).toEqual({ ok: true })
+  })
+
+  it("prints a role from its profile heading: employer, dates, then the title; skills and a tech line with labels", async () => {
+    const laidOut: ResumeContent = {
+      ...RESUME,
+      experience: [
+        {
+          ...RESUME.experience[0]!,
+          role: { title: "Senior Frontend Engineer", organization: "Brightwave Ltd, Lagos (Remote)", period: "2021 – 2024" },
+          bullets: [...RESUME.experience[0]!.bullets, { text: "Technologies used: React, TypeScript, Vite.", factIds: ["F1"] }],
+        },
+      ],
+      skills: [{ text: "Testing: Cypress, React Testing Library", factIds: ["F1"] }],
+      educationRoles: [{ title: "BSc Computer Science", organization: "University of Lagos", period: null }],
+    }
+    const contact = { ...CONTACT, lines: [...CONTACT.lines, "https://www.linkedin.com/in/ada-okafor-frontend-engineer"] }
+    const pdf = await renderPdf(laidOut, contact)
+    expect(await verifyPdfText(pdf, laidOut, contact)).toEqual({ ok: true })
+    expect(wordIntegrity(await renderPdf(laidOut, contact, { compress: false }), laidOut, contact)).toEqual({ ok: true })
+    const text = await extractPdfText(pdf)
+    expect(text).toMatch(/Brightwave Ltd, Lagos \(Remote\)\s+2021 – 2024\s+Senior Frontend Engineer/)
+    expect(text).toContain("University of Lagos BSc Computer Science")
+    expect(text).toContain("Testing Cypress, React Testing Library")
+    // The heading the model wrote is not printed when the profile heading is.
+    expect(text).not.toContain("Senior Frontend Engineer, Brightwave Ltd, 2021–2024")
+    // A contact link is never split across rows.
+    expect(text).toContain("https://www.linkedin.com/in/ada-okafor-frontend-engineer")
+  })
+
+  it("long dates move to their own line instead of squeezing the employer mid-word", async () => {
+    const long: ResumeContent = {
+      ...RESUME,
+      experience: [{ ...RESUME.experience[0]!, role: { title: "Engineer", organization: "Acme Corporation International Holdings", period: "January 2019 – December 2024 (contract, renewed every year)" } }],
+    }
+    const pdf = await renderPdf(long, CONTACT)
+    expect(await verifyPdfText(pdf, long, CONTACT)).toEqual({ ok: true })
+    expect(await extractPdfText(pdf)).toContain("Acme Corporation International Holdings")
+  })
+
+  it("a hyphenated word wrapped at its hyphen still passes the text check", async () => {
+    const filler = "React, Next.js, TypeScript, Redux, REST APIs, AWS, GitHub, Express, Docker, Kubernetes, Terraform,"
+    const bullets = Array.from({ length: 12 }, (_, index) => ({ text: `Technologies: ${filler.slice(0, 40 + index * 4)} Sequelize-ORM, Styled-components.`, factIds: ["F1"] }))
+    const wrapped: ResumeContent = { ...RESUME, experience: [{ heading: RESUME.experience[0]!.heading, bullets }] }
+    expect(await verifyPdfText(await renderPdf(wrapped, CONTACT), wrapped, CONTACT)).toEqual({ ok: true })
   })
 
   it("renders accented and typographic characters", async () => {
@@ -82,6 +137,29 @@ describe("DOCX rendering (AC 5.2)", () => {
     const mammoth = await import("mammoth")
     const { value } = await mammoth.extractRawText({ buffer: docx })
     for (const line of plainTextOf(content, CONTACT)) expect(value).toContain(line)
+  })
+
+  it("experience bullets are Word bullet points", async () => {
+    const docx = await renderDocx(RESUME, CONTACT)
+    const JSZip = (await import("jszip")).default
+    const xml = await (await JSZip.loadAsync(docx)).file("word/document.xml")!.async("string")
+    expect(xml.match(/<w:numPr>/g)?.length).toBe(RESUME.experience[0]!.bullets.length)
+  })
+
+  it("the Word file prints the profile heading with the dates on a right tab, and bold labels", async () => {
+    const laidOut: ResumeContent = {
+      ...RESUME,
+      experience: [{ ...RESUME.experience[0]!, role: { title: "Senior Frontend Engineer", organization: "Brightwave Ltd", period: "2021 – 2024" } }],
+      skills: [{ text: "Testing: Cypress", factIds: ["F1"] }],
+    }
+    const docx = await renderDocx(laidOut, CONTACT)
+    const JSZip = (await import("jszip")).default
+    const xml = await (await JSZip.loadAsync(docx)).file("word/document.xml")!.async("string")
+    expect(xml).toMatch(/<w:tab w:val="right"/)
+    expect(xml).toContain("<w:tab/>")
+    const mammoth = await import("mammoth")
+    const { value } = await mammoth.extractRawText({ buffer: docx })
+    for (const line of plainTextOf(laidOut, CONTACT)) expect(value).toContain(line)
   })
 
   it("the resume headings are Word headings, in one column", async () => {

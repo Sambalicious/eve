@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest"
 
 import {
   GENERATION_SYSTEM_PROMPT,
+  aliasFacts,
+  withoutEmDashes,
+  withRoleHeadings,
   buildGenerationPrompt,
   emphasisThemes,
   generatedDocumentsSchema,
+  resolveFactIds,
   toCoverLetterContent,
   toResumeContent,
   withoutContactFacts,
@@ -42,8 +46,10 @@ describe("generation prompt (ADR 0006: data in delimited blocks, no contact deta
     expect(prompt.match(/<career_profile>/g)).toHaveLength(1)
   })
 
-  it("tells the model to keep the resume's opening verb and cite fact IDs (QA-2B-05)", () => {
-    expect(GENERATION_SYSTEM_PROMPT).toMatch(/keep the opening verb/i)
+  it("tells the model to open with a verb the facts support, tailor rather than copy, and cite fact IDs (QA-2B-05)", () => {
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/capitalised opening word must be one of these verbs or a word the cited facts state/i)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/tailor, don't copy/i)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/every technology, product, company, title, qualification and number must appear in the cited facts/i)
     expect(GENERATION_SYSTEM_PROMPT).toMatch(/factIds/)
     expect(GENERATION_SYSTEM_PROMPT).toMatch(/never include .*name.*contact/i)
   })
@@ -79,6 +85,39 @@ describe("model output to structured content", () => {
     })
     expect(resume.kind).toBe("resume")
     expect(resume.experience[0]?.bullets[0]?.factIds).toEqual(["F3"])
+  })
+
+  const sectionOf = (id: string) => ({ F1: "s1", F3: "s1", F8: "s2", F9: "s2" })[id]
+
+  it("leaves an uncited heading uncited when its bullets come from several roles, or from no known role", () => {
+    const resume = toResumeContent(
+      {
+        summary: [],
+        experience: [
+          { heading: { text: "Senior Frontend Engineer, Acme, 2019", factIds: [] }, bullets: [{ text: "a", factIds: ["F1"] }, { text: "b", factIds: ["F8"] }] },
+          { heading: { text: "Engineer, Acme, 2019", factIds: [] }, bullets: [{ text: "c", factIds: ["F42"] }] },
+        ],
+        skills: [],
+        education: [],
+      },
+      sectionOf
+    )
+    expect(resume.experience[0]?.heading.factIds).toEqual([])
+    expect(resume.experience[1]?.heading.factIds).toEqual([])
+  })
+
+  it("gives an uncited role heading its bullets' fact IDs, and keeps a cited heading as it is", () => {
+    const resume = toResumeContent({
+      summary: [],
+      experience: [
+        { heading: { text: "Senior Frontend Engineer, Brightwave Ltd, 2021–2024", factIds: [] }, bullets: [{ text: "a", factIds: ["F1"] }, { text: "b", factIds: ["F3", "F1"] }] },
+        { heading: { text: "Engineer, Acme, 2019", factIds: ["F9"] }, bullets: [{ text: "c", factIds: ["F8"] }] },
+      ],
+      skills: [],
+      education: [],
+    }, sectionOf)
+    expect(resume.experience[0]?.heading.factIds).toEqual(["F1", "F3"])
+    expect(resume.experience[1]?.heading.factIds).toEqual(["F9"])
   })
 
   it("builds a cover letter with backend greeting, opening, closing line and sign-off around the model's body", () => {
@@ -210,5 +249,79 @@ describe("repair: posting role and company are safe in the backend sentences (SE
   it("whitespace runs collapse to one space", () => {
     const letter = toCoverLetterContent(body, { company: "  Acme\t Payments ", roleTitle: "Senior   Frontend\u00a0Engineer", text: "" })
     expect(letter.opening).toBe("I am applying for the Senior Frontend Engineer role at Acme Payments.")
+  })
+})
+
+describe("short fact IDs in the prompt", () => {
+  const LONG = [{ ...SECTIONS[0]!, facts: SECTIONS[0]!.facts.map((fact, index) => ({ ...fact, id: `0bcb0064-5750-42d1-9a42-69a97616309${index}` })) }]
+
+  it("shows the model only short aliases, never the profile's fact IDs", () => {
+    const { sections } = aliasFacts(LONG)
+    const prompt = buildGenerationPrompt(sections, POSTING, emphasisThemes(sections))
+    expect(prompt).toContain("F1: Built a React and TypeScript merchant dashboard")
+    expect(prompt).not.toContain("0bcb0064")
+  })
+
+  it("maps aliases back to the real IDs and leaves anything else for the claim check to reject", () => {
+    const { realId } = aliasFacts(LONG)
+    const resolved = resolveFactIds(
+      {
+        resume: { summary: [{ text: "s", factIds: ["F2"] }], experience: [{ heading: { text: "h", factIds: ["F1"] }, bullets: [{ text: "b", factIds: ["F3", "F99"] }] }], skills: [], education: [] },
+        coverLetter: { paragraphs: [{ text: "p", factIds: ["F1"] }] },
+      },
+      realId
+    )
+    expect(resolved.resume.summary[0]?.factIds).toEqual(["0bcb0064-5750-42d1-9a42-69a976163091"])
+    expect(resolved.resume.experience[0]?.bullets[0]?.factIds).toEqual(["0bcb0064-5750-42d1-9a42-69a976163092", "F99"])
+    expect(resolved.coverLetter.paragraphs[0]?.factIds).toEqual(["0bcb0064-5750-42d1-9a42-69a976163090"])
+  })
+})
+
+describe("role headings from the approved profile", () => {
+  const EDU = { id: "s2", kind: "education" as const, title: "BSc Computer Science", organization: "University of Lagos", period: "2016", sourceQuote: null, facts: [{ id: "F5", text: "BSc Computer Science", sourceQuote: null }] }
+  const base = {
+    kind: "resume" as const,
+    summary: [],
+    skills: [],
+    experience: [{ heading: { text: "model heading", factIds: ["F1"] }, bullets: [{ text: "b", factIds: ["F3"] }] }],
+    education: [{ text: "BSc Computer Science, University of Lagos", factIds: ["F5"] }],
+  }
+
+  it("prints each role and qualification with its section's title, employer and dates", () => {
+    const resume = withRoleHeadings(base, [SECTIONS[0]!, EDU])
+    expect(resume.experience[0]?.role).toEqual({ title: "Senior Frontend Engineer", organization: "Brightwave Ltd", period: "2021–2024" })
+    expect(resume.educationRoles).toEqual([{ title: "BSc Computer Science", organization: "University of Lagos", period: "2016" }])
+  })
+
+  it("prints a qualification's heading once: a second line from the same section keeps its own text", () => {
+    const edu = { ...EDU, facts: [...EDU.facts, { id: "F6", text: "First Class Honours", sourceQuote: null }] }
+    const twoLines = { ...base, education: [{ text: "BSc Computer Science, University of Lagos", factIds: ["F5"] }, { text: "First Class Honours", factIds: ["F6"] }] }
+    expect(withRoleHeadings(twoLines, [SECTIONS[0]!, edu]).educationRoles).toEqual([{ title: "BSc Computer Science", organization: "University of Lagos", period: "2016" }, null])
+  })
+
+  it("keeps no heading when the section's heading holds a contact detail", () => {
+    const leaky = { ...SECTIONS[0]!, organization: "Freelance - ada@example.com" }
+    const resume = withRoleHeadings(base, [leaky, EDU], { name: "Ada Okafor", lines: ["ada@example.com"] })
+    expect(resume.experience[0]?.role).toBeUndefined()
+  })
+
+  it("keeps no heading when an entry cites facts from several sections, or from the wrong kind of section", () => {
+    const mixed = { ...base, experience: [{ heading: { text: "h", factIds: ["F1"] }, bullets: [{ text: "b", factIds: ["F5"] }] }], education: [{ text: "x", factIds: ["F1"] }] }
+    const resume = withRoleHeadings(mixed, [SECTIONS[0]!, EDU])
+    expect(resume.experience[0]?.role).toBeUndefined()
+    expect(resume.educationRoles).toEqual([null])
+  })
+})
+
+describe("unslop guard", () => {
+  it("turns an em dash between words into a comma and leaves date ranges alone", () => {
+    expect(withoutEmDashes("Cut release time \u2014 from 2 weeks to 3 days")).toBe("Cut release time, from 2 weeks to 3 days")
+    expect(withoutEmDashes("Engineer, 2021\u20132024")).toBe("Engineer, 2021\u20132024")
+  })
+
+  it("asks for plain, human wording without AI tells", () => {
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/No em dashes/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/leverage/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/not just X, but Y/)
   })
 })

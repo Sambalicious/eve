@@ -24,6 +24,17 @@ export interface DocumentFiles {
   /** Same-origin `/v1/...` paths. */
   readonly pdfUrl: string
   readonly docxUrl: string
+  /** ATS match against the posting's keywords; resumes written since ATS scoring only, else null. */
+  readonly ats: AtsMatch | null
+}
+
+/** A resume's ATS match: score 0 to 100, requirements met out of `total`, and the keyword lists. */
+export interface AtsMatch {
+  readonly score: number
+  readonly total: number
+  readonly matched: readonly string[]
+  readonly missing: readonly string[]
+  readonly gaps: readonly string[]
 }
 
 export interface TailoredDocument extends DocumentFiles {

@@ -299,6 +299,21 @@ describe("Career Profile (career-profile.feature)", () => {
     })
   })
 
+  describe("uploading a new resume over an approved profile", () => {
+    it("offers \"Upload a new resume\" under the approved version", async () => {
+      openSignedIn("/profile", { ...approvedState(), versions: [version(1, "approved")] })
+      const section = await screen.findByRole("region", { name: "Upload a new resume" })
+      expect(within(section).getByText(/Your approved profile stays in use until you approve the new draft/)).toBeVisible()
+      expect(within(section).getByRole("button", { name: "Choose resume" })).toBeVisible()
+    })
+
+    it("hides it while a draft is open", async () => {
+      openSignedIn("/profile", { ...approvedState(), versions: [version(1, "approved"), version(2, "draft")] })
+      await screen.findByRole("button", { name: "Approve version 2" })
+      expect(screen.queryByRole("region", { name: "Upload a new resume" })).not.toBeInTheDocument()
+    })
+  })
+
   describe("storage failure (QA-O3, C-PROFILE-10 and C-PROFILE-10a)", () => {
     it("@sad @r4 A storage failure shows the storage error and makes no Anthropic call", async () => {
       const { user, api } = openSignedIn("/profile", approvedState())

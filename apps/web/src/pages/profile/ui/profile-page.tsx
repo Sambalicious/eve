@@ -35,7 +35,7 @@ import { ButtonLink } from "@/shared/ui/button-link"
 import { QuietEmpty } from "@/shared/ui/section"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
 import { ProfileSkeleton } from "@/components/page-skeletons"
-import { canUploadResume, toProfileView } from "../model/profile-view"
+import { canReplaceResume, canUploadResume, toProfileView } from "../model/profile-view"
 import { VersionHistory } from "./version-history"
 
 /** Career Profile (`/profile`): upload, review, approve, edit, version history. */
@@ -123,6 +123,17 @@ function CareerProfileContent({
             onEdit={() => setIsEditing(true)}
           />
         ))}
+      {!isEditing && canReplaceResume(profile) && (
+        <section aria-labelledby="replace-resume-title" className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <h2 id="replace-resume-title" className="text-base font-semibold">
+              {careerProfileCopy.replaceTitle}
+            </h2>
+            <p className="text-sm text-muted-foreground">{careerProfileCopy.replaceText}</p>
+          </div>
+          <ResumeDropZone isAiProviderApproved={isAiProviderApproved} draftingFailure={dropZoneDraftingFailure(profile)} />
+        </section>
+      )}
       {!isEditing && <VersionHistory history={profile.history} />}
     </>
   )

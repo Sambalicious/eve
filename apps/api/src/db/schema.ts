@@ -133,6 +133,8 @@ export interface CandidateSettingTable {
   /** EPIC-0002 A1: the owning Candidate (0016), named on every write; RLS keys on it (0017). */
   candidate_id: string
   work_authorization: string
+  /** ATS minimum for automatic submission, 0 to 100 (0030); 0 turns the gate off. */
+  min_ats_percent: Generated<number>
   updated_at: Generated<Date>
 }
 
@@ -317,6 +319,8 @@ export interface JobPostingTable {
   prefilter_skip: ColumnType<"not_software_role" | null, "not_software_role" | null | undefined, "not_software_role" | null>
   /** Migration 0012: null = no technology data ("not checked"); [] = checked, none found. */
   technologies: ColumnType<StoredTechnology[] | null, string | null | undefined, string | null>
+  /** ATS key skills (0028), verified like `technologies`. Null until evaluated again. */
+  ats_skills: ColumnType<StoredTechnology[] | null, string | null | undefined, string | null>
   /** Slice 8: `foldForKeywords(title)`, written with the title; null when untitled. The title keyword matches against it. */
   title_folded: Generated<string | null>
   /** Migration 0020 (EPIC-0006 AC-5.1): the shared posted date; null = undated. Never overwritten once set (AC-5.6). */
@@ -378,6 +382,8 @@ export interface MatchEvidenceTable {
   /** Migration 0012 (AC 5.7): the criteria version and canonical technology entries the decision used. */
   criteria_version: number
   criteria_technologies: ColumnType<string[], string[] | undefined, string[]>
+  /** ATS fit 0 to 100 (0029); null for evidence written before it. */
+  ats_fit: ColumnType<number | null, number | null | undefined, number | null>
 }
 
 export interface CandidateContactTable {
@@ -518,6 +524,7 @@ export type BlockedReason =
   | "declaration"
   | "personal_data_request"
   | "automation_incomplete"
+  | "ats_below_minimum"
 export type BlockedSubReason = "budget" | "redirect" | "submit_attempt" | "value_mismatch"
 
 export interface SubmissionDayTable {

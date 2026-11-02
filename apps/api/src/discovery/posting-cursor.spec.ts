@@ -20,7 +20,7 @@ const ranked: CursorBinding = { tab: "ranked", families: [], foldedKeyword: null
 const all: CursorBinding = { tab: "all", families: [], foldedKeyword: null, ...SCOPE }
 const skippedTab: CursorBinding = { tab: "skipped", families: [], foldedKeyword: null, ...SCOPE }
 
-const rankedKey = (discoveredUs: string): PostingKey => ({ kind: "ranked", tier: 0, covered: 1, total: 2, fromEmployerBoard: true, discoveredUs, id: randomUUID() })
+const rankedKey = (discoveredUs: string): PostingKey => ({ kind: "ranked", tier: 0, atsFit: 50, covered: 1, total: 2, fromEmployerBoard: true, discoveredUs, id: randomUUID() })
 const newestKey = (discoveredUs: string): PostingKey => ({ kind: "newest", discoveredUs, id: randomUUID() })
 
 const OUTSIDE = ["9223372036854775807", "9999999999999999999", "-9223372036854775808", "253402300800000000", "-62135596800000001", "-1", "7258118400000001"]
@@ -90,6 +90,19 @@ describe("cursor version 2 (EPIC-0002 A1)", () => {
     const v1 = Buffer.from(JSON.stringify({ ...decoded, v: 1 }), "utf8").toString("base64url")
     const mac = createHmac("sha256", Buffer.from(hkdfSync("sha256", Buffer.from("test-secret", "utf8"), Buffer.alloc(0), "eve/job-postings-cursor/v2", 32))).update(v1, "utf8").digest("base64url")
     expect(() => codec.decode(`${v1}.${mac}`, bindingFor(owner))).toThrow(InvalidCursorError)
+  })
+
+  it("refuses a ranked key without ATS fit (written before 0029), even with a valid MAC", () => {
+    const ranked: CursorBinding = { ...bindingFor(owner), tab: "ranked" }
+    // A current ranked key decodes...
+    const cursor = codec.encode(ranked, rankedKey("1700000000000000"))
+    expect(codec.decode(cursor, ranked)).toMatchObject({ kind: "ranked", atsFit: 50 })
+    const [payload] = cursor.split(".") as [string]
+    const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { k: unknown[] }
+    const old = Buffer.from(JSON.stringify({ ...decoded, k: [decoded.k[0], decoded.k[1], ...decoded.k.slice(3)] }), "utf8").toString("base64url")
+    const mac = createHmac("sha256", Buffer.from(hkdfSync("sha256", Buffer.from("test-secret", "utf8"), Buffer.alloc(0), "eve/job-postings-cursor/v2", 32))).update(old, "utf8").digest("base64url")
+    // ...one without ATS fit does not.
+    expect(() => codec.decode(`${old}.${mac}`, ranked)).toThrow(InvalidCursorError)
   })
 
   it("keys the MAC under the v2 label: a v1-label MAC is refused", () => {

@@ -130,8 +130,14 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
   const initialTab = useHashTab()
   useFocusHash(app.state === "documents_ready", submission !== undefined)
   const titleRef = useFocusTitleOnArrival()
+  // "Generate again" also redoes ready documents (after a new Career Profile version, say) until the
+  // Application enters submission; a sample awaiting review still can, as nothing has been sent.
   const canGenerate =
-    app.state === "prepared" || app.state === "documents_blocked"
+    app.state === "prepared" ||
+    app.state === "documents_blocked" ||
+    (app.state === "documents_ready" &&
+      submission !== undefined &&
+      (submission.state === null || (submission.state === "blocked" && submission.blocked?.reason === "ats_below_minimum")))
   return (
     <>
       <header className="flex flex-col gap-4 border-b pb-6">

@@ -97,7 +97,7 @@ function toDetail(body: ApplicationDetailBody): ApplicationDetail {
 }
 
 function toFiles(d: Omit<TailoredDocumentBody, "previewText">): DocumentFiles {
-  return { kind: d.kind, careerProfileVersion: d.careerProfileVersion, createdAt: d.createdAt, pdfUrl: d.pdfUrl, docxUrl: d.docxUrl }
+  return { kind: d.kind, careerProfileVersion: d.careerProfileVersion, createdAt: d.createdAt, pdfUrl: d.pdfUrl, docxUrl: d.docxUrl, ats: d.ats ?? null }
 }
 
 function toRow(row: DocumentsListResponse["rows"][number]): DocumentsListRow {

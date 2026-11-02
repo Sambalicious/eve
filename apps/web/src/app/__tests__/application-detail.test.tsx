@@ -3,7 +3,7 @@ import { http } from "msw"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { JobPostingDetail } from "@eve/contracts"
-import { apiErrorResponse, rankedPosting, readyApplication, server, strongMatch, tailoredDocument, TEST_CSRF_TOKEN } from "@/shared/testing"
+import { apiErrorResponse, rankedPosting, readyApplication, server, strongMatch, submission, tailoredDocument, TEST_CSRF_TOKEN } from "@/shared/testing"
 import { advance, findToast } from "./career-setup-helpers"
 import { openDocuments } from "./documents-helpers"
 
@@ -64,6 +64,45 @@ describe("Application detail: header and evidence (slice 4 parts)", () => {
     expect(await screen.findByRole("heading", { name: "Not found" })).toBeVisible()
     expect(screen.getByText("This Application doesn't exist or its records were cleared.")).toBeVisible()
     expect(screen.getByRole("link", { name: "Back to Documents" })).toHaveAttribute("href", "/documents")
+  })
+})
+
+describe("Application detail: ATS match", () => {
+  it("shows the resume's ATS score, its keywords, and the gaps with a link to the Career Profile", async () => {
+    const base = readyApplication()
+    const resume = { ...tailoredDocument(base.id, "resume"), ats: { score: 50, total: 6, matched: ["React", "TypeScript", "Git"], missing: [], gaps: ["GraphQL", "Docker / Kubernetes"] } }
+    const app = { ...base, documents: [resume, tailoredDocument(base.id, "cover_letter")] }
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+    const card = (await screen.findByRole("heading", { level: 4, name: "ATS match 50%" })).closest("section")!
+    expect(within(card).getByText("4 of 6 requirements from this posting")).toBeVisible()
+    expect(within(card).getByText(/React, TypeScript, Git/)).toBeVisible()
+    expect(within(card).getByText(/GraphQL, Docker \/ Kubernetes/)).toBeVisible()
+    expect(within(card).getByRole("link", { name: "add it to your Career Profile" })).toHaveAttribute("href", "/profile")
+  })
+
+  it("shows no ATS card for a resume written before ATS scoring", async () => {
+    const app = readyApplication()
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+    await documentsRegion()
+    expect(screen.queryByText(/ATS match/)).not.toBeInTheDocument()
+  })
+})
+
+describe("Application detail: Generate again on ready documents", () => {
+  it("offers Generate again while the Application has not entered submission", async () => {
+    const app = readyApplication()
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+    await documentsRegion()
+    expect(await screen.findByRole("button", { name: "Generate again" })).toBeVisible()
+  })
+
+  it("offers no Generate again once submission has started", async () => {
+    const app = readyApplication()
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+    server.use(http.get("/v1/applications/:id/submission", () => Response.json(submission({ state: "queued", kind: "automatic" }))))
+    await documentsRegion()
+    await screen.findByRole("heading", { level: 2, name: "Answers used" })
+    expect(screen.queryByRole("button", { name: "Generate again" })).not.toBeInTheDocument()
   })
 })
 

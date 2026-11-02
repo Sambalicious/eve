@@ -60,6 +60,17 @@ describe("Blocked Applications (/blocked)", () => {
     expect(api.requests.filter((r) => r.path.endsWith("/manual-complete"))).toHaveLength(1)
   })
 
+  it("an Application held below the ATS minimum explains how it gets back to the queue, with links to the profile and the setting", async () => {
+    openSubmission("/blocked", [entry(blocked("ats_below_minimum", "ATS match 35% is below your minimum of 40%."), { roleTitle: "ATS role" })])
+    const c = await card("ATS role at Acme Payments")
+    expect(screen.getByRole("heading", { level: 2, name: "ATS match below your minimum (1)" })).toBeVisible()
+    expect(c).toHaveTextContent("ATS match 35% is below your minimum of 40%.")
+    expect(c).toHaveTextContent("It goes back to the queue on its own once its ATS match reaches your minimum.")
+    expect(within(c).getByRole("link", { name: "Career Profile" })).toHaveAttribute("href", "/profile")
+    expect(within(c).getByRole("link", { name: "ATS minimum" })).toHaveAttribute("href", "/settings#ats")
+    expect(within(c).getByRole("button", { name: "Mark completed manually" })).toBeVisible()
+  })
+
   it("the seventh reason shows the sub-reason line and C-BLOCK-10, and only the Manual Application path", async () => {
     const detail = "The form sent the browser to apply.thirdparty-forms.example, which isn't the employer's application site."
     openSubmission("/blocked", [entry(blocked("automation_incomplete", detail, { blockedSubReason: "redirect" }), { roleTitle: "Seventh role" })])

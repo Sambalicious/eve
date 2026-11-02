@@ -615,6 +615,34 @@ describe("daily cap, duplicates and same company (daily-cap-and-duplicates.featu
     ).rejects.toThrow()
   })
 
+  it.each([
+    [35, 40, "blocked"],
+    [40, 40, "confirmed"],
+    [10, 0, "confirmed"],
+  ] as const)("ATS minimum: a resume scoring %i against a minimum of %i is %s", async (score, minimum, expected) => {
+    await passGate()
+    const { id } = await queued()
+    await database.db.updateTable("tailored_document").set({ content: JSON.stringify({ kind: "resume", ats: { score, total: 6, matched: [], missing: [], gaps: [] } }) }).where("application_id", "=", id).where("kind", "=", "resume").execute()
+    await candidate.put("/v1/candidate-settings/ats").send({ minAtsPercent: minimum }).expect(200)
+    expect(await service().submit(id, "automatic")).toEqual({ result: expected })
+    if (expected === "blocked") {
+      expect(await row(id)).toMatchObject({ blocked_reason: "ats_below_minimum", blocked_detail: `ATS match ${score}% is below your minimum of ${minimum}%.` })
+      expect(forms.clicks).toEqual([])
+      // Lowering the minimum releases it back to the queue.
+      await candidate.put("/v1/candidate-settings/ats").send({ minAtsPercent: 30 }).expect(200)
+      expect(await row(id)).toMatchObject({ submission_state: "queued", blocked_reason: null })
+    }
+  })
+
+  it("ATS minimum: a resume written before ATS scoring is not held, and the minimum defaults to 40", async () => {
+    await passGate()
+    const { id } = await queued()
+    await sql`update candidate_setting set min_ats_percent = default`.execute(database.db)
+    expect((await candidate.get("/v1/candidate-settings/ats").expect(200)).body).toEqual({ minAtsPercent: 40 })
+    expect(await service().submit(id, "automatic")).toEqual({ result: "confirmed" })
+    expect((await candidate.put("/v1/candidate-settings/ats").send({ minAtsPercent: 101 }).expect(400)).body.error.code).toBe("bad_request")
+  })
+
   it("a posting at a company with an active Application is held for review, then can be declined with a reason", async () => {
     await passGate()
     const first = await queued("Acme Payments")

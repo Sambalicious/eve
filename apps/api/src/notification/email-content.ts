@@ -191,6 +191,7 @@ export const BLOCKED_REASON_LABEL: Readonly<Record<BlockedReason, string>> = {
   declaration: "Declaration",
   personal_data_request: "Personal data request",
   automation_incomplete: "Automation couldn't complete the form",
+  ats_below_minimum: "ATS match below your minimum",
 }
 
 const APPLY_YOURSELF = "Apply yourself on the employer site with the prepared documents, then mark it completed manually."
@@ -204,6 +205,7 @@ const WHAT_TO_DO: Readonly<Record<BlockedReason, string>> = {
   personal_data_request: APPLY_YOURSELF,
   same_company_review: "Approve it to submit under the normal rules, decline it with a reason, or apply yourself and mark it completed manually.",
   automation_incomplete: `${APPLY_YOURSELF} The assistant won't try this form again.`,
+  ats_below_minimum: "Add the missing experience to your Career Profile and generate the documents again, or lower your ATS minimum in Settings: it goes back to the queue once its ATS match reaches your minimum. Or apply yourself and mark it completed manually.",
 }
 
 export function renderBlocked(raw: BlockedEmailInput, base: string): RenderedEmail {

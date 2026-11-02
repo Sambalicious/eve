@@ -10,3 +10,5 @@ export type { JobCriteria, JobCriteriaInput, JobCriteriaListName, SeniorityFloor
 export { isTechnologyCriterionOn } from "./model/job-criteria"
 export { jobCriteriaQueryKey, jobCriteriaQueryOptions } from "./model/job-criteria-query"
 export { saveJobCriteria } from "./api/job-criteria-repository"
+export { atsMinimumQueryKey, atsMinimumQueryOptions } from "./model/ats-minimum-query"
+export { saveAtsMinimum } from "./api/ats-minimum-repository"

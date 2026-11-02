@@ -58,6 +58,8 @@ export const blockedReasonSchema = z.enum([
   "declaration",
   "personal_data_request",
   "automation_incomplete",
+  /** v1.26.0 (ATS): an automatic submission held because its resume's ATS match is below the Candidate's minimum. */
+  "ats_below_minimum",
 ])
 export type BlockedReasonValue = z.infer<typeof blockedReasonSchema>
 

@@ -234,6 +234,7 @@ export class DiscoveryService {
             coveredCount: match.covered_count,
             totalCount: match.total_count,
             thresholdPercent: Math.round(Number(match.threshold) * 100),
+            atsFit: match.ats_fit ?? null,
             careerProfileVersion: match.career_profile_version,
             coreResponsibilities: items("core"),
             mandatoryPrerequisites: items("mandatory"),
@@ -301,7 +302,7 @@ export class DiscoveryService {
     const countBy = new Map(
       counts.map((row) => [
         row.job_posting_id,
-        { coveredCount: row.covered_count, totalCount: row.total_count, thresholdPercent: thresholdPercent(row.threshold) },
+        { coveredCount: row.covered_count, totalCount: row.total_count, thresholdPercent: thresholdPercent(row.threshold), atsFit: row.ats_fit },
       ])
     )
     return this.toSummaries(rows, criteria, now, (row) => countBy.get(row.id) ?? null, (row) => ranks.get(row.id) ?? null, (row) => reasons.get(row.id) ?? null)
@@ -315,7 +316,7 @@ export class DiscoveryService {
       (row) =>
         row.covered_count === null || row.total_count === null || row.threshold === null
           ? null
-          : { coveredCount: row.covered_count, totalCount: row.total_count, thresholdPercent: thresholdPercent(row.threshold) },
+          : { coveredCount: row.covered_count, totalCount: row.total_count, thresholdPercent: thresholdPercent(row.threshold), atsFit: atsFitOfRow(row) },
       (row) => row.rank,
       () => null
     )
@@ -393,4 +394,10 @@ function isDefaultCriteria(criteria: StoredJobCriteria): boolean {
   return (
     criteria.minCoreMatchPercent === DEFAULT_JOB_CRITERIA.minCoreMatchPercent && criteria.frameworks.length === 0 && criteria.technologies.length === 0
   )
+}
+
+/** A page row's ATS fit: the Ranked tab sorts a missing one as -1, which the response sends as null. */
+function atsFitOfRow(row: PageRow): number | null {
+  const value = row.ats_fit ?? row.posting_ats_fit ?? null
+  return value === null || value < 0 ? null : value
 }

@@ -201,7 +201,8 @@ function StatusCell({ posting }: { posting: JobPosting }) {
 }
 
 function coverageText(posting: JobPosting): string {
+  const ats = posting.coverage?.atsFit
   return posting.coverage
-    ? `${posting.coverage.covered.toLocaleString("en-US")} of ${posting.coverage.total.toLocaleString("en-US")}`
+    ? `${posting.coverage.covered.toLocaleString("en-US")} of ${posting.coverage.total.toLocaleString("en-US")}${ats === null || ats === undefined ? "" : ` · ATS ${ats}%`}`
     : ""
 }

@@ -111,7 +111,7 @@ export interface JobPosting {
   readonly rank: number | null
   readonly unverifiedLabels: readonly RuleName[]
   /** `thresholdPercent` is the minimum core Match the stored decision used (contract v1.13.0). */
-  readonly coverage: { readonly covered: number; readonly total: number; readonly thresholdPercent: number } | null
+  readonly coverage: { readonly covered: number; readonly total: number; readonly thresholdPercent: number; readonly atsFit?: number | null } | null
   /** True only when the technology criterion is on now and the posting has no technology data (AC 4.5, 3.6). */
   readonly technologiesNotChecked: boolean
   readonly discoveredAt: string
@@ -243,6 +243,8 @@ export interface Match {
   readonly covered: number
   readonly total: number
   readonly thresholdPercent: number
+  /** ATS fit 0 to 100: share of the posting's ATS requirements the Career Profile meets; null before ATS scoring. */
+  readonly atsFit?: number | null
   readonly careerProfileVersion: number
   readonly coreResponsibilities: readonly MatchItem[]
   readonly mandatoryPrerequisites: readonly MatchItem[]

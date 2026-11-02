@@ -75,6 +75,22 @@ async function approve(user: ReturnType<typeof openSubmission>["user"]) {
   await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Approve and submit" }))
 }
 
+describe("Sample review: Generate again", () => {
+  it("a sample awaiting review offers Generate again for its documents", async () => {
+    open(rankedPosting())
+    await postingLoaded()
+    expect(await screen.findByRole("button", { name: "Generate again" })).toBeVisible()
+  })
+
+  it("an approved, submitted sample offers no Generate again", async () => {
+    const { user } = open(rankedPosting())
+    await postingLoaded()
+    await approve(user)
+    expect(await screen.findByText(CONFIRMED)).toBeVisible()
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Generate again" })).not.toBeInTheDocument())
+  })
+})
+
 describe("Sample review: criteria note shows (checks 2 to 4, 12, 15)", () => {
   it("check 1: a ranked posting shows no criteria note", async () => {
     open(rankedPosting())
