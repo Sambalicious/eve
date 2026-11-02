@@ -96,7 +96,7 @@ describe("visibility SQL and TypeScript agree", () => {
     expect(rows).toHaveLength(480)
     const disagreements = rows.filter((row) => {
       const expected = hiddenReason(
-        { titled: row.title_folded !== null, prefilterSkip: row.prefilter_skip, roleFamily: row.role_family, seniorityMarker: row.seniority_marker, postedAt: row.posted_at },
+        { titled: row.title_folded !== null, prefilterSkip: row.prefilter_skip, roleFamily: row.role_family, seniorityMarker: row.seniority_marker, postedAt: row.posted_at, pastedDescription: false },
         ctx
       )
       return row.reason !== expected || row.visible !== (expected === null)

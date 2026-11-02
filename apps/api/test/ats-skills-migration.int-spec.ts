@@ -43,8 +43,8 @@ describe("migration 0029: ATS fit", () => {
 })
 
 describe("migration 0030: ATS minimum", () => {
-  it("adds candidate_setting.min_ats_percent (default 40, 0 to 100), allows the ats_below_minimum reason, and is last", async () => {
-    expect(SCHEMA_MARKERS.at(-1)).toBe("0030-ats-minimum")
+  it("adds candidate_setting.min_ats_percent (default 40, 0 to 100) and allows the ats_below_minimum reason", async () => {
+    expect(SCHEMA_MARKERS).toContain("0030-ats-minimum")
     const column = await sql<{ column_default: string; is_nullable: string }>`select column_default, is_nullable from information_schema.columns where table_name = 'candidate_setting' and column_name = 'min_ats_percent'`.execute(database.db)
     expect(column.rows).toEqual([{ column_default: "40", is_nullable: "NO" }])
     const reasons = await sql<{ def: string }>`select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'application_blocked_reason_check'`.execute(database.db)

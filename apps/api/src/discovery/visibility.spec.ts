@@ -8,6 +8,7 @@ const NOW = new Date("2026-10-24T08:00:00Z") // 09:00 WAT on 2026-10-24
 const defaults = (now = NOW): VisibilityContext =>
   buildVisibilityContext({ targetRoleFamilies: [...DEFAULT_TARGET_ROLE_FAMILIES], seniorityFloor: "hide_entry_level" }, now)
 const facts = (patch: Partial<VisibilityFacts> = {}): VisibilityFacts => ({
+  pastedDescription: false,
   titled: true,
   prefilterSkip: null,
   roleFamily: "senior_frontend",
