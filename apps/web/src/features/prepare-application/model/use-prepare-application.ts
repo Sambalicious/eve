@@ -1,3 +1,4 @@
+import { useRef } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "react-router-dom"
 
@@ -24,5 +25,12 @@ export function usePrepareApplication() {
       toastActionFailed("prepare the Application")
     },
   })
-  return { prepare: mutation.mutate, isPreparing: mutation.isPending }
+  // A double click fires before the pending state renders; one create per press (DOC:202, PD-4.5).
+  const inFlight = useRef(false)
+  const prepare = (jobPostingId: string) => {
+    if (inFlight.current) return
+    inFlight.current = true
+    mutation.mutate(jobPostingId, { onSettled: () => (inFlight.current = false) })
+  }
+  return { prepare, isPreparing: mutation.isPending }
 }
