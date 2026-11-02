@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useRef, type ReactNode } from "react"
-import { FileQuestion, Hand, Info, LoaderCircle, TriangleAlert } from "lucide-react"
+import { FileQuestion, Hand, Info, LoaderCircle, TriangleAlert, UserRound } from "lucide-react"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 
 import { AppShell } from "@/components/app-shell"
@@ -22,6 +22,8 @@ import {
   type ApplicationDetailFocusState,
   OverrideBadge,
   overrideCopy,
+  PastedApplicationBadge,
+  pastedApplicationCopy,
   overrideFactValue,
   overrideInactiveBody,
   showsOverrideInactive,
@@ -37,6 +39,8 @@ import {
   EmployerPageLink,
   jobPostingCopy,
   jobPostingQueryOptions,
+  pastedWarning,
+  PastedWarningPanel,
   UnverifiedLabels,
 } from "@/entities/job-posting"
 import { finalStatusLabel, recordCopy, requisitionRecordsQueryOptions } from "@/entities/requisition-record"
@@ -124,6 +128,8 @@ export function ApplicationDetailPage() {
 
 function ApplicationRecord({ app }: { app: ApplicationDetail }) {
   const posting = useQuery(jobPostingQueryOptions(app.jobPostingId))
+  // PD-4.3 (MO:147): the decision comes from GET /v1/job-postings/{id}; a 404 (no longer held) shows no warning.
+  const warning = posting.data ? pastedWarning(posting.data) : null
   const submission = useQuery(submissionQueryOptions(app.id)).data
   const sent = submission ? howSent(submission) : null
   const line = submission ? statusLine(app, submission) : null
@@ -160,6 +166,7 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
             <ApplicationStatusBadge state={app.state} />
           )}
           {app.override && <OverrideBadge />}
+          {app.pastedDescription && <PastedApplicationBadge />}
           {app.careerProfileVersion !== null && (
             <span>
               {applicationCopy.profileVersion(app.careerProfileVersion)}
@@ -169,17 +176,20 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
             Created{" "}
             <time dateTime={app.createdAt}>{formatWatDate(app.createdAt)}</time>
           </span>
-          <EmployerPageLink href={app.applicationUrl} />
+          {app.applicationUrl && <EmployerPageLink href={app.applicationUrl} />}
         </div>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <dt className="text-xs text-muted-foreground">
-              {jobPostingCopy.requisitionLabel}
-            </dt>
-            <dd className="min-w-0 font-mono text-[13px] [overflow-wrap:anywhere]">
-              {app.requisitionId}
-            </dd>
-          </div>
+          {/* v1.27.0: a pasted Application's requisition ID is synthetic, never shown. */}
+          {!app.pastedDescription && (
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <dt className="text-xs text-muted-foreground">
+                {jobPostingCopy.requisitionLabel}
+              </dt>
+              <dd className="min-w-0 font-mono text-[13px] [overflow-wrap:anywhere]">
+                {app.requisitionId}
+              </dd>
+            </div>
+          )}
           {sent && (
             <div className="flex min-w-0 flex-col gap-0.5">
               <dt className="text-xs text-muted-foreground">
@@ -224,7 +234,8 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
         )}
         {line && <p className="text-sm text-pretty">{line}</p>}
         {/* AA-5.1: every queued Application with details (Queued, for tomorrow, again, until you resume). */}
-        {submission?.state === "queued" && app.detailsDeletedAt === null && <RemoveFromQueueAction app={app} />}
+        {/* PD-4.1: a manual-only Application never offers queue or sample actions. */}
+        {submission?.state === "queued" && app.detailsDeletedAt === null && !app.manualOnly && <RemoveFromQueueAction app={app} />}
         {submission?.state === "declined" && submission.declinedReason && (
           <div className="text-sm">
             <p className="text-muted-foreground">
@@ -236,6 +247,8 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
           </div>
         )}
       </header>
+      {app.pastedDescription && <ManualOnlyNotice applicationUrl={app.applicationUrl} />}
+      {warning && <PastedWarningPanel warning={warning} body={pastedApplicationCopy.warningBody} />}
       {/* The show rules need the submission state, so nothing shows until it has loaded. */}
       {submission && <OverrideNotice app={app} submission={submission} />}
       {submission && <SubmissionEvidence submission={submission} />}
@@ -491,12 +504,16 @@ function MinimalRecordView({ app, deletedAt }: { app: ApplicationDetail; deleted
       </header>
       <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
         <MinimalField label={recordCopy.columns.company}>{company}</MinimalField>
-        <MinimalField label={recordCopy.columns.url}>
-          <span className="font-mono text-[13px] [overflow-wrap:anywhere]">{app.applicationUrl}</span>
-        </MinimalField>
-        <MinimalField label={recordCopy.columns.requisitionId}>
-          <span className="font-mono text-[13px] [overflow-wrap:anywhere]">{app.requisitionId}</span>
-        </MinimalField>
+        {app.applicationUrl && (
+          <MinimalField label={recordCopy.columns.url}>
+            <span className="font-mono text-[13px] [overflow-wrap:anywhere]">{app.applicationUrl}</span>
+          </MinimalField>
+        )}
+        {!app.pastedDescription && (
+          <MinimalField label={recordCopy.columns.requisitionId}>
+            <span className="font-mono text-[13px] [overflow-wrap:anywhere]">{app.requisitionId}</span>
+          </MinimalField>
+        )}
         <MinimalField label={recordCopy.columns.date}>
           <time dateTime={app.createdAt}>{formatWatDate(app.createdAt)}</time>
         </MinimalField>
@@ -506,6 +523,20 @@ function MinimalRecordView({ app, deletedAt }: { app: ApplicationDetail; deleted
         <ClearRecordButton applicationId={app.id} requisitionId={app.requisitionId} company={company} label={recordCopy.clearRecord} />
       </div>
     </>
+  )
+}
+
+/** Design B3: C-PD-60 with C-PD-61 and the employer link, or C-PD-62 when there is no link. */
+function ManualOnlyNotice({ applicationUrl }: { applicationUrl: string | null }) {
+  return (
+    <Alert role={undefined}>
+      <UserRound aria-hidden="true" />
+      <AlertTitle className="[overflow-wrap:anywhere]">{pastedApplicationCopy.manualOnlyTitle}</AlertTitle>
+      <AlertDescription className="flex flex-col items-start gap-1.5 [overflow-wrap:anywhere]">
+        <p>{applicationUrl ? pastedApplicationCopy.manualOnlyBody : pastedApplicationCopy.manualOnlyBodyNoLink}</p>
+        {applicationUrl && <EmployerPageLink href={applicationUrl} />}
+      </AlertDescription>
+    </Alert>
   )
 }
 

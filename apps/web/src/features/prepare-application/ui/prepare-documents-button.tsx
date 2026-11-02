@@ -10,7 +10,18 @@ import { usePrepareApplication } from "../model/use-prepare-application"
  * "Prepare documents for {role} at {company}" when both are known. The
  * overridable-posting variant is `PrepareAnyway`, which asks for consent first.
  */
-export function PrepareDocumentsButton({ jobPostingId, role, company }: { jobPostingId: string; role: string | null; company: string | null }) {
+export function PrepareDocumentsButton({
+  jobPostingId,
+  role,
+  company,
+  describedBy,
+}: {
+  jobPostingId: string
+  role: string | null
+  company: string | null
+  /** EPIC-0010 design B2: the pasted-job warning title, read with the button. */
+  describedBy?: string
+}) {
   const { prepare, isPreparing } = usePrepareApplication()
   return (
     <Button
@@ -19,6 +30,7 @@ export function PrepareDocumentsButton({ jobPostingId, role, company }: { jobPos
       aria-busy={isPreparing}
       disabled={isPreparing}
       aria-label={role && company ? applicationCopy.prepareFor(role, company) : undefined}
+      aria-describedby={describedBy}
     >
       {isPreparing ? <ButtonSpinner /> : <FileText aria-hidden="true" />}
       {applicationCopy.prepare}

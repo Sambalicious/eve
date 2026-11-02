@@ -104,7 +104,7 @@ export function SampleReviewPage() {
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                 {submission.data.state || isSampleSubmitting(submission.data) ? <SubmissionStatusBadge submission={submission.data} /> : <ApplicationStatusBadge state={app.data.state} />}
                 {app.data.careerProfileVersion !== null && <span>{applicationCopy.profileVersion(app.data.careerProfileVersion)}</span>}
-                <EmployerPageLink href={app.data.applicationUrl} />
+                {app.data.applicationUrl && <EmployerPageLink href={app.data.applicationUrl} />}
               </div>
               <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm sm:max-w-xl">
                 <dt className="text-muted-foreground">{jobPostingCopy.requisitionLabel}</dt>

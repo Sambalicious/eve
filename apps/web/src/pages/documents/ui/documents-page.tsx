@@ -7,6 +7,7 @@ import {
   applicationCopy,
   applicationName,
   documentsListQueryOptions,
+  PastedApplicationBadge,
   type DocumentFiles,
   type DocumentsListRow,
 } from "@/entities/application"
@@ -148,8 +149,14 @@ function ApplicationCell({ row }: { row: DocumentsListRow }) {
       >
         {applicationName(row)}
       </Link>
+      {/* v1.27.0 (B4): a pasted Application shows C-PD-51 instead of its synthetic requisition ID. */}
+      {row.pastedDescription && (
+        <span className="mt-0.5">
+          <PastedApplicationBadge />
+        </span>
+      )}
       {/* With no role or company the name already is the requisition ID; don't print it twice. */}
-      {(row.roleTitle || row.company) && (
+      {!row.pastedDescription && (row.roleTitle || row.company) && (
         <span className="font-mono text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
           {row.requisitionId}
         </span>

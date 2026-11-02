@@ -29,11 +29,11 @@ import { renderApp } from "./test-app"
 
 /** Deck strings (copy-deck.r1.md), quoted so a copy change fails here. */
 const HELP_SOLO =
-  "Eve can't check pay, hours or sponsorship in a LinkedIn post. Paste the employer's application link from the post, not the post link. Eve checks that job with your usual rules."
+  "Eve can't check pay, hours or sponsorship in a LinkedIn post. Paste the employer's application link from the post, not the post link. No link? Add the job description. Eve checks that job with your usual rules."
 const HELP_WITH_HINT =
-  "Paste the employer's application link from the post, not the LinkedIn post link. Eve checks that job with your usual rules."
+  "Paste the employer's application link from the post, not the LinkedIn post link. No link? Add the job description. Eve checks that job with your usual rules."
 const LI_WARN =
-  "Eve can't read LinkedIn, so this link will be saved as not supported. Paste the employer's application link if the post has one."
+  "Eve can't read LinkedIn, so this link will be saved as not supported. Paste the employer's application link if the post has one, or add the job description."
 const LINK_ACCEPTED =
   "Checking the link. It goes through the same Eligibility, Match, duplicate and cap rules as discovered postings."
 const ERR_2 = "Couldn't check the link. Nothing changed. Try again."
@@ -262,7 +262,8 @@ describe("Check this job (check-this-job.feature, Phase 2)", () => {
     await screen.findByText("No role family to search for")
     const region = await checkRegion()
     expect(within(region).getAllByRole("textbox")).toHaveLength(1)
-    expect(within(region).getAllByRole("button")).toHaveLength(1)
+    // EPIC-0010 PD:44: the one submit plus the closed "Add the job description" toggle (design r1 B1).
+    expect(within(region).getAllByRole("button").map((b) => b.textContent)).toEqual(["Check link", "Add the job description"])
     const field = within(region).getByRole("textbox", {
       name: "Application link",
     })

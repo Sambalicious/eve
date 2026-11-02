@@ -2,7 +2,7 @@
 export interface RequisitionRecord {
   readonly applicationId: string
   readonly company: string | null
-  readonly applicationUrl: string
+  readonly applicationUrl: string | null
   readonly requisitionId: string
   readonly createdAt: string
   readonly detailsDeletedAt: string

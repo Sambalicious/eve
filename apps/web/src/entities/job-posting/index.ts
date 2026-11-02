@@ -14,6 +14,9 @@ export type {
   Match,
   MatchItem,
   OverrideDecision,
+  PasteDescriptionOutcome,
+  PasteRequest,
+  PasteResult,
   PostingFilter,
   PostingsTab,
   PostingTechnology,
@@ -54,4 +57,7 @@ export {
   TechnologiesNotCheckedBadge,
   UnverifiedLabels,
 } from "./ui/posting-badges"
+export { pastedPostingCopy } from "./model/pasted-copy"
+export { pastedWarning, type PastedWarning } from "./model/pasted-warning"
+export { PastedDescriptionBadge, PastedWarningPanel } from "./ui/pasted-badges"
 export { CHECKING_LIMIT_MS, isCheckingTooLong, waitingLine } from "./model/waiting-line"

@@ -12,6 +12,10 @@ import {
   jobPostingsQuerySchema,
   jobPostingsResponseSchema,
   jobSourcesResponseSchema,
+  cleanPastedName,
+  normalisePastedDescription,
+  pasteFieldErrorCode,
+  pasteFieldErrors,
   pasteJobLinkRequestSchema,
   pasteJobLinkResponseSchema,
   setJobSourceEnabledRequestSchema,
@@ -21,13 +25,14 @@ import {
   type JobPostingDetail,
   type JobPostingSummary,
   type JobSourcesResponse,
+  type PasteJobLinkResponse,
   type RoleFamilyValue,
   type WaitingReason,
 } from "@eve/contracts"
 import { http, HttpResponse, type JsonBodyType } from "msw"
 
-import { applyAnywayFor, type ExistingApplication } from "./apply-anyway-fake"
-import { apiErrorResponse, TEST_CSRF_TOKEN } from "./contract-handlers"
+import { applyAnywayFor, pastedPrepareOfferedFor, type ExistingApplication } from "./apply-anyway-fake"
+import { apiErrorResponse, pasteErrorResponse, TEST_CSRF_TOKEN } from "./contract-handlers"
 
 /**
  * An in-memory stand-in for the slice 3 API (api-contract.md v1.4.0): Job
@@ -58,6 +63,11 @@ export interface DiscoveryState {
   nextCheckAgain: "ok" | "nothing_left" | "internal_error" | "csrf_invalid" | "malformed" | "network"
   /** v1.24.0: the requisition's Application, for `applicationId` and `applyAnyway`. `linkFakes` points it at the documents fake. */
   existingApplication: (postingId: string) => ExistingApplication | null
+  /**
+   * v1.27.0: why a newly saved pasted description waits (cost pause, invitee), or null to check it.
+   * The posting is stored `waiting_to_be_checked` and the response carries this `waitingReason`.
+   */
+  pasteWaitingReason: WaitingReason | null
 }
 
 const NOW = "2026-10-19T09:00:00.000Z"
@@ -96,6 +106,7 @@ export function rankedPosting(overrides: Partial<JobPostingDetail> = {}): JobPos
     // v1.24.0: computed from the store when sent (see `asSent`); null in the stored fixture.
     applyAnyway: null,
     applicationId: null,
+    pastedPrepareOffered: false,
     postingText: "Acme builds payment APIs for merchants.\nRemote, open to candidates in Nigeria.",
     employmentType: "direct",
     eligibility: {
@@ -114,6 +125,27 @@ export function rankedPosting(overrides: Partial<JobPostingDetail> = {}): JobPos
     },
     ...overrides,
   }
+}
+
+/**
+ * v1.27.0: a pasted-description posting (Candidate-private, manual only, synthetic
+ * requisition, no link unless one is given), evaluated as ranked unless overridden.
+ */
+export function pastedPosting(overrides: Partial<JobPostingDetail> = {}): JobPostingDetail {
+  const id = overrides.id ?? postingId()
+  return rankedPosting({
+    title: "Senior Frontend Engineer",
+    company: "Paystack",
+    applicationUrl: null,
+    applyUrl: null,
+    applicationSystem: "none",
+    applyMode: "manual",
+    origin: "pasted_description",
+    postingText: "Senior Frontend Engineer\n\nAbout the role: build merchant dashboards in React and TypeScript.",
+    ...overrides,
+    id,
+    requisitionId: `pasted:${id}`,
+  })
 }
 
 /** A strong Match result with 2 of 2 core duties covered, for `match` on a detail. */
@@ -223,6 +255,7 @@ function asSent(detail: JobPostingDetail, existing: ExistingApplication | null =
     ...detail,
     applicationId: existing?.id ?? null,
     applyAnyway: applyAnywayFor(detail, existing),
+    pastedPrepareOffered: pastedPrepareOfferedFor(detail, existing),
     rank: detail.hiddenReason === null ? detail.rank : null,
     evaluationFailure: detail.status === "evaluation_failed" ? detail.evaluationFailure : null,
   }
@@ -230,7 +263,7 @@ function asSent(detail: JobPostingDetail, existing: ExistingApplication | null =
 
 function summaryOf(stored: JobPostingDetail): JobPostingSummary {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { postingText, employmentType, eligibility, match, technologies, applyAnyway, applicationId, ...summary } = asSent(stored)
+  const { postingText, employmentType, eligibility, match, technologies, applyAnyway, applicationId, pastedPrepareOffered, ...summary } = asSent(stored)
   return {
     ...summary,
     match: match && { coveredCount: match.coveredCount, totalCount: match.totalCount, thresholdPercent: match.thresholdPercent, ...(match.atsFit !== undefined && { atsFit: match.atsFit }) },
@@ -258,6 +291,7 @@ export function createDiscoveryApi(initial: Partial<DiscoveryState> = {}) {
     checkAgainMovesTo: "checking",
     nextCheckAgain: "ok",
     existingApplication: () => null,
+    pasteWaitingReason: null,
     ...initial,
   }
   const requests: { method: string; path: string; body: unknown }[] = []
@@ -285,6 +319,84 @@ export function createDiscoveryApi(initial: Partial<DiscoveryState> = {}) {
     for (const p of state.postings) if (p.hiddenReason !== null) counts[HIDDEN_KEY[p.hiddenReason]] += 1
     return { ...counts, total: counts.offTarget + counts.belowSeniorityFloor + counts.undated + counts.olderThan60Days }
   }
+
+  const pasted = (body: Omit<PasteJobLinkResponse, "posting"> & { posting: JobPostingDetail }, status = 200) =>
+    respond(pasteJobLinkResponseSchema, { ...body, posting: summaryOf(body.posting) }, status)
+  const linkInvalid = (url: string) => !/^https?:\/\/[^\s/@]+\.[^\s/@]+/i.test(url)
+
+  const pasteLinkOnly = (url: string) => {
+    if (url === "") return apiErrorResponse("job_link_empty")
+    if (linkInvalid(url)) return apiErrorResponse("job_link_invalid")
+    const none = { descriptionOutcome: null, applicationId: null }
+    const existing = state.postings.find((p) => p.applicationUrl === url)
+    if (existing) return pasted({ created: false, ...none, waitingReason: waitingOf(existing), posting: existing })
+    const created = state.nextPasted(url)
+    state.postings.unshift(created)
+    return pasted({ created: true, ...none, waitingReason: waitingOf(created), posting: created }, 201)
+  }
+  const waitingOf = (p: JobPostingDetail) => (p.status === "waiting_to_be_checked" ? state.waitingReason : null)
+
+  /**
+   * v1.27.0 "MSW handlers (Frontend)": processing order steps 3 to 7. The ATS host test is
+   * the mock's only (the web never decides it). A Greenhouse link containing `4019999` fails
+   * its lookup; any other ATS link is read (`employer_page_used`).
+   */
+  const pasteDescription = (url: string, description: string, title: string | undefined, company: string | undefined) => {
+    const text = normalisePastedDescription(description)
+    if (url === "" && text === "") return pasteErrorResponse("job_description_too_short", [{ field: "description", position: null, problem: "too_short" }])
+    if (url !== "" && linkInvalid(url)) return apiErrorResponse("job_link_invalid")
+    const isAts = /(boards\.greenhouse\.io|jobs\.lever\.co|jobs\.ashbyhq\.com)/.test(url)
+    const fieldErrors = pasteFieldErrors({ description, title, company, namesRequired: url === "" || !isAts })
+    if (fieldErrors.length > 0) return pasteErrorResponse(pasteFieldErrorCode(fieldErrors[0]), fieldErrors)
+    const names = { title: cleanPastedName(title ?? ""), company: cleanPastedName(company ?? "") }
+    const held = url === "" ? undefined : state.postings.find((p) => p.applicationUrl === url)
+    /** I-6: an unreadable Greenhouse/Lever/Ashby page needs both typed names. */
+    const missingNames = () => {
+      const missing = (["title", "company"] as const).filter((f) => names[f] === "")
+      return missing.length === 0 ? null : pasteErrorResponse("employer_page_unreadable", missing.map((field) => ({ field, position: null, problem: "required" as const })))
+    }
+    const none = { applicationId: null, waitingReason: null }
+    if (isAts && !held) {
+      if (!url.includes("4019999")) {
+        const read = state.nextPasted(url)
+        state.postings.unshift(read)
+        return pasted({ created: true, descriptionOutcome: "employer_page_used", ...none, waitingReason: waitingOf(read), posting: read }, 201)
+      }
+      const refusal = missingNames()
+      if (refusal) return refusal
+    }
+    if (held) {
+      const app = state.existingApplication(held.id)
+      if (app) return pasted({ created: false, descriptionOutcome: "unchanged_has_application", applicationId: app.id, waitingReason: null, posting: held })
+      if (held.origin !== "pasted_description" && held.postingText !== "") return pasted({ created: false, descriptionOutcome: "employer_page_used", ...none, waitingReason: waitingOf(held), posting: held })
+      if (held.status === "checking") return apiErrorResponse("posting_still_checking")
+      if (isAts) {
+        const refusal = missingNames()
+        if (refusal) return refusal
+      }
+      const fresh = pastedPosting({ ...held, ...names, ...newCheck(), id: held.origin === "pasted_description" ? held.id : postingId(), postingText: text, applicationUrl: url, applyUrl: url })
+      state.postings = [fresh, ...state.postings.filter((p) => p !== held)]
+      return pasted({ created: false, descriptionOutcome: held.origin === "pasted_description" ? "replaced" : "attached", applicationId: null, waitingReason: state.pasteWaitingReason, posting: fresh })
+    }
+    if (url === "") {
+      const fingerprint = (p: Pick<JobPostingDetail, "title" | "company" | "postingText">) => [p.title, p.company, p.postingText.replace(/\s+/g, " ")].join("\u0000")
+      const same = state.postings.find((p) => p.origin === "pasted_description" && p.applicationUrl === null && fingerprint(p) === fingerprint({ ...names, postingText: text }))
+      if (same) return pasted({ created: false, descriptionOutcome: "already_pasted", ...none, waitingReason: waitingOf(same), posting: same })
+    }
+    const link = url === "" ? { applicationUrl: null, applyUrl: null, applicationSystem: "none" } : { applicationUrl: url, applyUrl: url, applicationSystem: isAts ? "Greenhouse" : new URL(url).hostname.replace(/^www\./, "") }
+    const created = pastedPosting({ ...names, ...link, ...newCheck(), postingText: text })
+    state.postings.unshift(created)
+    return pasted({ created: true, descriptionOutcome: isAts ? "stored_lookup_failed" : "stored", applicationId: null, waitingReason: state.pasteWaitingReason, posting: created }, 201)
+  }
+  /** A pasted description starts checking, or waits during a pause (`pasteWaitingReason`). */
+  const newCheck = () => ({
+    status: state.pasteWaitingReason ? ("waiting_to_be_checked" as const) : ("checking" as const),
+    rank: null,
+    eligibility: null,
+    match: null,
+    skipReason: null,
+    skipDetail: null,
+  })
 
   const handlers = [
     http.get(JOB_POSTINGS_PATH, ({ request }) => {
@@ -350,14 +462,14 @@ export function createDiscoveryApi(initial: Partial<DiscoveryState> = {}) {
       record(request, body)
       const parsed = pasteJobLinkRequestSchema.safeParse(body)
       if (!parsed.success) return apiErrorResponse("bad_request")
-      const url = parsed.data.url.trim()
-      if (url === "") return apiErrorResponse("job_link_empty")
-      if (!/^https?:\/\/[^\s/@]+\.[^\s/@]+/i.test(url)) return apiErrorResponse("job_link_invalid")
-      const existing = state.postings.find((p) => p.applicationUrl === url)
-      if (existing) return respond(pasteJobLinkResponseSchema, { created: false, posting: summaryOf(existing) })
-      const created = state.nextPasted(url)
-      state.postings.unshift(created)
-      return respond(pasteJobLinkResponseSchema, { created: true, posting: summaryOf(created) }, 201)
+      const url = parsed.data.url?.trim() ?? ""
+      const description = parsed.data.description
+      // Processing order step 2: link only (no description, or a blank one sent with a link).
+      if (description === undefined || (normalisePastedDescription(description) === "" && url !== "")) {
+        if (description === undefined && url === "") return apiErrorResponse("bad_request")
+        return pasteLinkOnly(url)
+      }
+      return pasteDescription(url, description, parsed.data.title, parsed.data.company)
     }),
     http.get(JOB_SOURCES_PATH, () => respond(jobSourcesResponseSchema, state.sources)),
     http.post(EMPLOYER_LIST_APPROVE_PATH, ({ request }) => {

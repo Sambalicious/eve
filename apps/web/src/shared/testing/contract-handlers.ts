@@ -1,10 +1,13 @@
 import {
+  apiErrorResponseSchema,
   APPLY_ANYWAY_ERROR_MESSAGES,
   CSRF_HEADER,
+  PASTE_DESCRIPTION_ERROR_MESSAGES,
   LOGOUT_PATH,
   SESSION_PATH,
   type ApiErrorCode,
   type ApiErrorResponse,
+  type PasteFieldError,
   type ResumeRefusalReason,
   type SessionResponse,
 } from "@eve/contracts"
@@ -76,6 +79,8 @@ const ERROR_MESSAGES = {
   // v1.25.0: EPIC-0002 B1 Job Preferences
   preferences_stale: "Your preferences changed in another tab. Reload to see the latest.",
   timezone_change_rate_limited: "You can change your time zone once a day.",
+  // v1.27.0: EPIC-0010 pasted job descriptions, byte for byte from the contracts package.
+  ...PASTE_DESCRIPTION_ERROR_MESSAGES,
 } as const satisfies Record<ApiErrorCode, string>
 
 const ERROR_STATUS = {
@@ -132,12 +137,27 @@ const ERROR_STATUS = {
   sample_not_allowed: 409,
   preferences_stale: 409,
   timezone_change_rate_limited: 409,
+  job_description_too_short: 422,
+  job_description_too_long: 422,
+  job_title_required: 422,
+  job_title_too_long: 422,
+  company_required: 422,
+  company_too_long: 422,
+  employer_page_unreadable: 422,
+  posting_still_checking: 409,
+  manual_application_only: 409,
 } as const satisfies Record<ApiErrorCode, number>
 
 /** The contract error envelope. `reason` is only valid with `resume_unreadable` (v1.3.0). */
 export function apiErrorResponse(code: ApiErrorCode, reason?: ResumeRefusalReason) {
   const body: ApiErrorResponse = { error: { code, message: ERROR_MESSAGES[code], ...(reason && { reason }) } }
   return HttpResponse.json(body, { status: ERROR_STATUS[code] })
+}
+
+/** v1.27.0: a paste refusal carrying `fieldErrors` (the six field codes and `employer_page_unreadable`). */
+export function pasteErrorResponse(code: ApiErrorCode, fieldErrors: readonly PasteFieldError[]) {
+  const body: ApiErrorResponse = { error: { code, message: ERROR_MESSAGES[code], fieldErrors: [...fieldErrors] } }
+  return HttpResponse.json(apiErrorResponseSchema.parse(body), { status: ERROR_STATUS[code] })
 }
 
 /** `GET /v1/session` for a signed-in Candidate. */
