@@ -265,8 +265,13 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
       className="flex flex-col gap-1.5"
     >
       <FieldLabel htmlFor={id} className={open ? undefined : "sr-only"}>
-        {props.label}
-        {open && <span className="font-normal text-muted-foreground"> ({pasteCopy.optional})</span>}
+        {open ? (
+          <>
+            {props.label} <span className="font-normal text-muted-foreground">({pasteCopy.optional})</span>
+          </>
+        ) : (
+          props.label
+        )}
       </FieldLabel>
       <InputGroup className="h-10 pr-1 pointer-coarse:h-12">
         <InputGroupAddon>

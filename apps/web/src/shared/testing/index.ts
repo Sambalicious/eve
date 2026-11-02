@@ -27,6 +27,7 @@ export {
   UNDATED,
   type DiscoveryApi,
   type DiscoveryState,
+  pastedPosting,
 } from "./discovery-api"
 export {
   applicationId,
