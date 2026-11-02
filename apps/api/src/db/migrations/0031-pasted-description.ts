@@ -73,7 +73,10 @@ export async function down(db: Kysely<unknown>): Promise<void> {
   await sql`alter table job_posting no force row level security`.execute(db)
   await sql`alter table job_posting disable row level security`.execute(db)
 
+  // candidate_posting has forced RLS and this runs unscoped: lift FORCE for the one data step, as 0026 does.
+  await sql`alter table candidate_posting no force row level security`.execute(db)
   await sql`update candidate_posting set origin = 'pasted_link' where origin = 'pasted_description'`.execute(db)
+  await sql`alter table candidate_posting force row level security`.execute(db)
   await sql`alter table job_posting drop constraint if exists job_posting_pasted_owner_check`.execute(db)
   await sql`alter table job_posting drop constraint if exists job_posting_pasted_manual_check`.execute(db)
   await sql`alter table job_posting drop constraint if exists job_posting_pasted_fingerprint_check`.execute(db)
