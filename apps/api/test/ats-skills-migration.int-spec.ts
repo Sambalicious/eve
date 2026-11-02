@@ -17,9 +17,9 @@ afterAll(async () => {
 })
 
 describe("migration 0028: ATS skills", () => {
-  it("is the last migration, records its marker, and the marker is required at boot", async () => {
+  it("records its marker, and the marker is required at boot", async () => {
     expect(ATS_SKILLS_MARKER).toBe("0028-ats-skills")
-    expect(SCHEMA_MARKERS.at(-1)).toBe(ATS_SKILLS_MARKER)
+    expect(SCHEMA_MARKERS).toContain(ATS_SKILLS_MARKER)
     const marker = await sql<{ name: string }>`select name from migration_marker where name = ${ATS_SKILLS_MARKER}`.execute(database.db)
     expect(marker.rows).toHaveLength(1)
   })
@@ -29,5 +29,15 @@ describe("migration 0028: ATS skills", () => {
     expect(column.rows).toEqual([{ is_nullable: "YES", data_type: "jsonb" }])
     const check = await sql<{ def: string }>`select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'job_posting_ats_skills_check'`.execute(database.db)
     expect(check.rows[0]?.def).toMatch(/jsonb_typeof\(ats_skills\) = 'array'/)
+  })
+})
+
+describe("migration 0029: ATS fit", () => {
+  it("adds a nullable match_evidence.ats_fit limited to 0 to 100, and its marker", async () => {
+    expect(SCHEMA_MARKERS.at(-1)).toBe("0029-ats-fit")
+    const column = await sql<{ is_nullable: string; data_type: string }>`select is_nullable, data_type from information_schema.columns where table_name = 'match_evidence' and column_name = 'ats_fit'`.execute(database.db)
+    expect(column.rows).toEqual([{ is_nullable: "YES", data_type: "smallint" }])
+    const check = await sql<{ def: string }>`select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'match_evidence_ats_fit_check'`.execute(database.db)
+    expect(check.rows[0]?.def).toMatch(/ats_fit >= 0/)
   })
 })

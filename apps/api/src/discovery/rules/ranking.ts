@@ -123,6 +123,8 @@ export type Rankable = Readonly<{
   id: string
   family: RoleFamily
   coverage: number
+  /** ATS fit 0 to 100; absent or -1 sorts last within its tier. Ranked right after the tier. */
+  atsFit?: number | null
   discoveredAt: Date
   /** Found on an employer board (Greenhouse, Lever, Ashby) from the employer list, rather than on a remote board or a pasted link. */
   fromEmployerBoard: boolean
@@ -140,6 +142,7 @@ export function rankPostings(postings: readonly Rankable[], tiers: Readonly<Reco
     .sort(
       (a, b) =>
         (tiers[a.family] ?? tiers.other) - (tiers[b.family] ?? tiers.other) ||
+        (b.atsFit ?? -1) - (a.atsFit ?? -1) ||
         b.coverage - a.coverage ||
         Number(b.fromEmployerBoard) - Number(a.fromEmployerBoard) ||
         a.discoveredAt.getTime() - b.discoveredAt.getTime() ||

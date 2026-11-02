@@ -233,7 +233,7 @@ function summaryOf(stored: JobPostingDetail): JobPostingSummary {
   const { postingText, employmentType, eligibility, match, technologies, applyAnyway, applicationId, ...summary } = asSent(stored)
   return {
     ...summary,
-    match: match && { coveredCount: match.coveredCount, totalCount: match.totalCount, thresholdPercent: match.thresholdPercent },
+    match: match && { coveredCount: match.coveredCount, totalCount: match.totalCount, thresholdPercent: match.thresholdPercent, ...(match.atsFit !== undefined && { atsFit: match.atsFit }) },
   }
 }
 

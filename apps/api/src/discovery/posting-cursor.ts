@@ -35,6 +35,8 @@ export type NewestKey = Readonly<{ kind: "newest"; discoveredUs: string; id: str
 export type RankedKey = Readonly<{
   kind: "ranked"
   tier: number
+  /** ATS fit 0 to 100 (0029); -1 without one. Ranked after the tier, before coverage. */
+  atsFit: number
   covered: number
   total: number
   fromEmployerBoard: boolean
@@ -90,7 +92,7 @@ const count = z.int().min(0).max(1_000_000)
 
 const keySchema = z.union([
   z.tuple([z.literal("n"), micros, z.uuid()]),
-  z.tuple([z.literal("r"), z.int().min(0).max(9), count, count, z.union([z.literal(0), z.literal(1)]), micros, z.uuid()]),
+  z.tuple([z.literal("r"), z.int().min(0).max(9), z.int().min(-1).max(100), count, count, z.union([z.literal(0), z.literal(1)]), micros, z.uuid()]),
 ])
 const payloadSchema = z.object({ v: z.literal(CURSOR_VERSION), b: z.string().length(22), k: keySchema }).strict()
 
@@ -120,7 +122,7 @@ export class PostingCursorCodec {
     const k =
       key.kind === "newest"
         ? ["n", key.discoveredUs, key.id]
-        : ["r", key.tier, key.covered, key.total, key.fromEmployerBoard ? 1 : 0, key.discoveredUs, key.id]
+        : ["r", key.tier, key.atsFit, key.covered, key.total, key.fromEmployerBoard ? 1 : 0, key.discoveredUs, key.id]
     const payload = Buffer.from(JSON.stringify({ v: CURSOR_VERSION, b: bindingHash(binding), k }), "utf8").toString("base64url")
     return `${payload}.${this.mac(payload)}`
   }
@@ -146,7 +148,7 @@ export class PostingCursorCodec {
     const expectedKind = binding.tab === "ranked" ? "r" : "n"
     if (k[0] !== expectedKind) throw new InvalidCursorError()
     if (k[0] === "n") return { kind: "newest", discoveredUs: k[1], id: k[2] }
-    return { kind: "ranked", tier: k[1], covered: k[2], total: k[3], fromEmployerBoard: k[4] === 1, discoveredUs: k[5], id: k[6] }
+    return { kind: "ranked", tier: k[1], atsFit: k[2], covered: k[3], total: k[4], fromEmployerBoard: k[5] === 1, discoveredUs: k[6], id: k[7] }
   }
 
   private mac(payload: string): string {

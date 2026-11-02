@@ -116,6 +116,7 @@ export class SampleRepository {
         "candidate_posting.origin",
         "match_evidence.covered_count",
         "match_evidence.total_count",
+        "match_evidence.ats_fit",
       ])
       .where("application.candidate_id", "=", candidateId)
       .where("application.state", "=", "documents_ready")

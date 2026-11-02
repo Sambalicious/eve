@@ -227,6 +227,8 @@ export const jobPostingSummarySchema = z
          * The `weak_core_match` line is "core Match {⌊covered·100/total⌋}% is below your {thresholdPercent}%".
          */
         thresholdPercent: z.int().min(1).max(100),
+        /** ATS fit 0 to 100: the share of the posting's ATS requirements the Career Profile meets. Null before ATS scoring. */
+        atsFit: z.int().min(0).max(100).nullable().optional(),
       })
       .strict()
       .nullable(),
@@ -412,6 +414,8 @@ export const matchResultSchema = z
     totalCount: z.int().nonnegative(),
     /** The minimum core Match this decision used, as a whole percent (v1.13.0: the Candidate's Job criteria). */
     thresholdPercent: z.int().min(1).max(100),
+    /** ATS fit 0 to 100 (see the summary); null before ATS scoring. */
+    atsFit: z.int().min(0).max(100).nullable().optional(),
     careerProfileVersion: z.int().positive(),
     coreResponsibilities: z.array(matchItemSchema),
     mandatoryPrerequisites: z.array(matchItemSchema),

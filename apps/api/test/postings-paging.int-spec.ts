@@ -996,7 +996,7 @@ describe("slice 8d: out-of-range cursor timestamps (8d.7, 8d.8)", () => {
     codec.encode(
       { tab, families: [], foldedKeyword: null, candidateId: database.operatorId, tierHash: TIER_HASH },
       tab === "ranked"
-        ? { kind: "ranked", tier: 0, covered: 0, total: 0, fromEmployerBoard: false, discoveredUs: micros, id: "00000000-0000-4000-8000-000000000000" }
+        ? { kind: "ranked", tier: 0, atsFit: -1, covered: 0, total: 0, fromEmployerBoard: false, discoveredUs: micros, id: "00000000-0000-4000-8000-000000000000" }
         : { kind: "newest", discoveredUs: micros, id: "00000000-0000-4000-8000-000000000000" }
     )
   const seedForty = async () => {

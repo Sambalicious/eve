@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from "@nestjs/common"
 
 import { ModelGateway } from "../ai/model-gateway.js"
 import type { StoredSection } from "../db/schema.js"
+import { atsFit, atsKeywords } from "../ats/ats-score.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { Semaphore } from "../shared/semaphore.js"
 import { DiscoveryRepository } from "./discovery.repository.js"
@@ -157,6 +158,7 @@ export class PostingEvaluator {
           },
           technologies: assessment.technologies,
           keySkills: assessment.keySkills,
+          atsFit: atsFitOf(assessment, posting.company, profile.sections),
           evaluatedAt,
         },
         (stored) => {
@@ -202,4 +204,11 @@ function sectionLabel(section: StoredSection): string {
 
 function structuredOf(value: Record<string, unknown>): StructuredFields {
   return { ...EMPTY_STRUCTURED, ...(value as Partial<StructuredFields>) }
+}
+
+/** ATS fit of the posting against the approved profile (titles and facts), or null when the posting names no keywords. */
+function atsFitOf(assessment: Readonly<{ technologies: readonly { name: string; quote: string }[] | null; keySkills: readonly { name: string; quote: string }[] | null }>, company: string | null, sections: readonly StoredSection[]): number | null {
+  const keywords = atsKeywords(assessment.technologies, assessment.keySkills, company)
+  if (keywords.length === 0) return null
+  return atsFit(keywords, sections.flatMap((section) => [section.title, ...section.facts.map((fact) => fact.text)]).join("\n"))
 }

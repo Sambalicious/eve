@@ -6,7 +6,9 @@ import { sql } from "kysely"
 import { HttpResponse, http } from "msw"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { refreshAtsFit } from "../src/ats/ats-fit-refresh.js"
 import { WORKER_STATEMENT_TIMEOUT_MS } from "../src/db/create-database.js"
+import { TenantDatabase } from "../src/db/tenant-database.js"
 import { DiscoveryRepository } from "../src/discovery/discovery.repository.js"
 import { DiscoveryService } from "../src/discovery/discovery.service.js"
 import { PostingEvaluator } from "../src/discovery/posting-evaluator.js"
@@ -648,5 +650,47 @@ describe("technology extraction through the single model call (AC 4.1 to 4.9)", 
     await criteria({ minCoreMatchPercent: 50, frameworks: ["React"] })
     expect((await result(id)).status).toBe("evaluation_failed")
     expect(anthropic.requests).toHaveLength(0)
+  })
+})
+
+describe("ATS: key skills and ATS fit stored at evaluation", () => {
+  it("keeps quoted key skills on the posting and stores the profile's ATS fit with the Match evidence", async () => {
+    await criteria({ minCoreMatchPercent: 1 })
+    const text = postingText(2, "We use React and Vue. You care about accessibility and design systems.")
+    const id = await evaluate(text, {
+      ...extraction(2, 2, [
+        { name: "React", quote: "We use React and Vue" },
+        { name: "Vue", quote: "We use React and Vue" },
+      ]),
+      keySkills: [
+        { name: "accessibility", quote: "You care about accessibility" },
+        { name: "invented skill", quote: "not in the posting at all" },
+      ],
+    })
+    const posting = await database.db.selectFrom("job_posting").select("ats_skills").where("id", "=", id).executeTakeFirstOrThrow()
+    // The unquoted skill is dropped, like an unquoted technology.
+    expect(posting.ats_skills?.map((skill) => skill.name)).toEqual(["accessibility"])
+    // Requirements: React, Vue, accessibility (React and Vue are not an "or" list). The profile states React only.
+    const { match } = await result(id)
+    expect(match?.ats_fit).toBe(33)
+  })
+
+  it("stores no ATS fit when the posting names no keywords", async () => {
+    await criteria({ minCoreMatchPercent: 1 })
+    const id = await evaluate(postingText(2), extraction(2, 2, []))
+    const { match } = await result(id)
+    expect(match?.ats_fit).toBeNull()
+  })
+})
+
+describe("ATS: fit follows the approved Career Profile", () => {
+  it("approving a profile version that states a missing keyword raises the posting's ATS fit", async () => {
+    await criteria({ minCoreMatchPercent: 1 })
+    const id = await evaluate(postingText(2, "We use Vue."), extraction(2, 2, [{ name: "Vue", quote: "We use Vue." }]))
+    expect((await result(id)).match?.ats_fit).toBe(0)
+    await asOperator(app, app.get(TenantDatabase)).run((trx, candidateId) =>
+      refreshAtsFit(trx, candidateId, [{ id: "s1", kind: "experience", title: "Engineer", organization: null, period: null, sourceQuote: null, facts: [{ id: "F1", text: "Built Vue apps", sourceQuote: null }] }])
+    )
+    expect((await result(id)).match?.ats_fit).toBe(100)
   })
 })

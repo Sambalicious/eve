@@ -380,6 +380,8 @@ export interface MatchEvidenceTable {
   /** Migration 0012 (AC 5.7): the criteria version and canonical technology entries the decision used. */
   criteria_version: number
   criteria_technologies: ColumnType<string[], string[] | undefined, string[]>
+  /** ATS fit 0 to 100 (0029); null for evidence written before it. */
+  ats_fit: ColumnType<number | null, number | null | undefined, number | null>
 }
 
 export interface CandidateContactTable {

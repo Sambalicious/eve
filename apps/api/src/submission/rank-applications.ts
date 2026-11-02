@@ -7,6 +7,8 @@ export type RankableApplication = Readonly<{
   role_family: string | null
   covered_count: number | null
   total_count: number | null
+  /** ATS fit (0029); null without one. */
+  ats_fit?: number | null
   discovered_at: Date
   origin: string
 }>
@@ -28,6 +30,7 @@ export function rankApplications(rows: readonly RankableApplication[], tiers: Re
       id: `${row.job_posting_id} ${row.id}`,
       family: (row.role_family ?? "other") as RoleFamily,
       coverage: row.total_count ? (row.covered_count ?? 0) / row.total_count : 0,
+      atsFit: row.ats_fit ?? null,
       discoveredAt: row.discovered_at,
       fromEmployerBoard: row.origin === "employer_board",
     })),
