@@ -3,7 +3,7 @@ import { http, HttpResponse } from "msw"
 import { describe, expect, it } from "vitest"
 
 import { JOB_POSTING_LINKS_PATH } from "@eve/contracts"
-import { pastedPosting, rankedPosting, server } from "@/shared/testing"
+import { ownRecord21Oct, pastedPosting, rankedPosting, server, storedPost } from "@/shared/testing"
 import { findToast } from "./career-setup-helpers"
 import { openDiscovery } from "./discovery-helpers"
 import { openHiring, pastes } from "./hiring-view-helpers"
@@ -122,6 +122,20 @@ describe("PD-1.1 the description panel in each paste form (PD:44)", () => {
   })
 })
 
+describe("Hiring post row panel label (design review P2)", () => {
+  it("open, the visible link label is 'Application link (Optional)'; the accessible name keeps the post title", async () => {
+    const { user } = openHiring({ stack: { hiringVerification: ownRecord21Oct, hiringPosts: [storedPost({ title: "A Frontend Engineer (React)" })] } })
+    const posts = await screen.findByRole("region", { name: "Hiring posts" })
+    const row = await within(posts).findByRole("listitem", { name: "A Frontend Engineer (React)" })
+    await user.click(within(row).getByRole("button", { name: "Check this job from A Frontend Engineer (React)" }))
+    await fill(user, row, {})
+    const field = within(row).getByRole("textbox", { name: "Application link for A Frontend Engineer (React) (Optional)" })
+    const label = row.querySelector(`label[for="${field.id}"]`) as HTMLElement
+    const visible = [...label.querySelectorAll("span")].filter((el) => !el.classList.contains("sr-only")).map((el) => el.textContent)
+    expect(visible).toEqual(["Application link", "(Optional)"])
+  })
+})
+
 describe("PD-1.1 a description-only paste (PD:58, EV:182)", () => {
   it("sends description, title and company, shows C-PD-30 with the Checking badge and View it, clears the form and closes the panel", async () => {
     const { user, api } = openDiscovery("/postings")
@@ -226,14 +240,25 @@ describe("PD-1.3, PD-1.4 field validation (PD:167, PD:191, PD:205)", () => {
     expect(within(region).getByText("30,001 / 30,000").parentElement).toHaveClass("text-destructive-text")
     const button = within(region).getByRole("button", { name: "Check this job" })
     expect(button).toHaveAttribute("aria-disabled", "true")
+    // DR-02: shown as unavailable (data-disabled dims it) yet still focusable (no native disabled).
+    expect(button).toHaveAttribute("data-disabled")
+    expect(button).not.toBeDisabled()
     expect(button).toHaveAccessibleDescription(C_PD_22)
     await user.click(button)
     expect(linkPastes(api)).toHaveLength(0)
+    // A keyboard user can reach it and activating it does nothing.
+    button.focus()
+    expect(button).toHaveFocus()
+    await user.keyboard("{Enter}")
+    expect(button).toHaveFocus()
+    expect(linkPastes(api)).toHaveLength(0)
 
     // Back under the limit, all three clear.
-    await user.type(description, "{Backspace}")
+    await user.click(description)
+    await user.keyboard("{Control>}{End}{/Control}{Backspace}")
     expect(within(region).queryByText(C_PD_22)).not.toBeInTheDocument()
-    expect(button).not.toHaveAttribute("aria-disabled")
+    expect(button).not.toHaveAttribute("aria-disabled", "true")
+    expect(button).not.toHaveAttribute("data-disabled")
   })
 
   it("a description under 200 characters shows C-PD-21 on send, with focus on the description", async () => {
@@ -378,6 +403,8 @@ describe("PD-5.2 to PD-5.4 re-paste outcomes (RP:130, RP:148, RP:182, RP:205)", 
     expect(within(line).queryByText("Checking")).not.toBeInTheDocument()
     expect(within(region).getByRole("textbox", { name: /^Job description/ })).toHaveValue(DESCRIPTION)
     expect(within(region).getByRole("textbox", { name: "Job title" })).toHaveValue("Engineer")
+    // DR-01: focus stays on send.
+    expect(within(region).getByRole("button", { name: "Check this job" })).toHaveFocus()
   })
 
   it("RP:205 an identical description-only paste: C-PD-33 and View it to the earlier posting, values kept", async () => {
@@ -398,6 +425,26 @@ describe("PD-5.2 to PD-5.4 re-paste outcomes (RP:130, RP:148, RP:182, RP:205)", 
     expect(within(line).getByRole("link", { name: "View it" })).toHaveAttribute("href", `/postings/${earlier.id}`)
     expect(api.state.postings).toHaveLength(1)
     expect(within(region).getByRole("textbox", { name: /^Job description/ })).toHaveValue(DESCRIPTION)
+    // DR-01: focus stays on send.
+    expect(within(region).getByRole("button", { name: "Check this job" })).toHaveFocus()
+  })
+
+  it("DR-01 while the paste is pending, send keeps focus: it is aria-disabled, never natively disabled", async () => {
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const { user } = openDiscovery("/postings")
+    // Registered after the fakes so it runs first; it returns nothing after the gate, so the contract fake answers.
+    server.use(http.post(JOB_POSTING_LINKS_PATH, async () => { await gate }))
+    const region = await addRegion()
+    await fill(user, region, { description: DESCRIPTION, title: "Engineer", company: "Paystack" })
+    const button = within(region).getByRole("button", { name: "Check this job" })
+    button.focus()
+    await user.keyboard("{Enter}")
+    await waitFor(() => expect(button).toHaveAttribute("aria-disabled", "true"))
+    expect(button).not.toBeDisabled()
+    expect(button).toHaveFocus()
+    release()
+    await resultLine(region)
   })
 
   it("re-paste while the posting is still checking: C-PD-28 above send, values kept, focus on send", async () => {

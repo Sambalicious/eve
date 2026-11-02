@@ -53,6 +53,20 @@ describe("PD-2.5 lists: never hidden, under its decision, with the Pasted mark (
     expect(within(row).getByText("Manual Application")).toBeVisible()
   })
 
+  it("DR-04 (design r2 B4) the Application system cell is empty without a link, never the synthetic 'none'", async () => {
+    openDiscovery("/postings?tab=ranked", {
+      postings: [pastedPosting({ title: "Pasted Lead", rank: 1 }), rankedPosting({ title: "Linked Lead", rank: 2 })],
+    })
+    const table = await screen.findByRole("table")
+    const header = within(table).getAllByRole("columnheader").map((h) => h.textContent)
+    const col = header.findIndex((t) => t === "Application System")
+    expect(col).toBeGreaterThan(-1)
+    const rowOf = async (name: RegExp) => (await within(table).findByRole("link", { name })).closest("tr") as HTMLElement
+    expect(within(await rowOf(/^Pasted Lead at/)).getAllByRole("cell")[col]).toHaveTextContent(/^$/)
+    expect(within(await rowOf(/^Linked Lead at/)).getAllByRole("cell")[col]).toHaveTextContent("Greenhouse")
+    expect(within(table).queryByText("none")).not.toBeInTheDocument()
+  })
+
   it("a skipped pasted posting is listed on Skipped by rules with the mark", async () => {
     openDiscovery("/postings?tab=skipped", { postings: [skippedPasted({ title: "Pasted Skip" })] })
     const row = (await screen.findAllByRole("link", { name: /^Pasted Skip at/ }))[0].closest("tr, li") as HTMLElement
@@ -228,6 +242,23 @@ describe("PD-4.1, PD-4.3, PD-4.4 Application detail of a pasted Application (MO:
     await heading()
     await screen.findByText(C_PD_60)
     expect(screen.queryByText(C_PD_42)).not.toBeInTheDocument()
+  })
+
+  it("DR-03 (design r2 B3) a manual-only Application has no Answers used card; a normal one keeps it", async () => {
+    const p = pastedPosting()
+    const app = pastedApp(p)
+    openSubmission(`/applications/${app.id}`, [entry(submission({ state: null, kind: null }), app)], {}, { postings: [p] })
+    await heading()
+    await screen.findByText(C_PD_60)
+    expect(screen.queryByRole("heading", { name: "Answers used" })).not.toBeInTheDocument()
+    expect(document.getElementById("answers")).toBeNull()
+  })
+
+  it("DR-03 control: a normal Application still shows Answers used", async () => {
+    const normal = readyApplication()
+    openSubmission(`/applications/${normal.id}`, [entry(submission({ state: null, kind: null }), normal)])
+    await heading()
+    expect(await screen.findByRole("heading", { name: "Answers used" })).toBeVisible()
   })
 })
 

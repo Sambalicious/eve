@@ -10,6 +10,7 @@ import {
   type JobPosting,
 } from "@/entities/job-posting"
 import { hiringCopy as h } from "@/entities/stack-post"
+import { useReducedMotion } from "@/shared/lib/use-reduced-motion"
 import { Alert, AlertTitle } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
 import { ButtonSpinner } from "@/shared/ui/button-spinner"
@@ -57,7 +58,14 @@ const EMPTY: PasteFields = { link: "", description: "", title: "", company: "" }
  * a standalone send button, the form-level alert, and a result line per
  * `descriptionOutcome`. Closed, the form is exactly today's.
  */
-export type PasteJobLinkFormProps = { label: string } & (
+export type PasteJobLinkFormProps = {
+  label: string
+  /**
+   * The visible link label while the panel is open, when `label` is long (the Hiring
+   * row's "Application link for {title}"). The full `label` stays the accessible name.
+   */
+  openLabel?: string
+} & (
   | { kind: "add"; help: string }
   | {
       kind: "check"
@@ -98,6 +106,14 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
   const companyRef = useRef<HTMLInputElement>(null)
   const [fields, setFields] = useState<PasteFields>(EMPTY)
   const [open, setOpen] = useState(false)
+  /** The closed panel's last values, shown inert while its 150ms exit plays (design r1 Motion). */
+  const [exiting, setExiting] = useState<PasteFields | null>(null)
+  const reducedMotion = useReducedMotion()
+  useEffect(() => {
+    if (exiting === null) return
+    const timer = setTimeout(() => setExiting(null), 150)
+    return () => clearTimeout(timer)
+  }, [exiting])
   const [errors, setErrors] = useState<PasteFieldMessages>({})
   const [formAlert, setFormAlert] = useState<PasteFormAlert | null>(null)
   const [result, setResult] = useState<Result | null>(null)
@@ -116,6 +132,8 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
   })
 
   const closePanel = (focus: "toggle" | "link") => {
+    // P3: a 150ms exit of a read-only copy; the real panel is gone at once, so focus and state move now.
+    if (!reducedMotion) setExiting(fields)
     setFields((current) => ({ ...EMPTY, link: focus === "link" ? "" : current.link }))
     setErrors({})
     setFormAlert(null)
@@ -267,7 +285,15 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
       <FieldLabel htmlFor={id} className={open ? undefined : "sr-only"}>
         {open ? (
           <>
-            {props.label} <span className="font-normal text-muted-foreground">({pasteCopy.optional})</span>
+            {props.openLabel ? (
+              <>
+                <span aria-hidden="true">{props.openLabel}</span>
+                <span className="sr-only">{props.label}</span>
+              </>
+            ) : (
+              props.label
+            )}{" "}
+            <span className="font-normal text-muted-foreground">({pasteCopy.optional})</span>
           </>
         ) : (
           props.label
@@ -331,8 +357,9 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
               variant={submitVariant}
               className="w-full sm:w-auto pointer-coarse:h-11"
               aria-busy={isPasting}
-              disabled={isPasting}
-              aria-disabled={overLimit ? true : undefined}
+              // DR-01, DR-02: focus stays on send while pending and over the limit; data-disabled dims it.
+              disabled={isPasting || overLimit}
+              focusableWhenDisabled
               aria-describedby={overLimit ? `${id}-description-error` : undefined}
             >
               {isPasting && <ButtonSpinner />}
@@ -353,6 +380,25 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
           <ClipboardPaste aria-hidden="true" />
           {pasteCopy.toggle}
         </Button>
+      )}
+      {exiting && !open && (
+        <div aria-hidden="true" inert className="mt-3">
+          <DescriptionPanel
+            id={`${id}-exit`}
+            motion="exit"
+            fields={exiting}
+            errors={{}}
+            count={descriptionLength(exiting.description)}
+            overLimit={false}
+            alert={null}
+            readOnly
+            descriptionRef={{ current: null }}
+            titleRef={{ current: null }}
+            companyRef={{ current: null }}
+            onEdit={() => {}}
+            onRemove={() => {}}
+          />
+        </div>
       )}
       {warnedFor && (
         <Alert

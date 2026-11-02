@@ -128,6 +128,7 @@ function HiringPostRow({
                 <PasteJobLinkForm
                   kind="check"
                   label={h.rowUrlLabel(title)}
+                  openLabel={h.checkUrlLabel}
                   describedBy={helpId}
                   submitVariant="outline"
                   autoFocus

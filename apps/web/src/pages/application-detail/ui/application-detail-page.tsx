@@ -290,7 +290,10 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
             initialTab={initialTab}
             name={applicationName(app)}
           />
-          <FormAnswersPanel applicationId={app.id} company={app.company ?? app.requisitionId} title={ANSWERS_TITLE} showHelp={false} />
+          {/* Design r2 B3 (DR-03): a manual-only Application's form is never read, so no Answers used card. */}
+          {!app.manualOnly && (
+            <FormAnswersPanel applicationId={app.id} company={app.company ?? app.requisitionId} title={ANSWERS_TITLE} showHelp={false} />
+          )}
         </div>
         <div className="flex min-w-0 flex-col gap-7 border-t pt-7 xl:col-span-5 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-8">
           {posting.data?.eligibility && (

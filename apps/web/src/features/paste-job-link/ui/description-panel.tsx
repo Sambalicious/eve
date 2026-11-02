@@ -12,9 +12,14 @@ import type { PasteFormAlert } from "../model/use-paste-job-link"
 
 const OPEN_MOTION =
   "animate-in fade-in slide-in-from-top-1 duration-[180ms] ease-[cubic-bezier(0.25,1,0.5,1)] motion-reduce:animate-none"
+/** Design r1 Motion: close on Remove or success, 150ms. The caller unmounts it after 150ms. */
+const EXIT_MOTION =
+  "animate-out fade-out slide-out-to-top-1 fill-mode-forwards duration-150 ease-[cubic-bezier(0.25,1,0.5,1)] motion-reduce:animate-none"
 
 export interface DescriptionPanelProps {
   readonly id: string
+  /** `exit`: the inert copy that plays the close animation. */
+  readonly motion?: "enter" | "exit"
   readonly fields: PasteFields
   readonly errors: PasteFieldMessages
   readonly count: number
@@ -60,7 +65,7 @@ export function DescriptionPanel(props: DescriptionPanelProps) {
     )
   }
   return (
-    <div id={`${id}-panel`} className={`flex flex-col gap-4 ${OPEN_MOTION}`}>
+    <div id={`${id}-panel`} className={`flex flex-col gap-4 ${props.motion === "exit" ? EXIT_MOTION : OPEN_MOTION}`}>
       <div className="flex flex-col gap-1.5">
         <div className="flex items-end justify-between gap-3">
           <FieldLabel htmlFor={`${id}-description`}>

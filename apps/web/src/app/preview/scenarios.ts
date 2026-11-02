@@ -130,6 +130,9 @@ export const pdIds = {
   excluded: "70000000-0000-4000-8000-000000000003",
   checking: "70000000-0000-4000-8000-000000000004",
   linked: "70000000-0000-4000-8000-000000000005",
+  /** Skipped and excluded with no Application: "Prepare documents" beside the warning, C-PD-43 last (DR coverage gap). */
+  skippedNoApp: "70000000-0000-4000-8000-000000000006",
+  excludedNoApp: "70000000-0000-4000-8000-000000000007",
   appNoLink: "70000000-0000-4000-8000-0000000000a1",
   appExcluded: "70000000-0000-4000-8000-0000000000a2",
 }
@@ -147,6 +150,18 @@ function pdPostings(): JobPostingDetail[] {
       eligibility: excluded.eligibility && {
         ...excluded.eligibility,
         rules: excluded.eligibility.rules.map((r) => (r.rule === "location" || r.rule === "pay" ? { ...r, result: "violated" as const } : r.rule === "hours" ? { ...r, result: "unverified" as const } : r)),
+      },
+    },
+    pastedPosting({ id: pdIds.skippedNoApp, title: "Frontend Engineer, Growth", company: "Kuda", status: "skipped", rank: null, skipReason: "weak_core_match", match: weak }),
+    {
+      ...excluded,
+      id: pdIds.excludedNoApp,
+      requisitionId: `pasted:${pdIds.excludedNoApp}`,
+      title: "Senior React Engineer",
+      company: "Moniepoint",
+      eligibility: excluded.eligibility && {
+        ...excluded.eligibility,
+        rules: excluded.eligibility.rules.map((r) => (r.rule === "sponsorship" ? { ...r, result: "violated" as const } : r.rule === "hours" ? { ...r, result: "unverified" as const } : r)),
       },
     },
     pastedPosting({ id: pdIds.checking, status: "checking", rank: null, eligibility: null, match: null }),
