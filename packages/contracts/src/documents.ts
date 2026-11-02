@@ -81,8 +81,21 @@ export const applicationSummarySchema = z
     jobPostingId: z.uuid(),
     company: z.string().nullable(),
     roleTitle: z.string().nullable(),
+    /** v1.27.0: `pasted:<posting id>` for a pasted-description Application; synthetic, never shown. */
     requisitionId: z.string(),
-    applicationUrl: z.string(),
+    /** v1.27.0: null for an Application made from a description-only paste (no link). */
+    applicationUrl: z.string().nullable(),
+    /**
+     * v1.27.0 (EPIC-0010 PD-4.4): true when the posting's origin is `pasted_description`
+     * (C-PD-51 "Pasted, manual only"; never the Override badge). Required (strict schema).
+     */
+    pastedDescription: z.boolean(),
+    /**
+     * v1.27.0 (PD-4.1): true when the posting's apply mode is `manual`: never queued, sampled or
+     * submitted automatically. Hide Queue, Make sample and Approve. True for every pasted-description
+     * Application. Required (strict schema).
+     */
+    manualOnly: z.boolean(),
     state: applicationStateSchema,
     /** "Career Profile version {n}" in the Application header; null until documents are generated. */
     careerProfileVersion: z.int().positive().nullable(),
@@ -160,6 +173,8 @@ export const documentsListRowSchema = z
     company: z.string().nullable(),
     roleTitle: z.string().nullable(),
     requisitionId: z.string(),
+    /** v1.27.0 (PD-4.4, design B4): as `ApplicationSummary.pastedDescription`. Required. */
+    pastedDescription: z.boolean(),
     coverLetterStatus: z.enum(["not_submitted", "uploaded", "no_field"]),
     resume: tailoredDocumentSchema.omit({ previewText: true }).nullable(),
     coverLetter: tailoredDocumentSchema.omit({ previewText: true }).nullable(),

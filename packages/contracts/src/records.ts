@@ -52,7 +52,8 @@ export const minimalRecordSchema = z
   .object({
     applicationId: z.uuid(),
     company: z.string().nullable(),
-    applicationUrl: z.string(),
+    /** v1.27.0: null for a description-only pasted Application (no link). */
+    applicationUrl: z.string().nullable(),
     requisitionId: z.string(),
     /** When the Application was created ("date" in C-DATA-2). */
     createdAt: z.iso.datetime({ offset: true }),

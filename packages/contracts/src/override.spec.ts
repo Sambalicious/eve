@@ -147,6 +147,9 @@ describe("v1.24.0 schemas", () => {
     roleTitle: "Engineer",
     requisitionId: "R-1",
     applicationUrl: "https://boards.greenhouse.io/acme/jobs/1",
+    // v1.27.0 (EPIC-0010): required on every summary.
+    pastedDescription: false,
+    manualOnly: false,
     state: "documents_ready",
     careerProfileVersion: 1,
     blockedDocument: null,

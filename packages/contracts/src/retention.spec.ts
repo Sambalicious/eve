@@ -43,6 +43,9 @@ describe("v1.17.0 automatic expiry contract (E5.3, E5.6, E5.7)", () => {
       roleTitle: "Senior Backend Engineer",
       requisitionId: "R-1042",
       applicationUrl: "https://boards.greenhouse.io/acme/jobs/1042",
+      // v1.27.0 (EPIC-0010): required on every summary.
+      pastedDescription: false,
+      manualOnly: false,
       state: "documents_ready",
       careerProfileVersion: 1,
       blockedDocument: null,
