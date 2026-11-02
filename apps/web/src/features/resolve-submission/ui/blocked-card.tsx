@@ -111,7 +111,7 @@ export function BlockedCard({ row, onAddAnswer }: BlockedCardProps) {
         {actions.addAnswer && answerTarget && !card.answerSaved && (
           <Button size="sm" onClick={() => onAddAnswer(answerTarget, card.onAnswerSaved)}>{c.addAnswer}</Button>
         )}
-        {actions.employerForm && <ExternalButton href={application.applicationUrl} label={c.openEmployerForm} />}
+        {actions.employerForm && application.applicationUrl && <ExternalButton href={application.applicationUrl} label={c.openEmployerForm} />}
         {actions.downloads && hasDocs && (
           <>
             <ExternalButton download href={documentDownloadUrl(application.id, "resume", "pdf")} label={c.downloadResume} />

@@ -104,6 +104,8 @@ export function readyApplication(overrides: Partial<ApplicationDetail> = {}): Ap
     roleTitle: "Senior Frontend Engineer",
     requisitionId: "R-1042",
     applicationUrl: "https://boards.greenhouse.io/acme/jobs/1042",
+    pastedDescription: false,
+    manualOnly: false,
     state: "documents_ready",
     careerProfileVersion: 1,
     blockedDocument: null,
@@ -217,6 +219,15 @@ export function createDocumentsApi(initial: Partial<DocumentsState> = {}) {
         documents: [],
         override: decision.kind === "override" ? appliedOverride(decision.decision, new Date().toISOString()) : null,
         posting: posting ? { status: posting.status, hidden: posting.hiddenReason !== null } : null,
+        // v1.27.0: a pasted-description Application carries its posting's names, link and marks.
+        ...(posting?.origin === "pasted_description" && {
+          company: posting.company,
+          roleTitle: posting.title,
+          requisitionId: posting.requisitionId,
+          applicationUrl: posting.applicationUrl,
+          pastedDescription: true,
+        }),
+        manualOnly: posting?.applyMode === "manual",
       })
       state.applications.unshift(created)
       return respond(createApplicationResponseSchema, { created: true, application: summaryOf(created) }, 201)
@@ -279,6 +290,7 @@ export function createDocumentsApi(initial: Partial<DocumentsState> = {}) {
               company: a.company,
               roleTitle: a.roleTitle,
               requisitionId: a.requisitionId,
+              pastedDescription: a.pastedDescription,
               coverLetterStatus: a.coverLetterStatus,
               resume: strip("resume"),
               coverLetter: strip("cover_letter"),

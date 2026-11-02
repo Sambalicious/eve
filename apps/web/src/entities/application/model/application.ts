@@ -58,8 +58,14 @@ export interface Application {
   readonly jobPostingId: string
   readonly company: string | null
   readonly roleTitle: string | null
+  /** v1.27.0: synthetic `pasted:<posting id>` when `pastedDescription`; never shown then. */
   readonly requisitionId: string
-  readonly applicationUrl: string
+  /** v1.27.0: null for a description-only paste (no link). */
+  readonly applicationUrl: string | null
+  /** v1.27.0 (PD-4.4): made from a pasted description (C-PD-51; never Override). */
+  readonly pastedDescription: boolean
+  /** v1.27.0 (PD-4.1): never queued, sampled or submitted; no queue or sample actions. */
+  readonly manualOnly: boolean
   readonly state: ApplicationState
   readonly careerProfileVersion: number | null
   readonly blocked: { readonly document: DocumentKind; readonly claim: string | null } | null
@@ -93,6 +99,8 @@ export interface DocumentsListRow {
   readonly company: string | null
   readonly roleTitle: string | null
   readonly requisitionId: string
+  /** v1.27.0 (B4): C-PD-51 in the badge slot; the requisition cell renders empty. */
+  readonly pastedDescription: boolean
   readonly coverLetterStatus: CoverLetterStatus
   readonly resume: DocumentFiles | null
   readonly coverLetter: DocumentFiles | null

@@ -94,10 +94,10 @@ export const hiringCopy = {
   checkTitle: "Check this job",
   /** C-HP-CHECK-HELP: only while C-HP-HINT is on screen (Phase 1). */
   checkHelp:
-    "Paste the employer's application link from the post, not the LinkedIn post link. Eve checks that job with your usual rules.",
+    "Paste the employer's application link from the post, not the LinkedIn post link. No link? Add the job description. Eve checks that job with your usual rules.",
   /** C-HP-CHECK-HELP-SOLO: whenever C-HP-HINT is not on screen. */
   checkHelpSolo:
-    "Eve can't check pay, hours or sponsorship in a LinkedIn post. Paste the employer's application link from the post, not the post link. Eve checks that job with your usual rules.",
+    "Eve can't check pay, hours or sponsorship in a LinkedIn post. Paste the employer's application link from the post, not the post link. No link? Add the job description. Eve checks that job with your usual rules.",
   /** C-HP-CHECK-URL-LABEL. */
   checkUrlLabel: "Application link",
   /** C-HP-CHECK-CREATED. */
@@ -106,7 +106,7 @@ export const hiringCopy = {
   checkView: "View it",
   /** C-HP-LI-WARN. */
   linkedInWarning:
-    "Eve can't read LinkedIn, so this link will be saved as not supported. Paste the employer's application link if the post has one.",
+    "Eve can't read LinkedIn, so this link will be saved as not supported. Paste the employer's application link if the post has one, or add the job description.",
   /** C-HP-LI-WARN-SEND. */
   linkedInSend: "Save it anyway",
 
@@ -187,7 +187,7 @@ export const hiringCopy = {
   /** C-HP-ROW-CHECK-SR. */
   rowCheckSr: (title: string) => `Check this job from ${title}`,
   /** C-HP-ROW-HELP. */
-  rowHelp: "Paste the employer's application link from this post. Eve doesn't open the post.",
+  rowHelp: "Paste the employer's application link from this post, or add the job description. Eve doesn't open the post.",
   /** C-HP-ROW-URL-LABEL. */
   rowUrlLabel: (title: string) => `Application link for ${title}`,
   /** C-HP-ROW-CLOSE. */

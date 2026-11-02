@@ -56,7 +56,7 @@ export const P3 = {
   notVetted: "Not vetted", // C-HP-NOTCHECKED
   rowCheck: "Check this job", // C-HP-ROW-CHECK
   rowCheckSr: (title: string) => `Check this job from ${title}`, // C-HP-ROW-CHECK-SR
-  rowHelp: "Paste the employer's application link from this post. Eve doesn't open the post.", // C-HP-ROW-HELP
+  rowHelp: "Paste the employer's application link from this post, or add the job description. Eve doesn't open the post.", // C-HP-ROW-HELP
   rowUrlLabel: (title: string) => `Application link for ${title}`, // C-HP-ROW-URL-LABEL
   rowClose: "Close", // C-HP-ROW-CLOSE
   checkLink: "Check link", // reused C-HP-CHECK-SUBMIT

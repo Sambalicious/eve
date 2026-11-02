@@ -23,9 +23,9 @@ import { openHiring, pastes } from "./hiring-view-helpers"
  */
 const POST_1 = "https://www.linkedin.com/posts/acme_hiring-activity-7250000000000000001-aaaa"
 const POST_2 = "https://www.linkedin.com/posts/beta_frontend-activity-7250000000000000002-bbbb"
-const ROW_HELP = "Paste the employer's application link from this post. Eve doesn't open the post."
+const ROW_HELP = "Paste the employer's application link from this post, or add the job description. Eve doesn't open the post."
 const LI_WARN =
-  "Eve can't read LinkedIn, so this link will be saved as not supported. Paste the employer's application link if the post has one."
+  "Eve can't read LinkedIn, so this link will be saved as not supported. Paste the employer's application link if the post has one, or add the job description."
 const GREENHOUSE = "https://boards.greenhouse.io/acme/jobs/4012345"
 const POSTS_DESC =
   "LinkedIn posts and articles from your Hiring Alert feeds, newest first. Eve hasn't vetted them. To check a job from one, use Check this job."

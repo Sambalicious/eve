@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { Link } from "react-router-dom"
 
-import { applicationName, ApplicationStatusBadge, OverrideBadge, type Application } from "@/entities/application"
+import { applicationName, ApplicationStatusBadge, OverrideBadge, PastedApplicationBadge, type Application } from "@/entities/application"
 import { fillCopy, retentionCopy } from "@/entities/retention"
 import { DeleteSelectedRecords } from "@/features/delete-detailed-records"
 import { formatWatDate } from "@/shared/lib/format-wat"
@@ -72,12 +72,14 @@ export function ApplicationList({ applications: all }: { applications: readonly 
                     {applicationName(app)}
                   </Link>
                 </TableCell>
-                <TableCell className="font-mono text-[13px] [overflow-wrap:anywhere] whitespace-normal">{app.requisitionId}</TableCell>
+                {/* v1.27.0 (B4): a pasted Application's requisition ID is synthetic; the cell renders empty. */}
+                <TableCell className="font-mono text-[13px] [overflow-wrap:anywhere] whitespace-normal">{app.pastedDescription ? null : app.requisitionId}</TableCell>
                 <TableCell>
                   {/* Status and Override badges share one line in the table (design B5): never wrap, at least 207px. */}
                   <div className="flex min-w-[13.5rem] flex-nowrap gap-1.5">
                     <ApplicationStatusBadge state={app.state} />
                     {app.override && <OverrideBadge />}
+                    {app.pastedDescription && <PastedApplicationBadge />}
                   </div>
                 </TableCell>
                 <TableCell><time dateTime={app.createdAt}>{formatWatDate(app.createdAt)}</time></TableCell>
@@ -95,10 +97,13 @@ export function ApplicationList({ applications: all }: { applications: readonly 
               <Link to={`/applications/${app.id}`} className="font-medium [overflow-wrap:anywhere]">
                 {applicationName(app)}
               </Link>
-              <span className="font-mono text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{app.requisitionId}</span>
+              {!app.pastedDescription && (
+                <span className="font-mono text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{app.requisitionId}</span>
+              )}
               <div className="flex flex-wrap gap-1.5">
                 <ApplicationStatusBadge state={app.state} />
                 {app.override && <OverrideBadge />}
+                {app.pastedDescription && <PastedApplicationBadge />}
               </div>
               <span className="text-muted-foreground">
                 Created <time dateTime={app.createdAt}>{formatWatDate(app.createdAt)}</time>

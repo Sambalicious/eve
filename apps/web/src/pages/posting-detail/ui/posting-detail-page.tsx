@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { EyeOff, FileQuestion, Info } from "lucide-react"
+import { useId } from "react"
 import { Link, useParams } from "react-router-dom"
 
 import { AppShell } from "@/components/app-shell"
@@ -16,6 +17,10 @@ import {
   jobPostingCopy,
   jobPostingQueryOptions,
   ManualApplicationBadge,
+  PastedDescriptionBadge,
+  pastedPostingCopy,
+  pastedWarning,
+  PastedWarningPanel,
   PostingAge,
   PostingStatusBadge,
   reasonLine,
@@ -103,7 +108,13 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
   const now = new Date()
   // AC-3.8, 3.9: a hidden posting offers no action that starts an Application, whatever its stored status.
   // AA-6.4: "Prepare documents" only on a visible ranked posting with no Application.
-  const canPrepare = posting.status === "ranked" && posting.hiddenReason === null && posting.applicationId === null
+  // EPIC-0010 PD-3.1: a pasted-description posting offers it exactly when the server says (`pastedPrepareOffered`).
+  const canPrepare = posting.pastedDescription
+    ? posting.pastedPrepareOffered
+    : posting.status === "ranked" && posting.hiddenReason === null && posting.applicationId === null
+  // PD-4.3: a skipped or excluded pasted posting warns instead of the reason alert (one panel, not two).
+  const warning = pastedWarning(posting)
+  const warningTitleId = useId()
   // AA-1.4: "Prepare documents anyway" only when the server offers it (`applyAnyway`); the client never decides.
   const anyway = usePrepareAnyway(posting)
   return (
@@ -120,11 +131,12 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
               <PostingStatusBadge posting={posting} />
               {posting.isManual && <ManualApplicationBadge />}
+              {posting.pastedDescription && <PastedDescriptionBadge />}
               <PostingAge postedDate={posting.postedDate} className="text-sm [&>svg]:size-3.5" />
               {posting.attribution && (
                 <AttributionLink attribution={posting.attribution} />
               )}
-              {!preferenceSkip && <EmployerPageLink href={posting.applyUrl} />}
+              {!preferenceSkip && posting.applyUrl && <EmployerPageLink href={posting.applyUrl} />}
             </div>
             {preferenceSkip && (
               // DP-B1-09 (r4 B-POST-2 reading order): skip line, Change job preferences, then the employer page.
@@ -134,14 +146,19 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
                   <ButtonLink to={jobPostingCopy.prefsHref} variant="ghost">
                     {jobPostingCopy.changePrefs}
                   </ButtonLink>
-                  <EmployerPageLink href={posting.applyUrl} />
+                  {posting.applyUrl && <EmployerPageLink href={posting.applyUrl} />}
                 </div>
               </div>
             )}
           </div>
           {canPrepare ? (
             <div className="w-full sm:w-auto">
-              <PrepareDocumentsButton jobPostingId={posting.id} role={posting.title} company={posting.company} />
+              <PrepareDocumentsButton
+                jobPostingId={posting.id}
+                role={posting.title}
+                company={posting.company}
+                describedBy={warning ? warningTitleId : undefined}
+              />
             </div>
           ) : posting.applyAnyway || anyway.snapshot ? (
             // Kept mounted while its dialog is open, so a background refetch can't close it (snapshot rule).
@@ -162,15 +179,20 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
           ) : null}
         </div>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
-          <Fact
-            label={jobPostingCopy.applicationSystemLabel}
-            value={posting.applicationSystem}
-          />
-          <Fact
-            label={jobPostingCopy.requisitionLabel}
-            value={posting.requisitionId}
-            mono
-          />
+          {/* v1.27.0: no system without a link; the pasted requisition ID is synthetic, never shown. */}
+          {posting.applyUrl && (
+            <Fact
+              label={jobPostingCopy.applicationSystemLabel}
+              value={posting.applicationSystem}
+            />
+          )}
+          {!posting.pastedDescription && (
+            <Fact
+              label={jobPostingCopy.requisitionLabel}
+              value={posting.requisitionId}
+              mono
+            />
+          )}
           {posting.roleFamily && (
             <Fact
               label={jobPostingCopy.roleFamilyLabel}
@@ -198,7 +220,13 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
       </header>
       {anyway.refusal && <AnywayRefusalPanel message={anyway.refusal} />}
       {posting.hiddenReason && <HiddenNotice reason={posting.hiddenReason} />}
-      {reason && !preferenceSkip && (
+      {warning ? (
+        <PastedWarningPanel
+          warning={warning}
+          titleId={warningTitleId}
+          body={posting.applicationId === null ? pastedPostingCopy.warningBody : null}
+        />
+      ) : reason && !preferenceSkip && (
         <Alert
           variant={posting.status === "excluded" ? "destructive" : "default"}
         >
@@ -229,7 +257,10 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
           </div>
           <div className="min-w-0 border-t pt-7 xl:col-span-4 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-8">
             <div>
-              <PostingText text={posting.postingText} />
+              <PostingText
+                text={posting.postingText}
+                note={posting.pastedDescription ? pastedPostingCopy.textNote : undefined}
+              />
             </div>
           </div>
         </div>

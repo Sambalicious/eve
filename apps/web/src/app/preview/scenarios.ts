@@ -2,7 +2,7 @@ import type { ApplicationDetail, JobPostingDetail, Submission } from "@eve/contr
 
 import { approvedState, defaultJobCriteria, type CareerSetupState } from "@/shared/testing/career-setup-api"
 import { storedOverride } from "@/shared/testing/apply-anyway-fake"
-import { dated, rankedPosting, strongMatch, UNDATED, type DiscoveryState } from "@/shared/testing/discovery-api"
+import { dated, pastedPosting, rankedPosting, strongMatch, UNDATED, type DiscoveryState } from "@/shared/testing/discovery-api"
 import { preferencesRecord, type PreferencesApiState } from "@/shared/testing/preferences-api"
 import { DEFAULT_ROLE_FAMILY_TIERS } from "@eve/contracts"
 import { readyApplication } from "@/shared/testing/documents-api"
@@ -120,6 +120,47 @@ function aaPostings(): JobPostingDetail[] {
     excluded(aaIds.industry, "Lucky Odds Ltd", ["industry"]),
     excluded(aaIds.location, "Umbrella", ["location"]),
     rankedPosting({ id: aaIds.rankedWithApp, title: "Frontend Lead", company: "Globex", rank: 1, ...dated(2) }),
+  ]
+}
+
+/** EPIC-0010 fixed ids, so the design review can open each pasted screen. */
+export const pdIds = {
+  ranked: "70000000-0000-4000-8000-000000000001",
+  skipped: "70000000-0000-4000-8000-000000000002",
+  excluded: "70000000-0000-4000-8000-000000000003",
+  checking: "70000000-0000-4000-8000-000000000004",
+  linked: "70000000-0000-4000-8000-000000000005",
+  appNoLink: "70000000-0000-4000-8000-0000000000a1",
+  appExcluded: "70000000-0000-4000-8000-0000000000a2",
+}
+
+const PD_LONG_TITLE = "Staff Frontend Engineer, Payments Platform and Merchant Experience (Remote, EMEA) ".repeat(2).trim()
+
+function pdPostings(): JobPostingDetail[] {
+  const weak = { ...strongMatch(), verdict: "weak" as const, weakReason: "coverage_below_threshold" as const, coveredCount: 6, totalCount: 10, thresholdPercent: 70 }
+  const excluded = pastedPosting({ id: pdIds.excluded, title: PD_LONG_TITLE, company: "Initech International Holdings", status: "excluded", rank: null, skipReason: "violated_rule", skipDetail: "location" })
+  return [
+    pastedPosting({ id: pdIds.ranked, postingText: `Senior Frontend Engineer\n\n<script>alert(1)</script> **bold**\n${"Build merchant dashboards in React. ".repeat(60)}` }),
+    pastedPosting({ id: pdIds.skipped, status: "skipped", rank: null, skipReason: "weak_core_match", match: weak }),
+    {
+      ...excluded,
+      eligibility: excluded.eligibility && {
+        ...excluded.eligibility,
+        rules: excluded.eligibility.rules.map((r) => (r.rule === "location" || r.rule === "pay" ? { ...r, result: "violated" as const } : r.rule === "hours" ? { ...r, result: "unverified" as const } : r)),
+      },
+    },
+    pastedPosting({ id: pdIds.checking, status: "checking", rank: null, eligibility: null, match: null }),
+    pastedPosting({ id: pdIds.linked, applicationUrl: "https://www.linkedin.com/jobs/view/4012345678", applyUrl: "https://www.linkedin.com/jobs/view/4012345678", applicationSystem: "linkedin.com" }),
+    ...board(),
+  ]
+}
+
+function pdApplications(): { app: ApplicationDetail; submission: Submission }[] {
+  const app = (id: string, jobPostingId: string, title: string | null, company: string | null, url: string | null) =>
+    readyApplication({ id, jobPostingId, roleTitle: title, company, requisitionId: `pasted:${jobPostingId}`, applicationUrl: url, pastedDescription: true, manualOnly: true })
+  return [
+    { app: app(pdIds.appNoLink, pdIds.skipped, "Senior Frontend Engineer", "Paystack", null), submission: submission({ state: null, kind: null }) },
+    { app: app(pdIds.appExcluded, pdIds.excluded, PD_LONG_TITLE, "Initech International Holdings", null), submission: submission({ state: null, kind: null }) },
   ]
 }
 
@@ -455,6 +496,22 @@ export const scenarios = {
     discovery: { postings: aaPostings() },
     applications: aaApplications(),
     nextRemove: "conflict",
+  },
+  pasted: {
+    description:
+      "EPIC-0010 pasted descriptions: paste panel on /postings, Home and Hiring; pasted postings (ranked, skipped, excluded, checking, with a link); pasted Applications. Greenhouse links containing 4019999 fail their lookup.",
+    discovery: { postings: pdPostings() },
+    applications: pdApplications(),
+  },
+  "pasted-cost-pause": {
+    description: "EPIC-0010: a pasted description is saved as waiting (C-PD-36)",
+    discovery: { postings: pdPostings(), pasteWaitingReason: "cost_pause" },
+    applications: pdApplications(),
+  },
+  "pasted-invitee": {
+    description: "EPIC-0010: an invitee's pasted description waits for checks (C-PD-37)",
+    discovery: { postings: pdPostings(), pasteWaitingReason: "checks_not_enabled" },
+    applications: pdApplications(),
   },
 } satisfies Record<string, PreviewScenario>
 
