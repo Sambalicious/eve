@@ -18,3 +18,6 @@ Merging to main, deploying, running migrations on any real database, live keys, 
 
 ## Cost (AGENTS.md policy)
 Mode: reporting_only. Estimate unavailable: no per-role token telemetry or defensible price/workload data for a whole-feature run of this size. Actual cost will be reported only from attributable sources; otherwise "Actual cost unavailable". Known so far (partial, PM only): ~4 PM agent runs, about 450k subagent tokens in total.
+
+## Model tiers (owner, 2026-11-07, overrides AGENTS.md advisor-tier list for this run)
+Main session: Sonnet. Opus only for: Architect, API contract, QA gate, Security, independent code review (gates stay on Opus, never weakened). Sonnet for: Gherkin, Designer spec/preview/review, Copywriter, all builders, repair waves. Haiku for read-only sweeps. Fewest Opus agents at once.
