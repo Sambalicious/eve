@@ -169,6 +169,8 @@ describe("migration 0031: pasted descriptions", () => {
 
   it("down keeps every row (pasted become pasted_link, still manual), then up runs again", async () => {
     const before = (await sql<{ n: number }>`select count(*)::int as n from job_posting`.execute(admin)).rows[0]!.n
+    // 0032-stuck-checking is the latest migration now: step off it first, then down 0031.
+    expect((await migrator().migrateDown()).error).toBeUndefined()
     const { error } = await migrator().migrateDown()
     expect(error).toBeUndefined()
     const rows = await sql<{ origin: string; apply_mode: string }>`select origin, apply_mode from job_posting where requisition_id like 'pasted:%'`.execute(admin)
