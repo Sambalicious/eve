@@ -36,6 +36,18 @@ export async function lookUpAtsPosting(http: BoardHttp, url: string): Promise<Di
   }
 }
 
+/**
+ * EPIC-0010 (RP:96): whether a looked-up posting carries a job description body. `text` always starts with the
+ * title and an optional `Location:` line, so those headers are dropped before judging; an empty description with
+ * only a title is "no job content".
+ */
+export function hasJobBody(posting: Pick<DiscoveredPosting, "title" | "text">): boolean {
+  const lines = posting.text.split("\n")
+  if (lines[0]?.trim() === posting.title.trim()) lines.shift()
+  if (lines[0]?.startsWith("Location: ")) lines.shift()
+  return lines.join("\n").trim() !== ""
+}
+
 /** The first Greenhouse, Lever or Ashby posting URL in `text`, or null. */
 export function findAtsUrl(text: string): string | null {
   for (const match of text.matchAll(/https?:\/\/[^\s"'<>)]+/g)) {
