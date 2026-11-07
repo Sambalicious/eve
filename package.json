@@ -12,7 +12,7 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "factory": "node factory/cli.mjs",
-    "factory:test": "node --test factory/*.test.mjs .agents/skills/skills.test.mjs scripts/agents/sync.test.mjs",
+    "factory:test": "node --test factory/*.test.mjs factory/adapters/*/*.test.mjs .agents/skills/skills.test.mjs scripts/agents/sync.test.mjs",
     "agents:sync": "node scripts/agents/sync.mjs",
     "agents:check": "node scripts/agents/sync.mjs --check"
   },
