@@ -21,3 +21,9 @@ Mode: reporting_only. Estimate unavailable: no per-role token telemetry or defen
 
 ## Model tiers (owner, 2026-11-07, overrides AGENTS.md advisor-tier list for this run)
 Main session: Sonnet. Opus only for: Architect, API contract, QA gate, Security, independent code review (gates stay on Opus, never weakened). Sonnet for: Gherkin, Designer spec/preview/review, Copywriter, all builders, repair waves. Haiku for read-only sweeps. Fewest Opus agents at once.
+
+## Decisions made during the run (owner, 2026-11-07)
+- API-C4 APPROVED: read-only additive fields on GET /v1/applications (submission state, latest Outcome, needs-your-action flag), so the board can place cards. Contract v1.28.0 carries C1 to C4, all additive.
+- Needs-you strip (Advanced off) opens the real automation page; a direct visit to a hidden page still shows the note with "Turn on Advanced".
+- Moving a card to Closed from Interview or Offer records a `rejection` Outcome.
+- Architect flag for Security: under C3 the Draft path of manual-complete is open to every invited user (not Operator-only); the blocked path stays Operator-only.
