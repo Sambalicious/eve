@@ -82,27 +82,48 @@ reports, not execution limits.
 
 ## Role model policy
 
-Standing tiering for every run. The orchestrator runs on Opus, the default model;
-pass `model` on each dispatch:
+Standing tiering for every run, in every client. Roles are assigned to tiers, not
+model names. `.agents/models.json` maps each tier to a model per client; when you
+dispatch a role, pass the model that file gives your client for the role's tier,
+since a subagent otherwise inherits the lead model.
 
-- **Opus advises** (default model): PM, Gherkin, Architect, Designer spec and
-  review, and the API contract. QA, Security, and independent
-  code review stay on the default model.
-- **Sonnet builds** (`model: "sonnet"`): Backend and Frontend implementation, QA
+- **Lead** (main session): orchestration, Backend and Frontend implementation, QA
   test authoring [5e], DevOps, Copywriter, SEO, Designer preview, and repair-wave
   fixes.
-- **Haiku swarms** (`model: "haiku"`): read-only fan-out such as codebase searches,
-  file inventories, log and test-output triage, and link or metadata sweeps. Haiku
-  output is a lead; an Opus or Sonnet role confirms it before it becomes a finding
-  or evidence.
+- **Advisor**: PM, Gherkin, Architect, Designer spec and review, and the API
+  contract. QA, Security, and independent code review always run on the advisor
+  tier; these gates are never optional consults.
+- **Swarm**: repo maps and searches (`explore`), file inventories, log and
+  test-output triage, and check runs (`audit`). Swarm output is a lead; the lead or
+  advisor tier confirms it before it becomes a finding or evidence. Run a single
+  grep or call-site lookup in the main session directly.
 
-The orchestrator micromanages builders: before passing a Sonnet handoff downstream,
-it checks the handoff against the contract, Gherkin, and fast-check results, and
-sends gaps back to the same builder session. A builder that hits a design or
-contract question escalates to the orchestrator rather than guessing.
+Consult the `advisor` agent at three moments, passing the plan or the failing
+evidence and the relevant file paths rather than the whole session:
 
-Record the model per role in the handoff. A cost estimate never selects a tier, and
-tiering never skips or weakens a check.
+1. Before committing to a plan: after the PRD and again before the API contract is
+   published, and before any non-trivial repair plan.
+2. When the same error comes back: the same failing check after two fix attempts,
+   or a second repair wave on the same finding.
+3. Before calling the task done, ahead of the QA, Security, and code review gates.
+
+Keep advisor consults to a handful per task; each one loads its context fresh. A
+client's built-in advisor feature, where it has one, may replace the `advisor`
+agent for consults, never for gates.
+
+The lead checks each builder handoff against the contract, Gherkin, and fast-check
+results before passing it downstream, and sends gaps back to the same builder
+session. A builder that hits a design or contract question escalates to the lead
+rather than guessing.
+
+Shared agents live in `.agents/agents/`; each client's agent files and model
+settings are generated from them and `.agents/models.json` by
+`pnpm agents:sync`. Edit the sources, never the generated files. To add a client,
+add its tier models to `.agents/models.json` and an adapter in
+`scripts/agents/sync.mjs`.
+
+Record the tier and model per role in the handoff. A cost estimate never selects a
+tier, and tiering never skips or weakens a check.
 
 ### Lean orchestrator session
 
@@ -111,8 +132,8 @@ step re-reads its whole history. Keep it lean:
 
 - One epic per orchestrator session. Start a fresh session for the next epic and
   resume from `epics/active/EPIC-XXXX-slug/` and the controller run state.
-- Delegate file-heavy reading, log triage, and test output to a subagent (Haiku for
-  read-only sweeps) and keep only its TL;DR in the main chat.
+- Delegate file-heavy reading, log triage, and check runs to the swarm-tier
+  `explore` and `audit` agents and keep only their TL;DR in the main chat.
 - Pass roles file paths and TL;DRs, not pasted file contents or full reports.
 - Start a fresh session after a repair wave closes rather than carrying the full
   wave history forward.
@@ -257,7 +278,7 @@ routed as usual. Preview does not replace [6b] on the real candidate.
   numbers. Roles read it first and open only the section a task needs, using
   offset and limit. Older `.rN` files are superseded; open one only when a task
   names it. Verify the digest's latest-file paths with `ls` before relying on them.
-  Refresh it with a Sonnet task after the PRD, architecture, design spec, and API
+  Refresh it with a lead-tier task after the PRD, architecture, design spec, and API
   contract land and after each revision round. Moving or deleting revision files is
   off limits: run records pin their paths.
 - **Whole versus slice.** The API contract and Gherkin files are passed whole to

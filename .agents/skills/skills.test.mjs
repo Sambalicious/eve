@@ -92,7 +92,7 @@ test('factory policy keeps assessments opt-in without weakening verification or 
   assert.match(policy, /fast lane/);
   assert.match(policy, /When in doubt, run the role/);
   assert.match(orchestrator, /## Role model policy/);
-  assert.match(orchestrator.split('## Role model policy\n')[1].split('\n## ')[0], /QA, Security, and independent\s+code review stay on the default model/);
+  assert.match(orchestrator.split('## Role model policy\n')[1].split('\n## ')[0], /QA, Security, and independent code review always run on the advisor\s+tier/);
   assert.match(prompt, /Invoke the Copywriter/);
   assert.match(prompt, /SEO Specialist/);
 });
