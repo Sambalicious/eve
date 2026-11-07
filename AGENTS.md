@@ -82,24 +82,36 @@ reports, not execution limits.
 
 ## Role model policy
 
-Standing tiering for every run. The orchestrator runs on Opus, the default model;
-pass `model` on each dispatch:
+Standing tiering for every run. The main session (orchestrator) runs on Sonnet, the
+default model. Opus advises and verifies. Pass `model` on every dispatch, since a
+subagent otherwise inherits Sonnet:
 
-- **Opus advises** (default model): PM, Gherkin, Architect, Designer spec and
-  review, and the API contract. QA, Security, and independent
-  code review stay on the default model.
-- **Sonnet builds** (`model: "sonnet"`): Backend and Frontend implementation, QA
-  test authoring [5e], DevOps, Copywriter, SEO, Designer preview, and repair-wave
-  fixes.
-- **Haiku swarms** (`model: "haiku"`): read-only fan-out such as codebase searches,
-  file inventories, log and test-output triage, and link or metadata sweeps. Haiku
-  output is a lead; an Opus or Sonnet role confirms it before it becomes a finding
-  or evidence.
+- **Sonnet leads and builds** (`model: "sonnet"`): orchestration, Backend and
+  Frontend implementation, QA test authoring [5e], DevOps, Copywriter, SEO,
+  Designer preview, and repair-wave fixes.
+- **Opus advises and verifies** (`model: "opus"`): PM, Gherkin, Architect, Designer
+  spec and review, and the API contract. QA, Security, and independent
+  code review always run on Opus; these gates are never optional consults.
+- **Haiku swarms** (`model: "haiku"`): repo maps and searches (Explore), file
+  inventories, log and test-output triage, and the `audit` agent's check runs.
+  Haiku output is a lead; Sonnet or Opus confirms it before it becomes a finding or
+  evidence. Run a single grep or call-site lookup in the main session directly.
 
-The orchestrator micromanages builders: before passing a Sonnet handoff downstream,
-it checks the handoff against the contract, Gherkin, and fast-check results, and
-sends gaps back to the same builder session. A builder that hits a design or
-contract question escalates to the orchestrator rather than guessing.
+Call Opus as advisor at three moments, passing the plan or the failing evidence and
+the relevant file paths rather than the whole session:
+
+1. Before committing to a plan: after the PRD and again before the API contract is
+   published, and before any non-trivial repair plan.
+2. When the same error comes back: the same failing check after two fix attempts,
+   or a second repair wave on the same finding.
+3. Before calling the task done: the Opus QA, Security, and code review gates.
+
+Keep advisor calls to a handful per task; each one loads its context fresh.
+
+The orchestrator checks each Sonnet builder handoff against the contract, Gherkin,
+and fast-check results before passing it downstream, and sends gaps back to the
+same builder session. A builder that hits a design or contract question escalates
+to the orchestrator rather than guessing.
 
 Record the model per role in the handoff. A cost estimate never selects a tier, and
 tiering never skips or weakens a check.
@@ -111,8 +123,8 @@ step re-reads its whole history. Keep it lean:
 
 - One epic per orchestrator session. Start a fresh session for the next epic and
   resume from `epics/active/EPIC-XXXX-slug/` and the controller run state.
-- Delegate file-heavy reading, log triage, and test output to a subagent (Haiku for
-  read-only sweeps) and keep only its TL;DR in the main chat.
+- Delegate file-heavy reading, log triage, and check runs to the Haiku Explore and
+  `audit` agents and keep only their TL;DR in the main chat.
 - Pass roles file paths and TL;DRs, not pasted file contents or full reports.
 - Start a fresh session after a repair wave closes rather than carrying the full
   wave history forward.
