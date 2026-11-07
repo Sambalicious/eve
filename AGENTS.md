@@ -82,13 +82,40 @@ reports, not execution limits.
 
 ## Role model policy
 
-Every role uses the caller's default model unless the user explicitly asks for model
-tiering in this run. With that opt-in, Copywriter, SEO, DevOps, and Designer preview
-may use a faster model the user names. PM, Gherkin, Architect, Designer spec,
-the API contract, Backend and Frontend implementation, QA, Security, and independent
-code review stay on the default model. Record the tiering opt-in and model per role
-in the handoff. A cost estimate never selects a tier, and tiering never skips or
-weakens a check.
+Standing tiering for every run. The orchestrator runs on Opus, the default model;
+pass `model` on each dispatch:
+
+- **Opus advises** (default model): PM, Gherkin, Architect, Designer spec and
+  review, and the API contract. QA, Security, and independent
+  code review stay on the default model.
+- **Sonnet builds** (`model: "sonnet"`): Backend and Frontend implementation, QA
+  test authoring [5e], DevOps, Copywriter, SEO, Designer preview, and repair-wave
+  fixes.
+- **Haiku swarms** (`model: "haiku"`): read-only fan-out such as codebase searches,
+  file inventories, log and test-output triage, and link or metadata sweeps. Haiku
+  output is a lead; an Opus or Sonnet role confirms it before it becomes a finding
+  or evidence.
+
+The orchestrator micromanages builders: before passing a Sonnet handoff downstream,
+it checks the handoff against the contract, Gherkin, and fast-check results, and
+sends gaps back to the same builder session. A builder that hits a design or
+contract question escalates to the orchestrator rather than guessing.
+
+Record the model per role in the handoff. A cost estimate never selects a tier, and
+tiering never skips or weakens a check.
+
+### Lean orchestrator session
+
+The orchestrator session is the largest cost line (about 41% of past spend): every
+step re-reads its whole history. Keep it lean:
+
+- One epic per orchestrator session. Start a fresh session for the next epic and
+  resume from `epics/active/EPIC-XXXX-slug/` and the controller run state.
+- Delegate file-heavy reading, log triage, and test output to a subagent (Haiku for
+  read-only sweeps) and keep only its TL;DR in the main chat.
+- Pass roles file paths and TL;DRs, not pasted file contents or full reports.
+- Start a fresh session after a repair wave closes rather than carrying the full
+  wave history forward.
 
 ## The team
 
@@ -225,6 +252,22 @@ routed as usual. Preview does not replace [6b] on the real candidate.
   the `AGENTS.md` sections it needs (usually the role activation and cost reporting
   policies). Do not pass the whole orchestrator or other roles' files. Roles load
   skills when their trigger applies, not up front.
+- **Epic digest.** Each epic folder carries a `CURRENT.md` (about 2.5K tokens): the
+  latest revision of every artifact, key decisions, and a heading index with line
+  numbers. Roles read it first and open only the section a task needs, using
+  offset and limit. Older `.rN` files are superseded; open one only when a task
+  names it. Verify the digest's latest-file paths with `ls` before relying on them.
+  Refresh it with a Sonnet task after the PRD, architecture, design spec, and API
+  contract land and after each revision round. Moving or deleting revision files is
+  off limits: run records pin their paths.
+- **Whole versus slice.** The API contract and Gherkin files are passed whole to
+  Backend, Frontend, and QA, as stated above. Security, DevOps, Copywriter, SEO,
+  Designer, and fresh code review get the TL;DR plus the digest-indexed sections
+  their task touches, and name any section they skipped.
+- **Reuse the builder.** Repairs for a Backend or Frontend finding go to the
+  existing builder session with SendMessage, carrying the finding and nothing else.
+  Start a fresh builder only when its context is unusable or the independence rule
+  requires one (QA, Security, and code review never reuse the author's session).
 - **Cache-friendly prompt order.** Order each role prompt from most stable to least:
   role file, then repository rules and policies, then approved run artifacts, then
   the task-specific assignment and latest findings. Keep the stable prefix
