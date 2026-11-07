@@ -1,0 +1,20 @@
+# EPIC-0011 overnight plan
+
+Check-in: about every 45 minutes. Wakeup mechanism: Claude Code scheduled task (CronCreate); work stops when the session ends if the schedule cannot fire. Never sleep or poll.
+Models (AGENTS.md tiers): lead=sonnet builds; advisor=opus for Gherkin, Architect, Designer, API contract, QA gate, Security, code review; swarm=haiku for read-only sweeps.
+
+| # | Step | Owner (tier) | Depends on |
+|---|------|--------------|-----------|
+| 0 | Commit PRD, overnight files; record fast-lane decisions: Copywriter=RUN (many user-visible strings), SEO=SKIP (no public route changes) | orchestrator | - |
+| 1 | Gherkin spec, Architect, Designer spec (parallel) | opus | prd.r1.md |
+| 2 | Copywriter keyed copy deck (PROPOSAL) | sonnet | Gherkin, design spec |
+| 3 | API contract (3 additive changes: offer Outcome, Advanced flag, manual-complete from Draft) | opus | 1 |
+| 4 | Controller init; parallel: Backend, Frontend (MSW from contract; Designer preview), Security threat model, QA test authoring, DevOps only if infra changes | sonnet / opus | 3 (+2) |
+| 5 | Integrate candidate; merge origin/main; check migration numbers | orchestrator | 4 |
+| 6 | QA gate (separate session) + Designer review (UI changed) | opus | 5 |
+| 7 | Security candidate review + fresh independent code review (parallel) | opus | 6 |
+| 8 | Repair waves (max 3), reuse builder sessions | sonnet | findings |
+| 9 | Open PR (no merge), write MORNING-SUMMARY.md | orchestrator | VERIFIED |
+
+Stop conditions: gate still failing after 3 repair waves -> one corrected run (authorized), then stop and report BLOCKER[agent]. Anything not in overnight-decisions.md becomes a morning item; continue with independent work.
+Risk: the 5-hour usage limit; resume after reset (authorized).
