@@ -14,7 +14,7 @@ import { recordSchemaMarker } from "./schema-markers.js"
  * 4. Partial unique indexes: one description-only row per (owner, fingerprint), one linked
  *    pasted row per (owner, normalised link).
  * 5. Forced RLS on `job_posting`, last: shared rows (no owner) are visible in every scope,
- *    owned rows only in their owner's scope.
+ *    owned rows only in their owner's scope, bound by bind_candidate as the 0022 policies are.
  *
  * `down` is lossless for documents: RLS goes first (the migration runs unscoped and must see
  * private rows), pasted rows become `pasted_link` (still `manual`, still keyed `pasted:<id>`),
@@ -32,6 +32,9 @@ const ORIGIN_CHECKS = [
 ] as const
 
 const CURRENT_CANDIDATE = sql.raw("nullif(current_setting('eve.candidate_id', true), '')::uuid")
+/** The Candidate bind_candidate recorded for this transaction (0022): re-pointing the setting cannot move it. */
+const BOUND_CANDIDATE = sql.raw("(select public.bound_candidate())")
+const OWNER_VISIBLE = sql`owner_candidate_id is null or (owner_candidate_id = ${BOUND_CANDIDATE} and owner_candidate_id = ${CURRENT_CANDIDATE})`
 
 function originCheck(origins: readonly string[]) {
   return sql.raw(`check (origin = any (array[${origins.map((origin) => `'${origin}'::text`).join(", ")}]))`)
@@ -63,8 +66,8 @@ export async function up(db: Kysely<unknown>): Promise<void> {
   await sql`alter table job_posting enable row level security`.execute(db)
   await sql`alter table job_posting force row level security`.execute(db)
   await sql`create policy job_posting_owner on job_posting for all
-    using (owner_candidate_id is null or owner_candidate_id = ${CURRENT_CANDIDATE})
-    with check (owner_candidate_id is null or owner_candidate_id = ${CURRENT_CANDIDATE})`.execute(db)
+    using (${OWNER_VISIBLE})
+    with check (${OWNER_VISIBLE})`.execute(db)
   await recordSchemaMarker(db, PASTED_DESCRIPTION_MARKER)
 }
 

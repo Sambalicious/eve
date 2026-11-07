@@ -60,12 +60,30 @@ async function insertPasted(candidateId: string): Promise<string> {
   return id
 }
 
-/** Rows of job_posting the runtime role sees in `candidateId`'s scope. */
+/** Rows of job_posting the runtime role sees in `candidateId`'s scope, bound as forCandidate binds it. */
 async function visibleTo(candidateId: string): Promise<string[]> {
   return runtime.transaction().execute(async (tx) => {
-    await sql`select set_config('eve.candidate_id', ${candidateId}, true)`.execute(tx)
-    return (await sql<{ id: string }>`select id::text as id from job_posting order by id`.execute(tx)).rows.map((row) => row.id)
+    await sql`select set_config('eve.candidate_id', ${candidateId}, true), public.bind_candidate(${candidateId}::uuid)`.execute(tx)
+    return ids(tx)
   })
+}
+
+async function ids(tx: Db): Promise<string[]> {
+  return (await sql<{ id: string }>`select id::text as id from job_posting order by id`.execute(tx)).rows.map((row) => row.id)
+}
+
+/** Unbound variant: only the setting, no bind_candidate. */
+async function visibleUnbound(candidateId: string): Promise<string[]> {
+  return runtime.transaction().execute(async (tx) => {
+    await sql`select set_config('eve.candidate_id', ${candidateId}, true)`.execute(tx)
+    return ids(tx)
+  })
+}
+
+async function insertPrivateAs(tx: Db, candidateId: string): Promise<void> {
+  const id = randomUUID()
+  await sql`insert into job_posting (id, application_url, requisition_id, apply_url, application_system, apply_mode, origin, title, company, posting_text, structured, discovered_at, owner_candidate_id, paste_fingerprint)
+    values (${id}::uuid, ${`urn:eve:pasted:${id}`}, ${`pasted:${id}`}, ${`urn:eve:pasted:${id}`}, 'none', 'manual', 'pasted_description', 'Engineer', 'Paystack', 'text', '{}', now(), ${candidateId}::uuid, ${id})`.execute(tx)
 }
 
 describe("migration 0031: pasted descriptions", () => {
@@ -93,6 +111,60 @@ describe("migration 0031: pasted descriptions", () => {
     await expect(sql`update job_posting set apply_mode = 'automatic' where id = ${ada}::uuid`.execute(admin)).rejects.toThrow(/job_posting_pasted_manual_check/)
     await expect(sql`update job_posting set owner_candidate_id = null where id = ${ada}::uuid`.execute(admin)).rejects.toThrow(/job_posting_pasted_owner_check/)
     await expect(sql`update job_posting set paste_fingerprint = 'x' where id = ${shared}::uuid`.execute(admin)).rejects.toThrow(/job_posting_pasted_fingerprint_check/)
+  })
+
+  it("r2 binding: the policy names bound_candidate() and the setting in both clauses", async () => {
+    const def = await sql<{ qual: string; with_check: string }>`select qual, with_check from pg_policies where tablename = 'job_posting' and policyname = 'job_posting_owner'`.execute(admin)
+    for (const text of [def.rows[0]!.qual, def.rows[0]!.with_check]) {
+      expect(text).toContain("bound_candidate()")
+      expect(text).toContain("eve.candidate_id")
+    }
+  })
+
+  it("an honest bound scope sees its own private row and the shared row", async () => {
+    const own = await insertPasted(inviteeId)
+    const seen = await visibleTo(inviteeId)
+    expect(seen).toContain(own)
+    expect(seen).toHaveLength(2)
+    await sql`delete from candidate_posting where job_posting_id = ${own}::uuid`.execute(admin)
+    await sql`delete from job_posting where id = ${own}::uuid`.execute(admin)
+  })
+
+  it("re-pointing eve.candidate_id inside a bound transaction sees no private rows and refuses a private insert", async () => {
+    const [shared] = (await sql<{ id: string }>`select id::text as id from job_posting where owner_candidate_id is null`.execute(admin)).rows
+    for (const repoint of [(tx: Db) => sql`select set_config('eve.candidate_id', ${operatorId}, true)`.execute(tx), (tx: Db) => sql.raw(`set local eve.candidate_id = '${operatorId}'`).execute(tx)]) {
+      await runtime.transaction().execute(async (tx) => {
+        await sql`select set_config('eve.candidate_id', ${inviteeId}, true), public.bind_candidate(${inviteeId}::uuid)`.execute(tx)
+        await repoint(tx)
+        expect(await ids(tx)).toEqual([shared!.id])
+      })
+      await expect(
+        runtime.transaction().execute(async (tx) => {
+          await sql`select set_config('eve.candidate_id', ${inviteeId}, true), public.bind_candidate(${inviteeId}::uuid)`.execute(tx)
+          await repoint(tx)
+          await insertPrivateAs(tx, operatorId)
+        }),
+      ).rejects.toThrow(/row-level security/)
+    }
+  })
+
+  it("setting eve.candidate_id on an unbound connection sees no private rows and refuses a private insert", async () => {
+    expect(await visibleUnbound(operatorId)).toHaveLength(1)
+    await expect(
+      runtime.transaction().execute(async (tx) => {
+        await sql`select set_config('eve.candidate_id', ${operatorId}, true)`.execute(tx)
+        await insertPrivateAs(tx, operatorId)
+      }),
+    ).rejects.toThrow(/row-level security/)
+  })
+
+  it("clearing the setting in a bound transaction sees no private rows", async () => {
+    await runtime.transaction().execute(async (tx) => {
+      await sql`select set_config('eve.candidate_id', ${operatorId}, true), public.bind_candidate(${operatorId}::uuid)`.execute(tx)
+      expect(await ids(tx)).toHaveLength(2)
+      await sql`select set_config('eve.candidate_id', '', true)`.execute(tx)
+      expect(await ids(tx)).toHaveLength(1)
+    })
   })
 
   it("down keeps every row (pasted become pasted_link, still manual), then up runs again", async () => {
