@@ -1,4 +1,5 @@
 import {
+  ADVANCED_ERROR_MESSAGES,
   apiErrorResponseSchema,
   APPLY_ANYWAY_ERROR_MESSAGES,
   CSRF_HEADER,
@@ -81,6 +82,8 @@ const ERROR_MESSAGES = {
   timezone_change_rate_limited: "You can change your time zone once a day.",
   // v1.27.0: EPIC-0010 pasted job descriptions, byte for byte from the contracts package.
   ...PASTE_DESCRIPTION_ERROR_MESSAGES,
+  // v1.28.0: EPIC-0011, byte for byte from the contracts package.
+  ...ADVANCED_ERROR_MESSAGES,
 } as const satisfies Record<ApiErrorCode, string>
 
 const ERROR_STATUS = {
@@ -146,6 +149,7 @@ const ERROR_STATUS = {
   employer_page_unreadable: 422,
   posting_still_checking: 409,
   manual_application_only: 409,
+  advanced_locked: 409,
 } as const satisfies Record<ApiErrorCode, number>
 
 /** The contract error envelope. `reason` is only valid with `resume_unreadable` (v1.3.0). */
