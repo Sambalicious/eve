@@ -10,7 +10,7 @@ import { DiscoveryRepository, type StoredPosting } from "./discovery.repository.
 import { applyModeFor, preFilter } from "./pre-filters.js"
 import { zoneOffsetMinutes } from "./rules/hours.js"
 import { readEmployerBoard } from "./sources/ats-readers.js"
-import { lookUpAtsPosting } from "./sources/ats-lookup.js"
+import { hasJobBody, lookUpAtsPosting } from "./sources/ats-lookup.js"
 import { BOARD_HTTP } from "./sources/board-http.provider.js"
 import type { BoardHttp } from "./sources/board-http.js"
 import { type DiscoveredPosting, EMPTY_STRUCTURED } from "./sources/discovered-posting.js"
@@ -145,6 +145,25 @@ export class DiscoveryPipeline {
     // FU-4 (AC-5.8 on the paste path, owner decision 2026-10-29): `evaluate` is true for a new checking row and for a
     // not_checked row this paste's backfill claimed to checking; both are evaluated now. The claim is a conditional
     // update, so a repeat paste claims nothing and never starts a second evaluation.
+    return { ...stored.result, evaluate: stored.evaluate }
+  }
+
+  /**
+   * EPIC-0010 (contract step 6, PD-1.6): the public API lookup of a Greenhouse, Lever or Ashby link
+   * sent with a description, outside any transaction. Null when the lookup failed (404, timeout, 5xx)
+   * or found no job text; a non-ATS link returns null before any I/O.
+   */
+  async lookUpForDescription(url: string): Promise<DiscoveredPosting | null> {
+    const resolved = await lookUpAtsPosting(this.http, url).catch((error: unknown) => {
+      this.logger.warn(`Pasted link lookup failed: ${error instanceof Error ? error.name : "unknown"}`)
+      return null
+    })
+    return resolved !== null && hasJobBody(resolved) ? resolved : null
+  }
+
+  /** EPIC-0010 (OQ-3): a readable ATS posting found for a link sent with a description is stored as a pasted link; the description is discarded. */
+  async storeResolvedLink(posting: DiscoveredPosting): Promise<StoredPosting & { evaluate: boolean }> {
+    const stored = await this.store(posting, { origin: "pasted_link", employerBoardId: null, remoteBoardKey: null })
     return { ...stored.result, evaluate: stored.evaluate }
   }
 

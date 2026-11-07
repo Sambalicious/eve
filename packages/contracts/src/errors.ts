@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import { accessRequestFieldCodeSchema } from "./access-request.js"
+import { pasteFieldErrorSchema } from "./discovery.js"
 import { fieldErrorSchema } from "./job-criteria.js"
 import { convertedFeatureSchema } from "./me.js"
 import { preferencesFieldErrorSchema } from "./preferences.js"
@@ -75,6 +76,18 @@ export const apiErrorCodeSchema = z.enum([
   // v1.25.0: EPIC-0002 B1 Job Preferences
   "preferences_stale",
   "timezone_change_rate_limited",
+  // v1.27.0: EPIC-0010 pasted job descriptions (POST /v1/job-postings/links; 422 unless noted)
+  "job_description_too_short",
+  "job_description_too_long",
+  "job_title_required",
+  "job_title_too_long",
+  "company_required",
+  "company_too_long",
+  "employer_page_unreadable",
+  /** 409 */
+  "posting_still_checking",
+  /** 409, on POST …/queue, …/sample and …/sample/approve for a manual-only Application */
+  "manual_application_only",
 ])
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>
 
@@ -101,6 +114,8 @@ export type ResumeRefusalReason = z.infer<typeof resumeRefusalReasonSchema>
  * with the `preferencesFieldErrorSchema` shape. `currentVersion` is present only on
  * `preferences_stale` (null when the Candidate has no record), and `timeZoneLockedUntil`
  * only on `timezone_change_rate_limited`.
+ * v1.27.0: `fieldErrors` is also present, with the `pasteFieldErrorSchema` shape, on the six
+ * paste field codes (`job_description_*`, `job_title_*`, `company_*`) and on `employer_page_unreadable`.
  */
 export const apiErrorResponseSchema = z
   .object({
@@ -110,7 +125,7 @@ export const apiErrorResponseSchema = z
         message: z.string(),
         reason: resumeRefusalReasonSchema.optional(),
         fields: z.array(accessRequestFieldCodeSchema).optional(),
-        fieldErrors: z.array(z.union([fieldErrorSchema, stackPostsFieldErrorSchema, preferencesFieldErrorSchema])).min(1).optional(),
+        fieldErrors: z.array(z.union([fieldErrorSchema, stackPostsFieldErrorSchema, preferencesFieldErrorSchema, pasteFieldErrorSchema])).min(1).optional(),
         feature: convertedFeatureSchema.optional(),
         currentVersion: z.int().positive().nullable().optional(),
         timeZoneLockedUntil: z.iso.datetime({ offset: true }).optional(),
@@ -134,3 +149,35 @@ export const APPLY_ANYWAY_ERROR_MESSAGES = {
   override_application_state: "The Application for this requisition is past the point where you can record an override. Nothing changed. Open it from Applications.",
   sample_not_allowed: "An Application with an override, or for a Job Posting that isn't ranked, can't be an Activation Gate sample. Nothing changed.",
 } as const satisfies Partial<Record<ApiErrorCode, string>>
+
+/**
+ * v1.27.0 (EPIC-0010): the exact messages of the paste codes, byte for byte from the copy deck
+ * (`copy-deck.md`, slots in comments). The api sends these; the web and its MSW handlers import
+ * them. `manual_application_only` has no copy slot: the UI never offers those actions.
+ */
+export const PASTE_DESCRIPTION_ERROR_MESSAGES = {
+  /** C-PD-21 */
+  job_description_too_short: "Too short to check. Paste the full description, at least 200 characters.",
+  /** C-PD-22 */
+  job_description_too_long: "Over the 30,000-character limit. Shorten it to check this job.",
+  /** C-PD-23 */
+  job_title_required: "Enter the job title.",
+  /** C-PD-25 */
+  job_title_too_long: "Job title is over 200 characters. Shorten it.",
+  /** C-PD-24 */
+  company_required: "Enter the company.",
+  /** C-PD-25b */
+  company_too_long: "Company is over 200 characters. Shorten it.",
+  /** C-PD-27 */
+  employer_page_unreadable: "Eve couldn't read the employer's page. Enter the Job title and Company to use your description.",
+  /** C-PD-28 */
+  posting_still_checking: "Eve is still checking your earlier description for this job. Try again when that finishes.",
+  manual_application_only: "This Application is manual only. Eve never sends it, so it can't be queued or used as a sample. Nothing changed.",
+} as const satisfies Partial<Record<ApiErrorCode, string>>
+
+/** v1.27.0: the message for each paste field problem, as the web shows it on that field. */
+export const PASTE_FIELD_MESSAGES = {
+  description: { too_short: PASTE_DESCRIPTION_ERROR_MESSAGES.job_description_too_short, too_long: PASTE_DESCRIPTION_ERROR_MESSAGES.job_description_too_long },
+  title: { required: PASTE_DESCRIPTION_ERROR_MESSAGES.job_title_required, too_long: PASTE_DESCRIPTION_ERROR_MESSAGES.job_title_too_long },
+  company: { required: PASTE_DESCRIPTION_ERROR_MESSAGES.company_required, too_long: PASTE_DESCRIPTION_ERROR_MESSAGES.company_too_long },
+} as const

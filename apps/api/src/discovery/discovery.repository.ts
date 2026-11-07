@@ -20,6 +20,7 @@ import { type EligibilityPreferences, eligibilityPreferencesOf } from "./rules/e
 import type { StructuredFields } from "./rules/eligibility.js"
 import { type PreFilterResult, type SharedPostingFacts, type StartingState, startingState } from "./pre-filters.js"
 import { evaluationAllowed } from "./evaluation-allowed.js"
+import { type PastedDescriptionInput, type PastedDescriptionResult, storePastedDescription } from "./pasted-description-store.js"
 import { classifyTitle, reconcileRoleFamily } from "./rules/ranking.js"
 import { foldForKeywords } from "./rules/rule-result.js"
 import { seniorityMarker } from "./rules/seniority.js"
@@ -58,8 +59,17 @@ export class TierMapChangedError extends Error {
 export type ListPage = Readonly<{ rows: PageRow[]; totalCount: number; aggregate: ListAggregate; criteria: StoredJobCriteria; operator: boolean; tierHash: string }>
 
 /** The visibility facts of a row read with POSTING_LIST_COLUMNS. */
-export function visibilityFactsOf(row: Readonly<{ title_folded: string | null; prefilter_skip: string | null; role_family: string | null; seniority_marker: string | null; posted_at: Date | null }>): VisibilityFacts {
-  return { titled: row.title_folded !== null, prefilterSkip: row.prefilter_skip, roleFamily: row.role_family, seniorityMarker: row.seniority_marker, postedAt: row.posted_at }
+export function visibilityFactsOf(
+  row: Readonly<{ title_folded: string | null; prefilter_skip: string | null; role_family: string | null; seniority_marker: string | null; posted_at: Date | null; origin: string }>
+): VisibilityFacts {
+  return {
+    titled: row.title_folded !== null,
+    prefilterSkip: row.prefilter_skip,
+    roleFamily: row.role_family,
+    seniorityMarker: row.seniority_marker,
+    postedAt: row.posted_at,
+    pastedDescription: row.origin === "pasted_description",
+  }
 }
 
 /**
@@ -228,6 +238,16 @@ export class DiscoveryRepository {
       const claimed = await claimNotChecked(tx, candidateId, shared.id, evaluate ? "checking" : "waiting_to_be_checked")
       return { id: shared.id, created: false, state, evaluate: claimed && evaluate }
     })
+  }
+
+  /** EPIC-0010: stores a pasted description for the scope Candidate (`pasted-description-store.ts`), one transaction. */
+  storePastedDescription(input: PastedDescriptionInput): Promise<PastedDescriptionResult> {
+    return this.tenant.run((tx, candidateId) => storePastedDescription(this.tenant, tx, candidateId, input))
+  }
+
+  /** EPIC-0002 D13: whether the scope Candidate's postings may be evaluated now (the waiting reason of a paste). */
+  evaluationAllowedNow(): Promise<boolean> {
+    return this.tenant.run(async (tx, candidateId) => evaluationAllowed(await identityIn(tx, candidateId)))
   }
 
   findByKey(applicationUrl: string, requisitionId: string) {
@@ -439,7 +459,7 @@ export class DiscoveryRepository {
       const row = await tx
         .selectFrom("job_posting as p")
         .innerJoin("candidate_posting as cp", (join) => join.onRef("cp.job_posting_id", "=", "p.id").on("cp.candidate_id", "=", candidateId))
-        .select(["p.title_folded", "p.prefilter_skip", "p.role_family", "p.seniority_marker", "p.posted_at", "cp.status"])
+        .select(["p.title_folded", "p.prefilter_skip", "p.role_family", "p.seniority_marker", "p.posted_at", "p.origin", "cp.status"])
         .where("p.id", "=", id)
         .forUpdate("cp")
         .executeTakeFirst()
@@ -800,7 +820,7 @@ async function insertPostingOnce(tx: CandidateTx, posting: NewPosting, runPreFil
     return {
       id: inserted.id,
       facts: { prefilterSkip, applyMode: posting.applyMode, applicationSystem: posting.applicationSystem },
-      visibility: { titled: titleFolded !== null, prefilterSkip, roleFamily, seniorityMarker: marker, postedAt: posting.postedAt },
+      visibility: { titled: titleFolded !== null, prefilterSkip, roleFamily, seniorityMarker: marker, postedAt: posting.postedAt, pastedDescription: false },
       backfilled: false,
     }
   }
@@ -842,7 +862,7 @@ async function claimNotChecked(tx: CandidateTx, candidateId: string, id: string,
 async function findSharedFacts(tx: CandidateTx, applicationUrl: string, requisitionId: string): Promise<SharedPosting | undefined> {
   const row = await tx
     .selectFrom("job_posting")
-    .select(["id", "prefilter_skip", "apply_mode", "application_system", "title_folded", "role_family", "seniority_marker", "posted_at"])
+    .select(["id", "prefilter_skip", "apply_mode", "application_system", "title_folded", "role_family", "seniority_marker", "posted_at", "origin"])
     .where("application_url", "=", applicationUrl)
     .where("requisition_id", "=", requisitionId)
     .executeTakeFirst()

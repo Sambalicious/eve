@@ -4,6 +4,7 @@ import {
   AttributionLink,
   jobPostingCopy,
   ManualApplicationBadge,
+  PastedDescriptionBadge,
   PostingAge,
   postingsCopy,
   PostingStatusBadge,
@@ -82,7 +83,8 @@ export function PostingList({
                   {coverageText(posting)}
                 </TableCell>
                 <TableCell className="hidden max-w-40 whitespace-normal [overflow-wrap:anywhere] lg:table-cell">
-                  {posting.applicationSystem}
+                  {/* Design r2 B4 (DR-04): no link, no system; the synthetic "none" never shows. */}
+                  {posting.applyUrl === null ? null : posting.applicationSystem}
                 </TableCell>
                 <TableCell className="min-w-48 whitespace-normal">
                   <StatusCell posting={posting} />
@@ -181,13 +183,14 @@ function StatusCell({ posting }: { posting: JobPosting }) {
   const reason = reasonLine(posting)
   // Design-spec decision on PRD Open question 5: ranked rows only.
   const notChecked = posting.status === "ranked" && posting.technologiesNotChecked
-  const hasBadges = posting.status !== "ranked" || posting.isManual || notChecked
+  const hasBadges = posting.status !== "ranked" || posting.isManual || notChecked || posting.pastedDescription
   return (
     <div className="flex flex-col items-start gap-1">
       {hasBadges && (
         <div className="flex flex-wrap gap-1">
           <PostingStatusBadge posting={posting} />
           {posting.isManual && <ManualApplicationBadge />}
+          {posting.pastedDescription && <PastedDescriptionBadge />}
           {notChecked && <TechnologiesNotCheckedBadge />}
         </div>
       )}

@@ -11,9 +11,14 @@ import {
   type JobPostingsQuery,
   type JobPostingsResponse,
   type JobSourcesResponse,
+  type PasteDescriptionOutcome,
+  type PasteJobLinkRequest,
   type PasteJobLinkResponse,
   type VerifyJobSourceRequest,
+  cleanPastedName,
   isOverridableDecision,
+  normalisePastedDescription,
+  pasteFieldErrors,
   ruleNameSchema,
 } from "@eve/contracts"
 
@@ -24,7 +29,8 @@ import type { StoredSection } from "../db/schema.js"
 import { ApiException } from "../http/api-exception.js"
 import { decisionOf, isMarkable } from "../documents/override.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
-import { checkPastedLink } from "./application-url.js"
+import { applicationSystemName, checkPastedLink, locateAts, normaliseApplicationUrl } from "./application-url.js"
+import { type PastedDescriptionInput, publicLink } from "./pasted-description-store.js"
 import { DiscoveryPipeline } from "./discovery-pipeline.js"
 import { DiscoveryRepository, TierMapChangedError } from "./discovery.repository.js"
 import { EvaluationQueue } from "./evaluation-queue.js"
@@ -192,9 +198,12 @@ export class DiscoveryService {
       this.repository.findRequisitionApplication(id),
     ])
     // v1.24.0 (AA-1.1, AA-1.4, AA-6): offered only for a visible, overridable decision and no Application or a
-    // markable one. Unlocked: the create re-checks everything.
+    // markable one. Unlocked: the create re-checks everything. v1.27.0: never for a pasted description.
     const decision = decisionOf(row, eligibility?.rules ?? null)
-    const offered = summary!.hiddenReason === null && isOverridableDecision(decision) && (application === undefined || isMarkable(application))
+    const pasted = row.origin === "pasted_description"
+    const offered = !pasted && summary!.hiddenReason === null && isOverridableDecision(decision) && (application === undefined || isMarkable(application))
+    // v1.27.0 (PD-3.1, OQ-6): a finished pasted posting with no Application offers "Prepare documents" with no dialog.
+    const pastedPrepareOffered = pasted && (row.status === "ranked" || row.status === "skipped" || row.status === "excluded") && application === undefined
     const entries = new Set(canonicalEntries(criteria.frameworks, criteria.technologies))
     const factText = new Map(careerFacts((profile?.sections ?? []) as StoredSection[]).map((fact) => [fact.id, fact.text]))
     const items = (group: "core" | "mandatory" | "nice_to_have") =>
@@ -243,7 +252,86 @@ export class DiscoveryService {
         : null,
       applyAnyway: offered ? { offered: true, decision } : null,
       applicationId: application?.id ?? null,
+      pastedPrepareOffered,
     }
+  }
+
+  /**
+   * `POST /v1/job-postings/links` (contract v1.27.0 "Processing order"). Without a usable
+   * description it is today's link paste, byte for byte, plus the three new keys. With one, the
+   * link (if any) and the fields are checked, an unheld Greenhouse, Lever or Ashby link is looked
+   * up, and the description is stored as a private posting under the re-paste rules. Nothing is
+   * stored on any refusal. The description is never logged.
+   */
+  async paste(body: PasteJobLinkRequest): Promise<PasteJobLinkResponse> {
+    const description = body.description === undefined ? "" : normalisePastedDescription(body.description)
+    const linkGiven = body.url !== undefined && body.url.trim() !== ""
+    if (description === "") {
+      if (linkGiven) return this.withPostingFields(await this.pasteLink(body.url!), null, null)
+      if (body.description !== undefined) throw ApiException.pasteFields([{ field: "description", position: null, problem: "too_short" }])
+      throw new ApiException("job_link_empty")
+    }
+    let link: PastedDescriptionInput["link"] = null
+    if (linkGiven) {
+      const check = checkPastedLink(body.url!)
+      if (!check.ok) throw new ApiException("job_link_invalid")
+      link = { normalised: normaliseApplicationUrl(check.url), raw: check.url, applicationSystem: applicationSystemName(check.url), ats: locateAts(check.url) !== null }
+    }
+    const fieldErrors = pasteFieldErrors({ description: body.description!, title: body.title, company: body.company, namesRequired: link === null || !link.ats })
+    if (fieldErrors.length > 0) throw ApiException.pasteFields(fieldErrors)
+    const title = cleanPastedName(body.title ?? "")
+    const company = cleanPastedName(body.company ?? "")
+
+    if (link?.ats && (await this.repository.findByUrl(link.normalised)) === undefined) {
+      const resolved = await this.pipeline.lookUpForDescription(link.raw)
+      if (resolved !== null) {
+        // OQ-3: the employer's page wins; the description is discarded and never stored.
+        const stored = await this.pipeline.storeResolvedLink(resolved)
+        this.startEvaluation(stored.id, stored.evaluate)
+        return this.pasteResponse(stored.id, stored.created, "employer_page_used", null)
+      }
+      // I-6: the lookup failed, so the text is the description; both names are then needed.
+      const missing = (["title", "company"] as const).filter((field) => (field === "title" ? title : company) === "")
+      if (missing.length > 0) throw ApiException.pasteFields(missing.map((field) => ({ field, position: null, problem: "required" as const })), "employer_page_unreadable")
+    }
+
+    const result = await this.repository.storePastedDescription({ text: description, title, company, link, discoveredAt: this.clock.now() })
+    if (result.kind === "still_checking") throw new ApiException("posting_still_checking")
+    if (result.kind === "names_missing") throw ApiException.pasteFields(result.fieldErrors, "employer_page_unreadable")
+    this.logger.log(JSON.stringify({ event: "job_postings.pasted_description", postingId: result.id, outcome: result.outcome }))
+    this.startEvaluation(result.id, result.evaluate)
+    return this.pasteResponse(result.id, result.created, result.outcome, result.applicationId)
+  }
+
+  /** The paste response for a stored or held posting (its summary as now stored). */
+  private async pasteResponse(id: string, created: boolean, outcome: PasteDescriptionOutcome, applicationId: string | null): Promise<PasteJobLinkResponse> {
+    const row = await this.repository.findPosting(id)
+    if (!row) throw new ApiException("internal_error")
+    const [summary] = await this.summaries([row], await this.repository.readCriteria())
+    return this.withPostingFields({ created, posting: summary as JobPostingSummary }, outcome, applicationId)
+  }
+
+  /** v1.27.0: `waitingReason` is set exactly when the returned posting waits: checks not enabled (D13), else the cost pause. */
+  private async withPostingFields(
+    result: Readonly<{ created: boolean; posting: JobPostingSummary }>,
+    descriptionOutcome: PasteDescriptionOutcome | null,
+    applicationId: string | null
+  ): Promise<PasteJobLinkResponse> {
+    const waiting = result.posting.status === "waiting_to_be_checked"
+    const reason: WaitingReason | null = waiting ? ((await this.repository.evaluationAllowedNow()) ? "cost_pause" : "checks_not_enabled") : null
+    return { created: result.created, posting: result.posting, descriptionOutcome, applicationId, waitingReason: reason }
+  }
+
+  /** Starts an evaluation in this process after the response (as for a pasted link); failures are logged by name only. */
+  private startEvaluation(id: string, evaluate: boolean): void {
+    if (!evaluate) return
+    const task = this.evaluator
+      .evaluate(id)
+      .catch((error: unknown) => {
+        this.logger.error(`Pasted posting evaluation failed: ${error instanceof Error ? error.name : "unknown"}`)
+      })
+      .finally(() => this.inFlight.delete(task))
+    this.inFlight.add(task)
   }
 
   /**
@@ -252,7 +340,7 @@ export class DiscoveryService {
    * Candidate who may not have postings evaluated yet (EPIC-0002 D13) gets the
    * row stored and returned as "waiting_to_be_checked", with no evaluation.
    */
-  async pasteLink(rawUrl: string): Promise<PasteJobLinkResponse> {
+  async pasteLink(rawUrl: string): Promise<Readonly<{ created: boolean; posting: JobPostingSummary }>> {
     const check = checkPastedLink(rawUrl)
     if (!check.ok) throw new ApiException(check.code)
     const stored = await this.pipeline.ingestPastedLink(check.url)
@@ -342,10 +430,11 @@ export class DiscoveryService {
       id: row.id,
       title: row.title,
       company: row.company,
-      applicationUrl: row.application_url,
+      // v1.27.0: the synthetic URN of a description-only posting never leaves the API.
+      applicationUrl: publicLink(row.application_url),
       requisitionId: row.requisition_id,
       applicationSystem: row.application_system,
-      applyUrl: row.apply_url,
+      applyUrl: publicLink(row.apply_url),
       applyMode: row.apply_mode,
       origin: row.origin,
       attribution: row.attribution_name !== null && row.attribution_url !== null ? { name: row.attribution_name, url: row.attribution_url } : null,

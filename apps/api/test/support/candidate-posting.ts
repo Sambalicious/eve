@@ -203,8 +203,8 @@ export async function targetEveryFamily(db: Kysely<Database>, candidateId: strin
  * undated or old one, is hidden.
  */
 export function visibleFilter(ctx: VisibilityContext) {
-  return (row: Readonly<{ title_folded: string | null; prefilter_skip: string | null; role_family: string | null; seniority_marker: string | null; posted_at: Date | null }>) =>
-    hiddenReason({ titled: row.title_folded !== null, prefilterSkip: row.prefilter_skip, roleFamily: row.role_family, seniorityMarker: row.seniority_marker, postedAt: row.posted_at }, ctx) === null
+  return (row: Readonly<{ title_folded: string | null; prefilter_skip: string | null; role_family: string | null; seniority_marker: string | null; posted_at: Date | null; origin?: string }>) =>
+    hiddenReason({ titled: row.title_folded !== null, prefilterSkip: row.prefilter_skip, roleFamily: row.role_family, seniorityMarker: row.seniority_marker, postedAt: row.posted_at, pastedDescription: row.origin === "pasted_description" }, ctx) === null
 }
 
 export function everyFamilyContext(now: Date): VisibilityContext {

@@ -133,6 +133,7 @@ export class DocumentsRepository {
       if (state.hidden) return { outcome: "hidden" } as const
       const decision = state.decision
       if ((NOT_ELIGIBLE_STATUSES as readonly string[]).includes(decision.status)) return { outcome: "not_eligible" } as const
+      if (state.pastedDescription) return this.createPasted(trx, candidateId, postingId, acknowledgement, at, ctx)
       if (decision.status === "ranked") {
         const result = await this.insertOnce(trx, postingId, at, ctx)
         return result ? ({ outcome: "ok", ...result } as const) : ({ outcome: "not_eligible" } as const)
@@ -148,6 +149,26 @@ export class DocumentsRepository {
       const winner = await this.lockExisting(trx, candidateId, postingId)
       return winner ? this.markExisting(trx, candidateId, winner, decision, at) : ({ outcome: "not_eligible" } as const)
     })
+  }
+
+  /**
+   * v1.27.0 (EPIC-0010 PD-3.1, PD-4.4, OQ-6; contract "POST /v1/applications"): a finished pasted posting
+   * (ranked, skipped or excluded) becomes an Application with no override. An acknowledgement is refused,
+   * so no override is ever recorded. The hold is read FOR SHARE first, so a concurrent re-paste (which takes
+   * it FOR UPDATE and then checks for an Application) and this create serialise: whichever commits first wins.
+   */
+  private async createPasted(trx: CandidateTx, candidateId: string, postingId: string, acknowledgement: OverrideDecision | null, at: Date, ctx: VisibilityContext): Promise<CreateOutcome> {
+    if (acknowledgement !== null) return { outcome: "override_not_allowed" } as const
+    const held = await trx
+      .selectFrom("candidate_posting")
+      .select("status")
+      .where("candidate_id", "=", candidateId)
+      .where("job_posting_id", "=", postingId)
+      .forShare()
+      .executeTakeFirst()
+    if (!held) return { outcome: "not_found" } as const
+    const result = await this.insertOnce(trx, postingId, at, ctx, null, true)
+    return result ? ({ outcome: "ok", ...result } as const) : ({ outcome: "not_eligible" } as const)
   }
 
   /** The requisition's Application for `postingId`, FOR UPDATE. */
@@ -208,11 +229,19 @@ export class DocumentsRepository {
    * stored. A concurrent create of the same key loses on the unique index and
    * reads the winner. Undefined when nothing can be inserted and no Application exists.
    */
-  async insertOnce(trx: CandidateTx, postingId: string, at: Date, ctx?: VisibilityContext, override: OverrideDecision | null = null): Promise<{ id: string; created: boolean } | undefined> {
+  async insertOnce(
+    trx: CandidateTx,
+    postingId: string,
+    at: Date,
+    ctx?: VisibilityContext,
+    override: OverrideDecision | null = null,
+    pasted = false
+  ): Promise<{ id: string; created: boolean } | undefined> {
     const candidateId = CandidateScope.require()
     const visible = visibleSql("p", ctx ?? (await visibilityContext(trx, candidateId, at)))
     const columns = override === null ? null : overrideColumns(override, at)
-    const statuses = override === null ? sql`('ranked')` : sql`('skipped', 'excluded')`
+    // v1.27.0: a pasted posting of any finished decision, never with an override (and only a pasted one).
+    const statuses = pasted ? sql`('ranked', 'skipped', 'excluded') and p.origin = 'pasted_description'` : override === null ? sql`('ranked')` : sql`('skipped', 'excluded')`
     const { rows } = await sql<{ id: string }>`
       insert into application (id, candidate_id, job_posting_id, application_url, requisition_id, company, role_title, state,
                                career_profile_version, blocked_document, blocked_claim, failure, created_at, updated_at,

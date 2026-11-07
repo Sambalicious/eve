@@ -23,6 +23,8 @@ export {
 export { createApplication, generateDocuments } from "./api/application-repository"
 export { ApplicationStatusBadge } from "./ui/application-status-badge"
 export { OverrideBadge } from "./ui/override-badge"
+export { pastedApplicationCopy } from "./model/pasted-copy"
+export { PastedApplicationBadge } from "./ui/pasted-application-badge"
 export { dropLine, overrideFactValue, overrideInactiveBody, showsOverrideInactive, type ApplicationDetailFocusState } from "./model/override-view"
 export type {
   BlockedReason,

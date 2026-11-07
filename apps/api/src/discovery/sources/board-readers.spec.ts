@@ -3,7 +3,7 @@ import { setupServer } from "msw/node"
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
 
 import { readEmployerBoard } from "./ats-readers.js"
-import { lookUpAtsPosting } from "./ats-lookup.js"
+import { hasJobBody, lookUpAtsPosting } from "./ats-lookup.js"
 import { BoardReadError, createBoardHttp } from "./board-http.js"
 import { decodeEntities, htmlToText } from "./discovered-posting.js"
 import { applyModeFor } from "../pre-filters.js"
@@ -483,5 +483,16 @@ describe("EPIC-0006 posted date fields per source (AC-5.2)", () => {
     )
     const posting = await lookUpAtsPosting(boardHttp, "https://jobs.lever.co/globex/abc-123")
     expect(dateOf(posting ?? undefined)).toEqual(posted("2026-10-20T12:00:00Z"))
+  })
+})
+
+describe("EPIC-0010 hasJobBody (RP:96)", () => {
+  it("is false when text holds only the title and location header", () => {
+    expect(hasJobBody({ title: "Engineer", text: "Engineer" })).toBe(false)
+    expect(hasJobBody({ title: "Engineer", text: "Engineer\nLocation: Remote" })).toBe(false)
+  })
+  it("is true when a description body follows the headers", () => {
+    expect(hasJobBody({ title: "Engineer", text: "Engineer\nLocation: Remote\nBuild things." })).toBe(true)
+    expect(hasJobBody({ title: "Engineer", text: "Engineer\nBuild things." })).toBe(true)
   })
 })

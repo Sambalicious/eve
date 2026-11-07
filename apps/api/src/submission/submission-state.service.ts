@@ -135,6 +135,8 @@ export class SubmissionStateService {
       if (!row) throw new ApiException("not_found")
       // EPIC-0006 (AC-3.9): a posting hidden for this Candidate starts no sample; nothing changes. Criteria FOR SHARE.
       if (await this.repository.postingHiddenFor(trx, candidateId, row.job_posting_id, this.clock.now())) throw new ApiException("posting_hidden")
+      // v1.27.0 (PD-4.1): a manual-only Application is never a sample; nothing changes.
+      if (await this.repository.manualOnly(trx, row)) throw new ApiException("manual_application_only")
       if (row.sample_state !== null) return
       // SEC-507 / F-QA5B-01: samples exist only before the gate; the gate row is locked against a concurrent pass.
       const activation = await trx.selectFrom("activation_state").select("gate_passed_at").where("candidate_id", "=", candidateId).forShare().executeTakeFirstOrThrow()
@@ -164,6 +166,8 @@ export class SubmissionStateService {
       await sharePreferences(trx, candidateId)
       const row = await trx.selectFrom("application").selectAll().where("candidate_id", "=", candidateId).where("id", "=", id).forUpdate().executeTakeFirst()
       if (!row) throw new ApiException("not_found")
+      // v1.27.0 (PD-4.1): a manual-only Application is never approved or sent as a sample; nothing is written.
+      if (await this.repository.manualOnly(trx, row)) throw new ApiException("manual_application_only")
       if (row.sample_state === "approved") return "already" as const
       if (row.sample_state !== "awaiting_review") throw new ApiException("not_a_sample")
       const control = await trx.selectFrom("control_state").select(["global_paused", "cost_paused"]).executeTakeFirstOrThrow()
@@ -204,6 +208,8 @@ export class SubmissionStateService {
     await this.repository.run(async (trx, candidateId) => {
       const row = await trx.selectFrom("application").selectAll().where("candidate_id", "=", candidateId).where("id", "=", id).forUpdate().executeTakeFirst()
       if (!row) throw new ApiException("not_found")
+      // v1.27.0 (PD-4.1): a manual-only Application is never queued, whatever its state; nothing changes.
+      if (await this.repository.manualOnly(trx, row)) throw new ApiException("manual_application_only")
       if (row.submission_state === "queued") return
       if (row.submission_state === "blocked" && row.blocked_reason === "automation_incomplete") throw new ApiException("automation_incomplete_not_requeueable")
       const fromBlocked = row.submission_state === "blocked" && row.blocked_reason !== "same_company_review"

@@ -332,6 +332,8 @@ export function createSubmissionApi(documents: DocumentsApi, initial: Partial<Su
       record(request, null)
       const id = String(params.id)
       if (!app(id)) return apiErrorResponse("not_found")
+      // v1.27.0 (PD-4.1): after not_found, before not_a_sample and any write.
+      if (app(id)?.manualOnly) return apiErrorResponse("manual_application_only")
       const s = sub(id)
       const result = (r: SampleResult["result"], alreadyDone: boolean) =>
         respond(sampleResultSchema, { result: r, alreadyDone, countingSamples: state.status.countingSamples, gatePassedAt: state.status.gatePassedAt })
@@ -364,7 +366,9 @@ export function createSubmissionApi(documents: DocumentsApi, initial: Partial<Su
       if (s.state !== "queued") return apiErrorResponse("application_state_conflict")
       Object.assign(s, { state: null, kind: null, queuedForWatDay: null })
     }),
-    action("/v1/applications/:id/queue", (s) => {
+    action("/v1/applications/:id/queue", (s, id) => {
+      // v1.27.0 (PD-4.1): after not_found, before every state check.
+      if (app(id)?.manualOnly) return apiErrorResponse("manual_application_only")
       if (s.state === "queued") return
       if (s.state === "blocked" && s.blockedReason === "automation_incomplete") return apiErrorResponse("automation_incomplete_not_requeueable")
       Object.assign(s, { state: "queued", kind: "automatic", blockedReason: null, blockedSubReason: null, blockedDetail: null, blockedQuestion: null, blockedAt: null })

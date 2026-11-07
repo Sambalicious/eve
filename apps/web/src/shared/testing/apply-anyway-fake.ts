@@ -37,8 +37,15 @@ export function isMarkable(app: ExistingApplication): boolean {
   return (app.submissionState === null || app.submissionState === "queued") && !app.isSample && !app.detailsDeleted
 }
 
+/** v1.27.0 `JobPostingDetail.pastedPrepareOffered`: pasted, finished as ranked/skipped/excluded, no Application. */
+export function pastedPrepareOfferedFor(posting: JobPostingDetail, existing: ExistingApplication | null): boolean {
+  return posting.origin === "pasted_description" && ["ranked", "skipped", "excluded"].includes(posting.status) && existing === null
+}
+
 /** `JobPostingDetail.applyAnyway`: visible, overridable, and no Application or a markable one. */
 export function applyAnywayFor(posting: JobPostingDetail, existing: ExistingApplication | null): ApplyAnyway | null {
+  // v1.27.0: never offered for a pasted-description posting (`pastedPrepareOffered` instead).
+  if (posting.origin === "pasted_description") return null
   if (posting.hiddenReason !== null) return null
   const decision = decisionOf(posting)
   if (!isOverridableDecision(decision)) return null
@@ -60,6 +67,12 @@ export function decideCreate(
   existing: ExistingApplication | null
 ): CreateDecision {
   if (!posting) return { kind: "refuse", code: "not_found" }
+  // v1.27.0 (PD-3.1): a pasted-description posting of any finished decision, never an override.
+  if (posting.origin === "pasted_description") {
+    if (UNCHECKED.has(posting.status)) return { kind: "refuse", code: "application_not_eligible" }
+    if (acknowledgement) return { kind: "refuse", code: "override_not_allowed" }
+    return { kind: "ranked" }
+  }
   if (posting.hiddenReason !== null) return { kind: "refuse", code: "posting_hidden" }
   if (UNCHECKED.has(posting.status)) return { kind: "refuse", code: "application_not_eligible" }
   if (posting.status === "ranked") return { kind: "ranked" }

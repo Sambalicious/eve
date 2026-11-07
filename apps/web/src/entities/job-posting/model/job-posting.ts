@@ -96,12 +96,17 @@ export interface JobPosting {
   readonly id: string
   readonly title: string | null
   readonly company: string | null
-  readonly applicationUrl: string
+  /** v1.27.0: null for a description-only pasted posting (no link): render no outbound link. */
+  readonly applicationUrl: string | null
+  /** v1.27.0: synthetic `pasted:<id>` for a pasted-description posting; never shown then. */
   readonly requisitionId: string
+  /** v1.27.0: `"none"` for a description-only posting; hidden when `applyUrl` is null. */
   readonly applicationSystem: string
-  /** Where Apply starts. Himalayas: its applicationLink, never an ATS link. */
-  readonly applyUrl: string
+  /** Where Apply starts. Himalayas: its applicationLink, never an ATS link. v1.27.0: null exactly when `applicationUrl` is. */
+  readonly applyUrl: string | null
   readonly isManual: boolean
+  /** v1.27.0 (PD-2.1): origin `pasted_description`, the Candidate pasted its text (C-PD-40). */
+  readonly pastedDescription: boolean
   readonly attribution: Attribution | null
   readonly status: PostingStatus
   readonly skipReason: SkipReason | null
@@ -267,6 +272,11 @@ export interface JobPostingDetail extends JobPosting {
   readonly applyAnyway: { readonly decision: OverrideDecision } | null
   /** v1.24.0 (AA-6.4): the Candidate's Application for this requisition, if any. */
   readonly applicationId: string | null
+  /**
+   * v1.27.0 (PD-3.1): the server offers "Prepare documents" with no dialog and no
+   * acknowledgement for a finished pasted-description posting without an Application.
+   */
+  readonly pastedPrepareOffered: boolean
 }
 
 /** A posting's decision as the API states it (status, skip reason, skip detail, violated rules). */
@@ -275,6 +285,36 @@ export interface OverrideDecision {
   readonly skipReason: SkipReason | null
   readonly skipDetail: string | null
   readonly violatedRules: readonly string[]
+}
+
+/**
+ * v1.27.0: what a paste sends. Link-only is exactly `{ url }`; a description is
+ * never sent blank (I-1). `title` and `company` go only with a description.
+ */
+export type PasteRequest =
+  | { readonly url: string }
+  | { readonly url?: string; readonly description: string; readonly title?: string; readonly company?: string }
+
+/** v1.27.0: what a paste that carried a description did (contract `descriptionOutcome`). */
+export type PasteDescriptionOutcome =
+  | "stored"
+  | "stored_lookup_failed"
+  | "attached"
+  | "replaced"
+  | "already_pasted"
+  | "employer_page_used"
+  | "unchanged_has_application"
+
+export interface PasteResult {
+  readonly created: boolean
+  /** The posting now held; its id changes on `attached`. */
+  readonly posting: JobPosting
+  /** Null exactly for a link-only paste. */
+  readonly descriptionOutcome: PasteDescriptionOutcome | null
+  /** Set exactly with `unchanged_has_application`. */
+  readonly applicationId: string | null
+  /** Set exactly when the posting waits to be checked. */
+  readonly waitingReason: WaitingReason | null
 }
 
 /** C-MATCH-2: coverage rounded down, so 69.9% never reads as a pass. */

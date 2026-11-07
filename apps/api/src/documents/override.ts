@@ -34,6 +34,8 @@ export type PostingDecisionState = Readonly<{
   decision: OverrideDecision
   hidden: boolean
   evaluationFailure: string | null
+  /** v1.27.0 (EPIC-0010): the posting is a Candidate-private pasted description (never hidden, never overridden). */
+  pastedDescription?: boolean
 }>
 
 /** A posting's decision from its `candidate_posting` row and Eligibility rules (`violated` only, server order). */
