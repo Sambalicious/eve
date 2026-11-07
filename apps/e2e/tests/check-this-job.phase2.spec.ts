@@ -52,7 +52,9 @@ test.describe("Check this job: section and submit (AC 5.1 to 5.3)", () => {
         await hiring.open()
         await expect(hiring.checkSection().getByRole("textbox")).toHaveCount(1)
         await expect(hiring.urlField()).toBeVisible()
-        await expect(hiring.checkSection().getByRole("button")).toHaveCount(1)
+        // PD:124 r2: the link submit button plus the "Add the job description" toggle.
+        await expect(hiring.checkSection().getByRole("button")).toHaveCount(2)
+        await expect(hiring.checkSection().getByRole("button", { name: "Add the job description", exact: true })).toBeVisible()
         await expect(hiring.submitButton()).toBeVisible()
         await expect(page.getByText(COPY.hint, { exact: false })).toHaveCount(hint ? 1 : 0)
         await expect(hiring.checkSection().getByText(help, { exact: true })).toBeVisible()
