@@ -123,11 +123,34 @@ export class DiscoveryJobs implements OnApplicationBootstrap {
     return ids.length
   }
 
+  /**
+   * EPIC-0006 r4 (AC-7.14, PROPOSAL P18): before the source read, so it runs
+   * even when the read does not start (global pause, employer list not
+   * approved). One job per re-queued posting, with no singletonKey: a lost job
+   * still sitting in pg-boss must not swallow the re-queue, and a duplicate job
+   * finds the evaluation running (lock) or finished (status) and does nothing
+   * (AC-7.16). The spend tick never calls this.
+   */
+  private async requeueStuck(): Promise<number> {
+    const { requeued, returnedHidden } = await this.repository.requeueStuck(this.clock.now())
+    const candidateId = CandidateScope.require()
+    for (const postingId of requeued) await this.queue.sendForCandidate(EVALUATE_POSTING, candidateId, { postingId })
+    this.logger.log(JSON.stringify({ event: "discovery.stuck_requeued", requeued: requeued.length, returnedHidden }))
+    return requeued.length
+  }
+
   async runDiscovery(): Promise<void> {
     await this.tenant.asOperator(() => this.discover())
   }
 
   private async discover(): Promise<void> {
+    // SEC-R-02: this recovers only the Operator today, because runDiscovery runs in the Operator scope and
+    // evaluationAllowed (D13) is Operator-only. EPIC-0002 slice D must recover every Candidate's stuck rows,
+    // pasted links and descriptions included (AC-7.14); until then an invitee's rows wait for their own Check again.
+    // A failed recovery must not stop the source read; the next run or Check again recovers the rows.
+    await this.requeueStuck().catch((error: unknown) => {
+      this.logger.error(JSON.stringify({ event: "discovery.stuck_requeue_failed", error: error instanceof Error ? error.name : "unknown" }))
+    })
     const summary = await this.pipeline.runDaily()
     if (!summary.started) {
       this.logger.log(`Discovery not started: ${summary.reason}`)

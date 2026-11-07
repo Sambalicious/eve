@@ -155,7 +155,7 @@ describe("last writer no longer wins", () => {
     await asOther(() => repository.markWaiting(SHARED))
     expect(await stateOf(otherId, SHARED)).toEqual({ status: "waiting_to_be_checked", skip_reason: "weak_core_match" })
     expect(await stateOf(database.operatorId, SHARED)).toEqual({ status: "ranked", skip_reason: null })
-    expect(await asOther(() => repository.moveToChecking(SHARED, ["waiting_to_be_checked"]))).toBe(true)
+    expect(await asOther(() => repository.moveToChecking(SHARED, ["waiting_to_be_checked"], new Date()))).toBe(true)
     expect(await stateOf(database.operatorId, SHARED)).toEqual({ status: "ranked", skip_reason: null })
     await asOther(() => repository.markFailed(SHARED, "provider_error", AT))
     expect(await stateOf(database.operatorId, SHARED)).toEqual({ status: "ranked", skip_reason: null })

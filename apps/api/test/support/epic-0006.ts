@@ -111,6 +111,12 @@ export type HoldState = Readonly<{
   evaluationFailure?: string | null
   /** Strong Match evidence for ranked rows (rank order uses coverage). Default: inserted for ranked, 8 of 10. */
   covered?: number | null
+  /**
+   * EPIC-0006 r4 (migration 0032): the row's last move into `checking`. Default: the column default, the
+   * database's wall clock, which is after every TestClock date in these files, so a `checking` row is never stuck
+   * unless a test says so. Pass the test clock's `now` for an explicitly recent row.
+   */
+  checkingSince?: Date
 }>
 
 /** Gives `candidateId` their own row for a shared posting. */
@@ -119,6 +125,7 @@ export async function hold(db: Kysely<Database>, candidateId: string, postingId:
     select ${candidateId}::uuid, p.id, p.origin, ${state.status}, ${state.skipReason ?? null}, ${state.skipDetail ?? null}, ${state.evaluationFailure ?? null}, p.discovered_at,
       ${["checking", "waiting_to_be_checked", "not_checked"].includes(state.status) ? null : new Date("2026-10-20T09:00:00Z")}
     from job_posting p where p.id = ${postingId}`.execute(db)
+  if (state.checkingSince !== undefined) await setCheckingSince(db, candidateId, postingId, state.checkingSince)
   const covered = state.covered === undefined ? (state.status === "ranked" ? 8 : null) : state.covered
   if (covered !== null) {
     await db
@@ -126,6 +133,16 @@ export async function hold(db: Kysely<Database>, candidateId: string, postingId:
       .values({ candidate_id: candidateId, job_posting_id: postingId, career_profile_version: 1, verdict: covered * 10 >= 70 ? "strong" : "weak", weak_reason: covered * 10 >= 70 ? null : "coverage_below_threshold", covered_count: covered, total_count: 10, threshold: "0.700", items: "[]", evaluated_at: new Date("2026-10-20T09:00:00Z"), criteria_version: 1 })
       .execute()
   }
+}
+
+/** EPIC-0006 r4 (AC-7.12): when `candidateId`'s row for the posting last moved into `checking`. */
+export async function setCheckingSince(db: Kysely<Database>, candidateId: string, postingId: string, at: Date): Promise<void> {
+  await sql`update candidate_posting set checking_since = ${at} where candidate_id = ${candidateId}::uuid and job_posting_id = ${postingId}::uuid`.execute(db)
+}
+
+export async function checkingSinceOf(db: Kysely<Database>, candidateId: string, postingId: string): Promise<Date> {
+  const { rows } = await sql<{ at: Date }>`select checking_since as at from candidate_posting where candidate_id = ${candidateId}::uuid and job_posting_id = ${postingId}::uuid`.execute(db)
+  return rows[0]!.at
 }
 
 /** A posting held by one Candidate. Returns its id. */

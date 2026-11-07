@@ -354,6 +354,8 @@ export interface CandidatePostingTable {
   evaluation_failure: string | null
   discovered_at: Date
   evaluated_at: Date | null
+  /** Migration 0032 (EPIC-0006 AC-7.12): the last move into `checking`; read only with `status = 'checking'`, never cleared. */
+  checking_since: ColumnType<Date, Date | undefined, Date>
   /** EPIC-0002 B1 (migration 0027): the Job Preferences version the stored decision used; 0 for decisions before B1. */
   preferences_version: Generated<number>
 }

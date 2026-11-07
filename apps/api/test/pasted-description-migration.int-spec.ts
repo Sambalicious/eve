@@ -90,7 +90,7 @@ describe("migration 0031: pasted descriptions", () => {
   it("up adds the columns, constraints, indexes, forced RLS and marker", async () => {
     const { error } = await migrator().migrateToLatest()
     expect(error).toBeUndefined()
-    expect(SCHEMA_MARKERS.at(-1)).toBe(PASTED_DESCRIPTION_MARKER)
+    expect(SCHEMA_MARKERS).toContain(PASTED_DESCRIPTION_MARKER)
     expect((await sql`select name from migration_marker where name = ${PASTED_DESCRIPTION_MARKER}`.execute(admin)).rows).toHaveLength(1)
     const checks = await sql<{ conname: string; def: string }>`select conname, pg_get_constraintdef(oid) as def from pg_constraint where conrelid in ('job_posting'::regclass, 'candidate_posting'::regclass) and conname like '%origin_check' or conname like 'job_posting_pasted_%' order by conname`.execute(admin)
     expect(checks.rows.map((row) => row.conname)).toEqual(["candidate_posting_origin_check", "job_posting_origin_check", "job_posting_pasted_fingerprint_check", "job_posting_pasted_manual_check", "job_posting_pasted_owner_check"])
@@ -169,6 +169,8 @@ describe("migration 0031: pasted descriptions", () => {
 
   it("down keeps every row (pasted become pasted_link, still manual), then up runs again", async () => {
     const before = (await sql<{ n: number }>`select count(*)::int as n from job_posting`.execute(admin)).rows[0]!.n
+    // 0032-stuck-checking is the latest migration now: step off it first, then down 0031.
+    expect((await migrator().migrateDown()).error).toBeUndefined()
     const { error } = await migrator().migrateDown()
     expect(error).toBeUndefined()
     const rows = await sql<{ origin: string; apply_mode: string }>`select origin, apply_mode from job_posting where requisition_id like 'pasted:%'`.execute(admin)
