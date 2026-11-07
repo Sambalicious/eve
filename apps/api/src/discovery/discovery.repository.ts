@@ -929,7 +929,7 @@ async function findSharedFacts(tx: CandidateTx, applicationUrl: string, requisit
   )
 }
 
-/** A 52-bit advisory lock key for (Candidate, posting); a collision only serialises two unrelated evaluations. */
+/** A 48-bit advisory lock key for (Candidate, posting); a collision only serialises two unrelated evaluations. */
 /** A stored `job_posting.role_family`, as a catalog key; null when none (untitled, or a value outside the catalog). */
 function storedFamily(value: string | null): RoleFamilyValue | null {
   const parsed = roleFamilySchema.safeParse(value)

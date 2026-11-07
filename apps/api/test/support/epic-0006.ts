@@ -112,7 +112,7 @@ export type HoldState = Readonly<{
   /** Strong Match evidence for ranked rows (rank order uses coverage). Default: inserted for ranked, 8 of 10. */
   covered?: number | null
   /**
-   * EPIC-0006 r4 (migration 0026): the row's last move into `checking`. Default: the column default, the
+   * EPIC-0006 r4 (migration 0032): the row's last move into `checking`. Default: the column default, the
    * database's wall clock, which is after every TestClock date in these files, so a `checking` row is never stuck
    * unless a test says so. Pass the test clock's `now` for an explicitly recent row.
    */
