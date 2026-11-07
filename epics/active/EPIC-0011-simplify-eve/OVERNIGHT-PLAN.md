@@ -18,3 +18,8 @@ Models (AGENTS.md tiers): lead=sonnet builds; advisor=opus for Gherkin, Architec
 
 Stop conditions: gate still failing after 3 repair waves -> one corrected run (authorized), then stop and report BLOCKER[agent]. Anything not in overnight-decisions.md becomes a morning item; continue with independent work.
 Risk: the 5-hour usage limit; resume after reset (authorized).
+
+## Status log
+- Step 1-3 done: Gherkin (185 scenarios, .r1 files), architecture, design-spec.r1, copy-deck (PROPOSAL), api-contract v1.28.0 (C1-C4). Models: Architect/contract Opus, rest Sonnet.
+- Contracts package schemas committed (816bc500). Fast-lane: Copywriter RAN, SEO SKIPPED (Public routes changed: no), DevOps SKIPPED (migration only, no infra).
+- Step 4 started: worktrees epic-0011-be, -fe, -qa (branches epic-0011/be, /fe, /qa) from 816bc500a0b57875d253e99d1451ec1bc6592f3f; Security threat model in the epic folder.
