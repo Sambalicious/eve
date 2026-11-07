@@ -18,7 +18,7 @@ EPIC-0010 lets a Candidate paste a job description for a posting Eve cannot read
 
   Exactly one `candidate_posting` row, the owner's, holds it.
 - CHECK constraints make `pasted_description` ⇔ owner set ⇒ `apply_mode = 'manual'` an invariant of the database. Every submission path refuses `apply_mode = 'manual'`.
-- `job_posting` gets forced row-level security with one policy: `owner_candidate_id is null or owner_candidate_id = eve.candidate_id`. Shared rows are unaffected in every scope. Owned rows are invisible outside their owner's scope.
+- `job_posting` gets forced row-level security with one policy, the same for `using` and `with check`: `owner_candidate_id is null or (owner_candidate_id = (select public.bound_candidate()) and owner_candidate_id = nullif(current_setting('eve.candidate_id', true), '')::uuid)`. This is the migration 0022 Candidate-binding pattern. Shared rows are unaffected in every scope. Owned rows are invisible outside their owner's bound scope. Amended 2026-11-07 (SEC-R-06 / CR-02).
 - Migration `0031-pasted-description` adds all of this. Its `down` is lossless: it removes the policy first, then relabels the rows as `pasted_link` (still `manual`) before restoring the old CHECKs.
 
 ## Alternatives rejected
