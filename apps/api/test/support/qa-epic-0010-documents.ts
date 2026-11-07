@@ -12,7 +12,7 @@ import { COMPANY, type PasteStack, STRONG_EXTRACTION, TITLE, decide, descPaystac
  * with the model answered by FakeAnthropic.
  */
 
-/** Career Profile facts with UUID ids, as production stores them. The model sees them as F1 to F4. */
+/** Career Profile facts with ids F1 to F4, the same ids the evaluation stub cites and the aliases the generation model sees. */
 export const DOC_SECTIONS = [
   {
     id: "s1",
@@ -22,10 +22,10 @@ export const DOC_SECTIONS = [
     period: "2021-2026",
     sourceQuote: null,
     facts: [
-      { id: "6f1c0e8a-1111-4a6b-9a01-000000000001", text: "Built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd", sourceQuote: null },
-      { id: "6f1c0e8a-2222-4a6b-9a01-000000000002", text: "Senior Frontend Engineer at Brightwave Ltd, 2021-2026", sourceQuote: null },
-      { id: "6f1c0e8a-3333-4a6b-9a01-000000000003", text: "Mentored 6 junior developers", sourceQuote: null },
-      { id: "6f1c0e8a-4444-4a6b-9a01-000000000004", text: "Cut release cycle from 2 weeks to 3 days", sourceQuote: null },
+      { id: "F1", text: "Built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd", sourceQuote: null },
+      { id: "F2", text: "Senior Frontend Engineer at Brightwave Ltd, 2021-2026", sourceQuote: null },
+      { id: "F3", text: "Mentored 6 junior developers", sourceQuote: null },
+      { id: "F4", text: "Cut release cycle from 2 weeks to 3 days", sourceQuote: null },
     ],
   },
 ]

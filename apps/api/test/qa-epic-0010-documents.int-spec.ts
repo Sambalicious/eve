@@ -138,7 +138,12 @@ describe("PD-3.3 truthfulness unchanged", () => {
     const profileText = [...DOC_SECTIONS.flatMap((section) => [section.title, section.organization, section.period]), ...profileFacts.map((fact) => fact.text)].join("\n")
     const rows = await s.database.db.selectFrom("tailored_document").select(["kind", "content"]).where("application_id", "=", applicationId).execute()
     for (const row of rows) {
-      const cited = JSON.stringify(row.content).match(/6f1c0e8a-[0-9a-f-]+/g) ?? []
+      const cited: string[] = []
+      JSON.stringify(row.content, (key, value: unknown) => {
+        if (key === "factIds" && Array.isArray(value)) cited.push(...(value as string[]))
+        return value
+      })
+      expect(cited.length).toBeGreaterThan(0)
       for (const id of cited) expect(profileFacts.map((fact) => fact.id)).toContain(id)
     }
     const texts = await allDocumentText(s, detail)
