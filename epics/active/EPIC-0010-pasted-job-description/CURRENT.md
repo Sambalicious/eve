@@ -1,6 +1,6 @@
 # EPIC-0010 current digest (pasted job description)
 
-Status: built (candidate 1da2c24d). QA gate FAILED on 1da2c24d (test-plan.md, git 08ee3a13). Run epic-0010-c is repairing: RP:96 backend defect, 2 regression tests (migration 0031, forced RLS on job_posting), PD:124/CTJ-01 gherkin amendment, 6 QA-authored test defects, 29 scenarios without tests. Then: fresh QA gate, Security candidate review, fresh independent code review.
+Status: VERIFIED on candidate d06ad53c (run epic-0010-d). QA test-plan.r2.md PASS (api integration 4630/4630, unit 5767; web 3117 and e2e 501/0 failed carried from test-plan.r1.md); security-review.r1.md PASS WITH NOTES; code-review.r1.md PASS. Not merged or deployed. Latest docs: architecture.r2.md (delta on r1, bound job_posting_owner policy), gherkin r2 (PD:124), test-plan.r2.md, security-review.r1.md, code-review.r1.md.
 
 ## Latest files
 Paths relative to the epic folder. Superseded revisions: read only if a task names them.
@@ -43,12 +43,11 @@ design-spec.r2.md: 1 title; 3 Changes in r2; 12 Changes in r1; 32 UX flows; 68 R
 threat-model.md: 1 title; 28 Threat model (###); 38 Threats, controls and candidate-review checks; 59 Required checks (###); 63 Vulnerability findings; 75 Auth review; 82 Secrets review; 86 Dependency risks; 90 Data handling and privacy; 99 Security checklist.
 
 ## Open blockers
-- BLOCKER[gherkin] PD:124 vs PD:44: owner chose narrow CTJ-01 update; the gherkin edit is in flight.
-- QA gate failures on 1da2c24d: RP:96 product defect (ATS "no job content" judged on composed text; fix: judge the description body); database.int-spec.ts:111 inventory lacks 0031; row-level-security.int-spec.ts:219 does not classify job_posting; QA test defects (e2e openPanel helper, RP:46/PD:284, RP:172, RP:260 oracles); 29 scenarios without tests (DOC:76..193, MO:83/103/111, SAFE list in test-plan.md); EV:125/EV:139/DOC:155/DOC:175 rely on mocks.
-- Doc note MO:207: invitee gets 409 feature_not_yet_available (ConvertedFeatureGuard first); contract r1 already documents it (CT-01).
+- None blocking. Follow-ups: SEC-R-02 pasted rows stuck in checking after an api restart (Medium, POST-LAUNCH); CR-01/SEC-R-01 hasJobBody multi-line title (Low); CR-03..CR-05, CR-r1-01 (Low); threat-model C-01 text superseded by architecture.r2; wording notes DOC:122 and contract Idempotency (409 under 200 case).
 
 ## Runs (under /Users/sambalicious/Desktop/codes/job-assistant/.runs/)
 - epic-0010: STOPPED (budget).
 - epic-0010-b: BLOCKED after the QA gate failure (graph lacked backend, gherkin and QA-authoring tasks); kept as evidence.
-- epic-0010-c: active, base 08ee3a13. Tasks: gherkin, backend, qa-tests; then QA gate, Security, code review. Cost reporting_only; about USD 61 spent so far, 30-45 more estimated.
+- epic-0010-c: VERIFIED on 083748bd (QA test-plan.r1.md, security-review.md, code-review.md).
+- epic-0010-d: VERIFIED on d06ad53c (SEC-R-06 bound RLS policy).
 Branch feat/epic-0010-pasted-description; worktree /Users/sambalicious/Desktop/codes/job-assistant-worktrees/epic-0010.
