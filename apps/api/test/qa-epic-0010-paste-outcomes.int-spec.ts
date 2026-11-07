@@ -6,6 +6,7 @@ import {
   EMPLOYER_TEXT,
   LINKS,
   PD_COPY,
+  POSTING_TABLES,
   type PasteStack,
   STRONG_EXTRACTION,
   TITLE,
@@ -151,6 +152,15 @@ describe("readable ATS link wins (OQ-3): employer_page_used", () => {
     feedEvaluations()
     s.google.server.use(stub())
     const marker = `QA-RP46-${_system}`
+    // Oracle: what the unchanged link path stores for the same link (title, optional Location line, then the body).
+    const linkOnly = await s.paste(ada(), { url: link })
+    expect(linkOnly.status, JSON.stringify(linkOnly.body)).toBe(201)
+    const linkOnlyRows = await allPostings(s.database.db)
+    expect(linkOnlyRows).toHaveLength(1)
+    const linkOnlyText = linkOnlyRows[0]!.posting_text
+    expect(linkOnlyText).toContain(EMPLOYER_TEXT.trim())
+    for (const table of POSTING_TABLES) await s.database.db.deleteFrom(table).execute()
+    s.outbound.reset()
     const response = await pasteLink(link, descPaystack(marker), "INJECTED Frontend Lead", "INJECTED Paystack")
     expect(response.status, JSON.stringify(response.body)).toBe(201)
     const pasted = parse(response.body)
@@ -159,7 +169,8 @@ describe("readable ATS link wins (OQ-3): employer_page_used", () => {
     const rows = await allPostings(s.database.db)
     expect(rows).toHaveLength(1)
     // C-07: the shared row's names come from the ATS API, never the typed ones.
-    expect(rows[0]).toMatchObject({ origin: "pasted_link", owner_candidate_id: null, posting_text: EMPLOYER_TEXT })
+    expect(rows[0]).toMatchObject({ origin: "pasted_link", owner_candidate_id: null, posting_text: linkOnlyText })
+    expect(rows[0]!.posting_text).toContain(EMPLOYER_TEXT.trim())
     expect(rows[0]!.title).not.toContain("INJECTED")
     expect(rows[0]!.company ?? "").not.toContain("INJECTED")
     expect(await postingsContaining(s.database.db, marker)).toBe(0)
@@ -345,7 +356,10 @@ describe("re-paste rules (OQ-4 a to d)", () => {
     const holds = await adaHolds()
     expect(holds).toHaveLength(1)
     const rows = await allPostings(s.database.db)
-    expect(rows.filter((row) => row.application_url === LINKS.linkedIn)).toHaveLength(1)
+    // The stored link is the normalised one (C-28): https://linkedin.com/jobs/view/4012345678.
+    const normalised = "https://linkedin.com/jobs/view/4012345678"
+    expect(rows.filter((row) => row.application_url === normalised)).toHaveLength(1)
+    expect((await holdsOf(s.database.db, s.database.operatorId)).filter((hold) => hold.application_url === normalised)).toHaveLength(1)
   })
 
   it("RP:182 / MO:199 (c) a link whose posting has an Application → 200 unchanged_has_application with applicationId; text unchanged; no evaluation", async () => {
@@ -458,7 +472,10 @@ describe("concurrency (PD-5.5, threat model T10-9 / C-36): one posting, one eval
     const responses = await Promise.all([0, 1].map(() => s.ada.post("/v1/job-postings/links").send({ url: LINKS.linkedIn, description: text, title: TITLE, company: COMPANY })))
     await s.settle()
     for (const r of responses) expect(r.status, JSON.stringify(r.body)).toBeLessThan(500)
-    expect(responses.map((r) => r.status).sort()).toEqual([200, 201])
+    // Contract r1 "Idempotency": the race loser answers 200 (same text) or 409 posting_still_checking while the winner evaluates.
+    const statuses = responses.map((r) => r.status).sort()
+    expect([JSON.stringify([200, 201]), JSON.stringify([201, 409])]).toContain(JSON.stringify(statuses))
+    if (statuses.includes(409)) expect(apiErrorResponseSchema.parse(responses.find((r) => r.status === 409)!.body).error.code).toBe("posting_still_checking")
     expect(await adaHolds()).toHaveLength(1)
     expect(requestsWith(s.anthropic.requests, "QA-RP260")).toBe(perEvaluation)
   })

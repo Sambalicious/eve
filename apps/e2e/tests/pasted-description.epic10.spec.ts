@@ -38,7 +38,8 @@ async function openPanel(form: Locator): Promise<void> {
   const toggle = form.getByRole("button", { name: PD.toggle, exact: true })
   await expect(toggle).toHaveAttribute("aria-expanded", "false")
   await toggle.click()
-  await expect(toggle).toHaveAttribute("aria-expanded", "true")
+  // C-PD-2: the opened panel replaces the toggle (design-spec r2 Disclosure), so assert the panel, not the toggle.
+  await expect(form.getByRole("textbox", { name: PD.descriptionLabel })).toBeVisible()
 }
 
 async function fillDescription(form: Locator, text: string, title?: string, company?: string): Promise<void> {
